@@ -25,7 +25,7 @@ public sealed class AssetKindsTests
     public void TheEngineKindsAreRegisteredWithTheExtensionsOfTheirImporters()
     {
         Assert.Equal([".glb", ".gltf"], AssetKinds.ExtensionsOf("model"));
-        Assert.Equal([".png", ".jpg", ".jpeg"], AssetKinds.ExtensionsOf("texture"));
+        Assert.Equal([".png", ".jpg", ".jpeg", ".ktx2"], AssetKinds.ExtensionsOf("texture"));
         Assert.Equal([".wscn"], AssetKinds.ExtensionsOf("scene"));
         Assert.Empty(AssetKinds.ExtensionsOf("kindnobodyregistered"));
         Assert.Equal("Model", AssetKinds.LabelOf("model"));

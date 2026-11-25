@@ -112,11 +112,6 @@ public static class AssetFormats
     /// <summary>An imported texture (<c>x.png.wtex</c>), on the common container: <see cref="Weft.Content.Textures.WtexFile"/>.</summary>
     public static readonly AssetFormat Texture = Register(new(".wtex", AssetFormKind.Imported, "Imported texture", Version: 1, Magic: Fourcc('W', 'T', 'E', 'X')));
 
-    /// <summary>
-    /// An imported image (<c>x.png.ktx2</c>), a standard KTX 2 file. Its magic here is the first four bytes of the 12-byte identifier (<c>0xAB 'K' 'T' 'X'</c>); <see cref="Ktx2Loader.IsKtx2"/> checks all twelve.
-    /// </summary>
-    public static readonly AssetFormat Ktx2 = Register(new(".ktx2", AssetFormKind.Imported, "Imported image", Magic: 0x58544BAB));
-
     /// <summary>XML cooked into a tree (<see cref="Weft.Content.Xml.XmlBinary"/>): it has the extension of its source.</summary>
     public static readonly AssetFormat CookedXml = Register(new("", AssetFormKind.Cooked, "Cooked XML", Version: 1, Magic: Fourcc('W', 'X', 'M', 'B')));
 
@@ -137,6 +132,11 @@ public static class AssetFormats
 
     /// <summary>A JPEG image, a source (the long extension).</summary>
     public static readonly AssetFormat Jpeg = Register(new(".jpeg", AssetFormKind.Source, "JPEG image", AssetType: "texture"));
+
+    /// <summary>
+    /// A KTX 2 texture, a source: it is imported into a <c>.wtex</c> with its payload as it is. Its magic here is the first four bytes of the 12-byte identifier (<c>0xAB 'K' 'T' 'X'</c>); <see cref="Ktx2Loader.IsKtx2"/> checks all twelve.
+    /// </summary>
+    public static readonly AssetFormat Ktx2 = Register(new(".ktx2", AssetFormKind.Source, "KTX 2 texture", AssetType: "texture", Magic: 0x58544BAB));
 
     /// <summary>A Slang shader module, a source.</summary>
     public static readonly AssetFormat Slang = Register(new(".slang", AssetFormKind.Source, "Slang shader", AssetType: "shader"));

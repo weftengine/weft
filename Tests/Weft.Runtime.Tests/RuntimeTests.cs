@@ -513,13 +513,13 @@ public class CommandTests
 
         Assert.Equal(1, Commands.Pack(Options("--pack", src, pack, "--cooked"))); // nothing imported yet
         Assert.Equal(0, Commands.Import(Options("--import", src)));
-        Assert.True(File.Exists(System.IO.Path.Combine(src, "imported", "textures", "ground.png.ktx2")));
+        Assert.True(File.Exists(System.IO.Path.Combine(src, "imported", "textures", "ground.png.wtex")));
         Assert.Equal(0, Commands.Pack(Options("--pack", src, pack, "--cooked")));
 
         using var packed = Weft.Content.Packs.PackSource.Open(pack);
         var files = new Weft.Content.FileSystem.VirtualFileSystem();
         files.Mount("res://", packed);
-        Assert.Equal(["res://imported/assets.xml", "res://imported/index.xml", "res://imported/textures/ground.png.ktx2", "res://readme.txt"], files.EnumerateFiles("res://", recursive: true));
+        Assert.Equal(["res://imported/assets.xml", "res://imported/index.xml", "res://imported/textures/ground.png.wtex", "res://readme.txt"], files.EnumerateFiles("res://", recursive: true));
         Assert.Equal(16, new Weft.Content.Import.ContentLoader(files).LoadTexture("res://textures/ground.png", true, Weft.Content.TextureCaps.None).Width);
 
         // A second import changes nothing, and --force does it all again.

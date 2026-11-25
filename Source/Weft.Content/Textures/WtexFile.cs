@@ -86,6 +86,16 @@ public enum WtexGroup : byte
     Lightmap = 4,
 }
 
+/// <summary>Which channels of a texture carry what the game samples: it decides the form a cooked game makes of a portable texture.</summary>
+public enum WtexChannels : byte
+{
+    /// <summary>Colour and alpha (or a normal): all four channels are kept.</summary>
+    Rgba = 0,
+
+    /// <summary>A mask: only the red channel is read, so a cooked game may keep one channel (BC4).</summary>
+    R = 1,
+}
+
 /// <summary>
 /// What a <c>.wtex</c> says about its texture: the shape, what the bytes are and the engine's own fields (it is the <c>META</c> without the tail index). The same record describes the texture to write and the
 /// texture that was read. <see cref="Check"/> says whether it can be a file; the reader and the writer both go by it.
@@ -142,6 +152,9 @@ public sealed record WtexInfo
 
     /// <summary>How the texture is sampled unless a material says otherwise.</summary>
     public SamplerData Sampler { get; init; } = SamplerData.Default;
+
+    /// <summary>Which channels the texture is read for; a hint for the form a cooked game makes of it (nothing reads it at load).</summary>
+    public WtexChannels Channels { get; init; }
 
     /// <summary>Whether <see cref="WtexTraits.Portable"/> is set.</summary>
     public bool IsPortable => (Flags & WtexTraits.Portable) != 0;
@@ -267,6 +280,16 @@ public sealed record WtexInfo
         if (!Enum.IsDefined(Group))
         {
             return $"has the texture group {(byte)Group}, which this engine does not know";
+        }
+
+        if (!Enum.IsDefined(Channels))
+        {
+            return $"has the channels {(byte)Channels}, which this engine does not know";
+        }
+
+        if (Channels != WtexChannels.Rgba && (Flags & (WtexTraits.Srgb | WtexTraits.NormalMapRG)) != 0)
+        {
+            return "is a mask of one channel and is flagged as sRGB or as a normal map";
         }
 
         bool hdrPayload = Payload is WtexPayload.Bc6hU or WtexPayload.Rgba16f;
@@ -424,7 +447,7 @@ public sealed partial class WtexFile
             throw Wrong(name, $"has a META of {meta.Length} bytes; version {FormatVersion} has {MetaSize}");
         }
 
-        if (BinaryPrimitives.ReadUInt64LittleEndian(meta[40..]) != 0)
+        if (meta[41..].IndexOfAnyExcept((byte)0) >= 0)
         {
             throw Wrong(name, "has something in the reserved part of its META");
         }
@@ -449,6 +472,7 @@ public sealed partial class WtexFile
             LodBias = (sbyte)meta[30],
             AlphaCutoff = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(meta[32..])),
             Sampler = new SamplerData((TextureFilter)meta[36], mipmaps == 1, (TextureWrap)meta[38], (TextureWrap)meta[39]),
+            Channels = (WtexChannels)meta[40],
         };
         if (info.Check() is { } problem)
         {
@@ -659,7 +683,8 @@ public sealed partial class WtexFile
         meta[37] = (byte)(info.Sampler.Mipmaps ? 1 : 0);
         meta[38] = (byte)info.Sampler.WrapU;
         meta[39] = (byte)info.Sampler.WrapV;
-        return meta; // 40 to 47 are reserved: zero
+        meta[40] = (byte)info.Channels;
+        return meta; // 41 to 47 are reserved: zero
     }
 
     // ---- Dump -----------------------------------------------------------------------------------------------------------------------
@@ -693,6 +718,7 @@ public sealed partial class WtexFile
         output.WriteLine($"flags = {(info.Flags == WtexTraits.None ? "none" : info.Flags.ToString().Replace(", ", " | ", StringComparison.Ordinal))}");
         output.WriteLine($"group = {info.Group}");
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"lod_bias = {info.LodBias}"));
+        output.WriteLine($"channels = {info.Channels}");
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"alpha_cutoff = {info.AlphaCutoff:R}"));
         output.WriteLine($"sampler = {info.Sampler.Filter}, mipmaps {(info.Sampler.Mipmaps ? "on" : "off")}, wrap {info.Sampler.WrapU} {info.Sampler.WrapV}");
         output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"tail_mip = {file.TailMip}"));

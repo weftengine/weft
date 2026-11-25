@@ -2,7 +2,7 @@
 
 Every file the engine makes or reads that is not a format everyone already knows has its own extension, and that extension starts with `w`: `.wscn`, `.wmdl`, `.wpak`… This page is the reference for all of
 them: what each holds, how it is laid out, which version it is and which versions a reader takes, and whether the engine reads it today. The formats everyone knows keep their names: `.luau`, `.slang`, `.rml`,
-`.rcss`, `.glb`, `.gltf`, `.png`, `.jpg`, `.ogg`, `.wav`, `.flac`, `.mp3`, `.ttf`, `.otf`, `.xsd`, and `.ktx2` (what an imported image is today).
+`.rcss`, `.glb`, `.gltf`, `.png`, `.jpg`, `.ktx2`, `.ogg`, `.wav`, `.flac`, `.mp3`, `.ttf`, `.otf` and `.xsd`.
 
 Two kinds of format exist, and the engine keeps them apart:
 
@@ -27,8 +27,8 @@ design: the layout may still change when the format is built, and nothing in the
 | [`.wmdl`](#wmdl-model) | an imported model | binary, own layout | `WMDL` | implemented (version 1); version 2 planned |
 | [`.wshd`](#wshd-shader) | a compiled shader module | binary, own layout | `WSHD` | implemented (version 1); on the common container planned |
 | [cooked XML](#cooked-xml-wxmb) | any XML document of a cooked pack, as a tree | binary, own layout | `WXMB` | implemented |
-| [`.ktx2`](#ktx2-textures) | an imported image (a standard KTX 2 file) | binary, Khronos format | the KTX 2 identifier (`«KTX 20»`) | implemented; `.wtex` takes its place as the imported form with the image import |
-| [`.wtex`](#wtex-texture) | a texture, in a portable form and in a GPU form | binary, common container | `WTEX` | implemented (version 1); image import does not write it yet |
+| [`.ktx2`](#ktx2-textures) | a texture made by other tools (a standard KTX 2 file): a source that is imported into a `.wtex` | binary, Khronos format | the KTX 2 identifier (`«KTX 20»`) | implemented, as a source |
+| [`.wtex`](#wtex-texture) | a texture, in a portable form and in a GPU form | binary, common container | `WTEX` | implemented (version 1); image import writes the portable form, the GPU form comes with cooking |
 | [`.wsnd`](#wsnd-sound) | an imported sound | binary, common container | `WSND` | planned |
 | [`.wmat`](#wmat-material) | a material and its parameters | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wdat`](#wdat-data-record) | one typed data record, referenced by an asset reference | XML | none | planned |
@@ -81,7 +81,7 @@ imported/models/car.glb.wmdl         the artifact: binary, made by --import, nev
 - The **sidecar** is the source's path plus `.wimp`. It is small, it is XML, and it belongs in version control: the identity (UID) and the settings of an asset are decisions, and a diff of them makes sense. It is
   made on the first import ([Asset import](import.md#settings)).
 - The **artifact** is in the `imported/` folder at the root of the game or the package, at the path of the source with the extension of the artifact added: `imported/<source path>.<extension>`
-  (`imported/textures/ground.png.ktx2`, `imported/lit.slang.wshd`). There is **no suffix** to tell it from the source (nothing like a `_c`): the folder and the extension are enough. The artifact is a cache, so
+  (`imported/textures/ground.png.wtex`, `imported/lit.slang.wshd`). There is **no suffix** to tell it from the source (nothing like a `_c`): the folder and the extension are enough. The artifact is a cache, so
   it is made again from the source and the sidecar whenever its key changes ([Asset import](import.md#when-something-is-imported-again)); a game decides for itself whether it keeps it in version control.
 - A **pack holds the same bytes** as the folder. `--pack --cooked` puts each artifact at its path in the pack and leaves out the source and the sidecar ([Packs](packs.md)); the UID list `imported/assets.xml` goes along, so a
   UID still names its asset. The exceptions are documents: a scene, a prefab and the definitions of the base packages are stored as [cooked XML](#cooked-xml-wxmb) at the path of their source.
@@ -237,7 +237,11 @@ number that is not finite or too large for a float, and a document with no shade
 | `sourceHash` | any asset | the SHA-256 of the source file as the last import read it, 64 lower-case hexadecimal digits; written by the importer, not part of the key |
 | `srgb` (true) | images | colour maps are sRGB; normal maps, roughness and masks are linear |
 | `normalMap` (false) | images | the image is a normal map: linear, and encoded for accuracy |
-| `compression` (`uastc`) | images, textures of models | `uastc` or `none` (8-bit RGBA) |
+| `group` (`world`) | images, KTX 2 | `world`, `character`, `ui`, `effects` or `lightmap`; written into the `.wtex` |
+| `lodBias` (0) | images, KTX 2 | -8 to 8; written into the `.wtex` |
+| `channels` (`rgba`) | images, KTX 2 | `rgba` or `r` (a mask: linear, and not together with `normalMap`); written into the `.wtex` |
+| `alphaCoverage` (false), `alphaCutoff` (0.5) | images, KTX 2 | the alpha is a coverage the mips keep, against the cutoff (0 to 1); written into the `.wtex`, nothing reads it yet |
+| `compression` (`uastc`) | images, textures of models | `uastc` or `none` (8-bit RGBA); a `.ktx2` keeps its own payload |
 | `mips` (true) | images | build the mip chain |
 | `optimize` (true) | models | merge duplicate vertices and reorder for the GPU's vertex cache |
 
@@ -269,7 +273,7 @@ number that is not finite or too large for a float, and a document with no shade
 
 **Versioning.** The reader accepts version 1 (no `version` attribute) and 2, and refuses a larger number ("written by a newer engine"). The next import of an asset rewrites its sidecar as version 2, in the same file: the
 engine edits the text (the root's attributes and the `<SubAsset>` elements), so comments, layout, quotes, line endings and every element it does not use stay character for character; there is no command and no other
-migration. The settings, minus the attributes and elements the importer writes (`uid`, `version`, `sourceHash`, `<SubAsset>`), are part of the import key, whose version is `AssetImporter.ImporterVersion` (4): when the
+migration. The settings, minus the attributes and elements the importer writes (`uid`, `version`, `sourceHash`, `<SubAsset>`), are part of the import key, whose version is `AssetImporter.ImporterVersion` (5): when the
 importer changes what it writes, that number goes up and every artifact is made again.
 
 **Limits.** A sidecar over 1 Mi characters, with more than 4096 sub-assets, a repeated UID or name, a UID that is not one, or an unknown element or attribute is refused with a message that names the file.
@@ -438,18 +442,19 @@ against the bytes left before the reader makes room for it, and nesting is limit
 
 ### ktx2 textures
 
-**Purpose.** An imported image today. A `.png` or `.jpg` is imported to `imported/<path>.ktx2`, a standard Khronos KTX 2 file with its whole mip chain: **Basis Universal UASTC** blocks (one file for every
-platform, transcoded at load to BC7, ASTC 4x4 or RGBA8, whichever the GPU samples), or 8-bit RGBA with `compression="none"`. Either way the levels are supercompressed with zstd. The textures embedded in a
-[`.wmdl`](#wmdl-model) are the same files. Because it is a standard container, any KTX 2 tool opens it.
+**Purpose.** A texture made by other tools, in the standard Khronos container. A `.ktx2` in a game is a **source**: it is imported into a [`.wtex`](#wtex-texture) (`imported/<path>.ktx2.wtex`) with its payload as it
+is, and the game loads that. The engine itself writes no `.ktx2` artifact any more. The textures embedded in a [`.wmdl`](#wmdl-model) are still KTX 2 files (**Basis Universal UASTC** blocks, transcoded at load to BC7, ASTC
+4x4 or RGBA8, whichever the GPU samples, with zstd over the levels), and `--dump x.wtex --ktx2 out.ktx2` writes one from a texture.
 
 **Layout.** As the KTX 2 specification: an identifier (`«KTX 20»`, then `\r\n\x1A\n`), a header, a level index (the smallest level first in the file), a data format descriptor that says what the bytes are (colour
 space included) and the levels. Details of what the importer writes and its settings: [GPU texture compression](import.md#gpu-texture-compression).
 
 **Versioning.** KTX 2 is versioned by Khronos; libktx reads it. The engine's own part is the importer's fingerprint (the encoder settings), which is part of the import key.
 
-**Planned.** `.wtex` replaces this form: [wtex](#wtex-texture), which reads and writes the same level bytes and converts to and from a `.ktx2`. A `.ktx2` would then be an importable *source*, not an artifact.
+**As a source.** The conversion is the *KTX 2 to wtex* rewrap [below](#wtex-texture): UASTC, RGBA8, BC7, BC5, BC4, BC6H and half-float RGBA are accepted; ETC1S, zlib supercompression, 1D textures and the rest are refused, and the
+asset's import fails with the reason. What the file does not hold (group, LOD bias, alpha coverage, channels) comes from the `.wimp`: [Settings](import.md#settings).
 
-**Status.** Implemented. Owning page: [Asset import](import.md#gpu-texture-compression).
+**Status.** Implemented as a source. Owning page: [Asset import](import.md#ktx-2-files-as-sources).
 
 ### wtex: texture
 
@@ -484,7 +489,8 @@ the first 64 bytes knows whether the file is portable; a file where the two diff
 | 37 | mipmaps | `u8` | 0 or 1: whether the mip levels are sampled |
 | 38 | wrap U | `u8` | 0 repeat, 1 mirrored repeat, 2 clamp to edge |
 | 39 | wrap V | `u8` | the same |
-| 40 | reserved | 8 bytes | zero (a reader refuses anything else) |
+| 40 | channels | `u8` | 0 `Rgba` (colour and alpha, or a normal), 1 `R` (a mask read from its red channel: a cooked game may keep one channel). Nothing reads it at load; a mask is not `Srgb` and not `NormalMapRG` |
+| 41 | reserved | 7 bytes | zero (a reader refuses anything else) |
 
 The sampler fields are hints for a texture used by itself; a model's material slot may override them. Flags (in code `WtexTraits`: an analyzer does not allow a type to be named `…Flags`):
 
@@ -500,7 +506,7 @@ The sampler fields are hints for a texture used by itself; a model's material sl
 | 7 | `Array` | the layers are separate images (without it there is one layer) |
 
 Other combinations are refused: a bit this engine does not know; UASTC without `Portable` (UASTC is only the portable form; the other payloads may be either); `Srgb` for a payload that is not colour (`Bc5`, `Bc4`,
-`Bc6hU`, `Rgba16f`) or together with `NormalMapRG`; a cube map that is not square; a 3D texture that is an array or a cube map.
+`Bc6hU`, `Rgba16f`) or together with `NormalMapRG`; a mask (`channels` other than `Rgba`) that is `Srgb` or `NormalMapRG`; a cube map that is not square; a 3D texture that is an array or a cube map.
 
 **Levels.** What each payload is, the same bytes a KTX 2 file holds:
 
@@ -529,7 +535,8 @@ than 4096 bytes.
 - Every block but `META` is aligned to 4096 bytes and holds raw bytes whose CRC-32C is in the table; the CRC is checked every time a level is read.
 
 **Forms.** Import writes the **Portable** form: UASTC, or RGBA8 for `compression="none"` and for textures under 4 pixels (and, later, BC6H or half-float RGBA for HDR). The development runtime, and mods (which are
-never cooked), transcode a portable texture at load, as a `.ktx2` is today. `--pack --cooked` and export rewrite every portable texture to the **GPU form of the desktop profile**: colour to BC7, normal maps
+never cooked), transcode a portable texture at load (`TextureLoader`: the UASTC levels are made into a KTX 2 file in memory and libktx transcodes them to BC7, ASTC 4x4 or RGBA8, whichever the GPU samples; an RGBA8 texture,
+and a BC7 one on a GPU with BC, are read as they are). `--pack --cooked` and export rewrite every portable texture to the **GPU form of the desktop profile**: colour to BC7, normal maps
 (`NormalMapRG`) to BC5, single-channel masks to BC4. Every desktop Vulkan GPU, lavapipe and Apple's Macs have BC; a GPU form met by a GPU without it is a `ContentException` that says so. The result is cached by import
 hash (`imported/.cooked/<hash>.wtex`, an export cache, not kept in version control). The GPU form is 10 to 30 percent bigger on disk than RDO-compressed UASTC with zstd; that is accepted for no work at load.
 
@@ -542,20 +549,20 @@ hash (`imported/.cooked/<hash>.wtex`, an export cache, not kept in version contr
 - *KTX 2 to wtex*: UASTC (with or without zstd supercompression: libktx inflates it, and the bytes after that are the level), RGBA8, BC7, BC5, BC4, BC6H and half-float RGBA in the formats above; 2D, 3D, cube map and array.
   ETC1S (BasisLZ), zlib, 1D textures, a file that asks for its mips to be generated, and every other Vulkan format are refused. The flags that follow from the file are set: `Portable` for UASTC and RGBA8 (the forms a
   cooked game rewrites), `Srgb` from the Vulkan format (from the transfer function of the descriptor for UASTC), `Premultiplied` from the descriptor, `Hdr`, `Cube` and `Array`; the caller adds the rest, and the group, bias,
-  cutoff and sampler (`WtexSettings`). The header and the level index are checked against the limits above and against the sizes of the levels *before* libktx reads the file, so that a hostile file cannot make it inflate
+  cutoff, channels and sampler (`WtexSettings`). The header and the level index are checked against the limits above and against the sizes of the levels *before* libktx reads the file, so that a hostile file cannot make it inflate
   more than the texture needs.
 
 **Hostile input.** The container's checks (sizes against the length of the file before allocation, blocks in order and not overlapping, a total of at most 4 GiB, a CRC for every block) and, on top of them: every number of
 `META` is judged against the limits above before any size is computed from it (no field is trusted: a width of four billion is a refused file, not an allocation), the sizes of the blocks must be exactly the ones the
 shape implies (a level over 1 GiB, or levels over 4 GiB together, are refused), and a damaged block is found when its level is read, not when the file is opened. Anything wrong is a `ContentException` that names the file.
 
-**Dump.** `--dump` writes `width`, `height`, `depth`, `layers`, `faces`, `mips`, `payload`, `vk_format`, `form` (`portable` or `gpu`), `flags`, `group`, `lod_bias`, `alpha_cutoff`, `sampler`, `tail_mip` and one line per
+**Dump.** `--dump` writes `width`, `height`, `depth`, `layers`, `faces`, `mips`, `payload`, `vk_format`, `form` (`portable` or `gpu`), `flags`, `group`, `lod_bias`, `channels`, `alpha_cutoff`, `sampler`, `tail_mip` and one line per
 level (`level 3 = 128x128, 65536 bytes, in TAIL+0`, or in `MIP3`) after the container's block table. A texture whose `META` is not valid says `invalid = ` and why; the table of blocks is still there.
 
 **Versioning.** The format version in the container header; a reader takes the versions it knows (1) and refuses the others, with "Update the engine" for a newer one and "import it again" for an older one.
 
-**Status.** Implemented: the reader, the writer, the conversion to and from KTX 2 and the dump. Image import still writes `.ktx2` and the loaders still read it; writing and loading `.wtex` comes with image import, and
-cooking to the GPU form with the packer. Related page today: [Asset import](import.md#gpu-texture-compression).
+**Status.** Implemented: the reader, the writer, the conversion to and from KTX 2, the dump, the image import that writes the portable form (a `.png`, `.jpg` or `.ktx2` source: [Asset import](import.md#what-it-makes)), and the
+loader (`TextureLoader`, `ContentLoader.LoadTexture`). A cooked pack holds the portable `.wtex` as it is; cooking it to the GPU form with the packer comes next. Owning page: [Asset import](import.md#gpu-texture-compression).
 
 ## The common binary container
 
@@ -797,7 +804,7 @@ generic; what node types a kind has, and how pins are typed, is up to the featur
 These are caches and records that the tools write; they have no UID and no schema of their own in the table above.
 
 - **`imported/index.xml`**: which source each artifact came from and which files it was made from, so that only what changed is imported again. The root is `<Imports version>`, and `version` is
-  `AssetImporter.ImporterVersion` (4). The reader does not check it: the number is also part of every import key, so a new one makes every artifact stale. Each `<Import source artifact key>` has `<Dependency path/>`
+  `AssetImporter.ImporterVersion` (5). The reader does not check it: the number is also part of every import key, so a new one makes every artifact stale. Each `<Import source artifact key>` has `<Dependency path/>`
   children. A missing or damaged index is read as empty, and everything is imported again.
 - **`imported/assets.xml`**: the list of UIDs and paths of the imported assets, sorted by path: `<Assets version="1">` with `<Asset uid path/>` children. It is a copy of what the sidecars and the authored documents
   hold, to make lookups fast; a pack carries it as cooked XML, and in a cooked pack it is the only record of the imported assets' UIDs. A missing, damaged or newer list is read as empty.

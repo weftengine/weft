@@ -183,7 +183,7 @@ public class ImporterRegistryTests
         game.Mount("mod://cool", new DirectorySource(mod.Root));
         var loader = new ContentLoader(game);
 
-        Assert.Equal("mod://cool/imported/tex.png.ktx2", loader.ArtifactPathFor("mod://cool/tex.png"));
+        Assert.Equal("mod://cool/imported/tex.png.wtex", loader.ArtifactPathFor("mod://cool/tex.png"));
         Assert.Equal(4, loader.LoadTexture("mod://cool/tex.png", true, TextureCaps.None).Width);
         Assert.Null(loader.ArtifactPathFor("mod://other/tex.png"));
     }

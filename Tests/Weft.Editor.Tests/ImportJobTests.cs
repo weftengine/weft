@@ -116,7 +116,7 @@ public sealed class ImportJobTests
         Assert.True(job.Wait(s_wait));
         Assert.True(job.Report!.Success);
         string index = Path.Combine(Game(rig), "imported", "index.xml");
-        string artifact = Path.Combine(Game(rig), "imported", "textures", "shade.png.ktx2");
+        string artifact = Path.Combine(Game(rig), "imported", "textures", "shade.png.wtex");
         string indexBefore = File.ReadAllText(index);
         byte[] artifactBefore = File.ReadAllBytes(artifact);
         DateTime artifactTime = File.GetLastWriteTimeUtc(artifact);

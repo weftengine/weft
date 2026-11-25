@@ -98,6 +98,7 @@ public unsafe class WtexFileTests
             LodBias = -2,
             AlphaCutoff = 0.25f,
             Sampler = new SamplerData(TextureFilter.Nearest, false, TextureWrap.ClampToEdge, TextureWrap.MirroredRepeat),
+            Channels = payload is WtexPayload.Bc4 ? WtexChannels.R : WtexChannels.Rgba,
         };
         ReadOnlyMemory<byte>[] levels = Levels(info);
 
@@ -297,6 +298,9 @@ public unsafe class WtexFileTests
         Assert.NotNull((ok with { Payload = WtexPayload.Bc5, Flags = WtexTraits.Srgb }).Check());      // no sRGB BC5
         Assert.Null((ok with { Flags = WtexTraits.Array }).Check());                                   // an array of one layer is an array
         Assert.NotNull((ok with { Layers = 2 }).Check());                                              // two layers and not an array
+        Assert.Null((ok with { Channels = WtexChannels.R }).Check());                                  // a mask
+        Assert.NotNull((ok with { Channels = WtexChannels.R, Flags = WtexTraits.Srgb }).Check());      // a mask is not colour
+        Assert.NotNull((ok with { Channels = (WtexChannels)2 }).Check());
     }
 
     // ---- Hostile input --------------------------------------------------------------------------------------------------------------
@@ -321,6 +325,7 @@ public unsafe class WtexFileTests
         meta[37] = (byte)(info.Sampler.Mipmaps ? 1 : 0);
         meta[38] = (byte)info.Sampler.WrapU;
         meta[39] = (byte)info.Sampler.WrapV;
+        meta[40] = (byte)info.Channels;
         edit?.Invoke(meta);
         return meta;
     }
@@ -411,7 +416,9 @@ public unsafe class WtexFileTests
         Case(meta => meta[37] = 2, "sampler");
         Case(meta => meta[38] = 3, "sampler");
         Case(meta => meta[39] = 200, "sampler");
-        Case(meta => meta[40] = 1, "reserved");
+        Case(meta => meta[40] = 2, "channels");
+        Case(meta => meta[40] = 255, "channels");
+        Case(meta => meta[41] = 1, "reserved");
         Case(meta => meta[47] = 1, "reserved");
     }
 
@@ -678,7 +685,7 @@ public unsafe class WtexFileTests
         foreach (string line in new[]
         {
             "width = 1024", "height = 512", "depth = 1", "layers = 1", "faces = 1", "mips = 11", "payload = Bc7", "vk_format = 146", "form = gpu",
-            "flags = Srgb | AlphaCoverage", "group = Ui", "lod_bias = -1", "alpha_cutoff = 0.75", "sampler = Linear, mipmaps on, wrap Repeat Repeat", "tail_mip = 2",
+            "flags = Srgb | AlphaCoverage", "group = Ui", "lod_bias = -1", "channels = Rgba", "alpha_cutoff = 0.75", "sampler = Linear, mipmaps on, wrap Repeat Repeat", "tail_mip = 2",
             "level 0 = 1024x512, 524288 bytes, in MIP0", "level 2 = 256x128, 32768 bytes, in TAIL+",
         })
         {

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using Weft.Content.Assets;
+using Weft.Content.Textures;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
 
@@ -113,6 +114,21 @@ public sealed record ImportSettings
 
     /// <summary>Textures: build the mip chain.</summary>
     public bool Mips { get; init; } = true;
+
+    /// <summary>Textures: the group of the texture (the <c>group</c> attribute); kept in the texture file.</summary>
+    public WtexGroup Group { get; init; } = WtexGroup.World;
+
+    /// <summary>Textures: how many mip levels the quality setting drops more (positive) or fewer (negative) for this texture (the <c>lodBias</c> attribute); kept in the texture file.</summary>
+    public sbyte LodBias { get; init; }
+
+    /// <summary>Textures: the channels the texture is read for (the <c>channels</c> attribute); kept in the texture file. A mask (<see cref="WtexChannels.R"/>) is linear whatever <see cref="Srgb"/> says.</summary>
+    public WtexChannels Channels { get; init; } = WtexChannels.Rgba;
+
+    /// <summary>Textures: the alpha is a coverage the mip levels keep (the <c>alphaCoverage</c> attribute); kept in the texture file.</summary>
+    public bool AlphaCoverage { get; init; }
+
+    /// <summary>Textures: the coverage reference of <see cref="AlphaCoverage"/>, 0 to 1 (the <c>alphaCutoff</c> attribute).</summary>
+    public float AlphaCutoff { get; init; } = 0.5f;
 
     /// <summary>Models: optimize the meshes.</summary>
     public bool Optimize { get; init; } = true;
@@ -249,6 +265,11 @@ public sealed record ImportSettings
             Optimize = (record["optimize"] as DefBool)?.Value ?? true,
             Compression = (record["compression"] as DefText)?.Value == "none" ? TextureCompression.None : TextureCompression.Uastc,
             NormalMap = (record["normalMap"] as DefBool)?.Value ?? false,
+            Group = Enum.TryParse(Text(record, "group"), ignoreCase: true, out WtexGroup group) && Enum.IsDefined(group) ? group : WtexGroup.World,
+            LodBias = (sbyte)Math.Clamp((record["lodBias"] as DefNumber)?.Value ?? 0, -8, 8),
+            Channels = Text(record, "channels") == "r" ? WtexChannels.R : WtexChannels.Rgba,
+            AlphaCoverage = (record["alphaCoverage"] as DefBool)?.Value ?? false,
+            AlphaCutoff = Number(record["alphaCutoff"]) ?? 0.5f,
         };
     }
 

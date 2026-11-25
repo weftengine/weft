@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
+using Weft.Content.Textures;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
 using Weft.Core.Logging;
@@ -63,7 +64,7 @@ public sealed record ImportReport(IReadOnlyList<string> Imported, IReadOnlyList<
 public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetImporter>? importers = null)
 {
     /// <summary>Bumped when the key or the index changes, so that old artifacts are made again.</summary>
-    public const int ImporterVersion = 4;
+    public const int ImporterVersion = 5;
 
     public const string CacheFolder = "imported";
 
@@ -209,6 +210,10 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             List<string> dependencies = [.. context.Read.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
             string artifactPath = $"{CacheFolder}/{source}{result.ArtifactExtension}";
             files.WriteAllBytes("res://" + artifactPath, result.Bytes);
+            if (index.Find(source) is { } replaced && replaced.Artifact != artifactPath)
+            {
+                files.Delete("res://" + replaced.Artifact); // what an earlier version of the importer made of it (an image was a .ktx2 once) is not kept beside the new artifact
+            }
 
             // The sidecar is written after the import (the UID, the hash of the source, the sub-assets that were minted), and the key is made from it as it is now: what is written is not part of the key,
             // but the text that people wrote may have changed its shape around it (a root that had no content has some now).
@@ -557,18 +562,20 @@ public sealed class ContentLoader(VirtualFileSystem files)
         });
     }
 
-    /// <summary>The image at <paramref name="path"/> as a texture. An imported one has the color space and mips it was imported with (<paramref name="srgb"/> and <paramref name="mipmaps"/> are for the source), transcoded for <paramref name="caps"/>.</summary>
+    /// <summary>
+    /// The image at <paramref name="path"/> as a texture. An imported one (<c>imported/&lt;path&gt;.wtex</c>) has the color space and mips it was imported with (<paramref name="srgb"/> and <paramref name="mipmaps"/> are
+    /// for the source), transcoded for <paramref name="caps"/> (<see cref="TextureLoader"/>). A <c>.wtex</c> or a KTX 2 file that was not imported is loaded as it is.
+    /// </summary>
     public TextureData LoadTexture(string path, bool srgb, TextureCaps caps, SamplerData? sampler = null, bool mipmaps = true)
     {
         string canonical = VfsPath.Normalize(path);
-        SamplerData use = sampler ?? SamplerData.Default;
         if (ImportedFor(canonical) is { } imported)
         {
             byte[] file = files.ReadAllBytes(imported.Path);
-            return Ktx2Loader.Load(canonical, file, Ktx2Loader.IsSrgb(canonical, file), caps, use); // the artifact knows which it is
+            return TextureLoader.Load(canonical, file, TextureLoader.IsSrgb(canonical, file), caps, sampler); // the artifact knows which it is
         }
 
         byte[] bytes = files.ReadAllBytes(canonical);
-        return Ktx2Loader.IsKtx2(bytes) ? Ktx2Loader.Load(canonical, bytes, srgb, caps, use) : ImageDecoder.Decode(canonical, bytes, srgb, use, mipmaps);
+        return TextureLoader.IsTexture(bytes) ? TextureLoader.Load(canonical, bytes, srgb, caps, sampler ?? SamplerData.Default) : ImageDecoder.Decode(canonical, bytes, srgb, sampler ?? SamplerData.Default, mipmaps);
     }
 }

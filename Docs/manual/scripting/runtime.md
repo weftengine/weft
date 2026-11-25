@@ -138,7 +138,7 @@ modules, so that luau-lsp can resolve `require("@engine/test")`. A project's `.l
 - A file on the [common container](../content/formats.md#the-common-binary-container) is written as its header (the magic and version, the flags, the asset's UID, the import hash), its block table (kind, codec,
   alignment, offset, stored and raw size, CRC-32C, and whether the CRC holds: `ok`, or `BAD` with the reason, so that one damaged block does not hide the rest), and then its `META` as `name = value` lines
   by the dumper that the format registered (`AssetDumpers.Register`). A format that has none shows the size of its `META`.
-- A `.wtex` texture's `META` is its shape, payload, flags, group and sampler, with one line for where each mip level is (the [wtex](../content/formats.md#wtex-texture) dumper). `--dump x.wtex --ktx2 out.ktx2` also writes
+- A `.wtex` texture's `META` is its shape, payload, flags, group, channels and sampler, with one line for where each mip level is (the [wtex](../content/formats.md#wtex-texture) dumper). `--dump x.wtex --ktx2 out.ktx2` also writes
   the texture as a KTX 2 file, the same level bytes without supercompression, to open it in a KTX tool or in libktx; it is refused (exit 1) for a file that is not a `.wtex` and when `out.ktx2` is the file that is dumped,
   and `--ktx2` without `--dump` is a command line error.
 - A block with a codec whose raw size is over 64 MiB is listed as `not checked`: a dump does not decode what a hostile file could make it decode.

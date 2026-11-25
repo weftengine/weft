@@ -50,7 +50,7 @@ refuses to replace anything; between two sources it is a copy and a delete). Too
   work on virtual paths, and chunk names, errors and `OwnerOfModule` see them (`res://main.luau:12`).
 - **Models:** `ContentOptions.ReadFile = vfs.ReadAllBytes` and `GltfLoader.Load("res://models/car.gltf", options)`. The textures and the external `.bin` buffers a model refers to are
   read through it too (cgltf is given our allocator and file reader), relative to the model, so a model in a pack or a zip loads like one on disk.
-- **Textures:** `ImageDecoder` and `Ktx2Loader` take bytes: pass them `vfs.ReadAllBytes(path)`.
+- **Textures:** `ImageDecoder`, `Ktx2Loader` and `TextureLoader` (an imported `.wtex`, or a KTX 2 file) take bytes: pass them `vfs.ReadAllBytes(path)`.
 - Not yet: shaders. Slang compiles from real files and finds its imports itself, so the engine's shaders stay next to the program.
 
 ## File names

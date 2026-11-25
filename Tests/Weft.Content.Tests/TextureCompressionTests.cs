@@ -7,6 +7,7 @@ using System.Numerics;
 using System.Text;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Content.Textures;
 using Xunit;
 
 namespace Weft.Content.Tests;
@@ -154,8 +155,6 @@ public class TextureCompressionTests
         public void Dispose() => _folder.Dispose();
     }
 
-    private static uint VkFormatOf(byte[] ktx2) => BitConverter.ToUInt32(ktx2, 12);
-
     [Fact]
     public void ImagesAreImportedAsUastcAndTheSidecarChoosesTheRest()
     {
@@ -171,16 +170,20 @@ public class TextureCompressionTests
 
         Assert.True(project.Import().Success);
 
-        byte[] Artifact(string name) => project.Files.ReadAllBytes($"res://imported/{name}.png.ktx2");
-        Assert.True(Ktx2Loader.IsSrgb("color", Artifact("color")));
-        Assert.Equal(0u, VkFormatOf(Artifact("color")));  // Basis data has no vkFormat
-        Assert.False(Ktx2Loader.IsSrgb("rough", Artifact("rough")));
-        Assert.False(Ktx2Loader.IsSrgb("normal", Artifact("normal")));  // a normal map is linear whatever srgb says
-        Assert.Equal(0u, VkFormatOf(Artifact("normal")));
-        Assert.Equal(43u, VkFormatOf(Artifact("plain")));  // RGBA8, as before
-        Assert.Equal(43u, VkFormatOf(Artifact("tiny")));  // smaller than a block: not worth compressing
+        byte[] Artifact(string name) => project.Files.ReadAllBytes($"res://imported/{name}.png.wtex");
+        WtexInfo InfoOf(string name) => WtexFile.Read(Artifact(name), name).Info;
+        Assert.Equal(WtexPayload.Uastc, InfoOf("color").Payload);
+        Assert.Equal(WtexTraits.Portable | WtexTraits.Srgb, InfoOf("color").Flags);
+        Assert.True(TextureLoader.IsSrgb("color", Artifact("color")));
+        Assert.False(TextureLoader.IsSrgb("rough", Artifact("rough")));
+        Assert.Equal(WtexTraits.Portable, InfoOf("rough").Flags);
+        Assert.False(TextureLoader.IsSrgb("normal", Artifact("normal")));  // a normal map is linear whatever srgb says
+        Assert.Equal(WtexPayload.Uastc, InfoOf("normal").Payload);
+        Assert.Equal((WtexPayload.Rgba8, 43u), (InfoOf("plain").Payload, InfoOf("plain").VkFormat));  // RGBA8, as before
+        Assert.Equal((WtexPayload.Rgba8, 43u), (InfoOf("tiny").Payload, InfoOf("tiny").VkFormat));    // smaller than a block: not worth compressing
         Assert.True(Artifact("color").Length < Artifact("plain").Length);
-        Assert.Equal(Artifact("color"), BasisEncoder.Encode(ImageDecoder.Decode("color.png", Png.Encode(40, 24, Gradient(40, 24)), true, SamplerData.Default, true), false));
+        byte[] encoded = BasisEncoder.Encode(ImageDecoder.Decode("color.png", Png.Encode(40, 24, Gradient(40, 24)), true, SamplerData.Default, true), false);
+        Assert.Equal(Artifact("color"), WtexFile.FromKtx2("color.png", encoded));
     }
 
     [Fact]
@@ -194,7 +197,7 @@ public class TextureCompressionTests
         project.Write("a.png.wimp", "<Import compression=\"none\"/>");
 
         Assert.Equal(["a.png"], project.Import().Imported);
-        Assert.Equal(43u, VkFormatOf(project.Files.ReadAllBytes("res://imported/a.png.ktx2")));
+        Assert.Equal(WtexPayload.Rgba8, WtexFile.Read(project.Files.ReadAllBytes("res://imported/a.png.wtex")).Info.Payload);
     }
 
     [Fact]

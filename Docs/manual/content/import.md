@@ -17,12 +17,12 @@ The layout of each artifact, its magic and its version are in [File formats](for
 | --- | --- | --- |
 | `.glb`, `.gltf` | `imported/<path>.wmdl` | the model as the engine uses it (`ModelFile`): vertex and index buffers compressed with meshoptimizer's lossless codecs (the geometry comes back bit for bit), the textures embedded as GPU-compressed KTX 2 files (below), the rest plain fields. Loads without a glTF parser or any image decoding |
 | `.slang` | `imported/<path>.wshd` | a shader module compiled ahead of time (`ShaderBundle`, [Graphics](../graphics/graphics.md#compiled-ahead-of-time-shaderbundle)): SPIR-V (Vulkan) and Metal shading language for each entry point, and the reflection, for the module without defines and for each `<Variant>` of its settings. A module with no `[shader(…)]` entry point (a library such as `common.slang`) is not an asset; it is a **dependency** of every shader that imports it, so editing it imports those shaders again |
-| `.png`, `.jpg`, `.jpeg` | `imported/<path>.ktx2` | a KTX 2 file with its whole mip chain: **Basis Universal UASTC** blocks (below), or with `compression="none"` 8-bit RGBA (`Ktx2Writer`). Either way the levels are supercompressed with zstd, which libktx inflates when it loads |
+| `.png`, `.jpg`, `.jpeg`, `.ktx2` | `imported/<path>.wtex` | a [texture](formats.md#wtex-texture) with its whole mip chain, in its **portable** form: **Basis Universal UASTC** blocks (below), or with `compression="none"` 8-bit RGBA. The levels are compressed with zstd, one block each. A `.ktx2` is a source here, not an artifact ([below](#ktx-2-files-as-sources)) |
 
 `imported/index.xml` says which source each artifact came from and which other files it was made from (a glTF's `.bin` and its textures):
 
 ```xml
-<Imports version="4">
+<Imports version="5">
   <Import source="models/car.gltf" artifact="imported/models/car.gltf.wmdl" key="9c1e…">
     <Dependency path="models/car.bin"/>
     <Dependency path="models/wood.png"/>
@@ -34,17 +34,29 @@ An image that a model reads is part of that model and is not imported on its own
 
 ## GPU texture compression
 
-Textures are cooked to **Basis Universal UASTC** inside KTX 2: one file for every platform, which `Ktx2Loader` transcodes when it loads to what the GPU samples (BC7 on desktop, ASTC 4x4 on mobile and Apple, RGBA8 where
-neither exists; `TextureCaps` says which). The encoder is the one in libktx (KTX-Software 4.4.2, [Native libraries](../native/native-libraries.md#libktx-weftnativektx)); `BasisEncoder` drives it:
+An image is imported into a `.wtex` ([wtex](formats.md#wtex-texture)) holding **Basis Universal UASTC**: one file for every platform, which `TextureLoader` transcodes when it loads to what the GPU samples (BC7 on desktop,
+ASTC 4x4 on mobile and Apple, RGBA8 where neither exists; `TextureCaps` says which). The loader makes a KTX 2 file of the UASTC levels in memory and gives it to libktx, which transcodes it; a `.wtex` that holds RGBA8 is read as it
+is, without libktx. The encoder is the one in libktx (KTX-Software 4.4.2, [Native libraries](../native/native-libraries.md#libktx-weftnativektx)); `BasisEncoder` drives it, and its KTX 2 output is rewrapped into the `.wtex`
+(`WtexFile.FromKtx2`: the same blocks, no second encoding). The textures embedded in models are still KTX 2 files, read by `Ktx2Loader`. The portable form is what a development run and a mod load; turning it into the form
+the GPU samples directly, when a game is cooked, is a later step.
 
 - **Colour and data maps**: UASTC level 2 (the default speed/quality trade-off) with RDO at quality 1.0, which shapes the blocks so that zstd squeezes them further, then zstd level 18 over the levels.
 - **Normal maps** (a material's normal texture inside a model, or an image whose settings say `normalMap="true"`): UASTC level 3, no RDO, and linear whatever `srgb` says: errors in a normal show as lighting noise, so these take
   the slower and more accurate settings. They stay RGB, so shaders read them as they always did. (libktx has a "normal map" mode that keeps two channels as RRRG, which would need the shaders and a BC5 target to go with it;
   it is not used.)
-- **sRGB or linear** is written in the file (the data format descriptor's transfer function); `ContentLoader` reads it from there, so a caller cannot get it wrong. The mip chain is the one the importer built (sRGB averaged in linear light).
-- A texture with a side under 4 pixels stays RGBA8 (a block would be bigger than the texture). `compression="none"` in the settings keeps RGBA8 for anything, such as a UI image that must not show block artifacts.
+- **sRGB or linear** is written in the file (the `Srgb` flag of the `.wtex`); `ContentLoader` reads it from there, so a caller cannot get it wrong. The mip chain is the one the importer built (sRGB averaged in linear light).
+- A texture with a side under 4 pixels stays RGBA8 (a block would be bigger than the texture). `compression="none"` in the settings keeps RGBA8 for anything, such as a UI image that must not show block artifacts. Both are flagged `Portable`.
 - The encoder is deterministic (the same bytes on any number of cores) and **slow**, which is what the import cache is for: nothing is encoded again until the image, its settings or the encoder settings (part of the importer's
   fingerprint) change.
+
+### KTX 2 files as sources
+
+A `.ktx2` in a game is imported like an image, into `imported/<path>.ktx2.wtex`, and loads from there (`LoadTexture("res://art/sky.ktx2")` finds it). Its payload is rewrapped, never encoded again: UASTC (with or
+without zstd inside the file), RGBA8, BC7, BC5, BC4, BC6H and half-float RGBA, 2D, 3D, cube map or array, whatever the file holds, are the blocks of the `.wtex`. What a KTX 2 file does not hold, the sidecar says
+(`group`, `lodBias`, `alphaCoverage`, `alphaCutoff`, `channels`, [below](#settings)); `srgb`, `normalMap`, `mips` and `compression` do not apply to it (its payload and its levels are the ones it has, its colour space is the
+file's). A file that cannot be rewrapped is **refused**: the import of that asset fails with the reason and the other assets are imported. These are ETC1S (BasisLZ) data (convert it to UASTC with `toktx`), zlib
+supercompression, a 1D texture, a file that asks for its mip levels to be generated, a format the table in [wtex](formats.md#wtex-texture) does not list, a size over the limits, and a damaged or hostile header or level
+index (checked before libktx reads the file). A file that is not a KTX 2 file at all says so.
 
 Measured on the 11 MB `BoomBox.glb` sample (four 2048 x 2048 PNGs; Linux, 28 threads, Release):
 
@@ -116,6 +128,19 @@ An `<asset>.wimp` next to an asset (checked against the engine's schema) changes
 and for the textures of a model; `normalMap` (default false) says that an image is a normal map (linear, encoded for accuracy). `optimize` (default true) is for models: merge duplicate vertices and reorder for the GPU's
 vertex cache. A model's textures take their sRGB or linear setting, and whether they are normal maps, from how its materials use them.
 
+An image or a `.ktx2` also has the engine's own fields of a texture, which the importer writes into the `.wtex` as they are (they are part of the import key like every setting, so changing one imports the asset again):
+
+| Attribute | Default | Meaning |
+| --- | --- | --- |
+| `group` | `world` | `world`, `character`, `ui`, `effects` or `lightmap`: the group the texture belongs to; the texture quality setting applies per group |
+| `lodBias` | `0` | -8 to 8: how many mip levels the quality setting drops more (positive) or fewer (negative) for this texture |
+| `channels` | `rgba` | `r` says the texture is a mask read from its red channel: a game that is cooked may keep that one channel. A mask is linear whatever `srgb` says, and cannot also be a `normalMap` |
+| `alphaCoverage` | `false` | the alpha is a coverage (for alpha-tested materials) that the mip levels should keep, against `alphaCutoff` |
+| `alphaCutoff` | `0.5` | 0 to 1: the reference of `alphaCoverage` |
+
+These are stored in the texture and nothing reads them at load yet (the quality setting, the one-channel form and the coverage-preserving mips are later steps; the importer does not change the mip chain for
+`alphaCoverage`). The importer edits the sidecar as text, so the attributes you wrote stay as you wrote them.
+
 For a **shader**, `<Variant>` children each list the preprocessor defines of one more version to compile (the version with no defines is always compiled); the shader is loaded in a variant by passing the same defines to `ShaderLibrary.Load`:
 
 ```xml
@@ -141,7 +166,7 @@ It does not check that an artifact is current: importing is the step that does (
 ## Packing
 
 `--pack … --cooked` leaves out every source that has an artifact, the files it was made from and its `.wimp`, and packs the rest with `imported/`. It needs an import first. A shipped game
-therefore holds `models/car.gltf.wmdl` and `textures/ground.png.ktx2`, not the glTF, the `.bin` and the PNGs, and `ContentLoader.LoadModel("res://models/car.gltf")` finds the artifact by the
+therefore holds `models/car.gltf.wmdl` and `textures/ground.png.wtex`, not the glTF, the `.bin` and the PNGs, and `ContentLoader.LoadModel("res://models/car.gltf")` finds the artifact by the
 path of the source it replaced.
 
 A cooked pack also holds the authored documents (`.wscn`, see `AuthoredAssets.Extensions`) and the UID list `imported/assets.xml` as [cooked XML](#cooked-xml), each at the path of its source, so a
@@ -197,13 +222,13 @@ limited as in the text parser (`XmlNode.MaxDepth`).
 **A rule first: source formats always load.** Mods are Luau and data, are never imported, and ship as folders or zips; the editor works on sources. So every loader keeps a source path
 (as `ContentLoader` does), and cooking is only an optimization for the base game: a faster, sometimes smaller artifact that is a cache of the source. No format exists *only* cooked.
 
-**Use a standard container where there is one**, and an engine format only where there is none. So no `.atex`: textures stay KTX 2, which the engine already reads (including GPU-compressed
-data that is transcoded at load). That leaves `.wmdl` as the one engine-specific binary so far, because glTF is an interchange format and there is no standard runtime one.
+**One container for the engine's binary artifacts**, the [common container](formats.md#the-common-binary-container): models (`.wmdl`) and textures (`.wtex`) are on it. The level bytes of a texture are those of a KTX 2 file (a `.wtex`
+and a `.ktx2` convert to each other by rewrapping), and a `.ktx2` is accepted as a source, so the standard container is still the way to bring in GPU-compressed textures.
 
 | Kind | Authored as | Cooked? | Artifact |
 | --- | --- | --- | --- |
 | Models | glTF | **yes, done** | `.wmdl` (meshoptimizer) |
-| Textures | PNG, JPEG | **yes, done**: Basis UASTC in KTX 2, transcoded to BC7/ASTC/RGBA8 at load | `.ktx2` |
+| Textures | PNG, JPEG, KTX 2 | **yes, done**: Basis UASTC in a `.wtex`, transcoded to BC7/ASTC/RGBA8 at load | `.wtex` |
 | Shaders | Slang | **yes, done**: SPIR-V and Metal shading language and reflection ahead of time, in one bundle (DXIL has a slot), so a shipped game does not carry the compiler | `.wshd` |
 | Materials | XML definition (a `Material` type with a schema: textures by path, factors, alpha mode) | **not for now.** They are small data, which mods must be able to author and patch like any definition; a model's built-in materials are already in `.wmdl` | none (an `.amat` only if profiling asks) |
 | Scenes, prefabs | XML: entities and their components, written and read through the reflection registry | **yes, done: `WXMB` in place** ([Cooked XML](#cooked-xml)): `--pack --cooked` writes the tree of the document as a binary file in place of the source, under the same path, so that scenes, prefabs and definitions share one format and one reader; the definitions of the base packages are cooked the same way (a mod's are not: mods are never cooked) | binary XML (`WXMB`), same path |
@@ -220,7 +245,7 @@ and `--pack --cooked` stay as they are.
 
 ## Tests
 
-`Tests/Weft.Content.Tests`: GPU compression (transcoding to BC7, ASTC and RGBA8 and how close it stays, the colour space read from the file, normal maps, determinism, the sidecar, the version 2 sidecar (`ImportSidecarTests`: read in full, hash of the source, sub-asset UIDs that survive re-importing and copies, a version 1 sidecar rewritten in place, elements kept byte for byte, hostile files refused), a model's textures and the caps of the loader), the registry (order, an asset that is not one, what an earlier importer read, the fingerprint, a package's own artifacts, shader variants in the settings), the KTX 2 writer read back by libktx's reader (sRGB and linear, odd sizes, one level or a chain, the data format descriptor), the model file (every field bit for
+`Tests/Weft.Content.Tests`: images imported to `.wtex` (`ImageImportTests`: the flags and the sizes, the options of the sidecar kept in the file and the sidecar edited as text, the same bytes every time, a KTX 2 source rewrapped and one that cannot be refused, an old `.ktx2` artifact replaced, a cooked pack that holds the texture), what the loader makes of it (`TextureLoaderTests`: BC7, ASTC and RGBA8 by the caps, RGBA8 and BC7 read as they are), GPU compression (transcoding to BC7, ASTC and RGBA8 and how close it stays, the colour space read from the file, normal maps, determinism, the sidecar, the version 2 sidecar (`ImportSidecarTests`: read in full, hash of the source, sub-asset UIDs that survive re-importing and copies, a version 1 sidecar rewritten in place, elements kept byte for byte, hostile files refused), a model's textures and the caps of the loader), the registry (order, an asset that is not one, what an earlier importer read, the fingerprint, a package's own artifacts, shader variants in the settings), the KTX 2 writer read back by libktx's reader (sRGB and linear, odd sizes, one level or a chain, the data format descriptor), the model file (every field bit for
 bit, deterministic, a mesh that is not a triangle list, damaged and foreign files), and the importer (artifacts and the index, nothing imported twice, a change to the source, a dependency or
 the settings, deleted sources, failures that keep the old artifact, hidden folders, a damaged index, settings checked against their schema) and `ContentLoader` (the artifact is the one
 used, a source otherwise, a mod's files). cooked XML (`XmlBinaryTests`: every field of a tree back, escapes and non-ASCII text, the same bytes every time, size against the text, text and cooked read alike, a newer version or a flag refused, every truncation and a thousand flipped bytes, counts that do not fit the file, nesting). `Tests/Weft.Graphics.Tests`: the shader bundle (variants, damaged files, another ABI, backends that are not written yet). `Tests/Weft.Rendering.Tests`: the shader importer and `ShaderLibrary` (dependencies, variants, the compiler never started when an artifact exists, no compiler no artifact, a mod's artifacts). `Tests/Weft.Runtime.Tests` runs `--import` and `--pack --cooked` end to end, for shaders too.

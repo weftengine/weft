@@ -213,7 +213,7 @@ public class HotReloaderTests
         using var project = new Project();
         File.WriteAllBytes(Path.Combine(project.Root, "ground.png"), Png(16, 1));
         Assert.True(new AssetImporter(project.Files).Run().Success);
-        byte[] before = File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.ktx2"));
+        byte[] before = File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.wtex"));
         using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
         IReadOnlyList<string>? raised = null;
         reloader.AssetsChanged += paths => raised = paths;
@@ -223,7 +223,7 @@ public class HotReloaderTests
 
         Assert.Equal(["res://ground.png"], report.Assets);
         Assert.Equal(["res://ground.png"], raised);
-        Assert.NotEqual(before, File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.ktx2")));
+        Assert.NotEqual(before, File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.wtex")));
         Thread.Sleep(300);
         Assert.False(reloader.Poll().Any); // writing the artifact is not a change of an asset
     }
@@ -237,21 +237,21 @@ public class HotReloaderTests
         Assert.True(new AssetImporter(project.Files).Run().Success);
         string sidecar = Path.Combine(project.Root, "ground.png.wimp");
         string written = File.ReadAllText(sidecar);
-        byte[] before = File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.ktx2"));
+        byte[] before = File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.wtex"));
         using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
 
         // The importer found the asset up to date and writes the sidecar again (a version 1 sidecar becomes version 2): the sidecar changed on disk, the asset did not.
         File.WriteAllText(sidecar, System.Text.RegularExpressions.Regex.Replace(written, "sourceHash=\"[0-9a-f]+\"", "sourceHash=\"0\""));
         Thread.Sleep(300);
         Assert.False(reloader.Poll().Any);
-        Assert.Equal(before, File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.ktx2")));
+        Assert.Equal(before, File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.wtex")));
 
         // A person changes a setting: the asset is imported again, and the importer's rewrite of the sidecar after that is not a change.
         File.WriteAllText(sidecar, written.Replace("<Import ", "<Import srgb=\"false\" ", StringComparison.Ordinal));
         ReloadReport report = Next(reloader);
 
         Assert.Equal(["res://ground.png.wimp"], report.Assets);
-        Assert.NotEqual(before, File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.ktx2")));
+        Assert.NotEqual(before, File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.wtex")));
         Thread.Sleep(300);
         Assert.False(reloader.Poll().Any);
     }

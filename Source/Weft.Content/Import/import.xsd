@@ -175,7 +175,7 @@
         <xs:annotation><xs:documentation>Textures: the image is a normal map. It is linear whatever srgb says, and is compressed without RDO so that normals stay accurate.</xs:documentation></xs:annotation>
       </xs:attribute>
       <xs:attribute name="compression" default="uastc">
-        <xs:annotation><xs:documentation>Textures: uastc stores GPU-compressed blocks (Basis Universal UASTC in KTX 2, transcoded to BC7 or ASTC when loaded, RGBA8 where the GPU has neither); none stores RGBA8.</xs:documentation></xs:annotation>
+        <xs:annotation><xs:documentation>Textures: uastc stores GPU-compressed blocks (Basis Universal UASTC in a .wtex, transcoded to BC7 or ASTC when loaded, RGBA8 where the GPU has neither); none stores RGBA8. A .ktx2 source keeps the payload it has.</xs:documentation></xs:annotation>
         <xs:simpleType>
           <xs:restriction base="xs:string">
             <xs:enumeration value="uastc"/>
@@ -185,6 +185,48 @@
       </xs:attribute>
       <xs:attribute name="mips" type="xs:boolean" default="true">
         <xs:annotation><xs:documentation>Textures: build the mip chain.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="group" default="world">
+        <xs:annotation><xs:documentation>Textures: the group the texture belongs to; the quality setting applies per group. Kept in the texture file.</xs:documentation></xs:annotation>
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="world"/>
+            <xs:enumeration value="character"/>
+            <xs:enumeration value="ui"/>
+            <xs:enumeration value="effects"/>
+            <xs:enumeration value="lightmap"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="lodBias" default="0">
+        <xs:annotation><xs:documentation>Textures: how many mip levels the quality setting drops more (positive) or fewer (negative) for this texture. Kept in the texture file.</xs:documentation></xs:annotation>
+        <xs:simpleType>
+          <xs:restriction base="xs:integer">
+            <xs:minInclusive value="-8"/>
+            <xs:maxInclusive value="8"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="channels" default="rgba">
+        <xs:annotation><xs:documentation>Textures: rgba keeps colour and alpha; r says the texture is a mask that is read from its red channel only (it is linear whatever srgb says), so that a game that is cooked may keep one channel. Kept in the texture file.</xs:documentation></xs:annotation>
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="rgba"/>
+            <xs:enumeration value="r"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="alphaCoverage" type="xs:boolean" default="false">
+        <xs:annotation><xs:documentation>Textures: the alpha is a coverage (for alpha-tested materials) that the mip levels should keep against alphaCutoff. Kept in the texture file.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="alphaCutoff" default="0.5">
+        <xs:annotation><xs:documentation>Textures: the coverage reference of alphaCoverage, 0 to 1. Kept in the texture file.</xs:documentation></xs:annotation>
+        <xs:simpleType>
+          <xs:restriction base="xs:float">
+            <xs:minInclusive value="0"/>
+            <xs:maxInclusive value="1"/>
+          </xs:restriction>
+        </xs:simpleType>
       </xs:attribute>
       <xs:attribute name="optimize" type="xs:boolean" default="true">
         <xs:annotation><xs:documentation>Models: merge duplicate vertices and reorder for the GPU's vertex cache.</xs:documentation></xs:annotation>

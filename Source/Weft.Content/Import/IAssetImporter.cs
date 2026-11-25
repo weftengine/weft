@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
+using Weft.Content.Textures;
 using Weft.Core.Assets;
 
 namespace Weft.Content.Import;
@@ -192,20 +193,68 @@ public sealed class ModelImporter : IAssetImporter
     }
 }
 
-/// <summary>PNG and JPEG images into KTX 2 files with their mip chains, GPU-compressed (<see cref="BasisEncoder"/>) unless the settings say otherwise.</summary>
+/// <summary>
+/// PNG and JPEG images, and KTX 2 files, into <see cref="WtexFile"/> textures in their portable form (<c>imported/&lt;source&gt;.wtex</c>). An image is decoded, gets its mip chain, and is GPU-compressed
+/// (<see cref="BasisEncoder"/>: UASTC, transcoded to what the GPU samples when it is loaded) unless the settings say otherwise (<c>compression="none"</c> keeps RGBA8, which is also what an image under 4
+/// pixels a side gets). A KTX 2 file is a source whose payload is rewrapped as it is (<see cref="WtexFile.FromKtx2"/>): nothing is encoded again, and one that cannot be rewrapped is refused. The settings
+/// <c>group</c>, <c>lodBias</c>, <c>channels</c>, <c>alphaCoverage</c> and <c>alphaCutoff</c> are kept in the texture file.
+/// </summary>
 public sealed class ImageImporter : IAssetImporter
 {
     public string Name => "image";
 
     public IReadOnlyList<string> Extensions { get; } = AssetFormats.ExtensionsOfType("texture");
 
-    public string Fingerprint => "2; " + BasisEncoder.Settings;
+    public string Fingerprint => "3; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
 
     public ImportResult? Import(ImportContext context)
     {
         ImportSettings settings = context.Settings;
-        TextureData texture = ImageDecoder.Decode(context.Source, context.Bytes, settings.Srgb && !settings.NormalMap, SamplerData.Default, settings.Mips);
+        bool mask = settings.Channels == WtexChannels.R;
+        if (mask && settings.NormalMap)
+        {
+            throw new ContentException($"'{context.Source}': a texture cannot be a normal map (normalMap) and a mask of one channel (channels=\"r\") at once.");
+        }
+
+        var wtex = new WtexSettings
+        {
+            Flags = settings.AlphaCoverage ? WtexTraits.AlphaCoverage : WtexTraits.None,
+            Group = settings.Group,
+            LodBias = settings.LodBias,
+            AlphaCutoff = settings.AlphaCutoff,
+            Channels = settings.Channels,
+        };
+
+        if (AssetFormats.Ktx2.Matches(context.Source) || Ktx2Loader.IsKtx2(context.Bytes))
+        {
+            return new ImportResult(WtexFile.FromKtx2(context.Source, context.Bytes, wtex), AssetFormats.Texture.Extension);
+        }
+
+        TextureData texture = ImageDecoder.Decode(context.Source, context.Bytes, settings.Srgb && !settings.NormalMap && !mask, SamplerData.Default, settings.Mips);
         bool compress = settings.Compression == TextureCompression.Uastc && Math.Min(texture.Width, texture.Height) >= BasisEncoder.MinimumSize;
-        return new ImportResult(compress ? BasisEncoder.Encode(texture, settings.NormalMap) : Ktx2Writer.Write(texture, Ktx2Writer.ImportLevel), AssetFormats.Ktx2.Extension);
+        if (compress)
+        {
+            return new ImportResult(WtexFile.FromKtx2(context.Source, BasisEncoder.Encode(texture, settings.NormalMap), wtex), AssetFormats.Texture.Extension);
+        }
+
+        WtexInfo info = new()
+        {
+            Width = texture.Width,
+            Height = texture.Height,
+            MipCount = texture.Mips.Count,
+            Payload = WtexPayload.Rgba8,
+            Flags = wtex.Flags | WtexTraits.Portable | (texture.Srgb ? WtexTraits.Srgb : WtexTraits.None),
+            Group = wtex.Group,
+            LodBias = wtex.LodBias,
+            AlphaCutoff = wtex.AlphaCutoff,
+            Sampler = texture.Sampler,
+            Channels = wtex.Channels,
+        };
+        if (info.Check() is { } problem)
+        {
+            throw new ContentException($"'{context.Source}' is a texture that " + problem + ".");
+        }
+
+        return new ImportResult(WtexFile.Write(info, [.. texture.Mips.Select(m => (ReadOnlyMemory<byte>)m)]), AssetFormats.Texture.Extension);
     }
 }

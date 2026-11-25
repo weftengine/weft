@@ -249,7 +249,7 @@ public sealed class MaterialAsset
     private static bool IsMaterial(AssetRef reference) => Has(reference, AssetFormats.Material.Extension);
 
     private static bool IsTexture(AssetRef reference) =>
-        !reference.HasPath || AssetFormats.ExtensionsOfType("texture").Append(AssetFormats.Ktx2.Extension).Append(AssetFormats.Texture.Extension).Any(e => reference.Path.EndsWith(e, StringComparison.OrdinalIgnoreCase));
+        !reference.HasPath || AssetFormats.ExtensionsOfType("texture").Append(AssetFormats.Texture.Extension).Any(e => reference.Path.EndsWith(e, StringComparison.OrdinalIgnoreCase));
 
     // ---- Writing ------------------------------------------------------------------------------------------------------------------
 

@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Content.Textures;
 using Xunit;
 
 namespace Weft.Content.Tests;
@@ -188,14 +189,14 @@ public class ImporterTests
         Assert.True(report.Success);
         Assert.Equal(["models/car.gltf", "textures/ground.png"], report.Imported); // wood.png belongs to the model
         Assert.True(project.Files.FileExists("res://imported/models/car.gltf.wmdl"));
-        Assert.True(project.Files.FileExists("res://imported/textures/ground.png.ktx2"));
-        Assert.False(project.Files.Exists("res://imported/models/wood.png.ktx2"));
+        Assert.True(project.Files.FileExists("res://imported/textures/ground.png.wtex"));
+        Assert.False(project.Files.Exists("res://imported/models/wood.png.wtex"));
         string index = project.Files.ReadAllText("res://imported/index.xml");
         Assert.Contains("source=\"models/car.gltf\"", index);
         Assert.Contains("<Dependency path=\"models/car.bin\"/>", index);
         Assert.Contains("<Dependency path=\"models/wood.png\"/>", index);
 
-        TextureData ground = Ktx2Loader.Load("g", project.Files.ReadAllBytes("res://imported/textures/ground.png.ktx2"), true, TextureCaps.None, SamplerData.Default);
+        TextureData ground = TextureLoader.Load("g", project.Files.ReadAllBytes("res://imported/textures/ground.png.wtex"), true, TextureCaps.None, SamplerData.Default);
         Assert.Equal((32, 16, 6), (ground.Width, ground.Height, ground.Mips.Count));
     }
 
@@ -236,7 +237,7 @@ public class ImporterTests
         project.Write("textures/ground.png.wimp", "<Import srgb=\"false\" mips=\"false\"/>"); // its settings
         ImportReport settings = project.Import();
         Assert.Equal(["textures/ground.png"], settings.Imported);
-        TextureData ground = Ktx2Loader.Load("g", project.Files.ReadAllBytes("res://imported/textures/ground.png.ktx2"), false, TextureCaps.None, SamplerData.Default);
+        TextureData ground = TextureLoader.Load("g", project.Files.ReadAllBytes("res://imported/textures/ground.png.wtex"), false, TextureCaps.None, SamplerData.Default);
         Assert.Equal((Weft.Core.Graphics.PixelFormat.R8G8B8A8Unorm, 1), (ground.Format, ground.Mips.Count));
     }
 
@@ -251,9 +252,9 @@ public class ImporterTests
         File.Delete(Path.Combine(project.Root, "textures", "b.png"));
         ImportReport report = project.Import();
 
-        Assert.Equal(["imported/textures/b.png.ktx2"], report.Removed);
-        Assert.False(project.Files.Exists("res://imported/textures/b.png.ktx2"));
-        Assert.True(project.Files.Exists("res://imported/textures/a.png.ktx2"));
+        Assert.Equal(["imported/textures/b.png.wtex"], report.Removed);
+        Assert.False(project.Files.Exists("res://imported/textures/b.png.wtex"));
+        Assert.True(project.Files.Exists("res://imported/textures/a.png.wtex"));
         Assert.DoesNotContain("b.png", project.Files.ReadAllText("res://imported/index.xml"), StringComparison.Ordinal);
     }
 
@@ -276,7 +277,7 @@ public class ImporterTests
         Assert.Equal(["textures/bad.png", "textures/odd.png"], report.Failed.Select(f => f.Source).Order());
         Assert.Contains(report.Failed, f => f.Source == "textures/odd.png" && f.Message.Contains("'maybe' is not a boolean", StringComparison.Ordinal));
         Assert.Equal(["textures/good.png"], report.Imported);
-        Assert.True(project.Files.Exists("res://imported/textures/bad.png.ktx2")); // what the game had is still there
+        Assert.True(project.Files.Exists("res://imported/textures/bad.png.wtex")); // what the game had is still there
         Assert.Contains("bad.png", project.Files.ReadAllText("res://imported/index.xml"), StringComparison.Ordinal);
         Assert.NotEqual("", oldArtifact);
     }

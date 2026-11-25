@@ -23,6 +23,9 @@ public sealed record WtexSettings
 
     /// <summary>How the texture is sampled.</summary>
     public SamplerData Sampler { get; init; } = SamplerData.Default;
+
+    /// <summary>Which channels the texture is read for.</summary>
+    public WtexChannels Channels { get; init; }
 }
 
 /// <summary>A texture as <see cref="WtexFile.Write"/> takes it: the description and the bytes of every level, the largest first.</summary>
@@ -244,6 +247,7 @@ public sealed partial class WtexFile
             LodBias = settings.LodBias,
             AlphaCutoff = settings.AlphaCutoff,
             Sampler = settings.Sampler,
+            Channels = settings.Channels,
         };
         if (info.Check() is { } problem)
         {

@@ -41,8 +41,8 @@ Which extension is which kind of file is written once, in the table `AssetFormat
 | `Authored` | XML written by people and tools, its own source: the UID is in its root, no sidecar; cooked to binary XML in a cooked pack | `.wscn`, `.wprf` |
 | `Manifest` | read from where it is, by name; not an asset | `.wgam`, `.wmod` |
 | `Sidecar` | the import settings and the UID of the source beside it | `.wimp` |
-| `Source` | made by other tools; an importer makes an artifact of it | `.glb`, `.gltf` (and `.bin`, which a `.gltf` reads), `.png`, `.jpg`, `.jpeg`, `.slang` |
-| `Imported` | what an importer makes, in `imported/` | `.wmdl`, `.wshd`, `.ktx2` |
+| `Source` | made by other tools; an importer makes an artifact of it | `.glb`, `.gltf` (and `.bin`, which a `.gltf` reads), `.png`, `.jpg`, `.jpeg`, `.ktx2`, `.slang` |
+| `Imported` | what an importer makes, in `imported/` | `.wmdl`, `.wshd`, `.wtex` |
 | `Pack` | a pack | `.wpak` |
 | `Cooked` | XML cooked into a tree; it keeps the extension of its source, so it has none | the magic `WXMB` |
 | `Plain` | a format everyone knows that the engine reads as it is | `.luau`, `.xml`, `.wav`, `.ogg`, `.flac`, `.mp3`, `.ttf`, `.otf`, `.rml`, `.rcss` |
