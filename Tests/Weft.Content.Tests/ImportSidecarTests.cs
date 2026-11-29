@@ -69,7 +69,8 @@ public class ImportSidecarTests
 
     private static string HashOf(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 
-    private const string FullSidecar = """
+    // The text of this file may be checked out with CRLF line ends (Windows): the sidecar is compared with LF.
+    private static readonly string FullSidecar = """
         <?xml version="1.0" encoding="utf-8"?>
         <!-- written by hand -->
         <Import version="2" uid="uid://4k2m9x7q1w3ze" sourceHash="0000000000000000000000000000000000000000000000000000000000000000" srgb="false">
@@ -82,7 +83,7 @@ public class ImportSidecarTests
           <Collision shape="convex"/>
           <Variant><Define name="A"/></Variant>
         </Import>
-        """;
+        """.Replace("\r\n", "\n", StringComparison.Ordinal);
 
     [Fact]
     public void AVersion2SidecarIsReadInFull()
