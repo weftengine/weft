@@ -4,6 +4,7 @@ using System.IO;
 using Weft.Content;
 using Weft.Content.Audio;
 using Weft.Content.Formats;
+using Weft.Content.Models;
 using Weft.Content.Packs;
 using Weft.Content.Textures;
 using Weft.Native.Tests;
@@ -105,6 +106,35 @@ public class DumpCommandTests
             {
                 Assert.Contains(line, output, StringComparison.Ordinal);
             }
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void DumpWritesAModelsMetaAndItsGeometryBlocks()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "weft-dump-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var mesh = new MeshData("hull", [new Vertex(), new Vertex { Position = System.Numerics.Vector3.UnitX }, new Vertex { Position = System.Numerics.Vector3.UnitY }], [0, 1, 2], -1, System.Numerics.Vector3.Zero, System.Numerics.Vector3.One);
+            var model = new ModelData { Name = "crate", Meshes = [mesh], Instances = [new MeshInstance(0, System.Numerics.Matrix4x4.Identity)], Materials = [], Textures = [], Lights = [], BoundsMin = System.Numerics.Vector3.Zero, BoundsMax = System.Numerics.Vector3.One };
+            string file = Path.Combine(folder, "crate.glb.wmdl");
+            File.WriteAllBytes(file, WmdlFile.Write(model, new WmdlWriteOptions { Uid = new AssetUid(0x99) }));
+
+            (int exit, string output, string error) = Run(file);
+
+            Assert.Equal(0, exit);
+            Assert.Equal("", error);
+            Assert.Contains("WMDL (Imported model), version 2", output, StringComparison.Ordinal);
+            Assert.Contains(new AssetUid(0x99).ToString(), output, StringComparison.Ordinal);
+            Assert.Contains(" V000 ", output, StringComparison.Ordinal);
+            Assert.Contains(" I000 ", output, StringComparison.Ordinal);
+            Assert.Contains("name = crate", output, StringComparison.Ordinal);
+            Assert.Contains("mesh 0 = hull, material -1, 3 vertices in V000, 3 indices in I000", output, StringComparison.Ordinal);
         }
         finally
         {

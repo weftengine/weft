@@ -289,7 +289,7 @@ public sealed class ImportJob
         string asset = file.Target[..^ImportSidecar.Suffix.Length];
         reassigned.Add((asset, uid, fresh));
         Log.Info(LogCategory, $"{asset} came with the UID {uid}, which another asset has: it has the new UID {fresh}.");
-        return new System.Text.UTF8Encoding(false).GetBytes(ImportSidecar.SetUid(text, fresh));
+        return new System.Text.UTF8Encoding(false).GetBytes(ImportSidecar.RenewSubAssetUids(ImportSidecar.SetUid(text, fresh))); // a copy shares no sub-asset UIDs with its original either
     }
 
     private HashSet<AssetUid> UidsInUse()

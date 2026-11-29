@@ -25,12 +25,18 @@ writes the new path).
 | --- | --- | --- |
 | An imported file (`.glb`, `.png`, `.slang`…) | the `uid` attribute of its [`<asset>.wimp`](import.md#settings) | `<Import uid="uid://4k2m9x7q1w3ze" srgb="false"/>` |
 | An authored file (`.wscn`, `.wprf`, `.wmat`) | the `uid` attribute of the document's root | `<Scene version="1" uid="uid://…">`, `<Prefab version="1" uid="uid://…" nextId="4">`, `<Material version="1" uid="uid://…" shader="…">` |
+| A file an import makes beside an artifact (a model's texture, `imported/models/car.glb/0.wtex`) | the `UID` field in the header of the [common container](formats.md#the-common-binary-container), copied from the `<SubAsset>` of the source's sidecar | `<SubAsset name="texture/albedo" uid="uid://…"/>` in `car.glb.wimp` |
 | The whole project | `imported/assets.xml`, a list written by the import | `<Asset uid="uid://…" path="res://models/car.glb"/>` |
 
 `AuthoredAssets.Extensions` lists the authored kinds: [scenes](scenes.md), [prefabs](prefabs.md) and [materials](formats.md#wmat-material). The sidecar and the document are the truth; `assets.xml` is a copy that makes lookups fast. It is rewritten by every import (only when its text changes),
 sorted by path, and a pack carries it, so a shipped game finds a UID without scanning. The paths in it are written as the folder looked when it was imported (`res://…`); a package that was imported on its
 own and is mounted at `mod://id/` is read with its paths under `mod://id/`. In a `--pack --cooked` pack the list is [cooked XML](import.md#cooked-xml) and is the only record of the imported assets' UIDs
 (their sidecars and sources are left out), so `AssetDatabase` believes a cooked list without looking for the files.
+
+A **sub-asset** (a model's texture) has no sidecar of its own: its UID is minted with the others in its source's sidecar, written into the header of its file, and listed in `assets.xml` with the path of the file.
+`AssetDatabase.UidOf` reads such a header, `PathOf` finds the file by the list and, when the list is out of date (the file moved), by looking at the files of the `imported/` folders that are not the artifact
+of a source and are textures (hidden folders such as the export cache are not looked at, and neither is a cooked root: its list is believed, since reading every texture of a pack to find a UID that is not there would cost
+what a game cannot afford); two of them with one UID are a duplicate like two sidecars with one.
 
 ## Kinds of files
 
@@ -91,7 +97,7 @@ AssetUid uid = assets.UidOf("res://textures/ground.png");
 
 - The database reads the files and never writes. To find a UID it reads each root's `imported/assets.xml`, checks that the file it names is still there and still has that UID, and otherwise scans the files of its roots
   once. It remembers what it read until `Refresh()` (`ContentLoader.Refresh()` calls it, after an import).
-- When two files have the same UID, the one `assets.xml` names wins, or else the first root in the list (load order, for mods), and `Duplicates` lists the group.
+- When two files have the same UID, the one `assets.xml` names wins, or else the first root in the list (load order, for mods), and `Duplicates` lists the group. The files are the sidecars, the authored documents and the sub-asset files in `imported/`.
 - **Package paths:** a package under `res://packages/<id>/` (or `res://dev_mods/<id>/`) is also `mod://<id>/`. If `mod://<id>/` is one of the roots, `PathOf` answers with the `mod://` address, the one the rest
   of the engine uses, and the scan does not count the files twice.
 - `ContentLoader.ResolveAssetPath(text)` is what a loader that takes "a path or a `uid://`" calls first.
@@ -164,7 +170,7 @@ the old file whole and never an empty one. The file keeps its permissions.
 
 `AssetDatabase.Move(from, to)` is for a file in the game folder (`res://`; a pack or a mod is read-only). It refuses a folder (move the files in it, one call each), a `.wimp` (it follows its asset), the
 `imported/` cache (also a package's own) and hidden folders, `game.wgam` and `mod.wmod`, and a target that exists. Then, in this order: the references are rewritten, the file and its `.wimp` move (so the UID goes with it), the imported artifact moves
-to the name the importer would give it, and `imported/index.xml` and `imported/assets.xml` say the new path. If a file cannot move, the files already moved (the last first) and then the documents are put back. If a
+to the name the importer would give it, the files the import made beside it (a model's textures, `imported/models/car.glb/0.wtex`) move to the folder of the new name, and `imported/index.xml` and `imported/assets.xml` say the new paths. If a file cannot move, the files already moved (the last first) and then the documents are put back. If a
 moved file cannot be put back, the undoing stops there with the asset at its new path, where the documents (left as they are) name it: a document never names a file that did not move. The import data is
 a cache: if it cannot be updated that is a warning, and the next import repairs it. The artifact stays valid, because the import key does not depend on the path: nothing imports again (call
 `AssetImporter.Reimport` if you want to be sure). `MoveReport.Warnings` also says when another asset reads the moved one by path (a glTF's image), or the moved asset reads others by relative path and

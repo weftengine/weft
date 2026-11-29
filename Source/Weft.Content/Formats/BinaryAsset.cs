@@ -474,6 +474,37 @@ public sealed class BinaryAsset
         }
     }
 
+    /// <summary>
+    /// Sets the UID and the import hash in the header of a file that was written already (an importer writes its files before it knows the sidecar's UID and the import key), and makes the checksum of the header
+    /// and the table right again. Nothing else changes: the blocks are not touched.
+    /// </summary>
+    /// <param name="file">The whole file, which must be a container this engine reads the header of.</param>
+    /// <param name="uid">The UID of the asset.</param>
+    /// <param name="importHash">At least 16 bytes (the import key's SHA-256 is 32); the first 16 are kept.</param>
+    /// <exception cref="ArgumentException">The bytes are not a container (a header and a whole table), or the hash is too short.</exception>
+    public static void Stamp(Span<byte> file, AssetUid uid, ReadOnlySpan<byte> importHash)
+    {
+        if (!IsContainer(file))
+        {
+            throw new ArgumentException("The bytes are not a binary asset.", nameof(file));
+        }
+
+        if (importHash.Length < ImportHashSize)
+        {
+            throw new ArgumentException($"An import hash has at least {ImportHashSize} bytes.", nameof(importHash));
+        }
+
+        int tableSize = (int)BinaryPrimitives.ReadUInt32LittleEndian(file[16..]) * BlockRowSize;
+        if (file.Length < HeaderSize + tableSize)
+        {
+            throw new ArgumentException("The binary asset is cut short: its block table is not there.", nameof(file));
+        }
+
+        BinaryPrimitives.WriteUInt64LittleEndian(file[32..], uid.Value);
+        importHash[..ImportHashSize].CopyTo(file[40..]);
+        BinaryPrimitives.WriteUInt32LittleEndian(file[56..], HeaderChecksum(file[..HeaderSize], file.Slice(HeaderSize, tableSize)));
+    }
+
     internal static bool IsFourcc(uint value)
     {
         for (int i = 0; i < 4; i++)

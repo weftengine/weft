@@ -24,7 +24,7 @@ design: the layout may still change when the format is built, and nothing in the
 | [`.wgam`](#wgam-game-manifest) | a game's manifest (`game.wgam`) | XML | none | implemented |
 | [`.wmod`](#wmod-package-manifest) | a package's or mod's manifest (`mod.wmod`) | XML | none | implemented |
 | [`.wpak`](#wpak-pack) | a pack: a game's files, compressed and optionally encrypted | binary, own layout | `WPAK`, or a hash of the key | implemented |
-| [`.wmdl`](#wmdl-model) | an imported model | binary, own layout | `WMDL` | implemented (version 1); version 2 planned |
+| [`.wmdl`](#wmdl-model) | an imported model: its parts, materials and geometry; its textures are `.wtex` files beside it | binary, common container | `WMDL` | implemented (version 2) |
 | [`.wshd`](#wshd-shader) | a compiled shader module | binary, own layout | `WSHD` | implemented (version 1); on the common container planned |
 | [cooked XML](#cooked-xml-wxmb) | any XML document of a cooked pack, as a tree | binary, own layout | `WXMB` | implemented |
 | [`.ktx2`](#ktx2-textures) | a texture made by other tools (a standard KTX 2 file): a source that is imported into a `.wtex` | binary, Khronos format | the KTX 2 identifier (`«KTX 20»`) | implemented, as a source |
@@ -59,7 +59,7 @@ private file, `WSHC2`, which nothing else reads).
 ## Conventions
 
 - **Little-endian**, everywhere. A magic is written as the four ASCII letters in this order: `WPAK` is the bytes `57 50 41 4B`. Tables below write offsets from the start of the file.
-- **String** (in the formats that are not a container): the length in bytes as a 7-bit encoded integer (one byte for under 128, as .NET's `BinaryWriter` writes it), then the UTF-8 bytes. **Vector** is its
+- **String** (in the formats that are not a container; in the `META` of a container format it is a `u32` length and then the UTF-8 bytes, which must be valid UTF-8): the length in bytes as a 7-bit encoded integer (one byte for under 128, as .NET's `BinaryWriter` writes it), then the UTF-8 bytes. **Vector** is its
   `float32` components in turn (`Vector3` is 12 bytes), a **matrix** is 16 `float32` in row-major order (`M11`, `M12`… `M44`), and a **bool** is one byte.
 - **UID**: `uid://` and 13 characters of lower-case Crockford base32, `uid://[0-9a-hjkmnp-tv-z]{13}` ([Asset identity](assets.md)). A UID is 64 random bits and never zero.
 - **XML documents** are UTF-8 (a byte order mark is allowed). Where a format has a `version` attribute, a reader refuses a version **newer** than the one it knows, and says so; a binary format says what
@@ -83,9 +83,12 @@ imported/models/car.glb.wmdl         the artifact: binary, made by --import, nev
 - The **artifact** is in the `imported/` folder at the root of the game or the package, at the path of the source with the extension of the artifact added: `imported/<source path>.<extension>`
   (`imported/textures/ground.png.wtex`, `imported/lit.slang.wshd`). There is **no suffix** to tell it from the source (nothing like a `_c`): the folder and the extension are enough. The artifact is a cache, so
   it is made again from the source and the sidecar whenever its key changes ([Asset import](import.md#when-something-is-imported-again)); a game decides for itself whether it keeps it in version control.
+- An import may make **more than one file**. A model's textures are files of their own, *sub-assets* of the model: `imported/<source path>/<n>.wtex` (`imported/models/car.glb/0.wtex`, `1.wtex`…), in a
+  folder that has the name of the source, next to the artifact `imported/models/car.glb.wmdl`. Each has a UID of its own in the sidecar (`<SubAsset name="texture/albedo" uid="…"/>`), minted once and kept by name,
+  and the same UID in the header of its file; the index lists the files with the artifact, and moving, replacing or deleting the model moves, replaces or deletes them ([Asset import](import.md#what-it-makes)).
 - A **pack holds the same bytes** as the folder. `--pack --cooked` puts each artifact at its path in the pack and leaves out the source and the sidecar ([Packs](packs.md)); the UID list `imported/assets.xml` goes along, so a
   UID still names its asset. The exceptions are documents: a scene, a prefab and the definitions of the base packages are stored as [cooked XML](#cooked-xml-wxmb) at the path of their source.
-- **Models** are imported to a binary `.wmdl`. There is no authored XML model format: the source of a model is a glTF file, and a model that is described in XML instead is only an idea (see [wmdl](#wmdl-model)).
+- **Models** are imported to a binary `.wmdl` and one `.wtex` for each of their textures. There is no authored XML model format: the source of a model is a glTF file, and a model that is described in XML instead is only an idea (see [wmdl](#wmdl-model)).
 - Authored documents (a scene, a prefab, the planned XML formats) are their own source: they have no sidecar and no artifact, and their UID is the `uid` attribute of the root element.
 
 ## Formats the engine reads today
@@ -251,9 +254,9 @@ number that is not finite or too large for a float, and a document with no shade
 | Element | For | Meaning | Used by the engine |
 | --- | --- | --- | --- |
 | `<Variant>` with `<Define name [value]>` children | shaders | one more version of the shader to compile | yes |
-| `<SubAsset name uid/>` (up to 4096) | models | a file the import makes from the asset (`material/paint`, `texture/albedo`) and the UID it was given; minted once per name, written by the importer, kept by name through every import | yes: the model importer asks for one per material and texture; the files themselves are not written yet |
-| `<MaterialRemap slot ref/>` | models | use the material asset `ref` (path or `uid://`, a `.wmat`) for the model's material slot `slot` | read, not applied yet |
-| `<Socket name node position rotation/>` | models | a named attachment point on a node of the model (empty `node` is the root); `position` is `x y z` (default `0 0 0`), `rotation` a quaternion `x y z w` (default `0 0 0 1`) | read (`ImportSettings.Sockets`), not written into the model yet |
+| `<SubAsset name uid/>` (up to 4096) | models | a file the import makes from the asset (`material/paint`, `texture/albedo`) and the UID it was given; minted once per name, written by the importer, kept by name through every import | yes: the model importer asks for one per material and texture; the textures are written as `.wtex` files with their UID, and the materials' UIDs are in the model's slots (no `.wmat` is written yet) |
+| `<MaterialRemap slot ref/>` | models | use the material asset `ref` (a path relative to `res://`, a virtual path or a `uid://`, a `.wmat`) for the model's material slot `slot` (the glTF material's name, or its index when it has none) | written into the model's `META` (a path and the file's UID as it is at import); not applied to the material yet |
+| `<Socket name node position rotation/>` | models | a named attachment point on a node of the model (empty `node` is the root); `position` is `x y z` (default `0 0 0`), `rotation` a quaternion `x y z w` (default `0 0 0 1`) | written into the model's `META` |
 | `<Clip name loop start end/>` | animation | a named part of the source's animation, `start`/`end` in seconds | kept, not read by anything |
 | `<Lod screenSize reduction/>` | models | a level of detail: from this share of the screen's height, this share of the triangles taken away | kept, not read by anything |
 | `<Collision shape/>` | models | `none`, `box`, `convex` or `mesh` | kept, not read by anything |
@@ -276,13 +279,13 @@ number that is not finite or too large for a float, and a document with no shade
 
 **Versioning.** The reader accepts version 1 (no `version` attribute) and 2, and refuses a larger number ("written by a newer engine"). The next import of an asset rewrites its sidecar as version 2, in the same file: the
 engine edits the text (the root's attributes and the `<SubAsset>` elements), so comments, layout, quotes, line endings and every element it does not use stay character for character; there is no command and no other
-migration. The settings, minus the attributes and elements the importer writes (`uid`, `version`, `sourceHash`, `<SubAsset>`), are part of the import key, whose version is `AssetImporter.ImporterVersion` (5): when the
+migration. The settings, minus the attributes and elements the importer writes (`uid`, `version`, `sourceHash`, `<SubAsset>`), are part of the import key, whose version is `AssetImporter.ImporterVersion` (6): when the
 importer changes what it writes, that number goes up and every artifact is made again.
 
 **Limits.** A sidecar over 1 Mi characters, with more than 4096 sub-assets, a repeated UID or name, a UID that is not one, or an unknown element or attribute is refused with a message that names the file.
 
-**Status.** Implemented (version 2): `uid`, `sourceHash`, `<SubAsset>`, `<Variant>` and the settings are written or read by the engine; `<MaterialRemap>` and `<Socket>` are read and available to the model importer and will be
-applied by the model steps that follow; `<Clip>`, `<Lod>` and `<Collision>` are validated and preserved and have no reader yet. Owning page: [Asset import](import.md#settings); the UID: [Asset identity](assets.md#where-a-uid-lives).
+**Status.** Implemented (version 2): `uid`, `sourceHash`, `<SubAsset>`, `<Variant>`, the settings, `<MaterialRemap>` and `<Socket>` are written or read by the engine (the last two go into the model file; applying a remap is the material
+asset's step); `<Clip>`, `<Lod>` and `<Collision>` are validated and preserved and have no reader yet. Owning page: [Asset import](import.md#settings); the UID: [Asset identity](assets.md#where-a-uid-lives).
 
 ### wgam: game manifest
 
@@ -373,31 +376,74 @@ of a part is `HKDF-SHA256(pack key, salt)`. A later part overrides an earlier on
 
 ### wmdl: model
 
-**Purpose.** A glTF model after import (`ModelData`): ready to load without a glTF parser or any image decoding. Vertex and index buffers use meshoptimizer's lossless codecs (the geometry comes back bit for bit),
-and the textures are embedded as KTX 2 files. It is made by `--import` as `imported/<path>.wmdl` ([Asset import](import.md#what-it-makes)); `ContentLoader` loads it in place of the glTF.
+**Purpose.** A glTF model after import (`ModelData`): ready to load without a glTF parser or any image decoding. Everything small is in one `META` block (the name, the bounds, the textures by UID, the materials with
+their parameters, the meshes, the nodes, the lights and the sockets); the vertices and the indices of each mesh are blocks of their own, compressed with meshoptimizer's lossless codecs (the geometry comes back
+bit for bit); and the pixels are **not in the file**: each texture is a [`.wtex`](#wtex-texture) sub-asset beside it. It is made by `--import` as `imported/<path>.wmdl` ([Asset import](import.md#what-it-makes));
+`ContentLoader` loads it, and its textures, in place of the glTF.
 
-**Layout (version 1).** `ModelFile`. A single stream, in this order; a count is `i32`, and a blob is an `i32` length and that many bytes.
+**Layout (format version 2).** `WmdlFile` in `Weft.Content`, on the [common container](#the-common-binary-container): magic `WMDL`, format version 2. The header's UID is the model's (the sidecar's), and its import hash the
+import key's. The blocks are `META`, then for each mesh in order a block of vertices and a block of indices, **exactly** these:
+
+| Block | Holds | Codec | Alignment |
+| --- | --- | --- | --- |
+| `META` | everything below | none | 8 bytes |
+| `V000`, `V001`… | the vertices of mesh 0, 1…: `Vertex` of 48 bytes (position, normal, tangent with the handedness in `w`, one set of texture coordinates) | meshoptimizer vertex codec, stride 48; none when the mesh has no vertices | 16 bytes |
+| `I000`, `I001`… | the indices of the mesh as `u32` | meshoptimizer index codec, stride 4, when the mesh is a triangle list (a count that is a multiple of 3 and not 0); none otherwise (a strip, a fan, an empty mesh) | 16 bytes |
+
+The kind of a geometry block is a letter and the number of the mesh in three hexadecimal digits (`V0FF`: mesh 255), since a kind has room for four characters. A model has **at most 2047 meshes**: each takes two blocks and a
+container has at most 4096 with `META`; a model with more fails its own import (the run goes on with the other assets) with a message that says to merge its primitives. Geometry blocks are aligned to 16 bytes, not 4096: they are compressed and decoded whole,
+so nothing can map them, and 4096 bytes of padding for each of the two blocks of every mesh would be the size of the model. As in any container the index codec may start a triangle at another of its corners (the same
+triangle, the same winding), so the indices a reader gets are what the codec's decoder gives back, as they were for every version of the file.
+
+`META` is a stream of fields, little-endian, with strings as a `u32` length and UTF-8; a count is a `u32`. A *texture reference* in a material is a byte (0 absent, 1 present) and then the texture index (`i32`), the UV set
+(`i32`), offset and scale (`Vector2` each) and rotation (`f32`).
 
 | Part | Fields |
 | --- | --- |
-| Header | magic `WMDL` (`u32`), version (`u32`, 1), name (string), bounds minimum and maximum (two `Vector3`) |
-| Textures | count; per texture: name (string), `srgb` (bool), filter (`u8`), mipmaps (bool), wrap U and wrap V (`u8` each), a blob holding a [KTX 2 file](#ktx2-textures) |
-| Materials | count; per material: name, base colour factor (`Vector4`), base colour texture, metallic factor, roughness factor (`f32`), metallic-roughness texture, normal texture, normal scale, occlusion texture, occlusion strength, emissive factor (`Vector3`), emissive texture, alpha mode (`u8`), alpha cutoff (`f32`), double-sided (bool), unlit (bool) |
-| Meshes | count; per mesh: name, material index (`i32`), bounds (two `Vector3`), vertex count, index count, a blob of vertices (meshoptimizer vertex codec, 48-byte vertices), a bool (the indices are a triangle list), a blob of indices (meshoptimizer index codec for a triangle list, raw `u32` otherwise) |
-| Instances | count; per instance: mesh index (`i32`), world matrix |
+| Header | flags (`u32`, 0), name (string), bounds minimum and maximum (two `Vector3`) |
+| Textures | count (at most 4096); per texture: name (string, the glTF image's name), UID (`u64`) of its `.wtex` sub-asset (0 for none) |
+| Materials | count (at most 4096); per material: **slot**: UID (`u64`) of the material sub-asset (`material/<name>` in the sidecar; 0 for none) and the **remap** (string: an [asset reference](assets.md), `res://materials/paint.wmat\|uid://…`, a path, or a UID; empty for none); **parameters**: name, base colour factor (`Vector4`), base colour texture reference, metallic factor, roughness factor (`f32`), metallic-roughness texture, normal texture, normal scale, occlusion texture, occlusion strength, emissive factor (`Vector3`), emissive texture, alpha mode (`u8`), alpha cutoff (`f32`), double-sided (bool), unlit (bool) |
+| Meshes | count (at most 2047); per mesh: name, material index (`i32`, -1 for none), bounds (two `Vector3`), vertex count (`u32`), index count (`u32`) |
+| Nodes | count; per node: mesh index (`i32`), world matrix |
 | Lights | count; per light: name, kind (`u8`), colour (`Vector3`), intensity, range, inner cone, outer cone (`f32`), position, direction (`Vector3`) |
+| Sockets | count (at most 1024); per socket: name, node name (the sidecar's: empty is the root), position (`Vector3`), rotation (quaternion: four `f32`, x y z w) |
 
-A *texture reference* in a material is a bool (present), then the texture index (`i32`), the UV set (`i32`), offset and scale (`Vector2`) and rotation (`f32`). Counts and blob lengths are checked against the size of the
-file before anything is allocated for them: a damaged file is a `ContentException` that names it, never anything else.
+**Decisions.**
 
-**Versioning.** The version is 1 and the reader takes exactly that; any other is refused with "import it again". Importing is cheap to repeat, so no older version is kept readable.
+- **A mesh has one submesh.** A glTF primitive is a mesh of its own with one material, as `ModelData` has always held it; "submeshes" sharing a vertex buffer would be a change of `ModelData` and of the renderer, not of this file.
+- **Nodes are the meshes as the scene places them.** The glTF node hierarchy is flattened by the importer into one world matrix for each mesh instance, and names of nodes are not kept: a socket names the node it
+  hangs on by the sidecar's text, which nothing resolves yet. The sidecar's `<Lod>`, `<Clip>` and `<Collision>` elements are not in the file (nothing reads them), so there is no table of levels of detail.
+- **A material slot is its parameters and a pointer.** The parameters are the glTF material as the renderer reads it today. The slot's UID is the sidecar's `material/<name>` sub-asset, which the `.wmat` extraction that
+  follows will fill; the remap is the sidecar's `<MaterialRemap slot ref/>` for the glTF material of that name (or of that index when it has no name), resolved at import to a path and the UID the file at that path has then.
+  Applying a remap, taking the `.wmat` instead of the parameters, is the material asset's step: a loader gives the parameters either way. A slot name the model does not have is a warning in the log.
+- **Textures are sub-assets, one for each glTF texture** that a material uses (an image, a sampler and a colour space: a texture two materials share is one file, stored once). `imported/<path>/<n>.wtex` is texture *n* of
+  the model, the portable form of [wtex](#wtex-texture): UASTC, or RGBA8 for `compression="none"` and for a texture under 4 pixels, with the sampler of the glTF in its `META` and `Srgb` in its flags (the loader reads
+  both from there). A normal map takes the encoder settings that keep normals accurate. A model finds a texture by its path in the model's folder, and when the file is not there by the UID it lists for it.
+- **UIDs are stable.** The UID of a texture is minted by the first import and kept in the sidecar by name; importing again writes the same UIDs, in the sidecar, in the model's `META` and in the header of each file,
+  and the same bytes (the encoder is deterministic). Headers carry the UID of their asset and the first 16 bytes of the import key; the importer writes the files before it knows the asset's UID (a first import mints it with the sidecar) and the import key (which hashes
+  the sidecar as it will be), so it fills the headers in (`BinaryAsset.Stamp`) once it has them. The sub-asset UIDs are known from the start, and are in the files as they are written. A name the sidecar has lost (the sidecar was deleted) keeps the
+  UID its texture file has; the UIDs of materials, which no file carries yet, are minted again.
+- **Several files, all or none.** The files of an import are written sidecar first (so that no file carries a UID that the sidecar does not list), then the textures, the model last; before a file is replaced a copy of it
+  is kept beside it, and if one write fails the files written before it are put back as they were (and new ones deleted), so that, while the process lives, a model is not left with textures that are not the ones it was
+  made with. A process that dies in the middle can leave a model with textures of another import: every file of one import has the same import hash in its header, and `ContentLoader.LoadModel` compares each texture's
+  with the model's and refuses a mismatch ("import the model again"); the key (which the sidecar does not change) makes the next run import again unless the interrupted import was a forced one, which the UIDs in the headers
+  against the sidecar's catch. Everything that can fail on its own (reading the glTF, encoding a texture, editing the sidecar) happens before the first file is written.
 
-**Planned: version 2.** A model on the [common container](#the-common-binary-container): a small `META` block (name, bounds, meshes and submeshes, material slots with their parameters and an optional `.wmat`
-remap, texture references by sub-asset UID, nodes, sockets, a table of levels of detail) and a pair of buffer blocks per mesh (`VTX<n>`, `IDX<n>`, with the same meshoptimizer codecs), deterministic, readable by
-`--dump`. The textures leave the file and become sub-assets, `imported/<model path>/<n>.wtex`, each with a UID kept in the model's sidecar. Version 1 would not be read: the model is imported again.
-An authored XML model format, to describe a model without a glTF file, is only an idea: no engine code reads one.
+**Hostile input.** The container's checks, and on top of them: every count of `META` is bounded by its limit and by the bytes that are left (an entry takes at least a known number of bytes), so no count makes the
+reader allocate for more entries than the file has bytes to hold; a string must be UTF-8 and fit in what is left; `META` must end where its last field does; the blocks must be exactly the ones the meshes ask for, in order, with the codec and the size
+that the vertex and index counts imply (checked against the block table before anything is decoded); the geometry may not be more than 512 MiB together (`MaxGeometryBytes`: reading a model allocates about that much
+and copies each block once), and a block over 1 MiB may not decode to more than 32 times what it stores (`MaxExpansion`; the vertex codec can make 600 times of a block of one vertex over and over, a real mesh makes under 2, and
+the writer refuses a model that the reader would refuse); a material index of a mesh, a texture index of a material and a mesh index of a node must point at something the
+model has; an enumeration (alpha mode, light kind) must be one this engine knows; and, when the geometry is read, no index may point past the vertices of its mesh (a GPU reads whatever an index says). The checksum
+of a block is verified every time it is read. Anything wrong is a `ContentException` that names the file.
 
-**Status.** Implemented (version 1). Owning page: [Asset import](import.md#what-it-makes).
+**Dump.** `--dump` writes the container's block table, then `META`: `name`, `bounds`, `textures` with `texture <n> = <name>, <uid>`, `materials` (`material <n> = <name>, <uid>, …`, and `material <n> remap = …` for a remapped
+slot), `meshes` with `mesh <n> = <name>, material <m>, <v> vertices in V000, <i> indices in I000, bounds …`, `nodes`, `lights` and `sockets`. A `META` that does not read says `invalid = ` and why; the table of blocks is still there.
+
+**Versioning.** The format version is 2 and the reader takes exactly that. A file of version 1 (the layout before the container) is told to be imported again: its first bytes read as a container with format version 0, which
+is refused; and there is no reader of it, so no way to keep one working. Importing is cheap to repeat. A file of a newer version is refused with "update the engine".
+
+**Status.** Implemented (version 2). Owning page: [Asset import](import.md#what-it-makes).
 
 ### wshd: shader
 
@@ -446,8 +492,8 @@ against the bytes left before the reader makes room for it, and nesting is limit
 ### ktx2 textures
 
 **Purpose.** A texture made by other tools, in the standard Khronos container. A `.ktx2` in a game is a **source**: it is imported into a [`.wtex`](#wtex-texture) (`imported/<path>.ktx2.wtex`) with its payload as it
-is, and the game loads that. The engine itself writes no `.ktx2` artifact any more. The textures embedded in a [`.wmdl`](#wmdl-model) are still KTX 2 files (**Basis Universal UASTC** blocks, transcoded at load to BC7, ASTC
-4x4 or RGBA8, whichever the GPU samples, with zstd over the levels), and `--dump x.wtex --ktx2 out.ktx2` writes one from a texture.
+is, and the game loads that. The engine itself writes no `.ktx2` artifact any more, and a [`.wmdl`](#wmdl-model) embeds no texture: a model's textures are `.wtex` sub-assets. A texture is **Basis Universal UASTC** blocks (transcoded at load to BC7, ASTC
+4x4 or RGBA8, whichever the GPU samples, with zstd over the levels), and `--dump x.wtex --ktx2 out.ktx2` writes a KTX 2 file from one.
 
 **Layout.** As the KTX 2 specification: an identifier (`«KTX 20»`, then `\r\n\x1A\n`), a header, a level index (the smallest level first in the file), a data format descriptor that says what the bytes are (colour
 space included) and the levels. Details of what the importer writes and its settings: [GPU texture compression](import.md#gpu-texture-compression).
@@ -636,8 +682,8 @@ sound is in its sidecar.
 ## The common binary container
 
 Every binary artifact the engine makes, apart from packs and cooked XML, shares one container: `.wmdl`, `.wtex`, `.wsnd` and `.wshd`, and the planned `.wanm`, `.wcol`, `.wnav` and `.wbak`. One reader and writer
-(`BinaryAsset` and `BinaryAssetWriter` in `Weft.Content`), one place for the UID and the import hash, one `--dump`. **The container is implemented, and [`.wtex`](#wtex-texture) is the first format on it** (`.wmdl` and `.wshd` are still
-version 1 in their own layouts, and a version-1 file is not mistaken for a container: see below). The container has no extension and no row in the table of formats: each format on it has its own, and
+(`BinaryAsset` and `BinaryAssetWriter` in `Weft.Content`), one place for the UID and the import hash, one `--dump`. **The container is implemented, and [`.wtex`](#wtex-texture) and [`.wmdl`](#wmdl-model) are on it** (`.wshd` is still
+version 1 in its own layout, and a version-1 file is not mistaken for a container: see below). The container has no extension and no row in the table of formats: each format on it has its own, and
 its magic is the one in the table.
 
 **Header** (64 bytes, little-endian, offsets from the start of the file):
@@ -661,7 +707,7 @@ its magic is the one in the table.
 
 | Offset | Field | Size | Meaning |
 | --- | --- | --- | --- |
-| 0 | kind | `u32` | four printable ASCII characters (`META`, `VTX0`, `IDX0`, `MIP3`…); no two blocks have the same |
+| 0 | kind | `u32` | four printable ASCII characters (`META`, `V000`, `I000`, `MIP3`…); no two blocks have the same |
 | 4 | codec | `u8` | 0 none, 1 zstd, 2 meshoptimizer vertex, 3 meshoptimizer index |
 | 5 | flags | `u8` | the format's |
 | 6 | alignment | `u8` | the block starts at a multiple of two to this power from the start of the file; at most 16 |
@@ -672,7 +718,7 @@ its magic is the one in the table.
 | 32 | CRC-32C | `u32` | of the **raw** bytes (Castagnoli, the check value of `123456789` is `0xE3069283`) |
 | 36 | stride | `u32` | the mesh codecs: the size of one element in bytes (a multiple of 4 up to 256 for vertices, 2 or 4 for indices); 0 for the others |
 
-Block 0 is always `META`: uncompressed, at most 16 MiB, read in one go, a versioned little-endian structure per format whose strings are in a string block. The other blocks (`VTX0`…, `IDX0`, `MIP3`…) are
+Block 0 is always `META`: uncompressed, at most 16 MiB, read in one go, a versioned little-endian structure per format. The other blocks (`V000`…, `I000`…, `MIP3`…) are
 aligned to 4096 bytes by default so that a streamer can read or map them directly; a small block that nobody maps asks for less. A zstd block is one frame that states its size. The index codec may start a
 triangle at another of its corners (it is the same triangle with the same winding), so the raw bytes of such a block, and its CRC, are what the decoder gives back: the writer decodes once to make them.
 
@@ -697,7 +743,7 @@ checked (the writer writes zeros, and nothing reads them). A block of no bytes h
 `ContentException` that names the file. The reader keeps the memory it is given and does not copy it: `META` and the blocks without a codec are slices of it, so **a file that is memory-mapped must be
 mapped read-only and private** (or copied): a mapping that another process can write to can change after a block was checked.
 
-**Not on the container.** A version-1 `.wmdl` has the magic `WMDL` and then a 32-bit version, which reads as container version 1 with format version 0: a reader refuses format version 0, so an old file is told to be
+**Not on the container.** A version-1 `.wmdl` (the layout before the container) has the magic `WMDL` and then a 32-bit version, which reads as container version 1 with format version 0: a reader refuses format version 0, so an old file is told to be
 imported again and never read as a container. A file with a newer container version is refused with the version it has.
 
 **`--dump`.** `Weft.Runtime --dump <file>` writes an artifact as text on the standard output: for a container the header, the UID, the import hash and one line per block (offset, sizes, CRC and whether it
@@ -863,15 +909,18 @@ generic; what node types a kind has, and how pins are typed, is up to the featur
 These are caches and records that the tools write; they have no UID and no schema of their own in the table above.
 
 - **`imported/index.xml`**: which source each artifact came from and which files it was made from, so that only what changed is imported again. The root is `<Imports version>`, and `version` is
-  `AssetImporter.ImporterVersion` (5). The reader does not check it: the number is also part of every import key, so a new one makes every artifact stale. Each `<Import source artifact key>` has `<Dependency path/>`
-  children. A missing or damaged index is read as empty, and everything is imported again.
-- **`imported/assets.xml`**: the list of UIDs and paths of the imported assets, sorted by path: `<Assets version="1">` with `<Asset uid path/>` children. It is a copy of what the sidecars and the authored documents
+  `AssetImporter.ImporterVersion` (6). The reader does not check it: the number is also part of every import key, so a new one makes every artifact stale. Each `<Import source artifact key>` has `<Dependency path/>`
+  children and, for an import that made more than one file, a `<SubAsset name path/>` for each of the others (a model's textures). A missing or damaged index is read as empty, and everything is imported again. The index is a cache that a merge or a mod can have damaged, and what it names is deleted and moved, so an entry is
+  only taken when it has the shape the importer writes: the artifact is `imported/<source>` and an extension, and a sub-asset is a file of one name in `imported/<source>/`; nothing else is an entry. The importer deletes files, never folders
+  (but the folder of an asset, when it has no file left), and never a file that another entry it keeps owns (compared without regard to case or to how a name is spelled in Unicode, since a file system may not tell them apart).
+- **`imported/assets.xml`**: the list of UIDs and paths of the imported assets and of their sub-asset files (`res://imported/models/car.gltf/0.wtex`, with the UID of the file's header), sorted by path: `<Assets version="1">` with `<Asset uid path/>` children. It is a copy of what the sidecars and the authored documents
   hold, to make lookups fast; a pack carries it as cooked XML, and in a cooked pack it is the only record of the imported assets' UIDs. A missing, damaged or newer list is read as empty.
 
 ```xml
-<Imports version="4">
+<Imports version="6">
   <Import source="models/car.gltf" artifact="imported/models/car.gltf.wmdl" key="9c1e…">
     <Dependency path="models/car.bin"/>
+    <SubAsset name="texture/wood.png" path="imported/models/car.gltf/0.wtex"/>
   </Import>
 </Imports>
 ```

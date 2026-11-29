@@ -103,8 +103,8 @@ public static class AssetFormats
     /// <summary>A pack (<c>.wpak</c>). Its magic is this one without a key; an encrypted pack has four bytes of a hash of the key instead.</summary>
     public static readonly AssetFormat Pack = Register(new(".wpak", AssetFormKind.Pack, "Pack", Version: 1, Magic: Fourcc('W', 'P', 'A', 'K')));
 
-    /// <summary>An imported model (<c>x.glb.wmdl</c>).</summary>
-    public static readonly AssetFormat Model = Register(new(".wmdl", AssetFormKind.Imported, "Imported model", Version: 1, Magic: Fourcc('W', 'M', 'D', 'L')));
+    /// <summary>An imported model (<c>x.glb.wmdl</c>), on the common container: <see cref="Weft.Content.Models.WmdlFile"/>. Its textures are <c>.wtex</c> sub-assets in the folder <c>x.glb/</c>.</summary>
+    public static readonly AssetFormat Model = Register(new(".wmdl", AssetFormKind.Imported, "Imported model", Version: 2, Magic: Fourcc('W', 'M', 'D', 'L')));
 
     /// <summary>A compiled shader bundle (<c>x.slang.wshd</c>).</summary>
     public static readonly AssetFormat Shader = Register(new(".wshd", AssetFormKind.Imported, "Compiled shader", Version: 1, Magic: Fourcc('W', 'S', 'H', 'D')));

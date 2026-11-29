@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using Weft.Content.Assets;
 using Weft.Content.Import;
+using Weft.Content.Models;
 using Weft.Content.Packs;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
@@ -147,8 +148,8 @@ public class AssetFormatsTests
         Assert.Equal(XmlBinary.Version, AssetFormats.CookedXml.Version);
         Assert.True(XmlBinary.IsBinary(cooked));
 
-        Assert.Equal(AssetFormats.Model.Magic, ModelFile.Magic);
-        Assert.Equal(ModelFile.Version, (uint)AssetFormats.Model.Version);
+        Assert.Equal(AssetFormats.Model.Magic, WmdlFile.Magic);
+        Assert.Equal(WmdlFile.FormatVersion, AssetFormats.Model.Version);
 
         Assert.Equal(AssetFormats.Pack.Magic, PackFormat.PlainMagic);
         Assert.Equal(AssetFormats.Pack.Magic, PackFormat.MagicFor(null));

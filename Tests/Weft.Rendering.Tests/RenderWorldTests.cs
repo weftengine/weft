@@ -372,6 +372,53 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void AnImportedModelFindsItsTexturesInTheirFilesAndReachesTheGpuAsTheSourceDoes()
+    {
+        string folder = Directory.CreateTempSubdirectory("weft-imported-model").FullName;
+        try
+        {
+            File.Copy(FixtureModel, Path.Combine(folder, "thing.glb"));
+            var files = new VirtualFileSystem();
+            files.Mount("res://", new DirectorySource(folder, writable: true));
+            var content = new ContentLoader(files);
+            using var library = new ModelLibrary(files, content);
+            using var rig = new Rig(Device);
+            var caps = new TextureCaps(Device.SupportsBc, Device.SupportsAstc);
+            library.Attach(rig.Renderer, caps);
+            uint id = library.Load("res://thing.glb");
+            GpuModel fromSource = library.Find(id)!;
+            int meshes = fromSource.MeshCount;
+            ModelData source = content.LoadModel("res://thing.glb", new ContentOptions { TextureCaps = caps });
+
+            Assert.True(new AssetImporter(files).Run().Success);
+            content.Refresh();
+            Assert.True(Directory.EnumerateFiles(Path.Combine(folder, "imported", "thing.glb"), "*.wtex").Any(), "the textures are files of their own");
+            Assert.True(library.Reload("res://thing.glb")); // the model is its artifact now: the same id, the textures from their files
+            ModelData imported = content.LoadModel("res://thing.glb", new ContentOptions { TextureCaps = caps });
+
+            Assert.NotSame(fromSource, library.Find(id));
+            Assert.Equal(meshes, library.Find(id)!.MeshCount);
+            Assert.Equal(source.Textures.Count, imported.Textures.Count);
+            for (int i = 0; i < source.Textures.Count; i++)
+            {
+                Assert.Equal((source.Textures[i].Width, source.Textures[i].Height, source.Textures[i].Srgb, source.Textures[i].Sampler), (imported.Textures[i].Width, imported.Textures[i].Height, imported.Textures[i].Srgb, imported.Textures[i].Sampler));
+                Assert.Equal(source.Textures[i].Mips.Count, imported.Textures[i].Mips.Count);
+            }
+
+            Assert.Equal(source.Meshes.Select(m => m.Vertices.Length), imported.Meshes.Select(m => m.Vertices.Length));
+            Assert.Equal(source.Materials.Select(m => (m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture)), imported.Materials.Select(m => (m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture)));
+            if (Device.SupportsBc)
+            {
+                Assert.All(imported.Textures, t => Assert.True(t.Format is PixelFormat.Bc7SrgbBlock or PixelFormat.Bc7UnormBlock));
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void IdsComeBeforeTheGpuAndTheModelFollowsOnceARendererIsAttached()
     {
         string small = FixtureModel;

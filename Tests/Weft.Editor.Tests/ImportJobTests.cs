@@ -332,6 +332,31 @@ public sealed class ImportJobTests
     }
 
     [Fact]
+    public void ACopyDroppedWithItsSidecarGetsNewSubAssetUidsToo()
+    {
+        using var rig = new ProjectRig();
+        ImportedProject.Mark(rig.Project);
+        using var source = new DropSource();
+        AssetUid shared = AssetUid.New();
+        string withSub = ImportSidecar.SetUid("", shared).Replace("/>", "><SubAsset name=\"texture/a\" uid=\"uid://0123456789abc\"/></Import>", StringComparison.Ordinal);
+        File.WriteAllBytes(Path.Combine(Game(rig), "orig.png"), TestAssets.Png(1));
+        File.WriteAllText(Path.Combine(Game(rig), "orig.png.wimp"), withSub);
+        string copy = source.Write("copy.png", TestAssets.Png(2));
+        source.Write("copy.png.wimp", withSub);
+
+        ImportJob job = JobFor(rig.Project, PlanFor(rig.Project, "res://", ClashPolicy.KeepBoth, copy));
+        job.Start();
+        Assert.True(job.Wait(s_wait));
+
+        Assert.True(job.Report!.Success);
+        string copied = File.ReadAllText(Path.Combine(Game(rig), "copy.png.wimp"));
+        string original = File.ReadAllText(Path.Combine(Game(rig), "orig.png.wimp"));
+        Assert.Contains("uid://0123456789abc", original, StringComparison.Ordinal);
+        Assert.DoesNotContain("uid://0123456789abc", copied, StringComparison.Ordinal);
+        Assert.Contains("texture/a", copied, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ASidecarWithAFreshUidKeepsIt()
     {
         using var rig = new ProjectRig();

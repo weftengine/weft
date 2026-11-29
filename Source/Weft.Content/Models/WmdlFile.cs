@@ -1,0 +1,904 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using Weft.Content.Assets;
+using Weft.Content.Formats;
+using Weft.Content.Import;
+using Weft.Core.Assets;
+
+namespace Weft.Content.Models;
+
+/// <summary>A texture of a model as its <c>META</c> lists it: the name it had in the source, and the UID of the sub-asset file (<c>imported/&lt;model&gt;/&lt;n&gt;.wtex</c>) that holds its pixels.</summary>
+/// <param name="Name">The texture's name in the source (a glTF image's name or file name).</param>
+/// <param name="Uid">The UID of its <c>.wtex</c>, or <see cref="AssetUid.None"/> for a model written without one.</param>
+public readonly record struct WmdlTexture(string Name, AssetUid Uid);
+
+/// <summary>
+/// A material slot of a model beside its parameters: the UID the model's sidecar gave the material as a sub-asset (<c>material/&lt;name&gt;</c>), and the <c>.wmat</c> that replaces the slot when the sidecar says so
+/// (<c>&lt;MaterialRemap/&gt;</c>).
+/// </summary>
+/// <param name="Uid">The UID of the material sub-asset, or <see cref="AssetUid.None"/>.</param>
+/// <param name="Remap">The material asset that replaces the slot, or the empty reference when the model's own parameters are used.</param>
+public readonly record struct WmdlMaterialSlot(AssetUid Uid, AssetRef Remap);
+
+/// <summary>What a <c>.wmdl</c> is written with besides the model: what the sidecar says and what the importer knows. Every list is by index (one entry for each texture or material of the model) or empty.</summary>
+public sealed record WmdlWriteOptions
+{
+    /// <summary>The UID of the model (the sidecar's); none by default.</summary>
+    public AssetUid Uid { get; init; }
+
+    /// <summary>The import key's hash (16 bytes or the 32 of the SHA-256, of which the first 16 are kept); empty for none.</summary>
+    public ReadOnlyMemory<byte> ImportHash { get; init; }
+
+    /// <summary>The UID of each texture's <c>.wtex</c>, by texture index; empty for none.</summary>
+    public IReadOnlyList<AssetUid> TextureUids { get; init; } = [];
+
+    /// <summary>The slot of each material (its UID and the <c>.wmat</c> that replaces it), by material index; empty for none.</summary>
+    public IReadOnlyList<WmdlMaterialSlot> MaterialSlots { get; init; } = [];
+
+    /// <summary>The model's attachment points (the sidecar's <c>&lt;Socket/&gt;</c> elements).</summary>
+    public IReadOnlyList<ImportSocket> Sockets { get; init; } = [];
+}
+
+/// <summary>
+/// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 2: a <c>META</c> block with everything small (the name, the bounds, the textures
+/// by sub-asset UID, the materials with their parameters and their <c>.wmat</c> remaps, the meshes, the nodes, the lights and the sockets) and, for each mesh, a block of vertices (<c>V</c> and the mesh's number as
+/// three hexadecimal digits) and one of indices (<c>I…</c>), compressed with meshoptimizer's lossless codecs. The pixels of the textures are not in the file: each is a <c>.wtex</c> sub-asset beside it
+/// (<c>imported/&lt;model path&gt;/&lt;n&gt;.wtex</c>), which <see cref="ContentLoader.LoadModel"/> loads. The layout and its limits are in <c>Docs/manual/content/formats.md</c>.
+/// </summary>
+/// <remarks>
+/// The file is untrusted. <see cref="Read(ReadOnlyMemory{byte}, string)"/> checks the container, then every number of <c>META</c> against the limits below and against the bytes that are left (nothing is
+/// allocated for a count before it has passed), then that the blocks are exactly the ones <c>META</c> asks for with exactly the sizes it implies; the geometry is decoded, and its checksums checked, by
+/// <see cref="ToModelData"/>, which also checks that no index points past the vertices. Everything wrong is a <see cref="ContentException"/>.
+/// </remarks>
+public sealed class WmdlFile
+{
+    /// <summary>The magic of the format, <c>WMDL</c>.</summary>
+    public static readonly uint Magic = BinaryAsset.Fourcc("WMDL");
+
+    /// <summary>The version of the format that is written and read.</summary>
+    public const int FormatVersion = 2;
+
+    /// <summary>The most meshes a model has: each takes two blocks, and a file has at most <see cref="BinaryAsset.MaxBlocks"/> (with <c>META</c>).</summary>
+    public const int MaxMeshes = (BinaryAsset.MaxBlocks - 1) / 2;
+
+    /// <summary>The most textures a model has (the most sub-assets a sidecar lists).</summary>
+    public const int MaxTextures = 4096;
+
+    /// <summary>The most materials a model has (the same).</summary>
+    public const int MaxMaterials = 4096;
+
+    /// <summary>The most sockets a model has (the most a sidecar lists).</summary>
+    public const int MaxSockets = 1024;
+
+    /// <summary>The most bytes of geometry (vertices and indices, as they are after decoding) a model may have together: 512 MiB. Reading a model allocates about this much, and twice for the block that is being copied.</summary>
+    public const long MaxGeometryBytes = 512L * 1024 * 1024;
+
+    /// <summary>How many times its stored size a geometry block may decode to once it is over <see cref="ExpansionFloorBytes"/> (a real mesh is under 2 times; the codec can make 600 times of a block of repeated vertices).</summary>
+    public const int MaxExpansion = 32;
+
+    /// <summary>The size of a decoded geometry block under which <see cref="MaxExpansion"/> is not asked: a small mesh is allowed to be repetitive.</summary>
+    public const long ExpansionFloorBytes = 1024 * 1024;
+
+    /// <summary>The size of one vertex in the vertex blocks: the 48 bytes of <see cref="Vertex"/>.</summary>
+    public const int VertexSize = 48;
+
+    /// <summary>The alignment of the geometry blocks, as a power of two: 16 bytes. They are compressed and decoded whole, so a streamer cannot map them, and a model has two for each of its meshes: 4096 bytes of padding for each would be the size of the model.</summary>
+    public const int GeometryAlignmentLog2 = 4;
+
+    private readonly BinaryAsset _asset;
+    private readonly Mesh[] _meshes;
+    private readonly MaterialData[] _materialData;
+    private readonly MeshInstance[] _instances;
+    private readonly LightData[] _lights;
+
+    private readonly record struct Mesh(string Name, int Material, Vector3 BoundsMin, Vector3 BoundsMax, int VertexCount, int IndexCount);
+
+    private WmdlFile(BinaryAsset asset, string name, Vector3 boundsMin, Vector3 boundsMax, WmdlTexture[] textures, WmdlMaterialSlot[] slots, MaterialData[] materials, Mesh[] meshes, MeshInstance[] instances, LightData[] lights, ImportSocket[] sockets)
+    {
+        _asset = asset;
+        ModelName = name;
+        BoundsMin = boundsMin;
+        BoundsMax = boundsMax;
+        Textures = textures;
+        MaterialSlots = slots;
+        _materialData = materials;
+        _meshes = meshes;
+        _instances = instances;
+        _lights = lights;
+        Sockets = sockets;
+    }
+
+    static WmdlFile()
+    {
+        if (Unsafe.SizeOf<Vertex>() != VertexSize)
+        {
+            throw new InvalidOperationException("The vertex is not 48 bytes: the model format has to change with it.");
+        }
+    }
+
+    /// <summary>The model's name.</summary>
+    public string ModelName { get; }
+
+    /// <summary>The box around every instance, in the model's space.</summary>
+    public Vector3 BoundsMin { get; }
+
+    /// <summary>The far corner of the box.</summary>
+    public Vector3 BoundsMax { get; }
+
+    /// <summary>The model's textures, by index (what a material's texture reference counts): each with the UID of its sub-asset file.</summary>
+    public IReadOnlyList<WmdlTexture> Textures { get; }
+
+    /// <summary>The model's materials' slots, by material index.</summary>
+    public IReadOnlyList<WmdlMaterialSlot> MaterialSlots { get; }
+
+    /// <summary>The number of materials.</summary>
+    public int MaterialCount => _materialData.Length;
+
+    /// <summary>The number of meshes (each has one submesh: a glTF primitive, with one material).</summary>
+    public int MeshCount => _meshes.Length;
+
+    /// <summary>The number of nodes: the meshes as the scene places them (the glTF hierarchy is flattened when the model is imported).</summary>
+    public int NodeCount => _instances.Length;
+
+    /// <summary>The model's attachment points.</summary>
+    public IReadOnlyList<ImportSocket> Sockets { get; }
+
+    /// <summary>What the file is called in messages.</summary>
+    public string Name => _asset.Name;
+
+    /// <summary>The UID in the header.</summary>
+    public AssetUid Uid => _asset.Uid;
+
+    /// <summary>The import hash in the header (16 bytes).</summary>
+    public ReadOnlyMemory<byte> ImportHash => _asset.ImportHash;
+
+    /// <summary>The container the file is on (for the block table).</summary>
+    public BinaryAsset Container => _asset;
+
+    /// <summary>The kind of the block of the vertices of mesh <paramref name="mesh"/>: <c>V</c> and the number as three hexadecimal digits (<c>V000</c>).</summary>
+    public static uint VertexKind(int mesh) => BlockKind('V', mesh);
+
+    /// <summary>The kind of the block of the indices of mesh <paramref name="mesh"/> (<c>I000</c>).</summary>
+    public static uint IndexKind(int mesh) => BlockKind('I', mesh);
+
+    private static uint BlockKind(char prefix, int mesh)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(mesh);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(mesh, MaxMeshes);
+        return BinaryAsset.Fourcc(prefix + mesh.ToString("X3", CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>Whether the first bytes of a file are the header of a model (the magic and the sizes of a container; nothing else is looked at).</summary>
+    public static bool IsWmdl(ReadOnlySpan<byte> head) => head.Length >= BinaryAsset.HeaderSize && BinaryPrimitives.ReadUInt32LittleEndian(head) == Magic && BinaryAsset.IsContainer(head);
+
+    // ---- Reading --------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Reads the header, the table and <c>META</c> of a model file and checks that its blocks are the ones its <c>META</c> asks for. The memory is kept, not copied; the geometry is not decoded yet.</summary>
+    /// <param name="file">The whole file; it must not change while the result is used.</param>
+    /// <param name="name">What the file is called in messages.</param>
+    /// <exception cref="ContentException">The file is not a model this engine reads, or is damaged in any way.</exception>
+    public static WmdlFile Read(ReadOnlyMemory<byte> file, string name = "file") => FromContainer(BinaryAsset.Read(file, name, Magic));
+
+    /// <summary>The model in a container that was read already (the magic must be <c>WMDL</c>).</summary>
+    /// <exception cref="ContentException">It is not a model this engine reads.</exception>
+    public static WmdlFile FromContainer(BinaryAsset asset)
+    {
+        ArgumentNullException.ThrowIfNull(asset);
+        string name = asset.Name;
+        if (asset.Magic != Magic)
+        {
+            throw Wrong(name, $"is a '{asset.MagicName}' file, not a 'WMDL' one");
+        }
+
+        if (asset.FormatVersion != FormatVersion)
+        {
+            throw Wrong(name, asset.FormatVersion > FormatVersion
+                ? $"is model version {asset.FormatVersion}; this engine reads version {FormatVersion}. Update the engine, or import it again with this one"
+                : $"is model version {asset.FormatVersion}, which is not one this engine reads. Import it again");
+        }
+
+        if (asset.Flags != 0)
+        {
+            throw Wrong(name, "has flags in its header that this engine does not know");
+        }
+
+        var meta = new MetaReader(asset.Meta, name);
+        if (meta.U32() != 0)
+        {
+            throw Wrong(name, "has flags in its META that this engine does not know");
+        }
+
+        string modelName = meta.String();
+        Vector3 boundsMin = meta.V3();
+        Vector3 boundsMax = meta.V3();
+
+        int textureCount = meta.Count(MaxTextures, 12, "textures");
+        var textures = new WmdlTexture[textureCount];
+        for (int i = 0; i < textures.Length; i++)
+        {
+            textures[i] = new WmdlTexture(meta.String(), new AssetUid(meta.U64()));
+        }
+
+        int materialCount = meta.Count(MaxMaterials, 12, "materials");
+        var slots = new WmdlMaterialSlot[materialCount];
+        var materials = new MaterialData[materialCount];
+        for (int i = 0; i < materials.Length; i++)
+        {
+            var uid = new AssetUid(meta.U64());
+            string remapText = meta.String();
+            if (!AssetRef.TryParse(remapText, out AssetRef remap))
+            {
+                throw Wrong(name, $"has a material remap ('{Clean(remapText)}') that is not an asset reference");
+            }
+
+            slots[i] = new WmdlMaterialSlot(uid, remap);
+            materials[i] = ReadMaterial(meta, textureCount);
+        }
+
+        int meshCount = meta.Count(MaxMeshes, 4 + 4 + 24 + 8, "meshes");
+        var meshes = new Mesh[meshCount];
+        for (int i = 0; i < meshes.Length; i++)
+        {
+            string meshName = meta.String();
+            int material = meta.I32();
+            if (material < -1 || material >= materialCount)
+            {
+                throw Wrong(name, $"has mesh '{Clean(meshName)}' with the material {material}; the model has {materialCount}");
+            }
+
+            Vector3 min = meta.V3();
+            Vector3 max = meta.V3();
+            meshes[i] = new Mesh(meshName, material, min, max, meta.ToInt(meta.U32()), meta.ToInt(meta.U32()));
+        }
+
+        int instanceCount = meta.Count(int.MaxValue, 4 + 64, "nodes");
+        var instances = new MeshInstance[instanceCount];
+        for (int i = 0; i < instances.Length; i++)
+        {
+            int mesh = meta.I32();
+            if (mesh < 0 || mesh >= meshCount)
+            {
+                throw Wrong(name, $"has a node with the mesh {mesh}; the model has {meshCount}");
+            }
+
+            instances[i] = new MeshInstance(mesh, meta.Mat());
+        }
+
+        int lightCount = meta.Count(int.MaxValue, 4 + 1 + 12 + 16 + 24, "lights");
+        var lights = new LightData[lightCount];
+        for (int i = 0; i < lights.Length; i++)
+        {
+            string lightName = meta.String();
+            byte kind = meta.U8();
+            if (!Enum.IsDefined((LightKind)kind))
+            {
+                throw Wrong(name, $"has a light of the kind {kind}, which this engine does not know");
+            }
+
+            lights[i] = new LightData(lightName, (LightKind)kind, meta.V3(), meta.F32(), meta.F32(), meta.F32(), meta.F32(), meta.V3(), meta.V3());
+        }
+
+        int socketCount = meta.Count(MaxSockets, 4 + 4 + 12 + 16, "sockets");
+        var sockets = new ImportSocket[socketCount];
+        for (int i = 0; i < sockets.Length; i++)
+        {
+            sockets[i] = new ImportSocket(meta.String(), meta.String(), meta.V3(), new Quaternion(meta.F32(), meta.F32(), meta.F32(), meta.F32()));
+        }
+
+        meta.End();
+        CheckBlocks(asset, meshes);
+        return new WmdlFile(asset, modelName, boundsMin, boundsMax, textures, slots, materials, meshes, instances, lights, sockets);
+    }
+
+    private static MaterialData ReadMaterial(MetaReader meta, int textureCount) => new()
+    {
+        Name = meta.String(),
+        BaseColorFactor = meta.V4(),
+        BaseColorTexture = ReadTexture(meta, textureCount),
+        MetallicFactor = meta.F32(),
+        RoughnessFactor = meta.F32(),
+        MetallicRoughnessTexture = ReadTexture(meta, textureCount),
+        NormalTexture = ReadTexture(meta, textureCount),
+        NormalScale = meta.F32(),
+        OcclusionTexture = ReadTexture(meta, textureCount),
+        OcclusionStrength = meta.F32(),
+        EmissiveFactor = meta.V3(),
+        EmissiveTexture = ReadTexture(meta, textureCount),
+        AlphaMode = meta.Alpha(),
+        AlphaCutoff = meta.F32(),
+        DoubleSided = meta.Bool(),
+        Unlit = meta.Bool(),
+    };
+
+    private static TextureRef? ReadTexture(MetaReader meta, int textureCount)
+    {
+        if (!meta.Bool())
+        {
+            return null;
+        }
+
+        int texture = meta.I32();
+        if (texture < 0 || texture >= textureCount)
+        {
+            throw Wrong(meta.Origin, $"has a material that uses the texture {texture}; the model has {textureCount}");
+        }
+
+        return new TextureRef(texture, meta.I32(), meta.V2(), meta.V2(), meta.F32());
+    }
+
+    /// <summary>The blocks are <c>META</c>, then a vertex block and an index block for each mesh in the order of the meshes: no more and no fewer, with the codecs and the sizes the counts imply.</summary>
+    private static void CheckBlocks(BinaryAsset asset, Mesh[] meshes)
+    {
+        string name = asset.Name;
+        if (asset.Blocks.Count != 1 + (2 * meshes.Length))
+        {
+            throw Wrong(name, $"has {asset.Blocks.Count} blocks; a model of {meshes.Length} meshes has {1 + (2 * meshes.Length)}");
+        }
+
+        long geometry = 0;
+        for (int i = 0; i < meshes.Length; i++)
+        {
+            BinaryBlock vertices = asset.Blocks[1 + (2 * i)];
+            BinaryBlock indices = asset.Blocks[2 + (2 * i)];
+            if (vertices.Kind != VertexKind(i) || indices.Kind != IndexKind(i))
+            {
+                throw Wrong(name, $"has blocks '{vertices.KindName}' and '{indices.KindName}' where '{BinaryAsset.FourccText(VertexKind(i))}' and '{BinaryAsset.FourccText(IndexKind(i))}' belong");
+            }
+
+            long vertexBytes = (long)meshes[i].VertexCount * VertexSize;
+            long indexBytes = (long)meshes[i].IndexCount * sizeof(uint);
+            if (vertices.RawSize != vertexBytes || (meshes[i].VertexCount > 0 ? vertices.Codec != BlockCodec.MeshoptVertex || vertices.Stride != VertexSize : vertices.Codec != BlockCodec.None))
+            {
+                throw Wrong(name, $"has block '{vertices.KindName}' that is not {meshes[i].VertexCount} vertices of {VertexSize} bytes in the vertex codec");
+            }
+
+            bool indexCodec = indices.Codec == BlockCodec.MeshoptIndex && indices.Stride == sizeof(uint) && meshes[i].IndexCount % 3 == 0 && meshes[i].IndexCount > 0;
+            if (indices.RawSize != indexBytes || (!indexCodec && (indices.Codec != BlockCodec.None || indices.Stride != 0)))
+            {
+                throw Wrong(name, $"has block '{indices.KindName}' that is not {meshes[i].IndexCount} indices of 4 bytes, stored as they are or in the index codec");
+            }
+
+            if (vertices.Flags != 0 || indices.Flags != 0)
+            {
+                throw Wrong(name, $"has block '{vertices.KindName}' or '{indices.KindName}' with flags");
+            }
+
+            foreach (BinaryBlock block in new[] { vertices, indices })
+            {
+                if (block.RawSize > ExpansionFloorBytes && block.RawSize / MaxExpansion > block.StoredSize)
+                {
+                    throw Wrong(name, $"has block '{block.KindName}' of {block.StoredSize} bytes that decodes to {block.RawSize}: more than {MaxExpansion} times its size, which no mesh does");
+                }
+
+                geometry += block.RawSize;
+            }
+
+            if (geometry > MaxGeometryBytes)
+            {
+                throw Wrong(name, $"has more than {MaxGeometryBytes} bytes of geometry (at mesh {i})");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The model with the pixels of its textures, as <see cref="ContentLoader"/> loads them: the geometry is decoded here (the checksums of its blocks are verified, and every index must point to a vertex of
+    /// its mesh), the materials come from <c>META</c>. A material that a <c>.wmat</c> replaces still has its own parameters here: applying the remap is the material asset's step.
+    /// </summary>
+    /// <param name="textures">One texture for each of <see cref="Textures"/>, in the same order.</param>
+    /// <exception cref="ArgumentException">There are not as many textures as the model lists.</exception>
+    /// <exception cref="ContentException">A block does not decode, its checksum fails, or an index is out of range.</exception>
+    public ModelData ToModelData(IReadOnlyList<TextureData> textures)
+    {
+        ArgumentNullException.ThrowIfNull(textures);
+        if (textures.Count != Textures.Count)
+        {
+            throw new ArgumentException($"The model has {Textures.Count} textures and {textures.Count} were given.", nameof(textures));
+        }
+
+        var meshes = new MeshData[_meshes.Length];
+        for (int i = 0; i < meshes.Length; i++)
+        {
+            Mesh mesh = _meshes[i];
+            Vertex[] vertices = new Vertex[mesh.VertexCount];
+            _asset.ReadBlock(VertexKind(i)).Span.CopyTo(MemoryMarshal.AsBytes(vertices.AsSpan()));
+            uint[] indices = new uint[mesh.IndexCount];
+            _asset.ReadBlock(IndexKind(i)).Span.CopyTo(MemoryMarshal.AsBytes(indices.AsSpan()));
+            uint highest = 0;
+            foreach (uint index in indices)
+            {
+                highest = Math.Max(highest, index);
+            }
+
+            if (indices.Length > 0 && highest >= (uint)vertices.Length)
+            {
+                throw Wrong(Name, $"has mesh '{Clean(mesh.Name)}' with an index ({highest}) past its {vertices.Length} vertices");
+            }
+
+            meshes[i] = new MeshData(mesh.Name, vertices, indices, mesh.Material, mesh.BoundsMin, mesh.BoundsMax);
+        }
+
+        return new ModelData
+        {
+            Name = ModelName,
+            Meshes = meshes,
+            Instances = _instances,
+            Materials = _materialData,
+            Textures = textures,
+            Lights = _lights,
+            BoundsMin = BoundsMin,
+            BoundsMax = BoundsMax,
+        };
+    }
+
+    private static ContentException Wrong(string name, string what) => new($"'{name}' {what}.");
+
+    // ---- Writing --------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The bytes of a model file. The textures of <paramref name="model"/> are only listed (their names and, from <paramref name="options"/>, their UIDs): their pixels are the sub-assets' to hold. The same
+    /// model and options make the same bytes.
+    /// </summary>
+    /// <param name="model">The model.</param>
+    /// <param name="options">The UID, the import hash, the sub-asset UIDs, the remaps and the sockets; null for none.</param>
+    /// <exception cref="ArgumentException">The model cannot be a file: too many meshes, textures, materials or sockets, an index past the vertices of its mesh, a reference to something the model does not have, or options that do not fit the model.</exception>
+    public static byte[] Write(ModelData model, WmdlWriteOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        options ??= new WmdlWriteOptions();
+        CheckModel(model, options);
+
+        var writer = new BinaryAssetWriter(Magic, FormatVersion) { Uid = options.Uid };
+        if (!options.ImportHash.IsEmpty)
+        {
+            writer.SetImportHash(options.ImportHash.Span);
+        }
+
+        writer.AddMeta(MetaBytes(model, options));
+        for (int i = 0; i < model.Meshes.Count; i++)
+        {
+            MeshData mesh = model.Meshes[i];
+            byte[] vertices = MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()).ToArray();
+            writer.AddBlock(VertexKind(i), vertices, vertices.Length > 0 ? BlockCodec.MeshoptVertex : BlockCodec.None, GeometryAlignmentLog2, vertices.Length > 0 ? VertexSize : 0);
+            byte[] indices = MemoryMarshal.AsBytes(mesh.Indices.AsSpan()).ToArray();
+            bool triangles = indices.Length > 0 && mesh.Indices.Length % 3 == 0;
+            writer.AddBlock(IndexKind(i), indices, triangles ? BlockCodec.MeshoptIndex : BlockCodec.None, GeometryAlignmentLog2, triangles ? sizeof(uint) : 0);
+        }
+
+        byte[] file = writer.ToArray();
+        try
+        {
+            CheckBlocks(BinaryAsset.Read(file, model.Name), [.. model.Meshes.Select(m => new Mesh(m.Name, m.MaterialIndex, m.BoundsMin, m.BoundsMax, m.Vertices.Length, m.Indices.Length))]);
+        }
+        catch (ContentException e)
+        {
+            throw new ArgumentException($"The model '{model.Name}' cannot be a file a reader would take: {e.Message}", nameof(model), e); // the geometry is too big, or repeats itself more than any mesh does
+        }
+
+        return file;
+    }
+
+    private static void CheckModel(ModelData model, WmdlWriteOptions options)
+    {
+        if (model.Meshes.Count > MaxMeshes)
+        {
+            throw new ArgumentException($"A model has at most {MaxMeshes} meshes (two blocks each in a file of at most {BinaryAsset.MaxBlocks}); '{model.Name}' has {model.Meshes.Count}. Merge its primitives in the source.", nameof(model));
+        }
+
+        if (model.Textures.Count > MaxTextures || model.Materials.Count > MaxMaterials || options.Sockets.Count > MaxSockets)
+        {
+            throw new ArgumentException($"A model has at most {MaxTextures} textures, {MaxMaterials} materials and {MaxSockets} sockets; '{model.Name}' has {model.Textures.Count}, {model.Materials.Count} and {options.Sockets.Count}.", nameof(model));
+        }
+
+        if ((options.TextureUids.Count != 0 && options.TextureUids.Count != model.Textures.Count) || (options.MaterialSlots.Count != 0 && options.MaterialSlots.Count != model.Materials.Count))
+        {
+            throw new ArgumentException("The options list a different number of textures or materials than the model has.", nameof(options));
+        }
+
+        foreach (MeshData mesh in model.Meshes)
+        {
+            if (mesh.MaterialIndex < -1 || mesh.MaterialIndex >= model.Materials.Count)
+            {
+                throw new ArgumentException($"Mesh '{mesh.Name}' has the material {mesh.MaterialIndex}; the model has {model.Materials.Count}.", nameof(model));
+            }
+
+            foreach (uint index in mesh.Indices)
+            {
+                if (index >= (uint)mesh.Vertices.Length)
+                {
+                    throw new ArgumentException($"Mesh '{mesh.Name}' has an index ({index}) past its {mesh.Vertices.Length} vertices.", nameof(model));
+                }
+            }
+        }
+
+        foreach (MeshInstance instance in model.Instances)
+        {
+            if (instance.Mesh < 0 || instance.Mesh >= model.Meshes.Count)
+            {
+                throw new ArgumentException($"A node of '{model.Name}' has the mesh {instance.Mesh}; the model has {model.Meshes.Count}.", nameof(model));
+            }
+        }
+
+        foreach (MaterialData material in model.Materials)
+        {
+            foreach (TextureRef? texture in new[] { material.BaseColorTexture, material.MetallicRoughnessTexture, material.NormalTexture, material.OcclusionTexture, material.EmissiveTexture })
+            {
+                if (texture is { } reference && (reference.Texture < 0 || reference.Texture >= model.Textures.Count))
+                {
+                    throw new ArgumentException($"Material '{material.Name}' uses the texture {reference.Texture}; the model has {model.Textures.Count}.", nameof(model));
+                }
+            }
+        }
+    }
+
+    private static byte[] MetaBytes(ModelData model, WmdlWriteOptions options)
+    {
+        var meta = new MetaWriter();
+        meta.U32(0); // flags: none
+        meta.String(model.Name);
+        meta.V3(model.BoundsMin);
+        meta.V3(model.BoundsMax);
+
+        meta.U32((uint)model.Textures.Count);
+        for (int i = 0; i < model.Textures.Count; i++)
+        {
+            meta.String(model.Textures[i].Name);
+            meta.U64(options.TextureUids.Count == 0 ? 0 : options.TextureUids[i].Value);
+        }
+
+        meta.U32((uint)model.Materials.Count);
+        for (int i = 0; i < model.Materials.Count; i++)
+        {
+            WmdlMaterialSlot slot = options.MaterialSlots.Count == 0 ? default : options.MaterialSlots[i];
+            meta.U64(slot.Uid.Value);
+            meta.String(slot.Remap.ToString());
+            WriteMaterial(meta, model.Materials[i]);
+        }
+
+        meta.U32((uint)model.Meshes.Count);
+        foreach (MeshData mesh in model.Meshes)
+        {
+            meta.String(mesh.Name);
+            meta.I32(mesh.MaterialIndex);
+            meta.V3(mesh.BoundsMin);
+            meta.V3(mesh.BoundsMax);
+            meta.U32((uint)mesh.Vertices.Length);
+            meta.U32((uint)mesh.Indices.Length);
+        }
+
+        meta.U32((uint)model.Instances.Count);
+        foreach (MeshInstance instance in model.Instances)
+        {
+            meta.I32(instance.Mesh);
+            meta.Mat(instance.World);
+        }
+
+        meta.U32((uint)model.Lights.Count);
+        foreach (LightData light in model.Lights)
+        {
+            meta.String(light.Name);
+            meta.U8((byte)light.Kind);
+            meta.V3(light.Color);
+            meta.F32(light.Intensity);
+            meta.F32(light.Range);
+            meta.F32(light.InnerConeAngle);
+            meta.F32(light.OuterConeAngle);
+            meta.V3(light.Position);
+            meta.V3(light.Direction);
+        }
+
+        meta.U32((uint)options.Sockets.Count);
+        foreach (ImportSocket socket in options.Sockets)
+        {
+            meta.String(socket.Name);
+            meta.String(socket.Node);
+            meta.V3(socket.Position);
+            meta.F32(socket.Rotation.X);
+            meta.F32(socket.Rotation.Y);
+            meta.F32(socket.Rotation.Z);
+            meta.F32(socket.Rotation.W);
+        }
+
+        return meta.ToArray();
+    }
+
+    private static void WriteMaterial(MetaWriter meta, MaterialData material)
+    {
+        meta.String(material.Name);
+        meta.V4(material.BaseColorFactor);
+        WriteTexture(meta, material.BaseColorTexture);
+        meta.F32(material.MetallicFactor);
+        meta.F32(material.RoughnessFactor);
+        WriteTexture(meta, material.MetallicRoughnessTexture);
+        WriteTexture(meta, material.NormalTexture);
+        meta.F32(material.NormalScale);
+        WriteTexture(meta, material.OcclusionTexture);
+        meta.F32(material.OcclusionStrength);
+        meta.V3(material.EmissiveFactor);
+        WriteTexture(meta, material.EmissiveTexture);
+        meta.U8((byte)material.AlphaMode);
+        meta.F32(material.AlphaCutoff);
+        meta.Bool(material.DoubleSided);
+        meta.Bool(material.Unlit);
+    }
+
+    private static void WriteTexture(MetaWriter meta, TextureRef? texture)
+    {
+        meta.Bool(texture is not null);
+        if (texture is { } value)
+        {
+            meta.I32(value.Texture);
+            meta.I32(value.TexCoord);
+            meta.V2(value.Offset);
+            meta.V2(value.Scale);
+            meta.F32(value.Rotation);
+        }
+    }
+
+    // ---- Dump -----------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Writes the <c>META</c> of a model as <c>name = value</c> lines, and which blocks hold each mesh (the dumper that <c>--dump</c> uses for the magic <c>WMDL</c>).</summary>
+    public static void Dump(BinaryAsset asset, TextWriter output)
+    {
+        ArgumentNullException.ThrowIfNull(asset);
+        ArgumentNullException.ThrowIfNull(output);
+        WmdlFile file;
+        try
+        {
+            file = FromContainer(asset);
+        }
+        catch (ContentException e)
+        {
+            output.WriteLine("invalid = " + Clean(e.Message));
+            return;
+        }
+
+        string F(float value) => value.ToString("R", CultureInfo.InvariantCulture);
+        string V(Vector3 v) => $"{F(v.X)} {F(v.Y)} {F(v.Z)}";
+        string I(long value) => value.ToString(CultureInfo.InvariantCulture);
+
+        output.WriteLine($"name = {Clean(file.ModelName)}");
+        output.WriteLine($"bounds = {V(file.BoundsMin)} .. {V(file.BoundsMax)}");
+        output.WriteLine($"textures = {I(file.Textures.Count)}");
+        for (int i = 0; i < file.Textures.Count; i++)
+        {
+            output.WriteLine($"texture {I(i)} = {Clean(file.Textures[i].Name)}, {(file.Textures[i].Uid.IsNone ? "no uid" : file.Textures[i].Uid.ToString())}");
+        }
+
+        output.WriteLine($"materials = {I(file.MaterialCount)}");
+        for (int i = 0; i < file.MaterialCount; i++)
+        {
+            MaterialData material = file._materialData[i];
+            WmdlMaterialSlot slot = file.MaterialSlots[i];
+            string textures = string.Join(' ', new (string, TextureRef?)[] { ("base", material.BaseColorTexture), ("metallic_roughness", material.MetallicRoughnessTexture), ("normal", material.NormalTexture), ("occlusion", material.OcclusionTexture), ("emissive", material.EmissiveTexture) }
+                .Where(t => t.Item2 is not null).Select(t => $"{t.Item1}={t.Item2!.Value.Texture}"));
+            output.WriteLine($"material {I(i)} = {Clean(material.Name)}, {(slot.Uid.IsNone ? "no uid" : slot.Uid.ToString())}, alpha {material.AlphaMode}, double sided {(material.DoubleSided ? "yes" : "no")}, unlit {(material.Unlit ? "yes" : "no")}, base colour {F(material.BaseColorFactor.X)} {F(material.BaseColorFactor.Y)} {F(material.BaseColorFactor.Z)} {F(material.BaseColorFactor.W)}, metallic {F(material.MetallicFactor)}, roughness {F(material.RoughnessFactor)}, textures [{textures}]");
+            if (!slot.Remap.IsEmpty)
+            {
+                output.WriteLine($"material {I(i)} remap = {Clean(slot.Remap.ToString())}");
+            }
+        }
+
+        output.WriteLine($"meshes = {I(file.MeshCount)}");
+        for (int i = 0; i < file.MeshCount; i++)
+        {
+            Mesh mesh = file._meshes[i];
+            output.WriteLine($"mesh {I(i)} = {Clean(mesh.Name)}, material {I(mesh.Material)}, {I(mesh.VertexCount)} vertices in {BinaryAsset.FourccText(VertexKind(i))}, {I(mesh.IndexCount)} indices in {BinaryAsset.FourccText(IndexKind(i))}, bounds {V(mesh.BoundsMin)} .. {V(mesh.BoundsMax)}");
+        }
+
+        output.WriteLine($"nodes = {I(file.NodeCount)}");
+        for (int i = 0; i < file.NodeCount; i++)
+        {
+            MeshInstance node = file._instances[i];
+            output.WriteLine($"node {I(i)} = mesh {I(node.Mesh)}, at {F(node.World.M41)} {F(node.World.M42)} {F(node.World.M43)}");
+        }
+
+        output.WriteLine($"lights = {I(file._lights.Length)}");
+        foreach (LightData light in file._lights)
+        {
+            output.WriteLine($"light = {Clean(light.Name)}, {light.Kind}, intensity {F(light.Intensity)}");
+        }
+
+        output.WriteLine($"sockets = {I(file.Sockets.Count)}");
+        foreach (ImportSocket socket in file.Sockets)
+        {
+            output.WriteLine($"socket = {Clean(socket.Name)}, node '{Clean(socket.Node)}', position {V(socket.Position)}, rotation {F(socket.Rotation.X)} {F(socket.Rotation.Y)} {F(socket.Rotation.Z)} {F(socket.Rotation.W)}");
+        }
+    }
+
+    private static string Clean(string value)
+    {
+        var text = new StringBuilder(value.Length);
+        foreach (char c in value)
+        {
+            text.Append(char.IsControl(c) ? '?' : c);
+        }
+
+        return text.ToString();
+    }
+
+    // ---- META primitives ------------------------------------------------------------------------------------------------------------
+
+    private sealed class MetaWriter
+    {
+        private readonly List<byte> _bytes = [];
+
+        public byte[] ToArray() => _bytes.ToArray();
+
+        public void U8(byte value) => _bytes.Add(value);
+
+        public void Bool(bool value) => U8(value ? (byte)1 : (byte)0);
+
+        public void U32(uint value)
+        {
+            Span<byte> bytes = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32LittleEndian(bytes, value);
+            _bytes.AddRange(bytes);
+        }
+
+        public void I32(int value) => U32((uint)value);
+
+        public void U64(ulong value)
+        {
+            Span<byte> bytes = stackalloc byte[8];
+            BinaryPrimitives.WriteUInt64LittleEndian(bytes, value);
+            _bytes.AddRange(bytes);
+        }
+
+        public void F32(float value) => U32((uint)BitConverter.SingleToInt32Bits(value));
+
+        public void String(string value)
+        {
+            byte[] bytes = Strict.GetBytes(value);
+            U32((uint)bytes.Length);
+            _bytes.AddRange(bytes);
+        }
+
+        public void V2(Vector2 v)
+        {
+            F32(v.X);
+            F32(v.Y);
+        }
+
+        public void V3(Vector3 v)
+        {
+            F32(v.X);
+            F32(v.Y);
+            F32(v.Z);
+        }
+
+        public void V4(Vector4 v)
+        {
+            F32(v.X);
+            F32(v.Y);
+            F32(v.Z);
+            F32(v.W);
+        }
+
+        public void Mat(Matrix4x4 m)
+        {
+            F32(m.M11);
+            F32(m.M12);
+            F32(m.M13);
+            F32(m.M14);
+            F32(m.M21);
+            F32(m.M22);
+            F32(m.M23);
+            F32(m.M24);
+            F32(m.M31);
+            F32(m.M32);
+            F32(m.M33);
+            F32(m.M34);
+            F32(m.M41);
+            F32(m.M42);
+            F32(m.M43);
+            F32(m.M44);
+        }
+    }
+
+    /// <summary>UTF-8 that refuses a string that is not text (a lone surrogate) and a byte sequence that is not UTF-8.</summary>
+    private static readonly UTF8Encoding Strict = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    private sealed class MetaReader(ReadOnlyMemory<byte> meta, string origin)
+    {
+        private int _position;
+
+        public string Origin => origin;
+
+        private int Left => meta.Length - _position;
+
+        private ReadOnlySpan<byte> Take(int count)
+        {
+            if (count < 0 || count > Left)
+            {
+                throw Wrong(origin, "has a META that ends in the middle of a field");
+            }
+
+            ReadOnlySpan<byte> span = meta.Span.Slice(_position, count);
+            _position += count;
+            return span;
+        }
+
+        public void End()
+        {
+            if (Left != 0)
+            {
+                throw Wrong(origin, $"has {Left} bytes in its META after the last field");
+            }
+        }
+
+        public byte U8() => Take(1)[0];
+
+        public bool Bool() => U8() switch
+        {
+            0 => false,
+            1 => true,
+            _ => throw Wrong(origin, "has a flag in its META that is neither 0 nor 1"),
+        };
+
+        public uint U32() => BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
+
+        public int I32() => (int)U32();
+
+        public ulong U64() => BinaryPrimitives.ReadUInt64LittleEndian(Take(8));
+
+        public float F32() => BitConverter.Int32BitsToSingle(I32());
+
+        public int ToInt(uint value) => value > int.MaxValue ? throw Wrong(origin, $"has a count ({value}) that is too large") : (int)value;
+
+        /// <summary>A count of entries that take at least <paramref name="minimum"/> bytes each: at most <paramref name="limit"/>, and no more than the bytes that are left could hold.</summary>
+        public int Count(int limit, int minimum, string what)
+        {
+            uint count = U32();
+            if (count > (uint)limit || (long)count * minimum > Left)
+            {
+                throw Wrong(origin, $"claims {count} {what}; at most {Math.Min(limit, Left / minimum)} fit in it");
+            }
+
+            return (int)count;
+        }
+
+        public string String()
+        {
+            uint length = U32();
+            if (length > Left)
+            {
+                throw Wrong(origin, "has a string in its META that is longer than the rest of it");
+            }
+
+            try
+            {
+                return Strict.GetString(Take((int)length));
+            }
+            catch (ArgumentException)
+            {
+                throw Wrong(origin, "has a string in its META that is not UTF-8");
+            }
+        }
+
+        public AlphaMode Alpha()
+        {
+            byte value = U8();
+            return System.Enum.IsDefined((AlphaMode)value) ? (AlphaMode)value : throw Wrong(origin, $"has an alpha mode ({value}) in its META that this engine does not know");
+        }
+
+        public Vector2 V2() => new(F32(), F32());
+
+        public Vector3 V3() => new(F32(), F32(), F32());
+
+        public Vector4 V4() => new(F32(), F32(), F32(), F32());
+
+        public Matrix4x4 Mat() => new(
+            F32(), F32(), F32(), F32(),
+            F32(), F32(), F32(), F32(),
+            F32(), F32(), F32(), F32(),
+            F32(), F32(), F32(), F32());
+    }
+}

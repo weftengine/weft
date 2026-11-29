@@ -5,13 +5,37 @@ using System.IO;
 using System.Linq;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
+using Weft.Content.Models;
 using Weft.Content.Textures;
 using Weft.Core.Assets;
+using Weft.Core.Logging;
 
 namespace Weft.Content.Import;
 
-/// <summary>What an importer made: the artifact's bytes and the extension that is added to the source's name (<c>.wmdl</c>).</summary>
-public sealed record ImportResult(byte[] Bytes, string ArtifactExtension);
+/// <summary>
+/// A file an import makes beside its artifact (a model's texture): <c>imported/&lt;source&gt;/&lt;file name&gt;</c>, a sub-asset of the source with a UID of its own (<see cref="ImportContext.SubAsset"/>).
+/// </summary>
+/// <param name="Name">The sub-asset's name in the sidecar (<c>texture/albedo</c>).</param>
+/// <param name="FileName">The name of the file in the sub-asset folder of the artifact (<c>0.wtex</c>).</param>
+/// <param name="Bytes">The file.</param>
+/// <param name="Uid">The sub-asset's UID: the one the sidecar lists for <paramref name="Name"/>.</param>
+public sealed record ImportSubFile(string Name, string FileName, byte[] Bytes, AssetUid Uid);
+
+/// <summary>What an importer made: the artifact's bytes and the extension that is added to the source's name (<c>.wmdl</c>), and the files that belong to it.</summary>
+public sealed record ImportResult(byte[] Bytes, string ArtifactExtension)
+{
+    /// <summary>
+    /// The files that are part of the artifact and are not in it (a model's textures): each is written to <c>imported/&lt;source&gt;/&lt;file name&gt;</c>, is in the index with the artifact, is moved, replaced and deleted with it,
+    /// and has its UID in <c>imported/assets.xml</c>. They are written before the artifact, and all of them or none.
+    /// </summary>
+    public IReadOnlyList<ImportSubFile> SubAssets { get; init; } = [];
+
+    /// <summary>
+    /// Whether the artifact and its sub-asset files are on the common container (<see cref="Formats.BinaryAsset"/>) and want the header filled in: the importer writes them before it knows the sidecar's UID and
+    /// the import key, so it does not set them; the artifact gets the asset's UID, each sub-asset file the UID it was given, and all of them the first 16 bytes of the import key.
+    /// </summary>
+    public bool StampHeaders { get; init; }
+}
 
 /// <summary>
 /// One kind of asset <see cref="AssetImporter"/> can turn into an artifact: a name, the extensions it takes, a fingerprint (part of the key, so changing what it writes imports again) and a function
@@ -38,7 +62,7 @@ public sealed class ImportContext
 {
     private readonly VirtualFileSystem _files;
 
-    internal ImportContext(VirtualFileSystem files, string source, byte[] bytes, ImportSettings settings)
+    internal ImportContext(VirtualFileSystem files, string source, byte[] bytes, ImportSettings settings, IReadOnlyList<ImportSubAsset>? recovered = null)
     {
         _files = files;
         Source = source;
@@ -48,7 +72,19 @@ public sealed class ImportContext
         {
             _subAssets[sub.Name] = sub.Uid;
         }
+
+        // A sub-asset whose file the last import made but whose name the sidecar lost (the sidecar was deleted) keeps the UID the file has: it is written to the sidecar again like a new one.
+        foreach (ImportSubAsset sub in recovered ?? [])
+        {
+            if (_subAssets.TryAdd(sub.Name, sub.Uid))
+            {
+                NewSubAssets.Add(sub);
+            }
+        }
     }
+
+    /// <summary>The names this import asked for: the sidecar keeps the others until it has too many (<see cref="ImportSidecar.PruneAbove"/>).</summary>
+    internal HashSet<string> RequestedSubAssets { get; } = new(StringComparer.Ordinal);
 
     private readonly Dictionary<string, AssetUid> _subAssets = new(StringComparer.Ordinal);
 
@@ -79,6 +115,7 @@ public sealed class ImportContext
             throw new ContentException($"'{Source}': '{name}' is not a name a sub-asset can have (1 to 256 characters, no control characters, no white space at the ends).");
         }
 
+        RequestedSubAssets.Add(name);
         if (!_subAssets.TryGetValue(name, out AssetUid uid))
         {
             uid = AssetUid.New();
@@ -87,6 +124,24 @@ public sealed class ImportContext
         }
 
         return uid;
+    }
+
+    /// <summary>
+    /// A reference to another asset as a sidecar writes it (a path relative to <c>res://</c>, a virtual path, or a <c>uid://</c>) as a reference with both parts: the path normalized and the UID the file at that path has
+    /// now (none when there is no such file yet, or it has none). The file is not read as a dependency: it is not made into this asset's artifact, so a change to it imports nothing again.
+    /// </summary>
+    /// <exception cref="ContentException">The text is a <c>uid://</c> that is not valid, or a path with a <c>|</c> or a control character in it.</exception>
+    public AssetRef ResolveReference(string reference)
+    {
+        if (reference.StartsWith(AssetUid.Scheme, StringComparison.OrdinalIgnoreCase))
+        {
+            return AssetUid.TryParse(reference, out AssetUid uid) ? AssetRef.FromUid(uid) : throw new ContentException($"'{Source}': '{reference}' is not a valid asset uid.");
+        }
+
+        string path = VfsPath.Normalize(VfsPath.IsVirtual(reference) ? reference : "res://" + reference);
+        return path.Contains(AssetRef.Separator, StringComparison.Ordinal) || path.Any(char.IsControl)
+            ? throw new ContentException($"'{Source}': '{reference}' is not a path an asset reference can hold.")
+            : new AssetRef(path, new AssetDatabase(_files).UidOf(path));
     }
 
     /// <summary>Reads a file of the project (or of a mounted package); one under <c>res://</c> other than the asset becomes a dependency.</summary>
@@ -128,18 +183,23 @@ public sealed class ImportContext
     }
 }
 
-/// <summary>glTF models into <see cref="ModelFile"/>s, their textures GPU-compressed unless the settings say otherwise.</summary>
+/// <summary>
+/// glTF models into <see cref="WmdlFile"/>s (<c>imported/&lt;source&gt;.wmdl</c>), and each of their textures into a <see cref="WtexFile"/> sub-asset (<c>imported/&lt;source&gt;/&lt;n&gt;.wtex</c>, the portable form: GPU-compressed unless the
+/// settings say otherwise). A texture is written once however many materials use it, with the UID the sidecar keeps for it. The sidecar's <c>&lt;MaterialRemap/&gt;</c> and <c>&lt;Socket/&gt;</c> elements go into the model file.
+/// </summary>
 public sealed class ModelImporter : IAssetImporter
 {
     public string Name => "model";
 
     public IReadOnlyList<string> Extensions { get; } = AssetFormats.ExtensionsOfType("model");
 
-    public string Fingerprint => "2; " + BasisEncoder.Settings;
+    public string Fingerprint => "3; wmdl " + WmdlFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
 
     /// <summary>
-    /// The names a model's materials and textures have as sub-assets: <c>material/&lt;name&gt;</c> (<c>material/&lt;index&gt;</c> for one with no name) and <c>texture/&lt;name&gt;</c>. A name that an earlier one
-    /// already took gets <c>#&lt;index&gt;</c> after it, so every material and texture has a name of its own, and the same one every time the model is imported.
+    /// The names a model's materials and textures have as sub-assets: <c>material/&lt;name&gt;</c> (<c>material/&lt;index&gt;</c> for one with no name) and <c>texture/&lt;name&gt;</c>. Names are what a UID is kept by, so they
+    /// must not depend on the order of the glTF where that can be helped: textures that have the same name (one image used as colour and as data, or with two samplers) are told apart by what they are, the sRGB
+    /// texture with the default sampler keeping the plain name and the others getting <c>@linear</c>, <c>@srgb,nearest-repeat-repeat</c>… A name that is still taken gets <c>#&lt;index&gt;</c> after it (materials with
+    /// one name, for one), so every material and texture has a name of its own, and the same one every time the model is imported.
     /// </summary>
     internal static List<string> SubAssetNames(ModelData model)
     {
@@ -147,24 +207,43 @@ public sealed class ModelImporter : IAssetImporter
         var names = new List<string>();
         for (int i = 0; i < model.Materials.Count; i++)
         {
-            names.Add(Unique(taken, "material/", model.Materials[i].Name, i));
+            names.Add(Unique(taken, "material/", model.Materials[i].Name, i, null));
+        }
+
+        var labelCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (TextureData texture in model.Textures)
+        {
+            labelCounts[texture.Name.Trim()] = labelCounts.GetValueOrDefault(texture.Name.Trim()) + 1;
         }
 
         for (int i = 0; i < model.Textures.Count; i++)
         {
-            names.Add(Unique(taken, "texture/", model.Textures[i].Name, i));
+            TextureData texture = model.Textures[i];
+            names.Add(Unique(taken, "texture/", texture.Name, i, labelCounts[texture.Name.Trim()] > 1 ? RoleOf(texture) : null));
         }
 
         return names;
     }
 
-    private static string Unique(HashSet<string> taken, string prefix, string name, int index)
+    /// <summary>What a texture is used as, for telling apart textures of one name: null for the colour texture with the default sampler.</summary>
+    private static string? RoleOf(TextureData texture)
+    {
+        if (texture.Srgb && texture.Sampler == SamplerData.Default)
+        {
+            return null;
+        }
+
+        string sampler = texture.Sampler == SamplerData.Default ? "" : $",{texture.Sampler.Filter}{(texture.Sampler.Mipmaps ? "" : "-nomips")}-{texture.Sampler.WrapU}-{texture.Sampler.WrapV}";
+        return ((texture.Srgb ? "srgb" : "linear") + sampler).ToLowerInvariant();
+    }
+
+    private static string Unique(HashSet<string> taken, string prefix, string name, int index, string? role)
     {
         string label = name.Trim();
-        string candidate = prefix + (label.Length == 0 || label.Any(char.IsControl) ? index.ToString(CultureInfo.InvariantCulture) : label);
-        if (candidate.Length > 240)
+        string candidate = Cut(prefix + (label.Length == 0 || label.Any(char.IsControl) ? index.ToString(CultureInfo.InvariantCulture) : label), role is null ? 240 : 200);
+        if (role is not null)
         {
-            candidate = candidate[..240].TrimEnd();
+            candidate += "@" + role;
         }
 
         string result = candidate;
@@ -176,6 +255,21 @@ public sealed class ModelImporter : IAssetImporter
         return result;
     }
 
+    /// <summary>The text cut to at most <paramref name="length"/> characters, not in the middle of a surrogate pair (half of one is not text, and a sidecar could not hold it).</summary>
+    private static string Cut(string text, int length)
+    {
+        if (text.Length <= length)
+        {
+            return text;
+        }
+
+        string cut = text[..length];
+        return (char.IsHighSurrogate(cut[^1]) ? cut[..^1] : cut).TrimEnd();
+    }
+
+    /// <summary>The name a material slot is remapped by: the glTF material's name, or its index when it has none.</summary>
+    private static string SlotName(MaterialData material, int index) => material.Name.Trim().Length > 0 ? material.Name : index.ToString(CultureInfo.InvariantCulture);
+
     public ImportResult? Import(ImportContext context)
     {
         ModelData model = GltfLoader.Load(context.SourcePath, new ContentOptions
@@ -184,12 +278,77 @@ public sealed class ModelImporter : IAssetImporter
             OptimizeMeshes = context.Settings.Optimize,
             ReadFile = context.ReadFile,
         });
-        foreach (string name in SubAssetNames(model))
+
+        // The UIDs of the model's materials and textures are minted now and kept in its .wimp, so that they are the same in every import.
+        List<string> names = SubAssetNames(model);
+        if (names.Count > WmdlFile.MaxMaterials)
         {
-            context.SubAsset(name); // the UIDs of the model's materials and textures are minted now and kept in its .wimp, so that they are the same in every import
+            throw new ContentException($"'{context.Source}' has {model.Materials.Count} materials and {model.Textures.Count} textures; a model has at most {WmdlFile.MaxMaterials} of both together (a sidecar lists at most that many sub-assets).");
         }
 
-        return new ImportResult(ModelFile.Write(model, context.Settings.Compression), AssetFormats.Model.Extension);
+        if (model.Meshes.Count > WmdlFile.MaxMeshes)
+        {
+            throw new ContentException($"'{context.Source}' has {model.Meshes.Count} primitives; a model has at most {WmdlFile.MaxMeshes}. Merge its primitives (one for each material is enough) in the tool that made it.");
+        }
+
+        var uids = new List<AssetUid>(names.Count);
+        foreach (string name in names)
+        {
+            uids.Add(context.SubAsset(name));
+        }
+
+        var normalMaps = new HashSet<int>();
+        foreach (MaterialData material in model.Materials)
+        {
+            if (material.NormalTexture is { } normal)
+            {
+                normalMaps.Add(normal.Texture);
+            }
+        }
+
+        // A texture is a file of its own, written once: the model's textures are already one for each image, sampler and colour space that a material uses.
+        var subAssets = new List<ImportSubFile>(model.Textures.Count);
+        var textureUids = new List<AssetUid>(model.Textures.Count);
+        for (int i = 0; i < model.Textures.Count; i++)
+        {
+            TextureData texture = model.Textures[i];
+            AssetUid uid = uids[model.Materials.Count + i];
+            textureUids.Add(uid);
+            byte[] file = TextureEncoder.Encode(texture.Name, texture, normalMaps.Contains(i), context.Settings.Compression, new WtexSettings(), new WtexWriteOptions { Uid = uid });
+            subAssets.Add(new ImportSubFile(names[model.Materials.Count + i], i.ToString(CultureInfo.InvariantCulture) + AssetFormats.Texture.Extension, file, uid));
+        }
+
+        // The slots: the UID of each material and the .wmat the sidecar says replaces it.
+        var slots = new List<WmdlMaterialSlot>(model.Materials.Count);
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < model.Materials.Count; i++)
+        {
+            string slot = SlotName(model.Materials[i], i);
+            MaterialRemap? remap = context.Settings.MaterialRemaps.FirstOrDefault(r => r.Slot == slot);
+            if (remap is not null)
+            {
+                used.Add(slot);
+            }
+
+            slots.Add(new WmdlMaterialSlot(uids[i], remap is null ? default : context.ResolveReference(remap.Ref)));
+        }
+
+        foreach (MaterialRemap remap in context.Settings.MaterialRemaps.Where(r => !used.Contains(r.Slot)))
+        {
+            Log.Warn("Content", $"{context.SourcePath}: the sidecar remaps the material slot '{remap.Slot}', which the model does not have.");
+        }
+
+        byte[] bytes;
+        try
+        {
+            bytes = WmdlFile.Write(model, new WmdlWriteOptions { TextureUids = textureUids, MaterialSlots = slots, Sockets = context.Settings.Sockets });
+        }
+        catch (ArgumentException e)
+        {
+            throw new ContentException($"'{context.Source}' cannot be a model file: {e.Message}", e); // the glTF is not one this format can hold: that is this asset's failure, not the run's
+        }
+
+        return new ImportResult(bytes, AssetFormats.Model.Extension) { SubAssets = subAssets, StampHeaders = true };
     }
 }
 
@@ -231,10 +390,30 @@ public sealed class ImageImporter : IAssetImporter
         }
 
         TextureData texture = ImageDecoder.Decode(context.Source, context.Bytes, settings.Srgb && !settings.NormalMap && !mask, SamplerData.Default, settings.Mips);
-        bool compress = settings.Compression == TextureCompression.Uastc && Math.Min(texture.Width, texture.Height) >= BasisEncoder.MinimumSize;
+        return new ImportResult(TextureEncoder.Encode(context.Source, texture, settings.NormalMap, settings.Compression, wtex), AssetFormats.Texture.Extension);
+    }
+}
+
+/// <summary>
+/// A decoded texture as the bytes of a portable <see cref="WtexFile"/>: UASTC through <see cref="BasisEncoder"/> (rewrapped from the KTX 2 file it makes, no second encoding), or RGBA8 when the settings say so
+/// and for a texture under 4 pixels a side. What an image and a model's texture share.
+/// </summary>
+internal static class TextureEncoder
+{
+    /// <param name="name">What the texture is called in messages.</param>
+    /// <param name="texture">The texture, RGBA8 with its mip chain.</param>
+    /// <param name="normalMap">Whether it is a normal map (encoded with the settings that keep normals accurate).</param>
+    /// <param name="compression">How it is stored.</param>
+    /// <param name="wtex">The engine's own fields of the file (the sampler is the texture's).</param>
+    /// <param name="options">The UID and the import hash of the file, or null.</param>
+    /// <exception cref="ContentException">The texture cannot be a file or cannot be encoded.</exception>
+    public static byte[] Encode(string name, TextureData texture, bool normalMap, TextureCompression compression, WtexSettings wtex, WtexWriteOptions? options = null)
+    {
+        wtex = wtex with { Sampler = texture.Sampler };
+        bool compress = compression == TextureCompression.Uastc && Math.Min(texture.Width, texture.Height) >= BasisEncoder.MinimumSize;
         if (compress)
         {
-            return new ImportResult(WtexFile.FromKtx2(context.Source, BasisEncoder.Encode(texture, settings.NormalMap), wtex), AssetFormats.Texture.Extension);
+            return WtexFile.FromKtx2(name, BasisEncoder.Encode(texture, normalMap), wtex, options);
         }
 
         WtexInfo info = new()
@@ -252,9 +431,9 @@ public sealed class ImageImporter : IAssetImporter
         };
         if (info.Check() is { } problem)
         {
-            throw new ContentException($"'{context.Source}' is a texture that " + problem + ".");
+            throw new ContentException($"'{name}' is a texture that " + problem + ".");
         }
 
-        return new ImportResult(WtexFile.Write(info, [.. texture.Mips.Select(m => (ReadOnlyMemory<byte>)m)]), AssetFormats.Texture.Extension);
+        return WtexFile.Write(info, [.. texture.Mips.Select(m => (ReadOnlyMemory<byte>)m)], options);
     }
 }

@@ -373,6 +373,23 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
             group.Add(asset);
         }
 
+        // The files an import makes besides its artifact (a model's textures) have no sidecar: their UID is in their header, and two of them with the same one are as much a duplicate as two sidecars.
+        foreach (string file in EnumerateSubAssetFiles())
+        {
+            AssetUid uid = UidOfCanonical(file);
+            if (uid.IsNone)
+            {
+                continue;
+            }
+
+            if (!groups.TryGetValue(uid, out List<string>? group))
+            {
+                groups[uid] = group = [];
+            }
+
+            group.Add(file);
+        }
+
         _duplicates = [];
         foreach ((AssetUid uid, List<string> paths) in groups)
         {
@@ -385,6 +402,32 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
                 paths.Insert(0, keeper);
                 _duplicates.Add((uid, paths));
                 Log.Warn(LogCategory, $"{uid} is on {paths.Count} files ({string.Join(", ", paths)}): {keeper} is used. Import the project to give the copies UIDs of their own.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The files of the import cache of each root that an import made besides the artifact of an asset (<c>imported/models/car.glb/0.wtex</c>): the textures in <c>imported/</c> that no entry of the root's index names as
+    /// the artifact of a source. Hidden folders (the export cache) are left out, and so are the index and the list, and so is a root that is cooked: its list is believed (it is what a pack is for, and reading every texture
+    /// of a pack, which can only be read whole, to find a UID that is not there would be the cost of the game). Only the folder of a cache is looked at, nothing else of the root.
+    /// </summary>
+    private IEnumerable<string> EnumerateSubAssetFiles()
+    {
+        foreach (string root in RootList())
+        {
+            string cache = root + Import.AssetImporter.CacheFolder + "/";
+            if (IsCooked(root) || !files.DirectoryExists(cache.TrimEnd('/')))
+            {
+                continue;
+            }
+
+            HashSet<string> artifacts = [.. Import.ImportIndex.Load(files, root).Entries.Select(e => root + e.Artifact)];
+            foreach (string file in files.EnumerateFiles(cache, "*", recursive: true, MaxFolderDepth, MaxFolders))
+            {
+                if (!file[cache.Length..].Split('/').Any(segment => segment.StartsWith('.')) && !artifacts.Contains(file) && AssetFormats.Texture.Matches(file))
+                {
+                    yield return file;
+                }
             }
         }
     }

@@ -27,7 +27,8 @@ public sealed partial class AssetDatabase
     /// <list type="bullet">
     /// <item>the file, its <c>.wimp</c> (so the UID goes with it) and its imported artifact move together;</item>
     /// <item>the references in documents are rewritten (<see cref="AssetReferences.Rewrite"/>: scenes and the definition folders in <paramref name="defFolders"/>), keeping their UIDs;</item>
-    /// <item><c>imported/index.xml</c> and <c>imported/assets.xml</c> say the new path. The artifact is still good (the import key does not depend on the path), so nothing imports again; an
+    /// <item><c>imported/index.xml</c> and <c>imported/assets.xml</c> say the new path, and the files an import made beside the artifact (a model's textures, <c>imported/models/car.glb/0.wtex</c>) move into the folder
+    /// of the new name. The artifact is still good (the import key does not depend on the path), so nothing imports again; an
     /// editor that wants to be sure can call <see cref="AssetImporter.Reimport"/>.</item>
     /// </list>
     /// All or nothing for what matters: the documents are checked and prepared before anything is touched, the files are then moved, and if that fails the documents and the files are put back. The
@@ -76,6 +77,11 @@ public sealed partial class AssetDatabase
         if (entry is not null && artifact != entry.Artifact)
         {
             moved.Add(GameRoot + artifact);
+        }
+
+        if (entry is not null)
+        {
+            moved.AddRange(entry.SubAssets.Select(sub => GameRoot + MovedSubAsset(sub.Path, source, target)).Where(path => !moved.Contains(path)));
         }
 
         return new Prepared(source, target, moves, entry, plan, warnings, artifact, moved);
@@ -271,6 +277,13 @@ public sealed partial class AssetDatabase
             : entry.Artifact;
     }
 
+    // Where a file of the folder the importer made for the asset goes: imported/<source>/<name> follows its source like the artifact does.
+    private static string MovedSubAsset(string path, string source, string target)
+    {
+        string oldPrefix = $"{Import.AssetImporter.CacheFolder}/{source[GameRoot.Length..]}/";
+        return path.StartsWith(oldPrefix, StringComparison.Ordinal) ? $"{Import.AssetImporter.CacheFolder}/{target[GameRoot.Length..]}/{path[oldPrefix.Length..]}" : path;
+    }
+
     // A place that names the moved file and that nothing here rewrites: the manifests' paths, and text inside an element.
     private static string UnrewritableWarning(AssetReferenceSite site, string source)
     {
@@ -307,10 +320,13 @@ public sealed partial class AssetDatabase
             if (entry is not null)
             {
                 MoveArtifact(entry, artifact!);
-                RenameEntry(entry, source[GameRoot.Length..], target[GameRoot.Length..], artifact!);
+                List<ImportedSubAsset> subAssets = MoveSubAssets(entry, source, target);
+                RenameEntry(entry, source[GameRoot.Length..], target[GameRoot.Length..], artifact!, subAssets);
+                RenameListRow(source, target, entry.SubAssets.Select(s => s.Path).ToList(), subAssets.Select(s => s.Path).ToList());
+                return [];
             }
 
-            RenameListRow(source, target);
+            RenameListRow(source, target, [], []);
             return [];
         }
         catch (Exception e)
@@ -335,15 +351,44 @@ public sealed partial class AssetDatabase
         files.Move(GameRoot + entry.Artifact, GameRoot + artifact);
     }
 
-    private void RenameEntry(ImportEntry entry, string oldRelative, string newRelative, string artifact)
+    // The files of the asset's folder of the import cache move one by one to the folder of the new name; the old folder goes when it is empty. Returns where each is now (the same path for one that was not there to move).
+    private List<ImportedSubAsset> MoveSubAssets(ImportEntry entry, string source, string target)
+    {
+        var moved = new List<ImportedSubAsset>(entry.SubAssets.Count);
+        foreach (ImportedSubAsset sub in entry.SubAssets)
+        {
+            string newPath = MovedSubAsset(sub.Path, source, target);
+            if (newPath != sub.Path && files.FileExists(GameRoot + sub.Path))
+            {
+                if (files.FileExists(GameRoot + newPath))
+                {
+                    files.Delete(GameRoot + newPath); // left over from an earlier asset with that name; the one that moves is the good one
+                }
+
+                files.Move(GameRoot + sub.Path, GameRoot + newPath);
+            }
+
+            moved.Add(sub with { Path = newPath });
+        }
+
+        string oldFolder = $"{GameRoot}{Import.AssetImporter.CacheFolder}/{source[GameRoot.Length..]}";
+        if (files.DirectoryExists(oldFolder) && files.EnumerateFiles(oldFolder, "*", recursive: true).Count == 0)
+        {
+            files.Delete(oldFolder);
+        }
+
+        return moved;
+    }
+
+    private void RenameEntry(ImportEntry entry, string oldRelative, string newRelative, string artifact, List<ImportedSubAsset> subAssets)
     {
         ImportIndex index = ImportIndex.Load(files);
-        var renamed = new ImportEntry(newRelative, artifact, entry.Key, entry.Dependencies);
+        var renamed = new ImportEntry(newRelative, artifact, entry.Key, entry.Dependencies, subAssets);
         ImportIndex.Save(files, index.Entries.Where(e => e.Source != oldRelative).Append(renamed).OrderBy(e => e.Source, StringComparer.Ordinal));
     }
 
     // The project's list of UIDs is only changed if there is one; a project that was never imported does not get one from a move.
-    private void RenameListRow(string source, string target)
+    private void RenameListRow(string source, string target, List<string> oldSubAssets, List<string> newSubAssets)
     {
         if (!files.FileExists(GameRoot + Import.AssetImporter.CacheFolder + "/" + ListFileName))
         {
@@ -351,9 +396,24 @@ public sealed partial class AssetDatabase
         }
 
         Dictionary<string, AssetUid> rows = Load(files);
+        bool changed = false;
         if (rows.Remove(source, out AssetUid uid))
         {
             rows[target] = uid;
+            changed = true;
+        }
+
+        for (int i = 0; i < oldSubAssets.Count; i++)
+        {
+            if (rows.Remove(GameRoot + oldSubAssets[i], out AssetUid sub))
+            {
+                rows[GameRoot + newSubAssets[i]] = sub;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
             Save(files, rows);
         }
     }

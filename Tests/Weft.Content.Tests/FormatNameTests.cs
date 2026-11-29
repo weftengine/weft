@@ -8,6 +8,7 @@ using System.Text;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Content.Models;
 using Weft.Content.Packages;
 using Weft.Content.Packs;
 using Weft.Content.Xml;
@@ -159,13 +160,13 @@ public class FormatNameTests
     [Fact]
     public void ModelStartsWithWmdl()
     {
-        var mesh = new MeshData("m", [new Vertex(), new Vertex(), new Vertex()], [0, 1, 2], 0, Vector3.Zero, Vector3.One);
+        var mesh = new MeshData("m", [new Vertex(), new Vertex(), new Vertex()], [0, 1, 2], -1, Vector3.Zero, Vector3.One);
         var model = new ModelData { Name = "m", Meshes = [mesh], Instances = [new MeshInstance(0, Matrix4x4.Identity)], Materials = [], Textures = [], Lights = [], BoundsMin = Vector3.Zero, BoundsMax = Vector3.One };
 
-        byte[] file = ModelFile.Write(model);
+        byte[] file = WmdlFile.Write(model);
 
         Assert.Equal("WMDL", Ascii(file));
-        Assert.True(ModelFile.IsModelFile(file));
-        Assert.False(ModelFile.IsModelFile([.. "AMDL"u8, .. file[4..]]));
+        Assert.True(WmdlFile.IsWmdl(file));
+        Assert.False(WmdlFile.IsWmdl([.. "AMDL"u8, .. file[4..]]));
     }
 }

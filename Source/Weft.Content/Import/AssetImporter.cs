@@ -1,11 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using Weft.Content.Assets;
 using Weft.Content.Audio;
 using Weft.Content.FileSystem;
+using Weft.Content.Formats;
+using Weft.Content.Models;
 using Weft.Content.Textures;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
@@ -18,7 +22,17 @@ namespace Weft.Content.Import;
 /// <param name="Artifact">The path of the result, relative to <c>res://</c> (<c>imported/models/car.glb.wmdl</c>).</param>
 /// <param name="Key">A hash of everything that affects the result (see <see cref="AssetImporter"/>): when it is the same, the artifact is still good.</param>
 /// <param name="Dependencies">The other files the import read (a glTF's buffers and textures), relative to <c>res://</c>.</param>
-public sealed record ImportEntry(string Source, string Artifact, string Key, IReadOnlyList<string> Dependencies);
+/// <param name="SubAssets">The files that belong to the artifact and are not in it (a model's textures); none for most.</param>
+public sealed record ImportEntry(string Source, string Artifact, string Key, IReadOnlyList<string> Dependencies, IReadOnlyList<ImportedSubAsset>? SubAssets = null)
+{
+    /// <summary>The files that belong to the artifact and are not in it (a model's textures), each with the name its sidecar lists it by; they are written, moved and deleted with the artifact.</summary>
+    public IReadOnlyList<ImportedSubAsset> SubAssets { get; init; } = SubAssets ?? [];
+}
+
+/// <summary>A file that an artifact is made of besides itself: a model's texture, <c>imported/models/car.glb/0.wtex</c>.</summary>
+/// <param name="Name">The sub-asset's name in the sidecar (<c>texture/albedo</c>).</param>
+/// <param name="Path">The file, relative to <c>res://</c> (or to the root of the package that was imported).</param>
+public sealed record ImportedSubAsset(string Name, string Path);
 
 /// <summary>Where one asset stands: what an asset browser shows next to a file.</summary>
 public enum AssetStatus
@@ -65,7 +79,7 @@ public sealed record ImportReport(IReadOnlyList<string> Imported, IReadOnlyList<
 public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetImporter>? importers = null)
 {
     /// <summary>Bumped when the key or the index changes, so that old artifacts are made again.</summary>
-    public const int ImporterVersion = 5;
+    public const int ImporterVersion = 6;
 
     public const string CacheFolder = "imported";
 
@@ -81,7 +95,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
     public ImportReport Run(bool force = false)
     {
         ImportIndex index = ImportIndex.Load(files);
-        var uids = new UidRun(AssetDatabase.Load(files));
+        var uids = new UidRun(WithoutCache(AssetDatabase.Load(files)));
         var imported = new List<string>();
         var upToDate = new List<string>();
         var failed = new List<(string, string)>();
@@ -91,6 +105,9 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         List<string> sources = [.. files.EnumerateFiles("res://", "*", recursive: true)
             .Select(p => p["res://".Length..])
             .Where(p => !p.StartsWith(CacheFolder + "/", StringComparison.Ordinal) && !p.Split('/').Any(segment => segment.StartsWith('.')))];
+
+        // Copies of an asset and its sidecar are told apart before anything is imported, so that a copy is imported once, with the UIDs it keeps.
+        List<(string, AssetUid, AssetUid)> reassigned = PreassignCopies(sources, index, uids);
 
         // In the order of the list: what an importer reads is part of its asset, and is not imported on its own by a later one.
         foreach (IAssetImporter importer in _importers)
@@ -108,27 +125,122 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             MintAuthoredUid(source, uids, failed);
         }
 
-        var removed = new List<string>();
-        foreach (ImportEntry stale in index.Entries.Where(e => !kept.ContainsKey(e.Source) && !failed.Any(f => f.Item1 == e.Source)))
-        {
-            files.Delete("res://" + stale.Artifact);
-            removed.Add(stale.Artifact);
-        }
-
         // A failed import keeps its old artifact and entry: the game still has something to load until the source is fixed.
         foreach (ImportEntry entry in index.Entries.Where(e => failed.Any(f => f.Item1 == e.Source)))
         {
             kept[entry.Source] = entry;
         }
 
-        ImportIndex.Save(files, kept.Values.OrderBy(e => e.Source, StringComparer.Ordinal));
+        var removed = new List<string>();
+        HashSet<string> owned = OwnedPaths(kept.Values);
+        foreach (ImportEntry stale in index.Entries.Where(e => !kept.ContainsKey(e.Source)))
+        {
+            try
+            {
+                DeleteArtifact(stale, owned);
+                removed.Add(stale.Artifact);
+            }
+            catch (System.IO.IOException e)
+            {
+                // A file that cannot be deleted now (another program has it open) is not a reason to stop: the entry stays, and the next run tries again.
+                Log.Warn(LogCategory, $"{stale.Source}: what was made of it could not be deleted ({e.Message}).");
+                kept[stale.Source] = stale;
+            }
+            catch (UnauthorizedAccessException e)
+            {
+                Log.Warn(LogCategory, $"{stale.Source}: what was made of it could not be deleted ({e.Message}).");
+                kept[stale.Source] = stale;
+            }
+        }
 
         // The UIDs as the files say now (what was just minted, and what failed imports still have), with copies told apart, then written to the project's list.
         Dictionary<string, AssetUid> current = CurrentUids(kept.Keys, authored);
-        List<(string, AssetUid, AssetUid)> reassigned = ReassignCopies(current, uids);
+        List<(string, AssetUid, AssetUid)> later = ReassignCopies(current, uids);
+        foreach ((string path, _, _) in later)
+        {
+            // What got a UID back from the list (its sidecar was deleted) and turned out to be a copy: its sidecar has new sub-asset UIDs that its files (the model names them, and each texture has its own in its
+            // header) do not have yet, so it is made again, the one case where a sidecar's change imports an asset a second time. Nothing else in the key changed.
+            if (kept.TryGetValue(path, out ImportEntry? copy) && ImporterOf(path) is { } importer && (copy.SubAssets.Count > 0 || !HeaderUid("res://" + copy.Artifact).IsNone))
+            {
+                Import(importer, path, index, force: true, [], [], failed, kept, new HashSet<string>(StringComparer.Ordinal), uids);
+            }
+        }
+
+        reassigned.AddRange(later);
+        ImportIndex.Save(files, kept.Values.OrderBy(e => e.Source, StringComparer.Ordinal));
         ReportLostUids(current, uids);
-        AssetDatabase.Save(files, current);
+        AssetDatabase.Save(files, current.Concat(SubAssetUids(kept.Values)));
         return new ImportReport(imported, upToDate, removed, failed, reassigned);
+    }
+
+    /// <summary>
+    /// Gives new UIDs to the copies among the sidecars of the assets that an importer takes, before any of them is imported: an asset whose sidecar has the UID of another (<see cref="ReassignCopies"/>), and one whose
+    /// sidecar lists sub-assets with the UIDs of another's (a model copied with its sidecar, then given a new UID of its own by a tool that did not know the sub-assets). Of two assets that share sub-asset UIDs the one that
+    /// has been imported before keeps them. What is written is the sidecar; the files are made (or, for a copy that was imported already, made again: <see cref="HeadersMatch"/>) by the import that follows.
+    /// </summary>
+    private List<(string, AssetUid, AssetUid)> PreassignCopies(List<string> sources, ImportIndex index, UidRun uids)
+    {
+        List<string> sidecars = [.. sources.Where(s => ImporterOf(s) is not null && files.FileExists("res://" + s + ImportSidecar.Suffix))];
+        var current = new Dictionary<string, AssetUid>(StringComparer.Ordinal);
+        foreach (string source in sidecars)
+        {
+            if (SidecarUid(source) is { IsNone: false } uid)
+            {
+                current["res://" + source] = uid;
+            }
+        }
+
+        List<(string, AssetUid, AssetUid)> reassigned = ReassignCopies(current, uids);
+
+        var owners = new Dictionary<AssetUid, List<string>>();
+        var genuine = new HashSet<string>(StringComparer.Ordinal); // the assets whose files have the sub-asset UIDs their sidecar lists: the ones that were imported with them
+        foreach (string source in sidecars)
+        {
+            try
+            {
+                ImportSubAsset[] listed = [.. ImportSettings.Parse(ReadText("res://" + source + ImportSidecar.Suffix), source + ImportSidecar.Suffix).SubAssets];
+                foreach (ImportSubAsset sub in listed)
+                {
+                    if (!owners.TryGetValue(sub.Uid, out List<string>? list))
+                    {
+                        owners[sub.Uid] = list = [];
+                    }
+
+                    list.Add(source);
+                }
+
+                if (index.Find(source) is { } entry && entry.SubAssets.Any(a => listed.Any(l => l.Uid == HeaderUid("res://" + a.Path))))
+                {
+                    genuine.Add(source);
+                }
+            }
+            catch (ContentException)
+            {
+                // A sidecar that is wrong is the import's to report.
+            }
+        }
+
+        foreach (List<string> group in owners.Values.Where(g => g.Count > 1))
+        {
+            // The one whose files have the UIDs is the original (a copy that was imported has its own in its files); failing that the one that was imported, and the first in order.
+            List<string> ordered = [.. group.Order(StringComparer.Ordinal)];
+            string keeper = ordered.FirstOrDefault(genuine.Contains) ?? ordered.FirstOrDefault(g => index.Find(g) is not null) ?? ordered[0];
+            foreach (string source in group.Where(g => g != keeper))
+            {
+                try
+                {
+                    string path = "res://" + source + ImportSidecar.Suffix;
+                    files.WriteAllText(path, ImportSidecar.RenewSubAssetUids(ReadText(path)));
+                    Log.Info(LogCategory, $"{source} had sub-asset UIDs that {keeper} has, and has new ones.");
+                }
+                catch (Exception e) when (e is ContentException or System.IO.IOException or UnauthorizedAccessException)
+                {
+                    Log.Warn(LogCategory, $"{source} has sub-asset UIDs that {keeper} has, and they cannot be changed: {e.Message}");
+                }
+            }
+        }
+
+        return reassigned;
     }
 
     /// <summary>Where the asset <paramref name="source"/> (relative to <c>res://</c>: <c>models/car.glb</c>) stands, from the index and the file as it is now. It reads the files, so it is for a person looking at one, not for every file every frame.</summary>
@@ -140,7 +252,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         }
 
         ImportIndex index = ImportIndex.Load(files);
-        if (index.Find(source) is not { } entry || !files.FileExists("res://" + entry.Artifact))
+        if (index.Find(source) is not { } entry || !IsComplete(entry))
         {
             return AssetStatus.NotImported;
         }
@@ -164,7 +276,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         var failed = new List<(string, string)>();
         var kept = index.Entries.ToDictionary(e => e.Source, StringComparer.Ordinal);
         Dictionary<string, AssetUid> listed = AssetDatabase.Load(files);
-        Import(importer, source, index, force: true, imported, upToDate, failed, kept, new HashSet<string>(StringComparer.Ordinal), new UidRun(listed));
+        Import(importer, source, index, force: true, imported, upToDate, failed, kept, new HashSet<string>(StringComparer.Ordinal), new UidRun(WithoutCache(listed)));
         ImportIndex.Save(files, kept.Values.OrderBy(e => e.Source, StringComparer.Ordinal));
 
         // Only this asset's row of the project's list changes (the copies of the other assets are told apart by Run, which looks at all of them).
@@ -175,6 +287,19 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         else
         {
             listed.Remove("res://" + source);
+        }
+
+        foreach (string row in listed.Keys.Where(k => k.StartsWith($"res://{CacheFolder}/{source}/", StringComparison.Ordinal)).ToList())
+        {
+            listed.Remove(row); // the files the last import made from this asset: what it made now is added back
+        }
+
+        if (kept.TryGetValue(source, out ImportEntry? entry))
+        {
+            foreach (KeyValuePair<string, AssetUid> row in SubAssetUids([entry]))
+            {
+                listed[row.Key] = row.Value;
+            }
         }
 
         AssetDatabase.Save(files, listed);
@@ -192,17 +317,19 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             string settingsText = files.FileExists(settingsPath) ? files.ReadAllText(settingsPath) : "";
             ImportSettings settings = settingsText.Length > 0 ? ImportSettings.Parse(settingsText, settingsPath) : new ImportSettings();
             byte[] sourceBytes = files.ReadAllBytes("res://" + source);
+            ImportEntry? previous = index.Find(source);
+            List<ImportSubAsset> recovered = previous is null ? [] : RecoveredSubAssets(previous, settings);
 
-            if (!force && index.Find(source) is { } previous && files.FileExists("res://" + previous.Artifact) && KeyOf(importer, settingsText, sourceBytes, previous.Dependencies) == previous.Key)
+            if (!force && previous is not null && IsComplete(previous) && KeyOf(importer, settingsText, sourceBytes, previous.Dependencies) == previous.Key && HeadersMatch(previous, settings))
             {
                 kept[source] = previous;
                 consumed.UnionWith(previous.Dependencies);
-                EnsureSidecar(source, sourceBytes, uids, []); // a project imported before UIDs, hashes or version 2 existed gets them here, without importing anything
+                EnsureSidecar(source, sourceBytes, uids, recovered); // a project imported before UIDs, hashes or version 2 existed gets them here, without importing anything
                 upToDate.Add(source);
                 return;
             }
 
-            var context = new ImportContext(files, source, sourceBytes, settings);
+            var context = new ImportContext(files, source, sourceBytes, settings, recovered);
             if (importer.Import(context) is not { } result)
             {
                 return;
@@ -210,17 +337,52 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
 
             List<string> dependencies = [.. context.Read.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
             string artifactPath = $"{CacheFolder}/{source}{result.ArtifactExtension}";
-            files.WriteAllBytes("res://" + artifactPath, result.Bytes);
-            if (index.Find(source) is { } replaced && replaced.Artifact != artifactPath)
+            string folder = $"{CacheFolder}/{source}/";
+            List<ImportedSubAsset> subAssets = SubAssetsOf(source, artifactPath, folder, result);
+
+            // Everything is worked out before the first file is written, so that an import that fails (a texture that cannot be encoded, a sidecar that cannot be edited) leaves nothing behind. The sidecar is written
+            // after the import (the UID, the hash of the source, the sub-assets that were minted), and the key is made from it as it is now: what is written is not part of the key, but the text that people wrote may
+            // have changed its shape around it (a root that had no content has some now).
+            string sidecarBefore = files.FileExists(settingsPath) ? ReadText(settingsPath) : "";
+            string sidecar = SidecarText(source, sidecarBefore, sourceBytes, uids, context.NewSubAssets, context.RequestedSubAssets);
+            string key = KeyOf(importer, WithoutByteOrderMark(sidecar), sourceBytes, dependencies);
+            if (result.StampHeaders)
             {
-                files.Delete("res://" + replaced.Artifact); // what an earlier version of the importer made of it (an image was a .ktx2 once) is not kept beside the new artifact
+                StampHeaders(result, ImportSidecar.ReadUid(sidecar), Convert.FromHexString(key));
             }
 
-            // The sidecar is written after the import (the UID, the hash of the source, the sub-assets that were minted), and the key is made from it as it is now: what is written is not part of the key,
-            // but the text that people wrote may have changed its shape around it (a root that had no content has some now).
-            EnsureSidecar(source, sourceBytes, uids, context.NewSubAssets);
-            string writtenText = files.FileExists(settingsPath) ? files.ReadAllText(settingsPath) : "";
-            kept[source] = new ImportEntry(source, artifactPath, KeyOf(importer, writtenText, sourceBytes, dependencies), dependencies);
+            // The sidecar is written first: it records the UIDs that the files carry, so that no file has a UID that the sidecar does not list (a minted UID that no file carries is harmless). Then the files that belong to
+            // the artifact and the artifact last, and if one write fails the ones before it are put back as they were.
+            using var writes = new WriteSet(files);
+            try
+            {
+                if (sidecar != sidecarBefore)
+                {
+                    writes.Write(settingsPath, new System.Text.UTF8Encoding(false).GetBytes(sidecar));
+                }
+
+                for (int i = 0; i < subAssets.Count; i++)
+                {
+                    writes.Write("res://" + subAssets[i].Path, result.SubAssets[i].Bytes);
+                }
+
+                writes.Write("res://" + artifactPath, result.Bytes);
+            }
+            catch (Exception)
+            {
+                writes.Undo();
+                throw;
+            }
+
+            writes.Commit();
+
+            // What an earlier version of the importer made of it (an image was a .ktx2 once) and the files of a texture that the model no longer has are not kept beside the new artifact.
+            if (previous is not null)
+            {
+                DeleteLeftovers(previous, artifactPath, subAssets);
+            }
+
+            kept[source] = new ImportEntry(source, artifactPath, key, dependencies, subAssets);
             consumed.UnionWith(dependencies);
             imported.Add(source);
         }
@@ -229,6 +391,294 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             failed.Add((source, e.Message));
         }
     }
+
+    /// <summary>The sub-asset files of a result as the index lists them, checked: a name that is one file name, none twice, none the artifact's.</summary>
+    private static List<ImportedSubAsset> SubAssetsOf(string source, string artifactPath, string folder, ImportResult result)
+    {
+        var subAssets = new List<ImportedSubAsset>(result.SubAssets.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (ImportSubFile file in result.SubAssets)
+        {
+            if (!VfsPath.IsValidSegment(file.FileName, out string? problem) || file.FileName.StartsWith('.') || !seen.Add(file.FileName) || folder + file.FileName == artifactPath)
+            {
+                throw new ContentException($"'{source}': '{file.FileName}' is not a name for a file of its artifact{(problem is null ? " (it is used twice)" : ": " + problem)}.");
+            }
+
+            subAssets.Add(new ImportedSubAsset(file.Name, folder + file.FileName));
+        }
+
+        return subAssets;
+    }
+
+    /// <summary>Fills in the headers of a result on the common container: the asset's UID in the artifact, each sub-asset's own in its file, and the first 16 bytes of the import key in all of them.</summary>
+    private static void StampHeaders(ImportResult result, AssetUid uid, byte[] key)
+    {
+        BinaryAsset.Stamp(result.Bytes, uid, key);
+        foreach (ImportSubFile file in result.SubAssets)
+        {
+            BinaryAsset.Stamp(file.Bytes, file.Uid, key);
+        }
+    }
+
+    /// <summary>Whether everything an entry lists is there: the artifact and its sub-asset files.</summary>
+    private bool IsComplete(ImportEntry entry) => files.FileExists("res://" + entry.Artifact) && entry.SubAssets.All(s => files.FileExists("res://" + s.Path));
+
+    /// <summary>The UID in the header of a file on the common container; none when there is none, the file is not one, or it cannot be read.</summary>
+    private AssetUid HeaderUid(string path)
+    {
+        try
+        {
+            if (!files.FileExists(path))
+            {
+                return AssetUid.None;
+            }
+
+            using System.IO.Stream stream = files.OpenRead(path);
+            return BinaryAsset.ReadUid(stream);
+        }
+        catch (System.IO.IOException)
+        {
+            return AssetUid.None;
+        }
+    }
+
+    /// <summary>
+    /// Whether the UIDs in the files of an entry are the ones the sidecar says: the artifact's header (when it has one) the asset's UID, and each sub-asset file's the UID the sidecar lists for its name. The key leaves
+    /// UIDs out, so this is what finds a copy that was given new UIDs after it was imported, or an import that did not finish with the sidecar.
+    /// </summary>
+    private bool HeadersMatch(ImportEntry entry, ImportSettings settings)
+    {
+        if (!settings.Uid.IsNone && HeaderUid("res://" + entry.Artifact) is { IsNone: false } artifact && artifact != settings.Uid)
+        {
+            return false;
+        }
+
+        foreach (ImportedSubAsset sub in entry.SubAssets)
+        {
+            ImportSubAsset? listed = settings.SubAssets.FirstOrDefault(s => s.Name == sub.Name);
+            if (listed is not null && HeaderUid("res://" + sub.Path) != listed.Uid)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The sub-assets of the last import that the sidecar does not list (it was deleted, or lost them): each with the UID its file has, so that the name keeps it.</summary>
+    private List<ImportSubAsset> RecoveredSubAssets(ImportEntry previous, ImportSettings settings)
+    {
+        var recovered = new List<ImportSubAsset>();
+        foreach (ImportedSubAsset sub in previous.SubAssets.Where(s => s.Name.Length > 0 && !settings.SubAssets.Any(l => l.Name == s.Name)))
+        {
+            if (HeaderUid("res://" + sub.Path) is { IsNone: false } uid && !settings.SubAssets.Any(l => l.Uid == uid))
+            {
+                recovered.Add(new ImportSubAsset(sub.Name, uid));
+            }
+        }
+
+        return recovered;
+    }
+
+    /// <summary>How a path is compared to see whether two spellings are one file: a file system may fold case, and may spell a name composed or decomposed.</summary>
+    private static string FileKey(string path) => path.Normalize(System.Text.NormalizationForm.FormC).ToUpperInvariant();
+
+    /// <summary>The artifact and sub-asset paths of entries, as <see cref="FileKey"/>s: what no deletion may touch.</summary>
+    private static HashSet<string> OwnedPaths(IEnumerable<ImportEntry> entries)
+    {
+        var owned = new HashSet<string>(StringComparer.Ordinal);
+        foreach (ImportEntry entry in entries)
+        {
+            owned.Add(FileKey(entry.Artifact));
+            owned.UnionWith(entry.SubAssets.Select(s => FileKey(s.Path)));
+        }
+
+        return owned;
+    }
+
+    /// <summary>
+    /// Deletes a file the index lists, only if it is a file (never a folder: an index is a cache that can be wrong) and no entry that is kept owns it. A file system that folds case or normalizes names (a rename of
+    /// <c>Car.glb</c> to <c>car.glb</c> there) makes the old entry's files the new ones: they stay (on a file system that tells them apart, the leftover is a cache file nothing lists).
+    /// </summary>
+    private void DeleteFile(string path, HashSet<string> owned)
+    {
+        if (!owned.Contains(FileKey(path)) && files.FileExists("res://" + path))
+        {
+            files.Delete("res://" + path);
+        }
+    }
+
+    /// <summary>Deletes what an import left that its replacement does not have: an artifact under another name, and sub-asset files that the new import does not make.</summary>
+    private void DeleteLeftovers(ImportEntry replaced, string artifactPath, List<ImportedSubAsset> subAssets)
+    {
+        try
+        {
+            HashSet<string> owned = [FileKey(artifactPath), .. subAssets.Select(s => FileKey(s.Path))];
+            DeleteFile(replaced.Artifact, owned);
+            foreach (ImportedSubAsset old in replaced.SubAssets)
+            {
+                DeleteFile(old.Path, owned);
+            }
+
+            DeleteFolderIfEmpty(replaced);
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Log.Warn(LogCategory, $"{replaced.Source}: what an earlier import made of it could not be deleted ({e.Message}).");
+        }
+    }
+
+    /// <summary>Deletes the artifact of an entry and its sub-asset files (files only), and the folder they were in when nothing else is.</summary>
+    private void DeleteArtifact(ImportEntry entry, HashSet<string> owned)
+    {
+        DeleteFile(entry.Artifact, owned);
+        foreach (ImportedSubAsset sub in entry.SubAssets)
+        {
+            DeleteFile(sub.Path, owned);
+        }
+
+        DeleteFolderIfEmpty(entry);
+    }
+
+    private void DeleteFolderIfEmpty(ImportEntry entry)
+    {
+        string folder = $"res://{CacheFolder}/{entry.Source}";
+        if (files.DirectoryExists(folder) && files.EnumerateFiles(folder, "*", recursive: true).Count == 0)
+        {
+            files.Delete(folder); // the folder the importer made for this asset, and it has no file in it
+        }
+    }
+
+    /// <summary>The UID of every sub-asset file of <paramref name="entries"/>, by <c>res://</c> path, as the headers of the files say (the files are the truth); a file that is not there or has none is left out.</summary>
+    private Dictionary<string, AssetUid> SubAssetUids(IEnumerable<ImportEntry> entries)
+    {
+        var rows = new Dictionary<string, AssetUid>(StringComparer.Ordinal);
+        foreach (ImportedSubAsset sub in entries.SelectMany(e => e.SubAssets))
+        {
+            string path = "res://" + sub.Path;
+            if (HeaderUid(path) is { IsNone: false } uid)
+            {
+                rows[path] = uid;
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>The rows of the project's list that are sources (what the import cache holds is added from the index).</summary>
+    private static Dictionary<string, AssetUid> WithoutCache(Dictionary<string, AssetUid> rows) =>
+        rows.Where(r => !r.Key.StartsWith("res://" + CacheFolder + "/", StringComparison.Ordinal)).ToDictionary(r => r.Key, r => r.Value, StringComparer.Ordinal);
+
+    /// <summary>
+    /// The files of one import, written one after the other: before a file is replaced a copy of it is kept beside it (a hidden file, one at a time, so that nothing is held in memory), so that <see cref="Undo"/> puts every
+    /// file back as it was and deletes the ones that were new, and <see cref="Commit"/> deletes the copies. Writing a single file is atomic already (<see cref="IFileSource.WriteAllBytes"/> writes beside it and
+    /// renames); this makes the several files of a model one thing, for as long as the process lives.
+    /// </summary>
+    private sealed class WriteSet(VirtualFileSystem files) : IDisposable
+    {
+        private readonly List<(string Path, string? Backup)> _written = [];
+        private bool _done;
+
+        public void Write(string path, byte[] bytes)
+        {
+            string? backup = null;
+            if (files.FileExists(path))
+            {
+                backup = VfsPath.Combine(VfsPath.DirectoryOf(path), $".{VfsPath.FileName(path)}.{Guid.NewGuid():N}.bak");
+                files.WriteAllBytes(backup, files.ReadAllBytes(path));
+            }
+
+            try
+            {
+                files.WriteAllBytes(path, bytes);
+            }
+            catch (Exception)
+            {
+                // A write that fails changes nothing (it is a rename onto the file): only the copy is left to remove.
+                DeleteQuietly(backup);
+                throw;
+            }
+
+            _written.Add((path, backup));
+        }
+
+        public void Commit()
+        {
+            _done = true;
+            foreach ((_, string? backup) in _written)
+            {
+                DeleteQuietly(backup);
+            }
+        }
+
+        public void Undo()
+        {
+            _done = true;
+            for (int i = _written.Count - 1; i >= 0; i--)
+            {
+                (string path, string? backup) = _written[i];
+                try
+                {
+                    if (backup is null)
+                    {
+                        files.Delete(path);
+                    }
+                    else
+                    {
+                        files.WriteAllBytes(path, files.ReadAllBytes(backup));
+                        files.Delete(backup);
+                    }
+                }
+                catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+                {
+                    Log.Warn(LogCategory, $"{path} could not be put back after a failed import ({e.Message}).");
+                }
+            }
+
+            foreach (string folder in _written.Select(w => VfsPath.DirectoryOf(w.Path)).Where(f => f.StartsWith("res://" + CacheFolder + "/", StringComparison.Ordinal)).Distinct(StringComparer.Ordinal))
+            {
+                try
+                {
+                    if (files.DirectoryExists(folder) && files.EnumerateFiles(folder, "*", recursive: true).Count == 0)
+                    {
+                        files.Delete(folder);
+                    }
+                }
+                catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+                {
+                    // An empty folder is not worth a message.
+                }
+            }
+        }
+
+        /// <summary>A set that was neither committed nor undone (an exception that is not the import's to catch) is undone.</summary>
+        public void Dispose()
+        {
+            if (!_done)
+            {
+                Undo();
+            }
+        }
+
+        private void DeleteQuietly(string? path)
+        {
+            if (path is null)
+            {
+                return;
+            }
+
+            try
+            {
+                files.Delete(path);
+            }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+            {
+                Log.Warn(LogCategory, $"{path} could not be deleted ({e.Message}).");
+            }
+        }
+    }
+
+    private static string WithoutByteOrderMark(string text) => text.Length > 0 && text[0] == '\uFEFF' ? text[1..] : text;
 
     private const string LogCategory = "Content";
 
@@ -265,7 +715,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
 
     /// <summary>
     /// Brings an imported asset's <c>.wimp</c> up to date after it was imported or found current: the UID if it has none (the one the project's list has for the path when the sidecar was deleted, so deleting
-    /// a sidecar loses nothing, a new one otherwise), <c>version="2"</c> (so a version 1 sidecar becomes a version 2 one: the same file), <c>sourceHash</c> as the source is now, and a <c>&lt;SubAsset&gt;</c> for each of
+    /// a sidecar loses nothing of the asset's own identity, a new one otherwise; the sub-assets whose files have UIDs are recovered by the caller), <c>version="2"</c> (so a version 1 sidecar becomes a version 2 one: the same file), <c>sourceHash</c> as the source is now, and a <c>&lt;SubAsset&gt;</c> for each of
     /// <paramref name="newSubAssets"/>. A sidecar that exists has its text kept (only those attributes and elements are added or replaced), and one that does not is made. The key ignores all of it, so nothing imports again.
     /// The file is written only when the text changes.
     /// </summary>
@@ -273,12 +723,18 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
     {
         string path = "res://" + source + ImportSidecar.Suffix;
         string text = files.FileExists(path) ? ReadText(path) : "";
-        string updated = ImportSidecar.ReadUid(text).IsNone ? ImportSidecar.SetUid(text, uids.Make("res://" + source)) : text;
-        updated = ImportSidecar.Refresh(updated, Convert.ToHexString(SHA256.HashData(sourceBytes)).ToLowerInvariant(), newSubAssets);
+        string updated = SidecarText(source, text, sourceBytes, uids, newSubAssets);
         if (updated != text)
         {
             files.WriteAllText(path, updated);
         }
+    }
+
+    /// <summary>The text <see cref="EnsureSidecar"/> would write, without writing it.</summary>
+    private static string SidecarText(string source, string text, byte[] sourceBytes, UidRun uids, IReadOnlyList<ImportSubAsset> newSubAssets, IReadOnlySet<string>? requested = null)
+    {
+        string updated = ImportSidecar.ReadUid(text).IsNone ? ImportSidecar.SetUid(text, uids.Make("res://" + source)) : text;
+        return ImportSidecar.Refresh(updated, Convert.ToHexString(SHA256.HashData(sourceBytes)).ToLowerInvariant(), newSubAssets, requested);
     }
 
     /// <summary>Gives an authored file (a scene) a UID in its root element if it has none. A file that is not XML (a damaged document) has nowhere to put one and is left alone.</summary>
@@ -440,6 +896,25 @@ internal sealed class ImportIndex
     }
 
     /// <summary>The index of the project at <paramref name="root"/> in <paramref name="files"/>; an empty one when there is none or it cannot be read (everything is then imported again).</summary>
+    /// <summary>
+    /// Whether <paramref name="artifact"/> is where the importer puts the artifact of <paramref name="source"/>: <c>imported/&lt;source&gt;</c> and an extension, nothing else. The index is a cache that a merge, a
+    /// mod or a person can have damaged, and what it names is deleted and moved: a path that is not in this shape (a folder, a source, another asset's file) is not an entry.
+    /// </summary>
+    private static bool IsArtifactOf(string source, string artifact)
+    {
+        string prefix = AssetImporter.CacheFolder + "/" + source;
+        return VfsPath.TryParse("res://" + source, out string canonical, out _) && canonical == "res://" + source
+            && artifact.StartsWith(prefix, StringComparison.Ordinal) && artifact.Length > prefix.Length + 1 && artifact[prefix.Length] == '.' && artifact.IndexOfAny(['/', '\\'], prefix.Length) < 0
+            && !source.StartsWith(AssetImporter.CacheFolder + "/", StringComparison.Ordinal);
+    }
+
+    /// <summary>Whether <paramref name="path"/> is a file in the folder the importer makes for <paramref name="source"/> (<c>imported/&lt;source&gt;/&lt;file&gt;</c>), a file of one name that is not hidden.</summary>
+    private static bool IsSubAssetOf(string source, string path)
+    {
+        string folder = AssetImporter.CacheFolder + "/" + source + "/";
+        return path.StartsWith(folder, StringComparison.Ordinal) && path.Length > folder.Length && path.IndexOfAny(['/', '\\'], folder.Length) < 0 && VfsPath.IsValidSegment(path[folder.Length..], out _) && !path[folder.Length..].StartsWith('.');
+    }
+
     public static ImportIndex Load(VirtualFileSystem files, string root = "res://")
     {
         var index = new ImportIndex();
@@ -453,9 +928,10 @@ internal sealed class ImportIndex
         {
             foreach (XmlNode node in XmlNode.Parse(files.ReadAllText(path), path).Children.Where(c => c.Name == "Import"))
             {
-                if (node.Attribute("source") is { Length: > 0 } source && node.Attribute("artifact") is { Length: > 0 } artifact)
+                if (node.Attribute("source") is { Length: > 0 } source && node.Attribute("artifact") is { Length: > 0 } artifact && IsArtifactOf(source, artifact))
                 {
-                    index._entries[source] = new ImportEntry(source, artifact, node.Attribute("key") ?? "", [.. node.Children.Where(c => c.Name == "Dependency").Select(c => c.Attribute("path") ?? "")]);
+                    index._entries[source] = new ImportEntry(source, artifact, node.Attribute("key") ?? "", [.. node.Children.Where(c => c.Name == "Dependency").Select(c => c.Attribute("path") ?? "")],
+                        [.. node.Children.Where(c => c.Name == "SubAsset" && c.Attribute("path") is { Length: > 0 } sub && IsSubAssetOf(source, sub)).Select(c => new ImportedSubAsset(c.Attribute("name") ?? "", c.Attribute("path")!))]);
                 }
             }
         }
@@ -481,6 +957,14 @@ internal sealed class ImportIndex
             {
                 var child = new XmlNode("Dependency");
                 child.SetAttribute("path", dependency);
+                node.Children.Add(child);
+            }
+
+            foreach (ImportedSubAsset sub in entry.SubAssets)
+            {
+                var child = new XmlNode("SubAsset");
+                child.SetAttribute("name", sub.Name);
+                child.SetAttribute("path", sub.Path);
                 node.Children.Add(child);
             }
 
@@ -560,13 +1044,37 @@ public sealed class ContentLoader(VirtualFileSystem files)
         return ImportedFor(canonical) is { } imported ? WsndFile.Read(files.ReadAllBytes(imported.Path), imported.Path) : null;
     }
 
-    /// <summary>The model at <paramref name="path"/>. The textures of an imported one are transcoded for the GPU that <paramref name="options"/> describes (BC7, ASTC, or RGBA8).</summary>
+    /// <summary>
+    /// The model at <paramref name="path"/>. An imported one is its <c>.wmdl</c> and its textures, which are files of their own (<c>imported/&lt;path&gt;/&lt;n&gt;.wtex</c>): each is found where the model's folder has it and, when it is
+    /// not there, by the UID the model lists for it (<see cref="AssetDatabase.Resolve"/>), and loaded by <see cref="TextureLoader"/>, transcoded for the GPU that <paramref name="options"/> describes (BC7, ASTC, or RGBA8).
+    /// </summary>
+    /// <exception cref="ContentException">The model or one of its textures is missing or damaged.</exception>
     public ModelData LoadModel(string path, ContentOptions? options = null)
     {
         string canonical = VfsPath.Normalize(path);
         if (ImportedFor(canonical) is { } imported)
         {
-            return ModelFile.Read(files.ReadAllBytes(imported.Path), canonical, options?.TextureCaps ?? TextureCaps.None);
+            WmdlFile model = WmdlFile.Read(files.ReadAllBytes(imported.Path), canonical);
+            string folder = imported.Path[..^Path.GetExtension(imported.Path).Length]; // imported/models/car.gltf.wmdl: the textures are in imported/models/car.gltf/
+            TextureCaps caps = options?.TextureCaps ?? TextureCaps.None;
+            var textures = new List<TextureData>(model.Textures.Count);
+            for (int i = 0; i < model.Textures.Count; i++)
+            {
+                WmdlTexture texture = model.Textures[i];
+                var reference = new AssetRef($"{folder}/{i.ToString(CultureInfo.InvariantCulture)}{AssetFormats.Texture.Extension}", texture.Uid);
+                string file = Assets.Resolve(reference)
+                    ?? throw new ContentException($"'{canonical}' needs its texture '{texture.Name}' ({reference.Path}, {(texture.Uid.IsNone ? "no uid" : texture.Uid.ToString())}), which is not there. Import the model again.");
+                byte[] bytes = files.ReadAllBytes(file);
+                if (model.ImportHash.Span.IndexOfAnyExcept((byte)0) >= 0 && !WtexFile.Read(bytes, file).ImportHash.Span.SequenceEqual(model.ImportHash.Span))
+                {
+                    // The files of one import all have the key of that import: a texture of another is from a different version of the model (an import that was interrupted, or a file that was copied over).
+                    throw new ContentException($"'{canonical}' and its texture '{texture.Name}' ({file}) are not from the same import. Import the model again.");
+                }
+
+                textures.Add(TextureLoader.Load(texture.Name, bytes, TextureLoader.IsSrgb(file, bytes), caps));
+            }
+
+            return model.ToModelData(textures);
         }
 
         options ??= new ContentOptions();

@@ -66,7 +66,7 @@ four-letter magic: the extension in capitals, and `WXMB` for cooked XML. [File f
 | `.wgam` | a game's [manifest](game-manifest.md) (`game.wgam`, at the root of the game folder) | XML | none |
 | `.wmod` | a [package's or mod's manifest](packages.md) (`mod.wmod`, at the root of the package, also inside a zip or a Workshop folder) | XML | none |
 | `.wpak` | a [pack](packs.md) (`game.wpak`; a bigger one goes on in `game_001.wpak`…) | binary | `WPAK`, or four bytes of a hash of the key when encrypted |
-| `.wmdl` | an imported model (`imported/car.glb.wmdl`) | binary | `WMDL` |
+| `.wmdl` | an imported model (`imported/car.glb.wmdl`; its textures are `.wtex` files in `imported/car.glb/`) | binary, common container | `WMDL` |
 | `.wshd` | a compiled shader (`imported/lit.slang.wshd`) | binary | `WSHD` |
 
 A file that still has one of the names these formats had before is not read as any of them: it is a file like any other, and nothing converts it (a scene or a prefab is plain XML, so renaming it is enough;

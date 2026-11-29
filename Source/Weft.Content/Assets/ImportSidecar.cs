@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Weft.Content.Import;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
@@ -22,6 +23,12 @@ public static class ImportSidecar
 
     /// <summary>The name of the element that lists a sub-asset.</summary>
     public const string SubAssetName = "SubAsset";
+
+    /// <summary>
+    /// The number of <c>&lt;SubAsset&gt;</c> elements above which an import takes out the ones it did not ask for (half of what a sidecar may list): a name that is no longer used keeps its UID in the file for
+    /// the time it takes to pass this, so that it is the same if the name comes back, and no longer, so that a model that is exported again and again with new names cannot fill the sidecar until it is refused.
+    /// </summary>
+    public const int PruneAbove = 2048;
 
     /// <summary>The suffix that makes the sidecar's name from the asset's.</summary>
     public static readonly string Suffix = AssetFormats.Sidecar.Extension;
@@ -60,7 +67,11 @@ public static class ImportSidecar
     /// (<c>Clip</c>, <c>Lod</c>, <c>Collision</c>) stay byte for byte. The UID is <see cref="SetUid"/>'s.
     /// </summary>
     /// <exception cref="ContentException">The text is not an <c>&lt;Import&gt;</c> document the edit can be made in.</exception>
-    public static string Refresh(string sidecarText, string sourceHash, IReadOnlyList<ImportSubAsset> newSubAssets)
+    /// <param name="sidecarText">The text.</param>
+    /// <param name="sourceHash">The SHA-256 of the source, in lower-case hexadecimal.</param>
+    /// <param name="newSubAssets">The sub-assets to add.</param>
+    /// <param name="requested">The names the import asked for, or null to keep every element. When there are more than <see cref="PruneAbove"/> elements (or the text is more than half of <see cref="ImportSettings.MaxLength"/>), the ones with other names are taken out.</param>
+    public static string Refresh(string sidecarText, string sourceHash, IReadOnlyList<ImportSubAsset> newSubAssets, IReadOnlySet<string>? requested = null)
     {
         string text = SetRootAttribute(sidecarText, "version", CurrentVersion.ToString(CultureInfo.InvariantCulture));
         text = SetRootAttribute(text, "sourceHash", sourceHash);
@@ -74,7 +85,56 @@ public static class ImportSidecar
             text = RootChildren.Append(text, layout, $"<{SubAssetName} name=\"{EscapeAttribute(sub.Name)}\" uid=\"{sub.Uid}\"/>");
         }
 
-        Check(text, sourceHash, newSubAssets);
+        if (requested is not null)
+        {
+            text = Prune(text, requested);
+            if (text.Length > ImportSettings.MaxLength)
+            {
+                throw new ContentException($"The import settings would be {text.Length} characters long, more than the {ImportSettings.MaxLength} allowed: the asset has too many sub-assets with long names.");
+            }
+        }
+
+        Check(text, sourceHash, requested is null ? newSubAssets : [.. newSubAssets.Where(n => requested.Contains(n.Name))]);
+        return text;
+    }
+
+    /// <summary>The text without the <c>&lt;SubAsset&gt;</c> elements that <paramref name="requested"/> does not name, when there are too many; as it is otherwise.</summary>
+    private static string Prune(string text, IReadOnlySet<string> requested)
+    {
+        if (!RootChildren.TryScan(text, out RootChildren.Layout? layout))
+        {
+            return text;
+        }
+
+        List<string> names;
+        try
+        {
+            names = [.. XmlNode.Parse(text.TrimStart('\uFEFF'), "the import settings").Children.Where(c => c.Name == SubAssetName).Select(c => c.Attribute("name") ?? "")];
+        }
+        catch (XmlParseException)
+        {
+            return text;
+        }
+
+        if (names.Count <= PruneAbove && text.Length <= ImportSettings.MaxLength / 2)
+        {
+            return text;
+        }
+
+        List<RootChildren.Child> elements = [.. layout.Children.Where(c => c.Name == SubAssetName)];
+        if (elements.Count != names.Count)
+        {
+            return text;
+        }
+
+        for (int i = elements.Count - 1; i >= 0; i--)
+        {
+            if (!requested.Contains(names[i]))
+            {
+                text = RootChildren.Remove(text, elements[i]);
+            }
+        }
+
         return text;
     }
 

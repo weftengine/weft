@@ -195,16 +195,28 @@ public static class GamePacker
                     throw new ContentException($"{folder} has nothing imported (no imported/index.xml): run --import first.");
                 }
 
-                // What an artifact replaces (the asset, the files it was made from, its settings) is left out.
+                // What an artifact replaces (the asset, the files it was made from, its settings) is left out, and so is whatever the import cache holds that no entry names (a texture of a model that has fewer now): a
+                // shipped game has exactly what the index says. An artifact or a file of one that is not there cannot be packed, and a player cannot import it again: the pack is refused.
                 var replaced = new HashSet<string>(StringComparer.Ordinal);
+                var wanted = new HashSet<string>(StringComparer.Ordinal) { AssetImporter.CacheFolder + "/index.xml", AssetImporter.CacheFolder + "/" + AssetDatabase.ListFileName };
+                var present = new HashSet<string>(paths, StringComparer.Ordinal);
+                var missing = new List<string>();
                 foreach (ImportEntry entry in entries)
                 {
                     replaced.Add(entry.Source);
                     replaced.Add(entry.Source + ImportSidecar.Suffix);
                     replaced.UnionWith(entry.Dependencies);
+                    wanted.Add(entry.Artifact);
+                    wanted.UnionWith(entry.SubAssets.Select(s => s.Path));
+                    missing.AddRange(new[] { entry.Artifact }.Concat(entry.SubAssets.Select(s => s.Path)).Where(f => !present.Contains(f)));
                 }
 
-                paths = [.. paths.Where(p => !replaced.Contains(p))];
+                if (missing.Count > 0)
+                {
+                    throw new ContentException($"{folder} was imported, but these files of the import are not there: {string.Join(", ", missing.Order(StringComparer.Ordinal))}. Import it again (--import).");
+                }
+
+                paths = [.. paths.Where(p => !replaced.Contains(p) && (!p.StartsWith(AssetImporter.CacheFolder + "/", StringComparison.Ordinal) || wanted.Contains(p)))];
             }
 
             List<string> problems = [];

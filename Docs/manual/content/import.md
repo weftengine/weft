@@ -15,7 +15,7 @@ The layout of each artifact, its magic and its version are in [File formats](for
 
 | Source | Artifact | |
 | --- | --- | --- |
-| `.glb`, `.gltf` | `imported/<path>.wmdl` | the model as the engine uses it (`ModelFile`): vertex and index buffers compressed with meshoptimizer's lossless codecs (the geometry comes back bit for bit), the textures embedded as GPU-compressed KTX 2 files (below), the rest plain fields. Loads without a glTF parser or any image decoding |
+| `.glb`, `.gltf` | `imported/<path>.wmdl` and `imported/<path>/<n>.wtex` | the model as the engine uses it ([`WmdlFile`](formats.md#wmdl-model), on the common container): its parts, materials, nodes, lights and sockets in one small block, the vertices and indices of each mesh in blocks of their own compressed with meshoptimizer's lossless codecs (the geometry comes back bit for bit). **Each texture is a [`.wtex`](formats.md#wtex-texture) of its own**, a sub-asset in the folder that has the name of the source (below). Loads without a glTF parser or any image decoding |
 | `.slang` | `imported/<path>.wshd` | a shader module compiled ahead of time (`ShaderBundle`, [Graphics](../graphics/graphics.md#compiled-ahead-of-time-shaderbundle)): SPIR-V (Vulkan) and Metal shading language for each entry point, and the reflection, for the module without defines and for each `<Variant>` of its settings. A module with no `[shader(…)]` entry point (a library such as `common.slang`) is not an asset; it is a **dependency** of every shader that imports it, so editing it imports those shaders again |
 | `.png`, `.jpg`, `.jpeg`, `.ktx2` | `imported/<path>.wtex` | a [texture](formats.md#wtex-texture) with its whole mip chain, in its **portable** form: **Basis Universal UASTC** blocks (below), or with `compression="none"` 8-bit RGBA. The levels are compressed with zstd, one block each. A `.ktx2` is a source here, not an artifact ([below](#ktx-2-files-as-sources)) |
 | `.ogg`, `.wav`, `.flac`, `.mp3` | `imported/<path>.wsnd` | a [sound](formats.md#wsnd-sound): its length, its loop points, its integrated loudness and its peak, measured with the decoders the audio system plays with, and the sound file as it is (or, with `preload="pcm"`, 16-bit samples) ([below](#sounds)) |
@@ -23,22 +23,44 @@ The layout of each artifact, its magic and its version are in [File formats](for
 `imported/index.xml` says which source each artifact came from and which other files it was made from (a glTF's `.bin` and its textures):
 
 ```xml
-<Imports version="5">
+<Imports version="6">
   <Import source="models/car.gltf" artifact="imported/models/car.gltf.wmdl" key="9c1e…">
     <Dependency path="models/car.bin"/>
     <Dependency path="models/wood.png"/>
+    <SubAsset name="texture/wood.png" path="imported/models/car.gltf/0.wtex"/>
   </Import>
 </Imports>
 ```
 
 An image that a model reads is part of that model and is not imported on its own. Files and folders whose name starts with a dot, and the `imported` folder itself, are never imported.
 
+### A model's textures
+
+A model's textures are not in its `.wmdl`. Each texture that a material uses is a `.wtex` in the folder `imported/<source path>/` (`imported/models/car.gltf/0.wtex`, `1.wtex`…, numbered as the model numbers its
+textures), in the portable form below, with the sampler of the glTF and the colour space in its own `META` and flags. What one texture is, is what the model's materials share: the same image with the same sampler
+and colour space used by two materials is **one file**. A model with no textures has no folder.
+
+- **They belong to the model.** The index lists them with the artifact (`<SubAsset name path/>`), and the artifact is up to date only while all of them are there (a missing file makes `StatusOf` say *not imported* and
+  the next import make them again); an import writes the sidecar, then them, then the model, and all of them or none (if a write fails, the files already written are put back; a process that dies in the middle leaves files of two imports, which the loader finds by their import hashes and refuses: import again);
+  a texture the model no longer has is deleted by the import that notices it, and so are the textures and the folder when the source is gone. Renaming or moving the model with
+  [`AssetDatabase.Move`](assets.md) moves the folder with it (the model's path is the key of the folder, not stored inside the textures).
+- **They have UIDs.** Each is the sub-asset `texture/<name>` of the sidecar, with the UID the first import minted and every later import keeps. The UID is in the header of the `.wtex`, next to the first 16 bytes of the
+  import key, and in the model's `META`, which lists each texture by name and UID. `imported/assets.xml` lists the files, so `AssetDatabase.PathOf(uid)` finds a texture, and a scan of the files finds two textures
+  that claim the same UID (`AssetDatabase.Duplicates`); a copy of a model and its sidecar gets new UIDs for its textures along with its own before it is imported (so once), and one that was imported already is imported again to write them. A model with no textures has UIDs in its header and its material slots, which are renewed the same way.
+- **They load through the loader.** `ContentLoader.LoadModel` reads the `.wmdl`, finds each texture where the model's folder has it (or, if the file has been moved, by the UID the model lists), and loads it with
+  `TextureLoader` for the GPU's formats, as an image is. What the renderer receives is what it received when the textures were embedded: the same textures, in the same order, with the same sampler, colour space
+  and mips.
+- **A cooked pack holds them** with the model (`--pack --cooked` packs everything under `imported/`), and leaves out the glTF, its buffers and the images the import read, as before.
+
+The sidecar's `<MaterialRemap/>` and `<Socket/>` elements are written into the model file (a remap as an asset reference, the path and the file's UID when it exists), where the material and animation work that follows
+reads them; `<Lod/>`, `<Clip/>` and `<Collision/>` are kept in the sidecar for later.
+
 ## GPU texture compression
 
 An image is imported into a `.wtex` ([wtex](formats.md#wtex-texture)) holding **Basis Universal UASTC**: one file for every platform, which `TextureLoader` transcodes when it loads to what the GPU samples (BC7 on desktop,
 ASTC 4x4 on mobile and Apple, RGBA8 where neither exists; `TextureCaps` says which). The loader makes a KTX 2 file of the UASTC levels in memory and gives it to libktx, which transcodes it; a `.wtex` that holds RGBA8 is read as it
 is, without libktx. The encoder is the one in libktx (KTX-Software 4.4.2, [Native libraries](../native/native-libraries.md#libktx-weftnativektx)); `BasisEncoder` drives it, and its KTX 2 output is rewrapped into the `.wtex`
-(`WtexFile.FromKtx2`: the same blocks, no second encoding). The textures embedded in models are still KTX 2 files, read by `Ktx2Loader`. The portable form is what a development run and a mod load; turning it into the form
+(`WtexFile.FromKtx2`: the same blocks, no second encoding). A model's textures are encoded the same way and are `.wtex` files too ([above](#a-models-textures)). The portable form is what a development run and a mod load; turning it into the form
 the GPU samples directly, when a game is cooked, is a later step.
 
 - **Colour and data maps**: UASTC level 2 (the default speed/quality trade-off) with RDO at quality 1.0, which shapes the blocks so that zstd squeezes them further, then zstd level 18 over the levels.
@@ -59,17 +81,17 @@ file's). A file that cannot be rewrapped is **refused**: the import of that asse
 supercompression, a 1D texture, a file that asks for its mip levels to be generated, a format the table in [wtex](formats.md#wtex-texture) does not list, a size over the limits, and a damaged or hostile header or level
 index (checked before libktx reads the file). A file that is not a KTX 2 file at all says so.
 
-Measured on the 11 MB `BoomBox.glb` sample (four 2048 x 2048 PNGs; Linux, 28 threads, Release):
+Measured on the 11 MB `BoomBox.glb` sample (four 2048 x 2048 PNGs; Linux, 28 threads, Release; the model file and its texture files together):
 
 | | RGBA8 + zstd (`compression="none"`) | UASTC (the default) |
 | --- | --- | --- |
-| `.wmdl` artifact | 11.7 MB | **5.5 MB** (5.2 MiB) |
-| in a `--cooked` pack | 11.7 MB | **5.5 MB** |
+| `.wmdl` and `.wtex` files | 11.5 MB | **6.1 MB** (5.8 MiB) |
+| in a `--cooked` pack | 11.5 MB | **6.1 MB** |
 | textures on the GPU (all levels) | 85.3 MiB | **21.3 MiB** (BC7: 4x less) |
 | first import | 1.0 s | 18.7 s (139 s of CPU) |
 | import with nothing changed | 0.07 s | 0.07 s |
 
-The artifact used to be about the size of its source; now it is half, and a GPU holds a quarter of the memory.
+The artifact used to be about the size of its source; now it is about half, and a GPU holds a quarter of the memory.
 
 ## When something is imported again
 
@@ -101,15 +123,20 @@ A version 1 sidecar is therefore **rewritten as version 2 by the next import**, 
   sidecar (and the artifact) belong to. The key already hashes the source, so the hash is information for tools and for people reading a diff, not a second thing that makes an asset import again.
 - `<SubAsset name uid/>` lists the files an import makes from the asset and the UID each was given. The importer asks for a UID by name (`ImportContext.SubAsset`); the first time it mints one and writes it here, and
   every later import finds it by the name, so a reference to a sub-asset survives re-importing the asset. A model's names are `material/<name>` (the glTF material's name, or its index when it has none) and
-  `texture/<name>` (the image's name, or its file name or index), with `#<index>` added to a name an earlier one took. A name that is no longer asked for (a material that was deleted from the model) stays in the file, so
-  its UID is the same if it comes back. A copy of an asset and its sidecar gets new sub-asset UIDs along with its new UID. The sub-asset files themselves (a `.wmat` and a `.wtex` for each) are not written yet: models still
-  embed their materials and textures, and only the UIDs are reserved.
+  `texture/<name>` (the image's name, or its file name or index). Textures with one name (an image used as colour and as data) are told apart by what they are, not by their order in the glTF: the sRGB texture with the
+  default sampler keeps `texture/<name>` and the others are `texture/<name>@linear`, `@srgb,nearest-repeat-repeat`…; a name that is still taken gets `#<index>` after it. A name that is no longer asked for (a material that was
+  deleted from the model) stays in the file, so its UID is the same if it comes back, until the file has more than 2048 sub-assets: an import then takes out the ones it did not ask for, so that a model that is exported again and
+  again with new names cannot fill the sidecar (4096 sub-assets, 1 Mi characters) until it is refused. If the sidecar is deleted, the textures keep the UIDs their files have (the next import writes them again, also when the model is
+  up to date); the UIDs of materials are minted again. A copy of an asset and its sidecar gets new sub-asset UIDs along with its new UID. The sub-asset files of a model are its textures, written as `.wtex` files ([above](#a-models-textures)); the
+  `material/<name>` UIDs are in the model's material slots and wait for the `.wmat` that will be written for them.
 
-These are read but nothing in the engine applies them yet (models and animation use them in later steps), and the sidecar keeps them as they are:
+These are written into the model file by the model importer (nothing applies them yet: the material and animation steps that follow do), and the sidecar keeps them as they are:
 
-- `<MaterialRemap slot ref/>` replaces a model's material slot (named like the glTF material) with the material asset at `ref`, a path or a `uid://`.
+- `<MaterialRemap slot ref/>` replaces a model's material slot (named like the glTF material, or by its index when it has no name) with the material asset at `ref`, a path relative to `res://` (or a virtual path) or a
+  `uid://`. The model file keeps the reference with the path and the UID of the file at that path when the model is imported; the file is not a dependency of the model (it is shipped as it is, not folded into it), so
+  import the model again when a `.wmat` that it names is created. A slot the model does not have is a warning in the log, not an error: the material may have been deleted from the model.
 - `<Socket name node position rotation/>` is a named attachment point: `node` is the model's node it hangs on (empty for the root), `position` is `x y z`, `rotation` is a quaternion `x y z w`; they default to the origin
-  and no rotation. `ImportSettings.Sockets` has them for the model importer.
+  and no rotation. They are kept in the model file by name (the node names are the sidecar's text; the model's own nodes are flattened and have none yet).
 - `<Clip name loop start end/>` (a named part of the source's animation, `start` and `end` in seconds), `<Lod screenSize reduction/>` and `<Collision shape="none|box|convex|mesh"/>` are kept for animation, levels of
   detail and collision shapes. They are validated by the schema and left untouched.
 
@@ -180,12 +207,13 @@ TextureData ground = content.LoadTexture("res://textures/ground.png", srgb: true
 
 A sound is loaded by `AudioSystem.LoadSound` (`audio:load_sound` in Luau) through the same loader: from the `.wsnd` when there is one, from the source when not.
 
-It does not check that an artifact is current: importing is the step that does (and hot reload, in the editor, runs it when a file changes). The textures of an imported model or image are transcoded for the GPU in `ContentOptions.TextureCaps` / the `caps` argument, as those of a source model are.
+It does not check that an artifact is current: importing is the step that does (and hot reload, in the editor, runs it when a file changes). The textures of an imported model (its `.wtex` files) or image are transcoded for the GPU in `ContentOptions.TextureCaps` / the `caps` argument, as those of a source model are.
 
 ## Packing
 
-`--pack … --cooked` leaves out every source that has an artifact, the files it was made from and its `.wimp`, and packs the rest with `imported/`. It needs an import first. A shipped game
-therefore holds `models/car.gltf.wmdl`, `textures/ground.png.wtex` and `sounds/door.ogg.wsnd`, not the glTF, the `.bin`, the PNGs and the Ogg files, and `ContentLoader.LoadModel("res://models/car.gltf")` finds the artifact by the
+`--pack … --cooked` leaves out every source that has an artifact, the files it was made from and its `.wimp`, and packs the rest with the files that `imported/index.xml` names (and the index and the UID list), not the other files of `imported/`
+(a texture of a model that has fewer now). It needs an import first, and is refused, with the files it misses, when an artifact or a texture of one that the index names is not there: a player cannot import it again. A shipped game
+therefore holds `models/car.gltf.wmdl`, its textures `models/car.gltf/0.wtex`…, `textures/ground.png.wtex` and `sounds/door.ogg.wsnd`, not the glTF, the `.bin`, the PNGs and the Ogg files, and `ContentLoader.LoadModel("res://models/car.gltf")` finds the artifact by the
 path of the source it replaced.
 
 A cooked pack also holds the authored documents (`.wscn`, see `AuthoredAssets.Extensions`) and the UID list `imported/assets.xml` as [cooked XML](#cooked-xml), each at the path of its source, so a
@@ -264,8 +292,8 @@ and `--pack --cooked` stay as they are.
 
 ## Tests
 
-`Tests/Weft.Content.Tests`: sounds imported to `.wsnd` (`AudioImportTests`: the measures against the decoders, the payloads and 16-bit samples, the loops from the file and from the sidecar, refusals, the same bytes every time, the stale rules, a cooked pack that holds the sound and not the source; `WsndFileTests`: the layout, every limit, damaged and fuzzed files, the loudness against EBU Tech 3341, the loop tags), images imported to `.wtex` (`ImageImportTests`: the flags and the sizes, the options of the sidecar kept in the file and the sidecar edited as text, the same bytes every time, a KTX 2 source rewrapped and one that cannot be refused, an old `.ktx2` artifact replaced, a cooked pack that holds the texture), what the loader makes of it (`TextureLoaderTests`: BC7, ASTC and RGBA8 by the caps, RGBA8 and BC7 read as they are), GPU compression (transcoding to BC7, ASTC and RGBA8 and how close it stays, the colour space read from the file, normal maps, determinism, the sidecar, the version 2 sidecar (`ImportSidecarTests`: read in full, hash of the source, sub-asset UIDs that survive re-importing and copies, a version 1 sidecar rewritten in place, elements kept byte for byte, hostile files refused), a model's textures and the caps of the loader), the registry (order, an asset that is not one, what an earlier importer read, the fingerprint, a package's own artifacts, shader variants in the settings), the KTX 2 writer read back by libktx's reader (sRGB and linear, odd sizes, one level or a chain, the data format descriptor), the model file (every field bit for
-bit, deterministic, a mesh that is not a triangle list, damaged and foreign files), and the importer (artifacts and the index, nothing imported twice, a change to the source, a dependency or
+`Tests/Weft.Content.Tests`: sounds imported to `.wsnd` (`AudioImportTests`: the measures against the decoders, the payloads and 16-bit samples, the loops from the file and from the sidecar, refusals, the same bytes every time, the stale rules, a cooked pack that holds the sound and not the source; `WsndFileTests`: the layout, every limit, damaged and fuzzed files, the loudness against EBU Tech 3341, the loop tags), images imported to `.wtex` (`ImageImportTests`: the flags and the sizes, the options of the sidecar kept in the file and the sidecar edited as text, the same bytes every time, a KTX 2 source rewrapped and one that cannot be refused, an old `.ktx2` artifact replaced, a cooked pack that holds the texture), what the loader makes of it (`TextureLoaderTests`: BC7, ASTC and RGBA8 by the caps, RGBA8 and BC7 read as they are), GPU compression (transcoding to BC7, ASTC and RGBA8 and how close it stays, the colour space read from the file, normal maps, determinism, the sidecar, the version 2 sidecar (`ImportSidecarTests`: read in full, hash of the source, sub-asset UIDs that survive re-importing and copies, a version 1 sidecar rewritten in place, elements kept byte for byte, hostile files refused), a model's textures and the caps of the loader), the registry (order, an asset that is not one, what an earlier importer read, the fingerprint, a package's own artifacts, shader variants in the settings), the KTX 2 writer read back by libktx's reader (sRGB and linear, odd sizes, one level or a chain, the data format descriptor), the model file (`WmdlFileTests`: every field bit for
+bit, deterministic bytes, a mesh that is not a triangle list or has nothing in it, the blocks and their limits, the options (UIDs, remaps, sockets) kept, a META and a block that lie, a fuzz of valid files, the dump) and a model's textures as sub-assets (`ModelSubAssetTests`: one file for each texture and a texture two materials share stored once, the UID and the import hash in each header, the same UIDs and bytes when the model is imported again, a copy getting UIDs of its own, the folder moving with a renamed model and going with a deleted one, an import that fails halfway putting the old files back, the sidecar's remaps and sockets in the model, a cooked pack holding the textures and not the sources) and `ModelImportHardeningTests` (an index that names folders, sources or another asset's files deletes nothing; a model of 2048 primitives fails alone; a file that cannot be deleted does not stop the run; names that differ in case; UIDs that the files and the sidecar disagree about; a copy imported once; a texture of another import refused; names that do not depend on order; geometry that expands too much; a pack that is missing a texture), and the importer (artifacts and the index, nothing imported twice, a change to the source, a dependency or
 the settings, deleted sources, failures that keep the old artifact, hidden folders, a damaged index, settings checked against their schema) and `ContentLoader` (the artifact is the one
 used, a source otherwise, a mod's files). cooked XML (`XmlBinaryTests`: every field of a tree back, escapes and non-ASCII text, the same bytes every time, size against the text, text and cooked read alike, a newer version or a flag refused, every truncation and a thousand flipped bytes, counts that do not fit the file, nesting). `Tests/Weft.Graphics.Tests`: the shader bundle (variants, damaged files, another ABI, backends that are not written yet). `Tests/Weft.Rendering.Tests`: the shader importer and `ShaderLibrary` (dependencies, variants, the compiler never started when an artifact exists, no compiler no artifact, a mod's artifacts). `Tests/Weft.Runtime.Tests` runs `--import` and `--pack --cooked` end to end, for shaders too.
 
