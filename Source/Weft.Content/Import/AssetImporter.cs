@@ -4,6 +4,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using Weft.Content.Assets;
+using Weft.Content.Audio;
 using Weft.Content.FileSystem;
 using Weft.Content.Textures;
 using Weft.Content.Xml;
@@ -70,8 +71,8 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
 
     private readonly IReadOnlyList<IAssetImporter> _importers = importers ?? Defaults;
 
-    /// <summary>The importers of the content library: models, then images.</summary>
-    public static IReadOnlyList<IAssetImporter> Defaults { get; } = [new ModelImporter(), new ImageImporter()];
+    /// <summary>The importers of the content library: models, then images, then sounds.</summary>
+    public static IReadOnlyList<IAssetImporter> Defaults { get; } = [new ModelImporter(), new ImageImporter(), new AudioImporter()];
 
     /// <summary>What the index in <paramref name="files"/> says has been imported (empty when there is none).</summary>
     public static IReadOnlyList<ImportEntry> LoadIndex(VirtualFileSystem files) => [.. ImportIndex.Load(files).Entries];
@@ -541,6 +542,22 @@ public sealed class ContentLoader(VirtualFileSystem files)
 
         ImportEntry? entry = index.Find(path[root.Length..]);
         return entry is not null && files.FileExists(root + entry.Artifact) ? (entry, root + entry.Artifact) : null;
+    }
+
+    /// <summary>
+    /// The imported sound that replaces the asset at <paramref name="path"/> (<c>res://sounds/door.ogg</c>, a <see cref="WsndFile"/>: its loop points and loudness, and the sound file or the samples), or null when it was not imported
+    /// (the caller reads the source, which only a game in development has). A path that is a <c>.wsnd</c> file is read as it is.
+    /// </summary>
+    /// <exception cref="ContentException">The artifact is damaged.</exception>
+    public WsndFile? LoadSound(string path)
+    {
+        string canonical = VfsPath.Normalize(path);
+        if (AssetFormats.Sound.Matches(canonical))
+        {
+            return WsndFile.Read(files.ReadAllBytes(canonical), canonical);
+        }
+
+        return ImportedFor(canonical) is { } imported ? WsndFile.Read(files.ReadAllBytes(imported.Path), imported.Path) : null;
     }
 
     /// <summary>The model at <paramref name="path"/>. The textures of an imported one are transcoded for the GPU that <paramref name="options"/> describes (BC7, ASTC, or RGBA8).</summary>

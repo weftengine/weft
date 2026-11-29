@@ -58,6 +58,16 @@ public enum CollisionShape
     Mesh,
 }
 
+/// <summary>What an imported sound holds (the <c>preload</c> attribute of a sound's <c>.wimp</c>).</summary>
+public enum SoundPreload
+{
+    /// <summary>The sound file as it is: the game decodes it when it loads it (<c>preload="source"</c>, the default).</summary>
+    Source,
+
+    /// <summary>The samples, decoded when the sound is imported, as 16-bit PCM (<c>preload="pcm"</c>).</summary>
+    Pcm,
+}
+
 /// <summary>What an <c>&lt;asset&gt;.wimp</c> file next to an asset says about importing it, and what the importer wrote there (its UID, the hash of the source, its sub-assets).</summary>
 public sealed record ImportSettings
 {
@@ -129,6 +139,18 @@ public sealed record ImportSettings
 
     /// <summary>Textures: the coverage reference of <see cref="AlphaCoverage"/>, 0 to 1 (the <c>alphaCutoff</c> attribute).</summary>
     public float AlphaCutoff { get; init; } = 0.5f;
+
+    /// <summary>Sounds: what the imported file holds, the sound file itself or its decoded samples.</summary>
+    public SoundPreload Preload { get; init; } = SoundPreload.Source;
+
+    /// <summary>Sounds: the game decodes the sound as it plays (the <c>stream</c> attribute).</summary>
+    public bool Stream { get; init; }
+
+    /// <summary>Sounds: the frame a loop goes back to (<c>loopStart</c>); null when the sidecar does not say (a loop the sound file declares is used then).</summary>
+    public long? LoopStart { get; init; }
+
+    /// <summary>Sounds: the frame after the last one of a loop (<c>loopEnd</c>); null when the sidecar does not say.</summary>
+    public long? LoopEnd { get; init; }
 
     /// <summary>Models: optimize the meshes.</summary>
     public bool Optimize { get; init; } = true;
@@ -270,6 +292,10 @@ public sealed record ImportSettings
             Channels = Text(record, "channels") == "r" ? WtexChannels.R : WtexChannels.Rgba,
             AlphaCoverage = (record["alphaCoverage"] as DefBool)?.Value ?? false,
             AlphaCutoff = Number(record["alphaCutoff"]) ?? 0.5f,
+            Preload = (record["preload"] as DefText)?.Value == "pcm" ? SoundPreload.Pcm : SoundPreload.Source,
+            Stream = (record["stream"] as DefBool)?.Value ?? false,
+            LoopStart = Count(record["loopStart"]),
+            LoopEnd = Count(record["loopEnd"]),
         };
     }
 
@@ -284,6 +310,8 @@ public sealed record ImportSettings
     private static T[] Keep<T>(List<T> list) => list.Count == 0 ? [] : list.ToArray();
 
     private static string Text(DefRecord record, string name) => (record[name] as DefText)?.Value ?? "";
+
+    private static long? Count(DefValue? value) => value is DefNumber number ? (long)Math.Min(number.Value, int.MaxValue) : null;
 
     private static float? Number(DefValue? value) => value is DefNumber number ? (float)number.Value : null;
 

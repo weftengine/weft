@@ -256,6 +256,68 @@ public class HotReloaderTests
         Assert.False(reloader.Poll().Any);
     }
 
+    /// <summary>A mono 16-bit WAV file of <paramref name="frames"/> frames of noise (the seed says which).</summary>
+    private static byte[] Wav(int frames, int seed)
+    {
+        byte[] bytes = new byte[44 + (frames * 2)];
+        System.Text.Encoding.ASCII.GetBytes("RIFF").CopyTo(bytes, 0);
+        BitConverter.GetBytes(36 + (frames * 2)).CopyTo(bytes, 4);
+        System.Text.Encoding.ASCII.GetBytes("WAVEfmt ").CopyTo(bytes, 8);
+        BitConverter.GetBytes(16).CopyTo(bytes, 16);
+        BitConverter.GetBytes((short)1).CopyTo(bytes, 20);
+        BitConverter.GetBytes((short)1).CopyTo(bytes, 22);
+        BitConverter.GetBytes(8000).CopyTo(bytes, 24);
+        BitConverter.GetBytes(16000).CopyTo(bytes, 28);
+        BitConverter.GetBytes((short)2).CopyTo(bytes, 32);
+        BitConverter.GetBytes((short)16).CopyTo(bytes, 34);
+        System.Text.Encoding.ASCII.GetBytes("data").CopyTo(bytes, 36);
+        BitConverter.GetBytes(frames * 2).CopyTo(bytes, 40);
+        var random = new System.Random(seed);
+        for (int i = 0; i < frames; i++)
+        {
+            BitConverter.GetBytes((short)random.Next(-8000, 8000)).CopyTo(bytes, 44 + (i * 2));
+        }
+
+        return bytes;
+    }
+
+    [Fact]
+    public void ASoundThatChangedIsImportedAgainAndTheImportersOwnSidecarWritesAreNotChanges()
+    {
+        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
+        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.AudioDecode.AudioDecode).Assembly, "audio_decode");
+        using var project = new Project();
+        File.WriteAllBytes(Path.Combine(project.Root, "hit.wav"), Wav(4000, 1));
+        Assert.True(new AssetImporter(project.Files).Run().Success);
+        string artifact = Path.Combine(project.Root, "imported", "hit.wav.wsnd");
+        string sidecar = Path.Combine(project.Root, "hit.wav.wimp");
+        byte[] before = File.ReadAllBytes(artifact);
+        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
+
+        // The importer's rewrite of the sidecar (a version, a hash) is not a change of the sound.
+        File.WriteAllText(sidecar, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(sidecar), "sourceHash=\"[0-9a-f]+\"", "sourceHash=\"" + new string('0', 64) + "\""));
+        Thread.Sleep(300);
+        Assert.False(reloader.Poll().Any);
+        Assert.Equal(before, File.ReadAllBytes(artifact));
+
+        // A new sound: imported again, once.
+        File.WriteAllBytes(Path.Combine(project.Root, "hit.wav"), Wav(6000, 2));
+        ReloadReport report = Next(reloader);
+        Assert.Equal(["res://hit.wav"], report.Assets);
+        Assert.True(report.Failures.Count == 0, string.Join("; ", report.Failures));
+        Assert.Equal(6000, Weft.Content.Audio.WsndFile.Read(File.ReadAllBytes(artifact)).Info.Frames);
+        Thread.Sleep(300);
+        Assert.False(reloader.Poll().Any); // writing the artifact and the sidecar is not a change of an asset
+
+        // A person sets a loop in the settings: imported again.
+        File.WriteAllText(sidecar, File.ReadAllText(sidecar).Replace("<Import ", "<Import loopStart=\"100\" ", StringComparison.Ordinal));
+        report = Next(reloader);
+        Assert.Equal(["res://hit.wav.wimp"], report.Assets);
+        Assert.Equal(100, Weft.Content.Audio.WsndFile.Read(File.ReadAllBytes(artifact)).Info.LoopStart);
+        Thread.Sleep(300);
+        Assert.False(reloader.Poll().Any);
+    }
+
     [Fact]
     public void WithoutAnImportTheHostIsToldTheSourceChangedAndShadersAreReported()
     {

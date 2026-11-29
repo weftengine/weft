@@ -228,6 +228,24 @@
           </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
+      <xs:attribute name="preload" default="source">
+        <xs:annotation><xs:documentation>Sounds: what the imported sound holds. source keeps the sound file as it is (a WAV, FLAC, MP3 or Ogg Vorbis file; it is decoded when the game loads it); pcm decodes it when it is imported and keeps the samples as 16-bit PCM, so that loading needs no decoder (short effects; a long sound would be many times bigger).</xs:documentation></xs:annotation>
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="source"/>
+            <xs:enumeration value="pcm"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="stream" type="xs:boolean" default="false">
+        <xs:annotation><xs:documentation>Sounds: the game decodes the sound as it plays instead of whole (music, long ambience), unless the script that loads it says otherwise. Not with preload="pcm".</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="loopStart" type="xs:nonNegativeInteger">
+        <xs:annotation><xs:documentation>Sounds: the frame (sample) a loop of the sound goes back to. Replaces the loop the sound file declares itself; without loopEnd the loop ends at the end of the sound.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="loopEnd" type="xs:nonNegativeInteger">
+        <xs:annotation><xs:documentation>Sounds: the frame (sample) after the last one of the loop, after loopStart (0 when it is left out) and not after the length of the sound. Replaces the loop the sound file declares itself.</xs:documentation></xs:annotation>
+      </xs:attribute>
       <xs:attribute name="optimize" type="xs:boolean" default="true">
         <xs:annotation><xs:documentation>Models: merge duplicate vertices and reorder for the GPU's vertex cache.</xs:documentation></xs:annotation>
       </xs:attribute>

@@ -1,6 +1,6 @@
 # Asset import
 
-Source assets (glTF models, PNG and JPEG images, Slang shaders) are made for artists; a game wants its own formats, ready to load. *Importing* turns one into the other and keeps the result, so that it
+Source assets (glTF models, PNG and JPEG images, WAV, FLAC, MP3 and Ogg Vorbis sounds, Slang shaders) are made for artists; a game wants its own formats, ready to load. *Importing* turns one into the other and keeps the result, so that it
 is done once, not at every start.
 
 ```sh
@@ -18,6 +18,7 @@ The layout of each artifact, its magic and its version are in [File formats](for
 | `.glb`, `.gltf` | `imported/<path>.wmdl` | the model as the engine uses it (`ModelFile`): vertex and index buffers compressed with meshoptimizer's lossless codecs (the geometry comes back bit for bit), the textures embedded as GPU-compressed KTX 2 files (below), the rest plain fields. Loads without a glTF parser or any image decoding |
 | `.slang` | `imported/<path>.wshd` | a shader module compiled ahead of time (`ShaderBundle`, [Graphics](../graphics/graphics.md#compiled-ahead-of-time-shaderbundle)): SPIR-V (Vulkan) and Metal shading language for each entry point, and the reflection, for the module without defines and for each `<Variant>` of its settings. A module with no `[shader(…)]` entry point (a library such as `common.slang`) is not an asset; it is a **dependency** of every shader that imports it, so editing it imports those shaders again |
 | `.png`, `.jpg`, `.jpeg`, `.ktx2` | `imported/<path>.wtex` | a [texture](formats.md#wtex-texture) with its whole mip chain, in its **portable** form: **Basis Universal UASTC** blocks (below), or with `compression="none"` 8-bit RGBA. The levels are compressed with zstd, one block each. A `.ktx2` is a source here, not an artifact ([below](#ktx-2-files-as-sources)) |
+| `.ogg`, `.wav`, `.flac`, `.mp3` | `imported/<path>.wsnd` | a [sound](formats.md#wsnd-sound): its length, its loop points, its integrated loudness and its peak, measured with the decoders the audio system plays with, and the sound file as it is (or, with `preload="pcm"`, 16-bit samples) ([below](#sounds)) |
 
 `imported/index.xml` says which source each artifact came from and which other files it was made from (a glTF's `.bin` and its textures):
 
@@ -149,6 +150,21 @@ For a **shader**, `<Variant>` children each list the preprocessor defines of one
 </Import>
 ```
 
+### Sounds
+
+A sound is decoded once at import, to measure it, and the artifact holds the length, the loop, the loudness and the sound file itself (the bytes of the `.ogg`, `.wav`, `.flac` or `.mp3`, unchanged: it is decoded when it is
+loaded, as before). The sidecar's options are optional like all the others:
+
+| Attribute | Default | Meaning |
+| --- | --- | --- |
+| `preload` | `source` | `source` keeps the sound file; `pcm` decodes it at import and keeps 16-bit samples, so that loading needs no decoder (short effects: the artifact is many times the size of an Ogg) |
+| `stream` | `false` | the game decodes the sound as it plays (music, long ambience), unless the script that loads it says otherwise; not together with `preload="pcm"` |
+| `loopStart`, `loopEnd` | none | the loop in frames; they replace the loop the sound file declares itself (a WAV's `smpl` chunk, the `LOOPSTART` and `LOOPLENGTH` or `LOOPEND` comments of Ogg Vorbis and FLAC) |
+
+A loop that the sidecar gives and that is not inside the sound refuses the import; one that the file declares and that is not inside it is left out, with a warning. A file that is not a sound the decoders read, one
+with fewer than 1000 or more than 384000 Hz, no frames, or more than 2^28 frames, is an import error and keeps the artifact of the last good import. The options are part of the import key. The layout is in
+[File formats](formats.md#wsnd-sound); `Weft.Runtime --dump x.ogg.wsnd` writes what was measured.
+
 ## Loading
 
 `ContentLoader` is what a game calls: it takes the artifact when there is one and the source otherwise, so the same call works in the editor (sources), in a development run that has imported
@@ -158,15 +174,18 @@ shaders does); the loader finds it at `mod://id/imported`:
 ```csharp
 var content = new ContentLoader(files);
 ModelData car = content.LoadModel("res://models/car.gltf");
+WsndFile? door = content.LoadSound("res://sounds/door.ogg");   // null when it was not imported: the audio system then reads the source
 TextureData ground = content.LoadTexture("res://textures/ground.png", srgb: true, caps);
 ```
+
+A sound is loaded by `AudioSystem.LoadSound` (`audio:load_sound` in Luau) through the same loader: from the `.wsnd` when there is one, from the source when not.
 
 It does not check that an artifact is current: importing is the step that does (and hot reload, in the editor, runs it when a file changes). The textures of an imported model or image are transcoded for the GPU in `ContentOptions.TextureCaps` / the `caps` argument, as those of a source model are.
 
 ## Packing
 
 `--pack … --cooked` leaves out every source that has an artifact, the files it was made from and its `.wimp`, and packs the rest with `imported/`. It needs an import first. A shipped game
-therefore holds `models/car.gltf.wmdl` and `textures/ground.png.wtex`, not the glTF, the `.bin` and the PNGs, and `ContentLoader.LoadModel("res://models/car.gltf")` finds the artifact by the
+therefore holds `models/car.gltf.wmdl`, `textures/ground.png.wtex` and `sounds/door.ogg.wsnd`, not the glTF, the `.bin`, the PNGs and the Ogg files, and `ContentLoader.LoadModel("res://models/car.gltf")` finds the artifact by the
 path of the source it replaced.
 
 A cooked pack also holds the authored documents (`.wscn`, see `AuthoredAssets.Extensions`) and the UID list `imported/assets.xml` as [cooked XML](#cooked-xml), each at the path of its source, so a
@@ -222,7 +241,7 @@ limited as in the text parser (`XmlNode.MaxDepth`).
 **A rule first: source formats always load.** Mods are Luau and data, are never imported, and ship as folders or zips; the editor works on sources. So every loader keeps a source path
 (as `ContentLoader` does), and cooking is only an optimization for the base game: a faster, sometimes smaller artifact that is a cache of the source. No format exists *only* cooked.
 
-**One container for the engine's binary artifacts**, the [common container](formats.md#the-common-binary-container): models (`.wmdl`) and textures (`.wtex`) are on it. The level bytes of a texture are those of a KTX 2 file (a `.wtex`
+**One container for the engine's binary artifacts**, the [common container](formats.md#the-common-binary-container): models (`.wmdl`), textures (`.wtex`) and sounds (`.wsnd`) are on it. The level bytes of a texture are those of a KTX 2 file (a `.wtex`
 and a `.ktx2` convert to each other by rewrapping), and a `.ktx2` is accepted as a source, so the standard container is still the way to bring in GPU-compressed textures.
 
 | Kind | Authored as | Cooked? | Artifact |
@@ -232,12 +251,12 @@ and a `.ktx2` convert to each other by rewrapping), and a `.ktx2` is accepted as
 | Shaders | Slang | **yes, done**: SPIR-V and Metal shading language and reflection ahead of time, in one bundle (DXIL has a slot), so a shipped game does not carry the compiler | `.wshd` |
 | Materials | XML definition (a `Material` type with a schema: textures by path, factors, alpha mode) | **not for now.** They are small data, which mods must be able to author and patch like any definition; a model's built-in materials are already in `.wmdl` | none (an `.amat` only if profiling asks) |
 | Scenes, prefabs | XML: entities and their components, written and read through the reflection registry | **yes, done: `WXMB` in place** ([Cooked XML](#cooked-xml)): `--pack --cooked` writes the tree of the document as a binary file in place of the source, under the same path, so that scenes, prefabs and definitions share one format and one reader; the definitions of the base packages are cooked the same way (a mod's are not: mods are never cooked) | binary XML (`WXMB`), same path |
-| Audio | WAV, FLAC, MP3 and Ogg Vorbis, decoded when loaded (streamed if asked) | already compressed by the formats; a cook would only trade load time for size | none |
+| Audio | WAV, FLAC, MP3 and Ogg Vorbis | **yes, done**: the sound file as it is, or 16-bit samples with `preload="pcm"`, with what was measured (length, loop, loudness, peak); decoded when loaded (streamed if asked), as a source is | `.wsnd` |
 | Scripts | Luau | no (a bytecode cache could come later; it is not needed to ship) | none |
 
 **How it grows.** `AssetImporter` is a small registry. An importer (`IAssetImporter`) is a name, the extensions it takes, a **fingerprint** (part of the key: its version, and the versions and options of the tools it calls, such as Slang's, so
 changing what it writes imports again), and a function from the source and its settings to an artifact, or to nothing for a file that is not an asset on its own. It reads files through the `ImportContext`, which records them as the
-artifact's dependencies. `new AssetImporter(files, importers)` runs them in the order of the list (a file an earlier importer read is not imported by a later one); `AssetImporter.Defaults` is models and images and the runtime adds
+artifact's dependencies. `new AssetImporter(files, importers)` runs them in the order of the list (a file an earlier importer read is not imported by a later one); `AssetImporter.Defaults` is models, images and sounds and the runtime adds
 `ShaderImporter`, which lives in Weft.Rendering because Content does not reference Graphics. A new kind of asset is a new importer and a `Load…` that takes its artifact; the index, the keys, the sidecar settings, `--import`
 and `--pack --cooked` stay as they are.
 
@@ -245,7 +264,7 @@ and `--pack --cooked` stay as they are.
 
 ## Tests
 
-`Tests/Weft.Content.Tests`: images imported to `.wtex` (`ImageImportTests`: the flags and the sizes, the options of the sidecar kept in the file and the sidecar edited as text, the same bytes every time, a KTX 2 source rewrapped and one that cannot be refused, an old `.ktx2` artifact replaced, a cooked pack that holds the texture), what the loader makes of it (`TextureLoaderTests`: BC7, ASTC and RGBA8 by the caps, RGBA8 and BC7 read as they are), GPU compression (transcoding to BC7, ASTC and RGBA8 and how close it stays, the colour space read from the file, normal maps, determinism, the sidecar, the version 2 sidecar (`ImportSidecarTests`: read in full, hash of the source, sub-asset UIDs that survive re-importing and copies, a version 1 sidecar rewritten in place, elements kept byte for byte, hostile files refused), a model's textures and the caps of the loader), the registry (order, an asset that is not one, what an earlier importer read, the fingerprint, a package's own artifacts, shader variants in the settings), the KTX 2 writer read back by libktx's reader (sRGB and linear, odd sizes, one level or a chain, the data format descriptor), the model file (every field bit for
+`Tests/Weft.Content.Tests`: sounds imported to `.wsnd` (`AudioImportTests`: the measures against the decoders, the payloads and 16-bit samples, the loops from the file and from the sidecar, refusals, the same bytes every time, the stale rules, a cooked pack that holds the sound and not the source; `WsndFileTests`: the layout, every limit, damaged and fuzzed files, the loudness against EBU Tech 3341, the loop tags), images imported to `.wtex` (`ImageImportTests`: the flags and the sizes, the options of the sidecar kept in the file and the sidecar edited as text, the same bytes every time, a KTX 2 source rewrapped and one that cannot be refused, an old `.ktx2` artifact replaced, a cooked pack that holds the texture), what the loader makes of it (`TextureLoaderTests`: BC7, ASTC and RGBA8 by the caps, RGBA8 and BC7 read as they are), GPU compression (transcoding to BC7, ASTC and RGBA8 and how close it stays, the colour space read from the file, normal maps, determinism, the sidecar, the version 2 sidecar (`ImportSidecarTests`: read in full, hash of the source, sub-asset UIDs that survive re-importing and copies, a version 1 sidecar rewritten in place, elements kept byte for byte, hostile files refused), a model's textures and the caps of the loader), the registry (order, an asset that is not one, what an earlier importer read, the fingerprint, a package's own artifacts, shader variants in the settings), the KTX 2 writer read back by libktx's reader (sRGB and linear, odd sizes, one level or a chain, the data format descriptor), the model file (every field bit for
 bit, deterministic, a mesh that is not a triangle list, damaged and foreign files), and the importer (artifacts and the index, nothing imported twice, a change to the source, a dependency or
 the settings, deleted sources, failures that keep the old artifact, hidden folders, a damaged index, settings checked against their schema) and `ContentLoader` (the artifact is the one
 used, a source otherwise, a mod's files). cooked XML (`XmlBinaryTests`: every field of a tree back, escapes and non-ASCII text, the same bytes every time, size against the text, text and cooked read alike, a newer version or a flag refused, every truncation and a thousand flipped bytes, counts that do not fit the file, nesting). `Tests/Weft.Graphics.Tests`: the shader bundle (variants, damaged files, another ABI, backends that are not written yet). `Tests/Weft.Rendering.Tests`: the shader importer and `ShaderLibrary` (dependencies, variants, the compiler never started when an artifact exists, no compiler no artifact, a mod's artifacts). `Tests/Weft.Runtime.Tests` runs `--import` and `--pack --cooked` end to end, for shaders too.

@@ -1,7 +1,12 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.IO;
 using System.Numerics;
+using Weft.Content;
+using Weft.Content.Audio;
 using Weft.Content.FileSystem;
+using Weft.Content.Import;
 using Weft.Core.Logging;
 using Weft.Core.Numerics;
 using Weft.Ecs;
@@ -331,10 +336,18 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
 
     // ---- Sounds -----------------------------------------------------------------------------------------------------------------
 
+    /// <summary>The game's content loader, which finds the imported sound (<see cref="WsndFile"/>) that replaces a source file. A system with only <see cref="Files"/> makes one of its own for each load.</summary>
+    public ContentLoader? Content { get; set; }
+
     /// <summary>
     /// Loads a sound file (WAV, FLAC, MP3 or Ogg Vorbis) from the file system. <paramref name="stream"/> decodes it as it plays instead of whole (music, long ambience);
     /// <paramref name="is3D"/> makes it positional; <paramref name="loop"/> loops it by default.
     /// </summary>
+    /// <remarks>
+    /// A sound that was imported (<c>imported/&lt;path&gt;.wsnd</c>, see <see cref="WsndFile"/>) is loaded from that: the artifact's sound file or samples take the place of the source, which a shipped game does
+    /// not have, and what the import measured is on <see cref="AudioSound.Imported"/>. One that was imported with <c>stream="true"</c> streams unless the caller says <paramref name="stream"/> too. A sound that was
+    /// not imported is read from the file as it is. A path that ends with <c>.wsnd</c> loads that artifact.
+    /// </remarks>
     [Method]
     public AudioSound LoadSound(string path, bool stream = false, bool is3D = true, bool loop = false)
     {
@@ -343,7 +356,25 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
             return new AudioSound(this, path, is3D, stream, 0, null, 0, 0, 0);
         }
 
-        byte[] bytes = AudioFiles.Read(Files, path);
+        WsndFile? imported = LoadImported(path);
+        WsndInfo? info = imported?.Info;
+        stream |= info?.Streams == true;
+        if (imported is not null && info!.Payload == WsndPayload.Pcm16 && !stream)
+        {
+            return LoadSamples(path, imported, is3D, loop);
+        }
+
+        byte[] bytes;
+        if (imported is null)
+        {
+            bytes = AudioFiles.Read(Files, path);
+        }
+        else
+        {
+            ReadOnlyMemory<byte> payload = ReadPayload(path, imported);
+            bytes = info!.Payload == WsndPayload.Source ? payload.ToArray() : AudioFiles.WavOf(info, payload.Span); // a sound of samples that is to stream is a WAV file in memory
+        }
+
         var pinned = new PinnedBytes(bytes);
         SoundDecoder? decoder = SoundDecoder.Open(pinned);
         if (decoder is null)
@@ -356,13 +387,14 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
         {
             if (stream)
             {
-                return new AudioSound(this, path, is3D, true, 0, pinned, decoder.Channels, decoder.SampleRate, decoder.Frames) { LoopsByDefault = loop };
+                return new AudioSound(this, path, is3D, true, 0, pinned, decoder.Channels, decoder.SampleRate, info?.Frames ?? decoder.Frames, info) { LoopsByDefault = loop };
             }
 
             // Decoded whole into one buffer.
             using (pinned)
             {
-                float[] samples = new float[Math.Max(decoder.Frames, 4096) * decoder.Channels];
+                long limit = info?.Frames ?? WsndInfo.MaxFrames;
+                float[] samples = new float[(int)Math.Clamp(decoder.Frames, 4096, MaxFirstAllocationFrames) * decoder.Channels];
                 int frames = 0;
                 while (true)
                 {
@@ -378,6 +410,10 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
                     }
 
                     frames += got;
+                    if (frames > limit)
+                    {
+                        throw new ValueException($"could not load the sound {path}: it is longer than the {limit} frames {(info is null ? "a sound may have" : "its import says")}");
+                    }
                 }
 
                 uint buffer = MakeBuffer(samples.AsSpan(0, frames * decoder.Channels), decoder.Channels, decoder.SampleRate);
@@ -386,9 +422,63 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
                     throw new ValueException($"could not load the sound {path}: OpenAL refused its samples");
                 }
 
-                return new AudioSound(this, path, is3D, false, buffer, null, decoder.Channels, decoder.SampleRate, frames) { LoopsByDefault = loop };
+                return new AudioSound(this, path, is3D, false, buffer, null, decoder.Channels, decoder.SampleRate, frames, info) { LoopsByDefault = loop };
             }
         }
+    }
+
+    /// <summary>The most frames the buffer a sound is decoded into starts with (it grows as the sound decodes: a file's own claim of its length is not trusted with memory).</summary>
+    private const int MaxFirstAllocationFrames = 1 << 22;
+
+    /// <summary>The imported sound that stands for <paramref name="path"/>, or null when there is none (it was not imported, or there is no file system).</summary>
+    private WsndFile? LoadImported(string path)
+    {
+        ContentLoader? content = Content ?? (Files is null ? null : new ContentLoader(Files));
+        if (content is null || !path.Contains("://", StringComparison.Ordinal))
+        {
+            return null; // AudioFiles.Read says what is wrong with the path
+        }
+
+        try
+        {
+            return content.LoadSound(path);
+        }
+        catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or VfsException)
+        {
+            throw new ValueException($"could not load the sound {path}: {e.Message}");
+        }
+    }
+
+    private static ReadOnlyMemory<byte> ReadPayload(string path, WsndFile imported)
+    {
+        try
+        {
+            return imported.ReadPayload();
+        }
+        catch (ContentException e)
+        {
+            throw new ValueException($"could not load the sound {path}: {e.Message}");
+        }
+    }
+
+    /// <summary>A sound that is samples (16-bit PCM) goes to one buffer as it is: no decoder.</summary>
+    private AudioSound LoadSamples(string path, WsndFile imported, bool is3D, bool loop)
+    {
+        WsndInfo info = imported.Info;
+        ReadOnlySpan<byte> pcm = ReadPayload(path, imported).Span;
+        float[] samples = new float[pcm.Length / sizeof(short)];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            samples[i] = BinaryPrimitives.ReadInt16LittleEndian(pcm[(i * sizeof(short))..]) / 32768f;
+        }
+
+        uint buffer = MakeBuffer(samples, info.Channels, info.SampleRate);
+        if (buffer == 0)
+        {
+            throw new ValueException($"could not load the sound {path}: OpenAL refused its samples");
+        }
+
+        return new AudioSound(this, path, is3D, false, buffer, null, info.Channels, info.SampleRate, info.Frames, info) { LoopsByDefault = loop };
     }
 
     internal static int FormatOf(int channels) => channels == 1 ? AL.AlFormatMonoFloat32 : AL.AlFormatStereoFloat32;

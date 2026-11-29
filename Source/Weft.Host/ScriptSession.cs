@@ -516,6 +516,7 @@ public sealed class ScriptSession : IDisposable
             vm.SetGlobal("steam", steamSystem);
             net = InstallNet(vm);
             var content = new ContentLoader(files);
+            audio.Content = content; // a sound loads from its imported artifact when it has one
             models = InstallModels(vm, files, content);
             uiSystem = InstallUi(vm, files, content);
             RegisterSceneSupport(world, files, models, content.Assets);

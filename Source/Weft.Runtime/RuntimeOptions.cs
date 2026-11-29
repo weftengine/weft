@@ -78,12 +78,12 @@ internal sealed class RuntimeOptions
                                                export the game (it has a game.wgam) as a folder that runs on its own: the runtime published for the target (linux-x64, win-x64, osx-arm64, osx-x64),
                                                its native libraries, and the game's files in data/game.wpak (encrypted when WEFT_PACK_KEY is set, which is then also written into the executable)
                                                --cooked: pack the imported artifacts and cooked documents instead of the sources; --runtime: the folder the runtime was published to (default: Bin/publish/runtime); --console: Windows, keep the console window
-          --import <folder> [--force]          import the models and images of a game folder into imported/ (only what changed, unless --force)
+          --import <folder> [--force]          import the models, images and sounds of a game folder into imported/ (only what changed, unless --force)
           --luau-defs <folder>                 write weft.d.luau (and the engine's Luau modules) for luau-lsp
           --luau-docs <folder>                 write the Luau API as Markdown pages (the Manual's API reference)
           --workshop-upload <mod folder> [--item <id>] [--title <text>] [--description <text>] [--preview <image>] [--visibility private|friends|unlisted|public] [--tags <a,b>] [--note <text>] [--confirm]
                                                publish a mod folder (it has a mod.wmod) as a Steam Workshop item of the game in ./steam_appid.txt, or update --item; without --confirm it only says what it would do
-          --dump <file> [--ktx2 <out.ktx2>]    write an artifact as text: a .wmdl, .wshd, .wtex or any other file on the common container (header, UID, import hash, blocks with their CRCs, META), cooked XML as XML, a .wpak as its list of files; for a .wtex, --ktx2 also writes it as a KTX 2 file
+          --dump <file> [--ktx2 <out.ktx2>]    write an artifact as text: a .wmdl, .wshd, .wtex, .wsnd or any other file on the common container (header, UID, import hash, blocks with their CRCs, META), cooked XML as XML, a .wpak as its list of files; for a .wtex, --ktx2 also writes it as a KTX 2 file
           --gpu-info                           list the GPUs of Vulkan and Metal, one line each: `vulkan: <name> (<kind>, <api>) ok` or `... unusable: <reasons>`
           --version                            print the engine's version, the commit it was built from, the platform and whether the program is CoreCLR or NativeAOT
           --help

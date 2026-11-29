@@ -29,7 +29,7 @@ design: the layout may still change when the format is built, and nothing in the
 | [cooked XML](#cooked-xml-wxmb) | any XML document of a cooked pack, as a tree | binary, own layout | `WXMB` | implemented |
 | [`.ktx2`](#ktx2-textures) | a texture made by other tools (a standard KTX 2 file): a source that is imported into a `.wtex` | binary, Khronos format | the KTX 2 identifier (`«KTX 20»`) | implemented, as a source |
 | [`.wtex`](#wtex-texture) | a texture, in a portable form and in a GPU form | binary, common container | `WTEX` | implemented (version 1); image import writes the portable form, the GPU form comes with cooking |
-| [`.wsnd`](#wsnd-sound) | an imported sound | binary, common container | `WSND` | planned |
+| [`.wsnd`](#wsnd-sound) | an imported sound: length, loop points, loudness and the sound itself | binary, common container | `WSND` | implemented (version 1) |
 | [`.wmat`](#wmat-material) | a material and its parameters | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wdat`](#wdat-data-record) | one typed data record, referenced by an asset reference | XML | none | planned |
 | [`.wcur`](#wcur-curve) | a curve: float or colour over time | XML | none | planned |
@@ -244,6 +244,9 @@ number that is not finite or too large for a float, and a document with no shade
 | `compression` (`uastc`) | images, textures of models | `uastc` or `none` (8-bit RGBA); a `.ktx2` keeps its own payload |
 | `mips` (true) | images | build the mip chain |
 | `optimize` (true) | models | merge duplicate vertices and reorder for the GPU's vertex cache |
+| `preload` (`source`) | sounds | `source` keeps the sound file as it is in the artifact; `pcm` decodes it when it is imported and keeps 16-bit samples |
+| `stream` (false) | sounds | the game decodes the sound as it plays; not with `preload="pcm"` |
+| `loopStart`, `loopEnd` | sounds | the loop of the sound in frames (whole numbers), from `loopStart` (0 if left out) to the frame before `loopEnd` (the length if left out): replaces the loop the sound file declares |
 
 | Element | For | Meaning | Used by the engine |
 | --- | --- | --- | --- |
@@ -564,6 +567,72 @@ level (`level 3 = 128x128, 65536 bytes, in TAIL+0`, or in `MIP3`) after the cont
 **Status.** Implemented: the reader, the writer, the conversion to and from KTX 2, the dump, the image import that writes the portable form (a `.png`, `.jpg` or `.ktx2` source: [Asset import](import.md#what-it-makes)), and the
 loader (`TextureLoader`, `ContentLoader.LoadTexture`). A cooked pack holds the portable `.wtex` as it is; cooking it to the GPU form with the packer comes next. Owning page: [Asset import](import.md#gpu-texture-compression).
 
+### wsnd: sound
+
+**Purpose.** An imported sound: `imported/<path>.wsnd` for an `.ogg`, `.wav`, `.flac` or `.mp3` (`sounds/door.ogg` is imported to `imported/sounds/door.ogg.wsnd`). It says what the import measured and what the
+sidecar asked for (the length, the loop points, the loudness, whether to stream), and holds the sound either as the source file was or as decoded samples. The audio system loads a sound through it when there is one
+and from the source file when there is not (a game that was never imported, which is a game in development): the same `load_sound` call works in both.
+
+**Layout.** On the [common container](#the-common-binary-container), magic `WSND`, format version 1 (`WsndFile` in `Weft.Content`). The header's flags are the sound's flags too (a file where the two differ is
+refused). The file has two blocks, `META` and `DATA`, and no others. `META` is 40 bytes, little-endian, the same size in every file of version 1 (a reader refuses any other size):
+
+| Offset | Field | Size | Meaning |
+| --- | --- | --- | --- |
+| 0 | sample rate | `u32` | in hertz, 1000 to 384000 |
+| 4 | frames | `u32` | the length: a frame is one sample for each channel, 1 to 268 435 456 (2^28, about 1 h 41 min at 44.1 kHz) |
+| 8 | loop start | `u32` | with `Loops`: the frame a loop goes back to; otherwise 0 |
+| 12 | loop end | `u32` | with `Loops`: the frame **after** the last one of the loop (the end is not played), more than the start and at most the frames; otherwise 0 |
+| 16 | loudness | `f32` | the integrated loudness in LUFS, -120 (silence) to +10 |
+| 20 | peak | `f32` | the highest absolute sample as a linear amplitude (1 is full scale), 0 to 1 000 000 |
+| 24 | flags | `u32` | see below |
+| 28 | channels | `u8` | 1 or 2: a source with more is folded down to stereo, as the audio system plays it |
+| 29 | payload | `u8` | 0 the source file as it was, 1 decoded 16-bit samples |
+| 30 | reserved | 10 bytes | zero (a reader refuses anything else) |
+
+Flags (in code `WsndTraits`):
+
+| Bit | Flag | Meaning |
+| --- | --- | --- |
+| 0 | `Stream` | decode the sound as it plays (music, long ambience): `load_sound` streams it even when the caller does not ask; only a sound whose payload is the source file can be |
+| 1 | `Loops` | the sound has loop points; set exactly when `loop start` and `loop end` are not both 0 |
+
+**`DATA`** holds the payload, stored as it is (no codec: it is already a compressed sound, or samples a streamer can read straight in), aligned to 4096 bytes, with its CRC-32C in the table (checked when it is read):
+
+- *Source file* (payload 0, the default): the bytes of the `.ogg`, `.wav`, `.flac` or `.mp3`, unchanged. The sound is decoded when it is loaded, exactly as a source that was not imported is, by the same decoders, so
+  what the import measured is what is heard. 1 byte to 1 GiB.
+- *Samples* (payload 1, `preload="pcm"`): 16-bit signed little-endian samples, interleaved, `frames x channels x 2` bytes exactly (a reader refuses any other size). They are the decoder's output (as float) times 32768,
+  rounded to the nearest and clamped to the 16-bit range, so a 16-bit WAV comes back sample for sample. Loading needs no decoder; it is for short effects (it is many times the size of an Ogg), and a sound of
+  samples cannot have `Stream` (it has no decoder to stream with: `load_sound(path, true)` on one wraps the samples in a WAV header in memory and streams that).
+
+**Loop points.** In frames, from the sidecar's `loopStart` and `loopEnd` when it has either (a missing `loopStart` is 0, a missing `loopEnd` is the length; a loop that is not inside the sound refuses the import), and
+otherwise from what the sound file declares itself: the first forward loop of a WAV's `smpl` chunk (WAV says the last frame of the loop and the format here the frame after it, so the end is one more), or the
+`LOOPSTART` with `LOOPLENGTH` or `LOOPEND` comments (also written `LOOP_START`…, any case, whole numbers of frames) of an Ogg Vorbis or FLAC file; a start alone ends at the end of the sound. A loop that a file
+declares and that is not inside it is left out with a warning in the log: the declaration is a convenience, not a reason to refuse the sound. An MP3 declares none. The audio system keeps the loop on the sound
+(`AudioSound.Imported`) but **does not play with it yet**: a looping voice loops the whole sound, as before.
+
+**Loudness.** The integrated loudness of ITU-R BS.1770-4 (what EBU R128 and the streaming services mean by LUFS), measured on what the audio system plays (the decoded float samples, one or two channels, each with
+the weight 1): the samples go through the two filters of the standard (the high shelf of the head and the 38 Hz high pass, with the corner frequencies of the standard at every sample rate; under 3.8 kHz the shelf's corner is
+moved below the Nyquist frequency), the mean square of each 400 ms block (a block starts every 100 ms; the hop is `rate / 10` frames) is taken, blocks under -70 LUFS are dropped, then blocks more than 10 LU under the
+loudness of what is left, and the integrated loudness is that of the blocks that stay. A sound shorter than 400 ms is measured as one block, and silence is -120. It is not the loudness range and not the true
+peak. A stereo sine of a peak of 0.1 in both channels reads -20 LUFS, a mono one -23 (a test checks both). It is computed in double precision in a fixed order, so the same sound always measures the same.
+Nothing balances sounds by it yet: it is there for the sound events that follow, which set a gain from it.
+
+**Hostile input.** The container's checks and, on top of them: every number of `META` is judged against the limits above before any size is computed from it, the loop must be inside the sound, the flags must agree
+with the fields, the size of `DATA` must be what the payload implies (and a source file is at most 1 GiB), and nothing is allocated for a size before it has passed. A damaged payload is found when it is read (its
+CRC), not when the file is opened. The decoders only ever see the payload after that, and the audio system stops decoding at the frames `META` says, so a file that lies about its length cannot make it decode more
+than that. Importing a source refuses a sound that claims more than 32 channels, has fewer than 1000 or more than 384000 Hz, has no frames, or has more than 2^28 frames; it decodes in chunks and never holds the whole sound as floats. Anything wrong is a
+`ContentException` that names the file.
+
+**Dump.** `--dump x.ogg.wsnd` writes `sample_rate`, `channels`, `frames`, `seconds`, `loop` (`441 to 44100` or `none`), `loudness`, `peak`, `stream`, `payload` (`source file` or `pcm16 samples`) and `flags` after the
+container's block table. A sound whose `META` is not valid says `invalid = ` and why.
+
+**Versioning.** The format version in the container header; a reader takes the versions it knows (1) and refuses the others, with "Update the engine" for a newer one and "import it again" for an older one. The
+importer's fingerprint (`1; wsnd 1; ITU-R BS.1770-4…`) is part of the import key, so changing what it writes makes every sound import again. The header's UID and import hash are left empty, as for models: the UID of a
+sound is in its sidecar.
+
+**Status.** Implemented: `AudioImporter` (with the options `preload`, `stream`, `loopStart` and `loopEnd` of the sidecar, see [Asset import](import.md#settings)), the reader, the writer, the dump, and the loading in
+`AudioSystem.LoadSound` and `ContentLoader.LoadSound`. Related page: [Audio](../audio/index.md#imported-sounds).
+
 ## The common binary container
 
 Every binary artifact the engine makes, apart from packs and cooked XML, shares one container: `.wmdl`, `.wtex`, `.wsnd` and `.wshd`, and the planned `.wanm`, `.wcol`, `.wnav` and `.wbak`. One reader and writer
@@ -641,16 +710,6 @@ Packs and cooked XML keep their own layouts (above); only their magics follow th
 
 Everything from here on is *planned: not read by the engine yet*. The text says what each format is meant to hold; the names of elements and attributes are fixed when the format is built, with its schema and its tests.
 Authored formats are XML with a root `version`, a `uid` attribute on the root (the asset's identity), an embedded `.xsd`, and are cooked as [cooked XML](#cooked-xml-wxmb) in a shipped pack.
-
-### wsnd: sound
-
-**Purpose.** An imported sound: `imported/<path>.wsnd` for an `.ogg`, `.wav`, `.flac` or `.mp3`. The audio system reads those four formats from the source today; the artifact would add the sample rate,
-the channel count, the number of frames, loop points, a loudness gain and a stream flag.
-
-**Layout.** On the [common container](#the-common-binary-container), magic `WSND`: `META` with those fields, and a payload block that is either the source's bytes unchanged or, for a sound that is preloaded,
-16-bit PCM.
-
-**Status.** Planned. Related page today: [Audio](../audio/index.md).
 
 ### wdat: data record
 

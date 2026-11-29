@@ -112,6 +112,9 @@ public static class AssetFormats
     /// <summary>An imported texture (<c>x.png.wtex</c>), on the common container: <see cref="Weft.Content.Textures.WtexFile"/>.</summary>
     public static readonly AssetFormat Texture = Register(new(".wtex", AssetFormKind.Imported, "Imported texture", Version: 1, Magic: Fourcc('W', 'T', 'E', 'X')));
 
+    /// <summary>An imported sound (<c>x.ogg.wsnd</c>), on the common container: <see cref="Weft.Content.Audio.WsndFile"/>.</summary>
+    public static readonly AssetFormat Sound = Register(new(".wsnd", AssetFormKind.Imported, "Imported sound", Version: 1, Magic: Fourcc('W', 'S', 'N', 'D')));
+
     /// <summary>XML cooked into a tree (<see cref="Weft.Content.Xml.XmlBinary"/>): it has the extension of its source.</summary>
     public static readonly AssetFormat CookedXml = Register(new("", AssetFormKind.Cooked, "Cooked XML", Version: 1, Magic: Fourcc('W', 'X', 'M', 'B')));
 
@@ -148,16 +151,16 @@ public static class AssetFormats
     public static readonly AssetFormat XmlData = Register(new(".xml", AssetFormKind.Plain, "XML"));
 
     /// <summary>A WAV sound.</summary>
-    public static readonly AssetFormat Wav = Register(new(".wav", AssetFormKind.Plain, "WAV sound"));
+    public static readonly AssetFormat Wav = Register(new(".wav", AssetFormKind.Plain, "WAV sound", AssetType: "sound"));
 
     /// <summary>An Ogg Vorbis sound.</summary>
-    public static readonly AssetFormat Ogg = Register(new(".ogg", AssetFormKind.Plain, "Ogg sound"));
+    public static readonly AssetFormat Ogg = Register(new(".ogg", AssetFormKind.Plain, "Ogg sound", AssetType: "sound"));
 
     /// <summary>A FLAC sound.</summary>
-    public static readonly AssetFormat Flac = Register(new(".flac", AssetFormKind.Plain, "FLAC sound"));
+    public static readonly AssetFormat Flac = Register(new(".flac", AssetFormKind.Plain, "FLAC sound", AssetType: "sound"));
 
     /// <summary>An MP3 sound.</summary>
-    public static readonly AssetFormat Mp3 = Register(new(".mp3", AssetFormKind.Plain, "MP3 sound"));
+    public static readonly AssetFormat Mp3 = Register(new(".mp3", AssetFormKind.Plain, "MP3 sound", AssetType: "sound"));
 
     /// <summary>A TrueType font.</summary>
     public static readonly AssetFormat Ttf = Register(new(".ttf", AssetFormKind.Plain, "TrueType font"));

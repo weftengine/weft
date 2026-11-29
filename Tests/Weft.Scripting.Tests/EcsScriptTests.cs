@@ -19,6 +19,7 @@ public struct Health
     public int Max;
 }
 
+[Collection("Global log")] // a failing script system logs an error that a test of the global log must not see
 public class EcsScriptTests
 {
     private static (VmFixture Fixture, Weft.Ecs.World World) WithWorld()

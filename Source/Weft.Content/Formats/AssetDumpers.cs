@@ -27,6 +27,7 @@ public static class AssetDumpers
     {
         // The formats that are on the container register theirs here, so that it is there before anything dumps.
         Register(AssetFormats.Texture.Magic, Textures.WtexFile.Dump);
+        Register(AssetFormats.Sound.Magic, Audio.WsndFile.Dump);
     }
 
     /// <summary>Registers the dumper of the files whose magic is <paramref name="magic"/> (<see cref="BinaryAsset.Fourcc"/>).</summary>

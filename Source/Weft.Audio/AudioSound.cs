@@ -1,4 +1,5 @@
 using System;
+using Weft.Content.Audio;
 using Weft.Native.OpenAL;
 using Weft.Reflection;
 using AL = Weft.Native.OpenAL.OpenAL;
@@ -12,7 +13,7 @@ public sealed unsafe partial class AudioSound : EngineObject
     private readonly AudioSystem _system;
     private uint _buffer;
 
-    internal AudioSound(AudioSystem system, string path, bool is3D, bool isStream, uint buffer, PinnedBytes? pinned, int channels, int sampleRate, long frames)
+    internal AudioSound(AudioSystem system, string path, bool is3D, bool isStream, uint buffer, PinnedBytes? pinned, int channels, int sampleRate, long frames, WsndInfo? imported = null)
     {
         _system = system;
         Path = path;
@@ -23,6 +24,7 @@ public sealed unsafe partial class AudioSound : EngineObject
         Channels = channels;
         SampleRate = sampleRate;
         Frames = frames;
+        Imported = imported;
         Adopt();
     }
 
@@ -54,6 +56,12 @@ public sealed unsafe partial class AudioSound : EngineObject
     internal long Frames { get; }
 
     internal bool LoopsByDefault { get; set; }
+
+    /// <summary>
+    /// What the import of the sound says about it (<c>imported/...wsnd</c>: its length, its loop points in frames, its integrated loudness in LUFS and its peak), or null when it was loaded from a source file that was not imported.
+    /// The loop points and the loudness are only read and kept: playing loops the whole sound, and nothing balances sounds by their loudness.
+    /// </summary>
+    public WsndInfo? Imported { get; }
 
     /// <summary>The length in seconds (0 when the file does not say).</summary>
     [Property]

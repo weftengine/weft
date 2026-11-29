@@ -41,7 +41,7 @@ public sealed record ReloadReport(
 /// </summary>
 public sealed class HotReloader : IDisposable
 {
-    private static readonly string[] s_assetExtensions = [.. AssetFormats.ExtensionsOfType("model"), AssetFormats.GltfBuffer.Extension, .. AssetFormats.ExtensionsOfType("texture")];
+    private static readonly string[] s_assetExtensions = [.. AssetFormats.ExtensionsOfType("model"), AssetFormats.GltfBuffer.Extension, .. AssetFormats.ExtensionsOfType("texture"), .. AssetFormats.ExtensionsOfType("sound")];
 
     private readonly VirtualFileSystem _files;
     private readonly LuauVm _vm;

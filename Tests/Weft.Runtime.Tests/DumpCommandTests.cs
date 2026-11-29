@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.IO;
 using Weft.Content;
+using Weft.Content.Audio;
 using Weft.Content.Formats;
 using Weft.Content.Packs;
 using Weft.Content.Textures;
@@ -78,6 +79,32 @@ public class DumpCommandTests
             (int bad, _, string message) = Run(file);
             Assert.Equal(1, bad);
             Assert.Contains("a.bin", message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void DumpWritesTheMetaOfASound()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "weft-dump-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var info = new WsndInfo { SampleRate = 44100, Frames = 88200, Channels = 2, Flags = WsndTraits.Loops, LoopStart = 4410, LoopEnd = 80000, LoudnessLufs = -18.5f, Peak = 0.9f };
+            string file = Path.Combine(folder, "door.ogg.wsnd");
+            File.WriteAllBytes(file, WsndFile.Write(info, new byte[1000], new WsndWriteOptions { Uid = new AssetUid(0x99) }));
+
+            (int exit, string output, string error) = Run(file);
+
+            Assert.Equal(0, exit);
+            Assert.Equal("", error);
+            foreach (string line in new[] { "WSND (Imported sound), version 1", "sample_rate = 44100", "frames = 88200", "seconds = 2.000", "loop = 4410 to 80000", "loudness = -18.5 LUFS", "payload = source file", new AssetUid(0x99).ToString() })
+            {
+                Assert.Contains(line, output, StringComparison.Ordinal);
+            }
         }
         finally
         {

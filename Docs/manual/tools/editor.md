@@ -87,7 +87,7 @@ An asset field is a number in memory (a handle that only means something in this
 
 A choice is turned into a handle through the world's converter (`World.AssetHandleOf`), which loads the file when the type needs it, so the field holds what a scene would load; it is written like any edit, as **one undo step** for all the selected entities, and undo puts the old
 handle back. A file that is picked and gives **no handle** (it vanished from the disk since the list was made, or does not load) is **not written** (0 would pass for *Clear*): the field stays as it was, and a red message under it says which file and why to look at the console.
-A file that is **not imported yet** can be picked: models and images load from their sources until they are imported.
+A file that is **not imported yet** can be picked: models, images and sounds load from their sources until they are imported.
 
 A **broken reference** is drawn in red. That is a field whose file is gone (the scene or a script named it, and nothing has that path or uid any more), a handle that names no file at all (made in code: a scene cannot save it), and a field that is 0 because the scene named a file that
 did not load: the button then shows the text the scene held, which a save writes back as it was, so that the reference works again when the file is back. Choosing a file or *Clear* replaces that text (in the same undo step: undo brings it back), so clearing a broken field survives a save. A file that moved

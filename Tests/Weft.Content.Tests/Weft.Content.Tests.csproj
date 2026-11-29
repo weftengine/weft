@@ -11,6 +11,8 @@
     <ProjectReference Include="../../Source/Weft.Content/Weft.Content.csproj" />
     <Compile Include="../Weft.Native.Tests/NativeRequirements.cs" Link="NativeRequirements.cs" />
     <None Include="../Weft.Native.Tests/Fixtures/ktx2/*.ktx2" Link="Fixtures/ktx2/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- the tones in every format the decoders read, shared with the native and audio tests -->
+    <None Include="../Weft.Native.Tests/Fixtures/audio/tone.*" Link="Fixtures/audio/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="../../ThirdParty/NativeLibraries.props" />
 </Project>

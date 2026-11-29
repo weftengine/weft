@@ -280,7 +280,7 @@ ExportResult result = GameExporter.Export(
         RuntimeDirectory = null,                 // look for a published runtime
         Cooked = true,
         Key = PackKey.FromEnvironment(),
-        Importers = ScriptSession.Importers,     // the importers of the game (models, images, shaders); null: models and images
+        Importers = ScriptSession.Importers,     // the importers of the game (models, images, sounds, shaders); null: models, images and sounds
     },
     Console.WriteLine);
 foreach (string warning in result.Warnings) { /* ... */ }

@@ -7,6 +7,8 @@
     <ProjectReference Include="../Weft.Native.Ktx/Weft.Native.Ktx.csproj" />
     <ProjectReference Include="../Weft.Native.Meshopt/Weft.Native.Meshopt.csproj" />
     <ProjectReference Include="../Weft.Native.Zstd/Weft.Native.Zstd.csproj" />
+    <!-- The audio importer decodes a sound to measure it, with the decoders the audio library plays with. -->
+    <ProjectReference Include="../Weft.Native.AudioDecode/Weft.Native.AudioDecode.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The schema of a package's mod.wmod. -->
@@ -20,6 +22,8 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Weft.Content.Tests" />
+    <!-- The audio library plays with the decoder the sound importer measures with. -->
+    <InternalsVisibleTo Include="Weft.Audio" />
     <!-- The export writes a pack key into the executable (PackKey.Bytes). -->
     <InternalsVisibleTo Include="Weft.Export" />
     <InternalsVisibleTo Include="Weft.Export.Tests" />

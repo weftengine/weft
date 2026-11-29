@@ -40,7 +40,18 @@ The player's volumes are [settings](../platform/settings.md#the-engines-settings
 OpenAL's current context is process-wide: **one audio system per process**.
 
 **Loading.** `load_sound(path, stream, is_3d, loop)` decodes the whole file into one OpenAL buffer, unless `stream` is true: then the file stays in memory and each voice decodes it as it plays, into four buffers of a
-quarter of a second (music, long ambience). Files with more than two channels are folded down to stereo.
+quarter of a second (music, long ambience). Files with more than two channels are folded down to stereo (a file that claims more than 32 is not opened).
+
+## Imported sounds
+
+A sound that was [imported](../content/import.md#sounds) (`imported/sounds/door.ogg.wsnd`, [format](../content/formats.md#wsnd-sound)) loads from that: `load_sound("res://sounds/door.ogg")` takes the artifact when
+there is one and the source file when there is not (a game in development that was never imported), and a shipped game, whose pack holds only the artifact, loads the same. The artifact holds the sound file as it was
+(decoded at load as always) or, imported with `preload="pcm"`, 16-bit samples that go to the buffer with no decoder. A sound imported with `stream="true"` streams even when the call does not say so; a call with
+`stream` true streams any sound, a sound of samples too (it is wrapped in a WAV header in memory).
+
+What the import measured is on the loaded sound (`AudioSound.Imported`, null for a source that was not imported): the length, the loop points in frames (the sidecar's, or the ones the sound file declares), the
+integrated loudness in LUFS and the peak. Playing does **not use them yet**: a looping voice still loops the whole sound, and nothing balances sounds by their loudness; the sound events that come next do. A
+file that lies about its length (a header that claims more frames than it holds) cannot make the loader decode more than the length the import measured.
 
 ## 3D, the listener and far from the origin
 
@@ -80,7 +91,7 @@ and passes the voice's own body; it is one ray, so a source behind a thin pole i
 ## Not done
 
 HRTF settings (OpenAL Soft's own defaults apply), the other effects (echo, chorus…) from scripts (the C bindings have all of EFX), geometry-based occlusion, crossfading between zones, more than one reverb at a time,
-recording, `.pck`-style sound banks, and audio in the editor's own viewport (the editor plays sound in play mode only).
+loop points played as the import has them, loudness balancing, recording, sound banks, and audio in the editor's own viewport (the editor plays sound in play mode only).
 
 ## Tests
 
@@ -88,4 +99,4 @@ recording, `.pck`-style sound banks, and audio in the editor's own viewport (the
 paths are read, a stream plays to its end and a streamed loop goes on, a source on the left is louder in the left speaker and the sound follows when it moves, a far source is quieter and the distances of a voice
 change that, a bus scales what plays on it by exactly its gain (4:1 for 0.25), the master bus mutes the mix, mute and pause silence a bus, pitch and stop, destroying a sound cuts its voices, a reverb zone leaves a tail
 that no zone does not, zones are picked by priority then size, and a wall between the listener and the source muffles it (with the physics world's rays). `Tests/Weft.Native.Tests` renders a source on the loopback
-device and tests the decoders. `Tests/Luau/audio.test.luau` runs the script surface, passing with or without the library, in the NativeAOT binary too.
+device and tests the decoders. An imported sound plays and is heard like its source (`AudioSystemTests`: the artifact of every format, samples with no decoder, streams, the loop and loudness on the sound, a lying or damaged artifact is an error with the reason). `Tests/Luau/audio.test.luau` runs the script surface, passing with or without the library, in the NativeAOT binary too.

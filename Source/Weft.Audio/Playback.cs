@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Weft.Content.Audio;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Native.OpenAL;
