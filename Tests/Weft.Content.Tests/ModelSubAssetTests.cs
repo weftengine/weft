@@ -515,22 +515,24 @@ public class ModelSubAssetTests
 
         PackReport report = GamePacker.Pack(new PackRequest { Folder = project.Root, Output = output, Cooked = true });
 
-        using var pack = PackSource.Open(report.Parts[0]);
-        var files = new VirtualFileSystem();
-        files.Mount("res://", pack);
-        List<string> paths = [.. files.EnumerateFiles("res://", recursive: true).Select(p => p["res://".Length..])];
-        Assert.Contains("imported/models/car.gltf.wmdl", paths);
-        Assert.Contains("imported/models/car.gltf/0.wtex", paths);
-        Assert.DoesNotContain("models/car.gltf", paths);
-        Assert.DoesNotContain("models/car.bin", paths); // what the import read is not shipped
-        Assert.DoesNotContain("models/wood.png", paths);
-        Assert.DoesNotContain("models/car.gltf.wimp", paths);
+        using (PackSource pack = PackSource.Open(report.Parts[0]))
+        {
+            var files = new VirtualFileSystem();
+            files.Mount("res://", pack);
+            List<string> paths = [.. files.EnumerateFiles("res://", recursive: true).Select(p => p["res://".Length..])];
+            Assert.Contains("imported/models/car.gltf.wmdl", paths);
+            Assert.Contains("imported/models/car.gltf/0.wtex", paths);
+            Assert.DoesNotContain("models/car.gltf", paths);
+            Assert.DoesNotContain("models/car.bin", paths); // what the import read is not shipped
+            Assert.DoesNotContain("models/wood.png", paths);
+            Assert.DoesNotContain("models/car.gltf.wimp", paths);
 
-        var loader = new ContentLoader(files);
-        ModelData model = loader.LoadModel("res://models/car.gltf"); // found by the path of the source it replaced, its texture by the folder of the artifact
-        Assert.Single(model.Textures);
-        Assert.Equal(16, model.Textures[0].Width);
-        Assert.Equal("res://imported/models/car.gltf/0.wtex", new AssetDatabase(files).PathOf(uid)); // and the cooked list of UIDs names it
+            var loader = new ContentLoader(files);
+            ModelData model = loader.LoadModel("res://models/car.gltf"); // found by the path of the source it replaced, its texture by the folder of the artifact
+            Assert.Single(model.Textures);
+            Assert.Equal(16, model.Textures[0].Width);
+            Assert.Equal("res://imported/models/car.gltf/0.wtex", new AssetDatabase(files).PathOf(uid)); // and the cooked list of UIDs names it
+        }
 
         Directory.Delete(Path.GetDirectoryName(output)!, recursive: true);
     }
