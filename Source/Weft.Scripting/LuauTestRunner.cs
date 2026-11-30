@@ -41,7 +41,12 @@ public static class LuauTestRunner
     /// <summary>The time one frame of a test case takes for the <c>task</c> library, game and real: 1/60 s.</summary>
     private const double FrameSeconds = 1.0 / 60;
 
-    public static TestRunResult Run(string directory, string? filter = null, TextWriter? output = null, int timeBudgetMilliseconds = 10_000)
+    /// <param name="directory">The folder of the <c>*.test.luau</c> files.</param>
+    /// <param name="filter">Only the cases whose names contain this text.</param>
+    /// <param name="output">Where the report and what the tests print go.</param>
+    /// <param name="timeBudgetMilliseconds">How long one call from the host into a script may run.</param>
+    /// <param name="prepare">Called with each file's new VM and the full path of <paramref name="directory"/> before the file runs: a host adds the globals it has (the runtime gives <c>assets</c> over the folder <c>fixture</c>).</param>
+    public static TestRunResult Run(string directory, string? filter = null, TextWriter? output = null, int timeBudgetMilliseconds = 10_000, Action<LuauVm, string>? prepare = null)
     {
         output ??= TextWriter.Null;
         var watch = Stopwatch.StartNew();
@@ -50,7 +55,7 @@ public static class LuauTestRunner
         var files = new List<TestFileResult>();
         foreach (string relative in Discover(root))
         {
-            TestFileResult result = RunFile(root, relative, filter, output, timeBudgetMilliseconds);
+            TestFileResult result = RunFile(root, relative, filter, output, timeBudgetMilliseconds, prepare);
             files.Add(result);
             Report(output, result);
         }
@@ -85,7 +90,7 @@ public static class LuauTestRunner
         return found;
     }
 
-    private static TestFileResult RunFile(string root, string relative, string? filter, TextWriter output, int timeBudgetMilliseconds)
+    private static TestFileResult RunFile(string root, string relative, string? filter, TextWriter output, int timeBudgetMilliseconds, Action<LuauVm, string>? prepare)
     {
         string path = root + "/" + relative;
         try
@@ -96,6 +101,7 @@ public static class LuauTestRunner
                 Output = (owner, text, warning) => output.WriteLine(warning ? "warning: " + text : text),
             });
             vm.AddRoot(root);
+            prepare?.Invoke(vm, root);
             ScriptOwner owner = vm.BaseOwner;
 
             vm.Execute(owner, "=runner", $"require('@engine/test').reset({(filter is null ? "nil" : Quote(filter))})");

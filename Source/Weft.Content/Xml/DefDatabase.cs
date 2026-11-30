@@ -82,6 +82,9 @@ public sealed class DefDatabase
 
     public IReadOnlyList<SchemaProblem> Problems => _problems;
 
+    /// <summary>The schemas the definitions were checked against, or null when there were none: what typed data assets (<c>.wdat</c>) are checked against too, so that they follow a reload of the definitions.</summary>
+    public SchemaSet? Schemas { get; private set; }
+
     public bool HasErrors => _problems.Any(p => p.Severity == ProblemSeverity.Error);
 
     public IReadOnlyList<Def> OfType(string type) => [.. _defs.Where(d => d.Type == type)];
@@ -100,6 +103,7 @@ public sealed class DefDatabase
             }
         }
 
+        database.Schemas = schemas;
         database.Decode(schemas);
         return database;
     }

@@ -341,4 +341,21 @@ public class HotReloaderTests
         Assert.Equal(["res://lit.slang"], shaders);
         Assert.False(Directory.Exists(Path.Combine(project.Root, "imported"))); // nothing was imported: the project never was
     }
+
+    [Fact]
+    public void AChangedDataAssetIsReportedAsADocumentForTheHostToReadAgain()
+    {
+        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
+        using var project = new Project();
+        File.WriteAllText(Path.Combine(project.Root, "goblin.wdat"), "<Enemy version=\"1\" name=\"Goblin\"/>");
+        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
+        IReadOnlyList<string>? raised = null;
+        reloader.DocumentsChanged += paths => raised = paths;
+
+        File.WriteAllText(Path.Combine(project.Root, "goblin.wdat"), "<Enemy version=\"1\" name=\"Goblin\" health=\"40\"/>");
+        ReloadReport report = Next(reloader);
+
+        Assert.Equal(["res://goblin.wdat"], report.Documents);
+        Assert.Equal(["res://goblin.wdat"], raised);
+    }
 }

@@ -33,7 +33,15 @@ internal static class Commands
             return 1;
         }
 
-        TestRunResult run = LuauTestRunner.Run(options.Path, options.Filter, Console.Out);
+        // The tests that read assets have a fixture folder beside them (Tests/Luau/fixture): the global `assets` is over it.
+        TestRunResult run = LuauTestRunner.Run(options.Path, options.Filter, Console.Out, prepare: (vm, root) =>
+        {
+            string fixture = System.IO.Path.Combine(root, "fixture");
+            if (Directory.Exists(fixture))
+            {
+                ScriptSession.InstallTestAssets(vm, fixture);
+            }
+        });
         return run.Success ? 0 : 1;
     }
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
+using Weft.Core.Assets;
 
 namespace Weft.Content.Xml;
 
@@ -14,6 +15,7 @@ internal enum BaseKind
     Integer,
     Boolean,
     Vector3,
+    AssetRef,
 }
 
 /// <summary>A simple type as the schema wrote it: the type it restricts (or the item type of a list) and the facets it adds.</summary>
@@ -117,6 +119,15 @@ internal sealed class ResolvedSimple
         {
             case BaseKind.Vector3:
                 return TryParseVector(trimmed, out value, out problem);
+            case BaseKind.AssetRef:
+                if (!Weft.Core.Assets.AssetRef.TryParse(trimmed, out AssetRef reference) || reference.IsEmpty)
+                {
+                    problem = $"'{trimmed}' is not an asset reference (a path, a uid://…, or path|uid://…)";
+                    return false;
+                }
+
+                value = new DefText(trimmed);
+                break;
             case BaseKind.Boolean:
                 bool? flag = trimmed switch { "true" or "1" => true, "false" or "0" => false, _ => null };
                 if (flag is null)
@@ -297,6 +308,7 @@ internal sealed class ResolvedSimple
         ["float"] = Of(BaseKind.Number),
         ["double"] = Of(BaseKind.Number),
         ["vector3"] = Of(BaseKind.Vector3),
+        ["assetref"] = Of(BaseKind.AssetRef),
         ["integer"] = Of(BaseKind.Integer),
         ["long"] = Of(BaseKind.Integer, long.MinValue, long.MaxValue),
         ["int"] = Of(BaseKind.Integer, int.MinValue, int.MaxValue),

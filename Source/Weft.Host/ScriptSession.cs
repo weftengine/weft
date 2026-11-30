@@ -94,10 +94,32 @@ public sealed class ScriptSession : IDisposable
             content.Assets.Roots.Add($"mod://{package.Id}/");
         }
 
-        var assets = new AssetLibrary(content.Assets);
+        var assets = new AssetLibrary(content.Assets, () => vm.Defs?.Schemas);
         assets.Adopt();
         vm.SetGlobal("assets", assets);
         return assets;
+    }
+
+    /// <summary>
+    /// Gives a script test the global <c>assets</c> over a folder, read-only: the folder is <c>res://</c>, and the schemas in its <c>schemas</c> folder declare the types of the data assets in it. For tests that run
+    /// without a game (<see cref="LuauTestRunner"/>), which have no packages to take them from.
+    /// </summary>
+    /// <param name="vm">The test's VM.</param>
+    /// <param name="folder">The folder of the fixture.</param>
+    public static void InstallTestAssets(LuauVm vm, string folder)
+    {
+        ArgumentNullException.ThrowIfNull(vm);
+        var files = new VirtualFileSystem();
+        files.Mount("res://", new DirectorySource(folder, writable: false));
+        var schemas = new Weft.Content.Xml.SchemaSet();
+        if (Directory.Exists(Path.Combine(folder, "schemas")))
+        {
+            schemas.LoadFolder(files, "res://schemas");
+        }
+
+        var assets = new AssetLibrary(new ContentLoader(files).Assets, () => schemas);
+        assets.Adopt();
+        vm.SetGlobal("assets", assets);
     }
 
     /// <summary>Everything a session can import: models, images and shaders.</summary>

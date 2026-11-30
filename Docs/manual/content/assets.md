@@ -24,11 +24,11 @@ writes the new path).
 | Asset | UID in | Example |
 | --- | --- | --- |
 | An imported file (`.glb`, `.png`, `.slang`…) | the `uid` attribute of its [`<asset>.wimp`](import.md#settings) | `<Import uid="uid://4k2m9x7q1w3ze" srgb="false"/>` |
-| An authored file (`.wscn`, `.wprf`, `.wmat`) | the `uid` attribute of the document's root | `<Scene version="1" uid="uid://…">`, `<Prefab version="1" uid="uid://…" nextId="4">`, `<Material version="1" uid="uid://…" shader="…">` |
+| An authored file (`.wscn`, `.wprf`, `.wmat`, `.wdat`) | the `uid` attribute of the document's root | `<Scene version="1" uid="uid://…">`, `<Prefab version="1" uid="uid://…" nextId="4">`, `<Material version="1" uid="uid://…" shader="…">` |
 | A file an import makes beside an artifact (a model's texture, `imported/models/car.glb/0.wtex`) | the `UID` field in the header of the [common container](formats.md#the-common-binary-container), copied from the `<SubAsset>` of the source's sidecar | `<SubAsset name="texture/albedo" uid="uid://…"/>` in `car.glb.wimp` |
 | The whole project | `imported/assets.xml`, a list written by the import | `<Asset uid="uid://…" path="res://models/car.glb"/>` |
 
-`AuthoredAssets.Extensions` lists the authored kinds: [scenes](scenes.md), [prefabs](prefabs.md) and [materials](formats.md#wmat-material). The sidecar and the document are the truth; `assets.xml` is a copy that makes lookups fast. It is rewritten by every import (only when its text changes),
+`AuthoredAssets.Extensions` lists the authored kinds: [scenes](scenes.md), [prefabs](prefabs.md), [materials](formats.md#wmat-material) and [data records](formats.md#wdat-data-record). The sidecar and the document are the truth; `assets.xml` is a copy that makes lookups fast. It is rewritten by every import (only when its text changes),
 sorted by path, and a pack carries it, so a shipped game finds a UID without scanning. The paths in it are written as the folder looked when it was imported (`res://…`); a package that was imported on its
 own and is mounted at `mod://id/` is read with its paths under `mod://id/`. In a `--pack --cooked` pack the list is [cooked XML](import.md#cooked-xml) and is the only record of the imported assets' UIDs
 (their sidecars and sources are left out), so `AssetDatabase` believes a cooked list without looking for the files.
@@ -44,7 +44,7 @@ Which extension is which kind of file is written once, in the table `AssetFormat
 
 | Kind | What it is | Rows today |
 | --- | --- | --- |
-| `Authored` | XML written by people and tools, its own source: the UID is in its root, no sidecar; cooked to binary XML in a cooked pack | `.wscn`, `.wprf` |
+| `Authored` | XML written by people and tools, its own source: the UID is in its root, no sidecar; cooked to binary XML in a cooked pack | `.wscn`, `.wprf`, `.wmat`, `.wdat` |
 | `Manifest` | read from where it is, by name; not an asset | `.wgam`, `.wmod` |
 | `Sidecar` | the import settings and the UID of the source beside it | `.wimp` |
 | `Source` | made by other tools; an importer makes an artifact of it | `.glb`, `.gltf` (and `.bin`, which a `.gltf` reads), `.png`, `.jpg`, `.jpeg`, `.ktx2`, `.slang` |
@@ -55,7 +55,7 @@ Which extension is which kind of file is written once, in the table `AssetFormat
 
 From C#: `AssetFormats.Find(path)` is the row of a file by its last extension (`x.glb.wimp` is a sidecar), `AssetFormats.IsAuthored(path)`, `AssetFormats.ImportedArtifacts`, `AssetFormats.FindMagic(bytes)`, and `AssetFormats.Register` adds a row (a refused row, such as an extension another row has, changes nothing). `AuthoredAssets.Extensions` and `AuthoredAssets.IsAuthored` are these for the authored kind.
 
-`AuthoredDocument.Read(bytes, format, origin)` reads an authored file, text or cooked, and checks what every authored format shares: the root element is the format's, the `version` is a number the engine reads (a missing one is accepted), and, when a schema is given, the document matches it. It returns the tree, the version and the UID. Scenes and prefabs are read through it; what is particular to a format (a prefab has exactly one root entity) is checked by the code that owns the format.
+`AuthoredDocument.Read(bytes, format, origin)` reads an authored file, text or cooked, and checks what every authored format shares: the root element is the format's (a format whose `RootVaries`, the `.wdat` data record, has the name of a type its package's schemas declare, and checks that itself), the `version` is a number the engine reads (a missing one is accepted), and, when a schema is given, the document matches it. It returns the tree, the version and the UID. Scenes and prefabs are read through it; what is particular to a format (a prefab has exactly one root entity) is checked by the code that owns the format.
 
 ## When a UID is made
 
@@ -191,6 +191,17 @@ assets:resolve("uid://4k2m9x7q1w3ze")            -- "res://models/car.glb"
 assets:resolve("res://old/car.glb|uid://4k2m9x7q1w3ze")  -- the path if its file is there, otherwise where the UID's file is; nil if neither
 ```
 
+```lua
+local goblin = assets:load_data("res://packages/core/data/goblin.wdat")   -- a table: goblin.name, goblin.health, goblin.Drop[1].item
+local same = assets:load_data("uid://4k2m9x7q1w3ze")                      -- a uid or a reference works as well
+local ok, err = pcall(assets.load_data, assets, "res://data/broken.wdat") -- an error names the file and the line
+```
+
+`load_data` reads a [typed data asset](formats.md#wdat-data-record) (`.wdat`) and returns its record as a **new** table each time (change it freely): numbers are numbers, `xs:boolean` fields booleans, text and
+`xs:assetref` fields (an [asset reference](#the-values) to give to `resolve` or a loader) strings, `xs:vector3` fields `vector`s, child elements that may repeat lists, and nested elements tables, with the
+defaults of the schema for what the file leaves out. The file is checked against the schemas of the packages that load every time it is read, so it follows a schema that is edited while the game runs with `--watch`. It raises an error when the
+file does not exist, is not a `.wdat`, is of a type no schema declares or is not a record, or does not match its schema; the message has the path and line.
+
 `resolve` takes a path, a `uid://` or a `path|uid://…` reference and returns a path or nil; text that is none of these is an error. The UIDs are looked for under `res://` and in each package that loads, in load order.
 `ModelRenderer.Model` is a number in scripts (`models:load`'s id) and is saved in scenes as such a reference: see [asset fields](../core/ecs.md#asset-fields).
 
@@ -216,6 +227,9 @@ still resolves.
 roots, hostile and cooked files, a writable document that was skipped, a failed write put back for any exception, a file saved since or in between, a file that cannot be put back, symbolic links, reading that goes
 wrong, a script with 500,000 mentions, a UID on two files, a UID in capitals, `game.wgam`, `mod.wmod` and element text, previews) and `Move` (sidecar, artifact and lists, a model used by two scenes that still resolves through its UID,
 refusals, a failed move put back, a move that cannot be undone and the same call finishing it, an interrupted one finished). `Tests/Weft.Content.Tests/FileSystemTests.cs` covers the durable write and the limits of a listing.
+
+`Tests/Weft.Content.Tests/DataAssetTests.cs` covers typed data assets (`.wdat`: the schema of the type, the UID, references rewritten when an asset moves, the cooked pack and hostile documents) and
+`Tests/Weft.Host.Tests/DataAssetScriptTests.cs` and `Tests/Luau/data.test.luau` `assets:load_data`.
 
 `Tests/Weft.Ecs.Tests/SceneAssetTests.cs` covers asset fields in scenes (saved as path and UID, loaded from either, a moved asset found through its UID, an unregistered type, the text of a reference that did not load read and forgotten), `Tests/Weft.Editor.Tests/AssetCatalogTests.cs` and `AssetPickerTests.cs` the editor's list and picker, `GamePackerTests` the path-only reference in a cooked pack,
 `Tests/Weft.Rendering.Tests/ModelLibraryPathTests.cs` `uid://` in `ModelLibrary.Load`, and `RuntimeTests.AModelLoadsByUidAndASavedSceneFindsAModelThatWasMoved` the `assets` global and a scene saved by a script that loads after the model moved.

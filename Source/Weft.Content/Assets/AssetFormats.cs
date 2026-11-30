@@ -55,6 +55,7 @@ public enum CookRule
 /// <param name="AssetType">The type name that asset fields use for it (<c>[Property(Asset = "…")]</c>: <c>model</c>, <c>texture</c>, <c>scene</c>), or null when none does.</param>
 /// <param name="Magic">For a binary format, its first four bytes as a little-endian integer (<c>WPAK</c> is <c>0x4B415057</c>); 0 when it has none.</param>
 /// <param name="Cook">What a cooked pack does with it.</param>
+/// <param name="RootVaries">For an XML format, true when the root element's name is not the same in every file but the name of a type that a package's schemas declare (<c>.wdat</c>); <see cref="RootElement"/> is then null.</param>
 public sealed record AssetFormat(
     string Extension,
     AssetFormKind Kind,
@@ -64,7 +65,8 @@ public sealed record AssetFormat(
     string? SchemaResource = null,
     string? AssetType = null,
     uint Magic = 0,
-    CookRule Cook = CookRule.None)
+    CookRule Cook = CookRule.None,
+    bool RootVaries = false)
 {
     /// <summary>Whether <paramref name="path"/> ends with this format's extension (not case-sensitive). Never true for a format without one.</summary>
     public bool Matches(string path) => Extension.Length > 0 && path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase);
@@ -90,6 +92,11 @@ public static class AssetFormats
 
     /// <summary>A material, or an instance of one (<c>.wmat</c>): the shader, its parameters and textures, and a parent it overrides.</summary>
     public static readonly AssetFormat Material = Register(new(".wmat", AssetFormKind.Authored, "Material", "Material", 1, "Materials/material.xsd", AssetType: "material", Cook: CookRule.Xml));
+
+    /// <summary>
+    /// A typed data record (<c>.wdat</c>): its root element names its type, which a package's schemas declare, so no one root is the format's (<see cref="AssetFormat.RootVaries"/>) and no schema is embedded.
+    /// </summary>
+    public static readonly AssetFormat Data = Register(new(".wdat", AssetFormKind.Authored, "Data record", Version: 1, AssetType: "data", Cook: CookRule.Xml, RootVaries: true));
 
     /// <summary>The import settings of a source file (<c>x.glb.wimp</c>).</summary>
     public static readonly AssetFormat Sidecar = Register(new(".wimp", AssetFormKind.Sidecar, "Import settings", "Import", 0, "Import/import.xsd"));

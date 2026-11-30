@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Enemy version="1" uid="uid://4k2m9x7q1w3ze" name="Goblin" health="30" speed="2.5" flies="true" spawn="0 1 0" portrait="res://ui/goblin.png" rarity="rare">
+  <Drop item="coin" chance="0.5"/>
+  <Drop item="rusty sword"/>
+</Enemy>

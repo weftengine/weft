@@ -1,4 +1,12 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using Weft.Content;
 using Weft.Content.Assets;
+using Weft.Content.Data;
+using Weft.Content.Xml;
 using Weft.Core.Assets;
 using Weft.Reflection;
 
@@ -12,9 +20,15 @@ namespace Weft.Host;
 public sealed partial class AssetLibrary : EngineObject
 {
     private readonly AssetDatabase _assets;
+    private readonly Func<SchemaSet?>? _schemas;
 
     /// <param name="assets">Which file has which UID, over the game's files.</param>
-    public AssetLibrary(AssetDatabase assets) => _assets = assets;
+    /// <param name="schemas">Gives the schemas of the packages, which declare the types of data assets (asked at every <c>load_data</c>, so a reload of the definitions shows); none: <c>load_data</c> refuses everything.</param>
+    public AssetLibrary(AssetDatabase assets, Func<SchemaSet?>? schemas = null)
+    {
+        _assets = assets;
+        _schemas = schemas;
+    }
 
     /// <summary>
     /// The file a path, a <c>uid://</c> or a reference (<c>path|uid://…</c>) means, as a path: the path itself when that file exists, otherwise the file that has the UID, otherwise nil. A UID found
@@ -41,4 +55,56 @@ public sealed partial class AssetLibrary : EngineObject
     /// <param name="path">The path of the asset.</param>
     [Method]
     public string RefOf(string path) => _assets.RefOf(path).ToString();
+
+    /// <summary>
+    /// A typed data asset (<c>.wdat</c>) as a new table: the record its type's schema describes, with numbers as numbers, booleans, strings, <c>vector</c>s for <c>vector3</c> fields, lists (a child element that may
+    /// repeat) and tables for the nested records, and the defaults of what the file leaves out. A field of the schema type <c>assetref</c> is the reference as a string, which <c>assets:resolve</c> and the loaders take.
+    /// Raises an error when the file does not exist, is not a data asset, or does not match its type's schema (the message names the file and line); wrap the call in <c>pcall</c> to handle it.
+    /// </summary>
+    /// <param name="reference">A path, a <c>uid://</c> or a reference (<c>path|uid://…</c>) to a <c>.wdat</c> file.</param>
+    [Method]
+    public ScriptTable LoadData(string reference)
+    {
+        if (!AssetRef.TryParse(reference, out AssetRef parsed) || parsed.IsEmpty)
+        {
+            throw new ValueException($"'{reference}' is not an asset reference: expected a path, a uid:// or path|uid://");
+        }
+
+        string path = _assets.Resolve(parsed) ?? throw new ValueException($"the data asset {reference} does not exist");
+        if (!AssetFormats.Data.Matches(path))
+        {
+            throw new ValueException($"{path} is not a data asset: its name ends in {AssetFormats.Data.Extension}");
+        }
+
+        try
+        {
+            return Table(DataAsset.Load(_assets.Files, path, _schemas?.Invoke()).Value);
+        }
+        catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException)
+        {
+            throw new ValueException(e.Message);
+        }
+    }
+
+    private static ScriptRecord Table(DefRecord record)
+    {
+        var table = new ScriptRecord();
+        foreach (KeyValuePair<string, DefValue> member in record.Members)
+        {
+            table.With(member.Key, ToValue(member.Value));
+        }
+
+        return table;
+    }
+
+    private static Value ToValue(DefValue value) => value switch
+    {
+        DefText text => Value.String(text.Value),
+        DefNumber number => Value.Float(number.Value),
+        DefBool flag => Value.Bool(flag.Value),
+        DefVector vector => Value.Vector(new Vector3((float)vector.X, (float)vector.Y, (float)vector.Z)),
+        DefList list => Value.List([.. list.Items.Select(ToValue)]),
+        DefRecord record => Value.Table(Table(record)),
+        _ => default,
+    };
 }

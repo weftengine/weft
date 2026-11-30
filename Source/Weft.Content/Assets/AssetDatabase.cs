@@ -435,7 +435,7 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
     // ---- Paths ------------------------------------------------------------------------------------------------------------------------
 
     /// <summary>The virtual file system the database reads (for <see cref="AssetReferences"/> and <c>Move</c>, which work on the files of the same roots).</summary>
-    internal VirtualFileSystem Files => files;
+    public VirtualFileSystem Files => files;
 
     /// <summary>
     /// Every file of the <see cref="Roots"/>, each once: the files of the import cache (<c>imported/</c>) and of hidden folders are left out, and so is a package's file under <c>res://packages/id/</c>

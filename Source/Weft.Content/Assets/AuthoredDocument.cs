@@ -9,7 +9,7 @@ namespace Weft.Content.Assets;
 /// <summary>
 /// An authored document (<see cref="AssetFormKind.Authored"/>: a scene, a prefab) as read from a file of its format: the tree, the version it declares and the UID in its root. This is the one
 /// place that reads the bytes of such a file (text or cooked, as <see cref="XmlFile"/> does) and checks what every authored format has in common: the root element is the format's
-/// (<see cref="AssetFormat.RootElement"/>), the version is a number the engine reads (<see cref="AssetFormat.Version"/>), and, when a schema is given, the document matches it. What is particular to
+/// (<see cref="AssetFormat.RootElement"/>; any root for a format whose <see cref="AssetFormat.RootVaries"/>, which its owner checks against the schemas of the packages), the version is a number the engine reads (<see cref="AssetFormat.Version"/>), and, when a schema is given, the document matches it. What is particular to
 /// a format (a prefab has exactly one root entity) stays with the code that owns the format.
 /// </summary>
 /// <param name="Root">The root element.</param>
@@ -40,13 +40,13 @@ public sealed record AuthoredDocument(XmlNode Root, int Version, AssetUid Uid)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(format);
-        if (format.RootElement is null)
+        if (format.RootElement is null && !format.RootVaries)
         {
             throw new ArgumentException($"{format.Label} is not an XML format.", nameof(format));
         }
 
         string label = format.Label.ToLowerInvariant();
-        if (root.Name != format.RootElement)
+        if (!format.RootVaries && root.Name != format.RootElement)
         {
             throw new FormatException($"{origin ?? "the document"} is not a {label}: its root is <{root.Name}>, not <{format.RootElement}>");
         }

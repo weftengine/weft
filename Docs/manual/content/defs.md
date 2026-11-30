@@ -67,7 +67,7 @@ never means less than it says:
 - `simpleType` restrictions with `enumeration`, `minInclusive`, `maxInclusive`, `minExclusive`, `maxExclusive`, `pattern` (a regular expression that must match all of the text,
   with a time limit), `minLength`, `maxLength`, `length`, and `list`;
 - the built-in types: strings (`string`, `token`, `ID`, `date`…), `boolean`, `decimal`, `float`, `double`, and the integers with their ranges (`int`, `long`, `byte`,
-  `unsignedByte`, `positiveInteger`…), and the engine's own `vector3` (three numbers, `"1 2.5 -3"` or `"1, 2.5, -3"`, decoded as a `DefVector` and a `vector` in Luau);
+  `unsignedByte`, `positiveInteger`…), the engine's own `vector3` (three numbers, `"1 2.5 -3"` or `"1, 2.5, -3"`, decoded as a `DefVector` and a `vector` in Luau), and `assetref` (an [asset reference](assets.md): a path, a `uid://…` or `path|uid://…`, checked when it is read and kept as text);
 - `annotation` with `documentation` (kept, for tools) and `appinfo` (the two conventions below). There are no namespaces: names are plain.
 
 **Order is not checked.** Children may come in any order; each element is checked for how often it appears. The members of a `choice` have no minimum (any one may be the one
@@ -97,6 +97,11 @@ attributes as text, children by name (a repeated name is a list), text as `value
 
 `patch`, `remove`, `append`, `xmlns` and `xsi:…` attributes are accepted on any element. An element the schemas have no declaration for decodes the same generic way, with no problems
 (`DecodeResult.Declared` is false), which is how a database without schemas reads everything.
+
+## Data assets
+
+A definition is a row of a merged table. When a record is **one asset** (an enemy's stats that a scene or another asset points to, with a UID that follows it when it moves), it is a typed data file, `.wdat`: its root
+element is the type's name, a global element of the same schemas, and it is read by `DataAsset` and, from a script, `assets:load_data(ref)`. The type needs no `id`, and nothing merges or patches it. See [`.wdat`](formats.md#wdat-data-record).
 
 ## From Luau
 
@@ -138,5 +143,5 @@ so the text is the same every time; elements nest at most 128 deep, both ways.
 
 `Tests/Weft.Content.Tests`: the XML reader and writer (lines, entities, a DTD refused), each schema feature with the exact problem messages, the merge rules including place counting
 and removal, and the database (load order, replace, patch, remove, sources, problems with file and line, kinds without a schema). `Tests/Weft.Scripting.Tests` runs `xml` and `defs` from scripts
-(read-only tables, identity, sources and problems, reloads, `xml.load` of a text and a cooked file), and `Tests/Luau/xml.test.luau` runs them in the NativeAOT binary. Cooked definitions load and merge like
+(read-only tables, identity, sources and problems, reloads, `xml.load` of a text and a cooked file), and `Tests/Luau/xml.test.luau` runs them in the NativeAOT binary. Typed data assets (`.wdat`) are checked against the same schemas: `DataAssetTests`, `DataAssetScriptTests` and `Tests/Luau/data.test.luau`. Cooked definitions load and merge like
 text ones (`CookedDefsLoadAndMergeLikeText`), `GamePackerTests` checks which files a cooked pack cooks, and `Tests/Weft.Runtime.Tests` packs the shipped-game fixture `--cooked` and encrypted and runs it from the pack.

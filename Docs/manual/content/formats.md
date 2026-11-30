@@ -31,7 +31,7 @@ design: the layout may still change when the format is built, and nothing in the
 | [`.wtex`](#wtex-texture) | a texture, in a portable form and in a GPU form | binary, common container | `WTEX` | implemented (version 1); image import writes the portable form, the GPU form comes with cooking |
 | [`.wsnd`](#wsnd-sound) | an imported sound: length, loop points, loudness and the sound itself | binary, common container | `WSND` | implemented (version 1) |
 | [`.wmat`](#wmat-material) | a material and its parameters | XML; cooked XML in packs | `WXMB` when cooked | implemented |
-| [`.wdat`](#wdat-data-record) | one typed data record, referenced by an asset reference | XML | none | planned |
+| [`.wdat`](#wdat-data-record) | one typed data record, referenced by an asset reference | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wcur`](#wcur-curve) | a curve: float or colour over time | XML | none | planned |
 | [`.wloc`](#wloc-string-table) | the strings of one language | XML | none | planned |
 | [`.wfnt`](#wfnt-font-family) | a font family: faces and fallbacks | XML | none | planned |
@@ -226,6 +226,73 @@ number that is not finite or too large for a float, and a document with no shade
 **In a pack.** Stored as [cooked XML](#cooked-xml-wxmb) at the same path by `--pack --cooked`; `MaterialAsset.Load` and `Parse` read both forms.
 
 **Status.** Implemented (version 1). Related page: [Rendering](../graphics/rendering.md).
+
+### wdat: data record
+
+**Purpose.** One typed record that other assets and scripts refer to with an asset reference: an enemy's stats, a recipe, a level's settings. The root element is the name of the record's **type**, and the document is
+checked against the schema that declares that type, one of the `schemas/*.xsd` of the packages that load ([Definitions and schemas](defs.md)). It differs from a [definition](defs.md): definitions are merged tables with an
+`id` that mods patch, a `.wdat` is one asset with a UID, found by path or by UID, and is not merged with anything. A script loads one with [`assets:load_data`](assets.md#from-luau). The reader is `DataAsset` in `Weft.Content`
+(`Data/`).
+
+**Layout.** XML; the root element is the type's name. This is the one authored format whose root is not always the same, so its row in the table has no root element and no embedded schema (`RootVaries`): the schemas
+are the packages'. `version` and `uid` on the root belong to the document and the type's schema is not asked to declare them. Everything else is the type's: its attributes, child elements, defaults and
+restrictions. The schema is any schema the engine reads ([Definitions and schemas](defs.md#schemas)).
+
+```xml
+<!-- res://packages/core/schemas/enemy.xsd -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="Enemy">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Drop" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:attribute name="item" type="xs:string" use="required"/>
+            <xs:attribute name="chance" type="xs:float" default="1"/>
+            <xs:attribute name="icon" type="xs:assetref"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="name" type="xs:string" use="required"/>
+      <xs:attribute name="health" type="xs:int" default="10"/>
+      <xs:attribute name="spawn" type="xs:vector3"/>
+      <xs:attribute name="portrait" type="xs:assetref"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>
+```
+
+```xml
+<!-- res://packages/core/data/goblin.wdat -->
+<Enemy version="1" uid="uid://4k2m9x7q1w3ze" name="Goblin" health="30" spawn="0 1 0" portrait="res://ui/goblin.png">
+  <Drop item="coin" chance="0.5" icon="res://ui/coin.png"/>
+  <Drop item="rusty sword"/>
+</Enemy>
+```
+
+| Part | Meaning |
+| --- | --- |
+| `<Type version uid>` | `version` is 1 (a missing one is accepted, a larger one refused). `uid` is the file's identity: the import adds it, and it stays when the file moves. Neither is in the record. |
+| the type | a global element of a schema, named like the root. A root that no schema declares is refused (there is no "any record"): the error names the type. The type must be a record (a complex type with attributes and elements); a type that is one value (`<xs:element name="Gold" type="xs:int"/>`) or one list is refused. |
+| `xs:assetref` | the engine's own schema type for an [asset reference](assets.md) (`vector3` is the other one): a path, a `uid://…` or `path|uid://…`. Anything else is a mistake in the file, with its line. It reads as the text of the reference. |
+
+**What is checked, and what becomes a table.** The record is what the schemas make of the document: `SchemaSet.Decode`, as for definitions (numbers, booleans, text, `vector3`, lists for what may repeat, nested
+records, the defaults of what the file leaves out). Any error in it (a wrong type, a missing required attribute, an element the type does not have, a value outside an enumeration or a facet) refuses the whole document with the
+file, the line and the path inside the record (`Enemy.Drop[2].chance`); warnings are ignored. `uid` and `version` are taken off the root before the schema looks at it, so a type may not have attributes of those names.
+`DataAsset.Value` is the record; in a script it is a table ([`assets:load_data`](assets.md#from-luau)).
+
+**Moving files.** The references in a data asset are found and rewritten, as in every authored document, when a file they name moves ([Asset identity](assets.md#renaming-and-moving-assets-for-tools)): every
+**attribute** whose whole text is an asset reference, whatever the schema calls it (the `portrait` and `icon` above), and a data asset that moves keeps its UID. The text of an element
+(`<Cry>res://audio/goblin.ogg</Cry>`) is *not* rewritten: it is reported in the move's warnings, like the paths in `game.wgam`. Write references as attributes. The
+reference rewrite does not know which attributes are `xs:assetref`; it reads every attribute that looks like a reference and names the moved file, so a value that merely looks like a path is rewritten too.
+
+**Limits.** A document is at most 1 MiB, has at most 10 000 elements and is nested at most 16 deep (what a script's table holds); a text that is not well-formed, a `DOCTYPE`, damaged cooked bytes and a pattern that
+takes too long to check are errors of the document (`ContentException`), not crashes. A big collection of records is not one `.wdat`: it is many, or a [definition](defs.md) file.
+
+**In a pack.** Stored as [cooked XML](#cooked-xml-wxmb) at the same path by `--pack --cooked`; `DataAsset.Load` and `Parse` read both forms, and the schema check runs on a cooked document as on text. The schemas stay in the
+packages; a data asset is checked each time it is loaded. A changed `.wdat` is a changed [document](hot-reload.md) for the host; a changed schema reloads the definitions, and the next `load_data` is checked
+against the new one.
+
+**Status.** Implemented (version 1). Related page: [Definitions and schemas](defs.md).
 
 ### wimp: import settings
 
@@ -756,15 +823,6 @@ Packs and cooked XML keep their own layouts (above); only their magics follow th
 
 Everything from here on is *planned: not read by the engine yet*. The text says what each format is meant to hold; the names of elements and attributes are fixed when the format is built, with its schema and its tests.
 Authored formats are XML with a root `version`, a `uid` attribute on the root (the asset's identity), an embedded `.xsd`, and are cooked as [cooked XML](#cooked-xml-wxmb) in a shipped pack.
-
-### wdat: data record
-
-**Purpose.** One typed record that other assets refer to with an asset reference (an enemy's stats, a recipe). The root element names its type, and the type is checked against the package's schemas (`schemas/*.xsd`). It
-differs from a [definition](defs.md): definitions are merged tables with no identity, a `.wdat` is one asset with a UID. A script would load one as a table.
-
-**Layout.** XML; the root element is the type's name.
-
-**Status.** Planned. Related page today: [Definitions and schemas](defs.md).
 
 ### wcur: curve
 

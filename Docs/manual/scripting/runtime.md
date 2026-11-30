@@ -101,6 +101,10 @@ Luau tests: 9 passed, 1 failed, in 2 files (0.02 s).
 
 The engine's own Luau tests are in `Tests/Luau`. They run in `dotnet test` (in the JIT build) and in CI against the published NativeAOT binary.
 
+A test run by the runtime has no game, so a test that reads assets (`assets:load_data`) has a folder named `fixture` beside it: the runtime gives its VM the global `assets` over that folder, read-only, with the
+folder as `res://` and the schemas in its `schemas` folder (`ScriptSession.InstallTestAssets`; `LuauTestRunner.Run` calls a `prepare` action with each file's VM). A host that gives a test no `assets` (the scripting
+tests') leaves the global nil, and a test that needs it checks `if assets == nil then return end`, as the settings tests do for `Settings`.
+
 ## Input
 
 A game's scripts see the global `input`, an `InputActionRouter` whose map they fill with their actions (see [Input actions](../platform/input.md)). The windowed loop feeds it from SDL events; `ScriptSession.Progress`

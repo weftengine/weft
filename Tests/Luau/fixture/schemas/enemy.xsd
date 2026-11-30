@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The types of the data assets in data.test.luau's fixture. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="Rarity">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="common"/>
+      <xs:enumeration value="rare"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:element name="Enemy">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Drop" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:attribute name="item" type="xs:string" use="required"/>
+            <xs:attribute name="chance" type="xs:float" default="1"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="name" type="xs:string" use="required"/>
+      <xs:attribute name="health" type="xs:int" default="10"/>
+      <xs:attribute name="speed" type="xs:float"/>
+      <xs:attribute name="flies" type="xs:boolean" default="false"/>
+      <xs:attribute name="spawn" type="xs:vector3"/>
+      <xs:attribute name="portrait" type="xs:assetref"/>
+      <xs:attribute name="rarity" type="Rarity" default="common"/>
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="Gold" type="xs:int"/>
+</xs:schema>

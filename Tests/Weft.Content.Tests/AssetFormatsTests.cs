@@ -25,6 +25,7 @@ public class AssetFormatsTests
             (AssetFormats.Scene, ".wscn", AssetFormKind.Authored, null),
             (AssetFormats.Prefab, ".wprf", AssetFormKind.Authored, null),
             (AssetFormats.Material, ".wmat", AssetFormKind.Authored, null),
+            (AssetFormats.Data, ".wdat", AssetFormKind.Authored, null),
             (AssetFormats.Sidecar, ".wimp", AssetFormKind.Sidecar, null),
             (AssetFormats.Game, ".wgam", AssetFormKind.Manifest, null),
             (AssetFormats.Mod, ".wmod", AssetFormKind.Manifest, null),
@@ -77,13 +78,18 @@ public class AssetFormatsTests
     [Fact]
     public void XmlRowsNameTheirRootAndTheirSchema()
     {
-        foreach (AssetFormat format in AssetFormats.All.Where(f => f.Kind is AssetFormKind.Authored or AssetFormKind.Manifest or AssetFormKind.Sidecar))
+        foreach (AssetFormat format in AssetFormats.All.Where(f => f.Kind is AssetFormKind.Authored or AssetFormKind.Manifest or AssetFormKind.Sidecar && !f.RootVaries))
         {
             Assert.False(string.IsNullOrEmpty(format.RootElement), format.Extension);
             Assert.False(string.IsNullOrEmpty(format.SchemaResource), format.Extension);
         }
 
-        Assert.Equal(["Scene", "Prefab", "Material"], AssetFormats.All.Where(f => f.Kind == AssetFormKind.Authored).Select(f => f.RootElement));
+        // A data record's root is the name of its type, and its schema is the package's: the row has neither.
+        Assert.Equal([AssetFormats.Data], AssetFormats.All.Where(f => f.RootVaries));
+        Assert.Null(AssetFormats.Data.RootElement);
+        Assert.Null(AssetFormats.Data.SchemaResource);
+
+        Assert.Equal(["Scene", "Prefab", "Material", null], AssetFormats.All.Where(f => f.Kind == AssetFormKind.Authored).Select(f => f.RootElement));
         Assert.Equal(2, AssetFormats.Scene.Version);
         Assert.Equal(1, AssetFormats.Prefab.Version);
 
@@ -169,7 +175,7 @@ public class AssetFormatsTests
     [Fact]
     public void AuthoredAndImportedAreListedFromTheTable()
     {
-        Assert.Equal([".wscn", ".wprf", ".wmat"], AssetFormats.ExtensionsOf(AssetFormKind.Authored));
+        Assert.Equal([".wscn", ".wprf", ".wmat", ".wdat"], AssetFormats.ExtensionsOf(AssetFormKind.Authored));
         Assert.Equal(AuthoredAssets.Extensions, AssetFormats.ExtensionsOf(AssetFormKind.Authored));
         Assert.True(AssetFormats.IsAuthored("res://a/b.WPRF"));
         Assert.False(AssetFormats.IsAuthored("res://a/b.wimp"));
