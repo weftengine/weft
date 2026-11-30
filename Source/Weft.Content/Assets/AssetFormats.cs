@@ -101,6 +101,9 @@ public static class AssetFormats
     /// <summary>A curve of one number over time (<c>.wcur</c>): keys with tangents and an interpolation each, and what it does before the first key and after the last.</summary>
     public static readonly AssetFormat Curve = Register(new(".wcur", AssetFormKind.Authored, "Curve", "Curve", 1, "Curves/curve.xsd", AssetType: "curve", Cook: CookRule.Xml));
 
+    /// <summary>The strings of one language (<c>.wloc</c>): entries by id, each a text or a text for every plural category the language uses, with notes for translators; tables of one language merge in package order.</summary>
+    public static readonly AssetFormat Strings = Register(new(".wloc", AssetFormKind.Authored, "String table", "Strings", 1, "Localization/loc.xsd", AssetType: "strings", Cook: CookRule.Xml));
+
     /// <summary>The import settings of a source file (<c>x.glb.wimp</c>).</summary>
     public static readonly AssetFormat Sidecar = Register(new(".wimp", AssetFormKind.Sidecar, "Import settings", "Import", 0, "Import/import.xsd"));
 

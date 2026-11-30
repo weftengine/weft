@@ -360,6 +360,23 @@ public class HotReloaderTests
     }
 
     [Fact]
+    public void AChangedStringTableIsReportedAsADocumentForTheHostToReadAgain()
+    {
+        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
+        using var project = new Project();
+        File.WriteAllText(Path.Combine(project.Root, "fr.wloc"), "<Strings version=\"1\" lang=\"fr\"><String id=\"play\">Jouer</String></Strings>");
+        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
+        IReadOnlyList<string>? raised = null;
+        reloader.DocumentsChanged += paths => raised = paths;
+
+        File.WriteAllText(Path.Combine(project.Root, "fr.wloc"), "<Strings version=\"1\" lang=\"fr\"><String id=\"play\">Lancer</String></Strings>");
+        ReloadReport report = Next(reloader);
+
+        Assert.Equal(["res://fr.wloc"], report.Documents);
+        Assert.Equal(["res://fr.wloc"], raised);
+    }
+
+    [Fact]
     public void AChangedDataAssetIsReportedAsADocumentForTheHostToReadAgain()
     {
         Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");

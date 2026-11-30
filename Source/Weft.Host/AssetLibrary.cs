@@ -7,6 +7,7 @@ using Weft.Content;
 using Weft.Content.Assets;
 using Weft.Content.Curves;
 using Weft.Content.Data;
+using Weft.Content.Localization;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
 using Weft.Core.Numerics;
@@ -116,6 +117,46 @@ public sealed partial class AssetLibrary : EngineObject, ICurveSource
         {
             throw new ValueException(e.Message);
         }
+    }
+
+    /// <summary>
+    /// A string table (<c>.wloc</c>) as a new table of its texts: each id is the key and its text the value, as the file writes it (the placeholders, <c>{name}</c>, are still in it; filling them in is the job of
+    /// the code that shows the text). An entry with plural forms has its <c>other</c> form as its text here. The table is the one file, as it is: tables of the same language from other packages are not merged in
+    /// (that is for the game's own text lookup). Raises an error when the file does not exist, is not a <c>.wloc</c>, or breaks a rule of the format (the message names the file and line); wrap the call in <c>pcall</c>
+    /// to handle it.
+    /// </summary>
+    /// <param name="reference">A path, a <c>uid://</c> or a reference (<c>path|uid://…</c>) to a <c>.wloc</c> file.</param>
+    [Method]
+    public ScriptTable LoadStrings(string reference)
+    {
+        if (!AssetRef.TryParse(reference, out AssetRef parsed) || parsed.IsEmpty)
+        {
+            throw new ValueException($"'{reference}' is not an asset reference: expected a path, a uid:// or path|uid://");
+        }
+
+        string path = _assets.Resolve(parsed) ?? throw new ValueException($"the string table {reference} does not exist");
+        if (!AssetFormats.Strings.Matches(path))
+        {
+            throw new ValueException($"{path} is not a string table: its name ends in {AssetFormats.Strings.Extension}");
+        }
+
+        StringTable strings;
+        try
+        {
+            strings = StringTable.Load(_assets.Files, path);
+        }
+        catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException)
+        {
+            throw new ValueException(e.Message);
+        }
+
+        var table = new ScriptRecord();
+        foreach (StringEntry entry in strings.Entries)
+        {
+            table.With(entry.Id, Value.String(entry.Text));
+        }
+
+        return table;
     }
 
     private static ScriptRecord Table(DefRecord record)

@@ -21,6 +21,8 @@
     <EmbeddedResource Include="Materials/material.xsd" LogicalName="Materials/material.xsd" />
     <!-- The schema of the .wcur curve documents. -->
     <EmbeddedResource Include="Curves/curve.xsd" LogicalName="Curves/curve.xsd" />
+    <!-- The schema of the .wloc string tables. -->
+    <EmbeddedResource Include="Localization/loc.xsd" LogicalName="Localization/loc.xsd" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Weft.Content.Tests" />

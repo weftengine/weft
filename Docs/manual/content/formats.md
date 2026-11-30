@@ -33,7 +33,7 @@ design: the layout may still change when the format is built, and nothing in the
 | [`.wmat`](#wmat-material) | a material and its parameters | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wdat`](#wdat-data-record) | one typed data record, referenced by an asset reference | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wcur`](#wcur-curve) | a curve of one number over time: keys, tangents, interpolation and wrap modes | XML; cooked XML in packs | `WXMB` when cooked | implemented |
-| [`.wloc`](#wloc-string-table) | the strings of one language | XML | none | planned |
+| [`.wloc`](#wloc-string-table) | the strings of one language: ids, texts, plural forms and notes | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wfnt`](#wfnt-font-family) | a font family: faces and fallbacks | XML | none | planned |
 | [`.wphy`](#wphy-physics-material) | a physics material | XML | none | planned |
 | [`.wsfx`](#wsfx-sound-events) | sound events (and, later, mixer snapshots) | XML | none | planned |
@@ -345,6 +345,72 @@ well as the precision allows and stays inside the span.
 wants the new curve calls `assets:load_curve` again.
 
 **Status.** Implemented (version 1). Related page: [Tweens](../scripting/tweens.md).
+
+### wloc: string table
+
+**Purpose.** The strings of one language: each text has an id (the key a game asks for), and may have a form for each plural category of the language and a note for the translator. A game has one table
+for each language it ships, and its packages may each add tables: the tables of one language are merged in the order the packages load. The document is `StringTable` in `Weft.Content` (`Localization/`), the merge and
+the lookup are `StringTables`. Choosing the language of the player, choosing a plural form for a number and filling the placeholders in belong to the code that shows text (the `tr()` of the scripts and of the
+UI documents, planned); this page is the data they will read.
+
+**Layout.** The root is `<Strings>` with the language in `lang`; below it are `<String>` entries (one text) and `<Plural>` entries (a `<Form>` for each category); the schema is `loc.xsd` (embedded in `Weft.Content`).
+
+| Part | Meaning |
+| --- | --- |
+| `<Strings version uid lang>` | `version` is 1 (a missing one is accepted, a larger one refused). `uid` is the file's identity: the import adds it, and it stays when the file moves. `lang` is required (below). |
+| `<String id note>text</String>` | an entry with one text. The text is the content of the element. `note` is for the translator: where the text is shown, what a placeholder is. |
+| `<Plural id note>` | an entry with a text for each plural category the language uses: one `<Form category="…">text</Form>` for each. |
+| `<Form category>` | `category` is one of CLDR's `zero`, `one`, `two`, `few`, `many`, `other`. Each at most once; **`other` is required** (it is what a language with one form uses, and what a lookup without a number gives). |
+
+```xml
+<Strings version="1" uid="uid://4k2m9x7q1w3ze" lang="fr">
+  <String id="menu.play" note="The button of the main menu.">Jouer</String>
+  <String id="menu.quit">Quitter</String>
+  <Plural id="inventory.coins" note="{count} is the number of coins the player holds.">
+    <Form category="one">{count} pièce</Form>
+    <Form category="other">{count} pièces</Form>
+  </Plural>
+  <String id="hud.braces">Utilise {{ et }} pour une accolade, {player}.</String>
+</Strings>
+```
+
+**Language.** `lang` is a BCP 47 tag in its canonical form, limited to what a game needs: a language in lower case (`fr`, `fil`), then optionally a script with a capital (`Hans`) and a region in capitals or three digits
+(`CA`, `419`): `pt-BR`, `zh-Hans`, `zh-Hans-CN`, `es-419`. Variants, extensions, the underscore (`pt_BR`) and other cases (`EN`, `pt-br`) are refused. A tag is a *kind of* the one without its last part (`pt-BR` is a kind
+of `pt`), which is what the fallback below uses.
+
+**Ids.** An id is 1 to 128 characters: letters, digits and `_ . : / -`, starting with a letter, a digit or an underscore (`menu.play`, `quest/12:title`). It is ASCII so that it is the same in every tool and a
+key in every script, and it is case-sensitive. An id is used once in a table, across `<String>` and `<Plural>` together; the second is refused with both lines.
+
+**Text.** At most 8192 characters; the note at most 1024. Control characters other than a line break and a tab are refused (so are the characters XML cannot hold and a half of a surrogate pair), also in a cooked
+document, which no XML parser checked. White space at either end of a text is not kept (the reader trims it, like all the XML of the engine); inside it is kept, line breaks included. An empty element is the empty text.
+
+**Placeholders.** `{name}` is a place the game fills in (`name` is a letter or an underscore, then letters, digits and underscores, at most 64 characters). `{{` and `}}` are a brace that is text. The braces must balance:
+an opening brace that is not closed, a closing brace that was not opened, `{}` and `{some thing}` are refused, with the entry and the line. The table stores the text as it is written, braces included. In a plural entry
+**every form uses the same placeholders** (the same names, in any order and any number of times): a form that differs is refused and the message lists both sets. The code that shows a plural entry can then fill any
+form with the same values, and a tool can check a translation against the original. A form cannot drop `{count}` to say "a coin"; leave the form out and `other` stands for it.
+
+**Plural categories.** The table stores the forms; which category a number is in is the rule of the language (CLDR), and is not decided here. `StringEntry.Form(category)` gives the form of that category, or `other` when the
+entry has none for it, and `StringEntry.Text` is the `other` form. A language that uses one form writes only `other`.
+
+**Merging.** `StringTables` collects the tables of the packages, in the order they load (dependencies first: [Packages](packages.md#finding-solving-and-mounting)): `StringTables.Load(files, packages)` reads each
+package's `.wloc` files (the files of one package in the order of their paths) and adds them; `Add(source, table)` adds one. For each language the tables merge by id: **a later table's entry replaces an earlier
+one's, whole** (its forms and its note too), and the other ids stay, so a patch package or a mod holds only the strings it changes. What was replaced is reported: `Overrides` lists each id with the package that lost it and the package that
+won, the log has a line for each id at the debug level and one for each table at the information level ("`patch` replaces 2 strings of en"). A table that cannot be read is left out, named in `Problems` and in the log as a warning;
+it does not stop the others. Tables of other languages never merge (`pt` and `pt-BR` are two languages; the fallback joins them at lookup).
+
+**Lookup and fallback.** `Get(language, id)` (and `Find`, and `Get(language, id, category)` for a plural form) tries, in order: the language asked for, the language it is a kind of and so on up (`zh-Hans-CN`, `zh-Hans`, `zh`),
+then the game's default language and its base. The default language is the one given to `StringTables` (the game's manifest does not name one yet, so it is `en`). An underscore in the tag counts as a hyphen (`pt_BR`, as a
+system writes it) and case does not matter. A language that has no table, or an id no language of the chain has, gives null.
+
+**Moving files.** A string table has no references, so moving it changes only its path: it keeps its UID, and the references to it (a `.wdat` attribute, a scene field) are rewritten ([Asset identity](assets.md#renaming-and-moving-assets-for-tools)).
+
+**Limits.** A document is at most 8 MiB and has at most 50,000 entries. The reader refuses anything else the schema does not describe, an id used twice, a plural entry without `other` or with the same category twice,
+unbalanced braces, forms with different placeholders, control characters, a `DOCTYPE` and damaged cooked bytes (`ContentException`, with the path and the line).
+
+**In a pack.** Stored as [cooked XML](#cooked-xml-wxmb) at the same path by `--pack --cooked`; `StringTable.Load` and `Parse` read both forms. A changed `.wloc` is a changed [document](hot-reload.md) for the host. A
+script reads one table with [`assets:load_strings`](assets.md#from-luau), which returns the ids and their texts (the `other` form of a plural entry) of that file alone.
+
+**Status.** Implemented (version 1): the document, the merge and the fallback. Not yet: the player's language, `tr()` and plural selection.
 
 ### wimp: import settings
 
@@ -915,14 +981,6 @@ Packs and cooked XML keep their own layouts (above); only their magics follow th
 
 Everything from here on is *planned: not read by the engine yet*. The text says what each format is meant to hold; the names of elements and attributes are fixed when the format is built, with its schema and its tests.
 Authored formats are XML with a root `version`, a `uid` attribute on the root (the asset's identity), an embedded `.xsd`, and are cooked as [cooked XML](#cooked-xml-wxmb) in a shipped pack.
-
-### wloc: string table
-
-**Purpose.** The strings of one language: keys, text, plural forms by CLDR category, and notes for translators. Tables merge in the order of the packages.
-
-**Layout.** XML.
-
-**Status.** Planned. No page yet.
 
 ### wfnt: font family
 

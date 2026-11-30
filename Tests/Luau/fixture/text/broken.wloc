@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Strings version="1" lang="de">
+  <String id="menu.play">Spielen</String>
+  <String id="menu.play">Doppelt</String>
+</Strings>

@@ -68,6 +68,9 @@ DefDatabase defs = packages.LoadDefs();    // the packages' schemas and content 
 foreach (var (package, path) in packages.Scripts) { /* run the scripts */ }
 ```
 
+The load order is also the order of **overriding**: files that several packages may supply and that merge: the definitions of `data/` ([Definitions](defs.md)) and the [string tables](formats.md#wloc-string-table) (`StringTables.Load(files, packages)`),
+take what a later package says over what an earlier one says (a definition is patched, a string is replaced) and report what they changed.
+
 Trouble with the search itself (a `mod.wmod` that does not parse, an id that is not its folder's name, a zip that is not a zip, a schema that is wrong) is in `packages.Problems`, not an
 exception: one broken mod does not stop the game. `PackageSolver.Solve` is the same decision on a plain list of candidates, which is what the tests drive.
 
