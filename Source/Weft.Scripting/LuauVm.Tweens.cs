@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using Weft.Core.Numerics;
 using Weft.Native.Luau;
 using Weft.Reflection;
 using EcsWorld = Weft.Ecs.World;
@@ -20,8 +21,9 @@ public sealed unsafe partial class LuauVm
         ScriptNatives.RegisterLibrary("tween", "field", &TweenFieldBody, "(world: World, entity: number, component: number, field: string, to: number | vector | Quat, seconds: number, options: TweenOptions?) -> Tween",
             "Animates a field of an entity's component (a number, vector, Quat, or a world position) from its value when the delay ends to `to`, writing it in place and telling the world it changed. No Luau runs per step. " +
             "The tween is cancelled if the entity dies or loses the component.");
-        ScriptNatives.RegisterLibrary("tween", "ease", &TweenEaseBody, "(ease: Ease, t: number) -> number",
-            "The easing curve at time t (0 to 1, clamped): 0 at 0 and 1 at 1, and the eased progress in between (curves such as back and elastic overshoot).");
+        ScriptNatives.RegisterLibrary("tween", "ease", &TweenEaseBody, "(ease: Ease | Curve, t: number) -> number",
+            "The easing at time t (0 to 1, clamped): for a named ease, 0 at 0 and 1 at 1 and the eased progress in between (curves such as back and elastic overshoot); for a Curve, the curve's value at t, which is what a tween that eases with it uses.");
+        ScriptNatives.Register("AssetLibrary", "load_curve", &AssetsLoadCurveBody, "function load_curve(self, reference: string): Curve");
         ScriptNatives.Register("Tween", "wait", &TweenWaitBody, "function wait(self): boolean");
     }
 
@@ -104,6 +106,7 @@ public sealed unsafe partial class LuauVm
     private static TweenSettings ReadTweenOptions(State* L, int index, double seconds, string function)
     {
         Ease ease = Ease.Linear;
+        Curve? curve = null;
         double delay = 0;
         int repeats = 0;
         bool reverses = false;
@@ -125,8 +128,15 @@ public sealed unsafe partial class LuauVm
                     switch (key)
                     {
                         case "ease":
-                            string name = Stack.Is(L, -1, LuaType.Tstring) ? Stack.ReadString(L, -1) : throw new ValueException("the option 'ease' must be a string");
-                            ease = ParseEase(name);
+                            if (Stack.Is(L, -1, LuaType.Tstring))
+                            {
+                                ease = ParseEase(Stack.ReadString(L, -1));
+                            }
+                            else
+                            {
+                                curve = CurveArgument(L, -1) ?? throw new ValueException("the option 'ease' must be the name of an ease or a Curve");
+                            }
+
                             break;
                         case "delay":
                             delay = Stack.Is(L, -1, LuaType.Tnumber) ? Lua.Tonumberx(L, -1, null) : throw new ValueException("the option 'delay' must be a number");
@@ -162,8 +172,12 @@ public sealed unsafe partial class LuauVm
             }
         }
 
-        return new TweenSettings(seconds, ease, delay, repeats, reverses, unscaled);
+        return new TweenSettings(seconds, ease, delay, repeats, reverses, unscaled, curve);
     }
+
+    /// <summary>The curve a <c>Curve</c> object at <paramref name="index"/> holds, or null when the value there is anything else.</summary>
+    private static Curve? CurveArgument(State* L, int index) =>
+        Stack.Is(L, index, LuaType.Tuserdata) && VmOf(L).GetObject(L, index) is ScriptCurve script ? script.Value : null;
 
     private static Ease ParseEase(string name)
     {
@@ -288,7 +302,8 @@ public sealed unsafe partial class LuauVm
 
     private static int TweenEaseBody(State* L)
     {
-        string name = Stack.Is(L, 1, LuaType.Tstring) ? Stack.ReadString(L, 1) : throw new ValueException($"bad argument #1 to 'ease' (string expected, got {Stack.TypeName(L, 1)})");
+        Curve? curve = CurveArgument(L, 1);
+        string name = curve is not null ? "" : Stack.Is(L, 1, LuaType.Tstring) ? Stack.ReadString(L, 1) : throw new ValueException($"bad argument #1 to 'ease' (string or Curve expected, got {Stack.TypeName(L, 1)})");
         if (!Stack.Is(L, 2, LuaType.Tnumber))
         {
             throw new ValueException($"bad argument #2 to 'ease' (number expected, got {Stack.TypeName(L, 2)})");
@@ -300,7 +315,18 @@ public sealed unsafe partial class LuauVm
             throw new ValueException("bad argument #2 to 'ease' (the time must not be NaN)");
         }
 
-        Lua.Pushnumber(L, Easing.Apply(ParseEase(name), t));
+        // A curve is read on a time from 0 to 1, as a tween reads it; a named ease clamps the time itself.
+        Lua.Pushnumber(L, curve is null ? Easing.Apply(ParseEase(name), t) : curve.Evaluate(Math.Clamp(t, 0, 1)));
+        return 1;
+    }
+
+    /// <summary><c>assets:load_curve(reference)</c>: the curve of a <c>.wcur</c> asset, a new object each call (read from the file each time, so it follows a file that changed).</summary>
+    private static int AssetsLoadCurveBody(State* L)
+    {
+        LuauVm vm = VmOf(L);
+        ICurveSource source = vm.GetObject(L, 1) as ICurveSource ?? throw new ValueException($"expected an asset library, got {Stack.TypeName(L, 1)}");
+        string reference = StringArgument(L, 2, "the reference");
+        vm.PushObject(L, new ScriptCurve(source.LoadCurve(reference)), owned: true);
         return 1;
     }
 

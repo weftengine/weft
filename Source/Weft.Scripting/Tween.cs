@@ -62,6 +62,7 @@ public sealed unsafe partial class Tween : EngineObject
     private const int AtTo = 2;
 
     private readonly Ease _ease;
+    private readonly Curve? _curve;
     private readonly double _seconds;
     private readonly double _delay;
     private readonly int _repeats;
@@ -100,6 +101,7 @@ public sealed unsafe partial class Tween : EngineObject
         Kind = kind;
         Target = target;
         _ease = settings.Ease;
+        _curve = settings.Curve;
         _seconds = settings.Seconds;
         _delay = settings.Delay;
         _delayLeft = settings.Delay;
@@ -131,9 +133,12 @@ public sealed unsafe partial class Tween : EngineObject
     [Property]
     public double Duration => _seconds;
 
-    /// <summary>The easing curve.</summary>
+    /// <summary>The named easing curve. A tween that was given a curve asset instead (the <c>ease</c> option) reports <c>linear</c> here.</summary>
     [Property]
     public Ease Ease => _ease;
+
+    /// <summary>The curve the tween eases with (from <c>assets:load_curve</c>), or null when it uses a named easing.</summary>
+    internal Curve? EaseCurve => _curve;
 
     /// <summary>Emitted once when the tween ends by reaching its last value, after that value is written. A tween that repeats forever never emits it.</summary>
     [Signal]
@@ -293,7 +298,7 @@ public sealed unsafe partial class Tween : EngineObject
 
         _progress = Math.Clamp(_passTime / _seconds, 0, 1);
         double along = _reverses && (_pass & 1) == 1 ? 1 - _progress : _progress;
-        _ = Put(AtProgress, Easing.Apply(_ease, along));
+        _ = Put(AtProgress, _curve is null ? Easing.Apply(_ease, along) : _curve.Evaluate(along));
     }
 
     /// <summary>Checks that the target is still there and reads the start value the first time. Ends the tween and returns false when it cannot go on.</summary>
@@ -468,4 +473,4 @@ public sealed unsafe partial class Tween : EngineObject
 }
 
 /// <summary>The options of a tween, as <c>tween.value</c> and the others read them from the optional table.</summary>
-internal readonly record struct TweenSettings(double Seconds, Ease Ease, double Delay, int Repeats, bool Reverses, bool Unscaled);
+internal readonly record struct TweenSettings(double Seconds, Ease Ease, double Delay, int Repeats, bool Reverses, bool Unscaled, Curve? Curve = null);

@@ -28,7 +28,7 @@ tween.field(world, lamp, Light, "Color", Vector3(1, 0.8, 0.2), 0.8, { repeats = 
 | `tween.value(from, to, seconds, set, options?)` | Calls `set(value)` every step with a number, a `vector` or a `Quat` between `from` and `to`. Both ends must be the same kind. |
 | `tween.property(object, name, to, seconds, options?)` | Animates a property of an engine object (a number, vector or Quat property with a setter) from its value to `to`. |
 | `tween.field(world, entity, component, field, to, seconds, options?)` | Animates a field of a component in place: a number (`f32`, `f64` or an integer, which is rounded), a `vec3`, a `dvec3` (a world position, interpolated in double precision) or a `quat`. |
-| `tween.ease(ease, t)` | The easing curve at time `t`, from 0 to 1. |
+| `tween.ease(ease, t)` | The easing at time `t`, from 0 to 1: a named ease or a `Curve`. |
 
 Each of the first three returns a `Tween`.
 
@@ -38,7 +38,7 @@ The last argument is an optional table:
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `ease` | `"linear"` | The curve, from the table below. |
+| `ease` | `"linear"` | The easing: a name from the table below, or a `Curve` ([a curve as the easing](#a-curve-as-the-easing)). |
 | `delay` | `0` | Seconds to wait before it starts. `property` and `field` read their start value when the delay ends, not when the tween is made. |
 | `repeats` | `0` | The number of extra passes; `-1` repeats for ever. |
 | `reverses` | `false` | Every other pass plays backwards, so a repeating tween goes there and back. |
@@ -55,7 +55,7 @@ exactly `to`. A tween with `seconds <= 0` finishes on its first step. With `reve
 | `paused` | True while it is paused. |
 | `progress` | How far the current pass has got, 0 to 1 in time (the curve is not applied). 1 once it has completed. |
 | `duration` | The seconds of one pass. |
-| `ease` | The curve. |
+| `ease` | The named easing (`linear` for a tween that was given a `Curve`). |
 | `cancel()` | Stops it where it is, keeps the value it has, and emits `cancelled`. |
 | `complete()` | Jumps to the end value, writes it, and emits `completed`. On a tween that repeats for ever it stops it at `to`. |
 | `pause()`, `resume()` | Hold and release it (the delay too). A paused tween is still alive. |
@@ -84,6 +84,34 @@ time 0 and exactly 1 at time 1.
 | `bounce` | a ball dropped | Bounces on the end (`out`) or off the start (`in`). |
 
 `tween.ease("quad_in", 0.5)` is `0.25`. The same curves are `Easing.Apply(Ease, t)` in C#.
+
+## A curve as the easing
+
+The `ease` option may be a `Curve` instead of a name: a [curve asset](../content/formats.md#wcur-curve) (`.wcur`) that a script loads with `assets:load_curve`. It is how a game makes an easing of its own (an anticipation,
+a bounce with its own heights, a pulse) and shares it between tweens as a file.
+
+```lua
+local punch = assets:load_curve("res://packages/core/curves/punch.wcur")
+tween.field(world, door, Transform, "Rotation", Quat.axisAngle(Vector3(0, 1, 0), math.pi / 2), 0.6, { ease = punch })
+tween.value(0, 1500, 1.5, function(v) label_text = tostring(math.floor(v)) end, { ease = punch })
+print(tween.ease(punch, 0.5))   -- the curve's own value at the middle
+```
+
+The curve is read on the **normalised time of one pass**: 0 when the pass starts, 1 when it ends (its `progress`, which a repeat or a reversal restarts or walks backwards). The value it gives is the **eased
+fraction**, the number a named ease gives: the tween writes `from + (to - from) * fraction` (for a vector, a colour or a `Quat` the same fraction in a linear or spherical interpolation). So a curve that goes from
+0 at time 0 to 1 at time 1 is an easing, and two linear keys (0, 0) and (1, 1) are `linear`.
+
+- A **fraction outside 0 to 1** is fine, as it is for `back` and `elastic`: the value goes beyond `from` or `to` (a number extrapolates, a vector extrapolates, a `Quat` is rotated past its end) and comes back. An integer
+  property rounds it, and a field that cannot hold it (an integer that would overflow) ends the tween as cancelled, as it does for any value out of range.
+- The time of the pass never leaves 0 to 1, so the curve's **wrap modes** do not play inside a tween; they matter when a script calls `curve:evaluate(t)` with any time.
+- The **first write** is the curve at the first step's time, which is not necessarily 0, and the **last write is exactly `to`** whatever the curve's value at time 1, as for a named ease. A curve that does not start at
+  0 or end at 1 therefore jumps at the start or the end of the tween: give it keys that do, unless the jump is what you want.
+- `tween.ease(curve, t)` clamps `t` to 0 to 1 like a named ease and returns the curve's value there.
+- A tween keeps the curve it was given: editing the file, or loading it again, does not change a tween that is running. `Tween.ease` reads `linear` for a tween that has a curve.
+- An `ease` that is neither a name nor a `Curve` is a script error at the call, like an unknown name.
+
+`curve:evaluate(t)` is available to any script (the curve may be used for anything, such as a spawn rate by the minute), and a `Curve` has `start_time`, `end_time` and `key_count`. The maths of a curve is in
+[`.wcur`](../content/formats.md#wcur-curve).
 
 ## Clocks
 
@@ -124,7 +152,10 @@ entity died, or the component was removed. A target that goes away is not an err
 ScriptScheduler tasks = vm.Scheduler;     // TweenCount, TweenCountOf(owner), CancelOwner(owner), CancelAll()
 vm.AdvanceTime(1.0 / 60, 1.0 / 60);       // one frame: tasks, then tweens, then the deferred tasks
 double eased = Easing.Apply(Ease.QuadInOut, 0.25);
+var curve = new Curve([new CurveKey(0, 0, Interpolation: CurveInterpolation.Cubic), new CurveKey(1, 1)]);   // Weft.Core.Numerics
+double fraction = curve.Evaluate(0.25);                                  // what a tween that eases with it uses
+vm.SetGlobal("ease", new ScriptCurve(curve));                            // a script's tween { ease = ease }
 ```
 
 `Tween` is an engine class (`Tween.Playing`, `Tween.Cancel()`, `Tween.Completed`…), so it is in the generated definitions and reference. The tests of the library are in
-`Tests/Weft.Scripting.Tests/TweenTests.cs` and `Tests/Luau/tween.test.luau`, whose cases count frames at the runner's 60 Hz clock.
+`Tests/Weft.Scripting.Tests/TweenTests.cs` and `Tests/Luau/tween.test.luau`, whose cases count frames at the runner's 60 Hz clock; the curve easing is in the first and in `Tests/Luau/curve.test.luau`.

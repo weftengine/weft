@@ -17,6 +17,7 @@ Weft.Runtime --game Samples/Mods --watch
 | a `.wprf` file | read again; if it is a prefab that loads (and does not contain itself), the instances of it in the world follow it **in place**: the entities keep their ids and what the instances changed stays ([Prefabs](prefabs.md#when-the-prefab-changes)). A file that is cut off or broken keeps the old version, and the error is in the log. `HotReloader.DocumentsChanged` says which scene and prefab files changed |
 | a `.wmat` file | listed in `HotReloader.DocumentsChanged` with the other authored documents; nothing in the engine draws from a material document yet, so nothing else reacts ([Material documents](formats.md#wmat-material)) |
 | a `.wdat` file | listed in `HotReloader.DocumentsChanged`; a script that wants the new record calls `assets:load_data` again ([Data records](formats.md#wdat-data-record)) |
+| a `.wcur` file | listed in `HotReloader.DocumentsChanged`; a script that wants the new curve calls `assets:load_curve` again ([Curves](formats.md#wcur-curve)); a tween that is running keeps the curve it started with |
 | a package's `mod.wmod`, or an entry script (a package's `<Script>`, which runs once) | listed as *needs a restart*, with a warning in the log |
 
 Files and folders that start with a dot, editors' temporary files (`~`, `.tmp`, `.swp`), and `imported/` itself are ignored. Zips and packs are not watched (they do not change under a running game).

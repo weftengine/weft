@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using Weft.Core.Logging;
@@ -158,7 +159,7 @@ public sealed class TweenTests : IDisposable
         Assert.Equal(1, results[1].ToDouble());
         Assert.Equal(0.765625, results[2].ToDouble(), 9);
         Assert.Contains("is not an ease", _f.Fails("tween.ease('quad', 0.5)").Message);
-        Assert.Contains("string expected", _f.Fails("tween.ease(5, 0.5)").Message);
+        Assert.Contains("string or Curve expected", _f.Fails("tween.ease(5, 0.5)").Message);
         Assert.Contains("NaN", _f.Fails("tween.ease('linear', 0/0)").Message);
     }
 
@@ -167,7 +168,7 @@ public sealed class TweenTests : IDisposable
     {
         string text = DefinitionWriter.Write();
 
-        Assert.Contains("type TweenOptions = { ease: Ease?, delay: number?, repeats: number?, reverses: boolean?, unscaled: boolean? }", text, StringComparison.Ordinal);
+        Assert.Contains("type TweenOptions = { ease: (Ease | Curve)?, delay: number?, repeats: number?, reverses: boolean?, unscaled: boolean? }", text, StringComparison.Ordinal);
         Assert.Contains("type Ease = \"linear\" | \"quad_in\" | ", text, StringComparison.Ordinal);
         Assert.Contains("\"bounce_in_out\"", text, StringComparison.Ordinal);
         Assert.Contains("declare extern type Tween extends EngineObject with", text, StringComparison.Ordinal);
@@ -392,6 +393,146 @@ public sealed class TweenTests : IDisposable
         Assert.Empty(Printed);
         Step();
         Assert.Equal(["0.0167"], Printed);
+    }
+
+    // ---- Curves as easing -----------------------------------------------------------------------------------------------------------------------
+
+    private static ScriptCurve Smoothstep() => new(new Curve([new CurveKey(0, 0, Interpolation: CurveInterpolation.Cubic), new CurveKey(1, 1)]));
+
+    private static ScriptCurve Overshoot() => new(new Curve([new CurveKey(0, 0), new CurveKey(0.5f, 1.5f), new CurveKey(1, 1)]));
+
+    private ScriptCurve Give(string name, ScriptCurve curve)
+    {
+        curve.Adopt();
+        Vm.SetGlobal(name, curve);
+        return curve;
+    }
+
+    [Fact]
+    public void ACurveIsTheEasingOfATweenAndItsValueIsTheFraction()
+    {
+        ScriptCurve ease = Give("ease", Smoothstep());
+        _f.Run("""
+            tween.value(0, 10, 1, function(v)
+                print(string.format('%.5f', v))
+                if v == 10 then print('exact') end
+            end, { ease = ease })
+            """);
+
+        Step(15); // a quarter of the way in time: 3 s^2 - 2 s^3 = 0.15625 of the way in value
+        Assert.Equal("1.56250", Printed[^1]);
+        Step(15);
+        Assert.Equal("5.00000", Printed[^1]);
+        Step(30);
+        Assert.Equal(["10.00000", "exact"], Printed[^2..]); // the last write is exactly the target, as for a named ease
+        Assert.Equal(0, Vm.Scheduler.TweenCount);
+        ease.Destroy();
+    }
+
+    [Fact]
+    public void ACurveThatLeavesTheRangeMovesTheValueBeyondTheEndsAndTheTweenStillEndsOnTo()
+    {
+        ScriptCurve ease = Give("ease", Overshoot());
+        _f.Run("tween.value(0, 10, 1, function(v) print(string.format('%.4f', v)) end, { ease = ease })");
+
+        Step(30);
+        Assert.Equal("15.0000", Printed[^1]); // 1.5 of the way at the middle
+        Step(30);
+        Assert.Equal("10.0000", Printed[^1]);
+        Assert.True(Printed.Select(p => double.Parse(p, CultureInfo.InvariantCulture)).Max() > 14.9);
+        ease.Destroy();
+    }
+
+    [Fact]
+    public void ACurveEasesAPropertyAndAReversingTweenWalksItBackwards()
+    {
+        ScriptCurve ease = Give("ease", Smoothstep());
+        var mover = new Mover { Speed = 0 };
+        Vm.SetGlobal("mover", mover);
+        _f.Run("tween.property(mover, 'speed', 10, 1, { ease = ease, reverses = true, repeats = 1 })");
+
+        Step(15);
+        Assert.Equal(1.5625, mover.Speed, 4);
+        Step(75); // 1.5 s: the second pass, backwards, has got to its middle, where the first pass was at its middle
+        Assert.Equal(5, mover.Speed, 4);
+        Step(30);
+        Assert.Equal(0, mover.Speed); // an odd number of extra passes ends on the start
+        mover.Destroy();
+        ease.Destroy();
+    }
+
+    [Fact]
+    public void ACurveWorksOnTheOtherKindsOfValue()
+    {
+        ScriptCurve ease = Give("ease", Overshoot());
+        _f.Run("""
+            tween.value(Vector3(0, 0, 0), Vector3(10, 0, 0), 1, function(v) print(string.format('v %.3f', v.x)) end, { ease = ease })
+            tween.value(Quat.identity, Quat.axisAngle(Vector3(0, 0, 1), math.pi / 2), 1, function(q) print(string.format('q %.3f', q.z)) end, { ease = ease })
+            """);
+
+        Step(30);
+        Assert.Contains("v 15.000", Printed);
+        Assert.Contains("q " + Math.Sin(Math.PI / 4 * 1.5).ToString("F3", CultureInfo.InvariantCulture), Printed); // 1.5 of a quarter turn, slerped past the target
+        ease.Destroy();
+    }
+
+    [Fact]
+    public void TweenEaseReadsACurveOnATimeFromZeroToOne()
+    {
+        ScriptCurve ease = Give("ease", Smoothstep());
+        Give("shoot", Overshoot());
+
+        IReadOnlyList<Value> results = _f.Run("return tween.ease(ease, 0.25), tween.ease(ease, -4), tween.ease(ease, 9), tween.ease(shoot, 0.5), ease:evaluate(5), ease.key_count");
+
+        Assert.Equal(0.15625, results[0].ToDouble(), 12);
+        Assert.Equal(0, results[1].ToDouble()); // clamped to the span of the tween, as a named ease is
+        Assert.Equal(1, results[2].ToDouble());
+        Assert.Equal(1.5, results[3].ToDouble());
+        Assert.Equal(1, results[4].ToDouble()); // the curve itself, evaluated outside 0 to 1, follows its wrap mode (clamped here)
+        Assert.Equal(2, results[5].ToDouble());
+        Assert.Contains("NaN", _f.Fails("tween.ease(ease, 0/0)").Message);
+        ease.Destroy();
+    }
+
+    [Fact]
+    public void ACurveObjectEvaluatesAndHoldsItsKeys()
+    {
+        var pulse = new Curve([new CurveKey(1, 0, OutTangent: 2, Interpolation: CurveInterpolation.Cubic), new CurveKey(2, 0, InTangent: -2)], CurveWrap.Loop, CurveWrap.PingPong);
+        Give("pulse", new ScriptCurve(pulse));
+
+        IReadOnlyList<Value> results = _f.Run("return pulse:evaluate(1.5), pulse:evaluate(2.5), pulse:evaluate(0.5), pulse.start_time, pulse.end_time, pulse:evaluate(0/0)");
+
+        Assert.Equal(0.5, results[0].ToDouble(), 12); // 2 s (1 - s) at the middle
+        Assert.Equal(0.5, results[1].ToDouble(), 12); // ping-pong after the end: 1.5 mirrored
+        Assert.Equal(0.5, results[2].ToDouble(), 12); // loop before the start: 1.5
+        Assert.Equal(1, results[3].ToDouble());
+        Assert.Equal(2, results[4].ToDouble());
+        Assert.Equal(0, results[5].ToDouble());
+    }
+
+    [Fact]
+    public void AnEaseThatIsNeitherANameNorACurveIsAScriptError()
+    {
+        Give("ease", Smoothstep());
+        var mover = new Mover();
+        Vm.SetGlobal("mover", mover);
+
+        Assert.Contains("name of an ease or a Curve", _f.Fails("tween.value(0, 1, 1, function() end, { ease = 5 })").Message);
+        Assert.Contains("name of an ease or a Curve", _f.Fails("tween.value(0, 1, 1, function() end, { ease = mover })").Message);
+        Assert.Contains("is not an ease", _f.Fails("tween.value(0, 1, 1, function() end, { ease = 'wobble' })").Message);
+        Assert.Contains("string or Curve expected", _f.Fails("tween.ease(5, 0.5)").Message);
+        Assert.Equal(0, Vm.Scheduler.TweenCount);
+        mover.Destroy();
+    }
+
+    [Fact]
+    public void TheDefinitionsDeclareTheCurveClassAndLoadCurve()
+    {
+        string text = DefinitionWriter.Write();
+
+        Assert.Contains("declare extern type Curve extends EngineObject with", text, StringComparison.Ordinal);
+        Assert.Contains("function evaluate(self, t: number): number", text, StringComparison.Ordinal);
+        Assert.Contains("ease: (ease: Ease | Curve, t: number) -> number", text, StringComparison.Ordinal);
     }
 
     // ---- Properties and fields ------------------------------------------------------------------------------------------------------------------

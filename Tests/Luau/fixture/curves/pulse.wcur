@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Curve version="1" uid="uid://4k2m9x7q1w3zg" postWrap="loop">
+  <Key time="0" value="0" out="2" interpolation="cubic"/>
+  <Key time="0.5" value="1" interpolation="cubic"/>
+  <Key time="1" value="0"/>
+</Curve>

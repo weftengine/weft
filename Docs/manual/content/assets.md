@@ -24,11 +24,11 @@ writes the new path).
 | Asset | UID in | Example |
 | --- | --- | --- |
 | An imported file (`.glb`, `.png`, `.slang`…) | the `uid` attribute of its [`<asset>.wimp`](import.md#settings) | `<Import uid="uid://4k2m9x7q1w3ze" srgb="false"/>` |
-| An authored file (`.wscn`, `.wprf`, `.wmat`, `.wdat`) | the `uid` attribute of the document's root | `<Scene version="1" uid="uid://…">`, `<Prefab version="1" uid="uid://…" nextId="4">`, `<Material version="1" uid="uid://…" shader="…">` |
+| An authored file (`.wscn`, `.wprf`, `.wmat`, `.wdat`, `.wcur`) | the `uid` attribute of the document's root | `<Scene version="1" uid="uid://…">`, `<Prefab version="1" uid="uid://…" nextId="4">`, `<Material version="1" uid="uid://…" shader="…">` |
 | A file an import makes beside an artifact (a model's texture, `imported/models/car.glb/0.wtex`) | the `UID` field in the header of the [common container](formats.md#the-common-binary-container), copied from the `<SubAsset>` of the source's sidecar | `<SubAsset name="texture/albedo" uid="uid://…"/>` in `car.glb.wimp` |
 | The whole project | `imported/assets.xml`, a list written by the import | `<Asset uid="uid://…" path="res://models/car.glb"/>` |
 
-`AuthoredAssets.Extensions` lists the authored kinds: [scenes](scenes.md), [prefabs](prefabs.md), [materials](formats.md#wmat-material) and [data records](formats.md#wdat-data-record). The sidecar and the document are the truth; `assets.xml` is a copy that makes lookups fast. It is rewritten by every import (only when its text changes),
+`AuthoredAssets.Extensions` lists the authored kinds: [scenes](scenes.md), [prefabs](prefabs.md), [materials](formats.md#wmat-material), [data records](formats.md#wdat-data-record) and [curves](formats.md#wcur-curve). The sidecar and the document are the truth; `assets.xml` is a copy that makes lookups fast. It is rewritten by every import (only when its text changes),
 sorted by path, and a pack carries it, so a shipped game finds a UID without scanning. The paths in it are written as the folder looked when it was imported (`res://…`); a package that was imported on its
 own and is mounted at `mod://id/` is read with its paths under `mod://id/`. In a `--pack --cooked` pack the list is [cooked XML](import.md#cooked-xml) and is the only record of the imported assets' UIDs
 (their sidecars and sources are left out), so `AssetDatabase` believes a cooked list without looking for the files.
@@ -44,7 +44,7 @@ Which extension is which kind of file is written once, in the table `AssetFormat
 
 | Kind | What it is | Rows today |
 | --- | --- | --- |
-| `Authored` | XML written by people and tools, its own source: the UID is in its root, no sidecar; cooked to binary XML in a cooked pack | `.wscn`, `.wprf`, `.wmat`, `.wdat` |
+| `Authored` | XML written by people and tools, its own source: the UID is in its root, no sidecar; cooked to binary XML in a cooked pack | `.wscn`, `.wprf`, `.wmat`, `.wdat`, `.wcur` |
 | `Manifest` | read from where it is, by name; not an asset | `.wgam`, `.wmod` |
 | `Sidecar` | the import settings and the UID of the source beside it | `.wimp` |
 | `Source` | made by other tools; an importer makes an artifact of it | `.glb`, `.gltf` (and `.bin`, which a `.gltf` reads), `.png`, `.jpg`, `.jpeg`, `.ktx2`, `.slang` |
@@ -202,6 +202,16 @@ local ok, err = pcall(assets.load_data, assets, "res://data/broken.wdat") -- an 
 defaults of the schema for what the file leaves out. The file is checked against the schemas of the packages that load every time it is read, so it follows a schema that is edited while the game runs with `--watch`. It raises an error when the
 file does not exist, is not a `.wdat`, is of a type no schema declares or is not a record, or does not match its schema; the message has the path and line.
 
+```lua
+local ease = assets:load_curve("res://packages/core/curves/pulse.wcur")   -- a Curve: ease:evaluate(0.25), ease.start_time, ease.end_time, ease.key_count
+tween.value(0, 100, 1, function(v) bar.width = v end, { ease = ease })    -- the curve as the easing of a tween
+```
+
+`load_curve` reads a [curve asset](formats.md#wcur-curve) (`.wcur`) and returns a `Curve` object: `curve:evaluate(t)` is its value at time `t` (between the keys by their interpolation, outside them by the curve's wrap
+modes, always a finite number), and `tween` takes one as its `ease` option ([Tweens](../scripting/tweens.md#a-curve-as-the-easing)). A path, a `uid://` or a reference works as for `load_data`. The file is read at
+every call, so a curve that was edited shows at the next load; a script that evaluates a curve often keeps the object. It raises an error when the file does not exist, is not a `.wcur` or breaks a rule of the
+format (the message has the path and the line).
+
 `resolve` takes a path, a `uid://` or a `path|uid://…` reference and returns a path or nil; text that is none of these is an error. The UIDs are looked for under `res://` and in each package that loads, in load order.
 `ModelRenderer.Model` is a number in scripts (`models:load`'s id) and is saved in scenes as such a reference: see [asset fields](../core/ecs.md#asset-fields).
 
@@ -230,6 +240,8 @@ refusals, a failed move put back, a move that cannot be undone and the same call
 
 `Tests/Weft.Content.Tests/DataAssetTests.cs` covers typed data assets (`.wdat`: the schema of the type, the UID, references rewritten when an asset moves, the cooked pack and hostile documents) and
 `Tests/Weft.Host.Tests/DataAssetScriptTests.cs` and `Tests/Luau/data.test.luau` `assets:load_data`.
+`Tests/Weft.Content.Tests/CurveAssetTests.cs` covers curve assets (`.wcur`: the schema, the rules of the keys, the UID, moves, the cooked pack and hostile documents), `Tests/Weft.Core.Tests/CurveTests.cs` the evaluator, and
+`Tests/Weft.Host.Tests/CurveAssetScriptTests.cs` and `Tests/Luau/curve.test.luau` `assets:load_curve` and a tween that eases with a curve.
 
 `Tests/Weft.Ecs.Tests/SceneAssetTests.cs` covers asset fields in scenes (saved as path and UID, loaded from either, a moved asset found through its UID, an unregistered type, the text of a reference that did not load read and forgotten), `Tests/Weft.Editor.Tests/AssetCatalogTests.cs` and `AssetPickerTests.cs` the editor's list and picker, `GamePackerTests` the path-only reference in a cooked pack,
 `Tests/Weft.Rendering.Tests/ModelLibraryPathTests.cs` `uid://` in `ModelLibrary.Load`, and `RuntimeTests.AModelLoadsByUidAndASavedSceneFindsAModelThatWasMoved` the `assets` global and a scene saved by a script that loads after the model moved.

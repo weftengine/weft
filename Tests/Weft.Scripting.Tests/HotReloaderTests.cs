@@ -343,6 +343,23 @@ public class HotReloaderTests
     }
 
     [Fact]
+    public void AChangedCurveAssetIsReportedAsADocumentForTheHostToReadAgain()
+    {
+        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
+        using var project = new Project();
+        File.WriteAllText(Path.Combine(project.Root, "ease.wcur"), "<Curve version=\"1\"><Key time=\"0\" value=\"0\"/></Curve>");
+        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
+        IReadOnlyList<string>? raised = null;
+        reloader.DocumentsChanged += paths => raised = paths;
+
+        File.WriteAllText(Path.Combine(project.Root, "ease.wcur"), "<Curve version=\"1\"><Key time=\"0\" value=\"0\"/><Key time=\"1\" value=\"1\"/></Curve>");
+        ReloadReport report = Next(reloader);
+
+        Assert.Equal(["res://ease.wcur"], report.Documents);
+        Assert.Equal(["res://ease.wcur"], raised);
+    }
+
+    [Fact]
     public void AChangedDataAssetIsReportedAsADocumentForTheHostToReadAgain()
     {
         Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");

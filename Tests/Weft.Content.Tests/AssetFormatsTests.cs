@@ -26,6 +26,7 @@ public class AssetFormatsTests
             (AssetFormats.Prefab, ".wprf", AssetFormKind.Authored, null),
             (AssetFormats.Material, ".wmat", AssetFormKind.Authored, null),
             (AssetFormats.Data, ".wdat", AssetFormKind.Authored, null),
+            (AssetFormats.Curve, ".wcur", AssetFormKind.Authored, null),
             (AssetFormats.Sidecar, ".wimp", AssetFormKind.Sidecar, null),
             (AssetFormats.Game, ".wgam", AssetFormKind.Manifest, null),
             (AssetFormats.Mod, ".wmod", AssetFormKind.Manifest, null),
@@ -89,7 +90,7 @@ public class AssetFormatsTests
         Assert.Null(AssetFormats.Data.RootElement);
         Assert.Null(AssetFormats.Data.SchemaResource);
 
-        Assert.Equal(["Scene", "Prefab", "Material", null], AssetFormats.All.Where(f => f.Kind == AssetFormKind.Authored).Select(f => f.RootElement));
+        Assert.Equal(["Scene", "Prefab", "Material", null, "Curve"], AssetFormats.All.Where(f => f.Kind == AssetFormKind.Authored).Select(f => f.RootElement));
         Assert.Equal(2, AssetFormats.Scene.Version);
         Assert.Equal(1, AssetFormats.Prefab.Version);
 
@@ -175,7 +176,7 @@ public class AssetFormatsTests
     [Fact]
     public void AuthoredAndImportedAreListedFromTheTable()
     {
-        Assert.Equal([".wscn", ".wprf", ".wmat", ".wdat"], AssetFormats.ExtensionsOf(AssetFormKind.Authored));
+        Assert.Equal([".wscn", ".wprf", ".wmat", ".wdat", ".wcur"], AssetFormats.ExtensionsOf(AssetFormKind.Authored));
         Assert.Equal(AuthoredAssets.Extensions, AssetFormats.ExtensionsOf(AssetFormKind.Authored));
         Assert.True(AssetFormats.IsAuthored("res://a/b.WPRF"));
         Assert.False(AssetFormats.IsAuthored("res://a/b.wimp"));

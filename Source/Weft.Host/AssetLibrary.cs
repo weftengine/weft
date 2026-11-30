@@ -5,10 +5,13 @@ using System.Linq;
 using System.Numerics;
 using Weft.Content;
 using Weft.Content.Assets;
+using Weft.Content.Curves;
 using Weft.Content.Data;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
+using Weft.Core.Numerics;
 using Weft.Reflection;
+using Weft.Scripting;
 
 namespace Weft.Host;
 
@@ -17,7 +20,7 @@ namespace Weft.Host;
 /// the file is renamed or moved. A reference is the text <c>path|uid://…</c>; a path alone and a <c>uid://…</c> alone are also references. <c>models.load</c> and the other loaders take a path or a <c>uid://</c> directly.
 /// </summary>
 [WeftClass(Name = "AssetLibrary")]
-public sealed partial class AssetLibrary : EngineObject
+public sealed partial class AssetLibrary : EngineObject, ICurveSource
 {
     private readonly AssetDatabase _assets;
     private readonly Func<SchemaSet?>? _schemas;
@@ -79,6 +82,35 @@ public sealed partial class AssetLibrary : EngineObject
         try
         {
             return Table(DataAsset.Load(_assets.Files, path, _schemas?.Invoke()).Value);
+        }
+        catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException)
+        {
+            throw new ValueException(e.Message);
+        }
+    }
+
+    /// <summary>
+    /// The curve of a <c>.wcur</c> asset, for <c>assets:load_curve(reference)</c>, which returns it as a <c>Curve</c> object (<c>curve:evaluate(t)</c>; <c>tween</c> takes one as its <c>ease</c> option). The file
+    /// is read again at each call, so a curve that was edited shows the next time it is loaded; a script that wants a curve often keeps the object.
+    /// </summary>
+    /// <param name="reference">A path, a <c>uid://</c> or a reference (<c>path|uid://…</c>) to a <c>.wcur</c> file.</param>
+    /// <exception cref="ValueException">The reference is not valid, names no file or one that is not a curve, or the document breaks a rule of the format.</exception>
+    public Curve LoadCurve(string reference)
+    {
+        if (!AssetRef.TryParse(reference, out AssetRef parsed) || parsed.IsEmpty)
+        {
+            throw new ValueException($"'{reference}' is not an asset reference: expected a path, a uid:// or path|uid://");
+        }
+
+        string path = _assets.Resolve(parsed) ?? throw new ValueException($"the curve asset {reference} does not exist");
+        if (!AssetFormats.Curve.Matches(path))
+        {
+            throw new ValueException($"{path} is not a curve asset: its name ends in {AssetFormats.Curve.Extension}");
+        }
+
+        try
+        {
+            return CurveAsset.Load(_assets.Files, path).Curve;
         }
         catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException)
         {

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Curve version="1">
+  <Key time="0" value="0" interpolation="cubic"/>
+  <Key time="1" value="1"/>
+</Curve>

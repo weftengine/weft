@@ -4,6 +4,7 @@ using System.Linq;
 using Weft.Native.Tests;
 using Weft.Host;
 using Weft.Runtime;
+using Weft.Scripting;
 using Xunit;
 using Lua = Weft.Native.Luau.Lua;
 
@@ -1323,6 +1324,27 @@ public class CommandTests
         scratch.Write("bad/b.test.luau", "local test = require('@engine/test')\ntest.it('fails', function() test.expect(1).toBe(2) end)");
         Assert.Equal(1, Commands.LuauTest(Options("--luau-test", Path.Combine(scratch.Root, "bad"))));
         Assert.Equal(1, Commands.LuauTest(Options("--luau-test", Path.Combine(scratch.Root, "nothing-here"))));
+    }
+
+    [Fact]
+    public void TheEnginesOwnLuauTestsPassWithTheAssetsOfTheirFixture()
+    {
+        NativeRequirements.Require(typeof(Lua).Assembly, "luau");
+        string? directory = AppContext.BaseDirectory;
+        while (directory is not null && !Directory.Exists(Path.Combine(directory, "Tests", "Luau", "fixture")))
+        {
+            directory = Path.GetDirectoryName(directory);
+        }
+
+        Assert.NotNull(directory);
+        var output = new StringWriter();
+
+        // As the runtime's --luau-test runs them: the global assets is over the fixture folder beside the tests.
+        TestRunResult run = LuauTestRunner.Run(Path.Combine(directory, "Tests", "Luau"), output: output, prepare: (vm, root) => ScriptSession.InstallTestAssets(vm, Path.Combine(root, "fixture")));
+
+        Assert.True(run.Success, output.ToString());
+        Assert.Contains("ok   data.test.luau", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("ok   curve.test.luau", output.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

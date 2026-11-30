@@ -32,7 +32,7 @@ design: the layout may still change when the format is built, and nothing in the
 | [`.wsnd`](#wsnd-sound) | an imported sound: length, loop points, loudness and the sound itself | binary, common container | `WSND` | implemented (version 1) |
 | [`.wmat`](#wmat-material) | a material and its parameters | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wdat`](#wdat-data-record) | one typed data record, referenced by an asset reference | XML; cooked XML in packs | `WXMB` when cooked | implemented |
-| [`.wcur`](#wcur-curve) | a curve: float or colour over time | XML | none | planned |
+| [`.wcur`](#wcur-curve) | a curve of one number over time: keys, tangents, interpolation and wrap modes | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wloc`](#wloc-string-table) | the strings of one language | XML | none | planned |
 | [`.wfnt`](#wfnt-font-family) | a font family: faces and fallbacks | XML | none | planned |
 | [`.wphy`](#wphy-physics-material) | a physics material | XML | none | planned |
@@ -293,6 +293,58 @@ packages; a data asset is checked each time it is loaded. A changed `.wdat` is a
 against the new one.
 
 **Status.** Implemented (version 1). Related page: [Definitions and schemas](defs.md).
+
+### wcur: curve
+
+**Purpose.** A curve of one number over time: keys with a time, a value, an in and an out tangent and the interpolation of the segment that leaves them, and what the curve does before its first key and after its last.
+A script loads one with [`assets:load_curve`](assets.md#from-luau) and reads it with `curve:evaluate(t)`, or gives it to [`tween`](../scripting/tweens.md#a-curve-as-the-easing) as the easing; a game uses it for a falloff, a damage
+curve, a spawn rate. A colour is three curves, one for each channel. The evaluator is `Curve` in `Weft.Core` (`Numerics/`), the document `CurveAsset` in `Weft.Content` (`Curves/`).
+
+**Layout.** The root is `<Curve>`, with one `<Key>` for each point, in the order of time; the schema is `curve.xsd` (embedded in `Weft.Content`).
+
+| Part | Meaning |
+| --- | --- |
+| `<Curve version uid>` | `version` is 1 (a missing one is accepted, a larger one refused). `uid` is the file's identity: the import adds it, and it stays when the file moves. |
+| `preWrap`, `postWrap` | what the curve does before the first key and after the last: `clamp` (the default: the end value for ever), `loop` or `pingpong`. |
+| `<Key time value>` | a point: where it is on the time axis and the value there. Both are required, finite and fit a 32-bit float. At least one key, at most 4096. |
+| `in`, `out` | the slope (value per unit of time) the curve arrives at the key with and leaves it with. 0 when left out. Only a `cubic` segment reads them. |
+| `interpolation` | how the segment from this key to the **next** is interpolated: `constant`, `linear` (the default) or `cubic`. The last key's is not used. |
+
+```xml
+<Curve version="1" uid="uid://4k2m9x7q1w3ze" postWrap="loop">
+  <Key time="0" value="0" out="2" interpolation="cubic"/>
+  <Key time="0.5" value="1" interpolation="cubic"/>
+  <Key time="1" value="0"/>
+</Curve>
+```
+
+The times strictly increase: a key at the time of the one before it, or earlier, is refused with its line, and so is a number that is NaN, infinite or too large for a float.
+
+**What a curve is.** Between key `a` and the next key `b`, with `dt = b.time - a.time` and `s = (t - a.time) / dt` (0 to 1):
+
+| `a`'s interpolation | Value |
+| --- | --- |
+| `constant` | `a.value`: a step. At `b.time` the value is `b`'s (the curve is continuous from the right). |
+| `linear` | `a.value + (b.value - a.value) * s` |
+| `cubic` | the cubic Hermite spline `h00 a.value + h10 dt a.out + h01 b.value + h11 dt b.in`, with `h00 = 2s³ - 3s² + 1`, `h10 = s³ - 2s² + s`, `h01 = -2s³ + 3s²` and `h11 = s³ - s²`. With both tangents 0 it is the smoothstep `3s² - 2s³`; with the slope of a line as both tangents it is that line. It may overshoot the values of its keys. |
+
+At a key's time the value is that key's, exactly. For a time outside the first and last keys the wrap mode decides, on the span from the first key to the last: `clamp` keeps the end value, `loop` repeats the span
+(`first + mod(t - first, span)`) and `pingpong` goes along it and back (a triangle wave of period `2 span` that turns at the last key, so it never jumps). A loop does not make its ends meet: a last key
+whose value is not the first's leaves a jump at the seam, so give both the same value to get a smooth loop. A curve of one key is that value everywhere.
+
+**Determinism and range.** The evaluator is plain arithmetic in `double` (`+ - * /` and `Math.Floor`, which IEEE defines exactly), with no library function, so every machine gives the same bits. The result is always a
+finite number inside the range of a `float`, for any input: a NaN time is taken as the first key's time, an infinite time is the end it goes towards (it does not wrap), and a huge or negative time is wrapped as
+well as the precision allows and stays inside the span.
+
+**Moving files.** A curve has no references, so moving it changes only its path: it keeps its UID, and the references to it (a `.wdat` attribute, a scene field) are rewritten ([Asset identity](assets.md#renaming-and-moving-assets-for-tools)).
+
+**Limits.** A document is at most 1 MiB and has at most 4096 keys. The reader refuses anything else the schema does not describe, a time that does not increase, a number that is not finite or too large for a float, a
+`DOCTYPE` and damaged cooked bytes (`ContentException`).
+
+**In a pack.** Stored as [cooked XML](#cooked-xml-wxmb) at the same path by `--pack --cooked`; `CurveAsset.Load` and `Parse` read both forms. A changed `.wcur` is a changed [document](hot-reload.md) for the host; a script that
+wants the new curve calls `assets:load_curve` again.
+
+**Status.** Implemented (version 1). Related page: [Tweens](../scripting/tweens.md).
 
 ### wimp: import settings
 
@@ -823,15 +875,6 @@ Packs and cooked XML keep their own layouts (above); only their magics follow th
 
 Everything from here on is *planned: not read by the engine yet*. The text says what each format is meant to hold; the names of elements and attributes are fixed when the format is built, with its schema and its tests.
 Authored formats are XML with a root `version`, a `uid` attribute on the root (the asset's identity), an embedded `.xsd`, and are cooked as [cooked XML](#cooked-xml-wxmb) in a shipped pack.
-
-### wcur: curve
-
-**Purpose.** A curve of floats or colours over time: keys (time, value, in and out tangent, interpolation) and pre and post wrap modes. Interpolation is constant, linear or cubic Hermite. A tween could take one as its
-easing.
-
-**Layout.** XML.
-
-**Status.** Planned. Related page today: [Tweens](../scripting/tweens.md).
 
 ### wloc: string table
 

@@ -19,6 +19,8 @@
     <EmbeddedResource Include="Import/import.xsd" LogicalName="Import/import.xsd" />
     <!-- The schema of the .wmat material documents. -->
     <EmbeddedResource Include="Materials/material.xsd" LogicalName="Materials/material.xsd" />
+    <!-- The schema of the .wcur curve documents. -->
+    <EmbeddedResource Include="Curves/curve.xsd" LogicalName="Curves/curve.xsd" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Weft.Content.Tests" />

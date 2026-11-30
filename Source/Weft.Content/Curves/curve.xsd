@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A .wcur file: a curve of one number over time. Version 1. Keys are listed by time, each later than the one before. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="AssetUid">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="uid://[0-9a-hjkmnp-tv-z]{13}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Wrap">
+    <xs:annotation><xs:documentation>What the curve does outside its first and last key: clamp holds the end value, loop starts again, pingpong goes back and forth.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="clamp"/>
+      <xs:enumeration value="loop"/>
+      <xs:enumeration value="pingpong"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Interpolation">
+    <xs:annotation><xs:documentation>How the curve goes from this key to the next: constant (a step), linear, or cubic (a Hermite spline using the tangents).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="constant"/>
+      <xs:enumeration value="linear"/>
+      <xs:enumeration value="cubic"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:element name="Curve">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Key" minOccurs="1" maxOccurs="4096">
+          <xs:annotation><xs:documentation>A point of the curve. Its time must be after the time of the key before it.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="time" type="xs:float" use="required">
+              <xs:annotation><xs:documentation>Where the key is on the time axis.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="value" type="xs:float" use="required">
+              <xs:annotation><xs:documentation>The value of the curve at the key's time.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="in" type="xs:float">
+              <xs:annotation><xs:documentation>The slope (value per unit of time) the curve arrives with; used by a cubic segment that ends here. 0 by default.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="out" type="xs:float">
+              <xs:annotation><xs:documentation>The slope the curve leaves with; used by a cubic segment that starts here. 0 by default.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="interpolation" type="Interpolation">
+              <xs:annotation><xs:documentation>How the segment from this key to the next is interpolated. linear by default. The last key's is not used.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:positiveInteger">
+        <xs:annotation><xs:documentation>The version of this format. 1.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="uid" type="AssetUid">
+        <xs:annotation><xs:documentation>The curve's identity: the engine writes it, and it stays when the file moves.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="preWrap" type="Wrap">
+        <xs:annotation><xs:documentation>What the curve does before its first key. clamp by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="postWrap" type="Wrap">
+        <xs:annotation><xs:documentation>What the curve does after its last key. clamp by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

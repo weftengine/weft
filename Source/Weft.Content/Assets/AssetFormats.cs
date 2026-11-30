@@ -98,6 +98,9 @@ public static class AssetFormats
     /// </summary>
     public static readonly AssetFormat Data = Register(new(".wdat", AssetFormKind.Authored, "Data record", Version: 1, AssetType: "data", Cook: CookRule.Xml, RootVaries: true));
 
+    /// <summary>A curve of one number over time (<c>.wcur</c>): keys with tangents and an interpolation each, and what it does before the first key and after the last.</summary>
+    public static readonly AssetFormat Curve = Register(new(".wcur", AssetFormKind.Authored, "Curve", "Curve", 1, "Curves/curve.xsd", AssetType: "curve", Cook: CookRule.Xml));
+
     /// <summary>The import settings of a source file (<c>x.glb.wimp</c>).</summary>
     public static readonly AssetFormat Sidecar = Register(new(".wimp", AssetFormKind.Sidecar, "Import settings", "Import", 0, "Import/import.xsd"));
 
