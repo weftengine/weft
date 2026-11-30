@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Source/Weft.Export/Weft.Export.csproj" />
+    <Compile Include="../Weft.Native.Tests/NativeRequirements.cs" Link="NativeRequirements.cs" />
   </ItemGroup>
   <Import Project="../../ThirdParty/NativeLibraries.props" />
 </Project>

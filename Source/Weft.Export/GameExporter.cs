@@ -39,6 +39,11 @@ public static class GameExporter
         }
 
         GameManifest manifest = LoadManifest(gameFolder);
+        if (!ExportTarget.Supported.Contains(options.Target))
+        {
+            throw new ExportException($"'{options.Target.Rid}' is not a target the engine can export for. The targets are {ExportTarget.SupportedList}.");
+        }
+
         string runtime = RuntimeFolder.Resolve(options.RuntimeDirectory, options.Target);
         ExportLayout layout = ExportLayout.For(options.Target, manifest, options.OutputFolder);
         PrepareOutput(gameFolder, layout.Output);
@@ -192,11 +197,17 @@ public static class GameExporter
                 Output = layout.PackPath,
                 Cooked = options.Cooked,
                 AllowNothingImported = true,
+                TextureProfile = options.Target.TextureProfile,
+                TextureCache = Path.Combine(gameFolder, AssetImporter.CacheFolder, ".cooked"), // the game's own folder: the copy that is packed is deleted, the cache is not
                 Key = options.Key,
                 Exclude = exclude,
             });
             log($"Packed {report.Added} files ({report.RawBytes / 1024.0 / 1024.0:F1} MiB) into {report.Parts.Count} part(s), {report.PackedBytes / 1024.0 / 1024.0:F1} MiB{(options.Key is null ? "" : ", encrypted")}"
                 + (report.CookedDocuments > 0 ? $", {report.CookedDocuments} cooked" : ""));
+            if (report.TexturesTranscoded + report.TexturesCached > 0)
+            {
+                log($"Cooked {report.TexturesTranscoded + report.TexturesCached} textures for {options.Target.Rid}: {report.TexturesTranscoded} transcoded, {report.TexturesCached} from the cache");
+            }
         }
         catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException or ArgumentException)
         {

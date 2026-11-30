@@ -16,10 +16,10 @@ Weft.Runtime --export <game folder> <out folder> --target <rid> [--cooked] [--ru
 
 | | |
 | --- | --- |
-| `<game folder>` | the game: a folder with a [`game.wgam`](../content/game-manifest.md). It is never written to. |
+| `<game folder>` | the game: a folder with a [`game.wgam`](../content/game-manifest.md). It is only read, except for the cache of [cooked textures](#cooked-textures) that a cooked export keeps in `imported/.cooked/`. |
 | `<out folder>` | where the export goes: it does not exist, is empty, or is an earlier export (it holds a file `.weft-export`), which is then replaced. Anything else is an error, so that nothing of yours is deleted. It cannot be inside the game folder, nor contain it. |
 | `--target <rid>` | the platform: `linux-x64`, `win-x64`, `osx-arm64` or `osx-x64` (the platforms the engine has complete native libraries for). Anything else is an error that lists these. |
-| `--cooked` | pack the [imported](../content/import.md) artifacts and the [cooked](../content/packs.md#making-one) documents instead of the sources they replace (the game is imported first, in a copy). |
+| `--cooked` | pack the [imported](../content/import.md) artifacts and the [cooked](../content/packs.md#making-one) documents instead of the sources they replace (the game is imported first, in a copy), and the textures in the [form the target's GPUs sample](#cooked-textures). |
 | `--runtime <dir>` | the folder the runtime for the target was published to. Default: the folder of the running program when it is the NativeAOT runtime, else the `Bin/publish/runtime` above the program or the current folder. |
 | `--console` | Windows only: keep the console subsystem, so that the game opens a console window (to read its log). Without it the program is a windowed one, see [Windows](#windows). |
 
@@ -56,7 +56,26 @@ came from, only its pack.
 `data/game.wpak` holds the game folder as [`GamePacker`](../content/packs.md#from-code-gamepacker) packs it (a very big game continues in `game_001.wpak`…), less what a shipped game does not have:
 `data/` (the packs of the development folder), `dev_mods/` (a shipped game has no development mods), `game.wgam` (it is written beside the pack), the icon file, `steam_appid.txt` (the Steam app id
 comes from `game.wgam`), and names that start with a dot. A cooked export imports a **copy** of the game folder (the existing `imported/` is reused, so only what changed is imported again), so the game
-folder gets no `imported/` and no changed file.
+folder gets no `imported/` and no changed file, apart from the [texture cache](#cooked-textures) below.
+
+### Cooked textures
+
+A cooked export rewrites the portable textures that are **proven to be world textures** (a model's textures, and standalone images whose import settings name a `group`) to the form the GPUs of the target sample, in the same path of the
+pack, so that the shipped game neither runs libktx nor transcodes them: it reads the blocks and uploads them ([wtex forms](../content/formats.md#wtex-texture)). **Every other standalone image is packed as imported** and loads through libktx
+as in development, because the user interface, which loads images as pixels, may be showing it and nothing in the export knows which images a document, a script or a mod names: no setting is needed for the interface, and
+`group="ui"` is the explicit way to have an image cooked to RGBA8. The form belongs to the target (`ExportTarget.TextureProfile`). Every target the engine exports for is a desktop one, and so has the **desktop
+profile**: BC7 for colour and data (and for normal maps, until the two channel form comes), BC4 for a mask of one channel (`channels="r"` in the sidecar), and RGBA8 for group `ui`. `linux-x64` and `win-x64` are every desktop Vulkan
+GPU; `osx-arm64` and `osx-x64` are the Metal GPUs of Apple silicon and of Intel Macs, which are documented to sample BC as well, so no target needs ASTC and none is written. **BC textures on macOS are not verified end to end: the Metal backend
+is untested.** A GPU that cannot sample BC refuses a cooked texture at load with a `ContentException` that names the texture, its form and the `group` setting; the runtime's own dev builds keep loading portable textures through libktx for any GPU.
+
+The transcoding of a texture takes a moment, so a cooked export keeps what it made in **`imported/.cooked/` of the game folder** (the one place an export writes there; it holds a `.gitignore` that ignores it, so it is not kept in version
+control even where the game keeps `imported/`, and names that start with a dot are never packed; for a game that was never imported in place this creates `imported/` too). A file is named after the first 16 bytes of the SHA-256 of the
+portable texture, the profile and the version of the transcoder, so a texture that has not changed is read from the cache by the next export (for the same target or another, since they share the profile), a changed
+texture is the only one transcoded again, and a new transcoder, profile or mapping of what a texture becomes makes new names. A cached file is used only when its whole description is what the cooker would write; the cache is exactly as
+trusted as the game folder. Nothing is deleted from it: old files stay after an edit or an update, so delete the folder when it grows (a `--clean-cache` option is a possible addition). The export logs `Cooked 12 textures for linux-x64: 0 transcoded,
+12 from the cache`. A cache that cannot be written (a read-only game folder) is a warning in the log and the export goes on, transcoding every time. The cooked files are the same bytes on the same build of libktx
+(which compiles with floating-point contraction off so that other machines are expected to agree; not verified across architectures here), so an export of an unchanged game is unchanged.
+unchanged game is unchanged.
 
 The exported `game.wgam` is the game's, with the icon changed: the icon is in the executable or the bundle on Windows and macOS, and a file `icon.png` beside `game.wgam` on Linux, which the platform steps below write.
 
@@ -278,7 +297,7 @@ ExportResult result = GameExporter.Export(
         OutputFolder = "Bin/export",
         Target = new ExportTarget("linux", "x64"),
         RuntimeDirectory = null,                 // look for a published runtime
-        Cooked = true,
+        Cooked = true,                           // also cooks the textures for the target's GPUs
         Key = PackKey.FromEnvironment(),
         Importers = ScriptSession.Importers,     // the importers of the game (models, images, sounds, shaders); null: models, images and sounds
     },
@@ -294,3 +313,6 @@ game's icon (`Rgba(size)`, `Png(size)`: a box filter down, with a warning for an
 `Tests/Weft.Export.Tests`: the targets, reading the platform from an executable header, what is left out of a runtime folder, the key slot (written into every copy of the slot and read back, a magic without the rest of the template left alone, no slot, a slot cut by the end of the file and too many copies an
 error, the key is not in the file in the clear), the icon sizes, the PE writer (the resource tree, the section that is rewritten or added, header room, signatures and overlays, the subsystem, the checksum, files that are damaged or hostile, the engine's vendored Windows libraries, damaged and hostile files), the Windows step (the version information and the icon images read back, every copy of the key kept), the Linux step (the executable bit, `icon.png` and the manifest's icon, the escaping of the desktop entry), the macOS step (the plist and its escaping, the `icns` structure and sizes, the bundle layout, the minimum system version, and the Mach-O signature: page hashes of every hash type and page size checked against an independent computation, real signatures from `ThirdParty` reproduced, and hostile lengths and offsets, truncation and random damage all ending in an `ExportException`), and exports for all four targets from any host with a synthesized runtime folder (layout, renamed executable, what is packed, the game
 folder untouched, encrypted packs, the output folder rules). `Tests/Weft.Runtime.Tests` runs an exported game from its folder, headless, on its encrypted pack.
+
+`CookedExportTests` runs cooked exports of a game of three images (a world one, a `ui` one and one that says nothing): the form each target packs (BC7, RGBA8 for a `ui` image, and the third left portable, for all four targets), a target that is not one an export error, `ExportDoesNotTranscodeTwice` (the second export transcodes nothing and packs the same bytes, also for another target), a changed image being the only one transcoded again,
+an export that is not cooked making no cache and keeping the portable texture, and the cache being the only thing written in the game folder.

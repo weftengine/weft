@@ -582,6 +582,43 @@ public sealed partial class WtexFile
         return levels;
     }
 
+    /// <summary>Whether no level is compressed (every block holds its pixels as they are), so that each level is a run of bytes of the file itself (<see cref="FileOffset"/>).</summary>
+    public bool IsStoredRaw
+    {
+        get
+        {
+            for (int i = 1; i < _asset.Blocks.Count; i++)
+            {
+                if (_asset.Blocks[i].Codec != BlockCodec.None)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>Where in the file the bytes of mip level <paramref name="level"/> start, when <see cref="IsStoredRaw"/>: the file is read as it is, with no decoding and no copy.</summary>
+    /// <exception cref="InvalidOperationException">A level is compressed.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The level is not one of the texture.</exception>
+    public long FileOffset(int level)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(level);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(level, Info.MipCount);
+        if (!IsStoredRaw)
+        {
+            throw new InvalidOperationException("The levels are compressed.");
+        }
+
+        if (level < TailMip)
+        {
+            return _asset.Blocks[1 + (TailMip - level)].Offset;
+        }
+
+        return _asset.Blocks[1].Offset + _tailOffsets[level - TailMip];
+    }
+
     // ---- Writing --------------------------------------------------------------------------------------------------------------------
 
     /// <summary>

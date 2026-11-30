@@ -6,7 +6,7 @@ namespace Weft.Content.Textures;
 /// <summary>
 /// Loads a texture from the bytes of a file the engine keeps textures in: an imported <c>.wtex</c> (<see cref="WtexFile"/>) or a KTX 2 file (<see cref="Ktx2Loader"/>, which is also what the textures embedded in
 /// models are). A portable <c>.wtex</c> holding UASTC is made into a KTX 2 file in memory and transcoded by libktx to the best format the GPU samples (BC7, ASTC 4x4 or RGBA8), exactly as a KTX 2 file of
-/// UASTC is; one holding RGBA8, or BC7 for a GPU with BC, is read as it is without libktx. Images (<c>.png</c>, <c>.jpg</c>) are not textures in this sense: <see cref="ImageDecoder"/> decodes them.
+/// UASTC is; one holding RGBA8, or BC7 or BC4 for a GPU with BC (what a cooked game has, see <see cref="TextureCooker"/>), is read as it is without libktx, and uploaded from the file's own bytes. Images (<c>.png</c>, <c>.jpg</c>) are not textures in this sense: <see cref="ImageDecoder"/> decodes them.
 /// </summary>
 public static class TextureLoader
 {
@@ -46,24 +46,59 @@ public static class TextureLoader
             case WtexPayload.Uastc:
                 return Ktx2Loader.Load(name, wtex.ToKtx2(), srgb, caps, use);
             case WtexPayload.Rgba8:
-                return Direct(name, wtex, srgb ? PixelFormat.R8G8B8A8Srgb : PixelFormat.R8G8B8A8Unorm, srgb, use);
+                return Direct(name, file, wtex, srgb ? PixelFormat.R8G8B8A8Srgb : PixelFormat.R8G8B8A8Unorm, srgb, use);
             case WtexPayload.Bc7 when caps.Bc:
-                return Direct(name, wtex, srgb ? PixelFormat.Bc7SrgbBlock : PixelFormat.Bc7UnormBlock, srgb, use);
+                return Direct(name, file, wtex, srgb ? PixelFormat.Bc7SrgbBlock : PixelFormat.Bc7UnormBlock, srgb, use);
+            case WtexPayload.Bc4 when caps.Bc:
+                return Direct(name, file, wtex, PixelFormat.Bc4UnormBlock, false, use);
+            case WtexPayload.Bc7 or WtexPayload.Bc4:
+                throw new ContentException($"Texture '{name}' is stored as {info.Payload}, the form a cooked game gives a world texture (a model's texture, or an image whose import settings say group=\"{info.Group.ToString().ToLowerInvariant()}\"), "
+                    + "and this GPU cannot sample block-compressed BC formats. An image that the user interface shows must not name a world group in its settings: leave the group out, or use group=\"ui\", and a cooked game keeps it portable or as RGBA8.");
             default:
                 throw new ContentException($"Texture '{name}' is stored as {info.Payload}, which this GPU cannot sample or the engine does not load.");
         }
     }
 
-    /// <summary>A texture whose levels are what the GPU samples: each level is a copy of the file's.</summary>
-    private static TextureData Direct(string name, WtexFile wtex, PixelFormat format, bool srgb, SamplerData sampler)
+    /// <summary>
+    /// A texture whose levels are what the GPU samples, read without libktx and without a copy of each level: when no block is compressed (what a cooked game has) the levels are runs of <paramref name="file"/> itself,
+    /// to be uploaded from it as it is; otherwise they are decoded into one buffer. Every block's checksum is verified either way.
+    /// </summary>
+    private static TextureData Direct(string name, ReadOnlyMemory<byte> file, WtexFile wtex, PixelFormat format, bool srgb, SamplerData sampler)
     {
         WtexInfo info = wtex.Info;
-        var mips = new byte[info.MipCount][];
-        for (int level = 0; level < mips.Length; level++)
+        ReadOnlyMemory<byte>[] levels = wtex.ReadLevels(); // decodes what is compressed and checks every checksum
+        int block = FormatInfo.Block(format).BytesPerBlock;
+        var offsets = new long[levels.Length];
+        if (wtex.IsStoredRaw)
         {
-            mips[level] = wtex.ReadLevel(level).ToArray();
+            bool aligned = true;
+            for (int level = 0; level < offsets.Length; level++)
+            {
+                offsets[level] = wtex.FileOffset(level);
+                aligned &= offsets[level] % block == 0 && offsets[level] % 4 == 0;
+            }
+
+            if (aligned)
+            {
+                return new TextureData(name, format, info.Width, info.Height, file, offsets, srgb, sampler);
+            }
         }
 
-        return new TextureData(name, format, info.Width, info.Height, mips, srgb, sampler);
+        long total = 0;
+        foreach (ReadOnlyMemory<byte> level in levels)
+        {
+            total += level.Length;
+        }
+
+        byte[] texels = new byte[total];
+        long cursor = 0;
+        for (int level = 0; level < levels.Length; level++)
+        {
+            offsets[level] = cursor;
+            levels[level].CopyTo(texels.AsMemory((int)cursor));
+            cursor += levels[level].Length;
+        }
+
+        return new TextureData(name, format, info.Width, info.Height, texels, offsets, srgb, sampler);
     }
 }

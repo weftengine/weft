@@ -121,7 +121,6 @@ public class TextureLoaderTests
 
     [Theory]
     [InlineData(WtexPayload.Bc5)]
-    [InlineData(WtexPayload.Bc4)]
     [InlineData(WtexPayload.Bc6hU)]
     [InlineData(WtexPayload.Rgba16f)]
     public void AFormTheEngineDoesNotLoadYetIsRefused(WtexPayload payload)

@@ -233,8 +233,10 @@ public abstract unsafe class GraphicsDevice : IDisposable
     /// Fills subresources of a fresh image from packed texel data and leaves it in <paramref name="finalState"/>. The image must not have been used
     /// yet (its layout is undefined).
     /// </summary>
+    /// <exception cref="ArgumentException">A region does not lie inside <paramref name="data"/>, starts where its format has no texel block, or is not inside the image.</exception>
     public void UploadImage(GpuImage destination, ReadOnlySpan<byte> data, ReadOnlySpan<ImageRegion> regions, ImageState finalState)
     {
+        CheckRegions(destination, data.Length, regions);
         using GpuBuffer staging = CreateBuffer((ulong)data.Length, BufferUsage.TransferSource, MemoryKind.Upload, "Image staging");
         staging.Write(data);
 
@@ -279,5 +281,19 @@ public abstract unsafe class GraphicsDevice : IDisposable
             recorder.Barrier(ImageBarrier.For(source, ImageState.TransferSource, state));
         });
         return readback.Read(0, size);
+    }
+
+    /// <summary>The one place that keeps a region out of the memory beyond the staging buffer: each starts at a multiple of the bytes of a block of the format (and of 4) and ends inside the data.</summary>
+    private static void CheckRegions(GpuImage image, int length, ReadOnlySpan<ImageRegion> regions)
+    {
+        (int block, _, _) = FormatInfo.Block(image.Format);
+        foreach (ImageRegion region in regions)
+        {
+            ulong size = FormatInfo.LevelSize(image.Format, region.Width, region.Height, region.Depth);
+            if (region.BufferOffset % (ulong)block != 0 || region.BufferOffset % 4 != 0 || region.BufferOffset > (ulong)length || size > (ulong)length - region.BufferOffset)
+            {
+                throw new ArgumentException($"The region of level {region.MipLevel} ({region.Width}x{region.Height}x{region.Depth} texels, {size} bytes at {region.BufferOffset}) is not inside the {length} bytes of data, or does not start at a multiple of {Math.Max(4, block)} bytes.", nameof(regions));
+            }
+        }
     }
 }

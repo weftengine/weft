@@ -24,7 +24,10 @@ public enum TextureCompression
 public static unsafe class BasisEncoder
 {
     /// <summary>What the encoder does, for the import key: change it and the textures are imported again.</summary>
-    public const string Settings = "uastc color level 2 rdo 1.0 / normal level 3 no rdo / zstd 18 / ktx 4.4.2";
+    public const string Settings = "uastc color level 2 rdo 1.0 / normal level 3 no rdo / zstd 18 / ktx " + KtxVersion;
+
+    /// <summary>The version of libktx (and the Basis Universal encoder and transcoder in it) that is vendored.</summary>
+    public const string KtxVersion = "4.4.2";
 
     private const int ZstdLevel = 18;
 

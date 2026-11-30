@@ -60,17 +60,26 @@ reads them; `<Lod/>`, `<Clip/>` and `<Collision/>` are kept in the sidecar for l
 An image is imported into a `.wtex` ([wtex](formats.md#wtex-texture)) holding **Basis Universal UASTC**: one file for every platform, which `TextureLoader` transcodes when it loads to what the GPU samples (BC7 on desktop,
 ASTC 4x4 on mobile and Apple, RGBA8 where neither exists; `TextureCaps` says which). The loader makes a KTX 2 file of the UASTC levels in memory and gives it to libktx, which transcodes it; a `.wtex` that holds RGBA8 is read as it
 is, without libktx. The encoder is the one in libktx (KTX-Software 4.4.2, [Native libraries](../native/native-libraries.md#libktx-weftnativektx)); `BasisEncoder` drives it, and its KTX 2 output is rewrapped into the `.wtex`
-(`WtexFile.FromKtx2`: the same blocks, no second encoding). A model's textures are encoded the same way and are `.wtex` files too ([above](#a-models-textures)). The portable form is what a development run and a mod load; turning it into the form
-the GPU samples directly, when a game is cooked, is a later step.
+(`WtexFile.FromKtx2`: the same blocks, no second encoding). A model's textures are encoded the same way and are `.wtex` files too ([above](#a-models-textures)). The portable form is what a development run and a mod load; a game that is cooked turns it into the form
+the GPU samples directly ([below](#cooked-textures)).
 
 - **Colour and data maps**: UASTC level 2 (the default speed/quality trade-off) with RDO at quality 1.0, which shapes the blocks so that zstd squeezes them further, then zstd level 18 over the levels.
 - **Normal maps** (a material's normal texture inside a model, or an image whose settings say `normalMap="true"`): UASTC level 3, no RDO, and linear whatever `srgb` says: errors in a normal show as lighting noise, so these take
   the slower and more accurate settings. They stay RGB, so shaders read them as they always did. (libktx has a "normal map" mode that keeps two channels as RRRG, which would need the shaders and a BC5 target to go with it;
   it is not used.)
 - **sRGB or linear** is written in the file (the `Srgb` flag of the `.wtex`); `ContentLoader` reads it from there, so a caller cannot get it wrong. The mip chain is the one the importer built (sRGB averaged in linear light).
-- A texture with a side under 4 pixels stays RGBA8 (a block would be bigger than the texture). `compression="none"` in the settings keeps RGBA8 for anything, such as a UI image that must not show block artifacts. Both are flagged `Portable`.
+- A texture with a side under 4 pixels stays RGBA8 (a block would be bigger than the texture). `compression="none"` in the settings keeps RGBA8 for anything, such as a UI image that must not show block artifacts. Both are flagged `Portable`. (A game that is cooked keeps RGBA8 as it is.)
 - The encoder is deterministic (the same bytes on any number of cores) and **slow**, which is what the import cache is for: nothing is encoded again until the image, its settings or the encoder settings (part of the importer's
   fingerprint) change.
+
+### Cooked textures
+
+`--pack --cooked` and export rewrite a portable `.wtex` to what the GPUs of the platform sample, at the same path in the pack (`TextureCooker`; [wtex forms](formats.md#wtex-texture) has the rules and the table), but only
+when it is **proven to be a world texture**: a model's texture, or a standalone image whose sidecar names a `group` (`<Import group="world"/>`). UASTC becomes **BC7** (colour, data and normal maps), a mask (`channels="r"`) **BC4**,
+and group `ui` **RGBA8**; RGBA8 stays RGBA8. **A standalone image that does not name a group is not touched**: it stays portable in the pack and loads through libktx, in a shipped game as in development, so an image the
+user interface shows needs no setting. The result is transcoded once and kept in `imported/.cooked/` of the game folder (a self-ignoring folder, named after the portable file, the target's texture profile and the
+transcoder's version), and the shipped game reads it without libktx and uploads it from the bytes of the file. A development run does not change: it keeps loading the portable form and transcoding it for the GPU it has,
+which may be ASTC or RGBA8. Naming a world group for an image that the interface shows is a mistake a cooked game reports: the interface cannot read BC, and the message names the `group` setting. See [Packs](packs.md#making-one) and [Export](../tools/export.md#cooked-textures).
 
 ### KTX 2 files as sources
 
@@ -160,7 +169,7 @@ An image or a `.ktx2` also has the engine's own fields of a texture, which the i
 
 | Attribute | Default | Meaning |
 | --- | --- | --- |
-| `group` | `world` | `world`, `character`, `ui`, `effects` or `lightmap`: the group the texture belongs to; the texture quality setting applies per group |
+| `group` | `world` | `world`, `character`, `ui`, `effects` or `lightmap`: the group the texture belongs to; the texture quality setting applies per group. Naming a group at all also tells a cooked game that a standalone image is a world texture ([cooked textures](#cooked-textures)), and `ui` makes it RGBA8 |
 | `lodBias` | `0` | -8 to 8: how many mip levels the quality setting drops more (positive) or fewer (negative) for this texture |
 | `channels` | `rgba` | `r` says the texture is a mask read from its red channel: a game that is cooked may keep that one channel. A mask is linear whatever `srgb` says, and cannot also be a `normalMap` |
 | `alphaCoverage` | `false` | the alpha is a coverage (for alpha-tested materials) that the mip levels should keep, against `alphaCutoff` |
@@ -207,12 +216,12 @@ TextureData ground = content.LoadTexture("res://textures/ground.png", srgb: true
 
 A sound is loaded by `AudioSystem.LoadSound` (`audio:load_sound` in Luau) through the same loader: from the `.wsnd` when there is one, from the source when not.
 
-It does not check that an artifact is current: importing is the step that does (and hot reload, in the editor, runs it when a file changes). The textures of an imported model (its `.wtex` files) or image are transcoded for the GPU in `ContentOptions.TextureCaps` / the `caps` argument, as those of a source model are.
+It does not check that an artifact is current: importing is the step that does (and hot reload, in the editor, runs it when a file changes). The textures of an imported model (its `.wtex` files) or image are transcoded for the GPU in `ContentOptions.TextureCaps` / the `caps` argument, as those of a source model are; those of a cooked pack are in a GPU form already and are read as they are ([cooked textures](#cooked-textures)), so a device without BC cannot load them and says so; a standalone image that was not told it is a world texture is not one of them.
 
 ## Packing
 
 `--pack … --cooked` leaves out every source that has an artifact, the files it was made from and its `.wimp`, and packs the rest with the files that `imported/index.xml` names (and the index and the UID list), not the other files of `imported/`
-(a texture of a model that has fewer now). It needs an import first, and is refused, with the files it misses, when an artifact or a texture of one that the index names is not there: a player cannot import it again. A shipped game
+(a texture of a model that has fewer now), and puts each portable texture in its GPU form ([cooked textures](#cooked-textures)). It needs an import first, and is refused, with the files it misses, when an artifact or a texture of one that the index names is not there: a player cannot import it again. A shipped game
 therefore holds `models/car.gltf.wmdl`, its textures `models/car.gltf/0.wtex`…, `textures/ground.png.wtex` and `sounds/door.ogg.wsnd`, not the glTF, the `.bin`, the PNGs and the Ogg files, and `ContentLoader.LoadModel("res://models/car.gltf")` finds the artifact by the
 path of the source it replaced.
 
@@ -301,3 +310,5 @@ used, a source otherwise, a mod's files). cooked XML (`XmlBinaryTests`: every fi
 
 `AssetImporter.StatusOf("models/car.glb")` says where one asset stands (`AssetStatus`: `NotImportable`, `NotImported`, `UpToDate`, or `Stale` when the file, its `.wimp` or what the import read changed) and `Reimport(source)`
 imports just that asset again, leaving the rest of the index as it is. The [editor](../tools/editor.md)'s asset browser uses them, and so does the editor when files are [dropped on it from the system](../tools/editor.md#bringing-files-in): it copies them into the game and calls `Reimport` for each, on a worker thread, with the import gate held so that nothing else imports at the same time.
+
+The cooked form of a texture is covered by `TextureCookerTests` (the form of each kind of texture and what stays, determinism, the cache name, the packed levels of every format: offsets, alignment, tail layout, a file with compressed blocks; a GPU form the device cannot sample, a damaged level, a truncated file and a fuzz of a cooked file), `CookedTexturePackTests` (the pack and its cache) and `CookedTexturesAreGpuFormTests` (on a device).

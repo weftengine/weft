@@ -41,6 +41,13 @@ endif()
 if(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
   set_property(SOURCE "${KTX}/external/basisu/encoder/basisu_kernels_sse.cpp" APPEND PROPERTY COMPILE_OPTIONS -msse4.1 -mno-avx -mno-avx2 -mno-avx512f)
 endif()
+# No fused multiply-add: the UASTC to BC7 transcoder picks p-bits from float error sums (determine_unique_pbits), and a compiler that contracts a * b + c into one instruction (clang on arm64 and on x86-64 with FMA,
+# gcc by default) breaks ties the other way. A cooked game's textures are files that are compared (patch packs) and cached, so the transcoder has to give the same bytes on every machine that builds it.
+if(MSVC)
+  target_compile_options(ktx PRIVATE /fp:precise)
+else()
+  target_compile_options(ktx PRIVATE -ffp-contract=off)
+endif()
 set_target_properties(ktx PROPERTIES C_VISIBILITY_PRESET default CXX_VISIBILITY_PRESET default WINDOWS_EXPORT_ALL_SYMBOLS ON)
 # zstd has to sit next to libktx at run time: ThirdParty/NativeLibraries.props copies both into every output folder, and the rpath is relative to this library.
 target_link_libraries(ktx PRIVATE zstd)

@@ -13,6 +13,25 @@ public unsafe class ResourceTests(GpuFixture gpu) : GpuTest(gpu)
     private static byte[] Pattern(int length, int seed = 1) => [.. Enumerable.Range(0, length).Select(i => (byte)((i * 31 + seed) & 0xFF))];
 
     [Fact]
+    public void AnImageRegionOutsideTheDataOrOffTheBlocksOfItsFormatIsRefusedBeforeAnythingIsCopied()
+    {
+        using GpuImage plain = Device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, 4, 4, ImageUsage.Sampled), "plain");
+
+        // 4x4 RGBA8 is 64 bytes: ends past the data, starts past it, is not at a multiple of 4.
+        Assert.Throws<ArgumentException>(() => Device.UploadImage(plain, Pattern(63), [new ImageRegion(0, 0, 0, 4, 4)], ImageState.ShaderRead));
+        Assert.Throws<ArgumentException>(() => Device.UploadImage(plain, Pattern(64), [new ImageRegion(4, 0, 0, 4, 4)], ImageState.ShaderRead));
+        Assert.Throws<ArgumentException>(() => Device.UploadImage(plain, Pattern(200), [new ImageRegion(200, 0, 0, 1, 1)], ImageState.ShaderRead));
+        Assert.Throws<ArgumentException>(() => Device.UploadImage(plain, Pattern(200), [new ImageRegion(2, 0, 0, 1, 1)], ImageState.ShaderRead));
+        Assert.Throws<ArgumentException>(() => Device.UploadImage(plain, Pattern(200), [new ImageRegion(ulong.MaxValue - 3, 0, 0, 1, 1)], ImageState.ShaderRead));
+        if (Device.SupportsBc)
+        {
+            using GpuImage blocks = Device.CreateImage(new ImageDescription(PixelFormat.Bc7UnormBlock, 8, 8, ImageUsage.Sampled), "bc7");
+            Assert.Throws<ArgumentException>(() => Device.UploadImage(blocks, Pattern(80), [new ImageRegion(4, 0, 0, 8, 8)], ImageState.ShaderRead)); // BC7 blocks are 16 bytes: 4 is not a block
+            Assert.Throws<ArgumentException>(() => Device.UploadImage(blocks, Pattern(80), [new ImageRegion(32, 0, 0, 8, 8)], ImageState.ShaderRead)); // 64 bytes from 32 end at 96
+        }
+    }
+
+    [Fact]
     public void ADeviceLocalBufferRoundTripsThroughStaging()
     {
         byte[] data = Pattern(4096);

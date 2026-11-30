@@ -98,21 +98,8 @@ public sealed unsafe class GpuModel : IDisposable
         for (int i = 0; i < model.Textures.Count; i++)
         {
             TextureData texture = model.Textures[i];
-            var description = new ImageDescription(texture.Format, (uint)texture.Width, (uint)texture.Height, ImageUsage.Sampled, MipLevels: (uint)texture.Mips.Count);
-            GpuImage image = _device.CreateImage(description, texture.Name);
+            GpuImage image = GpuTextureUpload.Upload(_device, texture);
             _images.Add(image);
-
-            var regions = new ImageRegion[texture.Mips.Count];
-            byte[] blob = new byte[texture.Mips.Sum(m => m.Length)];
-            ulong offset = 0;
-            for (int level = 0; level < texture.Mips.Count; level++)
-            {
-                texture.Mips[level].CopyTo(blob, (int)offset);
-                regions[level] = new ImageRegion(offset, (uint)level, 0, (uint)Math.Max(1, texture.Width >> level), (uint)Math.Max(1, texture.Height >> level));
-                offset += (ulong)texture.Mips[level].Length;
-            }
-
-            _device.UploadImage(image, blob, regions, ImageState.ShaderRead);
             imageIndex[i] = _device.Bindless.AddSampledImage(image);
             _imageSlots.Add(imageIndex[i]);
 

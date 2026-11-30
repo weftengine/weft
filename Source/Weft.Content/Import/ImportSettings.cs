@@ -128,6 +128,9 @@ public sealed record ImportSettings
     /// <summary>Textures: the group of the texture (the <c>group</c> attribute); kept in the texture file.</summary>
     public WtexGroup Group { get; init; } = WtexGroup.World;
 
+    /// <summary>Textures: whether the settings name a <c>group</c> at all. A cooked game rewrites a standalone image to the form the GPU samples only when this is true (and the group is not <c>ui</c>), because nothing else proves that the image is not one the user interface shows.</summary>
+    public bool GroupExplicit { get; init; }
+
     /// <summary>Textures: how many mip levels the quality setting drops more (positive) or fewer (negative) for this texture (the <c>lodBias</c> attribute); kept in the texture file.</summary>
     public sbyte LodBias { get; init; }
 
@@ -288,6 +291,7 @@ public sealed record ImportSettings
             Compression = (record["compression"] as DefText)?.Value == "none" ? TextureCompression.None : TextureCompression.Uastc,
             NormalMap = (record["normalMap"] as DefBool)?.Value ?? false,
             Group = Enum.TryParse(Text(record, "group"), ignoreCase: true, out WtexGroup group) && Enum.IsDefined(group) ? group : WtexGroup.World,
+            GroupExplicit = node.Attribute("group") is { Length: > 0 }, // the schema fills the default in: only the text says whether it was written
             LodBias = (sbyte)Math.Clamp((record["lodBias"] as DefNumber)?.Value ?? 0, -8, 8),
             Channels = Text(record, "channels") == "r" ? WtexChannels.R : WtexChannels.Rgba,
             AlphaCoverage = (record["alphaCoverage"] as DefBool)?.Value ?? false,

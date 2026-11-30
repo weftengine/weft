@@ -28,7 +28,7 @@ design: the layout may still change when the format is built, and nothing in the
 | [`.wshd`](#wshd-shader) | a compiled shader module | binary, own layout | `WSHD` | implemented (version 1); on the common container planned |
 | [cooked XML](#cooked-xml-wxmb) | any XML document of a cooked pack, as a tree | binary, own layout | `WXMB` | implemented |
 | [`.ktx2`](#ktx2-textures) | a texture made by other tools (a standard KTX 2 file): a source that is imported into a `.wtex` | binary, Khronos format | the KTX 2 identifier (`«KTX 20»`) | implemented, as a source |
-| [`.wtex`](#wtex-texture) | a texture, in a portable form and in a GPU form | binary, common container | `WTEX` | implemented (version 1); image import writes the portable form, the GPU form comes with cooking |
+| [`.wtex`](#wtex-texture) | a texture, in a portable form and in a GPU form | binary, common container | `WTEX` | implemented (version 1); image import writes the portable form, a cooked game holds the GPU form |
 | [`.wsnd`](#wsnd-sound) | an imported sound: length, loop points, loudness and the sound itself | binary, common container | `WSND` | implemented (version 1) |
 | [`.wmat`](#wmat-material) | a material and its parameters | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wdat`](#wdat-data-record) | one typed data record, referenced by an asset reference | XML; cooked XML in packs | `WXMB` when cooked | implemented |
@@ -359,7 +359,7 @@ wants the new curve calls `assets:load_curve` again.
 | `sourceHash` | any asset | the SHA-256 of the source file as the last import read it, 64 lower-case hexadecimal digits; written by the importer, not part of the key |
 | `srgb` (true) | images | colour maps are sRGB; normal maps, roughness and masks are linear |
 | `normalMap` (false) | images | the image is a normal map: linear, and encoded for accuracy |
-| `group` (`world`) | images, KTX 2 | `world`, `character`, `ui`, `effects` or `lightmap`; written into the `.wtex` |
+| `group` (`world`) | images, KTX 2 | `world`, `character`, `ui`, `effects` or `lightmap`; written into the `.wtex`. Writing it at all makes a cooked game GPU-cook the standalone image (`ui`: RGBA8); an image without it stays portable |
 | `lodBias` (0) | images, KTX 2 | -8 to 8; written into the `.wtex` |
 | `channels` (`rgba`) | images, KTX 2 | `rgba` or `r` (a mask: linear, and not together with `normalMap`); written into the `.wtex` |
 | `alphaCoverage` (false), `alphaCutoff` (0.5) | images, KTX 2 | the alpha is a coverage the mips keep, against the cutoff (0 to 1); written into the `.wtex`, nothing reads it yet |
@@ -704,9 +704,49 @@ than 4096 bytes.
 
 **Forms.** Import writes the **Portable** form: UASTC, or RGBA8 for `compression="none"` and for textures under 4 pixels (and, later, BC6H or half-float RGBA for HDR). The development runtime, and mods (which are
 never cooked), transcode a portable texture at load (`TextureLoader`: the UASTC levels are made into a KTX 2 file in memory and libktx transcodes them to BC7, ASTC 4x4 or RGBA8, whichever the GPU samples; an RGBA8 texture,
-and a BC7 one on a GPU with BC, are read as they are). `--pack --cooked` and export rewrite every portable texture to the **GPU form of the desktop profile**: colour to BC7, normal maps
-(`NormalMapRG`) to BC5, single-channel masks to BC4. Every desktop Vulkan GPU, lavapipe and Apple's Macs have BC; a GPU form met by a GPU without it is a `ContentException` that says so. The result is cached by import
-hash (`imported/.cooked/<hash>.wtex`, an export cache, not kept in version control). The GPU form is 10 to 30 percent bigger on disk than RDO-compressed UASTC with zstd; that is accepted for no work at load.
+and a BC7 one on a GPU with BC, are read as they are).
+
+**Which textures are cooked.** `--pack --cooked` and export rewrite a portable texture to the **GPU form** only when the engine can prove that it is a texture the 3D renderer samples: **a model's texture** (a
+sub-asset of an imported model, `imported/<model path>/<n>.wtex`), and **a standalone image whose import settings name a `group`** (`<Import group="world"/>`, or `character`, `effects`, `lightmap`; the
+sidecar is what proves it, not the default). **Every other standalone image stays portable in the pack** and loads through libktx exactly as it does in development: the image may be one that the user interface shows, the
+interface can only load an image as pixels, and nothing knows which images a document, a script (`set_attribute("src", …)`) or a mod's interface names. So a shipped game and a development run load the same
+files the same way, and no setting is needed for the interface. `group="ui"` is the explicit way to say it: the image is cooked to RGBA8, which no GPU needs a format for. The textures that materials name (`.wmat`)
+will be the next kind that is proven (nothing loads them yet, and the packer has a place for them in its list of world textures).
+
+The GPU form is made for the **desktop profile** (`TextureCooker`), the form of every target the engine exports for (`linux-x64`, `win-x64`, `osx-arm64`, `osx-x64`: every desktop Vulkan GPU and lavapipe sample BC; the
+Metal GPUs of Apple silicon and Intel Macs are documented to as well, but the Metal backend is untested, so BC textures on macOS are **not verified end to end**):
+
+| Portable texture that is proven a world texture | GPU form | `Portable` flag |
+|---|---|---|
+| UASTC, group `ui` | RGBA8 | cleared |
+| UASTC, `channels="r"` (a mask) | BC4 | cleared |
+| UASTC, anything else (colour, data, normal maps) | BC7 | cleared |
+| RGBA8 (`compression="none"`, under 4 pixels) | RGBA8, the pixels as they are | cleared |
+
+A texture that is not 2D (an array, a cube map, a 3D texture: the engine does not load them) is packed as it is, with a warning in the log. Everything else in the file is as it was: the shape, the flags (sRGB, normal map,
+alpha coverage), the group, the LOD bias, the sampler, the UID and the import hash. The levels of the GPU form are stored as they are (no zstd per block: the pack compresses the whole file), so that the file is the
+same bytes every time and a level is a run of bytes of the file itself. Normal maps are BC7 for now, as the shader reads three channels from them; the two channel form (BC5, `NormalMapRG` with a shader that rebuilds the
+third channel) is a later step. A `channels="r"` mask that is BC4 samples as `(r, 0, 0, 1)`: in development a GPU with BC samples BC7 of the same image, so a shader that reads the green, blue or alpha of such a
+mask sees them only until the game is shipped. A GPU form that the GPU cannot sample (BC7 or BC4 on a device without BC) is a `ContentException` that names the texture, its form and the `group` setting. Raw BC7 is 8 bits a
+texel as raw UASTC is, but UASTC with RDO and zstd is smaller on disk than raw BC7 by an amount that depends on the image (not measured here); the pack's own compression narrows the difference.
+
+**Reading the GPU form.** `TextureLoader` reads a BC7, BC4 or RGBA8 file without libktx: the header and the table are checked, every block's CRC is verified, and the texture is a `TextureData` whose levels are *packed*: a
+buffer and the offset of each level in it. When no block is compressed (what a cooked game has) the buffer is the file itself and each level's offset is where its block, or its place in the tail, is in the file, so
+nothing is copied before the staging buffer; a file with zstd blocks is decoded into one tightly packed buffer instead. The renderer uploads the buffer in one call with a region at each level's offset
+(`GraphicsDevice.UploadImage`, which refuses a region that is not inside the data or does not start at a multiple of the bytes of a block of its format; `GpuTextureUpload`). Every offset is a multiple of the bytes of a
+block of the format (and of 4), and the levels of the tail are laid out smallest first, each after the one that is smaller, which is what the upload's alignment needs; a file whose levels would not be is read through the
+decoded buffer.
+
+**Cache.** Cooking a texture costs a transcode, so the result is kept in `imported/.cooked/<name>.wtex` of the game folder, where `<name>` is the first 16 bytes (32 hexadecimal characters) of the SHA-256 of the portable
+file, the profile and the version of the transcoder (`TextureCooker.TranscoderVersion`: the cooker's version, libktx's, and a fingerprint of the table of what each kind of texture becomes, so that changing the table
+changes every name): the same texture cooked for the same profile by the same transcoder is read from the file. A cache file is used only when its whole description is what the cooker would write now (the payload, every
+flag, the group, channels, sampler and the rest, the UID and the import hash) and its checksums hold; otherwise it is made again. The folder writes a `.gitignore` that ignores everything in it when it is created, so
+a game that keeps `imported/` in version control does not keep the cache, and pack paths never hold a name that starts with a dot. The cache is exactly as trusted as the game folder: anyone who can write there can
+choose what a cooked game contains. It is never cleaned: an edited texture or a new transcoder leaves the old files, and the folder can be deleted at any time (a later `--clean-cache` option is a possible addition).
+
+**Determinism.** The cooked bytes are the same for the same portable file on the same build of libktx. The libktx build compiles with floating-point contraction off (`-ffp-contract=off`, `/fp:precise`), because the
+UASTC to BC7 transcoder breaks ties with float sums that a fused multiply-add rounds differently, so the output is expected to be the same on x86-64, arm64 and with or without FMA; that has not been checked across
+architectures here (no per-architecture hash test exists), so a patch pack made on another machine than its base should be verified by comparing the cooked files' hashes.
 
 **KTX 2.** `WtexFile.ToKtx2()` writes the texture as a KTX 2 file and `WtexFile.FromKtx2` and `ReadKtx2` read one; `Weft.Runtime --dump x.wtex --ktx2 out.ktx2` writes the file after the text dump.
 
@@ -730,7 +770,7 @@ level (`level 3 = 128x128, 65536 bytes, in TAIL+0`, or in `MIP3`) after the cont
 **Versioning.** The format version in the container header; a reader takes the versions it knows (1) and refuses the others, with "Update the engine" for a newer one and "import it again" for an older one.
 
 **Status.** Implemented: the reader, the writer, the conversion to and from KTX 2, the dump, the image import that writes the portable form (a `.png`, `.jpg` or `.ktx2` source: [Asset import](import.md#what-it-makes)), and the
-loader (`TextureLoader`, `ContentLoader.LoadTexture`). A cooked pack holds the portable `.wtex` as it is; cooking it to the GPU form with the packer comes next. Owning page: [Asset import](import.md#gpu-texture-compression).
+loader (`TextureLoader`, `ContentLoader.LoadTexture`), the cooking of a portable texture to the GPU form (`--pack --cooked` and export, with the cache) and the load of the GPU form with a one-buffer upload. Not yet: the two channel form of normal maps (BC5), ASTC as a GPU form, HDR textures. Owning page: [Asset import](import.md#gpu-texture-compression).
 
 ### wsnd: sound
 

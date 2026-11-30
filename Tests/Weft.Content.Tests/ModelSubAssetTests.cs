@@ -12,6 +12,7 @@ using Weft.Content.Models;
 using Weft.Content.Packs;
 using Weft.Content.Textures;
 using Weft.Core.Assets;
+using Weft.Core.Graphics;
 using Xunit;
 
 namespace Weft.Content.Tests;
@@ -528,9 +529,9 @@ public class ModelSubAssetTests
             Assert.DoesNotContain("models/car.gltf.wimp", paths);
 
             var loader = new ContentLoader(files);
-            ModelData model = loader.LoadModel("res://models/car.gltf"); // found by the path of the source it replaced, its texture by the folder of the artifact
+            ModelData model = loader.LoadModel("res://models/car.gltf", new ContentOptions { TextureCaps = new TextureCaps(Bc: true, Astc: false) }); // found by the path of the source it replaced, its texture by the folder of the artifact
             Assert.Single(model.Textures);
-            Assert.Equal(16, model.Textures[0].Width);
+            Assert.Equal((16, PixelFormat.Bc7SrgbBlock, true), (model.Textures[0].Width, model.Textures[0].Format, model.Textures[0].IsPacked)); // cooked: BC7, read as it is
             Assert.Equal("res://imported/models/car.gltf/0.wtex", new AssetDatabase(files).PathOf(uid)); // and the cooked list of UIDs names it
         }
 

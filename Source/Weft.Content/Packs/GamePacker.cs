@@ -6,6 +6,7 @@ using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Content.Packages;
+using Weft.Content.Textures;
 using Weft.Content.Xml;
 
 namespace Weft.Content.Packs;
@@ -26,6 +27,19 @@ public sealed record PackRequest
     /// see <see cref="AssetImporter"/>) unless <see cref="AllowNothingImported"/> says otherwise. Nothing under <c>dev_mods/</c> is cooked.
     /// </summary>
     public bool Cooked { get; init; }
+
+    /// <summary>
+    /// With <see cref="Cooked"/>: the form the portable textures that are proven to be world textures (a model's textures, and standalone images whose import settings name a <c>group</c>) are rewritten to, for the
+    /// GPUs of the platform the game is made for (<see cref="TextureCooker"/>); the files in the pack are the textures the GPU samples and nothing transcodes them when the game runs. Every other texture is packed as it is
+    /// (portable: the loader transcodes it, in a shipped game as in development).
+    /// </summary>
+    public TextureProfile TextureProfile { get; init; } = TextureProfile.Desktop;
+
+    /// <summary>
+    /// With <see cref="Cooked"/>: the folder that keeps the cooked textures between packs (<see cref="CookedTextureCache"/>), so that one that has not changed is not transcoded again; a relative path is relative to <see cref="Folder"/>. Null is
+    /// <c>imported/.cooked</c> in <see cref="Folder"/>; an export, which packs a copy of the game, names the game's own folder so that the cache outlives the copy.
+    /// </summary>
+    public string? TextureCache { get; init; }
 
     /// <summary>
     /// With <see cref="Cooked"/>: a folder with nothing imported (no assets that need an importer, so no <c>imported/index.xml</c>) is packed with nothing dropped, instead of being an error. An export sets
@@ -62,7 +76,9 @@ public sealed record PackRequest
 /// <param name="RawBytes">The size of the added files before compression.</param>
 /// <param name="PackedBytes">The size of the parts on disk.</param>
 /// <param name="Parts">The part files written, the first one first.</param>
-public sealed record PackReport(int Added, int Unchanged, int Removed, int CookedDocuments, long RawBytes, long PackedBytes, IReadOnlyList<string> Parts);
+/// <param name="TexturesTranscoded">How many portable textures were transcoded to the form the GPU samples (a cooked pack).</param>
+/// <param name="TexturesCached">How many portable textures were packed in a form that was made already (the cache of <see cref="PackRequest.TextureCache"/>).</param>
+public sealed record PackReport(int Added, int Unchanged, int Removed, int CookedDocuments, long RawBytes, long PackedBytes, IReadOnlyList<string> Parts, int TexturesTranscoded = 0, int TexturesCached = 0);
 
 /// <summary>
 /// Packs a game folder into a pack (see <see cref="PackFormat"/>): the library behind <c>Weft.Runtime --pack</c>, and what an export calls. The sources of imported assets are dropped from a cooked pack,
@@ -97,6 +113,9 @@ public static class GamePacker
             }
 
             using var writer = new PackWriter(request.Output, new PackWriterOptions { Key = request.Key, SplitBytes = request.SplitBytes, CompressionLevel = request.CompressionLevel });
+            CookedTextureCache? textures = request.Cooked
+                ? new CookedTextureCache(request.TextureCache is { } cache ? Path.GetFullPath(cache, plan.Folder) : Path.Combine(plan.Folder, AssetImporter.CacheFolder, ".cooked"), request.TextureProfile)
+                : null;
             long raw = 0;
             int added = 0;
             int unchanged = 0;
@@ -108,6 +127,10 @@ public static class GamePacker
                 if (cook)
                 {
                     data = XmlBinary.Write(XmlFile.Read(data, path));
+                }
+                else if (textures is not null && plan.IsTexture(path))
+                {
+                    data = textures.Cook(path, data);
                 }
 
                 if (request.Bases.Count > 0 && existing.FileExists(Root + path) && existing.ReadAllBytes(Root + path).AsSpan().SequenceEqual(data))
@@ -137,7 +160,7 @@ public static class GamePacker
             }
 
             IReadOnlyList<string> parts = writer.Finish();
-            return new PackReport(added, unchanged, removed, cooked, raw, parts.Sum(p => new FileInfo(p).Length), parts);
+            return new PackReport(added, unchanged, removed, cooked, raw, parts.Sum(p => new FileInfo(p).Length), parts, textures?.Transcoded ?? 0, textures?.Cached ?? 0);
         }
         finally
         {
@@ -171,6 +194,51 @@ public static class GamePacker
             Cooked && !path.StartsWith(DevMods, StringComparison.Ordinal)
             && (AuthoredAssets.IsAuthored(path) || path == AssetImporter.CacheFolder + "/" + AssetDatabase.ListFileName || Definitions.Contains(path));
 
+        /// <summary>The textures that are proven to be ones the 3D renderer samples (<see cref="WorldTextures"/> of the plan), by path: the only ones cooked to the form the GPU samples.</summary>
+        private HashSet<string> WorldTextures { get; init; } = [];
+
+        /// <summary>
+        /// Whether the file at <paramref name="path"/> is a texture that is cooked to the GPU's form. Only a texture that is proven to be a world texture is: a model's texture (a sub-asset of an imported model), and a
+        /// standalone image whose import settings name a <c>group</c> (<c>group="ui"</c> makes it RGBA8, any other group BC). Every other image stays as it was imported: nothing proves it is not one the user
+        /// interface shows, and that can only load it as pixels. (Textures that materials name, <c>.wmat</c>, are the next kind to add to <see cref="WorldTextures"/>, when materials load them.)
+        /// </summary>
+        public bool IsTexture(string path) => Cooked && !path.StartsWith(DevMods, StringComparison.Ordinal) && WorldTextures.Contains(path);
+
+        /// <summary>The textures of the index that are proven world textures (see <see cref="IsTexture"/>).</summary>
+        private static HashSet<string> WorldTexturesOf(string folder, IReadOnlyList<ImportEntry> entries)
+        {
+            string extension = AssetFormats.Texture.Extension;
+            var found = new HashSet<string>(StringComparer.Ordinal);
+            foreach (ImportEntry entry in entries)
+            {
+                foreach (ImportedSubAsset sub in entry.SubAssets ?? [])
+                {
+                    if (sub.Path.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+                    {
+                        found.Add(sub.Path);
+                    }
+                }
+
+                string sidecar = Path.Combine(folder, entry.Source + ImportSidecar.Suffix);
+                if (entry.Artifact.EndsWith(extension, StringComparison.OrdinalIgnoreCase) && File.Exists(sidecar))
+                {
+                    try
+                    {
+                        if (ImportSettings.Parse(File.ReadAllText(sidecar), entry.Source).GroupExplicit)
+                        {
+                            found.Add(entry.Artifact);
+                        }
+                    }
+                    catch (ContentException)
+                    {
+                        // Settings that do not read were not what the import used: the texture is not proven.
+                    }
+                }
+            }
+
+            return found;
+        }
+
         public static Plan Make(PackRequest request)
         {
             ArgumentNullException.ThrowIfNull(request);
@@ -185,6 +253,7 @@ public static class GamePacker
                 .Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/'))
                 .Where(p => !p.Split('/').Any(segment => segment.StartsWith('.')) && !exclude.Any(x => p.StartsWith(x, StringComparison.Ordinal)))
                 .Order(StringComparer.Ordinal)];
+            HashSet<string> worldTextures = [];
             if (request.Cooked)
             {
                 var project = new VirtualFileSystem();
@@ -211,6 +280,7 @@ public static class GamePacker
                     missing.AddRange(new[] { entry.Artifact }.Concat(entry.SubAssets.Select(s => s.Path)).Where(f => !present.Contains(f)));
                 }
 
+                worldTextures = WorldTexturesOf(folder, entries);
                 if (missing.Count > 0)
                 {
                     throw new ContentException($"{folder} was imported, but these files of the import are not there: {string.Join(", ", missing.Order(StringComparer.Ordinal))}. Import it again (--import).");
@@ -233,7 +303,7 @@ public static class GamePacker
                 throw new ContentException(string.Join(Environment.NewLine, problems));
             }
 
-            return new Plan { Folder = folder, Paths = paths, Cooked = request.Cooked, Definitions = request.Cooked ? DefinitionsOf(folder, paths) : new HashSet<string>() };
+            return new Plan { Folder = folder, Paths = paths, Cooked = request.Cooked, Definitions = request.Cooked ? DefinitionsOf(folder, paths) : new HashSet<string>(), WorldTextures = worldTextures };
         }
 
         /// <summary>

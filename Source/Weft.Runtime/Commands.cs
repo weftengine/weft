@@ -326,6 +326,7 @@ internal static class Commands
             });
             Console.WriteLine($"{System.IO.Path.GetFileName(options.Output)}: {report.Added} files ({report.RawBytes / 1024.0 / 1024.0:F1} MiB) in {report.Parts.Count} part(s), {report.PackedBytes / 1024.0 / 1024.0:F1} MiB{(key is null ? "" : ", encrypted")}"
                 + (report.CookedDocuments > 0 ? $", {report.CookedDocuments} cooked" : "")
+                + (report.TexturesTranscoded + report.TexturesCached > 0 ? $", {report.TexturesTranscoded + report.TexturesCached} textures for the GPU ({report.TexturesTranscoded} transcoded)" : "")
                 + (options.Bases.Count > 0 ? $"; {report.Unchanged} unchanged, {report.Removed} removed" : ""));
             return 0;
         }

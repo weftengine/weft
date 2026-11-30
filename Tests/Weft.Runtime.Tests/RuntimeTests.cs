@@ -651,6 +651,90 @@ public class CommandTests
     }
 
     [Fact]
+    public void ACookedGameLoadsBc7()
+    {
+        using var scratch = new Scratch();
+        string game = System.IO.Path.Combine(scratch.Root, "game");
+        CopyFolder(FixtureFolder("ShippedGame"), game);
+        string user = System.IO.Path.Combine(scratch.Root, "user-pack");
+        string shipped = System.IO.Path.Combine(scratch.Root, "shipped");
+        Directory.CreateDirectory(System.IO.Path.Combine(shipped, "data"));
+        File.Copy(System.IO.Path.Combine(game, "game.wgam"), System.IO.Path.Combine(shipped, "game.wgam"));
+        string pack = System.IO.Path.Combine(shipped, "data", "game.wpak");
+        // The icon is told to be a world texture; an image of the user interface (a copy of it) is not told anything.
+        File.WriteAllText(System.IO.Path.Combine(game, "icon.png.wimp"), "<Import group=\"world\"/>");
+        Directory.CreateDirectory(System.IO.Path.Combine(game, "ui"));
+        File.Copy(System.IO.Path.Combine(game, "icon.png"), System.IO.Path.Combine(game, "ui", "logo.png"));
+        Assert.Equal(0, Commands.Import(Options("--import", game)));
+        Weft.Content.TextureData portable = LoadTexture(new Weft.Content.FileSystem.DirectorySource(game), "res://icon.png", new Weft.Content.TextureCaps(Bc: true, Astc: false));
+        Assert.False(portable.IsPacked); // in the folder it is the import form: libktx transcodes it
+
+        // Cooked, the icon (a world texture by its settings) is BC7 at the path of the import form, and the pack says so in its META.
+        Assert.Equal(0, Commands.Pack(Options("--pack", game, pack, "--cooked")));
+        byte[] cooked;
+        byte[] logo;
+        using (var packed = Weft.Content.Packs.PackSource.Open(pack))
+        {
+            cooked = packed.ReadAllBytes("imported/icon.png.wtex");
+            logo = packed.ReadAllBytes("imported/ui/logo.png.wtex");
+        }
+
+        // The image the interface shows is not cooked: it is still the import form, which loads with no GPU formats, as the interface loads it.
+        Assert.True(Weft.Content.Textures.WtexFile.Read(logo).Info.IsPortable);
+
+        Weft.Content.Textures.WtexInfo info = Weft.Content.Textures.WtexFile.Read(cooked).Info;
+        Assert.Equal((Weft.Content.Textures.WtexPayload.Bc7, Weft.Content.Textures.WtexTraits.Srgb, false), (info.Payload, info.Flags, info.IsPortable));
+        string file = System.IO.Path.Combine(scratch.Root, "icon.png.wtex");
+        File.WriteAllBytes(file, cooked);
+        TextWriter oldOut = Console.Out;
+        var dump = new StringWriter();
+        Console.SetOut(dump);
+        try
+        {
+            Assert.Equal(0, Commands.Dump(Options("--dump", file)));
+        }
+        finally
+        {
+            Console.SetOut(oldOut);
+        }
+
+        Assert.Contains("payload = Bc7", dump.ToString(), StringComparison.Ordinal);
+        Assert.Contains("form = gpu", dump.ToString(), StringComparison.Ordinal);
+
+        // From the pack alone, the game loads it as it is: the same BC7 blocks the import form transcodes to, in one buffer that the GPU is filled from.
+        Directory.Delete(game, recursive: true);
+        using (var packed = Weft.Content.Packs.PackSource.Open(pack))
+        {
+            Weft.Content.TextureData texture = LoadTexture(packed, "res://icon.png", new Weft.Content.TextureCaps(Bc: true, Astc: false));
+            Assert.Equal(Weft.Core.Graphics.PixelFormat.R8G8B8A8Srgb, LoadTexture(packed, "res://ui/logo.png", Weft.Content.TextureCaps.None).Format);
+            Assert.True(texture.IsPacked);
+            Assert.Equal(portable.Format, texture.Format);
+            Assert.Equal(Weft.Core.Graphics.PixelFormat.Bc7SrgbBlock, texture.Format);
+            Assert.Equal(portable.Mips.Count, texture.Mips.Count);
+            for (int level = 0; level < portable.Mips.Count; level++)
+            {
+                Assert.Equal(portable.Mips[level], texture.Mips[level]);
+            }
+
+            // A GPU that cannot sample BC is told what the file is.
+            Weft.Content.ContentException error = Assert.Throws<Weft.Content.ContentException>(() => LoadTexture(packed, "res://icon.png", Weft.Content.TextureCaps.None));
+            Assert.Contains("Bc7", error.Message, StringComparison.Ordinal);
+            Assert.Contains("group=", error.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0, Commands.Launch(Options("--user", user, "--headless", "--frames", "2"), shipped.Replace('\\', '/')));
+        Assert.Equal("core ran", File.ReadAllText(System.IO.Path.Combine(user, "ran.txt")));
+    }
+
+    /// <summary>An image as a game loads a texture: by the path of the image it was made from.</summary>
+    private static Weft.Content.TextureData LoadTexture(Weft.Content.FileSystem.IFileSource source, string path, Weft.Content.TextureCaps caps)
+    {
+        var files = new Weft.Content.FileSystem.VirtualFileSystem();
+        files.Mount("res://", source);
+        return new Weft.Content.Import.ContentLoader(files).LoadTexture(path, srgb: false, caps);
+    }
+
+    [Fact]
     public void ACookedGameInstantiatesPrefabsFromThePack()
     {
         using var scratch = new Scratch();

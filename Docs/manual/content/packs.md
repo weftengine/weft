@@ -29,6 +29,15 @@ says how many documents were cooked (`game.wpak: 14 files (5.5 MiB) in 1 part(s)
 (exit code 1) that names its path. A script that read such a file as text with `fs.read_text` gets bytes from a cooked pack: it reads definitions with `defs`, scenes with `world:load_scene_file` and
 other XML with `xml.load`, which work on both forms (`Tests/Fixtures/ShippedGame` is packed `--cooked` and run from the pack by a test).
 
+A cooked pack also holds the **textures that are proven to be world textures** in the form the GPU samples: a model's textures (the sub-assets of an imported model), and a standalone image whose import settings name a
+`group` (`<Import group="world"/>`). Each is rewritten at the **same path**: UASTC colour and data become BC7, a mask (`channels="r"`) BC4, and a texture of group `ui` RGBA8, with the UID, the import hash and the settings kept
+and the `Portable` flag cleared ([wtex forms](formats.md#wtex-texture)); the game reads the blocks and uploads them with no libktx and no transcoding at load. **Every other standalone image stays portable**: it may be one the
+user interface shows, and the interface loads images as pixels, so it is packed as imported and loaded as it is in development. The transcoding is slow, so its result is kept in `imported/.cooked/` of the game folder, under a name
+made from the portable file, the target's texture profile and the transcoder's version; a second cooked pack of the same game transcodes nothing (the summary line says `n textures for the GPU (m transcoded)`). The cache is
+not in the pack (names that start with a dot never are), it writes a `.gitignore` of its own so that it is not kept in version control, and it is trusted as far as the game folder is. A pack that is not `--cooked` holds the portable
+textures. Textures under `dev_mods/` are packed as they are, and so is a texture that is not 2D (with a warning). The same game gives the same cooked files on the same build of libktx
+([Determinism](formats.md#wtex-texture)), and a patch pack over a cooked base made on that build holds only what changed.
+
 ### From code: `GamePacker`
 
 `Weft.Runtime --pack` is a thin command over `GamePacker` in `Weft.Content.Packs`, which an export or a tool calls directly:
@@ -38,7 +47,9 @@ PackReport report = GamePacker.Pack(new PackRequest
 {
     Folder = "Content",                   // the game folder: it is res://
     Output = "build/data/game.wpak",      // the first part; more are game_001.wpak…
-    Cooked = true,                        // artifacts instead of sources, cooked documents (needs an import first)
+    Cooked = true,                        // artifacts instead of sources, cooked documents and GPU textures (needs an import first)
+    TextureProfile = TextureProfile.Desktop,   // the form of the textures: what the platform's GPUs sample (an export takes it from the target)
+    TextureCache = null,                  // where the cooked textures are kept between packs; null is imported/.cooked in the folder, a relative path is relative to it
     AllowNothingImported = true,          // a game with nothing to import is packed as it is, not an error
     Key = PackKey.FromEnvironment(),      // the caller asks; the packer never reads the environment
     Exclude = ["dev_mods/", "data/"],     // folder-relative prefixes left out
@@ -51,7 +62,7 @@ IReadOnlyList<string> paths = GamePacker.PathsOf(request);   // what Pack would 
 
 `Pack` throws a `ContentException` when the folder is not a folder, when a cooked pack has nothing imported (unless `AllowNothingImported`), when a path cannot be in a pack, or when an authored
 document does not parse; and an `IOException` when writing fails. `PackReport` says how many files were added, left unchanged and removed (the last two for a patch pack), how many of the added files
-were cooked documents, the bytes before and after compression, and the part files. Packing the same folder twice gives the same files, so a patch pack over a cooked base holds only what changed.
+were cooked documents, how many portable textures were transcoded for the GPU and how many came from the cache (`TexturesTranscoded`, `TexturesCached`), the bytes before and after compression, and the part files. Packing the same folder twice gives the same files, so a patch pack over a cooked base holds only what changed. A texture that cannot be cooked (a damaged file) is a `ContentException` that names it; a cache folder that cannot be written is a warning in the log, not an error.
 
 ## Using one
 
@@ -103,3 +114,7 @@ casually and makes a changed pack fail to load. It is not copy protection.
 magic are not in the file, a salt per pack, no key and a wrong key), tampering (a flipped byte in a file or the index of a sealed pack, in a stored and in a compressed file of a plain one,
 a truncated file, a part missing), split parts (also a file bigger than a part, and sealed), patch packs, path rules, and many threads reading at once. `Tests/Weft.Runtime.Tests` runs
 a game from a pack with a patch pack over it, and an encrypted game with the key from the environment. `GamePackerTests` covers the library: plain and cooked packs, sources dropped and artifacts kept, authored documents cooked at their paths and reading back equal to their source, UIDs surviving the dropped sidecars, excluded prefixes, nothing imported (an error, and not one when asked), a document that does not parse, patch packs over a cooked base, and an encrypted split pack.
+
+`CookedTexturePackTests` covers the textures of a cooked pack (BC7, BC4 and RGBA8 at the paths of the portable files, an image that says nothing staying portable and loading with no GPU formats, UID and import hash kept, loading to the blocks the portable file transcodes to, dev mods left alone, the same files every time, the cache: a second pack transcodes nothing, a changed
+texture is the only one transcoded again, a damaged, foreign or other-form cache file is made again, the cache folder ignoring itself, a relative cache path, a texture that is not 2D packed as it is, a cache that cannot be written is not an error, another folder as the cache, a patch pack over a cooked base holding nothing, a damaged texture refused by name); `TextureCookerTests` the form of each kind of texture and the
+cache name; `CookedTexturesAreGpuFormTests` (in `Tests/Weft.Rendering.Tests`) uploads cooked textures to the device (the software one in CI) and samples them against the portable load and the source image; `ACookedGameLoadsBc7` in `Tests/Weft.Runtime.Tests` packs the shipped-game fixture cooked and loads its texture from the pack.
