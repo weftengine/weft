@@ -110,6 +110,9 @@ public static class AssetFormats
     /// <summary>A physics material (<c>.wphy</c>): friction, restitution, density and a surface name, and a parent it overrides.</summary>
     public static readonly AssetFormat PhysicsMaterial = Register(new(".wphy", AssetFormKind.Authored, "Physics material", "PhysicsMaterial", 1, "PhysicsMaterials/phys.xsd", AssetType: "physicsmaterial", Cook: CookRule.Xml));
 
+    /// <summary>A node graph (<c>.wgph</c>): nodes with pins and properties, links between pins, notes and frames, and a <c>kind</c> that says what the graph is for. The layout is generic; what a kind's nodes mean is up to the code that reads it.</summary>
+    public static readonly AssetFormat Graph = Register(new(".wgph", AssetFormKind.Authored, "Node graph", "Graph", 1, "Graphs/graph.xsd", AssetType: "graph", Cook: CookRule.Xml));
+
     /// <summary>The import settings of a source file (<c>x.glb.wimp</c>).</summary>
     public static readonly AssetFormat Sidecar = Register(new(".wimp", AssetFormKind.Sidecar, "Import settings", "Import", 0, "Import/import.xsd"));
 

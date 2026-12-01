@@ -37,7 +37,7 @@ design: the layout may still change when the format is built, and nothing in the
 | [`.wfnt`](#wfnt-font-family) | a font family: a name, faces by weight and style, and the fallbacks for missing characters | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wphy`](#wphy-physics-material) | a physics material: friction, restitution, density and a surface name | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wsfx`](#wsfx-sound-events) | sound events (and, later, mixer snapshots) | XML | none | planned |
-| [`.wgph`](#wgph-node-graph) | a generic node graph | XML | none | planned |
+| [`.wgph`](#wgph-node-graph) | a generic node graph: nodes with pins and properties, links, notes and frames | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wcol`](#wcol-collision-shapes) | cooked collision shapes of a model | binary, common container | `WCOL` | planned |
 | [`.wanm`](#wanm-animation-clip) | an animation clip | binary, common container | `WANM` | planned |
 | [`.wagr`](#wagr-animation-graph) | an animation graph | XML | none | planned |
@@ -1087,12 +1087,77 @@ a changed [document](hot-reload.md) for the host; a script that wants the new va
 
 ### wgph: node graph
 
-**Purpose.** A generic graph: nodes (an id, a type, a position, properties), pins, links and comments, with a `kind` that says what the graph is for (a material graph is a `.wgph` of kind `material`). The layout is
-generic; what node types a kind has, and how pins are typed, is up to the feature that uses it.
+**Purpose.** The document that graph editors are built on: nodes (an id, a type, a position, properties), their pins, the links between pins, free notes and frames, and a `kind` that says what the graph is for (a material graph is a
+`.wgph` of kind `material`, an animation graph one of kind `animation`, a logic graph one of kind `logic`). The layout is generic: this format knows which node is linked to which and where an editor draws it, and nothing about
+what a node type does or whether two pin types fit. Whoever reads a kind (a renderer for `material`, the animation system for `animation`) owns its node types and its checks. The document is `GraphDocument` in `Weft.Content`
+(`Graphs/`). **Nothing reads a graph yet and there is no Luau API:** no feature of the engine consumes a graph today, so a script cannot load one (an API will come with the first kind that has a consumer), and there is no
+editor for graphs yet; the document is the infrastructure those will use.
 
-**Layout.** XML. A reader checks that node ids are unique, that every link names an existing pin and that no link is repeated.
+**Layout.** The root is `<Graph>`; the schema is `graph.xsd` (embedded in `Weft.Content`). The engine writes the nodes, then the links, then the notes, then the frames, and inside a node the pins first; a reader takes the elements in any order.
 
-**Status.** Planned. No page yet.
+| Part | Meaning |
+| --- | --- |
+| `<Graph version uid kind inputLinks>` | `version` is 1 (a missing one is accepted, a larger one refused). `uid` is the file's identity: the import adds it, and it stays when the file moves. `kind` is required: an identifier (a letter or `_`, then letters, digits, `_`, `.` and `-`, at most 64 characters) that the code which reads the graph defines; the format only keeps it. `inputLinks` is how many links an input pin accepts when the pin does not say, 1 to 1024; 1 when left out. |
+| `<Node id type x y>` | a node. `id` is its identity in the graph: **an integer or a name** (letters, digits, `_`, `.`, `-`, at most 64 characters), unique; `7` and `base_color` are both ids, and ids are compared as text (`007` is not `7`). `type` is an identifier the kind defines (`math.add`, `texture.sample`). `x` and `y` are where an editor draws the node, in graph units, between -1,000,000 and 1,000,000; 0 when left out. |
+| `<Pin name direction type links>` | a connection point of a node (at most 64 per node). `name` is an identifier; `direction` is `in` or `out`; `type` is an identifier the kind defines (`float`, `vec4`, `flow`) or left out for an untyped pin. `links` is only for an `in` pin: how many links may end there when that is not the graph's `inputLinks`. |
+| `<Property name value>` | a property of a node as text, at most 8192 characters, which the node's type interprets (`0.5`, `1 0 0`, `lerp`, a script's name). The graph never reads it. |
+| `<Ref name ref>` | a property of a node that names an asset (a texture, a curve, another graph) as an [asset reference](assets.md). It is the same list as the properties (a node has at most 256 of the two together, and a name is used once among both) and it keeps its place among them. |
+| `<Link from fromPin to toPin>` | a link from the output pin `fromPin` of node `from` to the input pin `toPin` of node `to`. |
+| `<Comment x y width height text>` | a free-floating note on a rectangle (at most 4096 characters; a line break is written `&#10;`). It belongs to no node. |
+| `<Group title x y width height>` | a titled frame (at most 256 characters) that an editor draws behind the nodes inside it. It holds no node, so moving a node in or out of it changes nothing in the file but the node's position. |
+
+```xml
+<Graph version="1" uid="uid://4k2m9x7q1w3ze" kind="material">
+  <Node id="1" type="texture.sample" x="-240" y="40">
+    <Pin name="uv" direction="in" type="vec2"/>
+    <Pin name="color" direction="out" type="vec4"/>
+    <Ref name="texture" ref="res://textures/rock.png"/>
+    <Property name="srgb" value="true"/>
+  </Node>
+  <Node id="2" type="math.multiply" x="0" y="0">
+    <Pin name="a" direction="in" type="vec4"/>
+    <Pin name="b" direction="in" type="vec4"/>
+    <Pin name="result" direction="out" type="vec4"/>
+    <Property name="tint" value="1 0.9 0.8 1"/>
+  </Node>
+  <Node id="output" type="material.output" x="260" y="0">
+    <Pin name="base_color" direction="in" type="vec4"/>
+  </Node>
+  <Link from="1" fromPin="color" to="2" toPin="a"/>
+  <Link from="2" fromPin="result" to="output" toPin="base_color"/>
+  <Comment x="-260" y="-120" width="240" height="60" text="Tint the rock&#10;before it is shown"/>
+  <Group title="Albedo" x="-280" y="-20" width="620" height="200"/>
+</Graph>
+```
+
+**Rules.** Reading checks the schema and then `GraphDocument.Validate`, which a graph that was built in memory can call as well:
+
+- A node id is used once; a pin name is used once among the `in` pins of a node and once among its `out` pins (an input and an output may share a name); a property name is used once in a node.
+- Every link names a node that exists and, on it, an `out` pin at its start and an `in` pin at its end. A link from an input or to an output is refused, with the reason in the message.
+- No link is written twice (the same four names).
+- An input pin takes at most as many links as it is allowed: the pin's `links`, or else the graph's `inputLinks`, or else one. An output pin takes any number (the total of links is limited, below).
+- A link from a node to itself, and loops in general, are **allowed** when reading: a logic graph or a state machine may loop. `GraphDocument.HasCycle()` says whether following the links can come back to a node (it is linear in the size of the graph and does not recurse, so a 4,096-node chain is no problem), for a consumer that needs none (a material graph, which must be evaluated in order, refuses a graph with a cycle).
+- Pin types are not compared: whether `float` fits `vec4` is the kind's rule, not this format's.
+
+**Decisions.**
+
+- Ids are text. An editor that numbers its nodes writes integers (`"1"`, `"2"`) and one that names them writes names; the format treats both alike, so a graph can hold both.
+- Where a limit on input links is written. Most pins take one link and a few take many (a merge, a sum), so the graph states the common number once (`inputLinks`) and a pin states its own when it differs. There is no "unlimited": a pin that takes many says how many, at most 1024.
+- Properties are text on purpose: a graph file does not know what its nodes are, so it cannot type a `float` or a `color`; the node's type does. The one typed kind of property is the asset reference, because a rename of the asset has to find it.
+- Frames hold no nodes. "In" is geometry, so a frame cannot disagree with the node positions and a merge of two edits cannot leave a node in a frame that does not exist.
+- The writer sorts nothing: nodes, links, notes, frames, pins and properties come out in the order of the lists, numbers as the shortest text that reads back as the same float, attributes in a fixed order, two spaces of indent and `\n` line ends. A graph that is read and written gives back its text (a file written by hand in another order is put in this order by the first save), so an editor that saves does not churn the file. `inputLinks` and the `type`, `links` and `uid` attributes that are not set are not written.
+- The kind is a plain identifier and not a list. Which kinds exist, and what nodes and pin types each has, is for the features that consume them (the material graph, the animation graph, logic graphs); they come with a registry that checks a graph of their kind.
+
+**Moving files.** A `<Ref>` is an asset reference like any other: moving the asset it names rewrites the `ref` and the UID stays ([Asset identity](assets.md#renaming-and-moving-assets-for-tools)), and moving a graph rewrites the graphs and other
+documents that name it (a graph that uses another as a sub-graph keeps a `<Ref>` to it). Only `<Ref>` is meant for assets: the rewrite works on the text of attributes and so also changes a `<Property value>` that is exactly the old reference, but a loader reads such a property as plain text.
+
+**Limits.** A document is at most 8 MiB, with at most 4096 nodes, 16384 links, 64 pins and 256 properties per node, 1024 notes and 256 frames. Names are identifiers of at most 64 characters, all numbers are finite and within a million units of the origin,
+a note or frame has a size above 0, and a property that is not an asset reference is at most 8192 characters. The reader refuses anything the schema does not describe, a reference that is not an asset reference, a `DOCTYPE`, damaged cooked bytes
+(`ContentException`), and text that XML cannot hold (a control character or half of a surrogate pair) is refused by `Validate`.
+
+**In a pack.** Stored as [cooked XML](#cooked-xml-wxmb) at the same path by `--pack --cooked`; `GraphDocument.Load` and `Parse` read both forms. A changed `.wgph` is a changed [document](hot-reload.md) for the host.
+
+**Status.** Implemented (version 1), as a document only: nothing reads a graph yet and no script can load one. Related formats: [`.wagr`](#wagr-animation-graph) (an animation graph) is planned as a `.wgph` with states, and a material graph is a `.wgph` of kind `material`.
 
 ### wcol: collision shapes
 

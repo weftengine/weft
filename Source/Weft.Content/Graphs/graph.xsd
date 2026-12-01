@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A .wgph file: a node graph (nodes with pins and properties, links between pins, comments and frames). Version 1. The order of the elements is free, but the engine writes nodes, links, comments and frames, and in a node the pins first. What a node type is and how pins are typed is the business of whatever reads the graph (its kind). -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="AssetUid">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="uid://[0-9a-hjkmnp-tv-z]{13}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="AssetRef">
+    <xs:annotation><xs:documentation>An asset reference: a path, uid://..., or both (path|uid://...).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="1024"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Identifier">
+    <xs:annotation><xs:documentation>A name: a letter or underscore, then letters, digits, underscores, dots and hyphens; at most 64 characters. Used for the kind, node types, pin names, pin types and property names.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Za-z_][A-Za-z0-9_.\-]{0,63}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="NodeId">
+    <xs:annotation><xs:documentation>The identity of a node in its graph: an integer or a name; letters, digits, underscores, dots and hyphens, at most 64 characters. Unique in the graph.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Za-z0-9_][A-Za-z0-9_.\-]{0,63}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Coordinate">
+    <xs:annotation><xs:documentation>A position in graph units, between -1000000 and 1000000.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:float">
+      <xs:minInclusive value="-1000000"/>
+      <xs:maxInclusive value="1000000"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Extent">
+    <xs:annotation><xs:documentation>A width or height in graph units: above 0, at most 1000000.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:float">
+      <xs:minExclusive value="0"/>
+      <xs:maxInclusive value="1000000"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="LinkLimit">
+    <xs:annotation><xs:documentation>How many links an input pin accepts: 1 to 1024.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:int">
+      <xs:minInclusive value="1"/>
+      <xs:maxInclusive value="1024"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Direction">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="in"/>
+      <xs:enumeration value="out"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="PropertyValue">
+    <xs:annotation><xs:documentation>The text of a property, at most 8192 characters. The graph does not read it.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:maxLength value="8192"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Note">
+    <xs:restriction base="xs:string">
+      <xs:maxLength value="4096"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Title">
+    <xs:restriction base="xs:string">
+      <xs:maxLength value="256"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:element name="Graph">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Node" minOccurs="0" maxOccurs="4096">
+          <xs:annotation><xs:documentation>A node. Its id is unique in the graph.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="Pin" minOccurs="0" maxOccurs="64">
+                <xs:annotation><xs:documentation>A pin of the node. A name is used by one input pin and one output pin at most.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="name" type="Identifier" use="required"/>
+                  <xs:attribute name="direction" type="Direction" use="required">
+                    <xs:annotation><xs:documentation>in (links end here) or out (links start here).</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="type" type="Identifier">
+                    <xs:annotation><xs:documentation>What the pin carries, as the graph's kind defines it. Left out, the pin is untyped.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="links" type="LinkLimit">
+                    <xs:annotation><xs:documentation>For an input pin: how many links may end here, when that is not the inputLinks of the graph. Not for an output pin, which accepts any number.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="Property" minOccurs="0" maxOccurs="256">
+                <xs:annotation><xs:documentation>A property of the node as text, which the node's type interprets. A name is used once among the Property and Ref elements of a node (256 of them in all).</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="name" type="Identifier" use="required"/>
+                  <xs:attribute name="value" type="PropertyValue" use="required"/>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="Ref" minOccurs="0" maxOccurs="256">
+                <xs:annotation><xs:documentation>A property of the node that names an asset (a texture, a curve, another graph) as an asset reference. Moving the asset rewrites the reference.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="name" type="Identifier" use="required"/>
+                  <xs:attribute name="ref" type="AssetRef" use="required"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="id" type="NodeId" use="required"/>
+            <xs:attribute name="type" type="Identifier" use="required">
+              <xs:annotation><xs:documentation>What the node is, as the graph's kind defines it.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="x" type="Coordinate">
+              <xs:annotation><xs:documentation>Where the editor draws the node. 0 when left out.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="y" type="Coordinate">
+              <xs:annotation><xs:documentation>Where the editor draws the node. 0 when left out.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Link" minOccurs="0" maxOccurs="16384">
+          <xs:annotation><xs:documentation>A link from an output pin to an input pin. A link is written once; an input pin accepts as many as its limit.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="from" type="NodeId" use="required">
+              <xs:annotation><xs:documentation>The id of the node the link starts at.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="fromPin" type="Identifier" use="required">
+              <xs:annotation><xs:documentation>An output pin of that node.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="to" type="NodeId" use="required">
+              <xs:annotation><xs:documentation>The id of the node the link ends at.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="toPin" type="Identifier" use="required">
+              <xs:annotation><xs:documentation>An input pin of that node.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Comment" minOccurs="0" maxOccurs="1024">
+          <xs:annotation><xs:documentation>A free-floating note on a rectangle. It belongs to no node.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="x" type="Coordinate" use="required"/>
+            <xs:attribute name="y" type="Coordinate" use="required"/>
+            <xs:attribute name="width" type="Extent" use="required"/>
+            <xs:attribute name="height" type="Extent" use="required"/>
+            <xs:attribute name="text" type="Note" use="required">
+              <xs:annotation><xs:documentation>The note, at most 4096 characters. A line break is written as &amp;#10;.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Group" minOccurs="0" maxOccurs="256">
+          <xs:annotation><xs:documentation>A titled frame drawn behind the nodes inside it. It holds no node: it is for the eye only.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="title" type="Title" use="required"/>
+            <xs:attribute name="x" type="Coordinate" use="required"/>
+            <xs:attribute name="y" type="Coordinate" use="required"/>
+            <xs:attribute name="width" type="Extent" use="required"/>
+            <xs:attribute name="height" type="Extent" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:positiveInteger">
+        <xs:annotation><xs:documentation>The version of this format. 1.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="uid" type="AssetUid">
+        <xs:annotation><xs:documentation>The graph's identity: the engine writes it, and it stays when the file moves.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="kind" type="Identifier" use="required">
+        <xs:annotation><xs:documentation>What the graph is for: material, animation, logic... The kinds are defined by whatever reads the graph; this format only keeps the name.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="inputLinks" type="LinkLimit">
+        <xs:annotation><xs:documentation>How many links an input pin accepts when the pin does not say. 1 when left out.</xs:documentation></xs:annotation>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

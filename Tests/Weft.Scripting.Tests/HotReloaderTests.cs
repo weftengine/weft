@@ -411,6 +411,23 @@ public class HotReloaderTests
     }
 
     [Fact]
+    public void AChangedNodeGraphIsReportedAsADocumentForTheHostToReadAgain()
+    {
+        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
+        using var project = new Project();
+        File.WriteAllText(Path.Combine(project.Root, "lit.wgph"), "<Graph version=\"1\" kind=\"material\"><Node id=\"1\" type=\"output\"/></Graph>");
+        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
+        IReadOnlyList<string>? raised = null;
+        reloader.DocumentsChanged += paths => raised = paths;
+
+        File.WriteAllText(Path.Combine(project.Root, "lit.wgph"), "<Graph version=\"1\" kind=\"material\"><Node id=\"1\" type=\"output\"/><Node id=\"2\" type=\"texture\"/></Graph>");
+        ReloadReport report = Next(reloader);
+
+        Assert.Equal(["res://lit.wgph"], report.Documents);
+        Assert.Equal(["res://lit.wgph"], raised);
+    }
+
+    [Fact]
     public void AChangedDataAssetIsReportedAsADocumentForTheHostToReadAgain()
     {
         Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");

@@ -24,11 +24,11 @@ writes the new path).
 | Asset | UID in | Example |
 | --- | --- | --- |
 | An imported file (`.glb`, `.png`, `.slang`…) | the `uid` attribute of its [`<asset>.wimp`](import.md#settings) | `<Import uid="uid://4k2m9x7q1w3ze" srgb="false"/>` |
-| An authored file (`.wscn`, `.wprf`, `.wmat`, `.wdat`, `.wcur`, `.wloc`, `.wfnt`, `.wphy`) | the `uid` attribute of the document's root | `<Scene version="1" uid="uid://…">`, `<Prefab version="1" uid="uid://…" nextId="4">`, `<Material version="1" uid="uid://…" shader="…">` |
+| An authored file (`.wscn`, `.wprf`, `.wmat`, `.wdat`, `.wcur`, `.wloc`, `.wfnt`, `.wphy`, `.wgph`) | the `uid` attribute of the document's root | `<Scene version="1" uid="uid://…">`, `<Prefab version="1" uid="uid://…" nextId="4">`, `<Material version="1" uid="uid://…" shader="…">` |
 | A file an import makes beside an artifact (a model's texture, `imported/models/car.glb/0.wtex`) | the `UID` field in the header of the [common container](formats.md#the-common-binary-container), copied from the `<SubAsset>` of the source's sidecar | `<SubAsset name="texture/albedo" uid="uid://…"/>` in `car.glb.wimp` |
 | The whole project | `imported/assets.xml`, a list written by the import | `<Asset uid="uid://…" path="res://models/car.glb"/>` |
 
-`AuthoredAssets.Extensions` lists the authored kinds: [scenes](scenes.md), [prefabs](prefabs.md), [materials](formats.md#wmat-material), [data records](formats.md#wdat-data-record), [curves](formats.md#wcur-curve), [string tables](formats.md#wloc-string-table), [font families](formats.md#wfnt-font-family) and [physics materials](formats.md#wphy-physics-material). The sidecar and the document are the truth; `assets.xml` is a copy that makes lookups fast. It is rewritten by every import (only when its text changes),
+`AuthoredAssets.Extensions` lists the authored kinds: [scenes](scenes.md), [prefabs](prefabs.md), [materials](formats.md#wmat-material), [data records](formats.md#wdat-data-record), [curves](formats.md#wcur-curve), [string tables](formats.md#wloc-string-table), [font families](formats.md#wfnt-font-family), [physics materials](formats.md#wphy-physics-material) and [node graphs](formats.md#wgph-node-graph). The sidecar and the document are the truth; `assets.xml` is a copy that makes lookups fast. It is rewritten by every import (only when its text changes),
 sorted by path, and a pack carries it, so a shipped game finds a UID without scanning. The paths in it are written as the folder looked when it was imported (`res://…`); a package that was imported on its
 own and is mounted at `mod://id/` is read with its paths under `mod://id/`. In a `--pack --cooked` pack the list is [cooked XML](import.md#cooked-xml) and is the only record of the imported assets' UIDs
 (their sidecars and sources are left out), so `AssetDatabase` believes a cooked list without looking for the files.
@@ -44,7 +44,7 @@ Which extension is which kind of file is written once, in the table `AssetFormat
 
 | Kind | What it is | Rows today |
 | --- | --- | --- |
-| `Authored` | XML written by people and tools, its own source: the UID is in its root, no sidecar; cooked to binary XML in a cooked pack | `.wscn`, `.wprf`, `.wmat`, `.wdat`, `.wcur`, `.wloc`, `.wfnt`, `.wphy` |
+| `Authored` | XML written by people and tools, its own source: the UID is in its root, no sidecar; cooked to binary XML in a cooked pack | `.wscn`, `.wprf`, `.wmat`, `.wdat`, `.wcur`, `.wloc`, `.wfnt`, `.wphy`, `.wgph` |
 | `Manifest` | read from where it is, by name; not an asset | `.wgam`, `.wmod` |
 | `Sidecar` | the import settings and the UID of the source beside it | `.wimp` |
 | `Source` | made by other tools; an importer makes an artifact of it | `.glb`, `.gltf` (and `.bin`, which a `.gltf` reads), `.png`, `.jpg`, `.jpeg`, `.ktx2`, `.slang` |
@@ -268,6 +268,7 @@ and `Tests/Weft.Host.Tests/StringTableScriptTests.cs` and `Tests/Luau/strings.te
 `Tests/Weft.UI.Tests/FontFamilyTests.cs` and `Tests/Weft.Host.Tests/FontFamilyScriptTests.cs` load them into the UI.
 `Tests/Weft.Content.Tests/PhysicsMaterialAssetTests.cs` covers physics materials (`.wphy`: the schema and its ranges, parents, cycles and depth, the UID, moves, the cooked pack, hostile documents),
 `Tests/Weft.Physics.Tests/PhysicsMaterialTests.cs` the bodies made with one, and `Tests/Weft.Host.Tests/PhysicsMaterialScriptTests.cs` and `Tests/Luau/physicsmaterial.test.luau` `assets:load_physics_material`.
+`Tests/Weft.Content.Tests/GraphDocumentTests.cs` covers node graphs (`.wgph`: the schema, each rule of validation, cycles, the writer's stable output, a fuzz of valid graphs, the UID, moves of an asset a `<Ref>` names and of a graph, the cooked pack, hostile documents); no script API reads a graph yet.
 
 `Tests/Weft.Ecs.Tests/SceneAssetTests.cs` covers asset fields in scenes (saved as path and UID, loaded from either, a moved asset found through its UID, an unregistered type, the text of a reference that did not load read and forgotten), `Tests/Weft.Editor.Tests/AssetCatalogTests.cs` and `AssetPickerTests.cs` the editor's list and picker, `GamePackerTests` the path-only reference in a cooked pack,
 `Tests/Weft.Rendering.Tests/ModelLibraryPathTests.cs` `uid://` in `ModelLibrary.Load`, and `RuntimeTests.AModelLoadsByUidAndASavedSceneFindsAModelThatWasMoved` the `assets` global and a scene saved by a script that loads after the model moved.

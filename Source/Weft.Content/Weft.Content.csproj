@@ -27,6 +27,8 @@
     <EmbeddedResource Include="Fonts/font.xsd" LogicalName="Fonts/font.xsd" />
     <!-- The schema of the .wphy physics material documents. -->
     <EmbeddedResource Include="PhysicsMaterials/phys.xsd" LogicalName="PhysicsMaterials/phys.xsd" />
+    <!-- The schema of the .wgph node graph documents. -->
+    <EmbeddedResource Include="Graphs/graph.xsd" LogicalName="Graphs/graph.xsd" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Weft.Content.Tests" />

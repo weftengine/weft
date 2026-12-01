@@ -10,11 +10,13 @@ Samples/**/Assets/**/*.md !filter !diff !merge text
 # Its binary formats (imported models, compiled shaders, packs) are binary.
 *.wscn text eol=lf linguist-language=XML diff
 *.wprf text eol=lf linguist-language=XML diff
+*.wmat text eol=lf linguist-language=XML diff
 *.wdat text eol=lf linguist-language=XML diff
 *.wcur text eol=lf linguist-language=XML diff
 *.wloc text eol=lf linguist-language=XML diff
 *.wfnt text eol=lf linguist-language=XML diff
 *.wphy text eol=lf linguist-language=XML diff
+*.wgph text eol=lf linguist-language=XML diff
 *.wimp text eol=lf linguist-language=XML diff
 *.wgam text eol=lf linguist-language=XML diff
 *.wmod text eol=lf linguist-language=XML diff

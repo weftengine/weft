@@ -21,6 +21,7 @@ Weft.Runtime --game Samples/Mods --watch
 | a `.wloc` file | listed in `HotReloader.DocumentsChanged`; a script that wants the new strings calls `assets:load_strings` again, and a game that merged the tables with `StringTables` builds them again ([String tables](formats.md#wloc-string-table)) |
 | a `.wfnt` file | listed in `HotReloader.DocumentsChanged`; a script that wants the new family calls `ui:load_font_family` again, which adds the faces that are new (a face that is loaded cannot be replaced while the game runs: [Fonts](../ui/index.md#fonts)) |
 | a `.wphy` file | listed in `HotReloader.DocumentsChanged`; a script that wants the new values calls `assets:load_physics_material` again, and bodies that exist keep what they were made with ([Physics materials](formats.md#wphy-physics-material)) |
+| a `.wgph` file | listed in `HotReloader.DocumentsChanged`; nothing in the engine reads a node graph yet, so nothing else reacts, and an editor that has the graph open reads it again ([Node graphs](formats.md#wgph-node-graph)) |
 | a package's `mod.wmod`, or an entry script (a package's `<Script>`, which runs once) | listed as *needs a restart*, with a warning in the log |
 
 Files and folders that start with a dot, editors' temporary files (`~`, `.tmp`, `.swp`), and `imported/` itself are ignored. Zips and packs are not watched (they do not change under a running game).
