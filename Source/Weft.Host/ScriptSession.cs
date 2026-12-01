@@ -327,6 +327,18 @@ public sealed class ScriptSession : IDisposable
     /// <summary>Reloads what changed on disk (a game started with watching), or null.</summary>
     public HotReloader? Reloader { get; private init; }
 
+    /// <summary>
+    /// The folders of the loaded packages' definitions, as virtual paths (<c>res://data</c>, <c>mod://id/content</c>): the <c>.xml</c> files in them are documents that can name assets, so a tool that looks for
+    /// references (<see cref="AssetReferences.Find"/>, <see cref="AssetDatabase.Move"/>) is given them. Empty for a session that loaded no packages.
+    /// </summary>
+    public IReadOnlyList<string> DefFolders { get; private init; } = [];
+
+    /// <summary>
+    /// The schemas the loaded packages declare, which say what types of data assets (<c>.wdat</c>) exist: null before the definitions are loaded or when the session has none. It is the current set (a reload of the
+    /// definitions replaces it), so ask again each time.
+    /// </summary>
+    public Weft.Content.Xml.SchemaSet? Schemas => _vm.Defs?.Schemas;
+
     /// <summary>Applies the changes to files since the last frame, if the game is being watched. What it reloaded, or null when the game is not watched.</summary>
     public ReloadReport? Reload() => Reloader?.Poll();
 
@@ -608,7 +620,7 @@ public sealed class ScriptSession : IDisposable
                 Log.Info("Runtime", "Watching for changes: scripts that were required, definitions and assets are reloaded when their files change.");
             }
 
-            return new ScriptSession(world, vm, input, physics, audio, steamSystem, net, models, uiSystem, assets, settings, owned) { Reloader = reloader, Files = files };
+            return new ScriptSession(world, vm, input, physics, audio, steamSystem, net, models, uiSystem, assets, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)] };
         }
         catch
         {

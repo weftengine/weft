@@ -1,0 +1,303 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Weft.Content;
+using Weft.Content.Assets;
+using Weft.Content.FileSystem;
+using Weft.Core.Logging;
+
+namespace Weft.Editor.Assets;
+
+/// <summary>What a <see cref="NamePrompt"/> makes.</summary>
+public enum PromptKind
+{
+    /// <summary>A folder.</summary>
+    NewFolder,
+
+    /// <summary>A document from a template.</summary>
+    NewAsset,
+}
+
+/// <summary>
+/// The question "what is it called?" that <b>New folder</b> and <b>New</b> &gt; a document ask: the text typed so far, the name it would make and what is wrong with it (<see cref="Problem"/>, looked at again at every
+/// change). The panel shows <see cref="Title"/>, a text field for <see cref="Text"/>, <see cref="Suffix"/> after it and <see cref="Problem"/> under it, and <c>Create</c> is disabled while there is one.
+/// </summary>
+public sealed class NamePrompt
+{
+    private readonly Func<string, string?> _check;
+    private string _text;
+
+    internal NamePrompt(PromptKind kind, string title, string text, string suffix, string folder, Func<string, string?> check, AssetTemplate? template = null, TemplateOption? option = null)
+    {
+        Kind = kind;
+        Title = title;
+        _text = text;
+        Suffix = suffix;
+        Folder = folder;
+        _check = check;
+        Template = template;
+        Option = option;
+    }
+
+    /// <summary>A folder or a document.</summary>
+    public PromptKind Kind { get; }
+
+    /// <summary>The words at the top of the dialog (<c>New material</c>).</summary>
+    public string Title { get; }
+
+    /// <summary>The folder it is made in.</summary>
+    public string Folder { get; }
+
+    /// <summary>The extension that is added to the name when it does not end with it (<c>.wmat</c>); empty for a folder.</summary>
+    public string Suffix { get; }
+
+    /// <summary>The template of a document; null for a folder.</summary>
+    public AssetTemplate? Template { get; }
+
+    /// <summary>The choice made for the template (the shader), or null.</summary>
+    public TemplateOption? Option { get; }
+
+    /// <summary>What was typed. Changing it looks at <see cref="Problem"/> again.</summary>
+    public string Text
+    {
+        get => _text;
+        set => _text = value ?? "";
+    }
+
+    /// <summary>What is wrong with the name as typed (it is empty, it has a character no file name can have, a file of that name is there), or null when it can be created.</summary>
+    public string? Problem => _check(_text);
+
+    /// <summary>The file name the text makes, with its extension.</summary>
+    public string FileName => Suffix.Length > 0 && !_text.Trim().EndsWith(Suffix, StringComparison.OrdinalIgnoreCase) ? _text.Trim() + Suffix : _text.Trim();
+}
+
+public sealed partial class AssetBrowserModel
+{
+    private readonly Dictionary<string, (int Version, IReadOnlyList<TemplateOption> Options)> _templateOptions = new(StringComparer.Ordinal);
+
+    /// <summary>The question that waits for an answer (<see cref="BeginNewFolder"/>, <see cref="BeginNew"/>), or null.</summary>
+    public NamePrompt? Prompt { get; private set; }
+
+    /// <summary>Whether a folder or a document can be made in <see cref="Folder"/>: the file system takes writes there (a package that is read-only does not). <paramref name="reason"/> says why not.</summary>
+    public bool CanCreateHere(out string reason)
+    {
+        reason = "";
+        if (_project.IsPlaying)
+        {
+            reason = "Stop the game first: its files are open while it runs.";
+            return false;
+        }
+
+        if (Files is not { } files || !files.CanWrite(VfsPath.Combine(Folder, "x")))
+        {
+            reason = $"{Folder} is read-only: it belongs to a package or a pack. Make the file in the game folder.";
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Asks for the name of a new folder in <see cref="Folder"/>; false (with <see cref="Notice"/>) when none can be made there.</summary>
+    public bool BeginNewFolder()
+    {
+        if (!CanCreateHere(out string reason))
+        {
+            Notice = reason;
+            return false;
+        }
+
+        string folder = Folder;
+        Prompt = new NamePrompt(PromptKind.NewFolder, "New folder", UniqueName(folder, "New Folder", ""), "", folder, name => name.Trim().Length == 0 ? "Type a name." : ProblemWith(folder, name.Trim()));
+        return true;
+    }
+
+    /// <summary>Asks for the name of a new document made from <paramref name="template"/> (with <paramref name="option"/> when the template needs a choice) in <see cref="Folder"/>; false (with <see cref="Notice"/>) when none can be made there or the choice is missing.</summary>
+    public bool BeginNew(AssetTemplate template, TemplateOption? option = null)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        if (!CanCreateHere(out string reason))
+        {
+            Notice = reason;
+            return false;
+        }
+
+        if (template.NeedsOption && option is null)
+        {
+            Notice = UnavailableReason(template) ?? $"Choose the {template.OptionTitle?.ToLowerInvariant()} first.";
+            return false;
+        }
+
+        string folder = Folder;
+        string suffix = template.Format.Extension;
+        Prompt = new NamePrompt(PromptKind.NewAsset, $"New {template.Label.ToLowerInvariant()}", UniqueName(folder, template.DefaultName, suffix), suffix, folder,
+            name => name.Trim().Length == 0 ? "Type a name." : ProblemWith(folder, name.Trim().EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? name.Trim() : name.Trim() + suffix), template, option);
+        return true;
+    }
+
+    /// <summary>Drops the question.</summary>
+    public void CancelPrompt() => Prompt = null;
+
+    /// <summary>
+    /// The choices a template offers now (the project's shaders, the types its packages declare), looked up once until the files change. Empty for a template that needs none.
+    /// </summary>
+    public IReadOnlyList<TemplateOption> OptionsOf(AssetTemplate template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        if (template.Options is null)
+        {
+            return [];
+        }
+
+        Refresh();
+        if (_templateOptions.TryGetValue(template.Id, out var known) && known.Version == _project.AssetsVersion)
+        {
+            return known.Options;
+        }
+
+        IReadOnlyList<TemplateOption> options = Files is null ? [] : template.Options(new TemplateContext(_project));
+        _templateOptions[template.Id] = (_project.AssetsVersion, options);
+        return options;
+    }
+
+    /// <summary>Why <paramref name="template"/> cannot be made now (a material in a project with no shader), or null when it can.</summary>
+    public string? UnavailableReason(AssetTemplate template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        if (template.NeedsOption && OptionsOf(template).Count == 0)
+        {
+            return template.MissingOption ?? $"There is nothing to choose for the {template.OptionTitle?.ToLowerInvariant()}.";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Makes what the question asked for: the folder, or the document through its template. Returns the path made, selects it and has the panel scroll to it. When the name is wrong, a file is there, the file system
+    /// refuses or the template cannot write its document, nothing is left behind, it returns null and <see cref="Notice"/> says why (the question stays open for a name problem, and closes for the rest).
+    /// </summary>
+    public string? AcceptPrompt()
+    {
+        if (Prompt is not { } prompt)
+        {
+            return null;
+        }
+
+        if (prompt.Problem is { } problem)
+        {
+            Notice = problem;
+            return null;
+        }
+
+        if (!CanCreateHere(out string reason) || Files is not { } files)
+        {
+            Notice = reason;
+            Prompt = null;
+            return null;
+        }
+
+        // The question was asked for a folder, which may no longer be the one shown: it is made where it was asked for.
+        string path = VfsPath.Combine(prompt.Folder, prompt.FileName);
+        try
+        {
+            if (prompt.Kind == PromptKind.NewFolder)
+            {
+                files.CreateDirectory(path);
+                Log.Info("Editor", $"Made the folder {path}");
+            }
+            else
+            {
+                prompt.Template!.Write(new TemplateContext(_project), path, prompt.Option);
+                Log.Info("Editor", $"Made {path}");
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ContentException or ArgumentException or InvalidOperationException or FormatException)
+        {
+            Log.Error("Editor", $"Could not make {path}: {e.Message}");
+            RemoveLeftover(files, path, prompt.Kind);
+            Notice = $"{prompt.FileName} could not be made: {e.Message}";
+            Prompt = null;
+            return null;
+        }
+
+        Prompt = null;
+        Notice = "";
+        _project.NotifyAssetsChanged();
+        if (prompt.Folder == _folder)
+        {
+            Refresh();
+            Select([path]);
+            _reveal = path;
+        }
+
+        return path;
+    }
+
+    // A template that failed after it started writing (a prefab that was saved and then refused) leaves nothing: what is at the path is the failed attempt, since the name was free.
+    private static void RemoveLeftover(VirtualFileSystem files, string path, PromptKind kind)
+    {
+        try
+        {
+            if (kind == PromptKind.NewAsset && files.FileExists(path))
+            {
+                files.Delete(path);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn("Editor", $"{path}: what a failed attempt left could not be removed: {e.Message}");
+        }
+    }
+
+    /// <summary>What is wrong with <paramref name="fileName"/> as the name of a new file or folder in <paramref name="folder"/>, or null when it is fine.</summary>
+    public string? ProblemWith(string folder, string fileName)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        ArgumentNullException.ThrowIfNull(fileName);
+        if (fileName.Length == 0)
+        {
+            return "Type a name.";
+        }
+
+        if (fileName.AsSpan().IndexOfAny('/', '\\') >= 0)
+        {
+            return "A name is the name of one file: it has no slashes. Open the folder first.";
+        }
+
+        if (fileName.StartsWith('.'))
+        {
+            return "A name that starts with a dot is hidden from the game and from this list.";
+        }
+
+        if (!VfsPath.IsValidSegment(fileName, out string? problem))
+        {
+            return $"That is not a name every system accepts: {problem}.";
+        }
+
+        if (Files is { } files)
+        {
+            string path = VfsPath.Combine(folder, fileName);
+            if (files.Exists(path) || files.FileExists(path + ImportSidecar.Suffix))
+            {
+                return $"{fileName} is already in this folder.";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A name that nothing in <paramref name="folder"/> has: <paramref name="baseName"/> with <paramref name="suffix"/>, then <c>baseName 2</c>, <c>baseName 3</c>…; the text returned is without the suffix.</summary>
+    public string UniqueName(string folder, string baseName, string suffix)
+    {
+        for (int i = 1; i < 10_000; i++)
+        {
+            string name = i == 1 ? baseName : $"{baseName} {i}";
+            if (ProblemWith(folder, name + suffix) is null)
+            {
+                return name;
+            }
+        }
+
+        return baseName;
+    }
+}

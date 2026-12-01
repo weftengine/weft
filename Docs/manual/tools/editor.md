@@ -34,12 +34,65 @@ platform; a driver that has no window icons shows none.
   An entity keeps its place in the world when it changes parent, and a name a sibling already has is made unique, also between the entities that move together.
 - **Inspector.** The components of the selected entities, drawn from the registry's descriptions: see [The inspector](#the-inspector). With several entities selected it shows the active entity's components
   that all of them have, and an edit changes every one.
-- **Assets.** The virtual file system: `res://` and, when listed, the packages' `mod://id/` folders; each importable file shows whether it is imported, out of date, or not imported yet (`AssetImporter.StatusOf`),
-  and *Re-import* imports one file again (`Reimport`). Double click a `.wscn` to open it; drag a model into the viewport, or any file onto an asset field of the inspector (see [Asset fields](#asset-fields)); drop files from the system on the panel to add them to the folder it shows (see [Bringing files in](#bringing-files-in)).
+- **Assets.** The files of the game: a folder tree on the left and the folder shown as a grid or a list on the right, where files and folders are made and deleted. See [The Assets panel](#the-assets-panel). Double click a `.wscn` to open it; drag a model into the viewport, or any file onto an asset field of the inspector (see [Asset fields](#asset-fields)); drop files from the system on the panel to add them to the folder it shows (see [Bringing files in](#bringing-files-in)).
 - **Console.** The log, filtered by level; while files are being imported its header shows the progress and a *Cancel import* button.
 - **Profiler.** The dev overlay's ImPlot plots: frame times, and the GPU time of every pass stacked over the last 240 frames, with the table.
 - **Engine objects** (*Debug > Engine objects*). A floating window that inspects the session's engine objects (the world, the UI, physics, audio, assets, models, input actions, network, Steam and the settings) through their registered properties: see [Engine objects](#engine-objects).
 - **Render graph.** The last viewport frame's render graph as a read-only imnodes view: a node for each pass that ran, its inputs and outputs, and a link from the pass that last wrote a resource to the passes that read it.
+
+## The Assets panel
+
+The panel shows the game's virtual file system: `res://` (the game folder) and each mounted package as `mod://id`. The left side is the folder tree (it opens the way to the folder shown); the path above the list is a
+row of buttons, one for each folder from the root, and *Up* goes to the parent. The right side is the folder shown, as **tiles** (the *size* slider sets how big) or as a **list** (name, kind, import status,
+size); a filter box keeps the names that contain its text, and the rows are ordered by name, kind or size (*Reverse* flips the files; folders always come first, by name). Everything the panel decides is in
+`AssetBrowserModel`, which the tests drive with a project and no window.
+
+**What is listed.** The folders and files under the folder shown, as the game sees them. Left out: names that start with a dot, the `.wimp` import settings (they follow their asset), and the **import cache**: the
+`imported/` folder of the game and of each package. The cache belongs to the importer: nothing in it is shown, opened, moved or deleted from here (a folder that merely happens to be called `imported` deeper in the
+game is an ordinary folder). Which file is which kind comes from the one table of formats (`AssetFormats`, described in [File formats](../content/formats.md)): a tile's colour and the *Kind* column say *Scene*, *Material*,
+*PNG image*, *Luau script*…; a file no format knows is listed by its extension (`TXT file`).
+
+**Import status.** A file an importer takes (a model, an image, a sound, a shader) has a dot on its tile and a word in the list: *imported*, *changed* (the file or its `.wimp` is newer than the artifact: *Re-import*
+in the context menu imports it again) or *not imported*. The status is looked at when the files change (the hot reloader reported changes, an import ended, the editor wrote a file) and a few files per frame, never by
+a timer, because it reads and hashes the file. While a drop's import runs nothing is read.
+
+**Sub-assets.** What an import makes from one asset and keeps beside its artifact, a model's textures (`imported/models/car.glb/0.wtex`), can be shown under the asset: *Show sub-assets* in its context menu (a `+` on
+the tile says there are some). They are read-only rows named as the sidecar names them (`texture/albedo`), can be dragged where a texture is taken, and go with their asset when it is deleted; they cannot be deleted
+or renamed alone.
+
+**Selecting.** A click selects one row; Ctrl-click toggles one; Shift-click selects from the row clicked before to this one in the order shown (Ctrl+Shift adds the range); a click on empty space clears. Dragging a
+selected row carries the whole selection (an `ASSETS` payload, one path a line); dragging an unselected row carries only it (`ASSET`, one path).
+
+### New
+
+*+ New* in the bar, and a right click on empty space, offer a folder and the documents the engine can start from nothing. Each is written through the writer of its own document class (never from a string typed in
+the editor), has its UID in its root, and is checked by the reader of its format in the tests:
+
+| New | Makes | It needs |
+| --- | --- | --- |
+| Scene | an empty `.wscn` | |
+| Prefab | a `.wprf` with one entity at the origin, named after the file | |
+| Material | a `.wmat` with the shader you pick | a `.slang` shader in the project or a package (the menu lists them; with none it is greyed and says so) |
+| Data record | a `.wdat` of the type you pick | the types the packages' schemas declare that can start empty (a type with a required field is not offered) |
+| Curve | a `.wcur`, a line from 0 to 1 | |
+| String table | a `.wloc` with no entries, in the language you pick | |
+| Font family | a `.wfnt` with one regular face, the font you pick | a `.ttf` or `.otf` font in the project or a package |
+| Physics material | a `.wphy` with the default friction, restitution and density | |
+| Node graph | an empty `.wgph` of the kind you pick (`material`, `animation` or `logic`: the kinds [the format](../content/formats.md) names; nothing reads a graph yet) | |
+
+The new name is asked for first (the extension is added when the text does not end with it, a taken name gets a number, and a name that is empty, has a slash, starts with a dot, has a character that is not allowed on every system or is already there is refused with the reason). The file is made in
+the folder shown, selected, and scrolled to. Nothing is made while the game plays, or in a read-only part of the game (a package, a pack). A template that fails leaves nothing behind.
+
+### Delete
+
+*Delete* (the key, or the context menu) never deletes at once. It opens a list of what would go: the files and folders (a folder is every file in it), their import settings, how many imported files the importer
+made from them, and **every place that names them**: attributes in scenes, prefabs, materials and the other documents (with the line and the element), scripts that spell their path or UID (listed apart: scripts are never
+rewritten), paths in `game.wgam` and `mod.wmod`, and the documents that could not be searched. The search reads every document of the game, so for a folder of more than 100 files only the first hundred are searched
+and the dialog says so. *Delete* removes the files (and their sidecars), then the folders, deepest first, and then asks the importer to clean up what it made from them (`AssetImporter.Run`: the artifacts, the sub-asset
+files and the entries of the index and of the list of UIDs). **This cannot be undone.** A file that cannot be deleted stays and the dialog's message says which.
+
+Refused, with the reason, and the whole delete is then refused: the import cache and anything in it; a sub-asset; a manifest (`game.wgam`, `mod.wmod`); the **open scene**, or a folder that holds it (open another
+scene or start a new one first); anything read-only; a root; and a folder of more than 50 000 files. Nothing is deleted while the game plays or while an import runs.
 
 ## Selection
 
@@ -229,6 +282,7 @@ shortcut text from the same table, so a label never disagrees with the key. On m
 | Duplicate | Ctrl+D | Anywhere |
 | Delete | Delete | Hierarchy focused |
 | Rename | F2 | Hierarchy focused |
+| Delete the selected assets | Delete | Assets focused |
 | Clear the selection | Escape | Viewport focused |
 | Frame the selection | F | Viewport focused |
 | Move tool | W | Viewport focused |
@@ -390,7 +444,7 @@ Editing is off while playing: the panels show the game's world, read-only.
 
 ## What is not here
 
-An import settings editor and an import dialog (files are [dropped in](#bringing-files-in); their settings are the `.wimp` next to them, see [Asset import](../content/import.md)), materials, animations, an Export dialog (a game is exported with [`./build.sh export`](export.md)), material and logic graph editors (imnodes is ready for them), multi-viewport windows, and a physics ray cast for picking (an editing session has no physics bodies).
+Renaming and moving assets, thumbnails, an import settings editor and an import dialog (files are [dropped in](#bringing-files-in); their settings are the `.wimp` next to them, see [Asset import](../content/import.md)), materials, animations, an Export dialog (a game is exported with [`./build.sh export`](export.md)), material and logic graph editors (imnodes is ready for them), multi-viewport windows, and a physics ray cast for picking (an editing session has no physics bodies).
 Sound plays in play mode through OpenAL Soft ([Audio](../audio/index.md)), which ships beside the editor like any other library.
 
 ## Tests
@@ -400,3 +454,5 @@ camera left out), the selection model (toggle, ranges in the visible order, top 
 duplicating and deleting, one or several, through the history; the modified mark clearing when undo returns to the saved scene; a scene saved to a file and opened again with the model's path; Play running the game's
 scripts over the scene and Stop restoring the world under the same ids with the selection and history intact; a failing game), dropping files from the system (the plan: where files land, numbering, `Replace` and `Skip`, a glTF's buffers and images, uris that climb out and absolute ones, folders and their limits, read-only roots, refused kinds, names, links and sizes; the import job: copied and imported on another thread, the reloader catching up without importing again and not polling while the importer is held, cancelling between files, Play and a second import refused, nothing overwritten that appeared after the plan, `Replace` keeping the UID, a copied sidecar's UID made new, a model with its buffer, a failed import leaving the file, closing the project waiting for the worker; the flow: an entity at the dropped point as one undo step, the asset browser only importing, every refusal, the question about names, the routing by panel rectangle; the real SDL drop event needs a display and a person and is tested through its synthetic events in `Tests/Weft.Platform.Tests`), the inspector through a fake UI with no ImGui (the lookup order of the drawer table, numbers drawn as before, enum combos with an unknown value and flags checkboxes with unnamed bits kept, colours outside 0 to 1, entity references, hidden, read-only and playing fields, an edit of several entities changing only that field as one step per drag, mixed values, the shared components, add, remove and reset with defaults), the asset fields (the file name with its path and uid, none, mixed, a pick as one undo step and its undo, a drop of the wrong kind refused, a pick that gives no handle left alone with its message, a file not imported yet, clear, several entities, a reference that did not load shown in red and its text dropped by clear or a pick and brought back by undo, a deleted file, a handle made in code, show in assets, a pick saved with its path and uid), the asset catalog on temporary folders (kinds with their uids, the import cache, hidden names and sidecars left out, package roots after `res://` and listed once, extensions in any case, name matches before path matches, the limits, the listing made on a worker and repeated when invalidated or old with a fake clock, found, moved and missing references, the picker's filter and notices), and, on a GPU (skipped without one), the object inspector over test classes (every kind of property read and written through `Value` and undone, read-only and hidden properties, base classes first and categories grouped, cycles and the depth limit, text of one line or several and text too long to edit, enums and flags, lists added to, removed from, moved and typed in, a list of 1000 items drawn in pages and one too big to edit, lists of objects with one destroyed, a getter that throws, a setter that refuses a value and keeps the property and shows why, an object destroyed while inspected, a value that changes by itself every frame, a drag as one step, missing values, class drawers with their fall back) and the engine objects window's model (the session's objects listed, live edits that leave the scene's history and its modified mark alone, its own undo, an object held by another, edits while playing and the history ending with the session), and, on a GPU (skipped without one), a frame of the viewport with no validation errors whose render graph lays out as nodes. `Tests/Weft.Host.Tests` covers the history and
 its commands (setting a registered property with undo, merges and an object that is gone, a drag over several entities is one step, composites of the same targets merging, the component defaults, the asset kinds and the command that forgets a broken reference's text); `Tests/Weft.Ecs.Tests` covers reading and forgetting that text.
+
+The Assets panel's model (`AssetBrowserModelTests`, `AssetTemplateTests`, `AssetDeleteTests`, on temporary projects with the real importers): the rows of a folder (folders first, dot-names, sidecars and the import cache left out, a folder called `imported` deeper in the game kept, kinds and icons from the format table, read-only packages), sort by name, kind and size and the filter, navigation and breadcrumbs, a folder that disappears, sub-assets as read-only rows under their asset, click, Ctrl and Shift selection and what a drag carries, a double click on a folder and on a scene (one that does not open leaves the open one), import status looked at when files change and not by the clock, re-import, new folders and their names, each template's document read back by its own reader with its UID, the templates that need a shader, a font or a type, and a template that fails leaving nothing; and delete: the references listed before anything goes (attributes, scripts, manifests, documents that could not be read), the sidecar and the artifact removed through the importer, a model's sub-assets going with it, a folder and the union of its references, the open scene (also opened by its UID), the cache, sub-assets, manifests, read-only files and roots refused, nothing deleted while playing or while an import runs, and the limit on searched files.

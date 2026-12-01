@@ -1,37 +1,43 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Numerics;
+using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
-using Weft.Core.Logging;
 using Weft.DevTools;
-using Weft.Host;
+using Weft.Editor.Assets;
+using Weft.Editor.Input;
+using Weft.Interop;
 using Weft.Native.CImGui;
-using Weft.Content.Assets;
 
 namespace Weft.Editor.Panels;
 
 /// <summary>
-/// The files of the game: the virtual file system's mounts (<c>res://</c>, and the packages' <c>mod://id/</c> folders), each file with where its import stands (<see cref="AssetStatus"/>), a re-import for
-/// a file that has changed, and drag and drop: a model dragged into the viewport makes an entity, a scene file opens on a double click.
+/// The files of the game, drawn: a folder tree on the left, and the folder shown as a grid of tiles or a list on the right, with a path bar, a filter, sorting, the <b>New</b> menu and the questions that make and
+/// delete files. Everything it knows or decides is in <see cref="AssetBrowserModel"/> (tested without a window): this class only draws the model's rows, forwards clicks and keys to it, and shows its dialogs
+/// (<see cref="AssetBrowserModel.Prompt"/>, <see cref="AssetBrowserModel.PendingDelete"/>).
+/// <para>
+/// A row is dragged out as an <c>ASSET</c> payload (one path) or <c>ASSETS</c> (the selection, one path a line): a model dropped on the viewport makes an entity, a path dropped on an asset field fills it. A double click
+/// enters a folder or opens a scene.
+/// </para>
 /// </summary>
-public sealed class AssetBrowserPanel
+public sealed unsafe class AssetBrowserPanel
 {
-    private string _directory = "res://";
-    private string _filter = "";
-    private readonly Dictionary<string, AssetStatus> _statuses = new(StringComparer.Ordinal);
-    private double _statusAge;
-    private string _statusDirectory = "";
-    private AssetImporter? _importer;
-    private object? _importerSession;
-    private bool _wasBusy;
-    private string? _revealed;
-    private bool _scrollToRevealed;
+    private const float TreeWidth = 170f;
+    private const int StatusesPerFrame = 24;
+    private const string PromptPopup = "Name the new file";
+    private const string DeletePopup = "Delete from the game";
+
+    private NamePrompt? _shownPrompt;
+    private bool _promptNeedsFocus;
+    private bool _openDelete;
+    private string _lastFolder = "";
+    private string? _scrollTo;
+    private Vector2 _contentMin;
 
     /// <summary>The folder the panel shows (a virtual path): where files dropped from the system are put.</summary>
-    public string Folder => _directory;
+    public string Folder { get; private set; } = "res://";
 
     /// <summary>The panel on the screen, in points, as it was drawn last; null when it was not drawn (hidden behind another tab). Where a file dropped from the system is routed.</summary>
     public (Vector2 Min, Vector2 Size)? WindowRect { get; private set; }
@@ -39,14 +45,13 @@ public sealed class AssetBrowserPanel
     public void Draw(EditorContext ctx, double now)
     {
         WindowRect = null;
+        AssetBrowserModel model = ctx.Project.Browser;
+        model.Tick(now);
 
         // "Show in assets" from an inspector field: the folder of the file opens and the file is marked, and the window comes to the front.
-        if (ctx.Project.Catalog.TakeReveal() is { } reveal)
+        if (ctx.Project.Catalog.TakeReveal() is { } reveal && model.Reveal(reveal))
         {
-            _directory = VfsPath.DirectoryOf(reveal);
-            _filter = "";
-            _revealed = reveal;
-            _scrollToRevealed = true;
+            _scrollTo = reveal;
             ImGui.SetNextWindowFocus();
         }
 
@@ -57,213 +62,727 @@ public sealed class AssetBrowserPanel
         }
 
         WindowRect = (Gui.N(ImGui.GetWindowPos()), Gui.N(ImGui.GetWindowSize()));
-
-        VirtualFileSystem? files = ctx.Project.Session.Files;
-        if (files is null)
+        Folder = model.Folder;
+        if (ctx.Project.Session.Files is null)
         {
             Ui.Text("The game has no file system.");
             Ui.End();
             return;
         }
 
-        if (!ReferenceEquals(_importerSession, ctx.Project.Session))
-        {
-            _importerSession = ctx.Project.Session;
-            _importer = new AssetImporter(files, ScriptSession.Importers);
-            _statuses.Clear();
-        }
-
-        DrawBreadcrumbs(files);
-        Gui.SameLine();
-        ImGui.SetNextItemWidth(160);
-        Gui.InputText("##assetfilter", ref _filter);
+        bool locked = ctx.Project.IsPlaying;
+        DrawToolbar(model, locked);
         Ui.Separator();
 
-        // An import job writes the index and the artifacts: nothing here reads or imports them meanwhile (see ImportGate), and what it did is looked at again as soon as it has ended.
-        bool busy = ctx.Project.ImportGate.IsHeld;
-        if (_wasBusy && !busy)
+        float footer = ImGui.GetTextLineHeightWithSpacing() + 4f;
+        Vector2 available = Gui.Available;
+        bool folderChanged = model.Folder != _lastFolder;
+        if (Gui.BeginChild("##assettree", new Vector2(TreeWidth, Math.Max(40f, available.Y - footer))))
         {
-            _statusAge = 0;
-        }
-
-        _wasBusy = busy;
-        if (!busy && (_statusDirectory != _directory || now - _statusAge > 2.0))
-        {
-            RefreshStatuses(files);
-            _statusDirectory = _directory;
-            _statusAge = now;
-        }
-
-        string? enter = null;
-        if (_directory != "res://" && !IsMountRoot(_directory) && Gui.Selectable("[..]", false, ImGuiSelectableFlags.AllowDoubleClick) && ImGui.IsMouseDoubleClickedNil(ImGuiMouseButton.Left))
-        {
-            enter = VfsPath.ParentOf(_directory);
-        }
-
-        List<string> directories = Safe(() => files.EnumerateDirectories(_directory));
-        foreach (string directory in directories)
-        {
-            string name = VfsPath.FileName(directory.TrimEnd('/'));
-            if (name.StartsWith('.') || name == AssetImporter.CacheFolder || !name.Contains(_filter, StringComparison.OrdinalIgnoreCase))
+            foreach (string root in model.Roots)
             {
-                continue;
-            }
-
-            if (Gui.Selectable($"[{name}]", false, ImGuiSelectableFlags.AllowDoubleClick) && ImGui.IsMouseDoubleClickedNil(ImGuiMouseButton.Left))
-            {
-                enter = directory;
+                DrawTree(model, root, root == "res://" ? "Game" : root["mod://".Length..] + " (package)", folderChanged);
             }
         }
 
-        foreach (string file in Safe(() => files.EnumerateFiles(_directory)))
+        Gui.EndChild();
+        Gui.SameLine();
+        if (Gui.BeginChild("##assetcontent", new Vector2(0, Math.Max(40f, available.Y - footer))))
         {
-            string name = VfsPath.FileName(file);
-            if (name.StartsWith('.') || !name.Contains(_filter, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            DrawFile(ctx, file, name, busy);
+            DrawContent(ctx, model, locked);
         }
 
-        if (enter is not null)
-        {
-            _directory = enter;
-        }
-
+        Gui.EndChild();
+        _lastFolder = model.Folder;
+        DrawFooter(model);
+        DrawDialogs(ctx, model);
         Ui.End();
     }
 
-    private static bool IsMountRoot(string directory) => directory.EndsWith("://", StringComparison.Ordinal) || (directory.StartsWith("mod://", StringComparison.Ordinal) && directory.TrimEnd('/').Count(c => c == '/') <= 2);
+    // ---- The bar at the top ------------------------------------------------------------------------------------------------------------
 
-    private static List<string> Safe(Func<List<string>> list)
+    private static void DrawToolbar(AssetBrowserModel model, bool locked)
     {
-        try
+        if (Gui.SmallButton("Up") && model.CanGoUp)
         {
-            return list();
-        }
-        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
-        {
-            return [];
-        }
-    }
-
-    private void DrawBreadcrumbs(VirtualFileSystem files)
-    {
-        if (Gui.SmallButton("res://"))
-        {
-            _directory = "res://";
+            _ = model.GoUp();
         }
 
-        // The packages' folders, when the file system lists them.
-        List<string> mods = Safe(() => files.EnumerateDirectories("mod://"));
-        if (mods.Count > 0)
+        foreach (Breadcrumb crumb in model.Breadcrumbs)
         {
             Gui.SameLine();
-            if (Gui.SmallButton("mods..."))
+            if (Gui.SmallButton(crumb.Label + "##crumb" + crumb.Folder))
             {
-                Gui.OpenPopup("mods_popup");
-            }
-
-            if (Gui.BeginPopup("mods_popup"))
-            {
-                foreach (string mod in mods)
-                {
-                    if (Gui.MenuItem(mod))
-                    {
-                        _directory = mod.EndsWith('/') ? mod : mod + "/";
-                    }
-                }
-
-                Gui.EndPopup();
+                _ = model.Navigate(crumb.Folder);
             }
         }
 
         Gui.SameLine();
-        Ui.Text(_directory);
+        Gui.Disabled(locked, () =>
+        {
+            if (Gui.SmallButton("+ New"))
+            {
+                Gui.OpenPopup("assets_new");
+            }
+        });
+        if (Gui.BeginPopup("assets_new"))
+        {
+            DrawNewMenu(model);
+            Gui.EndPopup();
+        }
+
+        ImGui.SetNextItemWidth(150);
+        string filter = model.Filter;
+        if (Gui.InputText("##assetfilter", ref filter))
+        {
+            model.Filter = filter;
+        }
+
+        Gui.SameLine();
+        int sort = (int)model.Sort;
+        ImGui.SetNextItemWidth(80);
+        if (Ui.Combo("##assetsort", ref sort, "Name", "Kind", "Size"))
+        {
+            model.Sort = (BrowserSort)sort;
+        }
+
+        Gui.SameLine();
+        bool descending = model.Descending;
+        if (Gui.Checkbox("Reverse", ref descending))
+        {
+            model.Descending = descending;
+        }
+
+        Gui.SameLine();
+        bool list = model.View == BrowserView.List;
+        if (Gui.Checkbox("List", ref list))
+        {
+            model.View = list ? BrowserView.List : BrowserView.Grid;
+        }
+
+        if (!list)
+        {
+            Gui.SameLine();
+            float tile = model.TileSize;
+            ImGui.SetNextItemWidth(90);
+            if (Ui.SliderFloat("##assettile", ref tile, AssetBrowserModel.MinTile, AssetBrowserModel.MaxTile, "%.0f"))
+            {
+                model.TileSize = tile;
+            }
+        }
     }
 
-    private void RefreshStatuses(VirtualFileSystem files)
+    /// <summary>The New menu: a folder, then one entry for each kind of document the engine can start from nothing; a kind that needs something to point at and has none is greyed with the reason.</summary>
+    private static void DrawNewMenu(AssetBrowserModel model)
     {
-        _statuses.Clear();
-        if (_importer is null || !_directory.StartsWith("res://", StringComparison.Ordinal))
+        if (Gui.MenuItem("Folder"))
+        {
+            _ = model.BeginNewFolder();
+        }
+
+        Ui.Separator();
+        foreach (AssetTemplate template in AssetTemplates.All)
+        {
+            string? reason = model.UnavailableReason(template);
+            IReadOnlyList<TemplateOption> options = template.NeedsOption ? model.OptionsOf(template) : [];
+            if (options.Count > 1)
+            {
+                if (Gui.BeginMenu(template.Label + "..."))
+                {
+                    foreach (TemplateOption option in options)
+                    {
+                        if (Gui.MenuItem(option.Label))
+                        {
+                            _ = model.BeginNew(template, option);
+                        }
+                    }
+
+                    Gui.EndMenu();
+                }
+            }
+            else
+            {
+                if (Gui.MenuItem(template.Label + "...", null, false, reason is null))
+                {
+                    _ = model.BeginNew(template, options.Count == 1 ? options[0] : null);
+                }
+
+                if (reason is not null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                {
+                    Gui.Tooltip(reason);
+                }
+            }
+        }
+    }
+
+    // ---- The tree ----------------------------------------------------------------------------------------------------------------------
+
+    private static void DrawTree(AssetBrowserModel model, string folder, string label, bool folderChanged)
+    {
+        IReadOnlyList<string> children = model.Subfolders(folder);
+        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.SpanAvailWidth;
+        if (folder == model.Folder)
+        {
+            flags |= ImGuiTreeNodeFlags.Selected;
+        }
+
+        if (children.Count == 0)
+        {
+            flags |= ImGuiTreeNodeFlags.Leaf;
+        }
+
+        // When the folder shown changes (a click on a breadcrumb, a double click on a tile) the tree opens the way to it.
+        if (folderChanged && children.Count > 0 && VfsPath.IsUnder(model.Folder, folder) && folder != model.Folder)
+        {
+            ImGui.SetNextItemOpen(true, ImGuiCond.Always);
+        }
+
+        bool open = Gui.TreeNode(label + "##tree" + folder, flags);
+        if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && !ImGui.IsItemToggledOpen())
+        {
+            _ = model.Navigate(folder);
+        }
+
+        if (open)
+        {
+            foreach (string child in children)
+            {
+                DrawTree(model, child, VfsPath.FileName(child), folderChanged);
+            }
+
+            Gui.TreePop();
+        }
+    }
+
+    // ---- The folder ----------------------------------------------------------------------------------------------------------------------
+
+    private void DrawContent(EditorContext ctx, AssetBrowserModel model, bool locked)
+    {
+        _contentMin = Gui.CursorScreen;
+        _ = model.ComputeStatuses(StatusesPerFrame);
+        IReadOnlyList<BrowserEntry> rows = model.Entries;
+        if (rows.Count == 0)
+        {
+            Ui.Text(model.Filter.Length > 0 ? "Nothing here matches the filter." : "This folder is empty. Right-click to make something, or drop files here.");
+        }
+        else if (model.View == BrowserView.List)
+        {
+            DrawList(ctx, model, rows, locked);
+        }
+        else
+        {
+            DrawGrid(ctx, model, rows, locked);
+        }
+
+        // Empty space: a click clears the selection, a right click makes something.
+        if (ImGui.IsWindowHovered(ImGuiHoveredFlags.None) && !ImGui.IsAnyItemHovered() && Gui.MouseClicked(ImGuiMouseButton.Left))
+        {
+            model.ClearSelection();
+        }
+
+        if (Gui.BeginContextMenu(null, onItem: false))
+        {
+            Gui.Disabled(locked, () => DrawNewMenu(model));
+            Gui.EndPopup();
+        }
+
+        if (ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && !locked && ctx.Pressed("assets.delete", KeyContext.Assets))
+        {
+            _ = model.BeginDelete();
+            _openDelete = model.PendingDelete is not null;
+        }
+    }
+
+    private void DrawGrid(EditorContext ctx, AssetBrowserModel model, IReadOnlyList<BrowserEntry> rows, bool locked)
+    {
+        float tile = model.TileSize;
+        float spacing = ImGui.GetStyle()->ItemSpacing.X;
+        float labelHeight = ImGui.GetTextLineHeight() * 2f + 4f;
+        int columns = Math.Max(1, (int)((Gui.Available.X + spacing) / (tile + spacing)));
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (i % columns != 0)
+            {
+                Gui.SameLine(spacing);
+            }
+
+            BrowserEntry row = rows[i];
+            Gui.PushId(row.Path);
+            Vector2 origin = Gui.CursorScreen;
+            var size = new Vector2(tile, tile + labelHeight);
+            bool selected = model.IsSelected(row.Path);
+            bool pressed = SelectableSized("##tile", selected, size);
+            ImDrawList* draw = ImGui.GetWindowDrawList();
+            DrawIcon(draw, row, origin + new Vector2(6, 4), new Vector2(tile - 12, tile - 12));
+            DrawBadge(draw, model, row, origin + new Vector2(tile - 10, 8));
+            DrawLabel(draw, row.Name, origin + new Vector2(3, tile - 4), tile - 6, labelHeight);
+            Interact(ctx, model, row, pressed, locked);
+            Gui.PopId();
+        }
+    }
+
+    private void DrawList(EditorContext ctx, AssetBrowserModel model, IReadOnlyList<BrowserEntry> rows, bool locked)
+    {
+        if (!Ui.BeginTable("##assetlist", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.Resizable))
         {
             return;
         }
 
-        foreach (string file in Safe(() => files.EnumerateFiles(_directory)))
+        Ui.TableHeader("Name", "Kind", "Status", "Size");
+        foreach (BrowserEntry row in rows)
         {
-            _statuses[file] = _importer.StatusOf(file["res://".Length..]);
+            Ui.Row();
+            ImGui.TableNextColumn();
+            Gui.PushId(row.Path);
+            string indent = row.IsSubAsset ? "    " : "";
+            bool pressed = Gui.Selectable(indent + row.Name + "##row", model.IsSelected(row.Path), ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowDoubleClick);
+            Interact(ctx, model, row, pressed, locked);
+            Gui.PopId();
+            Ui.Cell(row.KindLabel);
+            Ui.Cell(row.Kind == BrowserRowKind.File ? AssetBrowserModel.StatusText(model.StatusOf(row.Path)) : "");
+            Ui.Cell(row.Kind == BrowserRowKind.File || row.IsSubAsset ? SizeText(row.Size) : "");
         }
+
+        Ui.EndTable();
     }
 
-    private void DrawFile(EditorContext ctx, string path, string name, bool busy)
+    // What a click, a drag and a right click on a row do: the same in the grid and the list.
+    private void Interact(EditorContext ctx, AssetBrowserModel model, BrowserEntry row, bool pressed, bool locked)
     {
-        _statuses.TryGetValue(path, out AssetStatus status);
-        bool importable = status != AssetStatus.NotImportable && _statuses.ContainsKey(path);
-        string tag = !importable ? "" : status switch
+        if (pressed)
         {
-            AssetStatus.UpToDate => "  (imported)",
-            AssetStatus.Stale => "  (changed: re-import)",
-            _ => "  (not imported)",
-        };
-
-        bool isScene = AssetFormats.Scene.Matches(path);
-        Gui.PushId(path);
-        bool revealed = path == _revealed;
-        if (revealed && _scrollToRevealed)
-        {
-            ImGui.SetScrollHereY(0.5f);
-            _scrollToRevealed = false;
+            if (ImGui.IsMouseDoubleClickedNil(ImGuiMouseButton.Left))
+            {
+                _ = model.Open(row.Path);
+            }
+            else
+            {
+                model.Click(row.Path, Gui.Ctrl, Gui.Shift);
+            }
         }
 
-        if (Gui.Selectable(name + tag, revealed, ImGuiSelectableFlags.AllowDoubleClick) && ImGui.IsMouseDoubleClickedNil(ImGuiMouseButton.Left) && isScene)
+        if (row.Path == _scrollTo)
         {
-            ctx.Project.OpenScene(path);
+            ImGui.SetScrollHereY(0.5f);
+            _scrollTo = null;
         }
 
         if (Gui.BeginDragSource())
         {
-            Gui.PayloadText("ASSET", path);
-            Ui.Text(name);
+            BrowserDrag drag = model.DragOf(row.Path);
+            Gui.PayloadText(drag.Type, drag.Text);
+            Ui.Text(drag.Paths.Count > 1 ? $"{drag.Paths.Count} assets" : row.Name);
             Gui.EndDragSource();
+        }
+
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.None))
+        {
+            Gui.Tooltip(row.Path + (row.CanWrite || row.IsSubAsset ? "" : "\n(read-only)"));
+        }
+
+        if (ImGui.IsItemClicked(ImGuiMouseButton.Right) && !model.IsSelected(row.Path))
+        {
+            model.Click(row.Path);
         }
 
         if (Gui.BeginContextMenu())
         {
-            if (isScene && Gui.MenuItem("Open scene"))
+            RowMenu(ctx, model, row, locked);
+            Gui.EndPopup();
+        }
+    }
+
+    private void RowMenu(EditorContext ctx, AssetBrowserModel model, BrowserEntry row, bool locked)
+    {
+        if ((row.IsFolder || row.IsScene) && Gui.MenuItem(row.IsFolder ? "Open folder" : "Open scene", null, false, !locked || row.IsFolder))
+        {
+            _ = model.Open(row.Path);
+        }
+
+        if (model.HasSubAssets(row.Path) && Gui.MenuItem(model.IsExpanded(row.Path) ? "Hide sub-assets" : "Show sub-assets"))
+        {
+            model.SetExpanded(row.Path, !model.IsExpanded(row.Path));
+        }
+
+        if (row.Kind == BrowserRowKind.File && Gui.MenuItem("Re-import", null, false, model.CanReimport(row.Path)))
+        {
+            _ = model.Reimport(row.Path);
+        }
+
+        Ui.Separator();
+        if (Gui.BeginMenu("New", !locked))
+        {
+            DrawNewMenu(model);
+            Gui.EndMenu();
+        }
+
+        bool deletable = !locked && !row.IsSubAsset && row.CanWrite;
+        string shortcut = ctx.Shortcut("assets.delete") ?? "";
+        if (Gui.MenuItem("Delete...", shortcut.Length > 0 ? shortcut : null, false, deletable))
+        {
+            if (!model.IsSelected(row.Path))
             {
-                ctx.Project.OpenScene(path);
+                model.Click(row.Path);
             }
 
-            if (Gui.MenuItem("Re-import", null, false, importable && _importer is not null && !busy) && ctx.Project.ImportGate.TryEnter())
+            _ = model.BeginDelete();
+            _openDelete = model.PendingDelete is not null;
+        }
+    }
+
+    // ---- Drawing a tile ------------------------------------------------------------------------------------------------------------------
+
+    private static bool SelectableSized(string label, bool selected, Vector2 size)
+    {
+        fixed (byte* text = Utf8.ToZeroTerminated(label))
+        {
+            return ImGui.SelectableBool(text, selected, ImGuiSelectableFlags.AllowDoubleClick, Gui.V(size));
+        }
+    }
+
+    private static void DrawIcon(ImDrawList* draw, BrowserEntry row, Vector2 min, Vector2 size)
+    {
+        uint color = IconColor(row.Icon);
+        Vector2 max = min + size;
+        if (row.IsFolder)
+        {
+            // A folder: a tab on top of a body.
+            ImGui.ImDrawListAddRectFilled(draw, Gui.V(min + new Vector2(0, size.Y * 0.12f)), Gui.V(min + new Vector2(size.X * 0.45f, size.Y * 0.3f)), color, 3f, ImDrawFlags.None);
+            ImGui.ImDrawListAddRectFilled(draw, Gui.V(min + new Vector2(0, size.Y * 0.22f)), Gui.V(max - new Vector2(0, size.Y * 0.08f)), color, 4f, ImDrawFlags.None);
+            return;
+        }
+
+        // A file: a page in the colour of its kind, with its extension on it.
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(min + new Vector2(size.X * 0.14f, 0)), Gui.V(max - new Vector2(size.X * 0.14f, 0)), 0xFF3A3A3A, 4f, ImDrawFlags.None);
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(min + new Vector2(size.X * 0.14f, size.Y * 0.62f)), Gui.V(max - new Vector2(size.X * 0.14f, 0)), color, 4f, ImDrawFlags.RoundBottom);
+        string extension = ExtensionText(row);
+        if (extension.Length > 0)
+        {
+            Vector2 text = TextSize(extension);
+            DrawText(draw, min + new Vector2((size.X - text.X) * 0.5f, size.Y * 0.62f + (size.Y * 0.38f - text.Y) * 0.5f), 0xFFFFFFFF, extension);
+        }
+
+        if (row.IsSubAsset)
+        {
+            ImGui.ImDrawListAddRect(draw, Gui.V(min + new Vector2(size.X * 0.14f, 0)), Gui.V(max - new Vector2(size.X * 0.14f, 0)), 0xFFCCCCCC, 4f, 1f, ImDrawFlags.None);
+        }
+    }
+
+    private static void DrawBadge(ImDrawList* draw, AssetBrowserModel model, BrowserEntry row, Vector2 at)
+    {
+        if (row.Kind != BrowserRowKind.File)
+        {
+            return;
+        }
+
+        uint? color = model.StatusOf(row.Path) switch
+        {
+            AssetStatus.UpToDate => 0xFF50C878,
+            AssetStatus.Stale => 0xFF30A0F0,
+            AssetStatus.NotImported => 0xFF9A9A9A,
+            _ => null,
+        };
+        if (color is { } fill)
+        {
+            ImGui.ImDrawListAddCircleFilled(draw, Gui.V(at), 4f, fill, 12);
+        }
+
+        if (!row.IsFolder && model.HasSubAssets(row.Path))
+        {
+            DrawText(draw, at + new Vector2(-12, 8), 0xFFDDDDDD, model.IsExpanded(row.Path) ? "-" : "+");
+        }
+    }
+
+    private static void DrawLabel(ImDrawList* draw, string name, Vector2 at, float width, float height)
+    {
+        ImGui.ImDrawListPushClipRect(draw, Gui.V(at), Gui.V(at + new Vector2(width, height)), true);
+        DrawText(draw, at, 0xFFE6E6E6, name);
+        ImGui.ImDrawListPopClipRect(draw);
+    }
+
+    private static void DrawText(ImDrawList* draw, Vector2 at, uint color, string text)
+    {
+        fixed (byte* bytes = Utf8.ToZeroTerminated(text))
+        {
+            ImGui.ImDrawListAddTextVec2(draw, Gui.V(at), color, bytes, null);
+        }
+    }
+
+    private static Vector2 TextSize(string text)
+    {
+        fixed (byte* bytes = Utf8.ToZeroTerminated(text))
+        {
+            return Gui.N(ImGui.CalcTextSize(bytes, null, false, -1f));
+        }
+    }
+
+    private static string ExtensionText(BrowserEntry row)
+    {
+        string name = row.Path;
+        int dot = name.LastIndexOf('.');
+        return dot > name.LastIndexOf('/') + 1 && dot < name.Length - 1 ? name[(dot + 1)..].ToUpperInvariant()[..Math.Min(4, name.Length - dot - 1)] : "";
+    }
+
+    private static string SizeText(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+        _ => $"{bytes / (1024.0 * 1024.0):0.#} MB",
+    };
+
+    // 0xAABBGGRR.
+    private static uint IconColor(BrowserIcon icon) => icon switch
+    {
+        BrowserIcon.Folder => 0xFF3AA9E0,
+        BrowserIcon.Scene => 0xFFE08F4A,
+        BrowserIcon.Prefab => 0xFFE06B9A,
+        BrowserIcon.Material => 0xFF7A9B2E,
+        BrowserIcon.Data => 0xFF4F7FD6,
+        BrowserIcon.Curve => 0xFFB48A3C,
+        BrowserIcon.Strings => 0xFF9B6AB0,
+        BrowserIcon.Font => 0xFF8A8A5A,
+        BrowserIcon.PhysicsMaterial => 0xFF5A7ACF,
+        BrowserIcon.Model => 0xFF4CA85A,
+        BrowserIcon.Texture => 0xFF4C9ACF,
+        BrowserIcon.Sound => 0xFFB0709A,
+        BrowserIcon.Shader => 0xFFC8A04A,
+        BrowserIcon.Script => 0xFFB86060,
+        BrowserIcon.Manifest => 0xFF3C7CCF,
+        BrowserIcon.Pack => 0xFF6A6AA0,
+        BrowserIcon.Imported => 0xFF707070,
+        _ => 0xFF808080,
+    };
+
+    // ---- The bottom line ---------------------------------------------------------------------------------------------------------------
+
+    private static void DrawFooter(AssetBrowserModel model)
+    {
+        int selected = model.Selected.Count;
+        string selection = selected switch { 0 => "", 1 => model.Active ?? "", _ => $"{selected} selected" };
+        if (model.Notice.Length > 0)
+        {
+            Ui.TextColored(new Vector4(1f, 0.82f, 0.4f, 1f), model.Notice);
+        }
+        else
+        {
+            Ui.Text(selection.Length > 0 ? selection : $"{model.Entries.Count(e => !e.IsSubAsset)} items");
+        }
+    }
+
+    // ---- Questions -----------------------------------------------------------------------------------------------------------------------
+
+    private void DrawDialogs(EditorContext ctx, AssetBrowserModel model)
+    {
+        DrawPrompt(model);
+        DrawDeleteDialog(ctx, model);
+    }
+
+    private void DrawPrompt(AssetBrowserModel model)
+    {
+        if (model.Prompt is { } asked && !ReferenceEquals(asked, _shownPrompt))
+        {
+            _shownPrompt = asked;
+            _promptNeedsFocus = true;
+            Gui.OpenPopup(PromptPopup);
+        }
+
+        if (!Modal(PromptPopup))
+        {
+            if (_shownPrompt is not null && ReferenceEquals(model.Prompt, _shownPrompt))
             {
-                ImportReport report;
-                try
-                {
-                    report = _importer!.Reimport(path["res://".Length..]);
-                }
-                finally
-                {
-                    ctx.Project.ImportGate.Exit();
-                }
+                model.CancelPrompt();    // closed with Escape or a click outside
+            }
 
-                foreach ((string source, string message) in report.Failed)
-                {
-                    Log.Error("Editor", $"{source}: {message}");
-                }
+            _shownPrompt = null;
+            return;
+        }
 
-                if (report.Imported.Count > 0)
-                {
-                    Log.Info("Editor", $"Imported {path} again");
-                }
+        if (model.Prompt is not { } current)
+        {
+            Gui.ClosePopup();
+            Gui.EndPopup();
+            return;
+        }
 
-                _statusAge = 0;
+        Ui.Text(current.Title + " in " + current.Folder);
+        string text = current.Text;
+        if (_promptNeedsFocus)
+        {
+            ImGui.SetKeyboardFocusHere(0);
+            _promptNeedsFocus = false;
+        }
+
+        ImGui.SetNextItemWidth(260);
+        bool enter = Gui.InputText("##newname", ref text, ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll);
+        current.Text = text;
+        if (current.Suffix.Length > 0)
+        {
+            Gui.SameLine();
+            Ui.Text(current.Suffix);
+        }
+
+        string? problem = current.Problem;
+        if (problem is not null)
+        {
+            Ui.TextColored(new Vector4(1f, 0.45f, 0.4f, 1f), problem);
+        }
+
+        Gui.Disabled(problem is not null, () =>
+        {
+            if (Gui.Button("Create") || (enter && problem is null))
+            {
+                _ = model.AcceptPrompt();
+                Gui.ClosePopup();
+            }
+        });
+        Gui.SameLine();
+        if (Gui.Button("Cancel"))
+        {
+            model.CancelPrompt();
+            Gui.ClosePopup();
+        }
+
+        Gui.EndPopup();
+    }
+
+    private void DrawDeleteDialog(EditorContext ctx, AssetBrowserModel model)
+    {
+        if (_openDelete)
+        {
+            _openDelete = false;
+            Gui.OpenPopup(DeletePopup);
+        }
+
+        if (!Modal(DeletePopup))
+        {
+            if (model.PendingDelete is not null)
+            {
+                model.CancelDelete();    // closed with Escape or a click outside
+            }
+
+            return;
+        }
+
+        if (model.PendingDelete is not { } plan)
+        {
+            Gui.ClosePopup();
+            Gui.EndPopup();
+            return;
+        }
+
+        if (plan.Refused.Count > 0)
+        {
+            Ui.Text("This cannot be deleted:");
+            foreach (DeleteRefusal refusal in plan.Refused)
+            {
+                Ui.TextColored(new Vector4(1f, 0.55f, 0.45f, 1f), (refusal.Path.Length > 0 ? refusal.Path + ": " : "") + refusal.Reason);
+            }
+
+            if (Gui.Button("Close"))
+            {
+                model.CancelDelete();
+                Gui.ClosePopup();
             }
 
             Gui.EndPopup();
+            return;
         }
 
-        Gui.PopId();
+        Ui.Text(plan.Folders.Count == 0
+            ? $"Delete {plan.Files.Count} file(s) from the game?"
+            : $"Delete {plan.Files.Count} file(s) and {plan.Folders.Count} folder(s) from the game?");
+        if (Gui.BeginChild("##deletelist", new Vector2(560, 120)))
+        {
+            foreach (string target in plan.Targets.Take(40))
+            {
+                Ui.Text(target);
+            }
+
+            if (plan.Targets.Count > 40)
+            {
+                Ui.Text($"... and {plan.Targets.Count - 40} more");
+            }
+        }
+
+        Gui.EndChild();
+        if (plan.Sidecars.Count > 0)
+        {
+            Ui.Text($"Their import settings go too ({plan.Sidecars.Count} {AssetFormats.Sidecar.Extension} file(s)).");
+        }
+
+        if (plan.Artifacts.Count > 0)
+        {
+            Ui.Text($"The importer removes {plan.Artifacts.Count} imported file(s) made from them.");
+        }
+
+        foreach (string warning in plan.Warnings)
+        {
+            Ui.TextColored(new Vector4(1f, 0.82f, 0.4f, 1f), warning);
+        }
+
+        DrawReferences(plan);
+        Ui.TextColored(new Vector4(1f, 0.82f, 0.4f, 1f), "This cannot be undone.");
+        if (Gui.Button(plan.References.Count > 0 ? "Delete anyway" : "Delete"))
+        {
+            _ = model.ConfirmDelete();
+            Gui.ClosePopup();
+        }
+
+        Gui.SameLine();
+        if (Gui.Button("Cancel"))
+        {
+            model.CancelDelete();
+            Gui.ClosePopup();
+        }
+
+        Gui.EndPopup();
+    }
+
+    private static void DrawReferences(DeletePlan plan)
+    {
+        if (plan.References.Count == 0 && plan.NotChecked.Count == 0)
+        {
+            Ui.Text("Nothing in the game refers to them.");
+            return;
+        }
+
+        if (plan.References.Count > 0)
+        {
+            Ui.TextColored(new Vector4(1f, 0.55f, 0.45f, 1f), $"{plan.References.Count} place(s) refer to them and will break:");
+            if (Gui.BeginChild("##deleterefs", new Vector2(560, 160)))
+            {
+                foreach (DeleteReference reference in plan.References.Take(200))
+                {
+                    string where = reference.Kind switch
+                    {
+                        ReferenceKind.Script => $"{reference.Document}, line {reference.Line}: a script mentions it (scripts are never rewritten)",
+                        ReferenceKind.Manifest => $"{reference.Document}, line {reference.Line}: <{reference.Element} path=\"…\"> in a manifest",
+                        ReferenceKind.Text => $"{reference.Document}, line {reference.Line}: text in <{reference.Element}>",
+                        _ => $"{reference.Document}, line {reference.Line}: {reference.Element}.{reference.Attribute}",
+                    };
+                    Ui.Text(where + (plan.Targets.Count > 1 || plan.Files.Count > 1 ? "  -> " + VfsPath.FileName(reference.Target) : ""));
+                }
+
+                if (plan.References.Count > 200)
+                {
+                    Ui.Text($"... and {plan.References.Count - 200} more");
+                }
+            }
+
+            Gui.EndChild();
+        }
+
+        foreach (string note in plan.NotChecked.Take(6))
+        {
+            Ui.TextColored(new Vector4(1f, 0.82f, 0.4f, 1f), note);
+        }
+    }
+
+    private static bool Modal(string title)
+    {
+        fixed (byte* name = Utf8.ToZeroTerminated(title))
+        {
+            return ImGui.BeginPopupModal(name, null, ImGuiWindowFlags.AlwaysAutoResize);
+        }
     }
 }

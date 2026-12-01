@@ -56,6 +56,31 @@ public sealed class EditorProject : IDisposable
     public AssetCatalog Catalog =>
         _catalog ??= new AssetCatalog(Session.Files ?? throw new InvalidOperationException("The session has no file system."), Session.World.Assets ?? throw new InvalidOperationException("The session has no asset database."));
 
+    private AssetBrowserModel? _browser;
+
+    /// <summary>
+    /// What the asset browser shows and does: its folder, rows, selection, and the operations on files (see <see cref="AssetBrowserModel"/>). It belongs to the project and reads the session's files each time, so it
+    /// stays while Play and Stop replace the session.
+    /// </summary>
+    public AssetBrowserModel Browser => _browser ??= new AssetBrowserModel(this);
+
+    /// <summary>
+    /// Counts the times the files of the game changed under the editor: the hot reloader reported changes, an import ended, or the editor wrote, made or deleted files. The asset browser and the pickers look at the
+    /// files again when it differs from what they saw.
+    /// </summary>
+    public int AssetsVersion { get; private set; }
+
+    /// <summary>
+    /// Says that files of the game were written, made or deleted: the database of UIDs forgets what it read, the pickers' catalog lists again and the browser rebuilds its rows. The editor's own operations call it; changes
+    /// made outside it come through the hot reloader in <see cref="Update"/>.
+    /// </summary>
+    public void NotifyAssetsChanged()
+    {
+        AssetsVersion++;
+        Session.World.Assets?.Refresh();
+        _catalog?.Invalidate();
+    }
+
     private void ReleaseCatalog()
     {
         _catalog?.Dispose();
@@ -325,6 +350,7 @@ public sealed class EditorProject : IDisposable
         if (Job is { IsEnded: true })
         {
             Job = null;
+            NotifyAssetsChanged(); // the job copied and imported files
         }
     }
 
@@ -419,7 +445,7 @@ public sealed class EditorProject : IDisposable
             {
                 if (Session.Reload() is { Any: true })
                 {
-                    _catalog?.Invalidate();   // files changed: what the pickers list is looked at again
+                    NotifyAssetsChanged();   // files changed: what the pickers and the browser list is looked at again
                 }
             }
             finally

@@ -1,0 +1,235 @@
+using System;
+using System.Collections.Generic;
+using Weft.Content.Assets;
+
+namespace Weft.Editor.Assets;
+
+/// <summary>What a row of the asset browser is.</summary>
+public enum BrowserRowKind
+{
+    /// <summary>A folder of the game or of a package.</summary>
+    Folder,
+
+    /// <summary>A file the game keeps (an authored document, a source, a script, a font).</summary>
+    File,
+
+    /// <summary>A file an import made from another asset (a model's texture): it is shown under its asset, read-only, and goes with it.</summary>
+    SubAsset,
+}
+
+/// <summary>The picture a row is drawn with: one per kind of file the editor knows, chosen from the format table (<see cref="AssetFormats"/>).</summary>
+public enum BrowserIcon
+{
+    /// <summary>A folder.</summary>
+    Folder,
+
+    /// <summary>A scene.</summary>
+    Scene,
+
+    /// <summary>A prefab.</summary>
+    Prefab,
+
+    /// <summary>A material.</summary>
+    Material,
+
+    /// <summary>A data record.</summary>
+    Data,
+
+    /// <summary>A curve.</summary>
+    Curve,
+
+    /// <summary>A string table.</summary>
+    Strings,
+
+    /// <summary>A font family or a font file.</summary>
+    Font,
+
+    /// <summary>A physics material.</summary>
+    PhysicsMaterial,
+
+    /// <summary>A model source (glTF).</summary>
+    Model,
+
+    /// <summary>An image.</summary>
+    Texture,
+
+    /// <summary>A sound.</summary>
+    Sound,
+
+    /// <summary>A shader source.</summary>
+    Shader,
+
+    /// <summary>A Luau script.</summary>
+    Script,
+
+    /// <summary>A text document the engine reads (XML, a UI document or style sheet) or an authored format without a picture of its own.</summary>
+    Document,
+
+    /// <summary>A manifest (<c>game.wgam</c>, <c>mod.wmod</c>).</summary>
+    Manifest,
+
+    /// <summary>A pack.</summary>
+    Pack,
+
+    /// <summary>An artifact of an import.</summary>
+    Imported,
+
+    /// <summary>Any other file.</summary>
+    Other,
+}
+
+/// <summary>
+/// One row of the asset browser: a folder, a file or a sub-asset, with what the grid and the list show. What a file <i>is</i> comes from the one table of formats (<see cref="AssetFormats"/>): its extension,
+/// its label, its kind; nothing here has a list of extensions of its own.
+/// </summary>
+/// <param name="Path">The virtual path (<c>res://models/car.glb</c>, <c>mod://core/props</c>); a folder's has no slash at the end, except the root of a scheme (<c>res://</c>).</param>
+/// <param name="Name">What the row is called: the file's name, the folder's name, a sub-asset's name in its sidecar (<c>texture/albedo</c>).</param>
+/// <param name="Kind">Folder, file or sub-asset.</param>
+/// <param name="Format">The file's format, or null for a folder and for a file no format has its extension.</param>
+/// <param name="KindLabel">What a person reads in the Kind column (<c>Scene</c>, <c>Folder</c>, <c>PNG image</c>).</param>
+/// <param name="Icon">The picture.</param>
+/// <param name="Size">The file's size in bytes (0 for a folder).</param>
+/// <param name="CanWrite">The file system takes writes to this path: false for a package that is mounted read-only, a pack, and every sub-asset.</param>
+/// <param name="Owner">For a sub-asset, the path of the asset it was made from.</param>
+public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind, AssetFormat? Format, string KindLabel, BrowserIcon Icon, long Size, bool CanWrite, string? Owner = null)
+{
+    /// <summary>The row is a folder.</summary>
+    public bool IsFolder => Kind == BrowserRowKind.Folder;
+
+    /// <summary>The row is a sub-asset of another asset.</summary>
+    public bool IsSubAsset => Kind == BrowserRowKind.SubAsset;
+
+    /// <summary>The row is an authored document: a file people and tools write, its own source, with its UID inside (<see cref="AssetFormKind.Authored"/>).</summary>
+    public bool IsAuthored => Format is { Kind: AssetFormKind.Authored };
+
+    /// <summary>The row is a scene, which a double click opens.</summary>
+    public bool IsScene => Format is { } format && format == AssetFormats.Scene;
+
+    /// <summary>The picture of a file with <paramref name="format"/>, or of one no format knows (<paramref name="format"/> null).</summary>
+    public static BrowserIcon IconOf(AssetFormat? format)
+    {
+        if (format is null)
+        {
+            return BrowserIcon.Other;
+        }
+
+        foreach ((AssetFormat known, BrowserIcon icon) in s_icons)
+        {
+            if (known == format)
+            {
+                return icon;
+            }
+        }
+
+        return format.Kind switch
+        {
+            AssetFormKind.Manifest => BrowserIcon.Manifest,
+            AssetFormKind.Pack => BrowserIcon.Pack,
+            AssetFormKind.Imported => BrowserIcon.Imported,
+            AssetFormKind.Authored or AssetFormKind.Sidecar or AssetFormKind.Cooked => BrowserIcon.Document,
+            _ => BrowserIcon.Other,
+        };
+    }
+
+    /// <summary>What a person reads for a file called <paramref name="name"/> with <paramref name="format"/>: the format's label, or for a file no format has the extension in capitals (<c>TXT file</c>), or <c>File</c>.</summary>
+    public static string KindLabelOf(AssetFormat? format, string name)
+    {
+        if (format is not null)
+        {
+            return format.Label;
+        }
+
+        int dot = name.LastIndexOf('.');
+        return dot > 0 && dot < name.Length - 1 ? name[(dot + 1)..].ToUpperInvariant() + " file" : "File";
+    }
+
+    private static readonly (AssetFormat Format, BrowserIcon Icon)[] s_icons =
+    [
+        (AssetFormats.Scene, BrowserIcon.Scene),
+        (AssetFormats.Prefab, BrowserIcon.Prefab),
+        (AssetFormats.Material, BrowserIcon.Material),
+        (AssetFormats.Data, BrowserIcon.Data),
+        (AssetFormats.Curve, BrowserIcon.Curve),
+        (AssetFormats.Strings, BrowserIcon.Strings),
+        (AssetFormats.FontFamily, BrowserIcon.Font),
+        (AssetFormats.Ttf, BrowserIcon.Font),
+        (AssetFormats.Otf, BrowserIcon.Font),
+        (AssetFormats.PhysicsMaterial, BrowserIcon.PhysicsMaterial),
+        (AssetFormats.Glb, BrowserIcon.Model),
+        (AssetFormats.Gltf, BrowserIcon.Model),
+        (AssetFormats.Png, BrowserIcon.Texture),
+        (AssetFormats.Jpg, BrowserIcon.Texture),
+        (AssetFormats.Jpeg, BrowserIcon.Texture),
+        (AssetFormats.Ktx2, BrowserIcon.Texture),
+        (AssetFormats.Texture, BrowserIcon.Texture),
+        (AssetFormats.Wav, BrowserIcon.Sound),
+        (AssetFormats.Ogg, BrowserIcon.Sound),
+        (AssetFormats.Flac, BrowserIcon.Sound),
+        (AssetFormats.Mp3, BrowserIcon.Sound),
+        (AssetFormats.Sound, BrowserIcon.Sound),
+        (AssetFormats.Slang, BrowserIcon.Shader),
+        (AssetFormats.Luau, BrowserIcon.Script),
+        (AssetFormats.XmlData, BrowserIcon.Document),
+        (AssetFormats.Rml, BrowserIcon.Document),
+        (AssetFormats.Rcss, BrowserIcon.Document),
+    ];
+}
+
+/// <summary>How the browser shows a folder.</summary>
+public enum BrowserView
+{
+    /// <summary>Tiles with a picture and the name below.</summary>
+    Grid,
+
+    /// <summary>A table: name, kind, status, size.</summary>
+    List,
+}
+
+/// <summary>What the rows of a folder are ordered by (folders always come first, by name).</summary>
+public enum BrowserSort
+{
+    /// <summary>By name, not case-sensitive.</summary>
+    Name,
+
+    /// <summary>By the kind of file, then by name.</summary>
+    Kind,
+
+    /// <summary>By size, then by name.</summary>
+    Size,
+}
+
+/// <summary>What opening a row (a double click, Enter) did.</summary>
+public enum OpenOutcome
+{
+    /// <summary>Nothing: the row is a file that has no editor here yet.</summary>
+    Nothing,
+
+    /// <summary>The folder is now the one shown.</summary>
+    EnteredFolder,
+
+    /// <summary>The scene is now the open scene.</summary>
+    OpenedScene,
+
+    /// <summary>The scene could not be opened (<see cref="AssetBrowserModel.Notice"/> says why).</summary>
+    Failed,
+}
+
+/// <summary>A link of the path above the list: its label and the folder it goes to.</summary>
+/// <param name="Label">What the link says (<c>res://</c>, <c>models</c>).</param>
+/// <param name="Folder">The folder it opens.</param>
+public readonly record struct Breadcrumb(string Label, string Folder);
+
+/// <summary>The payload type and text of something dragged out of the browser.</summary>
+/// <param name="Type"><c>ASSET</c> for one path, <c>ASSETS</c> for several (one per line).</param>
+/// <param name="Text">The path or paths.</param>
+public readonly record struct BrowserDrag(string Type, string Text)
+{
+    /// <summary>The payload type of one asset.</summary>
+    public const string One = "ASSET";
+
+    /// <summary>The payload type of several assets.</summary>
+    public const string Many = "ASSETS";
+
+    /// <summary>The paths in <see cref="Text"/>.</summary>
+    public IReadOnlyList<string> Paths => Text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+}

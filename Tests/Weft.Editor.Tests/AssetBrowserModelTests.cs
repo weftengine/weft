@@ -1,0 +1,483 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Weft.Content.Assets;
+using Weft.Content.Import;
+using Weft.Core.Assets;
+using Weft.Editor.Assets;
+using Weft.Host;
+using Weft.Native.Stb;
+using Weft.Native.Tests;
+using Xunit;
+using KtxApi = Weft.Native.Ktx.Ktx;
+
+namespace Weft.Editor.Tests;
+
+/// <summary>
+/// What the asset browser shows and does, with a real project and no window: the rows of a folder (what is listed and what is not, in what order), sub-assets, the selection, the import status, and making folders
+/// and documents. Deleting is in <see cref="AssetDeleteTests"/>.
+/// </summary>
+[Collection("editor")]
+public sealed class AssetBrowserModelTests
+{
+    private static AssetBrowserModel Browser(ProjectRig rig) => rig.Project.Browser;
+
+    private static string Game(ProjectRig rig) => Path.Combine(rig.Root, "game");
+
+    private static string[] Names(AssetBrowserModel browser) => [.. browser.Entries.Select(e => e.Name)];
+
+    [Fact]
+    public void FoldersComeFirstAndSidecarsAreHidden()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/zeta.txt", "z");
+        rig.Write("game/Alpha.wscn", "<Scene version=\"1\"/>");
+        rig.Write("game/models/car.glb", "x");
+        rig.Write("game/models/car.glb.wimp", "<Import uid=\"uid://0000000000abc\"/>");
+        rig.Write("game/b/inner.txt", "i");
+        rig.Write("game/.git/config", "hidden");
+        rig.Write("game/.hidden.txt", "hidden");
+        rig.Write("game/imported/index.xml", "<Imports/>");
+        AssetBrowserModel browser = Browser(rig);
+
+        // Folders by name (the package folder of the rig, b, models), then the files by name; no dot-names, no sidecars, no import cache.
+        Assert.Equal(["b", "models", "packages", "Alpha.wscn", "zeta.txt"], Names(browser));
+        Assert.All(browser.Entries.Take(3), e => Assert.True(e.IsFolder));
+        Assert.Equal(["car.glb"], browser.Navigate("res://models") ? Names(browser) : []);
+    }
+
+    [Fact]
+    public void WhatARowIsComesFromTheFormatTable()
+    {
+        using var rig = new ProjectRig();
+        string[] files = ["a.wscn", "a.wprf", "a.wmat", "a.wdat", "a.wcur", "a.wloc", "a.wfnt", "a.wphy", "a.glb", "a.png", "a.ogg", "a.slang", "a.luau", "a.xml", "a.ttf", "a.rml", "a.txt", "noext"];
+        foreach (string file in files)
+        {
+            rig.Write("game/" + file, "x");
+        }
+
+        Dictionary<string, BrowserEntry> rows = Browser(rig).Entries.Where(e => !e.IsFolder).ToDictionary(e => e.Name);
+        Assert.Equal(BrowserIcon.Scene, rows["a.wscn"].Icon);
+        Assert.True(rows["a.wscn"].IsScene);
+        Assert.True(rows["a.wscn"].IsAuthored);
+        Assert.Equal("Scene", rows["a.wscn"].KindLabel);
+        Assert.Equal(BrowserIcon.Prefab, rows["a.wprf"].Icon);
+        Assert.Equal(BrowserIcon.Material, rows["a.wmat"].Icon);
+        Assert.Equal(BrowserIcon.Data, rows["a.wdat"].Icon);
+        Assert.Equal(BrowserIcon.Curve, rows["a.wcur"].Icon);
+        Assert.Equal(BrowserIcon.Strings, rows["a.wloc"].Icon);
+        Assert.Equal(BrowserIcon.Font, rows["a.wfnt"].Icon);
+        Assert.Equal(BrowserIcon.PhysicsMaterial, rows["a.wphy"].Icon);
+        Assert.Equal(BrowserIcon.Model, rows["a.glb"].Icon);
+        Assert.Equal(BrowserIcon.Texture, rows["a.png"].Icon);
+        Assert.Equal(BrowserIcon.Sound, rows["a.ogg"].Icon);
+        Assert.Equal(BrowserIcon.Shader, rows["a.slang"].Icon);
+        Assert.Equal(BrowserIcon.Script, rows["a.luau"].Icon);
+        Assert.Equal(BrowserIcon.Document, rows["a.xml"].Icon);
+        Assert.Equal(BrowserIcon.Font, rows["a.ttf"].Icon);
+        Assert.Equal(BrowserIcon.Document, rows["a.rml"].Icon);
+        Assert.Equal(BrowserIcon.Other, rows["a.txt"].Icon);
+        Assert.Equal("TXT file", rows["a.txt"].KindLabel);
+        Assert.Equal("File", rows["noext"].KindLabel);
+        Assert.False(rows["a.glb"].IsAuthored);
+        Assert.Equal(1, rows["a.glb"].Size);
+        Assert.All(rows.Values, r => Assert.True(r.CanWrite));
+    }
+
+    [Fact]
+    public void FilterAndSortAreStable()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/b.png", "12345");
+        rig.Write("game/a.wscn", "1");
+        rig.Write("game/C.png", "123");
+        rig.Write("game/c2.png", "123");
+        rig.Write("game/d.luau", "");
+        AssetBrowserModel browser = Browser(rig);
+        string[] FileNames() => [.. browser.Entries.Where(e => !e.IsFolder).Select(e => e.Name)];
+
+        Assert.Equal(["a.wscn", "b.png", "C.png", "c2.png", "d.luau"], FileNames());     // by name, not case-sensitive
+        browser.Descending = true;
+        Assert.Equal(["d.luau", "c2.png", "C.png", "b.png", "a.wscn"], FileNames());
+        browser.Descending = false;
+        browser.Sort = BrowserSort.Size;
+        Assert.Equal(["d.luau", "a.wscn", "C.png", "c2.png", "b.png"], FileNames());      // by size, equal sizes by name
+        browser.Sort = BrowserSort.Kind;
+        Assert.Equal(["d.luau", "b.png", "C.png", "c2.png", "a.wscn"], FileNames());      // "Luau script" < "PNG image" < "Scene"; folders stay first
+        Assert.True(browser.Entries[0].IsFolder);
+
+        browser.Sort = BrowserSort.Name;
+        browser.Filter = "PNG";
+        Assert.Equal(["b.png", "C.png", "c2.png"], Names(browser));                         // folders are filtered by name too
+        browser.Filter = "c.";
+        Assert.Equal(["C.png"], FileNames());
+        browser.Filter = "";
+        Assert.Equal(5, FileNames().Length);
+    }
+
+    [Fact]
+    public void TheImportCacheIsNeverListedOrEntered()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/imported/index.xml", "<Imports/>");
+        rig.Write("game/imported/models/car.glb.wmdl", "x");
+        rig.Write("game/packages/scene/imported/index.xml", "<Imports/>");
+        rig.Write("game/models/imported/keep.txt", "an ordinary folder that happens to be called imported");
+        AssetBrowserModel browser = Browser(rig);
+
+        Assert.DoesNotContain("imported", Names(browser));
+        Assert.False(browser.Navigate("res://imported"));
+        Assert.False(browser.Navigate("res://imported/models"));
+        Assert.Equal("res://", browser.Folder);
+        Assert.True(browser.Navigate("res://packages/scene"));
+        Assert.DoesNotContain("imported", Names(browser));
+        Assert.True(browser.Navigate("res://models"));
+        Assert.Contains("imported", Names(browser));                       // only the cache of a root or of a package is hidden
+
+        Assert.True(AssetBrowserModel.IsInCache("res://imported/models/car.glb.wmdl"));
+        Assert.True(AssetBrowserModel.IsInCache("res://packages/scene/imported"));
+        Assert.True(AssetBrowserModel.IsInCache("mod://scene/imported/index.xml"));
+        Assert.True(AssetBrowserModel.IsInCache("res://.git/config"));
+        Assert.False(AssetBrowserModel.IsInCache("res://models/imported/keep.txt"));
+        Assert.False(AssetBrowserModel.IsInCache("res://models"));
+    }
+
+    [Fact]
+    public void NavigationKeepsToFoldersThatExist()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/a/b/c.txt", "c");
+        AssetBrowserModel browser = Browser(rig);
+
+        Assert.False(browser.CanGoUp);
+        Assert.False(browser.GoUp());
+        Assert.False(browser.Navigate("res://nothing"));
+        Assert.False(browser.Navigate("res://a/b/c.txt"));                  // a file is not a folder
+        Assert.True(browser.Navigate("res://a/b/"));
+        Assert.Equal("res://a/b", browser.Folder);
+        Assert.Equal(["res://", "a", "b"], browser.Breadcrumbs.Select(b => b.Label));
+        Assert.Equal(["res://", "res://a", "res://a/b"], browser.Breadcrumbs.Select(b => b.Folder));
+        Assert.True(browser.GoUp());
+        Assert.Equal("res://a", browser.Folder);
+
+        Assert.Equal(OpenOutcome.EnteredFolder, browser.Open("res://a/b"));
+        browser.Filter = "zzz";
+        Assert.True(browser.Navigate("res://a"));
+        Assert.Equal("", browser.Filter);                                   // a new folder starts unfiltered
+
+        // The folder is deleted from under the browser: the nearest one above stands in.
+        Assert.True(browser.Navigate("res://a/b"));
+        Directory.Delete(Path.Combine(Game(rig), "a", "b"), recursive: true);
+        rig.Project.NotifyAssetsChanged();
+        Assert.Equal("res://a", browser.Folder);
+        Assert.Contains("mod://scene", browser.Roots);
+    }
+
+    [Fact]
+    public void ARootThatIsAPackageIsListedAndReadOnly()
+    {
+        using var rig = new ProjectRig();
+        AssetBrowserModel browser = Browser(rig);
+
+        Assert.Equal("res://", browser.Roots[0]);
+        Assert.Contains("mod://scene", browser.Roots);
+        Assert.True(browser.Navigate("mod://scene"));
+        Assert.True(AssetBrowserModel.IsRoot(browser.Folder));
+        BrowserEntry script = Assert.Single(browser.Entries, e => e.Name == "main.luau");
+        Assert.False(script.CanWrite);
+        Assert.False(browser.CanCreateHere(out string reason));
+        Assert.Contains("read-only", reason, StringComparison.Ordinal);
+        Assert.False(browser.BeginNewFolder());
+        Assert.NotEmpty(browser.Notice);
+    }
+
+    [Fact]
+    public void SubAssetsAreReadOnlyRowsUnderTheirModelAndGoWithIt()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/models/car.glb", "model");
+        rig.Write("game/models/van.glb", "model");
+        rig.Write("game/imported/models/car.glb.wmdl", "artifact");
+        rig.Write("game/imported/models/car.glb/0.wtex", "texture");
+        rig.Write("game/imported/index.xml",
+            "<Imports version=\"6\"><Import source=\"models/car.glb\" artifact=\"imported/models/car.glb.wmdl\" key=\"k\">"
+            + "<SubAsset name=\"texture/albedo\" path=\"imported/models/car.glb/0.wtex\"/></Import></Imports>");
+        AssetBrowserModel browser = Browser(rig);
+        Assert.True(browser.Navigate("res://models"));
+
+        Assert.True(browser.HasSubAssets("res://models/car.glb"));
+        Assert.False(browser.HasSubAssets("res://models/van.glb"));
+        Assert.Equal(["car.glb", "van.glb"], Names(browser));                  // collapsed: just the models
+        browser.SetExpanded("res://models/car.glb", true);
+        Assert.Equal(["car.glb", "texture/albedo", "van.glb"], Names(browser));
+        BrowserEntry sub = browser.Entries[1];
+        Assert.True(sub.IsSubAsset);
+        Assert.Equal("res://imported/models/car.glb/0.wtex", sub.Path);
+        Assert.Equal("res://models/car.glb", sub.Owner);
+        Assert.False(sub.CanWrite);
+        Assert.Equal(BrowserIcon.Texture, sub.Icon);
+        Assert.Equal("res://models/car.glb", browser.OwnerOf(sub.Path));
+
+        // A sub-asset can be carried (a texture field takes it) but never deleted by itself.
+        browser.Click(sub.Path);
+        Assert.Equal(new BrowserDrag("ASSET", sub.Path), browser.DragOf(sub.Path));
+        DeletePlan plan = browser.PlanDelete([sub.Path]);
+        Assert.False(plan.CanDelete);
+        Assert.Contains("car.glb", Assert.Single(plan.Refused).Reason, StringComparison.Ordinal);
+        browser.SetExpanded("res://models/car.glb", false);
+        Assert.Equal(["car.glb", "van.glb"], Names(browser));
+        Assert.False(browser.IsSelected(sub.Path));                          // the row went away, so the selection dropped it
+    }
+
+    [Fact]
+    public void ClickCtrlAndShiftSelectLikeAFileManager()
+    {
+        using var rig = new ProjectRig();
+        foreach (string name in new[] { "a", "b", "c", "d", "e" })
+        {
+            rig.Write($"game/{name}.txt", name);
+        }
+
+        AssetBrowserModel browser = Browser(rig);
+        int changes = 0;
+        browser.SelectionChanged += () => changes++;
+        string P(string name) => $"res://{name}.txt";
+
+        browser.Click(P("b"));
+        Assert.Equal([P("b")], browser.Selected);
+        Assert.Equal(P("b"), browser.Active);
+        browser.Click(P("d"), shift: true);
+        Assert.Equal([P("b"), P("c"), P("d")], browser.Selected);          // the range in the order shown
+        Assert.Equal(P("d"), browser.Active);
+        browser.Click(P("e"), ctrl: true);
+        Assert.Equal([P("b"), P("c"), P("d"), P("e")], browser.Selected);
+        browser.Click(P("c"), ctrl: true);
+        Assert.Equal([P("b"), P("d"), P("e")], browser.Selected);          // toggled off
+        browser.Click(P("a"), ctrl: true);
+        browser.Click(P("c"), ctrl: true, shift: true);                    // adds a..c to what was selected
+        Assert.Equal([P("b"), P("d"), P("e"), P("a"), P("c")], browser.Selected);
+
+        browser.Click(P("e"));
+        Assert.Equal([P("e")], browser.Selected);
+        Assert.Equal(new BrowserDrag("ASSET", P("e")), browser.DragOf(P("e")));
+        browser.Click(P("a"), ctrl: true);
+        Assert.Equal(new BrowserDrag("ASSETS", P("e") + "\n" + P("a")), browser.DragOf(P("a")));
+        Assert.Equal([P("e"), P("a")], browser.DragOf(P("a")).Paths);
+        Assert.Equal(new BrowserDrag("ASSET", P("c")), browser.DragOf(P("c")));   // dragging a row that is not selected carries only it
+
+        browser.Click("res://nothing.txt");                                // not listed: nothing happens
+        Assert.Equal(2, browser.Selected.Count);
+        browser.SelectAll();
+        Assert.Equal(browser.Entries.Count, browser.Selected.Count);
+        browser.ClearSelection();
+        Assert.Empty(browser.Selected);
+        Assert.Null(browser.Active);
+        Assert.True(changes > 5);
+
+        // What is filtered out, or gone, drops out of the selection.
+        browser.Select([P("a"), P("b")]);
+        browser.Filter = "a.";
+        Assert.Equal([P("a")], browser.Selected);
+        File.Delete(Path.Combine(Game(rig), "a.txt"));
+        rig.Project.NotifyAssetsChanged();
+        Assert.Empty(browser.Selected);
+    }
+
+    [Fact]
+    public void ADoubleClickOpensAFolderOrAScene()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        project.CreateEmpty();
+        project.SaveSceneAs("res://scenes/level");
+        project.NewScene();
+        rig.Write("game/scenes/broken.wscn", "this is not a scene");
+        rig.Write("game/notes.txt", "n");
+        AssetBrowserModel browser = Browser(rig);
+
+        Assert.Equal(OpenOutcome.EnteredFolder, browser.Open("res://scenes"));
+        Assert.Equal("res://scenes", browser.Folder);
+        Assert.Equal(OpenOutcome.OpenedScene, browser.Open("res://scenes/level.wscn"));
+        Assert.Equal("res://scenes/level.wscn", project.ScenePath);
+        Assert.Equal(OpenOutcome.Failed, browser.Open("res://scenes/broken.wscn"));
+        Assert.Contains("could not be opened", browser.Notice, StringComparison.Ordinal);
+        Assert.Equal("res://scenes/level.wscn", project.ScenePath);          // the open scene is as it was
+        Assert.True(browser.Navigate("res://"));
+        Assert.Equal(OpenOutcome.Nothing, browser.Open("res://notes.txt"));
+        Assert.Equal(OpenOutcome.Nothing, browser.Open("res://not-listed.txt"));
+    }
+
+    [Fact]
+    public void ImportStatusIsLookedAtWhenFilesChangeAndNotByTheClock()
+    {
+        NativeRequirements.Require(typeof(Stbi).Assembly, "stb_image");
+        NativeRequirements.Require(typeof(KtxApi).Assembly, "ktx");
+        using var rig = new ProjectRig();
+        rig.Write("game/notes.txt", "n");
+        File.WriteAllBytes(Path.Combine(Game(rig), "shade.png"), TestAssets.Png(40));
+        ImportedProject.Mark(rig.Project);
+        File.WriteAllBytes(Path.Combine(Game(rig), "fresh.png"), TestAssets.Png(90));
+        AssetBrowserModel browser = Browser(rig);
+
+        Assert.Null(browser.StatusOf("res://shade.png"));                 // not looked at yet: it hashes the file
+        Assert.Equal(1, browser.ComputeStatuses(1));
+        Assert.Equal(2, browser.ComputeStatuses(10));                      // the rest, in the order listed
+        Assert.Equal(0, browser.ComputeStatuses(10));
+        Assert.Equal(AssetStatus.UpToDate, browser.StatusOf("res://shade.png"));
+        Assert.Equal(AssetStatus.NotImported, browser.StatusOf("res://fresh.png"));
+        Assert.Equal(AssetStatus.NotImportable, browser.StatusOf("res://notes.txt"));
+        Assert.Equal("imported", AssetBrowserModel.StatusText(AssetStatus.UpToDate));
+        Assert.Equal("", AssetBrowserModel.StatusText(AssetStatus.NotImportable));
+
+        // The file changes on disk: nothing is looked at again until something says the files changed, not by the clock.
+        File.WriteAllBytes(Path.Combine(Game(rig), "shade.png"), TestAssets.Png(200));
+        browser.Tick(1000);
+        Assert.Equal(AssetStatus.UpToDate, browser.StatusOf("res://shade.png"));
+        rig.Project.NotifyAssetsChanged();
+        Assert.Null(browser.StatusOf("res://shade.png"));
+        Assert.True(browser.ComputeStatuses(10) > 0);
+        Assert.Equal(AssetStatus.Stale, browser.StatusOf("res://shade.png"));
+
+        // While an importer runs nothing is read.
+        rig.Project.NotifyAssetsChanged();
+        Assert.True(rig.Project.ImportGate.TryEnter());
+        try
+        {
+            Assert.Equal(0, browser.ComputeStatuses(10));
+        }
+        finally
+        {
+            rig.Project.ImportGate.Exit();
+        }
+    }
+
+    [Fact]
+    public void ReimportingMakesAChangedAssetUpToDateAndRefusesWhatNoImporterTakes()
+    {
+        NativeRequirements.Require(typeof(Stbi).Assembly, "stb_image");
+        NativeRequirements.Require(typeof(KtxApi).Assembly, "ktx");
+        using var rig = new ProjectRig();
+        rig.Write("game/notes.txt", "n");
+        File.WriteAllBytes(Path.Combine(Game(rig), "shade.png"), TestAssets.Png(40));
+        ImportedProject.Mark(rig.Project);
+        AssetBrowserModel browser = Browser(rig);
+        _ = browser.ComputeStatuses(10);
+        Assert.True(browser.CanReimport("res://shade.png"));
+        Assert.False(browser.CanReimport("res://notes.txt"));
+        Assert.False(browser.Reimport("res://notes.txt"));
+        Assert.Contains("not something an importer takes", browser.Notice, StringComparison.Ordinal);
+
+        File.WriteAllBytes(Path.Combine(Game(rig), "shade.png"), TestAssets.Png(200));
+        rig.Project.NotifyAssetsChanged();
+        _ = browser.ComputeStatuses(10);
+        Assert.Equal(AssetStatus.Stale, browser.StatusOf("res://shade.png"));
+
+        Assert.True(browser.Reimport("res://shade.png"));
+        Assert.Contains("again", browser.Notice, StringComparison.Ordinal);
+        _ = browser.ComputeStatuses(10);
+        Assert.Equal(AssetStatus.UpToDate, browser.StatusOf("res://shade.png"));
+        Assert.False(rig.Project.ImportGate.IsHeld);
+
+        Assert.True(rig.Project.ImportGate.TryEnter());
+        try
+        {
+            Assert.False(browser.CanReimport("res://shade.png"));
+            Assert.False(browser.Reimport("res://shade.png"));
+            Assert.Contains("import is running", browser.Notice, StringComparison.Ordinal);
+        }
+        finally
+        {
+            rig.Project.ImportGate.Exit();
+        }
+    }
+
+    [Fact]
+    public void TheListIsReadAgainWhenTheClockSaysSoAndNotBefore()
+    {
+        using var rig = new ProjectRig();
+        AssetBrowserModel browser = Browser(rig);
+        browser.Tick(10);
+        Assert.DoesNotContain("late.txt", Names(browser));
+        rig.Write("game/late.txt", "x");
+        browser.Tick(10.2);
+        Assert.DoesNotContain("late.txt", Names(browser));                  // too soon
+        browser.Tick(12);
+        Assert.Contains("late.txt", Names(browser));
+    }
+
+    [Fact]
+    public void ANewFolderGetsAUniqueNameAndIsSelected()
+    {
+        using var rig = new ProjectRig();
+        AssetBrowserModel browser = Browser(rig);
+
+        Assert.True(browser.BeginNewFolder());
+        Assert.Equal("New Folder", browser.Prompt!.Text);
+        Assert.Equal("res://New Folder", browser.AcceptPrompt());
+        Assert.True(Directory.Exists(Path.Combine(Game(rig), "New Folder")));
+        Assert.Equal(["res://New Folder"], browser.Selected);
+        Assert.Equal("res://New Folder", browser.TakeReveal());
+        Assert.Null(browser.TakeReveal());
+        Assert.Null(browser.Prompt);
+        Assert.Contains(browser.Entries, e => e.Name == "New Folder" && e.IsFolder);
+
+        Assert.True(browser.BeginNewFolder());
+        Assert.Equal("New Folder 2", browser.Prompt!.Text);               // the next free one
+        browser.Prompt.Text = "New Folder";
+        Assert.Contains("already", browser.Prompt.Problem, StringComparison.Ordinal);
+        Assert.Null(browser.AcceptPrompt());                                // refused, and the question stays
+        Assert.NotNull(browser.Prompt);
+        Assert.NotEmpty(browser.Notice);
+        foreach ((string text, string fragment) in new[] { ("", "Type a name"), ("  ", "Type a name"), ("a/b", "slash"), ("a\\b", "slash"), (".hidden", "dot"), ("what?", "not a name"), ("con", "reserved"), ("end.", "ends with") })
+        {
+            browser.Prompt.Text = text;
+            Assert.Contains(fragment, browser.Prompt.Problem, StringComparison.Ordinal);
+        }
+
+        browser.Prompt.Text = "  Maps  ";
+        Assert.Null(browser.Prompt.Problem);
+        Assert.Equal("res://Maps", browser.AcceptPrompt());
+        browser.Navigate("res://Maps");
+        Assert.True(browser.BeginNewFolder());
+        Assert.Equal("res://Maps", browser.Prompt!.Folder);
+        browser.CancelPrompt();
+        Assert.Null(browser.Prompt);
+        Assert.Null(browser.AcceptPrompt());
+    }
+
+    [Fact]
+    public void NoNewFilesWhileTheGameIsPlaying()
+    {
+        using var rig = new ProjectRig();
+        Assert.True(rig.Project.Play());
+        AssetBrowserModel browser = Browser(rig);
+        Assert.False(browser.BeginNewFolder());
+        Assert.Contains("Stop the game", browser.Notice, StringComparison.Ordinal);
+        rig.Project.Stop();
+        Assert.True(browser.BeginNewFolder());
+    }
+
+    [Fact]
+    public void ANameThatTakesTheSidecarOfAnotherFileIsRefused()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/orphan.wscn.wimp", "<Import uid=\"uid://0000000000abc\"/>");
+        AssetBrowserModel browser = Browser(rig);
+        Assert.Contains("already", browser.ProblemWith("res://", "orphan.wscn"), StringComparison.Ordinal);
+        Assert.Null(browser.ProblemWith("res://", "fresh.wscn"));
+    }
+
+    [Fact]
+    public void TheNewMenuOffersTheAuthoredFormatsTheEngineCanStart()
+    {
+        string[] expected = ["scene", "prefab", "material", "data", "curve", "strings", "font", "physics_material", "graph"];
+        Assert.Equal(expected, AssetTemplates.All.Select(t => t.Id));
+        // Each makes a format that the table calls authored, and each format once.
+        Assert.All(AssetTemplates.All, t => Assert.Equal(AssetFormKind.Authored, t.Format.Kind));
+        Assert.Equal(AssetTemplates.All.Count, AssetTemplates.All.Select(t => t.Format.Extension).Distinct().Count());
+        Assert.Equal([".wscn", ".wprf", ".wmat", ".wdat", ".wcur", ".wloc", ".wfnt", ".wphy", ".wgph"], AssetTemplates.All.Select(t => t.Format.Extension));
+        Assert.Equal(AssetTemplates.All[0], AssetTemplates.Find("scene"));
+        Assert.Null(AssetTemplates.Find("nothing"));
+    }
+}
