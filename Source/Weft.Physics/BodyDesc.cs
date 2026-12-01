@@ -10,6 +10,11 @@ namespace Weft.Physics;
 [WeftClass(Creatable = true)]
 public sealed partial class BodyDesc : EngineObject
 {
+    // What the description set itself; unset, the material (then the default) answers.
+    private float? _density;
+    private float? _friction;
+    private float? _restitution;
+
     /// <summary>What it collides as. Required.</summary>
     [Property]
     public PhysicsShape? Shape { get; set; }
@@ -21,16 +26,36 @@ public sealed partial class BodyDesc : EngineObject
     [Property]
     public float Mass { get; set; }
 
-    /// <summary>Kilograms per cubic meter, for a body with no <see cref="Mass"/> (water is 1000).</summary>
+    /// <summary>
+    /// The surface the body is made of: its <see cref="Friction"/>, <see cref="Restitution"/> and <see cref="Density"/> (and the <see cref="PhysicsMaterial.Surface"/> name, which <see cref="PhysicsWorld.GetSurface"/> gives back)
+    /// unless the description sets them itself, which wins. Read when the body is made: changing it later changes no body that exists.
+    /// </summary>
     [Property]
-    public float Density { get; set; } = 1000;
+    public PhysicsMaterial? Material { get; set; }
 
+    /// <summary>Kilograms per cubic meter, for a body with no <see cref="Mass"/> (water is 1000). What was set, else the <see cref="Material"/>'s, else 1000.</summary>
     [Property]
-    public float Friction { get; set; } = 0.5f;
+    public float Density
+    {
+        get => _density ?? Material?.Density ?? PhysicsMaterial.DefaultDensity;
+        set => _density = value;
+    }
 
-    /// <summary>How much of its speed a body keeps when it bounces: 0 to 1.</summary>
+    /// <summary>How much the surface grips. What was set, else the <see cref="Material"/>'s, else 0.5.</summary>
     [Property]
-    public float Restitution { get; set; }
+    public float Friction
+    {
+        get => _friction ?? Material?.Friction ?? PhysicsMaterial.DefaultFriction;
+        set => _friction = value;
+    }
+
+    /// <summary>How much of its speed a body keeps when it bounces: 0 to 1. What was set, else the <see cref="Material"/>'s, else 0.</summary>
+    [Property]
+    public float Restitution
+    {
+        get => _restitution ?? Material?.Restitution ?? PhysicsMaterial.DefaultRestitution;
+        set => _restitution = value;
+    }
 
     /// <summary>The fraction of linear speed lost per second.</summary>
     [Property]

@@ -394,6 +394,23 @@ public class HotReloaderTests
     }
 
     [Fact]
+    public void AChangedPhysicsMaterialIsReportedAsADocumentForTheHostToReadAgain()
+    {
+        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
+        using var project = new Project();
+        File.WriteAllText(Path.Combine(project.Root, "ice.wphy"), "<PhysicsMaterial version=\"1\" friction=\"0.05\"/>");
+        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
+        IReadOnlyList<string>? raised = null;
+        reloader.DocumentsChanged += paths => raised = paths;
+
+        File.WriteAllText(Path.Combine(project.Root, "ice.wphy"), "<PhysicsMaterial version=\"1\" friction=\"0.2\"/>");
+        ReloadReport report = Next(reloader);
+
+        Assert.Equal(["res://ice.wphy"], report.Documents);
+        Assert.Equal(["res://ice.wphy"], raised);
+    }
+
+    [Fact]
     public void AChangedDataAssetIsReportedAsADocumentForTheHostToReadAgain()
     {
         Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");

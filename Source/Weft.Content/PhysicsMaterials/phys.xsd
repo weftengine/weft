@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A .wphy file: a physics material, what a surface does to a body that touches it and how heavy a body of it is. Version 1. Every attribute is optional; a material with a parent says only what it changes. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="AssetUid">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="uid://[0-9a-hjkmnp-tv-z]{13}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="AssetRef">
+    <xs:annotation><xs:documentation>An asset reference: a path, uid://..., or both (path|uid://...).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="1024"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Friction">
+    <xs:annotation><xs:documentation>How much a surface grips: 0 is ice, 0.5 the default, 1 is rubber on concrete; up to 10.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:float">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="10"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Restitution">
+    <xs:annotation><xs:documentation>How much of its speed a body keeps when it bounces: 0 (none, the default) to 1 (all of it).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:float">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Density">
+    <xs:annotation><xs:documentation>Kilograms per cubic meter: above 0, at most 100000. Water is 1000, which is the default.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:float">
+      <xs:minExclusive value="0"/>
+      <xs:maxInclusive value="100000"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Surface">
+    <xs:annotation><xs:documentation>The name a game looks the surface up by (footstep sounds, impact effects): a letter, then letters, digits, underscores, dots and hyphens, at most 64 characters.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Za-z][A-Za-z0-9_.\-]{0,63}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:element name="PhysicsMaterial">
+    <xs:complexType>
+      <xs:attribute name="version" type="xs:positiveInteger">
+        <xs:annotation><xs:documentation>The version of this format. 1.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="uid" type="AssetUid">
+        <xs:annotation><xs:documentation>The material's identity: the engine writes it, and it stays when the file moves.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="parent" type="AssetRef">
+        <xs:annotation><xs:documentation>Another physics material (a .wphy) as an asset reference: this one starts as a copy of it and changes what it names. Moving the parent rewrites the reference.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="friction" type="Friction">
+        <xs:annotation><xs:documentation>The surface's friction, 0 to 10. 0.5 when neither this material nor a parent says.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="restitution" type="Restitution">
+        <xs:annotation><xs:documentation>The surface's bounciness, 0 to 1. 0 when neither this material nor a parent says.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="density" type="Density">
+        <xs:annotation><xs:documentation>Kilograms per cubic meter, which with a shape's volume gives a body its mass. 1000 when neither this material nor a parent says.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="surface" type="Surface">
+        <xs:annotation><xs:documentation>The name a game looks the surface up by. Empty (none) when neither this material nor a parent says.</xs:documentation></xs:annotation>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

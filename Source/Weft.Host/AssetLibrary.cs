@@ -8,9 +8,11 @@ using Weft.Content.Assets;
 using Weft.Content.Curves;
 using Weft.Content.Data;
 using Weft.Content.Localization;
+using Weft.Content.PhysicsMaterials;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
 using Weft.Core.Numerics;
+using Weft.Physics;
 using Weft.Reflection;
 using Weft.Scripting;
 
@@ -157,6 +159,38 @@ public sealed partial class AssetLibrary : EngineObject, ICurveSource
         }
 
         return table;
+    }
+
+    /// <summary>
+    /// A physics material from a <c>.wphy</c> asset, for <c>assets:load_physics_material(reference)</c>: the friction, restitution, density and surface name of the document with its parents laid under it. Give it to a
+    /// <c>BodyDesc</c> as <c>desc.material</c> and the bodies made from the description take its values (a value the description sets itself wins). The file and its parents are read again at each call, so a material
+    /// that was edited shows the next time it is loaded; bodies that already exist keep what they were made with. Raises an error when the file does not exist, is not a <c>.wphy</c>, or breaks a rule of the format
+    /// (the message names the file); wrap the call in <c>pcall</c> to handle it.
+    /// </summary>
+    /// <param name="reference">A path, a <c>uid://</c> or a reference (<c>path|uid://…</c>) to a <c>.wphy</c> file.</param>
+    [Method]
+    public PhysicsMaterial LoadPhysicsMaterial(string reference)
+    {
+        if (!AssetRef.TryParse(reference, out AssetRef parsed) || parsed.IsEmpty)
+        {
+            throw new ValueException($"'{reference}' is not an asset reference: expected a path, a uid:// or path|uid://");
+        }
+
+        string path = _assets.Resolve(parsed) ?? throw new ValueException($"the physics material {reference} does not exist");
+        if (!AssetFormats.PhysicsMaterial.Matches(path))
+        {
+            throw new ValueException($"{path} is not a physics material: its name ends in {AssetFormats.PhysicsMaterial.Extension}");
+        }
+
+        try
+        {
+            ResolvedPhysicsMaterial resolved = PhysicsMaterialAsset.Load(_assets.Files, path).Resolve(_assets, path);
+            return new PhysicsMaterial(resolved.Friction, resolved.Restitution, resolved.Density, resolved.Surface);
+        }
+        catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException)
+        {
+            throw new ValueException(e.Message);
+        }
     }
 
     private static ScriptRecord Table(DefRecord record)

@@ -1430,6 +1430,7 @@ public class CommandTests
         Assert.Contains("ok   data.test.luau", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("ok   curve.test.luau", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("ok   strings.test.luau", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("ok   physicsmaterial.test.luau", output.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

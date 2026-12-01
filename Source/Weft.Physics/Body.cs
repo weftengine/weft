@@ -43,6 +43,7 @@ internal sealed class BodySettings
     public bool Events;
     public bool AllowSleeping;
     public bool Bullet;
+    public string Surface = "";
 }
 
 /// <summary>What the world keeps for one body.</summary>

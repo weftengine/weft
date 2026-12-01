@@ -25,6 +25,8 @@
     <EmbeddedResource Include="Localization/loc.xsd" LogicalName="Localization/loc.xsd" />
     <!-- The schema of the .wfnt font families. -->
     <EmbeddedResource Include="Fonts/font.xsd" LogicalName="Fonts/font.xsd" />
+    <!-- The schema of the .wphy physics material documents. -->
+    <EmbeddedResource Include="PhysicsMaterials/phys.xsd" LogicalName="PhysicsMaterials/phys.xsd" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Weft.Content.Tests" />

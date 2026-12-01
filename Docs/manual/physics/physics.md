@@ -50,6 +50,25 @@ whether it reports `events`, `allow_sleeping`, `bullet` (sweep the whole path, s
 | `kinematic` | The game moves it: it goes to where its entity is by the end of each frame's steps, and pushes dynamic bodies (doors, lifts, platforms). |
 | `dynamic` | The simulation moves it, and its entity follows. |
 
+### Physics materials
+
+A **physics material** is a [`.wphy` document](../content/formats.md#wphy-physics-material): friction, restitution, density and a `surface` name, with an optional `parent` it overrides. In a script:
+
+```lua
+local ice = assets:load_physics_material("res://packages/core/physics/ice.wphy")
+local desc = BodyDesc.new()
+desc.shape = PhysicsShape.box(Vector3(0.5, 0.5, 0.5))
+desc.material = ice                                -- friction, restitution and density come from it
+physics:add_body(crate, desc)
+print(physics:get_surface(crate))                  -- "ice": what a footstep or an impact looks up
+```
+
+`desc.material` is read when the body is made. A value the description sets itself (`desc.friction`, `desc.restitution`, `desc.density`) wins over the material's, a `mass` wins over any density, and a description with
+neither has the defaults (friction 0.5, restitution 0, density 1000). `desc.friction` and the others read back the value that will be used. A `PhysicsMaterial` (`friction`, `restitution`, `density`, `surface`) is immutable and
+can be shared by any number of descriptions; in C# make one with `new PhysicsMaterial(friction, restitution, density, surface)`, which refuses a number that is not finite or is out of range (friction 0 to 10, restitution 0
+to 1, density above 0 and at most 100000). `physics:get_surface(entity)` gives the surface name of a body's material, or an empty string. Jolt combines the surfaces of a contact (the geometric mean of the frictions, the
+larger restitution); there are no combine modes.
+
 ### Shapes
 
 A `PhysicsShape` is made with a static function and shared by any number of bodies: `box(halfExtents)`, `sphere(radius)`, `capsule(halfHeight, radius)` and `cylinder(halfHeight, radius)` (along Y), `convex_hull(points)`,
@@ -136,4 +155,4 @@ is made. The Jolt library has all of them in its C API (`Weft.Native.Jolt`).
 ## Tests
 
 `Tests/Weft.Physics.Tests` covers falling and resting, double precision 10 000 km out, parent spaces, kinematic carrying, scale, teleport, impulses and mass, the fixed step and interpolation, queries, events, sensors,
-layers, every shape, the character, debug drawing (the layout of its structs, a box's lines at their place 1 000 km out, solid and wireframe, bounding boxes, the character's capsule), and that the result is the same with 1 and 4 threads. `Tests/Luau/physics.test.luau` runs the script surface in the NativeAOT binary too.
+layers, every shape, the character, debug drawing (the layout of its structs, a box's lines at their place 1 000 km out, solid and wireframe, bounding boxes, the character's capsule), and that the result is the same with 1 and 4 threads. `Tests/Luau/physics.test.luau` runs the script surface in the NativeAOT binary too. `PhysicsMaterialTests` covers the materials of bodies (the values a body is made with, an explicit value winning, the surface, and a bounce and a slide that follow the material).

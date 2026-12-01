@@ -243,6 +243,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
                 Events = desc.Events,
                 AllowSleeping = desc.AllowSleeping,
                 Bullet = desc.Bullet,
+                Surface = desc.Material?.Surface ?? "",
             };
             if (settings.Mass <= 0 && desc.Density != 1000)
             {
@@ -762,6 +763,10 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
         return JoltApi.BodyGetMass(_native, record.BodyId);
     }
+
+    /// <summary>The surface name the body of <paramref name="entity"/> was made with (<see cref="PhysicsMaterial.Surface"/> of its <see cref="BodyDesc.Material"/>), or an empty string when it has none.</summary>
+    [Method]
+    public string GetSurface(Entity entity) => Require(entity).Settings.Surface;
 
     private void ReadPose(BodyRecord record)
     {

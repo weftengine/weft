@@ -35,7 +35,7 @@ design: the layout may still change when the format is built, and nothing in the
 | [`.wcur`](#wcur-curve) | a curve of one number over time: keys, tangents, interpolation and wrap modes | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wloc`](#wloc-string-table) | the strings of one language: ids, texts, plural forms and notes | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wfnt`](#wfnt-font-family) | a font family: a name, faces by weight and style, and the fallbacks for missing characters | XML; cooked XML in packs | `WXMB` when cooked | implemented |
-| [`.wphy`](#wphy-physics-material) | a physics material | XML | none | planned |
+| [`.wphy`](#wphy-physics-material) | a physics material: friction, restitution, density and a surface name | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wsfx`](#wsfx-sound-events) | sound events (and, later, mixer snapshots) | XML | none | planned |
 | [`.wgph`](#wgph-node-graph) | a generic node graph | XML | none | planned |
 | [`.wcol`](#wcol-collision-shapes) | cooked collision shapes of a model | binary, common container | `WCOL` | planned |
@@ -1031,11 +1031,51 @@ Authored formats are XML with a root `version`, a `uid` attribute on the root (t
 
 ### wphy: physics material
 
-**Purpose.** Friction, restitution, density, and the sound and effect a surface plays, for a body to take by reference.
+**Purpose.** What a surface does to a body that touches it, and how heavy a body made of it is: friction, restitution, density, and a `surface` name that the game looks up (footstep sounds, impact effects). A body takes the
+values by reference when it is made. The document is `PhysicsMaterialAsset` in `Weft.Content` (`PhysicsMaterials/`). The physics library does not reference the content library, so it reads plain numbers: `PhysicsMaterial`
+in `Weft.Physics` holds them, `BodyDesc.Material` takes one, and the host turns a document into one (`assets:load_physics_material`). Cooked collision shapes are a separate planned format, [`.wcol`](#wcol-collision-shapes).
 
-**Layout.** XML.
+**Layout.** The root is `<PhysicsMaterial>` and it has no children: everything is an attribute, all optional. The schema is `phys.xsd` (embedded in `Weft.Content`).
 
-**Status.** Planned. Related page today: [Physics](../physics/physics.md).
+| Part | Meaning |
+| --- | --- |
+| `<PhysicsMaterial version uid>` | `version` is 1 (a missing one is accepted, a larger one refused). `uid` is the file's identity: the import adds it, and it stays when the file moves. |
+| `parent` | another `.wphy` as an [asset reference](assets.md): this material starts as a copy of it and changes what it names. |
+| `friction` | how much the surface grips, 0 to 10; 0.5 when neither this material nor a parent says. 0 is ice, 1 rubber on concrete. |
+| `restitution` | how much of its speed a body keeps when it bounces, 0 to 1; 0 by default. |
+| `density` | kilograms per cubic meter, above 0 and at most 100000; 1000 (water) by default. With the shape's volume it gives a body its mass when the body has no mass of its own. |
+| `surface` | the name the game looks the surface up by: a letter, then letters, digits, `_`, `.` and `-`, at most 64 characters. Empty (none) by default. |
+
+```xml
+<PhysicsMaterial version="1" uid="uid://4k2m9x7q1w3ze" friction="0.05" restitution="0.1" density="917" surface="ice"/>
+```
+
+```xml
+<!-- packed snow: everything of the ice above but how it grips and what it is called -->
+<PhysicsMaterial version="1" parent="res://physics/ice.wphy" friction="0.4" surface="snow"/>
+```
+
+**Parents.** `PhysicsMaterialAsset.Resolve` lays the chain of parents under a material and gives the whole one (`ResolvedPhysicsMaterial`): the nearest document that sets a value decides it, and a value that no document sets is
+the default. Zero is a value like any other, so a child can set `friction="0"` over a parent's 0.8. A parent is found by its path, or by its UID when the file moved. A chain is at most 8 parents deep and may not come back to a
+material it went through; both are refused with the chain in the message, as for [`.wmat`](#wmat-material).
+
+**What a body does with it.** `BodyDesc.Material` (`desc.material` in a script) is read when the body is made; changing it or the file later changes no body that exists. A value the description sets itself wins over the
+material's: `desc.friction = 0.9` beats the material's friction, and so does `desc.density` (a `mass` beats any density, as before). A description with no material and no value has the old defaults (friction 0.5, restitution 0,
+density 1000). The surface name is read back with `physics:get_surface(entity)`, which is an empty string for a body that was made without one. Jolt combines the two surfaces of a contact itself (the geometric mean of the two
+frictions, the larger of the two restitutions); the format has no combine modes, because the physics code does not offer a choice of them.
+
+**Not in the format (yet).** The sounds and effects of a surface are not references here: the audio library has no sound events yet, so a game looks them up by the `surface` name. Combine modes are left out for the reason above.
+
+**Moving files.** The `parent` is an asset reference, so moving a parent rewrites the children's reference and the UID stays ([Asset identity](assets.md#renaming-and-moving-assets-for-tools)); moving a material rewrites the
+documents that name it.
+
+**Limits.** A document is at most 64 KiB. The reader refuses anything the schema does not describe (an out-of-range or non-finite number, an unknown attribute or element, a surface name that is not valid), a parent that is not a
+`.wphy` reference, a `DOCTYPE`, and damaged cooked bytes (`ContentException`).
+
+**In a pack.** Stored as [cooked XML](#cooked-xml-wxmb) at the same path by `--pack --cooked`; `PhysicsMaterialAsset.Load` and `Parse` read both forms, and a chain of parents resolves inside the pack. A changed `.wphy` is
+a changed [document](hot-reload.md) for the host; a script that wants the new values calls `assets:load_physics_material` again.
+
+**Status.** Implemented (version 1). Related page: [Physics](../physics/physics.md#physics-materials).
 
 ### wsfx: sound events
 

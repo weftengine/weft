@@ -107,6 +107,9 @@ public static class AssetFormats
     /// <summary>A font family (<c>.wfnt</c>): a name documents use in <c>font-family</c>, its faces (font files by weight and style) and the fallbacks tried for a character the faces do not have.</summary>
     public static readonly AssetFormat FontFamily = Register(new(".wfnt", AssetFormKind.Authored, "Font family", "FontFamily", 1, "Fonts/font.xsd", AssetType: "font", Cook: CookRule.Xml));
 
+    /// <summary>A physics material (<c>.wphy</c>): friction, restitution, density and a surface name, and a parent it overrides.</summary>
+    public static readonly AssetFormat PhysicsMaterial = Register(new(".wphy", AssetFormKind.Authored, "Physics material", "PhysicsMaterial", 1, "PhysicsMaterials/phys.xsd", AssetType: "physicsmaterial", Cook: CookRule.Xml));
+
     /// <summary>The import settings of a source file (<c>x.glb.wimp</c>).</summary>
     public static readonly AssetFormat Sidecar = Register(new(".wimp", AssetFormKind.Sidecar, "Import settings", "Import", 0, "Import/import.xsd"));
 
