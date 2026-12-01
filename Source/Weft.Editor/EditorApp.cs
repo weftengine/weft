@@ -103,6 +103,7 @@ public static unsafe class EditorApp
         try
         {
             using var window = new Window(WindowTitle(gameFolder), 1600, 900, WindowOptions.Resizable | WindowOptions.HighPixelDensity | GraphicsDevice.RequiredWindowOptions());
+            _ = EngineIcon.Apply(window); // the Weft mark; a driver without window icons only returns false
             using var device = GraphicsDevice.Create(new GraphicsDeviceOptions { ApplicationName = "Weft editor", Window = window });
             CrashHandler.SetContext("GPU", device.Name);
             using var swapchain = device.CreateSwapchain();

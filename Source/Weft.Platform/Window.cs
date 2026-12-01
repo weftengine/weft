@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Weft.Core.Logging;
 using Weft.Interop;
 using Weft.Native.Sdl;
@@ -20,6 +21,9 @@ public enum WindowOptions
     /// <summary>Makes the window usable for a Metal layer (macOS).</summary>
     Metal = 32,
 }
+
+/// <summary>One size of a window icon: <paramref name="Width"/> x <paramref name="Height"/> pixels of RGBA8 (four bytes a pixel, rows one after the other).</summary>
+public readonly record struct WindowIconImage(int Width, int Height, byte[] Rgba);
 
 /// <summary>An SDL window. Create it after <see cref="PlatformHost.Initialize"/>, on the main thread, and dispose it before <see cref="PlatformHost.Shutdown"/>.</summary>
 public sealed unsafe class Window : IDisposable
@@ -163,6 +167,78 @@ public sealed unsafe class Window : IDisposable
             finally
             {
                 SDL.DestroySurface(surface);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gives the window an icon in several sizes: the platform shows the one that fits best where it draws the icon (the title bar, the task bar, the window switcher). The largest image is the base and
+    /// the others are its alternates. Like <see cref="SetIcon(int, int, ReadOnlySpan{byte})"/>, it returns false when the driver cannot show an icon.
+    /// </summary>
+    /// <exception cref="ArgumentException">There is no image, or an image's buffer is smaller than its size says.</exception>
+    public bool SetIcon(IReadOnlyList<WindowIconImage> images)
+    {
+        ArgumentNullException.ThrowIfNull(images);
+        if (images.Count == 0)
+        {
+            throw new ArgumentException("An icon needs at least one image.", nameof(images));
+        }
+
+        var surfaces = new List<nint>(images.Count);
+        try
+        {
+            int largest = 0;
+            for (int i = 0; i < images.Count; i++)
+            {
+                WindowIconImage image = images[i];
+                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(image.Width);
+                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(image.Height);
+                if (image.Rgba is null || image.Rgba.Length < (long)image.Width * image.Height * 4)
+                {
+                    throw new ArgumentException($"A {image.Width}x{image.Height} icon image needs {(long)image.Width * image.Height * 4} bytes.", nameof(images));
+                }
+
+                Surface* surface = SDL.CreateSurface(image.Width, image.Height, Weft.Native.Sdl.PixelFormat.Rgba32);
+                if (surface is null)
+                {
+                    Log.Warn("Platform", $"Could not make the icon: {PlatformHost.LastError()}");
+                    return false;
+                }
+
+                surfaces.Add((nint)surface);
+                for (int y = 0; y < image.Height; y++)
+                {
+                    image.Rgba.AsSpan(y * image.Width * 4, image.Width * 4).CopyTo(new Span<byte>((byte*)surface->Pixels + (long)y * surface->Pitch, image.Width * 4));
+                }
+
+                if (image.Width * image.Height > images[largest].Width * images[largest].Height)
+                {
+                    largest = i;
+                }
+            }
+
+            var baseSurface = (Surface*)surfaces[largest];
+            for (int i = 0; i < surfaces.Count; i++)
+            {
+                if (i != largest && !SDL.AddSurfaceAlternateImage(baseSurface, (Surface*)surfaces[i]))
+                {
+                    Log.Debug("Platform", $"An alternate icon image was not added: {PlatformHost.LastError()}");
+                }
+            }
+
+            if (SDL.SetWindowIcon(NativeHandle, baseSurface))
+            {
+                return true;
+            }
+
+            Log.Debug("Platform", $"The window icon was not set: {PlatformHost.LastError()}");
+            return false;
+        }
+        finally
+        {
+            foreach (nint surface in surfaces)
+            {
+                SDL.DestroySurface((Surface*)surface); // an alternate image is reference counted, so the base keeps it for as long as it needs it
             }
         }
     }

@@ -15,6 +15,9 @@ With no game folder the editor shows its [start screen](#the-start-screen-and-op
 The layout (a dock space: hierarchy on the left, inspector on the right, the viewport in the middle, tabs of assets, console, profiler and render graph below) is saved to `imgui.ini` in
 `~/.local/share/Weft/Editor` (the platform's local application data folder); the first run, with no file, builds the default one. Quitting with unsaved changes asks first.
 
+The editor's window has the Weft mark as its icon (the compact mark of [the brand page](../../contributing/brand.md), embedded in `Weft.Host` and set through `Window.SetIcon`). What the title bar or the task bar shows of it is up to the
+platform; a driver that has no window icons shows none.
+
 ## The panels
 
 - **Viewport.** The world drawn into an image that ImGui shows as a texture (`RenderTarget.Texture`; one image per frame in flight, so the GPU never samples what the frame is writing). The editor's camera is not an

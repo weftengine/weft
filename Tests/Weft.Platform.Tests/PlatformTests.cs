@@ -69,6 +69,19 @@ public unsafe class PlatformTests : IDisposable
     }
 
     [Fact]
+    public void AWindowCanBeGivenAnIconInSeveralSizes()
+    {
+        using var window = new Window("Weft icons", 64, 64, WindowOptions.Resizable);
+        WindowIconImage Image(int size) => new(size, size, new byte[size * size * 4]);
+
+        // As above, the driver decides whether it keeps the icon; the images have to be accepted in any order, and a bad list refused.
+        _ = window.SetIcon([Image(32), Image(128), Image(64)]);
+        Assert.Throws<ArgumentException>(() => window.SetIcon([]));
+        Assert.Throws<ArgumentException>(() => window.SetIcon([new WindowIconImage(16, 16, new byte[10])]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => window.SetIcon([new WindowIconImage(0, 16, new byte[10])]));
+    }
+
+    [Fact]
     public void TheApplicationMetadataIsHandedToSdl()
     {
         PlatformHost.SetAppMetadata("Fixture Game", "1.2.3", "org.weft.fixturegame");

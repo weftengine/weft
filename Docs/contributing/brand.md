@@ -20,6 +20,18 @@ Everything is in `Docs/assets/brand/`. The SVGs are hand-written (`path` only, n
 
 The letters of the wordmark are drawn as paths, so the file has no font dependency.
 
+## Where the mark is used
+
+| Where | Which | How |
+|---|---|---|
+| README header | A, `weft-mark-light.svg` and `weft-mark-dark.svg` | a `<picture>` that follows `prefers-color-scheme`, centred above the title |
+| The documentation site | A, `weft-mark-dark.svg` as the logo (the header is dark in both colour schemes); C as the favicon | `theme.logo` and `theme.favicon` in `mkdocs.yml` |
+| The editor's window, and the development runtime's when the game has no `Icon` | B, rendered at 256, 128, 64 and 32 px | `Source/Weft.Host/Resources/weft-icon-<n>.png`, embedded and set by `EngineIcon` through `Window.SetIcon` |
+| An exported game | nothing | a game without an `Icon` keeps the operating system's default; the exporter adds no engine icon |
+
+The embedded PNGs are `variants/weft-mark-B.svg` rendered like the others, from the repository root: `for n in 256 128 64 32; do rsvg-convert -w $n -h $n Docs/assets/brand/variants/weft-mark-B.svg -o Source/Weft.Host/Resources/weft-icon-$n.png; done`.
+The API reference of the C# libraries (DocFX) is Markdown that MkDocs turns into pages, so it has the same logo and favicon as the rest of the site: DocFX itself has no template here.
+
 ## Colours
 
 The mark is a single flat colour on a background; it has no gradient and no second colour.

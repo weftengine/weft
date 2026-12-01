@@ -65,6 +65,9 @@ adds `+connect_lobby <id>` to the command line when a player accepts an invitati
 The window gets the application's name, version and identifier from the manifest before it is created (SDL's application metadata: the macOS menu, Wayland's application id, the audio stream's name).
 On Linux the icon of the window is `<Icon>`'s file, read from the game's root when it is there; on Windows and macOS it is the executable's icon and the bundle's.
 
+A game without an `<Icon>` has the engine's mark only while it is being developed: `--game <folder>` (and `--run`) show the Weft mark as the window icon, so that a window of a game in progress is not mistaken for something else. An
+exported game never has it: its export adds no icon of the engine's, so the window and the file keep what the operating system shows for a program without one. A game's own `<Icon>` always wins.
+
 ## From code
 
 ```csharp

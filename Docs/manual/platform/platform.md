@@ -36,6 +36,10 @@ reverse-DNS identifier (`org.weft.fixturegame`) that Wayland uses as the window'
 `window.SetIcon(width, height, rgba)` gives a window an icon from RGBA8 pixels (it returns false when the driver cannot show one; a buffer smaller than the image is an `ArgumentException`).
 The runtime uses it on Linux, with the `<Icon>` file of `game.wgam`; Windows and macOS take the icon from the executable and the bundle instead.
 
+`window.SetIcon(images)` takes the icon in several sizes (`WindowIconImage(width, height, rgba)`): the largest is the base image and the others are alternates (`SDL_AddSurfaceAlternateImage`), so that the platform
+shows the size that fits where it draws the icon. The editor and a development run of a game without an `<Icon>` use it for the Weft mark (`EngineIcon` in `Weft.Host`: the compact mark at 256, 128, 64 and 32 pixels, embedded in
+the assembly); a shipped game does not, see [the game manifest](../content/game-manifest.md).
+
 ## File dialogs
 
 `FileDialog` shows SDL's native dialogs: `OpenFile(window, filters, defaultLocation, many, done)`, `SaveFile(window, filters, defaultLocation, done)` and `OpenFolder(window, defaultLocation, many, done)`. A filter is a name and a

@@ -97,7 +97,7 @@ internal static class Commands
         }
 
         return Execute(options, root, manifest, manifest.Name,
-            () => ScriptSession.StartGame(new GameStart { Folder = root, UserFolder = options.UserFolder, RealAudio = !options.Headless, RealSteam = !options.Headless, PacksOnly = true, Key = packKey }));
+            () => ScriptSession.StartGame(new GameStart { Folder = root, UserFolder = options.UserFolder, RealAudio = !options.Headless, RealSteam = !options.Headless, PacksOnly = true, Key = packKey }), shipped: true);
     }
 
     /// <summary>The manifest of a game folder (null when there is none); false, with the problems on stderr, when it is wrong.</summary>
@@ -122,7 +122,7 @@ internal static class Commands
     }
 
     /// <summary>The loops of <c>--run</c>, <c>--game</c> and a launch: the window is the manifest's (its name for the title, its size unless <c>--size</c> was given), or the old title of a game without one.</summary>
-    private static int Execute(RuntimeOptions options, string? root, GameManifest? manifest, string name, Func<ScriptSession> start)
+    private static int Execute(RuntimeOptions options, string? root, GameManifest? manifest, string name, Func<ScriptSession> start, bool shipped = false)
     {
         if (manifest is not null)
         {
@@ -146,7 +146,7 @@ internal static class Commands
             int result;
             if (!options.Headless)
             {
-                result = RuntimeLoop.Windowed(options, host, session, manifest?.Name ?? "Weft: " + name, out frames, manifest, root);
+                result = RuntimeLoop.Windowed(options, host, session, manifest?.Name ?? "Weft: " + name, out frames, manifest, root, shipped);
             }
             else if (options.Screenshot is not null)
             {

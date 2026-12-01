@@ -12,6 +12,9 @@ strict: true
 
 theme:
   name: material
+  # The mark (Docs/contributing/brand.md): the white glyph in the header, which is dark in both colour schemes; the favicon is variant C, made for 16 px.
+  logo: assets/brand/weft-mark-dark.svg
+  favicon: assets/brand/variants/weft-mark-C.svg
   features:
     - navigation.tabs
     - navigation.sections

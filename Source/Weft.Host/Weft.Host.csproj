@@ -26,4 +26,8 @@
     <ProjectReference Include="../Weft.Native.CImGui/Weft.Native.CImGui.csproj" />
     <ProjectReference Include="../Weft.Native.Vulkan/Weft.Native.Vulkan.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The Weft mark, compact variant, as the window icon of the editor and the dev runtime (EngineIcon). -->
+    <EmbeddedResource Include="Resources/weft-icon-*.png" LogicalName="Icons/%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

@@ -1,4 +1,11 @@
-# Weft Engine
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/assets/brand/weft-mark-dark.svg">
+    <img src="Docs/assets/brand/weft-mark-light.svg" alt="The Weft mark" width="160">
+  </picture>
+</p>
+
+<h1 align="center">Weft Engine</h1>
 
 [![CI](https://github.com/weftengine/weft/actions/workflows/runner.yml/badge.svg)](https://github.com/weftengine/weft/actions/workflows/runner.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -19,7 +26,7 @@ frame on arithmetic: simulations with big worlds, many entities and a lot of phy
 - **Small libraries.** One `Weft.*` project per concern. Take what you need.
 - **AOT by default.** No runtime reflection, no `Reflection.Emit`, no loading managed code: a source generator writes the registry behind scripting, serialization and the editor's inspectors.
 - **Luau for games and mods.** The engine core is C#; game developers and modders both write Luau and data, so scripts can be sandboxed, limited per owner and hot-reloaded.
-- **You own your stack.** Apache-2.0, no royalties, no logo. Every dependency is redistributable, so a clone builds and runs with nothing to download. If the project goes somewhere you do not want to follow, fork it.
+- **You own your stack.** Apache-2.0, no royalties, no logo screen. Every dependency is redistributable, so a clone builds and runs with nothing to download. If the project goes somewhere you do not want to follow, fork it.
 
 ### What Weft is not
 

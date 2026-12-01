@@ -345,6 +345,23 @@ public class GameExporterTests
         Assert.Contains(result.Warnings, w => w.Contains("icon.png", StringComparison.Ordinal) && w.Contains("does not exist", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public void AGameWithoutAnIconIsNotGivenTheEnginesMark(string rid)
+    {
+        Assert.True(ExportTarget.TryParse(rid, out ExportTarget target, out _));
+        using var setup = new Setup(target);
+        setup.Scratch.Write("game/game.wgam", "<Game name=\"Fixture Game\" organization=\"Test Studio\" version=\"1.2.3\" executable=\"FixtureGame\" identifier=\"org.test.fixturegame\"/>");
+        File.Delete(Path.Combine(setup.Game, "icon.png"));
+
+        ExportResult result = GameExporter.Export(setup.Options(target));
+
+        // The operating system's default stays: no icon in the manifest, no image file written beside the game, and nothing of the engine's own icons copied from the runtime folder.
+        Assert.Null(GameManifest.Load(result.GameRoot, out _)!.Icon);
+        Assert.DoesNotContain(result.Warnings, w => w.Contains("The icon", StringComparison.Ordinal)); // not "silicon"
+        Assert.DoesNotContain(result.Files, f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".ico", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".icns", StringComparison.OrdinalIgnoreCase));
+    }
+
     [Fact]
     public void AnExecutableNameThatIsAFileOfTheRuntimeIsRefused()
     {

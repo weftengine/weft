@@ -101,9 +101,10 @@ internal static class RuntimeLoop
     }
 
     /// <summary>A window with a swapchain: the scripts' panels over the background, with the dev overlay (F1 toggles it). Esc or closing the window ends it.</summary>
-    /// <param name="manifest">The game's <c>game.wgam</c>, if it has one: the application metadata and, on Linux, the window icon come from it.</param>
+    /// <param name="manifest">The game's <c>game.wgam</c>, if it has one: the application metadata and the window icon (its <c>Icon</c>, on Linux; the Weft mark without one, unless <paramref name="shipped"/>) come from it.</param>
     /// <param name="root">The folder of the game, where the manifest's icon file is.</param>
-    public static int Windowed(RuntimeOptions options, ImGuiHost host, ScriptSession session, string title, out int frames, GameManifest? manifest = null, string? root = null)
+    /// <param name="shipped">True for an exported game (see <see cref="WindowIconChoice.Choose"/>): without an <c>Icon</c> it keeps the operating system's default, where a development run shows the Weft mark.</param>
+    public static int Windowed(RuntimeOptions options, ImGuiHost host, ScriptSession session, string title, out int frames, GameManifest? manifest = null, string? root = null, bool shipped = false)
     {
         if (manifest is not null)
         {
@@ -122,9 +123,14 @@ internal static class RuntimeLoop
             windowOptions |= settings.GetBool(EngineSettings.WindowFullscreen) ? WindowOptions.Fullscreen : WindowOptions.None;
             using var window = new Window(title, width, height, windowOptions);
             using WindowSettings windowSettings = EngineSettings.ConnectWindow(settings, window, trackSize: !options.SizeGiven && options.Resizable);
-            if (manifest?.Icon is { } icon && root is not null)
+            switch (WindowIconChoice.Choose(manifest, shipped))
             {
-                SetWindowIcon(window, Path.Combine(root, icon));
+                case WindowIconSource.GameFile when manifest?.Icon is { } icon && root is not null:
+                    SetWindowIcon(window, Path.Combine(root, icon));
+                    break;
+                case WindowIconSource.EngineMark:
+                    _ = EngineIcon.Apply(window);
+                    break;
             }
 
             using var device = GraphicsDevice.Create(new GraphicsDeviceOptions { ApplicationName = "Weft runtime", Window = window, PreferredDeviceName = options.Gpu });
