@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A .wfnt file: a font family. Version 1. Write the faces first, then the fallbacks: the fallbacks are tried in the order written. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="AssetUid">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="uid://[0-9a-hjkmnp-tv-z]{13}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="AssetRef">
+    <xs:annotation><xs:documentation>An asset reference: a path, uid://..., or both (path|uid://...).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="1024"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="FamilyName">
+    <xs:annotation><xs:documentation>The name documents use in font-family: letters and digits (of any script), then also spaces, underscores, dots, plus signs and hyphens; at most 64 characters. It does not start or end with a space.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[\p{L}\p{N}]([\p{L}\p{N} _.+\-]*[\p{L}\p{N}_.+\-])?"/>
+      <xs:maxLength value="64"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Weight">
+    <xs:annotation><xs:documentation>The weight of a face: regular or bold. These are the two the UI picks between (font-weight: bold).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="regular"/>
+      <xs:enumeration value="bold"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Style">
+    <xs:annotation><xs:documentation>The style of a face: normal or italic (font-style: italic).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="normal"/>
+      <xs:enumeration value="italic"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:element name="FontFamily">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Face" minOccurs="1" maxOccurs="4">
+          <xs:annotation><xs:documentation>One font file of the family. A weight and a style are used by one face at most.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="file" type="AssetRef" use="required">
+              <xs:annotation><xs:documentation>The font: a .ttf or an .otf file, as an asset reference, so that it follows the file when it is renamed or moved.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="weight" type="Weight">
+              <xs:annotation><xs:documentation>regular (the default) or bold.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="style" type="Style">
+              <xs:annotation><xs:documentation>normal (the default) or italic.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Fallback" minOccurs="0" maxOccurs="16">
+          <xs:annotation><xs:documentation>Where to look for a character that the faces do not have: another font family (a .wfnt), or one font file (a .ttf or .otf). They are tried in the order written.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="ref" type="AssetRef" use="required">
+              <xs:annotation><xs:documentation>A .wfnt, .ttf or .otf file as an asset reference.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:positiveInteger">
+        <xs:annotation><xs:documentation>The version of this format. 1.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="uid" type="AssetUid">
+        <xs:annotation><xs:documentation>The family's identity: the engine writes it, and it stays when the file moves.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="name" type="FamilyName" use="required">
+        <xs:annotation><xs:documentation>The family name documents write in font-family.</xs:documentation></xs:annotation>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

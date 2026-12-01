@@ -13,6 +13,7 @@ Samples/**/Assets/**/*.md !filter !diff !merge text
 *.wdat text eol=lf linguist-language=XML diff
 *.wcur text eol=lf linguist-language=XML diff
 *.wloc text eol=lf linguist-language=XML diff
+*.wfnt text eol=lf linguist-language=XML diff
 *.wimp text eol=lf linguist-language=XML diff
 *.wgam text eol=lf linguist-language=XML diff
 *.wmod text eol=lf linguist-language=XML diff

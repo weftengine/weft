@@ -104,6 +104,9 @@ public static class AssetFormats
     /// <summary>The strings of one language (<c>.wloc</c>): entries by id, each a text or a text for every plural category the language uses, with notes for translators; tables of one language merge in package order.</summary>
     public static readonly AssetFormat Strings = Register(new(".wloc", AssetFormKind.Authored, "String table", "Strings", 1, "Localization/loc.xsd", AssetType: "strings", Cook: CookRule.Xml));
 
+    /// <summary>A font family (<c>.wfnt</c>): a name documents use in <c>font-family</c>, its faces (font files by weight and style) and the fallbacks tried for a character the faces do not have.</summary>
+    public static readonly AssetFormat FontFamily = Register(new(".wfnt", AssetFormKind.Authored, "Font family", "FontFamily", 1, "Fonts/font.xsd", AssetType: "font", Cook: CookRule.Xml));
+
     /// <summary>The import settings of a source file (<c>x.glb.wimp</c>).</summary>
     public static readonly AssetFormat Sidecar = Register(new(".wimp", AssetFormKind.Sidecar, "Import settings", "Import", 0, "Import/import.xsd"));
 

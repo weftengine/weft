@@ -36,7 +36,7 @@ public class FormatNameTests
     [Fact]
     public void TheNewExtensionsAreTheEnginesNames()
     {
-        Assert.Equal([".wscn", ".wprf", ".wmat", ".wdat", ".wcur", ".wloc"], AuthoredAssets.Extensions);
+        Assert.Equal([".wscn", ".wprf", ".wmat", ".wdat", ".wcur", ".wloc", ".wfnt"], AuthoredAssets.Extensions);
         Assert.Equal(".wimp", ImportSidecar.Suffix);
         Assert.Equal("game.wgam", GameManifest.FileName);
         Assert.True(AuthoredAssets.IsAuthored("res://scenes/start.wscn"));

@@ -13,5 +13,9 @@
     <Compile Include="../Weft.Native.Tests/NativeRequirements.cs" Link="NativeRequirements.cs" />
     <Compile Include="../Weft.Graphics.Tests/GpuFixture.cs" Link="GpuFixture.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- A small pixel font that the native tests use already (its README is beside it): the UI font tests load it, with the fonts the UI embeds. -->
+    <None Include="../Weft.Native.Tests/Fixtures/fonts/ProggyClean.ttf" Link="Fixtures/fonts/ProggyClean.ttf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
   <Import Project="../../ThirdParty/NativeLibraries.props" />
 </Project>

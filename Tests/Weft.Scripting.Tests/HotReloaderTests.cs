@@ -360,6 +360,23 @@ public class HotReloaderTests
     }
 
     [Fact]
+    public void AChangedFontFamilyIsReportedAsADocumentForTheHostToReadAgain()
+    {
+        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
+        using var project = new Project();
+        File.WriteAllText(Path.Combine(project.Root, "game.wfnt"), "<FontFamily version=\"1\" name=\"Game\"><Face file=\"res://game.ttf\"/></FontFamily>");
+        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
+        IReadOnlyList<string>? raised = null;
+        reloader.DocumentsChanged += paths => raised = paths;
+
+        File.WriteAllText(Path.Combine(project.Root, "game.wfnt"), "<FontFamily version=\"1\" name=\"Game\"><Face file=\"res://game.ttf\"/><Face file=\"res://bold.ttf\" weight=\"bold\"/></FontFamily>");
+        ReloadReport report = Next(reloader);
+
+        Assert.Equal(["res://game.wfnt"], report.Documents);
+        Assert.Equal(["res://game.wfnt"], raised);
+    }
+
+    [Fact]
     public void AChangedStringTableIsReportedAsADocumentForTheHostToReadAgain()
     {
         Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");

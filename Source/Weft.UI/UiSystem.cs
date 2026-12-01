@@ -412,9 +412,15 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
                 continue;
             }
 
-            if (!LoadFont(data, "Inter", bold: name.EndsWith("Bold", StringComparison.Ordinal), italic: name.EndsWith("Italic", StringComparison.Ordinal)))
+            bool bold = name.EndsWith("Bold", StringComparison.Ordinal);
+            bool italic = name.EndsWith("Italic", StringComparison.Ordinal);
+            if (!LoadFont(data, "Inter", bold, italic))
             {
                 Log.Warn("UI", $"the default font {name} did not load");
+            }
+            else
+            {
+                _faces[("inter", bold, italic)] = ($"the default font {name}", false);
             }
         }
     }

@@ -34,7 +34,7 @@ design: the layout may still change when the format is built, and nothing in the
 | [`.wdat`](#wdat-data-record) | one typed data record, referenced by an asset reference | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wcur`](#wcur-curve) | a curve of one number over time: keys, tangents, interpolation and wrap modes | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wloc`](#wloc-string-table) | the strings of one language: ids, texts, plural forms and notes | XML; cooked XML in packs | `WXMB` when cooked | implemented |
-| [`.wfnt`](#wfnt-font-family) | a font family: faces and fallbacks | XML | none | planned |
+| [`.wfnt`](#wfnt-font-family) | a font family: a name, faces by weight and style, and the fallbacks for missing characters | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wphy`](#wphy-physics-material) | a physics material | XML | none | planned |
 | [`.wsfx`](#wsfx-sound-events) | sound events (and, later, mixer snapshots) | XML | none | planned |
 | [`.wgph`](#wgph-node-graph) | a generic node graph | XML | none | planned |
@@ -411,6 +411,53 @@ unbalanced braces, forms with different placeholders, control characters, a `DOC
 script reads one table with [`assets:load_strings`](assets.md#from-luau), which returns the ids and their texts (the `other` form of a plural entry) of that file alone.
 
 **Status.** Implemented (version 1): the document, the merge and the fallback. Not yet: the player's language, `tr()` and plural selection.
+
+### wfnt: font family
+
+**Purpose.** A font family for the [user interface](../ui/index.md#fonts): the name documents write in `font-family`, one font file for each weight and style it has, and the fonts to look in for a character that the faces do not
+have (the arrows, a CJK character, an emoji). The font files are asset references, so a family follows its fonts when they are renamed or moved. The document is `FontFamilyAsset` in `Weft.Content` (`Fonts/`), what a
+loader needs from it is `FontFamilies.Resolve`, and `ui:load_font_family` in `Weft.UI` loads it.
+
+**Layout.** The root is `<FontFamily>` with the family's `name`; below it are `<Face>` elements (one to four) and then `<Fallback>` elements (up to sixteen); the schema is `font.xsd` (embedded in `Weft.Content`).
+
+| Part | Meaning |
+| --- | --- |
+| `<FontFamily version uid name>` | `version` is 1 (a missing one is accepted, a larger one refused). `uid` is the file's identity: the import adds it, and it stays when the file moves. `name` is required: the name in `font-family`. |
+| `<Face file weight style>` | one font file. `file` is an [asset reference](assets.md) to a `.ttf` or an `.otf`. `weight` is `regular` (the default) or `bold`; `style` is `normal` (the default) or `italic`. A weight and a style have one face. |
+| `<Fallback ref>` | a place to look for a character the faces do not have: a `.wfnt` (another family: all its faces, then its own fallbacks) or one `.ttf` or `.otf`. They are tried in the order written. |
+
+```xml
+<FontFamily version="1" uid="uid://4k2m9x7q1w3ze" name="Game Sans">
+  <Face file="res://fonts/GameSans-Regular.ttf"/>
+  <Face file="res://fonts/GameSans-Bold.ttf" weight="bold"/>
+  <Face file="res://fonts/GameSans-Italic.ttf" style="italic"/>
+  <Fallback ref="res://fonts/cjk.wfnt"/>
+  <Fallback ref="res://fonts/Emoji.otf"/>
+</FontFamily>
+```
+
+**Name.** 1 to 64 characters: letters and digits of any script, and spaces, underscores, dots, plus signs and hyphens, not starting or ending with a space. Nothing that would end a value in a style sheet
+(quotes, commas, semicolons, braces) or is a control character. A name with a space is written in quotes in RCSS (`font-family: "Game Sans"`).
+
+**Weights and styles.** Two weights and two styles, because those are what the UI chooses between (`font-weight: bold`, `font-style: italic`): a family has at most four faces, regular, bold, italic and bold italic.
+Numeric weights (a light, a black) are not in version 1: the UI does not select by them yet, so a document that said `weight="300"` would be loading a face that nothing could ask for. They will come with a new version
+and the UI that uses them. No size is stored: a document sets `font-size`, and a face is not tied to one (the file holds outlines).
+
+**Fallbacks.** A fallback is another family or a font file; a family brings all its faces, then its own fallbacks. The chain is flattened in order and each font file appears once, so a family that two others
+both list is loaded once. Resolving refuses what cannot work (`FontFamilies.Resolve`, with the path of the family that has the problem): a reference that leads to no file, a fallback that is not a family or a font, **a
+cycle** (a family that is its own fallback, directly or through others: the message lists the circle, and a cycle is found by the UID as well as by the path), a chain **deeper than 4 families** below the one that is
+asked for, and a plan of **more than 64 font files**.
+
+**Moving files.** The `file` and `ref` attributes are references like any other: renaming a font file (or a family listed as a fallback) rewrites them ([Asset identity](assets.md#renaming-and-moving-assets-for-tools)), and
+a reference that carries a UID follows the file if it moved without a rewrite. A family file that moves keeps its UID.
+
+**Limits.** A document is at most 64 KB. The reader refuses anything else the schema does not describe, a face that is not a `.ttf` or `.otf`, two faces for one weight and style, more than four faces or
+sixteen fallbacks, a name the rules above refuse (also in a cooked document), a `DOCTYPE` and damaged cooked bytes (`ContentException`, with the path and the line).
+
+**In a pack.** Stored as [cooked XML](#cooked-xml-wxmb) at the same path by `--pack --cooked`; `FontFamilyAsset.Load` and `Parse` read both forms. A changed `.wfnt` is a changed [document](hot-reload.md) for the host.
+`ui:load_font_family(reference)` loads the family into the UI ([Fonts](../ui/index.md#fonts)).
+
+**Status.** Implemented (version 1). The default size of the first plan is not in the format (see above); numeric weights wait for the UI to select by them.
 
 ### wimp: import settings
 
@@ -981,14 +1028,6 @@ Packs and cooked XML keep their own layouts (above); only their magics follow th
 
 Everything from here on is *planned: not read by the engine yet*. The text says what each format is meant to hold; the names of elements and attributes are fixed when the format is built, with its schema and its tests.
 Authored formats are XML with a root `version`, a `uid` attribute on the root (the asset's identity), an embedded `.xsd`, and are cooked as [cooked XML](#cooked-xml-wxmb) in a shipped pack.
-
-### wfnt: font family
-
-**Purpose.** A font family: its faces (regular, bold, italic, each a reference to a `.ttf` or `.otf`), a fallback chain and a default size.
-
-**Layout.** XML.
-
-**Status.** Planned. Related page today: [User interface](../ui/index.md).
 
 ### wphy: physics material
 

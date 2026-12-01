@@ -23,6 +23,8 @@
     <EmbeddedResource Include="Curves/curve.xsd" LogicalName="Curves/curve.xsd" />
     <!-- The schema of the .wloc string tables. -->
     <EmbeddedResource Include="Localization/loc.xsd" LogicalName="Localization/loc.xsd" />
+    <!-- The schema of the .wfnt font families. -->
+    <EmbeddedResource Include="Fonts/font.xsd" LogicalName="Fonts/font.xsd" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Weft.Content.Tests" />

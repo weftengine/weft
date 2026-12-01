@@ -35,6 +35,43 @@ every document's own rules, so a document, or a mod, overrides anything in it: b
 form controls and scrollbars, tables, and a `body` as big as the screen with the default font. The default font is Inter (regular, bold and italic, SIL OFL 1.1; `Source/Weft.UI/Fonts`), registered as the family
 `Inter`; `ui:load_font(path, family, bold, italic, fallback)` adds more from any mounted file. Documents loaded from text have `[document from memory]` as their source unless `load_document_text` is given a URL.
 
+## Fonts
+
+`ui:load_font(path, family, bold, italic, fallback)` loads one font file as one face of a family. A **font family document** ([`.wfnt`](../content/formats.md#wfnt-font-family)) says it all in a file that is an
+asset: the name, a font file for each weight and style, and the fallbacks.
+
+```xml
+<FontFamily version="1" name="Game Sans">
+  <Face file="res://fonts/GameSans-Regular.ttf"/>
+  <Face file="res://fonts/GameSans-Bold.ttf" weight="bold"/>
+  <Face file="res://fonts/GameSans-Italic.ttf" style="italic"/>
+  <Fallback ref="res://fonts/cjk.wfnt"/>
+  <Fallback ref="res://fonts/Emoji.otf"/>
+</FontFamily>
+```
+
+```lua
+local name = ui:load_font_family("res://fonts/game.wfnt")   -- "Game Sans"
+local doc = ui:load_document("res://ui/menu.rml")            -- its RCSS can say: font-family: "Game Sans"; font-weight: bold;
+```
+
+`ui:load_font_family(reference)` takes a path, a `uid://` or a `path|uid://…` reference, loads each face with the weight and style the document gives it (what `load_font` does for one file), then the fallbacks, and returns
+the family's name. It raises an error (catch it with `pcall`) when the file does not exist or is not a `.wfnt`, breaks a rule of the format, names a font file that is not there, has fallbacks that go round in a circle or
+are more than four families deep, or lists a font that RmlUi cannot read; the message names the file. Fonts are read through the virtual file system, so `res://`, `mod://` and `user://` paths work.
+
+Things to know:
+
+- **Fallbacks are one list for the whole UI.** RmlUi keeps one list of fallback fonts, in the order they were loaded, and tries it for any character that the font in use does not have, whichever family the text is in. The fallbacks of a family
+  are added to that list when the family loads, so loading a family with a CJK fallback also gives the other families CJK characters, and a family loaded first is tried first. A family that is a fallback is also a family of its
+  own: `font-family` can name it.
+- **A face cannot be taken back.** RmlUi has no call to unload or replace a font while it runs. Loading a family again (after its file changed, for a hot reload) adds the faces that are new and leaves the ones that are
+  loaded; a face for a weight and style that the family has already is skipped with a warning in the log. A changed font file shows after a restart.
+- **Weights are `regular` and `bold`; styles `normal` and `italic`.** Those are what RCSS selects between today.
+- **A glyph is looked up face first, then the fallbacks in order.** A character that none of them has is drawn as RmlUi draws a missing one.
+
+`Tests/Weft.UI.Tests/FontFamilyTests.cs` loads families from fixture fonts and measures text, `Tests/Weft.Host.Tests/FontFamilyScriptTests.cs` is a game script that loads one, and
+`Tests/Weft.Content.Tests/FontFamilyAssetTests.cs` the document, the chain, the moves and the cooked pack.
+
 `doc:close()` unloads a document with everything in it. A module that is reloaded (`--watch`) closes the documents it loaded and the listeners it added, and loads them again.
 
 ## Events and input
