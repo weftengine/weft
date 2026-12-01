@@ -12,6 +12,7 @@ internal sealed class TestScene
     private readonly List<MeshInstance> _instances = [];
     private readonly List<MaterialData> _materials = [];
     private readonly List<LightData> _lights = [];
+    private readonly List<TextureData> _textures = [];
 
     public int AddMaterial(MaterialData material)
     {
@@ -19,10 +20,55 @@ internal sealed class TestScene
         return _materials.Count - 1;
     }
 
+    /// <summary>Adds a texture the materials can refer to by its index (the first is 0).</summary>
+    public int AddTexture(TextureData texture)
+    {
+        _textures.Add(texture);
+        return _textures.Count - 1;
+    }
+
     public TestScene AddBox(Vector3 center, Vector3 size, int material)
     {
         MeshData mesh = Box(size, material);
         _meshes.Add(mesh);
+        _instances.Add(new MeshInstance(_meshes.Count - 1, Matrix4x4.CreateTranslation(center)));
+        return this;
+    }
+
+    /// <summary>A sphere (a latitude-longitude mesh with smooth normals) around <paramref name="center"/>.</summary>
+    public TestScene AddSphere(Vector3 center, float radius, int material, int rings = 24, int segments = 48)
+    {
+        var vertices = new List<Vertex>();
+        var indices = new List<uint>();
+        for (int ring = 0; ring <= rings; ring++)
+        {
+            float theta = MathF.PI * ring / rings;
+            for (int segment = 0; segment <= segments; segment++)
+            {
+                float phi = 2f * MathF.PI * segment / segments;
+                var normal = new Vector3(MathF.Sin(theta) * MathF.Cos(phi), MathF.Cos(theta), MathF.Sin(theta) * MathF.Sin(phi));
+                vertices.Add(new Vertex
+                {
+                    Position = normal * radius,
+                    Normal = normal,
+                    Tangent = new Vector4(-MathF.Sin(phi), 0, MathF.Cos(phi), 1),
+                    Uv0 = new Vector2(segment / (float)segments, ring / (float)rings),
+                });
+            }
+        }
+
+        for (int ring = 0; ring < rings; ring++)
+        {
+            for (int segment = 0; segment < segments; segment++)
+            {
+                uint a = (uint)((ring * (segments + 1)) + segment);
+                uint b = a + (uint)segments + 1;
+                // Counter-clockwise seen from outside.
+                indices.AddRange([a, a + 1, b, a + 1, b + 1, b]);
+            }
+        }
+
+        _meshes.Add(new MeshData("sphere", [.. vertices], [.. indices], material, new Vector3(-radius), new Vector3(radius)));
         _instances.Add(new MeshInstance(_meshes.Count - 1, Matrix4x4.CreateTranslation(center)));
         return this;
     }
@@ -69,7 +115,7 @@ internal sealed class TestScene
         Meshes = _meshes,
         Instances = _instances,
         Materials = _materials.Count > 0 ? _materials : [new MaterialData()],
-        Textures = [],
+        Textures = _textures,
         Lights = _lights,
         BoundsMin = new Vector3(-10, 0, -10),
         BoundsMax = new Vector3(10, 5, 10),

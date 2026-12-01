@@ -1,7 +1,8 @@
-// The forward pass: glTF metallic-roughness PBR (Cook-Torrance GGX), lit by the sun and by the lights of the pixel's cluster.
+// The forward pass: glTF metallic-roughness PBR (the BSDF of bsdf.slang: GGX with multiple-scattering energy compensation), lit by the sun and by the lights of the pixel's cluster.
 // Light is photometric: the sun's color is multiplied by its illuminance in lux, a point or spot light's by its intensity in candela (falling off with the inverse square of the distance, so lux
 // at the surface), the ambient colors are radiances and the emissive color is in cd/m2 (nits, as glTF's emissive strength is). The result is luminance in cd/m2, then exposed (sceneExposure).
 #include "common.slang"
+#include "bsdf.slang"
 
 [[vk::push_constant]] ConstantBuffer<DrawPush> push PUSH_SLOT;
 
@@ -39,43 +40,11 @@ float4 sampleTexture(Material material, uint slot, uint texture, uint sampler, f
     return gTextures[texture].Sample(gSamplers[sampler], transformed);
 }
 
-float distributionGgx(float NoH, float a)
-{
-    float a2 = a * a;
-    float d = NoH * NoH * (a2 - 1.0) + 1.0;
-    return a2 / (PI * d * d);
-}
-
-float visibilitySmith(float NoV, float NoL, float a)
-{
-    float a2 = a * a;
-    float ggxV = NoL * sqrt(NoV * NoV * (1.0 - a2) + a2);
-    float ggxL = NoV * sqrt(NoL * NoL * (1.0 - a2) + a2);
-    return 0.5 / max(ggxV + ggxL, 1e-5);
-}
-
-float3 fresnelSchlick(float3 f0, float VoH)
-{
-    return f0 + (1.0 - f0) * pow(1.0 - VoH, 5.0);
-}
-
-// The light arriving as `radiance` (already color * illuminance, along the surface normal) from direction L, reflected towards V.
-float3 evaluateLight(float3 L, float3 radiance, float3 N, float3 V, float3 diffuseColor, float3 f0, float roughness)
+// The light from direction L, reflected towards V. `illuminance` is color * lux on a surface perpendicular to the light: the BSDF times it times NoL is the luminance (cd/m2).
+float3 evaluateLight(float3 L, float3 illuminance, float3 N, float3 V, BsdfSurface surface, BsdfEnergy energy)
 {
     float NoL = saturate(dot(N, L));
-    if (NoL <= 0.0)
-        return float3(0.0, 0.0, 0.0);
-
-    float3 H = normalize(L + V);
-    float NoV = max(dot(N, V), 1e-4);
-    float NoH = saturate(dot(N, H));
-    float VoH = saturate(dot(V, H));
-    float a = max(roughness * roughness, 0.002);
-
-    float3 F = fresnelSchlick(f0, VoH);
-    float3 specular = F * (distributionGgx(NoH, a) * visibilitySmith(NoV, NoL, a));
-    float3 diffuse = (1.0 - F) * diffuseColor / PI;
-    return (diffuse + specular) * radiance * NoL;
+    return bsdfTotal(evaluateBsdf(surface, energy, N, V, L)) * illuminance * NoL;
 }
 
 // How many lights a cluster has: nothing is dark, then blue, cyan, green, yellow and red from one light to eight or more.
@@ -108,7 +77,8 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     float4 metallicRoughness = sampleTexture(material, 1, material.textures0.y, material.samplers0.y, input.uv);
     float metallic = saturate(material.emissiveMetallic.a * metallicRoughness.b);
     float roughness = clamp(material.shading.x * metallicRoughness.g, 0.045, 1.0);
-    float occlusion = 1.0 + material.shading.z * (sampleTexture(material, 3, material.textures0.w, material.samplers0.w, input.uv).r - 1.0);
+    // glTF keeps the occlusion strength between 0 and 1; a file that does not would make this negative, and the power in the specular occlusion NaN.
+    float occlusion = saturate(1.0 + material.shading.z * (sampleTexture(material, 3, material.textures0.w, material.samplers0.w, input.uv).r - 1.0));
     float3 emissive = material.emissiveMetallic.rgb * sampleTexture(material, 4, material.textures1.x, material.samplers1.x, input.uv).rgb;
 
     float3 N = normalize(input.normal);
@@ -124,10 +94,11 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     }
 
     float3 V = normalize(frame->cameraPosition.xyz - input.worldPosition);
-    float3 diffuseColor = baseColor.rgb * (1.0 - metallic);
-    float3 f0 = lerp(float3(0.04, 0.04, 0.04), baseColor.rgb, metallic);
+    BsdfSurface surface = makeBsdfSurface(baseColor.rgb, metallic, roughness);
+    float NoV = max(dot(N, V), 1e-4);
+    BsdfEnergy energy = bsdfEnergy(surface, sampleBsdfLookups(frame->dfg, surface, NoV), frame->counts.y != DEBUG_SINGLE_SCATTERING);
 
-    float3 color = evaluateLight(frame->sunDirection.xyz, frame->sunColor.rgb, N, V, diffuseColor, f0, roughness);
+    float3 color = evaluateLight(frame->sunDirection.xyz, frame->sunColor.rgb, N, V, surface, energy);
 
     // The lights of this pixel's cluster.
     float viewDepth = -mul(float4(input.worldPosition, 1.0), frame->view).z;
@@ -154,12 +125,14 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
             attenuation *= cone * cone;
         }
 
-        color += evaluateLight(L, light.colorType.rgb * attenuation, N, V, diffuseColor, f0, roughness);
+        color += evaluateLight(L, light.colorType.rgb * attenuation, N, V, surface, energy);
     }
 
-    // A flat two-colour hemisphere for the light that comes from everywhere.
-    float3 ambient = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, N.y * 0.5 + 0.5);
-    color += ambient * (diffuseColor + f0 * 0.5) * occlusion + emissive;
+    // A flat two-colour hemisphere for the light that comes from everywhere: the diffuse lobe sees the color around the normal, the specular lobe the one toward which it mostly reflects.
+    float3 R = reflect(-V, N);
+    float3 diffuseRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, N.y * 0.5 + 0.5);
+    float3 specularRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, bsdfDominantDirection(N, R, roughness).y * 0.5 + 0.5);
+    color += bsdfAmbient(surface, energy, diffuseRadiance, specularRadiance, occlusion, bsdfSpecularOcclusion(NoV, occlusion, surface.alpha)) + emissive;
 
     // The light above is photometric (cd/m2): the camera's exposure brings it to the range of the HDR image. Unlit colors above and the debug heatmap are already display-referred.
     // Kept finite and inside the half floats of the HDR image (65 504): a bright highlight of a point light at a low EV100 would overflow to infinity there, and an infinity turns into NaN in later passes.

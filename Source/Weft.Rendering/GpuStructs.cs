@@ -96,7 +96,12 @@ public struct GpuFrameData
 
     /// <summary>The persistent buffer <c>exposure.slang</c> writes: x the exposure (without compensation), y the adapted EV100, z the scene's average luminance.</summary>
     public ulong ExposureState;
-    public ulong Reserved4;
+
+    /// <summary>The bindless index of the DFG table the BSDF's energy compensation reads (<c>dfg.slang</c>).</summary>
+    public uint DfgTexture;
+
+    /// <summary>The bindless index of the sampler it is read with.</summary>
+    public uint DfgSampler;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -175,4 +180,19 @@ public struct GpuExposurePush
 public struct GpuFramePush
 {
     public ulong Frame;
+}
+
+/// <summary>The push constants of <c>dfg.slang</c>, which makes the DFG table.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuDfgPush
+{
+    /// <summary>The storage image (bindless storage index) the table is written to.</summary>
+    public uint Output;
+
+    /// <summary>The table's width and height.</summary>
+    public uint Size;
+
+    /// <summary>How many importance samples integrate a texel.</summary>
+    public uint SampleCount;
+    public uint Unused;
 }

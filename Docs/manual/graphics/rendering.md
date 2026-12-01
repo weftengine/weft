@@ -137,12 +137,12 @@ per cluster in a fixed-size list, so there are no atomics and nothing to clear. 
 position and depth and loops over only those lights. `ClusterGrid` has the same arithmetic on the CPU. A cluster's bounds are per
 frame-in-flight and are rebuilt only when the projection changes. Spot lights are culled by their bounding sphere (the cone is applied when shading).
 
-**Lighting.** glTF metallic-roughness materials with Cook-Torrance GGX: Smith visibility, Schlick Fresnel, Lambert diffuse, base color,
+**Lighting.** glTF metallic-roughness materials with Cook-Torrance GGX (the one BSDF of `bsdf.slang`, with multiple-scattering energy compensation: see [Materials](materials.md)): Smith visibility, Schlick Fresnel, Lambert diffuse, base color,
 metallic-roughness, normal, occlusion and emissive textures with `KHR_texture_transform`, alpha mask and blend, double-sided, and unlit.
 Lights are point and spot (`RenderScene.Lights`, editable every frame; light is photometric, see [Exposure and tone mapping](tone-mapping.md); intensity is candela, falling off as the inverse square and reaching
 zero exactly at the light's radius, which is its glTF `range` or where it fades below a faint threshold) plus one directional sun
 (`SunDirection`, `SunColor`, in lux) and a two-colour ambient. No shadows and no image-based lighting yet, so a smooth metal reflects only the lights.
-`RenderSettings.Debug = DebugView.ClusterLights` tints each pixel by its cluster's light count (dark: none; blue to red: one to eight or more).
+`RenderSettings.Debug = DebugView.ClusterLights` tints each pixel by its cluster's light count (dark: none; blue to red: one to eight or more); `DebugView.SingleScattering` shades without the energy compensation.
 
 **Conventions.** Right-handed, +Y up, a camera looking down -Z at yaw 0. Reverse-Z with an infinite far plane: depth 1 at the near plane, 0
 at infinity, compare greater-or-equal. The projection flips y (Vulkan's normalized y points down), which keeps the image and so the winding:
@@ -172,7 +172,7 @@ layout rule agrees, and tests pin the sizes and offsets.
 **Tests.** The planner and the math run without a GPU. On a GPU: a GPU-vs-CPU comparison of the light lists of all 3456 clusters (every
 light that is inside by a margin must be listed, every listed light inside by a margin), the sky tone-mapped exactly like the CPU twin,
 lights brighten what they should and nothing beyond their radius, spot cones, the sun, alpha mask and blend, double-sided surfaces, the
-heatmap, the 64-light cap, 600 lights, and a golden image rendered by the software rasterizer (`Golden/forward_plus.png`;
+heatmap, the 64-light cap, 600 lights, the BSDF (a white furnace, the DFG table against its CPU twin, the renderer against the BSDF's twin: see [Materials](materials.md)), and a golden image rendered by the software rasterizer (`Golden/forward_plus.png`;
 `WEFT_UPDATE_GOLDEN=1` rewrites it). The discrete GPU matches it to a mean of 0.02 out of 255.
 
 ## Drawing a world of entities

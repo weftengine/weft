@@ -19,6 +19,9 @@ public enum DebugView
 
     /// <summary>Shades each pixel by how many lights its cluster has: blue none, green a few, red many.</summary>
     ClusterLights = 1,
+
+    /// <summary>Shades without the multiple-scattering energy compensation (see <c>Docs/manual/graphics/materials.md</c>): what the single-scattering GGX alone gives, to see how much light the compensation adds (rough metals).</summary>
+    SingleScattering = 2,
 }
 
 /// <summary>The tone mapper that turns the exposed HDR image into the display's range. See <c>Docs/manual/graphics/tone-mapping.md</c>.</summary>
@@ -184,6 +187,7 @@ public sealed unsafe class SceneRenderer : IDisposable
     private readonly ReloadablePipelines<DebugPipelines> _debugPipelines;
     private readonly DebugDrawRenderer _debugDraw;
     private readonly HashSet<PixelFormat> _targetFormats = [];
+    private readonly DfgLut _dfg;
     private readonly GpuSampler _clampSampler;
     private readonly uint _clampSamplerIndex;
     private readonly GpuBuffer?[] _clusterBounds;
@@ -232,13 +236,18 @@ public sealed unsafe class SceneRenderer : IDisposable
     public SceneRenderer(GraphicsDevice device, ShaderLibrary? shaders = null, string? cacheDirectory = null, int framesInFlight = 2)
     {
         _device = device;
+        _shaders = shaders ??= ShaderLibrary.Standard(cacheDirectory);
+
+        // The table of the BSDF's energy compensation: generated on the GPU the first time a renderer of this device needs it, and shared by the device's renderers. First, so that when it
+        // cannot be made (a lost device, a shader that does not compile) nothing else has been created yet.
+        _dfg = DfgLut.Acquire(device, shaders);
+
         _pool = new TransientPool(device, framesInFlight);
         _clusterBounds = new GpuBuffer?[framesInFlight];
         _clusterLights = new GpuBuffer?[framesInFlight];
         _clusterKeys = new Vector4[framesInFlight];
         _instanceBuffers = new GpuBuffer?[framesInFlight];
 
-        _shaders = shaders ??= ShaderLibrary.Standard(cacheDirectory);
         _clusters = new ReloadablePipelines<ClusterPipelines>(shaders, "Cluster pipelines", ["shaders://cluster_build.slang", "shaders://light_cull.slang"], scope =>
         {
             CompiledShader build = shaders.Load("shaders://cluster_build.slang", backend: device.ShaderBackend);
@@ -333,6 +342,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         // except that a linear filter also multiplies the neighbours by a weight of zero: an infinite pixel would make that 0 * Inf = NaN on a GPU that does not skip zero weights, and blacken the pixel beside it.
         _clampSampler = device.CreateSampler(SamplerDescription.NearestClamp, "HDR sampler");
         _clampSamplerIndex = device.Bindless.AddSampler(_clampSampler);
+
     }
 
     /// <summary>The library the shaders come from: its <see cref="ShaderLibrary.Errors"/> are what the dev overlay shows when a shader edit does not compile.</summary>
@@ -544,6 +554,8 @@ public sealed unsafe class SceneRenderer : IDisposable
             ClusterLights = lists.Address,
             Exposure = new Vector4(compensation * ExposureMath.Scale(settings.ManualEv100), compensation, useAdapted ? 1f : 0f, 0f),
             ExposureState = _exposureState.Address,
+            DfgTexture = _dfg.TextureIndex,
+            DfgSampler = _dfg.SamplerIndex,
         };
         ulong frameAddress = dataMemory.Address;
 
@@ -864,6 +876,7 @@ public sealed unsafe class SceneRenderer : IDisposable
 
         _device.Bindless.RemoveSampler(_clampSamplerIndex);
         _clampSampler.Dispose();
+        _dfg.Dispose();
         foreach (GpuBuffer? buffer in _clusterBounds.Concat(_clusterLights).Concat(_instanceBuffers))
         {
             buffer?.Dispose();

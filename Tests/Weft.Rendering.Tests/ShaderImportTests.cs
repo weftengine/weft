@@ -46,7 +46,7 @@ public sealed class ShaderImportTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private static readonly string[] s_rendererModules = ["depth", "forward", "cluster_build", "light_cull", "tonemap"];
+    private static readonly string[] s_rendererModules = ["depth", "forward", "cluster_build", "light_cull", "tonemap", "dfg"];
 
     private static readonly IReadOnlyList<IAssetImporter> s_importers = [new ShaderImporter()];
 
@@ -247,6 +247,8 @@ public sealed class ShaderImportTests : IDisposable
 
         Assert.True(report.Success, string.Join("\n", report.Failed.Select(f => f.Message)));
         Assert.DoesNotContain("common.slang", report.Imported);
+        Assert.DoesNotContain("bsdf.slang", report.Imported); // a library: it has no entry point
+        Assert.Contains("dfg.slang", report.Imported);
         var library = new ShaderLibrary(_files, createCompiler: _ => throw new InvalidOperationException("the compiler was started"));
         foreach (string module in s_rendererModules.Where(m => File.Exists(Path.Combine(_root, m + ".slang"))))
         {

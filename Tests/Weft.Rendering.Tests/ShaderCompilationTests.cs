@@ -24,11 +24,22 @@ public class ShaderCompilationTests
     [InlineData("forward.slang", new[] { "forwardVs", "forwardFs" })]
     [InlineData("tonemap.slang", new[] { "fullscreenVs", "tonemapFs" })]
     [InlineData("exposure.slang", new[] { "buildHistogram", "resolveExposure" })]
+    [InlineData("dfg.slang", new[] { "generateDfg" })]
     public void AShippedShaderCompilesWithItsEntryPoints(string file, string[] entryPoints)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
 
         Assert.Equal(entryPoints.Order(), shader.EntryPoints.Order());
         Assert.Contains(shader.Dependencies, d => d.EndsWith("common.slang", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("forward.slang")]
+    [InlineData("dfg.slang")]
+    public void TheShadersThatShadeASurfaceAreMadeFromTheOneBsdfModule(string file)
+    {
+        CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
+
+        Assert.Contains(shader.Dependencies, d => d.EndsWith("bsdf.slang", StringComparison.Ordinal));
     }
 }

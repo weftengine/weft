@@ -3,6 +3,9 @@
 // 16-byte aligned members (float4, uint4, matrices, pointers in pairs) so that every layout rule agrees on their size.
 #pragma once
 
+// The BSDF reads no resources; common.slang reads its tables (sampleBsdfLookups below) so that whatever shades a surface fills its lookups the same way.
+#include "bsdf.slang"
+
 // Metal has no descriptor sets or push constants: the push constants are a buffer at index 0 and the bindless block an argument buffer at index 1, in every entry point (the
 // Metal backend relies on it). WEFT_METAL is defined by the compiler for the Metal build only; the SPIR-V build does not see these annotations.
 #ifdef WEFT_METAL
@@ -68,6 +71,9 @@ static const uint CLUSTERS_Y = 9;
 static const uint CLUSTERS_Z = 24;
 static const uint MAX_LIGHTS_PER_CLUSTER = 64;
 static const uint CLUSTER_STRIDE = MAX_LIGHTS_PER_CLUSTER + 1;    // a cluster's light count, then its light indices
+
+static const uint DFG_SIZE = 128;                 // the DFG table's width and height (DfgLut.Size)
+static const uint DEBUG_SINGLE_SCATTERING = 2;     // FrameData::counts.y: the debug view without the energy compensation (DebugView)
 
 static const uint FLAG_ALPHA_MASK = 1;
 static const uint FLAG_ALPHA_BLEND = 2;
@@ -138,7 +144,7 @@ struct FrameData
     uint2 reserved1;
     float4 exposure;          // x: the exposure the CPU chose, y: the compensation, z: 1 to take the auto-exposure's (exposureState) instead
     float4* exposureState;    // written by exposure.slang: x: exposure (without compensation), y: the adapted EV100, z: the scene's average luminance
-    uint2 reserved4;
+    uint2 dfg;                // the DFG table (dfg.slang): x: its bindless index, y: the (linear, clamped) sampler's
 };
 
 struct DrawPush
@@ -153,6 +159,23 @@ struct DrawPush
 float2 transformUv(float4 row0, float4 row1, float2 uv)
 {
     return float2(row0.x * uv.x + row0.y * uv.y + row0.z, row1.x * uv.x + row1.y * uv.y + row1.z);
+}
+
+// The DFG table's two values (A and B, see bsdf.slang) at a NoV and a roughness: `textureIndex` and `samplerIndex` are the table's bindless indices (FrameData::dfg). Texel x holds the value x / (size - 1)
+// (see dfg.slang), so the coordinate is stretched to the texel centers: the first and last texels are exactly the table's edges.
+float2 sampleDfg(uint textureIndex, uint samplerIndex, float NoV, float roughness)
+{
+    float2 uv = (float2(saturate(NoV), saturate(roughness)) * float(DFG_SIZE - 1) + 0.5) / float(DFG_SIZE);
+    return gTextures[textureIndex].SampleLevel(gSamplers[samplerIndex], uv, 0).rg;
+}
+
+// Everything the BSDF reads from tables for a surface seen at NoV: `dfgTable` is the DFG table's bindless texture and sampler (FrameData::dfg). One lookup now (the base lobe's, at the surface's
+// perceptual roughness); a clearcoat's at its own roughness and a sheen table will be read here too, so the callers do not change.
+BsdfLookups sampleBsdfLookups(uint2 dfgTable, BsdfSurface surface, float NoV)
+{
+    BsdfLookups lookups;
+    lookups.dfg = sampleDfg(dfgTable.x, dfgTable.y, NoV, surface.roughness);
+    return lookups;
 }
 
 // Which of the 24 depth slices a view-space distance (positive, in front of the camera) falls in.

@@ -541,7 +541,14 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
         _allocator = allocator;
     }
 
-    public override void WaitIdle() => VulkanException.Check(Commands.DeviceWaitIdle(Handle), "vkDeviceWaitIdle");
+    /// <summary>Waits for every queue. Vulkan wants every queue externally synchronized for it, so it takes the queue lock that submits (frames, the immediate context, presenting) take.</summary>
+    public override void WaitIdle()
+    {
+        lock (QueueLock)
+        {
+            VulkanException.Check(Commands.DeviceWaitIdle(Handle), "vkDeviceWaitIdle");
+        }
+    }
 
     /// <summary>Names an object for the validation layer and capture tools (RenderDoc, Nsight). Does nothing without <c>VK_EXT_debug_utils</c>.</summary>
     public void SetDebugName(VkObjectType type, ulong handle, string name)

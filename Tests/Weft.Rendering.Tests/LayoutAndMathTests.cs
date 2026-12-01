@@ -34,6 +34,9 @@ public class LayoutAndMathTests
         Assert.Equal(376, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.ClusterLights)));
         Assert.Equal(400, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Exposure)));
         Assert.Equal(416, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.ExposureState)));
+        Assert.Equal(424, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.DfgTexture)));
+        Assert.Equal(428, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.DfgSampler)));
+        Assert.Equal(16, Unsafe.SizeOf<GpuDfgPush>());
         Assert.Equal(128, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.VertexOffset)));
         Assert.Equal(112, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Transforms)));
     }
