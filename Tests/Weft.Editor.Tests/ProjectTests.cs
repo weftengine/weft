@@ -21,7 +21,7 @@ namespace Weft.Editor.Tests;
 /// <summary>A temporary game folder with one package, and the editor project open on it.</summary>
 internal sealed class ProjectRig : IDisposable
 {
-    public ProjectRig(string? script = null, string? schema = null)
+    public ProjectRig(string? script = null, string? schema = null, string? content = null)
     {
         NativeRequirements.Require(typeof(Lua).Assembly, "luau");
         NativeRequirements.Require(typeof(Flecs).Assembly, "flecs");
@@ -31,7 +31,12 @@ internal sealed class ProjectRig : IDisposable
             Write("game/packages/scene/schemas/types.xsd", schema);   // the types of data records the package declares
         }
 
-        Write("game/packages/scene/mod.wmod", "<Mod id=\"scene\" version=\"1.0.0\"><Script path=\"main.luau\"/>" + (schema is null ? "" : "<Schema path=\"schemas\"/>") + "</Mod>");
+        if (content is not null)
+        {
+            Write("game/packages/scene/data/units.xml", content);   // a definition file of the package, which names assets
+        }
+
+        Write("game/packages/scene/mod.wmod", "<Mod id=\"scene\" version=\"1.0.0\"><Script path=\"main.luau\"/>" + (schema is null ? "" : "<Schema path=\"schemas\"/>") + (content is null ? "" : "<Content path=\"data\"/>") + "</Mod>");
         Write("game/packages/scene/main.luau", script ?? "print('scene ran')");
         Project = new EditorProject(Path.Combine(Root, "game"), Path.Combine(Root, "user"));
     }

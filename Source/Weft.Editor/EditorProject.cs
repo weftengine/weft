@@ -227,6 +227,15 @@ public sealed class EditorProject : IDisposable
         Log.Info("Editor", $"Opened {path}");
     }
 
+    /// <summary>The scene file moved (an asset move renamed it) while the scene stays open as it is: <see cref="ScenePath"/> follows it. Nothing happens for a scene that has no file.</summary>
+    public void FollowScene(string path)
+    {
+        if (ScenePath is not null)
+        {
+            ScenePath = path;
+        }
+    }
+
     /// <summary>The problems a scene file's reading or writing can end in: what the editor reports in a message instead of failing.</summary>
     internal static bool IsFileProblem(Exception e) => e is IOException or ContentException or FormatException or UnauthorizedAccessException;
 

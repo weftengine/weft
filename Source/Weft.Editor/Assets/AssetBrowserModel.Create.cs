@@ -17,6 +17,9 @@ public enum PromptKind
 
     /// <summary>A document from a template.</summary>
     NewAsset,
+
+    /// <summary>A new name for a file or folder (<see cref="NamePrompt.Source"/>).</summary>
+    Rename,
 }
 
 /// <summary>
@@ -26,14 +29,17 @@ public enum PromptKind
 public sealed class NamePrompt
 {
     private readonly Func<string, string?> _check;
+    private readonly string _suffix;
     private string _text;
+    private bool _changeExtension;
 
-    internal NamePrompt(PromptKind kind, string title, string text, string suffix, string folder, Func<string, string?> check, AssetTemplate? template = null, TemplateOption? option = null)
+    internal NamePrompt(PromptKind kind, string title, string text, string suffix, string folder, Func<string, string?> check, AssetTemplate? template = null, TemplateOption? option = null, string? source = null)
     {
+        Source = source;
         Kind = kind;
         Title = title;
         _text = text;
-        Suffix = suffix;
+        _suffix = suffix;
         Folder = folder;
         _check = check;
         Template = template;
@@ -49,8 +55,36 @@ public sealed class NamePrompt
     /// <summary>The folder it is made in.</summary>
     public string Folder { get; }
 
-    /// <summary>The extension that is added to the name when it does not end with it (<c>.wmat</c>); empty for a folder.</summary>
-    public string Suffix { get; }
+    /// <summary>The extension that is added to the name when it does not end with it (<c>.wmat</c>); empty for a folder. In a rename the extension is kept as it is until <see cref="ChangeExtension"/> is set.</summary>
+    public string Suffix => Kind == PromptKind.Rename && _changeExtension ? "" : _suffix;
+
+    /// <summary>For a rename of a file: the text holds the whole name, extension included, and the extension may be changed (which changes what kind of file the game takes it for: <see cref="Warning"/>). While false the text is the name without its extension.</summary>
+    public bool ChangeExtension
+    {
+        get => _changeExtension;
+        set
+        {
+            if (Kind != PromptKind.Rename || _suffix.Length == 0 || value == _changeExtension)
+            {
+                return;
+            }
+
+            string name = FileName;
+            _changeExtension = value;
+            _text = value ? name : name.EndsWith(_suffix, StringComparison.OrdinalIgnoreCase) ? name[..^_suffix.Length] : name;
+        }
+    }
+
+    /// <summary>For a rename that changes the extension: what that means. Null otherwise.</summary>
+    public string? Warning => Kind == PromptKind.Rename && _suffix.Length > 0 && !FileName.EndsWith(_suffix, StringComparison.OrdinalIgnoreCase)
+        ? $"The extension changes from {_suffix} to {Path.GetExtension(FileName)}: the game treats a file by its extension, so it will be taken for another kind of file, and what the importer made from it is removed."
+        : null;
+
+    /// <summary>For <see cref="PromptKind.Rename"/>, the path of what is renamed; null otherwise.</summary>
+    public string? Source { get; }
+
+    /// <summary>What the button that accepts the name says.</summary>
+    public string AcceptLabel => Kind == PromptKind.Rename ? "Rename" : "Create";
 
     /// <summary>The template of a document; null for a folder.</summary>
     public AssetTemplate? Template { get; }
@@ -66,7 +100,7 @@ public sealed class NamePrompt
     }
 
     /// <summary>What is wrong with the name as typed (it is empty, it has a character no file name can have, a file of that name is there), or null when it can be created.</summary>
-    public string? Problem => _check(_text);
+    public string? Problem => _check(Kind == PromptKind.Rename ? FileName : _text);
 
     /// <summary>The file name the text makes, with its extension.</summary>
     public string FileName => Suffix.Length > 0 && !_text.Trim().EndsWith(Suffix, StringComparison.OrdinalIgnoreCase) ? _text.Trim() + Suffix : _text.Trim();
@@ -183,6 +217,11 @@ public sealed partial class AssetBrowserModel
             return null;
         }
 
+        if (prompt.Kind == PromptKind.Rename)
+        {
+            return AcceptRename() ? prompt.Source : null;
+        }
+
         if (prompt.Problem is { } problem)
         {
             Notice = problem;
@@ -254,6 +293,32 @@ public sealed partial class AssetBrowserModel
     {
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(fileName);
+        if (NameProblem(fileName) is { } syntax)
+        {
+            return syntax;
+        }
+
+        if (Files is { } files)
+        {
+            string path = VfsPath.Combine(folder, fileName);
+            if (files.Exists(path) || files.FileExists(path + ImportSidecar.Suffix))
+            {
+                return $"{fileName} is already in this folder.";
+            }
+
+            if (AssetNames.SiblingClash(files, folder, fileName) is { } listed)
+            {
+                return AssetNames.ClashMessage(fileName, listed, folder);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>What is wrong with <paramref name="fileName"/> as the name of one file or folder, whatever the folder (empty, slashes, a leading dot, characters some system refuses), or null.</summary>
+    public static string? NameProblem(string fileName)
+    {
+        ArgumentNullException.ThrowIfNull(fileName);
         if (fileName.Length == 0)
         {
             return "Type a name.";
@@ -274,16 +339,7 @@ public sealed partial class AssetBrowserModel
             return $"That is not a name every system accepts: {problem}.";
         }
 
-        if (Files is { } files)
-        {
-            string path = VfsPath.Combine(folder, fileName);
-            if (files.Exists(path) || files.FileExists(path + ImportSidecar.Suffix))
-            {
-                return $"{fileName} is already in this folder.";
-            }
-        }
-
-        return null;
+        return AssetNames.LengthProblem(fileName);
     }
 
     /// <summary>A name that nothing in <paramref name="folder"/> has: <paramref name="baseName"/> with <paramref name="suffix"/>, then <c>baseName 2</c>, <c>baseName 3</c>…; the text returned is without the suffix.</summary>

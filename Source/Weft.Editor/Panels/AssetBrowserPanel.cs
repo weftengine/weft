@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -28,10 +29,17 @@ public sealed unsafe class AssetBrowserPanel
     private const int StatusesPerFrame = 24;
     private const string PromptPopup = "Name the new file";
     private const string DeletePopup = "Delete from the game";
+    private const string MovePopup = "Rename or move";
+    private const double SlowClickMin = 0.45, SlowClickMax = 1.6;
 
     private NamePrompt? _shownPrompt;
     private bool _promptNeedsFocus;
     private bool _openDelete;
+    private MoveDialogModel? _shownMove;
+    private bool _moveWorked;
+    private string? _lastClicked;
+    private double _lastClickTime;
+    private double _now;
     private string _lastFolder = "";
     private string? _scrollTo;
     private Vector2 _contentMin;
@@ -45,6 +53,7 @@ public sealed unsafe class AssetBrowserPanel
     public void Draw(EditorContext ctx, double now)
     {
         WindowRect = null;
+        _now = now;
         AssetBrowserModel model = ctx.Project.Browser;
         model.Tick(now);
 
@@ -243,6 +252,11 @@ public sealed unsafe class AssetBrowserPanel
             _ = model.Navigate(folder);
         }
 
+        if (!model.Project.IsPlaying)
+        {
+            DropOnFolder(model, folder);
+        }
+
         if (open)
         {
             foreach (string child in children)
@@ -284,6 +298,11 @@ public sealed unsafe class AssetBrowserPanel
         {
             Gui.Disabled(locked, () => DrawNewMenu(model));
             Gui.EndPopup();
+        }
+
+        if (ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && !locked && ctx.Pressed("assets.rename", KeyContext.Assets) && model.Selected.Count == 1)
+        {
+            _ = model.BeginRename(model.Selected[0]);
         }
 
         if (ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && !locked && ctx.Pressed("assets.delete", KeyContext.Assets))
@@ -354,10 +373,20 @@ public sealed unsafe class AssetBrowserPanel
             if (ImGui.IsMouseDoubleClickedNil(ImGuiMouseButton.Left))
             {
                 _ = model.Open(row.Path);
+                _lastClicked = null;
             }
             else
             {
+                // A second click on the one row that is already the whole selection, a moment after the first and not a double click: rename it (as file managers do).
+                bool slow = !locked && !Gui.Ctrl && !Gui.Shift && !row.IsSubAsset && model.Selected.Count == 1 && model.Selected[0] == row.Path
+                    && _lastClicked == row.Path && _now - _lastClickTime is > SlowClickMin and < SlowClickMax;
                 model.Click(row.Path, Gui.Ctrl, Gui.Shift);
+                _lastClicked = row.Path;
+                _lastClickTime = _now;
+                if (slow && model.BeginRename(row.Path))
+                {
+                    _lastClicked = null;
+                }
             }
         }
 
@@ -375,6 +404,11 @@ public sealed unsafe class AssetBrowserPanel
             Gui.EndDragSource();
         }
 
+        if (row.IsFolder && !locked)
+        {
+            DropOnFolder(model, row.Path);
+        }
+
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.None))
         {
             Gui.Tooltip(row.Path + (row.CanWrite || row.IsSubAsset ? "" : "\n(read-only)"));
@@ -389,6 +423,28 @@ public sealed unsafe class AssetBrowserPanel
         {
             RowMenu(ctx, model, row, locked);
             Gui.EndPopup();
+        }
+    }
+
+    /// <summary>A drop of assets on the last item (a folder): the move of what was dragged into it, with the preview. A folder dropped on itself does nothing.</summary>
+    private static void DropOnFolder(AssetBrowserModel model, string folder)
+    {
+        if (!Gui.BeginDropTarget())
+        {
+            return;
+        }
+
+        string? text = Gui.AcceptText(BrowserDrag.Many) ?? Gui.AcceptText(BrowserDrag.One);
+        Gui.EndDropTarget();
+        if (text is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<string> paths = [.. text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(p => p != folder)];
+        if (paths.Count > 0)
+        {
+            _ = model.BeginMoveInto(paths, folder);
         }
     }
 
@@ -414,6 +470,13 @@ public sealed unsafe class AssetBrowserPanel
         {
             DrawNewMenu(model);
             Gui.EndMenu();
+        }
+
+        bool movable = !locked && !row.IsSubAsset && row.CanWrite;
+        string renameShortcut = ctx.Shortcut("assets.rename") ?? "";
+        if (Gui.MenuItem("Rename...", renameShortcut.Length > 0 ? renameShortcut : null, false, movable))
+        {
+            _ = model.BeginRename(row.Path);
         }
 
         bool deletable = !locked && !row.IsSubAsset && row.CanWrite;
@@ -575,6 +638,7 @@ public sealed unsafe class AssetBrowserPanel
     {
         DrawPrompt(model);
         DrawDeleteDialog(ctx, model);
+        DrawMoveDialog(model);
     }
 
     private void DrawPrompt(AssetBrowserModel model)
@@ -621,6 +685,20 @@ public sealed unsafe class AssetBrowserPanel
             Ui.Text(current.Suffix);
         }
 
+        if (current.Kind == PromptKind.Rename && current.FileName.Length > 0 && current.Source is { } renamed && Path.GetExtension(renamed).Length > 0)
+        {
+            bool change = current.ChangeExtension;
+            if (Gui.Checkbox("Change the extension too", ref change))
+            {
+                current.ChangeExtension = change;
+            }
+        }
+
+        if (current.Warning is { } warning)
+        {
+            Ui.TextColored(new Vector4(1f, 0.82f, 0.4f, 1f), warning);
+        }
+
         string? problem = current.Problem;
         if (problem is not null)
         {
@@ -629,7 +707,7 @@ public sealed unsafe class AssetBrowserPanel
 
         Gui.Disabled(problem is not null, () =>
         {
-            if (Gui.Button("Create") || (enter && problem is null))
+            if (Gui.Button(current.AcceptLabel) || (enter && problem is null))
             {
                 _ = model.AcceptPrompt();
                 Gui.ClosePopup();
@@ -775,6 +853,216 @@ public sealed unsafe class AssetBrowserPanel
         foreach (string note in plan.NotChecked.Take(6))
         {
             Ui.TextColored(new Vector4(1f, 0.82f, 0.4f, 1f), note);
+        }
+    }
+
+    // ---- The move dialog -------------------------------------------------------------------------------------------------------------
+
+    private const int MoveRowsShown = 200;
+
+    private void DrawMoveDialog(AssetBrowserModel model)
+    {
+        if (model.PendingMove is { } asked && !ReferenceEquals(asked, _shownMove))
+        {
+            _shownMove = asked;
+            Gui.OpenPopup(MovePopup);
+        }
+
+        if (!Modal(MovePopup))
+        {
+            if (_shownMove is not null && ReferenceEquals(model.PendingMove, _shownMove))
+            {
+                model.CancelMove();    // closed with Escape or a click outside
+            }
+
+            _shownMove = null;
+            return;
+        }
+
+        if (model.PendingMove is not { } dialog)
+        {
+            Gui.ClosePopup();
+            Gui.EndPopup();
+            return;
+        }
+
+        if (!dialog.IsPrepared)
+        {
+            // Looking at every document of the game takes a while and blocks this thread: the dialog says so on this frame, and does it on the next.
+            Ui.Text("Looking at every document of the game for what names these files...");
+            if (_moveWorked)
+            {
+                _moveWorked = false;
+                dialog.EnsurePrepared();
+            }
+            else
+            {
+                _moveWorked = true;
+            }
+
+            Gui.EndPopup();
+            return;
+        }
+
+        MovePreview preview = dialog.Preview;
+        var red = new Vector4(1f, 0.55f, 0.45f, 1f);
+        var yellow = new Vector4(1f, 0.82f, 0.4f, 1f);
+        if (preview.Refused.Count > 0)
+        {
+            Ui.Text("This cannot be moved:");
+            foreach (MoveRefusal refusal in preview.Refused.Take(MoveRowsShown))
+            {
+                Ui.TextColored(red, (refusal.Path.Length > 0 ? refusal.Path + ": " : "") + refusal.Reason);
+            }
+
+            if (Gui.Button("Close"))
+            {
+                model.CancelMove();
+                Gui.ClosePopup();
+            }
+
+            Gui.EndPopup();
+            return;
+        }
+
+        Ui.Text(preview.Requested.Count == 1
+            ? $"Move {preview.Requested[0].From}\nto {preview.Requested[0].To}?"
+            : $"Move {preview.Requested.Count} items?");
+        Ui.Text($"{preview.FileCount} file(s) move, with their import settings and imported files.");
+        if (dialog.SavesOpenScene)
+        {
+            Ui.TextColored(yellow, "The open scene has unsaved changes. A move needs its file saved first, and clears its undo history afterwards; there is no way to discard the changes here.");
+            bool save = dialog.SaveSceneConsent;
+            if (Gui.Checkbox("Save the open scene first", ref save))
+            {
+                dialog.SaveSceneConsent = save;
+            }
+        }
+
+        if (dialog.ReloadsOpenScene)
+        {
+            Ui.TextColored(yellow, "The open scene names these files: it is read again from its file afterwards, and its undo history is cleared.");
+        }
+
+        DrawMoveSection($"Changes ({preview.Changes.Count})", preview.Changes.Count > 0, () =>
+        {
+            foreach (MoveChange change in preview.Changes.Take(MoveRowsShown))
+            {
+                Ui.Text($"{change.Document}, line {change.Line}: {change.Element}.{change.Attribute}\n    {change.Old}\n -> {change.New}");
+            }
+
+            MoveMore(preview.Changes.Count);
+        });
+        DrawMoveSection($"Named by UID alone ({preview.UnchangedDocuments.Count})", preview.UnchangedDocuments.Count > 0, () =>
+        {
+            Ui.Text("These name a moved file by its UID only: nothing to rewrite, they follow it.");
+            foreach (string document in preview.UnchangedDocuments.Take(MoveRowsShown))
+            {
+                Ui.Text(document);
+            }
+
+            MoveMore(preview.UnchangedDocuments.Count);
+        });
+        DrawMoveSection($"Scripts to check ({preview.ScriptMentions.Count})", preview.ScriptMentions.Count > 0, () =>
+        {
+            Ui.TextColored(yellow, "Scripts are never rewritten. These mention a file that moves:");
+            foreach (MoveMention mention in preview.ScriptMentions.Take(MoveRowsShown))
+            {
+                Ui.Text($"{mention.Document}, line {mention.Line}: {mention.Text}");
+            }
+
+            MoveMore(preview.ScriptMentions.Count);
+        });
+        DrawMoveSection($"Cannot be rewritten ({preview.Unrewritable.Count})", preview.Unrewritable.Count > 0, () =>
+        {
+            Ui.TextColored(yellow, "These name a file that moves and will be wrong afterwards; edit them by hand:");
+            foreach (MoveMention mention in preview.Unrewritable.Take(MoveRowsShown))
+            {
+                string where = mention.Attribute.Length > 0 ? $"<{mention.Element} {mention.Attribute}>" : $"the text of <{mention.Element}>";
+                Ui.Text($"{mention.Document}, line {mention.Line}: {where} says {mention.Text}");
+            }
+
+            MoveMore(preview.Unrewritable.Count);
+        });
+        DrawMoveSection($"Skipped ({preview.Skipped.Count})", preview.Skipped.Count > 0, () =>
+        {
+            foreach (SkippedDocument skipped in preview.Skipped.Take(MoveRowsShown))
+            {
+                Ui.TextColored(skipped.Blocking ? red : yellow, $"{skipped.Document}: {skipped.Reason}{(skipped.Blocking ? " (its references will break)" : "")}");
+            }
+
+            MoveMore(preview.Skipped.Count);
+        });
+        DrawMoveSection($"Warnings ({preview.Warnings.Count})", preview.Warnings.Count > 0, () =>
+        {
+            foreach (string warning in preview.Warnings.Take(MoveRowsShown))
+            {
+                Ui.TextColored(yellow, warning);
+            }
+
+            MoveMore(preview.Warnings.Count);
+        });
+
+        if (dialog.Blocker is { } blocker)
+        {
+            Ui.TextColored(red, blocker);
+        }
+
+        if (preview.NeedsConsent)
+        {
+            bool consent = dialog.Consent;
+            if (Gui.Checkbox("I understand these references will break", ref consent))
+            {
+                dialog.Consent = consent;
+            }
+        }
+
+        Gui.Disabled(!dialog.CanApply, () =>
+        {
+            if (Gui.Button("Move"))
+            {
+                _ = model.ConfirmMove();
+                if (model.PendingMove is null)
+                {
+                    Gui.ClosePopup();
+                }
+            }
+        });
+        Gui.SameLine();
+        if (Gui.Button("Cancel"))
+        {
+            model.CancelMove();
+            Gui.ClosePopup();
+        }
+
+        Gui.EndPopup();
+    }
+
+    private static void DrawMoveSection(string title, bool any, Action rows)
+    {
+        if (!any)
+        {
+            Ui.TextColored(new Vector4(0.6f, 0.6f, 0.6f, 1f), title);
+            return;
+        }
+
+        if (Gui.TreeNode(title + "##move" + title, ImGuiTreeNodeFlags.DefaultOpen))
+        {
+            if (Gui.BeginChild("##moverows" + title, new Vector2(620, 130)))
+            {
+                rows();
+            }
+
+            Gui.EndChild();
+            Gui.TreePop();
+        }
+    }
+
+    private static void MoveMore(int count)
+    {
+        if (count > MoveRowsShown)
+        {
+            Ui.Text($"... and {count - MoveRowsShown} more");
         }
     }
 

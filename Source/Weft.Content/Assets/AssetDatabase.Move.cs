@@ -18,6 +18,19 @@ namespace Weft.Content.Assets;
 /// <param name="Applied">False for a preview: nothing was moved or written.</param>
 public sealed record MoveReport(string From, string To, IReadOnlyList<string> Files, RewriteReport References, IReadOnlyList<string> Warnings, bool Applied);
 
+/// <summary>One asset of <see cref="AssetDatabase.MoveMany"/>.</summary>
+/// <param name="From">The asset's old path.</param>
+/// <param name="To">Its new path.</param>
+/// <param name="Files">The files that moved (or would): the asset, its <c>.wimp</c>, its imported artifact and the files of its import, each by its new path.</param>
+public sealed record MovedFile(string From, string To, IReadOnlyList<string> Files);
+
+/// <summary>What <see cref="AssetDatabase.MoveMany"/> did, or in a preview would do.</summary>
+/// <param name="Moves">Each asset, in the order asked.</param>
+/// <param name="References">The documents whose references were rewritten (or would be) for all of them together, and the ones that could not be.</param>
+/// <param name="Warnings">Things a person should look at (see <see cref="MoveReport.Warnings"/>).</param>
+/// <param name="Applied">False for a preview: nothing was moved or written.</param>
+public sealed record MoveBatchReport(IReadOnlyList<MovedFile> Moves, RewriteReport References, IReadOnlyList<string> Warnings, bool Applied);
+
 public sealed partial class AssetDatabase
 {
     private const string GameRoot = "res://";
@@ -45,46 +58,117 @@ public sealed partial class AssetDatabase
     {
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
-        Prepared move = AssetReferences.Guard("Preparing the move", () => Prepare(from, to, defFolders));
-        if (dryRun)
-        {
-            return new MoveReport(move.Source, move.Target, move.Moved, move.Plan.Report, move.Warnings, Applied: false);
-        }
-
-        AssetReferences.RefuseSkipped(move.Plan.Report, allowSkipped);
-        AssetReferences.Apply(files, move.Plan.Edits);
-        MoveFiles(move.Moves, move.Plan);
-        List<string> warnings = [.. move.Warnings, .. UpdateImportData(move.Source, move.Target, move.Entry, move.Artifact)];
-        Refresh();
-        return new MoveReport(move.Source, move.Target, move.Moved, move.Plan.Report with { Applied = true }, warnings, Applied: true);
+        MoveBatchReport batch = MoveMany([(from, to)], defFolders, dryRun, allowSkipped);
+        MovedFile moved = batch.Moves[0];
+        return new MoveReport(moved.From, moved.To, moved.Files, batch.References, batch.Warnings, batch.Applied);
     }
 
-    /// <summary>Everything a move needs, worked out before the first write.</summary>
-    private sealed record Prepared(string Source, string Target, List<(string From, string To)> Moves, ImportEntry? Entry, AssetReferences.ReferencePlan Plan, List<string> Warnings, string? Artifact, List<string> Moved);
+    /// <summary>
+    /// Moves or renames several assets in one go: <see cref="Move"/> for each pair, with the search of the documents made once for all of them (each scene, prefab, definition file and script is read once, not
+    /// once for every asset), the documents rewritten once each, and the files moved after. The files an asset's import keeps beside its artifact (a model's textures) are renamed with it, so a document that
+    /// names one of them by path says its new path too. All or nothing: if a file cannot be moved, the ones already moved go back and the documents are written as they were (the exception says what could not be put back).
+    /// </summary>
+    /// <param name="moves">Each asset's path and its new one. They must differ, and no new path may be an old one of the others.</param>
+    /// <param name="defFolders">See <see cref="Move"/>.</param>
+    /// <param name="dryRun">Report what would happen and change nothing.</param>
+    /// <param name="allowSkipped">See <see cref="Move"/>.</param>
+    /// <exception cref="ContentException">As <see cref="Move"/>, for any of the pairs: nothing is done then.</exception>
+    public MoveBatchReport MoveMany(IReadOnlyList<(string From, string To)> moves, IReadOnlyList<string>? defFolders = null, bool dryRun = false, bool allowSkipped = false)
+    {
+        ArgumentNullException.ThrowIfNull(moves);
+        if (moves.Count == 0)
+        {
+            throw new ContentException("There is nothing to move.");
+        }
 
-    private Prepared Prepare(string from, string to, IReadOnlyList<string>? defFolders)
+        PreparedBatch batch = AssetReferences.Guard("Preparing the move", () => PrepareMany(moves, defFolders));
+        List<MovedFile> moved = [.. batch.Files.Select(f => new MovedFile(f.Source, f.Target, f.Moved))];
+        if (dryRun)
+        {
+            return new MoveBatchReport(moved, batch.Plan.Report, batch.Warnings, Applied: false);
+        }
+
+        AssetReferences.RefuseSkipped(batch.Plan.Report, allowSkipped);
+        AssetReferences.Apply(files, batch.Plan.Edits);
+        MoveFiles([.. batch.Files.SelectMany(f => f.Moves)], batch.Plan);
+        List<string> warnings = [.. batch.Warnings];
+        foreach (PreparedFile file in batch.Files)
+        {
+            warnings.AddRange(UpdateImportData(file.Source, file.Target, file.Entry, file.Artifact));
+        }
+
+        Refresh();
+        return new MoveBatchReport(moved, batch.Plan.Report with { Applied = true }, warnings, Applied: true);
+    }
+
+    /// <summary>What one asset of a move needs, worked out before the first write.</summary>
+    private sealed record PreparedFile(string Source, string Target, List<(string From, string To)> Moves, ImportEntry? Entry, string? Artifact, List<string> Moved);
+
+    private sealed record PreparedBatch(List<PreparedFile> Files, AssetReferences.ReferencePlan Plan, List<string> Warnings);
+
+    private PreparedBatch PrepareMany(IReadOnlyList<(string From, string To)> requested, IReadOnlyList<string>? defFolders)
     {
         Refresh(); // the files are the truth, and the caller may have changed them since the last question
-        (string source, string target) = AssetReferences.CheckMove(files, from, to);
         ImportIndex index = ImportIndex.Load(files);
-        ImportEntry? entry = index.Find(source[GameRoot.Length..]);
-        List<(string From, string To)> moves = MovesOf(source, target, entry is not null);
-
-        AssetReferences.ReferencePlan plan = AssetReferences.Plan(this, UidForMove(source, target), source, target, defFolders, includeScripts: true);
-        List<string> warnings = [.. ImportWarnings(index, entry, source, target), .. plan.Report.Unrewritable.Select(u => UnrewritableWarning(u, source))];
-        string? artifact = entry is null ? null : MovedArtifact(entry, source, target);
-        List<string> moved = [.. moves.Select(m => m.To)];
-        if (entry is not null && artifact != entry.Artifact)
+        var prepared = new List<PreparedFile>(requested.Count);
+        var targets = new List<AssetReferences.MoveTarget>();
+        var warnings = new List<string>();
+        var sources = new HashSet<string>(StringComparer.Ordinal);
+        var newPaths = new HashSet<string>(StringComparer.Ordinal);
+        foreach ((string from, string to) in requested)
         {
-            moved.Add(GameRoot + artifact);
+            (string source, string target) = AssetReferences.CheckMove(files, from, to);
+            if (!sources.Add(source) || !newPaths.Add(target))
+            {
+                throw new ContentException($"'{source}' to '{target}': the same file or the same new path is in the request twice.");
+            }
+
+            ImportEntry? entry = index.Find(source[GameRoot.Length..]);
+            List<(string From, string To)> moves = MovesOf(source, target, entry is not null);
+            string? artifact = entry is null ? null : MovedArtifact(entry, source, target);
+            List<string> moved = [.. moves.Select(m => m.To)];
+            if (entry is not null && artifact != entry.Artifact)
+            {
+                moved.Add(GameRoot + artifact);
+            }
+
+            targets.Add(new AssetReferences.MoveTarget(UidForMove(source, target), source, target));
+            if (entry is not null)
+            {
+                foreach (ImportedSubAsset sub in entry.SubAssets)
+                {
+                    string newSub = GameRoot + MovedSubAsset(sub.Path, source, target);
+                    if (newSub != GameRoot + sub.Path)
+                    {
+                        // A document may name an imported file of the asset (a material, the texture of a model) by its path: it follows the asset like the artifact does.
+                        targets.Add(new AssetReferences.MoveTarget(UidOf(GameRoot + sub.Path), GameRoot + sub.Path, newSub));
+                        if (!moved.Contains(newSub))
+                        {
+                            moved.Add(newSub);
+                        }
+                    }
+                }
+            }
+
+            warnings.AddRange(ImportWarnings(index, entry, source, target));
+            prepared.Add(new PreparedFile(source, target, moves, entry, artifact, moved));
         }
 
-        if (entry is not null)
+        foreach (PreparedFile file in prepared.Where(f => sources.Contains(f.Target)))
         {
-            moved.AddRange(entry.SubAssets.Select(sub => GameRoot + MovedSubAsset(sub.Path, source, target)).Where(path => !moved.Contains(path)));
+            throw new ContentException($"'{file.Target}' is also being moved away: do the moves one after the other.");
         }
 
-        return new Prepared(source, target, moves, entry, plan, warnings, artifact, moved);
+        AssetReferences.ReferencePlan plan = AssetReferences.PlanMany(this, targets, defFolders, includeScripts: true);
+        warnings.AddRange(plan.Report.Unrewritable.Select(u => UnrewritableWarning(u, SourceNamedBy(u, prepared))));
+        return new PreparedBatch(prepared, plan, warnings);
+    }
+
+    // The asset that a place which cannot be rewritten names, for the sentence about it: the one of the move whose path it spells (the first one when it is none: an UID).
+    private static string SourceNamedBy(AssetReferenceSite site, List<PreparedFile> prepared)
+    {
+        string written = site.Value.HasPath && VfsPath.IsVirtual(site.Value.Path) ? VfsPath.Normalize(site.Value.Path) : site.Value.Path;
+        return prepared.Find(f => SpellingsOf(f.Source).Contains(written))?.Source ?? prepared[0].Source;
     }
 
     // ---- The request ------------------------------------------------------------------------------------------------------------------

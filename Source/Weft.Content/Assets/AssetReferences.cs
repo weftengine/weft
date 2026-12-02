@@ -223,12 +223,28 @@ public static class AssetReferences
     /// Works out every edit without writing anything: the documents that name the asset, the new text of each, and the ones that cannot be used. <paramref name="from"/> and <paramref name="to"/> are
     /// canonical. Both spellings are targets of the search: a reference that already says the new path is found, and is left as it is.
     /// </summary>
-    internal static ReferencePlan Plan(AssetDatabase assets, AssetUid uid, string from, string to, IReadOnlyList<string>? defFolders, bool includeScripts, long maxPlannedBytes = MaxPlannedBytes)
+    internal static ReferencePlan Plan(AssetDatabase assets, AssetUid uid, string from, string to, IReadOnlyList<string>? defFolders, bool includeScripts, long maxPlannedBytes = MaxPlannedBytes) =>
+        PlanMany(assets, [new MoveTarget(uid, from, to)], defFolders, includeScripts, maxPlannedBytes);
+
+    /// <summary>An asset that is renamed: its UID and the two canonical paths.</summary>
+    internal sealed record MoveTarget(AssetUid Uid, string From, string To);
+
+    /// <summary>
+    /// <see cref="Plan"/> for several assets at once: each document of the game is read once, whatever the number of assets, and each reference is rewritten to the new path of the asset it names. The documents'
+    /// new texts, and so the report, are what the same renames made one after the other would give (an attribute names one asset).
+    /// </summary>
+    internal static ReferencePlan PlanMany(AssetDatabase assets, IReadOnlyList<MoveTarget> targets, IReadOnlyList<string>? defFolders, bool includeScripts, long maxPlannedBytes = MaxPlannedBytes)
     {
-        var matcher = new ReferenceSearch.Matcher(assets, uid, [.. AssetDatabase.SpellingsOf(from), .. AssetDatabase.SpellingsOf(to)]);
-        var plan = new PlanBuilder(assets.Files, to, maxPlannedBytes);
-        List<string> newSpellings = AssetDatabase.SpellingsOf(to);
-        foreach (ReferenceSearch.DocumentResult document in ReferenceSearch.Search(assets, matcher, defFolders, includeScripts))
+        var matchers = new List<ReferenceSearch.Matcher>(targets.Count);
+        var newSpellings = new List<List<string>>(targets.Count);
+        foreach (MoveTarget target in targets)
+        {
+            matchers.Add(new ReferenceSearch.Matcher(assets, target.Uid, [.. AssetDatabase.SpellingsOf(target.From), .. AssetDatabase.SpellingsOf(target.To)]));
+            newSpellings.Add(AssetDatabase.SpellingsOf(target.To));
+        }
+
+        var plan = new PlanBuilder(assets.Files, [.. targets.Select(t => t.To)], maxPlannedBytes);
+        foreach (ReferenceSearch.DocumentResult document in ReferenceSearch.Search(assets, matchers, defFolders, includeScripts))
         {
             if (document.Problem is not null)
             {
@@ -239,13 +255,15 @@ public static class AssetReferences
             // What cannot be rewritten is for a person; one that already says the new path is right, and a UID alone follows the file.
             if (document.Unrewritable is { } others)
             {
-                plan.Unrewritable.AddRange(others.Where(s => s.Value.HasPath && !newSpellings.Contains(VfsPath.IsVirtual(s.Value.Path) ? VfsPath.Normalize(s.Value.Path) : s.Value.Path)));
+                plan.Unrewritable.AddRange(others
+                    .Where(h => h.Site.Value.HasPath && !newSpellings[h.Target].Contains(VfsPath.IsVirtual(h.Site.Value.Path) ? VfsPath.Normalize(h.Site.Value.Path) : h.Site.Value.Path))
+                    .Select(h => h.Site));
             }
 
             if (document.IsScript)
             {
                 // A UID in a script follows the file by itself, and a script that already says the new path is right: only the old path needs a person.
-                plan.Mentions.AddRange(document.Hits.Select(h => h.Site).Where(s => s.Value.HasPath && !newSpellings.Contains(s.Value.Path)));
+                plan.Mentions.AddRange(document.Hits.Where(h => h.Site.Value.HasPath && !newSpellings[h.Target].Contains(h.Site.Value.Path)).Select(h => h.Site));
             }
             else if (document.Hits.Count > 0)
             {
@@ -256,7 +274,7 @@ public static class AssetReferences
         return plan.Build();
     }
 
-    private sealed class PlanBuilder(VirtualFileSystem files, string newPath, long maxPlannedBytes)
+    private sealed class PlanBuilder(VirtualFileSystem files, IReadOnlyList<string> newPaths, long maxPlannedBytes)
     {
         private long _plannedBytes;
 
@@ -282,7 +300,7 @@ public static class AssetReferences
             var changes = new List<ReferenceChange>();
             foreach (ReferenceSearch.Hit hit in document.Hits)
             {
-                AssetRef updated = Updated(hit.Site.Value);
+                AssetRef updated = Updated(hit.Site.Value, hit.Target);
                 if (updated == hit.Site.Value)
                 {
                     Unchanged.Add(hit.Site);
@@ -345,13 +363,13 @@ public static class AssetReferences
         }
 
         // The reference after the rename: the path part says the new path, spelled the way the reference spelled the old one; the UID stays; a UID alone has nothing to rewrite.
-        private AssetRef Updated(AssetRef value) => value.HasPath ? new AssetRef(Spelling(value.Path), value.Uid) : value;
+        private AssetRef Updated(AssetRef value, int target) => value.HasPath ? new AssetRef(Spelling(value.Path, target), value.Uid) : value;
 
-        private string Spelling(string written)
+        private string Spelling(string written, int target)
         {
             string canonical = VfsPath.IsVirtual(written) ? VfsPath.Normalize(written) : written;
             string form = FormOf(canonical);
-            return AssetDatabase.SpellingsOf(newPath).Find(s => FormOf(s) == form) ?? newPath;
+            return AssetDatabase.SpellingsOf(newPaths[target]).Find(s => FormOf(s) == form) ?? newPaths[target];
         }
     }
 

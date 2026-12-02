@@ -341,23 +341,7 @@ public sealed partial class AssetBrowserModel
 
     // ---- Planning --------------------------------------------------------------------------------------------------------------------
 
-    private string? OpenScene()
-    {
-        if (_project.ScenePath is not { } scene)
-        {
-            return null;
-        }
-
-        try
-        {
-            string resolved = Assets?.ResolvePath(scene) ?? scene;
-            return VfsPath.TryParse(resolved, out string canonical, out _) ? canonical : resolved;
-        }
-        catch (ContentException)
-        {
-            return scene;
-        }
-    }
+    private string? OpenScene() => MoveDialogModel.OpenSceneOf(_project);
 
     private string? Refusal(VirtualFileSystem files, string target)
     {

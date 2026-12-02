@@ -21,15 +21,16 @@ internal static class ReferenceSearch
     /// <summary>
     /// A reference found in a document. <see cref="Ordinal"/> is the attribute's place among all the attributes of the document (see <see cref="ReferenceText.Attributes"/>); -1 for a script.
     /// <see cref="Raw"/> is the text of the attribute as the file says it, so that a rewrite changes the path and keeps the rest (the spelling of the UID) as it was.
+    /// <see cref="Target"/> is the place in the list of matchers of the asset it names (0 when one asset is looked for).
     /// </summary>
-    internal readonly record struct Hit(int Ordinal, AssetReferenceSite Site, string Raw = "");
+    internal readonly record struct Hit(int Ordinal, AssetReferenceSite Site, string Raw = "", int Target = 0);
 
     /// <summary>
     /// What looking at one file gave: its references, or why it could not be used. <see cref="Bytes"/>, <see cref="Text"/> and <see cref="Tree"/> are what the references were found in (the text and the
     /// tree are null for a cooked document, and the tree for a script), so that the same read is the one an edit is made from.
     /// </summary>
     /// <param name="Unrewritable">References that name the asset and are not rewritten: the text inside an element, and the paths in <c>game.wgam</c> and <c>mod.wmod</c>. They are reported.</param>
-    internal sealed record DocumentResult(string Path, bool IsScript, string? Problem, byte[]? Bytes, string? Text, XmlNode? Tree, IReadOnlyList<Hit> Hits, IReadOnlyList<AssetReferenceSite>? Unrewritable = null);
+    internal sealed record DocumentResult(string Path, bool IsScript, string? Problem, byte[]? Bytes, string? Text, XmlNode? Tree, IReadOnlyList<Hit> Hits, IReadOnlyList<Hit>? Unrewritable = null);
 
     /// <summary>
     /// Decides whether an attribute is the asset. <paramref name="paths"/> are all the canonical spellings of the paths that mean it. A reference matches by its path when that is one of them, and
@@ -111,12 +112,16 @@ internal static class ReferenceSearch
     // ---- Which files ------------------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Looks at the documents of the database's roots (and the scripts, when asked) and returns what each says about the asset. Files with no mention of it are not returned; a file that cannot be
+    /// Looks at the documents of the database's roots (and the scripts, when asked) and returns what each says about the asset, or about several assets at once (each document is read once, whatever
+    /// the number of assets: <see cref="Hit.Target"/> says which one a hit is). Files with no mention of it are not returned; a file that cannot be
     /// used is, with its <see cref="DocumentResult.Problem"/>. Lazy: one file is read at a time.
     /// </summary>
-    internal static IEnumerable<DocumentResult> Search(AssetDatabase assets, Matcher matcher, IReadOnlyList<string>? defFolders, bool includeScripts)
+    internal static IEnumerable<DocumentResult> Search(AssetDatabase assets, Matcher matcher, IReadOnlyList<string>? defFolders, bool includeScripts) =>
+        Search(assets, [matcher], defFolders, includeScripts);
+
+    internal static IEnumerable<DocumentResult> Search(AssetDatabase assets, IReadOnlyList<Matcher> matchers, IReadOnlyList<string>? defFolders, bool includeScripts)
     {
-        if (matcher.IsEmpty)
+        if (matchers.All(m => m.IsEmpty))
         {
             yield break;
         }
@@ -124,19 +129,19 @@ internal static class ReferenceSearch
         List<string> folders = [.. (defFolders ?? []).SelectMany(f => AssetDatabase.SpellingsOf(CanonicalFolder(f)))];
         foreach (string file in assets.EnumerateRootFiles())
         {
-            if (IsManifest(file) && LoadManifest(assets.Files, file, matcher) is { } manifest)
+            if (IsManifest(file) && LoadManifest(assets.Files, file, matchers) is { } manifest)
             {
                 yield return manifest;
             }
 
             if (IsXmlDocument(file, folders))
             {
-                if (LoadXml(assets.Files, file, matcher) is { } document)
+                if (LoadXml(assets.Files, file, matchers) is { } document)
                 {
                     yield return document;
                 }
             }
-            else if (includeScripts && file.EndsWith(".luau", StringComparison.OrdinalIgnoreCase) && LoadScript(assets.Files, file, matcher) is { } script)
+            else if (includeScripts && file.EndsWith(".luau", StringComparison.OrdinalIgnoreCase) && LoadScript(assets.Files, file, matchers) is { } script)
             {
                 yield return script;
             }
@@ -187,7 +192,7 @@ internal static class ReferenceSearch
     // Strict: bytes that are not UTF-8 are an error and not a replacement character, because the text is written back and a replaced byte would be damage.
     private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    private static DocumentResult? LoadXml(VirtualFileSystem files, string path, Matcher matcher)
+    private static DocumentResult? LoadXml(VirtualFileSystem files, string path, IReadOnlyList<Matcher> matchers)
     {
         (byte[]? bytes, string? problem) = ReadBounded(files, path);
         if (bytes is null)
@@ -197,7 +202,7 @@ internal static class ReferenceSearch
 
         if (XmlBinary.IsBinary(bytes))
         {
-            return ParseCooked(path, bytes, matcher);
+            return ParseCooked(path, bytes, matchers);
         }
 
         string text;
@@ -208,10 +213,10 @@ internal static class ReferenceSearch
         catch (DecoderFallbackException)
         {
             // It cannot be edited. It is only worth a report when it could name the asset: a name in ASCII survives a lossy reading, so this finds a Latin-1 scene that has the path in it.
-            return matcher.MightMention(Encoding.UTF8.GetString(bytes)) ? Failed(path, false, "not valid UTF-8 text") : null;
+            return MightMention(matchers, Encoding.UTF8.GetString(bytes)) ? Failed(path, false, "not valid UTF-8 text") : null;
         }
 
-        if (!matcher.MightMention(text))
+        if (!MightMention(matchers, text))
         {
             return null;
         }
@@ -219,7 +224,7 @@ internal static class ReferenceSearch
         try
         {
             XmlNode tree = XmlNode.Parse(text.TrimStart('\uFEFF'), path);
-            return new DocumentResult(path, false, null, bytes, text, tree, References(path, tree, matcher), TextReferences(path, tree, matcher));
+            return new DocumentResult(path, false, null, bytes, text, tree, References(path, tree, matchers), TextReferences(path, tree, matchers));
         }
         catch (XmlParseException e)
         {
@@ -231,13 +236,13 @@ internal static class ReferenceSearch
         }
     }
 
-    private static DocumentResult? ParseCooked(string path, byte[] bytes, Matcher matcher)
+    private static DocumentResult? ParseCooked(string path, byte[] bytes, IReadOnlyList<Matcher> matchers)
     {
         try
         {
             XmlNode tree = XmlBinary.Read(bytes, path);
-            List<Hit> hits = References(path, tree, matcher);
-            List<AssetReferenceSite> texts = TextReferences(path, tree, matcher);
+            List<Hit> hits = References(path, tree, matchers);
+            List<Hit> texts = TextReferences(path, tree, matchers);
             return hits.Count == 0 && texts.Count == 0 ? null : new DocumentResult(path, false, null, bytes, null, tree, hits, texts);
         }
         catch (ContentException e)
@@ -250,21 +255,21 @@ internal static class ReferenceSearch
 
     // ---- XML attributes ---------------------------------------------------------------------------------------------------------------
 
-    private static List<Hit> References(string path, XmlNode tree, Matcher matcher)
+    private static List<Hit> References(string path, XmlNode tree, IReadOnlyList<Matcher> matchers)
     {
         var hits = new List<Hit>();
         List<(XmlNode Element, XmlProperty Attribute)> attributes = ReferenceText.Attributes(tree);
         for (int ordinal = 0; ordinal < attributes.Count; ordinal++)
         {
             (XmlNode element, XmlProperty attribute) = attributes[ordinal];
-            if (AssetRef.TryParse(attribute.Value, out AssetRef value) && !value.IsEmpty && matcher.Matches(value))
+            if (AssetRef.TryParse(attribute.Value, out AssetRef value) && !value.IsEmpty && TargetOf(matchers, value) is var target and >= 0)
             {
                 if (hits.Count >= AssetReferences.MaxReferencesPerDocument)
                 {
                     throw new ContentException($"it names the asset more than {AssetReferences.MaxReferencesPerDocument} times");
                 }
 
-                hits.Add(new Hit(ordinal, new AssetReferenceSite(path, element.Line, element.Name, attribute.Name, value), attribute.Value));
+                hits.Add(new Hit(ordinal, new AssetReferenceSite(path, element.Line, element.Name, attribute.Name, value), attribute.Value, target));
             }
         }
 
@@ -274,31 +279,47 @@ internal static class ReferenceSearch
     // ---- What is not rewritten ------------------------------------------------------------------------------------------------------
 
     // Text inside an element (<Model>res://models/car.glb</Model>): the rewrite edits attributes only, so these are found and reported.
-    private static List<AssetReferenceSite> TextReferences(string path, XmlNode tree, Matcher matcher)
+    private static List<Hit> TextReferences(string path, XmlNode tree, IReadOnlyList<Matcher> matchers)
     {
-        var sites = new List<AssetReferenceSite>();
-        CollectText(path, tree, matcher, sites);
+        var sites = new List<Hit>();
+        CollectText(path, tree, matchers, sites);
         return sites;
     }
 
-    private static void CollectText(string path, XmlNode element, Matcher matcher, List<AssetReferenceSite> sites)
+    private static void CollectText(string path, XmlNode element, IReadOnlyList<Matcher> matchers, List<Hit> sites)
     {
-        if (element.Text.Length > 0 && sites.Count < AssetReferences.MaxReferencesPerDocument && AssetRef.TryParse(element.Text, out AssetRef value) && !value.IsEmpty && matcher.Matches(value))
+        if (element.Text.Length > 0 && sites.Count < AssetReferences.MaxReferencesPerDocument && AssetRef.TryParse(element.Text, out AssetRef value) && !value.IsEmpty && TargetOf(matchers, value) is var target and >= 0)
         {
-            sites.Add(new AssetReferenceSite(path, element.Line, element.Name, "", value));
+            sites.Add(new Hit(-1, new AssetReferenceSite(path, element.Line, element.Name, "", value), "", target));
         }
 
         foreach (XmlNode child in element.Children)
         {
-            CollectText(path, child, matcher, sites);
+            CollectText(path, child, matchers, sites);
         }
     }
+
+    // The place of the first matcher that the reference is the asset of, or -1.
+    private static int TargetOf(IReadOnlyList<Matcher> matchers, AssetRef value)
+    {
+        for (int i = 0; i < matchers.Count; i++)
+        {
+            if (matchers[i].Matches(value))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool MightMention(IReadOnlyList<Matcher> matchers, string text) => matchers.Any(m => m.MightMention(text));
 
     /// <summary>
     /// The paths in <c>game.wgam</c> (<c>&lt;EntryScene path&gt;</c>, <c>&lt;Icon path&gt;</c>: relative to the game folder) and <c>mod.wmod</c> (<c>&lt;Script path&gt;</c>: relative to the package) that are
     /// the asset. They are not rewritten: a manifest is written by hand and read by the exporter, and a path there is not an <see cref="AssetRef"/>. Each site's value is the full path it names.
     /// </summary>
-    private static DocumentResult? LoadManifest(VirtualFileSystem files, string file, Matcher matcher)
+    private static DocumentResult? LoadManifest(VirtualFileSystem files, string file, IReadOnlyList<Matcher> matchers)
     {
         (byte[]? bytes, _) = ReadBounded(files, file);
         if (bytes is null || XmlBinary.IsBinary(bytes))
@@ -318,17 +339,24 @@ internal static class ReferenceSearch
 
         bool game = file == "res://" + GameManifest.FileName;
         string folder = VfsPath.DirectoryOf(file);
-        var sites = new List<AssetReferenceSite>();
+        var sites = new List<Hit>();
         foreach (XmlNode element in tree.Children)
         {
             string? written = element.Attribute("path");
             bool names = game ? element.Name is "EntryScene" or "Icon" : element.Name == "Script";
-            if (written is null || !names || !VfsPath.TryParse(VfsPath.Combine(folder, written), out string full, out _) || !matcher.MatchesPath(full))
+            if (written is null || !names || !VfsPath.TryParse(VfsPath.Combine(folder, written), out string full, out _))
             {
                 continue;
             }
 
-            sites.Add(new AssetReferenceSite(file, element.Line, element.Name, "path", new AssetRef(full, AssetUid.None)));
+            for (int target = 0; target < matchers.Count; target++)
+            {
+                if (matchers[target].MatchesPath(full))
+                {
+                    sites.Add(new Hit(-1, new AssetReferenceSite(file, element.Line, element.Name, "path", new AssetRef(full, AssetUid.None)), "", target));
+                    break;
+                }
+            }
         }
 
         return sites.Count == 0 ? null : new DocumentResult(file, false, null, null, null, null, [], sites);
@@ -336,7 +364,7 @@ internal static class ReferenceSearch
 
     // ---- Scripts ----------------------------------------------------------------------------------------------------------------------
 
-    private static DocumentResult? LoadScript(VirtualFileSystem files, string path, Matcher matcher)
+    private static DocumentResult? LoadScript(VirtualFileSystem files, string path, IReadOnlyList<Matcher> matchers)
     {
         (byte[]? bytes, string? problem) = ReadBounded(files, path);
         if (bytes is null)
@@ -345,7 +373,17 @@ internal static class ReferenceSearch
         }
 
         string text = Encoding.UTF8.GetString(bytes); // only read, never written back: a replacement character is harmless here
-        List<Hit> hits = Mentions(path, text, matcher);
+        List<Hit> hits = [];
+        for (int target = 0; target < matchers.Count; target++)
+        {
+            hits.AddRange(Mentions(path, text, matchers[target]).Select(h => h with { Target = target }));
+        }
+
+        if (matchers.Count > 1)
+        {
+            hits = [.. hits.OrderBy(h => h.Site.Line)];
+        }
+
         return hits.Count == 0 ? null : new DocumentResult(path, true, null, bytes, text, null, hits);
     }
 

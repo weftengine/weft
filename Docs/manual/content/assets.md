@@ -168,16 +168,22 @@ the old file whole and never an empty one. The file keeps its permissions.
 
 ### Move
 
-`AssetDatabase.Move(from, to)` is for a file in the game folder (`res://`; a pack or a mod is read-only). It refuses a folder (move the files in it, one call each), a `.wimp` (it follows its asset), the
+`AssetDatabase.Move(from, to)` is for a file in the game folder (`res://`; a pack or a mod is read-only). It refuses a folder (move the files in it), a `.wimp` (it follows its asset), the
 `imported/` cache (also a package's own) and hidden folders, `game.wgam` and `mod.wmod`, and a target that exists. Then, in this order: the references are rewritten, the file and its `.wimp` move (so the UID goes with it), the imported artifact moves
-to the name the importer would give it, the files the import made beside it (a model's textures, `imported/models/car.glb/0.wtex`) move to the folder of the new name, and `imported/index.xml` and `imported/assets.xml` say the new paths. If a file cannot move, the files already moved (the last first) and then the documents are put back. If a
+to the name the importer would give it, the files the import made beside it (a model's textures, `imported/models/car.glb/0.wtex`) move to the folder of the new name, and `imported/index.xml` and `imported/assets.xml` say the new paths. A document that names one of those imported files by its path is rewritten like one that names the asset (a file of the import is a target of the same plan). If a file cannot move, the files already moved (the last first) and then the documents are put back. If a
 moved file cannot be put back, the undoing stops there with the asset at its new path, where the documents (left as they are) name it: a document never names a file that did not move. The import data is
 a cache: if it cannot be updated that is a warning, and the next import repairs it. The artifact stays valid, because the import key does not depend on the path: nothing imports again (call
 `AssetImporter.Reimport` if you want to be sure). `MoveReport.Warnings` also says when another asset reads the moved one by path (a glTF's image), or the moved asset reads others by relative path and
 changed folder: those imports can fail until their files are updated; and one line for each place in `RewriteReport.Unrewritable`.
 
+**Many at once.** `AssetDatabase.MoveMany(moves)` is `Move` for several files, and `Move` is `MoveMany` of one. The documents are searched once for all of them (each scene, prefab, definition file and script is read
+once, not once per file), each document is rewritten once with every reference it holds, and then the files move: the cost is one pass over the game and not one per file. It is all or nothing for the whole list: a
+file that cannot move puts back the ones that did and the documents. A reference names one asset, so the text is what the same moves made one after the other would give (a test compares them). No new path may be
+the old path of another file of the list, and the same file or path twice is refused before anything changes.
+
 **Running the same `Move` again finishes an interrupted one.** If the process died, or an error left things half done, after the documents were rewritten (the references then already say the new path and are listed
-as `Unchanged`) or after the asset moved but before its `.wimp` and import data did, call `Move(from, to)` with the same arguments: it moves what is left and brings the import data up to date.
+as `Unchanged`) or after the asset moved but before its `.wimp` and import data did, call `Move(from, to)` with the same arguments: it moves what is left and brings the import data up to date. (The editor's
+rename does the same when it finds the file already at the new path and its settings left at the old one.)
 
 ## From Luau
 
@@ -239,6 +245,8 @@ A game cooked with `--pack --cooked` has the artifacts of its imported assets an
 `models:load` accepts it, so scenes and scripts written with source paths run the same shipped.
 
 ## In the editor
+
+The editor's asset browser renames and moves assets through `AssetDatabase.Move` with a preview of every reference that changes: see [Renaming and moving](../tools/editor.md#renaming-and-moving).
 
 The editor's inspector shows an asset field by the file it names and lets you pick another from a list of the game's files of that kind, or drop one on it: see [Asset fields](../tools/editor.md#asset-fields). What that depends on here:
 
