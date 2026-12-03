@@ -64,6 +64,6 @@ public class ImageTests
     [Fact]
     public void VertexIsFortyEightBytesLikeTheShaderStruct()
     {
-        Assert.Equal(48, System.Runtime.CompilerServices.Unsafe.SizeOf<Vertex>());
+        Assert.Equal(56, System.Runtime.CompilerServices.Unsafe.SizeOf<Vertex>());
     }
 }

@@ -589,7 +589,7 @@ public class ModelImportHardeningTests
         BitConverter.GetBytes((uint)vertices).CopyTo(meta, vertexCount);
         var writer = new BinaryAssetWriter(WmdlFile.Magic, WmdlFile.FormatVersion);
         writer.AddMeta(meta);
-        writer.AddBlock(WmdlFile.VertexKind(0), new byte[vertices * 48], BlockCodec.MeshoptVertex, WmdlFile.GeometryAlignmentLog2, 48);
+        writer.AddBlock(WmdlFile.VertexKind(0), new byte[vertices * 56], BlockCodec.MeshoptVertex, WmdlFile.GeometryAlignmentLog2, 56);
         writer.AddBlock(WmdlFile.IndexKind(0), Array.Empty<byte>(), BlockCodec.None, WmdlFile.GeometryAlignmentLog2);
 
         ContentException e = Assert.Throws<ContentException>(() => WmdlFile.Read(writer.ToArray(), "hostile.wmdl"));

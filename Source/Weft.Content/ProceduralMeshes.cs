@@ -8,7 +8,7 @@ namespace Weft.Content;
 public static class ProceduralMeshes
 {
     private static Vertex V(Vector3 position, Vector3 normal, Vector3 tangent, Vector2 uv) =>
-        new() { Position = position, Normal = normal, Tangent = new Vector4(tangent, 1f), Uv0 = uv };
+        new() { Position = position, Normal = normal, Tangent = new Vector4(tangent, 1f), Uv0 = uv, Uv1 = uv };
 
     /// <summary>A box centered on the origin. <paramref name="uvScale"/> repeats the texture along each face.</summary>
     public static MeshData Box(string name, Vector3 size, int material, float uvScale = 1f)

@@ -238,6 +238,12 @@ used. It is an estimate: the albedo of a stretched lobe depends on the azimuth o
 in a white furnace reflects between 0.6 and 1.09 of what arrives in the tests: up to 9 percent *more* than it should for the strongest anisotropy, where the estimate is too low and the compensation too generous. The ambient light of an anisotropic surface is the isotropic one (the
 reflection vector is not bent toward the tangent frame, as the extension suggests for image-based lighting), since the ambient light here is a two-colour hemisphere.
 
+### Texture coordinates and tangents
+
+A texture of a material says which set of texture coordinates it reads (glTF's `texCoord`, and the one of `KHR_texture_transform` that overrides it): the vertex has two, `TEXCOORD_0` and `TEXCOORD_1` (56 bytes, [wmdl](../content/formats.md#wmdl-model)). The forward pass and the depth prepass
+of alpha-masked materials read the second set for the textures whose bit is set in the material's mask (`Material::textures1.z`: bit `SLOT_*`), and then apply the texture's transform to it. An ambient occlusion map with `texCoord` 1, the usual case, is honoured; a model that has no
+`TEXCOORD_1` gives its materials the first set in its place. A `texCoord` above 1 is read as 0, with a warning at load. The mesh's tangents, which the normal maps and the anisotropic lobe use, are MikkTSpace ([Content](../content/content.md#tangents)) with the handedness glTF says.
+
 ### In the forward pass
 
 `forward.slang` builds the surface from the material in this order: the base, then the specular override, the anisotropy (the frame), the clearcoat (and its normal), the sheen. It calls `sampleBsdfLookups` with both `NoV` and the clearcoat's (`NoVc`),

@@ -184,7 +184,7 @@ public sealed unsafe class GpuModel : IDisposable
         };
 
         gpu.Textures0 = new UInt4(Image(source.BaseColorTexture), Image(source.MetallicRoughnessTexture), Image(source.NormalTexture), Image(source.OcclusionTexture));
-        gpu.Textures1 = new UInt4(Image(source.EmissiveTexture), flags, 0, 0);
+        gpu.Textures1 = new UInt4(Image(source.EmissiveTexture), flags, 0, 0); // the third is the texture coordinate sets, below
         gpu.Samplers0 = new UInt4(Sampler(source.BaseColorTexture), Sampler(source.MetallicRoughnessTexture), Sampler(source.NormalTexture), Sampler(source.OcclusionTexture));
         gpu.Samplers1 = new UInt4(Sampler(source.EmissiveTexture), 0, 0, 0);
         gpu.Textures2 = new UInt4(Image(coat), Image(coatRoughness), Image(coatNormal), Image(sheenColor));
@@ -198,12 +198,16 @@ public sealed unsafe class GpuModel : IDisposable
             source.BaseColorTexture, source.MetallicRoughnessTexture, source.NormalTexture, source.OcclusionTexture, source.EmissiveTexture,
             coat, coatRoughness, coatNormal, sheenColor, sheenRoughness, source.SpecularTexture, source.SpecularColorTexture, anisotropy,
         ];
+        uint uvSets = 0;
         for (int s = 0; s < slots.Length; s++)
         {
+            uvSets |= slots[s] is { TexCoord: 1 } ? 1u << s : 0;
             (Vector4 row0, Vector4 row1) = RenderScene.TransformRows(slots[s]);
             gpu.Transforms[s * 2] = row0;
             gpu.Transforms[(s * 2) + 1] = row1;
         }
+
+        gpu.Textures1.Z = uvSets;
 
         return gpu;
     }

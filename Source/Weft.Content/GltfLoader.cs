@@ -377,6 +377,7 @@ public static class GltfLoader
             Gltf.Accessor* normals = null;
             Gltf.Accessor* tangents = null;
             Gltf.Accessor* uvs = null;
+            Gltf.Accessor* uvs1 = null;
             for (nuint a = 0; a < primitive->AttributesCount; a++)
             {
                 Gltf.Attribute* attribute = &primitive->Attributes[a];
@@ -393,6 +394,9 @@ public static class GltfLoader
                         break;
                     case Gltf.AttributeType.Texcoord when attribute->Index == 0:
                         uvs = attribute->Data;
+                        break;
+                    case Gltf.AttributeType.Texcoord when attribute->Index == 1:
+                        uvs1 = attribute->Data;
                         break;
                 }
             }
@@ -438,6 +442,23 @@ public static class GltfLoader
                 }
             }
 
+            // The second set: a file that has none gives a material that asks for it the first (the other choice is every texel at the corner of the image).
+            if (uvs1 != null)
+            {
+                floats = ReadFloats(uvs1, 2);
+                for (int i = 0; i < count; i++)
+                {
+                    vertices[i].Uv1 = new Vector2(floats[i * 2], floats[i * 2 + 1]);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    vertices[i].Uv1 = vertices[i].Uv0;
+                }
+            }
+
             uint[] indices = TriangleIndices(primitive, count);
             int material = primitive->Material != null ? MaterialFor(primitive->Material) : DefaultMaterial();
 
@@ -446,16 +467,13 @@ public static class GltfLoader
                 (vertices, indices) = MeshProcessing.WithFlatNormals(vertices, indices);
             }
 
+            // The tangents a normal map, a clearcoat's normal map or an anisotropic lobe needs, when the file has none: MikkTSpace, which splits the vertices where the tangent space differs.
             if (tangents == null && _materials[material].NeedsTangents)
             {
-                if (_options.OptimizeMeshes)
-                {
-                    (vertices, indices) = MeshProcessing.Optimize(vertices, indices);
-                }
-
-                MeshProcessing.GenerateTangents(vertices, indices);
+                (vertices, indices) = MeshProcessing.GenerateTangents(vertices, indices);
             }
-            else if (_options.OptimizeMeshes)
+
+            if (_options.OptimizeMeshes)
             {
                 (vertices, indices) = MeshProcessing.Optimize(vertices, indices);
             }
@@ -766,9 +784,14 @@ public static class GltfLoader
                 texCoord = view->Transform.HasTexcoord != 0 ? view->Transform.Texcoord : texCoord;
             }
 
-            if (texCoord != 0)
+            if (texCoord is < 0 or > 1)
             {
-                Log.Warn(LogCategory, $"'{_name}': a texture uses TEXCOORD_{texCoord}; only TEXCOORD_0 is read.");
+                if (_noted.Add("texcoord"))
+                {
+                    Log.Warn(LogCategory, $"'{_name}': a texture uses TEXCOORD_{texCoord}; only TEXCOORD_0 and TEXCOORD_1 are read, and it reads TEXCOORD_0.");
+                }
+
+                texCoord = 0;
             }
 
             return new TextureRef(index, texCoord, offset, scale, rotation);

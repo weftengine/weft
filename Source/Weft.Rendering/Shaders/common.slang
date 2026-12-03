@@ -102,13 +102,14 @@ static const uint SLOT_SPECULAR_COLOR = 11;
 static const uint SLOT_ANISOTROPY = 12;
 static const uint SLOT_COUNT = 13;
 
-// 12 floats, no float3: this is the 48-byte Weft.Content.Vertex.
+// 14 floats, no float3: this is the 56-byte Weft.Content.Vertex.
 struct Vertex
 {
     float px; float py; float pz;
     float nx; float ny; float nz;
     float tx; float ty; float tz; float tw;
     float u; float v;
+    float u1; float v1;       // the second set of texture coordinates
 };
 
 struct Instance
@@ -127,7 +128,7 @@ struct Material
     float4 emissiveMetallic;  // rgb: emissive, a: metallic
     float4 shading;           // x: roughness, y: normal scale, z: occlusion strength, w: alpha cutoff
     uint4 textures0;          // bindless indices: base color, metallic-roughness, normal, occlusion
-    uint4 textures1;          // emissive, flags, unused, unused
+    uint4 textures1;          // emissive, flags, texture coordinate sets (bit SLOT_* set: that texture reads the second set), unused
     uint4 samplers0;
     uint4 samplers1;          // emissive, unused
     float4 clearcoat;         // x: clearcoat factor, y: its roughness, z: its normal scale, w: unused

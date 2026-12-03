@@ -65,7 +65,7 @@ internal sealed class GltfBuilder
     private static int ComponentCount(string type) => type switch { "SCALAR" => 1, "VEC2" => 2, "VEC3" => 3, "VEC4" => 4, _ => throw new ArgumentException(type) };
 
     /// <summary>Adds a mesh with one primitive. <paramref name="mode"/> is glTF's primitive mode (4 triangles, 5 strip, 6 fan).</summary>
-    public GltfBuilder AddMesh(Vector3[] positions, uint[]? indices = null, Vector3[]? normals = null, Vector2[]? uvs = null, Vector4[]? tangents = null, int? material = null, int mode = 4, string name = "mesh")
+    public GltfBuilder AddMesh(Vector3[] positions, uint[]? indices = null, Vector3[]? normals = null, Vector2[]? uvs = null, Vector4[]? tangents = null, int? material = null, int mode = 4, string name = "mesh", Vector2[]? uvs1 = null)
     {
         var attributes = new List<string> { $"\"POSITION\":{AddAccessor<Vector3>(positions, 5126, "VEC3", bounds: true)}" };
         if (normals is not null)
@@ -81,6 +81,11 @@ internal sealed class GltfBuilder
         if (uvs is not null)
         {
             attributes.Add($"\"TEXCOORD_0\":{AddAccessor<Vector2>(uvs, 5126, "VEC2")}");
+        }
+
+        if (uvs1 is not null)
+        {
+            attributes.Add($"\"TEXCOORD_1\":{AddAccessor<Vector2>(uvs1, 5126, "VEC2")}");
         }
 
         string primitive = $"\"attributes\":{{{string.Join(',', attributes)}}},\"mode\":{mode}";

@@ -163,7 +163,7 @@ public class WmdlFileTests
         Assert.Equal(sphere.Vertices, back.Meshes[0].Vertices);
         Assert.Equal(sphere.Indices.Length, back.Meshes[0].Indices.Length);
         Assert.Equal(Triangles(sphere.Indices), Triangles(back.Meshes[0].Indices)); // the codec may start a triangle at another corner: the same triangles, the same winding
-        Assert.True(WmdlFile.Write(model).Length < (sphere.Vertices.Length * 48) + (sphere.Indices.Length * 4), "compressed");
+        Assert.True(WmdlFile.Write(model).Length < (sphere.Vertices.Length * 56) + (sphere.Indices.Length * 4), "compressed");
     }
 
     private static List<(uint, uint, uint)> Triangles(uint[] indices)
@@ -213,7 +213,7 @@ public class WmdlFileTests
 
         Assert.Equal(["META", "V000", "I000", "V001", "I001", "V002", "I002"], container.Blocks.Select(b => b.KindName));
         Assert.All(container.Blocks.Skip(1), b => Assert.Equal(WmdlFile.GeometryAlignmentLog2, b.AlignmentLog2));
-        Assert.Equal(48, container.Blocks[1].Stride);
+        Assert.Equal(56, container.Blocks[1].Stride);
         Assert.Equal(WmdlFile.VertexKind(2), container.Blocks[5].Kind);
         Assert.Equal("I0FF", BinaryAsset.FourccText(WmdlFile.IndexKind(255)));
     }
@@ -365,7 +365,7 @@ public class WmdlFileTests
 
         var flagged = new BinaryAssetWriter(WmdlFile.Magic, WmdlFile.FormatVersion) { Flags = 1 };
         flagged.AddMeta(BinaryAsset.Read(file, "x").Meta.ToArray());
-        flagged.AddBlock(WmdlFile.VertexKind(0), new byte[3 * 48], BlockCodec.MeshoptVertex, WmdlFile.GeometryAlignmentLog2, 48);
+        flagged.AddBlock(WmdlFile.VertexKind(0), new byte[3 * 56], BlockCodec.MeshoptVertex, WmdlFile.GeometryAlignmentLog2, 56);
         flagged.AddBlock(WmdlFile.IndexKind(0), new byte[12], BlockCodec.None, WmdlFile.GeometryAlignmentLog2);
         Refuses(flagged.ToArray(), "flags in its header");
 
@@ -409,7 +409,7 @@ public class WmdlFileTests
 
         var writer = new BinaryAssetWriter(WmdlFile.Magic, WmdlFile.FormatVersion);
         writer.AddMeta(BinaryAsset.Read(WmdlFile.Write(Model(Triangle())), "x").Meta.ToArray());
-        writer.AddBlock(WmdlFile.VertexKind(0), new byte[3 * 48], BlockCodec.Zstd);
+        writer.AddBlock(WmdlFile.VertexKind(0), new byte[3 * 56], BlockCodec.Zstd);
         writer.AddBlock(WmdlFile.IndexKind(0), new byte[12], BlockCodec.None);
         Refuses(writer.ToArray(), "vertex codec");
     }
@@ -553,11 +553,16 @@ public class WmdlFileTests
         // A layer's texture that the model does not have.
         Refuses(Rewrap(file, m => SetU32(m, TextureIndexAfter(m, 0.3125f), 9)), "uses the texture 9");
 
+        // A set of texture coordinates the vertex does not have (it has two).
+        Refuses(Rewrap(file, m => SetU32(m, TextureIndexAfter(m, 0.3125f) + 4, 2)), "texture coordinates 2");
+        Refuses(Rewrap(file, m => SetU32(m, TextureIndexAfter(m, 0.3125f) + 4, 0xFFFFFFFF)), "texture coordinates -1");
+
         // And the same when writing: the writer will not make a file the reader refuses.
         ModelData layered = LayeredModel();
-        ModelData WithMaterial(MaterialData material) => new() { Name = "x", Meshes = layered.Meshes, Instances = layered.Instances, Materials = [material], Textures = [], Lights = [], BoundsMin = Vector3.Zero, BoundsMax = Vector3.One };
+        ModelData WithMaterial(MaterialData material, int textures = 0) => new() { Name = "x", Meshes = layered.Meshes, Instances = layered.Instances, Materials = [material], Textures = [.. Enumerable.Repeat(Placeholder(), textures)], Lights = [], BoundsMin = Vector3.Zero, BoundsMax = Vector3.One };
         Assert.Contains("index of refraction", Assert.Throws<ArgumentException>(() => WmdlFile.Write(WithMaterial(new MaterialData { Name = "w", Ior = 0.5f }))).Message, StringComparison.Ordinal);
         Assert.Contains("sheen color", Assert.Throws<ArgumentException>(() => WmdlFile.Write(WithMaterial(new MaterialData { Name = "w", SheenColorFactor = new Vector3(float.NaN, 0, 0) }))).Message, StringComparison.Ordinal);
+        Assert.Contains("texture coordinates 2", Assert.Throws<ArgumentException>(() => WmdlFile.Write(WithMaterial(new MaterialData { Name = "w", ClearcoatFactor = 1f, ClearcoatTexture = new TextureRef(0, 2, Vector2.Zero, Vector2.One, 0f) }, textures: 1))).Message, StringComparison.Ordinal);
         Assert.Contains("uses the texture 4", Assert.Throws<ArgumentException>(() => WmdlFile.Write(WithMaterial(new MaterialData { Name = "w", ClearcoatFactor = 1f, ClearcoatNormalTexture = Ref(4) }))).Message, StringComparison.Ordinal);
     }
 

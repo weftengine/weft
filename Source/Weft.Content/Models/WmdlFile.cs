@@ -63,7 +63,7 @@ public sealed class WmdlFile
     /// <summary>The magic of the format, <c>WMDL</c>.</summary>
     public static readonly uint Magic = BinaryAsset.Fourcc("WMDL");
 
-    /// <summary>The version of the format that is written and read. Version 3 added the materials' glTF layers (clearcoat, sheen, specular, index of refraction, anisotropy); there is no reader for version 2: it is imported again.</summary>
+    /// <summary>The version of the format that is written and read. Version 3 added the materials' glTF layers (clearcoat, sheen, specular, index of refraction, anisotropy) and the second set of texture coordinates of the vertex; there is no reader for version 2: it is imported again.</summary>
     public const int FormatVersion = 3;
 
     /// <summary>The most meshes a model has: each takes two blocks, and a file has at most <see cref="BinaryAsset.MaxBlocks"/> (with <c>META</c>).</summary>
@@ -87,8 +87,8 @@ public sealed class WmdlFile
     /// <summary>The size of a decoded geometry block under which <see cref="MaxExpansion"/> is not asked: a small mesh is allowed to be repetitive.</summary>
     public const long ExpansionFloorBytes = 1024 * 1024;
 
-    /// <summary>The size of one vertex in the vertex blocks: the 48 bytes of <see cref="Vertex"/>.</summary>
-    public const int VertexSize = 48;
+    /// <summary>The size of one vertex in the vertex blocks: the 56 bytes of <see cref="Vertex"/>.</summary>
+    public const int VertexSize = 56;
 
     /// <summary>The alignment of the geometry blocks, as a power of two: 16 bytes. They are compressed and decoded whole, so a streamer cannot map them, and a model has two for each of its meshes: 4096 bytes of padding for each would be the size of the model.</summary>
     public const int GeometryAlignmentLog2 = 4;
@@ -120,7 +120,7 @@ public sealed class WmdlFile
     {
         if (Unsafe.SizeOf<Vertex>() != VertexSize)
         {
-            throw new InvalidOperationException("The vertex is not 48 bytes: the model format has to change with it.");
+            throw new InvalidOperationException("The vertex is not 56 bytes: the model format has to change with it.");
         }
     }
 
@@ -427,7 +427,13 @@ public sealed class WmdlFile
             throw Wrong(meta.Origin, $"has a material that uses the texture {texture}; the model has {textureCount}");
         }
 
-        return new TextureRef(texture, meta.I32(), meta.V2(), meta.V2(), meta.F32());
+        int texCoord = meta.I32();
+        if (texCoord is < 0 or > 1)
+        {
+            throw Wrong(meta.Origin, $"has a material that reads the texture coordinates {texCoord}; the vertex has two sets (0 and 1)");
+        }
+
+        return new TextureRef(texture, texCoord, meta.V2(), meta.V2(), meta.F32());
     }
 
     /// <summary>The blocks are <c>META</c>, then a vertex block and an index block for each mesh in the order of the meshes: no more and no fewer, with the codecs and the sizes the counts imply.</summary>
@@ -629,6 +635,11 @@ public sealed class WmdlFile
                 if (reference.Texture < 0 || reference.Texture >= model.Textures.Count)
                 {
                     throw new ArgumentException($"Material '{material.Name}' uses the texture {reference.Texture}; the model has {model.Textures.Count}.", nameof(model));
+                }
+
+                if (reference.TexCoord is < 0 or > 1)
+                {
+                    throw new ArgumentException($"Material '{material.Name}' reads the texture coordinates {reference.TexCoord}; the vertex has two sets (0 and 1).", nameof(model));
                 }
             }
 

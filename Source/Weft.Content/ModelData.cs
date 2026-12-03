@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace Weft.Content;
 
-/// <summary>The vertex the renderer pulls from a buffer: 48 bytes, the same layout in Slang.</summary>
+/// <summary>The vertex the renderer pulls from a buffer: 56 bytes, the same layout in Slang.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct Vertex
 {
@@ -13,7 +13,12 @@ public struct Vertex
 
     /// <summary>xyz is the tangent, w is the handedness (±1) of the bitangent.</summary>
     public Vector4 Tangent;
+
+    /// <summary>The first set of texture coordinates (<c>TEXCOORD_0</c>).</summary>
     public Vector2 Uv0;
+
+    /// <summary>The second set (<c>TEXCOORD_1</c>), which a material's texture reads when its <c>texCoord</c> is 1 (an ambient occlusion map, a light map); the first set's when the file has none.</summary>
+    public Vector2 Uv1;
 }
 
 public enum AlphaMode

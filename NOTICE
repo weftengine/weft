@@ -7,3 +7,7 @@ This product includes software developed by The Weft Authors
 The engine links, loads or vendors third-party libraries, each under its own
 license. Their notices, and what a game that ships them must include, are in
 Legal/THIRD_PARTY_NOTICES.md.
+
+Weft.Content/MikkTSpace.cs is a C# port of the MikkTSpace algorithm of
+Morten S. Mikkelsen (Copyright (C) 2011 by Morten S. Mikkelsen, zlib license;
+the license text is in that file and in Legal/THIRD_PARTY_NOTICES.md).

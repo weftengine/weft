@@ -17,6 +17,24 @@ credits, with this text (the year is that of the FreeType version, 2.15.0):
 
 > Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org).  All rights reserved.
 
+## MikkTSpace
+
+The tangents of a model that has a normal map and none of its own are computed by `Source/Weft.Content/MikkTSpace.cs`, a **C# port of the MikkTSpace algorithm** of Morten S. Mikkelsen (`mikktspace.c`, "Simulation of Wrinkled Surfaces Revisited", 2008), the
+tangent space the tools that bake normal maps agree on. The original is under the zlib licence, which allows a port and asks that its notice stay with the source; the notice is at the top of the file and here. The port is an altered
+source version of the algorithm, plainly marked as such in the file; there is no native code from MikkTSpace in the engine, and nothing of it is linked.
+
+> Copyright (C) 2011 by Morten S. Mikkelsen
+>
+> This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
+>
+> Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
+>
+> 1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
+> 2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
+> 3. This notice may not be removed or altered from any source distribution.
+
+A game that ships the engine's source or a modified copy of `MikkTSpace.cs` keeps that notice; one that ships only the compiled engine needs none (an acknowledgment in its credits is appreciated, not required).
+
 ## OpenAL Soft
 
 The audio system plays through OpenAL Soft (`ThirdParty/openal-soft/COPYING`: GNU Library General Public License, version 2, "or any later version"; its modified PFFFT carries a BSD-style license, `ThirdParty/openal-soft/LICENSE-pffft`).

@@ -83,7 +83,7 @@ ModelData model = GltfLoader.Load("Models/Sponza/Sponza.gltf", new ContentOption
 
 `GltfLoader` reads `.gltf` (with its `.bin` and images) and `.glb`, and turns the **default scene** into a `ModelData`:
 
-- `Meshes` — one `MeshData` per glTF primitive that the scene uses: `Vertex[]` (48 bytes: position, normal, tangent+handedness, UV0 — the
+- `Meshes` — one `MeshData` per glTF primitive that the scene uses: `Vertex[]` (56 bytes: position, normal, tangent+handedness, UV0 and UV1 — the
   struct the vertex shader pulls from a buffer), `uint[]` indices, a material index and bounds. A mesh used by several nodes is loaded once.
 - `Instances` — each mesh placed in the world with its node hierarchy's world matrix (`System.Numerics` row-vector convention).
 - `Materials` — glTF's metallic-roughness model: factors and `TextureRef`s (texture index, UV set, `KHR_texture_transform`), emissive already
@@ -95,10 +95,22 @@ ModelData model = GltfLoader.Load("Models/Sponza/Sponza.gltf", new ContentOption
 - `Lights` — `KHR_lights_punctual` lights in world space (position, direction, color, intensity in lux or candela, range, cone angles).
 
 What the file leaves out is filled in as glTF specifies: no normals gives flat normals; a normal-mapped material without tangents gets them
-computed from the UVs; so is one whose material has an anisotropic lobe or a clearcoat normal map. By default (`OptimizeMeshes`) meshoptimizer merges duplicate vertices and reorders both buffers for the vertex cache and
-memory fetch, keeping exactly the same triangles. Triangle strips and fans become lists; points and lines are skipped with a warning. Only
-`TEXCOORD_0` is read. Draco and `EXT_meshopt_compression` models are refused with an error that says so; any problem with a file is a
+computed with MikkTSpace ([below](#tangents)); so is one whose material has an anisotropic lobe or a clearcoat normal map. By default (`OptimizeMeshes`) meshoptimizer merges duplicate vertices and reorders both buffers for the vertex cache and
+memory fetch, keeping exactly the same triangles. Triangle strips and fans become lists; points and lines are skipped with a warning. `TEXCOORD_0` and
+`TEXCOORD_1` are read (a texture's `texCoord` of 1 reads the second; a mesh without it has the first in its place; a `texCoord` above 1 reads the first, with one warning). Draco and `EXT_meshopt_compression` models are refused with an error that says so; any problem with a file is a
 `ContentException` naming the file.
+
+### Tangents
+
+A normal map is a map of directions in the surface's tangent space, so the mesh needs the tangent space the map was made in. A file with a `TANGENT` attribute keeps it. One without it, and a material that needs tangents
+(a normal map, a clearcoat normal map, an anisotropic lobe), gets **MikkTSpace** tangents (`MikkTSpace` in `Weft.Content`, a C# port of Morten S. Mikkelsen's algorithm, which Blender, Substance, xNormal and the other tools that bake normal maps use, so a
+map baked by one of them lights the mesh as it was meant to; the licence notice is in `Legal/THIRD_PARTY_NOTICES.md`). The convention is glTF's: `tangent.xyz` is the direction in which `u` grows, and `w` the handedness, so
+that the bitangent is `cross(normal, tangent.xyz) * w` and points the way the green channel of the map points, which is *up* in the image: the direction in which `v` decreases, glTF's origin being the top left corner (the algorithm is run
+with `1 - v`; a mesh whose mapping is not mirrored has `w = +1`). The tangent of a vertex is the average of the tangents of the triangles around it, weighted by their angle at it; triangles whose mapping is mirrored or
+whose tangents are exactly opposite get tangent spaces of their own, which **splits the vertex** (the loader's vertex count can go up for a mesh with mirrored UV islands; meshoptimizer then merges what is identical). A triangle with no area, or
+whose UVs have none, has no tangent space of its own and takes the neighbouring ones' or, with none, any vector perpendicular to the normal: nothing is NaN. The result depends on nothing but the mesh: the same bytes on every machine
+(the port's angles are computed in software, not by the C library). The port differs from the original in being for triangles only, in not recursing (a fan of 200,000 triangles around a vertex is fine), in taking every group of more than 256 triangles around one vertex as one tangent
+space (the original compares them two by two, which takes as long as the square of their number), and in that fallback; 300,000 triangles take a second or two.
 
 ## Textures
 

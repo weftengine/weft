@@ -13,7 +13,7 @@ public class LayoutAndMathTests
     [Fact]
     public void TheStructsHaveTheSizesTheShadersExpect()
     {
-        Assert.Equal(48, Unsafe.SizeOf<Vertex>());
+        Assert.Equal(56, Unsafe.SizeOf<Vertex>());
         Assert.Equal(144, Unsafe.SizeOf<GpuInstance>());      // two matrices and four uints
         Assert.Equal(656, Unsafe.SizeOf<GpuMaterial>());      // 41 16-byte rows: three of factors, four of indices, four of layer factors, four more of indices, 26 of texture transforms
         Assert.Equal(64, Unsafe.SizeOf<GpuLight>());

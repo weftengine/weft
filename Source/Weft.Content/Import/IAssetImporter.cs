@@ -193,7 +193,7 @@ public sealed class ModelImporter : IAssetImporter
 
     public IReadOnlyList<string> Extensions { get; } = AssetFormats.ExtensionsOfType("model");
 
-    public string Fingerprint => "4; wmdl " + WmdlFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
+    public string Fingerprint => "5; wmdl " + WmdlFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
 
     /// <summary>
     /// The names a model's materials and textures have as sub-assets: <c>material/&lt;name&gt;</c> (<c>material/&lt;index&gt;</c> for one with no name) and <c>texture/&lt;name&gt;</c>. Names are what a UID is kept by, so they

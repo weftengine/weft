@@ -164,7 +164,7 @@ An `<asset>.wimp` next to an asset (checked against the engine's schema) changes
 `srgb` (default true) is for images: colour maps are sRGB, normal maps, roughness and masks are linear. `mips` (default true) builds the mip chain. `compression` is `uastc` (the default) or `none`, for images
 and for the textures of a model; `normalMap` (default false) says that an image is a normal map (linear, encoded for accuracy). `optimize` (default true) is for models: merge duplicate vertices and reorder for the GPU's
 vertex cache. A model's textures take their sRGB or linear setting, and whether they are normal maps, from how its materials use them (the base colour, emissive, sheen colour and specular colour maps are sRGB; the clearcoat normal map is a normal map like the base layer's; everything else is data).
-A model written by an earlier version of the engine (a `.wmdl` of version 2, before the materials' layers) is imported again by the next `--import`: the model importer's fingerprint includes the format version.
+Tangents (MikkTSpace) and the second set of texture coordinates are in the vertices of the `.wmdl` ([Content](content.md#tangents)); a model imported by an earlier version of the engine (its tangents were computed another way) is imported again, as is any `.wmdl` of version 2 (before the materials' layers): the model importer's fingerprint changed.
 
 An image or a `.ktx2` also has the engine's own fields of a texture, which the importer writes into the `.wtex` as they are (they are part of the import key like every setting, so changing one imports the asset again):
 

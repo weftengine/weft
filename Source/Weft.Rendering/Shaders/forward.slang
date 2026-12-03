@@ -14,6 +14,7 @@ struct ForwardInput
     float4 tangent : TEXCOORD2;
     float2 uv : TEXCOORD3;
     nointerpolation uint material : TEXCOORD4;
+    float2 uv1 : TEXCOORD5;
 };
 
 [shader("vertex")]
@@ -30,12 +31,15 @@ ForwardInput forwardVs(uint vertexId : SV_VertexID)
     output.normal = mul(float4(v.nx, v.ny, v.nz, 0.0), instance.normalMatrix).xyz;
     output.tangent = float4(mul(float4(v.tx, v.ty, v.tz, 0.0), instance.world).xyz, v.tw);
     output.uv = float2(v.u, v.v);
+    output.uv1 = float2(v.u1, v.v1);
     output.material = instance.material;
     return output;
 }
 
-float4 sampleTexture(Material material, uint slot, uint texture, uint sampler, float2 uv)
+// A texture of the material, at the texture coordinates of the set that its texCoord names (the second when its bit is set in the mask, the first otherwise), transformed by its KHR_texture_transform.
+float4 sampleTexture(Material material, uint slot, uint texture, uint sampler, float2 uv0, float2 uv1)
 {
+    float2 uv = ((material.textures1.z >> slot) & 1u) != 0 ? uv1 : uv0;
     float2 transformed = transformUv(material.transforms[slot * 2], material.transforms[slot * 2 + 1], uv);
     return gTextures[texture].Sample(gSamplers[sampler], transformed);
 }
@@ -71,7 +75,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     Material material = push.materials[input.material];
     uint flags = material.textures1.y;
 
-    float4 baseColor = material.baseColor * sampleTexture(material, SLOT_BASE_COLOR, material.textures0.x, material.samplers0.x, input.uv);
+    float4 baseColor = material.baseColor * sampleTexture(material, SLOT_BASE_COLOR, material.textures0.x, material.samplers0.x, input.uv, input.uv1);
     if ((flags & FLAG_ALPHA_MASK) != 0 && baseColor.a < material.shading.w)
         discard;
 
@@ -81,12 +85,12 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     if ((flags & FLAG_UNLIT) != 0)
         return float4(baseColor.rgb, (flags & FLAG_ALPHA_BLEND) != 0 ? alpha : 0.0);
 
-    float4 metallicRoughness = sampleTexture(material, SLOT_METALLIC_ROUGHNESS, material.textures0.y, material.samplers0.y, input.uv);
+    float4 metallicRoughness = sampleTexture(material, SLOT_METALLIC_ROUGHNESS, material.textures0.y, material.samplers0.y, input.uv, input.uv1);
     float metallic = saturate(material.emissiveMetallic.a * metallicRoughness.b);
     float roughness = clamp(material.shading.x * metallicRoughness.g, 0.045, 1.0);
     // glTF keeps the occlusion strength between 0 and 1; a file that does not would make this negative, and the power in the specular occlusion NaN.
-    float occlusion = saturate(1.0 + material.shading.z * (sampleTexture(material, SLOT_OCCLUSION, material.textures0.w, material.samplers0.w, input.uv).r - 1.0));
-    float3 emissive = material.emissiveMetallic.rgb * sampleTexture(material, SLOT_EMISSIVE, material.textures1.x, material.samplers1.x, input.uv).rgb;
+    float occlusion = saturate(1.0 + material.shading.z * (sampleTexture(material, SLOT_OCCLUSION, material.textures0.w, material.samplers0.w, input.uv, input.uv1).r - 1.0));
+    float3 emissive = material.emissiveMetallic.rgb * sampleTexture(material, SLOT_EMISSIVE, material.textures1.x, material.samplers1.x, input.uv, input.uv1).rgb;
 
     float3 N = normalize(input.normal);
     if (!frontFacing)
@@ -104,7 +108,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
 
     if ((flags & FLAG_NORMAL_MAP) != 0)
     {
-        float3 tangentNormal = sampleTexture(material, SLOT_NORMAL, material.textures0.z, material.samplers0.z, input.uv).xyz * 2.0 - 1.0;
+        float3 tangentNormal = sampleTexture(material, SLOT_NORMAL, material.textures0.z, material.samplers0.z, input.uv, input.uv1).xyz * 2.0 - 1.0;
         tangentNormal.xy *= material.shading.y;
         N = normalize(T * tangentNormal.x + B * tangentNormal.y + N * tangentNormal.z);
     }
@@ -114,8 +118,8 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     if ((flags & FLAG_SPECULAR) != 0)
     {
         // KHR_materials_specular: the colour (a texture's rgb, in sRGB) and the weight (a texture's alpha) of the dielectric's reflection, and KHR_materials_ior's index of refraction.
-        float3 specularColor = material.specular.rgb * sampleTexture(material, SLOT_SPECULAR_COLOR, material.textures3.z, material.samplers3.z, input.uv).rgb;
-        float specularWeight = saturate(material.specular.a * sampleTexture(material, SLOT_SPECULAR, material.textures3.y, material.samplers3.y, input.uv).a);
+        float3 specularColor = material.specular.rgb * sampleTexture(material, SLOT_SPECULAR_COLOR, material.textures3.z, material.samplers3.z, input.uv, input.uv1).rgb;
+        float specularWeight = saturate(material.specular.a * sampleTexture(material, SLOT_SPECULAR, material.textures3.y, material.samplers3.y, input.uv, input.uv1).a);
         surface = makeBsdfSurface(baseColor.rgb, metallic, roughness, material.layers.x, specularColor, specularWeight);
     }
     else
@@ -131,7 +135,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
         float strength = material.layers.y;
         if (material.textures3.w != 0)
         {
-            float4 map = sampleTexture(material, SLOT_ANISOTROPY, material.textures3.w, material.samplers3.w, input.uv);
+            float4 map = sampleTexture(material, SLOT_ANISOTROPY, material.textures3.w, material.samplers3.w, input.uv, input.uv1);
             float2 mapped = map.xy * 2.0 - 1.0;
             if (dot(mapped, mapped) > 1e-8)
             {
@@ -154,8 +158,8 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     float3 Nc = N;
     if ((flags & FLAG_CLEARCOAT) != 0)
     {
-        float clearcoat = saturate(material.clearcoat.x * sampleTexture(material, SLOT_CLEARCOAT, material.textures2.x, material.samplers2.x, input.uv).r);
-        float clearcoatRoughness = clamp(material.clearcoat.y * sampleTexture(material, SLOT_CLEARCOAT_ROUGHNESS, material.textures2.y, material.samplers2.y, input.uv).g, 0.045, 1.0);
+        float clearcoat = saturate(material.clearcoat.x * sampleTexture(material, SLOT_CLEARCOAT, material.textures2.x, material.samplers2.x, input.uv, input.uv1).r);
+        float clearcoatRoughness = clamp(material.clearcoat.y * sampleTexture(material, SLOT_CLEARCOAT_ROUGHNESS, material.textures2.y, material.samplers2.y, input.uv, input.uv1).g, 0.045, 1.0);
         if (clearcoat > 0.0)
         {
             bsdfSetClearcoat(surface, clearcoat, clearcoatRoughness);
@@ -163,7 +167,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
             Nc = geometricNormal;
             if ((flags & FLAG_CLEARCOAT_NORMAL_MAP) != 0)
             {
-                float3 coatNormal = sampleTexture(material, SLOT_CLEARCOAT_NORMAL, material.textures2.z, material.samplers2.z, input.uv).xyz * 2.0 - 1.0;
+                float3 coatNormal = sampleTexture(material, SLOT_CLEARCOAT_NORMAL, material.textures2.z, material.samplers2.z, input.uv, input.uv1).xyz * 2.0 - 1.0;
                 coatNormal.xy *= material.clearcoat.z;
                 Nc = normalize(T * coatNormal.x + B * coatNormal.y + geometricNormal * coatNormal.z);
             }
@@ -172,8 +176,8 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
 
     if ((flags & FLAG_SHEEN) != 0)
     {
-        float3 sheenColor = material.sheen.rgb * sampleTexture(material, SLOT_SHEEN_COLOR, material.textures2.w, material.samplers2.w, input.uv).rgb;
-        float sheenRoughness = saturate(material.sheen.a * sampleTexture(material, SLOT_SHEEN_ROUGHNESS, material.textures3.x, material.samplers3.x, input.uv).a);
+        float3 sheenColor = material.sheen.rgb * sampleTexture(material, SLOT_SHEEN_COLOR, material.textures2.w, material.samplers2.w, input.uv, input.uv1).rgb;
+        float sheenRoughness = saturate(material.sheen.a * sampleTexture(material, SLOT_SHEEN_ROUGHNESS, material.textures3.x, material.samplers3.x, input.uv, input.uv1).a);
         bsdfSetSheen(surface, sheenColor, sheenRoughness);
     }
 

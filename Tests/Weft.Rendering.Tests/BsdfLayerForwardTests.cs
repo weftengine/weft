@@ -304,4 +304,58 @@ public class BsdfLayerForwardTests(GpuFixture gpu) : GpuTest(gpu)
             Assert.Equal(Render(Model(plain, []), ambient, sun, camera), Render(Model(explicitDefaults, []), ambient, sun, camera));
         }
     }
+
+    /// <summary>A small wall facing the camera whose first texture coordinates are all in the left half of a two-texel texture and whose second ones are in the right half (white and opaque on the left, black and transparent on the right).</summary>
+    private static ModelData TwoSetsWall(MaterialData material)
+    {
+        var scene = new TestScene();
+        scene.AddTexture(new TextureData("halves", PixelFormat.R8G8B8A8Unorm, 2, 1, [[255, 255, 255, 255, 0, 0, 0, 0]], false, SamplerData.Default));
+        int index = scene.AddMaterial(material);
+        scene.AddWall(Vector3.Zero, 0.5f, 0.5f, index);
+        ModelData model = scene.ToModel();
+        Vertex[] vertices = model.Meshes[0].Vertices;
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            vertices[i].Uv0 = new Vector2(0.25f, 0.5f);
+            vertices[i].Uv1 = new Vector2(0.75f, 0.5f);
+        }
+
+        return model;
+    }
+
+    private static Camera FacingCamera()
+    {
+        var camera = new Camera { Position = new Vector3(0, 0, 5), VerticalFov = 0.8f };
+        camera.LookAt(Vector3.Zero);
+        return camera;
+    }
+
+    [Fact]
+    public void AnOcclusionMapAndABaseColorMapReadTheSecondSetOfTextureCoordinatesWhenTheirTexCoordIsOne()
+    {
+        Camera camera = FacingCamera();
+        var center = new Probe(Size / 2, Size / 2, Vector3.UnitZ, Vector3.UnitX, Vector3.UnitZ);
+        var corner = new Probe(2, 2, Vector3.UnitZ, Vector3.UnitX, Vector3.UnitZ);
+        TextureRef Ref(int texCoord) => new(0, texCoord, Vector2.Zero, Vector2.One, 0f);
+
+        // The ambient occlusion: the red of the texture, white on the left, black on the right.
+        foreach ((int texCoord, bool bright) in new[] { (0, true), (1, false) })
+        {
+            var material = new MaterialData { BaseColorFactor = new Vector4(0.8f, 0.8f, 0.8f, 1f), MetallicFactor = 0f, RoughnessFactor = 1f, OcclusionTexture = Ref(texCoord) };
+            byte[] image = Render(TwoSetsWall(material), Vector3.One, Vector3.Zero, camera);
+            Vector3 pixel = At(image, center);
+            Assert.True(bright ? pixel.X > 120f : pixel.X < 5f, $"occlusion map on TEXCOORD_{texCoord}: the wall is {pixel}");
+        }
+
+        // The alpha of an alpha-masked base color goes through the depth prepass and the forward pass: opaque on the left, a hole on the right.
+        Vector3 background = Vector3.Zero;
+        foreach ((int texCoord, bool wall) in new[] { (0, true), (1, false) })
+        {
+            var material = new MaterialData { BaseColorFactor = new Vector4(0.8f, 0.8f, 0.8f, 1f), MetallicFactor = 0f, RoughnessFactor = 1f, BaseColorTexture = Ref(texCoord), AlphaMode = AlphaMode.Mask, AlphaCutoff = 0.5f };
+            byte[] image = Render(TwoSetsWall(material), Vector3.One, Vector3.Zero, camera);
+            background = At(image, corner);
+            Vector3 pixel = At(image, center);
+            Assert.Equal(wall, (pixel - background).Length() > 30f);
+        }
+    }
 }

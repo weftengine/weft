@@ -158,9 +158,10 @@ public class GltfLoaderTests
             Materials = "[{\"normalTexture\":{\"index\":0}}]",
         };
         Vector3[] normals = [Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ];
-        ModelData model = Load(builder.AddMesh(GltfBuilder.Quad, indices: [0, 1, 2, 0, 2, 3], normals: normals, uvs: [new(0, 0), new(1, 0), new(1, 1), new(0, 1)], material: 0));
+        // glTF's v grows downward in the image: on a quad whose top edge (+Y) has v = 0 it decreases along +Y, which is the way the green channel of a normal map points (up).
+        ModelData model = Load(builder.AddMesh(GltfBuilder.Quad, indices: [0, 1, 2, 0, 2, 3], normals: normals, uvs: [new(0, 1), new(1, 1), new(1, 0), new(0, 0)], material: 0));
 
-        // u grows along +X, v along +Y: the tangent is +X; the bitangent (cross(normal, tangent)) is +Y, so the handedness is +1.
+        // u grows along +X, and the bitangent (cross(normal, tangent), the way green points) is +Y, so the handedness is +1.
         Assert.All(model.Meshes[0].Vertices, v =>
         {
             Assert.Equal(1f, v.Tangent.X, 1e-4f);
@@ -179,7 +180,8 @@ public class GltfLoaderTests
             Materials = "[{\"normalTexture\":{\"index\":0}}]",
         };
         Vector3[] normals = [Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ];
-        ModelData model = Load(builder.AddMesh(GltfBuilder.Quad, indices: [0, 1, 2, 0, 2, 3], normals: normals, uvs: [new(0, 1), new(1, 1), new(1, 0), new(0, 0)], material: 0));
+        // v grows along +Y: the image is upside down on the quad, green points down (-Y): the handedness is -1.
+        ModelData model = Load(builder.AddMesh(GltfBuilder.Quad, indices: [0, 1, 2, 0, 2, 3], normals: normals, uvs: [new(0, 0), new(1, 0), new(1, 1), new(0, 1)], material: 0));
 
         Assert.All(model.Meshes[0].Vertices, v => Assert.Equal(-1f, v.Tangent.W));
     }

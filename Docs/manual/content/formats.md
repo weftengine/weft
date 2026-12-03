@@ -619,7 +619,7 @@ import key's. The blocks are `META`, then for each mesh in order a block of vert
 | Block | Holds | Codec | Alignment |
 | --- | --- | --- | --- |
 | `META` | everything below | none | 8 bytes |
-| `V000`, `V001`… | the vertices of mesh 0, 1…: `Vertex` of 48 bytes (position, normal, tangent with the handedness in `w`, one set of texture coordinates) | meshoptimizer vertex codec, stride 48; none when the mesh has no vertices | 16 bytes |
+| `V000`, `V001`… | the vertices of mesh 0, 1…: `Vertex` of 56 bytes (position, normal, tangent with the handedness in `w`, two sets of texture coordinates) | meshoptimizer vertex codec, stride 56; none when the mesh has no vertices | 16 bytes |
 | `I000`, `I001`… | the indices of the mesh as `u32` | meshoptimizer index codec, stride 4, when the mesh is a triangle list (a count that is a multiple of 3 and not 0); none otherwise (a strip, a fan, an empty mesh) | 16 bytes |
 
 The kind of a geometry block is a letter and the number of the mesh in three hexadecimal digits (`V0FF`: mesh 255), since a kind has room for four characters. A model has **at most 2047 meshes**: each takes two blocks and a
@@ -628,7 +628,7 @@ so nothing can map them, and 4096 bytes of padding for each of the two blocks of
 triangle, the same winding), so the indices a reader gets are what the codec's decoder gives back, as they were for every version of the file.
 
 `META` is a stream of fields, little-endian, with strings as a `u32` length and UTF-8; a count is a `u32`. A *texture reference* in a material is a byte (0 absent, 1 present) and then the texture index (`i32`), the UV set
-(`i32`), offset and scale (`Vector2` each) and rotation (`f32`).
+(`i32`, 0 or 1: the vertex has two sets, `TEXCOORD_0` and `TEXCOORD_1`), offset and scale (`Vector2` each) and rotation (`f32`).
 
 | Part | Fields |
 | --- | --- |
@@ -665,14 +665,14 @@ triangle, the same winding), so the indices a reader gets are what the codec's d
 reader allocate for more entries than the file has bytes to hold; a string must be UTF-8 and fit in what is left; `META` must end where its last field does; the blocks must be exactly the ones the meshes ask for, in order, with the codec and the size
 that the vertex and index counts imply (checked against the block table before anything is decoded); the geometry may not be more than 512 MiB together (`MaxGeometryBytes`: reading a model allocates about that much
 and copies each block once), and a block over 1 MiB may not decode to more than 32 times what it stores (`MaxExpansion`; the vertex codec can make 600 times of a block of one vertex over and over, a real mesh makes under 2, and
-the writer refuses a model that the reader would refuse); a material index of a mesh, a texture index of a material and a mesh index of a node must point at something the
+the writer refuses a model that the reader would refuse); a material index of a mesh, a texture index of a material, the set of texture coordinates of a texture reference (0 or 1) and a mesh index of a node must point at something the
 model has; an enumeration (alpha mode, light kind) must be one this engine knows; each number of a material's layers must be a number within the range its glTF extension gives (a clearcoat or sheen weight or roughness, a specular factor and an anisotropy strength from 0 to 1, a colour from 0 up, an index of refraction from 1 to 1000, a rotation within a turn), so that a damaged file cannot put a NaN in front of a shader (the loader keeps the glTF's values in these ranges, and the writer refuses a material outside them); and, when the geometry is read, no index may point past the vertices of its mesh (a GPU reads whatever an index says). The checksum
 of a block is verified every time it is read. Anything wrong is a `ContentException` that names the file.
 
 **Dump.** `--dump` writes the container's block table, then `META`: `name`, `bounds`, `textures` with `texture <n> = <name>, <uid>`, `materials` (`material <n> = <name>, <uid>, …`, a line each (`material <n> clearcoat = …`, `sheen`, `specular`, `anisotropy`) for a layer the material has, and `material <n> remap = …` for a remapped
 slot), `meshes` with `mesh <n> = <name>, material <m>, <v> vertices in V000, <i> indices in I000, bounds …`, `nodes`, `lights` and `sockets`. A `META` that does not read says `invalid = ` and why; the table of blocks is still there.
 
-**Versioning.** The format version is 3 and the reader takes exactly that. Version 3 added the materials' layers (clearcoat, sheen, specular, index of refraction, anisotropy: the end of each material's fields above). A file of version 2, or of version 1 (the layout before the container: its first bytes read as a container
+**Versioning.** The format version is 3 and the reader takes exactly that. Version 3 added the materials' layers (clearcoat, sheen, specular, index of refraction, anisotropy: the end of each material's fields above) and the second set of texture coordinates of the vertex (56 bytes instead of 48). A file of version 2, or of version 1 (the layout before the container: its first bytes read as a container
 with format version 0), is told to be imported again; there is no reader of either, so no way to keep one working. Importing is cheap to repeat, and the model importer's fingerprint changed with the version, so `--import` does it by itself. A file of a newer version is refused with "update the engine".
 
 **Status.** Implemented (version 3). Owning page: [Asset import](import.md#what-it-makes).

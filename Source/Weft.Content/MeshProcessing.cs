@@ -77,52 +77,8 @@ public static unsafe class MeshProcessing
     }
 
     /// <summary>
-    /// Computes tangents from the UVs, as a normal map needs when the file has none: per-triangle tangents are summed per vertex, made
-    /// perpendicular to the normal, and given the handedness of the UV mapping.
+    /// Computes the tangents a normal map needs when the file has none: MikkTSpace (<see cref="MikkTSpace"/>), the tangent space that the tools which bake normal maps agree on. Vertices whose tangents
+    /// differ between the triangles around them are split, so this returns the new vertices and indices.
     /// </summary>
-    public static void GenerateTangents(Vertex[] vertices, uint[] indices)
-    {
-        var tangents = new Vector3[vertices.Length];
-        var bitangents = new Vector3[vertices.Length];
-        for (int i = 0; i + 2 < indices.Length; i += 3)
-        {
-            uint i0 = indices[i];
-            uint i1 = indices[i + 1];
-            uint i2 = indices[i + 2];
-            Vector3 edge1 = vertices[i1].Position - vertices[i0].Position;
-            Vector3 edge2 = vertices[i2].Position - vertices[i0].Position;
-            Vector2 uv1 = vertices[i1].Uv0 - vertices[i0].Uv0;
-            Vector2 uv2 = vertices[i2].Uv0 - vertices[i0].Uv0;
-
-            float determinant = uv1.X * uv2.Y - uv2.X * uv1.Y;
-            if (MathF.Abs(determinant) < 1e-12f)
-            {
-                continue;
-            }
-
-            float scale = 1f / determinant;
-            Vector3 tangent = (edge1 * uv2.Y - edge2 * uv1.Y) * scale;
-            Vector3 bitangent = (edge2 * uv1.X - edge1 * uv2.X) * scale;
-            foreach (uint index in new[] { i0, i1, i2 })
-            {
-                tangents[index] += tangent;
-                bitangents[index] += bitangent;
-            }
-        }
-
-        for (int v = 0; v < vertices.Length; v++)
-        {
-            Vector3 normal = vertices[v].Normal;
-            Vector3 tangent = tangents[v] - normal * Vector3.Dot(normal, tangents[v]);
-            if (tangent.LengthSquared() < 1e-20f)
-            {
-                // No usable UVs: any vector perpendicular to the normal will do.
-                tangent = MathF.Abs(normal.X) < 0.9f ? Vector3.Cross(normal, Vector3.UnitX) : Vector3.Cross(normal, Vector3.UnitY);
-            }
-
-            tangent = Vector3.Normalize(tangent);
-            float handedness = Vector3.Dot(Vector3.Cross(normal, tangent), bitangents[v]) < 0f ? -1f : 1f;
-            vertices[v].Tangent = new Vector4(tangent, handedness);
-        }
-    }
+    public static (Vertex[] Vertices, uint[] Indices) GenerateTangents(Vertex[] vertices, uint[] indices) => MikkTSpace.Generate(vertices, indices);
 }
