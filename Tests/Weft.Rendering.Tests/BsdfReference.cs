@@ -70,4 +70,95 @@ internal static class BsdfReference
 
     /// <summary>The albedo of a lobe whose Fresnel is 1: the integral of <c>D * V * NoL</c>.</summary>
     public static double Ess(double nov, double alpha) => SpecularAlbedo(1.0, 1.0, nov, alpha);
+
+    /// <summary>
+    /// Smith's Lambda for the anisotropic GGX (Heitz 2014): <c>(-1 + sqrt(1 + (alphaT^2 x^2 + alphaB^2 y^2) / z^2)) / 2</c> for the direction (x, y, z) in the frame of the tangent, the bitangent and the
+    /// normal.
+    /// </summary>
+    private static double LambdaAniso(double x, double y, double z, double alphaT, double alphaB) =>
+        (-1.0 + Math.Sqrt(1.0 + (((alphaT * alphaT * x * x) + (alphaB * alphaB * y * y)) / (z * z)))) / 2.0;
+
+    /// <summary>The anisotropic visibility, <c>G2 / (4 NoL NoV)</c> with the height-correlated <c>G2 = 1 / (1 + Lambda(v) + Lambda(l))</c>; the directions are in the surface's frame.</summary>
+    public static double VAniso(double[] v, double[] l, double alphaT, double alphaB) =>
+        1.0 / (1.0 + LambdaAniso(v[0], v[1], v[2], alphaT, alphaB) + LambdaAniso(l[0], l[1], l[2], alphaT, alphaB)) / (4.0 * l[2] * v[2]);
+
+    /// <summary>
+    /// The anisotropic GGX distribution in its tangent form: for the half vector at the angle theta from the normal and the azimuth phi from the tangent,
+    /// <c>1 / (pi alphaT alphaB cos^4 theta (1 + tan^2 theta (cos^2 phi / alphaT^2 + sin^2 phi / alphaB^2))^2)</c>.
+    /// </summary>
+    public static double DAniso(double theta, double phi, double alphaT, double alphaB)
+    {
+        double cos = Math.Cos(theta);
+        double tan2 = Math.Tan(theta) * Math.Tan(theta);
+        double q = 1.0 + (tan2 * (((Math.Cos(phi) * Math.Cos(phi)) / (alphaT * alphaT)) + ((Math.Sin(phi) * Math.Sin(phi)) / (alphaB * alphaB))));
+        return 1.0 / (Math.PI * alphaT * alphaB * Math.Pow(cos, 4.0) * q * q);
+    }
+
+    /// <summary>
+    /// The albedo of an anisotropic lobe whose Fresnel is 1, seen from <paramref name="nov"/> at the azimuth <paramref name="viewAzimuth"/> from the tangent: <c>integral of D * V * NoL dL</c>, integrated over
+    /// the half vector with <c>tan(theta) = alpha(phi) tan(u)</c>, where <c>alpha(phi)</c> is the width of the distribution at that azimuth.
+    /// </summary>
+    public static double AnisotropicEss(double nov, double viewAzimuth, double alphaT, double alphaB, int uSteps = 600, int phiSteps = 360)
+    {
+        double sinV = Math.Sqrt(1.0 - (nov * nov));
+        double[] v = [sinV * Math.Cos(viewAzimuth), sinV * Math.Sin(viewAzimuth), nov];
+        double sum = 0;
+        for (int j = 0; j < phiSteps; j++)
+        {
+            double phi = (j + 0.5) / phiSteps * (2.0 * Math.PI);
+            double width = 1.0 / Math.Sqrt(((Math.Cos(phi) * Math.Cos(phi)) / (alphaT * alphaT)) + ((Math.Sin(phi) * Math.Sin(phi)) / (alphaB * alphaB)));
+            for (int i = 0; i < uSteps; i++)
+            {
+                double u = (i + 0.5) / uSteps * (Math.PI / 2.0);
+                double tan = width * Math.Tan(u);
+                double theta = Math.Atan(tan);
+                double dTheta = width / (Math.Cos(u) * Math.Cos(u)) / (1.0 + (tan * tan));
+                double[] h = [Math.Sin(theta) * Math.Cos(phi), Math.Sin(theta) * Math.Sin(phi), Math.Cos(theta)];
+                double voh = (v[0] * h[0]) + (v[1] * h[1]) + (v[2] * h[2]);
+                double[] l = [(2.0 * voh * h[0]) - v[0], (2.0 * voh * h[1]) - v[1], (2.0 * voh * h[2]) - v[2]];
+                if (voh <= 0.0 || l[2] <= 0.0)
+                {
+                    continue;
+                }
+
+                sum += DAniso(theta, phi, alphaT, alphaB) * VAniso(v, l, alphaT, alphaB) * l[2] * 4.0 * voh * Math.Sin(theta) * dTheta * (Math.PI / 2.0 / uSteps) * (2.0 * Math.PI / phiSteps);
+            }
+        }
+
+        return sum;
+    }
+
+    /// <summary>The sheen distribution "Charlie" as Estevez and Kulla write it: <c>(2 + 1 / alpha) sin(theta)^(1 / alpha) / (2 pi)</c> with theta the angle between the normal and the half vector.</summary>
+    public static double CharlieD(double theta, double alpha) => (2.0 + (1.0 / alpha)) * Math.Exp(Math.Log(Math.Sin(theta)) / alpha) / (2.0 * Math.PI);
+
+    /// <summary>The sheen visibility of Neubelt and Pettineo, <c>1 / (4 (NoL + NoV - NoL NoV))</c>, at most 1.</summary>
+    public static double NeubeltV(double nov, double nol) => Math.Min(1.0, 1.0 / (4.0 * (nol + nov - (nol * nov))));
+
+    /// <summary>
+    /// The albedo of the sheen lobe without its colour: <c>integral of D * V * NoL dL</c> over the hemisphere of light directions, on a midpoint grid in the angle from the normal and the azimuth (a plain
+    /// quadrature, not the Monte-Carlo integration the table is made with).
+    /// </summary>
+    public static double SheenAlbedo(double nov, double alpha, int thetaSteps = 1000, int phiSteps = 720)
+    {
+        double sinV = Math.Sqrt(1.0 - (nov * nov));
+        double sum = 0;
+        for (int i = 0; i < thetaSteps; i++)
+        {
+            double theta = (i + 0.5) / thetaSteps * (Math.PI / 2.0);
+            double nol = Math.Cos(theta);
+            for (int j = 0; j < phiSteps; j++)
+            {
+                double phi = (j + 0.5) / phiSteps * (2.0 * Math.PI);
+                double lx = Math.Sin(theta) * Math.Cos(phi);
+                double ly = Math.Sin(theta) * Math.Sin(phi);
+                double hx = lx + sinV;
+                double hz = nol + nov;
+                double length = Math.Sqrt((hx * hx) + (ly * ly) + (hz * hz));
+                double thetaH = Math.Acos(Math.Min(1.0, hz / length));
+                sum += CharlieD(thetaH, alpha) * NeubeltV(nov, nol) * nol * Math.Sin(theta) * (Math.PI / 2.0 / thetaSteps) * (2.0 * Math.PI / phiSteps);
+            }
+        }
+
+        return sum;
+    }
 }

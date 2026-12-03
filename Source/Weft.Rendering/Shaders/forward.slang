@@ -40,11 +40,18 @@ float4 sampleTexture(Material material, uint slot, uint texture, uint sampler, f
     return gTextures[texture].Sample(gSamplers[sampler], transformed);
 }
 
-// The light from direction L, reflected towards V. `illuminance` is color * lux on a surface perpendicular to the light: the BSDF times it times NoL is the luminance (cd/m2).
-float3 evaluateLight(float3 L, float3 illuminance, float3 N, float3 V, BsdfSurface surface, BsdfEnergy energy)
+// The light from direction L, reflected towards V. `illuminance` is color * lux on a surface perpendicular to the light: the BSDF times it times NoL is the luminance (cd/m2). `Nc` is the
+// clearcoat's normal (N when there is none). A sheen layer dims what is under it by its albedo seen from the light as well as from the viewer, which is read from the table here.
+float3 evaluateLight(float3 L, float3 illuminance, float3 N, float3 Nc, float3 V, BsdfSurface surface, BsdfEnergy energy, uint2 dfgTable)
 {
-    float NoL = saturate(dot(N, L));
-    return bsdfTotal(evaluateBsdf(surface, energy, N, V, L)) * illuminance * NoL;
+    if (dot(N, L) <= 0.0)
+        return float3(0.0, 0.0, 0.0);
+
+    BsdfAngles angles = bsdfAngles(surface, N, Nc, V, L);
+    if (bsdfMax3(surface.sheenColor) > 0.0)
+        angles.sheenAlbedoL = sampleDfgSheen(dfgTable.x, dfgTable.y, saturate(angles.NoL), surface.sheenRoughness);
+
+    return bsdfTotal(evaluateBsdf(surface, energy, angles)) * illuminance * saturate(angles.NoL);
 }
 
 // How many lights a cluster has: nothing is dark, then blue, cyan, green, yellow and red from one light to eight or more.
@@ -64,7 +71,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     Material material = push.materials[input.material];
     uint flags = material.textures1.y;
 
-    float4 baseColor = material.baseColor * sampleTexture(material, 0, material.textures0.x, material.samplers0.x, input.uv);
+    float4 baseColor = material.baseColor * sampleTexture(material, SLOT_BASE_COLOR, material.textures0.x, material.samplers0.x, input.uv);
     if ((flags & FLAG_ALPHA_MASK) != 0 && baseColor.a < material.shading.w)
         discard;
 
@@ -74,31 +81,107 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     if ((flags & FLAG_UNLIT) != 0)
         return float4(baseColor.rgb, (flags & FLAG_ALPHA_BLEND) != 0 ? alpha : 0.0);
 
-    float4 metallicRoughness = sampleTexture(material, 1, material.textures0.y, material.samplers0.y, input.uv);
+    float4 metallicRoughness = sampleTexture(material, SLOT_METALLIC_ROUGHNESS, material.textures0.y, material.samplers0.y, input.uv);
     float metallic = saturate(material.emissiveMetallic.a * metallicRoughness.b);
     float roughness = clamp(material.shading.x * metallicRoughness.g, 0.045, 1.0);
     // glTF keeps the occlusion strength between 0 and 1; a file that does not would make this negative, and the power in the specular occlusion NaN.
-    float occlusion = saturate(1.0 + material.shading.z * (sampleTexture(material, 3, material.textures0.w, material.samplers0.w, input.uv).r - 1.0));
-    float3 emissive = material.emissiveMetallic.rgb * sampleTexture(material, 4, material.textures1.x, material.samplers1.x, input.uv).rgb;
+    float occlusion = saturate(1.0 + material.shading.z * (sampleTexture(material, SLOT_OCCLUSION, material.textures0.w, material.samplers0.w, input.uv).r - 1.0));
+    float3 emissive = material.emissiveMetallic.rgb * sampleTexture(material, SLOT_EMISSIVE, material.textures1.x, material.samplers1.x, input.uv).rgb;
 
     float3 N = normalize(input.normal);
     if (!frontFacing)
         N = -N;
+
+    // The geometric tangent frame, for the normal maps and the anisotropy's direction.
+    float3 geometricNormal = N;
+    float3 T = float3(0.0, 0.0, 0.0);
+    float3 B = float3(0.0, 0.0, 0.0);
+    if ((flags & (FLAG_NORMAL_MAP | FLAG_CLEARCOAT_NORMAL_MAP | FLAG_ANISOTROPY)) != 0)
+    {
+        T = normalize(input.tangent.xyz - N * dot(N, input.tangent.xyz));
+        B = cross(N, T) * input.tangent.w;
+    }
+
     if ((flags & FLAG_NORMAL_MAP) != 0)
     {
-        float3 tangentNormal = sampleTexture(material, 2, material.textures0.z, material.samplers0.z, input.uv).xyz * 2.0 - 1.0;
+        float3 tangentNormal = sampleTexture(material, SLOT_NORMAL, material.textures0.z, material.samplers0.z, input.uv).xyz * 2.0 - 1.0;
         tangentNormal.xy *= material.shading.y;
-        float3 T = normalize(input.tangent.xyz - N * dot(N, input.tangent.xyz));
-        float3 B = cross(N, T) * input.tangent.w;
         N = normalize(T * tangentNormal.x + B * tangentNormal.y + N * tangentNormal.z);
     }
 
     float3 V = normalize(frame->cameraPosition.xyz - input.worldPosition);
-    BsdfSurface surface = makeBsdfSurface(baseColor.rgb, metallic, roughness);
-    float NoV = max(dot(N, V), 1e-4);
-    BsdfEnergy energy = bsdfEnergy(surface, sampleBsdfLookups(frame->dfg, surface, NoV), frame->counts.y != DEBUG_SINGLE_SCATTERING);
+    BsdfSurface surface;
+    if ((flags & FLAG_SPECULAR) != 0)
+    {
+        // KHR_materials_specular: the colour (a texture's rgb, in sRGB) and the weight (a texture's alpha) of the dielectric's reflection, and KHR_materials_ior's index of refraction.
+        float3 specularColor = material.specular.rgb * sampleTexture(material, SLOT_SPECULAR_COLOR, material.textures3.z, material.samplers3.z, input.uv).rgb;
+        float specularWeight = saturate(material.specular.a * sampleTexture(material, SLOT_SPECULAR, material.textures3.y, material.samplers3.y, input.uv).a);
+        surface = makeBsdfSurface(baseColor.rgb, metallic, roughness, material.layers.x, specularColor, specularWeight);
+    }
+    else
+    {
+        surface = makeBsdfSurface(baseColor.rgb, metallic, roughness);
+    }
 
-    float3 color = evaluateLight(frame->sunDirection.xyz, frame->sunColor.rgb, N, V, surface, energy);
+    if ((flags & FLAG_ANISOTROPY) != 0)
+    {
+        // KHR_materials_anisotropy: the direction is (cos, sin) of the rotation in the tangent frame; a texture replaces it with its red and green (a direction, rotated by the rotation) and its
+        // blue scales the strength. Bindless index 0 is the white texel a material without the texture gets.
+        float2 direction = material.layers.zw;
+        float strength = material.layers.y;
+        if (material.textures3.w != 0)
+        {
+            float4 map = sampleTexture(material, SLOT_ANISOTROPY, material.textures3.w, material.samplers3.w, input.uv);
+            float2 mapped = map.xy * 2.0 - 1.0;
+            if (dot(mapped, mapped) > 1e-8)
+            {
+                mapped = normalize(mapped);
+                direction = float2(mapped.x * material.layers.z - mapped.y * material.layers.w, mapped.x * material.layers.w + mapped.y * material.layers.z);
+            }
+
+            strength = saturate(strength * map.b);
+        }
+
+        if (strength > 0.0)
+        {
+            // The frame is made perpendicular to the (normal-mapped) normal.
+            float3 anisotropyT = T * direction.x + B * direction.y;
+            anisotropyT = normalize(anisotropyT - N * dot(N, anisotropyT));
+            bsdfSetAnisotropy(surface, strength, anisotropyT, cross(N, anisotropyT));
+        }
+    }
+
+    float3 Nc = N;
+    if ((flags & FLAG_CLEARCOAT) != 0)
+    {
+        float clearcoat = saturate(material.clearcoat.x * sampleTexture(material, SLOT_CLEARCOAT, material.textures2.x, material.samplers2.x, input.uv).r);
+        float clearcoatRoughness = clamp(material.clearcoat.y * sampleTexture(material, SLOT_CLEARCOAT_ROUGHNESS, material.textures2.y, material.samplers2.y, input.uv).g, 0.045, 1.0);
+        if (clearcoat > 0.0)
+        {
+            bsdfSetClearcoat(surface, clearcoat, clearcoatRoughness);
+            // The clearcoat's own bumps: its normal map, or none (it does not follow the base layer's normal map: glTF says the geometric normal).
+            Nc = geometricNormal;
+            if ((flags & FLAG_CLEARCOAT_NORMAL_MAP) != 0)
+            {
+                float3 coatNormal = sampleTexture(material, SLOT_CLEARCOAT_NORMAL, material.textures2.z, material.samplers2.z, input.uv).xyz * 2.0 - 1.0;
+                coatNormal.xy *= material.clearcoat.z;
+                Nc = normalize(T * coatNormal.x + B * coatNormal.y + geometricNormal * coatNormal.z);
+            }
+        }
+    }
+
+    if ((flags & FLAG_SHEEN) != 0)
+    {
+        float3 sheenColor = material.sheen.rgb * sampleTexture(material, SLOT_SHEEN_COLOR, material.textures2.w, material.samplers2.w, input.uv).rgb;
+        float sheenRoughness = saturate(material.sheen.a * sampleTexture(material, SLOT_SHEEN_ROUGHNESS, material.textures3.x, material.samplers3.x, input.uv).a);
+        bsdfSetSheen(surface, sheenColor, sheenRoughness);
+    }
+
+    float NoV = max(dot(N, V), 1e-4);
+    float NoVc = max(dot(Nc, V), 1e-4);
+    BsdfEnergy energy = bsdfEnergy(surface, sampleBsdfLookups(frame->dfg, surface, NoV, NoVc), frame->counts.y != DEBUG_SINGLE_SCATTERING);
+
+    float3 color = evaluateLight(frame->sunDirection.xyz, frame->sunColor.rgb, N, Nc, V, surface, energy, frame->dfg);
 
     // The lights of this pixel's cluster.
     float viewDepth = -mul(float4(input.worldPosition, 1.0), frame->view).z;
@@ -125,14 +208,23 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
             attenuation *= cone * cone;
         }
 
-        color += evaluateLight(L, light.colorType.rgb * attenuation, N, V, surface, energy);
+        color += evaluateLight(L, light.colorType.rgb * attenuation, N, Nc, V, surface, energy, frame->dfg);
     }
 
     // A flat two-colour hemisphere for the light that comes from everywhere: the diffuse lobe sees the color around the normal, the specular lobe the one toward which it mostly reflects.
     float3 R = reflect(-V, N);
     float3 diffuseRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, N.y * 0.5 + 0.5);
     float3 specularRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, bsdfDominantDirection(N, R, roughness).y * 0.5 + 0.5);
-    color += bsdfAmbient(surface, energy, diffuseRadiance, specularRadiance, occlusion, bsdfSpecularOcclusion(NoV, occlusion, surface.alpha)) + emissive;
+    float specularOcclusion = bsdfSpecularOcclusion(NoV, occlusion, surface.alpha);
+    float3 coatRadiance = specularRadiance;
+    float coatSpecularOcclusion = specularOcclusion;
+    if (surface.clearcoat > 0.0)
+    {
+        coatRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, bsdfDominantDirection(Nc, reflect(-V, Nc), surface.clearcoatRoughness).y * 0.5 + 0.5);
+        coatSpecularOcclusion = bsdfSpecularOcclusion(NoVc, occlusion, surface.clearcoatAlpha);
+    }
+
+    color += bsdfAmbient(surface, energy, diffuseRadiance, specularRadiance, coatRadiance, occlusion, specularOcclusion, coatSpecularOcclusion) + emissive;
 
     // The light above is photometric (cd/m2): the camera's exposure brings it to the range of the HDR image. Unlit colors above and the debug heatmap are already display-referred.
     // Kept finite and inside the half floats of the HDR image (65 504): a bright highlight of a point light at a low EV100 would overflow to infinity there, and an infinity turns into NaN in later passes.

@@ -48,7 +48,7 @@ public sealed record WmdlWriteOptions
 }
 
 /// <summary>
-/// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 2: a <c>META</c> block with everything small (the name, the bounds, the textures
+/// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 3: a <c>META</c> block with everything small (the name, the bounds, the textures
 /// by sub-asset UID, the materials with their parameters and their <c>.wmat</c> remaps, the meshes, the nodes, the lights and the sockets) and, for each mesh, a block of vertices (<c>V</c> and the mesh's number as
 /// three hexadecimal digits) and one of indices (<c>I…</c>), compressed with meshoptimizer's lossless codecs. The pixels of the textures are not in the file: each is a <c>.wtex</c> sub-asset beside it
 /// (<c>imported/&lt;model path&gt;/&lt;n&gt;.wtex</c>), which <see cref="ContentLoader.LoadModel"/> loads. The layout and its limits are in <c>Docs/manual/content/formats.md</c>.
@@ -63,8 +63,8 @@ public sealed class WmdlFile
     /// <summary>The magic of the format, <c>WMDL</c>.</summary>
     public static readonly uint Magic = BinaryAsset.Fourcc("WMDL");
 
-    /// <summary>The version of the format that is written and read.</summary>
-    public const int FormatVersion = 2;
+    /// <summary>The version of the format that is written and read. Version 3 added the materials' glTF layers (clearcoat, sheen, specular, index of refraction, anisotropy); there is no reader for version 2: it is imported again.</summary>
+    public const int FormatVersion = 3;
 
     /// <summary>The most meshes a model has: each takes two blocks, and a file has at most <see cref="BinaryAsset.MaxBlocks"/> (with <c>META</c>).</summary>
     public const int MaxMeshes = (BinaryAsset.MaxBlocks - 1) / 2;
@@ -241,6 +241,10 @@ public sealed class WmdlFile
 
             slots[i] = new WmdlMaterialSlot(uid, remap);
             materials[i] = ReadMaterial(meta, textureCount);
+            if (RangeProblem(materials[i]) is { } problem)
+            {
+                throw Wrong(name, $"has the material {i} ('{Clean(materials[i].Name)}') whose {problem}");
+            }
         }
 
         int meshCount = meta.Count(MaxMeshes, 4 + 4 + 24 + 8, "meshes");
@@ -316,7 +320,99 @@ public sealed class WmdlFile
         AlphaCutoff = meta.F32(),
         DoubleSided = meta.Bool(),
         Unlit = meta.Bool(),
+        ClearcoatFactor = meta.F32(),
+        ClearcoatTexture = ReadTexture(meta, textureCount),
+        ClearcoatRoughnessFactor = meta.F32(),
+        ClearcoatRoughnessTexture = ReadTexture(meta, textureCount),
+        ClearcoatNormalTexture = ReadTexture(meta, textureCount),
+        ClearcoatNormalScale = meta.F32(),
+        SheenColorFactor = meta.V3(),
+        SheenColorTexture = ReadTexture(meta, textureCount),
+        SheenRoughnessFactor = meta.F32(),
+        SheenRoughnessTexture = ReadTexture(meta, textureCount),
+        SpecularFactor = meta.F32(),
+        SpecularTexture = ReadTexture(meta, textureCount),
+        SpecularColorFactor = meta.V3(),
+        SpecularColorTexture = ReadTexture(meta, textureCount),
+        Ior = meta.F32(),
+        AnisotropyStrength = meta.F32(),
+        AnisotropyRotation = meta.F32(),
+        AnisotropyTexture = ReadTexture(meta, textureCount),
     };
+
+    /// <summary>
+    /// What is wrong with the values of the material's layers, or null: each must be a number within the range its glTF extension gives (the loader keeps them in it), so that a damaged file cannot put
+    /// a NaN or an absurd value in front of the shader. The layers of one material are checked together with its other numbers' shapes only where they can do harm.
+    /// </summary>
+    private static string? RangeProblem(MaterialData material)
+    {
+        static bool In(float value, float low, float high) => float.IsFinite(value) && value >= low && value <= high;
+        static bool InColor(Vector3 value, float high) => In(value.X, 0f, high) && In(value.Y, 0f, high) && In(value.Z, 0f, high);
+
+        if (!In(material.ClearcoatFactor, 0f, 1f))
+        {
+            return "clearcoat factor is not a number from 0 to 1";
+        }
+
+        if (!In(material.ClearcoatRoughnessFactor, 0f, 1f))
+        {
+            return "clearcoat roughness is not a number from 0 to 1";
+        }
+
+        if (!In(material.ClearcoatNormalScale, -MaxNormalScale, MaxNormalScale))
+        {
+            return $"clearcoat normal scale is not a number from -{MaxNormalScale} to {MaxNormalScale}";
+        }
+
+        if (!InColor(material.SheenColorFactor, 1f))
+        {
+            return "sheen color is not three numbers from 0 to 1";
+        }
+
+        if (!In(material.SheenRoughnessFactor, 0f, 1f))
+        {
+            return "sheen roughness is not a number from 0 to 1";
+        }
+
+        if (!In(material.SpecularFactor, 0f, 1f))
+        {
+            return "specular factor is not a number from 0 to 1";
+        }
+
+        if (!InColor(material.SpecularColorFactor, MaxSpecularColor))
+        {
+            return $"specular color is not three numbers from 0 to {MaxSpecularColor}";
+        }
+
+        if (!In(material.Ior, 1f, MaxIor))
+        {
+            return $"index of refraction is not a number from 1 to {MaxIor}";
+        }
+
+        if (!In(material.AnisotropyStrength, 0f, 1f))
+        {
+            return "anisotropy strength is not a number from 0 to 1";
+        }
+
+        if (!In(material.AnisotropyRotation, -MaxRotation, MaxRotation))
+        {
+            return "anisotropy rotation is not a number of radians within a turn";
+        }
+
+        return null;
+    }
+
+    /// <summary>The largest scale of a clearcoat normal map a file may have.</summary>
+    public const float MaxNormalScale = 16f;
+
+    /// <summary>The largest component of a specular colour factor a file may have.</summary>
+    public const float MaxSpecularColor = 1000f;
+
+    /// <summary>The largest index of refraction a file may have.</summary>
+    public const float MaxIor = 1000f;
+
+    /// <summary>The largest magnitude of an anisotropy rotation a file may have: a little over a turn, in radians.</summary>
+    public const float MaxRotation = 6.5f;
 
     private static TextureRef? ReadTexture(MetaReader meta, int textureCount)
     {
@@ -528,12 +624,17 @@ public sealed class WmdlFile
 
         foreach (MaterialData material in model.Materials)
         {
-            foreach (TextureRef? texture in new[] { material.BaseColorTexture, material.MetallicRoughnessTexture, material.NormalTexture, material.OcclusionTexture, material.EmissiveTexture })
+            foreach ((TextureRef reference, _) in material.TextureReferences())
             {
-                if (texture is { } reference && (reference.Texture < 0 || reference.Texture >= model.Textures.Count))
+                if (reference.Texture < 0 || reference.Texture >= model.Textures.Count)
                 {
                     throw new ArgumentException($"Material '{material.Name}' uses the texture {reference.Texture}; the model has {model.Textures.Count}.", nameof(model));
                 }
+            }
+
+            if (RangeProblem(material) is { } problem)
+            {
+                throw new ArgumentException($"Material '{material.Name}' has a {problem}.", nameof(model));
             }
         }
     }
@@ -627,6 +728,24 @@ public sealed class WmdlFile
         meta.F32(material.AlphaCutoff);
         meta.Bool(material.DoubleSided);
         meta.Bool(material.Unlit);
+        meta.F32(material.ClearcoatFactor);
+        WriteTexture(meta, material.ClearcoatTexture);
+        meta.F32(material.ClearcoatRoughnessFactor);
+        WriteTexture(meta, material.ClearcoatRoughnessTexture);
+        WriteTexture(meta, material.ClearcoatNormalTexture);
+        meta.F32(material.ClearcoatNormalScale);
+        meta.V3(material.SheenColorFactor);
+        WriteTexture(meta, material.SheenColorTexture);
+        meta.F32(material.SheenRoughnessFactor);
+        WriteTexture(meta, material.SheenRoughnessTexture);
+        meta.F32(material.SpecularFactor);
+        WriteTexture(meta, material.SpecularTexture);
+        meta.V3(material.SpecularColorFactor);
+        WriteTexture(meta, material.SpecularColorTexture);
+        meta.F32(material.Ior);
+        meta.F32(material.AnisotropyStrength);
+        meta.F32(material.AnisotropyRotation);
+        WriteTexture(meta, material.AnisotropyTexture);
     }
 
     private static void WriteTexture(MetaWriter meta, TextureRef? texture)
@@ -677,9 +796,34 @@ public sealed class WmdlFile
         {
             MaterialData material = file._materialData[i];
             WmdlMaterialSlot slot = file.MaterialSlots[i];
-            string textures = string.Join(' ', new (string, TextureRef?)[] { ("base", material.BaseColorTexture), ("metallic_roughness", material.MetallicRoughnessTexture), ("normal", material.NormalTexture), ("occlusion", material.OcclusionTexture), ("emissive", material.EmissiveTexture) }
+            string textures = string.Join(' ', new (string, TextureRef?)[]
+                {
+                    ("base", material.BaseColorTexture), ("metallic_roughness", material.MetallicRoughnessTexture), ("normal", material.NormalTexture), ("occlusion", material.OcclusionTexture), ("emissive", material.EmissiveTexture),
+                    ("clearcoat", material.ClearcoatTexture), ("clearcoat_roughness", material.ClearcoatRoughnessTexture), ("clearcoat_normal", material.ClearcoatNormalTexture), ("sheen_color", material.SheenColorTexture), ("sheen_roughness", material.SheenRoughnessTexture),
+                    ("specular", material.SpecularTexture), ("specular_color", material.SpecularColorTexture), ("anisotropy", material.AnisotropyTexture),
+                }
                 .Where(t => t.Item2 is not null).Select(t => $"{t.Item1}={t.Item2!.Value.Texture}"));
             output.WriteLine($"material {I(i)} = {Clean(material.Name)}, {(slot.Uid.IsNone ? "no uid" : slot.Uid.ToString())}, alpha {material.AlphaMode}, double sided {(material.DoubleSided ? "yes" : "no")}, unlit {(material.Unlit ? "yes" : "no")}, base colour {F(material.BaseColorFactor.X)} {F(material.BaseColorFactor.Y)} {F(material.BaseColorFactor.Z)} {F(material.BaseColorFactor.W)}, metallic {F(material.MetallicFactor)}, roughness {F(material.RoughnessFactor)}, textures [{textures}]");
+            if (material.HasClearcoat)
+            {
+                output.WriteLine($"material {I(i)} clearcoat = {F(material.ClearcoatFactor)}, roughness {F(material.ClearcoatRoughnessFactor)}");
+            }
+
+            if (material.HasSheen)
+            {
+                output.WriteLine($"material {I(i)} sheen = {V(material.SheenColorFactor)}, roughness {F(material.SheenRoughnessFactor)}");
+            }
+
+            if (material.HasSpecularOverride)
+            {
+                output.WriteLine($"material {I(i)} specular = {F(material.SpecularFactor)}, colour {V(material.SpecularColorFactor)}, ior {F(material.Ior)}");
+            }
+
+            if (material.HasAnisotropy)
+            {
+                output.WriteLine($"material {I(i)} anisotropy = {F(material.AnisotropyStrength)}, rotation {F(material.AnisotropyRotation)}");
+            }
+
             if (!slot.Remap.IsEmpty)
             {
                 output.WriteLine($"material {I(i)} remap = {Clean(slot.Remap.ToString())}");

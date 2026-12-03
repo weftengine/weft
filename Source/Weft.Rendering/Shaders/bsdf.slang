@@ -1,14 +1,14 @@
-// The engine's one BSDF: glTF metallic-roughness (a Lambert diffuse lobe and a GGX specular lobe) with multiple-scattering energy compensation. The forward pass lights its pixels with it, and a
+// The engine's one BSDF: glTF metallic-roughness (a Lambert diffuse lobe and a GGX specular lobe) with multiple-scattering energy compensation, and the glTF layers over it: a clearcoat, a sheen,
+// an anisotropic specular lobe, and the specular colour and index of refraction of KHR_materials_specular and KHR_materials_ior. The forward pass lights its pixels with it, and a
 // path tracer will use the same functions as its reference, so nothing here reads a resource or a frame's data: the caller passes plain numbers (the tables' values, in BsdfLookups).
 // Weft.Rendering/BsdfMath.cs is the twin on the CPU, and Docs/manual/graphics/materials.md has the maths and the references.
 //
 // Conventions: directions point away from the surface (N the normal, V toward the viewer, L toward the light, H = normalize(L + V)). A BSDF's value is per steradian and does not
 // include the cosine of the light's angle (NoL); the callers multiply by it. Roughness is the glTF (perceptual) roughness r, and alpha = r * r is what the GGX functions take.
-// The BSDF is built so that the glTF layers can be added without changing its callers: BsdfSurface holds the parameters of every lobe (f90 for KHR_materials_specular and ior, and an
-// optional tangent frame for anisotropy), BsdfLookups the values read from tables (the base lobe's DFG now; a clearcoat's at its own roughness and a sheen table later, filled by one helper,
-// sampleBsdfLookups in common.slang), BsdfEnergy what the lobes together reflect of a uniform white environment (and so how much the layers under another one are dimmed), BsdfAngles the cosines
-// of one light direction (with the tangent-frame ones for anisotropy), and BsdfValue the lobes' values, one member per lobe. A layer adds members to those and a term in evaluateBsdf; the callers
-// (the forward pass, a path tracer) build a surface, fill the lookups and call evaluateBsdf as before. None of the layers is written yet: only f90 is used.
+// BsdfSurface holds the parameters of every lobe, BsdfLookups the values read from tables (the DFG table at the base lobe's roughness, at the clearcoat's, and the sheen's albedo), filled by
+// one helper, sampleBsdfLookups in common.slang), BsdfEnergy what the lobes together reflect of a uniform white environment (and so how much the layers under another one are dimmed),
+// BsdfAngles the cosines of one light direction (with the tangent-frame ones for anisotropy, and the clearcoat's own), and BsdfValue the lobes' values, one member per lobe. The layers go over
+// the base in the order of the glTF extensions: the sheen over the base, the clearcoat over both, each dimming what is under it by the albedo of its own lobe.
 #pragma once
 
 static const float BSDF_PI = 3.14159265358979;
@@ -19,6 +19,12 @@ static const float BSDF_MIN_ALPHA = 0.002;
 // The reflectance at normal incidence of what is not metal (glTF: ior 1.5).
 static const float BSDF_DIELECTRIC_F0 = 0.04;
 
+// The clearcoat is a dielectric of index 1.5 too (KHR_materials_clearcoat): the same reflectance at normal incidence.
+static const float BSDF_CLEARCOAT_F0 = 0.04;
+
+// The smallest roughness of the sheen lobe: Charlie's distribution has a power of 1 / alpha, so a roughness of 0 would be a power of infinity.
+static const float BSDF_MIN_SHEEN_ROUGHNESS = 0.07;
+
 // ---- The surface -----------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 struct BsdfSurface
@@ -28,8 +34,15 @@ struct BsdfSurface
     float f90;                // its reflectance at grazing angles: 1, or less where KHR_materials_specular says so
     float roughness;          // perceptual, 0 (mirror) to 1
     float alpha;              // roughness * roughness, never below BSDF_MIN_ALPHA
-    float3 tangent;           // the tangent frame of an anisotropic specular lobe (unit vectors, perpendicular to the normal); both zero: isotropic. Carried by BsdfAngles, not used yet
+    float alphaT;             // the specular lobe's alpha along the tangent: alpha for an isotropic surface, larger (up to 1) for an anisotropic one (alpha is then the one along the bitangent)
+    float3 tangent;           // the tangent frame of an anisotropic specular lobe (unit vectors, perpendicular to the normal); both zero: isotropic. BsdfAngles carries the dot products with it
     float3 bitangent;
+    float clearcoat;          // KHR_materials_clearcoat: the weight of the clearcoat layer, 0 (none) to 1
+    float clearcoatRoughness; // its perceptual roughness
+    float clearcoatAlpha;     // its GGX alpha
+    float3 sheenColor;        // KHR_materials_sheen: the colour of the sheen layer (zero: none)
+    float sheenRoughness;     // its perceptual roughness, never below BSDF_MIN_SHEEN_ROUGHNESS
+    float sheenAlpha;         // sheenRoughness * sheenRoughness
 };
 
 // The surface of a glTF metallic-roughness material.
@@ -41,8 +54,28 @@ BsdfSurface makeBsdfSurface(float3 baseColor, float metallic, float roughness)
     surface.f90 = 1.0;
     surface.roughness = roughness;
     surface.alpha = max(roughness * roughness, BSDF_MIN_ALPHA);
+    surface.alphaT = surface.alpha;
     surface.tangent = float3(0.0, 0.0, 0.0);
     surface.bitangent = float3(0.0, 0.0, 0.0);
+    surface.clearcoat = 0.0;
+    surface.clearcoatRoughness = 0.0;
+    surface.clearcoatAlpha = BSDF_MIN_ALPHA;
+    surface.sheenColor = float3(0.0, 0.0, 0.0);
+    surface.sheenRoughness = 1.0;
+    surface.sheenAlpha = 1.0;
+    return surface;
+}
+
+// The surface of a glTF material with KHR_materials_ior and KHR_materials_specular: what is not metal reflects f0 = ((ior - 1) / (ior + 1))^2 at normal incidence, tinted by `specularColor` and
+// scaled by `specularWeight` (at most 1; the reflectance at grazing angles is then the weight instead of 1), so ior = 1.5, a white specular colour and a weight of 1 are the plain material.
+// A metal keeps its base color as f0 and 1 as f90.
+BsdfSurface makeBsdfSurface(float3 baseColor, float metallic, float roughness, float ior, float3 specularColor, float specularWeight)
+{
+    BsdfSurface surface = makeBsdfSurface(baseColor, metallic, roughness);
+    float f0Ior = (ior - 1.0) / (ior + 1.0);
+    float3 dielectricF0 = min(f0Ior * f0Ior * specularColor, float3(1.0, 1.0, 1.0)) * specularWeight;
+    surface.f0 = lerp(dielectricF0, baseColor, metallic);
+    surface.f90 = lerp(specularWeight, 1.0, metallic);
     return surface;
 }
 
@@ -51,6 +84,47 @@ void bsdfSetFrame(inout BsdfSurface surface, float3 tangent, float3 bitangent)
 {
     surface.tangent = tangent;
     surface.bitangent = bitangent;
+}
+
+// KHR_materials_anisotropy: the specular lobe is stretched along `tangent` (a unit vector perpendicular to the normal; `bitangent` is the normal crossed with it). The alpha along the tangent
+// grows from the surface's alpha to 1 with the square of the strength (0 to 1), the one along the bitangent stays.
+void bsdfSetAnisotropy(inout BsdfSurface surface, float strength, float3 tangent, float3 bitangent)
+{
+    bsdfSetFrame(surface, tangent, bitangent);
+    surface.alphaT = lerp(surface.alpha, 1.0, strength * strength);
+}
+
+bool bsdfIsAnisotropic(BsdfSurface surface)
+{
+    return surface.alphaT > surface.alpha;
+}
+
+// The roughness the DFG table is read at: the surface's, or for an anisotropic lobe the one of the isotropic lobe whose alpha is the root mean square of the two (it estimates the lobe's
+// albedo to within 0.06 of an integration over the half vector, seen along the tangent; the arithmetic and the geometric means are farther from it, by 0.14 and 0.42 for the most stretched lobe).
+float bsdfLookupRoughness(BsdfSurface surface)
+{
+    return bsdfIsAnisotropic(surface) ? sqrt(sqrt(0.5 * (surface.alphaT * surface.alphaT + surface.alpha * surface.alpha))) : surface.roughness;
+}
+
+// KHR_materials_clearcoat: a clear dielectric layer of the given weight (0 to 1) and perceptual roughness over everything else.
+void bsdfSetClearcoat(inout BsdfSurface surface, float weight, float roughness)
+{
+    surface.clearcoat = weight;
+    surface.clearcoatRoughness = roughness;
+    surface.clearcoatAlpha = max(roughness * roughness, BSDF_MIN_ALPHA);
+}
+
+// KHR_materials_sheen: a layer of fibres, of the given color and perceptual roughness, over the base.
+void bsdfSetSheen(inout BsdfSurface surface, float3 color, float roughness)
+{
+    surface.sheenColor = color;
+    surface.sheenRoughness = clamp(roughness, BSDF_MIN_SHEEN_ROUGHNESS, 1.0);
+    surface.sheenAlpha = surface.sheenRoughness * surface.sheenRoughness;
+}
+
+float bsdfMax3(float3 v)
+{
+    return max(v.x, max(v.y, v.z));
 }
 
 // ---- GGX ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -91,6 +165,42 @@ float bsdfPow5(float x)
 float3 bsdfFresnelSchlick(float3 f0, float f90, float VoH)
 {
     return f0 + (f90 - f0) * bsdfPow5(1.0 - VoH);
+}
+
+// The anisotropic GGX distribution (Burley, *Physically-Based Shading at Disney*, 2012): `alphaT` along the tangent and `alphaB` along the bitangent, with ToH and BoH the dot products of
+// the half vector with them. It is the isotropic one when the two alphas are equal.
+float bsdfDistributionGgxAniso(float NoH, float ToH, float BoH, float alphaT, float alphaB)
+{
+    float tt = ToH / alphaT;
+    float bb = BoH / alphaB;
+    float d = tt * tt + bb * bb + NoH * NoH;
+    return 1.0 / (BSDF_PI * alphaT * alphaB * d * d);
+}
+
+// The same height-correlated Smith visibility for the anisotropic lobe (Heitz 2014, whose Lambda takes the alphas along the tangent and the bitangent): a direction's roughness is
+// alphaT^2 ToX^2 + alphaB^2 BoX^2, where the isotropic form has alpha^2 (1 - NoX^2).
+float bsdfVisibilitySmithGgxAniso(float NoV, float NoL, float ToV, float BoV, float ToL, float BoL, float alphaT, float alphaB)
+{
+    float av2 = alphaT * alphaT * ToV * ToV + alphaB * alphaB * BoV * BoV;
+    float al2 = alphaT * alphaT * ToL * ToL + alphaB * alphaB * BoL * BoL;
+    float ggxV = NoL * sqrt(NoV * NoV + av2);
+    float ggxL = NoV * sqrt(NoL * NoL + al2);
+    return 0.5 / max(ggxV + ggxL, 1e-5);
+}
+
+// The sheen lobe's distribution, "Charlie" (Estevez and Kulla, *Production Friendly Microfacet Sheen BRDF*, 2017): the density of fibres' normals, which is largest at grazing angles,
+// (2 + 1 / alpha) sin(thetaH)^(1 / alpha) / (2 pi), from sin^2 of the angle between N and H.
+float bsdfDistributionCharlie(float oneMinusNoH2, float alpha)
+{
+    float invAlpha = 1.0 / alpha;
+    return (2.0 + invAlpha) * pow(max(oneMinusNoH2, 1e-6), 0.5 * invAlpha) / (2.0 * BSDF_PI);
+}
+
+// The sheen lobe's visibility term (Neubelt and Pettineo, *Crafting a Next-Gen Material Pipeline for The Order: 1886*, 2013), 1 / (4 (NoL + NoV - NoL NoV)), kept to 1 at most as glTF's
+// KHR_materials_sheen does.
+float bsdfVisibilityNeubelt(float NoV, float NoL)
+{
+    return saturate(1.0 / (4.0 * (NoL + NoV - NoL * NoV)));
 }
 
 // ---- Importance sampling -------------------------------------------------------------------------------------------------------------------------------------------
@@ -154,24 +264,74 @@ float2 bsdfIntegrateDfg(float NoV, float roughness, uint sampleCount)
     return float2(a, b) / float(sampleCount);
 }
 
+// The albedo of the sheen lobe without its colour, E(NoV) = integral of D_charlie * V_neubelt * NoL over the hemisphere of light directions, seen from NoV, for a perceptual sheen roughness
+// (clamped to BSDF_MIN_SHEEN_ROUGHNESS): what the sheen layer reflects of a white environment per unit of its colour, and what the layers under it are dimmed by. Charlie's distribution is not
+// one that can be sampled by its normals, so the directions are a uniform Hammersley set over the hemisphere (dL = 2 pi per unit of cos theta). `sampleCount` points are used. The table the
+// renderer reads is made of it (dfg.slang) in the third channel of the DFG table, which has the same two axes.
+float bsdfIntegrateSheen(float NoV, float roughness, uint sampleCount)
+{
+    float alpha = clamp(roughness, BSDF_MIN_SHEEN_ROUGHNESS, 1.0);
+    alpha *= alpha;
+    float3 V = float3(sqrt(max(1.0 - NoV * NoV, 0.0)), 0.0, NoV);
+    float sum = 0.0;
+    for (uint i = 0; i < sampleCount; i++)
+    {
+        float2 xi = float2((float(i) + 0.5) / float(sampleCount), float(reversebits(i)) * 2.3283064365386963e-10);
+        float phi = 2.0 * BSDF_PI * xi.x;
+        float cosTheta = xi.y;
+        float sinTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0));
+        float3 L = float3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
+        float3 H = normalize(L + V);
+        float oneMinusNoH2 = max(1.0 - H.z * H.z, 0.0);
+        sum += bsdfDistributionCharlie(oneMinusNoH2, alpha) * bsdfVisibilityNeubelt(NoV, cosTheta) * cosTheta;
+    }
+
+    return sum * (2.0 * BSDF_PI) / float(sampleCount);
+}
+
 // ---- Energy ----------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 // The numbers the BSDF reads from tables, for one surface seen at one angle: the caller fills them (sampleBsdfLookups in common.slang reads them from the textures; a test or a path tracer
 // can fill them its own way), and bsdfEnergy turns them into what the lobes reflect. A layer that needs a table of its own adds a member.
 struct BsdfLookups
 {
-    float2 dfg;               // the DFG table's A and B (see bsdfIntegrateDfg) at the angle and the surface's roughness
+    float2 dfg;               // the DFG table's A and B (see bsdfIntegrateDfg) at the angle and the surface's (lookup) roughness
+    float2 coatDfg;           // the same at the clearcoat's roughness, and the angle between its normal and the view (zero without a clearcoat)
+    float sheenAlbedo;        // bsdfIntegrateSheen at the angle and the sheen's roughness (zero without a sheen)
 };
+
+BsdfLookups bsdfNoLookups()
+{
+    BsdfLookups lookups;
+    lookups.dfg = float2(0.0, 0.0);
+    lookups.coatDfg = float2(0.0, 0.0);
+    lookups.sheenAlbedo = 0.0;
+    return lookups;
+}
 
 // What the lobes reflect, seen from one direction, of an environment that is white (radiance 1) in every direction: the directional albedo. It follows from the lookups at the pixel's
 // NoV and roughness, and sets three things: how much the specular lobe is scaled by for the light it loses to multiple scattering, how much of a uniform environment its reflection
-// shows, and how much the diffuse lobe is left with.
+// shows, and how much the diffuse lobe is left with. The layers add what they reflect and what they leave to the ones under them.
 struct BsdfEnergy
 {
     float3 specularScale;     // multiplies the specular lobe's value: 1 plus the multiple-scattering share
     float3 specularAlbedo;    // what the specular lobes together reflect of a white environment
     float3 diffuseWeight;     // 1 - specularAlbedo: what the diffuse lobe gets, so that the sum stays below 1
+    float coatScale;          // the clearcoat lobe's multiple-scattering scale (1 without a clearcoat)
+    float coatAlbedo;         // what the clearcoat reflects of a white environment: its weight times its lobe's albedo (0 without a clearcoat); the layers under it get 1 - coatAlbedo
+    float sheenAlbedoView;    // the sheen lobe's albedo without its colour, seen from V, at most 1 (0 without a sheen)
+    float sheenLobeScale;     // multiplies the sheen lobe: 1, or the inverse of its albedo where the table says more than 1 (Charlie's lobe is not normalised: smooth fibres seen at grazing angles reflect up to 1.06)
+    float3 sheenAlbedo;       // what the sheen layer reflects of a white environment: its color times that
+    float sheenScale;         // 1 - max(sheenColor) * sheenAlbedoView: what the sheen layer leaves of the light that reaches the base, seen from V
 };
+
+// The scale of a specular lobe for the light that bounces more than once between its microfacets, from its DFG values, f0 and f90 (see bsdfEnergy).
+float3 bsdfMultipleScatteringRatio(float2 dfg, float3 f0, float f90)
+{
+    float ems = saturate(1.0 - (dfg.x + dfg.y));
+    float3 favg = f0 + (f90 - f0) / 21.0;
+    return ems * favg / (1.0 - favg * ems);
+}
 
 // The energy of a surface seen at the angle of `lookups`. With multipleScattering false the specular lobe is the single-scattering GGX alone (it loses the light that bounces
 // between its microfacets: a rough metal comes out darker than it should); with it true the lobe is scaled up to give that light back, the closed form of Fdez-Aguera 2019 applied
@@ -180,38 +340,62 @@ struct BsdfEnergy
 //   FssEss = f0 * A + f90 * B, the single-scattering albedo, and Favg = f0 + (f90 - f0) / 21 the Fresnel averaged over the hemisphere;
 //   the light bounced between the facets again is FmsEms = FssEss * Ems * Favg / (1 - Favg * Ems), and the lobe is scaled by 1 + FmsEms / FssEss = 1 + Ems * Favg / (1 - Favg * Ems).
 // For a white metal Favg is 1 and the scale 1 / Ess: the lobe reflects exactly what arrives.
+// The clearcoat is such a lobe of its own (f0 = 0.04, f90 = 1, at its roughness), of the weight of the layer; the sheen's albedo is the table's value.
 BsdfEnergy bsdfEnergy(BsdfSurface surface, BsdfLookups lookups, bool multipleScattering)
 {
     float2 dfg = lookups.dfg;
-    float ess = dfg.x + dfg.y;
-    float ems = saturate(1.0 - ess);
     float3 fssEss = surface.f0 * dfg.x + surface.f90 * dfg.y;
-    float3 favg = surface.f0 + (surface.f90 - surface.f0) / 21.0;
-    float3 ratio = multipleScattering ? ems * favg / (1.0 - favg * ems) : float3(0.0, 0.0, 0.0);
+    float3 ratio = multipleScattering ? bsdfMultipleScatteringRatio(dfg, surface.f0, surface.f90) : float3(0.0, 0.0, 0.0);
 
     BsdfEnergy energy;
     energy.specularScale = 1.0 + ratio;
     energy.specularAlbedo = fssEss * energy.specularScale;
     energy.diffuseWeight = saturate(1.0 - energy.specularAlbedo);
+
+    energy.coatScale = 1.0;
+    energy.coatAlbedo = 0.0;
+    if (surface.clearcoat > 0.0)
+    {
+        float3 coatF0 = float3(BSDF_CLEARCOAT_F0, BSDF_CLEARCOAT_F0, BSDF_CLEARCOAT_F0);
+        energy.coatScale = 1.0 + (multipleScattering ? bsdfMultipleScatteringRatio(lookups.coatDfg, coatF0, 1.0).x : 0.0);
+        energy.coatAlbedo = saturate(surface.clearcoat * (BSDF_CLEARCOAT_F0 * lookups.coatDfg.x + lookups.coatDfg.y) * energy.coatScale);
+    }
+
+    energy.sheenAlbedoView = 0.0;
+    energy.sheenLobeScale = 1.0;
+    energy.sheenAlbedo = float3(0.0, 0.0, 0.0);
+    energy.sheenScale = 1.0;
+    float sheenMax = bsdfMax3(surface.sheenColor);
+    if (sheenMax > 0.0)
+    {
+        energy.sheenAlbedoView = min(lookups.sheenAlbedo, 1.0);
+        energy.sheenLobeScale = lookups.sheenAlbedo > 1.0 ? 1.0 / lookups.sheenAlbedo : 1.0;
+        energy.sheenAlbedo = surface.sheenColor * energy.sheenAlbedoView;
+        energy.sheenScale = saturate(1.0 - sheenMax * energy.sheenAlbedoView);
+    }
+
     return energy;
 }
 
 // ---- Evaluation ------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-// The BSDF's value for light from L, one member per lobe. Neither includes the cosine NoL.
+// The BSDF's value for light from L, one member per lobe. Neither includes the cosine NoL. The layers' lobes are already dimmed by the ones over them.
 struct BsdfValue
 {
     float3 diffuse;
     float3 specular;
+    float3 sheen;
+    float3 coat;
 };
 
 float3 bsdfTotal(BsdfValue value)
 {
-    return value.diffuse + value.specular;
+    return value.diffuse + value.specular + value.sheen + value.coat;
 }
 
-// The cosines of one direction of light, as the lobes need them. The members after VoH are the dot products with the surface's tangent frame (zero when it has none): an anisotropic
-// lobe will read them, and nothing does yet.
+// The cosines of one direction of light, as the lobes need them. ToV to BoH are the dot products with the surface's tangent frame (zero when it has none): an anisotropic lobe reads them.
+// The clearcoat has a normal of its own (the geometric one, or from its normal map): NoVc to oneMinusNoHc2 are what NoV to oneMinusNoH2 are for it (the same numbers when it has none).
+// sheenAlbedoL is the sheen lobe's albedo (bsdfIntegrateSheen) at NoL, for the layer's dimming: the caller reads it from the table (0 when it does not: the albedo at NoV alone is used).
 struct BsdfAngles
 {
     float NoV;                // above 0
@@ -225,10 +409,15 @@ struct BsdfAngles
     float BoL;
     float ToH;
     float BoH;
+    float NoVc;
+    float NoLc;
+    float NoHc;
+    float oneMinusNoHc2;
+    float sheenAlbedoL;
 };
 
-// The angles of light from L seen from V on a surface whose normal is N (and whose frame is the surface's).
-BsdfAngles bsdfAngles(BsdfSurface surface, float3 N, float3 V, float3 L)
+// The angles of light from L seen from V on a surface whose normal is N, whose clearcoat's normal is Nc, and whose frame is the surface's.
+BsdfAngles bsdfAngles(BsdfSurface surface, float3 N, float3 Nc, float3 V, float3 L)
 {
     float3 H = normalize(L + V);
     BsdfAngles angles;
@@ -244,10 +433,21 @@ BsdfAngles bsdfAngles(BsdfSurface surface, float3 N, float3 V, float3 L)
     angles.BoL = dot(surface.bitangent, L);
     angles.ToH = dot(surface.tangent, H);
     angles.BoH = dot(surface.bitangent, H);
+    float3 NcxH = cross(Nc, H);
+    angles.NoVc = max(dot(Nc, V), 1e-4);
+    angles.NoLc = dot(Nc, L);
+    angles.NoHc = saturate(dot(Nc, H));
+    angles.oneMinusNoHc2 = dot(NcxH, NcxH);
+    angles.sheenAlbedoL = 0.0;
     return angles;
 }
 
-// Angles from the four cosines of an isotropic surface (the tangent-frame members are zero).
+BsdfAngles bsdfAngles(BsdfSurface surface, float3 N, float3 V, float3 L)
+{
+    return bsdfAngles(surface, N, N, V, L);
+}
+
+// Angles from the four cosines of an isotropic surface (the tangent-frame members are zero, and the clearcoat's normal is the surface's).
 BsdfAngles bsdfIsotropicAngles(float NoV, float NoL, float NoH, float VoH)
 {
     BsdfAngles angles;
@@ -262,20 +462,62 @@ BsdfAngles bsdfIsotropicAngles(float NoV, float NoL, float NoH, float VoH)
     angles.BoL = 0.0;
     angles.ToH = 0.0;
     angles.BoH = 0.0;
+    angles.NoVc = NoV;
+    angles.NoLc = NoL;
+    angles.NoHc = NoH;
+    angles.oneMinusNoHc2 = angles.oneMinusNoH2;
+    angles.sheenAlbedoL = 0.0;
     return angles;
 }
 
-// The BSDF's value for the light at `angles` (NoL above 0).
+// The BSDF's value for the light at `angles` (NoL above 0). The layers, from the top: the clearcoat's lobe, and under it, dimmed by what the clearcoat reflects, the sheen's lobe and the
+// base's lobes dimmed by what the sheen reflects. The sheen dims by the larger of its albedo seen from V and from L (glTF's KHR_materials_sheen takes the smaller of the two scalings).
 BsdfValue evaluateBsdf(BsdfSurface surface, BsdfEnergy energy, BsdfAngles angles)
 {
     BsdfValue value;
     // The diffuse lobe is Lambert's, dimmed by what the specular lobes reflect of the light from every direction (its share of the energy goes to them).
     value.diffuse = surface.diffuseColor * energy.diffuseWeight / BSDF_PI;
-    value.specular = bsdfFresnelSchlick(surface.f0, surface.f90, angles.VoH) * (bsdfDistributionGgxSin(angles.NoH, angles.oneMinusNoH2, surface.alpha) * bsdfVisibilitySmithGgx(angles.NoV, angles.NoL, surface.alpha)) * energy.specularScale;
+    if (bsdfIsAnisotropic(surface))
+    {
+        float D = bsdfDistributionGgxAniso(angles.NoH, angles.ToH, angles.BoH, surface.alphaT, surface.alpha);
+        float V = bsdfVisibilitySmithGgxAniso(angles.NoV, angles.NoL, angles.ToV, angles.BoV, angles.ToL, angles.BoL, surface.alphaT, surface.alpha);
+        value.specular = bsdfFresnelSchlick(surface.f0, surface.f90, angles.VoH) * (D * V) * energy.specularScale;
+    }
+    else
+    {
+        value.specular = bsdfFresnelSchlick(surface.f0, surface.f90, angles.VoH) * (bsdfDistributionGgxSin(angles.NoH, angles.oneMinusNoH2, surface.alpha) * bsdfVisibilitySmithGgx(angles.NoV, angles.NoL, surface.alpha)) * energy.specularScale;
+    }
+
+    value.sheen = float3(0.0, 0.0, 0.0);
+    value.coat = float3(0.0, 0.0, 0.0);
+
+    float sheenMax = bsdfMax3(surface.sheenColor);
+    if (sheenMax > 0.0)
+    {
+        float scale = saturate(1.0 - sheenMax * max(energy.sheenAlbedoView, angles.sheenAlbedoL));
+        value.diffuse *= scale;
+        value.specular *= scale;
+        value.sheen = surface.sheenColor * (bsdfDistributionCharlie(angles.oneMinusNoH2, surface.sheenAlpha) * bsdfVisibilityNeubelt(angles.NoV, angles.NoL) * energy.sheenLobeScale);
+    }
+
+    if (surface.clearcoat > 0.0)
+    {
+        float transmitted = 1.0 - energy.coatAlbedo;
+        value.diffuse *= transmitted;
+        value.specular *= transmitted;
+        value.sheen *= transmitted;
+        if (angles.NoLc > 0.0)
+        {
+            float fresnel = BSDF_CLEARCOAT_F0 + (1.0 - BSDF_CLEARCOAT_F0) * bsdfPow5(1.0 - angles.VoH);
+            float lobe = bsdfDistributionGgxSin(angles.NoHc, angles.oneMinusNoHc2, surface.clearcoatAlpha) * bsdfVisibilitySmithGgx(angles.NoVc, angles.NoLc, surface.clearcoatAlpha);
+            value.coat = float3(1.0, 1.0, 1.0) * (surface.clearcoat * fresnel * lobe * energy.coatScale);
+        }
+    }
+
     return value;
 }
 
-// From the directions. Zero for light from below the surface.
+// From the directions (the clearcoat has the surface's normal). Zero for light from below the surface.
 BsdfValue evaluateBsdf(BsdfSurface surface, BsdfEnergy energy, float3 N, float3 V, float3 L)
 {
     if (dot(N, L) <= 0.0)
@@ -283,6 +525,8 @@ BsdfValue evaluateBsdf(BsdfSurface surface, BsdfEnergy energy, float3 N, float3 
         BsdfValue none;
         none.diffuse = float3(0.0, 0.0, 0.0);
         none.specular = float3(0.0, 0.0, 0.0);
+        none.sheen = float3(0.0, 0.0, 0.0);
+        none.coat = float3(0.0, 0.0, 0.0);
         return none;
     }
 
@@ -308,9 +552,18 @@ float bsdfSpecularOcclusion(float NoV, float occlusion, float alpha)
 }
 
 // What the surface reflects of an environment: `diffuseRadiance` is the environment's radiance convolved with the cosine lobe around N (for a uniform environment its radiance), and
-// `specularRadiance` its radiance along the dominant direction. In a white furnace (both 1, no occlusion) the result is the surface's directional albedo, below 1 and 1 for a surface that
-// absorbs nothing.
+// `specularRadiance` its radiance along the dominant direction; `coatRadiance` is the radiance along the clearcoat's (with its own normal and roughness) and `coatSpecularOcclusion` the
+// occlusion of that reflection. The sheen layer reflects the diffuse radiance. In a white furnace (all 1, no occlusion) the result is the surface's directional albedo, below 1 and 1 for
+// a surface that absorbs nothing.
+float3 bsdfAmbient(BsdfSurface surface, BsdfEnergy energy, float3 diffuseRadiance, float3 specularRadiance, float3 coatRadiance, float occlusion, float specularOcclusion, float coatSpecularOcclusion)
+{
+    float3 base = diffuseRadiance * surface.diffuseColor * energy.diffuseWeight * occlusion + specularRadiance * energy.specularAlbedo * specularOcclusion;
+    float3 layered = base * energy.sheenScale + diffuseRadiance * energy.sheenAlbedo * occlusion;
+    return layered * (1.0 - energy.coatAlbedo) + coatRadiance * (energy.coatAlbedo * coatSpecularOcclusion);
+}
+
+// The ambient light of a surface without a clearcoat (or whose clearcoat reflects what the base does).
 float3 bsdfAmbient(BsdfSurface surface, BsdfEnergy energy, float3 diffuseRadiance, float3 specularRadiance, float occlusion, float specularOcclusion)
 {
-    return diffuseRadiance * surface.diffuseColor * energy.diffuseWeight * occlusion + specularRadiance * energy.specularAlbedo * specularOcclusion;
+    return bsdfAmbient(surface, energy, diffuseRadiance, specularRadiance, specularRadiance, occlusion, specularOcclusion, specularOcclusion);
 }

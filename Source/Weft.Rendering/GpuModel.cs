@@ -135,41 +135,77 @@ public sealed unsafe class GpuModel : IDisposable
         var materials = new GpuMaterial[Math.Max(1, model.Materials.Count)];
         for (int m = 0; m < model.Materials.Count; m++)
         {
-            MaterialData source = model.Materials[m];
-            uint flags = 0;
-            flags |= source.AlphaMode == AlphaMode.Mask ? 1u : 0;
-            flags |= source.AlphaMode == AlphaMode.Blend ? 2u : 0;
-            flags |= source.DoubleSided ? 4u : 0;
-            flags |= source.Unlit ? 8u : 0;
-            flags |= source.NormalTexture is not null ? 16u : 0;
-
-            var gpu = new GpuMaterial
-            {
-                BaseColor = source.BaseColorFactor,
-                EmissiveMetallic = new Vector4(source.EmissiveFactor, source.MetallicFactor),
-                Shading = new Vector4(source.RoughnessFactor, source.NormalScale, source.OcclusionStrength, source.AlphaCutoff),
-            };
-
-            // Slot 0 of the bindless arrays is a white texel and a default sampler, which leaves a factor unchanged.
-            uint Image(TextureRef? r) => r is { } t ? imageIndex[t.Texture] : 0;
-            uint Sampler(TextureRef? r) => r is { } t ? samplerIndex[t.Texture] : 0;
-            gpu.Textures0 = new UInt4(Image(source.BaseColorTexture), Image(source.MetallicRoughnessTexture), Image(source.NormalTexture), Image(source.OcclusionTexture));
-            gpu.Textures1 = new UInt4(Image(source.EmissiveTexture), flags, 0, 0);
-            gpu.Samplers0 = new UInt4(Sampler(source.BaseColorTexture), Sampler(source.MetallicRoughnessTexture), Sampler(source.NormalTexture), Sampler(source.OcclusionTexture));
-            gpu.Samplers1 = new UInt4(Sampler(source.EmissiveTexture), 0, 0, 0);
-
-            TextureRef?[] slots = [source.BaseColorTexture, source.MetallicRoughnessTexture, source.NormalTexture, source.OcclusionTexture, source.EmissiveTexture];
-            for (int s = 0; s < slots.Length; s++)
-            {
-                (Vector4 row0, Vector4 row1) = RenderScene.TransformRows(slots[s]);
-                gpu.Transforms[s * 2] = row0;
-                gpu.Transforms[s * 2 + 1] = row1;
-            }
-
-            materials[m] = gpu;
+            materials[m] = MakeMaterial(model.Materials[m], imageIndex, samplerIndex);
         }
 
         return _device.CreateBuffer(MemoryMarshal.AsBytes<GpuMaterial>(materials), BufferUsage.Storage, "Materials");
+    }
+
+    /// <summary>
+    /// The material as the shader reads it: <paramref name="imageIndex"/> and <paramref name="samplerIndex"/> are the bindless indices of the model's textures. A layer's flag is set only when the
+    /// layer does something (a clearcoat with a weight, a sheen with a colour, an anisotropy with a strength, a specular colour, weight or index of refraction that is not the default), so that the
+    /// shader skips the others: a material of the plain metallic-roughness model is shaded as it always was.
+    /// </summary>
+    internal static GpuMaterial MakeMaterial(MaterialData source, uint[] imageIndex, uint[] samplerIndex)
+    {
+        uint flags = 0;
+        flags |= source.AlphaMode == AlphaMode.Mask ? 1u : 0;
+        flags |= source.AlphaMode == AlphaMode.Blend ? 2u : 0;
+        flags |= source.DoubleSided ? 4u : 0;
+        flags |= source.Unlit ? 8u : 0;
+        flags |= source.NormalTexture is not null ? 16u : 0;
+        flags |= source.HasClearcoat ? 32u : 0;
+        flags |= source.HasSheen ? 64u : 0;
+        flags |= source.HasAnisotropy ? 128u : 0;
+        flags |= source.HasSpecularOverride ? 256u : 0;
+        flags |= source.HasClearcoat && source.ClearcoatNormalTexture is not null ? 512u : 0;
+
+        // Slot 0 of the bindless arrays is a white texel and a default sampler, which leaves a factor unchanged.
+        uint Image(TextureRef? r) => r is { } t ? imageIndex[t.Texture] : 0;
+        uint Sampler(TextureRef? r) => r is { } t ? samplerIndex[t.Texture] : 0;
+
+        // A layer's textures are left out (the white texel) when the layer is off: the shader does not read them, and the material does not keep them alive.
+        TextureRef? coat = source.HasClearcoat ? source.ClearcoatTexture : null;
+        TextureRef? coatRoughness = source.HasClearcoat ? source.ClearcoatRoughnessTexture : null;
+        TextureRef? coatNormal = source.HasClearcoat ? source.ClearcoatNormalTexture : null;
+        TextureRef? sheenColor = source.HasSheen ? source.SheenColorTexture : null;
+        TextureRef? sheenRoughness = source.HasSheen ? source.SheenRoughnessTexture : null;
+        TextureRef? anisotropy = source.HasAnisotropy ? source.AnisotropyTexture : null;
+
+        var gpu = new GpuMaterial
+        {
+            BaseColor = source.BaseColorFactor,
+            EmissiveMetallic = new Vector4(source.EmissiveFactor, source.MetallicFactor),
+            Shading = new Vector4(source.RoughnessFactor, source.NormalScale, source.OcclusionStrength, source.AlphaCutoff),
+            Clearcoat = new Vector4(source.ClearcoatFactor, source.ClearcoatRoughnessFactor, source.ClearcoatNormalScale, 0f),
+            Sheen = new Vector4(source.SheenColorFactor, source.SheenRoughnessFactor),
+            Specular = new Vector4(source.SpecularColorFactor, source.SpecularFactor),
+            Layers = new Vector4(source.Ior, source.AnisotropyStrength, MathF.Cos(source.AnisotropyRotation), MathF.Sin(source.AnisotropyRotation)),
+        };
+
+        gpu.Textures0 = new UInt4(Image(source.BaseColorTexture), Image(source.MetallicRoughnessTexture), Image(source.NormalTexture), Image(source.OcclusionTexture));
+        gpu.Textures1 = new UInt4(Image(source.EmissiveTexture), flags, 0, 0);
+        gpu.Samplers0 = new UInt4(Sampler(source.BaseColorTexture), Sampler(source.MetallicRoughnessTexture), Sampler(source.NormalTexture), Sampler(source.OcclusionTexture));
+        gpu.Samplers1 = new UInt4(Sampler(source.EmissiveTexture), 0, 0, 0);
+        gpu.Textures2 = new UInt4(Image(coat), Image(coatRoughness), Image(coatNormal), Image(sheenColor));
+        gpu.Textures3 = new UInt4(Image(sheenRoughness), Image(source.SpecularTexture), Image(source.SpecularColorTexture), Image(anisotropy));
+        gpu.Samplers2 = new UInt4(Sampler(coat), Sampler(coatRoughness), Sampler(coatNormal), Sampler(sheenColor));
+        gpu.Samplers3 = new UInt4(Sampler(sheenRoughness), Sampler(source.SpecularTexture), Sampler(source.SpecularColorTexture), Sampler(anisotropy));
+
+        // The slots, in the order of SLOT_* in common.slang.
+        TextureRef?[] slots =
+        [
+            source.BaseColorTexture, source.MetallicRoughnessTexture, source.NormalTexture, source.OcclusionTexture, source.EmissiveTexture,
+            coat, coatRoughness, coatNormal, sheenColor, sheenRoughness, source.SpecularTexture, source.SpecularColorTexture, anisotropy,
+        ];
+        for (int s = 0; s < slots.Length; s++)
+        {
+            (Vector4 row0, Vector4 row1) = RenderScene.TransformRows(slots[s]);
+            gpu.Transforms[s * 2] = row0;
+            gpu.Transforms[(s * 2) + 1] = row1;
+        }
+
+        return gpu;
     }
 
     private (GpuBuffer Vertices, GpuBuffer Indices, ModelNode[] Nodes) UploadGeometry(ModelData model)

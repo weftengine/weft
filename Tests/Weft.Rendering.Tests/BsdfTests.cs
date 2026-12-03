@@ -552,7 +552,7 @@ public class DfgTableGpuTests(GpuFixture gpu) : GpuTest(gpu)
             string original = File.ReadAllText(path);
 
             // An edit that makes every texel (0.25, 0.5).
-            File.WriteAllText(path, original.Replace("float4(dfg, 0.0, 0.0)", "float4(0.25, 0.5, 0.0, 0.0)", StringComparison.Ordinal));
+            File.WriteAllText(path, original.Replace("float4(dfg, sheen, 0.0)", "float4(0.25, 0.5, 0.0, 0.0)", StringComparison.Ordinal));
             library.NotifyChanged(["shaders://dfg.slang"]);
             float[] edited = ReadTable(Device, lut.Image);
             Assert.All(edited.Where((_, i) => i % 2 == 0), v => Assert.Equal(0.25f, v));

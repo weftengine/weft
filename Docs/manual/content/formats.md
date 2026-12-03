@@ -24,7 +24,7 @@ design: the layout may still change when the format is built, and nothing in the
 | [`.wgam`](#wgam-game-manifest) | a game's manifest (`game.wgam`) | XML | none | implemented |
 | [`.wmod`](#wmod-package-manifest) | a package's or mod's manifest (`mod.wmod`) | XML | none | implemented |
 | [`.wpak`](#wpak-pack) | a pack: a game's files, compressed and optionally encrypted | binary, own layout | `WPAK`, or a hash of the key | implemented |
-| [`.wmdl`](#wmdl-model) | an imported model: its parts, materials and geometry; its textures are `.wtex` files beside it | binary, common container | `WMDL` | implemented (version 2) |
+| [`.wmdl`](#wmdl-model) | an imported model: its parts, materials and geometry; its textures are `.wtex` files beside it | binary, common container | `WMDL` | implemented (version 3) |
 | [`.wshd`](#wshd-shader) | a compiled shader module | binary, own layout | `WSHD` | implemented (version 1); on the common container planned |
 | [cooked XML](#cooked-xml-wxmb) | any XML document of a cooked pack, as a tree | binary, own layout | `WXMB` | implemented |
 | [`.ktx2`](#ktx2-textures) | a texture made by other tools (a standard KTX 2 file): a source that is imported into a `.wtex` | binary, Khronos format | the KTX 2 identifier (`«KTX 20»`) | implemented, as a source |
@@ -613,7 +613,7 @@ their parameters, the meshes, the nodes, the lights and the sockets); the vertic
 bit for bit); and the pixels are **not in the file**: each texture is a [`.wtex`](#wtex-texture) sub-asset beside it. It is made by `--import` as `imported/<path>.wmdl` ([Asset import](import.md#what-it-makes));
 `ContentLoader` loads it, and its textures, in place of the glTF.
 
-**Layout (format version 2).** `WmdlFile` in `Weft.Content`, on the [common container](#the-common-binary-container): magic `WMDL`, format version 2. The header's UID is the model's (the sidecar's), and its import hash the
+**Layout (format version 3).** `WmdlFile` in `Weft.Content`, on the [common container](#the-common-binary-container): magic `WMDL`, format version 3. The header's UID is the model's (the sidecar's), and its import hash the
 import key's. The blocks are `META`, then for each mesh in order a block of vertices and a block of indices, **exactly** these:
 
 | Block | Holds | Codec | Alignment |
@@ -634,7 +634,7 @@ triangle, the same winding), so the indices a reader gets are what the codec's d
 | --- | --- |
 | Header | flags (`u32`, 0), name (string), bounds minimum and maximum (two `Vector3`) |
 | Textures | count (at most 4096); per texture: name (string, the glTF image's name), UID (`u64`) of its `.wtex` sub-asset (0 for none) |
-| Materials | count (at most 4096); per material: **slot**: UID (`u64`) of the material sub-asset (`material/<name>` in the sidecar; 0 for none) and the **remap** (string: an [asset reference](assets.md), `res://materials/paint.wmat\|uid://…`, a path, or a UID; empty for none); **parameters**: name, base colour factor (`Vector4`), base colour texture reference, metallic factor, roughness factor (`f32`), metallic-roughness texture, normal texture, normal scale, occlusion texture, occlusion strength, emissive factor (`Vector3`), emissive texture, alpha mode (`u8`), alpha cutoff (`f32`), double-sided (bool), unlit (bool) |
+| Materials | count (at most 4096); per material: **slot**: UID (`u64`) of the material sub-asset (`material/<name>` in the sidecar; 0 for none) and the **remap** (string: an [asset reference](assets.md), `res://materials/paint.wmat\|uid://…`, a path, or a UID; empty for none); **parameters**: name, base colour factor (`Vector4`), base colour texture reference, metallic factor, roughness factor (`f32`), metallic-roughness texture, normal texture, normal scale, occlusion texture, occlusion strength, emissive factor (`Vector3`), emissive texture, alpha mode (`u8`), alpha cutoff (`f32`), double-sided (bool), unlit (bool); then the **layers** of the glTF extensions ([Materials](../graphics/materials.md#the-gltf-layers)), in this order: clearcoat factor (`f32`), clearcoat texture, clearcoat roughness factor, clearcoat roughness texture, clearcoat normal texture, clearcoat normal scale; sheen colour factor (`Vector3`), sheen colour texture, sheen roughness factor, sheen roughness texture; specular factor, specular texture, specular colour factor (`Vector3`), specular colour texture, index of refraction (`f32`); anisotropy strength, anisotropy rotation (`f32`), anisotropy texture |
 | Meshes | count (at most 2047); per mesh: name, material index (`i32`, -1 for none), bounds (two `Vector3`), vertex count (`u32`), index count (`u32`) |
 | Nodes | count; per node: mesh index (`i32`), world matrix |
 | Lights | count; per light: name, kind (`u8`), colour (`Vector3`), intensity, range, inner cone, outer cone (`f32`), position, direction (`Vector3`) |
@@ -666,16 +666,16 @@ reader allocate for more entries than the file has bytes to hold; a string must 
 that the vertex and index counts imply (checked against the block table before anything is decoded); the geometry may not be more than 512 MiB together (`MaxGeometryBytes`: reading a model allocates about that much
 and copies each block once), and a block over 1 MiB may not decode to more than 32 times what it stores (`MaxExpansion`; the vertex codec can make 600 times of a block of one vertex over and over, a real mesh makes under 2, and
 the writer refuses a model that the reader would refuse); a material index of a mesh, a texture index of a material and a mesh index of a node must point at something the
-model has; an enumeration (alpha mode, light kind) must be one this engine knows; and, when the geometry is read, no index may point past the vertices of its mesh (a GPU reads whatever an index says). The checksum
+model has; an enumeration (alpha mode, light kind) must be one this engine knows; each number of a material's layers must be a number within the range its glTF extension gives (a clearcoat or sheen weight or roughness, a specular factor and an anisotropy strength from 0 to 1, a colour from 0 up, an index of refraction from 1 to 1000, a rotation within a turn), so that a damaged file cannot put a NaN in front of a shader (the loader keeps the glTF's values in these ranges, and the writer refuses a material outside them); and, when the geometry is read, no index may point past the vertices of its mesh (a GPU reads whatever an index says). The checksum
 of a block is verified every time it is read. Anything wrong is a `ContentException` that names the file.
 
-**Dump.** `--dump` writes the container's block table, then `META`: `name`, `bounds`, `textures` with `texture <n> = <name>, <uid>`, `materials` (`material <n> = <name>, <uid>, …`, and `material <n> remap = …` for a remapped
+**Dump.** `--dump` writes the container's block table, then `META`: `name`, `bounds`, `textures` with `texture <n> = <name>, <uid>`, `materials` (`material <n> = <name>, <uid>, …`, a line each (`material <n> clearcoat = …`, `sheen`, `specular`, `anisotropy`) for a layer the material has, and `material <n> remap = …` for a remapped
 slot), `meshes` with `mesh <n> = <name>, material <m>, <v> vertices in V000, <i> indices in I000, bounds …`, `nodes`, `lights` and `sockets`. A `META` that does not read says `invalid = ` and why; the table of blocks is still there.
 
-**Versioning.** The format version is 2 and the reader takes exactly that. A file of version 1 (the layout before the container) is told to be imported again: its first bytes read as a container with format version 0, which
-is refused; and there is no reader of it, so no way to keep one working. Importing is cheap to repeat. A file of a newer version is refused with "update the engine".
+**Versioning.** The format version is 3 and the reader takes exactly that. Version 3 added the materials' layers (clearcoat, sheen, specular, index of refraction, anisotropy: the end of each material's fields above). A file of version 2, or of version 1 (the layout before the container: its first bytes read as a container
+with format version 0), is told to be imported again; there is no reader of either, so no way to keep one working. Importing is cheap to repeat, and the model importer's fingerprint changed with the version, so `--import` does it by itself. A file of a newer version is refused with "update the engine".
 
-**Status.** Implemented (version 2). Owning page: [Asset import](import.md#what-it-makes).
+**Status.** Implemented (version 3). Owning page: [Asset import](import.md#what-it-makes).
 
 ### wshd: shader
 

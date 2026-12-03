@@ -7,18 +7,39 @@ namespace Weft.Rendering;
 /// <param name="SpecularScale">Multiplies the specular lobe's value: 1 plus the multiple-scattering share.</param>
 /// <param name="SpecularAlbedo">What the specular lobes together reflect of a white environment.</param>
 /// <param name="DiffuseWeight">1 minus <paramref name="SpecularAlbedo"/>: what the diffuse lobe gets.</param>
-public readonly record struct BsdfEnergy(Vector3 SpecularScale, Vector3 SpecularAlbedo, Vector3 DiffuseWeight);
+/// <param name="CoatScale">The clearcoat lobe's multiple-scattering scale (1 without a clearcoat).</param>
+/// <param name="CoatAlbedo">What the clearcoat reflects of a white environment: its weight times its lobe's albedo (0 without one); the layers under it get <c>1 - CoatAlbedo</c>.</param>
+/// <param name="SheenAlbedoView">The sheen lobe's albedo without its colour, seen from the viewer, at most 1 (0 without a sheen).</param>
+/// <param name="SheenAlbedo">What the sheen layer reflects of a white environment: its colour times <paramref name="SheenAlbedoView"/>.</param>
+/// <param name="SheenLobeScale">Multiplies the sheen lobe: 1, or the inverse of its albedo where the table says more than 1 (Charlie's lobe is not normalised).</param>
+/// <param name="SheenScale">What the sheen layer leaves of the light that reaches the base, seen from the viewer: <c>1 - max(sheenColor) * SheenAlbedoView</c>.</param>
+public readonly record struct BsdfEnergy(Vector3 SpecularScale, Vector3 SpecularAlbedo, Vector3 DiffuseWeight, float CoatScale = 1f, float CoatAlbedo = 0f, float SheenAlbedoView = 0f, Vector3 SheenAlbedo = default, float SheenScale = 1f, float SheenLobeScale = 1f);
 
-/// <summary>The numbers the BSDF reads from tables for a surface seen at one angle (<c>BsdfLookups</c> in <c>bsdf.slang</c>). A layer that needs a table of its own adds a member.</summary>
-/// <param name="A">The DFG table's A at the angle and the surface's roughness.</param>
+/// <summary>The numbers the BSDF reads from tables for a surface seen at one angle (<c>BsdfLookups</c> in <c>bsdf.slang</c>).</summary>
+/// <param name="A">The DFG table's A at the angle and the surface's (lookup) roughness.</param>
 /// <param name="B">The DFG table's B.</param>
-public readonly record struct BsdfLookups(float A, float B);
+/// <param name="CoatA">The table's A at the clearcoat's roughness and the angle between its normal and the view (zero without a clearcoat).</param>
+/// <param name="CoatB">The table's B there.</param>
+/// <param name="SheenAlbedo">The sheen lobe's albedo at the angle and the sheen's roughness (<see cref="BsdfMath.IntegrateSheen"/>; zero without a sheen).</param>
+public readonly record struct BsdfLookups(float A, float B, float CoatA = 0f, float CoatB = 0f, float SheenAlbedo = 0f);
 
-/// <summary>The cosines of one direction of light (<c>BsdfAngles</c> in <c>bsdf.slang</c>), with the dot products with the surface's tangent frame (zero when it has none).</summary>
-public readonly record struct BsdfAngles(float NoV, float NoL, float NoH, float VoH, float ToV = 0f, float BoV = 0f, float ToL = 0f, float BoL = 0f, float ToH = 0f, float BoH = 0f, float OneMinusNoH2 = float.NaN)
+/// <summary>The cosines of one direction of light (<c>BsdfAngles</c> in <c>bsdf.slang</c>), with the dot products with the surface's tangent frame (zero when it has none) and the clearcoat's own.</summary>
+public readonly record struct BsdfAngles(float NoV, float NoL, float NoH, float VoH, float ToV = 0f, float BoV = 0f, float ToL = 0f, float BoL = 0f, float ToH = 0f, float BoH = 0f, float OneMinusNoH2 = float.NaN, float NoVc = float.NaN, float NoLc = float.NaN, float NoHc = float.NaN, float OneMinusNoHc2 = float.NaN, float SheenAlbedoL = 0f)
 {
     /// <summary>The square of the sine of the angle between the normal and the half vector: <see cref="OneMinusNoH2"/> when it was given (taken from a cross product, which is exact), else <c>1 - NoH * NoH</c>.</summary>
     public float Sin2H => float.IsNaN(OneMinusNoH2) ? 1f - (NoH * NoH) : OneMinusNoH2;
+
+    /// <summary>The cosine between the clearcoat's normal and the view: the one given, or the surface's own when the clearcoat has the surface's normal.</summary>
+    public float CoatNoV => float.IsNaN(NoVc) ? NoV : NoVc;
+
+    /// <summary>The cosine between the clearcoat's normal and the light.</summary>
+    public float CoatNoL => float.IsNaN(NoLc) ? NoL : NoLc;
+
+    /// <summary>The cosine between the clearcoat's normal and the half vector.</summary>
+    public float CoatNoH => float.IsNaN(NoHc) ? NoH : NoHc;
+
+    /// <summary>The square of the sine of the angle between the clearcoat's normal and the half vector.</summary>
+    public float CoatSin2H => float.IsNaN(OneMinusNoHc2) ? (float.IsNaN(NoHc) ? Sin2H : 1f - (NoHc * NoHc)) : OneMinusNoHc2;
 }
 
 /// <summary>The parameters of a surface's lobes (<c>BsdfSurface</c> in <c>bsdf.slang</c>).</summary>
@@ -26,19 +47,45 @@ public readonly record struct BsdfAngles(float NoV, float NoL, float NoH, float 
 /// <param name="F0">The specular lobe's reflectance at normal incidence.</param>
 /// <param name="Roughness">The perceptual roughness, 0 to 1.</param>
 /// <param name="F90">The specular lobe's reflectance at grazing angles: 1, or less where <c>KHR_materials_specular</c> says so.</param>
-/// <param name="Tangent">The tangent frame of an anisotropic lobe; zero with <paramref name="Bitangent"/> for an isotropic surface. Carried by <see cref="BsdfAngles"/>, not used yet.</param>
+/// <param name="Tangent">The tangent frame of an anisotropic lobe; zero with <paramref name="Bitangent"/> for an isotropic surface.</param>
 /// <param name="Bitangent">The frame's bitangent.</param>
-public readonly record struct BsdfSurface(Vector3 DiffuseColor, Vector3 F0, float Roughness, float F90 = 1f, Vector3 Tangent = default, Vector3 Bitangent = default)
+/// <param name="Anisotropy">The strength of the anisotropy, 0 (isotropic) to 1: the alpha along the tangent grows from the surface's to 1 with its square.</param>
+/// <param name="Clearcoat">The weight of the clearcoat layer, 0 (none) to 1.</param>
+/// <param name="ClearcoatRoughness">The clearcoat's perceptual roughness.</param>
+/// <param name="SheenColor">The sheen layer's colour (zero: none).</param>
+/// <param name="SheenRoughness">The sheen's perceptual roughness (kept at <see cref="BsdfMath.MinSheenRoughness"/> or more).</param>
+public readonly record struct BsdfSurface(Vector3 DiffuseColor, Vector3 F0, float Roughness, float F90 = 1f, Vector3 Tangent = default, Vector3 Bitangent = default, float Anisotropy = 0f, float Clearcoat = 0f, float ClearcoatRoughness = 0f, Vector3 SheenColor = default, float SheenRoughness = 1f)
 {
     /// <summary>The GGX alpha, <c>roughness * roughness</c>, never below <see cref="BsdfMath.MinAlpha"/>.</summary>
     public float Alpha => MathF.Max(Roughness * Roughness, BsdfMath.MinAlpha);
+
+    /// <summary>The alpha along the tangent: <see cref="Alpha"/> for an isotropic surface.</summary>
+    public float AlphaT => float.Lerp(Alpha, 1f, Anisotropy * Anisotropy);
+
+    /// <summary>Whether the specular lobe is stretched.</summary>
+    public bool IsAnisotropic => AlphaT > Alpha;
+
+    /// <summary>The roughness the DFG table is read at: the surface's, or for an anisotropic lobe the isotropic one with the root mean square of the two alphas.</summary>
+    public float LookupRoughness => IsAnisotropic ? MathF.Sqrt(MathF.Sqrt(0.5f * ((AlphaT * AlphaT) + (Alpha * Alpha)))) : Roughness;
+
+    /// <summary>The clearcoat's GGX alpha.</summary>
+    public float ClearcoatAlpha => MathF.Max(ClearcoatRoughness * ClearcoatRoughness, BsdfMath.MinAlpha);
+
+    /// <summary>The sheen's perceptual roughness, clamped to at least <see cref="BsdfMath.MinSheenRoughness"/>.</summary>
+    public float ClampedSheenRoughness => Math.Clamp(SheenRoughness, BsdfMath.MinSheenRoughness, 1f);
+
+    /// <summary>The sheen's alpha, the square of its roughness.</summary>
+    public float SheenAlpha => ClampedSheenRoughness * ClampedSheenRoughness;
+
+    /// <summary>The largest component of the sheen colour.</summary>
+    public float SheenMax => MathF.Max(SheenColor.X, MathF.Max(SheenColor.Y, SheenColor.Z));
 }
 
 /// <summary>The value of the BSDF for one direction of light, one member per lobe (without the cosine of the light's angle).</summary>
-public readonly record struct BsdfValue(Vector3 Diffuse, Vector3 Specular)
+public readonly record struct BsdfValue(Vector3 Diffuse, Vector3 Specular, Vector3 Sheen = default, Vector3 Coat = default)
 {
     /// <summary>The lobes added up.</summary>
-    public Vector3 Total => Diffuse + Specular;
+    public Vector3 Total => Diffuse + Specular + Sheen + Coat;
 }
 
 /// <summary>
@@ -54,9 +101,117 @@ public static class BsdfMath
     /// <summary>The reflectance at normal incidence of what is not metal (<c>BSDF_DIELECTRIC_F0</c>).</summary>
     public const float DielectricF0 = 0.04f;
 
+    /// <summary>The reflectance at normal incidence of the clearcoat, a dielectric of index 1.5 (<c>BSDF_CLEARCOAT_F0</c>).</summary>
+    public const float ClearcoatF0 = 0.04f;
+
+    /// <summary>The smallest perceptual roughness of the sheen lobe (<c>BSDF_MIN_SHEEN_ROUGHNESS</c>).</summary>
+    public const float MinSheenRoughness = 0.07f;
+
     /// <summary>The surface of a glTF metallic-roughness material.</summary>
     public static BsdfSurface MakeSurface(Vector3 baseColor, float metallic, float roughness) =>
         new(baseColor * (1f - metallic), Vector3.Lerp(new Vector3(DielectricF0), baseColor, metallic), roughness);
+
+    /// <summary>
+    /// The surface of a glTF material with <c>KHR_materials_ior</c> and <c>KHR_materials_specular</c> (<c>makeBsdfSurface</c>): what is not metal reflects <c>((ior - 1) / (ior + 1))^2</c> at normal
+    /// incidence, tinted by <paramref name="specularColor"/> (kept to 1 at most) and scaled by <paramref name="specularWeight"/>, which is also its reflectance at grazing angles.
+    /// </summary>
+    public static BsdfSurface MakeSurface(Vector3 baseColor, float metallic, float roughness, float ior, Vector3 specularColor, float specularWeight)
+    {
+        float f0Ior = (ior - 1f) / (ior + 1f);
+        Vector3 dielectricF0 = Vector3.Min(f0Ior * f0Ior * specularColor, Vector3.One) * specularWeight;
+        return new BsdfSurface(baseColor * (1f - metallic), Vector3.Lerp(dielectricF0, baseColor, metallic), roughness, F90: float.Lerp(specularWeight, 1f, metallic));
+    }
+
+    /// <summary>The anisotropic GGX distribution (Burley 2012): <paramref name="alphaT"/> along the tangent and <paramref name="alphaB"/> along the bitangent (<c>bsdfDistributionGgxAniso</c>).</summary>
+    public static float DistributionGgxAniso(float noh, float toh, float boh, float alphaT, float alphaB)
+    {
+        float tt = toh / alphaT;
+        float bb = boh / alphaB;
+        float d = (tt * tt) + (bb * bb) + (noh * noh);
+        return 1f / (MathF.PI * alphaT * alphaB * d * d);
+    }
+
+    /// <summary>Smith's height-correlated visibility for the anisotropic lobe (<c>bsdfVisibilitySmithGgxAniso</c>).</summary>
+    public static float VisibilitySmithGgxAniso(float nov, float nol, float tov, float bov, float tol, float bol, float alphaT, float alphaB)
+    {
+        float av2 = (alphaT * alphaT * tov * tov) + (alphaB * alphaB * bov * bov);
+        float al2 = (alphaT * alphaT * tol * tol) + (alphaB * alphaB * bol * bol);
+        float ggxV = nol * MathF.Sqrt((nov * nov) + av2);
+        float ggxL = nov * MathF.Sqrt((nol * nol) + al2);
+        return 0.5f / MathF.Max(ggxV + ggxL, 1e-5f);
+    }
+
+    /// <summary>The sheen lobe's "Charlie" distribution (Estevez and Kulla 2017), <c>(2 + 1 / alpha) sin(thetaH)^(1 / alpha) / (2 pi)</c>, from <c>sin^2 thetaH</c> (<c>bsdfDistributionCharlie</c>).</summary>
+    public static float DistributionCharlie(float oneMinusNoH2, float alpha)
+    {
+        float invAlpha = 1f / alpha;
+        return (2f + invAlpha) * MathF.Pow(MathF.Max(oneMinusNoH2, 1e-6f), 0.5f * invAlpha) / (2f * MathF.PI);
+    }
+
+    /// <summary>The sheen lobe's visibility (Neubelt and Pettineo 2013), <c>1 / (4 (NoL + NoV - NoL NoV))</c>, at most 1 (<c>bsdfVisibilityNeubelt</c>).</summary>
+    public static float VisibilityNeubelt(float nov, float nol) => Math.Clamp(1f / (4f * (nol + nov - (nol * nov))), 0f, 1f);
+
+    /// <summary>
+    /// The albedo of the sheen lobe without its colour (<c>bsdfIntegrateSheen</c>), in double precision with the same sample points: <paramref name="sampleCount"/> points of a Hammersley set over the
+    /// hemisphere of light directions, uniform in the cosine of their angle with the normal.
+    /// </summary>
+    /// <param name="nov">The cosine of the angle between the normal and the view direction, above 0.</param>
+    /// <param name="roughness">The perceptual sheen roughness (kept at <see cref="MinSheenRoughness"/> or more).</param>
+    /// <param name="sampleCount">How many points integrate it.</param>
+    public static double IntegrateSheen(double nov, double roughness, int sampleCount)
+    {
+        double r = Math.Clamp(roughness, MinSheenRoughness, 1.0);
+        double alpha = r * r;
+        double invAlpha = 1.0 / alpha;
+        double vx = Math.Sqrt(Math.Max(1.0 - (nov * nov), 0.0));
+        double sum = 0;
+        for (int i = 0; i < sampleCount; i++)
+        {
+            double phi = 2.0 * Math.PI * ((i + 0.5) / sampleCount);
+            double cosTheta = ReverseBits((uint)i) * 2.3283064365386963e-10;
+            double sinTheta = Math.Sqrt(Math.Max(1.0 - (cosTheta * cosTheta), 0.0));
+            double lx = sinTheta * Math.Cos(phi);
+            double ly = sinTheta * Math.Sin(phi);
+            double hx = lx + vx;
+            double hz = cosTheta + nov;
+            double length = Math.Sqrt((hx * hx) + (ly * ly) + (hz * hz));
+            double nohSquared = hz * hz / (length * length);
+            double sin2 = Math.Max(1.0 - nohSquared, 1e-6);
+            double d = (2.0 + invAlpha) * Math.Pow(sin2, 0.5 * invAlpha) / (2.0 * Math.PI);
+            double v = Math.Clamp(1.0 / (4.0 * (cosTheta + nov - (cosTheta * nov))), 0.0, 1.0);
+            sum += d * v * cosTheta;
+        }
+
+        return sum * 2.0 * Math.PI / sampleCount;
+    }
+
+    /// <summary>The sheen table on the CPU: <paramref name="size"/> x <paramref name="size"/> values (NoV along x, roughness along y, as the DFG table's third channel is), every one integrated like the GPU's.</summary>
+    public static float[] BuildSheenTable(int size, int sampleCount)
+    {
+        float[] table = new float[size * size];
+        System.Threading.Tasks.Parallel.For(0, size, y =>
+        {
+            for (int x = 0; x < size; x++)
+            {
+                table[(y * size) + x] = (float)IntegrateSheen(DfgNoV(x, size), DfgRoughness(y, size), sampleCount);
+            }
+        });
+        return table;
+    }
+
+    /// <summary>A one-channel table (<see cref="BuildSheenTable"/>) read bilinearly the way the forward pass reads the DFG table's third channel.</summary>
+    public static float LookupSheen(float[] table, int size, float nov, float roughness)
+    {
+        float fx = Math.Clamp(nov, 0f, 1f) * (size - 1);
+        float fy = Math.Clamp(roughness, 0f, 1f) * (size - 1);
+        int x0 = Math.Min((int)fx, size - 2);
+        int y0 = Math.Min((int)fy, size - 2);
+        float tx = fx - x0;
+        float ty = fy - y0;
+        float top = float.Lerp(table[(y0 * size) + x0], table[(y0 * size) + x0 + 1], tx);
+        float bottom = float.Lerp(table[((y0 + 1) * size) + x0], table[((y0 + 1) * size) + x0 + 1], tx);
+        return float.Lerp(top, bottom, ty);
+    }
 
     /// <summary>GGX's distribution of the microfacet normals, per steradian of the half vector.</summary>
     public static float DistributionGgx(float noh, float alpha)
@@ -184,28 +339,55 @@ public static class BsdfMath
         return (Channel(0), Channel(1));
     }
 
+    /// <summary>The scale of a specular lobe for the light that bounces more than once between its microfacets, from its DFG values, f0 and f90 (<c>bsdfMultipleScatteringRatio</c>).</summary>
+    public static Vector3 MultipleScatteringRatio(float a, float b, Vector3 f0, float f90)
+    {
+        float ems = Math.Clamp(1f - (a + b), 0f, 1f);
+        Vector3 favg = f0 + ((new Vector3(f90) - f0) / 21f);
+        return ems * favg / (Vector3.One - (favg * ems));
+    }
+
     /// <summary>
     /// The energy of a surface seen at the angle <paramref name="lookups"/> are for (<c>bsdfEnergy</c>). With <paramref name="multipleScattering"/> the specular lobe is scaled up by the light it loses
     /// to bounces between its microfacets (the closed form of Fdez-Aguera 2019): <c>1 + Ems * Favg / (1 - Favg * Ems)</c>, with <c>Ems = 1 - (A + B)</c> and <c>Favg = f0 + (f90 - f0) / 21</c>; the
-    /// single-scattering albedo is <c>f0 * A + f90 * B</c>.
+    /// single-scattering albedo is <c>f0 * A + f90 * B</c>. The clearcoat is such a lobe of its own (f0 0.04, f90 1) of the layer's weight, and the sheen's albedo is the table's value.
     /// </summary>
     public static BsdfEnergy Energy(BsdfSurface surface, BsdfLookups lookups, bool multipleScattering)
     {
-        float ess = lookups.A + lookups.B;
-        float ems = Math.Clamp(1f - ess, 0f, 1f);
         Vector3 fssEss = (surface.F0 * lookups.A) + new Vector3(surface.F90 * lookups.B);
-        Vector3 favg = surface.F0 + ((new Vector3(surface.F90) - surface.F0) / 21f);
-        Vector3 ratio = multipleScattering ? ems * favg / (Vector3.One - (favg * ems)) : Vector3.Zero;
+        Vector3 ratio = multipleScattering ? MultipleScatteringRatio(lookups.A, lookups.B, surface.F0, surface.F90) : Vector3.Zero;
         Vector3 scale = Vector3.One + ratio;
         Vector3 albedo = fssEss * scale;
-        return new BsdfEnergy(scale, albedo, Vector3.Clamp(Vector3.One - albedo, Vector3.Zero, Vector3.One));
+
+        float coatScale = 1f;
+        float coatAlbedo = 0f;
+        if (surface.Clearcoat > 0f)
+        {
+            coatScale = 1f + (multipleScattering ? MultipleScatteringRatio(lookups.CoatA, lookups.CoatB, new Vector3(ClearcoatF0), 1f).X : 0f);
+            coatAlbedo = Math.Clamp(surface.Clearcoat * ((ClearcoatF0 * lookups.CoatA) + lookups.CoatB) * coatScale, 0f, 1f);
+        }
+
+        float sheenAlbedoView = 0f;
+        float sheenLobeScale = 1f;
+        Vector3 sheenAlbedo = Vector3.Zero;
+        float sheenScale = 1f;
+        if (surface.SheenMax > 0f)
+        {
+            sheenAlbedoView = MathF.Min(lookups.SheenAlbedo, 1f);
+            sheenLobeScale = lookups.SheenAlbedo > 1f ? 1f / lookups.SheenAlbedo : 1f;
+            sheenAlbedo = surface.SheenColor * sheenAlbedoView;
+            sheenScale = Math.Clamp(1f - (surface.SheenMax * sheenAlbedoView), 0f, 1f);
+        }
+
+        return new BsdfEnergy(scale, albedo, Vector3.Clamp(Vector3.One - albedo, Vector3.Zero, Vector3.One), coatScale, coatAlbedo, sheenAlbedoView, sheenAlbedo, sheenScale, sheenLobeScale);
     }
 
-    /// <summary>The angles of light from <paramref name="l"/> seen from <paramref name="v"/> on a surface whose normal is <paramref name="n"/> (<c>bsdfAngles</c>).</summary>
-    public static BsdfAngles Angles(BsdfSurface surface, Vector3 n, Vector3 v, Vector3 l)
+    /// <summary>The angles of light from <paramref name="l"/> seen from <paramref name="v"/> on a surface whose normal is <paramref name="n"/> and whose clearcoat's is <paramref name="nc"/> (<c>bsdfAngles</c>).</summary>
+    public static BsdfAngles Angles(BsdfSurface surface, Vector3 n, Vector3 nc, Vector3 v, Vector3 l)
     {
         Vector3 h = Vector3.Normalize(l + v);
         Vector3 nxh = Vector3.Cross(n, h);
+        Vector3 ncxh = Vector3.Cross(nc, h);
         return new BsdfAngles(
             MathF.Max(Vector3.Dot(n, v), 1e-4f),
             Vector3.Dot(n, l),
@@ -217,24 +399,82 @@ public static class BsdfMath
             Vector3.Dot(surface.Bitangent, l),
             Vector3.Dot(surface.Tangent, h),
             Vector3.Dot(surface.Bitangent, h),
-            Vector3.Dot(nxh, nxh));
+            Vector3.Dot(nxh, nxh),
+            MathF.Max(Vector3.Dot(nc, v), 1e-4f),
+            Vector3.Dot(nc, l),
+            Math.Clamp(Vector3.Dot(nc, h), 0f, 1f),
+            Vector3.Dot(ncxh, ncxh));
     }
 
-    /// <summary>The BSDF's value for the light at <paramref name="angles"/> (<c>evaluateBsdf</c>); the light must be above the surface (<c>NoL</c> above 0).</summary>
+    /// <summary>The angles of light from <paramref name="l"/> seen from <paramref name="v"/> on a surface whose normal is <paramref name="n"/> and whose clearcoat has the same.</summary>
+    public static BsdfAngles Angles(BsdfSurface surface, Vector3 n, Vector3 v, Vector3 l) => Angles(surface, n, n, v, l);
+
+    /// <summary>
+    /// The BSDF's value for the light at <paramref name="angles"/> (<c>evaluateBsdf</c>); the light must be above the surface (<c>NoL</c> above 0). The layers, from the top: the clearcoat's lobe, and under it,
+    /// dimmed by what the clearcoat reflects, the sheen's lobe and the base's lobes dimmed by what the sheen reflects (by the larger of its albedo seen from the viewer and from the light).
+    /// </summary>
     public static BsdfValue Evaluate(BsdfSurface surface, BsdfEnergy energy, BsdfAngles angles)
     {
         Vector3 diffuse = surface.DiffuseColor * energy.DiffuseWeight / MathF.PI;
-        Vector3 specular = FresnelSchlick(surface.F0, surface.F90, angles.VoH) * (DistributionGgxSin(angles.NoH, angles.Sin2H, surface.Alpha) * VisibilitySmithGgx(angles.NoV, angles.NoL, surface.Alpha)) * energy.SpecularScale;
-        return new BsdfValue(diffuse, specular);
+        Vector3 specular;
+        if (surface.IsAnisotropic)
+        {
+            float d = DistributionGgxAniso(angles.NoH, angles.ToH, angles.BoH, surface.AlphaT, surface.Alpha);
+            float v = VisibilitySmithGgxAniso(angles.NoV, angles.NoL, angles.ToV, angles.BoV, angles.ToL, angles.BoL, surface.AlphaT, surface.Alpha);
+            specular = FresnelSchlick(surface.F0, surface.F90, angles.VoH) * (d * v) * energy.SpecularScale;
+        }
+        else
+        {
+            specular = FresnelSchlick(surface.F0, surface.F90, angles.VoH) * (DistributionGgxSin(angles.NoH, angles.Sin2H, surface.Alpha) * VisibilitySmithGgx(angles.NoV, angles.NoL, surface.Alpha)) * energy.SpecularScale;
+        }
+
+        Vector3 sheen = Vector3.Zero;
+        Vector3 coat = Vector3.Zero;
+        float sheenMax = surface.SheenMax;
+        if (sheenMax > 0f)
+        {
+            float scale = Math.Clamp(1f - (sheenMax * MathF.Max(energy.SheenAlbedoView, angles.SheenAlbedoL)), 0f, 1f);
+            diffuse *= scale;
+            specular *= scale;
+            sheen = surface.SheenColor * (DistributionCharlie(angles.Sin2H, surface.SheenAlpha) * VisibilityNeubelt(angles.NoV, angles.NoL) * energy.SheenLobeScale);
+        }
+
+        if (surface.Clearcoat > 0f)
+        {
+            float transmitted = 1f - energy.CoatAlbedo;
+            diffuse *= transmitted;
+            specular *= transmitted;
+            sheen *= transmitted;
+            if (angles.CoatNoL > 0f)
+            {
+                float x = 1f - angles.VoH;
+                float fresnel = ClearcoatF0 + ((1f - ClearcoatF0) * x * x * x * x * x);
+                float lobe = DistributionGgxSin(angles.CoatNoH, angles.CoatSin2H, surface.ClearcoatAlpha) * VisibilitySmithGgx(angles.CoatNoV, angles.CoatNoL, surface.ClearcoatAlpha);
+                coat = Vector3.One * (surface.Clearcoat * fresnel * lobe * energy.CoatScale);
+            }
+        }
+
+        return new BsdfValue(diffuse, specular, sheen, coat);
     }
 
     /// <summary>The BSDF's value for light from <paramref name="l"/> seen from <paramref name="v"/>, on a surface whose normal is <paramref name="n"/> (zero for light from below it).</summary>
     public static BsdfValue Evaluate(BsdfSurface surface, BsdfEnergy energy, Vector3 n, Vector3 v, Vector3 l) =>
         Vector3.Dot(n, l) <= 0f ? default : Evaluate(surface, energy, Angles(surface, n, v, l));
 
-    /// <summary>What the surface shows of an environment (<c>bsdfAmbient</c>).</summary>
+    /// <summary>
+    /// What the surface shows of an environment (<c>bsdfAmbient</c>): <paramref name="coatRadiance"/> and <paramref name="coatSpecularOcclusion"/> are the clearcoat's reflection's radiance and occlusion; the
+    /// sheen layer reflects the diffuse radiance.
+    /// </summary>
+    public static Vector3 Ambient(BsdfSurface surface, BsdfEnergy energy, Vector3 diffuseRadiance, Vector3 specularRadiance, Vector3 coatRadiance, float occlusion, float specularOcclusion, float coatSpecularOcclusion)
+    {
+        Vector3 baseLight = (diffuseRadiance * surface.DiffuseColor * energy.DiffuseWeight * occlusion) + (specularRadiance * energy.SpecularAlbedo * specularOcclusion);
+        Vector3 layered = (baseLight * energy.SheenScale) + (diffuseRadiance * energy.SheenAlbedo * occlusion);
+        return (layered * (1f - energy.CoatAlbedo)) + (coatRadiance * (energy.CoatAlbedo * coatSpecularOcclusion));
+    }
+
+    /// <summary>What the surface shows of an environment (<c>bsdfAmbient</c>) when its clearcoat, if it has one, reflects what the base does.</summary>
     public static Vector3 Ambient(BsdfSurface surface, BsdfEnergy energy, Vector3 diffuseRadiance, Vector3 specularRadiance, float occlusion, float specularOcclusion) =>
-        (diffuseRadiance * surface.DiffuseColor * energy.DiffuseWeight * occlusion) + (specularRadiance * energy.SpecularAlbedo * specularOcclusion);
+        Ambient(surface, energy, diffuseRadiance, specularRadiance, specularRadiance, occlusion, specularOcclusion, specularOcclusion);
 
     /// <summary>
     /// How much of the ambient specular light the occlusion hides (<c>bsdfSpecularOcclusion</c>; Lagarde and de Rousiers 2014): it takes the GGX alpha, <c>roughness * roughness</c>, as in the paper, and

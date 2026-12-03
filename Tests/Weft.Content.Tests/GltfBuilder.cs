@@ -32,6 +32,8 @@ internal sealed class GltfBuilder
 
     public string ExtensionsUsed { get; set; } = "[]";
 
+    public string ExtensionsRequired { get; set; } = "[]";
+
     private static string F(float value) => value.ToString("R", CultureInfo.InvariantCulture);
 
     private int AddAccessor<T>(ReadOnlySpan<T> data, int componentType, string type, bool bounds = false)
@@ -101,7 +103,7 @@ internal sealed class GltfBuilder
         string uri = "data:application/octet-stream;base64," + Convert.ToBase64String(_buffer.ToArray());
         string json = $$"""
             {"asset":{"version":"2.0"},
-             "extensionsUsed":{{ExtensionsUsed}},
+             "extensionsUsed":{{ExtensionsUsed}},"extensionsRequired":{{ExtensionsRequired}},
              "scene":0,"scenes":{{Scenes}},"nodes":{{Nodes}},
              "meshes":[{{string.Join(',', _meshes)}}],
              "materials":{{Materials}},"textures":{{Textures}},"images":{{Images}},"samplers":{{Samplers}},

@@ -15,7 +15,8 @@ public struct UInt4(uint x, uint y, uint z, uint w)
     public uint W = w;
 }
 
-[InlineArray(10)]
+/// <summary>Two rows of the transform of each of the material's texture slots (<c>SLOT_*</c> in <c>common.slang</c>).</summary>
+[InlineArray(26)]
 public struct TextureTransforms
 {
     private Vector4 _element;
@@ -45,9 +46,31 @@ public struct GpuMaterial
     /// <summary>x: roughness; y: normal scale; z: occlusion strength; w: alpha cutoff.</summary>
     public Vector4 Shading;
     public UInt4 Textures0;
+
+    /// <summary>x: the emissive texture; y: the flags (<c>FLAG_*</c> in <c>common.slang</c>); z, w: unused.</summary>
     public UInt4 Textures1;
     public UInt4 Samplers0;
     public UInt4 Samplers1;
+
+    /// <summary>KHR_materials_clearcoat: x: the factor; y: the roughness; z: the scale of the clearcoat normal map; w: unused.</summary>
+    public Vector4 Clearcoat;
+
+    /// <summary>KHR_materials_sheen: xyz: the colour factor; w: the roughness factor.</summary>
+    public Vector4 Sheen;
+
+    /// <summary>KHR_materials_specular: xyz: the colour factor; w: the factor.</summary>
+    public Vector4 Specular;
+
+    /// <summary>x: the index of refraction (KHR_materials_ior); y: the anisotropy strength; z, w: the cosine and sine of its rotation (KHR_materials_anisotropy).</summary>
+    public Vector4 Layers;
+
+    /// <summary>The bindless indices of the clearcoat, clearcoat roughness, clearcoat normal and sheen colour textures.</summary>
+    public UInt4 Textures2;
+
+    /// <summary>The sheen roughness, specular, specular colour and anisotropy textures.</summary>
+    public UInt4 Textures3;
+    public UInt4 Samplers2;
+    public UInt4 Samplers3;
     public TextureTransforms Transforms;
 }
 

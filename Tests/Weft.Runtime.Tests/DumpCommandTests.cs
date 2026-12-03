@@ -129,7 +129,7 @@ public class DumpCommandTests
 
             Assert.Equal(0, exit);
             Assert.Equal("", error);
-            Assert.Contains("WMDL (Imported model), version 2", output, StringComparison.Ordinal);
+            Assert.Contains("WMDL (Imported model), version 3", output, StringComparison.Ordinal);
             Assert.Contains(new AssetUid(0x99).ToString(), output, StringComparison.Ordinal);
             Assert.Contains(" V000 ", output, StringComparison.Ordinal);
             Assert.Contains(" I000 ", output, StringComparison.Ordinal);

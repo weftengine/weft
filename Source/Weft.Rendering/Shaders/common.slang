@@ -80,6 +80,27 @@ static const uint FLAG_ALPHA_BLEND = 2;
 static const uint FLAG_DOUBLE_SIDED = 4;
 static const uint FLAG_UNLIT = 8;
 static const uint FLAG_NORMAL_MAP = 16;
+static const uint FLAG_CLEARCOAT = 32;            // KHR_materials_clearcoat
+static const uint FLAG_SHEEN = 64;                // KHR_materials_sheen
+static const uint FLAG_ANISOTROPY = 128;          // KHR_materials_anisotropy
+static const uint FLAG_SPECULAR = 256;            // KHR_materials_specular or KHR_materials_ior with something other than their defaults
+static const uint FLAG_CLEARCOAT_NORMAL_MAP = 512;
+
+// The slots of a material's textures: the index of its transform in Material::transforms (two rows each) and of its place in the texture and sampler indices.
+static const uint SLOT_BASE_COLOR = 0;
+static const uint SLOT_METALLIC_ROUGHNESS = 1;
+static const uint SLOT_NORMAL = 2;
+static const uint SLOT_OCCLUSION = 3;
+static const uint SLOT_EMISSIVE = 4;
+static const uint SLOT_CLEARCOAT = 5;
+static const uint SLOT_CLEARCOAT_ROUGHNESS = 6;
+static const uint SLOT_CLEARCOAT_NORMAL = 7;
+static const uint SLOT_SHEEN_COLOR = 8;
+static const uint SLOT_SHEEN_ROUGHNESS = 9;
+static const uint SLOT_SPECULAR = 10;
+static const uint SLOT_SPECULAR_COLOR = 11;
+static const uint SLOT_ANISOTROPY = 12;
+static const uint SLOT_COUNT = 13;
 
 // 12 floats, no float3: this is the 48-byte Weft.Content.Vertex.
 struct Vertex
@@ -106,10 +127,18 @@ struct Material
     float4 emissiveMetallic;  // rgb: emissive, a: metallic
     float4 shading;           // x: roughness, y: normal scale, z: occlusion strength, w: alpha cutoff
     uint4 textures0;          // bindless indices: base color, metallic-roughness, normal, occlusion
-    uint4 textures1;          // emissive, flags
+    uint4 textures1;          // emissive, flags, unused, unused
     uint4 samplers0;
-    uint4 samplers1;
-    float4 transforms[10];    // per texture (base, mr, normal, occlusion, emissive), two rows (m00 m01 m02 _) and (m10 m11 m12 _)
+    uint4 samplers1;          // emissive, unused
+    float4 clearcoat;         // x: clearcoat factor, y: its roughness, z: its normal scale, w: unused
+    float4 sheen;             // rgb: sheen color factor, a: sheen roughness factor
+    float4 specular;          // rgb: specular color factor, a: specular factor
+    float4 layers;            // x: index of refraction, y: anisotropy strength, z: cos and w: sin of the anisotropy rotation
+    uint4 textures2;          // bindless indices: clearcoat, clearcoat roughness, clearcoat normal, sheen color
+    uint4 textures3;          // sheen roughness, specular, specular color, anisotropy
+    uint4 samplers2;
+    uint4 samplers3;
+    float4 transforms[26];    // per texture (SLOT_*), two rows (m00 m01 m02 _) and (m10 m11 m12 _)
 };
 
 struct Light
@@ -169,13 +198,33 @@ float2 sampleDfg(uint textureIndex, uint samplerIndex, float NoV, float roughnes
     return gTextures[textureIndex].SampleLevel(gSamplers[samplerIndex], uv, 0).rg;
 }
 
-// Everything the BSDF reads from tables for a surface seen at NoV: `dfgTable` is the DFG table's bindless texture and sampler (FrameData::dfg). One lookup now (the base lobe's, at the surface's
-// perceptual roughness); a clearcoat's at its own roughness and a sheen table will be read here too, so the callers do not change.
+// The sheen's albedo (the table's third channel, see dfg.slang) at a NoV and a sheen roughness.
+float sampleDfgSheen(uint textureIndex, uint samplerIndex, float NoV, float roughness)
+{
+    float2 uv = (float2(saturate(NoV), saturate(roughness)) * float(DFG_SIZE - 1) + 0.5) / float(DFG_SIZE);
+    return gTextures[textureIndex].SampleLevel(gSamplers[samplerIndex], uv, 0).b;
+}
+
+// Everything the BSDF reads from tables for a surface seen at NoV: `dfgTable` is the DFG table's bindless texture and sampler (FrameData::dfg). The base lobe's DFG at its roughness (its
+// lookup roughness when anisotropic), the clearcoat's at its own roughness and at NoVc (the cosine between its normal and the view), and the sheen's albedo, the last two only for a surface
+// that has the layer.
+BsdfLookups sampleBsdfLookups(uint2 dfgTable, BsdfSurface surface, float NoV, float NoVc)
+{
+    BsdfLookups lookups = bsdfNoLookups();
+    lookups.dfg = sampleDfg(dfgTable.x, dfgTable.y, NoV, bsdfLookupRoughness(surface));
+    if (surface.clearcoat > 0.0)
+        lookups.coatDfg = sampleDfg(dfgTable.x, dfgTable.y, NoVc, surface.clearcoatRoughness);
+
+    if (bsdfMax3(surface.sheenColor) > 0.0)
+        lookups.sheenAlbedo = sampleDfgSheen(dfgTable.x, dfgTable.y, NoV, surface.sheenRoughness);
+
+    return lookups;
+}
+
+// The same for a surface whose clearcoat (if any) has the normal of the surface.
 BsdfLookups sampleBsdfLookups(uint2 dfgTable, BsdfSurface surface, float NoV)
 {
-    BsdfLookups lookups;
-    lookups.dfg = sampleDfg(dfgTable.x, dfgTable.y, NoV, surface.roughness);
-    return lookups;
+    return sampleBsdfLookups(dfgTable, surface, NoV, NoV);
 }
 
 // Which of the 24 depth slices a view-space distance (positive, in front of the camera) falls in.

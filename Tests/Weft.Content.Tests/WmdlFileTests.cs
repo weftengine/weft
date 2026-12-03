@@ -87,6 +87,10 @@ public class WmdlFileTests
             Assert.Equal((a.Name, a.BaseColorFactor, a.BaseColorTexture, a.MetallicFactor, a.RoughnessFactor, a.EmissiveFactor, a.AlphaMode, a.AlphaCutoff, a.DoubleSided, a.Unlit, a.NormalScale, a.OcclusionStrength),
                 (b.Name, b.BaseColorFactor, b.BaseColorTexture, b.MetallicFactor, b.RoughnessFactor, b.EmissiveFactor, b.AlphaMode, b.AlphaCutoff, b.DoubleSided, b.Unlit, b.NormalScale, b.OcclusionStrength));
             Assert.Equal((a.MetallicRoughnessTexture, a.NormalTexture, a.OcclusionTexture, a.EmissiveTexture), (b.MetallicRoughnessTexture, b.NormalTexture, b.OcclusionTexture, b.EmissiveTexture));
+            Assert.Equal((a.ClearcoatFactor, a.ClearcoatTexture, a.ClearcoatRoughnessFactor, a.ClearcoatRoughnessTexture, a.ClearcoatNormalTexture, a.ClearcoatNormalScale), (b.ClearcoatFactor, b.ClearcoatTexture, b.ClearcoatRoughnessFactor, b.ClearcoatRoughnessTexture, b.ClearcoatNormalTexture, b.ClearcoatNormalScale));
+            Assert.Equal((a.SheenColorFactor, a.SheenColorTexture, a.SheenRoughnessFactor, a.SheenRoughnessTexture), (b.SheenColorFactor, b.SheenColorTexture, b.SheenRoughnessFactor, b.SheenRoughnessTexture));
+            Assert.Equal((a.SpecularFactor, a.SpecularTexture, a.SpecularColorFactor, a.SpecularColorTexture, a.Ior), (b.SpecularFactor, b.SpecularTexture, b.SpecularColorFactor, b.SpecularColorTexture, b.Ior));
+            Assert.Equal((a.AnisotropyStrength, a.AnisotropyRotation, a.AnisotropyTexture), (b.AnisotropyStrength, b.AnisotropyRotation, b.AnisotropyTexture));
         }
     }
 
@@ -105,7 +109,7 @@ public class WmdlFileTests
         AssertSame(model, back);
         Assert.Equal(2, back.Instances.Count);
         Assert.Same(model.Textures[0], back.Textures[0]); // the pixels are not in the file: the caller's own
-        Assert.Equal((s_modelUid, 2), (read.Uid, read.Container.FormatVersion));
+        Assert.Equal((s_modelUid, 3), (read.Uid, read.Container.FormatVersion));
         Assert.Equal(SampleOptions().ImportHash.Span[..16].ToArray(), read.ImportHash.ToArray());
     }
 
@@ -254,7 +258,7 @@ public class WmdlFileTests
         string old = Assert.Throws<ContentException>(() => WmdlFile.Read(v1, "old.wmdl")).Message;
         Assert.Contains("Import it again", old, StringComparison.Ordinal);
 
-        foreach (int version in new[] { 1, 9 })
+        foreach (int version in new[] { 1, 2, 9 })      // there is no reader for version 2 (before the materials' layers): it is imported again
         {
             var other = new BinaryAssetWriter(WmdlFile.Magic, version);
             other.AddMeta(new byte[8]);
@@ -424,7 +428,7 @@ public class WmdlFileTests
     [Fact]
     public void ARandomFileOrMetaIsReadOrRefusedButNothingElse()
     {
-        byte[][] files = [WmdlFile.Write(SampleModel(), SampleOptions()), WmdlFile.Write(Model(ProceduralMeshes.Sphere("s", 1, 12, 6, -1)))];
+        byte[][] files = [WmdlFile.Write(SampleModel(), SampleOptions()), WmdlFile.Write(Model(ProceduralMeshes.Sphere("s", 1, 12, 6, -1))), WmdlFile.Write(LayeredModel())];
         int refused = 0;
         int read = 0;
         for (int seed = 0; seed < 600; seed++)
@@ -474,6 +478,121 @@ public class WmdlFileTests
         Assert.True(refused > 100 && read > 0, $"{refused} refused, {read} read");
     }
 
+    // ---- The materials' layers ----------------------------------------------------------------------------------------------------------
+
+    private static TextureRef Ref(int texture, int texCoord = 0) => new(texture, texCoord, new Vector2(0.25f, 0.5f), new Vector2(2f, 3f), 0.5f);
+
+    /// <summary>A model whose one material has every layer set, to values that are easy to find in the META (each float is used once).</summary>
+    private static ModelData LayeredModel()
+    {
+        MaterialData material = new()
+        {
+            Name = "layers",
+            ClearcoatFactor = 0.3125f, ClearcoatTexture = Ref(0), ClearcoatRoughnessFactor = 0.4375f, ClearcoatRoughnessTexture = Ref(1), ClearcoatNormalTexture = Ref(2), ClearcoatNormalScale = 1.625f,
+            SheenColorFactor = new Vector3(0.1875f, 0.5625f, 0.6875f), SheenColorTexture = Ref(3), SheenRoughnessFactor = 0.8125f, SheenRoughnessTexture = Ref(0, 1),
+            SpecularFactor = 0.9375f, SpecularTexture = Ref(1), SpecularColorFactor = new Vector3(1.1875f, 2.25f, 3.5f), SpecularColorTexture = Ref(2), Ior = 1.875f,
+            AnisotropyStrength = 0.15625f, AnisotropyRotation = -2.4375f, AnisotropyTexture = Ref(3, 1),
+        };
+        return new ModelData
+        {
+            Name = "layered",
+            Meshes = [Triangle()],
+            Instances = [new MeshInstance(0, Matrix4x4.Identity)],
+            Materials = [material],
+            Textures = [.. Enumerable.Repeat(Placeholder(), 4)],
+            Lights = [],
+            BoundsMin = Vector3.Zero,
+            BoundsMax = Vector3.One,
+        };
+    }
+
+    [Fact]
+    public void AMaterialsLayersComeBackExactlyAndTheDumpShowsThem()
+    {
+        ModelData model = LayeredModel();
+        byte[] file = WmdlFile.Write(model);
+
+        AssertSame(model, WmdlFile.Read(file, "layered.wmdl").ToModelData(model.Textures));
+
+        using var output = new StringWriter();
+        AssetDumpers.Dump(file, "layered.wmdl", output);
+        string text = output.ToString();
+        Assert.Contains("clearcoat = 0.3125", text, StringComparison.Ordinal);
+        Assert.Contains("sheen = 0.1875 0.5625 0.6875, roughness 0.8125", text, StringComparison.Ordinal);
+        Assert.Contains("ior 1.875", text, StringComparison.Ordinal);
+        Assert.Contains("anisotropy = 0.15625", text, StringComparison.Ordinal);
+        Assert.Contains("clearcoat_normal=2", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALayersValueThatIsNotANumberOrIsOutOfItsRangeIsRefusedWhenReadAndWhenWritten()
+    {
+        byte[] file = WmdlFile.Write(LayeredModel());
+        (float Original, float[] Bad, string Reason)[] cases =
+        [
+            (0.3125f, [float.NaN, float.PositiveInfinity, 2f, -0.1f], "clearcoat factor"),
+            (0.4375f, [float.NaN, 1.5f, -1f], "clearcoat roughness"),
+            (1.625f, [float.NaN, 100f, -100f], "clearcoat normal scale"),
+            (0.1875f, [float.NaN, 2f, -0.5f], "sheen color"),
+            (0.8125f, [float.NaN, 3f], "sheen roughness"),
+            (0.9375f, [float.NaN, 2f, -1f], "specular factor"),
+            (3.5f, [float.NaN, 5000f, -1f], "specular color"),
+            (1.875f, [float.NaN, 0.5f, 0f, 5000f], "index of refraction"),
+            (0.15625f, [float.NaN, 2f, -1f], "anisotropy strength"),
+            (-2.4375f, [float.NaN, 100f, float.NegativeInfinity], "anisotropy rotation"),
+        ];
+        foreach ((float original, float[] bad, string reason) in cases)
+        {
+            foreach (float value in bad)
+            {
+                byte[] hostile = Rewrap(file, m => ReplaceFloat(m, original, value));
+                Refuses(hostile, reason);
+            }
+        }
+
+        // A layer's texture that the model does not have.
+        Refuses(Rewrap(file, m => SetU32(m, TextureIndexAfter(m, 0.3125f), 9)), "uses the texture 9");
+
+        // And the same when writing: the writer will not make a file the reader refuses.
+        ModelData layered = LayeredModel();
+        ModelData WithMaterial(MaterialData material) => new() { Name = "x", Meshes = layered.Meshes, Instances = layered.Instances, Materials = [material], Textures = [], Lights = [], BoundsMin = Vector3.Zero, BoundsMax = Vector3.One };
+        Assert.Contains("index of refraction", Assert.Throws<ArgumentException>(() => WmdlFile.Write(WithMaterial(new MaterialData { Name = "w", Ior = 0.5f }))).Message, StringComparison.Ordinal);
+        Assert.Contains("sheen color", Assert.Throws<ArgumentException>(() => WmdlFile.Write(WithMaterial(new MaterialData { Name = "w", SheenColorFactor = new Vector3(float.NaN, 0, 0) }))).Message, StringComparison.Ordinal);
+        Assert.Contains("uses the texture 4", Assert.Throws<ArgumentException>(() => WmdlFile.Write(WithMaterial(new MaterialData { Name = "w", ClearcoatFactor = 1f, ClearcoatNormalTexture = Ref(4) }))).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>The META with the first float that is <paramref name="find"/> (compared by its bits) replaced by <paramref name="replace"/>.</summary>
+    private static byte[] ReplaceFloat(byte[] meta, float find, float replace)
+    {
+        byte[] copy = [.. meta];
+        uint pattern = BitConverter.SingleToUInt32Bits(find);
+        for (int i = 0; i + 4 <= copy.Length; i++)
+        {
+            if (BinaryPrimitives.ReadUInt32LittleEndian(copy.AsSpan(i)) == pattern)
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(copy.AsSpan(i), BitConverter.SingleToUInt32Bits(replace));
+                return copy;
+            }
+        }
+
+        throw new InvalidOperationException($"{find} is not in the META");
+    }
+
+    /// <summary>The offset of the texture index that follows the float <paramref name="factor"/> in the META (a flag of 1 and then the index).</summary>
+    private static int TextureIndexAfter(byte[] meta, float factor)
+    {
+        uint pattern = BitConverter.SingleToUInt32Bits(factor);
+        for (int i = 0; i + 4 <= meta.Length; i++)
+        {
+            if (BinaryPrimitives.ReadUInt32LittleEndian(meta.AsSpan(i)) == pattern)
+            {
+                return i + 4 + 1;
+            }
+        }
+
+        throw new InvalidOperationException("the factor is not in the META");
+    }
+
     // ---- Dump -------------------------------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -486,7 +605,7 @@ public class WmdlFileTests
         string text = output.ToString();
 
         Assert.Contains("WMDL", text, StringComparison.Ordinal);
-        Assert.Contains("version 2", text, StringComparison.Ordinal);
+        Assert.Contains("version 3", text, StringComparison.Ordinal);
         Assert.Contains(s_modelUid.ToString(), text, StringComparison.Ordinal);
         Assert.Contains("V000", text, StringComparison.Ordinal);
         Assert.Contains("I000", text, StringComparison.Ordinal);

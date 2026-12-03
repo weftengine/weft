@@ -15,7 +15,7 @@ public class LayoutAndMathTests
     {
         Assert.Equal(48, Unsafe.SizeOf<Vertex>());
         Assert.Equal(144, Unsafe.SizeOf<GpuInstance>());      // two matrices and four uints
-        Assert.Equal(272, Unsafe.SizeOf<GpuMaterial>());
+        Assert.Equal(656, Unsafe.SizeOf<GpuMaterial>());      // 41 16-byte rows: three of factors, four of indices, four of layer factors, four more of indices, 26 of texture transforms
         Assert.Equal(64, Unsafe.SizeOf<GpuLight>());
         Assert.Equal(432, Unsafe.SizeOf<GpuFrameData>());
         Assert.Equal(32, Unsafe.SizeOf<GpuDrawPush>());
@@ -38,7 +38,9 @@ public class LayoutAndMathTests
         Assert.Equal(428, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.DfgSampler)));
         Assert.Equal(16, Unsafe.SizeOf<GpuDfgPush>());
         Assert.Equal(128, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.VertexOffset)));
-        Assert.Equal(112, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Transforms)));
+        Assert.Equal(240, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Transforms)));
+        Assert.Equal(112, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Clearcoat)));
+        Assert.Equal(176, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Textures2)));
     }
 
     [Fact]

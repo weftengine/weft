@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -14,11 +15,30 @@ namespace Weft.Content;
 
 /// <summary>
 /// Reads glTF 2.0 (.gltf with its files, or .glb) into a <see cref="ModelData"/>: the default scene's meshes placed in the world, metallic-roughness
-/// materials with their textures decoded, and punctual lights. Supported extensions: KHR_texture_transform, KHR_texture_basisu,
-/// KHR_materials_emissive_strength, KHR_materials_unlit, KHR_lights_punctual. Draco and meshopt compression are refused with a clear error.
+/// materials with their textures decoded, and punctual lights. Supported extensions: KHR_texture_transform, KHR_texture_basisu, KHR_materials_emissive_strength,
+/// KHR_materials_unlit, KHR_materials_clearcoat, KHR_materials_sheen, KHR_materials_specular, KHR_materials_ior, KHR_materials_anisotropy, KHR_lights_punctual. Draco and meshopt compression are
+/// refused with a clear error; any other extension is ignored, with one note in the log for the file (a note, not an error: a file that requires one is shown without it, as before).
 /// </summary>
 public static class GltfLoader
 {
+    /// <summary>The extensions the loader reads (or, for the compressions, refuses itself): the ones that are not in this list are ignored with a note.</summary>
+    private static readonly HashSet<string> s_known = new(StringComparer.Ordinal)
+    {
+        "KHR_texture_transform",
+        "KHR_texture_basisu",
+        "KHR_materials_emissive_strength",
+        "KHR_materials_unlit",
+        "KHR_materials_clearcoat",
+        "KHR_materials_sheen",
+        "KHR_materials_specular",
+        "KHR_materials_ior",
+        "KHR_materials_anisotropy",
+        "KHR_lights_punctual",
+        "KHR_mesh_quantization",
+        "KHR_draco_mesh_compression",
+        "EXT_meshopt_compression",
+    };
+
     public static ModelData Load(string path, ContentOptions? options = null)
     {
         options ??= new ContentOptions();
@@ -164,6 +184,7 @@ public static class GltfLoader
                 }
 
                 RefuseCompression();
+                NoteExtensions();
                 VisitScene();
                 return Finish();
             }
@@ -199,6 +220,56 @@ public static class GltfLoader
                     throw new ContentException($"'{_name}' uses EXT_meshopt_compression, which is not supported.");
                 }
             }
+        }
+
+        /// <summary>
+        /// One note in the log for the extensions the file uses that the loader does not read (the file is shown without them), and a warning for the ones it requires: glTF says a viewer that cannot
+        /// read a required extension must not show the file, and the loader has always shown it anyway.
+        /// </summary>
+        private void NoteExtensions()
+        {
+            var ignored = new List<string>();
+            for (nuint i = 0; i < _data->ExtensionsUsedCount; i++)
+            {
+                string name = Utf8.FromPointer(_data->ExtensionsUsed[i]) ?? "";
+                if (!s_known.Contains(name) && !ignored.Contains(name))
+                {
+                    ignored.Add(name);
+                }
+            }
+
+            var required = new List<string>();
+            for (nuint i = 0; i < _data->ExtensionsRequiredCount; i++)
+            {
+                string name = Utf8.FromPointer(_data->ExtensionsRequired[i]) ?? "";
+                if (!s_known.Contains(name) && !required.Contains(name))
+                {
+                    required.Add(name);
+                }
+            }
+
+            if (required.Count > 0)
+            {
+                Log.Warn(LogCategory, $"'{_name}' requires {string.Join(", ", required.Select(Clean))}, which the engine does not read; it is shown without {(required.Count == 1 ? "it" : "them")}.");
+            }
+
+            ignored.RemoveAll(required.Contains);
+            if (ignored.Count > 0)
+            {
+                Log.Info(LogCategory, $"'{_name}' uses {string.Join(", ", ignored.Select(Clean))}, which the engine does not read; ignored.");
+            }
+        }
+
+        /// <summary>A name from the file, for a message: without control characters and cut short.</summary>
+        private static string Clean(string name)
+        {
+            var text = new System.Text.StringBuilder(Math.Min(name.Length, 64));
+            foreach (char c in name.Length > 64 ? name[..64] : name)
+            {
+                text.Append(char.IsControl(c) ? '?' : c);
+            }
+
+            return text.ToString();
         }
 
         private void VisitScene()
@@ -375,7 +446,7 @@ public static class GltfLoader
                 (vertices, indices) = MeshProcessing.WithFlatNormals(vertices, indices);
             }
 
-            if (tangents == null && _materials[material].NormalTexture is not null)
+            if (tangents == null && _materials[material].NeedsTangents)
             {
                 if (_options.OptimizeMeshes)
                 {
@@ -523,9 +594,141 @@ public static class GltfLoader
                 Unlit = material->Unlit != 0,
             };
 
+            data = WithExtensions(data, material);
             _materials.Add(data);
             _materialByPointer[(nint)material] = _materials.Count - 1;
             return _materials.Count - 1;
+        }
+
+        /// <summary>The notes already made, so that each kind of out-of-range value is told once for the file.</summary>
+        private readonly HashSet<string> _noted = [];
+
+        /// <summary>
+        /// <paramref name="value"/> kept within <paramref name="low"/> and <paramref name="high"/>; a value that is not a number becomes <paramref name="fallback"/>. A value that had to be changed is told once
+        /// for the file, by <paramref name="what"/>.
+        /// </summary>
+        private float Limited(float value, float low, float high, float fallback, string what)
+        {
+            float limited = float.IsFinite(value) ? Math.Clamp(value, low, high) : fallback;
+            if (limited != value && _noted.Add(what))
+            {
+                Log.Warn(LogCategory, $"'{_name}': {what} is {(float.IsFinite(value) ? value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : "not a number")}, outside {low} to {high}; it is kept in that range.");
+            }
+
+            return limited;
+        }
+
+        private Vector3 LimitedColor(float* values, float high, string what) =>
+            new(Limited(values[0], 0f, high, 0f, what), Limited(values[1], 0f, high, 0f, what), Limited(values[2], 0f, high, 0f, what));
+
+        /// <summary>
+        /// The material with the layers of the extensions it has: clearcoat, sheen, specular, index of refraction and anisotropy (glTF's <c>KHR_materials_*</c>), their values kept within the ranges
+        /// the extensions give: a weight or roughness from 0 to 1, a colour from 0 up, an index of refraction of 1 or more.
+        /// </summary>
+        private MaterialData WithExtensions(MaterialData data, Gltf.Material* material)
+        {
+            TextureRef? clearcoatTexture = null;
+            TextureRef? clearcoatRoughnessTexture = null;
+            TextureRef? clearcoatNormalTexture = null;
+            float clearcoat = 0f;
+            float clearcoatRoughness = 0f;
+            float clearcoatNormalScale = 1f;
+            if (material->HasClearcoat != 0)
+            {
+                Gltf.Clearcoat* coat = &material->Clearcoat;
+                clearcoat = Limited(coat->ClearcoatFactor, 0f, 1f, 0f, "a clearcoat factor");
+                clearcoatRoughness = Limited(coat->ClearcoatRoughnessFactor, 0f, 1f, 0f, "a clearcoat roughness");
+                if (clearcoat > 0f)
+                {
+                    clearcoatTexture = TextureFor(&coat->ClearcoatTexture, srgb: false);
+                    clearcoatRoughnessTexture = TextureFor(&coat->ClearcoatRoughnessTexture, srgb: false);
+                    clearcoatNormalTexture = TextureFor(&coat->ClearcoatNormalTexture, srgb: false);
+                    clearcoatNormalScale = coat->ClearcoatNormalTexture.Texture != null ? Limited(coat->ClearcoatNormalTexture.Scale, -Models.WmdlFile.MaxNormalScale, Models.WmdlFile.MaxNormalScale, 1f, "a clearcoat normal scale") : 1f;
+                }
+            }
+
+            Vector3 sheenColor = Vector3.Zero;
+            float sheenRoughness = 0f;
+            TextureRef? sheenColorTexture = null;
+            TextureRef? sheenRoughnessTexture = null;
+            if (material->HasSheen != 0)
+            {
+                Gltf.Sheen* sheen = &material->Sheen;
+                sheenColor = LimitedColor(sheen->SheenColorFactor, 1f, "a sheen color");
+                sheenRoughness = Limited(sheen->SheenRoughnessFactor, 0f, 1f, 0f, "a sheen roughness");
+                if (sheenColor.X > 0f || sheenColor.Y > 0f || sheenColor.Z > 0f)
+                {
+                    sheenColorTexture = TextureFor(&sheen->SheenColorTexture, srgb: true);
+                    sheenRoughnessTexture = TextureFor(&sheen->SheenRoughnessTexture, srgb: false);
+                }
+            }
+
+            float specular = 1f;
+            Vector3 specularColor = Vector3.One;
+            TextureRef? specularTexture = null;
+            TextureRef? specularColorTexture = null;
+            if (material->HasSpecular != 0)
+            {
+                Gltf.Specular* spec = &material->Specular;
+                specular = Limited(spec->SpecularFactor, 0f, 1f, 1f, "a specular factor");
+                specularColor = LimitedColor(spec->SpecularColorFactor, Models.WmdlFile.MaxSpecularColor, "a specular color");
+                specularTexture = TextureFor(&spec->SpecularTexture, srgb: false);
+                specularColorTexture = TextureFor(&spec->SpecularColorTexture, srgb: true);
+            }
+
+            float ior = material->HasIor != 0 ? Limited(material->Ior.Ior_, 1f, Models.WmdlFile.MaxIor, MaterialData.DefaultIor, "an index of refraction") : MaterialData.DefaultIor;
+
+            float strength = 0f;
+            float rotation = 0f;
+            TextureRef? anisotropyTexture = null;
+            if (material->HasAnisotropy != 0)
+            {
+                Gltf.Anisotropy* anisotropy = &material->Anisotropy;
+                strength = Limited(anisotropy->AnisotropyStrength, 0f, 1f, 0f, "an anisotropy strength");
+                rotation = float.IsFinite(anisotropy->AnisotropyRotation) ? anisotropy->AnisotropyRotation % (2f * MathF.PI) : 0f;
+                if (strength > 0f)
+                {
+                    anisotropyTexture = TextureFor(&anisotropy->AnisotropyTexture, srgb: false);
+                }
+            }
+
+            return new MaterialData
+            {
+                Name = data.Name,
+                BaseColorFactor = data.BaseColorFactor,
+                BaseColorTexture = data.BaseColorTexture,
+                MetallicFactor = data.MetallicFactor,
+                RoughnessFactor = data.RoughnessFactor,
+                MetallicRoughnessTexture = data.MetallicRoughnessTexture,
+                NormalTexture = data.NormalTexture,
+                NormalScale = data.NormalScale,
+                OcclusionTexture = data.OcclusionTexture,
+                OcclusionStrength = data.OcclusionStrength,
+                EmissiveFactor = data.EmissiveFactor,
+                EmissiveTexture = data.EmissiveTexture,
+                AlphaMode = data.AlphaMode,
+                AlphaCutoff = data.AlphaCutoff,
+                DoubleSided = data.DoubleSided,
+                Unlit = data.Unlit,
+                ClearcoatFactor = clearcoat,
+                ClearcoatTexture = clearcoatTexture,
+                ClearcoatRoughnessFactor = clearcoatRoughness,
+                ClearcoatRoughnessTexture = clearcoatRoughnessTexture,
+                ClearcoatNormalTexture = clearcoatNormalTexture,
+                ClearcoatNormalScale = clearcoatNormalScale,
+                SheenColorFactor = sheenColor,
+                SheenColorTexture = sheenColorTexture,
+                SheenRoughnessFactor = sheenRoughness,
+                SheenRoughnessTexture = sheenRoughnessTexture,
+                SpecularFactor = specular,
+                SpecularTexture = specularTexture,
+                SpecularColorFactor = specularColor,
+                SpecularColorTexture = specularColorTexture,
+                Ior = ior,
+                AnisotropyStrength = strength,
+                AnisotropyRotation = rotation,
+                AnisotropyTexture = anisotropyTexture,
+            };
         }
 
         private TextureRef? TextureFor(Gltf.TextureView* view, bool srgb)

@@ -87,12 +87,15 @@ ModelData model = GltfLoader.Load("Models/Sponza/Sponza.gltf", new ContentOption
   struct the vertex shader pulls from a buffer), `uint[]` indices, a material index and bounds. A mesh used by several nodes is loaded once.
 - `Instances` — each mesh placed in the world with its node hierarchy's world matrix (`System.Numerics` row-vector convention).
 - `Materials` — glTF's metallic-roughness model: factors and `TextureRef`s (texture index, UV set, `KHR_texture_transform`), emissive already
-  multiplied by `KHR_materials_emissive_strength`, alpha mode and cutoff, double-sided, `KHR_materials_unlit`.
+  multiplied by `KHR_materials_emissive_strength`, alpha mode and cutoff, double-sided, `KHR_materials_unlit`, and the layers of `KHR_materials_clearcoat`,
+  `KHR_materials_sheen`, `KHR_materials_specular`, `KHR_materials_ior` and `KHR_materials_anisotropy` (what they mean is in [Materials](../graphics/materials.md#the-gltf-layers)). A value outside the range its
+  extension gives is kept in it, with one warning for each kind in the log; a layer that does nothing (a clearcoat of 0, a sheen of black) is not kept, nor are its textures. Other `KHR_materials_*` extensions
+  (transmission, volume, iridescence…) are ignored with one note in the log for the file, listing them; an extension the file *requires* and the loader does not read is a warning, and the model is shown without it.
 - `Textures` — decoded and ready to upload (below). The same image used as a base color (sRGB) and as a normal map (linear) is two entries.
 - `Lights` — `KHR_lights_punctual` lights in world space (position, direction, color, intensity in lux or candela, range, cone angles).
 
 What the file leaves out is filled in as glTF specifies: no normals gives flat normals; a normal-mapped material without tangents gets them
-computed from the UVs. By default (`OptimizeMeshes`) meshoptimizer merges duplicate vertices and reorders both buffers for the vertex cache and
+computed from the UVs; so is one whose material has an anisotropic lobe or a clearcoat normal map. By default (`OptimizeMeshes`) meshoptimizer merges duplicate vertices and reorders both buffers for the vertex cache and
 memory fetch, keeping exactly the same triangles. Triangle strips and fans become lists; points and lines are skipped with a warning. Only
 `TEXCOORD_0` is read. Draco and `EXT_meshopt_compression` models are refused with an error that says so; any problem with a file is a
 `ContentException` naming the file.

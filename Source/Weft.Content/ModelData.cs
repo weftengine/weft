@@ -67,6 +67,104 @@ public sealed class MaterialData
 
     /// <summary><c>KHR_materials_unlit</c>: shown as the base color, without lighting.</summary>
     public bool Unlit { get; init; }
+
+    // ---- KHR_materials_clearcoat --------------------------------------------------------------------------------------------------
+
+    /// <summary>The weight of the clear layer over the material, 0 (none: the default) to 1.</summary>
+    public float ClearcoatFactor { get; init; }
+
+    /// <summary>The clearcoat's weight in red, multiplied by <see cref="ClearcoatFactor"/>.</summary>
+    public TextureRef? ClearcoatTexture { get; init; }
+
+    /// <summary>The clearcoat's perceptual roughness, 0 to 1.</summary>
+    public float ClearcoatRoughnessFactor { get; init; }
+
+    /// <summary>The clearcoat's roughness in green, multiplied by <see cref="ClearcoatRoughnessFactor"/>.</summary>
+    public TextureRef? ClearcoatRoughnessTexture { get; init; }
+
+    /// <summary>A tangent-space normal map for the clearcoat alone; without it the clearcoat is as smooth as the mesh (its geometric normal), whatever the base layer's normal map says.</summary>
+    public TextureRef? ClearcoatNormalTexture { get; init; }
+
+    /// <summary>The scale of the xy of <see cref="ClearcoatNormalTexture"/>.</summary>
+    public float ClearcoatNormalScale { get; init; } = 1f;
+
+    // ---- KHR_materials_sheen ------------------------------------------------------------------------------------------------------
+
+    /// <summary>The colour of the sheen layer, linear, 0 or more (black: no sheen, the default).</summary>
+    public Vector3 SheenColorFactor { get; init; }
+
+    /// <summary>The sheen colour in red, green and blue (sRGB), multiplied by <see cref="SheenColorFactor"/>.</summary>
+    public TextureRef? SheenColorTexture { get; init; }
+
+    /// <summary>The sheen's perceptual roughness, 0 to 1 (the renderer keeps it above a small minimum).</summary>
+    public float SheenRoughnessFactor { get; init; }
+
+    /// <summary>The sheen's roughness in alpha, multiplied by <see cref="SheenRoughnessFactor"/>.</summary>
+    public TextureRef? SheenRoughnessTexture { get; init; }
+
+    // ---- KHR_materials_specular and KHR_materials_ior -------------------------------------------------------------------------------
+
+    /// <summary>The strength of the dielectric's reflection, 0 to 1 (the default 1 is the plain material).</summary>
+    public float SpecularFactor { get; init; } = 1f;
+
+    /// <summary>The strength in alpha, multiplied by <see cref="SpecularFactor"/>.</summary>
+    public TextureRef? SpecularTexture { get; init; }
+
+    /// <summary>The colour the dielectric's reflection at normal incidence is multiplied by, linear, 0 or more (white by default).</summary>
+    public Vector3 SpecularColorFactor { get; init; } = Vector3.One;
+
+    /// <summary>The colour in red, green and blue (sRGB), multiplied by <see cref="SpecularColorFactor"/>.</summary>
+    public TextureRef? SpecularColorTexture { get; init; }
+
+    /// <summary>The index of refraction (<c>KHR_materials_ior</c>), 1 or more: 1.5 by default, which is a reflectance of 4 % at normal incidence.</summary>
+    public float Ior { get; init; } = DefaultIor;
+
+    /// <summary>The index of refraction of a material without <c>KHR_materials_ior</c>.</summary>
+    public const float DefaultIor = 1.5f;
+
+    // ---- KHR_materials_anisotropy -------------------------------------------------------------------------------------------------
+
+    /// <summary>The strength of the anisotropy of the specular lobe, 0 (isotropic: the default) to 1.</summary>
+    public float AnisotropyStrength { get; init; }
+
+    /// <summary>The angle in radians of the lobe's long direction, counter-clockwise from the tangent.</summary>
+    public float AnisotropyRotation { get; init; }
+
+    /// <summary>A map of the direction (red and green, as a tangent-space vector) and a multiplier of the strength (blue); linear.</summary>
+    public TextureRef? AnisotropyTexture { get; init; }
+
+    /// <summary>Whether the material has a clearcoat layer.</summary>
+    public bool HasClearcoat => ClearcoatFactor > 0f;
+
+    /// <summary>Whether the material has a sheen layer.</summary>
+    public bool HasSheen => SheenColorFactor.X > 0f || SheenColorFactor.Y > 0f || SheenColorFactor.Z > 0f;
+
+    /// <summary>Whether the material has an anisotropic specular lobe.</summary>
+    public bool HasAnisotropy => AnisotropyStrength > 0f;
+
+    /// <summary>Whether the specular colour, weight or index of refraction is not the default (a reflectance of 4 %, white, at full weight).</summary>
+    public bool HasSpecularOverride => SpecularFactor != 1f || SpecularColorFactor != Vector3.One || SpecularTexture is not null || SpecularColorTexture is not null || Ior != DefaultIor;
+
+    /// <summary>Whether a mesh drawn with the material needs tangents: a normal map (of the base or of the clearcoat), or an anisotropic lobe.</summary>
+    public bool NeedsTangents => NormalTexture is not null || (HasClearcoat && ClearcoatNormalTexture is not null) || HasAnisotropy;
+
+    /// <summary>Every texture the material uses, with whether it holds a normal map (which is stored differently): for the importer and the file writer.</summary>
+    public IEnumerable<(TextureRef Reference, bool IsNormalMap)> TextureReferences()
+    {
+        (TextureRef? Reference, bool Normal)[] all =
+        [
+            (BaseColorTexture, false), (MetallicRoughnessTexture, false), (NormalTexture, true), (OcclusionTexture, false), (EmissiveTexture, false),
+            (ClearcoatTexture, false), (ClearcoatRoughnessTexture, false), (ClearcoatNormalTexture, true), (SheenColorTexture, false), (SheenRoughnessTexture, false),
+            (SpecularTexture, false), (SpecularColorTexture, false), (AnisotropyTexture, false),
+        ];
+        foreach ((TextureRef? reference, bool normal) in all)
+        {
+            if (reference is { } r)
+            {
+                yield return (r, normal);
+            }
+        }
+    }
 }
 
 /// <summary>One glTF primitive: triangles with one material.</summary>
