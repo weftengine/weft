@@ -187,7 +187,8 @@ moved. The paths in a report are the paths the documents had before the move: a 
 once, not once per file, and each attribute is looked up in a table of the old and new paths and the UIDs, not compared with each file), each document is rewritten once with every reference it holds, and the files move.
 `imported/index.xml` and `imported/assets.xml` are read and written once for the whole list. The cost is one read of the game and a lookup for each reference, not a search per file.
 
-What is checked before anything changes, each with a message that says what to do: the requests that `Move` refuses, the same file or the same new path twice (names that differ only in case count as the same), a new path
+What is checked before anything changes, each with a message that says what to do: the requests that `Move` refuses, the same file or the same new path twice, two new paths that differ only by case (refused on purpose,
+also on a file system that tells them apart, because git on Windows and macOS cannot keep two files whose names differ only by case), a new path
 that is an old path of another file of the list (a chain, a swap), a new path inside another new path (a file that would also be a folder), two files with the same UID (copies that were not imported yet: which of them a
 reference means changes as they move, so they are moved one after the other), two files of the list that are spelled the same way somewhere (`res://dev_mods/p/x` and `res://packages/p/x` are both `mod://p/x`), and a plan of
 the documents that would take more memory than `AssetReferences.MaxPlannedBytes` (one budget for the whole list: move fewer files at once). A document that cannot be used (not well-formed, not UTF-8, too big, cooked) refuses
@@ -199,14 +200,24 @@ overlapping spellings, stale paths, the path of one file with the UID of another
 
 **When a file cannot move.** Step 3 is all or nothing for the whole list: the files that moved are moved back, the last first, **every one is tried whatever the others do**, the documents are written as they were and the
 folders the move made are removed again. If one of them cannot be moved back, the exception says which files are at their new paths and which could not be put back; the documents are then corrected to name every file where
-it is (the ones back at their old paths by their old path, the others by their new one), or, if that fails too, the exception says so. An asset and its `.wimp` stay together. In every case no document names a file that is
+it is (the ones back at their old paths by their old path, the others by their new one), or, if that fails too, the exception says so. An asset and its `.wimp` go back **together or not at all**: if either of them
+cannot return, both stay at their new paths and the exception names both (if the `.wimp` had gone back already it is moved forward again; should that fail too, the exception says that the `.wimp` is at its old path and the same
+call finishes the move). A file that the move replaces (a file of an earlier import at the new path of a texture or of the artifact) is not deleted first: it is put aside under a hidden temporary name in its folder, deleted
+when everything has moved, and put back when something fails (if it cannot be, or its place is taken by a file that could not go back, the exception names where it is). In every case no document names a file that is
 not there, except when the exception says that the documents could not be corrected, or the process died.
+
+**Only failures that are caught are put back.** There is no journal: a process that dies (a crash, a power cut, a kill) after the documents were written and before every file has moved cannot put anything back. Until the same
+call is run again, the documents name the new paths of files that may still be at their old ones, and a reference that has only a path to such a file is wrong (a reference with a UID still resolves). Running the same call again
+finishes the move from any step; see below. The tests stop the move after the documents were written, after each file and before the import data, and finish it by the same call each time.
 
 **Running the same `MoveMany` (or `Move`) again finishes it.** A file that is gone from its old path and is at the new one is an asset already moved, whatever is left of it (its `.wimp`, its import data, the files of its
 import): what is left is moved and the import data is brought up to date, and the pairs that are done have nothing to do. So the same call finishes a list that was cut short by a failed undo, by a process that died, or
-half way through a folder (the editor builds the list of a folder from the files in it). A process that dies leaves the documents naming the new paths of files that may not have moved yet: until the call is made again,
-path-only references to those are broken (references with a UID still resolve). The editor's rename does the same when it finds the file already at the new path and its settings left at the old one. A request for a file
+half way through a folder (the editor builds the list of a folder from the files in it). The editor's rename does the same when it finds the file already at the new path and its settings left at the old one. A request for a file
 that is neither at the old path nor at the new one is a mistake and is refused.
+
+A file at the new path is taken for the asset that moved only when nothing says otherwise. Where something records who the asset was, the file must be that asset: the UID in the `.wimp` left at the old path, or else the UID the
+list `imported/assets.xml` has for the old path, must be the UID of the file at the new path (its header, or its own `.wimp`). Otherwise it is somebody else's file and the move is refused before anything is written, with a
+message that names both UIDs. What cannot be told apart is a file that has no UID of its own, at the new path of an asset that has nothing recorded: nothing stores the bytes of a source file, so it is taken for the moved one.
 
 ## From Luau
 

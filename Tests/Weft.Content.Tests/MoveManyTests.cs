@@ -173,6 +173,9 @@ public sealed class MoveManyTests
         ContentException same = Assert.Throws<ContentException>(() => game.Assets.MoveMany([("res://a.png", "res://x/c.png"), ("res://a.png", "res://x/d.png")]));
 
         Assert.Contains("case", byCase.Message, StringComparison.Ordinal);
+        Assert.Contains("git", byCase.Message, StringComparison.Ordinal);               // it says why, also where the file system could keep both
+        Assert.Contains("x/c.png", byCase.Message, StringComparison.Ordinal);
+        Assert.Contains("x/C.png", byCase.Message, StringComparison.Ordinal);
         Assert.Contains("inside", inside.Message, StringComparison.Ordinal);
         Assert.Contains("twice", same.Message, StringComparison.Ordinal);
         before.AssertSame(game);
@@ -564,6 +567,254 @@ public sealed class MoveManyTests
 
         Assert.False(game.HasFolder("deep"));
         Assert.True(game.Has("a.dat"));
+    }
+
+    // ---- What a move may take for a move that was made already, what it keeps until it is done ---------------------------------------
+
+    private static readonly AssetUid s_car = MoveGame.Uid("uid://0000000000abd");
+
+    // A model with two textures, a scene that names the asset (by path and UID) and each texture by its path, and the files an import leaves.
+    private static MoveGame CarGame(bool flaky = false)
+    {
+        var game = new MoveGame(flaky);
+        game.AddModel("models/car.glb", s_car, subAssets: 2);
+        game.Commit();
+        game.Write("scenes/s.wscn", MoveGame.SceneOf(MoveGame.UidOfNumber(7), "<M A=\"res://models/car.glb|uid://0000000000abd\" T0=\"res://imported/models/car.glb/0.wtex\" T1=\"res://imported/models/car.glb/1.wtex\"/>"));
+        return game;
+    }
+
+    private static readonly (string From, string To)[] s_carMove = [("res://models/car.glb", "res://props/van.glb")];
+
+    private static string[] StrayFiles(MoveGame game) => [.. Directory.EnumerateFiles(game.Root, "*.tmp", SearchOption.AllDirectories)];
+
+    [Fact]
+    public void AnotherSceneAtTheNewPathIsNotTakenForTheMovedOneWhenTheListSaysWhoMoved()
+    {
+        using var game = new MoveGame();
+        game.Write("levels/s1.wscn", MoveGame.SceneOf(MoveGame.UidOfNumber(77), MoveGame.Model("res://models/x.dat")));      // the user's own scene, with a UID of its own
+        game.Write("scenes/main.wscn", MoveGame.SceneOf(MoveGame.UidOfNumber(9), "<Next Scene=\"res://scenes/s1.wscn\"/>"));
+        game.Write("imported/assets.xml", $"<Assets version=\"1\"><Asset uid=\"{MoveGame.UidOfNumber(1)}\" path=\"res://scenes/s1.wscn\"/></Assets>");      // s1 was scene number 1
+        Snapshot before = Snapshot.Of(game);
+
+        ContentException error = Assert.Throws<ContentException>(() => game.Assets.MoveMany([("res://scenes/s1.wscn", "res://levels/s1.wscn")]));
+
+        Assert.Contains("not the asset", error.Message, StringComparison.Ordinal);
+        Assert.Contains(MoveGame.UidOfNumber(77).ToString(), error.Message, StringComparison.Ordinal);
+        before.AssertSame(game);       // no document was written to name somebody else's file
+    }
+
+    [Fact]
+    public void AnotherAssetWithSettingsAtTheNewPathIsNotTakenForTheMovedOne()
+    {
+        using var game = new MoveGame();
+        game.AddAsset("props/a2.dat", MoveGame.Uid("uid://0000000000bbb"));          // someone else's, with its settings
+        game.Write("scenes/s.wscn", MoveGame.SceneOf(MoveGame.UidOfNumber(9), MoveGame.Model("res://models/a.dat")));
+        game.Write("imported/assets.xml", "<Assets version=\"1\"><Asset uid=\"uid://0000000000aaa\" path=\"res://models/a.dat\"/></Assets>");
+        Snapshot before = Snapshot.Of(game);
+
+        ContentException error = Assert.Throws<ContentException>(() => game.Assets.MoveMany([("res://models/a.dat", "res://props/a2.dat")]));
+
+        Assert.Contains("not the asset", error.Message, StringComparison.Ordinal);
+        before.AssertSame(game);
+    }
+
+    [Fact]
+    public void ASettingsFileLeftAtTheOldPathNamesWhoMovedAndAFileWithAnotherUidAtTheNewPathIsRefused()
+    {
+        using var game = new MoveGame();
+        game.Write("models/a.dat.wimp", "<Import uid=\"uid://0000000000aaa\"/>");           // what an interrupted move left
+        game.Write("levels/a.wscn", MoveGame.SceneOf(MoveGame.UidOfNumber(77)));      // and a different asset where it was going
+        Snapshot before = Snapshot.Of(game);
+
+        ContentException error = Assert.Throws<ContentException>(() => game.Assets.MoveMany([("res://models/a.dat", "res://levels/a.wscn")]));
+
+        Assert.Contains("not the asset", error.Message, StringComparison.Ordinal);
+        before.AssertSame(game);
+    }
+
+    [Fact]
+    public void TheAssetThatMovedIsRecognisedByItsOwnUidAndIsFinished()
+    {
+        using var game = new MoveGame();
+        game.Write("levels/s1.wscn", MoveGame.SceneOf(MoveGame.UidOfNumber(1)));          // moved by the process that died
+        game.Write("scenes/main.wscn", MoveGame.SceneOf(MoveGame.UidOfNumber(9), "<Next Scene=\"res://scenes/s1.wscn\"/>"));
+        game.Write("imported/assets.xml", $"<Assets version=\"1\"><Asset uid=\"{MoveGame.UidOfNumber(1)}\" path=\"res://scenes/s1.wscn\"/></Assets>");
+
+        MoveBatchReport report = game.Assets.MoveMany([("res://scenes/s1.wscn", "res://levels/s1.wscn")]);
+
+        Assert.True(report.Applied);
+        Assert.Contains("res://levels/s1.wscn", game.Read("scenes/main.wscn"), StringComparison.Ordinal);
+        Assert.Contains("res://levels/s1.wscn", game.Read("imported/assets.xml"), StringComparison.Ordinal);
+    }
+
+    // ---- The asset and its settings are put back together or not at all -----------------------------------------------------------------
+
+    [Fact]
+    public void AnAssetThatCannotGoBackKeepsItsSettingsAtTheNewPathToo()
+    {
+        using var game = new MoveGame(flaky: true);
+        Fill(game);
+        game.Write("scenes/s.wscn", MoveGame.SceneOf(MoveGame.UidOfNumber(9), MoveGame.Model("res://models/a.dat"), MoveGame.Model("res://models/b.dat")));
+        game.Flaky!.FailMove = (from, to) => from == "models/b.dat" || (from == "props/a2.dat" && to == "models/a.dat");      // b cannot move, and a's asset cannot go back
+
+        ContentException error = Assert.Throws<ContentException>(() => game.Assets.MoveMany([("res://models/a.dat", "res://props/a2.dat"), ("res://models/b.dat", "res://props/b2.dat")]));
+
+        Assert.True(game.Has("props/a2.dat"));
+        Assert.True(game.Has("props/a2.dat.wimp"));          // not split from its asset
+        Assert.False(game.Has("models/a.dat.wimp"));
+        Assert.Contains("props/a2.dat.wimp", error.Message, StringComparison.Ordinal);     // both are reported
+        Assert.Contains("res://props/a2.dat\"", game.Read("scenes/s.wscn"), StringComparison.Ordinal);
+        Assert.Contains("res://models/b.dat\"", game.Read("scenes/s.wscn"), StringComparison.Ordinal);
+
+        game.Flaky.FailMove = null;
+        _ = game.Assets.MoveMany([("res://models/a.dat", "res://props/a2.dat"), ("res://models/b.dat", "res://props/b2.dat")]);
+        Assert.True(game.Has("props/b2.dat.wimp"));
+        Assert.True(game.Has("props/a2.dat.wimp"));
+    }
+
+    [Fact]
+    public void AnAssetAndItsSettingsThatBothCannotGoBackAreBothReported()
+    {
+        using var game = new MoveGame(flaky: true);
+        Fill(game);
+        game.Flaky!.FailMove = (from, to) => from == "models/b.dat" || (from.StartsWith("props/", StringComparison.Ordinal) && to.StartsWith("models/a.dat", StringComparison.Ordinal));
+
+        ContentException error = Assert.Throws<ContentException>(() => game.Assets.MoveMany([("res://models/a.dat", "res://props/a2.dat"), ("res://models/b.dat", "res://props/b2.dat")]));
+
+        Assert.True(game.Has("props/a2.dat"));
+        Assert.True(game.Has("props/a2.dat.wimp"));
+        Assert.Contains("props/a2.dat.wimp", error.Message, StringComparison.Ordinal);
+    }
+
+    // ---- What a move replaces is kept until the move is done ---------------------------------------------------------------------------
+
+    [Fact]
+    public void AFileOfAnEarlierImportAtTheNewPathIsKeptWhenTheBatchFailsAndGoneWhenItWorks()
+    {
+        using var game = CarGame(flaky: true);
+        game.Write("imported/props/van.glb/0.wtex", "left over from an earlier asset");
+        Snapshot before = Snapshot.Of(game);
+        game.Flaky!.FailMove = (from, _) => from == "imported/models/car.glb/1.wtex";       // the second texture cannot move, after the first went over the leftover
+
+        _ = Assert.Throws<ContentException>(() => game.Assets.MoveMany(s_carMove));
+
+        before.AssertSame(game);                                                     // the leftover is back, as it was
+        Assert.Equal("left over from an earlier asset", game.Read("imported/props/van.glb/0.wtex"));
+        Assert.Empty(StrayFiles(game));
+
+        game.Flaky.FailMove = null;
+        _ = game.Assets.MoveMany(s_carMove);
+
+        Assert.Equal("texture", game.Read("imported/props/van.glb/0.wtex"));        // the one that moved is the good one
+        Assert.Empty(StrayFiles(game));
+    }
+
+    [Fact]
+    public void AFileOfAnEarlierImportThatCannotBePutBackIsReportedWhereItIs()
+    {
+        using var game = CarGame(flaky: true);
+        game.Write("imported/props/van.glb/0.wtex", "left over from an earlier asset");
+        // The first texture moved over the leftover, the second cannot, and the first cannot go back: it stays at its new path, so the leftover must stay aside, and the error says where.
+        game.Flaky!.FailMove = (from, to) => from == "imported/models/car.glb/1.wtex" || (from == "imported/props/van.glb/0.wtex" && to == "imported/models/car.glb/0.wtex");
+
+        ContentException error = Assert.Throws<ContentException>(() => game.Assets.MoveMany(s_carMove));
+
+        Assert.Equal("texture", game.Read("imported/props/van.glb/0.wtex"));
+        string[] aside = StrayFiles(game);
+        _ = Assert.Single(aside);
+        Assert.Equal("left over from an earlier asset", File.ReadAllText(aside[0]));
+        Assert.Contains(Path.GetFileName(aside[0]), error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnArtifactThatCannotMoveKeepsWhatWasAtItsNewPathAndNoDocumentNamesAFileThatIsNotThere()
+    {
+        using var game = CarGame(flaky: true);
+        game.Write("imported/props/van.glb.wmdl", "an artifact left over from an earlier asset");
+        game.Write("scenes/names-artifact.wscn", MoveGame.SceneOf(MoveGame.UidOfNumber(8), "<M A=\"res://imported/models/car.glb.wmdl\"/>"));
+        game.Flaky!.FailMove = (from, _) => from == "imported/models/car.glb.wmdl";
+
+        MoveBatchReport report = game.Assets.MoveMany(s_carMove);
+
+        Assert.Contains(report.Warnings, w => w.Contains("could not be moved", StringComparison.Ordinal));
+        Assert.True(game.Has("imported/models/car.glb.wmdl"));                          // the artifact stayed where it was
+        Assert.Equal("an artifact left over from an earlier asset", game.Read("imported/props/van.glb.wmdl"));      // and what was at the new path was not deleted for nothing
+        Assert.Contains("res://imported/models/car.glb.wmdl", game.Read("scenes/names-artifact.wscn"), StringComparison.Ordinal);      // an artifact is not rewritten, so what names it still finds it
+        Assert.Contains("res://imported/props/van.glb/0.wtex", game.Read("scenes/s.wscn"), StringComparison.Ordinal);      // a texture is, and it moved
+        Assert.True(game.Has("imported/props/van.glb/0.wtex"));
+        Assert.Empty(StrayFiles(game));
+    }
+
+    // ---- A process that dies: the same call finishes it ----------------------------------------------------------------------------------
+
+    // The state a process that died leaves after the documents were written and k of the files moved (the asset, its settings, the two textures, the artifact: in this order).
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void AProcessThatDiedAfterTheDocumentsWereWrittenIsFinishedByTheSameCallAtEveryStep(int moved)
+    {
+        using var twin = CarGame();
+        _ = twin.Assets.MoveMany(s_carMove);
+
+        using var game = CarGame();
+        game.Write("scenes/s.wscn", twin.Read("scenes/s.wscn"));       // step 2 was done: the documents name the new paths
+        (string From, string To)[] files =
+        [
+            ("models/car.glb", "props/van.glb"),
+            ("models/car.glb.wimp", "props/van.glb.wimp"),
+            ("imported/models/car.glb/0.wtex", "imported/props/van.glb/0.wtex"),
+            ("imported/models/car.glb/1.wtex", "imported/props/van.glb/1.wtex"),
+            ("imported/models/car.glb.wmdl", "imported/props/van.glb.wmdl"),
+        ];
+        foreach ((string from, string to) in files.Take(moved))
+        {
+            game.MoveOnDisk(from, to);
+        }
+
+        MoveBatchReport report = game.Assets.MoveMany(s_carMove);
+
+        Assert.True(report.Applied);
+        Assert.Empty(report.Warnings);
+        AssertSameAs(twin, game);
+        Snapshot done = Snapshot.Of(game);
+        _ = game.Assets.MoveMany(s_carMove);         // and a second time is nothing
+        done.AssertSame(game);
+    }
+
+    [Theory]
+    [InlineData("imported/index.xml")]
+    [InlineData("imported/assets.xml")]
+    public void AProcessThatDiedBeforeTheImportDataWasWrittenIsFinishedByTheSameCall(string lost)
+    {
+        using var twin = CarGame();
+        _ = twin.Assets.MoveMany(s_carMove);
+
+        using var game = CarGame(flaky: true);
+        game.Flaky!.FailWrite = path => path == lost;          // everything is done but this one file
+        MoveBatchReport interrupted = game.Assets.MoveMany(s_carMove);
+        Assert.Contains(interrupted.Warnings, w => w.Contains(lost, StringComparison.Ordinal));
+        game.Flaky.FailWrite = null;
+
+        _ = game.Assets.MoveMany(s_carMove);
+
+        AssertSameAs(twin, game);
+    }
+
+    private static void AssertSameAs(MoveGame expected, MoveGame actual)
+    {
+        SortedDictionary<string, byte[]> want = expected.Snapshot();
+        SortedDictionary<string, byte[]> got = actual.Snapshot();
+        Assert.Equal(want.Keys, got.Keys);
+        foreach ((string path, byte[] bytes) in want)
+        {
+            Assert.True(bytes.AsSpan().SequenceEqual(got[path]), path);
+        }
+
+        Assert.Equal(expected.Folders(), actual.Folders());
     }
 
     /// <summary>Everything in a game folder at one moment, to see that a refused request changed nothing.</summary>

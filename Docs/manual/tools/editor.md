@@ -97,7 +97,7 @@ scene or start a new one first); anything read-only; a root; and a folder of mor
 ### Renaming and moving
 
 *Rename* (F2 with the Assets panel focused, the context menu, or a second slow click on the one selected row) asks for the new name; **dragging** one or several rows onto a folder (a tile, or the folder tree) moves
-them there. Both go through `AssetDatabase.MoveMany`, the one operation that moves files with their `.wimp` settings and their imported files and keeps what names them working ([Asset identity](../content/assets.md#renaming-and-moving-assets-for-tools)),
+them there. Both go through `AssetDatabase.MoveMany`, the one operation that moves files with their `.wimp` settings and their imported files and rewrites the documents that name them (a document that cannot be rewritten is left as it is and reported; [Asset identity](../content/assets.md#renaming-and-moving-assets-for-tools)),
 and both show a **preview** first: `MoveDialogModel.Prepare` runs the move with a dry run (a folder is each of its files) and reads every document of the game **once** for all of them, changing nothing. The dialog says it is
 working while it does (the editor does not respond meanwhile: each document is read once and each reference looked up in a table, not compared with every file, and a folder of more than 500 files is refused).
 
