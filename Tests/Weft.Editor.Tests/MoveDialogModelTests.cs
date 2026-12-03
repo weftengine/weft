@@ -515,7 +515,8 @@ public sealed class MoveDialogModelTests
         Assert.Null(browser.RenameProblem("res://a.txt", "c.txt"));
         Assert.Null(browser.RenameProblem("res://Cap.txt", "cap.txt"));                // the file itself: only its case changes
         Assert.Null(browser.ProblemWith("res://", "BAR.TXT"));                                // an unused name is fine
-        Assert.Contains("too close", browser.ProblemWith("res://", "B.txt"), StringComparison.Ordinal);                         // a new file next to b.txt
+        string? nextToB = browser.ProblemWith("res://", "B.txt");                                                             // a new file next to b.txt
+        Assert.True(nextToB is not null && (nextToB.Contains("too close", StringComparison.Ordinal) || nextToB.Contains("already in", StringComparison.Ordinal)), nextToB);   // two files on Linux, the same file on Windows and macOS
 
         MoveDialogModel dialog = Dialog(rig, "res://a.txt", "res://b.txt");
         MoveRefusal refusal = Assert.Single(dialog.Preview.Refused);
