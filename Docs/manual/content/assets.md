@@ -127,7 +127,7 @@ RewriteReport report = AssetReferences.Rewrite(assets, "res://models/car.glb", "
 - **Package files:** the two addresses of a package file, `res://packages/id/x` and `mod://id/x`, are the same path, and a rewritten reference keeps the form it was written in. A `mod://id/x` is searched
   and rewritten as both `res://packages/id/x` and `res://dev_mods/id/x` (the mount does not say which folder backs it): if the same id exists in both folders, their references are treated alike.
 - **Scripts:** with `includeScripts` (always, in `Rewrite` and `Move`) the `.luau` files that spell the old path (or, in `Find`, the UID) are listed with an empty `Attribute`. They are **reported and never rewritten**: a
-  string in code may be built, compared or logged. A `uid://` in a script follows the file and is not reported by `Rewrite`. The search is linear in the size of the script, and at most 10,000 mentions are listed per script.
+  string in code may be built, compared or logged. A `uid://` in a script follows the file and is not reported by `Rewrite`. The search is linear in the size of the script, and at most 10,000 mentions are listed per script (for all the files of a `MoveMany` together).
 - **Paths that are not attribute references:** `RewriteReport.Unrewritable` lists, and `Move` adds a warning for each, the places that name the old path and are **not rewritten**: `<EntryScene path>` and `<Icon path>`
   in `game.wgam`, `<Script path>` in a package's `mod.wmod` (relative paths there; the site's value is the full path), and the text inside an element of a document (`<Model>res://models/car.glb</Model>`; `Attribute` is
   empty). Edit them by hand; they break if the file moves. A path in a `.rml` or `.rcss` file is not looked at.
@@ -151,7 +151,7 @@ the old file whole and never an empty one. The file keeps its permissions.
 1. Every new text is made and checked in memory first. Nothing is written if the request is wrong: the same path, a missing file, both paths existing, a folder as either path, and for `Move` a target inside the source or inside
    a file, `game.wgam` and `mod.wmod`, and a package's own `imported/`. A rename that only changes the case of a name on a file system that ignores case is refused with that explanation (paths are compared with their case: do it in two steps).
 2. Files that cannot be used are **skipped with a reason** in `RewriteReport.Skipped`, never half-written: unreadable, larger than `AssetReferences.MaxDocumentBytes` (64 MB), naming the asset more than
-   `AssetReferences.MaxReferencesPerDocument` (100,000) times, over the memory a rewrite may take (`MaxPlannedBytes`, 256 MB for the old and the new text of all the documents), not valid UTF-8 (the text is
+   `AssetReferences.MaxReferencesPerDocument` (100,000) times, over the memory a rewrite may take (`MaxPlannedBytes`, 256 MB for the old and the new text of all the documents; a list of several files over it is refused as a whole, see [Move](#move)), not valid UTF-8 (the text is
    written back, so a replaced byte would be damage; a file that cannot be read as UTF-8 and does not name the asset is no concern), not well-formed XML or with a document type, a cooked document (rewritten from its edited
    source instead), and anything in a read-only root such as a pack or a mod (its references are found, and not rewritten; their UIDs still find the asset).
 3. **A skipped document that could have been written refuses the rename.** Its references to the asset would break silently, so `Rewrite` and `Move` throw a `ContentException` before any write or move (a
@@ -169,21 +169,44 @@ the old file whole and never an empty one. The file keeps its permissions.
 ### Move
 
 `AssetDatabase.Move(from, to)` is for a file in the game folder (`res://`; a pack or a mod is read-only). It refuses a folder (move the files in it), a `.wimp` (it follows its asset), the
-`imported/` cache (also a package's own) and hidden folders, `game.wgam` and `mod.wmod`, and a target that exists. Then, in this order: the references are rewritten, the file and its `.wimp` move (so the UID goes with it), the imported artifact moves
-to the name the importer would give it, the files the import made beside it (a model's textures, `imported/models/car.glb/0.wtex`) move to the folder of the new name, and `imported/index.xml` and `imported/assets.xml` say the new paths. A document that names one of those imported files by its path is rewritten like one that names the asset (a file of the import is a target of the same plan). If a file cannot move, the files already moved (the last first) and then the documents are put back. If a
-moved file cannot be put back, the undoing stops there with the asset at its new path, where the documents (left as they are) name it: a document never names a file that did not move. The import data is
-a cache: if it cannot be updated that is a warning, and the next import repairs it. The artifact stays valid, because the import key does not depend on the path: nothing imports again (call
-`AssetImporter.Reimport` if you want to be sure). `MoveReport.Warnings` also says when another asset reads the moved one by path (a glTF's image), or the moved asset reads others by relative path and
-changed folder: those imports can fail until their files are updated; and one line for each place in `RewriteReport.Unrewritable`.
+`imported/` cache (also a package's own) and hidden folders, `game.wgam` and `mod.wmod`, and a target that exists. Then, in this order:
+
+1. everything that can be checked is checked and every new text is made, before anything is written;
+2. the references in the documents are rewritten;
+3. the files move: the asset, its `.wimp` (so the UID goes with it) and the files the import made beside the artifact (a model's textures, `imported/models/car.glb/0.wtex`, which move to the folder of the new name);
+4. the import data, a cache, is brought up to date: the artifact moves to the name the importer would give it, and `imported/index.xml` and `imported/assets.xml` say the new paths.
+
+A document that names one of the files of the import (a texture) by its path is rewritten like one that names the asset: those files are targets of the same plan. The **artifact** (`imported/models/car.glb.wmdl`) is not a
+target: nothing names it by path, and a document that did would not be rewritten and would find it missing when step 4 moved it. Step 3 is all or nothing, and step 4 is not: the import data is a cache, so if it
+cannot be updated that is a warning (naming the asset, or the file that could not be written) and the next import repairs it. The artifact stays valid, because the import key does not depend on the path: nothing imports
+again (call `AssetImporter.Reimport` if you want to be sure). `MoveReport.Warnings` also says when another asset reads the moved one by path (a glTF's image), or the moved asset reads others by relative path and
+changed folder (not when they move together and keep their places to each other): those imports can fail until their files are updated; and one line for each place in `RewriteReport.Unrewritable`, naming the file that
+moved. The paths in a report are the paths the documents had before the move: a scene that moved itself is listed by its old path.
 
 **Many at once.** `AssetDatabase.MoveMany(moves)` is `Move` for several files, and `Move` is `MoveMany` of one. The documents are searched once for all of them (each scene, prefab, definition file and script is read
-once, not once per file), each document is rewritten once with every reference it holds, and then the files move: the cost is one pass over the game and not one per file. It is all or nothing for the whole list: a
-file that cannot move puts back the ones that did and the documents. A reference names one asset, so the text is what the same moves made one after the other would give (a test compares them). No new path may be
-the old path of another file of the list, and the same file or path twice is refused before anything changes.
+once, not once per file, and each attribute is looked up in a table of the old and new paths and the UIDs, not compared with each file), each document is rewritten once with every reference it holds, and the files move.
+`imported/index.xml` and `imported/assets.xml` are read and written once for the whole list. The cost is one read of the game and a lookup for each reference, not a search per file.
 
-**Running the same `Move` again finishes an interrupted one.** If the process died, or an error left things half done, after the documents were rewritten (the references then already say the new path and are listed
-as `Unchanged`) or after the asset moved but before its `.wimp` and import data did, call `Move(from, to)` with the same arguments: it moves what is left and brings the import data up to date. (The editor's
-rename does the same when it finds the file already at the new path and its settings left at the old one.)
+What is checked before anything changes, each with a message that says what to do: the requests that `Move` refuses, the same file or the same new path twice (names that differ only in case count as the same), a new path
+that is an old path of another file of the list (a chain, a swap), a new path inside another new path (a file that would also be a folder), two files with the same UID (copies that were not imported yet: which of them a
+reference means changes as they move, so they are moved one after the other), two files of the list that are spelled the same way somewhere (`res://dev_mods/p/x` and `res://packages/p/x` are both `mod://p/x`), and a plan of
+the documents that would take more memory than `AssetReferences.MaxPlannedBytes` (one budget for the whole list: move fewer files at once). A document that cannot be used (not well-formed, not UTF-8, too big, cooked) refuses
+the move unless `allowSkipped` says go on, as for one file. The limit on the references one document may hold (`MaxReferencesPerDocument`) is for each file, as it is when they are moved one by one.
+
+For references whose path and UID agree, within those limits, **the text of every document is what the same moves made one after the other would give**, each one seeing the files as the earlier ones left them: the rule that a
+UID is the file only when the path in the reference does not lead to another existing file looks at the files as they are after the earlier moves, including the artifact and the `.wimp`. Two hundred generated games with
+overlapping spellings, stale paths, the path of one file with the UID of another, a package file's two addresses, capitals, byte order marks and Windows line ends are compared in the tests.
+
+**When a file cannot move.** Step 3 is all or nothing for the whole list: the files that moved are moved back, the last first, **every one is tried whatever the others do**, the documents are written as they were and the
+folders the move made are removed again. If one of them cannot be moved back, the exception says which files are at their new paths and which could not be put back; the documents are then corrected to name every file where
+it is (the ones back at their old paths by their old path, the others by their new one), or, if that fails too, the exception says so. An asset and its `.wimp` stay together. In every case no document names a file that is
+not there, except when the exception says that the documents could not be corrected, or the process died.
+
+**Running the same `MoveMany` (or `Move`) again finishes it.** A file that is gone from its old path and is at the new one is an asset already moved, whatever is left of it (its `.wimp`, its import data, the files of its
+import): what is left is moved and the import data is brought up to date, and the pairs that are done have nothing to do. So the same call finishes a list that was cut short by a failed undo, by a process that died, or
+half way through a folder (the editor builds the list of a folder from the files in it). A process that dies leaves the documents naming the new paths of files that may not have moved yet: until the call is made again,
+path-only references to those are broken (references with a UID still resolve). The editor's rename does the same when it finds the file already at the new path and its settings left at the old one. A request for a file
+that is neither at the old path nor at the new one is a mistake and is refused.
 
 ## From Luau
 

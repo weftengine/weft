@@ -1288,7 +1288,7 @@ public class AssetReferencesTests
 
         var error = Assert.Throws<ContentException>(() => new AssetDatabase(files).Move("res://models/car.dat", "res://vehicles/truck.dat"));
 
-        Assert.Contains("run the same move again", error.Message, StringComparison.Ordinal);
+        Assert.Contains("run the same move again", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.True(File.Exists(Path.Combine(folder.Root, "vehicles", "truck.dat"))); // the asset is where the documents say
         Assert.True(File.Exists(Path.Combine(folder.Root, "models", "car.dat.wimp")));
         Assert.Equal(2, ReadAllText(folder, "scenes/a.wscn").Split("res://vehicles/truck.dat").Length - 1);
@@ -1350,8 +1350,11 @@ public class AssetReferencesTests
         Assert.Contains($"uid=\"{car}\" path=\"res://vehicles/truck.dat\"", project.Read("imported/assets.xml"), StringComparison.Ordinal);
         Assert.Empty(project.Import().Imported); // nothing imports again
 
-        // Once it is finished, the same call is an ordinary mistake again.
-        Assert.Throws<ContentException>(() => project.Assets.Move("res://models/car.dat", "res://vehicles/truck.dat"));
+        // Once it is finished, the same call finds the asset moved and has nothing left to do; a request for a file that is nowhere is an ordinary mistake.
+        MoveReport again = project.Assets.Move("res://models/car.dat", "res://vehicles/truck.dat");
+        Assert.Empty(again.Files);
+        Assert.Empty(again.References.Changes);
+        Assert.Throws<ContentException>(() => project.Assets.Move("res://models/gone.dat", "res://vehicles/other.dat"));
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -15,13 +16,16 @@ namespace Weft.Content.Assets;
 /// </summary>
 internal static class ReferenceSearch
 {
-    /// <summary>The most mentions listed for one script. Rewrite and Move search every script, mods' too: one that spells a path millions of times must not fill the memory.</summary>
+    /// <summary>The most mentions listed for one script, for all the assets looked for together. Rewrite and Move search every script, mods' too: one that spells a path millions of times must not fill the memory.</summary>
     internal const int MaxMentionsPerScript = 10_000;
+
+    /// <summary>The length of a UID as text: <c>uid://</c> and its digits.</summary>
+    private const int UidLength = 6 + AssetUid.DigitCount;
 
     /// <summary>
     /// A reference found in a document. <see cref="Ordinal"/> is the attribute's place among all the attributes of the document (see <see cref="ReferenceText.Attributes"/>); -1 for a script.
     /// <see cref="Raw"/> is the text of the attribute as the file says it, so that a rewrite changes the path and keeps the rest (the spelling of the UID) as it was.
-    /// <see cref="Target"/> is the place in the list of matchers of the asset it names (0 when one asset is looked for).
+    /// <see cref="Target"/> is the place in the set of assets it names (0 when one asset is looked for).
     /// </summary>
     internal readonly record struct Hit(int Ordinal, AssetReferenceSite Site, string Raw = "", int Target = 0);
 
@@ -33,8 +37,8 @@ internal static class ReferenceSearch
     internal sealed record DocumentResult(string Path, bool IsScript, string? Problem, byte[]? Bytes, string? Text, XmlNode? Tree, IReadOnlyList<Hit> Hits, IReadOnlyList<Hit>? Unrewritable = null);
 
     /// <summary>
-    /// Decides whether an attribute is the asset. <paramref name="paths"/> are all the canonical spellings of the paths that mean it. A reference matches by its path when that is one of them, and
-    /// by its UID when the UID is the asset's and the reference's path does not lead to another existing file (the path wins, as in <see cref="AssetDatabase.Resolve"/>).
+    /// One asset that is looked for. <paramref name="paths"/> are all the canonical spellings of the paths that mean it. A reference is it by its path when that is one of them, and
+    /// by its UID when the UID is the asset's and the reference's path does not lead to another existing file (the path wins, as in <see cref="AssetDatabase.Resolve"/>); <see cref="TargetSet"/> decides.
     /// <para>
     /// A UID that is on two files (a copy that was not imported yet) belongs, as far as the engine is concerned, to the one <see cref="AssetDatabase.PathOf"/> names. When the asset being renamed is
     /// the other one, a reference that carries that UID and a stale path is the other file's, and is not matched; only references that spell the asset's own path are.
@@ -43,20 +47,16 @@ internal static class ReferenceSearch
     internal sealed class Matcher
     {
         private readonly VirtualFileSystem _files;
-        private readonly AssetUid _uid;
-        private readonly IReadOnlyList<string> _spellings;
         private readonly HashSet<string> _paths;
-        private readonly List<string> _names;
-        private readonly bool _uidIsTheAssets;
 
-        public Matcher(AssetDatabase assets, AssetUid uid, IReadOnlyList<string> paths)
+        public Matcher(AssetDatabase assets, AssetUid uid, IReadOnlyList<string> paths, int step = 0)
         {
             _files = assets.Files;
-            _uid = uid;
-            _spellings = paths;
+            Uid = uid;
+            Paths = paths;
+            Step = step;
             _paths = new HashSet<string>(paths, StringComparer.Ordinal);
-            _names = [.. paths.Select(VfsPath.FileName).Distinct(StringComparer.Ordinal)];
-            _uidIsTheAssets = !uid.IsNone && UidBelongsToPaths(assets, uid, paths);
+            UidIsTheAssets = !uid.IsNone && UidBelongsToPaths(assets, uid, paths);
         }
 
         // The UID names the asset when no file has it, when only the UID was asked for, when the file it names is one of the asset's paths, or when the asset's own paths have no file (it has moved,
@@ -67,45 +67,171 @@ internal static class ReferenceSearch
             return named is null || paths.Count == 0 || _paths.Contains(named) || !paths.Any(_files.FileExists);
         }
 
-        public AssetUid Uid => _uid;
+        public AssetUid Uid { get; }
 
-        public IReadOnlyList<string> Paths => _spellings;
+        public IReadOnlyList<string> Paths { get; }
+
+        /// <summary>Which move of a batch the asset belongs to (the files of a model's import are in the step of the model): the files that the UID rule looks at are the files after the earlier steps.</summary>
+        public int Step { get; }
+
+        /// <summary>Whether a reference with the asset's UID may be the asset (see the class).</summary>
+        public bool UidIsTheAssets { get; }
 
         /// <summary>Nothing to look for: no UID and no path.</summary>
-        public bool IsEmpty => _uid.IsNone && _spellings.Count == 0;
+        public bool IsEmpty => Uid.IsNone && Paths.Count == 0;
+    }
 
-        public bool Matches(AssetRef value)
+    /// <summary>
+    /// Several assets looked for at once, by lookup and not by trying each one: every spelling of a path and every UID is in a dictionary, so an attribute costs one normalization and one or two lookups
+    /// whatever the number of assets. A reference is the first asset (in the order given) that it is the asset of, which is what the assets looked for one after the other would give, where each later
+    /// one sees the files as the earlier moves left them (<see cref="ExistsAt"/>).
+    /// </summary>
+    internal sealed class TargetSet
+    {
+        private readonly VirtualFileSystem _files;
+        private readonly List<Matcher> _matchers;
+        private readonly Dictionary<string, int> _byPath = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int>.AlternateLookup<ReadOnlySpan<char>> _byPathSpan;
+        private readonly Dictionary<AssetUid, List<int>> _byUid = [];
+        private readonly IReadOnlyDictionary<string, int>? _removedAt;
+        private readonly IReadOnlyDictionary<string, int>? _createdAt;
+        private readonly SearchValues<string>? _names;
+        private readonly SearchValues<string>? _spellings;
+        private readonly bool _namesAreUnsafe;
+
+        /// <param name="assets">The database whose files are looked at.</param>
+        /// <param name="matchers">The assets, in the order in which they win.</param>
+        /// <param name="removedAt">Files that exist now and that the step of the given number moves away (an artifact, a <c>.wimp</c>): they are gone for the steps after it.</param>
+        /// <param name="createdAt">Files that do not exist now and that the step of the given number makes: they are there for the steps after it.</param>
+        public TargetSet(AssetDatabase assets, IReadOnlyList<Matcher> matchers, IReadOnlyDictionary<string, int>? removedAt = null, IReadOnlyDictionary<string, int>? createdAt = null)
+        {
+            _files = assets.Files;
+            _matchers = [.. matchers];
+            _removedAt = removedAt;
+            _createdAt = createdAt;
+            _byPathSpan = _byPath.GetAlternateLookup<ReadOnlySpan<char>>();
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < _matchers.Count; i++)
+            {
+                Matcher matcher = _matchers[i];
+                foreach (string path in matcher.Paths)
+                {
+                    _ = _byPath.TryAdd(path, i);
+                    _ = names.Add(VfsPath.FileName(path));
+                }
+
+                if (!matcher.Uid.IsNone)
+                {
+                    if (!_byUid.TryGetValue(matcher.Uid, out List<int>? list))
+                    {
+                        _byUid[matcher.Uid] = list = [];
+                    }
+
+                    list.Add(i);
+                }
+            }
+
+            // A name with a character that a file might have written as an entity cannot be looked for as text: every document is then parsed.
+            _namesAreUnsafe = names.Any(n => n.AsSpan().IndexOfAny('&', '\'') >= 0);
+            _names = names.Count == 0 ? null : SearchValues.Create([.. names], StringComparison.Ordinal);
+            _spellings = _byPath.Count == 0 ? null : SearchValues.Create([.. _byPath.Keys], StringComparison.Ordinal);
+            SpellingLengths = [.. _byPath.Keys.Select(k => k.Length).Distinct().Order()];
+        }
+
+        public TargetSet(AssetDatabase assets, Matcher matcher)
+            : this(assets, [matcher])
+        {
+        }
+
+        public int Count => _matchers.Count;
+
+        public Matcher this[int target] => _matchers[target];
+
+        /// <summary>Nothing to look for in any of them.</summary>
+        public bool IsEmpty => _matchers.TrueForAll(m => m.IsEmpty);
+
+        /// <summary>The different lengths of the spellings, ascending: a script is looked at for a spelling of each length where one starts.</summary>
+        public int[] SpellingLengths { get; }
+
+        /// <summary>The first asset that has the canonical path as one of its spellings (a path only: a UID has no part in it), or -1.</summary>
+        public int PathTarget(string canonical) => _byPath.TryGetValue(canonical, out int target) ? target : -1;
+
+        /// <summary>Whether the text is a spelling of the path of an asset, and the asset's place.</summary>
+        public bool TryPathTarget(ReadOnlySpan<char> text, out int target) => _byPathSpan.TryGetValue(text, out target);
+
+        /// <summary>Where the first spelling of a path starts in the text, or -1.</summary>
+        public int IndexOfSpelling(ReadOnlySpan<char> text) => _spellings is null ? -1 : text.IndexOfAny(_spellings);
+
+        /// <summary>The assets that have the UID, in order; null for none.</summary>
+        public IReadOnlyList<int>? TargetsOfUid(AssetUid uid) => _byUid.GetValueOrDefault(uid);
+
+        /// <summary>Whether a file is there when the step of the given number is done: as it is now, and as the steps before it left it.</summary>
+        public bool ExistsAt(string canonical, int step)
+        {
+            if (_createdAt is not null && _createdAt.TryGetValue(canonical, out int created) && created < step)
+            {
+                return true;
+            }
+
+            return _files.FileExists(canonical) && !(_removedAt is not null && _removedAt.TryGetValue(canonical, out int removed) && removed < step);
+        }
+
+        /// <summary>The place of the asset the reference is, or -1: the first one whose path is the reference's path, or whose UID is the reference's and whose path does not lead to another file.</summary>
+        public int TargetOf(AssetRef value)
         {
             bool valid = value.HasPath && VfsPath.IsVirtual(value.Path);
             string canonical = valid ? VfsPath.Normalize(value.Path) : "";
-            if (valid && _paths.Contains(canonical))
+            int best = valid && _byPath.TryGetValue(canonical, out int byPath) ? byPath : -1;
+            if (!value.Uid.IsNone && _byUid.TryGetValue(value.Uid, out List<int>? candidates))
             {
-                return true;
+                foreach (int i in candidates)
+                {
+                    if (best >= 0 && i > best)
+                    {
+                        break;
+                    }
+
+                    if (_matchers[i].UidIsTheAssets && (!valid || !ExistsAt(canonical, _matchers[i].Step)))
+                    {
+                        best = i;
+                        break;
+                    }
+                }
             }
 
-            if (!_uidIsTheAssets || value.Uid != _uid)
-            {
-                return false;
-            }
-
-            return !valid || !_files.FileExists(canonical);
+            return best;
         }
 
-        /// <summary>Whether the canonical path is one of the asset's (a path only; a UID has no part in it).</summary>
-        public bool MatchesPath(string canonical) => _paths.Contains(canonical);
-
         /// <summary>
-        /// A cheap test on the text of a document before it is parsed: does it contain the UID, or the file name of any of the paths? A document that does not cannot refer to the asset. Not used
-        /// when a name contains a character the file might have written as an entity (it would be missed).
+        /// A cheap test on the text of a document before it is parsed: does it contain a UID of the assets, or the file name of one of their paths? A document that does not cannot refer to any of them. One
+        /// pass for all the names and one for the UIDs, whatever their number. Not used when a name contains a character the file might have written as an entity (it would be missed).
         /// </summary>
         public bool MightMention(string text)
         {
-            if (!_uid.IsNone && text.Contains(_uid.ToString(), StringComparison.OrdinalIgnoreCase))
+            if (_namesAreUnsafe || (_names is not null && text.AsSpan().ContainsAny(_names)))
             {
                 return true;
             }
 
-            return _names.Exists(n => n.AsSpan().IndexOfAny('&', '\'') >= 0) || _names.Exists(n => text.Contains(n, StringComparison.Ordinal));
+            ReadOnlySpan<char> span = text;
+            for (int at = 0; _byUid.Count > 0 && at < span.Length;)
+            {
+                int found = span[at..].IndexOf(AssetUid.Scheme, StringComparison.OrdinalIgnoreCase);
+                if (found < 0)
+                {
+                    break;
+                }
+
+                at += found;
+                if (at + UidLength <= span.Length && AssetUid.TryParse(span.Slice(at, UidLength), out AssetUid uid) && _byUid.ContainsKey(uid))
+                {
+                    return true;
+                }
+
+                at += AssetUid.Scheme.Length;
+            }
+
+            return false;
         }
     }
 
@@ -117,11 +243,11 @@ internal static class ReferenceSearch
     /// used is, with its <see cref="DocumentResult.Problem"/>. Lazy: one file is read at a time.
     /// </summary>
     internal static IEnumerable<DocumentResult> Search(AssetDatabase assets, Matcher matcher, IReadOnlyList<string>? defFolders, bool includeScripts) =>
-        Search(assets, [matcher], defFolders, includeScripts);
+        Search(assets, new TargetSet(assets, matcher), defFolders, includeScripts);
 
-    internal static IEnumerable<DocumentResult> Search(AssetDatabase assets, IReadOnlyList<Matcher> matchers, IReadOnlyList<string>? defFolders, bool includeScripts)
+    internal static IEnumerable<DocumentResult> Search(AssetDatabase assets, TargetSet set, IReadOnlyList<string>? defFolders, bool includeScripts)
     {
-        if (matchers.All(m => m.IsEmpty))
+        if (set.IsEmpty)
         {
             yield break;
         }
@@ -129,19 +255,19 @@ internal static class ReferenceSearch
         List<string> folders = [.. (defFolders ?? []).SelectMany(f => AssetDatabase.SpellingsOf(CanonicalFolder(f)))];
         foreach (string file in assets.EnumerateRootFiles())
         {
-            if (IsManifest(file) && LoadManifest(assets.Files, file, matchers) is { } manifest)
+            if (IsManifest(file) && LoadManifest(assets.Files, file, set) is { } manifest)
             {
                 yield return manifest;
             }
 
             if (IsXmlDocument(file, folders))
             {
-                if (LoadXml(assets.Files, file, matchers) is { } document)
+                if (LoadXml(assets.Files, file, set) is { } document)
                 {
                     yield return document;
                 }
             }
-            else if (includeScripts && file.EndsWith(".luau", StringComparison.OrdinalIgnoreCase) && LoadScript(assets.Files, file, matchers) is { } script)
+            else if (includeScripts && file.EndsWith(".luau", StringComparison.OrdinalIgnoreCase) && LoadScript(assets.Files, file, set) is { } script)
             {
                 yield return script;
             }
@@ -192,7 +318,7 @@ internal static class ReferenceSearch
     // Strict: bytes that are not UTF-8 are an error and not a replacement character, because the text is written back and a replaced byte would be damage.
     private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    private static DocumentResult? LoadXml(VirtualFileSystem files, string path, IReadOnlyList<Matcher> matchers)
+    private static DocumentResult? LoadXml(VirtualFileSystem files, string path, TargetSet set)
     {
         (byte[]? bytes, string? problem) = ReadBounded(files, path);
         if (bytes is null)
@@ -202,7 +328,7 @@ internal static class ReferenceSearch
 
         if (XmlBinary.IsBinary(bytes))
         {
-            return ParseCooked(path, bytes, matchers);
+            return ParseCooked(path, bytes, set);
         }
 
         string text;
@@ -213,10 +339,10 @@ internal static class ReferenceSearch
         catch (DecoderFallbackException)
         {
             // It cannot be edited. It is only worth a report when it could name the asset: a name in ASCII survives a lossy reading, so this finds a Latin-1 scene that has the path in it.
-            return MightMention(matchers, Encoding.UTF8.GetString(bytes)) ? Failed(path, false, "not valid UTF-8 text") : null;
+            return set.MightMention(Encoding.UTF8.GetString(bytes)) ? Failed(path, false, "not valid UTF-8 text") : null;
         }
 
-        if (!MightMention(matchers, text))
+        if (!set.MightMention(text))
         {
             return null;
         }
@@ -224,7 +350,7 @@ internal static class ReferenceSearch
         try
         {
             XmlNode tree = XmlNode.Parse(text.TrimStart('\uFEFF'), path);
-            return new DocumentResult(path, false, null, bytes, text, tree, References(path, tree, matchers), TextReferences(path, tree, matchers));
+            return new DocumentResult(path, false, null, bytes, text, tree, References(path, tree, set), TextReferences(path, tree, set));
         }
         catch (XmlParseException e)
         {
@@ -236,13 +362,13 @@ internal static class ReferenceSearch
         }
     }
 
-    private static DocumentResult? ParseCooked(string path, byte[] bytes, IReadOnlyList<Matcher> matchers)
+    private static DocumentResult? ParseCooked(string path, byte[] bytes, TargetSet set)
     {
         try
         {
             XmlNode tree = XmlBinary.Read(bytes, path);
-            List<Hit> hits = References(path, tree, matchers);
-            List<Hit> texts = TextReferences(path, tree, matchers);
+            List<Hit> hits = References(path, tree, set);
+            List<Hit> texts = TextReferences(path, tree, set);
             return hits.Count == 0 && texts.Count == 0 ? null : new DocumentResult(path, false, null, bytes, null, tree, hits, texts);
         }
         catch (ContentException e)
@@ -255,18 +381,25 @@ internal static class ReferenceSearch
 
     // ---- XML attributes ---------------------------------------------------------------------------------------------------------------
 
-    private static List<Hit> References(string path, XmlNode tree, IReadOnlyList<Matcher> matchers)
+    // Each asset may be named MaxReferencesPerDocument times in a document, as when it is moved alone; the total is bounded as well (a plan keeps a record of each reference).
+    private static int TotalCap(TargetSet set) => AssetReferences.MaxReferencesPerDocument * Math.Min(set.Count, 10);
+
+    private static List<Hit> References(string path, XmlNode tree, TargetSet set)
     {
         var hits = new List<Hit>();
+        var counts = new int[set.Count];
+        int total = TotalCap(set);
         List<(XmlNode Element, XmlProperty Attribute)> attributes = ReferenceText.Attributes(tree);
         for (int ordinal = 0; ordinal < attributes.Count; ordinal++)
         {
             (XmlNode element, XmlProperty attribute) = attributes[ordinal];
-            if (AssetRef.TryParse(attribute.Value, out AssetRef value) && !value.IsEmpty && TargetOf(matchers, value) is var target and >= 0)
+            if (AssetRef.TryParse(attribute.Value, out AssetRef value) && !value.IsEmpty && set.TargetOf(value) is var target and >= 0)
             {
-                if (hits.Count >= AssetReferences.MaxReferencesPerDocument)
+                if (++counts[target] > AssetReferences.MaxReferencesPerDocument || hits.Count >= total)
                 {
-                    throw new ContentException($"it names the asset more than {AssetReferences.MaxReferencesPerDocument} times");
+                    throw new ContentException(set.Count == 1
+                        ? $"it names the asset more than {AssetReferences.MaxReferencesPerDocument} times"
+                        : $"it names one of the assets more than {AssetReferences.MaxReferencesPerDocument} times (or all of them more than {total} times)");
                 }
 
                 hits.Add(new Hit(ordinal, new AssetReferenceSite(path, element.Line, element.Name, attribute.Name, value), attribute.Value, target));
@@ -279,47 +412,31 @@ internal static class ReferenceSearch
     // ---- What is not rewritten ------------------------------------------------------------------------------------------------------
 
     // Text inside an element (<Model>res://models/car.glb</Model>): the rewrite edits attributes only, so these are found and reported.
-    private static List<Hit> TextReferences(string path, XmlNode tree, IReadOnlyList<Matcher> matchers)
+    private static List<Hit> TextReferences(string path, XmlNode tree, TargetSet set)
     {
         var sites = new List<Hit>();
-        CollectText(path, tree, matchers, sites);
+        CollectText(path, tree, set, sites);
         return sites;
     }
 
-    private static void CollectText(string path, XmlNode element, IReadOnlyList<Matcher> matchers, List<Hit> sites)
+    private static void CollectText(string path, XmlNode element, TargetSet set, List<Hit> sites)
     {
-        if (element.Text.Length > 0 && sites.Count < AssetReferences.MaxReferencesPerDocument && AssetRef.TryParse(element.Text, out AssetRef value) && !value.IsEmpty && TargetOf(matchers, value) is var target and >= 0)
+        if (element.Text.Length > 0 && sites.Count < TotalCap(set) && AssetRef.TryParse(element.Text, out AssetRef value) && !value.IsEmpty && set.TargetOf(value) is var target and >= 0)
         {
             sites.Add(new Hit(-1, new AssetReferenceSite(path, element.Line, element.Name, "", value), "", target));
         }
 
         foreach (XmlNode child in element.Children)
         {
-            CollectText(path, child, matchers, sites);
+            CollectText(path, child, set, sites);
         }
     }
-
-    // The place of the first matcher that the reference is the asset of, or -1.
-    private static int TargetOf(IReadOnlyList<Matcher> matchers, AssetRef value)
-    {
-        for (int i = 0; i < matchers.Count; i++)
-        {
-            if (matchers[i].Matches(value))
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    private static bool MightMention(IReadOnlyList<Matcher> matchers, string text) => matchers.Any(m => m.MightMention(text));
 
     /// <summary>
     /// The paths in <c>game.wgam</c> (<c>&lt;EntryScene path&gt;</c>, <c>&lt;Icon path&gt;</c>: relative to the game folder) and <c>mod.wmod</c> (<c>&lt;Script path&gt;</c>: relative to the package) that are
     /// the asset. They are not rewritten: a manifest is written by hand and read by the exporter, and a path there is not an <see cref="AssetRef"/>. Each site's value is the full path it names.
     /// </summary>
-    private static DocumentResult? LoadManifest(VirtualFileSystem files, string file, IReadOnlyList<Matcher> matchers)
+    private static DocumentResult? LoadManifest(VirtualFileSystem files, string file, TargetSet set)
     {
         (byte[]? bytes, _) = ReadBounded(files, file);
         if (bytes is null || XmlBinary.IsBinary(bytes))
@@ -349,13 +466,9 @@ internal static class ReferenceSearch
                 continue;
             }
 
-            for (int target = 0; target < matchers.Count; target++)
+            if (set.PathTarget(full) is var target and >= 0)
             {
-                if (matchers[target].MatchesPath(full))
-                {
-                    sites.Add(new Hit(-1, new AssetReferenceSite(file, element.Line, element.Name, "path", new AssetRef(full, AssetUid.None)), "", target));
-                    break;
-                }
+                sites.Add(new Hit(-1, new AssetReferenceSite(file, element.Line, element.Name, "path", new AssetRef(full, AssetUid.None)), "", target));
             }
         }
 
@@ -364,7 +477,7 @@ internal static class ReferenceSearch
 
     // ---- Scripts ----------------------------------------------------------------------------------------------------------------------
 
-    private static DocumentResult? LoadScript(VirtualFileSystem files, string path, IReadOnlyList<Matcher> matchers)
+    private static DocumentResult? LoadScript(VirtualFileSystem files, string path, TargetSet set)
     {
         (byte[]? bytes, string? problem) = ReadBounded(files, path);
         if (bytes is null)
@@ -373,47 +486,56 @@ internal static class ReferenceSearch
         }
 
         string text = Encoding.UTF8.GetString(bytes); // only read, never written back: a replacement character is harmless here
-        List<Hit> hits = [];
-        for (int target = 0; target < matchers.Count; target++)
-        {
-            hits.AddRange(Mentions(path, text, matchers[target]).Select(h => h with { Target = target }));
-        }
-
-        if (matchers.Count > 1)
-        {
-            hits = [.. hits.OrderBy(h => h.Site.Line)];
-        }
-
+        List<Hit> hits = Mentions(path, text, set);
         return hits.Count == 0 ? null : new DocumentResult(path, true, null, bytes, text, null, hits);
     }
 
     /// <summary>
-    /// Every place the text spells the asset's path (any of its spellings) or its UID, in text order, at most <see cref="MaxMentionsPerScript"/> of them (the first ones: a script that spells a
-    /// path a million times is not read as a million rows). A path counts only when it is not part of a longer name (<c>a.glb</c> is not in <c>a.glb.bak</c> or <c>a.glbx</c>); a UID that follows a
-    /// path as <c>path|uid://…</c> is part of that mention and not another one. One pass over the text for each thing looked for, and one for the line numbers: the time is linear in its length.
+    /// Every place the text spells an asset's path (any of its spellings) or its UID, in text order, at most <see cref="MaxMentionsPerScript"/> of them in all (the first ones: a script that spells a
+    /// path a million times is not read as a million rows, and neither is a batch of a thousand files that all appear in it). A path counts only when it is not part of a longer name (<c>a.glb</c> is not in
+    /// <c>a.glb.bak</c> or <c>a.glbx</c>); a UID that follows a path as <c>path|uid://…</c> is part of that mention and not another one. One pass over the text for the paths, one for the UIDs, and one for the line numbers:
+    /// the time is linear in its length, whatever the number of assets.
     /// </summary>
-    private static List<Hit> Mentions(string path, string text, Matcher matcher)
+    private static List<Hit> Mentions(string path, string text, TargetSet set)
     {
-        var found = new List<(int Index, int Length, AssetRef Value)>();
-        foreach (string spelling in matcher.Paths)
+        var found = new List<(int Index, int Length, AssetRef Value, int Target)>();
+        var uidOfPathMention = new HashSet<(int At, int Target)>(); // where the UID of each "path|uid://…" starts: it is not found again
+        ReadOnlySpan<char> span = text;
+        int[] lengths = set.SpellingLengths;
+        for (int from = 0; found.Count < MaxMentionsPerScript && from < span.Length;)
         {
-            int count = 0;
-            for (int at = text.IndexOf(spelling, StringComparison.Ordinal); at >= 0 && count < MaxMentionsPerScript; at = text.IndexOf(spelling, at + 1, StringComparison.Ordinal))
+            int next = set.IndexOfSpelling(span[from..]);
+            if (next < 0)
             {
-                int end = at + spelling.Length;
-                if (!IsWholeName(text, at, end))
+                break;
+            }
+
+            int at = from + next;
+            foreach (int length in lengths)
+            {
+                int end = at + length;
+                if (end > span.Length)
                 {
-                    continue;
+                    break;
                 }
 
-                int uidLength = LengthOfUidAfter(text, end, matcher.Uid);
-                found.Add((at, spelling.Length + uidLength, new AssetRef(spelling, uidLength > 0 ? matcher.Uid : AssetUid.None)));
-                count++;
+                if (set.TryPathTarget(span.Slice(at, length), out int target) && IsWholeName(text, at, end))
+                {
+                    AssetUid uid = set[target].Uid;
+                    int uidLength = LengthOfUidAfter(text, end, uid);
+                    found.Add((at, length + uidLength, new AssetRef(text.Substring(at, length), uidLength > 0 ? uid : AssetUid.None), target));
+                    if (uidLength > 0)
+                    {
+                        _ = uidOfPathMention.Add((end + 1, target));
+                    }
+                }
             }
+
+            from = at + 1;
         }
 
-        AddUidMentions(text, matcher, found);
-        found.Sort((a, b) => a.Index.CompareTo(b.Index));
+        AddUidMentions(text, set, uidOfPathMention, found);
+        found.Sort((a, b) => a.Index != b.Index ? a.Index.CompareTo(b.Index) : a.Target.CompareTo(b.Target));
         if (found.Count > MaxMentionsPerScript)
         {
             found.RemoveRange(MaxMentionsPerScript, found.Count - MaxMentionsPerScript);
@@ -423,11 +545,11 @@ internal static class ReferenceSearch
         var hits = new List<Hit>(found.Count);
         int line = 1;
         int position = 0;
-        foreach ((int index, _, AssetRef value) in found)
+        foreach ((int index, _, AssetRef value, int target) in found)
         {
-            line += text.AsSpan(position, index - position).Count('\n');
+            line += span[position..index].Count('\n');
             position = index;
-            hits.Add(new Hit(-1, new AssetReferenceSite(path, line, "", "", value)));
+            hits.Add(new Hit(-1, new AssetReferenceSite(path, line, "", "", value), "", target));
         }
 
         return hits;
@@ -445,34 +567,39 @@ internal static class ReferenceSearch
         return string.Compare(text, end + 1, uidText, 0, uidText.Length, StringComparison.OrdinalIgnoreCase) == 0 ? 1 + uidText.Length : 0;
     }
 
-    private static void AddUidMentions(string text, Matcher matcher, List<(int Index, int Length, AssetRef Value)> found)
+    private static void AddUidMentions(string text, TargetSet set, HashSet<(int At, int Target)> uidOfPathMention, List<(int Index, int Length, AssetRef Value, int Target)> found)
     {
-        if (matcher.Uid.IsNone)
-        {
-            return;
-        }
-
-        string uidText = matcher.Uid.ToString();
-
-        // Where the UID of each "path|uid://…" mention starts: that UID is part of the mention and is not found again.
-        var startsOfPathMentions = new HashSet<int>();
-        foreach ((int index, int length, AssetRef value) in found)
-        {
-            if (value.Uid == matcher.Uid)
-            {
-                startsOfPathMentions.Add(index + length - uidText.Length);
-            }
-        }
-
+        ReadOnlySpan<char> span = text;
         int count = 0;
-        for (int at = text.IndexOf(uidText, StringComparison.OrdinalIgnoreCase); at >= 0 && count < MaxMentionsPerScript; at = text.IndexOf(uidText, at + 1, StringComparison.OrdinalIgnoreCase))
+        for (int from = 0; count < MaxMentionsPerScript && from < span.Length;)
         {
-            int end = at + uidText.Length;
-            bool partOfLonger = end < text.Length && char.IsAsciiLetterOrDigit(text[end]);
-            if (!partOfLonger && !startsOfPathMentions.Contains(at))
+            int next = span[from..].IndexOf(AssetUid.Scheme, StringComparison.OrdinalIgnoreCase);
+            if (next < 0)
             {
-                found.Add((at, uidText.Length, AssetRef.FromUid(matcher.Uid)));
-                count++;
+                break;
+            }
+
+            int at = from + next;
+            from = at + 1;
+            int end = at + UidLength;
+            if (end > span.Length || !AssetUid.TryParse(span.Slice(at, UidLength), out AssetUid uid) || set.TargetsOfUid(uid) is not { } targets)
+            {
+                continue;
+            }
+
+            bool partOfLonger = end < text.Length && char.IsAsciiLetterOrDigit(text[end]);
+            if (partOfLonger)
+            {
+                continue;
+            }
+
+            foreach (int target in targets)
+            {
+                if (!uidOfPathMention.Contains((at, target)))
+                {
+                    found.Add((at, UidLength, AssetRef.FromUid(uid), target));
+                    count++;
+                }
             }
         }
     }

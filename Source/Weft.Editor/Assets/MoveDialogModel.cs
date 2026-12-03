@@ -51,7 +51,7 @@ public sealed record MoveResult(MoveOutcome Outcome, IReadOnlyList<(string From,
 /// the move itself with the open scene looked after (<see cref="Apply"/>). The browser's rename and drag make one; the dialog draws <see cref="Preview"/> and calls <see cref="Apply"/>. No ImGui here.
 /// <para>
 /// <b>What a move does.</b> The files go through <see cref="AssetDatabase.MoveMany"/>, one search of the documents for all of them: it rewrites the references in the game's scenes and definition files, keeps their
-/// UIDs, moves the <c>.wimp</c> settings and the imported files with each asset, and is all or nothing (a file that cannot move puts back the ones that did, and the documents).
+/// UIDs, moves the <c>.wimp</c> settings and the imported files with each asset, and is all or nothing for the files (a file that cannot move puts back the ones that did, each undo tried, and the documents; if one cannot go back the message says where each file is and the same call finishes it).
 /// </para>
 /// <para>
 /// <b>The open scene.</b> The world in memory, and the undo history, name assets through paths that a move makes stale, and saving them would write a path with no UID. So: a scene with unsaved changes is saved first, but only

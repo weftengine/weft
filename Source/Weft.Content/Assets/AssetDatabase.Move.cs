@@ -12,8 +12,8 @@ namespace Weft.Content.Assets;
 /// <summary>What <see cref="AssetDatabase.Move"/> did, or in a preview would do.</summary>
 /// <param name="From">The asset's old path.</param>
 /// <param name="To">Its new path.</param>
-/// <param name="Files">The files that moved (or would): the asset, its <c>.wimp</c> and its imported artifact, each by its new path.</param>
-/// <param name="References">The documents whose references were rewritten, and the ones that could not be.</param>
+/// <param name="Files">The files that moved (or would): the asset, its <c>.wimp</c>, its imported artifact and the files of its import, each by its new path.</param>
+/// <param name="References">The documents whose references were rewritten, and the ones that could not be. A document that moved itself is named by the path it had before the move.</param>
 /// <param name="Warnings">Things a person should look at: another asset reads this one by relative path, or the import data could not be updated.</param>
 /// <param name="Applied">False for a preview: nothing was moved or written.</param>
 public sealed record MoveReport(string From, string To, IReadOnlyList<string> Files, RewriteReport References, IReadOnlyList<string> Warnings, bool Applied);
@@ -26,7 +26,7 @@ public sealed record MovedFile(string From, string To, IReadOnlyList<string> Fil
 
 /// <summary>What <see cref="AssetDatabase.MoveMany"/> did, or in a preview would do.</summary>
 /// <param name="Moves">Each asset, in the order asked.</param>
-/// <param name="References">The documents whose references were rewritten (or would be) for all of them together, and the ones that could not be.</param>
+/// <param name="References">The documents whose references were rewritten (or would be) for all of them together, and the ones that could not be. A document that moved itself is named by the path it had before the move.</param>
 /// <param name="Warnings">Things a person should look at (see <see cref="MoveReport.Warnings"/>).</param>
 /// <param name="Applied">False for a preview: nothing was moved or written.</param>
 public sealed record MoveBatchReport(IReadOnlyList<MovedFile> Moves, RewriteReport References, IReadOnlyList<string> Warnings, bool Applied);
@@ -36,24 +36,15 @@ public sealed partial class AssetDatabase
     private const string GameRoot = "res://";
 
     /// <summary>
-    /// Moves or renames the asset at <paramref name="from"/> to <paramref name="to"/> (both in the game folder, <c>res://</c>) and keeps everything that names it working:
-    /// <list type="bullet">
-    /// <item>the file, its <c>.wimp</c> (so the UID goes with it) and its imported artifact move together;</item>
-    /// <item>the references in documents are rewritten (<see cref="AssetReferences.Rewrite"/>: scenes and the definition folders in <paramref name="defFolders"/>), keeping their UIDs;</item>
-    /// <item><c>imported/index.xml</c> and <c>imported/assets.xml</c> say the new path, and the files an import made beside the artifact (a model's textures, <c>imported/models/car.glb/0.wtex</c>) move into the folder
-    /// of the new name. The artifact is still good (the import key does not depend on the path), so nothing imports again; an
-    /// editor that wants to be sure can call <see cref="AssetImporter.Reimport"/>.</item>
-    /// </list>
-    /// All or nothing for what matters: the documents are checked and prepared before anything is touched, the files are then moved, and if that fails the documents and the files are put back. The
-    /// import data is a cache; if it cannot be updated that is a warning and the next import repairs it. <c>.luau</c> scripts are never rewritten: the ones that mention the old path are listed in
-    /// <see cref="RewriteReport.ScriptMentions"/>. Only a file can be moved here (a folder is moved by moving what is in it, one call each).
+    /// Moves or renames the asset at <paramref name="from"/> to <paramref name="to"/> (both in the game folder, <c>res://</c>) and keeps everything that names it working: <see cref="MoveMany"/> of one file,
+    /// which says exactly what is done, in what order, and what is left when something fails.
     /// </summary>
     /// <param name="from">The asset's path. It must be a file, and not a <c>.wimp</c> (that follows its asset) or something in <c>imported/</c>.</param>
     /// <param name="to">The new path. Nothing may be there, neither a file nor a folder, and no <c>.wimp</c>.</param>
     /// <param name="defFolders">Virtual folders whose <c>.xml</c> files are searched for references as well as the authored files.</param>
     /// <param name="dryRun">Report what would happen and change nothing.</param>
     /// <param name="allowSkipped">Go on although a writable document could not be used (not well-formed, not UTF-8, too big, cooked…) and its references to the asset will therefore break. By default that refuses the move before anything is written; see <see cref="SkippedDocument.Blocking"/>.</param>
-    /// <exception cref="ContentException">Something is wrong with the request (a path, a read-only file, a target that exists), a writable document was skipped and <paramref name="allowSkipped"/> is false, a document changed while it was being prepared, or a write failed. Nothing is left half done: the message says if something could not be put back.</exception>
+    /// <exception cref="ContentException">See <see cref="MoveMany"/>.</exception>
     public MoveReport Move(string from, string to, IReadOnlyList<string>? defFolders = null, bool dryRun = false, bool allowSkipped = false)
     {
         ArgumentNullException.ThrowIfNull(from);
@@ -64,15 +55,32 @@ public sealed partial class AssetDatabase
     }
 
     /// <summary>
-    /// Moves or renames several assets in one go: <see cref="Move"/> for each pair, with the search of the documents made once for all of them (each scene, prefab, definition file and script is read once, not
-    /// once for every asset), the documents rewritten once each, and the files moved after. The files an asset's import keeps beside its artifact (a model's textures) are renamed with it, so a document that
-    /// names one of them by path says its new path too. All or nothing: if a file cannot be moved, the ones already moved go back and the documents are written as they were (the exception says what could not be put back).
+    /// Moves or renames several assets in one go and keeps everything that names them working. For each pair, in this order:
+    /// <list type="number">
+    /// <item>everything that can be checked is checked and every new text is made, before anything is written (a request that is wrong, a document that cannot be used, a plan that is too big: nothing is changed);</item>
+    /// <item>the references in the documents (<see cref="AssetReferences.Rewrite"/>: scenes and the definition folders in <paramref name="defFolders"/>) are rewritten, keeping their UIDs, each document once with every reference it holds;</item>
+    /// <item>the files move: each asset, its <c>.wimp</c> (so the UID goes with it) and the files its import keeps beside its artifact (a model's textures, <c>imported/models/car.glb/0.wtex</c>: a document that names one by path
+    /// says its new path too);</item>
+    /// <item>the import data, a cache, is brought up to date: the imported artifact moves to the name the importer would give it, and <c>imported/index.xml</c> and <c>imported/assets.xml</c> are written once for all the assets. If that
+    /// cannot be done it is a warning, and the next import repairs it (until then a document that names the artifact by path, which nothing writes, would not find it).</item>
+    /// </list>
+    /// Step 3 is all or nothing: if a file cannot move, every one that moved is moved back (all of them are tried, whatever fails) and the documents are written as they were, the empty folders the move made are removed, and nothing
+    /// is changed. If a file cannot be moved back, the exception says which files are at their new paths and which could not be put back; the documents are then corrected to name the files where they are (a file that is at its old
+    /// path is named by its old path, one at its new path by its new path), or, when that fails too, the exception says so. Running the same call again then finishes it: a pair whose file is gone from the old path and is at
+    /// the new one is an asset already moved, whatever is left of its settings or import data, and what is left is moved. A process that dies half way leaves the documents naming the new paths of files that may not have moved yet: run
+    /// the same call again, or restore from version control.
+    /// <para>
+    /// The result is, for references whose path and UID agree and when the batch stays within the limits, what the same moves made one after the other would give (a test compares them). When it could not be guaranteed the batch is
+    /// refused before anything changes, with the reason: two pairs with the same UID (copies that were not imported yet), two pairs that spell one file two ways (<c>res://dev_mods/p/x</c> and <c>res://packages/p/x</c> are both <c>mod://p/x</c>),
+    /// new paths that differ only by case or one inside another, a new path that is an old path of the list, and a plan of the documents that would take more memory than <see cref="AssetReferences.MaxPlannedBytes"/> (one budget for
+    /// the whole batch: move fewer files at once). The limit on the references of a document is per asset.
+    /// </para>
     /// </summary>
     /// <param name="moves">Each asset's path and its new one. They must differ, and no new path may be an old one of the others.</param>
-    /// <param name="defFolders">See <see cref="Move"/>.</param>
-    /// <param name="dryRun">Report what would happen and change nothing.</param>
-    /// <param name="allowSkipped">See <see cref="Move"/>.</param>
-    /// <exception cref="ContentException">As <see cref="Move"/>, for any of the pairs: nothing is done then.</exception>
+    /// <param name="defFolders">Virtual folders whose <c>.xml</c> files are searched for references as well as the authored files.</param>
+    /// <param name="dryRun">Report what would happen and change nothing. A document that also moves is named in the report by its old path.</param>
+    /// <param name="allowSkipped">Go on although a writable document could not be used (not well-formed, not UTF-8, too big, cooked…) and its references to the assets will therefore break. By default that refuses the move before anything is written; see <see cref="SkippedDocument.Blocking"/>.</param>
+    /// <exception cref="ContentException">Something is wrong with the request (a path, a read-only file, a target that exists, a folder: only files are moved here, a folder is moved by moving what is in it), a writable document was skipped and <paramref name="allowSkipped"/> is false, a document changed while it was being prepared, or a write or a move failed. The message says what state is left when it is not the one before the call.</exception>
     public MoveBatchReport MoveMany(IReadOnlyList<(string From, string To)> moves, IReadOnlyList<string>? defFolders = null, bool dryRun = false, bool allowSkipped = false)
     {
         ArgumentNullException.ThrowIfNull(moves);
@@ -90,85 +98,215 @@ public sealed partial class AssetDatabase
 
         AssetReferences.RefuseSkipped(batch.Plan.Report, allowSkipped);
         AssetReferences.Apply(files, batch.Plan.Edits);
-        MoveFiles([.. batch.Files.SelectMany(f => f.Moves)], batch.Plan);
-        List<string> warnings = [.. batch.Warnings];
-        foreach (PreparedFile file in batch.Files)
-        {
-            warnings.AddRange(UpdateImportData(file.Source, file.Target, file.Entry, file.Artifact));
-        }
-
+        MoveFiles(batch);
+        List<string> warnings = [.. batch.Warnings, .. UpdateImportData(batch)];
         Refresh();
         return new MoveBatchReport(moved, batch.Plan.Report with { Applied = true }, warnings, Applied: true);
     }
 
-    /// <summary>What one asset of a move needs, worked out before the first write.</summary>
-    private sealed record PreparedFile(string Source, string Target, List<(string From, string To)> Moves, ImportEntry? Entry, string? Artifact, List<string> Moved);
+    /// <summary>One file that moves.</summary>
+    private enum MoveKind
+    {
+        Asset,
+        Sidecar,
+        SubAsset,
+    }
 
-    private sealed record PreparedBatch(List<PreparedFile> Files, AssetReferences.ReferencePlan Plan, List<string> Warnings);
+    /// <summary>A file of a batch: where it goes, the pair it belongs to and the UID a document may name it by (an asset and a sub-asset are named by documents; a settings file is not).</summary>
+    private sealed record FileMove(string From, string To, int Pair, MoveKind Kind, AssetUid Uid);
+
+    /// <summary>
+    /// What one asset of a move needs, worked out before the first write. <see cref="Moves"/> are the files to move (the asset, if it is not at the new path already, its settings if they were left, and the files of its import),
+    /// <see cref="Leftovers"/> are files at a new path of a sub-asset that an earlier asset of that name left in the cache (they go before the move), and <see cref="SubAssets"/> are the sub-assets of its import at their new paths.
+    /// </summary>
+    private sealed record PreparedFile(string Source, string Target, List<FileMove> Moves, List<string> Leftovers, ImportEntry? Entry, string? Artifact, List<ImportedSubAsset> SubAssets, List<string> Moved);
+
+    private sealed record PreparedBatch(List<PreparedFile> Files, AssetReferences.ReferencePlan Plan, List<string> Warnings, IReadOnlyList<string>? DefFolders);
 
     private PreparedBatch PrepareMany(IReadOnlyList<(string From, string To)> requested, IReadOnlyList<string>? defFolders)
     {
         Refresh(); // the files are the truth, and the caller may have changed them since the last question
         ImportIndex index = ImportIndex.Load(files);
-        var prepared = new List<PreparedFile>(requested.Count);
-        var targets = new List<AssetReferences.MoveTarget>();
-        var warnings = new List<string>();
-        var sources = new HashSet<string>(StringComparer.Ordinal);
-        var newPaths = new HashSet<string>(StringComparer.Ordinal);
+
+        // The request: each pair on its own, then the pairs among themselves. Case is not told apart in what is compared here: a file system that ignores it would take two such names for one.
+        var pairs = new List<(string Source, string Target)>(requested.Count);
+        var sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var newPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach ((string from, string to) in requested)
         {
             (string source, string target) = AssetReferences.CheckMove(files, from, to);
             if (!sources.Add(source) || !newPaths.Add(target))
             {
-                throw new ContentException($"'{source}' to '{target}': the same file or the same new path is in the request twice.");
+                throw new ContentException($"'{source}' to '{target}': the same file or the same new path is in the request twice (names that differ only in case count as the same: a file system may not tell them apart). Nothing was changed.");
             }
 
-            ImportEntry? entry = index.Find(source[GameRoot.Length..]);
-            List<(string From, string To)> moves = MovesOf(source, target, entry is not null);
-            string? artifact = entry is null ? null : MovedArtifact(entry, source, target);
-            List<string> moved = [.. moves.Select(m => m.To)];
-            if (entry is not null && artifact != entry.Artifact)
+            pairs.Add((source, target));
+        }
+
+        List<List<(string From, string To)>> moveLists = [.. pairs.Select(p => MovesOf(p.Source, p.Target))];
+        CheckPairsTogether(pairs, newPaths);
+
+        var moveMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach ((string source, string target) in pairs)
+        {
+            moveMap[source[GameRoot.Length..]] = target[GameRoot.Length..];
+        }
+
+        var readers = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (ImportEntry other in index.Entries)
+        {
+            foreach (string dependency in other.Dependencies)
             {
-                moved.Add(GameRoot + artifact);
+                if (!readers.TryGetValue(dependency, out List<string>? list))
+                {
+                    readers[dependency] = list = [];
+                }
+
+                list.Add(other.Source);
+            }
+        }
+
+        var prepared = new List<PreparedFile>(pairs.Count);
+        var targets = new List<AssetReferences.MoveTarget>();
+        var warnings = new List<string>();
+        var removedAt = new Dictionary<string, int>(StringComparer.Ordinal);
+        var createdAt = new Dictionary<string, int>(StringComparer.Ordinal);
+        var uidOwners = new Dictionary<AssetUid, int>();
+        for (int i = 0; i < pairs.Count; i++)
+        {
+            (string source, string target) = pairs[i];
+            ImportEntry? entry = index.Find(source[GameRoot.Length..]);
+            AssetUid uid = UidForMove(source, target);
+            string? artifact = entry is null ? null : MovedArtifact(entry, source, target);
+            var items = new List<FileMove>();
+            foreach ((string moveFrom, string moveTo) in moveLists[i])
+            {
+                bool sidecar = moveFrom.EndsWith(ImportSidecar.Suffix, StringComparison.Ordinal);
+                items.Add(new FileMove(moveFrom, moveTo, i, sidecar ? MoveKind.Sidecar : MoveKind.Asset, uid));
+                if (sidecar)
+                {
+                    removedAt[moveFrom] = i;
+                    createdAt[moveTo] = i;
+                }
             }
 
-            targets.Add(new AssetReferences.MoveTarget(UidForMove(source, target), source, target));
+            List<string> moved = [.. items.Select(m => m.To)];
+            var leftovers = new List<string>();
+            var subAssets = new List<ImportedSubAsset>();
+            targets.Add(new AssetReferences.MoveTarget(uid, source, target, i));
+            ClaimUid(uidOwners, uid, i, pairs);
             if (entry is not null)
             {
+                if (artifact != entry.Artifact && files.FileExists(GameRoot + entry.Artifact))
+                {
+                    removedAt[GameRoot + entry.Artifact] = i;
+                    createdAt[GameRoot + artifact] = i;
+                    moved.Add(GameRoot + artifact);
+                }
+
+                var seen = new HashSet<string>(StringComparer.Ordinal);
                 foreach (ImportedSubAsset sub in entry.SubAssets)
                 {
-                    string newSub = GameRoot + MovedSubAsset(sub.Path, source, target);
-                    if (newSub != GameRoot + sub.Path)
+                    string newPath = MovedSubAsset(sub.Path, source, target);
+                    subAssets.Add(sub with { Path = newPath });
+                    if (newPath == sub.Path || !seen.Add(sub.Path))
                     {
-                        // A document may name an imported file of the asset (a material, the texture of a model) by its path: it follows the asset like the artifact does.
-                        targets.Add(new AssetReferences.MoveTarget(UidOf(GameRoot + sub.Path), GameRoot + sub.Path, newSub));
-                        if (!moved.Contains(newSub))
+                        continue;
+                    }
+
+                    // A document may name an imported file of the asset (a material, the texture of a model) by its path: it follows the asset like the artifact does. The file moves with the asset, in the
+                    // step that is put back when something fails.
+                    string oldFull = GameRoot + sub.Path;
+                    string newFull = GameRoot + newPath;
+                    AssetUid subUid = UidOf(oldFull);
+                    if (subUid.IsNone)
+                    {
+                        subUid = UidOf(newFull);
+                    }
+
+                    targets.Add(new AssetReferences.MoveTarget(subUid, oldFull, newFull, i));
+                    ClaimUid(uidOwners, subUid, i, pairs);
+                    if (files.FileExists(oldFull))
+                    {
+                        if (!files.CanWrite(oldFull) || !files.CanWrite(newFull))
                         {
-                            moved.Add(newSub);
+                            throw new ContentException($"'{oldFull}' or '{newFull}' (a file of the import of '{source}') is in a read-only place: nothing was moved.");
                         }
+
+                        if (files.DirectoryExists(newFull))
+                        {
+                            throw new ContentException($"'{newFull}' is a folder, and a file of the import of '{source}' would have to go there: nothing was moved.");
+                        }
+
+                        if (files.FileExists(newFull))
+                        {
+                            leftovers.Add(newFull); // left over from an earlier asset with that name; the one that moves is the good one
+                        }
+
+                        items.Add(new FileMove(oldFull, newFull, i, MoveKind.SubAsset, subUid));
+                        moved.Add(newFull);
                     }
                 }
             }
 
-            warnings.AddRange(ImportWarnings(index, entry, source, target));
-            prepared.Add(new PreparedFile(source, target, moves, entry, artifact, moved));
+            warnings.AddRange(ImportWarnings(entry, source, target, moveMap, readers));
+            prepared.Add(new PreparedFile(source, target, items, leftovers, entry, artifact, subAssets, moved));
         }
 
-        foreach (PreparedFile file in prepared.Where(f => sources.Contains(f.Target)))
-        {
-            throw new ContentException($"'{file.Target}' is also being moved away: do the moves one after the other.");
-        }
-
-        AssetReferences.ReferencePlan plan = AssetReferences.PlanMany(this, targets, defFolders, includeScripts: true);
-        warnings.AddRange(plan.Report.Unrewritable.Select(u => UnrewritableWarning(u, SourceNamedBy(u, prepared))));
-        return new PreparedBatch(prepared, plan, warnings);
+        AssetReferences.ReferencePlan plan = AssetReferences.PlanMany(this, targets, defFolders, includeScripts: true, changes: new AssetReferences.FileChanges(removedAt, createdAt), refuseOverBudget: pairs.Count > 1);
+        warnings.AddRange(plan.Report.Unrewritable.Select((u, k) => UnrewritableWarning(u, targets[plan.UnrewritableTargets[k]].From)));
+        return new PreparedBatch(prepared, plan, warnings, defFolders);
     }
 
-    // The asset that a place which cannot be rewritten names, for the sentence about it: the one of the move whose path it spells (the first one when it is none: an UID).
-    private static string SourceNamedBy(AssetReferenceSite site, List<PreparedFile> prepared)
+    // Two assets with one UID are copies that were not imported yet: which of them a reference with that UID means depends on which is the first, and that changes as they move. The same moves one after the other would
+    // not give what one search gives, so they are not done together.
+    private static void ClaimUid(Dictionary<AssetUid, int> owners, AssetUid uid, int pair, List<(string Source, string Target)> pairs)
     {
-        string written = site.Value.HasPath && VfsPath.IsVirtual(site.Value.Path) ? VfsPath.Normalize(site.Value.Path) : site.Value.Path;
-        return prepared.Find(f => SpellingsOf(f.Source).Contains(written))?.Source ?? prepared[0].Source;
+        if (uid.IsNone)
+        {
+            return;
+        }
+
+        if (!owners.TryAdd(uid, pair) && owners[uid] != pair)
+        {
+            throw new ContentException(
+                $"'{pairs[owners[uid]].Source}' and '{pairs[pair].Source}' have the same UID ({uid}): they are copies that were not imported yet, and moving them together would not give what moving them one after the other does. Import the project to give the copies UIDs of their own, or move them one after the other. Nothing was changed.");
+        }
+    }
+
+    // What no pair can do alone: the new paths and the old ones of the pairs among themselves, all of it before anything changes.
+    private static void CheckPairsTogether(List<(string Source, string Target)> pairs, HashSet<string> newPaths)
+    {
+        for (int i = 0; i < pairs.Count; i++)
+        {
+            string target = pairs[i].Target;
+            if (pairs.Where((p, j) => j != i).Any(p => string.Equals(p.Source, target, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new ContentException($"'{target}' is also being moved away: do the moves one after the other. Nothing was changed.");
+            }
+
+            for (string? above = VfsPath.ParentOf(target); above is not null; above = VfsPath.ParentOf(above))
+            {
+                if (newPaths.Contains(above))
+                {
+                    throw new ContentException($"'{target}' would be inside '{above}', which is a new path in the request too (a file cannot be a folder). Nothing was changed.");
+                }
+            }
+        }
+
+        // One file may be written two ways (res://dev_mods/p/x and res://packages/p/x are both mod://p/x): a reference in the spelling of two pairs means whichever moves first one after the other.
+        var spelled = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int k = 0; k < pairs.Count; k++)
+        {
+            foreach (string spelling in SpellingsOf(pairs[k].Source).Concat(SpellingsOf(pairs[k].Target)))
+            {
+                if (!spelled.TryAdd(spelling, k) && spelled[spelling] != k)
+                {
+                    throw new ContentException(
+                        $"'{pairs[spelled[spelling]].Source}' and '{pairs[k].Source}' are spelled the same way somewhere ({spelling}): a reference to it would mean one or the other depending on the order. Do the moves one after the other. Nothing was changed.");
+                }
+            }
+        }
     }
 
     // ---- The request ------------------------------------------------------------------------------------------------------------------
@@ -211,8 +349,9 @@ public sealed partial class AssetDatabase
     }
 
     // The asset, and its .wimp when it has one: each moves from the first path to the second. Checks everything that can be checked without changing a file.
-    // A move that was interrupted after the asset moved (its .wimp or its import data was left behind) is finished: only what is left is moved.
-    private List<(string From, string To)> MovesOf(string source, string target, bool imported)
+    // An asset that is gone from the old path and is at the new one has moved already, whatever is left of it (its settings, its import data): only what is left is moved. That is what finishes a move that was
+    // cut short, or a batch of which some had moved.
+    private List<(string From, string To)> MovesOf(string source, string target)
     {
         if (!source.StartsWith(GameRoot, StringComparison.Ordinal) || !target.StartsWith(GameRoot, StringComparison.Ordinal))
         {
@@ -246,13 +385,13 @@ public sealed partial class AssetDatabase
 
         if (!files.FileExists(source))
         {
-            if (files.FileExists(target) && (files.FileExists(source + ImportSidecar.Suffix) || imported))
+            if (files.FileExists(target))
             {
                 return ResumedMoves(source, target);
             }
 
             throw new ContentException(files.DirectoryExists(source)
-                ? $"'{source}' is a folder: move the files in it, one at a time."
+                ? $"'{source}' is a folder: move the files in it (all of them can go in one call)."
                 : $"There is no file at '{source}' to move (is it already at '{target}'?).");
         }
 
@@ -306,47 +445,137 @@ public sealed partial class AssetDatabase
         return moves;
     }
 
-    // Moves the files one after the other. If one fails, the ones moved go back (the last first) and then the documents are written as they were; the exception says what could not be undone.
-    // The asset moves first, so it is the last to go back: if a file cannot be put back, the undoing stops there, the asset is still at the new path, and the documents (which name that path) are left
-    // as they are. A document never names a file that did not move, and running the same move again finishes it.
-    private void MoveFiles(List<(string From, string To)> moves, AssetReferences.ReferencePlan plan)
+    // ---- Moving the files ---------------------------------------------------------------------------------------------------------------
+
+    // Moves the files one after the other (each asset, then its settings, then the files of its import). If one fails, every one moved goes back, the last first, and each undo is tried whatever the others do; then the
+    // documents are written as they were. When something cannot go back, the exception says where each file is and the documents are corrected to name the files where they are.
+    private void MoveFiles(PreparedBatch batch)
     {
-        var done = new List<(string From, string To)>();
+        List<FileMove> items = [.. batch.Files.SelectMany(f => f.Moves)];
+        List<string> made = FoldersToMake(items);
+        var done = new List<FileMove>();
+        Exception? failure = null;
         try
         {
-            foreach ((string from, string to) in moves)
+            foreach (string leftover in batch.Files.SelectMany(f => f.Leftovers))
             {
-                files.Move(from, to);
-                done.Add((from, to));
+                files.Delete(leftover);
+            }
+
+            foreach (FileMove move in items)
+            {
+                files.Move(move.From, move.To);
+                done.Add(move);
             }
         }
         catch (Exception e)
         {
             // Any exception: a source that is not a folder may throw anything.
-            string? stoppedAt = null;
-            foreach ((string from, string to) in Enumerable.Reverse(done))
+            failure = e;
+        }
+
+        if (failure is null)
+        {
+            return;
+        }
+
+        // Every undo is tried. A file whose settings stay at the new path stays with them: the asset and its settings are put back together or not at all.
+        var atNew = new List<FileMove>();
+        var notBack = new List<string>();
+        var sidecarStays = new HashSet<int>();
+        foreach (FileMove move in Enumerable.Reverse(done))
+        {
+            if (move.Kind == MoveKind.Asset && sidecarStays.Contains(move.Pair))
             {
-                try
-                {
-                    files.Move(to, from);
-                }
-                catch (Exception)
-                {
-                    stoppedAt = to;
-                    break;
-                }
+                atNew.Add(move);
+                continue;
             }
 
-            if (stoppedAt is not null)
+            try
             {
-                throw new ContentException(
-                    $"Moving failed ({e.Message}) and '{stoppedAt}' could not be put back. The references name the new path, which the asset has: run the same move again to finish it, or restore the files from version control.", e);
+                files.Move(move.To, move.From);
             }
+            catch (Exception undo)
+            {
+                atNew.Add(move);
+                notBack.Add($"{move.To} ({undo.Message})");
+                if (move.Kind == MoveKind.Sidecar)
+                {
+                    _ = sidecarStays.Add(move.Pair);
+                }
+            }
+        }
 
-            List<string> stuck = AssetReferences.Restore(files, plan.Edits);
+        RemoveFolders(made);
+        if (atNew.Count == 0)
+        {
+            List<string> stuck = AssetReferences.Restore(files, batch.Plan.Edits);
             throw new ContentException(stuck.Count == 0
-                ? $"Moving failed ({e.Message}): the references and the files were put back, nothing was changed."
-                : $"Moving failed ({e.Message}) and these files could not be put back, restore them from version control: {string.Join(", ", stuck)}.", e);
+                ? $"Moving failed ({failure.Message}): the references and the files were put back, nothing was changed."
+                : $"Moving failed ({failure.Message}), the files were put back and these documents could not be, restore them from version control: {string.Join(", ", stuck)}.", failure);
+        }
+
+        string documents = CorrectDocuments(batch, items.Except(atNew).Where(m => m.Kind != MoveKind.Sidecar));
+        string where = string.Join(", ", atNew.Where(m => m.Kind != MoveKind.Sidecar).Select(m => m.To).Take(10));
+        int more = atNew.Count(m => m.Kind != MoveKind.Sidecar) - 10;
+        throw new ContentException(
+            $"Moving failed ({failure.Message}) and not everything could be put back. At their new paths: {where}{(more > 0 ? $" and {more} more" : "")}. Could not be moved back: {string.Join(", ", notBack)}. {documents} "
+            + "Run the same move again to finish it (what is at its new path is left there), or restore the files from version control.", failure);
+    }
+
+    // The documents were written to name the new path of every file; the files that are back at their old paths are named by them again, so that no document names a file that is not there.
+    private string CorrectDocuments(PreparedBatch batch, IEnumerable<FileMove> back)
+    {
+        List<AssetReferences.MoveTarget> reverse = [.. back.Select(m => new AssetReferences.MoveTarget(m.Uid, m.To, m.From, m.Pair))];
+        if (reverse.Count == 0)
+        {
+            return "The documents name the new paths, which these files have.";
+        }
+
+        try
+        {
+            Refresh();
+            AssetReferences.ReferencePlan plan = AssetReferences.PlanMany(this, reverse, batch.DefFolders, includeScripts: false);
+            AssetReferences.Apply(files, plan.Edits);
+            string skipped = plan.Report.Skipped.Count > 0 ? $" These documents could not be used: {string.Join(", ", plan.Report.Skipped.Take(5).Select(s => s.Document))}." : "";
+            return $"The documents were corrected to name the files that are back at their old paths.{skipped}";
+        }
+        catch (Exception e)
+        {
+            return $"The documents could not be corrected ({e.Message}): some of them name files that are not where they say.";
+        }
+    }
+
+    // The folders above the new paths that are not there yet, deepest first: the moves make them, and a move that is put back must not leave them empty.
+    private List<string> FoldersToMake(List<FileMove> items)
+    {
+        var folders = new HashSet<string>(StringComparer.Ordinal);
+        foreach (FileMove item in items)
+        {
+            for (string? above = VfsPath.ParentOf(item.To); above is not null && above.Length > GameRoot.Length && !files.DirectoryExists(above); above = VfsPath.ParentOf(above))
+            {
+                _ = folders.Add(above);
+            }
+        }
+
+        return [.. folders.OrderByDescending(f => f.Length)];
+    }
+
+    private void RemoveFolders(List<string> made)
+    {
+        foreach (string folder in made)
+        {
+            try
+            {
+                if (files.DirectoryExists(folder) && files.EnumerateFiles(folder, "*", recursive: true).Count == 0 && files.EnumerateDirectories(folder).Count == 0)
+                {
+                    files.Delete(folder);
+                }
+            }
+            catch (Exception)
+            {
+                // An empty folder that stays is only untidy.
+            }
         }
     }
 
@@ -369,55 +598,112 @@ public sealed partial class AssetDatabase
     }
 
     // A place that names the moved file and that nothing here rewrites: the manifests' paths, and text inside an element.
-    private static string UnrewritableWarning(AssetReferenceSite site, string source)
+    private static string UnrewritableWarning(AssetReferenceSite site, string named)
     {
         string where = site.Line > 0 ? $"{site.Document}:{site.Line}" : site.Document;
         return site.Attribute.Length > 0
-            ? $"{where}: <{site.Element} {site.Attribute}> names {source}, which moved; edit it by hand, it is not rewritten."
-            : $"{where}: the text of <{site.Element}> names {source}, which moved; edit it by hand, element text is not rewritten.";
+            ? $"{where}: <{site.Element} {site.Attribute}> names {named}, which moved; edit it by hand, it is not rewritten."
+            : $"{where}: the text of <{site.Element}> names {named}, which moved; edit it by hand, element text is not rewritten.";
     }
 
-    // Other assets that read this one (a glTF's image) will not find it under the old path; and an asset that reads others by relative path may not find them from its new folder.
-    private static List<string> ImportWarnings(ImportIndex index, ImportEntry? entry, string source, string target)
+    // Other assets that read this one (a glTF's image) will not find it under the old path; and an asset that reads others by relative path may not find them from its new folder. Not when the one that reads and
+    // the one that is read move together and keep their places to each other (a glTF and its buffer moved with their folder).
+    private static List<string> ImportWarnings(ImportEntry? entry, string source, string target, Dictionary<string, string> moveMap, Dictionary<string, List<string>> readers)
     {
         string oldRelative = source[GameRoot.Length..];
-        List<string> warnings =
-        [
-            .. index.Entries
-                .Where(e => e.Source != oldRelative && e.Dependencies.Contains(oldRelative))
-                .Select(e => $"{e.Source} reads {oldRelative}, which moved: it is out of date and may fail to import until it names the new path."),
-        ];
-
-        if (entry is { Dependencies.Count: > 0 } && VfsPath.DirectoryOf(source) != VfsPath.DirectoryOf(target))
+        string newRelative = target[GameRoot.Length..];
+        var warnings = new List<string>();
+        if (readers.TryGetValue(oldRelative, out List<string>? reading))
         {
-            warnings.Add($"{oldRelative} reads {entry.Dependencies.Count} other file(s) by relative path (a glTF's buffers and images): from its new folder it may not find them. Move them with it.");
+            foreach (string reader in reading.Where(r => r != oldRelative))
+            {
+                if (moveMap.TryGetValue(reader, out string? newReader) && RelativeFrom(DirectoryOfRelative(reader), oldRelative) == RelativeFrom(DirectoryOfRelative(newReader), newRelative))
+                {
+                    continue;
+                }
+
+                warnings.Add($"{reader} reads {oldRelative}, which moved: it is out of date and may fail to import until it names the new path.");
+            }
+        }
+
+        if (entry is { Dependencies.Count: > 0 } && DirectoryOfRelative(oldRelative) != DirectoryOfRelative(newRelative))
+        {
+            int lost = entry.Dependencies.Count(dependency =>
+                !(moveMap.TryGetValue(dependency, out string? newDependency) && RelativeFrom(DirectoryOfRelative(oldRelative), dependency) == RelativeFrom(DirectoryOfRelative(newRelative), newDependency)));
+            if (lost > 0)
+            {
+                warnings.Add($"{oldRelative} reads {lost} other file(s) by relative path (a glTF's buffers and images): from its new folder it may not find them. Move them with it.");
+            }
         }
 
         return warnings;
     }
 
-    // Updates imported/index.xml and imported/assets.xml for the move. They are caches that the next import rebuilds, so a failure is a warning and not an error.
-    private List<string> UpdateImportData(string source, string target, ImportEntry? entry, string? artifact)
+    private static string DirectoryOfRelative(string relative)
     {
+        int slash = relative.LastIndexOf('/');
+        return slash < 0 ? "" : relative[..slash];
+    }
+
+    // The path of a file from a folder, both relative to the game folder: "../x/y.bin".
+    private static string RelativeFrom(string directory, string file)
+    {
+        string[] folders = directory.Length == 0 ? [] : directory.Split('/');
+        string[] parts = file.Split('/');
+        int common = 0;
+        while (common < folders.Length && common < parts.Length - 1 && folders[common] == parts[common])
+        {
+            common++;
+        }
+
+        return string.Concat(Enumerable.Repeat("../", folders.Length - common)) + string.Join('/', parts[common..]);
+    }
+
+    // Brings imported/index.xml and imported/assets.xml up to date for all the pairs, each written once. The files of an import have moved already (they are in the step that is put back); what is left is the
+    // artifact and the two lists. They are caches that the next import rebuilds, so a failure is a warning that names the asset, and not an error.
+    private List<string> UpdateImportData(PreparedBatch batch)
+    {
+        var warnings = new List<string>();
+        var renamed = new List<(PreparedFile File, string Artifact)>();
+        var dropped = new List<PreparedFile>();
+        foreach (PreparedFile file in batch.Files.Where(f => f.Entry is not null))
+        {
+            try
+            {
+                MoveArtifact(file.Entry!, file.Artifact!);
+                RemoveEmptyImportFolder(file.Source);
+                renamed.Add((file, file.Artifact!));
+            }
+            catch (Exception e)
+            {
+                // The entry is dropped: the artifact is not where an entry says, and the next import makes it again.
+                dropped.Add(file);
+                warnings.Add($"The imported files of {file.Source} could not be moved ({e.Message}): import the project again to repair them. A document that names one of them by its path will not find it until then.");
+            }
+        }
+
         try
         {
-            if (entry is not null)
+            if (renamed.Count > 0 || dropped.Count > 0)
             {
-                MoveArtifact(entry, artifact!);
-                List<ImportedSubAsset> subAssets = MoveSubAssets(entry, source, target);
-                RenameEntry(entry, source[GameRoot.Length..], target[GameRoot.Length..], artifact!, subAssets);
-                RenameListRow(source, target, entry.SubAssets.Select(s => s.Path).ToList(), subAssets.Select(s => s.Path).ToList());
-                return [];
+                RenameEntries(renamed, dropped);
             }
-
-            RenameListRow(source, target, [], []);
-            return [];
         }
         catch (Exception e)
         {
-            // Whatever it was: the files are moved and the documents say so, and this is only the cache.
-            return [$"The import data could not be updated ({e.Message}): import the project again to repair it."];
+            warnings.Add($"The import index (imported/index.xml) could not be updated for {renamed.Count + dropped.Count} asset(s) ({e.Message}): import the project again to repair it.");
         }
+
+        try
+        {
+            RenameListRows(batch.Files);
+        }
+        catch (Exception e)
+        {
+            warnings.Add($"The list of UIDs (imported/assets.xml) could not be updated ({e.Message}): import the project again to repair it.");
+        }
+
+        return warnings;
     }
 
     private void MoveArtifact(ImportEntry entry, string artifact)
@@ -435,44 +721,40 @@ public sealed partial class AssetDatabase
         files.Move(GameRoot + entry.Artifact, GameRoot + artifact);
     }
 
-    // The files of the asset's folder of the import cache move one by one to the folder of the new name; the old folder goes when it is empty. Returns where each is now (the same path for one that was not there to move).
-    private List<ImportedSubAsset> MoveSubAssets(ImportEntry entry, string source, string target)
+    // The old folder of the import cache goes when its files have all moved out of it.
+    private void RemoveEmptyImportFolder(string source)
     {
-        var moved = new List<ImportedSubAsset>(entry.SubAssets.Count);
-        foreach (ImportedSubAsset sub in entry.SubAssets)
-        {
-            string newPath = MovedSubAsset(sub.Path, source, target);
-            if (newPath != sub.Path && files.FileExists(GameRoot + sub.Path))
-            {
-                if (files.FileExists(GameRoot + newPath))
-                {
-                    files.Delete(GameRoot + newPath); // left over from an earlier asset with that name; the one that moves is the good one
-                }
-
-                files.Move(GameRoot + sub.Path, GameRoot + newPath);
-            }
-
-            moved.Add(sub with { Path = newPath });
-        }
-
         string oldFolder = $"{GameRoot}{Import.AssetImporter.CacheFolder}/{source[GameRoot.Length..]}";
         if (files.DirectoryExists(oldFolder) && files.EnumerateFiles(oldFolder, "*", recursive: true).Count == 0)
         {
             files.Delete(oldFolder);
         }
-
-        return moved;
     }
 
-    private void RenameEntry(ImportEntry entry, string oldRelative, string newRelative, string artifact, List<ImportedSubAsset> subAssets)
+    private void RenameEntries(List<(PreparedFile File, string Artifact)> renamed, List<PreparedFile> dropped)
     {
         ImportIndex index = ImportIndex.Load(files);
-        var renamed = new ImportEntry(newRelative, artifact, entry.Key, entry.Dependencies, subAssets);
-        ImportIndex.Save(files, index.Entries.Where(e => e.Source != oldRelative).Append(renamed).OrderBy(e => e.Source, StringComparer.Ordinal));
+        var gone = new HashSet<string>(StringComparer.Ordinal);
+        var entries = new List<ImportEntry>();
+        foreach ((PreparedFile file, string artifact) in renamed)
+        {
+            string newRelative = file.Target[GameRoot.Length..];
+            _ = gone.Add(file.Source[GameRoot.Length..]);
+            _ = gone.Add(newRelative);
+            entries.Add(new ImportEntry(newRelative, artifact, file.Entry!.Key, file.Entry.Dependencies, file.SubAssets));
+        }
+
+        foreach (PreparedFile file in dropped)
+        {
+            _ = gone.Add(file.Source[GameRoot.Length..]);
+            _ = gone.Add(file.Target[GameRoot.Length..]);
+        }
+
+        ImportIndex.Save(files, index.Entries.Where(e => !gone.Contains(e.Source)).Concat(entries).OrderBy(e => e.Source, StringComparer.Ordinal));
     }
 
     // The project's list of UIDs is only changed if there is one; a project that was never imported does not get one from a move.
-    private void RenameListRow(string source, string target, List<string> oldSubAssets, List<string> newSubAssets)
+    private void RenameListRows(List<PreparedFile> prepared)
     {
         if (!files.FileExists(GameRoot + Import.AssetImporter.CacheFolder + "/" + ListFileName))
         {
@@ -481,18 +763,26 @@ public sealed partial class AssetDatabase
 
         Dictionary<string, AssetUid> rows = Load(files);
         bool changed = false;
-        if (rows.Remove(source, out AssetUid uid))
+        foreach (PreparedFile file in prepared)
         {
-            rows[target] = uid;
-            changed = true;
-        }
-
-        for (int i = 0; i < oldSubAssets.Count; i++)
-        {
-            if (rows.Remove(GameRoot + oldSubAssets[i], out AssetUid sub))
+            if (rows.Remove(file.Source, out AssetUid uid))
             {
-                rows[GameRoot + newSubAssets[i]] = sub;
+                rows[file.Target] = uid;
                 changed = true;
+            }
+
+            if (file.Entry is null)
+            {
+                continue;
+            }
+
+            for (int i = 0; i < file.Entry.SubAssets.Count; i++)
+            {
+                if (file.SubAssets[i].Path != file.Entry.SubAssets[i].Path && rows.Remove(GameRoot + file.Entry.SubAssets[i].Path, out AssetUid sub))
+                {
+                    rows[GameRoot + file.SubAssets[i].Path] = sub;
+                    changed = true;
+                }
             }
         }
 

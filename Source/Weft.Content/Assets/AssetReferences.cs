@@ -62,10 +62,10 @@ public static class AssetReferences
     /// <summary>Documents and scripts larger than this are skipped (a hostile or mistaken file must not make a rename read gigabytes).</summary>
     public const long MaxDocumentBytes = 64L * 1024 * 1024;
 
-    /// <summary>The most references to one asset that one document may hold to be rewritten; a document with more is skipped (a plan keeps a record of each).</summary>
+    /// <summary>The most references to one asset that one document may hold to be rewritten; a document with more is skipped (a plan keeps a record of each). A move of several files counts each file for itself (and ten times this in all).</summary>
     public const int MaxReferencesPerDocument = 100_000;
 
-    /// <summary>The most memory the texts of all the documents of one rewrite may take (the old and the new bytes of each): a document that would go over it is skipped, with the reason.</summary>
+    /// <summary>The most memory the texts of all the documents of one rewrite may take (the old and the new bytes of each): a document that would go over it is skipped, with the reason. A move of several files has this one budget for all of them, and goes over it as a whole: it is refused before anything changes.</summary>
     public const long MaxPlannedBytes = 256L * 1024 * 1024;
 
     /// <summary>
@@ -163,7 +163,7 @@ public static class AssetReferences
 
         if (files.DirectoryExists(from))
         {
-            throw new ContentException($"'{from}' is a folder: rename the files in it, one at a time.");
+            throw new ContentException($"'{from}' is a folder: rename the files in it (all of them can go in one call).");
         }
 
         bool oldExists = files.FileExists(from);
@@ -216,8 +216,11 @@ public static class AssetReferences
     /// <summary>One document and its text before and after.</summary>
     internal sealed record DocumentEdit(string Path, byte[] Original, byte[] Updated);
 
-    /// <summary>What a rewrite would do: the report (not applied) and the files to write.</summary>
-    internal sealed record ReferencePlan(RewriteReport Report, IReadOnlyList<DocumentEdit> Edits);
+    /// <summary>What a rewrite would do: the report (not applied) and the files to write. <see cref="UnrewritableTargets"/> says, for each of <see cref="RewriteReport.Unrewritable"/>, which asset of the plan it names.</summary>
+    internal sealed record ReferencePlan(RewriteReport Report, IReadOnlyList<DocumentEdit> Edits)
+    {
+        public IReadOnlyList<int> UnrewritableTargets { get; init; } = [];
+    }
 
     /// <summary>
     /// Works out every edit without writing anything: the documents that name the asset, the new text of each, and the ones that cannot be used. <paramref name="from"/> and <paramref name="to"/> are
@@ -226,25 +229,37 @@ public static class AssetReferences
     internal static ReferencePlan Plan(AssetDatabase assets, AssetUid uid, string from, string to, IReadOnlyList<string>? defFolders, bool includeScripts, long maxPlannedBytes = MaxPlannedBytes) =>
         PlanMany(assets, [new MoveTarget(uid, from, to)], defFolders, includeScripts, maxPlannedBytes);
 
-    /// <summary>An asset that is renamed: its UID and the two canonical paths.</summary>
-    internal sealed record MoveTarget(AssetUid Uid, string From, string To);
+    /// <summary>An asset that is renamed: its UID and the two canonical paths. <paramref name="Step"/> is the move of a batch it belongs to (the files of a model's import go with the model).</summary>
+    internal sealed record MoveTarget(AssetUid Uid, string From, string To, int Step = 0);
+
+    /// <summary>The files that a batch removes or makes besides the assets themselves (an artifact, a settings file), by the step that does it: see <see cref="ReferenceSearch.TargetSet.ExistsAt"/>.</summary>
+    internal sealed record FileChanges(IReadOnlyDictionary<string, int> RemovedAt, IReadOnlyDictionary<string, int> CreatedAt);
 
     /// <summary>
     /// <see cref="Plan"/> for several assets at once: each document of the game is read once, whatever the number of assets, and each reference is rewritten to the new path of the asset it names. The documents'
-    /// new texts, and so the report, are what the same renames made one after the other would give (an attribute names one asset).
+    /// new texts, and so the report, are what the same renames made one after the other would give (an attribute names one asset, and a later rename sees the files as the earlier ones left them).
     /// </summary>
-    internal static ReferencePlan PlanMany(AssetDatabase assets, IReadOnlyList<MoveTarget> targets, IReadOnlyList<string>? defFolders, bool includeScripts, long maxPlannedBytes = MaxPlannedBytes)
+    /// <param name="assets">The database.</param>
+    /// <param name="targets">The assets, in the order of their moves.</param>
+    /// <param name="defFolders">The definition folders.</param>
+    /// <param name="includeScripts">Also look for mentions in scripts.</param>
+    /// <param name="maxPlannedBytes">The memory the new and old texts of all the documents may take.</param>
+    /// <param name="changes">The files besides the assets that the moves remove and make; null for none.</param>
+    /// <param name="refuseOverBudget">Whether a document that would go over <paramref name="maxPlannedBytes"/> refuses the whole plan (a batch: the documents skipped would not be the ones of one asset, and their references would break unseen) and not only that document.</param>
+    internal static ReferencePlan PlanMany(AssetDatabase assets, IReadOnlyList<MoveTarget> targets, IReadOnlyList<string>? defFolders, bool includeScripts, long maxPlannedBytes = MaxPlannedBytes, FileChanges? changes = null, bool refuseOverBudget = false)
     {
         var matchers = new List<ReferenceSearch.Matcher>(targets.Count);
         var newSpellings = new List<List<string>>(targets.Count);
         foreach (MoveTarget target in targets)
         {
-            matchers.Add(new ReferenceSearch.Matcher(assets, target.Uid, [.. AssetDatabase.SpellingsOf(target.From), .. AssetDatabase.SpellingsOf(target.To)]));
+            matchers.Add(new ReferenceSearch.Matcher(assets, target.Uid, [.. AssetDatabase.SpellingsOf(target.From), .. AssetDatabase.SpellingsOf(target.To)], target.Step));
             newSpellings.Add(AssetDatabase.SpellingsOf(target.To));
         }
 
-        var plan = new PlanBuilder(assets.Files, [.. targets.Select(t => t.To)], maxPlannedBytes);
-        foreach (ReferenceSearch.DocumentResult document in ReferenceSearch.Search(assets, matchers, defFolders, includeScripts))
+        var set = new ReferenceSearch.TargetSet(assets, matchers, changes?.RemovedAt, changes?.CreatedAt);
+        var plan = new PlanBuilder(assets.Files, [.. targets.Select(t => t.To)], maxPlannedBytes, refuseOverBudget);
+        var unrewritableTargets = new List<int>();
+        foreach (ReferenceSearch.DocumentResult document in ReferenceSearch.Search(assets, set, defFolders, includeScripts))
         {
             if (document.Problem is not null)
             {
@@ -255,9 +270,11 @@ public static class AssetReferences
             // What cannot be rewritten is for a person; one that already says the new path is right, and a UID alone follows the file.
             if (document.Unrewritable is { } others)
             {
-                plan.Unrewritable.AddRange(others
-                    .Where(h => h.Site.Value.HasPath && !newSpellings[h.Target].Contains(VfsPath.IsVirtual(h.Site.Value.Path) ? VfsPath.Normalize(h.Site.Value.Path) : h.Site.Value.Path))
-                    .Select(h => h.Site));
+                foreach (ReferenceSearch.Hit hit in others.Where(h => h.Site.Value.HasPath && !newSpellings[h.Target].Contains(VfsPath.IsVirtual(h.Site.Value.Path) ? VfsPath.Normalize(h.Site.Value.Path) : h.Site.Value.Path)))
+                {
+                    plan.Unrewritable.Add(hit.Site);
+                    unrewritableTargets.Add(hit.Target);
+                }
             }
 
             if (document.IsScript)
@@ -271,10 +288,10 @@ public static class AssetReferences
             }
         }
 
-        return plan.Build();
+        return plan.Build() with { UnrewritableTargets = unrewritableTargets };
     }
 
-    private sealed class PlanBuilder(VirtualFileSystem files, IReadOnlyList<string> newPaths, long maxPlannedBytes)
+    private sealed class PlanBuilder(VirtualFileSystem files, IReadOnlyList<string> newPaths, long maxPlannedBytes, bool refuseOverBudget)
     {
         private long _plannedBytes;
 
@@ -324,6 +341,11 @@ public static class AssetReferences
 
             if (_plannedBytes + (2L * document.Bytes!.Length) > maxPlannedBytes)
             {
+                if (refuseOverBudget)
+                {
+                    throw new ContentException($"The documents to rewrite for all these files together would take more than {maxPlannedBytes / (1024 * 1024)} MB of memory (at {document.Path}). Nothing was changed. Move fewer files at once.");
+                }
+
                 Skip(document.Path, $"the documents to rewrite together would take more than {maxPlannedBytes / (1024 * 1024)} MB of memory");
                 return;
             }
