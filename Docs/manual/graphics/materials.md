@@ -164,16 +164,32 @@ texture has its own `KHR_texture_transform`, in the material's table of transfor
 ### Order of the layers and their energy
 
 From the top: the **clearcoat**, then the **sheen**, then the **base** (the diffuse lobe and the specular lobe, with the specular colour, the index of refraction and the anisotropy). This is the order of the glTF extensions' specifications
-(*KHR_materials_clearcoat*, *KHR_materials_sheen*). Each layer **dims what is under it by what it reflects of a white environment**, so that the sum cannot exceed 1:
+(*KHR_materials_clearcoat*, *KHR_materials_sheen*). Each layer **dims what is under it by what it reflects of a white environment**, so that the sum cannot exceed 1 (the clearcoat and the specular colour keep that exactly; the sheen's lobe is not normalised and the anisotropic lobe's compensation is an estimate, both
+described below):
 
 ```
 f = (f_base * sheenScale + f_sheen) * (1 - coatAlbedo) + f_coat
 ```
 
-where `coatAlbedo` is the clearcoat lobe's directional albedo times its weight, and `sheenScale = 1 - max(sheenColor) * E_sheen`, with `E_sheen` the sheen lobe's albedo. The specifications give the
-dimming of the base layers for a clearcoat as `1 - clearcoat * F(NoV)` (the Fresnel term alone) and for a sheen as a lookup of the sheen's albedo; here the clearcoat uses its lobe's albedo
-(from the DFG table at its own roughness, with the same multiple-scattering compensation as the base), which is what actually leaves the layer below, so that a rough coat on a bright base conserves energy where the Fresnel term alone would not.
+where `coatAlbedo` is the clearcoat lobe's directional albedo times its weight, and `sheenScale = 1 - max(sheenColor) * E_sheen`, with `E_sheen` the sheen lobe's albedo (kept at 1 or less).
+
+**A deliberate deviation from the clearcoat specification, with its numbers.** *KHR_materials_clearcoat* dims what is under the coat by `1 - clearcoat * F(NoVc)`, the Fresnel term alone. Here the dimming is `1 - coatAlbedo`, the albedo of the coat's lobe
+(`f0 * A + B` from the DFG table at the coat's roughness, with the same multiple-scattering compensation as the base), which is what actually leaves the layer below, so that `base * (1 - coatAlbedo) + coat <= 1` for every coat. For a smooth coat the
+two are the same to three decimals (a coat of roughness 0.05: 0.040, 0.070, 0.355 and 0.783 at `NoV` 1, 0.5, 0.2 and 0.05); a rough coat reflects less than its Fresnel term says (it spreads the light over the sphere and loses part of it to its own masking), so the base under it keeps more:
+
+| coat roughness | `NoV` | the specification's dimming `F(NoV)` | here, the coat's albedo |
+|---|---|---|---|
+| 0.05 | any | 0.040 / 0.070 / 0.355 / 0.783 | the same to 3 decimals |
+| 0.3 | 0.2 | 0.355 | 0.255 |
+| 0.3 | 0.05 | 0.783 | 0.393 |
+| 1.0 | 0.05 | 0.783 | 0.066 |
+
+At roughness 1 and `NoV` 0.05 the base under a rough coat is `(1 - 0.066) / (1 - 0.783)` = 4.3 times brighter at the silhouette than in the Khronos sample viewer, and a coat of roughness 0.3 is 2.8 times brighter there. A comparison with a render of
+*ClearCoatTest*-like models will differ at the silhouettes of rough coats and nowhere else; this is the choice to keep (it is what makes the layer conserve energy), and not one to put back to the Fresnel term.
+**The emission is under the coat too**: `emissive * (1 - coatAlbedo)`, the same dimming (the specification's is `1 - clearcoat * F(NoVc)`, the same difference as above).
 The light passes through the clearcoat's interface twice and bends there, which changes the angle at which it meets the layer below; like the specifications, the BSDF ignores that.
+
+The coat's highlight uses the cosine of the light with the **coat's** normal (`NoLc`), not the base's: where a bump-mapped base faces away from a light that the coat's smooth normal faces, the coat's highlight is still there (`bsdfLit` multiplies each lobe by its own cosine).
 
 In a white furnace the ambient light of a surface is the sum above with each lobe's albedo; with the lights the integral of the BSDF over the hemisphere is the same quantity. The tests check both for every layer, alone and together (below).
 
@@ -192,15 +208,17 @@ A layer of fibres (cloth, velvet) that reflects most at grazing angles. Its lobe
 The Order: 1886*, 2013), `V = 1 / (4 (NoL + NoV - NoL NoV))`, kept at 1 or less as the extension does. `sheenColorFactor` is multiplied by the RGB of its texture (sRGB) and `sheenRoughnessFactor` by the alpha of its own.
 
 **Albedo scaling.** The sheen lobe reflects light, so the base under it must lose it: `sheenScale = 1 - max(sheenColor) * E(NoV, sheenRoughness)`, with `E` the albedo of `D * V * NoL` over the hemisphere, which is
-`bsdfIntegrateSheen`. The extension takes the smaller of the scalings at the view angle and at the light's angle for each light (so that the BSDF stays reciprocal); `evaluateBsdf` does too, with `E` at the light read from the
-table by the forward pass (`BsdfAngles.sheenAlbedoL`). A caller that does not fill it (a test, a path tracer that does not need it) gets the scaling at the view angle alone.
+`bsdfIntegrateSheen`. The extension takes the smaller of the scalings at the view angle and at the light's angle for each light; `evaluateBsdf` does too, with `E` at the light read from the
+table by the forward pass (`BsdfAngles.sheenAlbedoL`), **each kept at 1 or less** (the view's and the light's alike). A caller that does not fill it (a test, a path tracer that does not need it) gets the scaling at the view angle alone.
 
 **The table.** `E` depends on `NoV` and the sheen's roughness only, the two axes of the DFG table, so it is the **third channel of the same texture** (`dfg.slang` writes it in blue, from `bsdfIntegrateSheen`; no second texture, binding or generation
 pass was needed). Charlie's distribution cannot be sampled by its normals, so the integration uses the same Hammersley points as the DFG's, over the hemisphere of light directions uniformly in the cosine of their angle with the normal (2048 points). A texel `(x, y)`
 holds the albedo at `NoV = x / 127` and sheen roughness `y / 127` (clamped to 0.07 at least), and a lookup is read exactly as the DFG's (`sampleDfgSheen`). `BsdfMath.IntegrateSheen` is the twin in double precision and
 `BsdfReference.SheenAlbedo` a plain quadrature over the light directions that shares nothing with either: the table agrees with the quadrature to 0.01 (plus 3 percent), and the GPU's channel with the twin's to 0.004 at the worst texel.
-Charlie's lobe is **not normalised**: smooth fibres seen at a grazing angle reflect up to 1.9 of what arrives (the table's largest value is 1.9, at its grazing-most texels; the quadrature gives 1.06 at `NoV` 0.05 and the smallest roughness). Where the table says more than 1 the lobe is scaled by
-`1 / E` (`BsdfEnergy.sheenLobeScale`) and the albedo used for the dimming is 1, so the sheen alone never reflects more than its color.
+Charlie's lobe is **not normalised**: smooth fibres seen at a grazing angle reflect more than arrives. The table holds up to 1.92 (at `NoV` 0.001 and roughness 0.07); at `NoV` 0.05 it is 1.06 at roughness 0.07, 1.19 at 0.1, 1.17 at 0.15 and about 1.05 from 0.3 up.
+The lobe is **used as it is, as in the Khronos sample viewer**: it is not rescaled where its albedo is above 1 (a rescale would halve the rim of a smooth sheen at the silhouette), and it is not reciprocal-corrected. The departure that remains from the specification is in the
+dimming: `1 - max(sheenColor) * E` would be below 1 - max(sheenColor) (negative for a white sheen) where `E` is above 1, so `E` is kept at 1 for it, and the dimming stays between 0 and 1. A white sheen on a white base seen at a grazing angle can therefore reflect up to 1.2 of what arrives
+(the sheen alone: its colour times `E`); the ambient light is exact (`sheenColor * min(E, 1)`).
 
 In the ambient light the sheen layer reflects the diffuse (cosine-convolved) radiance, `sheenColor * E`, as its lobe is a diffuse-like one.
 
@@ -215,7 +233,10 @@ f90 = mix(specular, 1, metallic)
 ```
 
 This is how the glTF sample implementation and the extensions' text define it; `BsdfSurface` has carried `f90` since the BSDF was made, and the energy (`f0 * A + f90 * B`, `Favg`) already used it. With `ior = 1.5`, a white specular colour and a weight of 1 the surface is the plain one (a test), and
-the shader does not even take this path (`FLAG_SPECULAR` is off). The loader keeps `specularFactor` in 0 to 1, `ior` in 1 to 1000 (an `ior` below 1 would be a negative reflectance), and `specularColorFactor` from 0 (it may be above 1: the product is capped).
+the shader does not even take this path (`FLAG_SPECULAR` is off). The diffuse lobe is dimmed by the **largest channel** of what the specular reflects of a white environment (`BsdfSurface.dimByMax`, as the extension says: `1 - max3(F)`), the same for all three channels, so that a saturated specular colour does not shift the diffuse's hue
+(with `f0 = (0.5, 0, 0)` the red, green and blue diffuse are dimmed together; a per-channel dimming would turn a red-and-green diffuse yellow-green). A material without the extension keeps the per-channel dimming of the energy model.
+The loader keeps `specularFactor` in 0 to 1, `ior` at 1 to 1000 and `specularColorFactor` from 0 (it may be above 1: the product is capped). **An `ior` of exactly 0 is allowed**: *KHR_materials_ior* gives it a special meaning (the specular-glossiness compatibility mode: the effective index is infinite and the Fresnel term is 1), which the formula gives as it is, `((0 - 1) / (0 + 1))^2 = 1`, so `f0 = min(specularColor, 1) * specular`
+and a converted specular-glossiness asset keeps its specular colour; a value between 0 and 1 (or below 0) is not an index of refraction and is kept at 1 with a warning.
 
 ### KHR_materials_anisotropy
 
@@ -232,10 +253,15 @@ with the height-correlated Smith visibility of Heitz (*Understanding the Masking
 `alpha_T^2 ToX^2 + alpha_B^2 BoX^2`: `V = 0.5 / (NoL sqrt(NoV^2 + a_v) + NoV sqrt(NoL^2 + a_l))` with `a_x = alpha_T^2 ToX^2 + alpha_B^2 BoX^2` (`BsdfAngles` carries `ToV` to `BoH`, which were there for this). The tests check that `D` integrates to 1,
 reduces to the isotropic one for equal alphas and agrees with the tangent form of the distribution and with Smith's Lambda written independently (`BsdfReference`).
 
-**Energy.** The DFG table is made for isotropic lobes. An anisotropic one reads it at the roughness whose `alpha` is the **root mean square of the two** (`bsdfLookupRoughness`). Measured against the albedo of the lobe integrated over the half vector
-(`BsdfReference.AnisotropicEss`, view along the tangent), over roughness 0.2 to 0.7, strength 0.3 to 1 and `NoV` 0.2 to 1, the table's value is off by 0.06 at the worst; the geometric mean of the alphas is off by 0.42 and the arithmetic mean by 0.14 for the most stretched lobe, so the root mean square is
-used. It is an estimate: the albedo of a stretched lobe depends on the azimuth of the view as well (a strength of 1 at roughness 0.2 reflects 0.78 seen along the tangent at `NoV` 0.2 and 0.53 along the bitangent), which a table of the isotropic lobe cannot follow, so an anisotropic metal
-in a white furnace reflects between 0.6 and 1.09 of what arrives in the tests: up to 9 percent *more* than it should for the strongest anisotropy, where the estimate is too low and the compensation too generous. The ambient light of an anisotropic surface is the isotropic one (the
+**The anisotropy texture is data**: its red and green are a direction and its blue a strength, so it is read as linear (never sRGB: the loader asks for the linear format and a test checks it), and the importer encodes it like a normal map, which keeps directions accurate. An image shared with another use is one texture for both.
+
+**Energy: an estimate, and what it costs.** The DFG table is made for isotropic lobes. An anisotropic one reads it at the roughness whose `alpha` is the **root mean square of the two** (`bsdfLookupRoughness`) and gets its compensation scale from that. The albedo of a stretched lobe depends on the azimuth of the view around
+the tangent frame, which a table of isotropic lobes cannot follow (a strength of 1 at roughness 0.2 reflects 0.79 seen along the tangent at `NoV` 0.2 and 0.53 along the bitangent), so the estimate is too low for some views and too high for others, and **the lights do not see the furnace's 1**. A white anisotropic metal reflects of a white
+environment, under lights (the lobe's albedo integrated over the half vector independently of the engine, times the scale), between **0.59 and 1.12** over roughness 0.045 to 0.5, strength 0.3 to 1, `NoV` 0.05 to 1 and every azimuth of the view: up to 12 percent more than arrives at the views where the
+estimate is low (a strength of 1 seen along the tangent at `NoV` 0.5, or a weak anisotropy at roughness 0.045 seen along the bitangent at a grazing angle) and down to 0.59 where it is high (a strength of 1 at roughness 0.2 seen along the bitangent at a grazing angle). The estimate of the single-scattering albedo itself is off by up to 0.36 there; the compensation's scale
+turns that into the gains above. The **ambient** term uses the table's own value and is exactly the furnace (1 for a white metal), so under ambient and direct light the same surface disagrees by that much. Of the means of the two alphas that were tried
+the root mean square has the smallest error in the albedo that results (the arithmetic and geometric means gain up to 12 and 5 percent and lose more). **A table that knows the view's azimuth** (a third axis, for the angle between the view and the tangent, and the strength) is the fix, and the future one.
+The tests (`AnAnisotropicWhiteMetalUnderLightsReflectsBetweenTheBoundsOfTheRmsEstimateAtEveryViewAzimuth`) pin the bounds 0.55 to 1.13 on that grid. The ambient light of an anisotropic surface is the isotropic one (the
 reflection vector is not bent toward the tangent frame, as the extension suggests for image-based lighting), since the ambient light here is a two-colour hemisphere.
 
 ### Texture coordinates and tangents
@@ -244,10 +270,16 @@ A texture of a material says which set of texture coordinates it reads (glTF's `
 of alpha-masked materials read the second set for the textures whose bit is set in the material's mask (`Material::textures1.z`: bit `SLOT_*`), and then apply the texture's transform to it. An ambient occlusion map with `texCoord` 1, the usual case, is honoured; a model that has no
 `TEXCOORD_1` gives its materials the first set in its place. A `texCoord` above 1 is read as 0, with a warning at load. The mesh's tangents, which the normal maps and the anisotropic lobe use, are MikkTSpace ([Content](../content/content.md#tangents)) with the handedness glTF says.
 
+**Back faces.** Seen from behind (a double-sided material), the shading frame is the front's turned over: the normal, the tangent **and** the bitangent are negated (as in the Khronos sample viewer), so the base normal map, the clearcoat's normal map and the direction of the anisotropy are not mirrored: a brush at 40 degrees to the
+tangent is at 40 degrees from behind too. (Before, only the normal was negated, which mirrored them.) A test renders the back of an anisotropic wall and of a normal-mapped, clearcoated one against the twin.
+**Mirrored instances** (a negative determinant in the node's matrix) are a known limitation: the tangent's `w` is not multiplied by the sign of the determinant, so a mirrored model's bitangent is mirrored. The importer flattens the glTF hierarchy into one matrix per mesh, so it happens for a model with a negative scale on a node; the fix is the sign of the
+determinant in the instance's data (and the winding of the faces, which a mirrored instance reverses) and is left for the step that touches the instances.
+**Degenerate tangents**: a tangent that is zero (a mesh whose tangents are missing) or lies along the normal (a normal-mapped normal in the tangent plane) is replaced by any perpendicular vector (`orthogonalTangent`), so that nothing is NaN; and the final color is made finite (a NaN is dark) before the 65,504 clamp.
+
 ### In the forward pass
 
 `forward.slang` builds the surface from the material in this order: the base, then the specular override, the anisotropy (the frame), the clearcoat (and its normal), the sheen. It calls `sampleBsdfLookups` with both `NoV` and the clearcoat's (`NoVc`),
-and for each light fills `BsdfAngles` with the coat's cosines and the sheen's albedo at `NoL`. Only the layers a material has are evaluated: a plain material pays for two extra tests.
+and for each light fills `BsdfAngles` with the coat's cosines and the sheen's albedo at `NoL`; the light's contribution is `bsdfLit`, each lobe with the cosine of its own normal. The emission is multiplied by `1 - coatAlbedo`. Only the layers a material has are evaluated: a plain material pays for two extra tests.
 
 ### What is not done
 

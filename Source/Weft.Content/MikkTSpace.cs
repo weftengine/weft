@@ -37,6 +37,12 @@ public static class MikkTSpace
     /// <summary>The most triangles around one vertex that are compared two by two to split them into tangent spaces; a group with more is one tangent space.</summary>
     public const int MaxSubGroupFaces = 256;
 
+    /// <summary>
+    /// The most triangles a mesh may have for its tangents to be made: 16,777,216. The work and the memory are linear in the triangles (about a hundred bytes each while it runs), and a mesh of that size is 200 MiB of indices
+    /// alone; a model file's geometry may not be more than 512 MiB (<see cref="Models.WmdlFile.MaxGeometryBytes"/>) anyway. Every size in the algorithm is at most three times this, far from the limit of an <see cref="int"/>.
+    /// </summary>
+    public const int MaxTriangles = 1 << 24;
+
     private const float FloatMin = 1.17549435E-38f;
     private const int OrientPreserving = 1;
     private const int GroupWithAny = 2;
@@ -47,12 +53,20 @@ public static class MikkTSpace
     /// </summary>
     /// <param name="vertices">The vertices: positions, normals and the first set of texture coordinates are what the tangents depend on.</param>
     /// <param name="indices">The triangles (a trailing index or two that do not make a triangle are dropped).</param>
-    /// <exception cref="ArgumentException">An index points past the vertices.</exception>
-    public static (Vertex[] Vertices, uint[] Indices) Generate(Vertex[] vertices, uint[] indices)
+    /// <param name="maxTriangles">The most triangles accepted, at most <see cref="MaxTriangles"/> (a smaller one is for a caller that has a smaller budget, and for tests).</param>
+    /// <exception cref="ArgumentException">An index points past the vertices, or there are more triangles than <paramref name="maxTriangles"/>.</exception>
+    public static (Vertex[] Vertices, uint[] Indices) Generate(Vertex[] vertices, uint[] indices, int maxTriangles = MaxTriangles)
     {
         ArgumentNullException.ThrowIfNull(vertices);
         ArgumentNullException.ThrowIfNull(indices);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxTriangles);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxTriangles, MaxTriangles);
         int triangleCount = indices.Length / 3;
+        if (triangleCount > maxTriangles)
+        {
+            throw new ArgumentException($"The mesh has {triangleCount} triangles; tangents are made for at most {maxTriangles}.", nameof(indices));
+        }
+
         for (int i = 0; i < triangleCount * 3; i++)
         {
             if (indices[i] >= (uint)vertices.Length)
@@ -495,10 +509,18 @@ public static class MikkTSpace
 
     private static float Length(Vector3 v) => MathF.Sqrt(LengthSquared(v));
 
+    /// <summary>The unit vector: scaled by its largest component first, so that the squares of a huge vector do not overflow and those of a tiny one do not vanish. Zero and non-finite vectors are returned as they are.</summary>
     private static Vector3 Normalize(Vector3 v)
     {
-        float length = Length(v);
-        return length > 0f ? new Vector3(v.X / length, v.Y / length, v.Z / length) : v;
+        float largest = MathF.Max(MathF.Abs(v.X), MathF.Max(MathF.Abs(v.Y), MathF.Abs(v.Z)));
+        if (!(largest > 0f) || !float.IsFinite(largest))
+        {
+            return v;
+        }
+
+        var scaled = new Vector3(v.X / largest, v.Y / largest, v.Z / largest);
+        float length = Length(scaled);
+        return new Vector3(scaled.X / length, scaled.Y / length, scaled.Z / length);
     }
 
     private static Vector3 Cross(Vector3 a, Vector3 b) => new((a.Y * b.Z) - (a.Z * b.Y), (a.Z * b.X) - (a.X * b.Z), (a.X * b.Y) - (a.Y * b.X));

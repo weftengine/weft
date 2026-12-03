@@ -153,14 +153,14 @@ public sealed class MaterialData
     /// <summary>Whether a mesh drawn with the material needs tangents: a normal map (of the base or of the clearcoat), or an anisotropic lobe.</summary>
     public bool NeedsTangents => NormalTexture is not null || (HasClearcoat && ClearcoatNormalTexture is not null) || HasAnisotropy;
 
-    /// <summary>Every texture the material uses, with whether it holds a normal map (which is stored differently): for the importer and the file writer.</summary>
+    /// <summary>Every texture the material uses, with whether it holds a normal map or another map of directions (the anisotropy's, which is stored like a normal map: the encoding keeps directions accurate): for the importer and the file writer.</summary>
     public IEnumerable<(TextureRef Reference, bool IsNormalMap)> TextureReferences()
     {
         (TextureRef? Reference, bool Normal)[] all =
         [
             (BaseColorTexture, false), (MetallicRoughnessTexture, false), (NormalTexture, true), (OcclusionTexture, false), (EmissiveTexture, false),
             (ClearcoatTexture, false), (ClearcoatRoughnessTexture, false), (ClearcoatNormalTexture, true), (SheenColorTexture, false), (SheenRoughnessTexture, false),
-            (SpecularTexture, false), (SpecularColorTexture, false), (AnisotropyTexture, false),
+            (SpecularTexture, false), (SpecularColorTexture, false), (AnisotropyTexture, true),
         ];
         foreach ((TextureRef? reference, bool normal) in all)
         {

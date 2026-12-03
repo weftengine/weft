@@ -91,7 +91,7 @@ public class BsdfLayerForwardTests(GpuFixture gpu) : GpuTest(gpu)
         return scene.ToModel();
     }
 
-    private byte[] Render(ModelData model, Vector3 ambient, Vector3 sunColor, Camera camera)
+    private byte[] Render(ModelData model, Vector3 ambient, Vector3 sunColor, Camera camera, Vector3? sunDirection = null)
     {
         RenderSettings settings = Legacy.Settings();
         settings.Exposure = 0.5f;
@@ -100,7 +100,7 @@ public class BsdfLayerForwardTests(GpuFixture gpu) : GpuTest(gpu)
         using GpuImage target = Device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, Size, Size, ImageUsage.ColorAttachment), "layer target");
         using RenderScene scene = renderer.CreateScene(model);
         scene.SunColor = sunColor;
-        scene.SunDirection = s_sun;
+        scene.SunDirection = sunDirection ?? s_sun;
         scene.AmbientSky = ambient;
         scene.AmbientGround = ambient;
         Frame frame = loop.BeginFrame()!;
@@ -120,19 +120,21 @@ public class BsdfLayerForwardTests(GpuFixture gpu) : GpuTest(gpu)
     private static Vector3 At(byte[] rgba, Probe probe) => new(rgba[((probe.Y * Size) + probe.X) * 4], rgba[(((probe.Y * Size) + probe.X) * 4) + 1], rgba[(((probe.Y * Size) + probe.X) * 4) + 2]);
 
     /// <summary>What the twin says the probe shows: the ambient light (uniform, so the same everywhere) and the sun.</summary>
-    private static Vector3 Expected(BsdfSurface surface, Probe probe, Vector3 nc, Vector3 ambient, Vector3 sunColor)
+    private static Vector3 Expected(BsdfSurface surface, Probe probe, Vector3 nc, Vector3 ambient, Vector3 sunColor, Vector3? sunDirection = null, Vector3 emissive = default)
     {
+        Vector3 sun = sunDirection ?? s_sun;
         Vector3 n = probe.N;
         float nov = MathF.Max(Vector3.Dot(n, probe.V), 1e-4f);
         float novc = MathF.Max(Vector3.Dot(nc, probe.V), 1e-4f);
         BsdfEnergy energy = BsdfMath.Energy(surface, BsdfLayerTests.Lookups(surface, nov, novc), true);
         Vector3 hdr = BsdfMath.Ambient(surface, energy, ambient, ambient, ambient, 1f, BsdfMath.SpecularOcclusion(nov, 1f, surface.Alpha), BsdfMath.SpecularOcclusion(novc, 1f, surface.ClearcoatAlpha));
-        if (sunColor != Vector3.Zero && Vector3.Dot(n, s_sun) > 0f)
+        hdr += emissive * (1f - energy.CoatAlbedo);
+        if (sunColor != Vector3.Zero && (Vector3.Dot(n, sun) > 0f || Vector3.Dot(nc, sun) > 0f))
         {
-            float nol = Vector3.Dot(n, s_sun);
-            float sheenEL = surface.SheenMax > 0f ? BsdfMath.LookupSheen(BsdfSheenTable.Value, DfgLut.Size, nol, surface.ClampedSheenRoughness) : 0f;
-            BsdfAngles angles = BsdfMath.Angles(surface, n, nc, probe.V, s_sun) with { SheenAlbedoL = sheenEL };
-            hdr += BsdfMath.Evaluate(surface, energy, angles).Total * sunColor * nol;
+            float nol = Vector3.Dot(n, sun);
+            float sheenEL = surface.SheenMax > 0f ? BsdfMath.LookupSheen(BsdfSheenTable.Value, DfgLut.Size, MathF.Max(nol, 0f), surface.ClampedSheenRoughness) : 0f;
+            BsdfAngles angles = BsdfMath.Angles(surface, n, nc, probe.V, sun) with { SheenAlbedoL = sheenEL };
+            hdr += BsdfMath.Evaluate(surface, energy, angles).Lit(nol, Vector3.Dot(nc, sun)) * sunColor;
         }
 
         return Display(hdr);
@@ -151,7 +153,7 @@ public class BsdfLayerForwardTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     /// <summary>Renders the material in a furnace and under the sun and checks every probe against the surface <paramref name="surface"/> builds for it.</summary>
-    private void Check(string name, MaterialData material, TextureData[] textures, Func<Probe, (BsdfSurface Surface, Vector3 CoatNormal)> surface, float minimumDifferenceFromPlain = 0f)
+    private void Check(string name, MaterialData material, TextureData[] textures, Func<Probe, (BsdfSurface Surface, Vector3 CoatNormal)> surface, float minimumDifferenceFromPlain = 0f, Vector3 emissive = default)
     {
         (Camera camera, List<Probe> probes) = Setup();
         ModelData model = Model(material, textures);
@@ -162,7 +164,7 @@ public class BsdfLayerForwardTests(GpuFixture gpu) : GpuTest(gpu)
             foreach (Probe probe in probes)
             {
                 (BsdfSurface s, Vector3 nc) = surface(probe);
-                Vector3 expected = Expected(s, probe, nc, ambient, sun);
+                Vector3 expected = Expected(s, probe, nc, ambient, sun, emissive: emissive);
                 AssertPixel(expected, At(image, probe), $"{name} in {light}, pixel {probe.X},{probe.Y} (NoV {Vector3.Dot(probe.N, probe.V):F2}, NoL {Vector3.Dot(probe.N, s_sun):F2})");
                 if (minimumDifferenceFromPlain > 0f)
                 {
@@ -356,6 +358,115 @@ public class BsdfLayerForwardTests(GpuFixture gpu) : GpuTest(gpu)
             background = At(image, corner);
             Vector3 pixel = At(image, center);
             Assert.Equal(wall, (pixel - background).Length() > 30f);
+        }
+    }
+
+    // ---- Back faces, emission under a coat, degenerate tangents ---------------------------------------------------------------------------
+
+    private static readonly Vector3 s_backSun = Vector3.Normalize(new Vector3(0.5f, 0.4f, -0.77f));
+
+    /// <summary>A double-sided wall (facing +Z, tangent +X, bitangent +Y) seen from behind, and the points on it that some pixels see.</summary>
+    private static (Camera Camera, List<Probe> Probes) BackOfAWall(Vector3 normal)
+    {
+        var camera = new Camera { Position = new Vector3(0, 0, -5), VerticalFov = 0.8f };
+        camera.LookAt(Vector3.Zero);
+        var probes = new List<Probe>();
+        foreach ((int x, int y) in new[] { (128, 128), (60, 90), (200, 70), (90, 190) })
+        {
+            Vector3 ray = Ray(camera, x, y);
+            probes.Add(new Probe(x, y, normal, Vector3.UnitX, -ray));
+        }
+
+        return (camera, probes);
+    }
+
+    private static ModelData DoubleSidedWall(MaterialData material, TextureData[] textures)
+    {
+        var scene = new TestScene();
+        foreach (TextureData texture in textures)
+        {
+            scene.AddTexture(texture);
+        }
+
+        scene.AddWall(Vector3.Zero, 3f, 3f, scene.AddMaterial(material));
+        return scene.ToModel();
+    }
+
+    [Fact]
+    public void ABackFaceKeepsTheAnisotropyAndTheNormalMapsDirections()
+    {
+        // Seen from behind the whole frame is turned over (normal, tangent and bitangent negated), so a brush at 40 degrees from the tangent is still at 40 degrees, and the maps are not mirrored.
+        var gold = new Vector3(1f, 0.77f, 0.34f);
+        var aniso = new MaterialData { BaseColorFactor = new Vector4(gold, 1f), MetallicFactor = 1f, RoughnessFactor = 0.45f, AnisotropyStrength = 0.8f, AnisotropyRotation = 0.7f, DoubleSided = true };
+        (Camera camera, List<Probe> probes) = BackOfAWall(-Vector3.UnitZ);
+        byte[] image = Render(DoubleSidedWall(aniso, []), new Vector3(0.1f), s_sunColor, camera, s_backSun);
+        var line = Vector3.Normalize(new Vector3(MathF.Cos(0.7f), MathF.Sin(0.7f), 0f));        // the brush's direction in the wall's plane, the same line from both sides
+        var mirrored = Vector3.Normalize(new Vector3(MathF.Cos(0.7f), -MathF.Sin(0.7f), 0f));
+        double difference = 0;
+        foreach (Probe probe in probes)
+        {
+            BsdfSurface Surface(Vector3 t) => BsdfMath.MakeSurface(gold, 1f, 0.45f) with { Anisotropy = 0.8f, Tangent = t, Bitangent = Vector3.Cross(probe.N, t) };
+            AssertPixel(Expected(Surface(line), probe, probe.N, new Vector3(0.1f), s_sunColor, s_backSun), At(image, probe), $"the back of an anisotropic wall, pixel {probe.X},{probe.Y}");
+            difference += (Expected(Surface(mirrored), probe, probe.N, new Vector3(0.1f), s_sunColor, s_backSun) - Expected(Surface(line), probe, probe.N, new Vector3(0.1f), s_sunColor, s_backSun)).Length();
+        }
+
+        Assert.True(difference > 20.0, $"the mirrored brush would look different: {difference}");
+
+        // A normal map and a clearcoat's own normal map, each a constant tilted normal: from behind the shading normals are the negatives of the front's.
+        TextureData[] textures = [Pixel("normal", 192, 128, 224, 255), Pixel("coat normal", 100, 170, 230, 255)];
+        var mapped = new MaterialData
+        {
+            BaseColorFactor = new Vector4(0.6f, 0.3f, 0.2f, 1f), MetallicFactor = 0f, RoughnessFactor = 0.4f, DoubleSided = true,
+            NormalTexture = Ref(0), ClearcoatFactor = 1f, ClearcoatRoughnessFactor = 0.3f, ClearcoatNormalTexture = Ref(1),
+        };
+        Vector3 Tilted(byte r, byte g, byte b) => Vector3.Normalize(new Vector3(((r / 255f) * 2f) - 1f, ((g / 255f) * 2f) - 1f, ((b / 255f) * 2f) - 1f));      // the frame is (X, Y, Z) at the front
+        Vector3 baseNormal = -Tilted(192, 128, 224);
+        Vector3 coatNormal = -Tilted(100, 170, 230);
+        (camera, probes) = BackOfAWall(baseNormal);
+        image = Render(DoubleSidedWall(mapped, textures), new Vector3(0.1f), s_sunColor, camera, s_backSun);
+        BsdfSurface surface = BsdfMath.MakeSurface(new Vector3(0.6f, 0.3f, 0.2f), 0f, 0.4f) with { Clearcoat = 1f, ClearcoatRoughness = 0.3f };
+        foreach (Probe probe in probes)
+        {
+            AssertPixel(Expected(surface, probe, coatNormal, new Vector3(0.1f), s_sunColor, s_backSun), At(image, probe), $"the back of a normal-mapped wall, pixel {probe.X},{probe.Y}");
+        }
+    }
+
+    [Fact]
+    public void EmissionUnderAClearcoatIsDimmedByIt()
+    {
+        var material = new MaterialData { BaseColorFactor = new Vector4(0f, 0f, 0f, 1f), MetallicFactor = 0f, RoughnessFactor = 0.5f, EmissiveFactor = new Vector3(1.5f, 1f, 0.5f), ClearcoatFactor = 1f, ClearcoatRoughnessFactor = 0.3f };
+        BsdfSurface Surface(Probe p) => BsdfMath.MakeSurface(Vector3.Zero, 0f, 0.5f) with { Clearcoat = 1f, ClearcoatRoughness = 0.3f };
+        Check("an emissive material under a clearcoat", material, [], p => (Surface(p), p.N), emissive: material.EmissiveFactor);
+
+        // The dimming is there: at the edge of the sphere (a grazing view) the coat reflects a good part of what arrives and the emission loses it.
+        (Camera camera, List<Probe> probes) = Setup();
+        Probe edge = probes[1];
+        BsdfSurface surface = Surface(edge);
+        Vector3 dimmed = Expected(surface, edge, edge.N, Vector3.Zero, Vector3.Zero, emissive: material.EmissiveFactor);
+        Vector3 bare = Expected(surface with { Clearcoat = 0f }, edge, edge.N, Vector3.Zero, Vector3.Zero, emissive: material.EmissiveFactor);
+        Assert.True(bare.X > dimmed.X + 2f, $"the coat dims the emission: {bare} against {dimmed}");
+    }
+
+    [Fact]
+    public void AMeshWithoutTangentsStillGetsAnAnisotropicLobeAndNothingIsNaN()
+    {
+        var gold = new Vector3(1f, 0.77f, 0.34f);
+        var material = new MaterialData { BaseColorFactor = new Vector4(gold, 1f), MetallicFactor = 1f, RoughnessFactor = 0.5f, AnisotropyStrength = 0.7f };
+        (Camera camera, List<Probe> probes) = Setup();
+        ModelData model = Model(material, []);
+        foreach (Vertex[] vertices in model.Meshes.Select(m => m.Vertices))
+        {
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                vertices[i].Tangent = Vector4.Zero;       // a tangent that is not there: normalizing it would be NaN
+            }
+        }
+
+        byte[] image = Render(model, Vector3.One, s_sunColor, camera);
+        foreach (Probe probe in probes)
+        {
+            Vector3 pixel = At(image, probe);
+            Assert.True(pixel.X > 60f && pixel.Y > 40f, $"pixel {probe.X},{probe.Y} is {pixel}: gold in a white furnace is bright, a NaN is black");
         }
     }
 }

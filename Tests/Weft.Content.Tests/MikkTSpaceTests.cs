@@ -324,4 +324,111 @@ public class MikkTSpaceTests
             AssertOrthonormal(v, "book");
         }
     }
+
+    [Fact]
+    public void AHundredThousandTrianglesOnOneEdgeAreDoneInTime()
+    {
+        // The pages of a book of 100,000 sheets: every triangle has the edge from (0,0,0) to (1,0,0). Pairing the neighbours of that edge and comparing the tangents around its ends must not be quadratic.
+        const int pages = 100_000;
+        var vertices = new List<Vertex> { V(Vector3.Zero, Vector3.UnitY, Vector2.Zero), V(Vector3.UnitX, Vector3.UnitY, Vector2.UnitX) };
+        var indices = new List<uint>();
+        for (int i = 0; i < pages; i++)
+        {
+            float angle = i * 2f * MathF.PI / pages;
+            vertices.Add(V(new Vector3(0.5f, MathF.Sin(angle), MathF.Cos(angle)), Vector3.Normalize(new Vector3(0f, MathF.Cos(angle), -MathF.Sin(angle))), new Vector2(0.5f, 1f)));
+            indices.AddRange([0u, 1u, (uint)(2 + i)]);
+        }
+
+        var watch = Stopwatch.StartNew();
+        (Vertex[] result, uint[] resultIndices) = MikkTSpace.Generate([.. vertices], [.. indices]);
+
+        Assert.Equal(indices.Count, resultIndices.Length);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"{pages} triangles on one edge took {watch.Elapsed}");
+        Assert.All(result.Take(1000), v => AssertOrthonormal(v, "book"));
+    }
+
+    [Fact]
+    public void HugeTinyAndNonUnitNormalsStillGiveAFiniteUnitTangentPerpendicularToThem()
+    {
+        foreach (float scale in new[] { 1e38f, 3e30f, 1e-20f, 1e-30f, 2f, 1e19f })
+        {
+            Vertex[] vertices =
+            [
+                V(Vector3.Zero, Vector3.UnitZ * scale, new Vector2(0, 0)), V(Vector3.UnitX, Vector3.UnitZ * scale, new Vector2(1, 0)), V(Vector3.UnitY, Vector3.UnitZ * scale, new Vector2(0, 1)),
+            ];
+
+            (Vertex[] result, _) = MikkTSpace.Generate(vertices, [0, 1, 2]);
+
+            foreach (Vertex v in result)
+            {
+                Vector3 t = Xyz(v.Tangent);
+                Assert.True(float.IsFinite(t.X + t.Y + t.Z) && float.IsFinite(v.Tangent.W), $"normal scale {scale}: {v.Tangent}");
+                Assert.InRange(t.Length(), 0.9999f, 1.0001f);
+                Assert.InRange(MathF.Abs(Vector3.Dot(t, Vector3.UnitZ)), 0f, 1e-4f);
+                Assert.Equal(1f, MathF.Abs(t.X) + MathF.Abs(t.Y), 1e-4f);        // and it is the mapping's: along +X or +Y, not a made-up direction, where the normal is a real one
+            }
+        }
+
+        // A sphere whose normals are a billion billion times too long: the tangents are still perpendicular to the (unit) direction of the normal.
+        (Vertex[] sphere, uint[] sphereIndices) = Sphere(24, 12);
+        sphere = [.. sphere.Select(v => { v.Normal *= 1e30f; return v; })];
+        foreach (Vertex v in MikkTSpace.Generate(sphere, sphereIndices).Vertices)
+        {
+            Vector3 t = Xyz(v.Tangent);
+            Assert.InRange(t.Length(), 0.9999f, 1.0001f);
+            Assert.InRange(MathF.Abs(Vector3.Dot(t, Vector3.Normalize(v.Normal / 1e30f))), 0f, 1e-3f);
+        }
+
+        // Non-finite normals and positions give a unit tangent too (perpendicular to what can be).
+        Vertex[] bad =
+        [
+            V(Vector3.Zero, new Vector3(float.NaN, 0, 1), new Vector2(0, 0)), V(new Vector3(float.PositiveInfinity, 0, 0), Vector3.UnitZ, new Vector2(1, 0)), V(Vector3.UnitY * 1e38f, Vector3.UnitZ, new Vector2(0, 1)),
+        ];
+        foreach (Vertex v in MikkTSpace.Generate(bad, [0, 1, 2]).Vertices)
+        {
+            Vector3 t = Xyz(v.Tangent);
+            Assert.True(float.IsFinite(t.X + t.Y + t.Z) && float.IsFinite(v.Tangent.W));
+            Assert.InRange(t.Length(), 0.9999f, 1.0001f);
+        }
+    }
+
+    [Fact]
+    public void ATriangleCountOverTheLimitIsRefusedBeforeAnythingIsAllocatedForIt()
+    {
+        Assert.Equal(1 << 24, MikkTSpace.MaxTriangles);
+        (Vertex[] vertices, uint[] indices) = Quad([new(0, 0), new(1, 0), new(1, 1), new(0, 1)]);
+
+        // Two triangles with a limit of one.
+        ArgumentException e = Assert.Throws<ArgumentException>(() => MikkTSpace.Generate(vertices, indices, maxTriangles: 1));
+        Assert.Contains("2 triangles", e.Message, StringComparison.Ordinal);
+        Assert.Contains("at most 1", e.Message, StringComparison.Ordinal);
+        Assert.Equal(6, MikkTSpace.Generate(vertices, indices, maxTriangles: 2).Indices.Length);
+        Assert.Throws<ArgumentOutOfRangeException>(() => MikkTSpace.Generate(vertices, indices, maxTriangles: -1));
+    }
+
+    [Fact]
+    public void TheTangentsPointTheWayTheMappingSaysForAnyMappingOfAQuad()
+    {
+        // (uvs, the tangent, the bitangent cross(n, t) * w that glTF's shaders make: the way green points, the direction in which v decreases.) Positions: (0,0) (1,0) (1,1) (0,1), normal +Z.
+        (Vector2[] Uvs, Vector3 Tangent, Vector3 Bitangent, string Name)[] mappings =
+        [
+            ([new(0, 1), new(1, 1), new(1, 0), new(0, 0)], Vector3.UnitX, Vector3.UnitY, "the usual one"),
+            ([new(0, 0), new(1, 0), new(1, 1), new(0, 1)], Vector3.UnitX, -Vector3.UnitY, "v flipped"),
+            ([new(1, 1), new(0, 1), new(0, 0), new(1, 0)], -Vector3.UnitX, Vector3.UnitY, "u mirrored"),
+            ([new(1, 0), new(0, 0), new(0, 1), new(1, 1)], -Vector3.UnitX, -Vector3.UnitY, "turned half a turn"),
+            ([new(0, 0), new(0, 1), new(1, 1), new(1, 0)], Vector3.UnitY, -Vector3.UnitX, "u along +Y, v along +X"),
+            ([new(0, 1), new(0, 0), new(1, 0), new(1, 1)], Vector3.UnitY, Vector3.UnitX, "u along +Y, v along -X"),
+            ([new(0, 0.5f), new(2, 0.5f), new(2, -0.5f), new(0, -0.5f)], Vector3.UnitX, Vector3.UnitY, "scaled, with a shifted origin"),
+        ];
+        foreach ((Vector2[] uvs, Vector3 tangent, Vector3 bitangent, string name) in mappings)
+        {
+            (Vertex[] vertices, uint[] indices) = Quad(uvs);
+            Vertex[] result = MikkTSpace.Generate(vertices, indices).Vertices;
+            Assert.All(result, v =>
+            {
+                Assert.True(Vector3.Distance(tangent, Xyz(v.Tangent)) < 1e-4f, $"{name}: tangent {Xyz(v.Tangent)}, expected {tangent}");
+                Assert.True(Vector3.Distance(bitangent, Bitangent(v)) < 1e-4f, $"{name}: bitangent {Bitangent(v)}, expected {bitangent}");
+            });
+        }
+    }
 }

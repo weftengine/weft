@@ -98,6 +98,34 @@ public class GltfImportFixTests
     }
 
     [Fact]
+    public void TheLoadedTangentsAndBitangentsPointTheWayTheMappingSaysWhateverTheMapping()
+    {
+        // The quad is (0,0) (1,0) (1,1) (0,1) with the normal +Z. glTF's shaders make the bitangent cross(normal, tangent.xyz) * w, which must be the way the green channel of the map points: the direction in which v decreases.
+        (Vector2[] Uvs, Vector3 Tangent, Vector3 Bitangent, string Name)[] mappings =
+        [
+            ([new(0, 1), new(1, 1), new(1, 0), new(0, 0)], Vector3.UnitX, Vector3.UnitY, "the usual mapping"),
+            ([new(0, 0), new(1, 0), new(1, 1), new(0, 1)], Vector3.UnitX, -Vector3.UnitY, "v flipped"),
+            ([new(1, 1), new(0, 1), new(0, 0), new(1, 0)], -Vector3.UnitX, Vector3.UnitY, "u mirrored"),
+            ([new(0, 0), new(0, 1), new(1, 1), new(1, 0)], Vector3.UnitY, -Vector3.UnitX, "u along +Y, v along +X"),
+        ];
+        foreach ((Vector2[] uvs, Vector3 tangent, Vector3 bitangent, string name) in mappings)
+        {
+            foreach (bool optimize in new[] { true, false })
+            {
+                ModelData model = Load(NormalMapped().AddMeshReturning(GltfBuilder.Quad, [0, 1, 2, 0, 2, 3], s_normals, uvs), new ContentOptions { OptimizeMeshes = optimize });
+
+                Assert.All(model.Meshes[0].Vertices, v =>
+                {
+                    var t = new Vector3(v.Tangent.X, v.Tangent.Y, v.Tangent.Z);
+                    Vector3 b = Vector3.Cross(v.Normal, t) * v.Tangent.W;
+                    Assert.True(Vector3.Distance(tangent, t) < 1e-4f, $"{name}: tangent {t}, expected {tangent}");
+                    Assert.True(Vector3.Distance(bitangent, b) < 1e-4f, $"{name}: bitangent {b}, expected {bitangent}");
+                });
+            }
+        }
+    }
+
+    [Fact]
     public void TheSecondSetOfTextureCoordinatesIsReadAndIsTheFirstWhenTheFileHasNone()
     {
         Vector2[] uvs = [new(0, 0), new(1, 0), new(1, 1), new(0, 1)];

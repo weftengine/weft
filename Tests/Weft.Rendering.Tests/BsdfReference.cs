@@ -95,8 +95,10 @@ internal static class BsdfReference
     }
 
     /// <summary>
-    /// The albedo of an anisotropic lobe whose Fresnel is 1, seen from <paramref name="nov"/> at the azimuth <paramref name="viewAzimuth"/> from the tangent: <c>integral of D * V * NoL dL</c>, integrated over
-    /// the half vector with <c>tan(theta) = alpha(phi) tan(u)</c>, where <c>alpha(phi)</c> is the width of the distribution at that azimuth.
+    /// The albedo of an anisotropic lobe whose Fresnel is 1, seen from <paramref name="nov"/> at the azimuth <paramref name="viewAzimuth"/> from the tangent: <c>integral of D * V * NoL dL</c> with
+    /// <c>dL = 4 VoH dH</c>, integrated over the half vector in the coordinates in which the distribution is round: the slopes of the half vector are <c>(alphaT rho cos psi, alphaB rho sin psi)</c>, so
+    /// <c>D dH = rho / (pi (1 + rho^2)^2) sqrt(1 + tan^2 theta) drho dpsi</c>, with <c>rho = tan u</c> and <c>u</c> and <c>psi</c> on a midpoint grid. (A grid in the azimuth of the half vector itself
+    /// misses the blade of a very stretched lobe, whose width in the azimuth is about alphaB / alphaT.)
     /// </summary>
     public static double AnisotropicEss(double nov, double viewAzimuth, double alphaT, double alphaB, int uSteps = 600, int phiSteps = 360)
     {
@@ -105,15 +107,16 @@ internal static class BsdfReference
         double sum = 0;
         for (int j = 0; j < phiSteps; j++)
         {
-            double phi = (j + 0.5) / phiSteps * (2.0 * Math.PI);
-            double width = 1.0 / Math.Sqrt(((Math.Cos(phi) * Math.Cos(phi)) / (alphaT * alphaT)) + ((Math.Sin(phi) * Math.Sin(phi)) / (alphaB * alphaB)));
+            double psi = (j + 0.5) / phiSteps * (2.0 * Math.PI);
             for (int i = 0; i < uSteps; i++)
             {
                 double u = (i + 0.5) / uSteps * (Math.PI / 2.0);
-                double tan = width * Math.Tan(u);
-                double theta = Math.Atan(tan);
-                double dTheta = width / (Math.Cos(u) * Math.Cos(u)) / (1.0 + (tan * tan));
-                double[] h = [Math.Sin(theta) * Math.Cos(phi), Math.Sin(theta) * Math.Sin(phi), Math.Cos(theta)];
+                double rho = Math.Tan(u);
+                double drho = (Math.PI / 2.0 / uSteps) / (Math.Cos(u) * Math.Cos(u));
+                double sx = alphaT * rho * Math.Cos(psi);
+                double sy = alphaB * rho * Math.Sin(psi);
+                double length = Math.Sqrt((sx * sx) + (sy * sy) + 1.0);
+                double[] h = [sx / length, sy / length, 1.0 / length];
                 double voh = (v[0] * h[0]) + (v[1] * h[1]) + (v[2] * h[2]);
                 double[] l = [(2.0 * voh * h[0]) - v[0], (2.0 * voh * h[1]) - v[1], (2.0 * voh * h[2]) - v[2]];
                 if (voh <= 0.0 || l[2] <= 0.0)
@@ -121,7 +124,8 @@ internal static class BsdfReference
                     continue;
                 }
 
-                sum += DAniso(theta, phi, alphaT, alphaB) * VAniso(v, l, alphaT, alphaB) * l[2] * 4.0 * voh * Math.Sin(theta) * dTheta * (Math.PI / 2.0 / uSteps) * (2.0 * Math.PI / phiSteps);
+                double densityOverCos = rho / (Math.PI * Math.Pow(1.0 + (rho * rho), 2.0)) * length;      // D dH per drho dpsi: the 1 / cos(theta) is the length
+                sum += densityOverCos * drho * (2.0 * Math.PI / phiSteps) * VAniso(v, l, alphaT, alphaB) * l[2] * 4.0 * voh;
             }
         }
 

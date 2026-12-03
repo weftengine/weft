@@ -223,8 +223,8 @@ public static class GltfLoader
         }
 
         /// <summary>
-        /// One note in the log for the extensions the file uses that the loader does not read (the file is shown without them), and a warning for the ones it requires: glTF says a viewer that cannot
-        /// read a required extension must not show the file, and the loader has always shown it anyway.
+        /// One note in the log for the extensions the file uses that the loader does not read (the file is shown without them), and an error for the ones it requires: glTF says a viewer that cannot
+        /// read a required extension must not show the file.
         /// </summary>
         private void NoteExtensions()
         {
@@ -248,9 +248,10 @@ public static class GltfLoader
                 }
             }
 
+            // glTF says a viewer that cannot read an extension a file requires must not show the file: it would be drawn wrongly.
             if (required.Count > 0)
             {
-                Log.Warn(LogCategory, $"'{_name}' requires {string.Join(", ", required.Select(Clean))}, which the engine does not read; it is shown without {(required.Count == 1 ? "it" : "them")}.");
+                throw new ContentException($"'{_name}' requires {string.Join(", ", required.Select(Clean))}, which the engine does not read.");
             }
 
             ignored.RemoveAll(required.Contains);
@@ -470,6 +471,11 @@ public static class GltfLoader
             // The tangents a normal map, a clearcoat's normal map or an anisotropic lobe needs, when the file has none: MikkTSpace, which splits the vertices where the tangent space differs.
             if (tangents == null && _materials[material].NeedsTangents)
             {
+                if (indices.Length / 3 > MikkTSpace.MaxTriangles)
+                {
+                    throw new ContentException($"'{_name}': mesh '{meshName}' has {indices.Length / 3} triangles; its tangents are made for at most {MikkTSpace.MaxTriangles}. Split it in the tool that made it.");
+                }
+
                 (vertices, indices) = MeshProcessing.GenerateTangents(vertices, indices);
             }
 
@@ -641,7 +647,7 @@ public static class GltfLoader
 
         /// <summary>
         /// The material with the layers of the extensions it has: clearcoat, sheen, specular, index of refraction and anisotropy (glTF's <c>KHR_materials_*</c>), their values kept within the ranges
-        /// the extensions give: a weight or roughness from 0 to 1, a colour from 0 up, an index of refraction of 1 or more.
+        /// the extensions give: a weight or roughness from 0 to 1, a colour from 0 up, an index of refraction of 1 or more (or exactly 0).
         /// </summary>
         private MaterialData WithExtensions(MaterialData data, Gltf.Material* material)
         {
@@ -694,7 +700,8 @@ public static class GltfLoader
                 specularColorTexture = TextureFor(&spec->SpecularColorTexture, srgb: true);
             }
 
-            float ior = material->HasIor != 0 ? Limited(material->Ior.Ior_, 1f, Models.WmdlFile.MaxIor, MaterialData.DefaultIor, "an index of refraction") : MaterialData.DefaultIor;
+            // An ior of exactly 0 is KHR_materials_ior's special value (the specular-glossiness compatibility mode: the Fresnel term is 1); any other must be 1 or more.
+            float ior = material->HasIor != 0 ? (material->Ior.Ior_ == 0f ? 0f : Limited(material->Ior.Ior_, 1f, Models.WmdlFile.MaxIor, MaterialData.DefaultIor, "an index of refraction")) : MaterialData.DefaultIor;
 
             float strength = 0f;
             float rotation = 0f;

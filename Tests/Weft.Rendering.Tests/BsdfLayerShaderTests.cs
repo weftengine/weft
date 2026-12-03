@@ -80,7 +80,7 @@ public class BsdfLayerShaderTests(GpuFixture gpu) : GpuTest(gpu)
             o[5] = float4(energy.specularAlbedo, 0.0);
             o[6] = float4(energy.diffuseWeight, 0.0);
             o[7] = float4(energy.coatScale, energy.coatAlbedo, energy.sheenScale, energy.sheenAlbedoView);
-            o[8] = float4(energy.sheenAlbedo, energy.sheenLobeScale);
+            o[8] = float4(energy.sheenAlbedo, 0.0);
             o[9] = float4(surface.f0, surface.f90);
         }
 
@@ -256,7 +256,6 @@ public class BsdfLayerShaderTests(GpuFixture gpu) : GpuTest(gpu)
             Assert.Equal(energy.SheenScale, o[7].Z, 1e-4f);
             Assert.Equal(energy.SheenAlbedoView, o[7].W, 1e-4f);
             AssertClose(energy.SheenAlbedo, o[8], 1e-3f, 1e-5f, $"{at}: sheen albedo");
-            Assert.Equal(energy.SheenLobeScale, o[8].W, 1e-4f);
         }
 
         // The random set covers every layer.

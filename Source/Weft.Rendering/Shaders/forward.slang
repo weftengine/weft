@@ -48,14 +48,39 @@ float4 sampleTexture(Material material, uint slot, uint texture, uint sampler, f
 // clearcoat's normal (N when there is none). A sheen layer dims what is under it by its albedo seen from the light as well as from the viewer, which is read from the table here.
 float3 evaluateLight(float3 L, float3 illuminance, float3 N, float3 Nc, float3 V, BsdfSurface surface, BsdfEnergy energy, uint2 dfgTable)
 {
-    if (dot(N, L) <= 0.0)
+    // The clearcoat's own normal may face the light when the base's (bumped) one does not.
+    if (dot(N, L) <= 0.0 && dot(Nc, L) <= 0.0)
         return float3(0.0, 0.0, 0.0);
 
     BsdfAngles angles = bsdfAngles(surface, N, Nc, V, L);
     if (bsdfMax3(surface.sheenColor) > 0.0)
         angles.sheenAlbedoL = sampleDfgSheen(dfgTable.x, dfgTable.y, saturate(angles.NoL), surface.sheenRoughness);
 
-    return bsdfTotal(evaluateBsdf(surface, energy, angles)) * illuminance * saturate(angles.NoL);
+    return bsdfLit(evaluateBsdf(surface, energy, angles), angles) * illuminance;
+}
+
+// The unit vector in the tangent plane of N that is closest to `tangent`: `tangent` without its component along N. A tangent that is zero or along N (a mesh without UVs' worth of tangents, a
+// normal-mapped N that lies in the tangent plane) has no direction: any perpendicular one takes its place, so that nothing is NaN.
+float3 orthogonalTangent(float3 tangent, float3 N)
+{
+    float3 t = tangent - N * dot(N, tangent);
+    float lengthSquared = dot(t, t);
+    if (!(lengthSquared >= 1e-12))
+    {
+        float3 axis = abs(N.x) < 0.9 ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0);
+        t = cross(N, axis);
+        lengthSquared = dot(t, t);
+    }
+
+    return t * rsqrt(max(lengthSquared, 1e-30));
+}
+
+// A color without NaN (a NaN would spread through the later passes; it is dark here) and inside the half floats of the HDR image (65 504): a bright highlight of a point light at a low EV100 would
+// overflow to infinity there, and an infinity turns into NaN too.
+float3 finiteColor(float3 color)
+{
+    float3 clean = float3(isnan(color.x) ? 0.0 : color.x, isnan(color.y) ? 0.0 : color.y, isnan(color.z) ? 0.0 : color.z);
+    return min(clean, float3(65504.0, 65504.0, 65504.0));
 }
 
 // How many lights a cluster has: nothing is dark, then blue, cyan, green, yellow and red from one light to eight or more.
@@ -93,18 +118,25 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     float3 emissive = material.emissiveMetallic.rgb * sampleTexture(material, SLOT_EMISSIVE, material.textures1.x, material.samplers1.x, input.uv, input.uv1).rgb;
 
     float3 N = normalize(input.normal);
-    if (!frontFacing)
-        N = -N;
 
     // The geometric tangent frame, for the normal maps and the anisotropy's direction.
-    float3 geometricNormal = N;
     float3 T = float3(0.0, 0.0, 0.0);
     float3 B = float3(0.0, 0.0, 0.0);
     if ((flags & (FLAG_NORMAL_MAP | FLAG_CLEARCOAT_NORMAL_MAP | FLAG_ANISOTROPY)) != 0)
     {
-        T = normalize(input.tangent.xyz - N * dot(N, input.tangent.xyz));
+        T = orthogonalTangent(input.tangent.xyz, N);
         B = cross(N, T) * input.tangent.w;
     }
+
+    // Seen from behind (a double-sided material) the whole frame turns over: the normal, the tangent and the bitangent are negated, so that the maps and the anisotropy's direction are not mirrored.
+    if (!frontFacing)
+    {
+        N = -N;
+        T = -T;
+        B = -B;
+    }
+
+    float3 geometricNormal = N;
 
     if ((flags & FLAG_NORMAL_MAP) != 0)
     {
@@ -149,8 +181,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
         if (strength > 0.0)
         {
             // The frame is made perpendicular to the (normal-mapped) normal.
-            float3 anisotropyT = T * direction.x + B * direction.y;
-            anisotropyT = normalize(anisotropyT - N * dot(N, anisotropyT));
+            float3 anisotropyT = orthogonalTangent(T * direction.x + B * direction.y, N);
             bsdfSetAnisotropy(surface, strength, anisotropyT, cross(N, anisotropyT));
         }
     }
@@ -228,11 +259,12 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
         coatSpecularOcclusion = bsdfSpecularOcclusion(NoVc, occlusion, surface.clearcoatAlpha);
     }
 
-    color += bsdfAmbient(surface, energy, diffuseRadiance, specularRadiance, coatRadiance, occlusion, specularOcclusion, coatSpecularOcclusion) + emissive;
+    // The emission is under the clearcoat, which dims it by what it reflects (the engine's albedo of the coat, like the layers' dimming: see materials.md; KHR_materials_clearcoat says 1 - weight * F(NoVc)).
+    color += bsdfAmbient(surface, energy, diffuseRadiance, specularRadiance, coatRadiance, occlusion, specularOcclusion, coatSpecularOcclusion) + emissive * (1.0 - energy.coatAlbedo);
 
     // The light above is photometric (cd/m2): the camera's exposure brings it to the range of the HDR image. Unlit colors above and the debug heatmap are already display-referred.
     // Kept finite and inside the half floats of the HDR image (65 504): a bright highlight of a point light at a low EV100 would overflow to infinity there, and an infinity turns into NaN in later passes.
-    color = min(color * sceneExposure(frame), float3(65504.0, 65504.0, 65504.0));
+    color = finiteColor(color * sceneExposure(frame));
 
     // The debug heatmap is display-referred too, and not measured by the auto-exposure.
     if (frame->counts.y == 1)

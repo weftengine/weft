@@ -90,7 +90,7 @@ ModelData model = GltfLoader.Load("Models/Sponza/Sponza.gltf", new ContentOption
   multiplied by `KHR_materials_emissive_strength`, alpha mode and cutoff, double-sided, `KHR_materials_unlit`, and the layers of `KHR_materials_clearcoat`,
   `KHR_materials_sheen`, `KHR_materials_specular`, `KHR_materials_ior` and `KHR_materials_anisotropy` (what they mean is in [Materials](../graphics/materials.md#the-gltf-layers)). A value outside the range its
   extension gives is kept in it, with one warning for each kind in the log; a layer that does nothing (a clearcoat of 0, a sheen of black) is not kept, nor are its textures. Other `KHR_materials_*` extensions
-  (transmission, volume, iridescence…) are ignored with one note in the log for the file, listing them; an extension the file *requires* and the loader does not read is a warning, and the model is shown without it.
+  (transmission, volume, iridescence…) that the file only *uses* are ignored with one note in the log for the file, listing them; an extension the file *requires* and the loader does not read is an error (a `ContentException` naming it: glTF says such a file must not be shown), one it reads is not.
 - `Textures` — decoded and ready to upload (below). The same image used as a base color (sRGB) and as a normal map (linear) is two entries.
 - `Lights` — `KHR_lights_punctual` lights in world space (position, direction, color, intensity in lux or candela, range, cone angles).
 
@@ -110,7 +110,7 @@ with `1 - v`; a mesh whose mapping is not mirrored has `w = +1`). The tangent of
 whose tangents are exactly opposite get tangent spaces of their own, which **splits the vertex** (the loader's vertex count can go up for a mesh with mirrored UV islands; meshoptimizer then merges what is identical). A triangle with no area, or
 whose UVs have none, has no tangent space of its own and takes the neighbouring ones' or, with none, any vector perpendicular to the normal: nothing is NaN. The result depends on nothing but the mesh: the same bytes on every machine
 (the port's angles are computed in software, not by the C library). The port differs from the original in being for triangles only, in not recursing (a fan of 200,000 triangles around a vertex is fine), in taking every group of more than 256 triangles around one vertex as one tangent
-space (the original compares them two by two, which takes as long as the square of their number), and in that fallback; 300,000 triangles take a second or two.
+space (the original compares them two by two, which takes as long as the square of their number), in refusing more than 16,777,216 triangles (`MikkTSpace.MaxTriangles`; the loader says which mesh) so that every size in it is far from the limit of an integer, in normalising vectors by their largest component (a normal of length 1e30 or 1e-30 is still a direction), and in that fallback; 300,000 triangles take a second or two.
 
 ## Textures
 

@@ -428,7 +428,7 @@ public class WmdlFileTests
     [Fact]
     public void ARandomFileOrMetaIsReadOrRefusedButNothingElse()
     {
-        byte[][] files = [WmdlFile.Write(SampleModel(), SampleOptions()), WmdlFile.Write(Model(ProceduralMeshes.Sphere("s", 1, 12, 6, -1))), WmdlFile.Write(LayeredModel())];
+        byte[][] files = [WmdlFile.Write(SampleModel(), SampleOptions()), WmdlFile.Write(Model(ProceduralMeshes.Sphere("s", 1, 12, 6, -1))), WmdlFile.Write(LayeredModel()), WmdlFile.Write(RichModel().Model, RichModel().Options)];
         int refused = 0;
         int read = 0;
         for (int seed = 0; seed < 600; seed++)
@@ -537,7 +537,7 @@ public class WmdlFileTests
             (0.8125f, [float.NaN, 3f], "sheen roughness"),
             (0.9375f, [float.NaN, 2f, -1f], "specular factor"),
             (3.5f, [float.NaN, 5000f, -1f], "specular color"),
-            (1.875f, [float.NaN, 0.5f, 0f, 5000f], "index of refraction"),
+            (1.875f, [float.NaN, 0.5f, -1f, 5000f], "index of refraction"),
             (0.15625f, [float.NaN, 2f, -1f], "anisotropy strength"),
             (-2.4375f, [float.NaN, 100f, float.NegativeInfinity], "anisotropy rotation"),
         ];
@@ -561,6 +561,7 @@ public class WmdlFileTests
         ModelData layered = LayeredModel();
         ModelData WithMaterial(MaterialData material, int textures = 0) => new() { Name = "x", Meshes = layered.Meshes, Instances = layered.Instances, Materials = [material], Textures = [.. Enumerable.Repeat(Placeholder(), textures)], Lights = [], BoundsMin = Vector3.Zero, BoundsMax = Vector3.One };
         Assert.Contains("index of refraction", Assert.Throws<ArgumentException>(() => WmdlFile.Write(WithMaterial(new MaterialData { Name = "w", Ior = 0.5f }))).Message, StringComparison.Ordinal);
+        Assert.Equal(0f, WmdlFile.Read(WmdlFile.Write(WithMaterial(new MaterialData { Name = "w", Ior = 0f })), "ior0.wmdl").ToModelData([]).Materials[0].Ior);      // KHR_materials_ior's special value is kept
         Assert.Contains("sheen color", Assert.Throws<ArgumentException>(() => WmdlFile.Write(WithMaterial(new MaterialData { Name = "w", SheenColorFactor = new Vector3(float.NaN, 0, 0) }))).Message, StringComparison.Ordinal);
         Assert.Contains("texture coordinates 2", Assert.Throws<ArgumentException>(() => WmdlFile.Write(WithMaterial(new MaterialData { Name = "w", ClearcoatFactor = 1f, ClearcoatTexture = new TextureRef(0, 2, Vector2.Zero, Vector2.One, 0f) }, textures: 1))).Message, StringComparison.Ordinal);
         Assert.Contains("uses the texture 4", Assert.Throws<ArgumentException>(() => WmdlFile.Write(WithMaterial(new MaterialData { Name = "w", ClearcoatFactor = 1f, ClearcoatNormalTexture = Ref(4) }))).Message, StringComparison.Ordinal);
@@ -596,6 +597,72 @@ public class WmdlFileTests
         }
 
         throw new InvalidOperationException("the factor is not in the META");
+    }
+
+    /// <summary>A model with a value in every part of the file that has numbers, each one easy to find: a light, a socket, a node's matrix, a material's colour and texture transform, bounds.</summary>
+    private static (ModelData Model, WmdlWriteOptions Options) RichModel()
+    {
+        var material = new MaterialData { Name = "rich", BaseColorFactor = new Vector4(0.1171875f, 0.2f, 0.3f, 1f), BaseColorTexture = new TextureRef(0, 0, new Vector2(0.36328125f, 0f), new Vector2(2f, 2f), 0.5f) };
+        MeshData triangle = new("t", [new Vertex(), new Vertex { Position = Vector3.UnitX }, new Vertex { Position = Vector3.UnitY }], [0, 1, 2], 0, new Vector3(-1.4375f, 0f, 0f), new Vector3(1.5625f, 1f, 0f));
+        var model = new ModelData
+        {
+            Name = "rich",
+            Meshes = [triangle],
+            Instances = [new MeshInstance(0, Matrix4x4.CreateTranslation(3.375f, 0f, 0f))],
+            Materials = [material],
+            Textures = [Placeholder()],
+            Lights = [new LightData("lamp", LightKind.Point, new Vector3(1f, 0.9f, 0.8f), 7.25f, 12f, 0f, 0f, new Vector3(0f, 2f, 0f), -Vector3.UnitY)],
+            BoundsMin = new Vector3(-2.40625f, 0f, 0f),
+            BoundsMax = new Vector3(2.59375f, 1f, 1f),
+        };
+        return (model, new WmdlWriteOptions { Sockets = [new ImportSocket("hand", "arm", new Vector3(0f, 0.4375f, 0f), Quaternion.Identity)] });
+    }
+
+    [Fact]
+    public void NumbersThatAreNotFiniteAreRefusedWhereverTheyAreWhenReadAndWhenWritten()
+    {
+        (ModelData rich, WmdlWriteOptions options) = RichModel();
+        byte[] file = WmdlFile.Write(rich, options);
+        AssertSame(rich, WmdlFile.Read(file, "rich.wmdl").ToModelData(rich.Textures));
+
+        (float Value, string Reason)[] places =
+        [
+            (-2.40625f, "bounds"), (-1.4375f, "bounds"), (3.375f, "matrix"), (7.25f, "light"), (0.4375f, "socket"), (0.1171875f, "not a number"), (0.36328125f, "texture transform"),
+        ];
+        foreach ((float value, string reason) in places)
+        {
+            foreach (float bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+            {
+                Refuses(Rewrap(file, m => ReplaceFloat(m, value, bad)), reason);
+            }
+        }
+
+        // Vertices: the geometry is decoded when it is asked for, and every number of it checked then (the block's checksum is right: it is the content that is judged).
+        foreach (uint pattern in new[] { 0x7FC00000u, 0x7F800000u, 0xFF800000u })
+        {
+            foreach (int word in new[] { 0, 5, 9, 13, 14 })
+            {
+                byte[] hostile = Rewrap(file, m => m, block: (i, raw) =>
+                {
+                    byte[] copy = [.. raw];
+                    if (i == 1)
+                    {
+                        BinaryPrimitives.WriteUInt32LittleEndian(copy.AsSpan(((WmdlFile.VertexSize / 4) + word) * 4), pattern);       // the second vertex
+                    }
+
+                    return copy;
+                });
+                Refuses(hostile, "is not a number");
+            }
+        }
+
+        // And the writer will not make such a file.
+        MeshData badMesh = new("bad", [new Vertex { Normal = new Vector3(float.NaN, 0f, 1f) }, new Vertex(), new Vertex()], [0, 1, 2], 0, Vector3.Zero, Vector3.One);
+        Assert.Contains("not a number", Assert.Throws<ArgumentException>(() => WmdlFile.Write(new ModelData { Name = "x", Meshes = [badMesh], Instances = rich.Instances, Materials = rich.Materials, Textures = rich.Textures, Lights = [], BoundsMin = Vector3.Zero, BoundsMax = Vector3.One })).Message, StringComparison.Ordinal);
+        Assert.Contains("matrix", Assert.Throws<ArgumentException>(() => WmdlFile.Write(new ModelData { Name = "x", Meshes = rich.Meshes, Instances = [new MeshInstance(0, new Matrix4x4(float.NaN, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1))], Materials = rich.Materials, Textures = rich.Textures, Lights = [], BoundsMin = Vector3.Zero, BoundsMax = Vector3.One })).Message, StringComparison.Ordinal);
+        Assert.Contains("Light", Assert.Throws<ArgumentException>(() => WmdlFile.Write(new ModelData { Name = "x", Meshes = rich.Meshes, Instances = rich.Instances, Materials = rich.Materials, Textures = rich.Textures, Lights = [rich.Lights[0] with { Intensity = float.PositiveInfinity }], BoundsMin = Vector3.Zero, BoundsMax = Vector3.One })).Message, StringComparison.Ordinal);
+        Assert.Contains("Socket", Assert.Throws<ArgumentException>(() => WmdlFile.Write(rich, new WmdlWriteOptions { Sockets = [new ImportSocket("s", "n", new Vector3(float.NaN, 0, 0), Quaternion.Identity)] })).Message, StringComparison.Ordinal);
+        Assert.Contains("not a number", Assert.Throws<ArgumentException>(() => WmdlFile.Write(new ModelData { Name = "x", Meshes = rich.Meshes, Instances = rich.Instances, Materials = [new MaterialData { Name = "m", RoughnessFactor = float.NaN }], Textures = [], Lights = [], BoundsMin = Vector3.Zero, BoundsMax = Vector3.One })).Message, StringComparison.Ordinal);
     }
 
     // ---- Dump -------------------------------------------------------------------------------------------------------------------------

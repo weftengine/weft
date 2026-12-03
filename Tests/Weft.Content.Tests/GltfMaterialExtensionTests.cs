@@ -223,17 +223,42 @@ public class GltfMaterialExtensionTests
     }
 
     [Fact]
-    public void ARequiredExtensionTheEngineDoesNotReadIsAWarningAndTheFileIsStillShown()
+    public void ARequiredExtensionTheEngineDoesNotReadIsRefusedAndOneItDoesReadIsNot()
     {
-        var builder = Builder("""[{"pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]}}]""", """["VENDOR_needed","KHR_materials_ior"]""", required: """["VENDOR_needed","KHR_materials_ior"]""");
+        // glTF: a viewer that cannot read a required extension must not show the file.
+        var unknown = Builder("""[{"pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]}}]""", """["VENDOR_needed","KHR_materials_ior"]""", required: """["VENDOR_needed","KHR_materials_ior"]""");
+        ContentException e = Assert.Throws<ContentException>(() => Load(unknown, "required", out _));
+        Assert.Contains("'required' requires VENDOR_needed", e.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("KHR_materials_ior", e.Message, StringComparison.Ordinal);
 
-        ModelData model = Load(builder, "required", out List<LogEntry> log);
+        // The ones that are not required stay a note, and a required one the engine reads loads.
+        var optional = Builder("""[{"extensions":{"KHR_materials_ior":{"ior":1.7}}}]""", """["VENDOR_optional","KHR_materials_ior"]""", required: """["KHR_materials_ior"]""");
+        ModelData model = Load(optional, "required-known", out List<LogEntry> log);
+        Assert.Equal(1.7f, model.Materials[0].Ior, 1e-6f);
+        Assert.DoesNotContain(log, entry => entry.Level >= LogLevel.Warning);
+        Assert.Single(log, entry => entry.Level == LogLevel.Information && entry.Message.Contains("VENDOR_optional", StringComparison.Ordinal));
 
-        Assert.Single(model.Meshes);
-        LogEntry warning = Assert.Single(log, e => e.Level == LogLevel.Warning);
-        Assert.Contains("requires VENDOR_needed", warning.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("KHR_materials_ior", warning.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(log, e => e.Level == LogLevel.Information && e.Message.Contains("does not read", StringComparison.Ordinal));
+        // Two unknown required ones are both named.
+        var two = Builder("""[{}]""", """["VENDOR_a","VENDOR_b"]""", required: """["VENDOR_a","VENDOR_b"]""");
+        Assert.Contains("VENDOR_a, VENDOR_b", Assert.Throws<ContentException>(() => Load(two, "required-two", out _)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnIorOfZeroIsTheSpecialValueAndOneBetweenZeroAndOneIsKeptAtOne()
+    {
+        var builder = Builder("""
+            [{"extensions":{"KHR_materials_ior":{"ior":0}}},
+             {"extensions":{"KHR_materials_ior":{"ior":0.5}}},
+             {"extensions":{"KHR_materials_ior":{"ior":-1}}}]
+            """, """["KHR_materials_ior"]""");
+
+        ModelData model = Load(builder, "ior-zero", out List<LogEntry> log, meshes: 3);
+
+        Assert.Equal(0f, model.Materials[0].Ior);
+        Assert.True(model.Materials[0].HasSpecularOverride);
+        Assert.Equal(1f, model.Materials[1].Ior);
+        Assert.Equal(1f, model.Materials[2].Ior);
+        Assert.Single(log, e => e.Level == LogLevel.Warning && e.Message.Contains("index of refraction", StringComparison.Ordinal));
     }
 
     [Theory]

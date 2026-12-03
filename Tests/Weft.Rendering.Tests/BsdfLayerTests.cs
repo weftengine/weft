@@ -44,7 +44,7 @@ public class BsdfLayerTests
                 float phi = (j + 0.5f) / phis * (2f * MathF.PI);
                 var l = new Vector3(sin * MathF.Cos(phi), sin * MathF.Sin(phi), cos);
                 BsdfAngles angles = BsdfMath.Angles(surface, n, v, l) with { SheenAlbedoL = surface.SheenMax > 0f ? BsdfMath.LookupSheen(s_sheen.Value, DfgLut.Size, cos, surface.ClampedSheenRoughness) : 0f };
-                sum += BsdfMath.Evaluate(surface, perLight, angles).Total * (cos * sin);
+                sum += BsdfMath.Evaluate(surface, perLight, angles).Lit(cos, angles.CoatNoL) * sin;
             }
         }
 
@@ -55,7 +55,7 @@ public class BsdfLayerTests
     public void TheSheenTableIsTheAlbedoOfCharliesLobeAsAnIndependentQuadratureSaysItIs()
     {
         double worst = 0;
-        foreach (double roughness in new[] { 0.07, 0.2, 0.4, 0.7, 1.0 })
+        foreach (double roughness in new[] { 0.07, 0.1, 0.15, 0.2, 0.4, 0.7, 1.0 })
         {
             foreach (double nov in new[] { 0.05, 0.2, 0.5, 0.8, 1.0 })
             {
@@ -63,17 +63,21 @@ public class BsdfLayerTests
                 double actual = BsdfMath.IntegrateSheen(nov, roughness, DfgLut.SampleCount);
                 worst = Math.Max(worst, Math.Abs(actual - expected));
                 Assert.True(Math.Abs(actual - expected) <= 0.01 + (0.03 * expected), $"roughness {roughness}, NoV {nov}: the table's integration {actual}, the quadrature {expected}");
-                Assert.InRange(expected, 0.0, 1.1);      // Charlie's lobe is not normalised: smooth fibres seen at a grazing angle reflect 1.06
+                Assert.InRange(expected, 0.0, 1.25);      // Charlie's lobe is not normalised: smooth fibres seen at a grazing angle reflect more than arrives (1.06 at NoV 0.05 and roughness 0.07, 1.19 at roughness 0.1, 1.9 at NoV 0.001)
             }
         }
 
         // Fabric reflects most at grazing angles: head on a smooth sheen reflects little, and a rougher one more.
         Assert.True(BsdfMath.IntegrateSheen(0.05, 0.3, DfgLut.SampleCount) > BsdfMath.IntegrateSheen(1.0, 0.3, DfgLut.SampleCount));
         Assert.True(BsdfMath.IntegrateSheen(1.0, 1.0, DfgLut.SampleCount) > BsdfMath.IntegrateSheen(1.0, 0.1, DfgLut.SampleCount));
+
+        // The values above 1: the albedo of the lobe itself, which the layer does not rescale (the dimming it causes is kept at 1 or less).
+        Assert.InRange(BsdfReference.SheenAlbedo(0.05, 0.1 * 0.1), 1.1, 1.3);
+        Assert.InRange(BsdfMath.IntegrateSheen(0.05, 0.1, DfgLut.SampleCount), 1.1, 1.3);
     }
 
     [Fact]
-    public void ASheenLobeIntegratesToItsColorTimesTheTableAndTheTableIsBelowOne()
+    public void ASheenLobeIntegratesToItsColorTimesTheTable()
     {
         // The lobe's value integrated against the cosine over the light directions is what the table holds (the diffuse and the specular lobe of a black dielectric are removed with a zero f0).
         foreach (float roughness in new[] { 0.3f, 0.7f })
@@ -82,10 +86,10 @@ public class BsdfLayerTests
             {
                 var surface = new BsdfSurface(Vector3.Zero, Vector3.Zero, 1f, F90: 0f, SheenColor: new Vector3(1f, 0.5f, 0.25f), SheenRoughness: roughness);
                 Vector3 albedo = Albedo(surface, nov);
-                float expected = MathF.Min(BsdfMath.LookupSheen(s_sheen.Value, DfgLut.Size, nov, roughness), 1f);      // the lobe is scaled down where the table is above 1
+                float expected = BsdfMath.LookupSheen(s_sheen.Value, DfgLut.Size, nov, roughness);
                 Assert.True(MathF.Abs(albedo.X - expected) <= 0.02f + (0.04f * expected), $"roughness {roughness}, NoV {nov}: the lobe reflects {albedo.X}, the table says {expected}");
                 Assert.Equal(albedo.X * 0.5f, albedo.Y, 1e-3f);
-                Assert.InRange(expected, 0f, 1f);
+                Assert.InRange(expected, 0f, 1.25f);
             }
         }
     }
@@ -176,36 +180,106 @@ public class BsdfLayerTests
     }
 
     [Fact]
-    public void AnAnisotropicLobeReflectsAboutWhatTheLookupRoughnessSaysAndNeverMoreThanOne()
+    public void AnAnisotropicWhiteMetalUnderLightsReflectsBetweenTheBoundsOfTheRmsEstimateAtEveryViewAzimuth()
     {
-        double worst = 0;
-        foreach (float roughness in new[] { 0.3f, 0.6f })
+        // The compensation of an anisotropic lobe comes from the isotropic table read at the root mean square of its two alphas, but the lobe's albedo depends on the azimuth of the view around the
+        // tangent frame. A white metal's albedo under lights is the lobe's own albedo (integrated here over the half vector, independently of the engine) times the compensation scale from the
+        // estimate: it is not 1. Measured over this grid (and by an independent sampler for the review of this code) it is between 0.59 and 1.12, and the estimate of Ess itself is off by 0.36 at the worst (a grazing view along the bitangent of the strongest lobe), which the compensation scale turns into those gains.
+        double lowest = double.MaxValue;
+        double highest = 0;
+        double worstEstimate = 0;
+        string worstAt = "";
+        foreach (float roughness in new[] { 0.045f, 0.2f, 0.5f })
         {
-            foreach (float strength in new[] { 0.3f, 0.7f, 1f })
+            foreach (float strength in new[] { 0.3f, 0.65f, 1f })
             {
-                foreach (float nov in new[] { 0.2f, 0.6f, 1f })
+                foreach (float nov in new[] { 0.05f, 0.2f, 0.5f, 1f })
                 {
-                    var surface = new BsdfSurface(Vector3.Zero, Vector3.One, roughness, Tangent: Vector3.UnitX, Bitangent: Vector3.UnitY, Anisotropy: strength);
-                    double reference = BsdfReference.AnisotropicEss(nov, 0.0, surface.AlphaT, surface.Alpha);
-                    (float a, float b) = BsdfMath.LookupDfg(s_dfg.Value, DfgLut.Size, nov, surface.LookupRoughness);
-                    double lookup = a + b;
-                    worst = Math.Max(worst, Math.Abs(lookup - reference));
-                    Assert.True(reference <= 1.005, $"the anisotropic lobe reflects {reference}");
+                    foreach (double azimuth in new[] { 0.0, Math.PI / 4.0, Math.PI / 2.0 })
+                    {
+                        var surface = new BsdfSurface(Vector3.Zero, Vector3.One, roughness, Tangent: Vector3.UnitX, Bitangent: Vector3.UnitY, Anisotropy: strength);
+                        BsdfLookups lookups = Lookups(surface, nov, nov);
+                        BsdfEnergy energy = BsdfMath.Energy(surface, lookups, true);
+                        double ess = BsdfReference.AnisotropicEss(nov, azimuth, surface.AlphaT, surface.Alpha, 300, 180);
+                        double gain = ess * energy.SpecularScale.X;
+                        string at = $"roughness {roughness}, strength {strength}, NoV {nov}, azimuth {azimuth:F2}";
+                        Assert.True(gain is >= 0.55 and <= 1.13, $"{at}: albedo {gain} (Ess {ess}, scale {energy.SpecularScale.X}, lookup {lookups.A + lookups.B})");
+                        lowest = Math.Min(lowest, gain);
+                        highest = Math.Max(highest, gain);
+                        if (Math.Abs(lookups.A + lookups.B - ess) > worstEstimate)
+                        {
+                            worstEstimate = Math.Abs(lookups.A + lookups.B - ess);
+                            worstAt = $"{at}: lookup {lookups.A + lookups.B}, integral {ess}";
+                        }
 
-                    // The energy the BSDF computes comes from the lookup: it may be a little off for a strongly anisotropic lobe seen along the tangent, the error is bounded.
-                    Assert.True(Math.Abs(lookup - reference) <= 0.08, $"roughness {roughness}, strength {strength}, NoV {nov}: lookup {lookup}, quadrature {reference}");
+                        // The ambient light uses the estimate itself: exactly the furnace.
+                        Assert.True(BsdfMath.Ambient(surface, energy, Vector3.One, Vector3.One, 1f, 1f).X <= 1.0015f, at);
+                    }
                 }
             }
         }
 
-        // The albedo of the BSDF with the compensation does not exceed 1 for a white metal, in any direction of the view around the frame.
-        var white = new BsdfSurface(Vector3.Zero, Vector3.One, 0.4f, Tangent: Vector3.UnitX, Bitangent: Vector3.UnitY, Anisotropy: 0.9f);
-        foreach (float nov in new[] { 0.3f, 0.7f, 1f })
-        {
-            Assert.InRange(Albedo(white, nov).X, 0.6f, 1.1f);   // over-compensated by the estimate's error at most
-        }
+        Assert.True(highest > 1.05, $"the grid has the lobes that gain: {highest}");        // the grid reaches the cases where the estimate is too low: it must see them
+        Assert.True(lowest < 0.8, $"the grid has the lobes that lose: {lowest}");
+        Assert.True(worstEstimate <= 0.4, $"the estimate of Ess is off by {worstEstimate} ({worstAt})");
 
-        Assert.True(worst > 0f);
+        // A white anisotropic metal's albedo under the lights of the quadrature (the BSDF integrated over the light directions) agrees with that product where the lobe is wide enough for the grid.
+        var wide = new BsdfSurface(Vector3.Zero, Vector3.One, 0.5f, Tangent: Vector3.UnitX, Bitangent: Vector3.UnitY, Anisotropy: 0.9f);
+        BsdfEnergy wideEnergy = BsdfMath.Energy(wide, Lookups(wide, 0.5f, 0.5f), true);
+        Assert.Equal(BsdfReference.AnisotropicEss(0.5, 0.0, wide.AlphaT, wide.Alpha) * wideEnergy.SpecularScale.X, Albedo(wide, 0.5f).X, 0.03f);
+    }
+
+    [Fact]
+    public void ASaturatedSpecularColorDoesNotShiftTheHueOfTheDiffuseLobe()
+    {
+        var baseColor = new Vector3(0.8f, 0.5f, 0.2f);
+        // A specular colour of (12.5, 0, 0) is an f0 of (0.5, 0, 0): the diffuse is dimmed by the largest channel, the same for all three, as KHR_materials_specular says.
+        BsdfSurface surface = BsdfMath.MakeSurface(baseColor, 0f, 0.5f, 1.5f, new Vector3(12.5f, 0f, 0f), 1f);
+        Assert.True(Vector3.Distance(new Vector3(0.5f, 0f, 0f), surface.F0) < 1e-5f);
+        BsdfEnergy energy = BsdfMath.Energy(surface, Lookups(surface, 0.7f, 0.7f), true);
+        Assert.Equal(energy.DiffuseWeight.X, energy.DiffuseWeight.Y);
+        Assert.Equal(energy.DiffuseWeight.X, energy.DiffuseWeight.Z);
+        Vector3 diffuse = BsdfMath.Evaluate(surface, energy, BsdfMath.Angles(surface, Vector3.UnitZ, Vector3.Normalize(new Vector3(0.3f, 0.2f, 0.9f)), Vector3.Normalize(new Vector3(-0.2f, 0.4f, 0.8f)))).Diffuse;
+        Assert.Equal(baseColor.X / baseColor.Y, diffuse.X / diffuse.Y, 1e-4f);
+        Assert.Equal(baseColor.Y / baseColor.Z, diffuse.Y / diffuse.Z, 1e-4f);
+        Assert.True(diffuse.X > 0f);
+
+        // A plain surface keeps its per-channel dimming (the same f0 without the flag: the red diffuse goes dark and the others do not).
+        BsdfSurface perChannel = surface with { DimByMax = false };
+        BsdfEnergy plain = BsdfMath.Energy(perChannel, Lookups(perChannel, 0.7f, 0.7f), true);
+        Assert.True(plain.DiffuseWeight.X < plain.DiffuseWeight.Y - 0.1f);
+    }
+
+    [Fact]
+    public void AnIorOfZeroIsASpecularReflectanceOfOneAsKhrMaterialsIorSaysForTheSpecularGlossinessMode()
+    {
+        BsdfSurface surface = BsdfMath.MakeSurface(new Vector3(0.5f), 0f, 0.5f, 0f, new Vector3(0.25f, 0.5f, 1f), 1f);
+        Assert.Equal(new Vector3(0.25f, 0.5f, 1f), surface.F0);
+    }
+
+    [Fact]
+    public void TheSheenAlbedoAtTheLightIsKeptAtOneLikeTheViewsAndABaseFacingAwayStillShowsTheCoat()
+    {
+        BsdfSurface surface = BsdfMath.MakeSurface(Vector3.One, 0f, 0.5f) with { SheenColor = new Vector3(0.6f), SheenRoughness = 0.1f };
+        BsdfEnergy energy = BsdfMath.Energy(surface, Lookups(surface, 0.3f, 0.3f), true);
+        var n = Vector3.UnitZ;
+        var v = Vector3.Normalize(new Vector3(0.5f, 0.1f, 0.4f));
+        var l = Vector3.Normalize(new Vector3(-0.5f, 0.1f, 0.1f));
+        BsdfAngles angles = BsdfMath.Angles(surface, n, v, l);
+        Assert.Equal(BsdfMath.Evaluate(surface, energy, angles with { SheenAlbedoL = 1f }), BsdfMath.Evaluate(surface, energy, angles with { SheenAlbedoL = 1.9f }));
+        Assert.True(BsdfMath.Evaluate(surface, energy, angles with { SheenAlbedoL = 0.5f }).Diffuse.X > BsdfMath.Evaluate(surface, energy, angles with { SheenAlbedoL = 1f }).Diffuse.X);
+
+        // A clearcoat whose normal faces the light where the base's does not: the coat's highlight is there and the base's lobes are not.
+        BsdfSurface coated = BsdfMath.MakeSurface(Vector3.One, 0f, 0.5f) with { Clearcoat = 1f, ClearcoatRoughness = 0.2f };
+        BsdfEnergy coatedEnergy = BsdfMath.Energy(coated, Lookups(coated, 0.7f, 0.7f), true);
+        var view = Vector3.Normalize(new Vector3(0f, 0.3f, 0.95f));
+        var light = Vector3.Normalize(new Vector3(0f, -0.5f, 0.85f));
+        var tippedAway = Vector3.Normalize(new Vector3(0f, 0.95f, 0.1f));      // the base's normal (bumped), with the light below it
+        BsdfValue value = BsdfMath.Evaluate(coated, coatedEnergy, BsdfMath.Angles(coated, tippedAway, Vector3.UnitZ, view, light));
+        Assert.True(Vector3.Dot(tippedAway, light) < 0f);
+        Assert.Equal(Vector3.Zero, value.Diffuse + value.Specular + value.Sheen);
+        Assert.True(value.Coat.X > 0f);
+        Assert.True(value.Lit(Vector3.Dot(tippedAway, light), Vector3.Dot(Vector3.UnitZ, light)).X > 0f);
     }
 
     [Fact]
@@ -255,11 +329,11 @@ public class BsdfLayerTests
     }
 
     [Fact]
-    public void ASheenWithItsAlbedoScalingNeverExceedsOneInAFurnaceOrUnderLights()
+    public void ASheenWithItsAlbedoScalingNeverExceedsOneInAFurnaceAndOnlyTheLobesOwnExcessUnderLights()
     {
         foreach (Vector3 sheenColor in new[] { Vector3.One, new Vector3(1f, 0.4f, 0.1f), new Vector3(0.3f) })
         {
-            foreach (float sheenRoughness in new[] { 0.07f, 0.3f, 0.6f, 1f })
+            foreach (float sheenRoughness in new[] { 0.07f, 0.1f, 0.3f, 0.6f, 1f })
             {
                 foreach ((Vector3 color, float metallic) in new[] { (Vector3.One, 0f), (Vector3.One, 1f), (Vector3.Zero, 0f) })
                 {
@@ -275,7 +349,8 @@ public class BsdfLayerTests
 
                         // The lights: the sheen's albedo scaling takes the larger of the two scalings, so what the base keeps is never more than the furnace's.
                         Vector3 lights = Albedo(surface, nov);
-                        Assert.True(lights.X <= 1.02f && lights.Y <= 1.02f && lights.Z <= 1.02f, $"{at}: albedo under lights {lights}");
+                        // Charlie's lobe is not normalised: near grazing angles the sheen alone reflects up to 1.2 of what arrives (the dimming it causes is kept at 1 or less, and the ambient light is clamped).
+                        Assert.True(lights.X <= 1.22f && lights.Y <= 1.22f && lights.Z <= 1.22f, $"{at}: albedo under lights {lights}");
                     }
                 }
             }

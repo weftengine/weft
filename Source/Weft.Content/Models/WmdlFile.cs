@@ -298,6 +298,45 @@ public sealed class WmdlFile
         }
 
         meta.End();
+
+        // Every number of the file is finite: a NaN or an infinity in a position, a matrix or a colour spreads through culling, shading and the tone mapper.
+        if (!IsFinite(boundsMin) || !IsFinite(boundsMax))
+        {
+            throw Wrong(name, "has bounds that are not numbers");
+        }
+
+        for (int i = 0; i < meshes.Length; i++)
+        {
+            if (!IsFinite(meshes[i].BoundsMin) || !IsFinite(meshes[i].BoundsMax))
+            {
+                throw Wrong(name, $"has mesh '{Clean(meshes[i].Name)}' with bounds that are not numbers");
+            }
+        }
+
+        for (int i = 0; i < instances.Length; i++)
+        {
+            if (!IsFinite(instances[i].World))
+            {
+                throw Wrong(name, $"has node {i} with a matrix that is not made of numbers");
+            }
+        }
+
+        foreach (LightData light in lights)
+        {
+            if (!IsFinite(light.Color) || !IsFinite(light.Position) || !IsFinite(light.Direction) || !float.IsFinite(light.Intensity + light.Range + light.InnerConeAngle + light.OuterConeAngle))
+            {
+                throw Wrong(name, $"has light '{Clean(light.Name)}' with a value that is not a number");
+            }
+        }
+
+        foreach (ImportSocket socket in sockets)
+        {
+            if (!IsFinite(socket.Position) || !float.IsFinite(socket.Rotation.X + socket.Rotation.Y + socket.Rotation.Z + socket.Rotation.W))
+            {
+                throw Wrong(name, $"has socket '{Clean(socket.Name)}' with a value that is not a number");
+            }
+        }
+
         CheckBlocks(asset, meshes);
         return new WmdlFile(asset, modelName, boundsMin, boundsMax, textures, slots, materials, meshes, instances, lights, sockets);
     }
@@ -349,6 +388,19 @@ public sealed class WmdlFile
         static bool In(float value, float low, float high) => float.IsFinite(value) && value >= low && value <= high;
         static bool InColor(Vector3 value, float high) => In(value.X, 0f, high) && In(value.Y, 0f, high) && In(value.Z, 0f, high);
 
+        if (!IsFinite(material.BaseColorFactor) || !float.IsFinite(material.MetallicFactor + material.RoughnessFactor + material.NormalScale + material.OcclusionStrength + material.AlphaCutoff) || !IsFinite(material.EmissiveFactor))
+        {
+            return "base color, metallic, roughness, normal scale, occlusion strength, emissive or alpha cutoff that is not a number";
+        }
+
+        foreach ((TextureRef reference, _) in material.TextureReferences())
+        {
+            if (!IsFinite(reference.Offset) || !IsFinite(reference.Scale) || !float.IsFinite(reference.Rotation))
+            {
+                return "texture transform that is not made of numbers";
+            }
+        }
+
         if (!In(material.ClearcoatFactor, 0f, 1f))
         {
             return "clearcoat factor is not a number from 0 to 1";
@@ -384,9 +436,9 @@ public sealed class WmdlFile
             return $"specular color is not three numbers from 0 to {MaxSpecularColor}";
         }
 
-        if (!In(material.Ior, 1f, MaxIor))
+        if (!In(material.Ior, 1f, MaxIor) && material.Ior != 0f)
         {
-            return $"index of refraction is not a number from 1 to {MaxIor}";
+            return $"index of refraction is not 0 (KHR_materials_ior's special value) or a number from 1 to {MaxIor}";
         }
 
         if (!In(material.AnisotropyStrength, 0f, 1f))
@@ -397,6 +449,43 @@ public sealed class WmdlFile
         if (!In(material.AnisotropyRotation, -MaxRotation, MaxRotation))
         {
             return "anisotropy rotation is not a number of radians within a turn";
+        }
+
+        return null;
+    }
+
+    private static bool IsFinite(Vector2 v) => float.IsFinite(v.X) && float.IsFinite(v.Y);
+
+    private static bool IsFinite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
+
+    private static bool IsFinite(Vector4 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z) && float.IsFinite(v.W);
+
+    private static bool IsFinite(Matrix4x4 m) => !FirstNonFinite(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<Matrix4x4, float>(ref m), 16)).HasValue;
+
+    /// <summary>The index of the first vertex that has a number in it that is NaN or infinite, or null. A tight loop over the floats of the decoded vertices: the exponent bits of a finite number are not all ones.</summary>
+    private static int? FirstNonFinite(ReadOnlySpan<Vertex> vertices)
+    {
+        ReadOnlySpan<uint> words = MemoryMarshal.Cast<Vertex, uint>(vertices);
+        int perVertex = VertexSize / sizeof(uint);
+        for (int i = 0; i < words.Length; i++)
+        {
+            if ((words[i] & 0x7F800000u) == 0x7F800000u)
+            {
+                return i / perVertex;
+            }
+        }
+
+        return null;
+    }
+
+    private static int? FirstNonFinite(ReadOnlySpan<float> values)
+    {
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (!float.IsFinite(values[i]))
+            {
+                return i;
+            }
         }
 
         return null;
@@ -524,6 +613,11 @@ public sealed class WmdlFile
                 throw Wrong(Name, $"has mesh '{Clean(mesh.Name)}' with an index ({highest}) past its {vertices.Length} vertices");
             }
 
+            if (FirstNonFinite(vertices) is { } bad)
+            {
+                throw Wrong(Name, $"has mesh '{Clean(mesh.Name)}' with a vertex ({bad}) that has a position, normal, tangent or texture coordinate that is not a number");
+            }
+
             meshes[i] = new MeshData(mesh.Name, vertices, indices, mesh.Material, mesh.BoundsMin, mesh.BoundsMax);
         }
 
@@ -618,6 +712,16 @@ public sealed class WmdlFile
                     throw new ArgumentException($"Mesh '{mesh.Name}' has an index ({index}) past its {mesh.Vertices.Length} vertices.", nameof(model));
                 }
             }
+
+            if (!IsFinite(mesh.BoundsMin) || !IsFinite(mesh.BoundsMax))
+            {
+                throw new ArgumentException($"Mesh '{mesh.Name}' has bounds that are not numbers.", nameof(model));
+            }
+
+            if (FirstNonFinite(mesh.Vertices) is { } bad)
+            {
+                throw new ArgumentException($"Mesh '{mesh.Name}' has a vertex ({bad}) with a position, normal, tangent or texture coordinate that is not a number.", nameof(model));
+            }
         }
 
         foreach (MeshInstance instance in model.Instances)
@@ -625,6 +729,32 @@ public sealed class WmdlFile
             if (instance.Mesh < 0 || instance.Mesh >= model.Meshes.Count)
             {
                 throw new ArgumentException($"A node of '{model.Name}' has the mesh {instance.Mesh}; the model has {model.Meshes.Count}.", nameof(model));
+            }
+
+            if (!IsFinite(instance.World))
+            {
+                throw new ArgumentException($"A node of '{model.Name}' has a matrix that is not made of numbers.", nameof(model));
+            }
+        }
+
+        if (!IsFinite(model.BoundsMin) || !IsFinite(model.BoundsMax))
+        {
+            throw new ArgumentException($"'{model.Name}' has bounds that are not numbers.", nameof(model));
+        }
+
+        foreach (LightData light in model.Lights)
+        {
+            if (!IsFinite(light.Color) || !IsFinite(light.Position) || !IsFinite(light.Direction) || !float.IsFinite(light.Intensity + light.Range + light.InnerConeAngle + light.OuterConeAngle))
+            {
+                throw new ArgumentException($"Light '{light.Name}' of '{model.Name}' has a value that is not a number.", nameof(model));
+            }
+        }
+
+        foreach (ImportSocket socket in options.Sockets)
+        {
+            if (!IsFinite(socket.Position) || !float.IsFinite(socket.Rotation.X + socket.Rotation.Y + socket.Rotation.Z + socket.Rotation.W))
+            {
+                throw new ArgumentException($"Socket '{socket.Name}' of '{model.Name}' has a value that is not a number.", nameof(options));
             }
         }
 
