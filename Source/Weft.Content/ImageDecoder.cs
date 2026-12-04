@@ -40,6 +40,24 @@ public static unsafe class ImageDecoder
         }
     }
 
+    /// <summary>The size of the image in <paramref name="file"/> from its header alone: nothing is decoded and no pixel is allocated, so that a file that claims a huge picture can be refused first.</summary>
+    /// <returns>False when stb_image does not recognize the file or cannot read its header (decoding it fails with the reason).</returns>
+    public static bool TryReadSize(ReadOnlySpan<byte> file, out int width, out int height)
+    {
+        int w = 0;
+        int h = 0;
+        int channels = 0;
+        int ok;
+        fixed (byte* data = file)
+        {
+            ok = Stbi.InfoFromMemory(data, file.Length, &w, &h, &channels);
+        }
+
+        width = ok != 0 ? w : 0;
+        height = ok != 0 ? h : 0;
+        return ok != 0 && w > 0 && h > 0;
+    }
+
     /// <summary>Halves the image down to 1x1 with a box filter. sRGB images are averaged in linear light, which is what the sampler does when it filters.</summary>
     public static IReadOnlyList<byte[]> BuildMipChain(byte[] level0, int width, int height, bool srgb)
     {

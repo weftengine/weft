@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Weft.Content;
 using Weft.Core.Logging;
@@ -58,8 +59,11 @@ public sealed class ThumbnailPayload
 /// What it takes to make the thumbnail of one asset, as it is now.
 /// </summary>
 /// <param name="Key">Says which version of the asset this is: the same key means the same thumbnail, a different one means the asset changed (it was edited, imported again or moved over) and the thumbnail is made again.</param>
-/// <param name="Load">Loads the asset's data on a worker thread. It touches nothing the main thread uses.</param>
-public sealed record ThumbnailRequest(string Key, Func<ThumbnailPayload> Load);
+/// <param name="Load">
+/// Loads the asset's data on a worker thread. It touches nothing the main thread uses. The token is cancelled when the project is about to close or to replace its files: the load stops as soon as it can (between its steps,
+/// and inside the decoding where the decoder allows) by throwing <see cref="OperationCanceledException"/>, because the files it reads are disposed once the service has waited for it (<see cref="ThumbnailService.Dispose"/>).
+/// </param>
+public sealed record ThumbnailRequest(string Key, Func<CancellationToken, ThumbnailPayload> Load);
 
 /// <summary>Where the thumbnails of a project get their data.</summary>
 public interface IThumbnailContent
@@ -103,7 +107,10 @@ public static class ThumbnailRetry
 /// <summary>How much the service does and keeps.</summary>
 public sealed class ThumbnailOptions
 {
-    /// <summary>The most GPU memory the thumbnails keep, in bytes. When it is over, the ones asked for longest ago go (a thumbnail the current frame draws never does).</summary>
+    /// <summary>
+    /// The most GPU memory the thumbnails keep, in bytes: the pictures of the thumbnails in use, plus the ones that were replaced or evicted and wait for the frame that may still sample them to finish
+    /// (<see cref="ThumbnailService.RetiredBytes"/>: they are still on the GPU, so they count). When it is over, the ones asked for longest ago go (a thumbnail the current frame draws never does).
+    /// </summary>
     public long ByteBudget { get; init; } = 48L * 1024 * 1024;
 
     /// <summary>The most assets remembered, with or without a picture (an entry that failed costs no GPU memory but is remembered, so that it is not tried every frame).</summary>
@@ -149,7 +156,9 @@ public sealed class ThumbnailOptions
 /// </para>
 /// <para>
 /// <b>Lifetime.</b> A thumbnail that is replaced or evicted goes to <c>defer</c> (the frame's own deferred disposal), so that it is freed only when the frame that may still sample it has finished. <see cref="Dispose"/> waits
-/// for the GPU and frees everything at once: it is for a project that closes, with no frame in flight that draws it. Everything runs on the main thread except the workers' loading.
+/// for the GPU and frees everything at once: it is for a project that closes, with no frame in flight that draws it. Until then the bytes of a texture handed to <c>defer</c> count against the budget
+/// (<see cref="RetiredBytes"/>). The workers read the project's files, so <see cref="Dispose"/> and <see cref="CancelLoads"/> stop them (the token of <see cref="ThumbnailRequest.Load"/>) and wait for every one
+/// before the files go. Everything runs on the main thread except the workers' loading.
 /// </para>
 /// </summary>
 public sealed class ThumbnailService : IDisposable
@@ -194,8 +203,11 @@ public sealed class ThumbnailService : IDisposable
     private readonly List<Entry> _wanted = [];
     private readonly List<Entry> _loaded = [];
     private readonly List<Task> _tasks = [];
+    private CancellationTokenSource _cancel = new();
     private long _frame;
     private long _bytes;
+    private long _retiredBytes;
+    private double _lastNow;
     private int _loading;
     private int _gpuFailures;
     private IThumbnailGpu? _gpu;
@@ -218,8 +230,15 @@ public sealed class ThumbnailService : IDisposable
     /// <summary>How many thumbnails are on the GPU.</summary>
     public int TextureCount => _entries.Values.Count(e => e.Texture is not null);
 
-    /// <summary>The GPU memory the thumbnails take.</summary>
+    /// <summary>The GPU memory the thumbnails in use take (see <see cref="RetiredBytes"/> for what is on its way out).</summary>
     public long Bytes => _bytes;
+
+    /// <summary>
+    /// The GPU memory of the thumbnails that were handed to a frame to be freed (replaced by a new version, or evicted) and are not freed yet: a frame in flight may still sample them, so they stay on the GPU until
+    /// it has finished. <see cref="ThumbnailOptions.ByteBudget"/> covers <see cref="Bytes"/> and this together. It only counts the thumbnail's picture (<see cref="IThumbnailTexture.Bytes"/>): the staging buffer of an
+    /// upload lives until the end of its own frame, and a drawn model until a few thumbnails later (<see cref="ThumbnailGpu"/>), both short and bounded by the per-update limits, so they are not counted.
+    /// </summary>
+    public long RetiredBytes => Interlocked.Read(ref _retiredBytes);
 
     /// <summary>The GPU was given up on: it failed too many times in a row, or said it was broken. The thumbnails already made stay; no new one is.</summary>
     public bool GpuDisabled => _gpuDisabled;
@@ -288,6 +307,7 @@ public sealed class ThumbnailService : IDisposable
 
         List<Entry> wanted = [.. _wanted];
         _wanted.Clear();
+        _lastNow = now;
         TakeCompleted(now);
 
         if (allowWork && (wanted.Count > 0 || _loaded.Count > 0) && !_gpuDisabled && Gpu() is { IsUsable: true })
@@ -317,9 +337,9 @@ public sealed class ThumbnailService : IDisposable
             Entry entry = done.Entry;
             entry.Loading = false;
             _loading--;
-            if (entry.Removed || _disposed)
+            if (entry.Removed || _disposed || done.Error is OperationCanceledException)
             {
-                continue;
+                continue; // a cancelled load is not a failure: the next look starts it again
             }
 
             if (done.Error is not null)
@@ -383,7 +403,7 @@ public sealed class ThumbnailService : IDisposable
                 break;
             }
 
-            if (entry.Loading || entry.Request is not { } request || entry.TargetKey is null || entry.TargetKey == entry.Key
+            if (entry.Loading || entry.CheckedVersion != _content.Version || entry.Request is not { } request || entry.TargetKey is null || entry.TargetKey == entry.Key
                 || (entry.TargetKey == entry.LoadedKey && entry.Loaded is not null) || (entry.TargetKey == entry.FailedKey && now < entry.RetryAt))
             {
                 continue;
@@ -393,7 +413,8 @@ public sealed class ThumbnailService : IDisposable
             _loading++;
             Entry started = entry;
             string key = request.Key;
-            Func<ThumbnailPayload> load = request.Load;
+            Func<CancellationToken, ThumbnailPayload> load = request.Load;
+            CancellationToken token = _cancel.Token;
             Task task;
             try
             {
@@ -403,11 +424,12 @@ public sealed class ThumbnailService : IDisposable
                     Exception? error = null;
                     try
                     {
-                        payload = load();
+                        token.ThrowIfCancellationRequested();
+                        payload = load(token);
                     }
                     catch (Exception e) when (e is not OutOfMemoryException)
                     {
-                        error = e;
+                        error = token.IsCancellationRequested ? new OperationCanceledException(token) : e;      // whatever it failed with after the stop is the stop's doing
                     }
 
                     _completed.Enqueue(new Completion(started, key, payload, error));
@@ -506,7 +528,7 @@ public sealed class ThumbnailService : IDisposable
             if (entry.Texture is { } old)
             {
                 _bytes -= old.Bytes;
-                defer(old);
+                Hand(old, defer);
             }
 
             entry.Texture = texture;
@@ -522,7 +544,9 @@ public sealed class ThumbnailService : IDisposable
 
     private void Evict(Action<IDisposable> defer)
     {
-        if (_bytes <= _options.ByteBudget && _entries.Count <= _options.MaxEntries)
+        // What waits for a frame to free it is still on the GPU: the thumbnails in use get what the budget leaves of it.
+        long allowed = Math.Max(0, _options.ByteBudget - RetiredBytes);
+        if (_bytes <= allowed && _entries.Count <= _options.MaxEntries)
         {
             return;
         }
@@ -530,7 +554,7 @@ public sealed class ThumbnailService : IDisposable
         // The ones asked for longest ago first; what this frame's panels asked for stays (a budget smaller than one screenful of tiles is exceeded rather than flickered).
         foreach (Entry entry in _entries.Values.Where(e => e.LastUsed < _frame && !e.Loading).OrderBy(e => e.LastUsed).ToList())
         {
-            if (_bytes <= _options.ByteBudget && _entries.Count <= _options.MaxEntries)
+            if (_bytes <= allowed && _entries.Count <= _options.MaxEntries)
             {
                 break;
             }
@@ -557,7 +581,7 @@ public sealed class ThumbnailService : IDisposable
             entry.Texture = null;
             if (defer is not null)
             {
-                defer(texture);
+                Hand(texture, defer);
             }
             else
             {
@@ -565,6 +589,80 @@ public sealed class ThumbnailService : IDisposable
                 texture.Dispose();
             }
         }
+    }
+
+    /// <summary>Gives a texture to the frame to free, and counts its bytes as retired until the frame does.</summary>
+    private void Hand(IThumbnailTexture texture, Action<IDisposable> defer)
+    {
+        _ = Interlocked.Add(ref _retiredBytes, texture.Bytes);
+        defer(new RetiredTexture(texture, this));
+    }
+
+    /// <summary>A texture on its way out: freeing it (by the frame, on whichever thread it runs the deferred disposals) takes its bytes off <see cref="RetiredBytes"/> once.</summary>
+    private sealed class RetiredTexture(IThumbnailTexture texture, ThumbnailService owner) : IDisposable
+    {
+        private int _freed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _freed, 1) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                texture.Dispose();
+            }
+            finally
+            {
+                _ = Interlocked.Add(ref owner._retiredBytes, -texture.Bytes);
+            }
+        }
+    }
+
+    /// <summary>Waits for every worker that was started: they were told to stop (<see cref="_cancel"/>), and what a worker cannot be interrupted in (one decode of one image, bounded by the size limits) ends by itself.</summary>
+    private void JoinWorkers()
+    {
+        Task[] tasks = [.. _tasks];
+        _tasks.Clear();
+        try
+        {
+            if (!Task.WaitAll(tasks, TimeSpan.FromSeconds(2)))
+            {
+                // Not given up on: the files these read go when the caller goes on, so they are waited for as long as it takes.
+                Log.Warn(LogCategory, "A thumbnail is still loading; the project waits for it before it closes its files.");
+                Task.WaitAll(tasks);
+            }
+        }
+        catch (AggregateException)
+        {
+            // A worker's own failure was reported when it ended; it is not waited for any more.
+        }
+    }
+
+    /// <summary>
+    /// Stops the loads that are running and waits for them, so that the files they read can be disposed: call it before the project's files are (a session that is replaced, <c>EditorProject.SessionReplacing</c>).
+    /// What was loaded is dropped (the next frame asks again, with the new files' keys); the thumbnails already made stay.
+    /// </summary>
+    public void CancelLoads()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _cancel.Cancel();
+        JoinWorkers();
+        _cancel.Dispose();
+        _cancel = new CancellationTokenSource();
+        TakeCompleted(_lastNow);
+        foreach (Entry entry in _loaded)
+        {
+            entry.Loaded = null;
+        }
+
+        _loaded.Clear();
     }
 
     private static void Fail(Entry entry, string key, string message, double now)
@@ -596,8 +694,9 @@ public sealed class ThumbnailService : IDisposable
     }
 
     /// <summary>
-    /// Waits for the workers that are loading (a little: they stop on their own when they are done, and what they find is dropped), waits for the GPU and frees every thumbnail. A project that closes calls it before its
-    /// files and the GPU go; no frame that draws a thumbnail may be in flight after it.
+    /// Stops the workers that are loading and waits for every one of them (a load checks for the stop between its steps, so this is short; it is not given up on after a time, because the files a worker reads are
+    /// disposed as soon as this returns, and what it finds is dropped), waits for the GPU and frees every thumbnail. A project that closes calls it before its files and the GPU go; no frame that draws a thumbnail
+    /// may be in flight after it.
     /// </summary>
     public void Dispose()
     {
@@ -607,15 +706,9 @@ public sealed class ThumbnailService : IDisposable
         }
 
         _disposed = true;
-        try
-        {
-            _ = Task.WaitAll([.. _tasks], TimeSpan.FromSeconds(2));
-        }
-        catch (AggregateException)
-        {
-            // A worker's own failure was reported when it ended; nothing is waited for any more.
-        }
-
+        _cancel.Cancel();
+        JoinWorkers();
+        _cancel.Dispose();
         _gpu?.WaitIdle();
         foreach (Entry entry in _entries.Values)
         {

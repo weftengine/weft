@@ -64,8 +64,8 @@ public sealed class GpuThumbnail : IThumbnailTexture
 /// <para>
 /// <b>Frames.</b> Each thumbnail is one frame of the private loop, submitted at once to the device's queue: it runs before the editor's own frame of the same iteration (same queue, in order), and the image is in
 /// <see cref="ImageState.ShaderRead"/> when it is done, so the editor's frame can sample it. Uploads copy from a staging buffer that the frame frees when it has finished (<see cref="Frame.Defer"/>). A model that
-/// was drawn is kept until its frame is finished and then freed with a few others (freeing waits for the GPU, so a burst of thumbnails waits once for several models and not once each); <see cref="WaitIdle"/>
-/// frees all that are left.
+/// was drawn is kept until its frame is finished and then freed with a few others: the device is waited for once (a stall of the whole queue), and every finished model is freed after that wait, so a burst of
+/// thumbnails costs one wait for a batch of models and not one each; <see cref="WaitIdle"/> frees all that are left.
 /// </para>
 /// <para>
 /// <b>Failures.</b> A call that throws leaves the loop usable unless it broke the frame it was recording: then <see cref="IsUsable"/> is false for good and the service stops asking. There is no device-lost event in
@@ -280,12 +280,13 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
         }
     }
 
-    /// <summary>The number of drawn models that are freed together: freeing one waits for the GPU (<see cref="GpuModel.Dispose"/>), and once it has, the rest of the batch finds the device idle.</summary>
+    /// <summary>The number of drawn models that are freed together, with one wait for the device between them (<see cref="GpuModel.DisposeAfterWaitIdle"/>).</summary>
     private const int FreeBatch = 4;
 
     /// <summary>
     /// Frees the models whose frames are finished, in batches. A frame of the private loop is finished once the loop has begun <see cref="FrameLoop.FramesInFlight"/> more frames after it (beginning one waits for
-    /// the frame that used its slot), so that is the test; and they are freed <see cref="FreeBatch"/> at a time, so that a burst of thumbnails waits for the GPU once for several models and not once each.
+    /// the frame that used its slot), so that is the test; and they are freed <see cref="FreeBatch"/> at a time, after one wait for the device, so that a burst of thumbnails stalls the queue once for several models
+    /// and not once each. That one wait is a real stall (the editor's own frames wait with it), which is why it is paid once per batch of at least <see cref="FreeBatch"/> and not for each model.
     /// </summary>
     private void FreeFinished()
     {
@@ -296,11 +297,12 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
             return;
         }
 
+        _device.WaitIdle(); // once for the batch
         for (int i = _drawn.Count - 1; i >= 0; i--)
         {
             if (_drawn[i].Frame + (ulong)_loop.FramesInFlight < begun)
             {
-                _drawn[i].Scene.Dispose(); // waits for the GPU
+                _drawn[i].Scene.DisposeAfterWaitIdle();
                 _drawn.RemoveAt(i);
             }
         }
@@ -311,7 +313,7 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
     {
         foreach ((RenderScene scene, _) in _drawn)
         {
-            scene.Dispose();
+            scene.DisposeAfterWaitIdle();
         }
 
         _drawn.Clear();

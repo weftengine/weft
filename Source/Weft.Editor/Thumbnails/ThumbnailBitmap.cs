@@ -10,8 +10,11 @@ namespace Weft.Editor.Thumbnails;
 /// </summary>
 public sealed class ThumbnailBitmap
 {
-    /// <summary>The most pixels of the source an image thumbnail reads: a bigger image is refused rather than decoded (a picture of 16384 x 16384 pixels is a gigabyte).</summary>
-    public const long MaxSourcePixels = 16384L * 16384L;
+    /// <summary>
+    /// The most pixels of the source an image thumbnail reads: a bigger image is refused, from its header and before anything is decoded (<see cref="ProjectThumbnailContent"/>), rather than decoded (a picture of
+    /// 16384 x 16384 pixels is a gigabyte, and the decoder holds it twice for a moment). 8192 x 8192 is 256 MB.
+    /// </summary>
+    public const long MaxSourcePixels = 8192L * 8192L;
 
     /// <summary>A bitmap of <paramref name="width"/> x <paramref name="height"/> pixels over <paramref name="rgba"/> (not copied).</summary>
     /// <exception cref="ArgumentException">The size is not at least 1 x 1, or the bytes are not four per pixel.</exception>

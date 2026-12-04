@@ -267,6 +267,15 @@ public sealed unsafe class GpuModel : IDisposable
     public void Dispose()
     {
         _device.WaitIdle();
+        DisposeAfterWaitIdle();
+    }
+
+    /// <summary>
+    /// Frees the model without waiting for the GPU: the caller has waited for the device itself, after the last frame that used this model was submitted and with none since. It is for freeing several models
+    /// with one wait (<see cref="Dispose"/> waits each time). Freeing a model a frame in flight still uses is a fault.
+    /// </summary>
+    public void DisposeAfterWaitIdle()
+    {
         foreach (uint slot in _imageSlots)
         {
             _device.Bindless.RemoveSampledImage(slot);

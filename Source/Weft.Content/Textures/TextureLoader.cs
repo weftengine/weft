@@ -13,6 +13,49 @@ public static class TextureLoader
     /// <summary>Whether the file starts like a <c>.wtex</c> or a KTX 2 file.</summary>
     public static bool IsTexture(ReadOnlySpan<byte> file) => WtexFile.IsWtex(file) || Ktx2Loader.IsKtx2(file);
 
+    /// <summary>
+    /// The size in texels of the first level of the texture or image in <paramref name="file"/>, from its header alone (a <c>.wtex</c>'s <c>META</c>, a KTX 2 file's header, an image's header: <see cref="ImageDecoder.TryReadSize"/>):
+    /// nothing is decoded or transcoded, so that a file that claims a huge picture can be refused before its pixels are allocated.
+    /// </summary>
+    /// <returns>False when the file is none of these or its header does not say.</returns>
+    public static bool TryReadSize(ReadOnlyMemory<byte> file, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+        ReadOnlySpan<byte> head = file.Span;
+        if (WtexFile.IsWtex(head))
+        {
+            try
+            {
+                WtexInfo info = WtexFile.Read(file).Info;
+                width = info.Width;
+                height = info.Height;
+                return true;
+            }
+            catch (ContentException)
+            {
+                return false;
+            }
+        }
+
+        if (Ktx2Loader.IsKtx2(head))
+        {
+            const int pixelWidth = 20;      // the header: identifier (12), vkFormat, typeSize, pixelWidth, pixelHeight, then the rest
+            if (head.Length < pixelWidth + 8)
+            {
+                return false;
+            }
+
+            uint w = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(head[pixelWidth..]);
+            uint h = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(head[(pixelWidth + 4)..]);
+            width = (int)Math.Min(w, int.MaxValue);
+            height = (int)Math.Min(h, int.MaxValue);
+            return true;
+        }
+
+        return ImageDecoder.TryReadSize(head, out width, out height);
+    }
+
     /// <summary>Whether the file says its colors are sRGB: the flag of a <c>.wtex</c>, the transfer function of a KTX 2 file.</summary>
     /// <exception cref="ContentException">It is not a readable texture file.</exception>
     public static bool IsSrgb(string name, ReadOnlyMemory<byte> file) =>

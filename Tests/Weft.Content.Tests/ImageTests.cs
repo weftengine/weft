@@ -28,6 +28,20 @@ public class ImageTests
     }
 
     [Fact]
+    public void TheSizeOfAnImageIsReadFromItsHeaderAndAFileThatIsNotOneIsSaidSo()
+    {
+        byte[] png = Png.Encode(7, 5, new byte[7 * 5 * 4]);
+        byte[] header = png[..45];                                  // the signature, the header chunk and the start of the next: no pixels at all
+
+        Assert.True(ImageDecoder.TryReadSize(png, out int width, out int height));
+        Assert.Equal((7, 5), (width, height));
+        Assert.True(ImageDecoder.TryReadSize(header, out width, out height));
+        Assert.Equal((7, 5), (width, height));
+        Assert.False(ImageDecoder.TryReadSize([1, 2, 3, 4], out width, out height));
+        Assert.Equal((0, 0), (width, height));
+    }
+
+    [Fact]
     public void AMipChainGoesDownToOneTexel()
     {
         TextureData texture = ImageDecoder.Decode("mips", Png.Encode(8, 4, new byte[8 * 4 * 4]), srgb: false, SamplerData.Default);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using System.Threading.Tasks;
 using Weft.Content;
 using Weft.Core.Logging;
@@ -85,7 +86,7 @@ internal sealed class FakeThumbnailGpu : IThumbnailGpu
 /// <summary>The data of the assets: a key and a payload each, as the content of a project would give them.</summary>
 internal sealed class FakeThumbnailContent : IThumbnailContent
 {
-    private readonly Dictionary<string, (string Key, Func<ThumbnailPayload> Load)> _items = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Key, Func<CancellationToken, ThumbnailPayload> Load)> _items = new(StringComparer.Ordinal);
 
     public int Version { get; set; }
 
@@ -93,12 +94,18 @@ internal sealed class FakeThumbnailContent : IThumbnailContent
 
     public List<string> Loaded { get; } = [];
 
-    public void Set(string path, string key, Func<ThumbnailPayload>? load = null) =>
-        _items[path] = (key, () =>
+    public void Set(string path, string key, Func<CancellationToken, ThumbnailPayload>? load = null) =>
+        _items[path] = (key, token =>
         {
-            Loaded.Add(path + "@" + key);
-            return (load ?? (() => Image(8)))();
+            lock (Loaded)
+            {
+                Loaded.Add(path + "@" + key);
+            }
+
+            return (load ?? (_ => Image(8)))(token);
         });
+
+    public void Set(string path, string key, Func<ThumbnailPayload> load) => Set(path, key, _ => load());
 
     public void Remove(string path) => _items.Remove(path);
 
@@ -294,9 +301,12 @@ public sealed class ThumbnailServiceTests
         Assert.Equal(ThumbnailState.Ready, rig.Service.StateOf("res://c.png"));
         Assert.True(rig.Service.Bytes <= 600);
         FakeThumbnail evicted = rig.Gpu.Made[0];
-        Assert.True(evicted.Disposed || rig.Deferred.Contains(evicted)); // handed to the frame
+        Assert.False(evicted.Disposed);                                // handed to the frame, not freed under it
+        Assert.NotEmpty(rig.Deferred);
+        Assert.Equal(256, rig.Service.RetiredBytes);                   // and still on the GPU until the frame has finished
         rig.FrameFinished();
         Assert.True(evicted.Disposed);
+        Assert.Equal(0, rig.Service.RetiredBytes);
         Assert.Equal(2, rig.Service.TextureCount);
 
         // A budget smaller than one screenful is exceeded, not flickered: everything asked for in the frame stays.
@@ -595,6 +605,149 @@ public sealed class ThumbnailServiceTests
         Assert.Equal(BrowserIcon.Sound, picture.Icon);
         Assert.Equal(0, rig.Service.EntryCount);
         Assert.Equal(AssetThumbnails.IconFor(BrowserIcon.Sound), picture);
+    }
+
+    // ---- Workers never outlive what they read -------------------------------------------------------------------------------------------
+
+    /// <summary>A service on real worker threads, with a load that runs <paramref name="load"/> after saying it has started.</summary>
+    private static (ThumbnailService Service, FakeThumbnailGpu Gpu, ManualResetEventSlim Started) Running(Func<CancellationToken, ThumbnailPayload> load)
+    {
+        var gpu = new FakeThumbnailGpu();
+        var content = new FakeThumbnailContent();
+        var started = new ManualResetEventSlim();
+        content.Set("res://a.png", "k", token =>
+        {
+            started.Set();
+            return load(token);
+        });
+        var service = new ThumbnailService(content, () => gpu);
+        _ = service.PictureOf("res://a.png", ThumbnailKind.Image, BrowserIcon.Texture);
+        service.Update(_ => { }, 0, true);
+        Assert.True(started.Wait(10_000, TestContext.Current.CancellationToken));
+        return (service, gpu, started);
+    }
+
+    [Fact]
+    public void DisposeStopsALoadingWorkerAndWaitsUntilItHasStopped()
+    {
+        bool finished = false;
+        (ThumbnailService service, FakeThumbnailGpu gpu, ManualResetEventSlim started) = Running(token =>
+        {
+            _ = token.WaitHandle.WaitOne();                            // a load that waits for the stop...
+            Thread.Sleep(300);                                         // ...and takes a moment to wind up
+            finished = true;
+            token.ThrowIfCancellationRequested();
+            return FakeThumbnailContent.Image(8);
+        });
+        using (started)
+        {
+            service.Dispose();
+
+            Assert.True(finished, "Dispose returned while the worker was still reading.");
+            Assert.Equal(0, gpu.Uploads);                              // what it found, if it found anything, is dropped
+            Assert.Equal(0, service.TextureCount);
+        }
+    }
+
+    [Fact]
+    public void DisposeWaitsPastTwoSecondsForAWorkerThatCannotBeInterrupted()
+    {
+        // A decode that is not interrupted: the files it reads must stay until it ends, however long that takes.
+        bool finished = false;
+        (ThumbnailService service, FakeThumbnailGpu gpu, ManualResetEventSlim started) = Running(_ =>
+        {
+            Thread.Sleep(2600);
+            finished = true;
+            return FakeThumbnailContent.Image(8);
+        });
+        using (started)
+        {
+            service.Dispose();
+
+            Assert.True(finished, "Dispose gave up on a worker that was still reading.");
+            Assert.Equal(0, gpu.Uploads);
+        }
+    }
+
+    [Fact]
+    public void CancellingLoadsWaitsForTheWorkersDoesNotCountThemAsFailuresAndStartsThemAgain()
+    {
+        bool cancelled = false;
+        int calls = 0;
+        (ThumbnailService service, FakeThumbnailGpu gpu, ManualResetEventSlim started) = Running(token =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                _ = token.WaitHandle.WaitOne();
+                cancelled = true;
+                token.ThrowIfCancellationRequested();
+            }
+
+            return FakeThumbnailContent.Image(8);
+        });
+        using (started)
+        {
+            service.CancelLoads();
+
+            Assert.True(cancelled);
+            Assert.NotEqual(ThumbnailState.Failed, service.StateOf("res://a.png"));
+            for (int i = 0; i < 400 && service.TextureCount == 0; i++)    // the same asset is loaded again, with a token that is not cancelled
+            {
+                _ = service.PictureOf("res://a.png", ThumbnailKind.Image, BrowserIcon.Texture);
+                service.Update(_ => { }, i * 0.016, true);
+                Thread.Sleep(5);
+            }
+
+            Assert.Equal(1, service.TextureCount);
+            Assert.Equal(1, gpu.Uploads);
+            service.Dispose();
+        }
+    }
+
+    [Fact]
+    public void AnAssetWhoseKeyWasNotLookedAtAgainAfterTheFilesChangedIsNotRetriedWithTheOldRequest()
+    {
+        var rig = new Rig(new ThumbnailOptions { RunWorker = Now, KeyChecksPerUpdate = 2, MaxWorkers = 4, MaxInFlight = 8 });
+        rig.Content.Set("res://b.png", "b1", () => throw new InvalidOperationException("no"));
+        rig.Frame(["res://b.png"]);
+        rig.Frame(["res://b.png"]);                                    // it failed, and is due to be tried again in two seconds
+        Assert.Equal(ThumbnailState.Failed, rig.Service.StateOf("res://b.png"));
+
+        // The files change (the session is replaced): the old request reads files that may be gone, and the budget of key looks of this frame goes to x and y.
+        rig.Content.Set("res://x.png", "x");
+        rig.Content.Set("res://y.png", "y");
+        rig.Content.Version++;
+        rig.Time += 10;
+        rig.Frame(["res://x.png", "res://y.png", "res://b.png"]);
+
+        Assert.Single(rig.Content.Loaded, "res://b.png@b1");
+    }
+
+    // ---- The byte budget ---------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void WhatIsHandedToAFrameStillCountsAgainstTheBudgetUntilTheFrameHasFinished()
+    {
+        // Each fake image is 256 bytes; the budget holds two, and a new version of a picture is on the GPU beside the old one until the frame that may sample the old one is done.
+        var rig = new Rig(new ThumbnailOptions { RunWorker = Now, ByteBudget = 600 });
+        rig.Content.Set("res://a.png", "a1");
+        rig.Content.Set("res://b.png", "b");
+        rig.Settle("res://a.png", "res://b.png");
+        Assert.Equal(512, rig.Service.Bytes);
+
+        rig.Content.Set("res://a.png", "a2");
+        rig.Content.Version++;
+        for (int i = 0; i < 6; i++)
+        {
+            rig.Frame(["res://a.png"]);                                // the panel scrolled: b is not asked for any more
+        }
+
+        Assert.Equal(512, rig.Service.RetiredBytes);                   // the old a and the evicted b, until their frame is done
+        Assert.Equal(ThumbnailState.Unknown, rig.Service.StateOf("res://b.png"));   // 512 live + 256 retired was over: the older b went (without the retired bytes counted it would have stayed)
+        Assert.Equal(1, rig.Service.TextureCount);
+
+        rig.FrameFinished();
+        Assert.Equal(0, rig.Service.RetiredBytes);
     }
 
     private sealed class CountingSink : ILogSink

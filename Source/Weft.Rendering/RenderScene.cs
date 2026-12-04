@@ -88,4 +88,7 @@ public sealed class RenderScene : IRenderSource, IDisposable
 
     /// <summary>Frees the model. Draw frames that use the scene first (the GPU is waited for).</summary>
     public void Dispose() => Model.Dispose();
+
+    /// <summary>Frees the model without waiting for the GPU: the caller has waited for the device (see <see cref="GpuModel.DisposeAfterWaitIdle"/>).</summary>
+    public void DisposeAfterWaitIdle() => Model.DisposeAfterWaitIdle();
 }

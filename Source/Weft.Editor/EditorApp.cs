@@ -325,6 +325,7 @@ public static unsafe class EditorApp
             {
                 ctx.Viewport?.Dispose();
                 ctx.Viewport = null;
+                ctx.Thumbnails?.CancelLoads();   // the workers read the session's files, which go next: they are stopped and waited for
             };
             project.SessionReplaced += MakeViewport;
             _shortcuts = null; // the shortcuts act on the project that was open when they were built

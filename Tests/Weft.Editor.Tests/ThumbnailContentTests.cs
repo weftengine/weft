@@ -2,7 +2,9 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using Weft.Content;
+using Weft.Content.Textures;
 using Weft.Content.Tests;
 using Weft.Editor.Thumbnails;
 using Xunit;
@@ -43,7 +45,7 @@ public sealed class ThumbnailContentTests
         ProjectThumbnailContent content = ContentOf(rig);
 
         ThumbnailRequest request = content.Prepare("res://textures/wide.png", ThumbnailKind.Image)!;
-        ThumbnailBitmap bitmap = request.Load().Bitmap!;
+        ThumbnailBitmap bitmap = request.Load(TestContext.Current.CancellationToken).Bitmap!;
 
         Assert.Equal((128, 64), (bitmap.Width, bitmap.Height));
         Assert.Equal(200, bitmap.Rgba[0]);
@@ -68,7 +70,7 @@ public sealed class ThumbnailContentTests
 
         ThumbnailRequest request = content.Prepare("res://textures/broken.png", ThumbnailKind.Image)!;
         Assert.NotNull(request);
-        Assert.ThrowsAny<Exception>(() => request.Load());              // the service shows the placeholder, and logs it once
+        Assert.ThrowsAny<Exception>(() => request.Load(TestContext.Current.CancellationToken));              // the service shows the placeholder, and logs it once
     }
 
     [Fact]
@@ -111,7 +113,7 @@ public sealed class ThumbnailContentTests
         ProjectThumbnailContent content = ContentOf(rig);
 
         ThumbnailRequest request = content.Prepare("res://models/triangle.gltf", ThumbnailKind.Model)!;
-        ModelData model = request.Load().Model!;
+        ModelData model = request.Load(TestContext.Current.CancellationToken).Model!;
 
         Assert.Single(model.Meshes);
         Assert.Equal(Vector3.Zero, model.BoundsMin);
@@ -128,7 +130,7 @@ public sealed class ThumbnailContentTests
 
         ThumbnailRequest request = content.Prepare("res://models/bad.glb", ThumbnailKind.Model)!;
 
-        Assert.ThrowsAny<Exception>(() => request.Load());
+        Assert.ThrowsAny<Exception>(() => request.Load(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -159,7 +161,7 @@ public sealed class ThumbnailContentTests
         ProjectThumbnailContent content = ContentOf(rig);
 
         ThumbnailRequest request = content.Prepare("res://materials/brick.wmat", ThumbnailKind.Material)!;
-        ModelData model = request.Load().Model!;
+        ModelData model = request.Load(TestContext.Current.CancellationToken).Model!;
         MaterialData surface = Assert.Single(model.Materials);
 
         Assert.Equal(new Vector4(0.8f, 0.2f, 0.1f, 1f), surface.BaseColorFactor);
@@ -194,13 +196,13 @@ public sealed class ThumbnailContentTests
         rig.Write("game/materials/orphan.wmat", Material("", "parent=\"res://materials/nowhere.wmat\""));
         ProjectThumbnailContent content = ContentOf(rig);
 
-        ModelData model = content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!.Load().Model!;
+        ModelData model = content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!.Load(TestContext.Current.CancellationToken).Model!;
         Assert.Empty(model.Textures);
         Assert.Null(model.Materials[0].BaseColorTexture);
 
-        ContentException broken = Assert.Throws<ContentException>(() => content.Prepare("res://materials/broken.wmat", ThumbnailKind.Material)!.Load());
+        ContentException broken = Assert.Throws<ContentException>(() => content.Prepare("res://materials/broken.wmat", ThumbnailKind.Material)!.Load(TestContext.Current.CancellationToken));
         Assert.Contains("broken.wmat", broken.Message, StringComparison.Ordinal);
-        ContentException orphan = Assert.Throws<ContentException>(() => content.Prepare("res://materials/orphan.wmat", ThumbnailKind.Material)!.Load());
+        ContentException orphan = Assert.Throws<ContentException>(() => content.Prepare("res://materials/orphan.wmat", ThumbnailKind.Material)!.Load(TestContext.Current.CancellationToken));
         Assert.Contains("nowhere.wmat", orphan.Message, StringComparison.Ordinal);
     }
 
@@ -221,5 +223,146 @@ public sealed class ThumbnailContentTests
         ];
 
         Assert.Equal(keys.Length, keys.Distinct().Count());
+    }
+
+    // ---- Review: limits before decoding, keys of documents, sub-assets ----------------------------------------------------------------------
+
+    /// <summary>A real PNG whose header claims <paramref name="width"/> x <paramref name="height"/> pixels: a few hundred bytes that would decode to the gigabytes the header says.</summary>
+    private static byte[] HostilePng(int width, int height)
+    {
+        byte[] png = Png.Encode(8, 8, new byte[8 * 8 * 4]);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(16), (uint)width);     // IHDR: width, height
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(20), (uint)height);
+        return png;
+    }
+
+    [Fact]
+    public void AnImageThatClaimsTooManyPixelsIsRefusedFromItsHeaderBeforeAnythingIsDecoded()
+    {
+        using var rig = new ProjectRig();
+        string path = Path.Combine(rig.Root, "game/textures/hostile.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, HostilePng(16384, 16384));
+        ProjectThumbnailContent content = ContentOf(rig);
+
+        ContentException refused = Assert.Throws<ContentException>(() => content.Prepare("res://textures/hostile.png", ThumbnailKind.Image)!.Load(TestContext.Current.CancellationToken));
+
+        Assert.Contains("more than a thumbnail decodes", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AMaterialThatDidNotReadAndIsFixedWithinTheSameTimestampGetsANewKeyAndIsMadeAgain()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/shaders/lit.slang", "// a shader");
+        string good = Material("");
+        string file = rig.Write("game/materials/m.wmat", good.Replace("</Material>", "</Materiel>", StringComparison.Ordinal));   // the same length as the fixed document
+        DateTime stamp = File.GetLastWriteTimeUtc(file);
+        ProjectThumbnailContent content = ContentOf(rig);
+        ThumbnailRequest failed = content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!;
+        Assert.ThrowsAny<Exception>(() => failed.Load(TestContext.Current.CancellationToken));
+
+        File.WriteAllText(file, good);                      // the very same length and the very same time of last write
+        File.SetLastWriteTimeUtc(file, stamp);
+        rig.Project.NotifyAssetsChanged();
+
+        ThumbnailRequest fixedRequest = content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!;
+        Assert.NotEqual(failed.Key, fixedRequest.Key);
+        Assert.NotNull(fixedRequest.Load(TestContext.Current.CancellationToken).Model);
+    }
+
+    [Fact]
+    public void AMaterialWhoseParentWasMissingIsMadeOnceTheParentIsThereThoughItsOwnFileDidNotChange()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/shaders/lit.slang", "// a shader");
+        rig.Write("game/materials/child.wmat", Material("<Float name=\"roughness\" value=\"0.3\"/>", "parent=\"res://materials/base.wmat\""));
+        ProjectThumbnailContent content = ContentOf(rig);
+        ThumbnailRequest failed = content.Prepare("res://materials/child.wmat", ThumbnailKind.Material)!;
+        Assert.Throws<ContentException>(() => failed.Load(TestContext.Current.CancellationToken));
+
+        rig.Write("game/materials/base.wmat", Material("<Float name=\"metallic\" value=\"0.1\"/>"));
+        rig.Project.NotifyAssetsChanged();
+
+        // Either the key moved (the parent is part of it) or the old request, tried again, now succeeds.
+        ThumbnailRequest again = content.Prepare("res://materials/child.wmat", ThumbnailKind.Material)!;
+        Assert.NotNull(again.Key == failed.Key ? failed.Load(TestContext.Current.CancellationToken).Model : again.Load(TestContext.Current.CancellationToken).Model);
+    }
+
+    [Fact]
+    public void AMaterialEditedToTheSameLengthWithinTheSameTimestampGetsANewKey()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/shaders/lit.slang", "// a shader");
+        string file = rig.Write("game/materials/m.wmat", Material("<Float name=\"roughness\" value=\"0.3\"/>"));
+        DateTime stamp = File.GetLastWriteTimeUtc(file);
+        ProjectThumbnailContent content = ContentOf(rig);
+        string before = content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!.Key;
+
+        File.WriteAllText(file, Material("<Float name=\"roughness\" value=\"0.4\"/>"));
+        File.SetLastWriteTimeUtc(file, stamp);
+        rig.Project.NotifyAssetsChanged();
+
+        Assert.NotEqual(before, content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!.Key);
+    }
+
+    [Fact]
+    public void ASubAssetTextureHasItsOwnKeyAndItsParentsArtifactDoesNotStandInForIt()
+    {
+        using var rig = new ProjectRig();
+        string sub = Path.Combine(rig.Root, "game/imported/models/car.glb/0.wtex");
+        Directory.CreateDirectory(Path.GetDirectoryName(sub)!);
+        File.WriteAllBytes(sub, [1, 2, 3, 4]);
+        File.WriteAllBytes(Path.Combine(rig.Root, "game/imported/models/car.glb.wmdl"), [9, 9, 9]);
+        ProjectThumbnailContent content = ContentOf(rig);
+        string before = content.Prepare("res://imported/models/car.glb/0.wtex", ThumbnailKind.Image)!.Key;
+
+        File.WriteAllBytes(sub, [1, 2, 3, 4, 5]);          // the parent's artifact is untouched
+        rig.Project.NotifyAssetsChanged();
+
+        Assert.NotEqual(before, content.Prepare("res://imported/models/car.glb/0.wtex", ThumbnailKind.Image)!.Key);
+    }
+
+    [Fact]
+    public void TheHeaderOfAnImageAWtexAndAKtx2FileTellsItsSizeAndOnlyOneOverTheLimitIsRefused()
+    {
+        byte[] png = Png.Encode(40, 30, new byte[40 * 30 * 4]);
+        byte[] wtex = WtexFile.Write(new WtexInfo { Width = 40, Height = 30, MipCount = 1, Payload = WtexPayload.Rgba8, Flags = WtexTraits.Portable }, [new byte[40 * 30 * 4]]);
+        byte[] ktx2 = new byte[80];
+        Ktx2Loader.Magic.CopyTo(ktx2);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(ktx2.AsSpan(20), 16384);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(ktx2.AsSpan(24), 16384);
+
+        Assert.True(TextureLoader.TryReadSize(png, out int width, out int height));
+        Assert.Equal((40, 30), (width, height));
+        Assert.True(TextureLoader.TryReadSize(wtex, out width, out height));
+        Assert.Equal((40, 30), (width, height));
+        Assert.True(TextureLoader.TryReadSize(ktx2, out width, out height));
+        Assert.Equal((16384, 16384), (width, height));
+
+        ProjectThumbnailContent.CheckSize("png", png, maxPixels: 1200);                              // exactly the limit: allowed
+        Assert.Throws<ContentException>(() => ProjectThumbnailContent.CheckSize("png", png, maxPixels: 1199));
+        Assert.Throws<ContentException>(() => ProjectThumbnailContent.CheckSize("wtex", wtex, maxPixels: 1199));
+        Assert.Throws<ContentException>(() => ProjectThumbnailContent.CheckSize("ktx2", ktx2, ThumbnailBitmap.MaxSourcePixels));
+        ProjectThumbnailContent.CheckSize("junk", [1, 2, 3], maxPixels: 1);                          // a header that does not say is the decoder's to refuse
+    }
+
+    [Fact]
+    public void ALoadThatWasToldToStopStopsBeforeItReadsAnything()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/shaders/lit.slang", "// a shader");
+        WritePng(rig, "textures/a.png", 8, 8);
+        string model = Path.Combine(rig.Root, "game/models/triangle.gltf");
+        Directory.CreateDirectory(Path.GetDirectoryName(model)!);
+        File.WriteAllBytes(model, new GltfBuilder().AddMesh(GltfBuilder.Triangle, [0, 1, 2]).ToBytes());
+        rig.Write("game/materials/m.wmat", Material("<Texture name=\"baseColor\" ref=\"res://textures/a.png\"/>"));
+        ProjectThumbnailContent content = ContentOf(rig);
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() => content.Prepare("res://textures/a.png", ThumbnailKind.Image)!.Load(stop.Token));
+        Assert.Throws<OperationCanceledException>(() => content.Prepare("res://models/triangle.gltf", ThumbnailKind.Model)!.Load(stop.Token));
+        Assert.Throws<OperationCanceledException>(() => content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!.Load(stop.Token));
     }
 }

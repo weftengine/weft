@@ -4,11 +4,14 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using Weft.Content;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Content.Materials;
+using Weft.Content.Textures;
+using Weft.Core.Graphics;
 
 namespace Weft.Editor.Thumbnails;
 
@@ -18,7 +21,18 @@ namespace Weft.Editor.Thumbnails;
 /// file system (safe for reads) and the asset database (guarded by a lock).
 /// <para>
 /// <b>The key</b> of an asset is made of the timestamps and sizes of its file and of the imported artifact that replaces it (so an import, a re-import, an edit, a file moved over it all change it), and for a material of
-/// the timestamps of its parents and of the textures it names. It is not a hash of the bytes: it must be cheap to look at for every tile on the screen.
+/// the timestamps of its parents and of the textures it names. It is not a hash of the bytes of the big files (images, models): it must be cheap to look at for every tile on the screen, so a file that is
+/// rewritten to the same size within the file system's timestamp granularity looks unchanged until its size or its time moves (a failed one is tried again after a delay anyway, see <see cref="ThumbnailRetry"/>).
+/// A material is a small document, and its key does include a hash of the bytes of the document and of each parent, so an edit that keeps its length is seen, and so is a broken document that is fixed (or broken
+/// again another way) within the same tick.
+/// </para>
+/// <para>
+/// <b>Limits</b> are checked before anything is allocated: a file over <see cref="MaxImageBytes"/> is not read, and an image, a texture or a KTX 2 file whose header claims more than
+/// <see cref="ThumbnailBitmap.MaxSourcePixels"/> pixels is refused from its header, as the decoders would allocate the pixels first.
+/// </para>
+/// <para>
+/// <b>Cancellation.</b> A load checks its token between its steps (the file, the header, the decode, each texture of a material, each file a glTF model reads), so that closing the project does not wait long for it;
+/// the one decode of one image that has begun is not interrupted (it is bounded by the limits above).
 /// </para>
 /// </summary>
 public sealed class ProjectThumbnailContent : IThumbnailContent
@@ -89,14 +103,14 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
     {
         string key = KeyOf("image", files, path);
         int size = _size;
-        return new ThumbnailRequest(key, () => new ThumbnailPayload { Bitmap = LoadImage(files, roots, path, size) });
+        return new ThumbnailRequest(key, token => new ThumbnailPayload { Bitmap = LoadImage(files, roots, path, size, token) });
     }
 
     private ThumbnailRequest PrepareModel(VirtualFileSystem files, string[] roots, string path)
     {
         string key = KeyOf("model", files, path);
         TextureCaps caps = _caps;
-        return new ThumbnailRequest(key, () => new ThumbnailPayload { Model = LoadModel(files, roots, path, caps) });
+        return new ThumbnailRequest(key, token => new ThumbnailPayload { Model = LoadModel(files, roots, path, caps, token) });
     }
 
     private ThumbnailRequest PrepareMaterial(VirtualFileSystem files, string[] roots, string path)
@@ -119,14 +133,14 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
         {
             // The document does not read: its version is still told by its file, and the load says why.
             string message = e.Message;
-            return new ThumbnailRequest(KeyOf("material-invalid", files, path), () => throw new ContentException(message));
+            return new ThumbnailRequest($"{KeyOf("material-invalid", files, path)}#{HashOf(files, path)}", _ => throw new ContentException(message));
         }
 
         var parts = new StringBuilder();
-        parts.Append(KeyOf("material", files, path));
+        parts.Append(KeyOf("material", files, path)).Append('#').Append(HashOf(files, path));
         foreach (string document in resolved.Chain.Skip(1))
         {
-            parts.Append('|').Append(KeyOf("parent", files, document));
+            parts.Append('|').Append(KeyOf("parent", files, document)).Append('#').Append(HashOf(files, document));
         }
 
         foreach ((string slot, string texturePath) in textures)
@@ -137,7 +151,7 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(parts.ToString())))[..24];
         TextureCaps caps = _caps;
         string name = VfsPath.FileName(path);
-        return new ThumbnailRequest(key, () => new ThumbnailPayload { Model = LoadMaterial(files, roots, resolved, name, textures, caps) });
+        return new ThumbnailRequest(key, token => new ThumbnailPayload { Model = LoadMaterial(files, roots, resolved, name, textures, caps, token) });
     }
 
     // ---- Keys ----------------------------------------------------------------------------------------------------------------------------
@@ -168,6 +182,28 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
         }
 
         return $"{what}:{Stamp(files, path)}:{(artifact is null ? "-" : artifact + "@" + Stamp(files, artifact))}";
+    }
+
+    /// <summary>The documents a hash is taken of are small; a bigger file is told by its stamp alone.</summary>
+    private const long MaxHashedBytes = 1024 * 1024;
+
+    /// <summary>A short hash of the bytes of a small document (a material), so that an edit that leaves the file's size and time as they were is still seen. <c>unread</c> when it cannot be read, <c>big</c> when it is not small.</summary>
+    internal static string HashOf(VirtualFileSystem files, string path)
+    {
+        try
+        {
+            using Stream stream = files.OpenRead(path);
+            if (stream.CanSeek && stream.Length > MaxHashedBytes)
+            {
+                return "big";
+            }
+
+            return Convert.ToHexString(SHA256.HashData(stream))[..16];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or VfsException)
+        {
+            return "unread";
+        }
     }
 
     /// <summary>The size and the time of the last write of a file (a file in a pack, which never changes under the editor, has its size only); <c>none</c> when it is not there.</summary>
@@ -213,25 +249,88 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
         return loader;
     }
 
-    private static ThumbnailBitmap LoadImage(VirtualFileSystem files, string[] roots, string path, int size)
+    /// <summary>
+    /// The texture or image at <paramref name="path"/>, read and checked before it is decoded: the file's size is under <see cref="MaxImageBytes"/> (before it is read) and its header, which every format has, claims at most
+    /// <see cref="ThumbnailBitmap.MaxSourcePixels"/> pixels (before a pixel is allocated). Otherwise as <see cref="ContentLoader.LoadTexture"/>: an imported artifact stands in for its source.
+    /// </summary>
+    internal static TextureData LoadTextureChecked(VirtualFileSystem files, ContentLoader loader, string path, bool srgb, TextureCaps caps, bool mipmaps, CancellationToken token)
     {
-        ContentLoader loader = NewLoader(files, roots);
-        string source = loader.ArtifactPathFor(path) ?? path;
-        using (Stream stream = files.OpenRead(source))
+        string? artifact = loader.ArtifactPathFor(path);
+        byte[] bytes = ReadLimited(files, artifact ?? path, path);
+        token.ThrowIfCancellationRequested();
+        CheckSize(path, bytes, ThumbnailBitmap.MaxSourcePixels);
+        token.ThrowIfCancellationRequested();
+        if (artifact is not null)
         {
-            if (stream.CanSeek && stream.Length > MaxImageBytes)
+            return TextureLoader.Load(path, bytes, TextureLoader.IsSrgb(path, bytes), caps);       // the artifact knows which it is
+        }
+
+        return TextureLoader.IsTexture(bytes) ? TextureLoader.Load(path, bytes, srgb, caps, SamplerData.Default) : ImageDecoder.Decode(path, bytes, srgb, SamplerData.Default, mipmaps);
+    }
+
+    /// <summary>The bytes of the file, which is not read when it is bigger than <see cref="MaxImageBytes"/>.</summary>
+    private static byte[] ReadLimited(VirtualFileSystem files, string source, string path)
+    {
+        using Stream stream = files.OpenRead(source);
+        if (stream.CanSeek)
+        {
+            if (stream.Length > MaxImageBytes)
             {
                 throw new ContentException($"{path} is {stream.Length / (1024 * 1024)} MB, more than a thumbnail decodes.");
             }
+
+            byte[] bytes = new byte[stream.Length];
+            stream.ReadExactly(bytes);
+            return bytes;
         }
 
-        TextureData texture = loader.LoadTexture(path, srgb: true, TextureCaps.None, mipmaps: false);
+        using var copy = new MemoryStream();
+        byte[] buffer = new byte[81920];
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            copy.Write(buffer, 0, read);
+            if (copy.Length > MaxImageBytes)
+            {
+                throw new ContentException($"{path} is more than {MaxImageBytes / (1024 * 1024)} MB, more than a thumbnail decodes.");
+            }
+        }
+
+        return copy.ToArray();
+    }
+
+    /// <summary>Refuses a file whose header claims more than <paramref name="maxPixels"/> pixels, before anything is decoded. A header that does not say is left to the decoder, which fails with its own reason.</summary>
+    /// <exception cref="ContentException">The picture the header describes is too big.</exception>
+    internal static void CheckSize(string name, byte[] file, long maxPixels)
+    {
+        if (TextureLoader.TryReadSize(file, out int width, out int height) && (long)width * height > maxPixels)
+        {
+            throw new ContentException($"{name} is {width}x{height} pixels, more than a thumbnail decodes.");
+        }
+    }
+
+    private static ThumbnailBitmap LoadImage(VirtualFileSystem files, string[] roots, string path, int size, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        TextureData texture = LoadTextureChecked(files, NewLoader(files, roots), path, srgb: true, TextureCaps.None, mipmaps: false, token);
+        token.ThrowIfCancellationRequested();
         return ThumbnailBitmap.FromTexture(texture, size);
     }
 
-    private static ModelData LoadModel(VirtualFileSystem files, string[] roots, string path, TextureCaps caps)
+    private static ModelData LoadModel(VirtualFileSystem files, string[] roots, string path, TextureCaps caps, CancellationToken token)
     {
-        ModelData model = NewLoader(files, roots).LoadModel(path, new ContentOptions { TextureCaps = caps });
+        token.ThrowIfCancellationRequested();
+        var options = new ContentOptions
+        {
+            TextureCaps = caps,
+            ReadFile = file =>
+            {
+                token.ThrowIfCancellationRequested();       // each buffer and image a glTF file names: a stop is seen between them
+                return files.ReadAllBytes(file);
+            },
+        };
+        ModelData model = NewLoader(files, roots).LoadModel(path, options);
+        token.ThrowIfCancellationRequested();
         long vertices = model.Meshes.Sum(m => (long)m.Vertices.Length);
         if (vertices > MaxVertices)
         {
@@ -241,15 +340,16 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
         return WithSmallTextures(model);
     }
 
-    private static ModelData LoadMaterial(VirtualFileSystem files, string[] roots, ResolvedMaterial material, string name, List<(string Slot, string Path)> paths, TextureCaps caps)
+    private static ModelData LoadMaterial(VirtualFileSystem files, string[] roots, ResolvedMaterial material, string name, List<(string Slot, string Path)> paths, TextureCaps caps, CancellationToken token)
     {
         ContentLoader loader = NewLoader(files, roots);
         var textures = new Dictionary<string, TextureData>(StringComparer.Ordinal);
         foreach ((string slot, string path) in paths)
         {
+            token.ThrowIfCancellationRequested();
             try
             {
-                textures[slot] = Shrink(loader.LoadTexture(path, srgb: slot is "baseColor" or "emissive", caps, mipmaps: true));
+                textures[slot] = Shrink(LoadTextureChecked(files, loader, path, srgb: slot is "baseColor" or "emissive", caps, mipmaps: true, token));
             }
             catch (Exception e) when (e is ContentException or IOException or VfsException or FormatException)
             {
@@ -257,6 +357,7 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
             }
         }
 
+        token.ThrowIfCancellationRequested();
         return MaterialPreviewModel.Build(material, name, textures);
     }
 
