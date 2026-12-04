@@ -13,6 +13,7 @@
     <ProjectReference Include="../../Source/Weft.Reflection.Generator/Weft.Reflection.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot" />
     <Compile Include="../Weft.Native.Tests/NativeRequirements.cs" Link="NativeRequirements.cs" />
     <Compile Include="../Weft.Graphics.Tests/GpuFixture.cs" Link="GpuFixture.cs" />
+    <Compile Include="../Weft.Content.Tests/GltfBuilder.cs" Link="GltfBuilder.cs" />
   </ItemGroup>
   <Import Project="../../ThirdParty/NativeLibraries.props" />
 </Project>

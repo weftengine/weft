@@ -13,6 +13,7 @@ using Weft.Editor.Assets;
 using Weft.Editor.Editing;
 using Weft.Editor.Input;
 using Weft.Editor.Panels;
+using Weft.Editor.Thumbnails;
 using Weft.Graphics;
 using Weft.Host;
 using Weft.Graphics.Shaders;
@@ -116,8 +117,11 @@ public static unsafe class EditorApp
             host.IO->IniFilename = (byte*)ini;
             bool hasLayout = File.Exists(Path.Combine(EditorFolder, "imgui.ini"));
             using var imgui = new ImGuiRenderer(device, shaders);
+
+            // The thumbnail renderer is declared before the projects, so that it is disposed after them: a project frees its thumbnails first, then this one goes, then the device.
+            using var thumbnailGpu = new ThumbnailGpuSource(device, shaders);
             using var projects = new ProjectHost();
-            var app = new Frames(log, window, device, loop, pool, imgui, host, shaders, projects, new SdlFileDialogs(window), preferences, hasLayout);
+            var app = new Frames(log, window, device, loop, pool, imgui, host, shaders, projects, thumbnailGpu, new SdlFileDialogs(window), preferences, hasLayout);
             if (gameFolder is not null && !projects.TryOpen(gameFolder, user, out string? error))
             {
                 Console.Error.WriteLine(error);
@@ -157,6 +161,7 @@ public static unsafe class EditorApp
         private readonly ImGuiHost _host;
         private readonly ShaderLibrary _shaders;
         private readonly ProjectHost _projects;
+        private readonly ThumbnailGpuSource _thumbnailGpu;
         private readonly DialogFlow _dialogFlow;
         private readonly DropFlow _drops;
         private readonly PanelDropSurface _dropSurface = new();
@@ -196,7 +201,7 @@ public static unsafe class EditorApp
         private string? _confirmSwitch;
         private bool _openConfirmSwitch;
 
-        public Frames(EditorLog log, Window window, GraphicsDevice device, FrameLoop loop, TransientPool pool, ImGuiRenderer imgui, ImGuiHost host, ShaderLibrary shaders, ProjectHost projects, IFileDialogs dialogs, EditorPreferences prefs, bool hasLayout)
+        public Frames(EditorLog log, Window window, GraphicsDevice device, FrameLoop loop, TransientPool pool, ImGuiRenderer imgui, ImGuiHost host, ShaderLibrary shaders, ProjectHost projects, ThumbnailGpuSource thumbnailGpu, IFileDialogs dialogs, EditorPreferences prefs, bool hasLayout)
         {
             _log = log;
             _window = window;
@@ -207,6 +212,7 @@ public static unsafe class EditorApp
             _host = host;
             _shaders = shaders;
             _projects = projects;
+            _thumbnailGpu = thumbnailGpu;
             _layoutBuilt = hasLayout;
             _prefs = prefs;
             _keys = new ImGuiKeyState(host);
@@ -288,6 +294,10 @@ public static unsafe class EditorApp
             _loop.WaitIdle();
             ctx.Viewport?.Dispose();
             ctx.Viewport = null;
+
+            // The thumbnails are made from this project's files and sampled by the frames just waited for: they go before the project does (the renderer that made them lives on, until the editor ends).
+            ctx.Thumbnails?.Dispose();
+            ctx.Thumbnails = null;
         }
 
         private void OnOpened(EditorProject project)
@@ -310,6 +320,7 @@ public static unsafe class EditorApp
             _inspector = new InspectorPanel();
             _assets = new AssetBrowserPanel();
 
+            _context.Thumbnails = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps), _thumbnailGpu.Get);
             project.SessionReplacing += () =>
             {
                 ctx.Viewport?.Dispose();
@@ -459,12 +470,23 @@ public static unsafe class EditorApp
 
                 if (frame is not null)
                 {
+                    // Before the frame is recorded: what the thumbnails draw is submitted first, on the same queue, and what they free waits for this frame.
+                    UpdateThumbnails(project, frame, now);
                     Record(project, frame);
                     _loop.EndFrame(frame);
                 }
 
                 project?.Session.EndFrame();
                 cpuMilliseconds = (Stopwatch.GetTimestamp() - cpuStart) * 1000.0 / Stopwatch.Frequency;
+            }
+        }
+
+        /// <summary>Makes a few thumbnails and frees the ones over the budget (see <see cref="ThumbnailService.Update"/>). While an import runs or the game plays the project is left alone and what is cached is drawn.</summary>
+        private void UpdateThumbnails(EditorProject? project, Frame frame, double now)
+        {
+            if (project is not null && ctx.Thumbnails is { } thumbnails)
+            {
+                thumbnails.Update(frame.Defer, now, allowWork: !project.IsPlaying && !project.ImportBusy);
             }
         }
 

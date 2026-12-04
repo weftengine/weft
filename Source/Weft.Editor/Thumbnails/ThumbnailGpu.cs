@@ -1,0 +1,387 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using Weft.Content;
+using Weft.Core.Graphics;
+using Weft.Core.Logging;
+using Weft.Graphics;
+using Weft.Rendering;
+using Weft.Rendering.Shaders;
+
+namespace Weft.Editor.Thumbnails;
+
+/// <summary>A thumbnail's image and its place in the bindless heap. <see cref="Dispose"/> frees both at once, so it is called only when no frame in flight samples the image.</summary>
+public sealed class GpuThumbnail : IThumbnailTexture
+{
+    private readonly GraphicsDevice _device;
+    private bool _disposed;
+
+    internal GpuThumbnail(GraphicsDevice device, GpuImage image, uint index)
+    {
+        _device = device;
+        Image = image;
+        Index = index;
+    }
+
+    /// <summary>The image, in <see cref="ImageState.ShaderRead"/> from the moment the frame that made it has finished.</summary>
+    public GpuImage Image { get; }
+
+    /// <inheritdoc/>
+    public uint Index { get; }
+
+    /// <inheritdoc/>
+    public int Width => (int)Image.Width;
+
+    /// <inheritdoc/>
+    public int Height => (int)Image.Height;
+
+    /// <inheritdoc/>
+    public long Bytes => (long)Image.Width * Image.Height * 4;
+
+    /// <summary>Frees the image and its slot. A second call does nothing.</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _device.Bindless.RemoveSampledImage(Index);
+        Image.Dispose();
+    }
+}
+
+/// <summary>
+/// The GPU side of thumbnails: draws models into small images with <b>its own</b> <see cref="SceneRenderer"/> and its own headless frame loop, and uploads the pixels of images, so that it never touches the viewport's
+/// renderer, its per-frame buffers or its frames (a <see cref="SceneRenderer"/> keeps one set of buffers per frame in flight and records one view per frame; the thumbnails are many views a frame).
+/// <para>
+/// <b>Who owns what.</b> The editor makes one of these per device (<see cref="ThumbnailGpuSource"/>) and disposes it <i>after</i> every project's <see cref="ThumbnailService"/> (which frees the textures this made) and
+/// <i>before</i> the device. Each thumbnail it returns is a <see cref="GpuThumbnail"/> owned by the caller. The models it draws are its own (<see cref="GpuModel"/>s it makes from the data it is given, not the
+/// models of the session's <see cref="ModelLibrary"/>), so a session that is replaced or a viewport renderer that is disposed does not touch them.
+/// </para>
+/// <para>
+/// <b>Frames.</b> Each thumbnail is one frame of the private loop, submitted at once to the device's queue: it runs before the editor's own frame of the same iteration (same queue, in order), and the image is in
+/// <see cref="ImageState.ShaderRead"/> when it is done, so the editor's frame can sample it. Uploads copy from a staging buffer that the frame frees when it has finished (<see cref="Frame.Defer"/>). A model that
+/// was drawn is kept until its frame is finished and then freed with a few others (freeing waits for the GPU, so a burst of thumbnails waits once for several models and not once each); <see cref="WaitIdle"/>
+/// frees all that are left.
+/// </para>
+/// <para>
+/// <b>Failures.</b> A call that throws leaves the loop usable unless it broke the frame it was recording: then <see cref="IsUsable"/> is false for good and the service stops asking. There is no device-lost event in
+/// the graphics layer: a lost device shows as exceptions from the calls, which end up here.
+/// </para>
+/// </summary>
+public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
+{
+    /// <summary>The side of a rendered thumbnail, in pixels.</summary>
+    public const int DefaultSize = 128;
+
+    private static readonly Vector3 s_sunDirection = Vector3.Normalize(new Vector3(-0.35f, 0.75f, 0.55f));
+
+    private readonly GraphicsDevice _device;
+    private readonly ShaderLibrary _shaders;
+    private readonly FrameLoop _loop;
+    private readonly List<(RenderScene Scene, ulong Frame)> _drawn = [];
+    private SceneRenderer? _renderer;
+    private bool _broken;
+    private bool _disposed;
+
+    /// <summary>A renderer of thumbnails <paramref name="size"/> pixels on a side. It makes its frame loop now and its <see cref="SceneRenderer"/> when the first model is drawn (an editor that only shows images never pays for it).</summary>
+    /// <param name="device">The device; it outlives this.</param>
+    /// <param name="shaders">The shader library the viewport's renderer uses too (shaders are compiled once).</param>
+    /// <param name="size">The width and height of a rendered thumbnail.</param>
+    public ThumbnailGpu(GraphicsDevice device, ShaderLibrary shaders, int size = DefaultSize)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        ArgumentNullException.ThrowIfNull(shaders);
+        ArgumentOutOfRangeException.ThrowIfLessThan(size, 16);
+        _device = device;
+        _shaders = shaders;
+        Size = size;
+        _loop = device.CreateFrameLoop(null, framesInFlight: 3);
+    }
+
+    /// <summary>The side of a rendered thumbnail, in pixels.</summary>
+    public int Size { get; }
+
+    /// <summary>The models that were drawn and are not freed yet (for tests: it stays small however many thumbnails are drawn, and is 0 after <see cref="WaitIdle"/>).</summary>
+    internal int RetainedModels => _drawn.Count;
+
+    /// <inheritdoc/>
+    public bool IsUsable => !_broken && !_disposed;
+
+    /// <inheritdoc/>
+    public IThumbnailTexture Upload(ThumbnailBitmap bitmap)
+    {
+        ArgumentNullException.ThrowIfNull(bitmap);
+        ThrowIfUnusable();
+        GpuImage image = _device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, (uint)bitmap.Width, (uint)bitmap.Height, ImageUsage.Sampled | ImageUsage.TransferDestination), "Thumbnail");
+        uint index = 0;
+        GpuBuffer? staging = null;
+        bool deferred = false;
+        bool submitted = false;
+        try
+        {
+            index = _device.Bindless.AddSampledImage(image);
+            staging = _device.CreateBuffer((ulong)bitmap.Rgba.Length, BufferUsage.TransferSource, MemoryKind.Upload, "Thumbnail staging");
+            staging.Write(bitmap.Rgba);
+            Frame frame = BeginFrame();
+            try
+            {
+                CommandRecorder recorder = frame.Recorder;
+                recorder.Barrier(ImageBarrier.For(image, ImageState.Undefined, ImageState.TransferDestination));
+                recorder.CopyBufferToImage(staging, image, [new ImageRegion(0, 0, 0, (uint)bitmap.Width, (uint)bitmap.Height)]);
+                recorder.Barrier(ImageBarrier.For(image, ImageState.TransferDestination, ImageState.ShaderRead));
+                frame.Defer(staging); // the frame frees it when the GPU has finished the copy
+                deferred = true;
+            }
+            catch
+            {
+                Abandon(frame);
+                throw;
+            }
+
+            Submit(frame);
+            submitted = true;
+            return new GpuThumbnail(_device, image, index);
+        }
+        catch
+        {
+            if (!submitted)
+            {
+                Release(image, index, deferred ? null : staging);
+            }
+
+            throw;
+        }
+    }
+
+    /// <inheritdoc/>
+    public IThumbnailTexture Render(ModelData model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ThrowIfUnusable();
+        FreeFinished();
+        SceneRenderer renderer = _renderer ??= new SceneRenderer(_device, _shaders, framesInFlight: _loop.FramesInFlight);
+        GpuImage image = _device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, (uint)Size, (uint)Size, ImageUsage.ColorAttachment | ImageUsage.Sampled), "Thumbnail");
+        uint index = 0;
+        RenderScene? scene = null;
+        bool submitted = false;
+        try
+        {
+            index = _device.Bindless.AddSampledImage(image);
+            scene = renderer.CreateScene(model);
+            ThumbnailView view = ThumbnailFraming.For(scene.BoundsMin, scene.BoundsMax);
+
+            // The scene's own lights and sun are left out: every thumbnail is lit the same way, by a key light from above and in front, and a soft sky.
+            scene.Lights.Clear();
+            scene.SunDirection = s_sunDirection;
+            scene.SunColor = new Vector3(3f, 2.95f, 2.85f);
+            scene.AmbientSky = new Vector3(0.45f, 0.5f, 0.6f);
+            scene.AmbientGround = new Vector3(0.18f, 0.16f, 0.15f);
+
+            Frame frame = BeginFrame();
+            try
+            {
+                renderer.Render(frame, scene, view.ToCamera(), RenderTarget.Texture(image, index), _settings);
+            }
+            catch
+            {
+                Abandon(frame);
+                throw;
+            }
+
+            ulong number = frame.Number;
+            Submit(frame);
+            submitted = true;
+            _drawn.Add((scene, number)); // freed a few calls from now (FreeFinished), by WaitIdle or by Dispose: the frame that drew it may still be running
+            return new GpuThumbnail(_device, image, index);
+        }
+        catch
+        {
+            if (!submitted)
+            {
+                scene?.Dispose();
+                Release(image, index, null);
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Fixed exposure and the neutral tone mapper, so that a thumbnail does not depend on what the viewport's auto-exposure has adapted to; the background is a dark neutral.</summary>
+    private readonly RenderSettings _settings = new()
+    {
+        Tonemapper = Tonemapper.PbrNeutral,
+        ExposureMode = ExposureMode.Fixed,
+        Ev100 = -MathF.Log2(ExposureMath.SaturationFactor),
+        SkyColor = new Vector3(0.06f, 0.06f, 0.07f),
+    };
+
+    /// <inheritdoc/>
+    public void WaitIdle()
+    {
+        if (!_disposed)
+        {
+            _device.WaitIdle(); // the whole device, not only this renderer's frames: the editor's frames sample the thumbnails
+            FreeDrawn();        // and the models that were drawn are free to go: a project that closes gives their memory back
+        }
+    }
+
+    /// <summary>Submits the frame; a loop that fails to is not trusted again.</summary>
+    private void Submit(Frame frame)
+    {
+        try
+        {
+            _loop.EndFrame(frame);
+        }
+        catch
+        {
+            _broken = true;
+            throw;
+        }
+    }
+
+    private Frame BeginFrame() => _loop.BeginFrame() ?? throw new InvalidOperationException("The thumbnail frame loop gave no frame.");
+
+    /// <summary>A frame that failed in the middle of being recorded still has to be ended (the loop allows one open frame); what it recorded is not trusted again, so the renderer is given up.</summary>
+    private void Abandon(Frame frame)
+    {
+        _broken = true;
+        try
+        {
+            _loop.EndFrame(frame);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Log.Warn("Thumbnails", $"A thumbnail frame could not be closed: {e.Message}");
+        }
+    }
+
+    private void Release(GpuImage image, uint index, GpuBuffer? staging)
+    {
+        // Nothing was submitted that reads these (or the submission itself failed): they can go at once.
+        if (index != 0)
+        {
+            _device.Bindless.RemoveSampledImage(index);
+        }
+
+        image.Dispose();
+        staging?.Dispose();
+    }
+
+    private void ThrowIfUnusable()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_broken)
+        {
+            throw new InvalidOperationException("The thumbnail renderer failed while recording a frame and is not used again.");
+        }
+    }
+
+    /// <summary>The number of drawn models that are freed together: freeing one waits for the GPU (<see cref="GpuModel.Dispose"/>), and once it has, the rest of the batch finds the device idle.</summary>
+    private const int FreeBatch = 4;
+
+    /// <summary>
+    /// Frees the models whose frames are finished, in batches. A frame of the private loop is finished once the loop has begun <see cref="FrameLoop.FramesInFlight"/> more frames after it (beginning one waits for
+    /// the frame that used its slot), so that is the test; and they are freed <see cref="FreeBatch"/> at a time, so that a burst of thumbnails waits for the GPU once for several models and not once each.
+    /// </summary>
+    private void FreeFinished()
+    {
+        ulong begun = _loop.FrameNumber;
+        int finished = _drawn.Count(d => d.Frame + (ulong)_loop.FramesInFlight < begun);
+        if (finished < FreeBatch)
+        {
+            return;
+        }
+
+        for (int i = _drawn.Count - 1; i >= 0; i--)
+        {
+            if (_drawn[i].Frame + (ulong)_loop.FramesInFlight < begun)
+            {
+                _drawn[i].Scene.Dispose(); // waits for the GPU
+                _drawn.RemoveAt(i);
+            }
+        }
+    }
+
+    /// <summary>Frees every drawn model; the GPU has to be done with them (the device was waited for).</summary>
+    private void FreeDrawn()
+    {
+        foreach ((RenderScene scene, _) in _drawn)
+        {
+            scene.Dispose();
+        }
+
+        _drawn.Clear();
+    }
+
+    /// <summary>
+    /// Waits for the GPU, frees the models that were drawn, the renderer and the frame loop. The thumbnails it returned are the callers' to dispose, before this (they are separate images, and the device frees nothing
+    /// that a caller still owns); the editor disposes every project's service first.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _device.WaitIdle();
+        FreeDrawn();
+        _disposed = true;
+        _renderer?.Dispose();
+        _loop.Dispose();
+    }
+}
+
+/// <summary>
+/// The editor's one <see cref="ThumbnailGpu"/>, made when the first thumbnail needs it and disposed with the editor, after the projects and before the device. With no GPU it gives none (the thumbnails are icons). A renderer
+/// that cannot be made (a shader that does not compile, no memory) is reported once and not tried again.
+/// </summary>
+public sealed class ThumbnailGpuSource : IDisposable
+{
+    private readonly GraphicsDevice? _device;
+    private readonly ShaderLibrary? _shaders;
+    private ThumbnailGpu? _gpu;
+    private bool _failed;
+    private bool _disposed;
+
+    /// <summary>The source for <paramref name="device"/>; null for a machine with no GPU (headless): <see cref="Get"/> gives none.</summary>
+    public ThumbnailGpuSource(GraphicsDevice? device, ShaderLibrary? shaders)
+    {
+        _device = device;
+        _shaders = shaders;
+    }
+
+    /// <summary>The compressed texture formats the device samples, which models loaded for a thumbnail are transcoded for.</summary>
+    public TextureCaps Caps => _device is null ? TextureCaps.None : new TextureCaps(_device.SupportsBc, _device.SupportsAstc);
+
+    /// <summary>The renderer, made on the first call; null when there is no GPU, it could not be made, or the source was disposed.</summary>
+    public IThumbnailGpu? Get()
+    {
+        if (_gpu is null && !_failed && !_disposed && _device is not null && _shaders is not null)
+        {
+            try
+            {
+                _gpu = new ThumbnailGpu(_device, _shaders);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                _failed = true;
+                Log.Error("Thumbnails", $"The thumbnail renderer could not be made; the asset browser shows icons: {e.Message}");
+            }
+        }
+
+        return _gpu;
+    }
+
+    /// <summary>Disposes the renderer, if there is one.</summary>
+    public void Dispose()
+    {
+        _disposed = true;
+        _gpu?.Dispose();
+        _gpu = null;
+    }
+}

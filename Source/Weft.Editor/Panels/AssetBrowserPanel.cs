@@ -9,6 +9,7 @@ using Weft.Content.Import;
 using Weft.DevTools;
 using Weft.Editor.Assets;
 using Weft.Editor.Input;
+using Weft.Editor.Thumbnails;
 using Weft.Interop;
 using Weft.Native.CImGui;
 
@@ -331,8 +332,12 @@ public sealed unsafe class AssetBrowserPanel
             var size = new Vector2(tile, tile + labelHeight);
             bool selected = model.IsSelected(row.Path);
             bool pressed = SelectableSized("##tile", selected, size);
+            bool visible = ImGui.IsItemVisible(); // only what is on the screen asks for a thumbnail, in the order it is drawn: that is the order they are made in
             ImDrawList* draw = ImGui.GetWindowDrawList();
-            DrawIcon(draw, row, origin + new Vector2(6, 4), new Vector2(tile - 12, tile - 12));
+            ThumbnailPicture picture = visible && ctx.Thumbnails is { } thumbnails
+                ? thumbnails.PictureOf(row.Path, AssetThumbnails.KindOf(row), row.Icon)
+                : AssetThumbnails.IconFor(row.Icon);
+            DrawPicture(draw, row, picture, origin + new Vector2(6, 4), new Vector2(tile - 12, tile - 12));
             DrawBadge(draw, model, row, origin + new Vector2(tile - 10, 8));
             DrawLabel(draw, row.Name, origin + new Vector2(3, tile - 4), tile - 6, labelHeight);
             Interact(ctx, model, row, pressed, locked);
@@ -500,6 +505,26 @@ public sealed unsafe class AssetBrowserPanel
         fixed (byte* text = Utf8.ToZeroTerminated(label))
         {
             return ImGui.SelectableBool(text, selected, ImGuiSelectableFlags.AllowDoubleClick, Gui.V(size));
+        }
+    }
+
+    /// <summary>The thumbnail of the row fitted in the square, on a dark ground; a placeholder (none yet, or none can be made) is the icon of the kind of file.</summary>
+    private static void DrawPicture(ImDrawList* draw, BrowserEntry row, ThumbnailPicture picture, Vector2 min, Vector2 size)
+    {
+        if (picture.IsPlaceholder)
+        {
+            DrawIcon(draw, row, min, size);
+            return;
+        }
+
+        float scale = Math.Min(size.X / picture.Width, size.Y / picture.Height);
+        Vector2 shown = new(Math.Max(1f, picture.Width * scale), Math.Max(1f, picture.Height * scale));
+        Vector2 at = min + ((size - shown) * 0.5f);
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(min), Gui.V(min + size), 0xFF262626, 4f, ImDrawFlags.None);
+        ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = picture.Texture }, Gui.V(at), Gui.V(at + shown), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);
+        if (row.IsSubAsset)
+        {
+            ImGui.ImDrawListAddRect(draw, Gui.V(min), Gui.V(min + size), 0xFFCCCCCC, 4f, 1f, ImDrawFlags.None);
         }
     }
 

@@ -48,6 +48,9 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     /// <summary>The renderer of the current session; null with no GPU (tests) or while the session is being replaced.</summary>
     public ViewportRenderer? Viewport { get; set; }
 
+    /// <summary>The thumbnails of the open project's assets, for the asset browser; null in tests that make a context without the app. Made with the project and disposed before it closes.</summary>
+    public Thumbnails.ThumbnailService? Thumbnails { get; set; }
+
     /// <summary>What the editor does with files dropped from the system: its progress is shown in the console, and it can be cancelled there. Null in tests that make a context without the app.</summary>
     public Assets.DropFlow? Drops { get; set; }
 
