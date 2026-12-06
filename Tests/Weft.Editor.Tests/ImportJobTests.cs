@@ -465,6 +465,36 @@ public sealed class ImportJobTests
     }
 
     [Fact]
+    public async System.Threading.Tasks.Task ClosingTheProjectWhileAnExportCannotBeStoppedClosesItsFilesOnlyAfterTheExport()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        var export = new System.Threading.Tasks.TaskCompletionSource();                             // the worker of an export that is in a step it cannot be stopped in
+        project.KeepFilesUntil(export.Task);
+
+        project.Dispose();
+
+        Assert.True(project.IsDisposed);
+        Assert.NotNull(project.FilesReleased);
+        Assert.False(project.FilesReleased!.IsCompleted);                                           // the files stay open under the worker
+        export.SetResult();
+        await project.FilesReleased.WaitAsync(s_wait, TestContext.Current.CancellationToken);       // closed once it is through
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task AnExportThatHasEndedAlreadyKeepsNothingOpen()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        project.KeepFilesUntil(System.Threading.Tasks.Task.CompletedTask);
+
+        project.Dispose();
+
+        await project.FilesReleased!.WaitAsync(s_wait, TestContext.Current.CancellationToken);
+        Assert.True(project.FilesReleased.IsCompleted);
+    }
+
+    [Fact]
     public void AProjectThatWasNeverImportedGetsNoIndexAndNoWholeProjectImport()
     {
         using var rig = new ProjectRig();

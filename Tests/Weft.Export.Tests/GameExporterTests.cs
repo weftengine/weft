@@ -132,12 +132,55 @@ public class GameExporterTests
         Assert.Throws<OperationCanceledException>(() => GameExporter.Export(setup.Options(target) with { Cancellation = cancel.Token }, _ => cancel.Cancel()));
 
         Assert.False(File.Exists(Path.Combine(setup.Out, "FixtureGame")));   // the runtime was not copied
-        Assert.Equal("unfinished\n", File.ReadAllText(Path.Combine(setup.Out, GameExporter.MarkerFile)));
+        Assert.True(ExportRecord.TryParse(File.ReadAllText(Path.Combine(setup.Out, GameExporter.MarkerFile)), out ExportRecord? record, out string? problem), problem);
+        Assert.False(record!.IsFinished);
         Assert.Equal(before, FakeRuntime.Fingerprint(setup.Game));          // the game was not touched
 
         // What is left is marked as unfinished, so the next export replaces it.
         ExportResult result = GameExporter.Export(setup.Options(target));
         Assert.Contains("FixtureGame", result.Files);
+    }
+
+    [Fact]
+    public void AnExportCancelledAfterItCopiedTheRuntimeLeavesARecordOfExactlyWhatItWrote()
+    {
+        using var setup = new Setup();
+        var target = new ExportTarget("linux", "x64");
+        using var cancel = new System.Threading.CancellationTokenSource();
+
+        Assert.Throws<OperationCanceledException>(() => GameExporter.Export(setup.Options(target) with { Cancellation = cancel.Token }, line =>
+        {
+            if (line.StartsWith("Copied ", StringComparison.Ordinal))
+            {
+                cancel.Cancel();
+            }
+        }));
+
+        Assert.True(File.Exists(Path.Combine(setup.Out, "FixtureGame")));   // the runtime was copied
+        Assert.True(ExportRecord.TryParse(File.ReadAllText(Path.Combine(setup.Out, GameExporter.MarkerFile)), out ExportRecord? record, out string? problem), problem);
+        Assert.False(record!.IsFinished);
+        Assert.Contains(record.Entries, e => e.Path == "FixtureGame" && e.Size == new FileInfo(Path.Combine(setup.Out, "FixtureGame")).Length);
+        setup.Scratch.Write("out/mine.txt", "added by the person after the cancel");
+        Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(target)));   // that file is not in the record: the folder is refused, and nothing is deleted
+        Assert.True(File.Exists(Path.Combine(setup.Out, "FixtureGame")));
+        File.Delete(Path.Combine(setup.Out, "mine.txt"));
+
+        Assert.Contains("FixtureGame", GameExporter.Export(setup.Options(target)).Files);   // as it was left, it is replaced
+    }
+
+    [Fact]
+    public void AnExportThatFailsLeavesAnUnfinishedRecordThatTheNextExportReplaces()
+    {
+        using var setup = new Setup();
+        var target = new ExportTarget("linux", "x64");
+        setup.Scratch.Write("game/game.wgam", GameXml.Replace("executable=\"FixtureGame\"", "executable=\"libflecs.so\"", StringComparison.Ordinal));   // fails when the runtime is copied
+        Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(target)));
+        Assert.True(ExportRecord.TryParse(File.ReadAllText(Path.Combine(setup.Out, GameExporter.MarkerFile)), out ExportRecord? record, out _));
+        Assert.False(record!.IsFinished);
+
+        setup.Scratch.Write("game/game.wgam", GameXml);
+
+        Assert.Contains("FixtureGame", GameExporter.Export(setup.Options(target)).Files);
     }
 
     [Fact]
@@ -274,19 +317,201 @@ public class GameExporterTests
     }
 
     [Fact]
-    public void AnEarlierExportIsReplaced()
+    public void AnEarlierExportIsReplacedExactlyAndNothingOfItsRecordIsLeft()
+    {
+        using var setup = new Setup();
+        ExportTarget target = new("linux", "x64");
+        ExportResult first = GameExporter.Export(setup.Options(target));
+        setup.Scratch.Write("game/models/b.dat", "two");   // the second export is not the first: a file more in the pack
+
+        ExportResult again = GameExporter.Export(setup.Options(target));
+
+        Assert.Equal(first.Files, again.Files);
+        Assert.True(File.Exists(again.Executable));
+        Assert.Contains("models/b.dat", Setup.PackedFiles(Path.Combine(again.GameRoot, "data", "game.wpak"), null));
+        Assert.True(ExportRecord.TryParse(File.ReadAllText(Path.Combine(setup.Out, GameExporter.MarkerFile)), out ExportRecord? record, out string? problem), problem);
+        Assert.True(record!.IsFinished);
+        Assert.Equal(Weft.Core.EngineVersion.Text, record.Engine);
+        Assert.Equal("linux-x64", record.Target);
+        Assert.Equal(again.Files.Order(StringComparer.Ordinal), record.Entries.Where(e => e.Kind == ExportEntryKind.File).Select(e => e.Path).Order(StringComparer.Ordinal));
+        Assert.All(record.Entries.Where(e => e.Kind == ExportEntryKind.File), e => Assert.Equal(new FileInfo(Path.Combine(setup.Out, e.Path)).Length, e.Size));
+    }
+
+    [Fact]
+    public void AFileOfTheirsInAnEarlierExportRefusesTheReplacementAndDeletesNothing()
+    {
+        using var setup = new Setup();
+        ExportTarget target = new("linux", "x64");
+        ExportResult first = GameExporter.Export(setup.Options(target));
+        setup.Scratch.Write("out/leftover.txt", "from the person");
+        setup.Scratch.Write("out/extra/deep.txt", "from the person");
+
+        string message = Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(target))).Message;
+
+        Assert.Contains("leftover.txt", message, StringComparison.Ordinal);
+        Assert.Equal("from the person", File.ReadAllText(Path.Combine(setup.Out, "leftover.txt")));
+        Assert.Equal("from the person", File.ReadAllText(Path.Combine(setup.Out, "extra", "deep.txt")));
+        Assert.All(first.Files, f => Assert.True(File.Exists(Path.Combine(setup.Out, f)), f));   // not one file of the export was deleted either
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("unfinished\n")]
+    [InlineData("Fixture Game 1.2.3 for linux-x64\n")]   // what version 1 of the marker said: it is not a record
+    [InlineData("a marker that somebody else made")]
+    public void AMarkerThatIsNotARecordDoesNotAuthoriseDeletingAnything(string marker)
+    {
+        using var setup = new Setup();
+        setup.Scratch.Write("out/" + GameExporter.MarkerFile, marker);
+        setup.Scratch.Write("out/photos/holiday.jpg", "mine");
+        setup.Scratch.Write("out/notes.txt", "mine");
+
+        string message = Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(new ExportTarget("linux", "x64")))).Message;
+
+        Assert.Contains("not the record of an earlier export", message, StringComparison.Ordinal);
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(setup.Out, "photos", "holiday.jpg")));
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(setup.Out, "notes.txt")));
+        Assert.Equal(marker, File.ReadAllText(Path.Combine(setup.Out, GameExporter.MarkerFile)));
+    }
+
+    [Fact]
+    public void ARecordCopiedIntoAFolderOfPersonalFilesDoesNotAuthoriseWipingIt()
     {
         using var setup = new Setup();
         ExportTarget target = new("linux", "x64");
         GameExporter.Export(setup.Options(target));
-        setup.Scratch.Write("out/leftover.txt", "from before");
-        setup.Scratch.Write("out/extra/deep.txt", "from before");
+        string record = File.ReadAllText(Path.Combine(setup.Out, GameExporter.MarkerFile));
+        Assert.True(Directory.Exists(setup.Scratch.Path("elsewhere")) == false);
+        setup.Scratch.Write("elsewhere/" + GameExporter.MarkerFile, record);
+        setup.Scratch.Write("elsewhere/thesis.txt", "years of work");
+        setup.Scratch.Write("elsewhere/FixtureGame", "my own file that has the name of the export's executable");   // listed by the record, but not the file it recorded
+
+        string message = Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(target) with { OutputFolder = setup.Scratch.Path("elsewhere") })).Message;
+
+        Assert.Contains("thesis.txt", message, StringComparison.Ordinal);
+        Assert.Equal("years of work", File.ReadAllText(setup.Scratch.Path("elsewhere/thesis.txt")));
+        Assert.Equal("my own file that has the name of the export's executable", File.ReadAllText(setup.Scratch.Path("elsewhere/FixtureGame")));
+    }
+
+    [Fact]
+    public void ARecordedFileThatChangedIsNotDeleted()
+    {
+        using var setup = new Setup();
+        ExportTarget target = new("linux", "x64");
+        GameExporter.Export(setup.Options(target));
+        File.WriteAllText(Path.Combine(setup.Out, "libflecs.so"), "the person put something else here, of another size");
+
+        string message = Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(target))).Message;
+
+        Assert.Contains("libflecs.so", message, StringComparison.Ordinal);
+        Assert.Contains("changed since", message, StringComparison.Ordinal);
+        Assert.Equal("the person put something else here, of another size", File.ReadAllText(Path.Combine(setup.Out, "libflecs.so")));
+    }
+
+    [Fact]
+    public void ALinkInAnEarlierExportIsNeitherFollowedNorDeleted()
+    {
+        using var setup = new Setup();
+        ExportTarget target = new("linux", "x64");
+        GameExporter.Export(setup.Options(target));
+        setup.Scratch.Write("outside/keep.txt", "not the export's");
+        setup.Scratch.Write("outside/game.wpak", "not the export's either");
+        string link = Path.Combine(setup.Out, "data");
+        Directory.Delete(link, recursive: true);                              // the folder the record lists is replaced by a link to a folder outside
+        if (!TryLinkFolder(link, setup.Scratch.Path("outside")))
+        {
+            Assert.Skip("This system does not let the test make a symbolic link.");
+        }
+
+        string message = Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(target))).Message;
+
+        Assert.Contains("link", message, StringComparison.Ordinal);
+        Assert.Equal("not the export's", File.ReadAllText(setup.Scratch.Path("outside/keep.txt")));
+        Assert.Equal("not the export's either", File.ReadAllText(setup.Scratch.Path("outside/game.wpak")));
+        Assert.True(File.Exists(Path.Combine(setup.Out, "FixtureGame")));     // nothing was deleted: the check comes before the first deletion
+    }
+
+    [Fact]
+    public void AFileLinkInAnEarlierExportIsNotFollowedEither()
+    {
+        using var setup = new Setup();
+        ExportTarget target = new("linux", "x64");
+        GameExporter.Export(setup.Options(target));
+        setup.Scratch.Write("outside/precious.txt", "mine");
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(setup.Out, "shortcut.txt"), setup.Scratch.Path("outside/precious.txt"));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            Assert.Skip("This system does not let the test make a symbolic link.");
+        }
+
+        Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(target)));
+
+        Assert.Equal("mine", File.ReadAllText(setup.Scratch.Path("outside/precious.txt")));
+    }
+
+    [Fact]
+    public void ALinkAsTheRecordIsNotRead()
+    {
+        using var setup = new Setup();
+        setup.Scratch.Write("out/mine.txt", "mine");
+        string real = setup.Scratch.Write("other/record", "weft-export 2\nid 00000000000000000000000000000000\nengine 1\ntarget linux-x64\nstate finished\nfile\t4\tmine.txt\nend\n");
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(setup.Out, GameExporter.MarkerFile), real);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            Assert.Skip("This system does not let the test make a symbolic link.");
+        }
+
+        Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(new ExportTarget("linux", "x64"))));
+
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(setup.Out, "mine.txt")));
+    }
+
+    [Fact]
+    public void ARecordedFileThatIsReadOnlyIsReplaced()
+    {
+        using var setup = new Setup();
+        ExportTarget target = new("linux", "x64");
+        GameExporter.Export(setup.Options(target));
+        File.SetAttributes(Path.Combine(setup.Out, "libflecs.so"), FileAttributes.ReadOnly);   // Windows refuses to delete such a file
 
         ExportResult again = GameExporter.Export(setup.Options(target));
 
-        Assert.False(File.Exists(Path.Combine(setup.Out, "leftover.txt")));
-        Assert.False(Directory.Exists(Path.Combine(setup.Out, "extra")));
-        Assert.True(File.Exists(again.Executable));
+        Assert.Contains("libflecs.so", again.Files);
+    }
+
+    [Fact]
+    public void AnOutputFolderThatReachesTheGameFolderThroughALinkIsRefused()
+    {
+        using var setup = new Setup();
+        string around = setup.Scratch.Path("around");   // a link that goes to the folder that holds the game, and an output inside it: the lexical paths are not one inside the other
+        if (!TryLinkFolder(around, setup.Scratch.Root))
+        {
+            Assert.Skip("This system does not let the test make a symbolic link.");
+        }
+
+        ExportOptions options = setup.Options(new ExportTarget("linux", "x64")) with { OutputFolder = Path.Combine(around, "game", "build") };
+
+        Assert.Contains("inside the game folder", Assert.Throws<ExportException>(() => GameExporter.Export(options)).Message, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(Path.Combine(setup.Game, "build")));
+    }
+
+    private static bool TryLinkFolder(string link, string target)
+    {
+        try
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return false;
+        }
     }
 
     [Fact]
@@ -402,5 +627,43 @@ public class GameExporterTests
         Assert.Contains(lines, l => l.StartsWith("Exporting Fixture Game 1.2.3 for linux-x64", StringComparison.Ordinal));
         Assert.Contains(lines, l => l.StartsWith("Packed ", StringComparison.Ordinal) && l.Contains("encrypted", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, l => l.Contains(Hex, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheExportersOwnLogNeverHoldsTheKeyNotEvenAcrossLines(bool cooked)
+    {
+        // The editor takes the key out of the lines one by one, and across two lines: this is the other half, that the exporter never says it, read from the real exporter's raw lines.
+        using var setup = new Setup();
+        var lines = new List<string>();
+        PackKey key = PackKey.Parse(Hex);
+        string[] forms = [Hex, Hex.ToUpperInvariant(), Convert.ToHexString(key.Bytes), Convert.ToBase64String(key.Bytes)];
+
+        ExportResult result = GameExporter.Export(setup.Options(new ExportTarget("linux", "x64"), cooked, key: key), lines.Add);
+
+        string joined = string.Concat(lines);
+        string withBreaks = string.Join('\n', lines);
+        foreach (string form in forms)
+        {
+            Assert.DoesNotContain(form, joined, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(form, withBreaks, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(result.Warnings, w => w.Contains(form, StringComparison.OrdinalIgnoreCase));
+        }
+
+        Assert.NotEmpty(lines);
+    }
+
+    [Fact]
+    public void AnExportThatFailsDoesNotPutTheKeyInItsMessageOrLog()
+    {
+        using var setup = new Setup();
+        var lines = new List<string>();
+        setup.Scratch.Write("game/game.wgam", GameXml.Replace("executable=\"FixtureGame\"", "executable=\"libflecs.so\"", StringComparison.Ordinal));   // fails when the runtime is copied
+        PackKey key = PackKey.Parse(Hex);
+
+        ExportException e = Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(new ExportTarget("linux", "x64"), key: key), lines.Add));
+
+        Assert.DoesNotContain(Hex, e.Message + e + string.Concat(lines), StringComparison.OrdinalIgnoreCase);
     }
 }

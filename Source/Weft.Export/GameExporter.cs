@@ -19,7 +19,7 @@ namespace Weft.Export;
 /// </summary>
 public static class GameExporter
 {
-    /// <summary>The file that marks an output folder as an export, so that a later export may clear it.</summary>
+    /// <summary>The file in an output folder that holds the <see cref="ExportRecord"/> of the export that made it: what a later export may delete there, and nothing else.</summary>
     public const string MarkerFile = ".weft-export";
 
     /// <summary>The folder-relative names a game's pack never holds: the packs themselves, dev mods, the manifest (it is written beside the pack), and the Steam switch of a development folder.</summary>
@@ -33,7 +33,6 @@ public static class GameExporter
     public static ExportResult Export(ExportOptions options, Action<string>? log = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        CancellationToken cancellation = options.Cancellation;
         log ??= static _ => { };
         string gameFolder = Path.GetFullPath(options.GameFolder);
         if (!Directory.Exists(gameFolder))
@@ -49,16 +48,35 @@ public static class GameExporter
 
         string runtime = RuntimeFolder.Resolve(options.RuntimeDirectory, options.Target);
         ExportLayout layout = ExportLayout.For(options.Target, manifest, options.OutputFolder);
-        PrepareOutput(gameFolder, layout.Output);
+        ExportJournal journal = PrepareOutput(gameFolder, layout.Output, options.Target);
+        try
+        {
+            ExportResult result = Make(options, gameFolder, manifest, runtime, layout, journal, log);
+            journal.Finish();
+            return result;
+        }
+        catch
+        {
+            journal.SaveAfterFailure();   // unfinished, with what is there: the next export replaces exactly that
+            throw;
+        }
+    }
+
+    private static ExportResult Make(ExportOptions options, string gameFolder, GameManifest manifest, string runtime, ExportLayout layout, ExportJournal journal, Action<string> log)
+    {
+        CancellationToken cancellation = options.Cancellation;
         var warnings = new List<string>();
 
         log($"Exporting {manifest.Name} {manifest.Version} for {options.Target.Rid} into {layout.Output}");
         cancellation.ThrowIfCancellationRequested();
-        CopyRuntime(runtime, layout, log, cancellation);
+        CopyRuntime(runtime, layout, journal, log, cancellation);
+        journal.Save();
 
         string[] exclude = [.. s_neverPacked, .. IconExclusion(manifest)];
         cancellation.ThrowIfCancellationRequested();
+        journal.Plan([layout.PackPath]);
         PackGame(options, gameFolder, layout, exclude, log, cancellation);
+        journal.Save();
         cancellation.ThrowIfCancellationRequested();
         if (options.Key is null)
         {
@@ -76,7 +94,6 @@ public static class GameExporter
         PlatformPackaging.For(options.Target).Apply(context);
 
         File.WriteAllText(Path.Combine(layout.GameRoot, GameManifest.FileName), manifest.WithIcon(context.ExportedIcon).ToXml(), new UTF8Encoding(false));
-        File.WriteAllText(Path.Combine(layout.Output, MarkerFile), $"{manifest.Name} {manifest.Version} for {options.Target.Rid}\n");
 
         List<string> files = [.. Directory.EnumerateFiles(layout.Output, "*", SearchOption.AllDirectories)
             .Select(f => Path.GetRelativePath(layout.Output, f).Replace('\\', '/'))
@@ -107,20 +124,26 @@ public static class GameExporter
         return manifest;
     }
 
-    /// <summary>Checks that the output folder may be written, and empties it when it holds an earlier export.</summary>
-    private static void PrepareOutput(string gameFolder, string output)
+    /// <summary>
+    /// Checks that the output folder may be written, deletes what an earlier export's record lists (see <see cref="ExportFolder.Clear"/>: nothing else is ever deleted), and writes the record of this export, unfinished. The
+    /// checks of where the folder is are made on the real paths (links resolved) as well as the typed ones, and the clearing examines its folder again itself, so that nothing checked earlier is trusted.
+    /// </summary>
+    private static ExportJournal PrepareOutput(string gameFolder, string output, ExportTarget target)
     {
         StringComparison comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        string game = Path.TrimEndingDirectorySeparator(gameFolder) + Path.DirectorySeparatorChar;
-        string target = Path.TrimEndingDirectorySeparator(output) + Path.DirectorySeparatorChar;
-        if (target.StartsWith(game, comparison))
+        foreach ((string gamePath, string outputPath) in new[] { (gameFolder, output), (ExportFolder.RealPath(gameFolder), ExportFolder.RealPath(output)) })
         {
-            throw new ExportException($"The output folder {output} is inside the game folder {gameFolder}: export somewhere else, or the export would be packed into the game.");
-        }
+            string game = Path.TrimEndingDirectorySeparator(gamePath) + Path.DirectorySeparatorChar;
+            string where = Path.TrimEndingDirectorySeparator(outputPath) + Path.DirectorySeparatorChar;
+            if (where.StartsWith(game, comparison))
+            {
+                throw new ExportException($"The output folder {output} is inside the game folder {gameFolder}: export somewhere else, or the export would be packed into the game.");
+            }
 
-        if (game.StartsWith(target, comparison))
-        {
-            throw new ExportException($"The game folder {gameFolder} is inside the output folder {output}: it would be deleted. Export somewhere else.");
+            if (game.StartsWith(where, comparison))
+            {
+                throw new ExportException($"The game folder {gameFolder} is inside the output folder {output}: it would be deleted. Export somewhere else.");
+            }
         }
 
         if (File.Exists(output))
@@ -128,48 +151,36 @@ public static class GameExporter
             throw new ExportException($"{output} is a file.");
         }
 
-        if (Directory.Exists(output) && Directory.EnumerateFileSystemEntries(output).Any())
-        {
-            if (!File.Exists(Path.Combine(output, MarkerFile)))
-            {
-                throw new ExportException($"{output} is not empty and is not an earlier export (it has no {MarkerFile}): choose an empty folder, so that nothing of yours is deleted.");
-            }
+        _ = ExportFolder.Clear(output);
 
-            foreach (string entry in Directory.EnumerateFileSystemEntries(output))
-            {
-                if (Directory.Exists(entry) && !File.GetAttributes(entry).HasFlag(FileAttributes.ReparsePoint))
-                {
-                    Directory.Delete(entry, recursive: true);
-                }
-                else
-                {
-                    File.Delete(entry);
-                }
-            }
-        }
-
-        // Marked from the start: an export that fails halfway can be done again over its leftovers.
+        // The record is written from the start: an export that fails halfway can be done again over its leftovers.
         Directory.CreateDirectory(output);
-        File.WriteAllText(Path.Combine(output, MarkerFile), "unfinished\n");
+        var journal = new ExportJournal(output, target.Rid);
+        journal.Begin();
+        return journal;
     }
 
     /// <summary>Copies what <see cref="RuntimeFolder.Ships"/> says into the executable's folder, the program under the game's executable name.</summary>
-    private static void CopyRuntime(string runtime, ExportLayout layout, Action<string> log, CancellationToken cancellation)
+    private static void CopyRuntime(string runtime, ExportLayout layout, ExportJournal journal, Action<string> log, CancellationToken cancellation)
     {
         bool windows = layout.Target.Os == "win";
         string program = RuntimeFolder.ProgramPath(runtime, windows);
         Directory.CreateDirectory(layout.ExecutableDirectory);
-        int count = 0;
+        var copies = new List<(string Source, string Destination, string Relative)>();
         foreach (string file in Directory.EnumerateFiles(runtime, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
-            cancellation.ThrowIfCancellationRequested();
             string relative = Path.GetRelativePath(runtime, file).Replace('\\', '/');
-            if (!RuntimeFolder.Ships(relative))
+            if (RuntimeFolder.Ships(relative))
             {
-                continue;
+                copies.Add((file, string.Equals(file, program, StringComparison.Ordinal) ? layout.ExecutablePath : Path.Combine(layout.ExecutableDirectory, relative), relative));
             }
+        }
 
-            string destination = string.Equals(file, program, StringComparison.Ordinal) ? layout.ExecutablePath : Path.Combine(layout.ExecutableDirectory, relative);
+        // The record lists what is about to be copied before any of it is: an export that is killed halfway leaves a record that is the copy's.
+        journal.Plan(copies.Select(c => c.Destination));
+        foreach ((string file, string destination, string relative) in copies)
+        {
+            cancellation.ThrowIfCancellationRequested();
             if (File.Exists(destination))
             {
                 throw new ExportException($"The executable name '{Path.GetFileName(layout.ExecutablePath)}' is the name of a file of the runtime ({relative}): give the game another executable in {GameManifest.FileName}.");
@@ -177,10 +188,9 @@ public static class GameExporter
 
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.Copy(file, destination);
-            count++;
         }
 
-        log($"Copied {count} runtime files");
+        log($"Copied {copies.Count} runtime files");
     }
 
     /// <summary>Packs the game into <c>data/game.wpak</c>: the folder itself, or when cooked a copy of it that has been imported.</summary>

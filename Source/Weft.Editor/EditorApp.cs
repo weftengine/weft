@@ -309,8 +309,15 @@ public static unsafe class EditorApp
         private void OnClosing(EditorProject project)
         {
             // The GPU may still be reading what the last frames drew from this project: wait before its models and renderer go.
-            _ = project;
-            _export?.Model.Dispose();   // an export that still runs is cancelled and waited for: its worker reads this project's files
+            if (_export is { } export)
+            {
+                // An export that still runs is cancelled and waited for a few seconds: its worker reads this project's files. One that is in a step it cannot be stopped in goes on, and the project keeps its files open until
+                // it has ended (the importer gate is held meanwhile).
+                export.Model.Dispose();
+                project.KeepFilesUntil(export.Model.FilesInUse);
+                export.Close();   // what was typed as a key is wiped from the field's state
+            }
+
             _export = null;
             _loop.WaitIdle();
             ctx.Viewport?.Dispose();

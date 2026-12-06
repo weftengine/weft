@@ -18,7 +18,7 @@ public enum OutputState
     /// <summary>It does not exist or is empty: the export makes it.</summary>
     Free,
 
-    /// <summary>It holds an earlier export (it has the marker file): the export clears it, after the person said so.</summary>
+    /// <summary>It holds an earlier export, as its record says (<see cref="ExportRecord"/>: it parses and lists everything in the folder): the export deletes what the record lists, after the person said so.</summary>
     EarlierExport,
 }
 
@@ -157,7 +157,7 @@ public static class ExportPreflight
 
     /// <summary>
     /// The checks of the output folder: given, a full path, not the game (or inside it, or holding it), not inside the folders in <paramref name="protectedFolders"/>, not a file, and when it has files, an earlier export (the
-    /// exporter's rule: it clears only a folder it marked, so that nothing of the person's is deleted).
+    /// exporter's rule, <see cref="ExportFolder.Inspect"/>: its record parses and lists everything in the folder, so that nothing of the person's is deleted).
     /// </summary>
     /// <param name="gameFolder">The game folder.</param>
     /// <param name="output">What the person typed or chose.</param>
@@ -214,19 +214,19 @@ public static class ExportPreflight
             return [new ExportCheck(ExportCheckLevel.Error, $"{full} is a file, not a folder.")];
         }
 
-        if (Directory.Exists(full) && HasEntries(full))
+        // The folder is looked at by the exporter's own rules (see ExportFolder): an earlier export only when its record parses and lists everything in the folder; the files it lists are what is deleted, nothing else.
+        ExportFolderState found = ExportFolder.Inspect(full);
+        switch (found.Kind)
         {
-            if (File.Exists(Path.Combine(full, GameExporter.MarkerFile)))
-            {
+            case ExportFolderKind.Earlier:
                 state = OutputState.EarlierExport;
-                return [new ExportCheck(ExportCheckLevel.Warning, $"{full} holds an earlier export: it is emptied first. Confirm to replace it.")];
-            }
-
-            return [new ExportCheck(ExportCheckLevel.Error, $"{full} is not empty and is not an earlier export (it has no {GameExporter.MarkerFile}): choose an empty folder, so that nothing of yours is deleted.")];
+                return [new ExportCheck(ExportCheckLevel.Warning, $"{full} holds an earlier export made by this editor or the engine's exporter ({found.Record!.Entries.Count} files and folders in its record): they are deleted first, nothing else. Confirm to replace it.")];
+            case ExportFolderKind.Refused:
+                return [new ExportCheck(ExportCheckLevel.Error, found.Problem!)];
+            default:
+                state = OutputState.Free;
+                return [];
         }
-
-        state = OutputState.Free;
-        return [];
     }
 
     /// <summary>
@@ -273,15 +273,4 @@ public static class ExportPreflight
     private static bool IsInside(string path, string folder) =>
         string.Equals(path, folder, Comparison) || path.StartsWith(folder + Path.DirectorySeparatorChar, Comparison);
 
-    private static bool HasEntries(string folder)
-    {
-        try
-        {
-            return Directory.EnumerateFileSystemEntries(folder).Any();
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return true;   // a folder that cannot be listed cannot be shown to be empty
-        }
-    }
 }

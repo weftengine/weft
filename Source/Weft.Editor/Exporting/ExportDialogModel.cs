@@ -385,7 +385,7 @@ public sealed class ExportDialogModel : IDisposable
             ExportOptions options = BuildOptions();
             _jobName = _manifest?.Name ?? Path.GetFileName(_host.GameFolder);
             _jobTarget = _target.Rid;
-            job = new ExportJob(options, _run, _key.Redact, _host.ImportGate.Exit);
+            job = new ExportJob(options, _run, _key.Redact, _host.ImportGate.Exit, _key.HoldBack);
             job.Start();   // from here the worker gives the gate back
         }
         catch
@@ -466,8 +466,18 @@ public sealed class ExportDialogModel : IDisposable
         : bytes >= 1024 ? (bytes / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " KiB"
         : bytes.ToString(CultureInfo.InvariantCulture) + " B";
 
+    /// <summary>How long <see cref="Dispose"/> waits for an export that was told to stop before it lets the export end on its own (a test shortens it).</summary>
+    internal TimeSpan DisposeWait { get; set; } = TimeSpan.FromSeconds(5);
+
     /// <summary>
-    /// Ends the model with its project: the check of the assets is stopped, and an export that still runs is cancelled and waited for (up to half a minute), so that no worker reads files of a project that is gone.
+    /// After <see cref="Dispose"/>: the task of the export that was still running when the wait was over (a step that has begun, an import or a pack, runs to its end), and so is still reading the project's files; null when no
+    /// export is left running. The project keeps its files open until it ends (<see cref="EditorProject.KeepFilesUntil"/>), and the importer gate stays held until then.
+    /// </summary>
+    internal Task? FilesInUse { get; private set; }
+
+    /// <summary>
+    /// Ends the model with its project: the check of the assets is stopped, and an export that still runs is cancelled and waited for (up to <see cref="DisposeWait"/>). An export that cannot be stopped in that time is
+    /// not abandoned and not waited for any longer: it goes on with its files until it ends, and <see cref="FilesInUse"/> is its task, for the project to close its files after it.
     /// </summary>
     public void Dispose()
     {
@@ -483,7 +493,11 @@ public sealed class ExportDialogModel : IDisposable
         if (_job is { IsRunning: true } job)
         {
             job.Cancel();
-            _ = job.Wait(TimeSpan.FromSeconds(30));
+            if (!job.Wait(DisposeWait))
+            {
+                Log.Warn("Export", "The export is still working on a step that cannot be interrupted: the project is closed, and its files are closed when the export ends.");
+                FilesInUse = job.Completion;
+            }
         }
 
         _scanCancel.Dispose();

@@ -16,7 +16,7 @@ Weft.Runtime --export <game folder> <out folder> --target <rid> [--cooked] [--ru
 | | |
 | --- | --- |
 | `<game folder>` | the game: a folder with a [`game.wgam`](../content/game-manifest.md). It is only read, except for the cache of [cooked textures](#cooked-textures) that a cooked export keeps in `imported/.cooked/`. |
-| `<out folder>` | where the export goes: it does not exist, is empty, or is an earlier export (it holds a file `.weft-export`), which is then replaced. Anything else is an error, so that nothing of yours is deleted. It cannot be inside the game folder, nor contain it. |
+| `<out folder>` | where the export goes: it does not exist, is empty, or holds an earlier export, which is then replaced (see [The output folder](#the-output-folder)). Anything else is an error, so that nothing of yours is deleted. It cannot be inside the game folder, nor contain it (also when a link hides it). |
 | `--target <rid>` | the platform: `linux-x64`, `win-x64`, `osx-arm64` or `osx-x64` (the platforms the engine has complete native libraries for). Anything else is an error that lists these. |
 | `--cooked` | pack the [imported](../content/import.md) artifacts and the [cooked](../content/packs.md#making-one) documents instead of the sources they replace (the game is imported first, in a copy), and the textures in the [form the target's GPUs sample](#cooked-textures). |
 | `--runtime <dir>` | the folder the runtime for the target was published to. Default: the folder of the running program when it is the NativeAOT runtime, else the `Bin/publish/runtime` above the program or the current folder. |
@@ -296,12 +296,34 @@ This is the test that runs an export on each operating system: the unit tests bu
 - **The key.** Packs are encrypted when `WEFT_PACK_KEY` was set when the editor started, or a key was typed into the window (masked, kept in memory for this run only, never written anywhere; it replaces the variable). The window
   says `key set (from WEFT_PACK_KEY)`, `key set (entered for this session)` or `no key: packs will not be encrypted`, and never shows the key. The `.env` file is read by the `./build.sh` wrappers, not by the editor.
 - **Checks before the export** (errors refuse it, warnings do not): `game.wgam` valid, the engine range, the entry scene, the icon (decodes, size), the output folder (not the game's, not inside it, not holding it, not inside the engine's own folder or `Bin`, not a file,
-  empty or an earlier export that you confirm to replace), the runtime, and the playing and importing state. Warnings: unsaved changes in the scene (*Save the scene* is offered; an export reads the files on disk), unapplied changes of the
+  empty or an earlier export, whose record lists everything in the folder, that you confirm to replace; [see the output folder](#the-output-folder)), the runtime, and the playing and importing state. Warnings: unsaved changes in the scene (*Save the scene* is offered; an export reads the files on disk), unapplied changes of the
   Project settings window, assets that are not imported or are out of date (a cooked export imports them in a copy, which takes longer), a small icon, no key.
 - **The run.** The importer is paused while the export runs (the worker holds the same gate as an import, so the hot reloader does not write `imported/` while the game is copied) and Play, project switches and quitting wait for it. The game folder is not written to
   except for the cache of [cooked textures](#cooked-textures) in `imported/.cooked/`. *Cancel* stops the export between its steps (before the runtime is copied, between the files of a copy, before and after packing, before the platform's step): a step that
-  has begun runs to its end, and what was written stays in the output folder, marked as unfinished, so that the next export replaces it. The window shows the phase, the exporter's log lines and its warnings, and at the end the
+  has begun runs to its end, and what was written stays in the output folder, with a record that says it is unfinished, so that the next export replaces exactly that. The window shows the phase, the exporter's log lines and its warnings, and at the end the
   folder, the number of files and the size, with *Open folder* and *Copy log*; a failure shows the exporter's own message.
+
+## The output folder
+
+An export only ever deletes what an earlier export says it made. The output folder of an export holds a file `.weft-export`, the **record** of that export: plain text, one line each, a version line (`weft-export 2`), a random `id`, the
+`engine` version, the `target`, the `state` (`unfinished` while the export runs, after a cancel and after a failure; `finished` when it ended), then every folder and file the export made (`folder`, or `file` with its size, and the path
+relative to the output folder) and a last line `end`. The record is written as the export starts (with nothing listed), brought up to date after the runtime is copied and after the game is packed, and written again, finished, at the end; a
+cancelled or failed export writes it unfinished with what is in the folder then, so that the next export replaces exactly that.
+
+When the output folder is not empty, the exporter (and the editor's checks, which use the same code, `ExportFolder.Inspect`) accept it as an earlier export only if all of this holds:
+
+- `.weft-export` is a plain file (not a link, not a folder), is not bigger than 16 MiB, and **parses**: the right version, a valid id, every path relative and inside the folder (no `..`, no drive, no `\`, no control character, not the record itself), no path twice, every
+  entry's folder listed too, and the final `end`. A record of another version of the format, an empty file, a file somebody else made (or an old marker, which was one line of free text) is not a record.
+- **everything in the folder is in the record**: every file and folder found is listed, a listed file is not a folder (nor the other way), and no file has a size other than the recorded one (a file you changed is not the export's any more).
+- there is **no link** in the folder (a symbolic link, a junction: anything with a reparse point). Links are never listed and never followed.
+
+Then, and only then, it deletes the entries of the record one by one: the files first, then the folders that are empty by then, and the record last (so that a clearing that is stopped leaves a record that still holds). Before each deletion it looks
+again that the path is inside the output folder and that no part of it is a link (so a link put there since the check is not followed), it clears a read-only attribute (Windows would refuse to delete the file), and a folder that got something new
+is left. The output folder itself is never deleted. The paths of the output and the game are also compared with their links resolved, so that an output that reaches the game folder through a link is refused.
+
+Anything else is refused with a message that names (up to five of) the things the record does not list, and **nothing is deleted**: choose another folder, or empty this one by hand. That includes a folder whose record you copied from an export
+into a folder of your own files, and an earlier export where you put a file next to what it made, or where you ran the game (it may write files there). An export that was killed (the process, not a cancel) leaves a record of what was planned and written
+up to its last update: what it wrote after that is not listed, and the folder has to be emptied by hand.
 
 ## From code
 
@@ -327,7 +349,7 @@ game's icon (`Rgba(size)`, `Png(size)`: a box filter down, with a warning for an
 
 ## Tests
 
-`Tests/Weft.Export.Tests`: the targets, reading the platform from an executable header, what is left out of a runtime folder, the key slot (written into every copy of the slot and read back, a magic without the rest of the template left alone, no slot, a slot cut by the end of the file and too many copies an
+`Tests/Weft.Export.Tests`: the output folder's record (`ExportFolderTests`: a record written and read back, CRLF, texts that are not records, hostile entries (absolute, `..`, a drive, a stream, the record itself, a path twice, a folder not listed, a control character, a size that is not a number, too long, too many), a record that is a link, a folder or not UTF-8, a folder where the record has a file and the other way, links not followed in the check and again at each deletion, a folder that got something after the check, many foreign files reported a few at a time) and `GameExporterTests` over it (a file of yours next to an export, a marker that is not a record, a record copied into a folder of your own files, a recorded file that changed, links, a read-only file, an output that reaches the game through a link, a cancel and a failure leaving a record that the next export replaces exactly, the exporter's own raw log and message holding no form of the key); the targets, reading the platform from an executable header, what is left out of a runtime folder, the key slot (written into every copy of the slot and read back, a magic without the rest of the template left alone, no slot, a slot cut by the end of the file and too many copies an
 error, the key is not in the file in the clear), the icon sizes, the PE writer (the resource tree, the section that is rewritten or added, header room, signatures and overlays, the subsystem, the checksum, files that are damaged or hostile, the engine's vendored Windows libraries, damaged and hostile files), the Windows step (the version information and the icon images read back, every copy of the key kept), the Linux step (the executable bit, `icon.png` and the manifest's icon, the escaping of the desktop entry), the macOS step (the plist and its escaping, the `icns` structure and sizes, the bundle layout, the minimum system version, and the Mach-O signature: page hashes of every hash type and page size checked against an independent computation, real signatures from `ThirdParty` reproduced, and hostile lengths and offsets, truncation and random damage all ending in an `ExportException`), and exports for all four targets from any host with a synthesized runtime folder (layout, renamed executable, what is packed, the game
 folder untouched, encrypted packs, the output folder rules). `Tests/Weft.Runtime.Tests` runs an exported game from its folder, headless, on its encrypted pack.
 

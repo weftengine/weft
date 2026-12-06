@@ -138,6 +138,34 @@ public sealed class ExportKey
         return text;
     }
 
+    /// <summary>
+    /// How many characters at the end of <paramref name="text"/> are the beginning of a key (the longest end of the text that is the first characters of one of the keys, in either case, short of the whole key): a line
+    /// that ends so may have the rest of the key at the start of the next, and is kept until that line is seen (see <see cref="ExportJob"/>). 0 when the text does not end with the start of a key, which is almost always.
+    /// </summary>
+    public int HoldBack(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        int most = 0;
+        foreach (string? digits in new[] { _enteredDigits, _environmentDigits })
+        {
+            if (digits is null)
+            {
+                continue;
+            }
+
+            for (int length = Math.Min(text.Length, digits.Length - 1); length > most; length--)
+            {
+                if (text.AsSpan(text.Length - length).Equals(digits.AsSpan(0, length), StringComparison.OrdinalIgnoreCase))
+                {
+                    most = length;
+                    break;
+                }
+            }
+        }
+
+        return most;
+    }
+
     /// <inheritdoc/>
     public override string ToString() => Status;
 

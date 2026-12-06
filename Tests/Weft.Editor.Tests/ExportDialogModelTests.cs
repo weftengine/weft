@@ -215,8 +215,8 @@ public sealed class ExportDialogModelTests
     public void AnEarlierExportNeedsExplicitConfirmation()
     {
         using var rig = new ExportRig();
-        rig.Write("out/" + GameExporter.MarkerFile, "an earlier export");
         rig.Write("out/Game", "old");
+        rig.Write("out/" + GameExporter.MarkerFile, new ExportRecord(ExportRecord.NewId(), "0.2.0", "linux-x64", finished: true, [new ExportEntry(ExportEntryKind.File, "Game", 3)]).ToText());
         var exporter = new FakeExporter();
         using ExportDialogModel model = rig.Model(null, exporter.Run);
 
@@ -239,6 +239,39 @@ public sealed class ExportDialogModelTests
         model.ConfirmOverwrite = true;
         model.OutputFolder = Path.Combine(rig.Root, "other");
         Assert.False(model.ConfirmOverwrite);
+        Assert.False(model.CanStart);
+    }
+
+    [Fact]
+    public void AMarkerThatIsNotARecordOfThisExporterIsNotAnEarlierExport()
+    {
+        using var rig = new ExportRig();
+        rig.Write("out/" + GameExporter.MarkerFile, "Export Game 1.2.3 for linux-x64\n");   // what the first version of the marker said, or anything somebody else wrote
+        rig.Write("out/precious.txt", "mine");
+        var exporter = new FakeExporter();
+        using ExportDialogModel model = rig.Model(null, exporter.Run);
+        model.ConfirmOverwrite = true;
+
+        Assert.False(model.NeedsConfirmation);
+        Assert.NotNull(Find(model, ExportCheckLevel.Error, "not the record of an earlier export"));
+        Assert.False(model.CanStart);
+        Assert.False(model.Start(out _));
+        Assert.Equal(0, exporter.Calls);
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(rig.Out, "precious.txt")));
+    }
+
+    [Fact]
+    public void AnEarlierExportWithAFileOfTheirsInItIsRefusedAndTheFileIsNamed()
+    {
+        using var rig = new ExportRig();
+        rig.Write("out/Game", "old");
+        rig.Write("out/thesis.txt", "years of work");
+        rig.Write("out/" + GameExporter.MarkerFile, new ExportRecord(ExportRecord.NewId(), "0.2.0", "linux-x64", finished: true, [new ExportEntry(ExportEntryKind.File, "Game", 3)]).ToText());
+        using ExportDialogModel model = rig.Model(null, new FakeExporter().Run);
+        model.ConfirmOverwrite = true;
+
+        Assert.False(model.NeedsConfirmation);
+        Assert.NotNull(Find(model, ExportCheckLevel.Error, "thesis.txt"));
         Assert.False(model.CanStart);
     }
 
@@ -485,6 +518,59 @@ public sealed class ExportDialogModelTests
         Assert.True(job.IsEnded);
         Assert.True(job.Report!.Cancelled);
         Assert.False(rig.Host.ImportGate.IsHeld);
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task DisposingTheModelWhileAnExportCannotBeStoppedDoesNotDropItAndGivesTheTaskToWaitFor()
+    {
+        using var rig = new ExportRig();
+        using var proceed = new ManualResetEventSlim();
+        var exporter = new FakeExporter
+        {
+            Body = (_, log, _) =>
+            {
+                log("Packing: a step that cannot be interrupted");
+                Assert.True(proceed.Wait(TimeSpan.FromSeconds(60), CancellationToken.None));   // it does not look at the cancellation
+                return new ExportResult("", "", [], []);
+            },
+        };
+        ExportDialogModel model = rig.Model(null, exporter.Run);
+        model.DisposeWait = TimeSpan.FromMilliseconds(100);
+        Assert.True(model.Start(out _));
+        ExportJob job = model.Job!;
+        Assert.True(exporter.Entered.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+
+        model.Dispose();                                                                           // the short wait is over: it does not wait for ever, and it does not let go of the work
+
+        Assert.False(job.IsEnded);
+        Assert.NotNull(model.FilesInUse);
+        Assert.False(model.FilesInUse!.IsCompleted);
+        Assert.True(rig.Host.ImportGate.IsHeld);                                                   // nothing imports into the folder meanwhile
+        proceed.Set();
+        await model.FilesInUse.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+        Assert.True(job.IsEnded);
+        Assert.True(SpinWait.SpinUntil(() => !rig.Host.ImportGate.IsHeld, TimeSpan.FromSeconds(30)));
+    }
+
+    [Fact]
+    public void DisposingTheModelOfAnExportThatStopsInTimeLeavesNothingToWaitFor()
+    {
+        using var rig = new ExportRig();
+        var exporter = new FakeExporter
+        {
+            Body = (_, _, cancellation) =>
+            {
+                SpinWait.SpinUntil(() => cancellation.IsCancellationRequested, TimeSpan.FromSeconds(30));
+                cancellation.ThrowIfCancellationRequested();
+                return new ExportResult("", "", [], []);
+            },
+        };
+        ExportDialogModel model = rig.Model(null, exporter.Run);
+        Assert.True(model.Start(out _));
+
+        model.Dispose();
+
+        Assert.Null(model.FilesInUse);
     }
 
     // ---- What is remembered ----

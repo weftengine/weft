@@ -11,7 +11,7 @@ public sealed record ExportOptions
     /// <summary>The game folder: the one with <c>game.wgam</c>. It is only read, never written to.</summary>
     public required string GameFolder { get; init; }
 
-    /// <summary>The folder the export goes into: it does not exist, is empty, or holds an earlier export (it has an <c>.weft-export</c> file), which is then cleared.</summary>
+    /// <summary>The folder the export goes into: it does not exist, is empty, or holds an earlier export, which is then replaced: its <c>.weft-export</c> file is the <see cref="ExportRecord"/> of what that export made, and only the entries it lists are deleted (see <see cref="ExportFolder"/>). A folder with anything else in it is refused.</summary>
     public required string OutputFolder { get; init; }
 
     /// <summary>The platform to export for.</summary>

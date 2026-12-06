@@ -74,6 +74,9 @@ public sealed class ExportJob
     private readonly ExportOptions _options;
     private readonly ExportRun _run;
     private readonly Func<string, string> _redact;
+    private readonly Func<string, int> _holdBack;
+    private readonly object _heldLock = new();
+    private string? _held;
     private readonly Action _release;
     private readonly CancellationTokenSource _cancel = new();
     private readonly List<string> _log = [];
@@ -89,8 +92,10 @@ public sealed class ExportJob
     /// <param name="run">The exporter.</param>
     /// <param name="redact">Takes the key out of a text (see <see cref="ExportKey.Redact"/>).</param>
     /// <param name="release">Gives the importer gate back; called by the worker, last.</param>
-    public ExportJob(ExportOptions options, ExportRun run, Func<string, string> redact, Action release)
+    /// <param name="holdBack">How many characters at the end of a text are the start of a key (see <see cref="ExportKey.HoldBack"/>); a line that ends so is kept until the next one shows whether the key goes on in it. Null: never.</param>
+    public ExportJob(ExportOptions options, ExportRun run, Func<string, string> redact, Action release, Func<string, int>? holdBack = null)
     {
+        _holdBack = holdBack ?? (static _ => 0);
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _run = run ?? throw new ArgumentNullException(nameof(run));
         _redact = redact ?? throw new ArgumentNullException(nameof(redact));
@@ -189,9 +194,55 @@ public sealed class ExportJob
         return null;
     }
 
+    /// <summary>
+    /// Takes a line of the exporter. The key is taken out of it (<c>redact</c>), and also out of a key that is split over two lines or more: a line that ends with the first characters of the key is kept back until the next line
+    /// arrives (or the export ends), and when the two put together hold the key they are one line, with the key taken out. Any other line is kept at once.
+    /// </summary>
     private void Tell(string line)
     {
-        string text = _redact(line);
+        lock (_heldLock)
+        {
+            string current = line;
+            if (_held is { } held)
+            {
+                _held = null;
+                string joined = held + current;
+                if (_redact(joined) != joined || _holdBack(joined) > current.Length)
+                {
+                    current = joined;   // the key was split between the two lines, or the whole of this one is a part of it (it goes on in the next)
+                }
+                else
+                {
+                    Keep(_redact(held));
+                }
+            }
+
+            if (_holdBack(current) > 0)
+            {
+                _held = current;
+            }
+            else
+            {
+                Keep(_redact(current));
+            }
+        }
+    }
+
+    /// <summary>Lets go of a line that was kept back: the export is over, so nothing follows it.</summary>
+    private void FlushHeld()
+    {
+        lock (_heldLock)
+        {
+            if (_held is { } held)
+            {
+                _held = null;
+                Keep(_redact(held));
+            }
+        }
+    }
+
+    private void Keep(string text)
+    {
         lock (_log)
         {
             if (_log.Count < MaxLogLines)
@@ -252,6 +303,7 @@ public sealed class ExportJob
                 error = "The export ended unexpectedly.";
             }
 
+            FlushHeld();
             IReadOnlyList<string> lines = LogFrom(0);
             IReadOnlyList<string> warnings = result is null ? [] : [.. result.Warnings.Select(_redact)];
             ExportResult? shown = result is not null && error is null ? new ExportResult(result.Executable, result.GameRoot, result.Files, warnings) : null;

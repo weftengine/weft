@@ -920,6 +920,12 @@ public sealed class EditorProject : IDisposable
 
         _disposed = true;
         ReleaseCatalog();
+        var inUse = new List<Task>();
+        if (_externalFiles is { IsCompleted: false } exporting)
+        {
+            inUse.Add(exporting);   // an export that could not be stopped in time (see KeepFilesUntil)
+        }
+
         if (Job is { } job)
         {
             // The worker uses the project's files: it is stopped (at its next file or its next chunk of a big one) and waited for before the session goes. One thing it cannot be stopped in is a texture
@@ -929,14 +935,28 @@ public sealed class EditorProject : IDisposable
             if (!job.Wait(DisposeWait))
             {
                 Log.Warn("Editor", "The import is still working on a file that cannot be interrupted: the project is closed, and its files are closed when the import ends.");
-                FilesReleased = Session.DisposeAfter(job.Completion);
-                return;
+                inUse.Add(job.Completion);
             }
+        }
+
+        if (inUse.Count > 0)
+        {
+            FilesReleased = Session.DisposeAfter(Task.WhenAll(inUse));
+            return;
         }
 
         Session.Dispose();
         FilesReleased = Task.CompletedTask;
     }
+
+    private Task? _externalFiles;
+
+    /// <summary>
+    /// Says that a worker of another part of the editor (an export that did not stop in time when its window was closed with the project) still reads this project's files until <paramref name="task"/> ends: the project's
+    /// <see cref="Dispose"/> then closes its files only after it, like it does for an import that cannot be stopped. Called before the project is disposed.
+    /// </summary>
+    /// <param name="task">The worker's task; null or ended already: nothing is kept.</param>
+    internal void KeepFilesUntil(Task? task) => _externalFiles = task;
 
     /// <summary>How long <see cref="Dispose"/> waits for an import that was told to stop, before it lets the import finish on its own (a test shortens it).</summary>
     internal TimeSpan DisposeWait { get; set; } = TimeSpan.FromSeconds(5);

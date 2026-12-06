@@ -18,6 +18,10 @@ namespace Weft.Editor.Panels;
 /// model, which the tests drive without a window; this class is only the ImGui drawing, and has no test of its own (it is compiled, not run, in CI).
 /// <para>
 /// The pack key is never drawn: the window shows <see cref="ExportKey.Status"/>, and the field to enter a key is masked, edits a buffer that lives only here and is cleared as soon as the key is taken or the window is closed.
+/// Dear ImGui keeps its own copies of the text of a field it edits (its input state: the text, the text to revert to, the text kept for a frame after the field was left, and the undo records), which it never clears
+/// after the field is left. <see cref="WipeKeyInputState"/> zeroes those that belong to the key field as soon as the key is taken or the window or the project is closed, and drops the field's active state. What it does not
+/// reach: copies in the process memory that were freed before (ImGui reallocates its text vectors when they grow, and a freed block is not zeroed), the managed string the typed text was turned into for <see cref="ExportKey.Enter"/>
+/// (it is parsed at once; a managed string cannot be zeroed), and what the operating system's input method or the screen holds. The key is in the memory of the editor for the run anyway (<see cref="ExportKey"/>).
 /// </para>
 /// </summary>
 public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs dialogs, IClipboard clipboard)
@@ -29,6 +33,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
 
     private readonly byte[] _keyBuffer = new byte[KeyBufferSize];
     private string? _keyProblem;
+    private uint _keyFieldId;
     private bool _open;
     private string _output = "";
     private string _runtime = "";
@@ -62,6 +67,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         if (!_open)
         {
             ClearKey();
+            WipeKeyInputState();
             return;
         }
 
@@ -197,6 +203,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         fixed (byte* buffer = _keyBuffer)
         {
             _ = ImGui.InputText(label, buffer, KeyBufferSize, ImGuiInputTextFlags.Password, null, null);
+            _keyFieldId = ImGui.GetItemID();
         }
 
         Gui.Tooltip("64 hexadecimal digits, kept in memory for this run of the editor only: never written to the preferences or the disk. It replaces WEFT_PACK_KEY.");
@@ -207,6 +214,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
             string typed = Encoding.UTF8.GetString(_keyBuffer, 0, length < 0 ? KeyBufferSize : length);
             _keyProblem = key.Enter(typed);
             ClearKey();
+            WipeKeyInputState();
             model.Refresh();
         }
 
@@ -349,7 +357,62 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         ImGui.PopTextWrapPos();
     }
 
+    /// <summary>Ends the window with its project: what was typed as a key is wiped (see <see cref="WipeKeyInputState"/>). Call it on the thread that draws, between frames.</summary>
+    public void Close()
+    {
+        _open = false;
+        ClearKey();
+        WipeKeyInputState();
+    }
+
     private void ClearKey() => Array.Clear(_keyBuffer);
+
+    /// <summary>
+    /// Zeroes the copies of the typed key that ImGui holds for the key field (see the class remarks), and drops the field's active state so that it does not go on editing. Only the field's own state is touched: the
+    /// input state is shared by every text field, and another field that is being edited keeps its text. Does nothing until the field was drawn, and after it has been wiped, until it is drawn again.
+    /// </summary>
+    private void WipeKeyInputState()
+    {
+        if (_keyFieldId == 0)
+        {
+            return;
+        }
+
+        ImGuiContext* context = ImGui.GetCurrentContext();
+        if (context is not null)
+        {
+            if (context->ActiveId == _keyFieldId)
+            {
+                ImGui.ClearActiveID();
+            }
+
+            if (context->InputTextState.Id == _keyFieldId)
+            {
+                Zero(&context->InputTextState.TextA);
+                Zero(&context->InputTextState.TextToRevertTo);
+                Zero(&context->InputTextState.CallbackTextBackup);
+                if (context->InputTextState.Stb is not null)
+                {
+                    System.Runtime.CompilerServices.Unsafe.InitBlockUnaligned(context->InputTextState.Stb, 0, (uint)sizeof(StbTexteditState));   // the cursor, the selection, the undo records
+                }
+            }
+
+            if (context->InputTextDeactivatedState.Id == _keyFieldId)
+            {
+                Zero(&context->InputTextDeactivatedState.TextA);
+            }
+        }
+
+        _keyFieldId = 0;
+    }
+
+    private static void Zero(ImVectorChar* text)
+    {
+        if (text->Data is not null && text->Capacity > 0)
+        {
+            new Span<byte>(text->Data, text->Capacity).Clear();
+        }
+    }
 
     private static void OpenFolder(string folder)
     {
