@@ -11,6 +11,7 @@ using Weft.Core.Logging;
 using Weft.DevTools;
 using Weft.Editor.Assets;
 using Weft.Editor.Editing;
+using Weft.Editor.Exporting;
 using Weft.Editor.Icons;
 using Weft.Editor.Input;
 using Weft.Editor.Panels;
@@ -186,6 +187,11 @@ public static unsafe class EditorApp
         private InspectorPanel _inspector = new();
         private AssetBrowserPanel _assets = new();
         private ProjectSettingsWindow _settings = new();
+        private readonly ExportKey _exportKey = new();   // the pack key of this run of the editor: the environment's, or one typed into the Export dialog; never saved
+        private readonly IFileDialogs _dialogs;
+        private ExportWindow? _export;
+        private bool _openQuitExport;
+        private bool _quitWhenExportEnds;
         private bool _layoutBuilt;
         private string _savePath = "res://scenes/untitled";
         private string _projectPath = "";
@@ -221,6 +227,7 @@ public static unsafe class EditorApp
             _icons = icons;
             _layoutBuilt = hasLayout;
             _prefs = prefs;
+            _dialogs = dialogs;
             _keys = new ImGuiKeyState(host);
             _startupProblems.AddRange(prefs.Problems);
             _startupProblems.AddRange(prefs.AttachKeymap(_keymap));
@@ -282,6 +289,12 @@ public static unsafe class EditorApp
         /// <summary>The user chose a game folder to switch to (checked by <see cref="DialogFlow.ChooseProject"/>, whether it came from a dialog or the path entry): after the question about unsaved changes, the switch happens at the start of the next frame.</summary>
         private void RequestProject(string folder)
         {
+            if (_export is { Busy: true })
+            {
+                Say("An export is running: another project is opened when it has ended. Cancel it in the Export window to stop it earlier.");
+                return;
+            }
+
             if (_projects.Current is { Dirty: true })
             {
                 _confirmSwitch = folder;
@@ -297,6 +310,8 @@ public static unsafe class EditorApp
         {
             // The GPU may still be reading what the last frames drew from this project: wait before its models and renderer go.
             _ = project;
+            _export?.Model.Dispose();   // an export that still runs is cancelled and waited for: its worker reads this project's files
+            _export = null;
             _loop.WaitIdle();
             ctx.Viewport?.Dispose();
             ctx.Viewport = null;
@@ -330,6 +345,7 @@ public static unsafe class EditorApp
             _inspector = new InspectorPanel();
             _assets = new AssetBrowserPanel();
             _settings = new ProjectSettingsWindow();   // its form belongs to the project
+            _export = new ExportWindow(new ExportDialogModel(new EditorExportHost(project), _exportKey, _prefs), _dialogs, _context.Clipboard);
 
             _context.Thumbnails = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps), _thumbnailGpu.Get);
             _context.PreviewModels = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps, ThumbnailGpuSource.PreviewSize), _thumbnailGpu.GetPreview, new ThumbnailOptions { ByteBudget = 24L * 1024 * 1024, MaxEntries = 8, ModelsPerUpdate = 1, MaxWorkers = 1, MaxInFlight = 2 });
@@ -453,6 +469,24 @@ public static unsafe class EditorApp
                 if (_window.CloseRequested)
                 {
                     _window.ClearCloseRequest();
+                    if (_export is { Busy: true })
+                    {
+                        _openQuitExport = true;
+                    }
+                    else if (project is { Dirty: true })
+                    {
+                        _openQuit = true;
+                    }
+                    else
+                    {
+                        break;
+                    }
+                }
+
+                // The export that was cancelled to quit has ended: the quit goes on as it would have (the question about unsaved changes first).
+                if (_quitWhenExportEnds && _export is not { Busy: true })
+                {
+                    _quitWhenExportEnds = false;
                     if (project is { Dirty: true })
                     {
                         _openQuit = true;
@@ -570,6 +604,7 @@ public static unsafe class EditorApp
 
             _prefsWindow.Draw();
             _settings.Draw(ctx);
+            _export?.Draw();
             DrawModals(project);
             RecordDropSurface();
         }
@@ -783,7 +818,11 @@ public static unsafe class EditorApp
 
         private void TogglePlay(EditorProject project)
         {
-            if (project.IsPlaying)
+            if (!project.IsPlaying && _export is { Busy: true })
+            {
+                Say("An export is running: play when it has ended.");
+            }
+            else if (project.IsPlaying)
             {
                 project.Stop();
             }
@@ -834,7 +873,11 @@ public static unsafe class EditorApp
                 Ui.Separator();
                 if (Gui.MenuItem("Quit"))
                 {
-                    if (project.Dirty)
+                    if (_export is { Busy: true })
+                    {
+                        _openQuitExport = true;
+                    }
+                    else if (project.Dirty)
                     {
                         _openQuit = true;
                     }
@@ -934,6 +977,11 @@ public static unsafe class EditorApp
                     _settings.Show();
                 }
 
+                if (Gui.MenuItem("Export...", null, _export?.IsOpen ?? false))
+                {
+                    _export?.Show();
+                }
+
                 Gui.EndMenu();
             }
 
@@ -1020,6 +1068,12 @@ public static unsafe class EditorApp
             {
                 _openQuit = false;
                 Gui.OpenPopup("Unsaved changes");
+            }
+
+            if (_openQuitExport)
+            {
+                _openQuitExport = false;
+                Gui.OpenPopup("Export running");
             }
 
             if (_openConfirmSwitch)
@@ -1128,6 +1182,25 @@ public static unsafe class EditorApp
 
                 Gui.SameLine();
                 if (Gui.Button("Cancel"))
+                {
+                    Gui.ClosePopup();
+                }
+
+                Gui.EndPopup();
+            }
+
+            if (Modal("Export running"))
+            {
+                Ui.Text("An export is running. Quitting waits for it to stop.");
+                if (Gui.Button("Cancel the export and quit"))
+                {
+                    _export?.Model.Cancel();
+                    _quitWhenExportEnds = true;
+                    Gui.ClosePopup();
+                }
+
+                Gui.SameLine();
+                if (Gui.Button("Keep exporting"))
                 {
                     Gui.ClosePopup();
                 }

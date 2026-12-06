@@ -16,6 +16,14 @@ using Weft.Content.Assets;
 
 namespace Weft.Editor;
 
+/// <summary>What the Export dialog keeps for a project between runs (see <see cref="EditorPreferences.GetExport"/>).</summary>
+/// <param name="Target">The runtime identifier last exported for (<c>linux-x64</c>), or empty.</param>
+/// <param name="Folder">The output folder last used, or empty.</param>
+/// <param name="Cooked">Whether the export packs the imported form (on unless the person turned it off).</param>
+/// <param name="Console">Whether a Windows export keeps the console.</param>
+/// <param name="Runtime">The runtime folder the person chose, or empty to look for one.</param>
+public sealed record ExportChoices(string Target, string Folder, bool Cooked, bool Console, string Runtime);
+
 /// <summary>
 /// What the editor remembers between runs: its preferences (camera speed, the gizmo's mode, space and snap steps, the interface scale), the recently opened projects, the last scene of each project and the
 /// key bindings that differ from the defaults. They are kept in <c>preferences.xml</c> in the editor's own folder, by the engine's <see cref="SettingsStore"/> over a file system of that folder alone: never in a
@@ -386,11 +394,68 @@ public sealed class EditorPreferences
     // ---- The last scene of each project ------------------------------------------------------------------------------------------
 
     /// <summary>The key that holds the last scene of a project: <c>project.&lt;first 16 hex digits of the SHA-256 of its full path&gt;.wscn</c>.</summary>
-    public static string SceneKey(string gameFolder)
+    public static string SceneKey(string gameFolder) => ProjectKey(gameFolder) + AssetFormats.Scene.Extension;
+
+    /// <summary>What every key of a project starts with: <c>project.&lt;first 16 hex digits of the SHA-256 of its full path&gt;</c>.</summary>
+    private static string ProjectKey(string gameFolder)
     {
         string full = Normalize(gameFolder);
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(OperatingSystem.IsLinux() ? full : full.ToLowerInvariant()));
-        return "project." + Convert.ToHexStringLower(hash.AsSpan(0, 8)) + AssetFormats.Scene.Extension;
+        return "project." + Convert.ToHexStringLower(hash.AsSpan(0, 8));
+    }
+
+    // ---- The Export dialog's choices for each project ---------------------------------------------------------------------------
+
+    /// <summary>
+    /// What the Export dialog remembers of a project: <c>project.&lt;hash&gt;.export.target</c>, <c>.folder</c>, <c>.cooked</c>, <c>.console</c> and <c>.runtime</c>. The pack key is never one of them: it is not kept anywhere
+    /// (see <see cref="Exporting.ExportKey"/>).
+    /// </summary>
+    public ExportChoices GetExport(string gameFolder)
+    {
+        string prefix = ProjectKey(gameFolder) + ".export.";
+        return new ExportChoices(
+            ExportString(prefix + "target"),
+            ExportString(prefix + "folder"),
+            ExportBool(prefix + "cooked", true),
+            ExportBool(prefix + "console", false),
+            ExportString(prefix + "runtime"));
+    }
+
+    /// <summary>Remembers the Export dialog's choices for the project (a value that did not change costs nothing and is not written).</summary>
+    public void SetExport(string gameFolder, ExportChoices choices)
+    {
+        ArgumentNullException.ThrowIfNull(choices);
+        string prefix = ProjectKey(gameFolder) + ".export.";
+        _ = ExportString(prefix + "target");
+        _ = ExportString(prefix + "folder");
+        _ = ExportString(prefix + "runtime");
+        _ = ExportBool(prefix + "cooked", true);
+        _ = ExportBool(prefix + "console", false);
+        _store.Set(prefix + "target", Value.String(choices.Target));
+        _store.Set(prefix + "folder", Value.String(choices.Folder));
+        _store.Set(prefix + "cooked", Value.Bool(choices.Cooked));
+        _store.Set(prefix + "console", Value.Bool(choices.Console));
+        _store.Set(prefix + "runtime", Value.String(choices.Runtime));
+    }
+
+    private string ExportString(string key)
+    {
+        if (_store.Definition(key) is null)
+        {
+            _store.Define(SettingDef.OfString(key, ""));
+        }
+
+        return _store.GetString(key);
+    }
+
+    private bool ExportBool(string key, bool fallback)
+    {
+        if (_store.Definition(key) is null)
+        {
+            _store.Define(SettingDef.OfBool(key, fallback));
+        }
+
+        return _store.GetBool(key);
     }
 
     /// <summary>The virtual path (<c>res://scenes/level.wscn</c>) of the scene that was open last in the project, or null.</summary>

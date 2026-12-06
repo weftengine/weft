@@ -1,0 +1,362 @@
+using System;
+using System.Linq;
+using System.Numerics;
+using System.Text;
+using Weft.DevTools;
+using Weft.Editor.Editing;
+using Weft.Editor.Exporting;
+using Weft.Export;
+using Weft.Interop;
+using Weft.Native.CImGui;
+using Weft.Native.Sdl;
+
+namespace Weft.Editor.Panels;
+
+/// <summary>
+/// <b>Project &gt; Export...</b>: a floating window around <see cref="ExportDialogModel"/>. It shows the settings (target, output folder, cooked, runtime folder, the pack key's state and a masked field to enter one for this
+/// session), the checks that come before an export, and, once an export is started, its progress, log and warnings, and at the end its summary with <i>Open folder</i> and <i>Copy log</i>. Everything it decides is in the
+/// model, which the tests drive without a window; this class is only the ImGui drawing, and has no test of its own (it is compiled, not run, in CI).
+/// <para>
+/// The pack key is never drawn: the window shows <see cref="ExportKey.Status"/>, and the field to enter a key is masked, edits a buffer that lives only here and is cleared as soon as the key is taken or the window is closed.
+/// </para>
+/// </summary>
+public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs dialogs, IClipboard clipboard)
+{
+    private const int KeyBufferSize = 128;
+    private static readonly Vector4 Red = new(1f, 0.4f, 0.35f, 1f);
+    private static readonly Vector4 Yellow = new(1f, 0.85f, 0.3f, 1f);
+    private static readonly Vector4 Grey = new(0.6f, 0.6f, 0.6f, 1f);
+
+    private readonly byte[] _keyBuffer = new byte[KeyBufferSize];
+    private string? _keyProblem;
+    private bool _open;
+    private string _output = "";
+    private string _runtime = "";
+
+    /// <summary>The model the window draws.</summary>
+    public ExportDialogModel Model => model;
+
+    /// <summary>The window is shown.</summary>
+    public bool IsOpen => _open;
+
+    /// <summary>An export is running: the editor does not switch project, play or quit meanwhile (it asks to wait).</summary>
+    public bool Busy => model.IsRunning;
+
+    /// <summary>Shows the window and looks at the disk again (what it shows is what is there now).</summary>
+    public void Show()
+    {
+        if (!_open)
+        {
+            model.Refresh();
+            model.StartScan();
+            _output = model.OutputFolder;
+            _runtime = model.RuntimeOverride;
+        }
+
+        _open = true;
+    }
+
+    /// <summary>Draws the window if it is open; call it every frame while a project is open.</summary>
+    public void Draw()
+    {
+        if (!_open)
+        {
+            ClearKey();
+            return;
+        }
+
+        if (Ui.Begin("Export game", ref _open, ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            if (model.Job is not null)
+            {
+                DrawJob();
+            }
+            else
+            {
+                DrawForm();
+            }
+        }
+
+        Ui.End();
+        if (!_open && model.IsRunning)
+        {
+            _open = true;   // an export on its way is not hidden: its window stays until it has ended
+        }
+    }
+
+    private void DrawForm()
+    {
+        Wrapped("Exports the game as a folder that runs on its own: the NativeAOT runtime of the target, the game's pack and its manifest. The game's own folder is not changed (a cooked export may add to imported/.cooked, a cache).", Grey);
+        Ui.Separator();
+
+        int target = Array.IndexOf([.. ExportDialogModel.Targets], model.Target);
+        if (Ui.Combo("Platform", ref target, [.. ExportDialogModel.Targets.Select(t => t.Rid)]) && target >= 0)
+        {
+            model.Target = ExportDialogModel.Targets[target];
+        }
+
+        if (Gui.InputText("Output folder", ref _output))
+        {
+            model.OutputFolder = _output;
+        }
+
+        Gui.SameLine();
+        if (Gui.Button("Browse...##output") && !model.BrowseOutput(dialogs))
+        {
+            Wrapped("A file dialog is open already.", Yellow);
+        }
+
+        bool cooked = model.Cooked;
+        if (Ui.Checkbox("Cooked (pack the imported form of the assets)", ref cooked))
+        {
+            model.Cooked = cooked;
+        }
+
+        Gui.Tooltip("The game is imported in a copy first, and the pack holds what the game loads fastest: textures in the target's format, documents in binary. Off, the pack holds the files as they are.");
+        if (model.Target.Os == "win")
+        {
+            bool console = model.Console;
+            if (Ui.Checkbox("Keep the console window", ref console))
+            {
+                model.Console = console;
+            }
+        }
+
+        DrawRuntime();
+        DrawKey();
+        Ui.Separator();
+        DrawChecks();
+
+        if (model.NeedsConfirmation)
+        {
+            bool confirm = model.ConfirmOverwrite;
+            if (Ui.Checkbox("Replace the earlier export in the output folder", ref confirm))
+            {
+                model.ConfirmOverwrite = confirm;
+            }
+        }
+
+        Ui.Spacing();
+        string? whyNot = model.WhyNot;
+        Gui.Disabled(whyNot is not null, () =>
+        {
+            if (Gui.Button("Export") && !model.Start(out string? problem) && problem is not null)
+            {
+                Wrapped(problem, Red);
+            }
+        });
+        if (whyNot is not null)
+        {
+            Gui.Tooltip(whyNot);
+        }
+
+        Gui.SameLine();
+        if (Gui.Button("Check again"))
+        {
+            model.Refresh();
+            model.StartScan();
+        }
+
+        Gui.SameLine();
+        if (Gui.Button("Close"))
+        {
+            _open = false;
+        }
+    }
+
+    private void DrawRuntime()
+    {
+        Ui.Text("Runtime: " + (model.ResolvedRuntime ?? "none found"));
+        if (Gui.InputText("Runtime folder", ref _runtime))
+        {
+            model.RuntimeOverride = _runtime;
+        }
+
+        Gui.Tooltip("Empty: the published runtime of this checkout (./build.sh aot, Bin/publish/runtime). Or the folder of a runtime published for the target, such as the CI artifact weft-<rid>.");
+        Gui.SameLine();
+        if (Gui.Button("Browse...##runtime"))
+        {
+            _ = model.BrowseRuntime(dialogs);
+        }
+    }
+
+    private void DrawKey()
+    {
+        ExportKey key = model.Key;
+        Ui.TextColored(key.Available ? Grey : Yellow, "Pack encryption: " + key.Status);
+        bool encrypt = model.Encrypt;
+        Gui.Disabled(!key.Available, () =>
+        {
+            if (Ui.Checkbox("Encrypt the packs", ref encrypt))
+            {
+                model.Encrypt = encrypt;
+            }
+        });
+
+        fixed (byte* label = Utf8.ToZeroTerminated("Key for this session"))
+        fixed (byte* buffer = _keyBuffer)
+        {
+            _ = ImGui.InputText(label, buffer, KeyBufferSize, ImGuiInputTextFlags.Password, null, null);
+        }
+
+        Gui.Tooltip("64 hexadecimal digits, kept in memory for this run of the editor only: never written to the preferences or the disk. It replaces WEFT_PACK_KEY.");
+        Gui.SameLine();
+        if (Gui.Button("Use key"))
+        {
+            int length = Array.IndexOf(_keyBuffer, (byte)0);
+            string typed = Encoding.UTF8.GetString(_keyBuffer, 0, length < 0 ? KeyBufferSize : length);
+            _keyProblem = key.Enter(typed);
+            ClearKey();
+            model.Refresh();
+        }
+
+        if (key.Source == ExportKeySource.Entered)
+        {
+            Gui.SameLine();
+            if (Gui.Button("Forget the key"))
+            {
+                key.ForgetEntered();
+                model.Refresh();
+            }
+        }
+
+        if (_keyProblem is not null)
+        {
+            Wrapped(_keyProblem, Red);
+        }
+    }
+
+    private void DrawChecks()
+    {
+        foreach (ExportCheck check in model.Checks)
+        {
+            Vector4 colour = check.Level switch
+            {
+                ExportCheckLevel.Error => Red,
+                ExportCheckLevel.Warning => Yellow,
+                _ => Grey,
+            };
+            Wrapped((check.Level == ExportCheckLevel.Error ? "Cannot export: " : check.Level == ExportCheckLevel.Warning ? "Note: " : "") + check.Text, colour);
+            if (check.Action == ExportCheckAction.SaveScene)
+            {
+                Gui.PushId(check.Text);
+                if (Gui.SmallButton("Save the scene"))
+                {
+                    model.Act(ExportCheckAction.SaveScene);
+                }
+
+                Gui.PopId();
+            }
+            else if (check.Action == ExportCheckAction.ChooseRuntime)
+            {
+                Gui.PushId(check.Text);
+                if (Gui.SmallButton("Choose runtime folder..."))
+                {
+                    _ = model.BrowseRuntime(dialogs);
+                }
+
+                Gui.PopId();
+            }
+        }
+
+        if (model.IsScanning)
+        {
+            Ui.TextColored(Grey, "Checking which assets are imported...");
+        }
+    }
+
+    private void DrawJob()
+    {
+        ExportJob job = model.Job!;
+        if (job.Report is null)
+        {
+            Ui.Text($"Exporting for {model.Target.Rid}: {Describe(job.Phase)}");
+            Ui.ProgressBar(job.Fraction, new Vector2(420, 0), job.Phase.ToString());
+            Wrapped(job.Current, Grey);
+            if (Gui.Button("Cancel"))
+            {
+                model.Cancel();
+            }
+
+            Gui.Tooltip("Stops at the next step: a step that has begun (importing, packing) runs to its end. What was written stays in the output folder, marked as unfinished.");
+            Wrapped("The importer is paused meanwhile, and the game cannot be played. Quitting waits for the export.", Grey);
+        }
+        else
+        {
+            ExportJobReport report = job.Report;
+            Wrapped(model.Summary ?? "", report.Success ? Grey : report.Cancelled ? Yellow : Red);
+            foreach (string warning in report.Warnings)
+            {
+                Wrapped("Warning: " + warning, Yellow);
+            }
+
+            if (Gui.Button("Open folder"))
+            {
+                OpenFolder(report.Output);
+            }
+
+            Gui.SameLine();
+            if (Gui.Button("Copy log"))
+            {
+                clipboard.SetText(string.Join('\n', report.Log));
+            }
+
+            Gui.SameLine();
+            if (Gui.Button(report.Success ? "Export again" : "Back"))
+            {
+                model.Dismiss();
+            }
+
+            Gui.SameLine();
+            if (Gui.Button("Close"))
+            {
+                model.Dismiss();
+                _open = false;
+            }
+        }
+
+        Ui.Separator();
+        if (Gui.BeginChild("##exportlog", new Vector2(520, 160)))
+        {
+            int count = job.LogCount;
+            foreach (string line in job.LogFrom(Math.Max(0, count - 200)))
+            {
+                Ui.Text(line);
+            }
+
+            if (job.IsRunning)
+            {
+                ImGui.SetScrollHereY(1f);
+            }
+        }
+
+        Gui.EndChild();
+    }
+
+    private static string Describe(ExportPhase phase) => phase switch
+    {
+        ExportPhase.Starting => "preparing the output folder",
+        ExportPhase.CopyingRuntime => "copying the runtime",
+        ExportPhase.PackingGame => "importing and packing the game",
+        ExportPhase.Finishing => "writing the key, the icon and the manifest",
+        _ => "done",
+    };
+
+    private static void Wrapped(string text, Vector4 colour)
+    {
+        ImGui.PushTextWrapPos(520f);
+        Ui.TextColored(colour, text);
+        ImGui.PopTextWrapPos();
+    }
+
+    private void ClearKey() => Array.Clear(_keyBuffer);
+
+    private static void OpenFolder(string folder)
+    {
+        string uri = new Uri(System.IO.Path.GetFullPath(folder)).AbsoluteUri;
+        fixed (byte* url = Utf8.ToZeroTerminated(uri))
+        {
+            _ = SDL.OpenURL(url);
+        }
+    }
+}

@@ -22,7 +22,7 @@ public static class RuntimeFolder
     /// <exception cref="ExportException">There is no runtime folder, or it is for another platform.</exception>
     public static string Resolve(string? given, ExportTarget target)
     {
-        string? folder = given is not null ? Path.GetFullPath(given) : FindRuntime();
+        string? folder = given is not null ? Path.GetFullPath(given) : Find();
         if (folder is null)
         {
             throw new ExportException($"No published runtime found. Publish one with ./build.sh aot (on {target.Rid}'s operating system), or pass the folder of one with --runtime <dir>; CI uploads one per platform as the artifact weft-<rid>.");
@@ -166,7 +166,11 @@ public static class RuntimeFolder
         return true;
     }
 
-    private static string? FindRuntime()
+    /// <summary>
+    /// The runtime folder an export looks for when none is given: the folder of the running program when that is the NativeAOT runtime itself, else the <c>Bin/publish/runtime</c> of the nearest folder above the
+    /// running program or the current folder (a checkout of the engine). Null when there is none. It is not checked to be a runtime, nor for which platform (<see cref="Resolve"/> does).
+    /// </summary>
+    public static string? Find()
     {
         string own = AppContext.BaseDirectory;
 

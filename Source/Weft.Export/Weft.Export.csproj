@@ -7,5 +7,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Weft.Export.Tests" />
     <InternalsVisibleTo Include="Weft.Runtime.Tests" />
+    <InternalsVisibleTo Include="Weft.Editor.Tests" />
   </ItemGroup>
 </Project>

@@ -66,6 +66,9 @@ public sealed class EditorProject : IDisposable
     /// </summary>
     public GameSettingsForm GameSettings => _gameSettings ??= GameSettingsForm.Open(GameFolder);
 
+    /// <summary>The Project settings window has changes to <c>game.wgam</c> that are not applied: an export reads the file, not the form.</summary>
+    public bool HasManifestEdits => _gameSettings is { State: GameFileState.Present, IsDirty: true };
+
     /// <summary>
     /// Tells the manifest form which files moved, so that an entry scene or icon that was one of them gets its new path (the person reviews it and applies it: see <see cref="GameSettingsForm.OfferMoves"/>). A game with no
     /// <c>game.wgam</c> offers nothing, and does not make the form.

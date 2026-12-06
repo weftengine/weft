@@ -1,8 +1,7 @@
 # Exporting a game
 
 An export turns a game folder into a folder that runs on its own: the runtime built for a platform, renamed to the game's executable name, its native libraries and compiled shaders, the game's files in
-`data/game.wpak`, and the game's `game.wgam`. It is made from the command line (`Weft.Runtime --export`, wrapped by `./build.sh export`) or from code (`GameExporter` in `Source/Weft.Export`). The editor
-has no Export dialog yet.
+`data/game.wpak`, and the game's `game.wgam`. It is made from the command line (`Weft.Runtime --export`, wrapped by `./build.sh export`), from the editor (*Project > Export...*, see [From the editor](#from-the-editor)) or from code (`GameExporter` in `Source/Weft.Export`).
 
 ```sh
 ./build.sh aot                                                          # publish the runtime for this machine: Bin/publish/runtime
@@ -287,6 +286,23 @@ check and run the result:
 
 This is the test that runs an export on each operating system: the unit tests build the files for all platforms from any computer, but only these jobs start the result.
 
+## From the editor
+
+**Project > Export...** opens a window that makes the same export as `--export`, on a worker thread, so that the editor stays responsive. The page [The editor](editor.md#exporting-a-game) describes it; in short:
+
+- **Platform, output folder, cooked** (on by default) and, for a Windows target, whether to keep the console. The choices are remembered for the project in the editor's preferences (`project.<hash>.export.*`), never the key.
+- **Runtime.** The folder of the published NativeAOT runtime: the one `./build.sh aot` made in `Bin/publish/runtime` (found by `RuntimeFolder.Find`), or one chosen with *Browse...* (the CI artifact `weft-<rid>`). When there is none for the
+  target the window says what to build (`./build.sh aot`, on the operating system of the target) and does not export. The CoreCLR development build (a program with its `Weft.Runtime.dll` beside it) is never used: a game made from it would need .NET installed.
+- **The key.** Packs are encrypted when `WEFT_PACK_KEY` was set when the editor started, or a key was typed into the window (masked, kept in memory for this run only, never written anywhere; it replaces the variable). The window
+  says `key set (from WEFT_PACK_KEY)`, `key set (entered for this session)` or `no key: packs will not be encrypted`, and never shows the key. The `.env` file is read by the `./build.sh` wrappers, not by the editor.
+- **Checks before the export** (errors refuse it, warnings do not): `game.wgam` valid, the engine range, the entry scene, the icon (decodes, size), the output folder (not the game's, not inside it, not holding it, not inside the engine's own folder or `Bin`, not a file,
+  empty or an earlier export that you confirm to replace), the runtime, and the playing and importing state. Warnings: unsaved changes in the scene (*Save the scene* is offered; an export reads the files on disk), unapplied changes of the
+  Project settings window, assets that are not imported or are out of date (a cooked export imports them in a copy, which takes longer), a small icon, no key.
+- **The run.** The importer is paused while the export runs (the worker holds the same gate as an import, so the hot reloader does not write `imported/` while the game is copied) and Play, project switches and quitting wait for it. The game folder is not written to
+  except for the cache of [cooked textures](#cooked-textures) in `imported/.cooked/`. *Cancel* stops the export between its steps (before the runtime is copied, between the files of a copy, before and after packing, before the platform's step): a step that
+  has begun runs to its end, and what was written stays in the output folder, marked as unfinished, so that the next export replaces it. The window shows the phase, the exporter's log lines and its warnings, and at the end the
+  folder, the number of files and the size, with *Open folder* and *Copy log*; a failure shows the exporter's own message.
+
 ## From code
 
 ```csharp
@@ -298,6 +314,7 @@ ExportResult result = GameExporter.Export(
         Target = new ExportTarget("linux", "x64"),
         RuntimeDirectory = null,                 // look for a published runtime
         Cooked = true,                           // also cooks the textures for the target's GPUs
+        Cancellation = token,                    // optional: looked at between the steps; the export then throws OperationCanceledException
         Key = PackKey.FromEnvironment(),
         Importers = ScriptSession.Importers,     // the importers of the game (models, images, sounds, shaders); null: models, images and sounds
     },

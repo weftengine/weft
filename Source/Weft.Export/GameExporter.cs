@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using Weft.Content;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
@@ -28,9 +29,11 @@ public static class GameExporter
     /// <param name="options">What to export and where.</param>
     /// <param name="log">Told what is being done, one line at a time; may be null.</param>
     /// <exception cref="ExportException">The game cannot be exported; the message says why.</exception>
+    /// <exception cref="OperationCanceledException"><see cref="ExportOptions.Cancellation"/> was cancelled.</exception>
     public static ExportResult Export(ExportOptions options, Action<string>? log = null)
     {
         ArgumentNullException.ThrowIfNull(options);
+        CancellationToken cancellation = options.Cancellation;
         log ??= static _ => { };
         string gameFolder = Path.GetFullPath(options.GameFolder);
         if (!Directory.Exists(gameFolder))
@@ -50,10 +53,13 @@ public static class GameExporter
         var warnings = new List<string>();
 
         log($"Exporting {manifest.Name} {manifest.Version} for {options.Target.Rid} into {layout.Output}");
-        CopyRuntime(runtime, layout, log);
+        cancellation.ThrowIfCancellationRequested();
+        CopyRuntime(runtime, layout, log, cancellation);
 
         string[] exclude = [.. s_neverPacked, .. IconExclusion(manifest)];
-        PackGame(options, gameFolder, layout, exclude, log);
+        cancellation.ThrowIfCancellationRequested();
+        PackGame(options, gameFolder, layout, exclude, log, cancellation);
+        cancellation.ThrowIfCancellationRequested();
         if (options.Key is null)
         {
             warnings.Add($"{PackKey.EnvironmentVariable} is not set: the packs are not encrypted.");
@@ -64,6 +70,7 @@ public static class GameExporter
             log(copies == 1 ? "Wrote the pack key into the executable" : $"Wrote the pack key into the executable ({copies} places)");
         }
 
+        cancellation.ThrowIfCancellationRequested();
         byte[]? icon = ReadIcon(gameFolder, manifest, warnings);
         var context = new PlatformPackagingContext { Options = options, Manifest = manifest, Layout = layout, IconFile = icon, Warnings = warnings, Log = log };
         PlatformPackaging.For(options.Target).Apply(context);
@@ -147,7 +154,7 @@ public static class GameExporter
     }
 
     /// <summary>Copies what <see cref="RuntimeFolder.Ships"/> says into the executable's folder, the program under the game's executable name.</summary>
-    private static void CopyRuntime(string runtime, ExportLayout layout, Action<string> log)
+    private static void CopyRuntime(string runtime, ExportLayout layout, Action<string> log, CancellationToken cancellation)
     {
         bool windows = layout.Target.Os == "win";
         string program = RuntimeFolder.ProgramPath(runtime, windows);
@@ -155,6 +162,7 @@ public static class GameExporter
         int count = 0;
         foreach (string file in Directory.EnumerateFiles(runtime, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
+            cancellation.ThrowIfCancellationRequested();
             string relative = Path.GetRelativePath(runtime, file).Replace('\\', '/');
             if (!RuntimeFolder.Ships(relative))
             {
@@ -176,7 +184,7 @@ public static class GameExporter
     }
 
     /// <summary>Packs the game into <c>data/game.wpak</c>: the folder itself, or when cooked a copy of it that has been imported.</summary>
-    private static void PackGame(ExportOptions options, string gameFolder, ExportLayout layout, string[] exclude, Action<string> log)
+    private static void PackGame(ExportOptions options, string gameFolder, ExportLayout layout, string[] exclude, Action<string> log, CancellationToken cancellation)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(layout.PackPath)!);
         string? staging = null;
@@ -186,11 +194,13 @@ public static class GameExporter
             if (options.Cooked)
             {
                 staging = Directory.CreateTempSubdirectory("weft-export-").FullName;
-                CopyGame(gameFolder, staging, exclude);
+                CopyGame(gameFolder, staging, exclude, cancellation);
+                cancellation.ThrowIfCancellationRequested();
                 Import(staging, options.Importers, log);
                 folder = staging;
             }
 
+            cancellation.ThrowIfCancellationRequested();
             PackReport report = GamePacker.Pack(new PackRequest
             {
                 Folder = folder,
@@ -230,10 +240,11 @@ public static class GameExporter
     }
 
     /// <summary>Copies the game, less what <paramref name="exclude"/> and the dot-names leave out. The <c>imported/</c> folder comes along, so that artifacts that are up to date are not made again.</summary>
-    private static void CopyGame(string gameFolder, string staging, string[] exclude)
+    private static void CopyGame(string gameFolder, string staging, string[] exclude, CancellationToken cancellation)
     {
         foreach (string file in Directory.EnumerateFiles(gameFolder, "*", SearchOption.AllDirectories))
         {
+            cancellation.ThrowIfCancellationRequested();
             string relative = Path.GetRelativePath(gameFolder, file).Replace('\\', '/');
             if (relative.Split('/').Any(segment => segment.StartsWith('.')) || exclude.Any(x => relative.StartsWith(x, StringComparison.Ordinal)))
             {

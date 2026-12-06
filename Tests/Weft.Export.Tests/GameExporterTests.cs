@@ -121,6 +121,26 @@ public class GameExporterTests
     }
 
     [Fact]
+    public void ACancelledExportStopsBetweenStepsAndTheFolderCanBeExportedOverAgain()
+    {
+        using var setup = new Setup();
+        var target = new ExportTarget("linux", "x64");
+        using var cancel = new System.Threading.CancellationTokenSource();
+        string before = FakeRuntime.Fingerprint(setup.Game);
+
+        // Cancelled when the first line is told: the next step is not started.
+        Assert.Throws<OperationCanceledException>(() => GameExporter.Export(setup.Options(target) with { Cancellation = cancel.Token }, _ => cancel.Cancel()));
+
+        Assert.False(File.Exists(Path.Combine(setup.Out, "FixtureGame")));   // the runtime was not copied
+        Assert.Equal("unfinished\n", File.ReadAllText(Path.Combine(setup.Out, GameExporter.MarkerFile)));
+        Assert.Equal(before, FakeRuntime.Fingerprint(setup.Game));          // the game was not touched
+
+        // What is left is marked as unfinished, so the next export replaces it.
+        ExportResult result = GameExporter.Export(setup.Options(target));
+        Assert.Contains("FixtureGame", result.Files);
+    }
+
+    [Fact]
     public void TheExecutableIsRenamedAndDebugFilesAreLeftOut()
     {
         using var setup = new Setup();
