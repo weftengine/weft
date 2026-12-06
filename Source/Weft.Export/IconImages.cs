@@ -13,6 +13,9 @@ public sealed class IconImages
     /// <summary>The width and height an icon should have at least to look right at the largest size the common platforms use for a window or a file list.</summary>
     public const int AdvisedSize = 256;
 
+    /// <summary>The most pixels an icon may have on a side. It is read from the file's header before anything is decoded: a small file can declare a picture of gigabytes.</summary>
+    public const int MaxSize = 8192;
+
     private readonly byte[] _rgba;
     private readonly List<string> _warnings = [];
     private readonly HashSet<int> _upscaled = [];
@@ -30,10 +33,15 @@ public sealed class IconImages
     public IReadOnlyList<string> Warnings => _warnings;
 
     /// <summary>Decodes a PNG (or any image the importer reads).</summary>
-    /// <exception cref="ExportException">The file is not an image, or it is not square.</exception>
+    /// <exception cref="ExportException">The file is not an image, it is not square, or its header claims more than <see cref="MaxSize"/> pixels on a side.</exception>
     public static IconImages Load(byte[] png)
     {
         ArgumentNullException.ThrowIfNull(png);
+        if (ImageDecoder.TryReadSize(png, out int headerWidth, out int headerHeight) && (headerWidth > MaxSize || headerHeight > MaxSize))
+        {
+            throw new ExportException($"The icon is {headerWidth}x{headerHeight}, too big: an icon is at most {MaxSize}x{MaxSize}.");
+        }
+
         TextureData decoded;
         try
         {

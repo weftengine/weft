@@ -306,7 +306,7 @@ foreach (string warning in result.Warnings) { /* ... */ }
 ```
 
 `ExportResult` has the executable, the game's root and the files written. `ExportException` is the one error an export throws. `IconImages.Load(png)` makes the sizes the platform steps need from the
-game's icon (`Rgba(size)`, `Png(size)`: a box filter down, with a warning for an icon below 256 pixels or a size above the image).
+game's icon (`Rgba(size)`, `Png(size)`: a box filter down, with a warning for an icon below 256 pixels or a size above the image; an icon whose header says more than `IconImages.MaxSize` (8192) pixels on a side is refused before it is decoded).
 
 ## Tests
 

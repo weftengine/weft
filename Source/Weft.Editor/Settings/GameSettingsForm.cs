@@ -431,9 +431,13 @@ public sealed partial class GameSettingsForm
         }
 
         bool create = State == GameFileState.Missing;
-        string temporary = Path.Combine(GameFolder, $".{GameManifest.FileName}.{Guid.NewGuid():N}.tmp");
+        string temporary = "";
         try
         {
+            // A manifest that is a symbolic link is written through: the file it points to (at the end of the chain) is replaced and the link stays a link, as an editor that writes in place would leave it.
+            var manifest = new FileInfo(FilePath);
+            string destination = manifest.LinkTarget is null ? FilePath : manifest.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? FilePath;
+            temporary = Path.Combine(Path.GetDirectoryName(destination)!, $".{GameManifest.FileName}.{Guid.NewGuid():N}.tmp");
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 byte[] bytes = new UTF8Encoding(false).GetBytes(text);
@@ -449,7 +453,7 @@ public sealed partial class GameSettingsForm
                 return new GameSettingsResult(GameSettingsOutcome.Stale, StaleMessage());
             }
 
-            File.Move(temporary, FilePath, overwrite: !create);
+            File.Move(temporary, destination, overwrite: !create);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -457,7 +461,10 @@ public sealed partial class GameSettingsForm
         }
         finally
         {
-            TryDelete(temporary);
+            if (temporary.Length > 0)
+            {
+                TryDelete(temporary);
+            }
         }
 
         _moves.Clear();

@@ -134,13 +134,21 @@ internal static class RootChildren
     public static string SetValue(string text, RootTag.Attribute attribute, string value) =>
         string.Concat(text.AsSpan(0, attribute.ValueStart), value.AsSpan(), text.AsSpan(attribute.ValueEnd));
 
-    /// <summary>The text without <paramref name="child"/> and the white space before it.</summary>
+    /// <summary>
+    /// The text without <paramref name="child"/>, and without its own line: the indentation before it and the one line break (<c>\n</c> or <c>\r\n</c>) before that. Blank lines before it, and whatever ends the previous
+    /// line, stay. A child that is not alone at the start of its line (<c>&lt;A/&gt; &lt;B/&gt;</c>) takes only the spaces and tabs before it.
+    /// </summary>
     public static string Remove(string text, Child child)
     {
         int start = child.Start;
-        while (start > 0 && char.IsWhiteSpace(text[start - 1]))
+        while (start > 0 && text[start - 1] is ' ' or '\t')
         {
             start--;
+        }
+
+        if (start > 0 && text[start - 1] == '\n')
+        {
+            start -= start >= 2 && text[start - 2] == '\r' ? 2 : 1;
         }
 
         return string.Concat(text.AsSpan(0, start), text.AsSpan(child.End));

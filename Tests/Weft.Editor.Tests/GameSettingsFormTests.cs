@@ -482,6 +482,22 @@ public sealed class GameSettingsFormTests
         Assert.Equal("The icon must be square, not 512x256.", form.Field("icon").Problem);
     }
 
+    [Fact]
+    public void AnIconThatClaimsTooManyPixelsIsRefusedFromItsHeader()
+    {
+        using ManifestFolder folder = WithHandWritten();
+        byte[] hostile = ManifestFolder.Icon(8, 8);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(hostile.AsSpan(16), 16000);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(hostile.AsSpan(20), 16000);
+        folder.WriteBytes("hostile.png", hostile);
+        GameSettingsForm form = folder.Open();
+
+        Assert.Null(form.SetPath("icon", "res://hostile.png"));
+
+        Assert.Contains("16000x16000", form.Field("icon").Problem, StringComparison.Ordinal);
+        Assert.False(form.CanApply);
+    }
+
     // ---- Not overwriting what changed, and atomic writes -----------------------------------------------------------------------------------
 
     [Fact]
@@ -598,6 +614,47 @@ public sealed class GameSettingsFormTests
         Assert.Equal(GameSettingsOutcome.Stale, result.Outcome);
         Assert.Equal("<Game name=\"X\" organization=\"Y\" version=\"1.0.0\"/>", folder.Text());
         Assert.Empty(Directory.GetFiles(folder.Root, "*.tmp"));
+    }
+
+    /// <summary>Moves game.wgam into <c>real/</c> and links to it from the game folder, with an absolute or a relative link; false when this machine does not let the test make links (Windows without developer mode).</summary>
+    private static bool TryLinkManifest(ManifestFolder folder, bool relative)
+    {
+        string target = Path.Combine(folder.Root, "real", "game-real.wgam");
+        _ = Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.Move(folder.ManifestPath, target);
+        try
+        {
+            File.CreateSymbolicLink(folder.ManifestPath, relative ? Path.Combine("real", "game-real.wgam") : target);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASymbolicLinkToTheManifestIsWrittenThroughAndStaysALink(bool relative)
+    {
+        using ManifestFolder folder = WithHandWritten();
+        if (!TryLinkManifest(folder, relative))
+        {
+            return;   // no links here: nothing to test
+        }
+
+        string target = Path.Combine(folder.Root, "real", "game-real.wgam");
+        GameSettingsForm form = folder.Open();
+        _ = form.Set("name", "Mine");
+
+        GameSettingsResult result = form.Apply();
+
+        Assert.True(result.Success, result.Message);
+        Assert.NotNull(new FileInfo(folder.ManifestPath).LinkTarget);                       // still a link
+        Assert.Contains("name=\"Mine\"", File.ReadAllText(target), StringComparison.Ordinal);   // and the file it points to has the change
+        Assert.Contains("<!-- Written by hand: keep this comment. -->", File.ReadAllText(target), StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(folder.Root, "*.tmp", SearchOption.AllDirectories));
     }
 
     [Fact]

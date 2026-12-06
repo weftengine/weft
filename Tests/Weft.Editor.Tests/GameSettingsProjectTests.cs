@@ -67,7 +67,36 @@ public sealed class GameSettingsProjectTests
 
         MoveMention mention = Assert.Single(preview.Unrewritable);
         Assert.Equal(("res://game.wgam", "EntryScene", "path", "res://scenes/main.wscn"), (mention.Document, mention.Element, mention.Attribute, mention.Text));
+        Assert.False(preview.IsTrivial);                                   // the dialog still shows it
+        Assert.Equal(mention, Assert.Single(preview.ManifestOffers));
+        Assert.Empty(preview.BlockingUnrewritable);
+        Assert.False(preview.NeedsConsent);                                // the project settings offer the fix: nothing to agree to
+    }
+
+    [Fact]
+    public void TheManifestFixDoesNotHideAScriptThatNamesTheSameFile()
+    {
+        using ProjectRig rig = Rig();
+        _ = rig.Write("game/scripts/go.luau", "local first = 'res://scenes/main.wscn'\nprint(first)");
+        rig.Project.NotifyAssetsChanged();
+
+        MovePreview preview = new MoveDialogModel(rig.Project, [("res://scenes/main.wscn", "res://levels/start.wscn")]).Preview;
+
+        Assert.Single(preview.ManifestOffers);
+        Assert.NotEmpty(preview.ScriptMentions);
         Assert.True(preview.NeedsConsent);
+    }
+
+    [Fact]
+    public void OnlyThePathOfTheEntrySceneAndTheIconOfTheGameManifestIsOfferedAndNothingElseIsExcusedFromConsent()
+    {
+        Assert.True(MovePreview.IsManifestOffer(new MoveMention("res://game.wgam", 3, "EntryScene", "path", "res://a.wscn")));
+        Assert.True(MovePreview.IsManifestOffer(new MoveMention("res://game.wgam", 4, "Icon", "path", "res://a.png")));
+        Assert.False(MovePreview.IsManifestOffer(new MoveMention("res://packages/p/mod.wmod", 3, "Script", "path", "res://a.luau")));
+        Assert.False(MovePreview.IsManifestOffer(new MoveMention("res://packages/p/mod.wmod", 3, "EntryScene", "path", "res://a.wscn")));   // the same element of another manifest
+        Assert.False(MovePreview.IsManifestOffer(new MoveMention("res://game.wgam", 5, "Notes", "", "res://a.wscn")));                       // text inside an element
+        Assert.False(MovePreview.IsManifestOffer(new MoveMention("res://game.wgam", 5, "Icon", "alt", "res://a.png")));
+        Assert.False(MovePreview.IsManifestOffer(new MoveMention("res://scenes/level.wscn", 5, "Icon", "path", "res://a.png")));
     }
 
     [Fact]

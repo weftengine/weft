@@ -992,16 +992,26 @@ public sealed unsafe class AssetBrowserPanel
 
             MoveMore(preview.ScriptMentions.Count);
         });
-        DrawMoveSection($"Cannot be rewritten ({preview.Unrewritable.Count})", preview.Unrewritable.Count > 0, () =>
+        DrawMoveSection($"Cannot be rewritten ({preview.BlockingUnrewritable.Count})", preview.BlockingUnrewritable.Count > 0, () =>
         {
             Ui.TextColored(yellow, "These name a file that moves and will be wrong afterwards; edit them by hand:");
-            foreach (MoveMention mention in preview.Unrewritable.Take(MoveRowsShown))
+            foreach (MoveMention mention in preview.BlockingUnrewritable.Take(MoveRowsShown))
             {
                 string where = mention.Attribute.Length > 0 ? $"<{mention.Element} {mention.Attribute}>" : $"the text of <{mention.Element}>";
                 Ui.Text($"{mention.Document}, line {mention.Line}: {where} says {mention.Text}");
             }
 
-            MoveMore(preview.Unrewritable.Count);
+            MoveMore(preview.BlockingUnrewritable.Count);
+        });
+        DrawMoveSection($"Offered in the project settings ({preview.ManifestOffers.Count})", preview.ManifestOffers.Count > 0, () =>
+        {
+            Ui.Text("The project settings will offer to update these after the move:");
+            foreach (MoveMention mention in preview.ManifestOffers.Take(MoveRowsShown))
+            {
+                Ui.Text($"{mention.Document}, line {mention.Line}: <{mention.Element} {mention.Attribute}> says {mention.Text}");
+            }
+
+            MoveMore(preview.ManifestOffers.Count);
         });
         DrawMoveSection($"Skipped ({preview.Skipped.Count})", preview.Skipped.Count > 0, () =>
         {

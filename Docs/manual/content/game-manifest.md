@@ -58,7 +58,8 @@ Paths are plain relative paths inside the game folder: no `..`, no drive or sche
 
 **Project > Settings** in [the editor](../tools/editor.md#project-settings) edits every field above with a form: each value is checked by this page's own reader (`GameManifest.TryParse`), so the editor never writes a
 `game.wgam` the engine refuses, the `engine` range shows whether the running engine satisfies it, and a missing file can be created from it. An existing file is changed as text, so a hand-written one keeps its comments,
-attribute order and layout; the write is atomic and refuses a file that changed since it was read. The paths of `<EntryScene>` and `<Icon>` are not rewritten when you move the files (they are paths, not
+attribute order and layout; the write is atomic and refuses a file that changed since it was read (it compares the bytes before it writes and once more just before it replaces the file; a program that writes in the milliseconds between that
+last comparison and the replace cannot be detected portably, so its change would be lost), and a `game.wgam` that is a symbolic link is written through: the file it points to is replaced and the link stays. The paths of `<EntryScene>` and `<Icon>` are not rewritten when you move the files (they are paths, not
 [asset references](assets.md)): the editor offers the new path in that window after the move.
 
 ## How the runtime finds it

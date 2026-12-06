@@ -113,6 +113,26 @@ public class IconImagesTests
         Assert.Equal(icon.Rgba(64), decoded.Mips[0]);
     }
 
+    /// <summary>A real PNG whose header claims <paramref name="width"/> x <paramref name="height"/> pixels: a few hundred bytes that would decode to the gigabytes the header says.</summary>
+    private static byte[] HostilePng(int width, int height)
+    {
+        byte[] png = Png.Encode(8, 8, new byte[8 * 8 * 4]);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(16), (uint)width);   // IHDR: width, height
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(20), (uint)height);
+        return png;
+    }
+
+    [Fact]
+    public void AnImageThatClaimsMoreThanTheLimitIsRefusedFromItsHeaderBeforeAnythingIsDecoded()
+    {
+        ExportException refused = Assert.Throws<ExportException>(() => IconImages.Load(HostilePng(16000, 16000)));
+        Assert.Contains("16000x16000", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("8192", refused.Message, StringComparison.Ordinal);
+
+        // Not square and still too big on one side: refused for its size, not for its shape.
+        Assert.Contains("too big", Assert.Throws<ExportException>(() => IconImages.Load(HostilePng(8193, 1))).Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ANonSquareImageOrNonImageIsRefused()
     {

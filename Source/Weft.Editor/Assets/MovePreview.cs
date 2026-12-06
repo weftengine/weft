@@ -71,7 +71,25 @@ public sealed record MovePreview(
     /// What a person has to agree to before the move: a document that could have been rewritten was skipped, or a script, a manifest or a piece of text names a moved file and will go stale. The dialog asks for a tick,
     /// and without it nothing moves. (A rewrite that works is not something to agree to: it is listed, and it is what the move is for.)
     /// </summary>
-    public bool NeedsConsent => Skipped.Any(s => s.Blocking) || Unrewritable.Count > 0 || ScriptMentions.Count > 0;
+    public bool NeedsConsent => Skipped.Any(s => s.Blocking) || BlockingUnrewritable.Count > 0 || ScriptMentions.Count > 0;
+
+    /// <summary>
+    /// The places in <see cref="Unrewritable"/> that stay wrong after the move: all but the manifest's entry scene and icon, which the project settings offer to update when the move is done (see <see cref="IsManifestOffer"/>).
+    /// </summary>
+    public IReadOnlyList<MoveMention> BlockingUnrewritable => [.. Unrewritable.Where(m => !IsManifestOffer(m))];
+
+    /// <summary>The places in <see cref="Unrewritable"/> that the project settings offer to fix after the move: they are listed, but they are not something to agree to.</summary>
+    public IReadOnlyList<MoveMention> ManifestOffers => [.. Unrewritable.Where(IsManifestOffer)];
+
+    /// <summary>Whether <paramref name="mention"/> is the <c>path</c> of the <c>EntryScene</c> or the <c>Icon</c> of <c>game.wgam</c>: what the editor puts the new path of into the project settings after a move (it is never rewritten behind the person's back).</summary>
+    /// <param name="mention">A member of <see cref="Unrewritable"/>.</param>
+    public static bool IsManifestOffer(MoveMention mention)
+    {
+        ArgumentNullException.ThrowIfNull(mention);
+        return string.Equals(mention.Document, "res://game.wgam", StringComparison.Ordinal)
+            && mention.Attribute == "path"
+            && mention.Element is "EntryScene" or "Icon";
+    }
 
     /// <summary>Nothing but the files themselves moves: no reference is rewritten or goes stale, no document names them, none was skipped, nothing is worth a warning, and it is one file. The browser then does it without a dialog.</summary>
     public bool IsTrivial => Refused.Count == 0 && Moves.Count == 1 && Folders.Count == 0 && Changes.Count == 0 && UnchangedDocuments.Count == 0 && ScriptMentions.Count == 0 && Unrewritable.Count == 0 && Skipped.Count == 0 && Warnings.Count == 0;
