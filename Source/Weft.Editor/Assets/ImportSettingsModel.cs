@@ -118,8 +118,11 @@ public sealed record ApplyOutcome(bool Written, bool Started, string? Problem)
 /// and it is refused when the file is not what was read (someone changed it meanwhile), so a person's edit in another program is never overwritten.
 /// </para>
 /// <para>
-/// <b>Importing.</b> <see cref="Apply"/> writes, then re-imports only this asset on a worker through <see cref="EditorProject.TryStartReimport"/> (the importer's gate is held for it; the UI thread never waits).
-/// <see cref="Phase"/>, <see cref="ResultMessage"/> and <see cref="Progress"/> say how it goes; a failed import says the importer's message and leaves the artifact the asset had.
+/// <b>Importing.</b> <see cref="Apply"/> is <em>save the settings, then import</em>: it takes the importer's gate first (nothing is written when it cannot be had), writes under it, checking again just before that the file
+/// is still what was read, and starts the re-import of only this asset on a worker that holds the same gate (<see cref="EditorProject.TryStartReimport"/>; the UI thread never waits). So no importer, deletion or move
+/// writes the sidecar between the check and the write; a program outside the editor still can, in the instant between the last check and the file system's atomic replace, which no file system lets one close.
+/// <see cref="Phase"/>, <see cref="ResultMessage"/> and <see cref="Progress"/> say how it goes; a failed import says the importer's message, leaves the artifact the asset had, and leaves the settings written:
+/// <see cref="Restore"/> puts the earlier ones back.
 /// </para>
 /// Everything is called from the main thread.
 /// </summary>
@@ -136,6 +139,15 @@ public sealed class ImportSettingsModel
     private string _text = "";
     private int _seenVersion = -1;
     private bool _changedOnDisk;
+    private AppliedSettings? _applied;
+
+    /// <summary>What <see cref="Apply"/> wrote, to put back: the file as it was, as it was written, and how to undo each attribute the person changed.</summary>
+    private sealed record AppliedSettings(bool ExistedBefore, byte[] Before, byte[] Written, IReadOnlyList<KeyValuePair<string, string?>> Undo);
+
+    /// <summary>For a test: runs after Apply has checked the file and before it replaces it, with the importer's gate held, where another writer would have to be to be lost.</summary>
+    internal Action? BeforeReplaceHook { get; set; }
+
+    private const string ChangedOnDiskMessage = "The import settings file changed on disk since it was read. Revert to read it again, then make your changes again.";
 
     /// <summary>The model for the asset at <paramref name="path"/> (a virtual path) of <paramref name="project"/>; it reads the sidecar now.</summary>
     public ImportSettingsModel(EditorProject project, string path)
@@ -202,8 +214,12 @@ public sealed class ImportSettingsModel
 
     // ---- Reading -----------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Reads the <c>.wimp</c> again, dropping every edit (<i>Revert</i>).</summary>
-    public void Revert() => Reload();
+    /// <summary>Reads the <c>.wimp</c> again, dropping every edit (<i>Revert</i>), and the chance to <see cref="Restore"/> the settings an earlier <see cref="Apply"/> replaced.</summary>
+    public void Revert()
+    {
+        _applied = null;
+        Reload();
+    }
 
     private void Reload()
     {
@@ -489,7 +505,7 @@ public sealed class ImportSettingsModel
 
             if (_changedOnDisk)
             {
-                return "The import settings file changed on disk since it was read. Revert to read it again, then make your changes again.";
+                return ChangedOnDiskMessage;
             }
 
             if (_fields.FirstOrDefault(f => f.Problem is not null) is { } bad)
@@ -502,8 +518,10 @@ public sealed class ImportSettingsModel
     }
 
     /// <summary>
-    /// Writes the changed settings to the <c>.wimp</c> (making it when there is none) and starts the re-import of this asset on a worker. Nothing is written when something refuses it (see
-    /// <see cref="CannotApply"/>), when the file is not what was read, or when it cannot be written; the reason is in the result. With nothing changed it only re-imports.
+    /// <em>Saves the changed settings to the <c>.wimp</c> (making it when there is none), then imports this asset again</em> on a worker. The importer's gate is taken first, so when it cannot be had nothing is written and the
+    /// reason is in the result; the settings are written under it, so the job that follows imports the file that was written and nobody else writes it meanwhile. Nothing is written either when something else refuses it
+    /// (see <see cref="CannotApply"/>), when the file is not what was read, or when it cannot be written. With nothing changed it only re-imports. When the import then fails the settings stay saved:
+    /// <see cref="Restore"/> puts the earlier ones back.
     /// </summary>
     public ApplyOutcome Apply()
     {
@@ -519,58 +537,201 @@ public sealed class ImportSettingsModel
             return new ApplyOutcome(false, false, refusal);
         }
 
-        VirtualFileSystem files = _project.Session.Files!;
-        bool written = false;
-        if (Dirty)
+        _wroteNow = false;
+        bool started = _project.TryStartReimport(Path, out string? problem, Dirty ? WriteSettings : null);
+        if (started)
         {
-            byte[]? now = DiskText();
-            if (now is null || !now.SequenceEqual(_disk))
-            {
-                string nowText = now is null ? "" : SafeText(now);
-                if (now is null || !string.Equals(ImportSettings.KeyText(nowText.TrimStart('\uFEFF')), ImportSettings.KeyText(_text.TrimStart('\uFEFF')), StringComparison.Ordinal))
-                {
-                    _changedOnDisk = true;
-                    return new ApplyOutcome(false, false, CannotApply);
-                }
+            _project.NotifyAssetsChanged();   // the sidecar changed: the status and the list look again
+        }
 
-                _disk = now;      // only what the importer writes differs: the settings are the ones that were read
-                _text = nowText;
+        return new ApplyOutcome(_wroteNow, started, started ? null : problem);
+    }
+
+    private bool _wroteNow;
+
+    /// <summary>
+    /// Takes in what is on disk when it is the file that was read, or differs only in what the importer writes (it is then the one the edits are made to); false when its settings are not the ones that were read
+    /// (<see cref="ChangedOnDisk"/> is then set).
+    /// </summary>
+    private bool TakeDisk(byte[]? now)
+    {
+        if (now is not null && now.SequenceEqual(_disk))
+        {
+            return true;
+        }
+
+        string nowText = now is null ? "" : SafeText(now);
+        if (now is null || !string.Equals(ImportSettings.KeyText(nowText.TrimStart('\uFEFF')), ImportSettings.KeyText(_text.TrimStart('\uFEFF')), StringComparison.Ordinal))
+        {
+            _changedOnDisk = true;
+            return false;
+        }
+
+        _disk = now;      // only what the importer writes differs: the settings are the ones that were read
+        _text = nowText;
+        return true;
+    }
+
+    /// <summary>Writes the person's changes, with the importer's gate held by the caller; the reason it did not, or null.</summary>
+    private string? WriteSettings()
+    {
+        VirtualFileSystem files = _project.Session.Files!;
+        if (!TakeDisk(DiskText()))
+        {
+            return ChangedOnDiskMessage;
+        }
+
+        string candidate;
+        IReadOnlyList<KeyValuePair<string, string?>> undo;
+        try
+        {
+            candidate = Candidate();
+            XmlNode before = _text.Length == 0 ? XmlNode.Parse("<Import/>", SidecarPath) : XmlNode.Parse(_text.TrimStart('\uFEFF'), SidecarPath);
+            undo = [.. _fields.Where(f => f.Changed).Select(f => new KeyValuePair<string, string?>(f.Def.Name, before.Attribute(f.Def.Name)))];
+        }
+        catch (ContentException e)
+        {
+            return e.Message;
+        }
+
+        if (!string.Equals(candidate, _text, StringComparison.Ordinal))
+        {
+            byte[] bytes = new UTF8Encoding(false).GetBytes(candidate);
+            BeforeReplaceHook?.Invoke();
+            byte[]? again = DiskText();
+            if (again is null || !again.SequenceEqual(_disk))
+            {
+                return TakeDisk(again)
+                    ? $"{SidecarPath} was changed while it was being saved (by the importer, not in its settings): nothing was written. Apply again."
+                    : ChangedOnDiskMessage;
             }
 
-            string candidate;
             try
             {
-                candidate = Candidate();
+                files.WriteAllBytes(SidecarPath, bytes);
             }
-            catch (ContentException e)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or VfsException)
             {
-                return new ApplyOutcome(false, false, e.Message);
+                return $"{SidecarPath} could not be written: {e.Message}";
             }
 
-            if (!string.Equals(candidate, _text, StringComparison.Ordinal))
-            {
-                try
-                {
-                    files.WriteAllBytes(SidecarPath, new UTF8Encoding(false).GetBytes(candidate));
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or VfsException)
-                {
-                    return new ApplyOutcome(false, false, $"{SidecarPath} could not be written: {e.Message}");
-                }
-
-                written = true;
-            }
-
-            Reload();
+            _wroteNow = true;
+            _applied = new AppliedSettings(SidecarExists, _disk, bytes, undo);
         }
 
-        if (!_project.TryStartReimport(Path, out string? problem))
+        Reload();
+        return null;
+    }
+
+    /// <summary>The settings an <see cref="Apply"/> replaced can be put back: it wrote them, its import did not work (or did not start), and the file still holds what it wrote.</summary>
+    public bool CanRestore => RestoreProblem is null;
+
+    /// <summary>Why <see cref="Restore"/> would do nothing now, or null when it would go ahead.</summary>
+    public string? RestoreProblem
+    {
+        get
         {
-            return new ApplyOutcome(written, false, problem);
+            if (_applied is null)
+            {
+                return "No settings were applied here.";
+            }
+
+            if (IsImporting || _project.ImportBusy)
+            {
+                return "An import is running: try again when it has ended.";
+            }
+
+            if (_project.IsPlaying)
+            {
+                return "Stop the game before changing the settings.";
+            }
+
+            if (Phase == ImportPhase.Done)
+            {
+                return "The last import worked: there is nothing to put back.";
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Puts back the settings that the last <see cref="Apply"/> replaced, for the case that its import failed and the person would rather have the file as it was than fix the new settings: the file as it was before is written
+    /// again (exactly, when it still is what Apply wrote; when the importer has added its UID, hashes or sub-assets since, only the attributes Apply changed are put back and those additions stay). Nothing is written when the
+    /// file is no longer what Apply wrote (someone changed its settings since). Returns the reason it did nothing, or null.
+    /// </summary>
+    public string? Restore()
+    {
+        string? problem = RestoreCore();
+        ApplyProblem = problem;
+        return problem;
+    }
+
+    private string? RestoreCore()
+    {
+        if (RestoreProblem is { } refusal)
+        {
+            return refusal;
         }
 
-        _project.NotifyAssetsChanged();   // the sidecar changed: the status and the list look again
-        return new ApplyOutcome(written, true, null);
+        AppliedSettings applied = _applied!;
+        if (!_project.ImportGate.TryEnter())
+        {
+            return "An import is running: try again when it has ended.";
+        }
+
+        try
+        {
+            VirtualFileSystem files = _project.Session.Files!;
+            byte[]? now = DiskText();
+            if (now is null)
+            {
+                return $"{SidecarPath} could not be read.";
+            }
+
+            byte[] restored;
+            if (now.SequenceEqual(applied.Written))
+            {
+                if (!applied.ExistedBefore)
+                {
+                    files.Delete(SidecarPath);
+                    FinishRestore();
+                    return null;
+                }
+
+                restored = applied.Before;
+            }
+            else
+            {
+                string written = SafeText(applied.Written);
+                string current = SafeText(now);
+                if (!string.Equals(ImportSettings.KeyText(current.TrimStart('\uFEFF')), ImportSettings.KeyText(written.TrimStart('\uFEFF')), StringComparison.Ordinal))
+                {
+                    return $"{SidecarPath} was changed since the settings were applied: nothing was put back. Revert to read it again.";
+                }
+
+                restored = new UTF8Encoding(false).GetBytes(ImportSidecar.SetAttributes(current, applied.Undo));
+            }
+
+            files.WriteAllBytes(SidecarPath, restored);
+            FinishRestore();
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or VfsException or ContentException)
+        {
+            return $"{SidecarPath} could not be restored: {e.Message}";
+        }
+        finally
+        {
+            _project.ImportGate.Exit();
+        }
+    }
+
+    private void FinishRestore()
+    {
+        _applied = null;
+        Reload();
+        _project.NotifyAssetsChanged();
     }
 
     // ---- The import --------------------------------------------------------------------------------------------------------------------

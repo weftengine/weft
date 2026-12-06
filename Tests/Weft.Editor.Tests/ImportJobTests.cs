@@ -432,6 +432,39 @@ public sealed class ImportJobTests
     }
 
     [Fact]
+    public async System.Threading.Tasks.Task ClosingTheProjectWhileAJobCannotBeStoppedLetsTheJobFinishWithItsFilesAndClosesThemAfterIt()
+    {
+        using var rig = new ProjectRig();
+        ImportedProject.Mark(rig.Project);
+        EditorProject project = rig.Project;
+        File.WriteAllBytes(Path.Combine(Game(rig), "a.png"), TestAssets.Png(1));
+        using var entered = new ManualResetEventSlim();
+        using var proceed = new ManualResetEventSlim();
+        project.Importers = [new WatchedImporter(new ImageImporter(), () =>
+        {
+            entered.Set();
+            Assert.True(proceed.Wait(s_wait, CancellationToken.None));       // a texture compression: nothing can cut it short
+        })];
+        project.DisposeWait = TimeSpan.FromMilliseconds(100);
+        Assert.True(project.TryStartReimport("res://a.png", out _));
+        ImportJob job = project.Job!;
+        Assert.True(entered.Wait(s_wait, CancellationToken.None));
+
+        project.Dispose();                                                                          // the short wait is over: it does not wait for ever, and it does not close the files under the worker
+
+        Assert.True(project.IsDisposed);
+        Assert.False(job.IsEnded);
+        Assert.NotNull(project.FilesReleased);
+        Assert.False(project.FilesReleased!.IsCompleted);
+        Assert.True(project.ImportGate.IsHeld);                                                     // nothing else imports in the folder meanwhile
+        proceed.Set();
+        Assert.True(job.Wait(s_wait));
+        await project.FilesReleased.WaitAsync(s_wait, TestContext.Current.CancellationToken);                  // closed once the worker is through
+        Assert.True(job.Report!.Success);                                                           // it finished its import with its files
+        Assert.False(project.ImportGate.IsHeld);
+    }
+
+    [Fact]
     public void AProjectThatWasNeverImportedGetsNoIndexAndNoWholeProjectImport()
     {
         using var rig = new ProjectRig();

@@ -49,6 +49,21 @@ internal static partial class RootTag
 
             return null;
         }
+
+        /// <summary>The name of the first attribute the tag has twice (a document XML refuses, which an edit that changes only one of the two would leave refused or wrong), or null.</summary>
+        public string? DuplicateAttribute()
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (Attribute attribute in Attributes)
+            {
+                if (!seen.Add(attribute.Name))
+                {
+                    return attribute.Name;
+                }
+            }
+
+            return null;
+        }
     }
 
     // A byte order mark, then any mix of spaces, processing instructions (the XML declaration) and comments, then the root's "<name". (\s* inside a group that repeats would back

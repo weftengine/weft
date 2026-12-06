@@ -99,6 +99,11 @@ public static class ImportSidecar
             throw new ContentException($"The import settings are not an <{RootName}> element: cannot change {string.Join(", ", edits.Select(e => e.Key))}.");
         }
 
+        if (first.DuplicateAttribute() is { } twice)
+        {
+            throw new ContentException($"The import settings have the attribute '{twice}' twice in <{RootName}>: remove one of them by hand before changing the settings.");
+        }
+
         foreach ((string name, string? value) in edits)
         {
             // The tag is looked at again for each edit: the one before moved the offsets.

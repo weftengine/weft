@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using Weft.Content;
+using Weft.Content.FileSystem;
 using Weft.Content.Textures;
 using Weft.Content.Tests;
 using Weft.Editor.Thumbnails;
@@ -364,5 +365,58 @@ public sealed class ThumbnailContentTests
         Assert.Throws<OperationCanceledException>(() => content.Prepare("res://textures/a.png", ThumbnailKind.Image)!.Load(stop.Token));
         Assert.Throws<OperationCanceledException>(() => content.Prepare("res://models/triangle.gltf", ThumbnailKind.Model)!.Load(stop.Token));
         Assert.Throws<OperationCanceledException>(() => content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!.Load(stop.Token));
+    }
+
+    // A glTF whose buffer is a file of its own (a .bin of the given size), as the model's folder has it.
+    private static long WriteSplitModel(ProjectRig rig, int binBytes)
+    {
+        string text = System.Text.Encoding.UTF8.GetString(new GltfBuilder().AddMesh(GltfBuilder.Triangle, [0, 1, 2]).ToBytes());
+        int start = text.IndexOf("data:application/octet-stream;base64,", StringComparison.Ordinal);
+        int end = text.IndexOf('"', start);
+        byte[] bin = Convert.FromBase64String(text[(start + "data:application/octet-stream;base64,".Length)..end]);
+        byte[] padded = new byte[binBytes];
+        bin.CopyTo(padded, 0);
+        text = string.Concat(text.AsSpan(0, start), "tri.bin", text.AsSpan(end)).Replace($"\"byteLength\":{bin.Length},\"uri\"", $"\"byteLength\":{binBytes},\"uri\"", StringComparison.Ordinal);
+        string folder = Path.Combine(rig.Root, "game/models");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "split.gltf"), text);
+        File.WriteAllBytes(Path.Combine(folder, "tri.bin"), padded);
+        return System.Text.Encoding.UTF8.GetByteCount(text);
+    }
+
+    [Fact]
+    public void AModelReadsNoFileThatIsOverTheLimitAndNoMoreInAllThanTheTotalLimit()
+    {
+        using var rig = new ProjectRig();
+        long gltf = WriteSplitModel(rig, 100_000);
+        VirtualFileSystem files = rig.Project.Session.Files!;
+        CancellationToken token = TestContext.Current.CancellationToken;
+
+        Assert.Single(ProjectThumbnailContent.LoadModel(files, [], "res://models/split.gltf", TextureCaps.None, token).Meshes);                      // under every limit
+        ContentException one = Assert.Throws<ContentException>(() => ProjectThumbnailContent.LoadModel(files, [], "res://models/split.gltf", TextureCaps.None, token, maxFileBytes: 50_000));
+        Assert.Contains("tri.bin", one.Message, StringComparison.Ordinal);                                                                         // the buffer is over the per-file limit: refused by its size, not read
+        ContentException all = Assert.Throws<ContentException>(() => ProjectThumbnailContent.LoadModel(files, [], "res://models/split.gltf", TextureCaps.None, token, maxTotalBytes: gltf + 99_999));
+        Assert.Contains("tri.bin", all.Message, StringComparison.Ordinal);                                                                         // each file is under the per-file limit, together they are not
+        Assert.Single(ProjectThumbnailContent.LoadModel(files, [], "res://models/split.gltf", TextureCaps.None, token, maxTotalBytes: gltf + 100_000).Meshes);   // the total itself is allowed
+        Assert.Throws<ContentException>(() => ProjectThumbnailContent.LoadModel(files, [], "res://models/split.gltf", TextureCaps.None, token, maxFileBytes: gltf - 1));   // the model's own file counts
+    }
+
+    [Fact]
+    public void AModelWithMoreVerticesThanTheLimitIsRefusedWhileItIsReadAndAHostileOneWithoutTheBytesIsRefused()
+    {
+        using var rig = new ProjectRig();
+        string folder = Path.Combine(rig.Root, "game/models");
+        Directory.CreateDirectory(folder);
+        byte[] triangle = new GltfBuilder().AddMesh(GltfBuilder.Triangle, [0, 1, 2]).ToBytes();
+        File.WriteAllBytes(Path.Combine(folder, "triangle.gltf"), triangle);
+        string hostile = System.Text.Encoding.UTF8.GetString(triangle).Replace("\"count\":3,\"type\":\"VEC3\"", "\"count\":1073741824,\"type\":\"VEC3\"", StringComparison.Ordinal);
+        File.WriteAllText(Path.Combine(folder, "hostile.gltf"), hostile);
+        VirtualFileSystem files = rig.Project.Session.Files!;
+        CancellationToken token = TestContext.Current.CancellationToken;
+
+        Assert.Single(ProjectThumbnailContent.LoadModel(files, [], "res://models/triangle.gltf", TextureCaps.None, token, maxVertices: 3).Meshes);
+        ContentException error = Assert.Throws<ContentException>(() => ProjectThumbnailContent.LoadModel(files, [], "res://models/triangle.gltf", TextureCaps.None, token, maxVertices: 2));
+        Assert.Contains("over 2 vertices", error.Message, StringComparison.Ordinal);
+        Assert.Throws<ContentException>(() => ProjectThumbnailContent.LoadModel(files, [], "res://models/hostile.gltf", TextureCaps.None, token));
     }
 }

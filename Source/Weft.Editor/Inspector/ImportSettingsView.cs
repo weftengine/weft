@@ -146,6 +146,9 @@ public static class ImportSettingsView
         }
 
         ui.EndDisabled();
+        ui.Tooltip(model.Dirty
+            ? "Saves the changed settings to the settings file, then imports the asset again. If the import fails the settings stay saved: Restore previous settings puts the earlier ones back."
+            : "Imports the asset again with the settings it has.");
         if (refusal is not null && !model.IsImporting && model.Dirty)
         {
             ui.Tooltip(refusal);
@@ -160,6 +163,17 @@ public static class ImportSettingsView
 
         ui.EndDisabled();
         ui.Tooltip("Throw away what was changed here and read the settings file again.");
+        if (model.CanRestore && model.Phase != ImportPhase.Done)
+        {
+            ui.SameLine();
+            if (ui.Button("Restore previous settings"))
+            {
+                _ = model.Restore();
+            }
+
+            ui.Tooltip("Write the settings file as it was before the last Apply: the settings that were saved with the import that failed are taken back.");
+        }
+
         if (model.ApplyProblem is { } problem)
         {
             ui.ErrorText(problem);
@@ -178,7 +192,7 @@ public static class ImportSettingsView
                 break;
             case ImportPhase.Failed:
                 ui.ErrorText(model.ResultMessage);
-                ui.Text("The asset keeps the artifact it had. Change the settings and import again, or Revert.");
+                ui.Text("The asset keeps the artifact it had, and the settings are saved in the file. Change them and import again, put the previous ones back (Restore previous settings), or Revert.");
                 break;
             default:
                 break;

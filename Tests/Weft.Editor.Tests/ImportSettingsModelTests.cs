@@ -352,6 +352,162 @@ public sealed class ImportSettingsModelTests
         Assert.Contains(model.InfoRows, r => r.Label == "Last import" && r.Value.Contains("failed", StringComparison.Ordinal));
     }
 
+    // ---- The write is under the importer's gate; a failed import can be taken back --------------------------------------------------------
+
+    [Fact]
+    public void TheGateIsTakenBeforeAnythingIsWrittenAndGivenBackWhenWhatIsToBeWrittenIsRefused()
+    {
+        using ProjectRig rig = PngRig("<Import mips=\"false\"/>\n");
+        EditorProject project = rig.Project;
+        bool heldWhileWriting = false;
+
+        Assert.False(project.TryStartReimport("res://shade.png", out string? problem, () =>
+        {
+            heldWhileWriting = project.ImportGate.IsHeld;
+            return "not today";
+        }));
+        Assert.True(heldWhileWriting);                                  // the writer runs with the gate: no importer can be at the file
+        Assert.Equal("not today", problem);
+        Assert.False(project.ImportGate.IsHeld);                        // refused: given back, and no job
+        Assert.Null(project.Job);
+
+        Assert.True(project.ImportGate.TryEnter());                     // somebody else imports
+        bool ran = false;
+        Assert.False(project.TryStartReimport("res://shade.png", out _, () =>
+        {
+            ran = true;
+            return null;
+        }));
+        Assert.False(ran);                                              // the gate could not be had: nothing is written
+        project.ImportGate.Exit();
+
+        var model = new ImportSettingsModel(project, "res://shade.png");
+        Assert.True(model.Set("srgb", "false"));
+        Assert.True(project.ImportGate.TryEnter());                     // an importer (the hot reloader, a drop's job, a deletion) holds the gate
+        ApplyOutcome refused = model.Apply();
+        Assert.False(refused.Written || refused.Started);
+        Assert.Equal("<Import mips=\"false\"/>\n", Sidecar(rig));       // so Apply wrote nothing
+        project.ImportGate.Exit();
+        Assert.True(model.Apply().Success);
+        Finish(project);
+        Assert.Contains("srgb=\"false\"", Sidecar(rig), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWriterThatComesBetweenTheCheckAndTheReplaceIsNeverOverwritten()
+    {
+        using ProjectRig rig = PngRig("<Import mips=\"false\"/>\n");
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.True(model.Set("srgb", "false"));
+
+        // Another program changes a setting at the last moment.
+        string theirs = "<Import mips=\"false\" normalMap=\"true\"/>\n";
+        model.BeforeReplaceHook = () => File.WriteAllText(Physical(rig, "shade.png.wimp"), theirs);
+        ApplyOutcome lost = model.Apply();
+        Assert.False(lost.Written || lost.Started);
+        Assert.Contains("changed on disk", lost.Problem, StringComparison.Ordinal);
+        Assert.Equal(theirs, Sidecar(rig));                             // theirs, not ours
+        Assert.True(model.ChangedOnDisk);
+        Assert.Null(rig.Project.Job);
+        Assert.False(rig.Project.ImportGate.IsHeld);
+
+        // The importer (or anything that only adds what it writes) at the last moment: not a settings change, but the text the edit was made to is stale, so nothing is written and Apply goes again.
+        model.Revert();
+        Assert.True(model.Set("srgb", "false"));
+        string stamped = "<Import mips=\"false\" normalMap=\"true\" sourceHash=\"" + new string('b', 64) + "\"/>\n";
+        model.BeforeReplaceHook = () => File.WriteAllText(Physical(rig, "shade.png.wimp"), stamped);
+        ApplyOutcome again = model.Apply();
+        Assert.False(again.Written || again.Started);
+        Assert.Contains("while it was being saved", again.Problem, StringComparison.Ordinal);
+        Assert.Equal(stamped, Sidecar(rig));
+        Assert.False(model.ChangedOnDisk);
+        Assert.True(model.Dirty);                                       // the edit stands
+
+        model.BeforeReplaceHook = null;
+        ApplyOutcome retry = model.Apply();
+        Assert.True(retry.Success && retry.Written, retry.Problem);
+        Finish(rig.Project);
+        string after = Sidecar(rig);
+        Assert.Contains("srgb=\"false\"", after, StringComparison.Ordinal);
+        Assert.Contains("normalMap=\"true\"", after, StringComparison.Ordinal);
+        Assert.Contains("sourceHash=", after, StringComparison.Ordinal);   // what was written meanwhile is in the file that was written
+    }
+
+    [Fact]
+    public void WhenTheImportFailsTheEarlierSettingsCanBePutBackExactlyAndOnlyWhileTheFileIsWhatApplyWrote()
+    {
+        const string Original = "<!-- mine -->\n<Import mips=\"false\"/>\n";
+        using ProjectRig rig = PngRig(Original);
+        rig.Project.Importers = [new FailingImporter(new ImageImporter(), "no luck")];
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.False(model.CanRestore);                                 // nothing was applied
+        Assert.True(model.Set("compression", "none"));
+        Assert.True(model.Apply().Success);
+        Assert.False(model.CanRestore);                                 // the import is running
+        Finish(rig.Project);
+
+        Assert.Equal(ImportPhase.Failed, model.Phase);
+        Assert.NotEqual(Original, Sidecar(rig));                        // the settings stay written
+        Assert.True(model.CanRestore);
+        Assert.Null(model.Restore());
+        Assert.Equal(Original, Sidecar(rig));                           // the text from before, byte for byte
+        Assert.False(model.Dirty);
+        Assert.False(model.CanRestore);
+        Assert.False(rig.Project.ImportGate.IsHeld);
+        Assert.Equal("uastc", model.Field("compression")!.Text);
+
+        // The file is someone else's by now: nothing is put back.
+        Assert.True(model.Set("compression", "none"));
+        Assert.True(model.Apply().Success);
+        Finish(rig.Project);
+        string theirs = Sidecar(rig).Replace("mips=\"false\"", "mips=\"true\"", StringComparison.Ordinal);
+        File.WriteAllText(Physical(rig, "shade.png.wimp"), theirs);
+        Assert.True(model.CanRestore);
+        Assert.Contains("changed since", model.Restore(), StringComparison.Ordinal);
+        Assert.Equal(theirs, Sidecar(rig));
+
+        // What the importer wrote since stays when the settings are put back.
+        model.Revert();
+        Assert.False(model.CanRestore);                                 // Revert gives up the chance
+        File.WriteAllText(Physical(rig, "shade.png.wimp"), Original);
+        model.Revert();
+        Assert.True(model.Set("compression", "none"));
+        Assert.True(model.Apply().Success);
+        Finish(rig.Project);
+        string stamped = Sidecar(rig).Replace("<Import", "<Import sourceHash=\"" + new string('c', 64) + "\"", StringComparison.Ordinal);
+        File.WriteAllText(Physical(rig, "shade.png.wimp"), stamped);
+        Assert.Null(model.Restore());
+        string restored = Sidecar(rig);
+        Assert.DoesNotContain("compression", restored, StringComparison.Ordinal);
+        Assert.Contains("sourceHash=", restored, StringComparison.Ordinal);
+        Assert.Contains("mips=\"false\"", restored, StringComparison.Ordinal);
+        Assert.Contains("<!-- mine -->", restored, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARestoreOfAFileThatApplyMadeDeletesItAndAWorkingImportLeavesNothingToRestore()
+    {
+        using ProjectRig rig = PngRig();
+        File.Delete(Physical(rig, "shade.png.wimp"));
+        rig.Project.Importers = [new FailingImporter(new ImageImporter(), "no luck")];
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.True(model.Set("normalMap", "true"));
+        Assert.True(model.Apply().Success);
+        Finish(rig.Project);
+        Assert.True(File.Exists(Physical(rig, "shade.png.wimp")));
+        Assert.Null(model.Restore());
+        Assert.False(File.Exists(Physical(rig, "shade.png.wimp")));     // there was none before
+        Assert.False(model.SidecarExists);
+
+        rig.Project.Importers = [new ImageImporter()];
+        Assert.True(model.Set("normalMap", "true"));
+        Assert.True(model.Apply().Success);
+        Finish(rig.Project);
+        Assert.Equal(ImportPhase.Done, model.Phase);
+        Assert.False(model.CanRestore);                                 // it worked: the settings are the ones the artifact was made with
+        Assert.NotNull(model.Restore());
+    }
+
     [Fact]
     public void RevertThrowsTheEditsAwayAndReadsTheFileAgain()
     {

@@ -88,20 +88,43 @@ public static class ImagePreviewLoader
         byte[] bytes;
         using (Stream stream = files.OpenRead(artifact))
         {
-            if (stream.CanSeek && stream.Length > MaxSoundBytes)
-            {
-                throw new ContentException($"{artifact} is {stream.Length / (1024 * 1024)} MB, more than a preview reads.");
-            }
-
-            using var copy = new MemoryStream();
-            stream.CopyTo(copy);
-            bytes = copy.ToArray();
+            bytes = ReadBounded(stream, MaxSoundBytes, artifact, token);
         }
 
         token.ThrowIfCancellationRequested();
         WsndFile file = WsndFile.Read(bytes, artifact);
         float[]? peaks = file.Info.Payload == WsndPayload.Pcm16 ? PreviewKinds.Waveform(file.ReadPayload().Span, file.Info.Channels, WaveformColumns) : null;
         return new SoundPreviewData(file.Info, peaks);
+    }
+
+    /// <summary>
+    /// All of <paramref name="stream"/>, read in chunks that are checked against <paramref name="limit"/> as they come (a stream that can seek is also refused by its length before a byte is read; one that cannot,
+    /// a file in a pack or a pipe, is stopped once it has given more than the limit), so a stream that says nothing about its size cannot grow the memory without bound.
+    /// </summary>
+    /// <exception cref="ContentException">The stream has more than <paramref name="limit"/> bytes.</exception>
+    internal static byte[] ReadBounded(Stream stream, long limit, string name, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        if (stream.CanSeek && stream.Length > limit)
+        {
+            throw new ContentException($"{name} is {stream.Length / (1024 * 1024)} MB, more than a preview reads.");
+        }
+
+        using var copy = new MemoryStream();
+        byte[] buffer = new byte[81920];
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            token.ThrowIfCancellationRequested();
+            if (copy.Length + read > limit)
+            {
+                throw new ContentException($"{name} is more than {limit / (1024 * 1024)} MB, more than a preview reads.");
+            }
+
+            copy.Write(buffer, 0, read);
+        }
+
+        return copy.ToArray();
     }
 }
 

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Weft.Content;
 using Weft.Content.Audio;
 using Weft.Editor.Preview;
 using Weft.Editor.Thumbnails;
@@ -221,5 +222,99 @@ public sealed class AssetPreviewTests
         Assert.Null(none.Info);
         Assert.Null(none.Peaks);
         preview.Dispose();
+    }
+
+    /// <summary>A stream that does not say how long it is, and produces zeros without end (a pipe, a file from a pack that does not know its size).</summary>
+    private sealed class EndlessStream : Stream
+    {
+        public long Produced { get; private set; }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            Array.Clear(buffer, offset, count);
+            Produced += count;
+            return count;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void ASoundThatCannotSeekIsStoppedOnceItIsOverTheLimitAndNotReadToItsEnd()
+    {
+        using var endless = new EndlessStream();
+        var error = Assert.Throws<ContentException>(() => ImagePreviewLoader.ReadBounded(endless, 1024 * 1024, "res://pipe.wsnd", CancellationToken.None));
+        Assert.Contains("more than 1 MB", error.Message, StringComparison.Ordinal);
+        Assert.InRange(endless.Produced, 1024 * 1024, 2 * 1024 * 1024);       // it stopped a chunk after the limit, not at the end of a stream that has none
+
+        using var small = new MemoryStream(new byte[100]);
+        using var nonSeekable = new ForwardOnlyStream(small);
+        Assert.Equal(100, ImagePreviewLoader.ReadBounded(nonSeekable, 1024, "res://small.wsnd", CancellationToken.None).Length);
+        using var exact = new ForwardOnlyStream(new MemoryStream(new byte[1024]));
+        Assert.Equal(1024, ImagePreviewLoader.ReadBounded(exact, 1024, "res://exact.wsnd", CancellationToken.None).Length);   // the limit itself is allowed
+        using var over = new ForwardOnlyStream(new MemoryStream(new byte[1025]));
+        Assert.Throws<ContentException>(() => ImagePreviewLoader.ReadBounded(over, 1024, "res://over.wsnd", CancellationToken.None));
+    }
+
+    /// <summary>A stream over another that cannot seek and does not know its length.</summary>
+    private sealed class ForwardOnlyStream(Stream inner) : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 }

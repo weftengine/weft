@@ -485,4 +485,17 @@ public class ImportSidecarTests
         Assert.Throws<ArgumentException>(() => ImportSidecar.SetAttributes("<Import/>", [Edit("srgb", "fa\"lse")]));
         Assert.Throws<ArgumentException>(() => ImportSidecar.SetAttributes("<Import/>", [Edit("sr gb", "false")]));
     }
+
+    [Fact]
+    public void SetAttributesRefusesARootThatHasAnAttributeTwice()
+    {
+        string twice = "<Import srgb=\"true\" srgb=\"false\"/>";
+
+        ContentException error = Assert.Throws<ContentException>(() => ImportSidecar.SetAttributes(twice, [Edit("srgb", "true")]));
+        Assert.Contains("'srgb' twice", error.Message, StringComparison.Ordinal);
+        Assert.Throws<ContentException>(() => ImportSidecar.SetAttributes(twice, [Edit("mips", "false")]));   // any edit: the file is not one to edit
+        Assert.Throws<ContentException>(() => ImportSidecar.SetAttributes(twice, [Edit("srgb", null)]));      // taking it out would leave the other and read as a different file
+        Assert.ThrowsAny<ContentException>(() => ImportSettings.Parse(twice, "x"));                            // reading is as it was: the importer's reader refuses it too
+        Assert.Equal("<Import srgb=\"true\" mips=\"false\"/>", ImportSidecar.SetAttributes("<Import srgb=\"true\" mips=\"true\"/>", [Edit("mips", "false")]));   // different names are not duplicates
+    }
 }

@@ -128,6 +128,7 @@ public static class GltfLoader
         private readonly List<LightData> _lights = [];
         private Gltf.Data* _data;
         private int _defaultMaterial = -1;
+        private long _vertexTotal;
 
         public Builder(ContentOptions options, string baseDirectory, string name)
         {
@@ -408,6 +409,7 @@ public static class GltfLoader
                 throw new ContentException($"'{_name}': mesh '{meshName}' has no POSITION attribute.");
             }
 
+            CheckLimits(meshName, positions, primitive);
             int count = checked((int)positions->Count);
             var vertices = new Vertex[count];
             float[] floats = ReadFloats(positions, 3);
@@ -510,6 +512,18 @@ public static class GltfLoader
             }
 
             return result;
+        }
+
+        /// <summary>Refuses a mesh that would take the model over <see cref="ContentOptions.MaxVertices"/>, from what the file declares, before a vertex or an index is allocated.</summary>
+        private void CheckLimits(string meshName, Gltf.Accessor* positions, Gltf.Primitive* primitive)
+        {
+            long limit = _options.MaxVertices;
+            _vertexTotal += (long)positions->Count;
+            long indices = primitive->Indices != null ? (long)primitive->Indices->Count : 0;
+            if (_vertexTotal > limit || (limit <= long.MaxValue / 6 && indices > limit * 6))
+            {
+                throw new ContentException($"'{_name}': mesh '{meshName}' takes the model over {limit} vertices ({_vertexTotal} so far, {indices} indices), more than is read here.");
+            }
         }
 
         private static uint[] TriangleIndices(Gltf.Primitive* primitive, int vertexCount)
@@ -809,6 +823,11 @@ public static class GltfLoader
             string name = Utf8.FromPointer(image->Name) is { Length: > 0 } n ? n : Utf8.FromPointer(image->Uri) is { Length: > 0 } uri && !uri.StartsWith("data:", StringComparison.Ordinal) ? Uri.UnescapeDataString(uri) : $"image{image - _data->Images}";
             SamplerData sampler = SamplerFor(texture->Sampler);
             byte[] file = ImageBytes(name, image);
+            if (_options.MaxImagePixels != long.MaxValue && Textures.TextureLoader.TryReadSize(file, out int width, out int height) && (long)width * height > _options.MaxImagePixels)
+            {
+                throw new ContentException($"'{_name}': image '{name}' is {width}x{height} pixels, more than is read here.");
+            }
+
             return Ktx2Loader.IsKtx2(file)
                 ? Ktx2Loader.Load(name, file, srgb, _options.TextureCaps, sampler)
                 : ImageDecoder.Decode(name, file, srgb, sampler, _options.GenerateMips);

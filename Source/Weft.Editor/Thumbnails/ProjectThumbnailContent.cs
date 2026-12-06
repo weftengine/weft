@@ -40,6 +40,12 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
     /// <summary>The largest file an image thumbnail decodes, in bytes: a bigger one gets the icon.</summary>
     public const long MaxImageBytes = 256L * 1024 * 1024;
 
+    /// <summary>The most bytes of one file a model thumbnail reads (the model, a buffer or an image it names), checked before the file is read.</summary>
+    public const long MaxModelFileBytes = MaxImageBytes;
+
+    /// <summary>The most bytes a model thumbnail reads in all, over the model and every file it names.</summary>
+    public const long MaxModelTotalBytes = 512L * 1024 * 1024;
+
     /// <summary>The most vertices a model may have to get a thumbnail: a model that big is the user's scene, not an asset to preview.</summary>
     public const int MaxVertices = 4_000_000;
 
@@ -256,7 +262,7 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
     internal static TextureData LoadTextureChecked(VirtualFileSystem files, ContentLoader loader, string path, bool srgb, TextureCaps caps, bool mipmaps, CancellationToken token)
     {
         string? artifact = loader.ArtifactPathFor(path);
-        byte[] bytes = ReadLimited(files, artifact ?? path, path);
+        byte[] bytes = ReadLimited(files, artifact ?? path, path, MaxImageBytes);
         token.ThrowIfCancellationRequested();
         CheckSize(path, bytes, ThumbnailBitmap.MaxSourcePixels);
         token.ThrowIfCancellationRequested();
@@ -268,15 +274,15 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
         return TextureLoader.IsTexture(bytes) ? TextureLoader.Load(path, bytes, srgb, caps, SamplerData.Default) : ImageDecoder.Decode(path, bytes, srgb, SamplerData.Default, mipmaps);
     }
 
-    /// <summary>The bytes of the file, which is not read when it is bigger than <see cref="MaxImageBytes"/>.</summary>
-    private static byte[] ReadLimited(VirtualFileSystem files, string source, string path)
+    /// <summary>The bytes of the file, which is not read when it is bigger than <paramref name="limit"/> (a stream that does not say how long it is is stopped when it has given more).</summary>
+    internal static byte[] ReadLimited(VirtualFileSystem files, string source, string path, long limit)
     {
         using Stream stream = files.OpenRead(source);
         if (stream.CanSeek)
         {
-            if (stream.Length > MaxImageBytes)
+            if (stream.Length > limit)
             {
-                throw new ContentException($"{path} is {stream.Length / (1024 * 1024)} MB, more than a thumbnail decodes.");
+                throw new ContentException($"{path} is {stream.Length / (1024 * 1024)} MB, more than a thumbnail reads.");
             }
 
             byte[] bytes = new byte[stream.Length];
@@ -290,9 +296,9 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
         while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
         {
             copy.Write(buffer, 0, read);
-            if (copy.Length > MaxImageBytes)
+            if (copy.Length > limit)
             {
-                throw new ContentException($"{path} is more than {MaxImageBytes / (1024 * 1024)} MB, more than a thumbnail decodes.");
+                throw new ContentException($"{path} is more than {limit / (1024 * 1024)} MB, more than a thumbnail reads.");
             }
         }
 
@@ -317,22 +323,32 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
         return ThumbnailBitmap.FromTexture(texture, size);
     }
 
-    private static ModelData LoadModel(VirtualFileSystem files, string[] roots, string path, TextureCaps caps, CancellationToken token)
+    /// <summary>
+    /// The model at <paramref name="path"/> with its textures, under limits that are checked before anything is allocated: every file it reads (the model, each buffer and image a glTF names, the parts of an imported
+    /// one) is under <paramref name="maxFileBytes"/> and all of them together under <paramref name="maxTotalBytes"/> (the size is looked at before the file is read), the glTF's accessors are added up while it is
+    /// read and refused over <paramref name="maxVertices"/> before a vertex is made, and an image whose header claims more than <see cref="ThumbnailBitmap.MaxSourcePixels"/> pixels is not decoded.
+    /// </summary>
+    internal static ModelData LoadModel(VirtualFileSystem files, string[] roots, string path, TextureCaps caps, CancellationToken token, long maxFileBytes = MaxModelFileBytes, long maxTotalBytes = MaxModelTotalBytes, long maxVertices = MaxVertices)
     {
         token.ThrowIfCancellationRequested();
+        long total = 0;
         var options = new ContentOptions
         {
             TextureCaps = caps,
+            MaxVertices = maxVertices,
+            MaxImagePixels = ThumbnailBitmap.MaxSourcePixels,
             ReadFile = file =>
             {
                 token.ThrowIfCancellationRequested();       // each buffer and image a glTF file names: a stop is seen between them
-                return files.ReadAllBytes(file);
+                byte[] bytes = ReadLimited(files, file, file, Math.Min(maxFileBytes, maxTotalBytes - total));
+                total += bytes.Length;
+                return bytes;
             },
         };
         ModelData model = NewLoader(files, roots).LoadModel(path, options);
         token.ThrowIfCancellationRequested();
         long vertices = model.Meshes.Sum(m => (long)m.Vertices.Length);
-        if (vertices > MaxVertices)
+        if (vertices > maxVertices)
         {
             throw new ContentException($"{path} has {vertices} vertices, more than a thumbnail draws.");
         }

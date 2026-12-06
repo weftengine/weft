@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Weft.Content;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
@@ -733,7 +735,33 @@ public sealed class ScriptSession : IDisposable
     /// <summary>The least time between two writes of <c>user://settings.xml</c> while the game runs.</summary>
     private static readonly TimeSpan SettingsSaveInterval = TimeSpan.FromSeconds(1);
 
+    /// <summary>Ends the session: its world, scripts, audio and the rest are disposed, and its packages and packs are closed.</summary>
     public void Dispose()
+    {
+        DisposeEngine();
+        _owned?.Dispose();
+    }
+
+    /// <summary>
+    /// Ends the session like <see cref="Dispose()"/>, except that its packages and packs, the files <see cref="Files"/> reads, stay open until <paramref name="filesInUse"/> has ended: for a worker that is still reading
+    /// them (an import that cannot be stopped at once), which must never find them closed under it. They are closed by the thread that ends the task, at once when it has ended already.
+    /// </summary>
+    /// <param name="filesInUse">The task of the worker that reads the files.</param>
+    /// <returns>A task that ends once the files were closed.</returns>
+    public Task DisposeAfter(Task filesInUse)
+    {
+        ArgumentNullException.ThrowIfNull(filesInUse);
+        DisposeEngine();
+        IDisposable? owned = _owned;
+        if (owned is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        return filesInUse.ContinueWith(_ => owned.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    private void DisposeEngine()
     {
         _disposed = true;
         foreach (World editing in _editingWorlds)
@@ -760,6 +788,5 @@ public sealed class ScriptSession : IDisposable
         Audio.Dispose();   // before the world: it holds queries on it
         Physics.Dispose(); // before the world: it has an observer in it
         World.Dispose();
-        _owned?.Dispose();
     }
 }

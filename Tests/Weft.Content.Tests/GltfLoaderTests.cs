@@ -354,6 +354,46 @@ public class GltfLoaderTests
 
         Assert.Equal(PixelFormat.Bc7SrgbBlock, Assert.Single(bc.Textures).Format);
     }
+
+    [Fact]
+    public void TheVertexLimitIsCheckedFromTheAccessorsBeforeAnythingIsAllocated()
+    {
+        GltfBuilder Two() => new GltfBuilder { Nodes = "[{\"mesh\":0},{\"mesh\":1}]", Scenes = "[{\"nodes\":[0,1]}]" }.AddMesh(GltfBuilder.Triangle, indices: [0, 1, 2]).AddMesh(GltfBuilder.Triangle, indices: [0, 1, 2], name: "second");
+
+        Assert.Equal(2, Load(Two(), new ContentOptions { MaxVertices = 6 }).Meshes.Count);                  // the limit itself is allowed
+        ContentException total = Assert.Throws<ContentException>(() => Load(Two(), new ContentOptions { MaxVertices = 5 }));
+        Assert.Contains("over 5 vertices", total.Message, StringComparison.Ordinal);                         // the second mesh takes the model over: the sum counts
+        Assert.Throws<ContentException>(() => Load(new GltfBuilder().AddMesh(GltfBuilder.Triangle, indices: [0, 1, 2]), new ContentOptions { MaxVertices = 2 }));
+        // Indices: six to a vertex at most.
+        Assert.Throws<ContentException>(() => Load(new GltfBuilder().AddMesh(GltfBuilder.Triangle, indices: [0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2]), new ContentOptions { MaxVertices = 3 }));
+        Assert.Single(Load(new GltfBuilder().AddMesh(GltfBuilder.Triangle, indices: [0, 1, 2])).Meshes);      // no limit by default
+    }
+
+    [Fact]
+    public void AFileThatDeclaresMoreThanItHoldsIsRefusedWithoutReadingWhatIsNotThere()
+    {
+        // 2^30 positions in a buffer of 48 bytes: the accessor does not fit its buffer, so the file is refused before any vertex is made.
+        byte[] bytes = new GltfBuilder().AddMesh(GltfBuilder.Triangle, indices: [0, 1, 2]).ToBytes();
+        string text = Encoding.UTF8.GetString(bytes).Replace("\"count\":3,\"type\":\"VEC3\"", "\"count\":1073741824,\"type\":\"VEC3\"", StringComparison.Ordinal);
+        Assert.NotEqual(bytes.Length, Encoding.UTF8.GetByteCount(text));
+
+        Assert.Throws<ContentException>(() => GltfLoader.Load(Encoding.UTF8.GetBytes(text), "", new ContentOptions { MaxVertices = 1000 }, "hostile"));
+    }
+
+    [Fact]
+    public void AnImageWhoseHeaderClaimsTooManyPixelsIsNotDecoded()
+    {
+        GltfBuilder Textured(int side) => new GltfBuilder
+        {
+            Images = $"[{{\"uri\":\"{GltfBuilder.PngUri(side, side, (_, _) => (1, 2, 3, 255))}\"}}]",
+            Textures = "[{\"source\":0}]",
+            Materials = "[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}]",
+        }.AddMesh(GltfBuilder.Quad, indices: [0, 1, 2, 0, 2, 3], uvs: [new(0, 0), new(1, 0), new(1, 1), new(0, 1)], material: 0);
+
+        Assert.Single(Load(Textured(8), new ContentOptions { MaxImagePixels = 64 }).Textures);            // 8x8 is the limit itself
+        ContentException error = Assert.Throws<ContentException>(() => Load(Textured(9), new ContentOptions { MaxImagePixels = 64 }));
+        Assert.Contains("9x9 pixels", error.Message, StringComparison.Ordinal);
+    }
 }
 
 internal static class MatrixExtensions

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks;
 using Weft.Content;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
@@ -393,8 +394,12 @@ public sealed class EditorProject : IDisposable
     /// <summary>
     /// Starts the re-import of the one asset at <paramref name="path"/> on a worker thread (see <see cref="ImportJob"/>'s re-import constructor): the editor stays responsive, the hot reloader waits, and how it ended is
     /// in <see cref="LastReimport"/> a frame after it did. Refused, with the reason, while playing, while another import is running, and for a file that is not the game's own (a package's).
+    /// <para>
+    /// <paramref name="prepare"/> is for what has to be written for the import and must not be written without the importer's gate (the import settings): it runs once the gate is held, which is before anything else is
+    /// done, and what it returns is the reason to stop (nothing is started and the gate is given back) or null to go on, so that the files it wrote are the ones the job imports, and nobody else imports in between.
+    /// </para>
     /// </summary>
-    public bool TryStartReimport(string path, out string? problem)
+    public bool TryStartReimport(string path, out string? problem, Func<string?>? prepare = null)
     {
         ArgumentNullException.ThrowIfNull(path);
         if (IsPlaying)
@@ -418,6 +423,13 @@ public sealed class EditorProject : IDisposable
             problem = null;
             try
             {
+                if (prepare?.Invoke() is { } stop)
+                {
+                    problem = stop;
+                    ImportGate.Exit();
+                    return false;
+                }
+
                 var job = new ImportJob(files, Importers, path, ImportGate.Exit);
                 _reimportStarted = System.Diagnostics.Stopwatch.GetTimestamp();
                 job.Start(); // from here the worker gives the gate back
@@ -907,20 +919,30 @@ public sealed class EditorProject : IDisposable
         }
 
         _disposed = true;
+        ReleaseCatalog();
         if (Job is { } job)
         {
             // The worker uses the project's files: it is stopped (at its next file or its next chunk of a big one) and waited for before the session goes. One thing it cannot be stopped in is a texture
-            // compression, so the wait is bounded: the worker then finishes alone, still holding the folder's gate (see ImportGate.ForFolder), so nothing else imports in that folder meanwhile.
+            // compression, so the wait is bounded, and what the worker reads is not closed under it: the session ends without its packages and packs (the files), which are closed when the worker has ended. The
+            // worker still holds the folder's gate (see ImportGate.ForFolder) until then, so nothing else imports in that folder meanwhile.
             job.Cancel();
-            if (!job.Wait(TimeSpan.FromSeconds(20)))
+            if (!job.Wait(DisposeWait))
             {
-                Log.Warn("Editor", "The import is still working on a file that cannot be interrupted: the project is closed, and the import ends by itself.");
+                Log.Warn("Editor", "The import is still working on a file that cannot be interrupted: the project is closed, and its files are closed when the import ends.");
+                FilesReleased = Session.DisposeAfter(job.Completion);
+                return;
             }
         }
 
-        ReleaseCatalog();
         Session.Dispose();
+        FilesReleased = Task.CompletedTask;
     }
+
+    /// <summary>How long <see cref="Dispose"/> waits for an import that was told to stop, before it lets the import finish on its own (a test shortens it).</summary>
+    internal TimeSpan DisposeWait { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>After <see cref="Dispose"/>: ends when the project's files were closed, which is later than the disposal while an import that cannot be stopped is still reading them; null before it.</summary>
+    internal Task? FilesReleased { get; private set; }
 }
 
 /// <summary>How a re-import of one asset ended.</summary>

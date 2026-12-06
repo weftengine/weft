@@ -236,4 +236,13 @@ public sealed class ContentOptions
 
     /// <summary>Reads a file the model refers to (a texture or a .bin next to a .gltf), by the path of the model plus the reference: <c>vfs.ReadAllBytes</c> for a model in the virtual file system. Defaults to the real file system.</summary>
     public System.Func<string, byte[]>? ReadFile { get; set; }
+
+    /// <summary>
+    /// The most vertices the model's meshes may have in all, counted from the accessors of the file before the vertices are allocated, so that a file that declares a huge mesh is refused instead of read; a mesh may have
+    /// at most six times as many indices. No limit by default.
+    /// </summary>
+    public long MaxVertices { get; set; } = long.MaxValue;
+
+    /// <summary>The most pixels an image of the model may have in its first level, read from its header before it is decoded; a bigger one is refused. No limit by default.</summary>
+    public long MaxImagePixels { get; set; } = long.MaxValue;
 }

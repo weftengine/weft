@@ -1048,13 +1048,14 @@ public sealed class ContentLoader(VirtualFileSystem files)
     /// The model at <paramref name="path"/>. An imported one is its <c>.wmdl</c> and its textures, which are files of their own (<c>imported/&lt;path&gt;/&lt;n&gt;.wtex</c>): each is found where the model's folder has it and, when it is
     /// not there, by the UID the model lists for it (<see cref="AssetDatabase.Resolve"/>), and loaded by <see cref="TextureLoader"/>, transcoded for the GPU that <paramref name="options"/> describes (BC7, ASTC, or RGBA8).
     /// </summary>
-    /// <exception cref="ContentException">The model or one of its textures is missing or damaged.</exception>
+    /// <exception cref="ContentException">The model or one of its textures is missing or damaged, or a glTF file is over a limit of <paramref name="options"/> (its vertices, its images). The files an imported model is made of are read through <see cref="ContentOptions.ReadFile"/> too.</exception>
     public ModelData LoadModel(string path, ContentOptions? options = null)
     {
         string canonical = VfsPath.Normalize(path);
+        Func<string, byte[]> read = options?.ReadFile ?? files.ReadAllBytes;
         if (ImportedFor(canonical) is { } imported)
         {
-            WmdlFile model = WmdlFile.Read(files.ReadAllBytes(imported.Path), canonical);
+            WmdlFile model = WmdlFile.Read(read(imported.Path), canonical);
             string folder = imported.Path[..^Path.GetExtension(imported.Path).Length]; // imported/models/car.gltf.wmdl: the textures are in imported/models/car.gltf/
             TextureCaps caps = options?.TextureCaps ?? TextureCaps.None;
             var textures = new List<TextureData>(model.Textures.Count);
@@ -1064,7 +1065,7 @@ public sealed class ContentLoader(VirtualFileSystem files)
                 var reference = new AssetRef($"{folder}/{i.ToString(CultureInfo.InvariantCulture)}{AssetFormats.Texture.Extension}", texture.Uid);
                 string file = Assets.Resolve(reference)
                     ?? throw new ContentException($"'{canonical}' needs its texture '{texture.Name}' ({reference.Path}, {(texture.Uid.IsNone ? "no uid" : texture.Uid.ToString())}), which is not there. Import the model again.");
-                byte[] bytes = files.ReadAllBytes(file);
+                byte[] bytes = read(file);
                 if (model.ImportHash.Span.IndexOfAnyExcept((byte)0) >= 0 && !WtexFile.Read(bytes, file).ImportHash.Span.SequenceEqual(model.ImportHash.Span))
                 {
                     // The files of one import all have the key of that import: a texture of another is from a different version of the model (an import that was interrupted, or a file that was copied over).
@@ -1083,7 +1084,9 @@ public sealed class ContentLoader(VirtualFileSystem files)
             TextureCaps = options.TextureCaps,
             GenerateMips = options.GenerateMips,
             OptimizeMeshes = options.OptimizeMeshes,
-            ReadFile = options.ReadFile ?? files.ReadAllBytes,
+            ReadFile = read,
+            MaxVertices = options.MaxVertices,
+            MaxImagePixels = options.MaxImagePixels,
         });
     }
 

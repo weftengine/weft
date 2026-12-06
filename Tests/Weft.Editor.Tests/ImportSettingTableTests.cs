@@ -196,6 +196,55 @@ public sealed class ImportSettingTableTests
         }
     }
 
+    /// <summary>
+    /// The spellings next to the plain ones, where a reader and a table written apart tend to differ (white space, a sign, leading zeros, an exponent, another culture's digits and separators). The table may be kinder than the
+    /// reader to what is typed (it trims, and it writes the canonical form, which is all the file ever gets), but it may never refuse what the reader takes, and what it writes must be what the reader takes.
+    /// </summary>
+    [Fact]
+    public void TheSpellingsNextToThePlainOnesAgreeWhereItMatters()
+    {
+        var disagreements = new List<string>();
+        foreach (ImportSettingDef def in ImportSettingTable.All)
+        {
+            string[] probes = def.Kind switch
+            {
+                ImportSettingKind.Bool => [" true", "true ", "True", "falSe", "+1", "-0", "", "t"],
+                ImportSettingKind.Choice => [" " + def.Choices[0], def.Choices[0] + " ", ""],
+                ImportSettingKind.Whole => [" 3", "3 ", "+3", "03", "-0", "1e1", "0x10", "\u0663", "3,0", "", "2147483648"],
+                ImportSettingKind.Number => [" 0.25", "0.25 ", "+0.25", ".5", "5.", "1e-1", "0,25", "\u0660.5", "Infinity", "-Infinity", "", "1e400"],
+                _ => [" 10", "10 ", "+10", "010", "1e2", "\u0661\u0660", "", "9223372036854775808"],
+            };
+            foreach (string probe in probes)
+            {
+                bool table = def.Check(probe, out string canonical) is null;
+                bool reader = Accepted(def.Name, probe);
+                if (reader && !table && def.Kind == ImportSettingKind.Count && probe == "9223372036854775808")
+                {
+                    // The one known difference: the reader clamps a count over what a sound can have to int.MaxValue and the table refuses it, which is the safe way round (the form shows the value as one to fix).
+                    Assert.Equal("2147483647", s_read[def.Name](Read(def.Name, probe)));
+                    continue;
+                }
+
+                if (reader && !table)
+                {
+                    disagreements.Add($"{def.Name}=\"{probe}\": the importer's reader takes it, the table refuses it.");
+                }
+
+                if (table && canonical.Length > 0 && !Accepted(def.Name, canonical))   // (an empty one is not written: the attribute is taken out)
+                {
+                    disagreements.Add($"{def.Name}=\"{probe}\": the table writes \"{canonical}\", which the importer's reader refuses.");
+                }
+
+                if (reader && table && s_read[def.Name](Read(def.Name, probe)) != canonical)
+                {
+                    disagreements.Add($"{def.Name}=\"{probe}\": the table makes it \"{canonical}\", the reader reads {s_read[def.Name](Read(def.Name, probe))}.");
+                }
+            }
+        }
+
+        Assert.True(disagreements.Count == 0, string.Join("\n", disagreements));
+    }
+
     private static string Num(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
     [Fact]

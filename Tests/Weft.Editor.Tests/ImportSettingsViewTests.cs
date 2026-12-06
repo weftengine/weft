@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using Weft.Content.Import;
 using Weft.Reflection;
 using Weft.Editor.Assets;
 using Weft.Editor.Editing;
@@ -146,6 +147,41 @@ public sealed class ImportSettingsViewTests
         ImportSettingsView.DrawInfo(ui, model);
         Assert.Contains(ui.Texts, t => t.StartsWith("Source: res://shade.png", StringComparison.Ordinal));
         Assert.Contains(ui.Texts, t => t.StartsWith("UID: uid://", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AFailedImportSaysTheSettingsAreSavedAndOffersToPutTheEarlierOnesBack()
+    {
+        using ProjectRig rig = PngRig();
+        rig.Project.Importers = [new FailingImporter(new ImageImporter(), "no luck")];
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        var ui = new FakeInspectorUi();
+        ui.PickIndex["Compression"] = 1;
+        ImportSettingsView.DrawForm(ui, model);
+        Assert.DoesNotContain(ui.Drawn, w => w.Label == "Restore previous settings");           // nothing was applied
+        Assert.Contains(ui.Tooltips, t => t.StartsWith("Saves the changed settings to the settings file, then imports", StringComparison.Ordinal));
+        ui.NextFrame();
+        ui.Pressed.Add("Apply and re-import");
+        ImportSettingsView.DrawForm(ui, model);
+        Assert.True(rig.Project.Job!.Wait(s_wait));
+        rig.Project.Update(0f);
+
+        ui.NextFrame();
+        ImportSettingsView.DrawForm(ui, model);
+        Assert.Contains(ui.Errors, e => e.Contains("no luck", StringComparison.Ordinal));
+        Assert.Contains(ui.Texts, t => t.Contains("the settings are saved in the file", StringComparison.Ordinal));
+        Assert.False(ui.Single("button", "Restore previous settings").Disabled);
+        string saved = File.ReadAllText(Path.Combine(rig.Root, "game", "shade.png.wimp"));
+        Assert.Contains("compression=\"none\"", saved, StringComparison.Ordinal);
+
+        ui.NextFrame();
+        ui.Pressed.Add("Restore previous settings");
+        ImportSettingsView.DrawForm(ui, model);
+        Assert.DoesNotContain("compression", File.ReadAllText(Path.Combine(rig.Root, "game", "shade.png.wimp")), StringComparison.Ordinal);
+        Assert.Null(model.ApplyProblem);
+        ui.NextFrame();
+        ImportSettingsView.DrawForm(ui, model);
+        Assert.DoesNotContain(ui.Drawn, w => w.Label == "Restore previous settings");           // it was done
     }
 
     [Fact]
