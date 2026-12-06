@@ -11,3 +11,6 @@ Legal/THIRD_PARTY_NOTICES.md.
 Weft.Content/MikkTSpace.cs is a C# port of the MikkTSpace algorithm of
 Morten S. Mikkelsen (Copyright (C) 2011 by Morten S. Mikkelsen, zlib license;
 the license text is in that file and in Legal/THIRD_PARTY_NOTICES.md).
+
+The editor's file-type icons are from Material Icon Theme (MIT, Copyright (c) 2025 Material Extensions) and its interface icons from Lucide (ISC, Copyright (c) 2026 Lucide Icons and
+Contributors; MIT, Copyright (c) 2013-present Cole Bemis, for the icons derived from Feather). Their license texts are in Legal/icons.

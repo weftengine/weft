@@ -4,6 +4,8 @@ The mark is a **W** (the engine is called Weft) drawn as a small planet. The out
 
 ![The Weft mark](../assets/brand/weft-mark.svg){ width="256" }
 
+The icons of the editor's panels are not part of the mark: they come from open icon sets, under their own licences (see [the editor's icons](icons.md)).
+
 ## Files
 
 Everything is in `Docs/assets/brand/`. The SVGs are hand-written (`path` only, no filters, no text, no embedded raster, each under 2 KiB), with the geometry on a 256 grid: the viewBox is `0 0 256 256`, the body is a circle of radius 88 around (128, 128), the hairline circle has radius 116.

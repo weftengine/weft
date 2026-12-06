@@ -1,0 +1,231 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Weft.Content;
+using Weft.Content.Assets;
+using Weft.Editor.Assets;
+using Weft.Editor.Thumbnails;
+
+namespace Weft.Editor.Icons;
+
+/// <summary>One row of <see cref="IconCatalog"/>: an icon, the files of its pictures and where it comes from.</summary>
+/// <param name="Id">The icon.</param>
+/// <param name="Name">The name of its pictures: <c>ui-&lt;Name&gt;-&lt;size&gt;.png</c> for an interface icon, <c>file-&lt;Name&gt;-&lt;size&gt;.png</c> for a file-type icon.</param>
+/// <param name="Set">The set it comes from.</param>
+/// <param name="Upstream">The icon's name in the upstream set (the file <c>&lt;Upstream&gt;.svg</c> under <c>Resources/icons/source</c>).</param>
+/// <param name="Licence">The licence it is used under (<see cref="IconCatalog.Isc"/>, <see cref="IconCatalog.MitFeather"/>, <see cref="IconCatalog.MitMaterial"/>).</param>
+public sealed record IconEntry(IconId Id, string Name, IconSet Set, string Upstream, string Licence)
+{
+    /// <summary>The upstream set's name.</summary>
+    public string SetName => Set == IconSet.Interface ? IconCatalog.LucideName : IconCatalog.MaterialName;
+}
+
+/// <summary>
+/// The table of the editor's icons: for each <see cref="IconId"/> the picture it is, the set and the licence it comes from, and the one table that says which file-type icon each kind of file has (<see cref="ForKind"/>,
+/// which goes by the browser's kind of a format: <see cref="BrowserEntry.IconOf"/>, which goes by <see cref="AssetFormats"/>). Pure code: the pictures are PNG files embedded in the editor, rendered from the SVG
+/// files under <c>Source/Weft.Editor/Resources/icons/source</c> as <c>Docs/contributing/icons.md</c> says; <see cref="Load"/> decodes one.
+/// </summary>
+public static class IconCatalog
+{
+    /// <summary>The licence of the interface icons Lucide made itself.</summary>
+    public const string Isc = "ISC";
+
+    /// <summary>The licence of the interface icons derived from Feather (Lucide's <c>LICENSE</c> lists them): MIT.</summary>
+    public const string MitFeather = "MIT (Feather)";
+
+    /// <summary>The licence of the file-type icons of Material Icon Theme.</summary>
+    public const string MitMaterial = "MIT";
+
+    /// <summary>The name of the set of the interface icons.</summary>
+    public const string LucideName = "Lucide";
+
+    /// <summary>The name of the set of the file-type icons.</summary>
+    public const string MaterialName = "Material Icon Theme";
+
+    private static readonly IconEntry[] s_all =
+    [
+        UiIcon(IconId.New, "new", "plus", MitFeather),
+        UiIcon(IconId.NewFile, "new-file", "file-plus", Isc),
+        UiIcon(IconId.NewFolder, "new-folder", "folder-plus", Isc),
+        UiIcon(IconId.Delete, "delete", "trash", MitFeather),
+        UiIcon(IconId.Rename, "rename", "pencil", Isc),
+        UiIcon(IconId.Refresh, "refresh", "refresh-cw", Isc),
+        UiIcon(IconId.Search, "search", "search", MitFeather),
+        UiIcon(IconId.Filter, "filter", "funnel", Isc),
+        UiIcon(IconId.Folder, "folder", "folder", Isc),
+        UiIcon(IconId.FolderOpen, "folder-open", "folder-open", Isc),
+        UiIcon(IconId.GridView, "grid-view", "layout-grid", Isc),
+        UiIcon(IconId.ListView, "list-view", "list", Isc),
+        UiIcon(IconId.Play, "play", "play", Isc),
+        UiIcon(IconId.Stop, "stop", "square", MitFeather),
+        UiIcon(IconId.Pause, "pause", "pause", Isc),
+        UiIcon(IconId.Settings, "settings", "settings", Isc),
+        UiIcon(IconId.Save, "save", "save", Isc),
+        UiIcon(IconId.Undo, "undo", "undo-2", Isc),
+        UiIcon(IconId.Redo, "redo", "redo-2", Isc),
+        UiIcon(IconId.Export, "export", "upload", MitFeather),
+        UiIcon(IconId.Import, "import", "download", MitFeather),
+        UiIcon(IconId.Copy, "copy", "copy", Isc),
+        UiIcon(IconId.Duplicate, "duplicate", "copy-plus", Isc),
+        UiIcon(IconId.Cut, "cut", "scissors", Isc),
+        UiIcon(IconId.Paste, "paste", "clipboard-paste", Isc),
+        UiIcon(IconId.Close, "close", "x", MitFeather),
+        UiIcon(IconId.Check, "check", "check", MitFeather),
+        UiIcon(IconId.Expand, "expand", "chevron-down", MitFeather),
+        UiIcon(IconId.Next, "next", "chevron-right", MitFeather),
+        UiIcon(IconId.Up, "up", "arrow-up", MitFeather),
+        UiIcon(IconId.Visible, "visible", "eye", Isc),
+        UiIcon(IconId.Hidden, "hidden", "eye-off", Isc),
+        UiIcon(IconId.Sort, "sort", "arrow-up-down", Isc),
+        UiIcon(IconId.Info, "info", "info", MitFeather),
+        UiIcon(IconId.Warning, "warning", "triangle-exclamation-point", MitFeather),
+        UiIcon(IconId.Locked, "locked", "lock", MitFeather),
+        UiIcon(IconId.OpenExternal, "open-external", "external-link", MitFeather),
+        FileIcon(IconId.FileFolder, "folder", "folder-base"),
+        FileIcon(IconId.FileScene, "scene", "tree"),
+        FileIcon(IconId.FilePrefab, "prefab", "template"),
+        FileIcon(IconId.FileMaterial, "material", "palette"),
+        FileIcon(IconId.FileData, "data", "database"),
+        FileIcon(IconId.FileCurve, "curve", "tune"),
+        FileIcon(IconId.FileStrings, "strings", "i18n"),
+        FileIcon(IconId.FileFont, "font", "font"),
+        FileIcon(IconId.FilePhysicsMaterial, "physics-material", "architecture"),
+        FileIcon(IconId.FileModel, "model", "3d"),
+        FileIcon(IconId.FileTexture, "texture", "image"),
+        FileIcon(IconId.FileSound, "sound", "audio"),
+        FileIcon(IconId.FileShader, "shader", "shader"),
+        FileIcon(IconId.FileScript, "script", "console"),
+        FileIcon(IconId.FileXml, "xml", "xml"),
+        FileIcon(IconId.FileDocument, "document", "document"),
+        FileIcon(IconId.FileManifest, "manifest", "settings"),
+        FileIcon(IconId.FilePack, "pack", "zip"),
+        FileIcon(IconId.FileImported, "imported", "installation"),
+        FileIcon(IconId.FileGraph, "graph", "pipeline"),
+    ];
+
+    /// <summary>The icon of each kind of file of the browser: the one table from kinds to file-type icons. A kind that is not here has no icon (a test checks that every kind is).</summary>
+    private static readonly (BrowserIcon Kind, IconId Icon)[] s_kinds =
+    [
+        (BrowserIcon.Folder, IconId.FileFolder),
+        (BrowserIcon.Scene, IconId.FileScene),
+        (BrowserIcon.Prefab, IconId.FilePrefab),
+        (BrowserIcon.Material, IconId.FileMaterial),
+        (BrowserIcon.Data, IconId.FileData),
+        (BrowserIcon.Curve, IconId.FileCurve),
+        (BrowserIcon.Strings, IconId.FileStrings),
+        (BrowserIcon.Font, IconId.FileFont),
+        (BrowserIcon.PhysicsMaterial, IconId.FilePhysicsMaterial),
+        (BrowserIcon.Model, IconId.FileModel),
+        (BrowserIcon.Texture, IconId.FileTexture),
+        (BrowserIcon.Sound, IconId.FileSound),
+        (BrowserIcon.Shader, IconId.FileShader),
+        (BrowserIcon.Script, IconId.FileScript),
+        (BrowserIcon.Document, IconId.FileXml),
+        (BrowserIcon.Manifest, IconId.FileManifest),
+        (BrowserIcon.Pack, IconId.FilePack),
+        (BrowserIcon.Imported, IconId.FileImported),
+        (BrowserIcon.Graph, IconId.FileGraph),
+        (BrowserIcon.Other, IconId.FileDocument),
+    ];
+
+    private static readonly Dictionary<IconId, IconEntry> s_byId = s_all.ToDictionary(e => e.Id);
+
+    /// <summary>The pixel sizes the interface icons are rendered at (16 and 20 for a line of text, 24 and 32 for buttons, 48 for a high-density screen).</summary>
+    public static IReadOnlyList<int> InterfaceSizes { get; } = [16, 20, 24, 32, 48];
+
+    /// <summary>The pixel sizes the file-type icons are rendered at (16 to 32 for rows and menus, 48 to 256 for the tiles of the grid).</summary>
+    public static IReadOnlyList<int> FileTypeSizes { get; } = [16, 24, 32, 48, 64, 128, 256];
+
+    /// <summary>Every icon, interface icons first.</summary>
+    public static IReadOnlyList<IconEntry> All => s_all;
+
+    /// <summary>The row of <paramref name="id"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The id is not an icon of the table.</exception>
+    public static IconEntry Entry(IconId id) => s_byId.TryGetValue(id, out IconEntry? entry) ? entry : throw new ArgumentOutOfRangeException(nameof(id), id, "No such icon.");
+
+    /// <summary>The sizes the pictures of <paramref name="set"/> exist in, smallest first.</summary>
+    public static IReadOnlyList<int> SizesOf(IconSet set) => set == IconSet.Interface ? InterfaceSizes : FileTypeSizes;
+
+    /// <summary>
+    /// The size to draw an icon of <paramref name="set"/> that is <paramref name="pixels"/> pixels on the screen: the smallest picture that is not smaller (so it is scaled down, which stays sharp), or the largest
+    /// when none is big enough. A size that is not a number or is not positive gets the smallest.
+    /// </summary>
+    public static int PickSize(IconSet set, float pixels)
+    {
+        IReadOnlyList<int> sizes = SizesOf(set);
+        if (!float.IsFinite(pixels))
+        {
+            return sizes[0];
+        }
+
+        foreach (int size in sizes)
+        {
+            if (size >= pixels)
+            {
+                return size;
+            }
+        }
+
+        return sizes[^1];
+    }
+
+    /// <summary>The logical name of the embedded PNG of <paramref name="entry"/> at <paramref name="size"/> pixels (<c>EditorIcons/ui-new-16.png</c>).</summary>
+    public static string ResourceName(IconEntry entry, int size)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return $"EditorIcons/{(entry.Set == IconSet.Interface ? "ui" : "file")}-{entry.Name}-{size}.png";
+    }
+
+    /// <summary>The icon of a kind of file of the browser.</summary>
+    public static IconId ForKind(BrowserIcon kind)
+    {
+        foreach ((BrowserIcon known, IconId icon) in s_kinds)
+        {
+            if (known == kind)
+            {
+                return icon;
+            }
+        }
+
+        return IconId.FileDocument;
+    }
+
+    /// <summary>The icon of a file with <paramref name="format"/> (null: no format knows its extension, so the generic one), by the kind the browser gives the format.</summary>
+    public static IconId ForFormat(AssetFormat? format) => ForKind(BrowserEntry.IconOf(format));
+
+    /// <summary>The icon of the file at <paramref name="path"/>, by its extension: the generic icon when no format has it.</summary>
+    public static IconId ForPath(string path) => ForFormat(AssetFormats.Find(path));
+
+    /// <summary>The icon of a row of the asset browser: a folder's, or its file's.</summary>
+    public static IconId ForEntry(BrowserEntry row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row.IsFolder ? IconId.FileFolder : ForKind(row.Icon);
+    }
+
+    /// <summary>The kinds that <see cref="ForKind"/> knows (for the test that every kind has an icon).</summary>
+    internal static IEnumerable<BrowserIcon> KnownKinds => s_kinds.Select(k => k.Kind);
+
+    /// <summary>Decodes the embedded picture of <paramref name="entry"/> at <paramref name="size"/> pixels: a square of RGBA pixels, not premultiplied.</summary>
+    /// <exception cref="InvalidDataException">The picture is not embedded, or it is not a square of that size.</exception>
+    public static ThumbnailBitmap Load(IconEntry entry, int size)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        string name = ResourceName(entry, size);
+        using Stream stream = typeof(IconCatalog).Assembly.GetManifestResourceStream(name) ?? throw new InvalidDataException($"The embedded icon {name} is missing.");
+        using var memory = new MemoryStream();
+        stream.CopyTo(memory);
+        TextureData decoded = ImageDecoder.Decode(name, memory.ToArray(), srgb: false, SamplerData.Default, generateMips: false);
+        if (decoded.Width != size || decoded.Height != size)
+        {
+            throw new InvalidDataException($"The embedded icon {name} is {decoded.Width}x{decoded.Height}, not {size}x{size}.");
+        }
+
+        return new ThumbnailBitmap(size, size, decoded.Mips[0]);
+    }
+
+    private static IconEntry UiIcon(IconId id, string name, string upstream, string licence) => new(id, name, IconSet.Interface, upstream, licence);
+
+    private static IconEntry FileIcon(IconId id, string name, string upstream) => new(id, name, IconSet.FileType, upstream, MitMaterial);
+}

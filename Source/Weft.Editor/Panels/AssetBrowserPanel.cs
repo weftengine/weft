@@ -8,6 +8,7 @@ using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.DevTools;
 using Weft.Editor.Assets;
+using Weft.Editor.Icons;
 using Weft.Editor.Input;
 using Weft.Editor.Thumbnails;
 using Weft.Interop;
@@ -81,7 +82,7 @@ public sealed unsafe class AssetBrowserPanel
         }
 
         bool locked = ctx.Project.IsPlaying;
-        DrawToolbar(model, locked);
+        DrawToolbar(model, ctx.Icons, locked);
         Ui.Separator();
 
         float footer = ImGui.GetTextLineHeightWithSpacing() + 4f;
@@ -91,7 +92,7 @@ public sealed unsafe class AssetBrowserPanel
         {
             foreach (string root in model.Roots)
             {
-                DrawTree(model, root, root == "res://" ? "Game" : root["mod://".Length..] + " (package)", folderChanged);
+                DrawTree(ctx.Icons, model, root, root == "res://" ? "Game" : root["mod://".Length..] + " (package)", folderChanged);
             }
         }
 
@@ -111,9 +112,9 @@ public sealed unsafe class AssetBrowserPanel
 
     // ---- The bar at the top ------------------------------------------------------------------------------------------------------------
 
-    private static void DrawToolbar(AssetBrowserModel model, bool locked)
+    private static void DrawToolbar(AssetBrowserModel model, EditorIcons? icons, bool locked)
     {
-        if (Gui.SmallButton("Up") && model.CanGoUp)
+        if (IconUi.SmallButton(icons, IconId.Up, "Up") && model.CanGoUp)
         {
             _ = model.GoUp();
         }
@@ -130,14 +131,14 @@ public sealed unsafe class AssetBrowserPanel
         Gui.SameLine();
         Gui.Disabled(locked, () =>
         {
-            if (Gui.SmallButton("+ New"))
+            if (IconUi.SmallButton(icons, IconId.New, "New"))
             {
                 Gui.OpenPopup("assets_new");
             }
         });
         if (Gui.BeginPopup("assets_new"))
         {
-            DrawNewMenu(model);
+            DrawNewMenu(model, icons);
             Gui.EndPopup();
         }
 
@@ -165,8 +166,9 @@ public sealed unsafe class AssetBrowserPanel
 
         Gui.SameLine();
         bool list = model.View == BrowserView.List;
-        if (Gui.Checkbox("List", ref list))
+        if (IconUi.SmallButton(icons, list ? IconId.GridView : IconId.ListView, list ? "Grid" : "List"))
         {
+            list = !list; // the button shows the view it switches to
             model.View = list ? BrowserView.List : BrowserView.Grid;
         }
 
@@ -183,9 +185,9 @@ public sealed unsafe class AssetBrowserPanel
     }
 
     /// <summary>The New menu: a folder, then one entry for each kind of document the engine can start from nothing; a kind that needs something to point at and has none is greyed with the reason.</summary>
-    private static void DrawNewMenu(AssetBrowserModel model)
+    private static void DrawNewMenu(AssetBrowserModel model, EditorIcons? icons)
     {
-        if (Gui.MenuItem("Folder"))
+        if (IconUi.MenuItem(icons, IconId.NewFolder, "Folder"))
         {
             _ = model.BeginNewFolder();
         }
@@ -201,7 +203,7 @@ public sealed unsafe class AssetBrowserPanel
                 {
                     foreach (TemplateOption option in options)
                     {
-                        if (Gui.MenuItem(option.Label))
+                        if (IconUi.MenuItem(icons, EditorIcons.ForFormat(template.Format), option.Label, colored: true))
                         {
                             _ = model.BeginNew(template, option);
                         }
@@ -212,7 +214,7 @@ public sealed unsafe class AssetBrowserPanel
             }
             else
             {
-                if (Gui.MenuItem(template.Label + "...", null, false, reason is null))
+                if (IconUi.MenuItem(icons, EditorIcons.ForFormat(template.Format), template.Label + "...", null, reason is null, colored: true))
                 {
                     _ = model.BeginNew(template, options.Count == 1 ? options[0] : null);
                 }
@@ -227,7 +229,7 @@ public sealed unsafe class AssetBrowserPanel
 
     // ---- The tree ----------------------------------------------------------------------------------------------------------------------
 
-    private static void DrawTree(AssetBrowserModel model, string folder, string label, bool folderChanged)
+    private static void DrawTree(EditorIcons? icons, AssetBrowserModel model, string folder, string label, bool folderChanged)
     {
         IReadOnlyList<string> children = model.Subfolders(folder);
         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.SpanAvailWidth;
@@ -247,7 +249,7 @@ public sealed unsafe class AssetBrowserPanel
             ImGui.SetNextItemOpen(true, ImGuiCond.Always);
         }
 
-        bool open = Gui.TreeNode(label + "##tree" + folder, flags);
+        bool open = IconUi.TreeNode(icons, IconId.FileFolder, label + "##tree" + folder, flags);
         if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && !ImGui.IsItemToggledOpen())
         {
             _ = model.Navigate(folder);
@@ -262,7 +264,7 @@ public sealed unsafe class AssetBrowserPanel
         {
             foreach (string child in children)
             {
-                DrawTree(model, child, VfsPath.FileName(child), folderChanged);
+                DrawTree(icons, model, child, VfsPath.FileName(child), folderChanged);
             }
 
             Gui.TreePop();
@@ -297,7 +299,7 @@ public sealed unsafe class AssetBrowserPanel
 
         if (Gui.BeginContextMenu(null, onItem: false))
         {
-            Gui.Disabled(locked, () => DrawNewMenu(model));
+            Gui.Disabled(locked, () => DrawNewMenu(model, ctx.Icons));
             Gui.EndPopup();
         }
 
@@ -336,7 +338,13 @@ public sealed unsafe class AssetBrowserPanel
             ImDrawList* draw = ImGui.GetWindowDrawList();
             ThumbnailPicture picture = visible && ctx.Thumbnails is { } thumbnails
                 ? thumbnails.PictureOf(row.Path, AssetThumbnails.KindOf(row), row.Icon)
-                : AssetThumbnails.IconFor(row.Icon);
+                : ThumbnailPicture.Placeholder(row.Icon);
+            if (picture.IsPlaceholder && visible)
+            {
+                // No thumbnail (yet, or ever: a font, a sound, a script): the icon of the kind of file, a picture of the size of the tile.
+                picture = AssetThumbnails.IconFor(row.Icon, ctx.Icons, tile - 12, IconUi.Density);
+            }
+
             DrawPicture(draw, row, picture, origin + new Vector2(6, 4), new Vector2(tile - 12, tile - 12));
             DrawBadge(draw, model, row, origin + new Vector2(tile - 10, 8));
             DrawLabel(draw, row.Name, origin + new Vector2(3, tile - 4), tile - 6, labelHeight);
@@ -359,7 +367,7 @@ public sealed unsafe class AssetBrowserPanel
             ImGui.TableNextColumn();
             Gui.PushId(row.Path);
             string indent = row.IsSubAsset ? "    " : "";
-            bool pressed = Gui.Selectable(indent + row.Name + "##row", model.IsSelected(row.Path), ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowDoubleClick);
+            bool pressed = IconUi.Selectable(ctx.Icons, EditorIcons.ForEntry(row), indent, row.Name + "##row", model.IsSelected(row.Path), ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowDoubleClick);
             Interact(ctx, model, row, pressed, locked);
             Gui.PopId();
             Ui.Cell(row.KindLabel);
@@ -455,17 +463,17 @@ public sealed unsafe class AssetBrowserPanel
 
     private void RowMenu(EditorContext ctx, AssetBrowserModel model, BrowserEntry row, bool locked)
     {
-        if ((row.IsFolder || row.IsScene) && Gui.MenuItem(row.IsFolder ? "Open folder" : "Open scene", null, false, !locked || row.IsFolder))
+        if ((row.IsFolder || row.IsScene) && IconUi.MenuItem(ctx.Icons, row.IsFolder ? IconId.FolderOpen : IconId.Play, row.IsFolder ? "Open folder" : "Open scene", null, !locked || row.IsFolder))
         {
             _ = model.Open(row.Path);
         }
 
-        if (model.HasSubAssets(row.Path) && Gui.MenuItem(model.IsExpanded(row.Path) ? "Hide sub-assets" : "Show sub-assets"))
+        if (model.HasSubAssets(row.Path) && IconUi.MenuItem(ctx.Icons, model.IsExpanded(row.Path) ? IconId.Hidden : IconId.Visible, model.IsExpanded(row.Path) ? "Hide sub-assets" : "Show sub-assets"))
         {
             model.SetExpanded(row.Path, !model.IsExpanded(row.Path));
         }
 
-        if (row.Kind == BrowserRowKind.File && Gui.MenuItem("Re-import", null, false, model.CanReimport(row.Path)))
+        if (row.Kind == BrowserRowKind.File && IconUi.MenuItem(ctx.Icons, IconId.Refresh, "Re-import", null, model.CanReimport(row.Path)))
         {
             _ = model.Reimport(row.Path);
         }
@@ -473,20 +481,20 @@ public sealed unsafe class AssetBrowserPanel
         Ui.Separator();
         if (Gui.BeginMenu("New", !locked))
         {
-            DrawNewMenu(model);
+            DrawNewMenu(model, ctx.Icons);
             Gui.EndMenu();
         }
 
         bool movable = !locked && !row.IsSubAsset && row.CanWrite;
         string renameShortcut = ctx.Shortcut("assets.rename") ?? "";
-        if (Gui.MenuItem("Rename...", renameShortcut.Length > 0 ? renameShortcut : null, false, movable))
+        if (IconUi.MenuItem(ctx.Icons, IconId.Rename, "Rename...", renameShortcut.Length > 0 ? renameShortcut : null, movable))
         {
             _ = model.BeginRename(row.Path);
         }
 
         bool deletable = !locked && !row.IsSubAsset && row.CanWrite;
         string shortcut = ctx.Shortcut("assets.delete") ?? "";
-        if (Gui.MenuItem("Delete...", shortcut.Length > 0 ? shortcut : null, false, deletable))
+        if (IconUi.MenuItem(ctx.Icons, IconId.Delete, "Delete...", shortcut.Length > 0 ? shortcut : null, deletable))
         {
             if (!model.IsSelected(row.Path))
             {
@@ -513,7 +521,20 @@ public sealed unsafe class AssetBrowserPanel
     {
         if (picture.IsPlaceholder)
         {
-            DrawIcon(draw, row, min, size);
+            DrawPlainIcon(draw, row, min, size);
+            return;
+        }
+
+        if (picture.IsIcon)
+        {
+            // The icon of the kind of file, as it is, in the middle of the tile (it has its own colors and no ground).
+            float side = Math.Min(size.X, size.Y) * 0.88f;
+            IconUi.Draw(draw, new IconPicture(picture.Texture, picture.Width), min + ((size - new Vector2(side, side)) * 0.5f), side, IconUi.WhiteTint);
+            if (row.IsSubAsset)
+            {
+                ImGui.ImDrawListAddRect(draw, Gui.V(min), Gui.V(min + size), 0xFFCCCCCC, 4f, 1f, ImDrawFlags.None);
+            }
+
             return;
         }
 
@@ -528,26 +549,22 @@ public sealed unsafe class AssetBrowserPanel
         }
     }
 
-    private static void DrawIcon(ImDrawList* draw, BrowserEntry row, Vector2 min, Vector2 size)
+    /// <summary>What a tile shows when there is no icon texture (no GPU, a picture that did not load): a grey page with the extension on it, or a grey folder shape.</summary>
+    private static void DrawPlainIcon(ImDrawList* draw, BrowserEntry row, Vector2 min, Vector2 size)
     {
-        uint color = IconColor(row.Icon);
         Vector2 max = min + size;
         if (row.IsFolder)
         {
-            // A folder: a tab on top of a body.
-            ImGui.ImDrawListAddRectFilled(draw, Gui.V(min + new Vector2(0, size.Y * 0.12f)), Gui.V(min + new Vector2(size.X * 0.45f, size.Y * 0.3f)), color, 3f, ImDrawFlags.None);
-            ImGui.ImDrawListAddRectFilled(draw, Gui.V(min + new Vector2(0, size.Y * 0.22f)), Gui.V(max - new Vector2(0, size.Y * 0.08f)), color, 4f, ImDrawFlags.None);
+            ImGui.ImDrawListAddRectFilled(draw, Gui.V(min + new Vector2(0, size.Y * 0.2f)), Gui.V(max - new Vector2(0, size.Y * 0.1f)), 0xFF8A8A8A, 4f, ImDrawFlags.None);
             return;
         }
 
-        // A file: a page in the colour of its kind, with its extension on it.
         ImGui.ImDrawListAddRectFilled(draw, Gui.V(min + new Vector2(size.X * 0.14f, 0)), Gui.V(max - new Vector2(size.X * 0.14f, 0)), 0xFF3A3A3A, 4f, ImDrawFlags.None);
-        ImGui.ImDrawListAddRectFilled(draw, Gui.V(min + new Vector2(size.X * 0.14f, size.Y * 0.62f)), Gui.V(max - new Vector2(size.X * 0.14f, 0)), color, 4f, ImDrawFlags.RoundBottom);
         string extension = ExtensionText(row);
         if (extension.Length > 0)
         {
             Vector2 text = TextSize(extension);
-            DrawText(draw, min + new Vector2((size.X - text.X) * 0.5f, size.Y * 0.62f + (size.Y * 0.38f - text.Y) * 0.5f), 0xFFFFFFFF, extension);
+            DrawText(draw, min + new Vector2((size.X - text.X) * 0.5f, (size.Y - text.Y) * 0.5f), 0xFFE6E6E6, extension);
         }
 
         if (row.IsSubAsset)
@@ -616,29 +633,6 @@ public sealed unsafe class AssetBrowserPanel
         < 1024 => $"{bytes} B",
         < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
         _ => $"{bytes / (1024.0 * 1024.0):0.#} MB",
-    };
-
-    // 0xAABBGGRR.
-    private static uint IconColor(BrowserIcon icon) => icon switch
-    {
-        BrowserIcon.Folder => 0xFF3AA9E0,
-        BrowserIcon.Scene => 0xFFE08F4A,
-        BrowserIcon.Prefab => 0xFFE06B9A,
-        BrowserIcon.Material => 0xFF7A9B2E,
-        BrowserIcon.Data => 0xFF4F7FD6,
-        BrowserIcon.Curve => 0xFFB48A3C,
-        BrowserIcon.Strings => 0xFF9B6AB0,
-        BrowserIcon.Font => 0xFF8A8A5A,
-        BrowserIcon.PhysicsMaterial => 0xFF5A7ACF,
-        BrowserIcon.Model => 0xFF4CA85A,
-        BrowserIcon.Texture => 0xFF4C9ACF,
-        BrowserIcon.Sound => 0xFFB0709A,
-        BrowserIcon.Shader => 0xFFC8A04A,
-        BrowserIcon.Script => 0xFFB86060,
-        BrowserIcon.Manifest => 0xFF3C7CCF,
-        BrowserIcon.Pack => 0xFF6A6AA0,
-        BrowserIcon.Imported => 0xFF707070,
-        _ => 0xFF808080,
     };
 
     // ---- The bottom line ---------------------------------------------------------------------------------------------------------------

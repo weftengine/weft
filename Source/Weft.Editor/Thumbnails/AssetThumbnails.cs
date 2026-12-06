@@ -1,5 +1,6 @@
 using Weft.Content.Assets;
 using Weft.Editor.Assets;
+using Weft.Editor.Icons;
 
 namespace Weft.Editor.Thumbnails;
 
@@ -20,15 +21,17 @@ public enum ThumbnailKind
 }
 
 /// <summary>
-/// What a tile of the asset browser draws for an asset: a texture of the thumbnail when there is one, otherwise the placeholder of the kind of file (<see cref="IsPlaceholder"/>), which the panel draws itself.
+/// What a tile of the asset browser draws for an asset: a texture of the thumbnail when there is one, otherwise the icon of the kind of file (<see cref="IsIcon"/>), and when there is no texture of that either (no GPU, a picture
+/// that did not load) the placeholder (<see cref="IsPlaceholder"/>), which the panel draws itself.
 /// </summary>
 /// <param name="Texture">The index of the thumbnail in the bindless heap, to draw with <c>ImGui.Image</c>; 0 for a placeholder (slot 0 of the heap is a white texel, never a thumbnail).</param>
 /// <param name="Width">The thumbnail's width in pixels (0 for a placeholder); the tile fits it by its aspect.</param>
 /// <param name="Height">The thumbnail's height in pixels (0 for a placeholder).</param>
-/// <param name="Icon">The picture of the kind of file, which stands in until (and when) there is no thumbnail.</param>
-public readonly record struct ThumbnailPicture(uint Texture, int Width, int Height, BrowserIcon Icon)
+/// <param name="Icon">The kind of file, whose icon stands in until (and when) there is no thumbnail.</param>
+/// <param name="IsIcon">The texture is the icon of the kind of file (<see cref="EditorIcons"/>), not a thumbnail of the asset: the panel draws it as it is, with no ground behind it.</param>
+public readonly record struct ThumbnailPicture(uint Texture, int Width, int Height, BrowserIcon Icon, bool IsIcon = false)
 {
-    /// <summary>There is no thumbnail (yet): draw the icon.</summary>
+    /// <summary>There is no texture at all (no thumbnail, and no icon either): the panel draws the plain placeholder.</summary>
     public bool IsPlaceholder => Texture == 0;
 
     /// <summary>The picture for a row that has no thumbnail.</summary>
@@ -39,10 +42,20 @@ public readonly record struct ThumbnailPicture(uint Texture, int Width, int Heig
 public static class AssetThumbnails
 {
     /// <summary>
-    /// The picture of a kind of file, for rows that have no thumbnail: fonts, sounds, scripts, scenes and the rest, and every row until its thumbnail is ready or when it cannot be made. This is the hook of the
-    /// icon set: for now it is a placeholder (<see cref="ThumbnailPicture.IsPlaceholder"/>), which the asset browser draws as a page in the color of the kind; a later step returns a real texture here and nothing else changes.
+    /// The picture of a kind of file, for rows that have no thumbnail: fonts, sounds, scripts, scenes and the rest, and every row until its thumbnail is ready or when it cannot be made. This is the hook of the icon set:
+    /// with <paramref name="icons"/> it is the icon of the kind (<see cref="IconCatalog.ForKind"/>) as a texture, picked for a picture <paramref name="points"/> points high on a display with <paramref name="density"/>
+    /// pixels to the point; without it, or when the icon has no texture, it is a placeholder (<see cref="ThumbnailPicture.IsPlaceholder"/>), which the asset browser draws as a plain page.
     /// </summary>
-    public static ThumbnailPicture IconFor(BrowserIcon kind) => ThumbnailPicture.Placeholder(kind);
+    public static ThumbnailPicture IconFor(BrowserIcon kind, EditorIcons? icons = null, float points = 0f, float density = 1f)
+    {
+        if (icons is null)
+        {
+            return ThumbnailPicture.Placeholder(kind);
+        }
+
+        IconPicture picture = icons.Get(IconCatalog.ForKind(kind), points, density);
+        return picture.IsAvailable ? new ThumbnailPicture(picture.Texture, picture.Size, picture.Size, kind, IsIcon: true) : ThumbnailPicture.Placeholder(kind);
+    }
 
     /// <summary>How the file with <paramref name="format"/> gets its thumbnail, from the table of formats (<see cref="AssetFormats"/>); <see cref="ThumbnailKind.Icon"/> for the files that have none (and for a folder, which has no format).</summary>
     public static ThumbnailKind KindOf(AssetFormat? format)

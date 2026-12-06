@@ -30,6 +30,10 @@
     <ProjectReference Include="../Weft.Native.Vulkan/Weft.Native.Vulkan.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The icons (Docs/contributing/icons.md): the PNGs rendered from Resources/icons/source, found by logical name. The SVG sources are not embedded. -->
+    <EmbeddedResource Include="Resources/icons/png/*.png" LogicalName="EditorIcons/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Weft.Editor.Tests" />
   </ItemGroup>
   <Import Project="../../ThirdParty/NativeLibraries.props" />

@@ -11,6 +11,7 @@ using Weft.Core.Logging;
 using Weft.DevTools;
 using Weft.Editor.Assets;
 using Weft.Editor.Editing;
+using Weft.Editor.Icons;
 using Weft.Editor.Input;
 using Weft.Editor.Panels;
 using Weft.Editor.Thumbnails;
@@ -120,8 +121,9 @@ public static unsafe class EditorApp
 
             // The thumbnail renderer is declared before the projects, so that it is disposed after them: a project frees its thumbnails first, then this one goes, then the device.
             using var thumbnailGpu = new ThumbnailGpuSource(device, shaders);
+            using var icons = new EditorIcons(thumbnailGpu.Get); // uploads through the thumbnail renderer: declared after it, so it is disposed first, with the frames done and before the device
             using var projects = new ProjectHost();
-            var app = new Frames(log, window, device, loop, pool, imgui, host, shaders, projects, thumbnailGpu, new SdlFileDialogs(window), preferences, hasLayout);
+            var app = new Frames(log, window, device, loop, pool, imgui, host, shaders, projects, thumbnailGpu, icons, new SdlFileDialogs(window), preferences, hasLayout);
             if (gameFolder is not null && !projects.TryOpen(gameFolder, user, out string? error))
             {
                 Console.Error.WriteLine(error);
@@ -162,6 +164,7 @@ public static unsafe class EditorApp
         private readonly ShaderLibrary _shaders;
         private readonly ProjectHost _projects;
         private readonly ThumbnailGpuSource _thumbnailGpu;
+        private readonly EditorIcons _icons;
         private readonly DialogFlow _dialogFlow;
         private readonly DropFlow _drops;
         private readonly PanelDropSurface _dropSurface = new();
@@ -201,7 +204,7 @@ public static unsafe class EditorApp
         private string? _confirmSwitch;
         private bool _openConfirmSwitch;
 
-        public Frames(EditorLog log, Window window, GraphicsDevice device, FrameLoop loop, TransientPool pool, ImGuiRenderer imgui, ImGuiHost host, ShaderLibrary shaders, ProjectHost projects, ThumbnailGpuSource thumbnailGpu, IFileDialogs dialogs, EditorPreferences prefs, bool hasLayout)
+        public Frames(EditorLog log, Window window, GraphicsDevice device, FrameLoop loop, TransientPool pool, ImGuiRenderer imgui, ImGuiHost host, ShaderLibrary shaders, ProjectHost projects, ThumbnailGpuSource thumbnailGpu, EditorIcons icons, IFileDialogs dialogs, EditorPreferences prefs, bool hasLayout)
         {
             _log = log;
             _window = window;
@@ -213,6 +216,7 @@ public static unsafe class EditorApp
             _shaders = shaders;
             _projects = projects;
             _thumbnailGpu = thumbnailGpu;
+            _icons = icons;
             _layoutBuilt = hasLayout;
             _prefs = prefs;
             _keys = new ImGuiKeyState(host);
@@ -304,7 +308,7 @@ public static unsafe class EditorApp
         {
             if (_context is null)
             {
-                _context = new EditorContext(project, new EditorCamera(), _log, _host) { Preferences = _prefs, Keymap = _keymap, Gizmo = _gizmo, Keys = _keys, Drops = _drops };
+                _context = new EditorContext(project, new EditorCamera(), _log, _host) { Preferences = _prefs, Keymap = _keymap, Gizmo = _gizmo, Keys = _keys, Drops = _drops, Icons = _icons };
             }
             else
             {

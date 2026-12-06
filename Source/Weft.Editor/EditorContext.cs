@@ -51,6 +51,9 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     /// <summary>The thumbnails of the open project's assets, for the asset browser; null in tests that make a context without the app. Made with the project and disposed before it closes.</summary>
     public Thumbnails.ThumbnailService? Thumbnails { get; set; }
 
+    /// <summary>The editor's icons (file types and interface), shared by every project and disposed with the editor, before the device; null in tests that make a context without the app (the panels then draw their text alone).</summary>
+    public Icons.EditorIcons? Icons { get; set; }
+
     /// <summary>What the editor does with files dropped from the system: its progress is shown in the console, and it can be cancelled there. Null in tests that make a context without the app.</summary>
     public Assets.DropFlow? Drops { get; set; }
 

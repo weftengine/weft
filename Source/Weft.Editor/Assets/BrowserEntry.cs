@@ -62,6 +62,9 @@ public enum BrowserIcon
     /// <summary>A Luau script.</summary>
     Script,
 
+    /// <summary>A node graph.</summary>
+    Graph,
+
     /// <summary>A text document the engine reads (XML, a UI document or style sheet) or an authored format without a picture of its own.</summary>
     Document,
 
@@ -150,6 +153,7 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
         (AssetFormats.Material, BrowserIcon.Material),
         (AssetFormats.Data, BrowserIcon.Data),
         (AssetFormats.Curve, BrowserIcon.Curve),
+        (AssetFormats.Graph, BrowserIcon.Graph),
         (AssetFormats.Strings, BrowserIcon.Strings),
         (AssetFormats.FontFamily, BrowserIcon.Font),
         (AssetFormats.Ttf, BrowserIcon.Font),
