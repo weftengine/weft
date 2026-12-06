@@ -657,7 +657,8 @@ public sealed class ImportSettingsModel
 
     /// <summary>
     /// Puts back the settings that the last <see cref="Apply"/> replaced, for the case that its import failed and the person would rather have the file as it was than fix the new settings: the file as it was before is written
-    /// again (exactly, when it still is what Apply wrote; when the importer has added its UID, hashes or sub-assets since, only the attributes Apply changed are put back and those additions stay). Nothing is written when the
+    /// again (exactly, when it still is what Apply wrote; when the importer has added its UID, hashes or sub-assets since, only the attributes Apply changed are put back and those additions stay). A file that Apply made is deleted only while it holds nothing but what Apply wrote; with the importer's data in it the file stays and only
+    /// Apply's attributes are taken out. Nothing is written when the
     /// file is no longer what Apply wrote (someone changed its settings since). Returns the reason it did nothing, or null.
     /// </summary>
     public string? Restore()

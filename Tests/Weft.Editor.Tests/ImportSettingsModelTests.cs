@@ -18,8 +18,11 @@ using MeshoptApi = Weft.Native.Meshopt.Meshopt;
 
 namespace Weft.Editor.Tests;
 
-/// <summary>An importer whose import fails with a message, whatever it is given.</summary>
-internal sealed class FailingImporter(IAssetImporter like, string message) : IAssetImporter
+/// <summary>
+/// An importer whose import fails with a message, whatever it is given. <paramref name="before"/> runs first, on the worker, and is where a test does what a real importer does before it fails (it writes its
+/// UID and hashes into the sidecar): the test says explicitly whether that happened, instead of it depending on how fast a platform is.
+/// </summary>
+internal sealed class FailingImporter(IAssetImporter like, string message, Action? before = null) : IAssetImporter
 {
     public string Name => like.Name;
 
@@ -27,7 +30,11 @@ internal sealed class FailingImporter(IAssetImporter like, string message) : IAs
 
     public string Fingerprint => like.Fingerprint;
 
-    public ImportResult? Import(ImportContext context) => throw new ContentException(message);
+    public ImportResult? Import(ImportContext context)
+    {
+        before?.Invoke();
+        throw new ContentException(message);
+    }
 }
 
 /// <summary>
@@ -68,14 +75,31 @@ public sealed class ImportSettingsModelTests
 
     private static string Lines(params string[] lines) => string.Join("\r\n", lines) + "\r\n";
 
-    /// <summary>Waits for the re-import that was started, and lets the project take its outcome (what the main loop does a frame later).</summary>
+    /// <summary>
+    /// Waits for the re-import that was started, and lets the project take its outcome (what the main loop does a frame later). The importer's gate is held meanwhile, so the project's hot reloader (which imports
+    /// with the engine's own importers, not the ones a test puts, and only once a change has been quiet for its debounce time) does not run: whether it did would depend on how long the worker took, and
+    /// so on the platform. What the importer writes is what a test says it writes (<see cref="FailingImporter"/>'s hook, a file written by hand).
+    /// </summary>
     private static void Finish(EditorProject project)
     {
         Assert.True(project.Job is not null, "no import was started");
         Assert.True(project.Job!.Wait(s_wait));
-        project.Update(0f);
+        Assert.True(project.ImportGate.TryEnter());
+        try
+        {
+            project.Update(0f);
+        }
+        finally
+        {
+            project.ImportGate.Exit();
+        }
+
         Assert.Null(project.Job);
     }
+
+    /// <summary>What an importer does to a sidecar it has read (a UID, the hash of the source): the text with both added to the root.</summary>
+    private static string Stamped(string sidecar, string uid) =>
+        sidecar.Replace("<Import", $"<Import uid=\"{uid}\" sourceHash=\"{new string('d', 64)}\"", StringComparison.Ordinal);
 
     private static string Sidecar(ProjectRig rig) => File.ReadAllText(Physical(rig, "shade.png.wimp"));
 
@@ -482,6 +506,67 @@ public sealed class ImportSettingsModelTests
         Assert.Contains("sourceHash=", restored, StringComparison.Ordinal);
         Assert.Contains("mips=\"false\"", restored, StringComparison.Ordinal);
         Assert.Contains("<!-- mine -->", restored, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WhenTheImportStampedItsOwnDataBeforeFailingOnlyTheAttributesThatApplyChangedArePutBack()
+    {
+        const string Original = "<!-- mine -->\n<Import mips=\"false\"/>\n";
+        string uid = AssetUid.New().ToString();
+        using ProjectRig rig = PngRig(Original);
+        string sidecar = Physical(rig, "shade.png.wimp");
+        rig.Project.Importers = [new FailingImporter(new ImageImporter(), "no luck", () =>
+        {
+            // The importer got as far as giving the asset its UID and the hash of its source, as a real one does before the step that fails.
+            File.WriteAllBytes(sidecar, new UTF8Encoding(false).GetBytes(Stamped(File.ReadAllText(sidecar), uid)));
+        })];
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.True(model.Set("compression", "none"));
+        Assert.True(model.Apply().Success);
+        Finish(rig.Project);
+
+        Assert.Equal(ImportPhase.Failed, model.Phase);
+        Assert.Contains("compression=\"none\"", Sidecar(rig), StringComparison.Ordinal);
+        Assert.True(model.CanRestore);
+        Assert.Null(model.Restore());
+        string restored = Sidecar(rig);
+        Assert.DoesNotContain("compression", restored, StringComparison.Ordinal);   // what Apply changed is back
+        Assert.Contains(uid, restored, StringComparison.Ordinal);                    // what the importer wrote stays
+        Assert.Contains("sourceHash=", restored, StringComparison.Ordinal);
+        Assert.Contains("mips=\"false\"", restored, StringComparison.Ordinal);
+        Assert.Contains("<!-- mine -->", restored, StringComparison.Ordinal);
+        Assert.Equal(Stamped(Original, uid), restored);                              // and nothing else of the file moved
+        Assert.False(model.CanRestore);
+        Assert.False(rig.Project.ImportGate.IsHeld);
+    }
+
+    [Fact]
+    public void AFileApplyMadeThatTheImporterStampedIsKeptWithTheImportersDataAndWithoutTheAttributesOfApply()
+    {
+        string uid = AssetUid.New().ToString();
+        using ProjectRig rig = PngRig();
+        string sidecar = Physical(rig, "shade.png.wimp");
+        File.Delete(sidecar);
+        rig.Project.Importers = [new FailingImporter(new ImageImporter(), "no luck", () =>
+        {
+            File.WriteAllBytes(sidecar, new UTF8Encoding(false).GetBytes(Stamped(File.ReadAllText(sidecar), uid)));
+        })];
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.False(model.SidecarExists);
+        Assert.True(model.Set("normalMap", "true"));
+        Assert.True(model.Apply().Success);
+        Finish(rig.Project);
+        Assert.Contains("normalMap=\"true\"", Sidecar(rig), StringComparison.Ordinal);
+
+        Assert.Null(model.Restore());
+        Assert.True(File.Exists(sidecar));                                           // it holds the importer's data: never deleted
+        string restored = Sidecar(rig);
+        Assert.DoesNotContain("normalMap", restored, StringComparison.Ordinal);
+        Assert.Contains(uid, restored, StringComparison.Ordinal);
+        Assert.Contains("sourceHash=", restored, StringComparison.Ordinal);
+        Assert.True(model.SidecarExists);
+        Assert.False(model.CanRestore);
+        Assert.False(rig.Project.ImportGate.IsHeld);
     }
 
     [Fact]
