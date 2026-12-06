@@ -1,0 +1,740 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Weft.Content;
+using Weft.Content.Assets;
+using Weft.Content.FileSystem;
+using Weft.Content.Import;
+using Weft.Content.Xml;
+using Weft.Core.Assets;
+
+namespace Weft.Editor.Assets;
+
+/// <summary>One import setting of the asset being looked at: its description, and the text the person has in it.</summary>
+public sealed class ImportField
+{
+    internal ImportField(ImportSettingDef def, string original, bool explicitInFile)
+    {
+        Def = def;
+        Original = original;
+        Text = original;
+        WasInFile = explicitInFile;
+    }
+
+    /// <summary>What the setting is (name, kind, limits, default, help).</summary>
+    public ImportSettingDef Def { get; }
+
+    /// <summary>What it says now: the person's text, or what the file has, or the default.</summary>
+    public string Text { get; internal set; }
+
+    /// <summary>What it said when it was read from the file (the default when the file does not have it).</summary>
+    public string Original { get; internal set; }
+
+    /// <summary>The file has the attribute.</summary>
+    public bool WasInFile { get; internal set; }
+
+    /// <summary>What is wrong with <see cref="Text"/>, or null.</summary>
+    public string? Problem { get; internal set; }
+
+    /// <summary>The text differs from what was read: writing it would change the file.</summary>
+    public bool Changed => !string.Equals(Normalized(Text), Normalized(Original), StringComparison.Ordinal);
+
+    /// <summary>The text is the default (an optional setting: it is not set).</summary>
+    public bool IsDefault => Def.IsDefault(Text);
+
+    private string Normalized(string text) => Def.Check(text, out string canonical) is null ? canonical : text.Trim();
+}
+
+/// <summary>Where the re-import of the asset stands.</summary>
+public enum ImportPhase
+{
+    /// <summary>No import of this asset is running, and none has ended since the project was opened.</summary>
+    Idle,
+
+    /// <summary>A worker is importing it.</summary>
+    Importing,
+
+    /// <summary>The last import of it worked.</summary>
+    Done,
+
+    /// <summary>The last import of it failed (<see cref="ImportSettingsModel.ResultMessage"/> says why); the asset keeps the artifact it had.</summary>
+    Failed,
+}
+
+/// <summary>A part of the asset an import made, with the UID its sidecar keeps for it: a file beside the artifact (a model's texture) or a part that lives in the artifact (a model's material).</summary>
+/// <param name="Name">The name its sidecar lists it by (<c>texture/albedo</c>, <c>material/paint</c>).</param>
+/// <param name="Path">The file (a virtual path); null for a part that is inside the artifact and has no file.</param>
+/// <param name="Uid">Its UID (none when the sidecar does not list it).</param>
+/// <param name="Bytes">The size of its file, or -1 when it has none or it cannot be read.</param>
+public sealed record SubAssetInfo(string Name, string? Path, AssetUid Uid, long Bytes);
+
+/// <summary>What the project knows about an asset's import, for the read-only part of the panel.</summary>
+/// <param name="SourceBytes">The size of the source file, or -1.</param>
+/// <param name="Status">Where the import stands (see <see cref="AssetBrowserModel.StatusOf"/>); null when it has not been looked at yet.</param>
+/// <param name="ImporterName">The importer's name (<c>model</c>), or null when no importer takes the file.</param>
+/// <param name="ImporterFingerprint">What the importer says about itself (its version and the tools it uses): part of the import key.</param>
+/// <param name="Uid">The asset's UID, or none.</param>
+/// <param name="Artifact">The imported file (a virtual path), or null before the first import.</param>
+/// <param name="ArtifactBytes">Its size, or -1.</param>
+/// <param name="SubAssets">The files the import made beside it.</param>
+/// <param name="Dependencies">The other files the import read (a glTF's buffers and images), as virtual paths.</param>
+/// <param name="Key">The import key the artifact was made with, or null.</param>
+public sealed record ImportInfo(
+    long SourceBytes,
+    AssetStatus? Status,
+    string? ImporterName,
+    string ImporterFingerprint,
+    AssetUid Uid,
+    string? Artifact,
+    long ArtifactBytes,
+    IReadOnlyList<SubAssetInfo> SubAssets,
+    IReadOnlyList<string> Dependencies,
+    string? Key);
+
+/// <summary>What <see cref="ImportSettingsModel.Apply"/> did.</summary>
+/// <param name="Written">The settings file was written (or made).</param>
+/// <param name="Started">The re-import was started on a worker.</param>
+/// <param name="Problem">Why it did less than that; null when it did it all.</param>
+public sealed record ApplyOutcome(bool Written, bool Started, string? Problem)
+{
+    /// <summary>Everything that was asked was done.</summary>
+    public bool Success => Problem is null;
+}
+
+/// <summary>
+/// The import settings of one asset, without a window: what the form shows and does, so that a test drives it with a project and no ImGui. It knows the asset's importer, reads the <c>.wimp</c> beside it (or its
+/// absence), holds the person's edits to the settings of the importer (<see cref="ImportSettingTable"/>, which a test holds to <c>import.xsd</c>), and writes them as <em>text edits</em> to the file.
+/// <para>
+/// <b>Validation.</b> Every value is checked by its description (type, limits, words) with a message that names the setting, a few rules between settings are checked (<c>pcm</c> cannot stream; a loop ends after it
+/// starts), and then the text that would be written is read by the real <see cref="ImportSettings.Parse"/>, the importer's own reader, so that the form can never write a sidecar the importer refuses (a disagreement
+/// between the table and the schema shows up as a problem, and a test looks for them).
+/// </para>
+/// <para>
+/// <b>Writing.</b> Only the attributes the person changed are touched (<see cref="ImportSidecar.SetAttributes"/>): one set to its default is taken out, so the file says only what differs from the defaults, and
+/// everything else in it stays byte for byte (comments, layout, the UID, the sub-asset list, elements the panel does not edit). The file is made when there is none. The write is the file system's atomic one,
+/// and it is refused when the file is not what was read (someone changed it meanwhile), so a person's edit in another program is never overwritten.
+/// </para>
+/// <para>
+/// <b>Importing.</b> <see cref="Apply"/> writes, then re-imports only this asset on a worker through <see cref="EditorProject.TryStartReimport"/> (the importer's gate is held for it; the UI thread never waits).
+/// <see cref="Phase"/>, <see cref="ResultMessage"/> and <see cref="Progress"/> say how it goes; a failed import says the importer's message and leaves the artifact the asset had.
+/// </para>
+/// Everything is called from the main thread.
+/// </summary>
+public sealed class ImportSettingsModel
+{
+    /// <summary>The longest sidecar the form edits, in bytes: a bigger one is shown as text only.</summary>
+    public const int MaxBytes = ImportSettings.MaxLength;
+
+    private readonly EditorProject _project;
+    private readonly List<ImportField> _fields = [];
+    private readonly List<string> _problems = [];
+    private readonly List<string> _elements = [];
+    private byte[] _disk = [];
+    private string _text = "";
+    private int _seenVersion = -1;
+    private bool _changedOnDisk;
+
+    /// <summary>The model for the asset at <paramref name="path"/> (a virtual path) of <paramref name="project"/>; it reads the sidecar now.</summary>
+    public ImportSettingsModel(EditorProject project, string path)
+    {
+        _project = project ?? throw new ArgumentNullException(nameof(project));
+        Path = path ?? throw new ArgumentNullException(nameof(path));
+        SidecarPath = path + ImportSidecar.Suffix;
+        Reload();
+    }
+
+    /// <summary>The asset (a virtual path).</summary>
+    public string Path { get; }
+
+    /// <summary>The asset's <c>.wimp</c> (a virtual path), which may not exist yet.</summary>
+    public string SidecarPath { get; }
+
+    /// <summary>The name of the importer that takes the asset (<c>image</c>, <c>model</c>, <c>sound</c>, <c>shader</c>), or null when none does.</summary>
+    public string? ImporterName { get; private set; }
+
+    /// <summary>An importer takes the asset.</summary>
+    public bool HasImporter => ImporterName is not null;
+
+    /// <summary>The settings of the importer, in the order the form draws them.</summary>
+    public IReadOnlyList<ImportField> Fields => _fields;
+
+    /// <summary>Elements of the file that the form lists and does not edit (<c>3 sockets</c>), with what they are for; the file's text is where they change.</summary>
+    public IReadOnlyList<string> Elements => _elements;
+
+    /// <summary>The file has a <c>.wimp</c>.</summary>
+    public bool SidecarExists { get; private set; }
+
+    /// <summary>The text of the <c>.wimp</c> as it was read (empty when there is none), for showing as it is.</summary>
+    public string SidecarText => _text;
+
+    /// <summary>
+    /// Why the file cannot be edited by the form (it is not valid settings, is not text, is too big, or was written by a newer engine); null when it can. The form is then read-only and shows the text; <see cref="Revert"/>
+    /// reads the file again once it was fixed by hand.
+    /// </summary>
+    public string? LoadProblem { get; private set; }
+
+    /// <summary>The file is not in the game's own folder (a package's, read-only): the form shows the settings and changes none.</summary>
+    public bool ReadOnly { get; private set; }
+
+    /// <summary>What is wrong with the settings as they stand, apart from one setting's own <see cref="ImportField.Problem"/> (a rule between settings, or the importer's reader refusing the text).</summary>
+    public IReadOnlyList<string> Problems => _problems;
+
+    /// <summary>Why the last <see cref="Apply"/> did less than it was asked to (a refusal, a write that failed); null after one that did it all, and after an edit or a <see cref="Revert"/>.</summary>
+    public string? ApplyProblem { get; private set; }
+
+    /// <summary>Every setting is valid and the text that would be written is one the importer reads.</summary>
+    public bool IsValid => LoadProblem is null && _problems.Count == 0 && _fields.All(f => f.Problem is null);
+
+    /// <summary>The person changed a setting that has not been written.</summary>
+    public bool Dirty => _fields.Any(f => f.Changed);
+
+    /// <summary>
+    /// The <c>.wimp</c> changed on disk, in its settings, while the person had edits: <see cref="Apply"/> is refused until <see cref="Revert"/> reads it again. (A change that is only what the importer writes, the UID, the
+    /// hash of the source, the sub-assets, is taken in without a word.)
+    /// </summary>
+    public bool ChangedOnDisk => _changedOnDisk;
+
+    /// <summary>What the project knows about the asset's import, read when the files change.</summary>
+    public ImportInfo Info { get; private set; } = new(-1, null, null, "", AssetUid.None, null, -1, [], [], null);
+
+    // ---- Reading -----------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Reads the <c>.wimp</c> again, dropping every edit (<i>Revert</i>).</summary>
+    public void Revert() => Reload();
+
+    private void Reload()
+    {
+        ApplyProblem = null;
+        _fields.Clear();
+        _problems.Clear();
+        _elements.Clear();
+        _changedOnDisk = false;
+        LoadProblem = null;
+        _seenVersion = _project.AssetsVersion;
+        VirtualFileSystem? files = _project.Session.Files;
+        IAssetImporter? importer = ImporterOf(Path);
+        ImporterName = importer?.Name;
+        ReadOnly = files is null || !files.CanWrite(SidecarPath) || !Path.StartsWith("res://", StringComparison.Ordinal);
+        _disk = [];
+        _text = "";
+        SidecarExists = false;
+        if (files is not null)
+        {
+            try
+            {
+                SidecarExists = files.FileExists(SidecarPath);
+                if (SidecarExists)
+                {
+                    _disk = files.ReadAllBytes(SidecarPath);
+                    _text = new UTF8Encoding(false, true).GetString(_disk);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or VfsException)
+            {
+                LoadProblem = $"{SidecarPath} could not be read: {e.Message}";
+            }
+            catch (DecoderFallbackException)
+            {
+                LoadProblem = $"{SidecarPath} is not text (UTF-8): it cannot be edited here.";
+            }
+        }
+
+        ImportSettings? settings = null;
+        XmlNode? root = null;
+        if (LoadProblem is null && _text.Length > 0)
+        {
+            try
+            {
+                settings = ImportSettings.Parse(_text.TrimStart('\uFEFF'), SidecarPath);
+                root = XmlNode.Parse(_text.TrimStart('\uFEFF'), SidecarPath);
+            }
+            catch (ContentException e)
+            {
+                LoadProblem = e.Message;
+            }
+        }
+
+        foreach (ImportSettingDef def in ImporterName is null ? [] : ImportSettingTable.For(ImporterName))
+        {
+            string? written = root?.Attribute(def.Name);
+            string original = def.CanonicalDefault;
+            if (written is not null && def.Check(written, out string canonical) is null)
+            {
+                original = canonical;
+            }
+
+            _fields.Add(new ImportField(def, original, written is not null));
+        }
+
+        if (settings is not null)
+        {
+            ListElements(settings);
+        }
+
+        Validate();
+        ReadInfo();
+    }
+
+    private IAssetImporter? ImporterOf(string path) =>
+        path.Split('/').Any(segment => segment.StartsWith('.')) || path.Contains("/" + AssetImporter.CacheFolder + "/", StringComparison.Ordinal)
+            ? null
+            : _project.Importers.FirstOrDefault(i => i.Extensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase)));
+
+    private void ListElements(ImportSettings settings)
+    {
+        void Add(int count, string one, string many)
+        {
+            if (count > 0)
+            {
+                _elements.Add($"{count} {(count == 1 ? one : many)}");
+            }
+        }
+
+        Add(settings.Variants.Count, "shader variant", "shader variants");
+        Add(settings.MaterialRemaps.Count, "material remap", "material remaps");
+        Add(settings.Sockets.Count, "socket", "sockets");
+        Add(settings.Clips.Count, "animation clip", "animation clips");
+        Add(settings.Lods.Count, "level of detail", "levels of detail");
+        if (settings.Collision is { } shape)
+        {
+            _elements.Add($"collision: {shape.ToString().ToLowerInvariant()}");
+        }
+    }
+
+    /// <summary>
+    /// Looks at the files again when they changed (the hot reloader saw changes, an import ended): the information is read again, and a <c>.wimp</c> that is not what was read is taken in (when the person has no edits,
+    /// or the change is only what the importer writes) or flagged (<see cref="ChangedOnDisk"/>). Call it once a frame.
+    /// </summary>
+    public void Update()
+    {
+        if (_seenVersion == _project.AssetsVersion)
+        {
+            return;
+        }
+
+        _seenVersion = _project.AssetsVersion;
+        if (DiskText() is { } disk && !disk.SequenceEqual(_disk))
+        {
+            string newText = SafeText(disk);
+            if (!Dirty)
+            {
+                Reload();
+                return;
+            }
+
+            if (string.Equals(ImportSettings.KeyText(newText.TrimStart('\uFEFF')), ImportSettings.KeyText(_text.TrimStart('\uFEFF')), StringComparison.Ordinal))
+            {
+                _disk = disk;           // the importer wrote its UID, the hash of the source, the sub-assets: the settings are the same, the edits stand
+                _text = newText;
+            }
+            else
+            {
+                _changedOnDisk = true;
+            }
+        }
+
+        ReadInfo();
+    }
+
+    private byte[]? DiskText()
+    {
+        try
+        {
+            return _project.Session.Files is { } files && files.FileExists(SidecarPath) ? files.ReadAllBytes(SidecarPath) : [];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or VfsException)
+        {
+            return null;
+        }
+    }
+
+    private static string SafeText(byte[] bytes) => new UTF8Encoding(false, false).GetString(bytes);
+
+    // ---- Editing -----------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The setting called <paramref name="name"/>, or null.</summary>
+    public ImportField? Field(string name) => _fields.FirstOrDefault(f => f.Def.Name == name);
+
+    /// <summary>
+    /// Gives a setting a value (what was typed or picked). The text is checked at once: a value that is not one leaves the setting with its <see cref="ImportField.Problem"/> and stops <see cref="Apply"/>; it is
+    /// kept, so the person sees and fixes what they typed. Returns false when the setting is unknown or the form cannot be edited.
+    /// </summary>
+    public bool Set(string name, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (Field(name) is not { } field || LoadProblem is not null || ReadOnly)
+        {
+            return false;
+        }
+
+        field.Text = text;
+        ApplyProblem = null;
+        Validate();
+        return true;
+    }
+
+    /// <summary>Puts a setting back to its default: the attribute is taken out of the file when the settings are applied.</summary>
+    public bool Reset(string name) => Field(name) is { } field && Set(name, field.Def.CanonicalDefault);
+
+    /// <summary>Validates every setting and the rules between them, and reads the text that would be written with the importer's reader. Sets <see cref="Problems"/> and each setting's problem.</summary>
+    private void Validate()
+    {
+        _problems.Clear();
+        foreach (ImportField field in _fields)
+        {
+            field.Problem = field.Def.Check(field.Text, out _);
+        }
+
+        if (LoadProblem is not null || _fields.Any(f => f.Problem is not null))
+        {
+            return;
+        }
+
+        CheckRules();
+        if (_problems.Count > 0)
+        {
+            return;
+        }
+
+        try
+        {
+            string text = Candidate();
+            _ = ImportSettings.Parse(text.TrimStart('\uFEFF'), SidecarPath);
+        }
+        catch (Exception e) when (e is ContentException or ArgumentException)
+        {
+            _problems.Add(e.Message);
+        }
+    }
+
+    // What the importers refuse that the schema does not say.
+    private void CheckRules()
+    {
+        if (ImporterName == "image" && Value("channels") == "r" && Value("normalMap") == "true")
+        {
+            _problems.Add("A texture cannot be a normal map (normalMap) and a mask of one channel (channels r) at once: turn one of them off.");
+        }
+
+        if (ImporterName != "sound")
+        {
+            return;
+        }
+
+        if (Value("preload") == "pcm" && Value("stream") == "true")
+        {
+            _problems.Add("Imported as pcm and stream cannot go together: samples are not decoded as they play. Choose source, or turn stream off.");
+        }
+
+        string start = Value("loopStart");
+        string end = Value("loopEnd");
+        if (end.Length > 0 && long.Parse(end, CultureInfo.InvariantCulture) <= (start.Length > 0 ? long.Parse(start, CultureInfo.InvariantCulture) : 0))
+        {
+            _problems.Add($"The loop ends at frame {end}, which is not after where it starts ({(start.Length > 0 ? start : "0")}): the loop end has to be after the loop start.");
+        }
+    }
+
+    private string Value(string name) => Field(name) is { } field && field.Def.Check(field.Text, out string canonical) is null ? canonical : "";
+
+    /// <summary>The text of the <c>.wimp</c> with the person's changes, as <see cref="ImportSidecar.SetAttributes"/> makes it: only the changed attributes differ from <see cref="SidecarText"/>.</summary>
+    /// <exception cref="ContentException">The text cannot be edited as text (it is not an <c>Import</c> element).</exception>
+    public string Candidate()
+    {
+        var edits = new List<KeyValuePair<string, string?>>();
+        foreach (ImportField field in _fields.Where(f => f.Changed))
+        {
+            _ = field.Def.Check(field.Text, out string canonical);
+            edits.Add(new KeyValuePair<string, string?>(field.Def.Name, field.IsDefault ? null : canonical));
+        }
+
+        return edits.Count == 0 ? _text : ImportSidecar.SetAttributes(_text, edits);
+    }
+
+    // ---- Applying ----------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The label of the button that applies: <i>Apply and re-import</i> when there is something to write, <i>Re-import</i> when there is not.</summary>
+    public string ApplyLabel => Dirty ? "Apply and re-import" : "Re-import";
+
+    /// <summary>Why <see cref="Apply"/> would be refused now, or null when it would go ahead.</summary>
+    public string? CannotApply
+    {
+        get
+        {
+            if (!HasImporter)
+            {
+                return "No importer takes this file.";
+            }
+
+            if (_project.IsPlaying)
+            {
+                return "Stop the game before importing.";
+            }
+
+            if (_project.ImportBusy)
+            {
+                return "An import is running: try again when it has ended.";
+            }
+
+            if (ReadOnly)
+            {
+                return "This file is not in the game's own folder: its import settings are read-only.";
+            }
+
+            if (LoadProblem is not null)
+            {
+                return "The import settings file cannot be edited here: " + LoadProblem;
+            }
+
+            if (_changedOnDisk)
+            {
+                return "The import settings file changed on disk since it was read. Revert to read it again, then make your changes again.";
+            }
+
+            if (_fields.FirstOrDefault(f => f.Problem is not null) is { } bad)
+            {
+                return bad.Problem;
+            }
+
+            return _problems.Count > 0 ? _problems[0] : null;
+        }
+    }
+
+    /// <summary>
+    /// Writes the changed settings to the <c>.wimp</c> (making it when there is none) and starts the re-import of this asset on a worker. Nothing is written when something refuses it (see
+    /// <see cref="CannotApply"/>), when the file is not what was read, or when it cannot be written; the reason is in the result. With nothing changed it only re-imports.
+    /// </summary>
+    public ApplyOutcome Apply()
+    {
+        ApplyOutcome outcome = ApplyCore();
+        ApplyProblem = outcome.Problem;
+        return outcome;
+    }
+
+    private ApplyOutcome ApplyCore()
+    {
+        if (CannotApply is { } refusal)
+        {
+            return new ApplyOutcome(false, false, refusal);
+        }
+
+        VirtualFileSystem files = _project.Session.Files!;
+        bool written = false;
+        if (Dirty)
+        {
+            byte[]? now = DiskText();
+            if (now is null || !now.SequenceEqual(_disk))
+            {
+                string nowText = now is null ? "" : SafeText(now);
+                if (now is null || !string.Equals(ImportSettings.KeyText(nowText.TrimStart('\uFEFF')), ImportSettings.KeyText(_text.TrimStart('\uFEFF')), StringComparison.Ordinal))
+                {
+                    _changedOnDisk = true;
+                    return new ApplyOutcome(false, false, CannotApply);
+                }
+
+                _disk = now;      // only what the importer writes differs: the settings are the ones that were read
+                _text = nowText;
+            }
+
+            string candidate;
+            try
+            {
+                candidate = Candidate();
+            }
+            catch (ContentException e)
+            {
+                return new ApplyOutcome(false, false, e.Message);
+            }
+
+            if (!string.Equals(candidate, _text, StringComparison.Ordinal))
+            {
+                try
+                {
+                    files.WriteAllBytes(SidecarPath, new UTF8Encoding(false).GetBytes(candidate));
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or VfsException)
+                {
+                    return new ApplyOutcome(false, false, $"{SidecarPath} could not be written: {e.Message}");
+                }
+
+                written = true;
+            }
+
+            Reload();
+        }
+
+        if (!_project.TryStartReimport(Path, out string? problem))
+        {
+            return new ApplyOutcome(written, false, problem);
+        }
+
+        _project.NotifyAssetsChanged();   // the sidecar changed: the status and the list look again
+        return new ApplyOutcome(written, true, null);
+    }
+
+    // ---- The import --------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The re-import this asset's <c>.wimp</c> was applied for is running: a worker holds the importer.</summary>
+    public bool IsImporting => _project.Job is { ReimportPath: { } path } && path == Path;
+
+    /// <summary>The last re-import of this asset in this session, or null.</summary>
+    private ReimportOutcome? Outcome => _project.LastReimport is { } last && last.Path == Path ? last : null;
+
+    /// <summary>Where the import stands.</summary>
+    public ImportPhase Phase => IsImporting ? ImportPhase.Importing : Outcome is { } outcome ? (outcome.Success ? ImportPhase.Done : ImportPhase.Failed) : ImportPhase.Idle;
+
+    /// <summary>What happened in the last import of the asset: <i>Imported car.glb again.</i>, or the importer's own reason it failed; empty before one ended.</summary>
+    public string ResultMessage => IsImporting ? $"Importing {VfsPath.FileName(Path)}..." : Outcome?.Message ?? "";
+
+    /// <summary>How long the last import took, or zero.</summary>
+    public TimeSpan ResultElapsed => Outcome?.Elapsed ?? TimeSpan.Zero;
+
+    /// <summary>How far the running import is, 0 to 1; the import of one asset does not report more than that it has started, so it is 0 while it runs.</summary>
+    public float Progress => _project.Job is { ReimportPath: { } path } job && path == Path && job.Total > 0 ? (float)job.Done / job.Total : 0f;
+
+    // ---- Information -------------------------------------------------------------------------------------------------------------------
+
+    private void ReadInfo()
+    {
+        VirtualFileSystem? files = _project.Session.Files;
+        if (files is null)
+        {
+            return;
+        }
+
+        AssetStatus? status = _project.Browser.StatusOf(Path);
+        IAssetImporter? importer = ImporterOf(Path);
+        AssetUid uid = AssetUid.None;
+        try
+        {
+            uid = ImportSidecar.ReadUid(_text);
+            if (uid.IsNone && _project.Session.World.Assets is { } assets)
+            {
+                uid = assets.UidOf(Path);
+            }
+        }
+        catch (Exception e) when (e is ContentException or IOException or VfsException)
+        {
+            // The UID is information only.
+        }
+
+        string? artifact = null;
+        string? key = null;
+        var subAssets = new List<SubAssetInfo>();
+        IReadOnlyList<string> dependencies = [];
+        try
+        {
+            string source = Path.StartsWith("res://", StringComparison.Ordinal) ? Path["res://".Length..] : Path;
+            if (Path.StartsWith("res://", StringComparison.Ordinal) && AssetImporter.LoadIndex(files).FirstOrDefault(e => e.Source == source) is { } entry)
+            {
+                artifact = "res://" + entry.Artifact;
+                key = entry.Key;
+                dependencies = [.. entry.Dependencies.Select(d => "res://" + d)];
+                var listed = new List<ImportSubAsset>();
+                if (LoadProblem is null && _text.Length > 0)
+                {
+                    listed.AddRange(ImportSettings.Parse(_text.TrimStart('\uFEFF'), SidecarPath).SubAssets);
+                }
+
+                foreach (ImportSubAsset sub in listed)
+                {
+                    ImportedSubAsset? file = entry.SubAssets.FirstOrDefault(f => f.Name == sub.Name);
+                    subAssets.Add(new SubAssetInfo(sub.Name, file is null ? null : "res://" + file.Path, sub.Uid, file is null ? -1 : SizeOf(files, "res://" + file.Path)));
+                }
+
+                foreach (ImportedSubAsset file in entry.SubAssets.Where(f => listed.All(l => l.Name != f.Name)))
+                {
+                    subAssets.Add(new SubAssetInfo(file.Name, "res://" + file.Path, AssetUid.None, SizeOf(files, "res://" + file.Path)));
+                }
+            }
+        }
+        catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
+        {
+            // The index does not read: what is known stays, and the status says the rest.
+        }
+
+        Info = new ImportInfo(SizeOf(files, Path), status, importer?.Name, importer is null ? "" : $"{importer.Fingerprint} (importer version {AssetImporter.ImporterVersion})", uid, artifact, artifact is null ? -1 : SizeOf(files, artifact), subAssets, dependencies, key);
+    }
+
+    /// <summary>
+    /// What the read-only section shows, as label and value: the source and its size, where the import stands, the importer, the UID, the artifact and the files beside it with their UIDs, what the import read, and how
+    /// the last import of the asset went.
+    /// </summary>
+    public IReadOnlyList<(string Label, string Value)> InfoRows
+    {
+        get
+        {
+            ImportInfo info = Info;
+            var rows = new List<(string, string)> { ("Source", $"{Path} ({SizeText(info.SourceBytes)})") };
+            if (!HasImporter)
+            {
+                rows.Add(("Import", "No importer takes this file: it is used as it is."));
+                return rows;
+            }
+
+            rows.Add(("Status", info.Status switch
+            {
+                AssetStatus.UpToDate => "imported, up to date",
+                AssetStatus.Stale => "changed since it was imported",
+                AssetStatus.NotImported => "not imported",
+                _ => "not looked at yet",
+            }));
+            rows.Add(("Importer", $"{info.ImporterName}, {info.ImporterFingerprint}"));
+            rows.Add(("UID", info.Uid.IsNone ? "none yet (the first import makes one)" : info.Uid.ToString()));
+            rows.Add(("Settings", SidecarExists ? SidecarPath : "no .wimp file: the defaults (applying settings makes one)"));
+            rows.Add(("Artifact", info.Artifact is null ? "none" : $"{info.Artifact} ({SizeText(info.ArtifactBytes)})"));
+            foreach (SubAssetInfo sub in info.SubAssets)
+            {
+                rows.Add(("Sub-asset", $"{sub.Name}: {(sub.Path is null ? "inside the artifact" : $"{sub.Path} ({SizeText(sub.Bytes)})")}, {(sub.Uid.IsNone ? "no UID" : sub.Uid.ToString())}"));
+            }
+
+            if (info.Dependencies.Count > 0)
+            {
+                rows.Add(("Reads", string.Join(", ", info.Dependencies.Take(8)) + (info.Dependencies.Count > 8 ? $" and {info.Dependencies.Count - 8} more" : "")));
+            }
+
+            if (info.Key is not null)
+            {
+                rows.Add(("Import key", info.Key));
+            }
+
+            if (Outcome is { } outcome)
+            {
+                rows.Add(("Last import", $"{(outcome.Success ? "worked" : "failed")} in {outcome.Elapsed.TotalSeconds:0.0} s: {outcome.Message}"));
+            }
+
+            return rows;
+        }
+    }
+
+    /// <summary>The size of a file in bytes, or -1 when it cannot be read.</summary>
+    public static long SizeOf(VirtualFileSystem files, string path)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        try
+        {
+            if (files.TryGetPhysicalPath(path) is { } physical)
+            {
+                var info = new FileInfo(physical);
+                return info.Exists ? info.Length : -1;
+            }
+
+            using Stream stream = files.OpenRead(path);
+            return stream.CanSeek ? stream.Length : -1;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or VfsException or NotSupportedException)
+        {
+            return -1;
+        }
+    }
+
+    /// <summary>A size as a person reads it (<c>12.5 KB</c>); <c>unknown</c> for -1.</summary>
+    public static string SizeText(long bytes) => bytes switch
+    {
+        < 0 => "unknown",
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+        _ => $"{bytes / (1024.0 * 1024.0):0.#} MB",
+    };
+}

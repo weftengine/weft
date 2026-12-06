@@ -1,7 +1,7 @@
 # The editor
 
 !!! warning "Very bare-bones for now"
-    The editor is very bare-bones for now: files are brought in by [dragging them from the system](#bringing-files-in) (there is no import dialog or import settings editor), and it has no materials, no animations and no Export dialog (a game is [exported from the command line](export.md)). See [What is not here](#what-is-not-here).
+    The editor is very bare-bones for now: files are brought in by [dragging them from the system](#bringing-files-in) and their [import settings](#import-settings) are a small form in the inspector (there is no import dialog), and it has no materials, no animations and no Export dialog (a game is [exported from the command line](export.md)). See [What is not here](#what-is-not-here).
 
 `Source/Weft.Editor` is an ImGui editor for a game folder. It is a CoreCLR program (a tool, never published with NativeAOT) built on [Dear ImGui with docking](devtools.md), [ImGuizmo, ImPlot and imnodes](devtools.md#implot-imguizmo-and-imnodes),
 [`Weft.Host`](../scripting/runtime.md#wefthost-what-runs-a-game) and the [scene format](../core/ecs.md#editing-hierarchy-copies-snapshots-and-scenes).
@@ -34,7 +34,7 @@ platform; a driver that has no window icons shows none.
   opens the menu, and **dragging a node drags the whole selection** (or only that node when it is not selected) **onto another to make them children** (onto the empty space below to make them roots), as one step.
   An entity keeps its place in the world when it changes parent, and a name a sibling already has is made unique, also between the entities that move together.
 - **Inspector.** The components of the selected entities, drawn from the registry's descriptions: see [The inspector](#the-inspector). With several entities selected it shows the active entity's components
-  that all of them have, and an edit changes every one.
+  that all of them have, and an edit changes every one. It follows the selection that changed last: click a file in the Assets panel and it shows that file's [import settings](#import-settings) and a preview instead; click an entity and the components are back.
 - **Assets.** The files of the game: a folder tree on the left and the folder shown as a grid or a list on the right, where files and folders are made and deleted. See [The Assets panel](#the-assets-panel). Double click a `.wscn` to open it; drag a model into the viewport, or any file onto an asset field of the inspector (see [Asset fields](#asset-fields)); drop files from the system on the panel to add them to the folder it shows (see [Bringing files in](#bringing-files-in)).
 - **Console.** The log, filtered by level; while files are being imported its header shows the progress and a *Cancel import* button.
 - **Profiler.** The dev overlay's ImPlot plots: frame times, and the GPU time of every pass stacked over the last 240 frames, with the table.
@@ -54,7 +54,7 @@ game is an ordinary folder). Which file is which kind comes from the one table o
 *PNG image*, *Luau script*…; a file no format knows is listed by its extension (`TXT file`). Each kind has an [icon](#icons) in the tree, the list, the tiles and the menus.
 
 **Import status.** A file an importer takes (a model, an image, a sound, a shader) has a dot on its tile and a word in the list: *imported*, *changed* (the file or its `.wimp` is newer than the artifact: *Re-import*
-in the context menu imports it again) or *not imported*. The status is looked at when the files change (the hot reloader reported changes, an import ended, the editor wrote a file) and a few files per frame, never by
+in the context menu imports it again, [on a worker thread](#import-settings)) or *not imported*. The status is looked at when the files change (the hot reloader reported changes, an import ended, the editor wrote a file) and a few files per frame, never by
 a timer, because it reads and hashes the file. While a drop's import runs nothing is read.
 
 **Sub-assets.** What an import makes from one asset and keeps beside its artifact, a model's textures (`imported/models/car.glb/0.wtex`), can be shown under the asset: *Show sub-assets* in its context menu (a `+` on
@@ -208,6 +208,61 @@ has begun is not interrupted, and is waited for however long it takes (it is bou
 console **once**, and the thumbnail is tried again after 2, 4, 8 seconds and so on up to five minutes, or at once when the file changes. If the GPU fails five thumbnails in a row, or the thumbnail renderer says it is
 broken, no more are made until the editor is restarted. The size limits are checked before anything is decoded or allocated, from the file's size and its header (a PNG, a JPEG, a `.wtex` or a KTX 2 file
 says its size up front), so a small file that claims a picture of gigabytes is refused without being decoded. With no GPU (a headless run) every tile has its icon.
+
+## Import settings
+
+Select a file in the Assets panel and the inspector shows, instead of components, what the editor knows about that file: its **preview**, the **import settings** of the importer that takes it, and read-only **information**.
+The inspector follows the selection that changed last (`InspectorFocus`): selecting an entity, or clearing the selection of files, brings the components back. A file no importer takes (a scene, a script, a text file) has the preview or the icon of its
+kind and its information, and says that it has no import settings; a folder says that it is a folder; a file that an import made beside another (a model's texture) says which asset it belongs to and shows its preview.
+
+**The form.** Each setting of the importer is a widget of its kind (a checkbox, a list of words, a number with its limits, a frame count), with its help as the tooltip, a *Reset* beside a setting that is not at its
+default, and the problem under one that is wrong. The settings are the attributes of the file's `<Import>` element ([Asset import](../content/import.md#settings)):
+
+| Importer | Settings |
+| --- | --- |
+| image (`.png`, `.jpg`, `.ktx2`…) | `srgb`, `normalMap`, `compression` (`uastc` or `none`), `mips`, `group`, `lodBias` (-8 to 8), `channels`, `alphaCoverage`, `alphaCutoff` (0 to 1) |
+| model (`.glb`, `.gltf`) | `optimize` |
+| sound (`.wav`, `.ogg`, `.flac`, `.mp3`) | `preload` (`source` or `pcm`), `stream`, `loopStart`, `loopEnd` (frames; empty is not set) |
+| shader (`.slang`) | none: the `<Variant>` list is shown and is changed in the file's text |
+
+What a model's file also holds that the form does not edit (`<MaterialRemap>`, `<Socket>`, `<Clip>`, `<Lod>`, `<Collision>`, a shader's `<Variant>`s, the importer's own `<SubAsset>` list) is counted under the form ("Also in the file, not edited here")
+and the whole file is shown below it as read-only text; it is changed in a text editor and stays exactly as it is when the form writes.
+
+**One description of the settings.** The form is drawn and checked from one table, `ImportSettingTable` (the name of each setting, its kind, its limits, its default, its label and its help). `Tests/Weft.Editor.Tests` read `import.xsd`
+and check that every attribute and every element of the schema is in the table with the same default, words and limits, that each is described for the importer the schema's own text names, that what the table takes is
+exactly what the importer's reader (`ImportSettings.Parse`) takes (word for word, at the edges of every range), and that every setting is read back by the importer: a setting added to the schema and not to the table fails a test, so the form cannot drift from the schema.
+
+**Validation.** A value is checked as it is typed, by its description, with a message that names the setting and says what is allowed (`lodBias is 12: it has to be a whole number from -8 to 8.`); a rule between settings is checked
+(`preload="pcm"` cannot stream; a loop ends after it starts; a mask is not a normal map); and then the text that would be written is read by the importer's own reader, so the form can never write a settings file the importer refuses. While anything is wrong
+*Apply* is disabled and says why.
+
+**Writing.** Only the settings you changed are written, as **text edits** to the file (`ImportSidecar.SetAttributes`): a setting put back to its default is taken out, one that was already in the file and was not touched is left as it is, and
+everything else (comments, indentation, quotes, line endings, the UID, the sub-asset list, elements the form does not edit) stays **byte for byte**. A file with no `.wimp` gets one. The write goes through the file system's atomic write
+(the file is whole or as it was), and it is **refused when the file is not what was read** (another program changed it meanwhile: the form says so and *Revert* reads it again), except for what the importer itself writes
+(its UID, the hash of the source, the sub-assets), which is taken in without a word. A file the importer's reader refuses (written by hand, or by a newer engine) is shown as text with the reason and cannot be edited by the form.
+
+**Apply and re-import.** The button writes the changes and imports **only that asset** again, on a worker thread, holding the importer's gate (the hot reloader and a dropped file's import wait, Play is refused, the form is held, and
+the editor stays responsive). It says what is happening and, when it ends, how long it took, or the importer's own message (`shade.png could not be imported: …`); a failed import leaves the artifact the asset had, and the settings
+that were written stay in the file for you to change or revert by hand. With nothing changed the button is *Re-import*. The asset browser's *Re-import* is the same worker, and says in its footer how it ended.
+*Revert* throws away what was changed in the form and reads the file again.
+
+**Information.** The source and its size, where the import stands (*imported, up to date*, *changed since it was imported*, *not imported*), the importer and its version (the fingerprint is part of the import key), the asset's UID,
+the settings file, the imported file and its size, a model's **sub-assets** with their names and UIDs (a texture's file, a material that lives inside the model file), what the import read (a glTF's buffers and images), the
+import key, and how the last import of the asset in this session went.
+
+**The preview** is a block of its own above the settings, so that it can be improved without touching them (`AssetPreview`, `PreviewKinds`):
+
+- *Image:* the texture as the import made it (so a change of `compression`, `srgb` or `mips` can be seen after *Apply and re-import*; a file that was never imported shows the source), over a chess board so that transparency can be
+  seen, with a **channel** list (RGBA, RGB without alpha, and red, green, blue or alpha as grey) and a **mip level** slider. The pixels are decoded on a worker (a level is made to fit 1024 pixels), the picture for the
+  chosen level and channel is uploaded through the thumbnail renderer's upload, and a picture that is replaced goes to the frame's deferred disposal like a thumbnail. There is no zoom and no pan yet.
+- *Model:* the model drawn by the thumbnail renderer, at 384 by 384 pixels instead of 128, by a second `ThumbnailGpu` and a second `ThumbnailService` of their own (small: eight entries, 24 MB, one model a frame), so that a large preview
+  never waits behind the tiles of the asset browser. It is the same three-quarter view; it cannot be turned yet.
+- *Sound:* what the imported file says (`WsndInfo`: length, sample rate, channels, loudness, peak, the loop with its start and end, whether it streams) and a bar showing the loop. A **waveform** is drawn when the file
+  holds the samples (`preload="pcm"`); a file that keeps the source sound is not decoded for a preview, so it has the bar and no waveform. There is no playback.
+- Anything else: its icon.
+
+Nothing is loaded while the game plays or an import runs (what is there stays), the loads are told to stop and are waited for before the project's files go (closing the project, Play and Stop), and with no GPU the preview shows its text only. The drawing
+(`AssetInspectorPanel`) can only be seen in a window: the tests cover the model, the form through a fake UI, and the preview's loading and uploads against a fake renderer.
 
 ## Selection
 
@@ -611,7 +666,7 @@ Editing is off while playing: the panels show the game's world, read-only.
 
 ## What is not here
 
-An import settings editor and an import dialog (files are [dropped in](#bringing-files-in); their settings are the `.wimp` next to them, see [Asset import](../content/import.md)), materials, animations, an Export dialog (a game is exported with [`./build.sh export`](export.md); its manifest is edited in [Project settings](#project-settings)), material and logic graph editors (imnodes is ready for them), multi-viewport windows, and a physics ray cast for picking (an editing session has no physics bodies).
+An import dialog (files are [dropped in](#bringing-files-in); their settings are the `.wimp` next to them, edited in the [form](#import-settings) for what has a setting and in a text editor for the lists inside it: variants, remaps, sockets, clips, levels of detail, collision; see [Asset import](../content/import.md)), a preview you can turn, zoom or play, materials, animations, an Export dialog (a game is exported with [`./build.sh export`](export.md); its manifest is edited in [Project settings](#project-settings)), material and logic graph editors (imnodes is ready for them), multi-viewport windows, and a physics ray cast for picking (an editing session has no physics bodies).
 Sound plays in play mode through OpenAL Soft ([Audio](../audio/index.md)), which ships beside the editor like any other library.
 
 ## Tests
@@ -621,6 +676,8 @@ camera left out), the selection model (toggle, ranges in the visible order, top 
 duplicating and deleting, one or several, through the history; the modified mark clearing when undo returns to the saved scene; a scene saved to a file and opened again with the model's path; Play running the game's
 scripts over the scene and Stop restoring the world under the same ids with the selection and history intact; a failing game), dropping files from the system (the plan: where files land, numbering, `Replace` and `Skip`, a glTF's buffers and images, uris that climb out and absolute ones, folders and their limits, read-only roots, refused kinds, names, links and sizes; the import job: copied and imported on another thread, the reloader catching up without importing again and not polling while the importer is held, cancelling between files, Play and a second import refused, nothing overwritten that appeared after the plan, `Replace` keeping the UID, a copied sidecar's UID made new, a model with its buffer, a failed import leaving the file, closing the project waiting for the worker; the flow: an entity at the dropped point as one undo step, the asset browser only importing, every refusal, the question about names, the routing by panel rectangle; the real SDL drop event needs a display and a person and is tested through its synthetic events in `Tests/Weft.Platform.Tests`), the inspector through a fake UI with no ImGui (the lookup order of the drawer table, numbers drawn as before, enum combos with an unknown value and flags checkboxes with unnamed bits kept, colours outside 0 to 1, entity references, hidden, read-only and playing fields, an edit of several entities changing only that field as one step per drag, mixed values, the shared components, add, remove and reset with defaults), the asset fields (the file name with its path and uid, none, mixed, a pick as one undo step and its undo, a drop of the wrong kind refused, a pick that gives no handle left alone with its message, a file not imported yet, clear, several entities, a reference that did not load shown in red and its text dropped by clear or a pick and brought back by undo, a deleted file, a handle made in code, show in assets, a pick saved with its path and uid), the asset catalog on temporary folders (kinds with their uids, the import cache, hidden names and sidecars left out, package roots after `res://` and listed once, extensions in any case, name matches before path matches, the limits, the listing made on a worker and repeated when invalidated or old with a fake clock, found, moved and missing references, the picker's filter and notices), and, on a GPU (skipped without one), the object inspector over test classes (every kind of property read and written through `Value` and undone, read-only and hidden properties, base classes first and categories grouped, cycles and the depth limit, text of one line or several and text too long to edit, enums and flags, lists added to, removed from, moved and typed in, a list of 1000 items drawn in pages and one too big to edit, lists of objects with one destroyed, a getter that throws, a setter that refuses a value and keeps the property and shows why, an object destroyed while inspected, a value that changes by itself every frame, a drag as one step, missing values, class drawers with their fall back) and the engine objects window's model (the session's objects listed, live edits that leave the scene's history and its modified mark alone, its own undo, an object held by another, edits while playing and the history ending with the session), and, on a GPU (skipped without one), a frame of the viewport with no validation errors whose render graph lays out as nodes. `Tests/Weft.Host.Tests` covers the history and
 its commands (setting a registered property with undo, merges and an object that is gone, a drag over several entities is one step, composites of the same targets merging, the component defaults, the asset kinds and the command that forgets a broken reference's text); `Tests/Weft.Ecs.Tests` covers reading and forgetting that text.
+
+Import settings (`ImportSettingTableTests`, `ImportSettingsModelTests`, `ImportSettingsViewTests`, `AssetPreviewTests`; `ImportSidecarTests` in the content tests for the text edit): the description table against `import.xsd` (every attribute and element, defaults, words and limits, the importer each is for, and agreement with the importer's reader at the edges of every range), an edit keeping every other byte of a file with comments, CRLF and mixed quotes (read while the worker is held inside the importer), a default never written and an explicit one left alone, every invalid value refused with its exact message and nothing written, the rules between a sound's settings, a file that changed since it was read refused and the importer's own writes taken in, a missing `.wimp` made, the re-import on another thread with the gate held, a second one refused, only that asset imported and the others' artifacts untouched, a failing import saying the importer's message and keeping the old artifact, revert, a settings file the reader refuses shown as text, a file no importer takes, a shader's variants, the information with a model's sub-asset UIDs, the form through the fake inspector UI (widgets, limits, tooltips, edits, reset, apply, the held form, the problem texts), which selection the inspector follows, and the preview (kinds from the table of formats, each channel, a waveform, one upload for each level and channel with the replaced picture deferred, the old picture kept while a new one loads, a file that cannot be read, a sound file's loop and loudness).
 
 Icons (`EditorIconsTests`, no window): one table row for every icon with no name used twice, a source and a licence on every row, no mark of a language or a company, every embedded picture decoding as a square of its size with a transparent background (and nothing embedded that the table does not name), the interface icons being white, the size picked for a size on the screen, every kind of file and every registered format resolving to a file-type icon, unknown extensions getting the generic one, and the GPU side against a fake renderer (one upload per picture and size, no renderer giving no picture, a failed upload not retried, freeing everything after the GPU is idle). How they are drawn can only be seen in a window and is not tested.
 

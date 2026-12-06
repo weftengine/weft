@@ -1,0 +1,510 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using Weft.Content;
+using Weft.Content.Assets;
+using Weft.Content.Import;
+using Weft.Core.Assets;
+using Weft.Editor.Assets;
+using Weft.Native.Stb;
+using Weft.Native.Tests;
+using Xunit;
+using CgltfApi = Weft.Native.Cgltf.Cgltf;
+using KtxApi = Weft.Native.Ktx.Ktx;
+using MeshoptApi = Weft.Native.Meshopt.Meshopt;
+
+namespace Weft.Editor.Tests;
+
+/// <summary>An importer whose import fails with a message, whatever it is given.</summary>
+internal sealed class FailingImporter(IAssetImporter like, string message) : IAssetImporter
+{
+    public string Name => like.Name;
+
+    public IReadOnlyList<string> Extensions => like.Extensions;
+
+    public string Fingerprint => like.Fingerprint;
+
+    public ImportResult? Import(ImportContext context) => throw new ContentException(message);
+}
+
+/// <summary>
+/// The import settings of one asset without a window: what the description table and the real reader say about a value, that an edit changes only the text it should, that the file is made and never written over a
+/// change someone else made, and that the re-import runs on a worker holding the importer's gate. A real project, the real importers; the importers a test watches or breaks wrap them.
+/// </summary>
+[Collection("editor")]
+public sealed class ImportSettingsModelTests
+{
+    private static readonly TimeSpan s_wait = TimeSpan.FromSeconds(60);
+
+    public ImportSettingsModelTests()
+    {
+        NativeRequirements.Require(typeof(CgltfApi).Assembly, "cgltf");
+        NativeRequirements.Require(typeof(Stbi).Assembly, "stb_image");
+        NativeRequirements.Require(typeof(MeshoptApi).Assembly, "meshoptimizer");
+        NativeRequirements.Require(typeof(KtxApi).Assembly, "ktx");
+    }
+
+    private static string Game(ProjectRig rig) => Path.Combine(rig.Root, "game");
+
+    private static string Physical(ProjectRig rig, string name) => Path.Combine(Game(rig), name);
+
+    /// <summary>A project with <c>shade.png</c> imported once.</summary>
+    private static ProjectRig PngRig(string? sidecar = null)
+    {
+        var rig = new ProjectRig();
+        File.WriteAllBytes(Physical(rig, "shade.png"), TestAssets.Png(40));
+        ImportedProject.Mark(rig.Project);
+        if (sidecar is not null)
+        {
+            // After the first import, which adds the UID and the hash to a sidecar: the file the test reads is the one it wrote.
+            File.WriteAllBytes(Physical(rig, "shade.png.wimp"), new UTF8Encoding(false).GetBytes(sidecar));
+        }
+
+        return rig;
+    }
+
+    private static string Lines(params string[] lines) => string.Join("\r\n", lines) + "\r\n";
+
+    /// <summary>Waits for the re-import that was started, and lets the project take its outcome (what the main loop does a frame later).</summary>
+    private static void Finish(EditorProject project)
+    {
+        Assert.True(project.Job is not null, "no import was started");
+        Assert.True(project.Job!.Wait(s_wait));
+        project.Update(0f);
+        Assert.Null(project.Job);
+    }
+
+    private static string Sidecar(ProjectRig rig) => File.ReadAllText(Physical(rig, "shade.png.wimp"));
+
+    [Fact]
+    public void AnEditChangesOnlyTheAttributeAndKeepsEveryOtherByteOfTheFile()
+    {
+        string uid = AssetUid.New().ToString();
+        string original = Lines(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+            "<!-- written by hand: keep it -->",
+            $"<Import uid=\"{uid}\" alphaCutoff='0.75'>",
+            "  <!-- elements this engine does not use yet stay too -->",
+            "  <Clip name=\"walk\" loop=\"true\"/>",
+            "  <Lod screenSize=\"0.5\" reduction=\"0.5\"/>",
+            "</Import>");
+        using ProjectRig rig = PngRig(original);
+        var gate = new ManualResetEventSlim();
+        var entered = new ManualResetEventSlim();
+        var watched = new WatchedImporter(new ImageImporter(), () =>
+        {
+            entered.Set();
+            Assert.True(gate.Wait(s_wait));
+        });
+        rig.Project.Importers = [watched];
+
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.True(model.Set("srgb", "false"));
+        Assert.True(model.Set("alphaCutoff", "0.25"));
+        string expected = original.Replace("alphaCutoff='0.75'>", "alphaCutoff='0.25' srgb=\"false\">", StringComparison.Ordinal);
+        Assert.Equal(expected, model.Candidate());
+
+        ApplyOutcome outcome = model.Apply();
+        Assert.True(outcome.Success, outcome.Problem);
+        Assert.True(outcome.Written && outcome.Started);
+        Assert.True(entered.Wait(s_wait, TestContext.Current.CancellationToken));
+        // The worker is inside the importer and has written nothing yet: the file is the edit and nothing but the edit, to the byte (the line endings, the comments, the quotes, the UID, the elements).
+        Assert.Equal(expected, File.ReadAllText(Physical(rig, "shade.png.wimp")));
+        Assert.Equal(new UTF8Encoding(false).GetBytes(expected), File.ReadAllBytes(Physical(rig, "shade.png.wimp")));
+        gate.Set();
+        Finish(rig.Project);
+        string after = Sidecar(rig);
+        Assert.Contains("<!-- written by hand: keep it -->", after, StringComparison.Ordinal);
+        Assert.Contains("<Clip name=\"walk\" loop=\"true\"/>", after, StringComparison.Ordinal);
+        Assert.Contains(uid, after, StringComparison.Ordinal);
+        Assert.Contains("srgb=\"false\"", after, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADefaultIsNeverWrittenAndAnExplicitOneIsLeftAlone()
+    {
+        using ProjectRig rig = PngRig("<Import srgb=\"true\" alphaCutoff=\"0.7\"/>\n");
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.True(model.Field("srgb")!.WasInFile);
+        Assert.False(model.Dirty);
+        Assert.Equal("<Import srgb=\"true\" alphaCutoff=\"0.7\"/>\n", model.Candidate());   // untouched: not even a default that is there is taken out
+
+        Assert.True(model.Set("mips", "true"));                                               // the default, and not in the file: nothing to write
+        Assert.False(model.Dirty);
+        Assert.True(model.Set("alphaCutoff", "0.5"));                                         // back to the default: the attribute goes
+        Assert.True(model.Dirty);
+        Assert.Equal("<Import srgb=\"true\"/>\n", model.Candidate());
+        Assert.True(model.Set("normalMap", "true"));
+        Assert.True(model.Reset("normalMap"));
+        Assert.Equal("<Import srgb=\"true\"/>\n", model.Candidate());
+    }
+
+    [Fact]
+    public void InvalidValuesAreRefusedWithTheExactProblemAndNothingIsWritten()
+    {
+        using ProjectRig rig = PngRig();
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.True(model.Set("lodBias", "12"));
+        Assert.Equal("lodBias is 12: it has to be a whole number from -8 to 8.", model.Field("lodBias")!.Problem);
+        Assert.False(model.IsValid);
+        ApplyOutcome outcome = model.Apply();
+        Assert.False(outcome.Success);
+        Assert.False(outcome.Written);
+        Assert.Equal("lodBias is 12: it has to be a whole number from -8 to 8.", outcome.Problem);
+        Assert.Equal(outcome.Problem, model.ApplyProblem);
+
+        Assert.True(model.Set("lodBias", "2"));
+        Assert.Null(model.Field("lodBias")!.Problem);
+        Assert.True(model.Set("group", "sky"));
+        Assert.Equal("group is 'sky': it has to be one of world, character, ui, effects, lightmap.", model.Field("group")!.Problem);
+        Assert.True(model.Set("alphaCutoff", "1.5"));
+        Assert.Equal("alphaCutoff is 1.5: it has to be a number from 0 to 1.", model.Field("alphaCutoff")!.Problem);
+        Assert.False(model.Set("noSuchSetting", "1"));
+        Assert.False(File.Exists(Physical(rig, "shade.png.wimp")) && Sidecar(rig).Contains("lodBias", StringComparison.Ordinal));
+        Assert.False(rig.Project.ImportBusy);
+    }
+
+    [Fact]
+    public void AMaskCannotBeANormalMap()
+    {
+        using ProjectRig rig = PngRig();
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.True(model.Set("normalMap", "true"));
+        Assert.Empty(model.Problems);
+        Assert.True(model.Set("channels", "r"));
+        Assert.Contains("normal map (normalMap) and a mask of one channel", Assert.Single(model.Problems), StringComparison.Ordinal);
+        Assert.False(model.Apply().Success);
+        Assert.True(model.Set("normalMap", "false"));
+        Assert.Empty(model.Problems);
+    }
+
+    [Fact]
+    public void SoundRulesBetweenSettingsAreChecked()
+    {
+        using var rig = new ProjectRig();
+        File.WriteAllBytes(Physical(rig, "boom.wav"), [0]);
+        var model = new ImportSettingsModel(rig.Project, "res://boom.wav");
+        Assert.Equal("sound", model.ImporterName);
+        Assert.Equal(["preload", "stream", "loopStart", "loopEnd"], model.Fields.Select(f => f.Def.Name).ToArray());
+        Assert.True(model.Set("preload", "pcm"));
+        Assert.True(model.Set("stream", "true"));
+        Assert.Contains("pcm and stream cannot go together", Assert.Single(model.Problems), StringComparison.Ordinal);
+        Assert.Contains("pcm and stream", model.CannotApply, StringComparison.Ordinal);
+        Assert.True(model.Set("stream", "false"));
+        Assert.Empty(model.Problems);
+
+        Assert.True(model.Set("loopStart", "500"));
+        Assert.True(model.Set("loopEnd", "400"));
+        Assert.Contains("loop end has to be after the loop start", Assert.Single(model.Problems), StringComparison.Ordinal);
+        Assert.True(model.Set("loopEnd", "900"));
+        Assert.Empty(model.Problems);
+        Assert.Equal("<Import preload=\"pcm\" loopStart=\"500\" loopEnd=\"900\"/>\n", model.Candidate());
+        Assert.True(model.Set("loopStart", ""));          // not set again
+        Assert.Equal("<Import preload=\"pcm\" loopEnd=\"900\"/>\n", model.Candidate());
+    }
+
+    [Fact]
+    public void AFileThatChangedSinceItWasReadIsNeverWrittenOver()
+    {
+        using ProjectRig rig = PngRig("<Import mips=\"false\"/>\n");
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.True(model.Set("srgb", "false"));
+
+        string theirs = "<Import mips=\"false\" normalMap=\"true\"/>\n";   // someone else's edit, in another program
+        File.WriteAllText(Physical(rig, "shade.png.wimp"), theirs);
+        ApplyOutcome outcome = model.Apply();
+        Assert.False(outcome.Success);
+        Assert.False(outcome.Written || outcome.Started);
+        Assert.Contains("changed on disk", outcome.Problem, StringComparison.Ordinal);
+        Assert.True(model.ChangedOnDisk);
+        Assert.Equal(theirs, Sidecar(rig));
+        Assert.Null(rig.Project.Job);
+
+        model.Revert();
+        Assert.False(model.ChangedOnDisk);
+        Assert.False(model.Dirty);
+        Assert.Equal("true", model.Field("normalMap")!.Text);   // their edit is what the form shows now
+        Assert.True(model.Set("srgb", "false"));
+        ApplyOutcome retry = model.Apply();
+        Assert.True(retry.Success, retry.Problem);
+        Finish(rig.Project);
+        string after = Sidecar(rig);
+        Assert.Contains("normalMap=\"true\"", after, StringComparison.Ordinal);   // theirs is kept, ours is added
+        Assert.Contains("srgb=\"false\"", after, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WhatTheImporterWritesIsTakenInAndNeverReadAsSomeoneElsesEdit()
+    {
+        using ProjectRig rig = PngRig("<Import mips=\"false\"/>\n");
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.True(model.Set("srgb", "false"));
+        // The importer minted a UID and a hash while the person was editing.
+        File.WriteAllText(Physical(rig, "shade.png.wimp"), "<Import mips=\"false\" version=\"2\" sourceHash=\"" + new string('a', 64) + "\"/>\n");
+        rig.Project.NotifyAssetsChanged();
+        model.Update();
+        Assert.False(model.ChangedOnDisk);
+        Assert.True(model.Dirty);                 // the edit stands
+        ApplyOutcome outcome = model.Apply();
+        Assert.True(outcome.Success, outcome.Problem);
+        Finish(rig.Project);
+        Assert.Contains("srgb=\"false\"", Sidecar(rig), StringComparison.Ordinal);
+        Assert.Contains("mips=\"false\"", Sidecar(rig), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ASidecarThatIsMissingIsMadeByTheFirstApply()
+    {
+        using ProjectRig rig = PngRig();
+        File.Delete(Physical(rig, "shade.png.wimp"));
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.False(model.SidecarExists);
+        Assert.False(model.Dirty);
+        Assert.True(model.Set("normalMap", "true"));
+        Assert.Equal("<Import normalMap=\"true\"/>\n", model.Candidate());
+
+        var gate = new ManualResetEventSlim();
+        var entered = new ManualResetEventSlim();
+        rig.Project.Importers = [new WatchedImporter(new ImageImporter(), () =>
+        {
+            entered.Set();
+            Assert.True(gate.Wait(s_wait));
+        })];
+        ApplyOutcome outcome = model.Apply();
+        Assert.True(outcome.Success && outcome.Written, outcome.Problem);
+        Assert.True(entered.Wait(s_wait, TestContext.Current.CancellationToken));
+        Assert.Equal("<Import normalMap=\"true\"/>\n", File.ReadAllText(Physical(rig, "shade.png.wimp")));
+        gate.Set();
+        Finish(rig.Project);
+        Assert.NotEqual(AssetUid.None, ImportSidecar.ReadUid(Sidecar(rig)));   // the importer gave it its UID
+        Assert.Contains("normalMap=\"true\"", Sidecar(rig), StringComparison.Ordinal);
+        Assert.Equal(AssetStatus.UpToDate, new AssetImporter(rig.Project.Session.Files!, rig.Project.Importers).StatusOf("shade.png"));
+    }
+
+    [Fact]
+    public void TheReimportRunsOffTheMainThreadHoldingTheGateAndOnlyForThisAsset()
+    {
+        using ProjectRig rig = PngRig();
+        File.WriteAllBytes(Physical(rig, "other.png"), TestAssets.Png(90));
+        ImportedProject.Mark(rig.Project);
+        string otherArtifact = Physical(rig, "imported/other.png.wtex");
+        DateTime otherBefore = File.GetLastWriteTimeUtc(otherArtifact);
+        string otherKey = AssetImporter.LoadIndex(rig.Project.Session.Files!).Single(e => e.Source == "other.png").Key;
+
+        var gate = new ManualResetEventSlim();
+        var entered = new ManualResetEventSlim();
+        var watched = new WatchedImporter(new ImageImporter(), () =>
+        {
+            entered.Set();
+            Assert.True(gate.Wait(s_wait));
+        });
+        rig.Project.Importers = [watched];
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.True(model.Set("mips", "false"));
+        int main = Environment.CurrentManagedThreadId;
+
+        ApplyOutcome outcome = model.Apply();
+        Assert.True(outcome.Started, outcome.Problem);
+        Assert.True(entered.Wait(s_wait, TestContext.Current.CancellationToken));
+        Assert.True(rig.Project.ImportGate.IsHeld);            // the worker holds the importer
+        Assert.True(model.IsImporting);
+        Assert.Equal(ImportPhase.Importing, model.Phase);
+        Assert.Contains("Importing shade.png", model.ResultMessage, StringComparison.Ordinal);
+        Assert.Equal("An import is running: try again when it has ended.", model.CannotApply);
+        Assert.False(model.Apply().Success);                    // a second one is refused, not queued behind the first
+        Assert.False(rig.Project.TryStartReimport("res://other.png", out string? problem));
+        Assert.Contains("import is running", problem, StringComparison.Ordinal);
+
+        gate.Set();
+        Finish(rig.Project);
+        Assert.False(rig.Project.ImportGate.IsHeld);
+        Assert.DoesNotContain(main, watched.Threads);           // not the thread that drew the form
+        Assert.Single(watched.Threads);                         // one asset, once
+        Assert.Equal(ImportPhase.Done, model.Phase);
+        Assert.Equal("Imported shade.png again.", model.ResultMessage);
+        Assert.Equal(otherKey, AssetImporter.LoadIndex(rig.Project.Session.Files!).Single(e => e.Source == "other.png").Key);
+        Assert.Equal(otherBefore, File.GetLastWriteTimeUtc(otherArtifact));
+        Assert.Equal(AssetStatus.UpToDate, new AssetImporter(rig.Project.Session.Files!, [new ImageImporter()]).StatusOf("shade.png"));
+    }
+
+    [Fact]
+    public void AFailingImportSaysTheImportersMessageAndKeepsTheOldArtifact()
+    {
+        using ProjectRig rig = PngRig();
+        string artifact = Physical(rig, "imported/shade.png.wtex");
+        byte[] before = File.ReadAllBytes(artifact);
+        rig.Project.Importers = [new FailingImporter(new ImageImporter(), "the encoder ran out of patience")];
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.True(model.Set("compression", "none"));
+        ApplyOutcome outcome = model.Apply();
+        Assert.True(outcome.Success, outcome.Problem);   // it was started: the failure comes from the worker
+        Finish(rig.Project);
+
+        Assert.Equal(ImportPhase.Failed, model.Phase);
+        Assert.Equal("shade.png could not be imported: the encoder ran out of patience", model.ResultMessage);
+        Assert.Equal(before, File.ReadAllBytes(artifact));      // the artifact the asset had
+        Assert.False(rig.Project.ImportGate.IsHeld);
+        Assert.False(rig.Project.LastReimport!.Success);
+        Assert.Contains("compression=\"none\"", Sidecar(rig), StringComparison.Ordinal);   // the settings were saved: the person fixes them or reverts by hand
+        Assert.Contains(model.InfoRows, r => r.Label == "Last import" && r.Value.Contains("failed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void RevertThrowsTheEditsAwayAndReadsTheFileAgain()
+    {
+        using ProjectRig rig = PngRig("<Import normalMap=\"true\"/>\n");
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.True(model.Set("normalMap", "false"));
+        Assert.True(model.Set("lodBias", "50"));
+        Assert.True(model.Dirty);
+        Assert.NotNull(model.Field("lodBias")!.Problem);
+        model.Revert();
+        Assert.False(model.Dirty);
+        Assert.True(model.IsValid);
+        Assert.Equal("true", model.Field("normalMap")!.Text);
+        Assert.Equal("0", model.Field("lodBias")!.Text);
+        Assert.Null(model.ApplyProblem);
+        Assert.Equal("Re-import", model.ApplyLabel);
+        Assert.True(model.Set("mips", "false"));
+        Assert.Equal("Apply and re-import", model.ApplyLabel);
+    }
+
+    [Fact]
+    public void ASidecarTheReaderRefusesLeavesTheFormReadOnlyWithTheText()
+    {
+        using ProjectRig rig = PngRig("<Import srgb=\"maybe\"/>\n");
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        Assert.NotNull(model.LoadProblem);
+        Assert.Contains("srgb", model.LoadProblem, StringComparison.Ordinal);
+        Assert.False(model.Set("srgb", "false"));
+        Assert.Equal("<Import srgb=\"maybe\"/>\n", model.SidecarText);
+        Assert.StartsWith("The import settings file cannot be edited here", model.CannotApply, StringComparison.Ordinal);
+        Assert.False(model.Apply().Success);
+
+        File.WriteAllText(Physical(rig, "shade.png.wimp"), "<Import srgb=\"false\"/>\n");   // fixed by hand
+        model.Revert();
+        Assert.Null(model.LoadProblem);
+        Assert.Equal("false", model.Field("srgb")!.Text);
+
+        File.WriteAllText(Physical(rig, "shade.png.wimp"), "<Import version=\"9\"/>\n");      // written by a newer engine
+        model.Revert();
+        Assert.Contains("newer engine", model.LoadProblem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFileNoImporterTakesHasNoSettingsAndIsNotImportedFromHere()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/notes.txt", "n");
+        var model = new ImportSettingsModel(rig.Project, "res://notes.txt");
+        Assert.False(model.HasImporter);
+        Assert.Empty(model.Fields);
+        Assert.Equal("No importer takes this file.", model.CannotApply);
+        ApplyOutcome outcome = model.Apply();
+        Assert.False(outcome.Success);
+        Assert.Null(rig.Project.Job);
+        Assert.Contains(model.InfoRows, r => r.Label == "Source" && r.Value.StartsWith("res://notes.txt (1 B)", StringComparison.Ordinal));
+        Assert.Contains(model.InfoRows, r => r.Label == "Import" && r.Value.Contains("No importer takes this file", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AShaderListsItsVariantsAndHasNoSettingsToEdit()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/lit.slang", "// a module\n");
+        rig.Write("game/lit.slang.wimp", "<Import>\n  <Variant><Define name=\"SHADOWS\"/></Variant>\n  <Variant><Define name=\"FOG\" value=\"2\"/></Variant>\n</Import>\n");
+        var model = new ImportSettingsModel(rig.Project, "res://lit.slang");
+        Assert.Equal("shader", model.ImporterName);
+        Assert.Empty(model.Fields);
+        Assert.Equal(["2 shader variants"], model.Elements);
+        Assert.Null(model.LoadProblem);
+        Assert.Contains("<Variant>", model.SidecarText, StringComparison.Ordinal);
+    }
+
+    private static byte[] GlbWithMaterial()
+    {
+        const string Document = """
+            {"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+             "materials":[{"name":"paint"}],
+             "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}],
+             "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
+             "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],
+             "buffers":[{"byteLength":36}]}
+            """;
+        byte[] chunk = Encoding.UTF8.GetBytes(Document.Replace("\r\n", "\n", StringComparison.Ordinal));
+        chunk = [.. chunk, .. Enumerable.Repeat((byte)' ', (4 - chunk.Length % 4) % 4)];
+        float[] positions = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+        byte[] bin = new byte[positions.Length * sizeof(float)];
+        Buffer.BlockCopy(positions, 0, bin, 0, bin.Length);
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write(0x46546C67u);
+        writer.Write(2u);
+        writer.Write((uint)(12 + 8 + chunk.Length + 8 + bin.Length));
+        writer.Write((uint)chunk.Length);
+        writer.Write(0x4E4F534Au);
+        writer.Write(chunk);
+        writer.Write((uint)bin.Length);
+        writer.Write(0x004E4942u);
+        writer.Write(bin);
+        writer.Flush();
+        return stream.ToArray();
+    }
+
+    [Fact]
+    public void TheInformationListsTheSourceTheArtifactTheUidAndTheSubAssetsWithTheirUids()
+    {
+        using var rig = new ProjectRig();
+        File.WriteAllBytes(Physical(rig, "car.glb"), GlbWithMaterial());
+        ImportedProject.Mark(rig.Project);
+        _ = rig.Project.Browser.ComputeStatuses(50);
+        var model = new ImportSettingsModel(rig.Project, "res://car.glb");
+        Assert.Equal("model", model.ImporterName);
+        Assert.Equal(["optimize"], model.Fields.Select(f => f.Def.Name).ToArray());
+
+        IReadOnlyList<(string Label, string Value)> rows = model.InfoRows;
+        string Row(string label) => rows.First(r => r.Label == label).Value;
+        Assert.StartsWith("res://car.glb (", Row("Source"), StringComparison.Ordinal);
+        Assert.Equal("imported, up to date", Row("Status"));
+        Assert.StartsWith("model, ", Row("Importer"), StringComparison.Ordinal);
+        Assert.Contains($"importer version {AssetImporter.ImporterVersion}", Row("Importer"), StringComparison.Ordinal);
+        AssetUid uid = ImportSidecar.ReadUid(File.ReadAllText(Physical(rig, "car.glb.wimp")));
+        Assert.False(uid.IsNone);
+        Assert.Equal(uid.ToString(), Row("UID"));
+        Assert.StartsWith("res://imported/car.glb.wmdl (", Row("Artifact"), StringComparison.Ordinal);
+        Assert.Contains("car.glb.wimp", Row("Settings"), StringComparison.Ordinal);
+        Assert.False(string.IsNullOrEmpty(Row("Import key")));
+
+        ImportSubAsset listed = ImportSettings.Parse(File.ReadAllText(Physical(rig, "car.glb.wimp")), "x").SubAssets.Single();
+        Assert.Equal("material/paint", listed.Name);
+        string sub = rows.Single(r => r.Label == "Sub-asset").Value;
+        Assert.StartsWith("material/paint: inside the artifact, ", sub, StringComparison.Ordinal);   // a material is part of the model file: no file of its own
+        Assert.Contains(listed.Uid.ToString(), sub, StringComparison.Ordinal);
+        Assert.Contains(model.Info.SubAssets, s => s.Name == "material/paint" && s.Uid == listed.Uid && s.Path is null);
+    }
+
+    [Fact]
+    public void AReimportOfTheBrowserGoesThroughTheSameWorker()
+    {
+        using ProjectRig rig = PngRig();
+        AssetBrowserModel browser = rig.Project.Browser;
+        _ = browser.ComputeStatuses(10);
+        File.WriteAllBytes(Physical(rig, "shade.png"), TestAssets.Png(200));
+        rig.Project.NotifyAssetsChanged();
+        _ = browser.ComputeStatuses(10);
+        Assert.Equal(AssetStatus.Stale, browser.StatusOf("res://shade.png"));
+
+        Assert.True(browser.Reimport("res://shade.png"));
+        Assert.StartsWith("Importing shade.png", browser.Notice, StringComparison.Ordinal);
+        Assert.True(rig.Project.Job is { ReimportPath: "res://shade.png" });
+        Assert.False(browser.CanReimport("res://shade.png"));   // while it runs
+        Finish(rig.Project);
+        browser.Tick(1.0);
+        Assert.Equal("Imported shade.png again.", browser.Notice);
+        _ = browser.ComputeStatuses(10);
+        Assert.Equal(AssetStatus.UpToDate, browser.StatusOf("res://shade.png"));
+    }
+}

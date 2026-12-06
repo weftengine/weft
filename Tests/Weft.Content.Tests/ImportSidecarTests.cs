@@ -448,4 +448,41 @@ public class ImportSidecarTests
 
         Assert.Equal("material/a\"<&>b", ImportSettings.Parse(text, "x").SubAssets.Single().Name);
     }
+
+    private static KeyValuePair<string, string?> Edit(string name, string? value) => new(name, value);
+
+    [Fact]
+    public void SetAttributesChangesOnlyTheAttributesAndKeepsEveryOtherCharacter()
+    {
+        string uid = AssetUid.New().ToString();
+        string text = "\uFEFF<?xml version=\"1.0\"?>\r\n<!-- mine -->\r\n<Import uid=\"" + uid + "\" srgb='false' mips=\"true\">\r\n  <!-- kept -->\r\n  <Clip name=\"walk\"/>\r\n</Import>\r\n";
+
+        string changed = ImportSidecar.SetAttributes(text, [Edit("srgb", "true"), Edit("mips", null), Edit("lodBias", "2")]);
+
+        // srgb is replaced in place with its quotes, mips and the white space before it are gone, lodBias comes after the last attribute: nothing else moved.
+        Assert.Equal(text.Replace("srgb='false' mips=\"true\"", "srgb='true' lodBias=\"2\"", StringComparison.Ordinal), changed);
+        ImportSettings settings = ImportSettings.Parse(changed.TrimStart('\uFEFF'), "x");
+        Assert.Equal(uid, settings.Uid.ToString());
+        Assert.True(settings.Srgb);
+        Assert.Equal(2, settings.LodBias);
+        Assert.Equal(text, ImportSidecar.SetAttributes(text, []));
+    }
+
+    [Fact]
+    public void SetAttributesMakesTheRootFromNothingAndTakesOutAttributesOfASelfClosingRoot()
+    {
+        Assert.Equal("<Import normalMap=\"true\"/>\n", ImportSidecar.SetAttributes("", [Edit("normalMap", "true")]));
+        Assert.Equal("", ImportSidecar.SetAttributes("", [Edit("normalMap", null)]));
+        Assert.Equal("<Import />", ImportSidecar.SetAttributes("<Import srgb=\"false\" />", [Edit("srgb", null)]));
+        Assert.Equal("<Import uid=\"uid://abc\"/>", ImportSidecar.SetAttributes("<Import uid=\"uid://abc\" mips=\"false\"/>", [Edit("mips", null)]));
+    }
+
+    [Fact]
+    public void SetAttributesRefusesWhatItCannotEditAndValuesXmlWouldEscape()
+    {
+        Assert.Throws<ContentException>(() => ImportSidecar.SetAttributes("<Other/>", [Edit("srgb", "false")]));
+        Assert.Throws<ContentException>(() => ImportSidecar.SetAttributes("not xml", [Edit("srgb", "false")]));
+        Assert.Throws<ArgumentException>(() => ImportSidecar.SetAttributes("<Import/>", [Edit("srgb", "fa\"lse")]));
+        Assert.Throws<ArgumentException>(() => ImportSidecar.SetAttributes("<Import/>", [Edit("sr gb", "false")]));
+    }
 }

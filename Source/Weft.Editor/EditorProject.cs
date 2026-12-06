@@ -364,7 +364,7 @@ public sealed class EditorProject : IDisposable
             problem = null;
             try
             {
-                job = new ImportJob(files, ScriptSession.Importers, new ProjectDropTargets(files, GameFolder), plan, ImportGate.Exit);
+                job = new ImportJob(files, Importers, new ProjectDropTargets(files, GameFolder), plan, ImportGate.Exit);
                 job.Start(); // from here the worker gives the gate back
                 Job = job;
             }
@@ -376,6 +376,91 @@ public sealed class EditorProject : IDisposable
         }
 
         return problem is null;
+    }
+
+    /// <summary>The importers the editor imports with: the engine's (<see cref="ScriptSession.Importers"/>); a test puts its own.</summary>
+    public IReadOnlyList<IAssetImporter> Importers { get; set; } = ScriptSession.Importers;
+
+    /// <summary>How the last re-import ended (the asset browser's <i>Re-import</i>, the import settings panel's <i>Apply and re-import</i>); null before the first. Taken from the ended job by <see cref="Update"/>.</summary>
+    public ReimportOutcome? LastReimport { get; private set; }
+
+    private int _reimports;
+    private long _reimportStarted;
+
+    /// <summary>
+    /// Starts the re-import of the one asset at <paramref name="path"/> on a worker thread (see <see cref="ImportJob"/>'s re-import constructor): the editor stays responsive, the hot reloader waits, and how it ended is
+    /// in <see cref="LastReimport"/> a frame after it did. Refused, with the reason, while playing, while another import is running, and for a file that is not the game's own (a package's).
+    /// </summary>
+    public bool TryStartReimport(string path, out string? problem)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (IsPlaying)
+        {
+            problem = "Stop the game before importing.";
+        }
+        else if (Session.Files is not { } files)
+        {
+            problem = "The game has no file system to import from.";
+        }
+        else if (!path.StartsWith("res://", StringComparison.Ordinal))
+        {
+            problem = $"{VfsPath.FileName(path)} is not a file of the game: only those are imported from the editor.";
+        }
+        else if (Job is not null || !ImportGate.TryEnter())
+        {
+            problem = "An import is running: try again when it has ended.";
+        }
+        else
+        {
+            problem = null;
+            try
+            {
+                var job = new ImportJob(files, Importers, path, ImportGate.Exit);
+                _reimportStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+                job.Start(); // from here the worker gives the gate back
+                Job = job;
+            }
+            catch
+            {
+                ImportGate.Exit(); // the worker never started: nobody else will
+                throw;
+            }
+        }
+
+        return problem is null;
+    }
+
+    // A re-import job that ended: its outcome is kept for whoever looks at the asset, and the job is let go.
+    private void TakeReimport()
+    {
+        if (Job is not { IsEnded: true, ReimportPath: { } path, Report: { } report })
+        {
+            return;
+        }
+
+        string? message = report.Error ?? report.Failed.Select(f => f.Message).FirstOrDefault();
+        bool success = report.Success;
+        if (!success && message is null)
+        {
+            message = report.Cancelled ? "The import was cancelled." : "The import did not finish.";
+        }
+
+        string name = VfsPath.FileName(path);
+        TimeSpan elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(_reimportStarted);
+        string text = !success
+            ? $"{name} could not be imported: {message}"
+            : report.Imported.Count > 0 ? $"Imported {name} again." : $"{name} was checked: its importer makes no file of it (a shader module that other shaders import, say).";
+        LastReimport = new ReimportOutcome(path, success, text, ++_reimports, elapsed);
+        if (success)
+        {
+            Log.Info("Editor", LastReimport.Message);
+        }
+        else
+        {
+            Log.Error("Editor", LastReimport.Message);
+        }
+
+        ReleaseJob();
     }
 
     /// <summary>Forgets the ended job (its report was taken).</summary>
@@ -472,6 +557,8 @@ public sealed class EditorProject : IDisposable
     /// <summary>Called every frame: a run that is not paused advances; an editing session lets assets that changed on disk reload.</summary>
     public void Update(float deltaSeconds)
     {
+        TakeReimport();
+
         // The reloader imports what changed, on this thread; an import job imports on its own. Never both: while the job holds the gate the reloader waits (what it noticed is kept for later).
         if (ImportGate.TryEnter())
         {
@@ -832,3 +919,11 @@ public sealed class EditorProject : IDisposable
         Session.Dispose();
     }
 }
+
+/// <summary>How a re-import of one asset ended.</summary>
+/// <param name="Path">The asset (a virtual path).</param>
+/// <param name="Success">It was imported.</param>
+/// <param name="Message">What to tell the person: the asset was imported again, or the importer's own reason it was not (the artifact the asset had stays).</param>
+/// <param name="Number">1 for the first re-import of the project, 2 for the next, and so on: whoever looks at the outcome knows whether it is a new one.</param>
+/// <param name="Elapsed">How long it took.</param>
+public sealed record ReimportOutcome(string Path, bool Success, string Message, int Number, TimeSpan Elapsed);

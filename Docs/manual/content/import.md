@@ -312,4 +312,11 @@ used, a source otherwise, a mod's files). cooked XML (`XmlBinaryTests`: every fi
 `AssetImporter.StatusOf("models/car.glb")` says where one asset stands (`AssetStatus`: `NotImportable`, `NotImported`, `UpToDate`, or `Stale` when the file, its `.wimp` or what the import read changed) and `Reimport(source)`
 imports just that asset again, leaving the rest of the index as it is. The [editor](../tools/editor.md)'s asset browser uses them, and so does the editor when files are [dropped on it from the system](../tools/editor.md#bringing-files-in): it copies them into the game and calls `Reimport` for each, on a worker thread, with the import gate held so that nothing else imports at the same time.
 
+### Editing from the editor
+
+The [editor](../tools/editor.md#import-settings) edits these settings in a form when a file is selected in its Assets panel, and re-imports just that asset on a worker thread when you apply them. It writes only the attributes you changed, as
+text edits (`ImportSidecar.SetAttributes`: replaced in place, added after the last attribute, or taken out when a setting is put back to its default), so the comments, layout, UID, sub-asset list and the elements the form does not edit stay as they were;
+the text it would write is read by `ImportSettings.Parse` first, so it never writes a file the importer refuses. The form is drawn from one table of settings that a test holds to `import.xsd`: a new attribute in the schema needs a row in
+`Source/Weft.Editor/Assets/ImportSettingTable.cs` or that test fails. It does not edit the lists inside a `.wimp` (variants, remaps, sockets, clips, levels of detail, collision), which are changed in the file's text.
+
 The cooked form of a texture is covered by `TextureCookerTests` (the form of each kind of texture and what stays, determinism, the cache name, the packed levels of every format: offsets, alignment, tail layout, a file with compressed blocks; a GPU form the device cannot sample, a damaged level, a truncated file and a fuzz of a cooked file), `CookedTexturePackTests` (the pack and its cache) and `CookedTexturesAreGpuFormTests` (on a device).

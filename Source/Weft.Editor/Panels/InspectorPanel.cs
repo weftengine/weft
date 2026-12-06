@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Weft.DevTools;
 using Weft.Ecs;
+using Weft.Editor.Editing;
 using Weft.Editor.Inspector;
 using Weft.Native.CImGui;
 using Weft.Reflection;
@@ -22,6 +23,9 @@ public sealed class InspectorPanel
     private EditorProject? _viewFor;
     private InspectorView? _view;
     private InspectorEditor? _editor;
+    private readonly AssetInspectorPanel _asset = new();
+    private InspectorFocus? _focus;
+    private EditorProject? _focusFor;
 
     public void Draw(EditorContext ctx)
     {
@@ -32,6 +36,21 @@ public sealed class InspectorPanel
         }
 
         EditorProject project = ctx.Project;
+        if (!ReferenceEquals(_focusFor, project))
+        {
+            _focus?.Detach();
+            _focus = new InspectorFocus(project);
+            _focusFor = project;
+        }
+
+        // The inspector follows the selection that changed last: an asset of the asset browser shows its import settings and a preview.
+        if (_focus!.AssetPath is { } assetPath)
+        {
+            _asset.Draw(ctx, assetPath);
+            Ui.End();
+            return;
+        }
+
         World world = project.World;
         if (project.Selection is not { } entity)
         {

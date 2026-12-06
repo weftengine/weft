@@ -62,6 +62,74 @@ public static class ImportSidecar
     }
 
     /// <summary>
+    /// The sidecar's text with some attributes of its root set or taken out, as <em>text</em>: each is replaced in place (its quotes stay), added after the last attribute, or removed with the white space before
+    /// it, and every other character stays as it was: comments, layout, line endings, the <c>uid</c>, the <c>&lt;SubAsset&gt;</c> list and the elements this engine does not use yet. This is how a settings panel
+    /// writes what a person chose, so that a file people also edit by hand keeps what they wrote. From the empty text (no sidecar yet) it makes <c>&lt;Import …/&gt;</c> and a new line; the importer adds the UID
+    /// when it imports the asset.
+    /// </summary>
+    /// <param name="sidecarText">The text; empty when the asset has no sidecar.</param>
+    /// <param name="edits">The attributes to change: a name and its value, or a name and <c>null</c> to take the attribute out. A value may not hold a character XML escapes (<c>&amp; &lt; &gt; "</c>): settings are words and numbers.</param>
+    /// <exception cref="ArgumentException">A name is not a name, or a value has a character that XML escapes.</exception>
+    /// <exception cref="ContentException">The text is not an <c>&lt;Import&gt;</c> document the edit can be made in, or the edited text did not read back as it should.</exception>
+    public static string SetAttributes(string sidecarText, IReadOnlyList<KeyValuePair<string, string?>> edits)
+    {
+        ArgumentNullException.ThrowIfNull(sidecarText);
+        ArgumentNullException.ThrowIfNull(edits);
+        foreach ((string name, string? value) in edits)
+        {
+            if (name.Length == 0 || !name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+            {
+                throw new ArgumentException($"'{name}' is not the name of an attribute.", nameof(edits));
+            }
+
+            if (value is not null && (value.Length > 256 || value.Any(c => c is '&' or '<' or '>' or '"' or '\'' || char.IsControl(c))))
+            {
+                throw new ArgumentException($"The value of '{name}' has a character that cannot be written in an attribute as it is.", nameof(edits));
+            }
+        }
+
+        string text = sidecarText;
+        if (text.Length == 0)
+        {
+            text = $"<{RootName}/>\n";
+        }
+
+        if (!RootTag.TryFind(text, out RootTag.Tag? first) || first.Name != RootName)
+        {
+            throw new ContentException($"The import settings are not an <{RootName}> element: cannot change {string.Join(", ", edits.Select(e => e.Key))}.");
+        }
+
+        foreach ((string name, string? value) in edits)
+        {
+            // The tag is looked at again for each edit: the one before moved the offsets.
+            if (!RootTag.TryFind(text, out RootTag.Tag? tag))
+            {
+                throw new ContentException($"The import settings cannot be read as text to change {name}.");
+            }
+
+            text = value is null ? RootTag.Remove(text, tag, name) : RootTag.Set(text, tag, name, value);
+        }
+
+        try
+        {
+            XmlNode root = XmlNode.Parse(text.TrimStart('\uFEFF'), "the import settings");
+            foreach ((string name, string? value) in edits)
+            {
+                if (root.Attribute(name) != value)
+                {
+                    throw new ContentException($"Changing {name} in the import settings did not work.");
+                }
+            }
+        }
+        catch (XmlParseException e)
+        {
+            throw new ContentException($"Cannot change the import settings: {e.Message}", e);
+        }
+
+        return sidecarText.Length == 0 && edits.All(e => e.Value is null) ? "" : text;
+    }
+
+    /// <summary>
     /// The sidecar's text after an import, as version 2: <c>version</c> and <c>sourceHash</c> set on the root (replaced in place or added after the last attribute) and a <c>&lt;SubAsset&gt;</c> element added for each of
     /// <paramref name="newSubAssets"/> (the ones this import minted; the ones already there stay as they are). Nothing else changes: comments, layout, other attributes, and the elements this engine does not use yet
     /// (<c>Clip</c>, <c>Lod</c>, <c>Collision</c>) stay byte for byte. The UID is <see cref="SetUid"/>'s.

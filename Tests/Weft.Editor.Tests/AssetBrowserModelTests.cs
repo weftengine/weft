@@ -373,7 +373,11 @@ public sealed class AssetBrowserModelTests
         _ = browser.ComputeStatuses(10);
         Assert.Equal(AssetStatus.Stale, browser.StatusOf("res://shade.png"));
 
-        Assert.True(browser.Reimport("res://shade.png"));
+        Assert.True(browser.Reimport("res://shade.png"));       // on a worker: it returns at once
+        Assert.Contains("Importing", browser.Notice, StringComparison.Ordinal);
+        Assert.True(rig.Project.Job!.Wait(TimeSpan.FromSeconds(60)));
+        rig.Project.Update(0f);
+        browser.Tick(1.0);
         Assert.Contains("again", browser.Notice, StringComparison.Ordinal);
         _ = browser.ComputeStatuses(10);
         Assert.Equal(AssetStatus.UpToDate, browser.StatusOf("res://shade.png"));

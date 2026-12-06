@@ -339,15 +339,21 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
 }
 
 /// <summary>
-/// The editor's one <see cref="ThumbnailGpu"/>, made when the first thumbnail needs it and disposed with the editor, after the projects and before the device. With no GPU it gives none (the thumbnails are icons). A renderer
-/// that cannot be made (a shader that does not compile, no memory) is reported once and not tried again.
+/// The editor's renderers of thumbnails, made when the first one needs them and disposed with the editor, after the projects and before the device: <see cref="Get"/> for the asset browser's small thumbnails and
+/// <see cref="GetPreview"/> for the preview of the asset selected, the same renderer at <see cref="PreviewSize"/> (each has its own frame loop and scene renderer, so a big preview never waits behind the tiles). With no
+/// GPU they give none (the thumbnails are icons). A renderer that cannot be made (a shader that does not compile, no memory) is reported once and not tried again.
 /// </summary>
 public sealed class ThumbnailGpuSource : IDisposable
 {
+    /// <summary>The side of a rendered preview, in pixels.</summary>
+    public const int PreviewSize = 384;
+
     private readonly GraphicsDevice? _device;
     private readonly ShaderLibrary? _shaders;
     private ThumbnailGpu? _gpu;
+    private ThumbnailGpu? _preview;
     private bool _failed;
+    private bool _previewFailed;
     private bool _disposed;
 
     /// <summary>The source for <paramref name="device"/>; null for a machine with no GPU (headless): <see cref="Get"/> gives none.</summary>
@@ -361,29 +367,36 @@ public sealed class ThumbnailGpuSource : IDisposable
     public TextureCaps Caps => _device is null ? TextureCaps.None : new TextureCaps(_device.SupportsBc, _device.SupportsAstc);
 
     /// <summary>The renderer, made on the first call; null when there is no GPU, it could not be made, or the source was disposed.</summary>
-    public IThumbnailGpu? Get()
+    public IThumbnailGpu? Get() => Make(ref _gpu, ref _failed, ThumbnailGpu.DefaultSize, "The thumbnail renderer could not be made; the asset browser shows icons");
+
+    /// <summary>The renderer of previews (<see cref="PreviewSize"/> pixels), made on the first call; null when there is no GPU, it could not be made, or the source was disposed.</summary>
+    public IThumbnailGpu? GetPreview() => Make(ref _preview, ref _previewFailed, PreviewSize, "The preview renderer could not be made; the preview of the selected asset shows its icon");
+
+    private ThumbnailGpu? Make(ref ThumbnailGpu? gpu, ref bool failed, int size, string failure)
     {
-        if (_gpu is null && !_failed && !_disposed && _device is not null && _shaders is not null)
+        if (gpu is null && !failed && !_disposed && _device is not null && _shaders is not null)
         {
             try
             {
-                _gpu = new ThumbnailGpu(_device, _shaders);
+                gpu = new ThumbnailGpu(_device, _shaders, size);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
-                _failed = true;
-                Log.Error("Thumbnails", $"The thumbnail renderer could not be made; the asset browser shows icons: {e.Message}");
+                failed = true;
+                Log.Error("Thumbnails", $"{failure}: {e.Message}");
             }
         }
 
-        return _gpu;
+        return gpu;
     }
 
-    /// <summary>Disposes the renderer, if there is one.</summary>
+    /// <summary>Disposes the renderers, if there are any.</summary>
     public void Dispose()
     {
         _disposed = true;
         _gpu?.Dispose();
         _gpu = null;
+        _preview?.Dispose();
+        _preview = null;
     }
 }

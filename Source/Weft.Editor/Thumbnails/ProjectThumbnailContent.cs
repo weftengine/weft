@@ -235,7 +235,7 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
 
     // ---- Loading, on a worker ---------------------------------------------------------------------------------------------------------------
 
-    private static ContentLoader NewLoader(VirtualFileSystem files, string[] roots)
+    internal static ContentLoader NewLoader(VirtualFileSystem files, string[] roots)
     {
         var loader = new ContentLoader(files);
         foreach (string root in roots)

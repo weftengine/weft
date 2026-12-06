@@ -296,6 +296,7 @@ public sealed partial class AssetBrowserModel(EditorProject project)
     public void Tick(double now)
     {
         _now = now;
+        TakeReimportOutcome();
         if (now - _builtAt > RefreshSeconds)
         {
             _dirty = true;
@@ -625,7 +626,7 @@ public sealed partial class AssetBrowserModel(EditorProject project)
 
         if (_importer is null || !ReferenceEquals(_importerSession, _project.Session))
         {
-            _importer = new AssetImporter(files, ScriptSession.Importers);
+            _importer = new AssetImporter(files, _project.Importers);
             _importerSession = _project.Session;
         }
 
@@ -672,53 +673,43 @@ public sealed partial class AssetBrowserModel(EditorProject project)
         !_project.IsPlaying && !_project.ImportBusy && StatusOf(path) is { } status && status != AssetStatus.NotImportable;
 
     /// <summary>
-    /// Imports the file at <paramref name="path"/> again, whether or not it changed. Done here, on the calling thread, with the importer's gate held (the hot reloader and an import job wait their turn); a single file is
-    /// quick next to a drop of many. What happened is in <see cref="Notice"/>; false when it was refused or failed.
+    /// Imports the file at <paramref name="path"/> again, whether or not it changed: starts it on a worker thread (<see cref="EditorProject.TryStartReimport"/>: the editor stays responsive and holds the importer's gate
+    /// until it ends) and returns at once. Returns false, with the reason in <see cref="Notice"/>, when it was refused; how it ended is put in <see cref="Notice"/> by <see cref="Tick"/> when it has.
     /// </summary>
     public bool Reimport(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        if (!CanReimport(path) || Files is not { } files || !path.StartsWith("res://", StringComparison.Ordinal))
+        if (!CanReimport(path) || !path.StartsWith("res://", StringComparison.Ordinal))
         {
             Notice = _project.IsPlaying ? "Stop the game before importing." : _project.ImportBusy ? "An import is running: try again when it has ended." : $"{VfsPath.FileName(path)} is not something an importer takes.";
             return false;
         }
 
-        if (!_project.ImportGate.TryEnter())
+        if (!_project.TryStartReimport(path, out string? problem))
         {
-            Notice = "An import is running: try again when it has ended.";
+            Notice = problem ?? "The import could not be started.";
             return false;
         }
 
-        ImportReport report;
-        try
-        {
-            report = new AssetImporter(files, ScriptSession.Importers).Reimport(path["res://".Length..]);
-        }
-        catch (Exception e) when (e is IOException or ContentException or UnauthorizedAccessException)
-        {
-            Notice = $"{path} could not be imported: {e.Message}";
-            Log.Error("Editor", Notice);
-            return false;
-        }
-        finally
-        {
-            _project.ImportGate.Exit();
-        }
+        _reimportSeen = _project.LastReimport?.Number ?? 0;
+        _reimporting = path;
+        Notice = $"Importing {VfsPath.FileName(path)}...";
+        return true;
+    }
 
-        _project.NotifyAssetsChanged();
-        foreach ((string source, string message) in report.Failed)
-        {
-            Log.Error("Editor", $"{source}: {message}");
-        }
+    // The re-import this browser started, and the outcome it has already told of: Tick puts a new outcome in the notice.
+    private string? _reimporting;
+    private int _reimportSeen;
 
-        Notice = report.Failed.Count > 0 ? $"{path} could not be imported: {report.Failed[0].Message}" : $"Imported {path} again.";
-        if (report.Failed.Count == 0)
+    private void TakeReimportOutcome()
+    {
+        if (_reimporting is not null && _project.LastReimport is { } outcome && outcome.Number > _reimportSeen)
         {
-            Log.Info("Editor", Notice);
+            _reimportSeen = outcome.Number;
+            _reimporting = null;
+            Notice = outcome.Message;
+            Touch();
         }
-
-        return report.Failed.Count == 0;
     }
 
     /// <summary>The text of the status badge of a row: empty for what is not imported at all, <c>imported</c>, <c>changed</c> or <c>not imported</c>.</summary>

@@ -463,7 +463,7 @@ sixteen fallbacks, a name the rules above refuse (also in a cooked document), a 
 
 **Purpose.** The sidecar of a source file: `car.glb.wimp` sits beside `car.glb`, holds the asset's UID, remembers what the importer made of it, and changes how it is imported. See [Sidecars and artifacts](#sidecars-and-artifacts).
 
-**Layout.** The root is `<Import>`; the schema is `import.xsd` (embedded in `Weft.Content`). Every attribute is optional; the order of the child elements is free.
+**Layout.** The root is `<Import>`; the schema is `import.xsd` (embedded in `Weft.Content`). Every attribute is optional; the order of the child elements is free. The editor edits the attributes below in a [form](../tools/editor.md#import-settings), as text edits that leave the rest of the file as it is.
 
 | Attribute | For | Meaning |
 | --- | --- | --- |

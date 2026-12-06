@@ -56,6 +56,7 @@ public sealed class ImportJob
     private readonly IDropTargets _targets;
     private readonly DropPlan _plan;
     private readonly Action _release;
+    private readonly string? _reimport;  // the one asset a re-import job imports again (a virtual path); null for a job that copies a drop
     private int _total;
     private int _done;
     private string _current = "";
@@ -76,6 +77,28 @@ public sealed class ImportJob
         _release = release ?? throw new ArgumentNullException(nameof(release));
         _total = plan.Files.Count + plan.Importable.Count();
     }
+
+    /// <summary>
+    /// A job that imports the one asset at <paramref name="path"/> (a virtual path under <c>res://</c>) again, whether or not it changed, and copies nothing: what the asset browser's <i>Re-import</i> and the import
+    /// settings panel's <i>Apply and re-import</i> start. It is the same worker with the same rules as a drop's (the gate is held for it and given back by <paramref name="release"/>, the editor stays responsive),
+    /// and it imports even a project that was never imported, which is how such a project is started. <see cref="Report"/> lists the asset in <see cref="ImportJobReport.Imported"/> or <see cref="ImportJobReport.Failed"/>
+    /// (with the importer's own message); a failed import leaves the artifact the asset had.
+    /// </summary>
+    public ImportJob(VirtualFileSystem files, IReadOnlyList<IAssetImporter> importers, string path, Action release)
+        : this(files, importers, new NoTargets(), DropPlan.Empty, release)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (!path.StartsWith("res://", StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"'{path}' is not a path under res://: only the game's own files are imported from the editor.", nameof(path));
+        }
+
+        _reimport = path;
+        _total = 1;
+    }
+
+    /// <summary>The asset a re-import job imports again (a virtual path), or null for a job that copies a drop.</summary>
+    public string? ReimportPath => _reimport;
 
     /// <summary>The job is on its way: started and not ended.</summary>
     public bool IsRunning => Volatile.Read(ref _state) == 1;
@@ -139,10 +162,17 @@ public sealed class ImportJob
         bool finished = false;
         try
         {
-            CopyAll(copied, failed, reassigned);
-            if (!_stopped)
+            if (_reimport is not null)
             {
-                ImportAll(copied, imported, failed);
+                ImportFiles([_reimport], imported, failed);
+            }
+            else
+            {
+                CopyAll(copied, failed, reassigned);
+                if (!_stopped)
+                {
+                    ImportAll(copied, imported, failed);
+                }
             }
 
             finished = true;
@@ -329,9 +359,14 @@ public sealed class ImportJob
             return;
         }
 
-        var importer = new AssetImporter(_files, _importers);
         HashSet<string> there = [.. copied];
-        foreach (PlannedFile file in _plan.Importable.Where(f => there.Contains(f.Target)))
+        ImportFiles(_plan.Importable.Select(f => f.Target).Where(there.Contains), imported, failed);
+    }
+
+    private void ImportFiles(IEnumerable<string> targets, List<string> imported, List<(string, string)> failed)
+    {
+        var importer = new AssetImporter(_files, _importers);
+        foreach (string target in targets)
         {
             if (Cancelled)
             {
@@ -339,10 +374,10 @@ public sealed class ImportJob
                 return;
             }
 
-            Step($"Importing {file.Target}");
+            Step($"Importing {target}");
             try
             {
-                ImportReport report = importer.Reimport(file.Target["res://".Length..]);
+                ImportReport report = importer.Reimport(target["res://".Length..]);
                 foreach ((string source, string message) in report.Failed)
                 {
                     failed.Add(("res://" + source, message));
@@ -355,11 +390,23 @@ public sealed class ImportJob
             catch (Exception e) when (e is not OutOfMemoryException)
 #pragma warning restore CA1031
             {
-                failed.Add((file.Target, e.Message));
-                Log.Error(LogCategory, $"{file.Target}: not imported: {e.Message}");
+                failed.Add((target, e.Message));
+                Log.Error(LogCategory, $"{target}: not imported: {e.Message}");
             }
 
             Advance();
         }
+    }
+
+    /// <summary>The targets of a job that copies nothing: it asks no question about the project's files.</summary>
+    private sealed class NoTargets : IDropTargets
+    {
+        public bool Exists(string virtualPath) => false;
+
+        public bool IsFolder(string virtualPath) => false;
+
+        public bool IsLink(string virtualPath) => false;
+
+        public bool CanWrite(string virtualPath) => false;
     }
 }

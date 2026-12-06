@@ -14,6 +14,7 @@ using Weft.Editor.Editing;
 using Weft.Editor.Icons;
 using Weft.Editor.Input;
 using Weft.Editor.Panels;
+using Weft.Editor.Preview;
 using Weft.Editor.Thumbnails;
 using Weft.Graphics;
 using Weft.Host;
@@ -303,6 +304,10 @@ public static unsafe class EditorApp
             // The thumbnails are made from this project's files and sampled by the frames just waited for: they go before the project does (the renderer that made them lives on, until the editor ends).
             ctx.Thumbnails?.Dispose();
             ctx.Thumbnails = null;
+            ctx.Preview?.Dispose();
+            ctx.Preview = null;
+            ctx.PreviewModels?.Dispose();
+            ctx.PreviewModels = null;
         }
 
         private void OnOpened(EditorProject project)
@@ -327,11 +332,15 @@ public static unsafe class EditorApp
             _settings = new ProjectSettingsWindow();   // its form belongs to the project
 
             _context.Thumbnails = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps), _thumbnailGpu.Get);
+            _context.PreviewModels = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps, ThumbnailGpuSource.PreviewSize), _thumbnailGpu.GetPreview, new ThumbnailOptions { ByteBudget = 24L * 1024 * 1024, MaxEntries = 8, ModelsPerUpdate = 1, MaxWorkers = 1, MaxInFlight = 2 });
+            _context.Preview = new AssetPreview(project, _thumbnailGpu.Get);
             project.SessionReplacing += () =>
             {
                 ctx.Viewport?.Dispose();
                 ctx.Viewport = null;
                 ctx.Thumbnails?.CancelLoads();   // the workers read the session's files, which go next: they are stopped and waited for
+                ctx.PreviewModels?.CancelLoads();
+                ctx.Preview?.CancelLoads();
             };
             project.SessionReplaced += MakeViewport;
             _shortcuts = null; // the shortcuts act on the project that was open when they were built
@@ -494,6 +503,12 @@ public static unsafe class EditorApp
             if (project is not null && ctx.Thumbnails is { } thumbnails)
             {
                 thumbnails.Update(frame.Defer, now, allowWork: !project.IsPlaying && !project.ImportBusy);
+            }
+
+            if (project is not null)
+            {
+                ctx.PreviewModels?.Update(frame.Defer, now, allowWork: !project.IsPlaying && !project.ImportBusy);
+                ctx.Preview?.Update(frame.Defer);
             }
         }
 

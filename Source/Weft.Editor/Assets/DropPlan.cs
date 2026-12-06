@@ -92,6 +92,9 @@ public sealed class DropPlan
     {
     }
 
+    /// <summary>A plan with nothing in it: what a job that copies no file (the re-import of one asset) has.</summary>
+    public static DropPlan Empty { get; } = new();
+
     /// <summary>The files to copy, in order.</summary>
     public IReadOnlyList<PlannedFile> Files => _files;
 
