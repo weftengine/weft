@@ -184,6 +184,7 @@ public static unsafe class EditorApp
         private HierarchyPanel _hierarchy = new();
         private InspectorPanel _inspector = new();
         private AssetBrowserPanel _assets = new();
+        private ProjectSettingsWindow _settings = new();
         private bool _layoutBuilt;
         private string _savePath = "res://scenes/untitled";
         private string _projectPath = "";
@@ -323,6 +324,7 @@ public static unsafe class EditorApp
             _hierarchy = new HierarchyPanel();
             _inspector = new InspectorPanel();
             _assets = new AssetBrowserPanel();
+            _settings = new ProjectSettingsWindow();   // its form belongs to the project
 
             _context.Thumbnails = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps), _thumbnailGpu.Get);
             project.SessionReplacing += () =>
@@ -552,6 +554,7 @@ public static unsafe class EditorApp
             _engineObjects.Draw(ctx);
 
             _prefsWindow.Draw();
+            _settings.Draw(ctx);
             DrawModals(project);
             RecordDropSurface();
         }
@@ -904,6 +907,16 @@ public static unsafe class EditorApp
                 if (Gui.MenuItem("Camera"))
                 {
                     project.CreateCamera();
+                }
+
+                Gui.EndMenu();
+            }
+
+            if (Gui.BeginMenu("Project"))
+            {
+                if (Gui.MenuItem("Settings...", null, _settings.IsOpen))
+                {
+                    _settings.Show();
                 }
 
                 Gui.EndMenu();

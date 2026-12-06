@@ -37,5 +37,7 @@
     <!-- The export writes a pack key into the executable (PackKey.Bytes). -->
     <InternalsVisibleTo Include="Weft.Export" />
     <InternalsVisibleTo Include="Weft.Export.Tests" />
+    <!-- The editor changes a game.wgam as text, with the scanners that keep a hand-written file as it is (RootTag, RootChildren). -->
+    <InternalsVisibleTo Include="Weft.Editor" />
   </ItemGroup>
 </Project>

@@ -341,6 +341,12 @@ public sealed partial class MoveDialogModel
             Log.Warn("Editor", message);
         }
 
+        if (ok && moved.Count > 0)
+        {
+            // game.wgam names the entry scene and the icon by path, which a move does not rewrite: the manifest form is offered the new paths (it is the one place the editor can fix what the preview listed as "cannot rewrite").
+            _project.OfferManifestMoves(moved);
+        }
+
         MoveOutcome outcome = ok ? MoveOutcome.Moved : state.Moved.Count > 0 ? MoveOutcome.Partial : MoveOutcome.Failed;
         return new MoveResult(outcome, moved, state.NotMoved, state.Failure, saved, reloaded, message);
     }

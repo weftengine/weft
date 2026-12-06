@@ -7,7 +7,7 @@ namespace Weft.Editor.Assets;
 /// <summary>
 /// What the picker popup of an asset field shows: the files of one asset type from the <see cref="AssetCatalog"/> that match a filter text. The popup reads <see cref="Results"/> and draws only the rows that
 /// are on the screen, so fifty thousand files cost the same as a hundred; the matching is done again only when the filter or the catalog's listing changed, not every frame. There is one for each asset type
-/// (<see cref="AssetCatalog.PickerFor"/>): a person has one popup open at a time. No ImGui here, so tests drive it.
+/// (<see cref="AssetCatalog.PickerFor"/>): a person has one popup open at a time. A field that takes only some files of a type makes its own picker with a test for the entries (the project settings' icon). No ImGui here, so tests drive it.
 /// </summary>
 public sealed class AssetPicker
 {
@@ -16,11 +16,13 @@ public sealed class AssetPicker
     private List<CatalogEntry> _results = [];
     private int _seenVersion = -1;
     private string? _seenFilter;
+    private readonly Func<CatalogEntry, bool>? _accept;
 
-    internal AssetPicker(AssetCatalog catalog, string type)
+    internal AssetPicker(AssetCatalog catalog, string type, Func<CatalogEntry, bool>? accept = null)
     {
         _catalog = catalog;
         Type = type;
+        _accept = accept;
     }
 
     /// <summary>The asset type the picker lists (<c>model</c>).</summary>
@@ -46,6 +48,11 @@ public sealed class AssetPicker
             if (version != _seenVersion || !string.Equals(_filter, _seenFilter, StringComparison.Ordinal))
             {
                 _results = _catalog.Search(Type, _filter);
+                if (_accept is not null)
+                {
+                    _ = _results.RemoveAll(entry => !_accept(entry));   // a picker for one field may take fewer files than the type has (the icon: only PNG, only the game folder)
+                }
+
                 _seenVersion = version;
                 _seenFilter = _filter;
             }

@@ -283,6 +283,30 @@ public sealed class AssetCatalog : IDisposable
         }
     }
 
+    /// <summary>
+    /// A picker for one field that takes only some of the files of <paramref name="type"/> (the project settings' icon: PNG files of the game folder): the same one each time for the same <paramref name="key"/>,
+    /// listing the entries <paramref name="accept"/> says yes to.
+    /// </summary>
+    /// <param name="type">The asset type.</param>
+    /// <param name="key">What tells this picker from the others of the type (the field's name).</param>
+    /// <param name="accept">Whether an entry is listed.</param>
+    public AssetPicker PickerFor(string type, string key, Func<CatalogEntry, bool> accept)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(type);
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        ArgumentNullException.ThrowIfNull(accept);
+        lock (_lock)
+        {
+            string id = type + "|" + key;
+            if (!_pickers.TryGetValue(id, out AssetPicker? picker))
+            {
+                _pickers[id] = picker = new AssetPicker(this, type, accept);
+            }
+
+            return picker;
+        }
+    }
+
     /// <summary>The reference to the file at <paramref name="path"/>, with its UID when it has one.</summary>
     public AssetRef RefOf(string path) => _assets.RefOf(path);
 

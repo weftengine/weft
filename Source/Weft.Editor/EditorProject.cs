@@ -6,12 +6,14 @@ using System.Numerics;
 using Weft.Content;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Content.Packages;
 using Weft.Content.Xml;
 using Weft.Core.Logging;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Editor.Assets;
 using Weft.Editor.Editing;
+using Weft.Editor.Settings;
 using Weft.Host;
 using Weft.Host.Editing;
 using Weft.Reflection;
@@ -55,6 +57,29 @@ public sealed class EditorProject : IDisposable
     /// </summary>
     public AssetCatalog Catalog =>
         _catalog ??= new AssetCatalog(Session.Files ?? throw new InvalidOperationException("The session has no file system."), Session.World.Assets ?? throw new InvalidOperationException("The session has no asset database."));
+
+    private GameSettingsForm? _gameSettings;
+
+    /// <summary>
+    /// The form that edits the game's <c>game.wgam</c> (see <see cref="GameSettingsForm"/>): made the first time it is asked for, and kept for the project, so that what was typed stays while the window is closed, and a
+    /// move of files that changed the entry scene or the icon can offer the new path to it.
+    /// </summary>
+    public GameSettingsForm GameSettings => _gameSettings ??= GameSettingsForm.Open(GameFolder);
+
+    /// <summary>
+    /// Tells the manifest form which files moved, so that an entry scene or icon that was one of them gets its new path (the person reviews it and applies it: see <see cref="GameSettingsForm.OfferMoves"/>). A game with no
+    /// <c>game.wgam</c> offers nothing, and does not make the form.
+    /// </summary>
+    /// <param name="moved">Each file that moved: the virtual path it had and the one it has.</param>
+    public IReadOnlyList<ManifestPathMove> OfferManifestMoves(IReadOnlyList<(string From, string To)> moved)
+    {
+        if (_gameSettings is null && !File.Exists(Path.Combine(GameFolder, GameManifest.FileName)))
+        {
+            return [];
+        }
+
+        return GameSettings.OfferMoves(moved);
+    }
 
     private AssetBrowserModel? _browser;
 

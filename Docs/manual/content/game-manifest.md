@@ -54,6 +54,13 @@ Paths are plain relative paths inside the game folder: no `..`, no drive or sche
   `steam_appid.txt` in its folder still works, with a warning in the log that the file is deprecated.
 - **The entry scene**, when the game starts without a scene of its own (the editor's Play starts from the scene being edited).
 
+## Editing it in the editor
+
+**Project > Settings** in [the editor](../tools/editor.md#project-settings) edits every field above with a form: each value is checked by this page's own reader (`GameManifest.TryParse`), so the editor never writes a
+`game.wgam` the engine refuses, the `engine` range shows whether the running engine satisfies it, and a missing file can be created from it. An existing file is changed as text, so a hand-written one keeps its comments,
+attribute order and layout; the write is atomic and refuses a file that changed since it was read. The paths of `<EntryScene>` and `<Icon>` are not rewritten when you move the files (they are paths, not
+[asset references](assets.md)): the editor offers the new path in that window after the move.
+
 ## How the runtime finds it
 
 A runtime started with no command looks for `game.wgam` in the folder of its executable, then in `../Resources` (the `Contents/Resources` of a macOS app whose executable is in `Contents/MacOS`), and

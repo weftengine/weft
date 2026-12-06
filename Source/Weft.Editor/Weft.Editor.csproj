@@ -20,6 +20,7 @@
     <ProjectReference Include="../Weft.Reflection/Weft.Reflection.csproj" />
     <ProjectReference Include="../Weft.Scripting/Weft.Scripting.csproj" />
     <ProjectReference Include="../Weft.Host/Weft.Host.csproj" />
+    <ProjectReference Include="../Weft.Export/Weft.Export.csproj" />
     <ProjectReference Include="../Weft.Reflection.Generator/Weft.Reflection.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot" />
     <ProjectReference Include="../Weft.Native.Sdl/Weft.Native.Sdl.csproj" />
     <ProjectReference Include="../Weft.Native.Flecs/Weft.Native.Flecs.csproj" />
