@@ -368,7 +368,9 @@ public class ExportFolderTests
 
         string resolved = ExportFolder.RealPath(Path.Combine(folder.Scratch.Path("link"), "not", "yet"));
 
-        Assert.Equal(Path.Combine(Path.GetFullPath(folder.Scratch.Path("real")), "not", "yet"), resolved);
+        // The temp folder itself may sit behind a link (/var is a link to /private/var on macOS): the expected path is the real one too.
+        string expectedRoot = ExportFolder.RealPath(Path.GetFullPath(folder.Scratch.Path("real")));
+        Assert.Equal(Path.Combine(expectedRoot, "not", "yet"), resolved);
     }
 
     [Fact]
