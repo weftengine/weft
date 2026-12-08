@@ -55,6 +55,34 @@ public sealed unsafe class ImGuiHost : IDisposable
     /// </summary>
     public void EnableDocking() => IO->ConfigFlags |= ImGuiConfigFlags.DockingEnable;
 
+    /// <summary>
+    /// Draws the text of this context with a TrueType or OpenType font instead of ImGui's built-in one. The atlas is filled as glyphs are drawn, at the size they have on the screen (the window's pixel density and the
+    /// style's scale included), so the text stays sharp. Call it between frames; without a call (the dev overlay) the built-in font is used.
+    /// </summary>
+    /// <param name="font">The bytes of the font file; they are copied.</param>
+    /// <param name="size">The height of a line of text in points.</param>
+    /// <exception cref="ArgumentException">The bytes are not a font ImGui can load.</exception>
+    public void UseFont(ReadOnlySpan<byte> font, float size)
+    {
+        if (font.Length < 12)
+        {
+            throw new ArgumentException("These bytes are not a font.", nameof(font));
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);
+        ImGui.SetCurrentContext(Context);
+        void* data = ImGui.MemAlloc((nuint)font.Length); // ImGui keeps the file for as long as the font and frees it itself
+        font.CopyTo(new Span<byte>(data, font.Length));
+        ImFont* added = ImGui.ImFontAtlasAddFontFromMemoryTTF(IO->Fonts, data, font.Length, size, null, null);
+        if (added is null)
+        {
+            throw new ArgumentException("These bytes are not a font ImGui can load.", nameof(font));
+        }
+
+        IO->FontDefault = added;
+        ImGui.GetStyle()->FontSizeBase = size;
+    }
+
     /// <summary>Sends this window's input to ImGui and sizes the display from it.</summary>
     public void Attach(Window window)
     {

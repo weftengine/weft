@@ -26,6 +26,7 @@ using Weft.Platform;
 using Weft.Rendering.Graph;
 using Weft.Rendering.Shaders;
 using Weft.Scripting;
+using Weft.UI;
 using Weft.Content;
 
 namespace Weft.Editor;
@@ -37,6 +38,9 @@ namespace Weft.Editor;
 public static unsafe class EditorApp
 {
     private static readonly Vector4 Background = new(0.1f, 0.1f, 0.12f, 1f);
+
+    /// <summary>The height of a line of the editor's text in points, before the interface scale of the preferences.</summary>
+    internal const float FontSize = 15f;
 
     public const string Usage = "Usage: Weft.Editor [game folder] [--user <folder>] [--version]";
 
@@ -115,6 +119,7 @@ public static unsafe class EditorApp
             using var pool = new TransientPool(device);
             ShaderLibrary shaders = ShaderLibrary.Standard(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Weft", "ShaderCache"));
             using var host = new ImGuiHost();
+            host.UseFont(UiSystem.DefaultFontData(), FontSize); // Inter, the font of the game UI; the dev tools inside a game keep ImGui's own
             host.EnableDocking();
             host.Attach(window);
             host.IO->IniFilename = (byte*)ini;
@@ -232,7 +237,7 @@ public static unsafe class EditorApp
             _startupProblems.AddRange(prefs.Problems);
             _startupProblems.AddRange(prefs.AttachKeymap(_keymap));
             prefs.ApplyTo(_gizmo);
-            _prefsWindow = new PreferencesWindow(prefs, _keymap, _gizmo, _keys);
+            _prefsWindow = new PreferencesWindow(prefs, _keymap, _gizmo, _keys) { Icons = icons };
             _dialogFlow = new DialogFlow(dialogs, () => _projects.Current, Say, RequestProject, UseBuiltIn);
             _drops = new DropFlow(() => _projects.Current, _dropSurface, window.Id, Say);
             PlatformHost.FilesDropped += _drops.Handle;
@@ -352,7 +357,7 @@ public static unsafe class EditorApp
             _inspector = new InspectorPanel();
             _assets = new AssetBrowserPanel();
             _settings = new ProjectSettingsWindow();   // its form belongs to the project
-            _export = new ExportWindow(new ExportDialogModel(new EditorExportHost(project), _exportKey, _prefs), _dialogs, _context.Clipboard);
+            _export = new ExportWindow(new ExportDialogModel(new EditorExportHost(project), _exportKey, _prefs), _dialogs, _context.Clipboard) { Icons = _icons };
 
             _context.Thumbnails = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps), _thumbnailGpu.Get);
             _context.PreviewModels = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps, ThumbnailGpuSource.PreviewSize), _thumbnailGpu.GetPreview, new ThumbnailOptions { ByteBudget = 24L * 1024 * 1024, MaxEntries = 8, ModelsPerUpdate = 1, MaxWorkers = 1, MaxInFlight = 2 });
@@ -670,14 +675,14 @@ public static unsafe class EditorApp
             {
                 if (Gui.BeginMenu("File"))
                 {
-                    if (Gui.MenuItem("Open project...", null, false, !_dialogFlow.Busy))
+                    if (IconUi.MenuItem(_icons, IconId.OpenProject, "Open project...", null, !_dialogFlow.Busy))
                     {
                         _dialogFlow.OpenProject();
                     }
 
                     DrawRecentMenu();
                     Ui.Separator();
-                    if (Gui.MenuItem("Quit"))
+                    if (IconUi.MenuItem(_icons, IconId.Quit, "Quit"))
                     {
                         _quit = true;
                     }
@@ -687,7 +692,7 @@ public static unsafe class EditorApp
 
                 if (Gui.BeginMenu("Edit"))
                 {
-                    if (Gui.MenuItem("Preferences..."))
+                    if (IconUi.MenuItem(_icons, IconId.Preferences, "Preferences..."))
                     {
                         _prefsWindow.Show();
                     }
@@ -706,7 +711,7 @@ public static unsafe class EditorApp
                 Ui.Text("A game folder holds game.wgam, its packages and its assets.");
                 Gui.Disabled(_dialogFlow.Busy, () =>
                 {
-                    if (Gui.Button("Open project..."))
+                    if (IconUi.Button(_icons, IconId.OpenProject, "Open project..."))
                     {
                         _dialogFlow.OpenProject();
                     }
@@ -718,7 +723,7 @@ public static unsafe class EditorApp
                     Gui.SeparatorText("Recent projects");
                     foreach (string folder in _prefs.Recent.ToArray())
                     {
-                        if (Gui.Selectable(folder, false))
+                        if (IconUi.Selectable(_icons, IconId.FileFolder, "", folder, false, ImGuiSelectableFlags.None))
                         {
                             OpenRecent(folder);
                         }
@@ -732,18 +737,18 @@ public static unsafe class EditorApp
         /// <summary>File &gt; Open recent: the projects that were opened lately, the latest first.</summary>
         private void DrawRecentMenu()
         {
-            if (Gui.BeginMenu("Open recent", _prefs.Recent.Count > 0 && !_dialogFlow.Busy))
+            if (IconUi.BeginMenu(_icons, IconId.History, "Open recent", _prefs.Recent.Count > 0 && !_dialogFlow.Busy))
             {
                 foreach (string folder in _prefs.Recent.ToArray())
                 {
-                    if (Gui.MenuItem(folder))
+                    if (IconUi.MenuItem(_icons, IconId.FileFolder, folder))
                     {
                         OpenRecent(folder);
                     }
                 }
 
                 Ui.Separator();
-                if (Gui.MenuItem("Clear recent"))
+                if (IconUi.MenuItem(_icons, IconId.Delete, "Clear recent"))
                 {
                     foreach (string folder in _prefs.Recent.ToArray())
                     {
@@ -850,35 +855,35 @@ public static unsafe class EditorApp
             {
                 // The system's dialog may stay open while the editor runs on (it is not modal on every platform): the entries that would open another one are greyed meanwhile.
                 bool dialogFree = !_dialogFlow.Busy;
-                if (Gui.MenuItem("New scene", null, false, dialogFree)) // a Save as that is answered after a New scene would write the empty scene
+                if (IconUi.MenuItem(_icons, IconId.NewFile, "New scene", null, dialogFree)) // a Save as that is answered after a New scene would write the empty scene
                 {
                     project.NewScene();
                 }
 
-                if (Gui.MenuItem("Open scene...", null, false, dialogFree))
+                if (IconUi.MenuItem(_icons, IconId.FolderOpen, "Open scene...", null, dialogFree))
                 {
                     _dialogFlow.OpenScene();
                 }
 
-                if (Gui.MenuItem("Save", ctx.Shortcut("file.save"), false, dialogFree || project.ScenePath is not null))
+                if (IconUi.MenuItem(_icons, IconId.Save, "Save", ctx.Shortcut("file.save"), dialogFree || project.ScenePath is not null))
                 {
                     _ = Save(project);
                 }
 
-                if (Gui.MenuItem("Save as...", ctx.Shortcut("file.save_as"), false, dialogFree))
+                if (IconUi.MenuItem(_icons, IconId.SaveAs, "Save as...", ctx.Shortcut("file.save_as"), dialogFree))
                 {
                     _dialogFlow.SaveSceneAs();
                 }
 
                 Ui.Separator();
-                if (Gui.MenuItem("Open project...", null, false, dialogFree))
+                if (IconUi.MenuItem(_icons, IconId.OpenProject, "Open project...", null, dialogFree))
                 {
                     _dialogFlow.OpenProject();
                 }
 
                 DrawRecentMenu();
                 Ui.Separator();
-                if (Gui.MenuItem("Quit"))
+                if (IconUi.MenuItem(_icons, IconId.Quit, "Quit"))
                 {
                     if (_export is { Busy: true })
                     {
@@ -900,12 +905,12 @@ public static unsafe class EditorApp
             if (Gui.BeginMenu("Edit"))
             {
                 bool editing = !project.IsPlaying;
-                if (Gui.MenuItem(project.History.UndoName is { } undo ? $"Undo {undo}" : "Undo", ctx.Shortcut("edit.undo"), false, editing && project.History.CanUndo))
+                if (IconUi.MenuItem(_icons, IconId.Undo, project.History.UndoName is { } undo ? $"Undo {undo}" : "Undo", ctx.Shortcut("edit.undo"), editing && project.History.CanUndo))
                 {
                     project.History.Undo();
                 }
 
-                if (Gui.MenuItem(project.History.RedoName is { } redo ? $"Redo {redo}" : "Redo", ctx.Shortcut("edit.redo"), false, editing && project.History.CanRedo))
+                if (IconUi.MenuItem(_icons, IconId.Redo, project.History.RedoName is { } redo ? $"Redo {redo}" : "Redo", ctx.Shortcut("edit.redo"), editing && project.History.CanRedo))
                 {
                     project.History.Redo();
                 }
@@ -913,38 +918,38 @@ public static unsafe class EditorApp
                 Ui.Separator();
                 bool selected = project.Selection is not null;
                 bool canPaste = editing && ClipboardScene.LooksLikeScene(ctx.Clipboard.GetText());
-                if (Gui.MenuItem("Cut", ctx.Shortcut("edit.cut"), false, editing && selected))
+                if (IconUi.MenuItem(_icons, IconId.Cut, "Cut", ctx.Shortcut("edit.cut"), editing && selected))
                 {
                     project.Cut(ctx.Clipboard);
                 }
 
-                if (Gui.MenuItem("Copy", ctx.Shortcut("edit.copy"), false, selected))
+                if (IconUi.MenuItem(_icons, IconId.Copy, "Copy", ctx.Shortcut("edit.copy"), selected))
                 {
                     project.Copy(ctx.Clipboard);
                 }
 
-                if (Gui.MenuItem("Paste", ctx.Shortcut("edit.paste"), false, canPaste))
+                if (IconUi.MenuItem(_icons, IconId.Paste, "Paste", ctx.Shortcut("edit.paste"), canPaste))
                 {
                     project.Paste(ctx.Clipboard);
                 }
 
-                if (Gui.MenuItem("Paste as child", ctx.Shortcut("edit.paste_child"), false, canPaste && selected))
+                if (IconUi.MenuItem(_icons, IconId.PasteChild, "Paste as child", ctx.Shortcut("edit.paste_child"), canPaste && selected))
                 {
                     project.Paste(ctx.Clipboard, project.Selected.Active);
                 }
 
-                if (Gui.MenuItem("Duplicate", ctx.Shortcut("edit.duplicate"), false, editing && selected))
+                if (IconUi.MenuItem(_icons, IconId.Duplicate, "Duplicate", ctx.Shortcut("edit.duplicate"), editing && selected))
                 {
                     project.Duplicate(project.Selected.TopLevel());
                 }
 
-                if (Gui.MenuItem("Delete", ctx.Shortcut("edit.delete"), false, editing && project.Selection is not null))
+                if (IconUi.MenuItem(_icons, IconId.Delete, "Delete", ctx.Shortcut("edit.delete"), editing && project.Selection is not null))
                 {
                     project.Delete(project.Selected.TopLevel());
                 }
 
                 Ui.Separator();
-                if (Gui.MenuItem("Preferences..."))
+                if (IconUi.MenuItem(_icons, IconId.Preferences, "Preferences..."))
                 {
                     _prefsWindow.Show();
                 }
@@ -954,37 +959,18 @@ public static unsafe class EditorApp
 
             if (Gui.BeginMenu("Entity", !project.IsPlaying))
             {
-                if (Gui.MenuItem("Empty"))
-                {
-                    project.CreateEmpty();
-                }
-
-                if (Gui.MenuItem("Point light"))
-                {
-                    project.CreatePointLight();
-                }
-
-                if (Gui.MenuItem("Sun"))
-                {
-                    project.CreateSun();
-                }
-
-                if (Gui.MenuItem("Camera"))
-                {
-                    project.CreateCamera();
-                }
-
+                HierarchyPanel.CreateMenu(_icons, project, default);
                 Gui.EndMenu();
             }
 
             if (Gui.BeginMenu("Project"))
             {
-                if (Gui.MenuItem("Settings...", null, _settings.IsOpen))
+                if (IconUi.MenuItem(_icons, IconId.Settings, "Settings...", selected: _settings.IsOpen))
                 {
                     _settings.Show();
                 }
 
-                if (Gui.MenuItem("Export...", null, _export?.IsOpen ?? false))
+                if (IconUi.MenuItem(_icons, IconId.Export, "Export...", selected: _export?.IsOpen ?? false))
                 {
                     _export?.Show();
                 }
@@ -995,18 +981,18 @@ public static unsafe class EditorApp
             if (Gui.BeginMenu("Debug"))
             {
                 bool physics = project.Session.Physics.DebugDraw;
-                if (Gui.MenuItem("Physics shapes", null, physics, project.IsPlaying))
+                if (IconUi.MenuItem(_icons, IconId.Shapes, "Physics shapes", enabled: project.IsPlaying, selected: physics))
                 {
                     project.Session.Physics.DebugDraw = !physics;
                 }
 
                 bool rml = project.IsPlaying && project.Session.Ui.Debugger;
-                if (Gui.MenuItem("RmlUi debugger", null, rml, project.IsPlaying))
+                if (IconUi.MenuItem(_icons, IconId.Debugger, "RmlUi debugger", enabled: project.IsPlaying, selected: rml))
                 {
                     project.Session.Ui.Debugger = !rml;
                 }
 
-                if (Gui.MenuItem("Engine objects", null, _engineObjects.IsOpen))
+                if (IconUi.MenuItem(_icons, IconId.EngineObjects, "Engine objects", selected: _engineObjects.IsOpen))
                 {
                     _engineObjects.Toggle();
                 }
@@ -1018,7 +1004,7 @@ public static unsafe class EditorApp
             Gui.SameLine(30);
             Gui.Disabled(!project.IsPlaying && project.ImportBusy, () => // Play waits for an import to end
             {
-                if (Gui.SmallButton(project.IsPlaying ? "Stop (F5)" : "Play (F5)"))
+                if (IconUi.IconButton(_icons, project.IsPlaying ? IconId.Stop : IconId.Play, "play", project.IsPlaying ? "Stop" : "Play", ctx.Shortcut("play.toggle"), small: true))
                 {
                     TogglePlay(project);
                 }
@@ -1026,12 +1012,12 @@ public static unsafe class EditorApp
 
             if (project.IsPlaying)
             {
-                if (Gui.SmallButton(project.IsPaused ? "Resume" : "Pause"))
+                if (IconUi.IconButton(_icons, project.IsPaused ? IconId.Play : IconId.Pause, "pause", project.IsPaused ? "Resume" : "Pause", small: true))
                 {
                     project.IsPaused = !project.IsPaused;
                 }
 
-                if (project.IsPaused && Gui.SmallButton("Step"))
+                if (project.IsPaused && IconUi.IconButton(_icons, IconId.Step, "step", "Step", small: true))
                 {
                     project.Step(1f / 60f);
                 }

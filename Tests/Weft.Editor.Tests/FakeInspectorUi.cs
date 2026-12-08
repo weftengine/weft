@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Weft.Editor.Assets;
+using Weft.Editor.Icons;
 using Weft.Editor.Inspector;
 
 namespace Weft.Editor.Tests;
@@ -214,7 +215,7 @@ internal sealed class FakeInspectorUi : IInspectorUi
     /// <summary>The path of a button: the ids around it, outermost first, then its label.</summary>
     public string PathOf(string label) => string.Join('/', _ids.Reverse().Append(label));
 
-    public bool Button(string label)
+    public bool Button(string label, IconId? icon = null)
     {
         string path = PathOf(label);
         _last = label;

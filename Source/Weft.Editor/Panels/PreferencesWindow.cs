@@ -2,7 +2,9 @@ using System;
 using System.Numerics;
 using Weft.DevTools;
 using Weft.Editor.Editing;
+using Weft.Editor.Icons;
 using Weft.Editor.Input;
+using Weft.Interop;
 using Weft.Native.CImGui;
 
 namespace Weft.Editor.Panels;
@@ -18,6 +20,9 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
 
     private readonly KeyBindingEditor _editor = new(keymap);
     private bool _open;
+
+    /// <summary>The editor's icons for the tabs and the buttons; null for text alone.</summary>
+    public EditorIcons? Icons { get; init; }
 
     /// <summary>The window is shown.</summary>
     public bool IsOpen => _open;
@@ -42,19 +47,20 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
         }
 
         _ = _editor.Poll(keys);
+        ImGui.SetNextWindowSize(new ImVec2 { X = 840, Y = 600 }, ImGuiCond.FirstUseEver);
         if (Ui.Begin("Preferences", ref _open, ImGuiWindowFlags.NoDocking))
         {
             fixed (byte* bar = Weft.Interop.Utf8.ToZeroTerminated("##preferences"))
             {
                 if (ImGui.BeginTabBar(bar, ImGuiTabBarFlags.None))
                 {
-                    if (Tab("General"))
+                    if (IconUi.TabItem(Icons, IconId.Preferences, "General"))
                     {
                         DrawGeneral();
                         ImGui.EndTabItem();
                     }
 
-                    if (Tab("Keys"))
+                    if (IconUi.TabItem(Icons, IconId.Keys, "Keys"))
                     {
                         DrawKeys();
                         ImGui.EndTabItem();
@@ -69,7 +75,9 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
             }
 
             Ui.Spacing();
+            ImGui.PushTextWrapPos(0f);
             Ui.Text(preferences.FilePath is null ? "These preferences are not saved." : preferences.Persistent ? "Saved in " + preferences.FilePath : "Not saved in this run: " + preferences.FilePath + " could not be read.");
+            ImGui.PopTextWrapPos();
         }
 
         Ui.End();
@@ -79,19 +87,11 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
         }
     }
 
-    private static bool Tab(string label)
-    {
-        fixed (byte* text = Weft.Interop.Utf8.ToZeroTerminated(label))
-        {
-            return ImGui.BeginTabItem(text, null, ImGuiTabItemFlags.None);
-        }
-    }
-
     private void DrawGeneral()
     {
         Gui.SeparatorText("Camera");
         float speed = (float)preferences.CameraSpeed;
-        if (Gui.DragFloat("Fly speed (m/s)", ref speed, 0.1f, 0.5f, 200f, "%.1f"))
+        if (Gui.DragFloat(Gui.Field("Fly speed (m/s)"), ref speed, 0.1f, 0.5f, 200f, "%.1f"))
         {
             preferences.CameraSpeed = speed;
         }
@@ -106,7 +106,7 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
         }
 
         int pivot = (int)gizmo.Pivot;
-        if (Ui.Combo("Pivot", ref pivot, "Center", "Active", "Individual"))
+        if (Ui.Combo(Gui.Field("Pivot"), ref pivot, "Center", "Active", "Individual"))
         {
             gizmo.Pivot = (PivotMode)pivot;
         }
@@ -118,19 +118,19 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
         }
 
         float move = gizmo.MoveStep;
-        if (Gui.DragFloat("Move step (m)", ref move, 0.01f, 0.001f, 1000f))
+        if (Gui.DragFloat(Gui.Field("Move step (m)"), ref move, 0.01f, 0.001f, 1000f))
         {
             gizmo.MoveStep = move;
         }
 
         float rotate = gizmo.RotateStep;
-        if (Gui.DragFloat("Rotate step (degrees)", ref rotate, 0.1f, 0.01f, 180f, "%.2f"))
+        if (Gui.DragFloat(Gui.Field("Rotate step (degrees)"), ref rotate, 0.1f, 0.01f, 180f, "%.2f"))
         {
             gizmo.RotateStep = rotate;
         }
 
         float scale = gizmo.ScaleStep;
-        if (Gui.DragFloat("Scale step", ref scale, 0.01f, 0.001f, 100f))
+        if (Gui.DragFloat(Gui.Field("Scale step"), ref scale, 0.01f, 0.001f, 100f))
         {
             gizmo.ScaleStep = scale;
         }
@@ -150,13 +150,13 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
 
         Gui.SeparatorText("Interface");
         float uiScale = (float)preferences.UiScale;
-        if (Gui.DragFloat("Scale", ref uiScale, 0.01f, 0.5f, 3f, "%.2f"))
+        if (Gui.DragFloat(Gui.Field("Scale"), ref uiScale, 0.01f, 0.5f, 3f, "%.2f"))
         {
             preferences.UiScale = uiScale;
         }
 
         Ui.Spacing();
-        if (Gui.Button("Reset to defaults"))
+        if (IconUi.Button(Icons, IconId.Undo, "Reset to defaults"))
         {
             preferences.ResetValues();
             preferences.ApplyTo(gizmo);
@@ -165,7 +165,7 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
 
     private void DrawKeys()
     {
-        if (Gui.Button("Reset all"))
+        if (IconUi.Button(Icons, IconId.Undo, "Reset all"))
         {
             _editor.ResetAll();
         }
@@ -184,7 +184,13 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
             return;
         }
 
-        Ui.TableHeader("Action", "Shortcut", "Where", "");
+        // The text columns share what the buttons leave, and a text that is longer than its column goes on the next line instead of being cut.
+        Column("Action", ImGuiTableColumnFlags.WidthStretch, 1f);
+        Column("Shortcut", ImGuiTableColumnFlags.WidthStretch, 0.95f);
+        Column("Where", ImGuiTableColumnFlags.WidthStretch, 1.25f);
+        Column("##buttons", ImGuiTableColumnFlags.WidthFixed, 0f);
+        ImGui.TableHeadersRow();
+        ImGui.PushTextWrapPos(0f);
         foreach (BindingRow row in _editor.Rows())
         {
             Gui.PushId(row.Action.Id);
@@ -202,7 +208,7 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
             ImGui.TableNextColumn();
             Ui.Text(Keymap.Describe(row.Action.Context));
             ImGui.TableNextColumn();
-            if (Gui.SmallButton(waits ? "Cancel" : "Rebind"))
+            if (IconUi.SmallButton(Icons, waits ? IconId.Close : IconId.Keys, waits ? "Cancel##rebind" : "Rebind##rebind"))
             {
                 if (waits)
                 {
@@ -215,7 +221,7 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
             }
 
             Gui.SameLine();
-            if (Gui.SmallButton("Clear"))
+            if (IconUi.SmallButton(Icons, IconId.Close, "Clear"))
             {
                 _editor.Clear(row.Action.Id);
             }
@@ -223,7 +229,7 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
             Gui.SameLine();
             Gui.Disabled(row.IsDefault, () =>
             {
-                if (Gui.SmallButton("Reset"))
+                if (IconUi.SmallButton(Icons, IconId.Undo, "Reset"))
                 {
                     _editor.Reset(row.Action.Id);
                 }
@@ -231,6 +237,15 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
             Gui.PopId();
         }
 
+        ImGui.PopTextWrapPos();
         Ui.EndTable();
+    }
+
+    private static void Column(string label, ImGuiTableColumnFlags flags, float width)
+    {
+        fixed (byte* text = Utf8.ToZeroTerminated(label))
+        {
+            ImGui.TableSetupColumn(text, flags, width, 0);
+        }
     }
 }

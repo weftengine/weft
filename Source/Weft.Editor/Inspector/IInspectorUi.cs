@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Weft.Editor.Assets;
+using Weft.Editor.Icons;
 
 namespace Weft.Editor.Inspector;
 
@@ -77,8 +78,8 @@ public interface IInspectorUi
     /// </summary>
     bool TextInput(string label, ref string value, bool multiline);
 
-    /// <summary>A small button; true when it was pressed this frame. Give buttons of the same label their own id scope (<see cref="PushId"/>).</summary>
-    bool Button(string label);
+    /// <summary>A small button, with <paramref name="icon"/> before its text when there is one and the editor has it; true when it was pressed this frame. Give buttons of the same label their own id scope (<see cref="PushId"/>).</summary>
+    bool Button(string label, IconId? icon = null);
 
     /// <summary>Puts the next widget on the same line as the last.</summary>
     void SameLine();

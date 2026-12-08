@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Weft.DevTools;
 using Weft.Ecs;
 using Weft.Editor.Editing;
+using Weft.Editor.Icons;
 using Weft.Editor.Inspector;
 using Weft.Native.CImGui;
 using Weft.Reflection;
@@ -74,8 +75,10 @@ public sealed class InspectorPanel
             _nameText = world.GetName(entity) ?? "";
         }
 
+        _ui.Icons = ctx.Icons;
+        IconUi.Inline(ctx.Icons, IconCatalog.ForEntity(world, entity), field: true);
         ImGui.BeginDisabled(locked);
-        if (Gui.InputText("Name", ref _nameText, ImGuiInputTextFlags.EnterReturnsTrue))
+        if (Gui.InputText(Gui.Field("Name"), ref _nameText, ImGuiInputTextFlags.EnterReturnsTrue))
         {
             if (!project.Rename(entity, _nameText))
             {
@@ -100,15 +103,15 @@ public sealed class InspectorPanel
             }
 
             Gui.PushId((int)(id.Id & 0x7FFFFFFF));
-            bool open = Gui.TreeNode(info.Name, ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.Framed | ImGuiTreeNodeFlags.SpanAvailWidth);
+            bool open = IconUi.TreeNode(ctx.Icons, IconCatalog.ForComponent(info.Name), info.Name, ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.Framed | ImGuiTreeNodeFlags.SpanAvailWidth);
             if (!locked && Gui.BeginContextMenu())
             {
-                if (Gui.MenuItem("Reset to default", null, false, !info.IsTag))
+                if (IconUi.MenuItem(ctx.Icons, IconId.Undo, "Reset to default", null, !info.IsTag))
                 {
                     _editor.ResetComponent(targets, id, info);
                 }
 
-                if (Gui.MenuItem("Remove component", null, false, info.Name != nameof(Transform)))
+                if (IconUi.MenuItem(ctx.Icons, IconId.Delete, "Remove component", null, info.Name != nameof(Transform)))
                 {
                     _editor.RemoveComponent(targets, id, info);
                 }
@@ -135,17 +138,17 @@ public sealed class InspectorPanel
 
         Ui.Separator();
         ImGui.BeginDisabled(locked);
-        if (Gui.Button("Add component", new System.Numerics.Vector2(-1, 0)))
+        if (IconUi.Button(ctx.Icons, IconId.New, "Add component", new System.Numerics.Vector2(-1, 0)))
         {
             Gui.OpenPopup("add_component");
         }
 
         ImGui.EndDisabled();
-        DrawAddPopup(targets, _editor);
+        DrawAddPopup(ctx.Icons, targets, _editor);
         Ui.End();
     }
 
-    private void DrawAddPopup(IReadOnlyList<Entity> targets, InspectorEditor editor)
+    private void DrawAddPopup(EditorIcons? icons, IReadOnlyList<Entity> targets, InspectorEditor editor)
     {
         if (!Gui.BeginPopup("add_component"))
         {
@@ -155,7 +158,7 @@ public sealed class InspectorPanel
         Gui.InputText("##filter", ref _filter);
         foreach (ComponentInfo info in editor.AddCandidates(targets, _filter))
         {
-            if (Gui.MenuItem(info.Name))
+            if (IconUi.MenuItem(icons, IconCatalog.ForComponent(info.Name), info.Name))
             {
                 editor.AddComponent(targets, info);
                 Gui.ClosePopup();

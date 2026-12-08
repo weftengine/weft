@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Weft.DevTools;
+using Weft.Editor.Icons;
 using Weft.Editor.Inspector;
 using Weft.Native.CImGui;
 using Weft.Reflection;
@@ -34,12 +35,15 @@ public sealed class EngineObjectsPanel
         }
 
         EditorProject project = ctx.Project;
+        _ui.Icons = ctx.Icons;
         if (_for != project || _model is null)
         {
             _for = project;
             _model = new EngineObjectsModel(project);
         }
 
+        // Sized the first time: left to fit its content, the window folds the notice above into a narrow column.
+        ImGui.SetNextWindowSize(new ImVec2 { X = 480, Y = 600 }, ImGuiCond.FirstUseEver);
         if (Ui.Begin("Engine objects", ref _open))
         {
             ImGui.PushTextWrapPos(0f);
@@ -64,7 +68,7 @@ public sealed class EngineObjectsPanel
             }
 
             ImGui.BeginDisabled(!_model.History.CanUndo);
-            if (Gui.SmallButton(_model.History.UndoName is { } undo ? $"Undo {undo}" : "Undo"))
+            if (IconUi.SmallButton(ctx.Icons, IconId.Undo, _model.History.UndoName is { } undo ? $"Undo {undo}" : "Undo"))
             {
                 _model.Undo();
             }
@@ -72,7 +76,7 @@ public sealed class EngineObjectsPanel
             ImGui.EndDisabled();
             Gui.SameLine();
             ImGui.BeginDisabled(!_model.History.CanRedo);
-            if (Gui.SmallButton(_model.History.RedoName is { } redo ? $"Redo {redo}" : "Redo"))
+            if (IconUi.SmallButton(ctx.Icons, IconId.Redo, _model.History.RedoName is { } redo ? $"Redo {redo}" : "Redo"))
             {
                 _model.Redo();
             }

@@ -383,6 +383,12 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
     private static readonly string[] s_defaultFonts = ["Inter-Regular", "Inter-Bold", "Inter-Italic"];
 
+    /// <summary>
+    /// The bytes of the engine's default font, Inter Regular (a TrueType file, embedded in this assembly; its licence is beside it in <c>Source/Weft.UI/Fonts</c>): the face documents get, for a tool that draws its own
+    /// text with the same font (the editor).
+    /// </summary>
+    public static byte[] DefaultFontData() => ReadResource($"Weft.UI.Fonts.{s_defaultFonts[0]}.ttf") ?? throw new InvalidDataException("The default font is missing from the assembly.");
+
     private static string? s_baseStyle;
 
     /// <summary>The engine's base stylesheet (<c>ui_base.rcss</c>), which every document is given under its own rules.</summary>

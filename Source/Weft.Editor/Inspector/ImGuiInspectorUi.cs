@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Weft.DevTools;
 using Weft.Editor.Assets;
+using Weft.Editor.Icons;
 using Weft.Interop;
 using Weft.Native.CImGui;
 
@@ -15,6 +16,10 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
 {
     private bool _active;
     private bool _deactivated;
+    private bool _sameLine;
+
+    /// <summary>The editor's icons for the buttons and menus; null (tests, no GPU) for text alone.</summary>
+    public EditorIcons? Icons { get; set; }
 
     /// <inheritdoc />
     public bool ItemActive => _active;
@@ -51,8 +56,9 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     /// <inheritdoc />
     public bool Drag(string label, Span<double> values, double speed, double min, double max, string format, bool mixed)
     {
+        string widget = Gui.Field(label);
         Mixed(mixed);
-        bool changed = Gui.DragDoubles(label, values, speed, min, max, format);
+        bool changed = Gui.DragDoubles(widget, values, speed, min, max, format);
         Unmixed(mixed);
         Remember(false);
         return changed;
@@ -72,7 +78,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     public int Combo(string label, string preview, IReadOnlyList<string> items, int selected)
     {
         int picked = -1;
-        fixed (byte* text = Utf8.ToZeroTerminated(label))
+        fixed (byte* text = Utf8.ToZeroTerminated(Gui.Field(label)))
         fixed (byte* shown = Utf8.ToZeroTerminated(preview))
         {
             if (ImGui.BeginCombo(text, shown, ImGuiComboFlags.None))
@@ -103,8 +109,9 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     public bool Color(string label, Span<float> rgb, bool mixed)
     {
         bool changed;
+        string widget = Gui.Field(label);
         Mixed(mixed);
-        fixed (byte* text = Utf8.ToZeroTerminated(label))
+        fixed (byte* text = Utf8.ToZeroTerminated(widget))
         fixed (float* channels = rgb)
         {
             // HDR keeps what is above one (the fields take any number); Float shows the channels as 0 to 1 numbers, not 0 to 255.
@@ -122,7 +129,8 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     public bool EntityReference(string label, string text, ref ulong id, bool mixed)
     {
         bool changed = false;
-        Gui.Button($"{text}##ref", new System.Numerics.Vector2(-60, 0));
+        float width = ReferenceWidth(label, out bool beside);
+        Gui.Button($"{text}##ref", new System.Numerics.Vector2(width, 0));
         if (Gui.BeginDropTarget())
         {
             if (Gui.AcceptId("ENTITY") is { } dropped)
@@ -135,14 +143,13 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         }
 
         Gui.SameLine();
-        if (Gui.SmallButton("Clear"))
+        if (IconUi.SmallButton(Icons, IconId.Close, "Clear"))
         {
             id = 0;
             changed = true;
         }
 
-        Gui.SameLine();
-        Ui.Text(label);
+        ReferenceLabel(label, beside);
         return changed;
     }
 
@@ -151,12 +158,13 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     {
         AssetFieldResult result = default;
         bool broken = view.Broken;
+        float width = ReferenceWidth(label, out bool beside);
         if (broken)
         {
             ImGui.PushStyleColorVec4(ImGuiCol.Text, new ImVec4 { X = 1f, Y = 0.35f, Z = 0.3f, W = 1f });
         }
 
-        bool open = Gui.Button($"{view.Text}##asset", new System.Numerics.Vector2(-60, 0));
+        bool open = Gui.Button($"{view.Text}##asset", new System.Numerics.Vector2(width, 0));
         if (broken)
         {
             ImGui.PopStyleColor(1);
@@ -179,7 +187,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
 
         if (Gui.BeginContextMenu("assetmenu"))
         {
-            if (Gui.MenuItem("Show in assets", null, false, view.CanShow))
+            if (IconUi.MenuItem(Icons, IconId.Search, "Show in assets", null, view.CanShow))
             {
                 result = new AssetFieldResult(AssetFieldAction.Show);
             }
@@ -199,13 +207,12 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         }
 
         Gui.SameLine();
-        if (Gui.SmallButton("Clear"))
+        if (IconUi.SmallButton(Icons, IconId.Close, "Clear"))
         {
             result = new AssetFieldResult(AssetFieldAction.Clear);
         }
 
-        Gui.SameLine();
-        Ui.Text(label);
+        ReferenceLabel(label, beside);
         if (view.Problem is { } problem)
         {
             Ui.TextColored(new System.Numerics.Vector4(1f, 0.35f, 0.3f, 1f), problem);
@@ -213,6 +220,24 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
 
         Remember(false);
         return result;
+    }
+
+    // The button of a reference field and its Clear button take the place of one field, so the label starts where the labels of the other fields do. Gives the width of the button.
+    private float ReferenceWidth(string label, out bool beside)
+    {
+        _ = Gui.FieldLabel(label, out float width, out bool above);
+        beside = !above;
+        float clear = IconUi.ButtonWidth(Icons, IconId.Close, "Clear") + ImGui.GetStyle()->ItemSpacing.X;
+        return Math.Max(ImGui.GetFontSize() * 3f, width - clear);
+    }
+
+    private static void ReferenceLabel(string label, bool beside)
+    {
+        if (beside)
+        {
+            Gui.SameLine(ImGui.GetStyle()->ItemInnerSpacing.X);
+            Ui.Text(label);
+        }
     }
 
     // The popup: a filter box and the files that match, drawn through a clipper so that only the rows on the screen cost anything. Returns the path chosen this frame.
@@ -230,7 +255,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
             ImGui.SetKeyboardFocusHere(0);
         }
 
-        ImGui.SetNextItemWidth(420);
+        ImGui.SetNextItemWidth(Gui.Scaled(420));
         string filter = picker.Filter;
         if (Gui.InputText("##filter", ref filter))
         {
@@ -251,7 +276,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
             Ui.Text(picker.Truncated ? $"{results.Count} files (the list is cut short: the project has too many)" : $"{results.Count} files");
         }
 
-        if (Gui.BeginChild("##list", new System.Numerics.Vector2(420, 260)))
+        if (Gui.BeginChild("##list", Gui.Scaled(420, 260)))
         {
             ImGuiListClipper* clipper = ImGui.ImGuiListClipperImGuiListClipper();
             ImGui.ImGuiListClipperBegin(clipper, results.Count, -1f);
@@ -299,11 +324,11 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         byte[] buffer = new byte[capacity];
         System.Text.Encoding.UTF8.GetBytes(value, 0, value.Length, buffer, 0);
         bool changed;
-        fixed (byte* text = Utf8.ToZeroTerminated(label))
+        fixed (byte* text = Utf8.ToZeroTerminated(Gui.Field(label)))
         fixed (byte* data = buffer)
         {
             changed = multiline
-                ? ImGui.InputTextMultiline(text, data, (nuint)capacity, new ImVec2 { X = -1, Y = ImGui.GetTextLineHeight() * 6 }, ImGuiInputTextFlags.None, null, null)
+                ? ImGui.InputTextMultiline(text, data, (nuint)capacity, new ImVec2 { X = 0, Y = ImGui.GetTextLineHeight() * 6 }, ImGuiInputTextFlags.None, null, null)
                 : ImGui.InputText(text, data, (nuint)capacity, ImGuiInputTextFlags.None, null, null);
         }
 
@@ -318,15 +343,27 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     }
 
     /// <inheritdoc />
-    public bool Button(string label)
+    public bool Button(string label, IconId? icon = null)
     {
-        bool pressed = Gui.SmallButton(label);
+        // After SameLine, a button that would end past the window's edge goes to the next line instead.
+        float width = icon is { } shown ? IconUi.ButtonWidth(Icons, shown, label) : IconUi.TextWidth(IconUi.Visible(label)) + (ImGui.GetStyle()->FramePadding.X * 2f);
+        if (_sameLine && width > Gui.Available.X)
+        {
+            ImGui.NewLine();
+        }
+
+        _sameLine = false;
+        bool pressed = icon is { } pictured ? IconUi.SmallButton(Icons, pictured, label) : Gui.SmallButton(label);
         Remember(false);
         return pressed;
     }
 
     /// <inheritdoc />
-    public void SameLine() => Gui.SameLine();
+    public void SameLine()
+    {
+        Gui.SameLine();
+        _sameLine = true;
+    }
 
     /// <inheritdoc />
     public void ErrorText(string text) => Ui.TextColored(new System.Numerics.Vector4(1f, 0.35f, 0.3f, 1f), text);
@@ -339,7 +376,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
             return false;
         }
 
-        bool chosen = Gui.MenuItem(label);
+        bool chosen = IconUi.MenuItem(Icons, IconId.Undo, label);
         Gui.EndPopup();
         return chosen;
     }

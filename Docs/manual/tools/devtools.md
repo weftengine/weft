@@ -53,6 +53,9 @@ hinted and anti-aliased by FreeType instead of ImGui's built-in stb_truetype (wh
 (`ImGuiFreeTypeLoaderFlags.LoadColor`), so the atlas stays a single-channel coverage image that `ImGuiRenderer` expands to RGBA8; the flags can be set per font through
 `ImFontConfig.FontLoaderFlags`.
 
+A context starts with Dear ImGui's built-in font, which is what the dev overlay of a running game uses. `ImGuiHost.UseFont(bytes, size)` gives a context another TrueType or OpenType font (the bytes are copied):
+[the editor](editor.md) passes the engine's Inter (`UiSystem.DefaultFontData()`). Glyphs are rasterized as they are drawn, at the window's pixel density and the style's scale.
+
 ## The Vulkan renderer backend
 
 `ImGuiRenderer` is an `IRenderOverlay`: it adds one pass to the frame's render graph that draws on the output after tone mapping. It follows

@@ -18,6 +18,13 @@ The layout (a dock space: hierarchy on the left, inspector on the right, the vie
 The editor's window has the Weft mark as its icon (the compact mark of [the brand page](../../contributing/brand.md), embedded in `Weft.Host` and set through `Window.SetIcon`). What the title bar or the task bar shows of it is up to the
 platform; a driver that has no window icons shows none.
 
+**The font.** The editor writes with Inter, the same file the engine's game UI uses (it is read out of `Weft.UI.dll`, there is one copy), 15 points high, through `ImGuiHost.UseFont`. Dear ImGui draws each glyph at
+the size it has on the screen (the window's pixel density and the *interface scale* of the [preferences](#preferences) included), so text stays sharp on a high-density display and at any scale. Only the editor does
+this: the [dev tools](devtools.md) inside a running game keep Dear ImGui's built-in font.
+
+**Forms** (the inspector, project settings, import settings, preferences, export) write a field's label at its right and make the field narrower when the window is narrow, so that the label stays inside it; when not even
+a small field leaves room, the label goes on the line above.
+
 ## The panels
 
 - **Viewport.** The world drawn into an image that ImGui shows as a texture (`RenderTarget.Texture`; one image per frame in flight, so the GPU never samples what the frame is writing). The editor's camera is not an
@@ -31,7 +38,7 @@ platform; a driver that has no window icons shows none.
 - **Project settings** (*Project > Settings...*). A floating window that edits the game's `game.wgam`: see [Project settings](#project-settings).
 - **Hierarchy.** The scene as a tree: click to select, **Ctrl-click to toggle, Shift-click to select a range** (in the order the tree shows, so entities inside a collapsed branch are skipped), **drag on the empty space to
   select with a box**, Ctrl+A for all and Escape for none. Double click or F2 renames the active entity, Ctrl+X, Ctrl+C, Ctrl+V and Ctrl+D cut, copy, paste and duplicate the selection (see [Copy and paste](#copy-and-paste)), **Delete removes every selected entity as one undo step** ("Delete 3 entities"), right click
-  opens the menu, and **dragging a node drags the whole selection** (or only that node when it is not selected) **onto another to make them children** (onto the empty space below to make them roots), as one step.
+  opens the menu, each row has the [icon](#icons) of what the entity is, and **dragging a node drags the whole selection** (or only that node when it is not selected) **onto another to make them children** (onto the empty space below to make them roots), as one step.
   An entity keeps its place in the world when it changes parent, and a name a sibling already has is made unique, also between the entities that move together.
 - **Inspector.** The components of the selected entities, drawn from the registry's descriptions: see [The inspector](#the-inspector). With several entities selected it shows the active entity's components
   that all of them have, and an edit changes every one. It follows the selection that changed last: click a file in the Assets panel and it shows that file's [import settings](#import-settings) and a preview instead; click an entity and the components are back.
@@ -43,7 +50,7 @@ platform; a driver that has no window icons shows none.
 
 ## The Assets panel
 
-The panel shows the game's virtual file system: `res://` (the game folder) and each mounted package as `mod://id`. The left side is the folder tree (it opens the way to the folder shown); the path above the list is a
+The panel shows the game's virtual file system: `res://` (the game folder) and each mounted package as `mod://id`. The left side is the folder tree (it opens the way to the folder shown; drag its right edge to make the column wider or narrower, and the editor remembers the width with the layout); the path above the list is a
 row of buttons, one for each folder from the root, and *Up* goes to the parent. The right side is the folder shown, as **tiles** (the *size* slider sets how big) or as a **list** (name, kind, import status,
 size); a filter box keeps the names that contain its text, and the rows are ordered by name, kind or size (*Reverse* flips the files; folders always come first, by name). Everything the panel decides is in
 `AssetBrowserModel`, which the tests drive with a project and no window.
@@ -134,7 +141,7 @@ stay where they are with the old folder, and the dialog names them.
 there is still a file of its kind) and on to the name you asked for, as two moves, and the dialog shows only the final name. A **folder** whose case alone changes is refused when it holds hidden files (a `.DS_Store`), which
 would keep the old folder: delete them first, or rename it through another name in two steps. If the second step fails, the files stay under the temporary name and the message gives it: rename it again.
 
-**The rename prompt** edits the name without its extension (the text is selected up to the dot). *Change the extension too* makes the whole name editable and warns that the game takes a file for what its extension
+**The rename prompt** (*Rename file* or *Rename folder*, with the name it has and the folder it is in) edits the name without its extension (the text is selected up to the dot). *Change the extension too* makes the whole name editable and warns that the game takes a file for what its extension
 says, so the importer will treat it differently.
 
 **The open scene.** The scene in memory, and the commands of its undo history, name assets through paths that a move makes stale, and saving them would write a path without its UID. So:
@@ -163,22 +170,32 @@ with the extension on it). The grid shows thumbnails; the list shows the icons.
 
 ### Icons
 
-The editor has two sets of real icons, both from open projects, both embedded in the editor as PNG files (the editor has no SVG rasteriser): **file-type icons** from
-[Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT) for the kinds of file, and **interface icons** from [Lucide](https://github.com/lucide-icons/lucide) (ISC, and MIT for
-the few that come from Feather) for buttons and menus. Which icon is which, where each comes from and how the PNGs are rendered is on [the icons page](../../contributing/icons.md), the notices are in
+The editor's icons come from open projects and are embedded in the editor as PNG files (the editor has no SVG rasteriser): **file-type icons** from
+[Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT) for the kinds of file, the two **folders** (closed, and open in the tree) from
+[Material Design Icons](https://github.com/Templarian/MaterialDesign) (Apache-2.0), in a muted blue-grey, and **interface icons** from [Lucide](https://github.com/lucide-icons/lucide) (ISC, and MIT for the few that
+come from Feather) for everything else. Which icon is which, where each comes from and how the PNGs are rendered is on [the icons page](../../contributing/icons.md), the notices are in
 `Legal/THIRD_PARTY_NOTICES.md`.
 
 The icon of a file is chosen from the one table of formats: the format gives the kind the browser draws (`BrowserEntry.IconOf`), and a single table in `IconCatalog` says which icon each kind has (`EditorIcons.ForFormat`,
-`ForKind`, `ForEntry`). A file no format knows has the generic page. The pictures are generic ones: a script is a terminal prompt, a data record a stack of disks; there is no mark of a language, an engine or a company.
+`ForKind`, `ForEntry`). A Luau script has the Luau icon; a file no format knows has the generic page.
 
-The tree and the list draw the icon of each folder and file at the height of the text; the tiles draw it at the size of the tile; the *Up*, *New* and view buttons and the menus (*New*, the context menu of a row)
-have an icon before their text. ImGui has no icons in widgets, so the widget keeps its own highlight and hit area, with spaces at the start of its text to leave room, and the picture drawn over them (`IconUi`). The
-view button shows the view it switches to.
+**Where they are.**
+
+- **Menus** (*File*, *Edit*, *Entity*, *Project*, *Debug*, the context menus and the *New* menu) have an icon before the text of their items.
+- **Icon-only buttons**: *Play* / *Stop*, *Pause* / *Resume* and *Step* at the top, and *Move*, *Rotate* and *Scale* in the viewport's toolbar. Hover one for its name and its shortcut.
+- **Hierarchy**: the *Create* button and its menu, and a picture on each entity for what it is, by its components (`IconCatalog.ForEntity`): a camera, then a light (a directional light is a sun), a model, a prefab
+  instance, else an empty entity.
+- **Inspector**: the entity's heading, each component's heading and each line of *Add component* (`IconCatalog.ForComponent`; a game's own component has the general one).
+- **Assets**: the tree, the list, the tiles and the *Up*, *New* and view buttons (the view button shows the view it switches to).
+- **Console**, **export window**, **project settings**, **preferences** and the import settings: their buttons and tabs, and the warnings and errors of the console and the export checks.
+
+ImGui has no icons in widgets, so the widget keeps its own highlight and hit area, with spaces at the start of its text to leave room, and the picture drawn over them (`IconUi`). A widget's ImGui ID does not depend
+on whether its picture is there.
 
 The pictures are rendered at a few sizes (16 to 48 pixels for the interface icons, 16 to 256 for the file types) and the editor takes the smallest one that is not smaller than the size on the screen, in pixels: the
 size in points times the window's pixel density, so on a high-density display the 2x picture is used and the icons stay sharp. A picture is decoded and put on the GPU the first time something draws it (a texture of the
 bindless heap, through the thumbnail renderer's upload, like a thumbnail) and kept until the editor ends; they are freed before the device. An icon that cannot be drawn (no GPU, a failed upload, logged once) leaves the
-widget with its text alone. Interface icons are white and the editor tints them with the colour of the text, so a disabled item dims its icon too; file-type icons keep their colours.
+widget with its text alone (an icon-only button shows its name instead). Interface icons are white and the editor tints them with the colour of the text, so a disabled item dims its icon too; file-type icons keep their colours.
 
 **How they are made.** Only the tiles on the screen ask for a thumbnail, and they are made in the order they are drawn; a tile that scrolls away before its turn is not made. A tile shows its icon until its thumbnail is
 ready, and a thumbnail never makes the editor wait for long: the file is loaded on a worker thread (two at a time), and on the main thread at most two models and eight images are put on the GPU in a frame, stopping early when
@@ -688,7 +705,7 @@ model, the job and the key are tested with a fake project, a fake exporter and f
 
 ## Play
 
-**Play** (F5) runs the game inside the editor. The editor keeps a snapshot of the world, replaces its session with the game's (the same `ScriptSession` the runtime makes: packages, mods and scripts, physics, audio,
+**Play** (F5, or the button at the top of the window) runs the game inside the editor. The editor keeps a snapshot of the world, replaces its session with the game's (the same `ScriptSession` the runtime makes: packages, mods and scripts, physics, audio,
 the UI) over a copy of the scene, loaded before the scripts run, and shows the game in the viewport through the world's main camera (or the editor's camera when it has none, or when *Game camera* is off). The game gets
 the pointer and the input actions while the viewport is hovered or focused; keys and typed text also go to the game's own UI (its text fields) while the viewport has the keyboard; the pointer reaches it through the panel, in the panel's coordinates. *Pause* and *Step* freeze and advance the world. **Stop** makes an editing
 session again and puts the world back as it was *under the same entity ids*, so the selection and the undo history still point at the same entities. A game whose scripts fail does not start: the editor says why and
@@ -711,7 +728,7 @@ its commands (setting a registered property with undo, merges and an object that
 
 Import settings (`ImportSettingTableTests`, `ImportSettingsModelTests`, `ImportSettingsViewTests`, `AssetPreviewTests`; `ImportSidecarTests` in the content tests for the text edit): the description table against `import.xsd` (every attribute and element, defaults, words and limits, the importer each is for, and agreement with the importer's reader at the edges of every range), an edit keeping every other byte of a file with comments, CRLF and mixed quotes (read while the worker is held inside the importer), a default never written and an explicit one left alone, every invalid value refused with its exact message and nothing written, the rules between a sound's settings, a file that changed since it was read refused and the importer's own writes taken in, a missing `.wimp` made, the re-import on another thread with the gate held, a second one refused, only that asset imported and the others' artifacts untouched, a failing import saying the importer's message and keeping the old artifact, revert, the gate taken before the file is written and given back when it is refused, a writer coming between the last check and the replace never overwritten, *Restore previous settings* (exactly, with the importer's additions kept, refused after someone else's change, deleting a file *Apply* made only while it holds nothing else and keeping one the importer stamped, not offered after a working import; the tests say what the importer wrote before failing instead of leaving it to the platform's timing), a project closed under a job that cannot be stopped (the files closed after it), a model thumbnail's file, total and vertex limits and a glTF that declares more than it holds, a sound read from a stream with no length, an attribute twice in the root of a `.wimp`, the spellings next to the plain ones of every setting, a settings file the reader refuses shown as text, a file no importer takes, a shader's variants, the information with a model's sub-asset UIDs, the form through the fake inspector UI (widgets, limits, tooltips, edits, reset, apply, the held form, the problem texts), which selection the inspector follows, and the preview (kinds from the table of formats, each channel, a waveform, one upload for each level and channel with the replaced picture deferred, the old picture kept while a new one loads, a file that cannot be read, a sound file's loop and loudness).
 
-Icons (`EditorIconsTests`, no window): one table row for every icon with no name used twice, a source and a licence on every row, no mark of a language or a company, every embedded picture decoding as a square of its size with a transparent background (and nothing embedded that the table does not name), the interface icons being white, the size picked for a size on the screen, every kind of file and every registered format resolving to a file-type icon, unknown extensions getting the generic one, and the GPU side against a fake renderer (one upload per picture and size, no renderer giving no picture, a failed upload not retried, freeing everything after the GPU is idle). How they are drawn can only be seen in a window and is not tested.
+Icons (`EditorIconsTests`, no window): one table row for every icon with no name used twice, a source and a licence on every row, a script having the Luau icon and a folder the plain one, every embedded picture decoding as a square of its size with a transparent background (and nothing embedded that the table does not name), the interface icons being white, the size picked for a size on the screen, every kind of file and every registered format resolving to a file-type icon, unknown extensions getting the generic one, and the GPU side against a fake renderer (one upload per picture and size, no renderer giving no picture, a failed upload not retried, freeing everything after the GPU is idle). How they are drawn can only be seen in a window and is not tested. What the widgets decide without a window is (`EditorPolishTests`): the icon of an entity and of a component, widget IDs that are the same with and without a picture, the tooltip of an icon-only button, the spaces that make room for a picture, where a form puts a label, the first width of the folder tree, the titles of the new and rename prompts, and the Inter font loaded into Dear ImGui.
 
 Thumbnails (`ThumbnailServiceTests`, `ThumbnailPureTests`, `ThumbnailContentTests`, `ThumbnailGpuTests`): the service with a fake GPU and fake content (the placeholder until the texture is there, a changed key making a new thumbnail and handing the old one to the frame, the budget freeing the oldest through the frame and never what the frame draws, rows served in the order asked for and one that scrolled away never started, the per-update limit of models, a failed asset logged once and retried with a backoff and at once when its file changes, a GPU given up on after repeated failures, no GPU, no work while busy or without a frame, an asset that changes while it loads, closing freeing everything after waiting for the GPU, closing waiting for a worker that is told to stop and for one that cannot be interrupted for longer than two seconds, cancelled loads not counted as failures, bytes handed to a frame counting against the budget until it finishes), the box filter, the mip level chosen, the camera, the retry delays and the sphere of a material, the keys and the data of a real project (an image made to fit, a glTF model, a material with its parent and textures, keys that follow a parent and a texture, a material edited to the same length within the same timestamp, documents and textures that do not read, an image whose header claims too many pixels refused before it is decoded, a load told to stop), and, on a GPU (skipped without one), the real renderer: a model and a material drawn and checked for the colours they must show (never against a stored image), an upload read back pixel for pixel, more thumbnails than frames in flight, a viewport renderer beside it in the same frames and disposed before it, a model that cannot be drawn leaving the renderer usable, refusing after it is disposed, and the service on the renderer evicting through real frames and closing in order, with no validation errors.
 

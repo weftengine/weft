@@ -33,6 +33,7 @@ public sealed unsafe class AssetInspectorPanel
     public void Draw(EditorContext ctx, string path)
     {
         EditorProject project = ctx.Project;
+        _ui.Icons = ctx.Icons;
         BrowserEntry? row = project.Browser.Entries.FirstOrDefault(e => e.Path == path);
         DrawHeader(ctx, path, row);
         Ui.Separator();
@@ -45,8 +46,10 @@ public sealed unsafe class AssetInspectorPanel
         if (row is { IsSubAsset: true })
         {
             string? owner = project.Browser.OwnerOf(path);
+            ImGui.PushTextWrapPos(0f);
             Ui.Text($"A file the import of {(owner is null ? "another asset" : VfsPath.FileName(owner))} made and keeps beside its artifact (a sub-asset). Select {(owner is null ? "that asset" : VfsPath.FileName(owner))} to change how it is imported.");
             DrawPreview(ctx, path, row);
+            ImGui.PopTextWrapPos();
             return;
         }
 
@@ -57,9 +60,9 @@ public sealed unsafe class AssetInspectorPanel
         }
 
         _model.Update();
+        ImGui.PushTextWrapPos(0f); // captions, messages and the information break at the edge of the panel
         DrawPreview(ctx, path, row);
         Ui.Separator();
-        ImGui.PushTextWrapPos(0f);
         ImportSettingsView.DrawForm(_ui, _model);
         Ui.Separator();
         ImportSettingsView.DrawInfo(_ui, _model);

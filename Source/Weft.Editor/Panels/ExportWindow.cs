@@ -5,6 +5,7 @@ using System.Text;
 using Weft.DevTools;
 using Weft.Editor.Editing;
 using Weft.Editor.Exporting;
+using Weft.Editor.Icons;
 using Weft.Export;
 using Weft.Interop;
 using Weft.Native.CImGui;
@@ -37,6 +38,9 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
     private bool _open;
     private string _output = "";
     private string _runtime = "";
+
+    /// <summary>The editor's icons for the buttons and the checks; null for text alone.</summary>
+    public EditorIcons? Icons { get; init; }
 
     /// <summary>The model the window draws.</summary>
     public ExportDialogModel Model => model;
@@ -96,7 +100,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         Ui.Separator();
 
         int target = Array.IndexOf([.. ExportDialogModel.Targets], model.Target);
-        if (Ui.Combo("Platform", ref target, [.. ExportDialogModel.Targets.Select(t => t.Rid)]) && target >= 0)
+        if (Ui.Combo(Gui.Field("Platform"), ref target, [.. ExportDialogModel.Targets.Select(t => t.Rid)]) && target >= 0)
         {
             model.Target = ExportDialogModel.Targets[target];
         }
@@ -107,7 +111,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         }
 
         Gui.SameLine();
-        if (Gui.Button("Browse...##output") && !model.BrowseOutput(dialogs))
+        if (IconUi.Button(Icons, IconId.FolderOpen, "Browse...##output") && !model.BrowseOutput(dialogs))
         {
             Wrapped("A file dialog is open already.", Yellow);
         }
@@ -146,7 +150,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         string? whyNot = model.WhyNot;
         Gui.Disabled(whyNot is not null, () =>
         {
-            if (Gui.Button("Export") && !model.Start(out string? problem) && problem is not null)
+            if (IconUi.Button(Icons, IconId.Export, "Export") && !model.Start(out string? problem) && problem is not null)
             {
                 Wrapped(problem, Red);
             }
@@ -157,14 +161,14 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         }
 
         Gui.SameLine();
-        if (Gui.Button("Check again"))
+        if (IconUi.Button(Icons, IconId.Refresh, "Check again"))
         {
             model.Refresh();
             model.StartScan();
         }
 
         Gui.SameLine();
-        if (Gui.Button("Close"))
+        if (IconUi.Button(Icons, IconId.Close, "Close"))
         {
             _open = false;
         }
@@ -180,7 +184,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
 
         Gui.Tooltip("Empty: the published runtime of this checkout (./build.sh aot, Bin/publish/runtime). Or the folder of a runtime published for the target, such as the CI artifact weft-<rid>.");
         Gui.SameLine();
-        if (Gui.Button("Browse...##runtime"))
+        if (IconUi.Button(Icons, IconId.FolderOpen, "Browse...##runtime"))
         {
             _ = model.BrowseRuntime(dialogs);
         }
@@ -208,7 +212,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
 
         Gui.Tooltip("64 hexadecimal digits, kept in memory for this run of the editor only: never written to the preferences or the disk. It replaces WEFT_PACK_KEY.");
         Gui.SameLine();
-        if (Gui.Button("Use key"))
+        if (IconUi.Button(Icons, IconId.Key, "Use key"))
         {
             int length = Array.IndexOf(_keyBuffer, (byte)0);
             string typed = Encoding.UTF8.GetString(_keyBuffer, 0, length < 0 ? KeyBufferSize : length);
@@ -221,7 +225,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         if (key.Source == ExportKeySource.Entered)
         {
             Gui.SameLine();
-            if (Gui.Button("Forget the key"))
+            if (IconUi.Button(Icons, IconId.Delete, "Forget the key"))
             {
                 key.ForgetEntered();
                 model.Refresh();
@@ -244,11 +248,18 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
                 ExportCheckLevel.Warning => Yellow,
                 _ => Grey,
             };
+            IconId icon = check.Level switch
+            {
+                ExportCheckLevel.Error => IconId.Error,
+                ExportCheckLevel.Warning => IconId.Warning,
+                _ => IconId.Info,
+            };
+            IconUi.Inline(Icons, icon, tint: ImGui.GetColorU32Vec4(Vector(colour)));
             Wrapped((check.Level == ExportCheckLevel.Error ? "Cannot export: " : check.Level == ExportCheckLevel.Warning ? "Note: " : "") + check.Text, colour);
             if (check.Action == ExportCheckAction.SaveScene)
             {
                 Gui.PushId(check.Text);
-                if (Gui.SmallButton("Save the scene"))
+                if (IconUi.SmallButton(Icons, IconId.Save, "Save the scene"))
                 {
                     model.Act(ExportCheckAction.SaveScene);
                 }
@@ -258,7 +269,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
             else if (check.Action == ExportCheckAction.ChooseRuntime)
             {
                 Gui.PushId(check.Text);
-                if (Gui.SmallButton("Choose runtime folder..."))
+                if (IconUi.SmallButton(Icons, IconId.FolderOpen, "Choose runtime folder..."))
                 {
                     _ = model.BrowseRuntime(dialogs);
                 }
@@ -279,9 +290,9 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         if (job.Report is null)
         {
             Ui.Text($"Exporting for {model.Target.Rid}: {Describe(job.Phase)}");
-            Ui.ProgressBar(job.Fraction, new Vector2(420, 0), job.Phase.ToString());
+            Ui.ProgressBar(job.Fraction, Gui.Scaled(420, 0), job.Phase.ToString());
             Wrapped(job.Current, Grey);
-            if (Gui.Button("Cancel"))
+            if (IconUi.Button(Icons, IconId.Close, "Cancel"))
             {
                 model.Cancel();
             }
@@ -298,25 +309,25 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
                 Wrapped("Warning: " + warning, Yellow);
             }
 
-            if (Gui.Button("Open folder"))
+            if (IconUi.Button(Icons, IconId.OpenExternal, "Open folder"))
             {
                 OpenFolder(report.Output);
             }
 
             Gui.SameLine();
-            if (Gui.Button("Copy log"))
+            if (IconUi.Button(Icons, IconId.Copy, "Copy log"))
             {
                 clipboard.SetText(string.Join('\n', report.Log));
             }
 
             Gui.SameLine();
-            if (Gui.Button(report.Success ? "Export again" : "Back"))
+            if (IconUi.Button(Icons, report.Success ? IconId.Export : IconId.Undo, report.Success ? "Export again" : "Back"))
             {
                 model.Dismiss();
             }
 
             Gui.SameLine();
-            if (Gui.Button("Close"))
+            if (IconUi.Button(Icons, IconId.Close, "Close##job"))
             {
                 model.Dismiss();
                 _open = false;
@@ -324,7 +335,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         }
 
         Ui.Separator();
-        if (Gui.BeginChild("##exportlog", new Vector2(520, 160)))
+        if (Gui.BeginChild("##exportlog", Gui.Scaled(520, 160)))
         {
             int count = job.LogCount;
             foreach (string line in job.LogFrom(Math.Max(0, count - 200)))
@@ -349,6 +360,8 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         ExportPhase.Finishing => "writing the key, the icon and the manifest",
         _ => "done",
     };
+
+    private static ImVec4 Vector(Vector4 colour) => new() { X = colour.X, Y = colour.Y, Z = colour.Z, W = colour.W };
 
     private static void Wrapped(string text, Vector4 colour)
     {

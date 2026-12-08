@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using System.Text;
 using Weft.DevTools;
+using Weft.Editor.Editing;
 using Weft.Interop;
 using Weft.Native.CImGui;
 
@@ -125,6 +126,41 @@ public static unsafe class Gui
     }
 
     public static bool Checkbox(string label, ref bool value) => Ui.Checkbox(label, ref value);
+
+    /// <summary>
+    /// Sets the width of the next field so that its label can be read (<see cref="FormLayout.Place"/>) and returns the label to give the widget. The widget's ID is the same whether the label ends up beside it or above it.
+    /// </summary>
+    public static string Field(string label)
+    {
+        string widget = FieldLabel(label, out float width, out _);
+        ImGui.SetNextItemWidth(width);
+        return widget;
+    }
+
+    /// <summary>Like <see cref="Field"/> for a widget the caller sizes itself: gives the width of the field, writes the label above when it does not fit beside it (<paramref name="above"/>), and returns the label to give the widget.</summary>
+    public static string FieldLabel(string label, out float width, out bool above)
+    {
+        int hidden = label.IndexOf("##", StringComparison.Ordinal);
+        string shown = hidden < 0 ? label : label[..hidden];
+        FieldPlacement placement = FormLayout.Place(Available.X, ImGui.CalcItemWidth(), TextWidth(shown), ImGui.GetStyle()->ItemInnerSpacing.X, ImGui.GetFontSize() * 6f);
+        width = placement.Width;
+        above = placement.LabelAbove;
+        if (!above)
+        {
+            return shown + "###" + label;
+        }
+
+        Ui.Text(shown);
+        return "###" + label;
+    }
+
+    private static float TextWidth(string text) => Icons.IconUi.TextWidth(text);
+
+    /// <summary>A size written for an interface scale of 1, made to follow the scale of the text (the interface scale of the preferences), so that what holds text does not cut it.</summary>
+    public static float Scaled(float size) => size * ImGui.GetStyle()->FontScaleMain;
+
+    /// <summary><see cref="Scaled(float)"/> for a width and a height; a zero stays a zero.</summary>
+    public static Vector2 Scaled(float width, float height) => new(Scaled(width), Scaled(height));
 
     public static void Label(string text) => Ui.Text(text);
 

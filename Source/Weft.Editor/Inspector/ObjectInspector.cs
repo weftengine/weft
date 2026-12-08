@@ -6,6 +6,7 @@ using System.Numerics;
 using Weft.Editor.Editing;
 using Weft.Host.Editing;
 using Weft.Reflection;
+using Weft.Editor.Icons;
 
 // The inspector shows what getters, setters and drawers of any registered class do, code the editor does not own: whatever they throw is shown next to the property and never unwinds the editor.
 #pragma warning disable CA1031
@@ -426,7 +427,7 @@ public sealed class ObjectInspector
         if (editable && type.Nullable && DefaultOf(type) is { } fresh)
         {
             ui.SameLine();
-            bool pressed = ui.Button("Set");
+            bool pressed = ui.Button("Set", IconId.Check);
             gesture.Note(ui);
             if (pressed)
             {
@@ -656,7 +657,7 @@ public sealed class ObjectInspector
                     {
                         ui.SameLine();
                         ui.BeginDisabled(i == 0);
-                        if (ui.Button("Up"))
+                        if (ui.Button("Up", IconId.Up))
                         {
                             (moveFrom, moveBy) = (i, -1);
                         }
@@ -664,14 +665,14 @@ public sealed class ObjectInspector
                         ui.EndDisabled();
                         ui.SameLine();
                         ui.BeginDisabled(i == count - 1);
-                        if (ui.Button("Down"))
+                        if (ui.Button("Down", IconId.Expand))
                         {
                             (moveFrom, moveBy) = (i, 1);
                         }
 
                         ui.EndDisabled();
                         ui.SameLine();
-                        if (ui.Button("Remove"))
+                        if (ui.Button("Remove", IconId.Delete))
                         {
                             removeAt = i;
                         }
@@ -685,7 +686,7 @@ public sealed class ObjectInspector
 
             if (canEdit)
             {
-                bool add = DefaultOf(element) is not null && ui.Button("Add");
+                bool add = DefaultOf(element) is not null && ui.Button("Add", IconId.New);
                 if (removeAt >= 0)
                 {
                     working ??= [.. items];

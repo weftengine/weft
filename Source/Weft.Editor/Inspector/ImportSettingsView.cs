@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Weft.Editor.Assets;
+using Weft.Editor.Icons;
 
 namespace Weft.Editor.Inspector;
 
@@ -120,7 +121,7 @@ public static class ImportSettingsView
         if (!field.IsDefault)
         {
             ui.SameLine();
-            if (ui.Button("Reset"))
+            if (ui.Button("Reset", IconId.Undo))
             {
                 _ = model.Reset(def.Name);
             }
@@ -140,7 +141,7 @@ public static class ImportSettingsView
     {
         string? refusal = model.CannotApply;
         ui.BeginDisabled(refusal is not null);
-        if (ui.Button(model.ApplyLabel))
+        if (ui.Button(model.ApplyLabel, IconId.Refresh))
         {
             _ = model.Apply();
         }
@@ -156,7 +157,7 @@ public static class ImportSettingsView
 
         ui.SameLine();
         ui.BeginDisabled(!model.Dirty && !model.ChangedOnDisk && model.LoadProblem is null);
-        if (ui.Button("Revert"))
+        if (ui.Button("Revert", IconId.Undo))
         {
             model.Revert();
         }
@@ -166,7 +167,7 @@ public static class ImportSettingsView
         if (model.CanRestore && model.Phase != ImportPhase.Done)
         {
             ui.SameLine();
-            if (ui.Button("Restore previous settings"))
+            if (ui.Button("Restore previous settings", IconId.History))
             {
                 _ = model.Restore();
             }

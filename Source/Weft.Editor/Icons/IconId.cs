@@ -127,8 +127,95 @@ public enum IconId
     /// <summary>An arrow leaving a square: open outside the editor.</summary>
     OpenExternal,
 
+    /// <summary>Two floppy disks: save under another name.</summary>
+    SaveAs,
+
+    /// <summary>A folder with an arrow going in: open a project.</summary>
+    OpenProject,
+
+    /// <summary>A clock turning back: what was opened lately, or the settings that were there before.</summary>
+    History,
+
+    /// <summary>An arrow leaving a bracket: quit.</summary>
+    Quit,
+
+    /// <summary>A clipboard with a plus: paste under the selected entity.</summary>
+    PasteChild,
+
+    /// <summary>Sliders: the editor's preferences.</summary>
+    Preferences,
+
+    /// <summary>A dashed square: an entity that has nothing to show.</summary>
+    EntityEmpty,
+
+    /// <summary>A bulb: a point or spot light.</summary>
+    Light,
+
+    /// <summary>A sun: a directional light.</summary>
+    Sun,
+
+    /// <summary>A photo camera: a camera.</summary>
+    Camera,
+
+    /// <summary>A cube: a model.</summary>
+    Model,
+
+    /// <summary>Four diamonds: any component.</summary>
+    Component,
+
+    /// <summary>Four arrows: the move tool.</summary>
+    Move,
+
+    /// <summary>An arrow around an axis: the rotate tool.</summary>
+    Rotate,
+
+    /// <summary>Axes with handles: the scale tool.</summary>
+    Scale,
+
+    /// <summary>Three axes: a transform.</summary>
+    Transform,
+
+    /// <summary>A triangle after a bar: one step of a paused game.</summary>
+    Step,
+
+    /// <summary>A bug: a debugger.</summary>
+    Debugger,
+
+    /// <summary>A triangle, a square and a circle: physics shapes.</summary>
+    Shapes,
+
+    /// <summary>Three cubes: the engine's objects.</summary>
+    EngineObjects,
+
+    /// <summary>A keyboard: key bindings.</summary>
+    Keys,
+
+    /// <summary>A key: the pack key.</summary>
+    Key,
+
+    /// <summary>A cross in a circle: an error.</summary>
+    Error,
+
+    /// <summary>A video camera: the camera the game looks through.</summary>
+    MainCamera,
+
+    /// <summary>A weight: a physics body.</summary>
+    Body,
+
+    /// <summary>An ear: an audio listener.</summary>
+    Listener,
+
+    /// <summary>A wave: a reverb zone.</summary>
+    Reverb,
+
+    /// <summary>A parcel: an instance of a prefab.</summary>
+    Prefab,
+
     /// <summary>A folder, for the asset browser.</summary>
     FileFolder,
+
+    /// <summary>An open folder, for the asset browser's tree.</summary>
+    FileFolderOpen,
 
     /// <summary>A scene: a tree of nodes.</summary>
     FileScene,
@@ -166,7 +253,7 @@ public enum IconId
     /// <summary>A shader.</summary>
     FileShader,
 
-    /// <summary>A script: a terminal prompt (a generic picture, not the mark of a language).</summary>
+    /// <summary>A Luau script: the mark of the language.</summary>
     FileScript,
 
     /// <summary>An XML document or a UI document: a page with angle brackets.</summary>

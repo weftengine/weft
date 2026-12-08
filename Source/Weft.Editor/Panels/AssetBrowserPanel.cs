@@ -8,6 +8,7 @@ using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.DevTools;
 using Weft.Editor.Assets;
+using Weft.Editor.Editing;
 using Weft.Editor.Icons;
 using Weft.Editor.Input;
 using Weft.Editor.Thumbnails;
@@ -27,9 +28,10 @@ namespace Weft.Editor.Panels;
 /// </summary>
 public sealed unsafe class AssetBrowserPanel
 {
-    private const float TreeWidth = 170f;
+    private const float MinTreeWidth = 170f;
+    private const float MinContentWidth = 200f;
     private const int StatusesPerFrame = 24;
-    private const string PromptPopup = "Name the new file";
+    private const string PromptPopup = "###asset_prompt";   // the dialog's ID: its title says what it does (NamePrompt.Title)
     private const string DeletePopup = "Delete from the game";
     private const string MovePopup = "Rename or move";
     private const double SlowClickMin = 0.45, SlowClickMax = 1.6;
@@ -88,11 +90,11 @@ public sealed unsafe class AssetBrowserPanel
         float footer = ImGui.GetTextLineHeightWithSpacing() + 4f;
         Vector2 available = Gui.Available;
         bool folderChanged = model.Folder != _lastFolder;
-        if (Gui.BeginChild("##assettree", new Vector2(TreeWidth, Math.Max(40f, available.Y - footer))))
+        if (BeginTree(ctx.Icons, model, available.X, Math.Max(40f, available.Y - footer)))
         {
             foreach (string root in model.Roots)
             {
-                DrawTree(ctx.Icons, model, root, root == "res://" ? "Game" : root["mod://".Length..] + " (package)", folderChanged);
+                DrawTree(ctx.Icons, model, root, RootLabel(root), folderChanged);
             }
         }
 
@@ -142,7 +144,7 @@ public sealed unsafe class AssetBrowserPanel
             Gui.EndPopup();
         }
 
-        ImGui.SetNextItemWidth(150);
+        ImGui.SetNextItemWidth(Gui.Scaled(150));
         string filter = model.Filter;
         if (Gui.InputText("##assetfilter", ref filter))
         {
@@ -151,7 +153,7 @@ public sealed unsafe class AssetBrowserPanel
 
         Gui.SameLine();
         int sort = (int)model.Sort;
-        ImGui.SetNextItemWidth(80);
+        ImGui.SetNextItemWidth(Gui.Scaled(80));
         if (Ui.Combo("##assetsort", ref sort, "Name", "Kind", "Size"))
         {
             model.Sort = (BrowserSort)sort;
@@ -176,7 +178,7 @@ public sealed unsafe class AssetBrowserPanel
         {
             Gui.SameLine();
             float tile = model.TileSize;
-            ImGui.SetNextItemWidth(90);
+            ImGui.SetNextItemWidth(Gui.Scaled(90));
             if (Ui.SliderFloat("##assettile", ref tile, AssetBrowserModel.MinTile, AssetBrowserModel.MaxTile, "%.0f"))
             {
                 model.TileSize = tile;
@@ -199,11 +201,11 @@ public sealed unsafe class AssetBrowserPanel
             IReadOnlyList<TemplateOption> options = template.NeedsOption ? model.OptionsOf(template) : [];
             if (options.Count > 1)
             {
-                if (Gui.BeginMenu(template.Label + "..."))
+                if (IconUi.BeginMenu(icons, EditorIcons.ForFormat(template.Format), template.Label + "..."))
                 {
                     foreach (TemplateOption option in options)
                     {
-                        if (IconUi.MenuItem(icons, EditorIcons.ForFormat(template.Format), option.Label, colored: true))
+                        if (IconUi.MenuItem(icons, EditorIcons.ForFormat(template.Format), option.Label))
                         {
                             _ = model.BeginNew(template, option);
                         }
@@ -214,7 +216,7 @@ public sealed unsafe class AssetBrowserPanel
             }
             else
             {
-                if (IconUi.MenuItem(icons, EditorIcons.ForFormat(template.Format), template.Label + "...", null, reason is null, colored: true))
+                if (IconUi.MenuItem(icons, EditorIcons.ForFormat(template.Format), template.Label + "...", null, reason is null))
                 {
                     _ = model.BeginNew(template, options.Count == 1 ? options[0] : null);
                 }
@@ -228,6 +230,39 @@ public sealed unsafe class AssetBrowserPanel
     }
 
     // ---- The tree ----------------------------------------------------------------------------------------------------------------------
+
+    private static string RootLabel(string root) => root == "res://" ? "Game" : root["mod://".Length..] + " (package)";
+
+    /// <summary>
+    /// The column of the folder tree: a child window whose right edge is dragged (ImGui remembers the width with the layout), at first wide enough for the names of the roots, and never so wide that the folder shown
+    /// has no room. A deeper folder that is longer still is reached with the scroll bar.
+    /// </summary>
+    private static bool BeginTree(EditorIcons? icons, AssetBrowserModel model, float panel, float height)
+    {
+        float widest = 0f;
+        foreach (string root in model.Roots)
+        {
+            widest = Math.Max(widest, IconUi.TextWidth(RootLabel(root)));
+        }
+
+        float icon = IconUi.Pick(icons, IconId.FileFolder, IconUi.TextPoints).IsAvailable ? IconUi.TextWidth(IconUi.Gap(IconUi.TextPoints)) : 0f;
+        widest += ImGui.GetTreeNodeToLabelSpacing() + icon + (ImGui.GetStyle()->WindowPadding.X * 2f);
+        float first = FormLayout.TreeWidth(widest, MinTreeWidth, panel);
+        if (panel < MinTreeWidth + MinContentWidth)
+        {
+            // No room for both, as in the first frame of a new layout: the column takes its share under another ID, so that ImGui does not remember this width as the one that was chosen.
+            fixed (byte* narrow = Utf8.ToZeroTerminated("##assettree_narrow"))
+            {
+                return ImGui.BeginChildStr(narrow, new ImVec2 { X = first, Y = height }, ImGuiChildFlags.Borders, ImGuiWindowFlags.HorizontalScrollbar);
+            }
+        }
+
+        ImGui.SetNextWindowSizeConstraints(new ImVec2 { X = 80f, Y = height }, new ImVec2 { X = panel - MinContentWidth, Y = height }, null, null);
+        fixed (byte* id = Utf8.ToZeroTerminated("##assettree"))
+        {
+            return ImGui.BeginChildStr(id, new ImVec2 { X = first, Y = height }, ImGuiChildFlags.Borders | ImGuiChildFlags.ResizeX, ImGuiWindowFlags.HorizontalScrollbar);
+        }
+    }
 
     private static void DrawTree(EditorIcons? icons, AssetBrowserModel model, string folder, string label, bool folderChanged)
     {
@@ -249,7 +284,9 @@ public sealed unsafe class AssetBrowserPanel
             ImGui.SetNextItemOpen(true, ImGuiCond.Always);
         }
 
-        bool open = IconUi.TreeNode(icons, IconId.FileFolder, label + "##tree" + folder, flags);
+        // The picture says whether the node is open, which ImGui knows from last frame (a click changes it for the next one).
+        bool wasOpen = children.Count > 0 && IsNodeOpen(label + "##tree" + folder);
+        bool open = IconUi.TreeNode(icons, wasOpen ? IconId.FileFolderOpen : IconId.FileFolder, label + "##tree" + folder, flags);
         if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && !ImGui.IsItemToggledOpen())
         {
             _ = model.Navigate(folder);
@@ -268,6 +305,15 @@ public sealed unsafe class AssetBrowserPanel
             }
 
             Gui.TreePop();
+        }
+    }
+
+    // The ID is the one IconUi.TreeNode makes from the same label.
+    private static bool IsNodeOpen(string label)
+    {
+        fixed (byte* id = Utf8.ToZeroTerminated(IconUi.Compose("", label)))
+        {
+            return ImGui.ImGuiStorageGetInt(ImGui.GetStateStorage(), ImGui.GetIDStr(id), 0) != 0;
         }
     }
 
@@ -479,7 +525,7 @@ public sealed unsafe class AssetBrowserPanel
         }
 
         Ui.Separator();
-        if (Gui.BeginMenu("New", !locked))
+        if (IconUi.BeginMenu(ctx.Icons, IconId.New, "New", !locked))
         {
             DrawNewMenu(model, ctx.Icons);
             Gui.EndMenu();
@@ -669,7 +715,7 @@ public sealed unsafe class AssetBrowserPanel
             Gui.OpenPopup(PromptPopup);
         }
 
-        if (!Modal(PromptPopup))
+        if (!Modal((_shownPrompt?.Title ?? "") + PromptPopup))
         {
             if (_shownPrompt is not null && ReferenceEquals(model.Prompt, _shownPrompt))
             {
@@ -687,7 +733,7 @@ public sealed unsafe class AssetBrowserPanel
             return;
         }
 
-        Ui.Text(current.Title + " in " + current.Folder);
+        Ui.Text(current.Question);
         string text = current.Text;
         if (_promptNeedsFocus)
         {
@@ -695,7 +741,7 @@ public sealed unsafe class AssetBrowserPanel
             _promptNeedsFocus = false;
         }
 
-        ImGui.SetNextItemWidth(260);
+        ImGui.SetNextItemWidth(Gui.Scaled(260));
         bool enter = Gui.InputText("##newname", ref text, ImGuiInputTextFlags.EnterReturnsTrue | ImGuiInputTextFlags.AutoSelectAll);
         current.Text = text;
         if (current.Suffix.Length > 0)
@@ -788,7 +834,7 @@ public sealed unsafe class AssetBrowserPanel
         Ui.Text(plan.Folders.Count == 0
             ? $"Delete {plan.Files.Count} file(s) from the game?"
             : $"Delete {plan.Files.Count} file(s) and {plan.Folders.Count} folder(s) from the game?");
-        if (Gui.BeginChild("##deletelist", new Vector2(560, 120)))
+        if (Gui.BeginChild("##deletelist", Gui.Scaled(560, 120)))
         {
             foreach (string target in plan.Targets.Take(40))
             {
@@ -846,7 +892,7 @@ public sealed unsafe class AssetBrowserPanel
         if (plan.References.Count > 0)
         {
             Ui.TextColored(new Vector4(1f, 0.55f, 0.45f, 1f), $"{plan.References.Count} place(s) refer to them and will break:");
-            if (Gui.BeginChild("##deleterefs", new Vector2(560, 160)))
+            if (Gui.BeginChild("##deleterefs", Gui.Scaled(560, 160)))
             {
                 foreach (DeleteReference reference in plan.References.Take(200))
                 {
@@ -1077,7 +1123,7 @@ public sealed unsafe class AssetBrowserPanel
 
         if (Gui.TreeNode(title + "##move" + title, ImGuiTreeNodeFlags.DefaultOpen))
         {
-            if (Gui.BeginChild("##moverows" + title, new Vector2(620, 130)))
+            if (Gui.BeginChild("##moverows" + title, Gui.Scaled(620, 130)))
             {
                 rows();
             }

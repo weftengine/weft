@@ -58,9 +58,10 @@ public sealed partial class AssetBrowserModel
 
         string folder = VfsPath.DirectoryOf(path);
         string name = VfsPath.FileName(path);
-        string extension = files.DirectoryExists(path) ? "" : Path.GetExtension(name);
+        bool isFolder = files.DirectoryExists(path);
+        string extension = isFolder ? "" : Path.GetExtension(name);
         // The text is the name without its extension (the person edits what they mean to), which a checkbox of the dialog can unlock.
-        Prompt = new NamePrompt(PromptKind.Rename, "Rename", name[..^extension.Length], extension, folder, newName => RenameProblem(path, newName), source: path);
+        Prompt = new NamePrompt(PromptKind.Rename, isFolder ? "Rename folder" : "Rename file", name[..^extension.Length], extension, folder, newName => RenameProblem(path, newName), source: path);
         return true;
     }
 

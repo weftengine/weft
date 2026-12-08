@@ -6,6 +6,7 @@ using Weft.Core.Numerics;
 using Weft.DevTools;
 using Weft.Ecs;
 using Weft.Editor.Editing;
+using Weft.Editor.Icons;
 using Weft.Editor.Input;
 using Weft.Graphics;
 using Weft.Host.Editing;
@@ -113,16 +114,15 @@ public sealed unsafe class ViewportPanel
     private static void DrawOptions(EditorContext ctx)
     {
         GizmoSettings g = ctx.Gizmo;
-        void Mode(string label, string action, AgzOperation op)
+        void Mode(IconId icon, string name, string action, AgzOperation op)
         {
-            label = ctx.Shortcut(action) is { } shortcut ? $"{label} ({shortcut})" : label; // follows a rebinding
             bool on = g.Operation == (int)op;
             if (on)
             {
                 ImGui.PushStyleColorVec4(ImGuiCol.Button, new ImVec4 { X = 0.2f, Y = 0.45f, Z = 0.75f, W = 1f });
             }
 
-            if (Gui.SmallButton(label))
+            if (IconUi.IconButton(ctx.Icons, icon, action, name, ctx.Shortcut(action))) // the shortcut follows a rebinding
             {
                 g.Operation = (int)op;
             }
@@ -135,9 +135,9 @@ public sealed unsafe class ViewportPanel
             Gui.SameLine();
         }
 
-        Mode("Move", "gizmo.move", AgzOperation.Translate);
-        Mode("Rotate", "gizmo.rotate", AgzOperation.Rotate);
-        Mode("Scale", "gizmo.scale", AgzOperation.Scale);
+        Mode(IconId.Move, "Move", "gizmo.move", AgzOperation.Translate);
+        Mode(IconId.Rotate, "Rotate", "gizmo.rotate", AgzOperation.Rotate);
+        Mode(IconId.Scale, "Scale", "gizmo.scale", AgzOperation.Scale);
         bool world = g.World;
         if (Gui.Checkbox("World", ref world))
         {
@@ -146,7 +146,7 @@ public sealed unsafe class ViewportPanel
 
         Gui.SameLine();
         int pivot = (int)g.Pivot;
-        ImGui.SetNextItemWidth(110);
+        ImGui.SetNextItemWidth(IconUi.TextWidth("Pivot: Individual") + (ImGui.GetStyle()->FramePadding.X * 2f) + ImGui.GetFrameHeight()); // the longest choice and the arrow
         if (Ui.Combo("##pivot", ref pivot, "Pivot: Center", "Pivot: Active", "Pivot: Individual"))
         {
             g.Pivot = (PivotMode)pivot;

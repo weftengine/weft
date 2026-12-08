@@ -53,6 +53,7 @@ public sealed class ProjectSettingsWindow
             return;
         }
 
+        ImGui.SetNextWindowSize(new ImVec2 { X = 640, Y = 720 }, ImGuiCond.FirstUseEver);
         if (Ui.Begin("Project settings", ref _open, ImGuiWindowFlags.NoDocking))
         {
             double now = _clock.Elapsed.TotalSeconds;
@@ -62,7 +63,10 @@ public sealed class ProjectSettingsWindow
                 _ = form.ChangedOnDisk();
             }
 
+            _ui.Icons = ctx.Icons;
+            ImGui.PushTextWrapPos(0f);   // the explanations and the paths wrap at the window's edge
             _view.Draw(_ui, form, ctx.Project.Catalog, ctx.Project.AssetsVersion);
+            ImGui.PopTextWrapPos();
         }
 
         Ui.End();

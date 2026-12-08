@@ -5,6 +5,7 @@ using System.Numerics;
 using Weft.DevTools;
 using Weft.Ecs;
 using Weft.Editor.Editing;
+using Weft.Editor.Icons;
 using Weft.Editor.Input;
 using Weft.Native.CImGui;
 using Weft.Reflection;
@@ -39,14 +40,14 @@ public sealed unsafe class HierarchyPanel
 
         Gui.Disabled(locked, () =>
         {
-            if (Gui.Button("+ Create"))
+            if (IconUi.Button(ctx.Icons, IconId.New, "Create"))
             {
                 Gui.OpenPopup("create_root");
             }
 
             if (Gui.BeginPopup("create_root"))
             {
-                CreateMenu(project, default);
+                CreateMenu(ctx.Icons, project, default);
                 Gui.EndPopup();
             }
         });
@@ -170,13 +171,13 @@ public sealed unsafe class HierarchyPanel
 
         if (!locked && Gui.BeginContextMenu("empty_menu", onItem: false))
         {
-            if (Gui.MenuItem("Paste", ctx.Shortcut("edit.paste"), false, ClipboardScene.LooksLikeScene(ctx.Clipboard.GetText())))
+            if (IconUi.MenuItem(ctx.Icons, IconId.Paste, "Paste", ctx.Shortcut("edit.paste"), ClipboardScene.LooksLikeScene(ctx.Clipboard.GetText())))
             {
                 ctx.Project.Paste(ctx.Clipboard, default(Entity));
             }
 
             Ui.Separator();
-            CreateMenu(ctx.Project, default);
+            CreateMenu(ctx.Icons, ctx.Project, default);
             Gui.EndPopup();
         }
     }
@@ -188,24 +189,25 @@ public sealed unsafe class HierarchyPanel
         _focusRename = true;
     }
 
-    private static void CreateMenu(EditorProject project, Entity parent)
+    /// <summary>The entities the editor can create, as menu items: the <i>Create</i> button, the context menus and the <i>Entity</i> menu have the same ones.</summary>
+    internal static void CreateMenu(EditorIcons? icons, EditorProject project, Entity parent)
     {
-        if (Gui.MenuItem("Empty"))
+        if (IconUi.MenuItem(icons, IconId.EntityEmpty, "Empty"))
         {
             project.CreateEmpty(parent);
         }
 
-        if (Gui.MenuItem("Point light"))
+        if (IconUi.MenuItem(icons, IconId.Light, "Point light"))
         {
             project.CreatePointLight(parent);
         }
 
-        if (Gui.MenuItem("Sun"))
+        if (IconUi.MenuItem(icons, IconId.Sun, "Sun"))
         {
             project.CreateSun(parent);
         }
 
-        if (Gui.MenuItem("Camera"))
+        if (IconUi.MenuItem(icons, IconId.Camera, "Camera"))
         {
             project.CreateCamera(parent);
         }
@@ -255,7 +257,7 @@ public sealed unsafe class HierarchyPanel
         {
             ImGui.SetNextItemSelectionUserData(_visible.Count);     // the index in the list of visible nodes, which is what a request names
             _visible.Add(entity);
-            open = Gui.TreeNode(name, flags);
+            open = IconUi.TreeNode(ctx.Icons, IconCatalog.ForEntity(world, entity), name + "###node", flags);
             if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && !ImGui.IsItemToggledOpen())
             {
                 _clicked = entity;
@@ -307,49 +309,49 @@ public sealed unsafe class HierarchyPanel
                     selection.Set(entity);
                 }
 
-                if (Gui.MenuItem("Rename", ctx.Shortcut("entity.rename")))
+                if (IconUi.MenuItem(ctx.Icons, IconId.Rename, "Rename", ctx.Shortcut("entity.rename")))
                 {
                     BeginRename(world, entity);
                 }
 
                 Ui.Separator();
                 bool canPaste = ClipboardScene.LooksLikeScene(ctx.Clipboard.GetText());
-                if (Gui.MenuItem("Cut", ctx.Shortcut("edit.cut")))
+                if (IconUi.MenuItem(ctx.Icons, IconId.Cut, "Cut", ctx.Shortcut("edit.cut")))
                 {
                     project.Cut(ctx.Clipboard);
                 }
 
-                if (Gui.MenuItem("Copy", ctx.Shortcut("edit.copy")))
+                if (IconUi.MenuItem(ctx.Icons, IconId.Copy, "Copy", ctx.Shortcut("edit.copy")))
                 {
                     project.Copy(ctx.Clipboard);
                 }
 
-                if (Gui.MenuItem("Paste", ctx.Shortcut("edit.paste"), false, canPaste))
+                if (IconUi.MenuItem(ctx.Icons, IconId.Paste, "Paste", ctx.Shortcut("edit.paste"), canPaste))
                 {
                     project.Paste(ctx.Clipboard, world.GetParent(entity));
                 }
 
-                if (Gui.MenuItem("Paste as child", ctx.Shortcut("edit.paste_child"), false, canPaste))
+                if (IconUi.MenuItem(ctx.Icons, IconId.PasteChild, "Paste as child", ctx.Shortcut("edit.paste_child"), canPaste))
                 {
                     project.Paste(ctx.Clipboard, entity);
                 }
 
-                if (Gui.MenuItem("Duplicate", ctx.Shortcut("edit.duplicate")))
+                if (IconUi.MenuItem(ctx.Icons, IconId.Duplicate, "Duplicate", ctx.Shortcut("edit.duplicate")))
                 {
                     project.Duplicate(selection.TopLevel());
                 }
 
                 Ui.Separator();
 
-                if (Gui.MenuItem(selection.Count > 1 ? $"Delete {selection.Count} entities" : "Delete", ctx.Shortcut("edit.delete")))
+                if (IconUi.MenuItem(ctx.Icons, IconId.Delete, selection.Count > 1 ? $"Delete {selection.Count} entities" : "Delete", ctx.Shortcut("edit.delete")))
                 {
                     project.Delete(selection.TopLevel());
                 }
 
                 Ui.Separator();
-                if (Gui.BeginMenu("Create child"))
+                if (IconUi.BeginMenu(ctx.Icons, IconId.New, "Create child"))
                 {
-                    CreateMenu(project, entity);
+                    CreateMenu(ctx.Icons, project, entity);
                     Gui.EndMenu();
                 }
 

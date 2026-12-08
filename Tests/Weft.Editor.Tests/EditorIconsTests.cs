@@ -12,7 +12,7 @@ namespace Weft.Editor.Tests;
 /// <summary>The editor's icon set without a window: the table, the mapping from file kinds, the embedded pictures, and the GPU side against a fake renderer.</summary>
 public class EditorIconsTests
 {
-    private static readonly string[] s_licences = [IconCatalog.Isc, IconCatalog.MitFeather, IconCatalog.MitMaterial];
+    private static readonly string[] s_licences = [IconCatalog.Isc, IconCatalog.MitFeather, IconCatalog.MitMaterial, IconCatalog.ApacheMdi];
 
     // ---- The table ----
 
@@ -38,19 +38,22 @@ public class EditorIconsTests
             Assert.Matches("^[a-z0-9]+(-[a-z0-9]+)*$", entry.Upstream);
             Assert.Contains(entry.Licence, s_licences);
             Assert.Equal(entry.Set == IconSet.FileType, entry.Id.ToString().StartsWith("File", StringComparison.Ordinal));
-            Assert.Equal(entry.Set == IconSet.Interface ? "Lucide" : "Material Icon Theme", entry.SetName);
 
-            // The file-type icons all come from one set under one licence; Lucide's are ISC, or MIT where Feather made them.
-            Assert.Equal(entry.Set == IconSet.FileType, entry.Licence == IconCatalog.MitMaterial);
+            // The two folders come from Material Design Icons, every other file-type icon from Material Icon Theme; Lucide's are ISC, or MIT where Feather made them.
+            bool folder = entry.Id is IconId.FileFolder or IconId.FileFolderOpen;
+            Assert.Equal(folder, entry.Licence == IconCatalog.ApacheMdi);
+            Assert.Equal(entry.Set == IconSet.FileType && !folder, entry.Licence == IconCatalog.MitMaterial);
+            Assert.Equal(entry.Set == IconSet.Interface ? "Lucide" : folder ? "Material Design Icons" : "Material Icon Theme", entry.SetName);
         }
     }
 
     [Fact]
-    public void AScriptHasTheGenericTerminalNotTheMarkOfALanguage()
+    public void ALuauScriptHasTheLuauIconAndAFolderIsPlain()
     {
-        Assert.Equal("console", IconCatalog.Entry(IconId.FileScript).Upstream);
+        Assert.Equal("luau", IconCatalog.Entry(IconId.FileScript).Upstream);
         Assert.Equal(IconId.FileScript, IconCatalog.ForPath("res://scripts/main.luau"));
-        Assert.All(IconCatalog.All, e => Assert.DoesNotContain("logo", e.Upstream, StringComparison.Ordinal));
+        Assert.Equal("folder", IconCatalog.Entry(IconId.FileFolder).Upstream);
+        Assert.Equal("folder-open", IconCatalog.Entry(IconId.FileFolderOpen).Upstream);
     }
 
     // ---- The embedded pictures ----

@@ -4,6 +4,7 @@ using System.Linq;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Editor.Assets;
+using Weft.Editor.Icons;
 using Weft.Editor.Inspector;
 
 namespace Weft.Editor.Settings;
@@ -55,7 +56,7 @@ public sealed class GameSettingsView
         }
         else
         {
-            if (ui.Button("Reload"))
+            if (ui.Button("Reload", IconId.Refresh))
             {
                 form.Reload();
             }
@@ -93,13 +94,13 @@ public sealed class GameSettingsView
         if (form.DiskChanged)
         {
             ui.ErrorText($"{file} changed on disk since this form read it. Nothing is written until you reload it.");
-            if (ui.Button("Reload and keep my edits"))
+            if (ui.Button("Reload and keep my edits", IconId.Refresh))
             {
                 form.Reload(keepEdits: true);
             }
 
             ui.SameLine();
-            if (ui.Button("Reload and drop my edits"))
+            if (ui.Button("Reload and drop my edits", IconId.Refresh))
             {
                 form.Reload();
             }
@@ -220,7 +221,7 @@ public sealed class GameSettingsView
     {
         bool creating = form.State == GameFileState.Missing;
         ui.BeginDisabled(!form.CanApply);
-        if (ui.Button(creating ? "Create" : "Apply"))
+        if (ui.Button(creating ? "Create" : "Apply", creating ? IconId.NewFile : IconId.Check))
         {
             _ = form.Apply();
         }
@@ -228,14 +229,14 @@ public sealed class GameSettingsView
         ui.EndDisabled();
         ui.SameLine();
         ui.BeginDisabled(!form.Fields.Any(f => f.IsDirty));
-        if (ui.Button("Revert"))
+        if (ui.Button("Revert", IconId.Undo))
         {
             form.Revert();
         }
 
         ui.EndDisabled();
         ui.SameLine();
-        if (ui.Button("Reload"))
+        if (ui.Button("Reload", IconId.Refresh))
         {
             form.Reload(keepEdits: false);
         }

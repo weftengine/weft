@@ -85,18 +85,21 @@ The debugger is part of the library in every build, so a game includes the font 
 
 The engine's default UI font, Inter (`Source/Weft.UI/Fonts`: Regular, Bold and Italic, embedded in `Weft.UI.dll`), is Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter) and licensed under the SIL Open Font
 License, Version 1.1 (`Source/Weft.UI/Fonts/Inter-LICENSE.txt`). The license allows bundling it in a game, closed source ones included, as long as the copyright notice and the license travel with the font; a game that
-ships `Weft.UI` includes them in its credits or documentation, with the notices of the Courier Prime fonts of RmlUi's debugger (see RmlUi above).
+ships `Weft.UI` includes them in its credits or documentation, with the notices of the Courier Prime fonts of RmlUi's debugger (see RmlUi above). The editor writes its own interface with the same Regular file, taken
+from `Weft.UI.dll`: there is one copy.
 
 ## Editor icons
 
-The editor (a tool, never part of an exported game) shows icons from two open icon sets, rendered to PNG files and embedded in `Weft.Editor.dll` (`Source/Weft.Editor/Resources/icons`; which icon is which, the upstream
+The editor (a tool, never part of an exported game) shows icons from three open icon sets, rendered to PNG files and embedded in `Weft.Editor.dll` (`Source/Weft.Editor/Resources/icons`; which icon is which, the upstream
 commits they were taken from and how they were rendered are in `Docs/contributing/icons.md`). The full license texts are in `Legal/icons`, and travel with any copy of the editor that includes the icons.
 
 - **Material Icon Theme** (https://github.com/material-extensions/vscode-material-icon-theme, commit `fc676cab6b20f7db908c22bebc518a51349bf8e0`, tag `v5.41.0`): the file-type icons. MIT License, "Copyright (c) 2025 Material Extensions"
-  (`Legal/icons/material-icon-theme-LICENSE.txt`). Its README names Material Design Icons (Pictogrammers) and Material Symbols (Google) as the sources of the shapes; both are Apache-2.0. Only generic pictures were taken, never a logo.
+  (`Legal/icons/material-icon-theme-LICENSE.txt`). Its README names Material Design Icons (Pictogrammers) and Material Symbols (Google) as the sources of the shapes; both are Apache-2.0.
 - **Lucide** (https://github.com/lucide-icons/lucide, commit `2f44fd7ca3943a86f73de4416ab316c8261eb232`): the interface icons. ISC License, "Copyright (c) 2026 Lucide Icons and Contributors", and, for the icons
   derived from Feather that its `LICENSE` lists, the MIT License, "Copyright (c) 2013-present Cole Bemis" (both in `Legal/icons/lucide-LICENSE.txt`). The table in `Docs/contributing/icons.md` says which of the icons used is
   under which: the ISC and MIT notices permit redistribution and modification as long as the copyright and permission notices are kept with copies.
+- **Material Design Icons** (https://github.com/Templarian/MaterialDesign, commit `2424e748e0cc63ab7b9c095a099b9fe239b737c0`), by the Pictogrammers: the two folder icons (`folder`, `folder-open`). Its Pictogrammers Free
+  License (`Legal/icons/material-design-icons-LICENSE.txt`) puts the icons under the Apache License 2.0, whose full text is in the `LICENSE` file at the root of the repository.
 
 The SVG sources under `Source/Weft.Editor/Resources/icons/source` are the upstream files, unmodified; the PNGs are renderings of them.
 

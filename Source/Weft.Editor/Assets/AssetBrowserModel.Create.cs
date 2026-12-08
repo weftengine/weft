@@ -49,8 +49,11 @@ public sealed class NamePrompt
     /// <summary>A folder or a document.</summary>
     public PromptKind Kind { get; }
 
-    /// <summary>The words at the top of the dialog (<c>New material</c>).</summary>
+    /// <summary>The title of the dialog, which says what it does (<c>New material</c>, <c>Rename folder</c>).</summary>
     public string Title { get; }
+
+    /// <summary>The line above the field: what is made, or what is renamed, and in which folder.</summary>
+    public string Question => Source is { } renamed ? $"Rename {Weft.Content.FileSystem.VfsPath.FileName(renamed)} in {Folder}" : $"{Title} in {Folder}";
 
     /// <summary>The folder it is made in.</summary>
     public string Folder { get; }

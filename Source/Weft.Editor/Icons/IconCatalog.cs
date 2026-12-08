@@ -4,8 +4,11 @@ using System.IO;
 using System.Linq;
 using Weft.Content;
 using Weft.Content.Assets;
+using Weft.Ecs;
 using Weft.Editor.Assets;
 using Weft.Editor.Thumbnails;
+using Weft.Reflection;
+using Weft.Rendering;
 
 namespace Weft.Editor.Icons;
 
@@ -14,11 +17,11 @@ namespace Weft.Editor.Icons;
 /// <param name="Name">The name of its pictures: <c>ui-&lt;Name&gt;-&lt;size&gt;.png</c> for an interface icon, <c>file-&lt;Name&gt;-&lt;size&gt;.png</c> for a file-type icon.</param>
 /// <param name="Set">The set it comes from.</param>
 /// <param name="Upstream">The icon's name in the upstream set (the file <c>&lt;Upstream&gt;.svg</c> under <c>Resources/icons/source</c>).</param>
-/// <param name="Licence">The licence it is used under (<see cref="IconCatalog.Isc"/>, <see cref="IconCatalog.MitFeather"/>, <see cref="IconCatalog.MitMaterial"/>).</param>
+/// <param name="Licence">The licence it is used under (<see cref="IconCatalog.Isc"/>, <see cref="IconCatalog.MitFeather"/>, <see cref="IconCatalog.MitMaterial"/>, <see cref="IconCatalog.ApacheMdi"/>).</param>
 public sealed record IconEntry(IconId Id, string Name, IconSet Set, string Upstream, string Licence)
 {
-    /// <summary>The upstream set's name.</summary>
-    public string SetName => Set == IconSet.Interface ? IconCatalog.LucideName : IconCatalog.MaterialName;
+    /// <summary>The upstream set's name (the licence tells the two sets of file-type icons apart).</summary>
+    public string SetName => Set == IconSet.Interface ? IconCatalog.LucideName : Licence == IconCatalog.ApacheMdi ? IconCatalog.MdiName : IconCatalog.MaterialName;
 }
 
 /// <summary>
@@ -37,10 +40,16 @@ public static class IconCatalog
     /// <summary>The licence of the file-type icons of Material Icon Theme.</summary>
     public const string MitMaterial = "MIT";
 
+    /// <summary>The licence of the folder icons of Material Design Icons (its Pictogrammers Free License puts them under Apache-2.0).</summary>
+    public const string ApacheMdi = "Apache-2.0";
+
+    /// <summary>The name of the set of the folder icons.</summary>
+    public const string MdiName = "Material Design Icons";
+
     /// <summary>The name of the set of the interface icons.</summary>
     public const string LucideName = "Lucide";
 
-    /// <summary>The name of the set of the file-type icons.</summary>
+    /// <summary>The name of the set of the file-type icons (all but the folders).</summary>
     public const string MaterialName = "Material Icon Theme";
 
     private static readonly IconEntry[] s_all =
@@ -82,7 +91,36 @@ public static class IconCatalog
         UiIcon(IconId.Warning, "warning", "triangle-exclamation-point", MitFeather),
         UiIcon(IconId.Locked, "locked", "lock", MitFeather),
         UiIcon(IconId.OpenExternal, "open-external", "external-link", MitFeather),
-        FileIcon(IconId.FileFolder, "folder", "folder-base"),
+        UiIcon(IconId.SaveAs, "save-as", "save-all", Isc),
+        UiIcon(IconId.OpenProject, "open-project", "folder-input", Isc),
+        UiIcon(IconId.History, "history", "rotate-ccw-clock", Isc),
+        UiIcon(IconId.Quit, "quit", "log-out", MitFeather),
+        UiIcon(IconId.PasteChild, "paste-child", "clipboard-plus", Isc),
+        UiIcon(IconId.Preferences, "preferences", "sliders-horizontal", Isc),
+        UiIcon(IconId.EntityEmpty, "entity", "square-dashed", Isc),
+        UiIcon(IconId.Light, "light", "lightbulb", Isc),
+        UiIcon(IconId.Sun, "sun", "sun", Isc),
+        UiIcon(IconId.Camera, "camera", "camera", Isc),
+        UiIcon(IconId.Model, "model", "box", Isc),
+        UiIcon(IconId.Component, "component", "component", Isc),
+        UiIcon(IconId.Move, "move", "move", MitFeather),
+        UiIcon(IconId.Rotate, "rotate", "rotate-3d", Isc),
+        UiIcon(IconId.Scale, "scale", "scale-3d", Isc),
+        UiIcon(IconId.Transform, "transform", "move-3d", Isc),
+        UiIcon(IconId.Step, "step", "step-forward", Isc),
+        UiIcon(IconId.Debugger, "debugger", "bug", Isc),
+        UiIcon(IconId.Shapes, "shapes", "shapes", Isc),
+        UiIcon(IconId.EngineObjects, "engine-objects", "boxes", Isc),
+        UiIcon(IconId.Keys, "keys", "keyboard", Isc),
+        UiIcon(IconId.Key, "key", "key-round", Isc),
+        UiIcon(IconId.Error, "error", "circle-x", MitFeather),
+        UiIcon(IconId.MainCamera, "main-camera", "video", Isc),
+        UiIcon(IconId.Body, "body", "weight", Isc),
+        UiIcon(IconId.Listener, "listener", "ear", Isc),
+        UiIcon(IconId.Reverb, "reverb", "audio-waveform", Isc),
+        UiIcon(IconId.Prefab, "prefab", "package", Isc),
+        FolderIcon(IconId.FileFolder, "folder", "folder"),
+        FolderIcon(IconId.FileFolderOpen, "folder-open", "folder-open"),
         FileIcon(IconId.FileScene, "scene", "tree"),
         FileIcon(IconId.FilePrefab, "prefab", "template"),
         FileIcon(IconId.FileMaterial, "material", "palette"),
@@ -95,7 +133,7 @@ public static class IconCatalog
         FileIcon(IconId.FileTexture, "texture", "image"),
         FileIcon(IconId.FileSound, "sound", "audio"),
         FileIcon(IconId.FileShader, "shader", "shader"),
-        FileIcon(IconId.FileScript, "script", "console"),
+        FileIcon(IconId.FileScript, "script", "luau"),
         FileIcon(IconId.FileXml, "xml", "xml"),
         FileIcon(IconId.FileDocument, "document", "document"),
         FileIcon(IconId.FileManifest, "manifest", "settings"),
@@ -207,6 +245,46 @@ public static class IconCatalog
     /// <summary>The kinds that <see cref="ForKind"/> knows (for the test that every kind has an icon).</summary>
     internal static IEnumerable<BrowserIcon> KnownKinds => s_kinds.Select(k => k.Kind);
 
+    /// <summary>
+    /// The icon of an entity's row: what the entity is, by its components. A camera comes first (it is what the person looks for), then a light (a directional one is a sun), a model and an instance of a prefab;
+    /// an entity with none of them is empty.
+    /// </summary>
+    public static IconId ForEntity(World world, Entity entity)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if (world.Has<CameraComponent>(entity))
+        {
+            return IconId.Camera;
+        }
+
+        if (world.TryGet(entity, out Light light))
+        {
+            return light.Kind == (byte)LightKind.Directional ? IconId.Sun : IconId.Light;
+        }
+
+        if (world.Has<ModelRenderer>(entity))
+        {
+            return IconId.Model;
+        }
+
+        return world.Has<PrefabInstance>(entity) ? IconId.Prefab : IconId.EntityEmpty;
+    }
+
+    /// <summary>The icon of a component's heading and of its line in <i>Add component</i>, by the component's name; any component without one of its own (a game's) has <see cref="IconId.Component"/>.</summary>
+    public static IconId ForComponent(string name) => name switch
+    {
+        nameof(Transform) or nameof(WorldTransform) => IconId.Transform,
+        nameof(ModelRenderer) => IconId.Model,
+        nameof(Light) => IconId.Light,
+        nameof(CameraComponent) => IconId.Camera,
+        nameof(MainCamera) => IconId.MainCamera,
+        "Body" => IconId.Body,
+        "AudioListener" => IconId.Listener,
+        "ReverbZone" => IconId.Reverb,
+        nameof(PrefabInstance) or nameof(PrefabMember) => IconId.Prefab,
+        _ => IconId.Component,
+    };
+
     /// <summary>Decodes the embedded picture of <paramref name="entry"/> at <paramref name="size"/> pixels: a square of RGBA pixels, not premultiplied.</summary>
     /// <exception cref="InvalidDataException">The picture is not embedded, or it is not a square of that size.</exception>
     public static ThumbnailBitmap Load(IconEntry entry, int size)
@@ -228,4 +306,6 @@ public static class IconCatalog
     private static IconEntry UiIcon(IconId id, string name, string upstream, string licence) => new(id, name, IconSet.Interface, upstream, licence);
 
     private static IconEntry FileIcon(IconId id, string name, string upstream) => new(id, name, IconSet.FileType, upstream, MitMaterial);
+
+    private static IconEntry FolderIcon(IconId id, string name, string upstream) => new(id, name, IconSet.FileType, upstream, ApacheMdi);
 }
