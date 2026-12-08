@@ -6,6 +6,7 @@ using System.IO;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Weft.Content.FileSystem;
+using Weft.Core;
 using Weft.Core.Diagnostics;
 using Weft.Core.Logging;
 using Weft.DevTools;
@@ -85,14 +86,14 @@ public static unsafe class EditorApp
         {
             return RunWindow(folder, user);
         }
-        catch (Exception e) when (e is ScriptException or ContentException or PlatformException or GraphicsException or ShaderCompileException or IOException)
+        catch (Exception e) when (e is ScriptException or ContentException or PlatformException or GraphicsException or ShaderCompileException or IOException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine(e.Message);
             return 2;
         }
     }
 
-    private static string EditorFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Weft", "Editor");
+    internal static string EditorFolder => Path.Combine(UserFolders.LocalApplicationData, "Weft", "Editor");
 
     private static int RunWindow(string? gameFolder, string? user)
     {
@@ -117,7 +118,7 @@ public static unsafe class EditorApp
             using var swapchain = device.CreateSwapchain();
             using var loop = device.CreateFrameLoop(swapchain);
             using var pool = new TransientPool(device);
-            ShaderLibrary shaders = ShaderLibrary.Standard(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Weft", "ShaderCache"));
+            ShaderLibrary shaders = ShaderLibrary.Standard(Path.Combine(UserFolders.LocalApplicationData, "Weft", "ShaderCache"));
             using var host = new ImGuiHost();
             host.UseFont(UiSystem.DefaultFontData(), FontSize); // Inter, the font of the game UI; the dev tools inside a game keep ImGui's own
             host.EnableDocking();

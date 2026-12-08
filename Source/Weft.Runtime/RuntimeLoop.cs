@@ -6,6 +6,7 @@ using System.IO;
 using System.Numerics;
 using Weft.Content;
 using Weft.Content.Packages;
+using Weft.Core;
 using Weft.Core.Diagnostics;
 using Weft.Core.Logging;
 using Weft.DevTools;
@@ -32,7 +33,8 @@ internal static class RuntimeLoop
     private static OverlayToggle[] Toggles(ScriptSession session) =>
         [new OverlayToggle("Physics shapes", () => session.Physics.DebugDraw, value => session.Physics.DebugDraw = value)];
 
-    private static string ShaderCache => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Weft", "ShaderCache");
+    /// <summary>Where compiled shaders are kept; null (no cache) when the system has no folder for the user's files.</summary>
+    private static string? ShaderCache => UserFolders.TryGetLocalApplicationData(out string data) ? Path.Combine(data, "Weft", "ShaderCache") : null;
 
     /// <summary>No window and no GPU: the frames run, nothing is shown. What runs everywhere, CI machines without Vulkan included.</summary>
     public static int Headless(RuntimeOptions options, ImGuiHost host, ScriptSession session, out int frames)

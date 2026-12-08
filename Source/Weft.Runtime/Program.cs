@@ -1,6 +1,6 @@
 using System;
 using System.IO;
-using Weft.Content.FileSystem;
+using Weft.Core;
 using Weft.Core.Diagnostics;
 using Weft.Core.Logging;
 using Weft.Runtime;
@@ -10,7 +10,7 @@ Log.AddSink(new ConsoleSink());
 // An exception that nothing catches is written to a report from here on. A game moves the reports to its own folder when it starts (RunDiagnostics).
 var recent = new RecentLogSink();
 Log.AddSink(recent);
-CrashHandler.Install(Path.Combine(VirtualFileSystem.DefaultUserDirectory("Weft", "Runtime"), "crashes"), recent);
+CrashHandler.Install(UserFolders.TryGetLocalApplicationData(out string data) ? Path.Combine(data, "Weft", "Runtime", "crashes") : null, recent);
 
 // A shipped game is this program with a game.wgam and its packs beside it (or in a macOS bundle's Resources).
 string? gameRoot = GameLocator.Find(AppContext.BaseDirectory);

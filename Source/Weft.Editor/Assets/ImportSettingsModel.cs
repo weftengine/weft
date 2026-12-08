@@ -418,7 +418,10 @@ public sealed class ImportSettingsModel
         try
         {
             string text = Candidate();
-            _ = ImportSettings.Parse(text.TrimStart('\uFEFF'), SidecarPath);
+            if (text.Length > 0 || SidecarExists) // no file and no change: nothing would be written, so there is nothing to read (the defaults apply)
+            {
+                _ = ImportSettings.Parse(text.TrimStart('\uFEFF'), SidecarPath);
+            }
         }
         catch (Exception e) when (e is ContentException or ArgumentException)
         {

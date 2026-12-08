@@ -32,10 +32,10 @@ public static class CrashHandler
     private static IDisposable? s_logSink;
 
     /// <summary>
-    /// Starts watching for unhandled exceptions. Reports go to <paramref name="reportDirectory"/> (<see cref="SetReportDirectory"/> moves them), with the lines <paramref name="recent"/> kept (add it to
+    /// Starts watching for unhandled exceptions. Reports go to <paramref name="reportDirectory"/> (<see cref="SetReportDirectory"/> moves them; null: none are written until it is called), with the lines <paramref name="recent"/> kept (add it to
     /// <see cref="Log"/> yourself). The hooks are made once; calling again only replaces the folder and the sink.
     /// </summary>
-    public static void Install(string reportDirectory, RecentLogSink recent)
+    public static void Install(string? reportDirectory, RecentLogSink recent)
     {
         lock (s_lock)
         {

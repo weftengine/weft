@@ -742,7 +742,7 @@ public sealed partial class GameSettingsForm
         Field("executable").Placeholder = manifest!.Executable;
         Field("identifier").Placeholder = manifest.Identifier;
         Field("userFolder").Placeholder = manifest.UserFolder;
-        PlayerFolder = manifest.UserDirectory();
+        PlayerFolder = UserFolders.TryGetLocalApplicationData(out string data) ? manifest.UserDirectory(data) : null;
     }
 
     private void CheckEngine()

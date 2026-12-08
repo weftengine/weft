@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Weft.Content;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
+using Weft.Core;
 using Weft.Core.Graphics;
 using Weft.Content.Import;
 using Weft.Content.Packages;
@@ -287,7 +288,7 @@ public sealed class ScriptSession : IDisposable
     /// The shaders for this session's renderers. A game's come from its own file system, so that its mods' compiled shaders are found, and when it is watched a change to a shader
     /// file rebuilds the pipelines made from it; a single script gets the engine's shaders next to the program.
     /// </summary>
-    public ShaderLibrary CreateShaderLibrary(string cacheDirectory)
+    public ShaderLibrary CreateShaderLibrary(string? cacheDirectory)
     {
         if (Files is null)
         {
@@ -424,6 +425,7 @@ public sealed class ScriptSession : IDisposable
     /// (<see cref="GameManifest.UserDirectory"/>), else one named after the game folder.
     /// </summary>
     /// <param name="manifest">The game's <c>game.wgam</c>; null when it has none.</param>
+    /// <exception cref="IOException">No folder was given and the system has none for the user's files (see <see cref="UserFolders.LocalApplicationData"/>).</exception>
     public static string UserDirectoryFor(string folder, string? userFolder, GameManifest? manifest)
     {
         if (userFolder is not null)
@@ -431,9 +433,10 @@ public sealed class ScriptSession : IDisposable
             return userFolder;
         }
 
+        // UserFolders: never a path relative to the current folder, even when the local application data folder does not exist yet.
         return manifest is not null
-            ? manifest.UserDirectory()
-            : VirtualFileSystem.DefaultUserDirectory("Weft", Path.GetFileName(Path.GetFullPath(folder).TrimEnd('/', '\\')));
+            ? manifest.UserDirectory(UserFolders.LocalApplicationData)
+            : Path.Combine(UserFolders.LocalApplicationData, "Weft", Path.GetFileName(Path.GetFullPath(folder).TrimEnd('/', '\\')));
     }
 
     /// <summary>

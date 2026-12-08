@@ -280,6 +280,30 @@ public sealed class ImportSettingsModelTests
     }
 
     [Fact]
+    public void AnAssetWithoutASidecarHasNothingWrongWithItAndCanBeReimported()
+    {
+        using ProjectRig rig = PngRig();
+        File.Delete(Physical(rig, "shade.png.wimp"));
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+
+        Assert.False(model.SidecarExists);
+        Assert.Empty(model.Problems);
+        Assert.True(model.IsValid);
+        Assert.Null(model.CannotApply);
+
+        // A change taken back leaves nothing to write again, which is as valid as before.
+        Assert.True(model.Set("srgb", "false"));
+        Assert.True(model.Reset("srgb"));
+        Assert.False(model.Dirty);
+        Assert.Empty(model.Problems);
+
+        ApplyOutcome outcome = model.Apply();
+        Assert.True(outcome.Success && outcome.Started && !outcome.Written, outcome.Problem);
+        Finish(rig.Project);
+        Assert.Equal(ImportPhase.Done, model.Phase);
+    }
+
+    [Fact]
     public void ASidecarThatIsMissingIsMadeByTheFirstApply()
     {
         using ProjectRig rig = PngRig();

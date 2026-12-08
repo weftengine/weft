@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Weft.Core;
 using Weft.Core.Logging;
 using Weft.Samples.Viewer;
 
@@ -17,7 +18,7 @@ if (options.Help)
 }
 
 Log.AddSink(new ConsoleSink());
-string shaderCache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Weft", "ShaderCache");
+string shaderCache = Path.Combine(UserFolders.LocalApplicationData, "Weft", "ShaderCache");
 if (options.Gpu is not null)
 {
     Environment.SetEnvironmentVariable("WEFT_GPU", options.Gpu);
