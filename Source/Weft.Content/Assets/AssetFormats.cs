@@ -158,6 +158,9 @@ public static class AssetFormats
     /// <summary>A JPEG image, a source (the long extension).</summary>
     public static readonly AssetFormat Jpeg = Register(new(".jpeg", AssetFormKind.Source, "JPEG image", AssetType: "texture"));
 
+    /// <summary>A Radiance high dynamic range picture, a source: an equirectangular environment map, imported into a <c>.wtex</c> cube map (<see cref="Weft.Content.Environments.EnvironmentData"/>).</summary>
+    public static readonly AssetFormat Hdr = Register(new(".hdr", AssetFormKind.Source, "Radiance HDR environment map", AssetType: "environment"));
+
     /// <summary>
     /// A KTX 2 texture, a source: it is imported into a <c>.wtex</c> with its payload as it is. Its magic here is the first four bytes of the 12-byte identifier (<c>0xAB 'K' 'T' 'X'</c>); <see cref="Ktx2Loader.IsKtx2"/> checks all twelve.
     /// </summary>

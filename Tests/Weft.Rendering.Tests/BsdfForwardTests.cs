@@ -20,7 +20,7 @@ public class BsdfForwardTests(GpuFixture gpu) : GpuTest(gpu)
 
     private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
 
-    private static readonly Lazy<float[]> s_table = new(() => BsdfMath.BuildDfgTable(DfgLut.Size, DfgLut.SampleCount));
+    internal static readonly Lazy<float[]> DfgTable = new(() => BsdfMath.BuildDfgTable(DfgLut.Size, DfgLut.SampleCount));
 
     /// <summary>The columns of the grid, and the surface of each row.</summary>
     private static readonly float[] s_roughnesses = [0.3f, 0.5f, 0.75f, 1f];
@@ -62,16 +62,16 @@ public class BsdfForwardTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     /// <summary>The CPU twin of tonemap.slang for the Khronos PBR Neutral tone mapper, with the exposure applied first: the pixel's bytes.</summary>
-    private static Vector3 Display(Vector3 hdr, float exposure)
+    internal static Vector3 Display(Vector3 hdr, float exposure)
     {
         Vector3 c = ToneTwins.Neutral(Vector3.Max(hdr * exposure, Vector3.Zero));
         static float Srgb(float v) => (v <= 0.0031308f ? v * 12.92f : (1.055f * MathF.Pow(v, 1f / 2.4f)) - 0.055f) * 255f;
         return new Vector3(Srgb(c.X), Srgb(c.Y), Srgb(c.Z));
     }
 
-    private static Vector3 Pixel(byte[] rgba, int x, int y, int width) => new(rgba[((y * width) + x) * 4], rgba[(((y * width) + x) * 4) + 1], rgba[(((y * width) + x) * 4) + 2]);
+    internal static Vector3 Pixel(byte[] rgba, int x, int y, int width) => new(rgba[((y * width) + x) * 4], rgba[(((y * width) + x) * 4) + 1], rgba[(((y * width) + x) * 4) + 2]);
 
-    private static void AssertPixel(Vector3 expected, Vector3 actual, float tolerance, string at)
+    internal static void AssertPixel(Vector3 expected, Vector3 actual, float tolerance, string at)
     {
         Assert.True(
             MathF.Abs(expected.X - actual.X) <= tolerance && MathF.Abs(expected.Y - actual.Y) <= tolerance && MathF.Abs(expected.Z - actual.Z) <= tolerance,
@@ -79,7 +79,7 @@ public class BsdfForwardTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     /// <summary>The grid of spheres, with the points to compare. With <paramref name="occlusionStrength"/> every material has an occlusion texture (a gray of 128 / 255) at that strength.</summary>
-    private static (ModelData Model, Camera Camera, List<(int X, int Y, Vector3 N, Vector3 V, BsdfSurface Surface)> Probes) FurnaceScene(float? occlusionStrength = null)
+    internal static (ModelData Model, Camera Camera, List<(int X, int Y, Vector3 N, Vector3 V, BsdfSurface Surface)> Probes) FurnaceScene(float? occlusionStrength = null)
     {
         const float spacing = 1.2f;
         const float radius = 0.45f;
@@ -142,7 +142,7 @@ public class BsdfForwardTests(GpuFixture gpu) : GpuTest(gpu)
         settings.Debug = DebugView.SingleScattering;
         byte[] single = Render(model, Vector3.One, Vector3.UnitY, Vector3.Zero, camera, settings, Size, Size);
 
-        float[] table = s_table.Value;
+        float[] table = DfgTable.Value;
         double singleError = 0;
         double compensatedError = 0;
         foreach ((int x, int y, Vector3 n, Vector3 v, BsdfSurface surface) in probes)
@@ -196,7 +196,7 @@ public class BsdfForwardTests(GpuFixture gpu) : GpuTest(gpu)
         byte[] unoccluded = Render(open, Vector3.One, Vector3.UnitY, Vector3.Zero, camera, settings, Size, Size);
 
         float occlusion = Math.Clamp(1f + (strength * ((128f / 255f) - 1f)), 0f, 1f);
-        float[] table = s_table.Value;
+        float[] table = DfgTable.Value;
         int darker = 0;
         foreach ((int x, int y, Vector3 n, Vector3 v, BsdfSurface surface) in probes)
         {
@@ -243,7 +243,7 @@ public class BsdfForwardTests(GpuFixture gpu) : GpuTest(gpu)
         Vector3 n = Vector3.UnitY;
         BsdfSurface surface = BsdfMath.MakeSurface(new Vector3(0.95f, 0.8f, 0.45f), 1f, 0.85f);
         float nov = Vector3.Dot(n, v);
-        (float a, float b) = BsdfMath.LookupDfg(s_table.Value, DfgLut.Size, nov, surface.Roughness);
+        (float a, float b) = BsdfMath.LookupDfg(DfgTable.Value, DfgLut.Size, nov, surface.Roughness);
         Assert.True(t > 0f);
 
         Vector3 Expected(bool multiple)

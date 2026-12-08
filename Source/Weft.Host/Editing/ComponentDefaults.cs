@@ -81,7 +81,7 @@ public static class ComponentDefaults
     }
 
     /// <summary>
-    /// Registers the defaults of the engine's components: the identity <see cref="Transform"/>, <see cref="CameraComponent.Default"/> and a white point <see cref="Light"/>. An editor calls it once at
+    /// Registers the defaults of the engine's components: the identity <see cref="Transform"/>, <see cref="CameraComponent.Default"/>, a white point <see cref="Light"/> and the atmosphere of a <see cref="SkyEnvironment"/>. An editor calls it once at
     /// start; calling it again keeps what has been registered since (a game's own choice for one of these wins).
     /// </summary>
     public static void RegisterEngine()
@@ -89,6 +89,7 @@ public static class ComponentDefaults
         RegisterIfMissing(Transform.Identity);
         RegisterIfMissing(CameraComponent.Default);
         RegisterIfMissing(Light.Point(Vector3.One, 80f, 12f));
+        RegisterIfMissing(SkyEnvironment.Atmosphere());
     }
 
     private static void RegisterIfMissing<T>(in T value)

@@ -111,7 +111,8 @@ public struct GpuFrameData
     public ulong Lights;
     public ulong ClusterBounds;
     public ulong ClusterLights;
-    public ulong Reserved0;
+    /// <summary>The nine spherical harmonic coefficients of the environment's irradiance (a <c>float4</c> each).</summary>
+    public ulong Irradiance;
     public ulong Reserved1;
 
     /// <summary>x: the exposure the CPU chose (the factor the scene's luminance is multiplied by); y: the compensation; z: 1 to use the auto-exposure's, in <see cref="ExposureState"/>, instead.</summary>
@@ -125,6 +126,15 @@ public struct GpuFrameData
 
     /// <summary>The bindless index of the sampler it is read with.</summary>
     public uint DfgSampler;
+
+    /// <summary>x: the prefiltered environment cube; y: its sampler; z: its mip count; w: 1 when the scene is lit by it, 0 by <see cref="AmbientSky"/> and <see cref="AmbientGround"/>.</summary>
+    public UInt4 Environment;
+
+    /// <summary>xyz: what the environment's values are multiplied by.</summary>
+    public Vector4 EnvironmentScale;
+
+    /// <summary>x: the cosine and y: the sine of the environment's turn about +Y.</summary>
+    public Vector4 EnvironmentRotation;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -195,7 +205,9 @@ public struct GpuExposurePush
     public float SpeedBright;
     public float SpeedDark;
     public float DeltaTime;
-    public float Unused0;
+
+    /// <summary>1 to measure the pixels where nothing was drawn too: the sky of a <see cref="SkyEnvironment"/> is light, not a clear colour.</summary>
+    public uint MeterSky;
     public float Unused1;
 }
 
@@ -218,4 +230,55 @@ public struct GpuDfgPush
     /// <summary>How many importance samples integrate a texel.</summary>
     public uint SampleCount;
     public uint Unused;
+}
+
+/// <summary>The push constants of the atmosphere's compute passes (<c>atmosphere.slang</c>).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuAtmospherePush
+{
+    public uint Output;
+    public uint Sampler;
+    public uint Transmittance;
+    public uint MultiScattering;
+    public uint SkyView;
+    public uint Face;
+    public uint Size;
+
+    /// <summary>km.</summary>
+    public float Altitude;
+    public Vector4 SunDirection;
+    public Vector4 GroundAlbedo;
+}
+
+/// <summary>The push constants of the image-based lighting's compute passes (<c>ibl.slang</c>).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuIblPush
+{
+    public ulong Irradiance;
+    public uint Output;
+    public uint Source;
+    public uint Sampler;
+    public uint Face;
+    public uint Size;
+    public uint SourceSize;
+    public uint SampleCount;
+    public float Roughness;
+    public float Lod;
+    public uint Unused;
+}
+
+/// <summary>The push constants of the sky's draw (<c>sky.slang</c>).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuSkyPush
+{
+    public ulong Frame;
+    public uint Atmosphere;
+    public uint Texture;
+    public uint Sampler;
+    public uint Transmittance;
+
+    /// <summary>km.</summary>
+    public float Altitude;
+    public float MapSize;
+    public Vector4 SunDirection;
 }

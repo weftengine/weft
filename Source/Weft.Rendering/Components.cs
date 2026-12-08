@@ -52,6 +52,53 @@ public struct Light
     public static Light Sun(Vector3 color, float illuminance) => new() { Color = color, Intensity = illuminance, Kind = (byte)Weft.Content.LightKind.Directional };
 }
 
+/// <summary>What a <see cref="SkyEnvironment"/> shows behind the scene and lights it with.</summary>
+public enum SkySource : byte
+{
+    /// <summary>The Earth's atmosphere around the sun: its colour follows the sun's direction and illuminance (Hillaire 2020).</summary>
+    Atmosphere = 0,
+
+    /// <summary>An environment map (an <c>.hdr</c> picture of everything around).</summary>
+    EnvironmentMap = 1,
+}
+
+/// <summary>
+/// The sky of the world, and the light it sends from every direction (image-based lighting). It replaces <see cref="RenderSettings.SkyColor"/> behind the scene and the two-colour ambient light. The first
+/// one found in the world wins; its entity needs nothing else. Without one the world is drawn as before. See <c>Docs/manual/graphics/sky-and-ibl.md</c>.
+/// </summary>
+[Component]
+public struct SkyEnvironment
+{
+    /// <summary>A <see cref="SkySource"/>: 0 the atmosphere, 1 an environment map.</summary>
+    [Property(Min = 0, Max = 1, Category = "Sky", Enum = typeof(SkySource))]
+    public byte Source;
+
+    /// <summary>The environment map, an id from <see cref="EnvironmentLibrary"/>; used when <see cref="Source"/> says so. With none (or one that does not load) there is no sky.</summary>
+    [Property(Category = "Sky", Asset = "environment")]
+    public uint Map;
+
+    /// <summary>
+    /// Makes the sky and its light brighter or darker, in stops: 0 leaves them as they are, 1 doubles them. An environment map's values are read as cd/m2, so a picture whose 1 stands for 8000 cd/m2
+    /// needs 13 stops next to a sun in lux. The sun's light is not changed.
+    /// </summary>
+    [Property(Min = -32, Max = 32, Step = 0.1, Category = "Sky")]
+    public float BrightnessStops;
+
+    /// <summary>Turns the environment map about +Y, in radians, counterclockwise seen from above. The atmosphere is turned by the sun.</summary>
+    [Property(Step = 0.01, Category = "Environment map")]
+    public float Rotation;
+
+    /// <summary>The share of light the ground under the horizon of the atmosphere reflects, 0 to 1 a channel (the Earth's is about 0.3).</summary>
+    [Property(Category = "Atmosphere", Color = true)]
+    public Vector3 GroundAlbedo;
+
+    /// <summary>The atmosphere, over a ground of the Earth's average albedo.</summary>
+    public static SkyEnvironment Atmosphere() => new() { GroundAlbedo = new Vector3(0.3f) };
+
+    /// <summary>An environment map from <see cref="EnvironmentLibrary"/>.</summary>
+    public static SkyEnvironment FromMap(uint map) => new() { Source = (byte)SkySource.EnvironmentMap, Map = map };
+}
+
 /// <summary>
 /// A perspective camera at the entity's <see cref="Ecs.WorldTransform"/>, looking along its -Z. The entity that also has <see cref="MainCamera"/> is the one the world is drawn through.
 /// Roll is ignored: the camera turns about +Y (yaw) and then up or down (pitch).

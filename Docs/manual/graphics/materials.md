@@ -101,12 +101,12 @@ of the light direction, the weight of a sample is `V · NoL · 4 VoH / NoH`, and
   agrees to 0.0005 (tolerance 0.003) from roughness 0.05 to 1 and from NoV 0.05 to 1, and the `A + B` the renderer reads from the table is that integral's `Ess` to within 0.007 (tolerance 0.01; the bilinear
   lookup is least accurate at grazing angles).
 
-The same table is what image-based lighting will use for the specular reflection of an environment map.
+The same table completes the split sum of [image-based lighting](sky-and-ibl.md#image-based-lighting), the reflection of a sky or an environment map.
 
 ## In the forward pass
 
-The forward pass builds the surface (`makeBsdfSurface`), reads the tables (`sampleBsdfLookups`) and computes the energy (`bsdfEnergy`) once per pixel. For each light (the sun and the lights of the pixel's cluster) it then evaluates `evaluateBsdf(surface, energy, N, V, L)` and multiplies by the light's illuminance and `NoL`. The ambient light is the
-two-colour hemisphere (`RenderScene.AmbientSky` and `AmbientGround`: radiances in cd/m², see [Exposure and tone mapping](tone-mapping.md)); `bsdfAmbient` adds:
+The forward pass builds the surface (`makeBsdfSurface`), reads the tables (`sampleBsdfLookups`) and computes the energy (`bsdfEnergy`) once per pixel. For each light (the sun and the lights of the pixel's cluster) it then evaluates `evaluateBsdf(surface, energy, N, V, L)` and multiplies by the light's illuminance and `NoL`. In a world with a
+[`SkyEnvironment`](sky-and-ibl.md) the light from every other direction comes from the sky (`bsdfImageBased`). Without one it is the two-colour hemisphere (`RenderScene.AmbientSky` and `AmbientGround`: radiances in cd/m², see [Exposure and tone mapping](tone-mapping.md)); `bsdfAmbient` adds:
 
 - the **diffuse** part: the ambient color around the normal times `diffuseColor * diffuseWeight` and the occlusion map (the occlusion, `1 + strength · (texture - 1)`, is kept between 0 and 1: a file with a strength above 1 would otherwise make it negative);
 - the **specular** part: the ambient color toward which the surface mostly reflects (the mirror direction for a smooth surface, bending toward the normal as the roughness grows: the "dominant
@@ -115,7 +115,7 @@ two-colour hemisphere (`RenderScene.AmbientSky` and `AmbientGround`: radiances i
 
 The ambient term also differs from the paper's image-based listing in how the multiple-scattered part is lit: the paper multiplies the multiple-scattered part (`FmsEms`) by the *irradiance*
 (diffuse-like light), here all of `specularAlbedo`, `FssEss + FmsEms`, is multiplied by the radiance toward the dominant direction. With the two-colour hemisphere (a gradient) and a rough metal the two are nearly
-the same; when an environment map is prefiltered and used here, the multiple-scattered part should move to the irradiance.
+the same. Under a sky the environment is not a gradient, and `bsdfImageBased` lights the multiple-scattered part with the irradiance, as the paper does.
 
 In a **white furnace** (uniform white ambient light, nothing else) the ambient term is exactly the surface's albedo, which is how the tests look at the energy: no surface reflects more than 1, a white
 dielectric reflects 1 (to 0.2 percent), a white metal 1 with the compensation (the tests enforce 1 percent over roughness 0.05 to 1 and NoV 0.05 to 1; the worst measured is 0.67 percent) and `0.31` to `0.99`
@@ -284,7 +284,7 @@ and for each light fills `BsdfAngles` with the coat's cosines and the sheen's al
 ### What is not done
 
 - **Transmission and volume** (screen-space refraction) are the next step; **iridescence** and **KHR_materials_dispersion** after that. A file that uses them is shown without them and the log says so once.
-- **Clearcoat and sheen in the reflection of an environment map** use the same single reflected radiance as the base (there is no environment map yet: the ambient light is a two-colour hemisphere).
+- **Under image-based lighting** the clearcoat reflects the environment at its own roughness, and the sheen is lit by the irradiance rather than by a prefiltering of its own; the clearcoat's own multiple scattering stays with its reflection.
 - The BSDF is checked on a **software rasterizer** (Mesa's lavapipe); the Metal build of the shaders compiles (`MetalShaderTests` compiles every engine shader) but has not been run on a GPU, and no discrete GPU has been used for these layers.
 
 ## Adding another layer

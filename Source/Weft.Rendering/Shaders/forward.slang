@@ -3,6 +3,7 @@
 // at the surface), the ambient colors are radiances and the emissive color is in cd/m2 (nits, as glTF's emissive strength is). The result is luminance in cd/m2, then exposed (sceneExposure).
 #include "common.slang"
 #include "bsdf.slang"
+#include "environment.slang"
 
 [[vk::push_constant]] ConstantBuffer<DrawPush> push PUSH_SLOT;
 
@@ -246,21 +247,45 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
         color += evaluateLight(L, light.colorType.rgb * attenuation, N, Nc, V, surface, energy, frame->dfg);
     }
 
-    // A flat two-colour hemisphere for the light that comes from everywhere: the diffuse lobe sees the color around the normal, the specular lobe the one toward which it mostly reflects.
+    // The light that comes from everywhere: the scene's environment (image-based lighting) when it has one, else a flat two-colour hemisphere. The diffuse lobe sees what is around the normal,
+    // the specular lobes what is toward the direction they mostly reflect.
     float3 R = reflect(-V, N);
-    float3 diffuseRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, N.y * 0.5 + 0.5);
-    float3 specularRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, bsdfDominantDirection(N, R, roughness).y * 0.5 + 0.5);
+    float3 specularDirection = bsdfDominantDirection(N, R, roughness);
+    float3 coatDirection = surface.clearcoat > 0.0 ? bsdfDominantDirection(Nc, reflect(-V, Nc), surface.clearcoatRoughness) : specularDirection;
     float specularOcclusion = bsdfSpecularOcclusion(NoV, occlusion, surface.alpha);
-    float3 coatRadiance = specularRadiance;
-    float coatSpecularOcclusion = specularOcclusion;
-    if (surface.clearcoat > 0.0)
+    float coatSpecularOcclusion = surface.clearcoat > 0.0 ? bsdfSpecularOcclusion(NoVc, occlusion, surface.clearcoatAlpha) : specularOcclusion;
+    float3 ambient;
+    if (frame->environment.w != 0)
     {
-        coatRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, bsdfDominantDirection(Nc, reflect(-V, Nc), surface.clearcoatRoughness).y * 0.5 + 0.5);
-        coatSpecularOcclusion = bsdfSpecularOcclusion(NoVc, occlusion, surface.clearcoatAlpha);
+        float3 specularRadiance;
+        if (bsdfIsAnisotropic(surface))
+        {
+            // An anisotropic lobe is shown by the isotropic lobe its energy was found for (bsdfLookupRoughness), looking along the reflection of the bent normal. The occlusion takes that roughness too.
+            float reflectionRoughness = bsdfLookupRoughness(surface);
+            float3 bentNormal = bsdfAnisotropicNormal(surface, N, V);
+            specularRadiance = environmentRadiance(frame, bsdfDominantDirection(bentNormal, reflect(-V, bentNormal), reflectionRoughness), reflectionRoughness);
+            specularOcclusion = bsdfSpecularOcclusion(NoV, occlusion, reflectionRoughness * reflectionRoughness);
+            if (surface.clearcoat <= 0.0)
+                coatSpecularOcclusion = specularOcclusion;
+        }
+        else
+        {
+            specularRadiance = environmentRadiance(frame, specularDirection, roughness);
+        }
+
+        float3 coatRadiance = surface.clearcoat > 0.0 ? environmentRadiance(frame, coatDirection, surface.clearcoatRoughness) : specularRadiance;
+        ambient = bsdfImageBased(surface, energy, environmentIrradiance(frame, N), specularRadiance, coatRadiance, occlusion, specularOcclusion, coatSpecularOcclusion);
+    }
+    else
+    {
+        float3 diffuseRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, N.y * 0.5 + 0.5);
+        float3 specularRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, specularDirection.y * 0.5 + 0.5);
+        float3 coatRadiance = surface.clearcoat > 0.0 ? lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, coatDirection.y * 0.5 + 0.5) : specularRadiance;
+        ambient = bsdfAmbient(surface, energy, diffuseRadiance, specularRadiance, coatRadiance, occlusion, specularOcclusion, coatSpecularOcclusion);
     }
 
     // The emission is under the clearcoat, which dims it by what it reflects (the engine's albedo of the coat, like the layers' dimming: see materials.md; KHR_materials_clearcoat says 1 - weight * F(NoVc)).
-    color += bsdfAmbient(surface, energy, diffuseRadiance, specularRadiance, coatRadiance, occlusion, specularOcclusion, coatSpecularOcclusion) + emissive * (1.0 - energy.coatAlbedo);
+    color += ambient + emissive * (1.0 - energy.coatAlbedo);
 
     // The light above is photometric (cd/m2): the camera's exposure brings it to the range of the HDR image. Unlit colors above and the debug heatmap are already display-referred.
     // Kept finite and inside the half floats of the HDR image (65 504): a bright highlight of a point light at a low EV100 would overflow to infinity there, and an infinity turns into NaN in later passes.

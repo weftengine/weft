@@ -84,6 +84,7 @@ nav:
           - Graphics: manual/graphics/graphics.md
           - Rendering: manual/graphics/rendering.md
           - Materials: manual/graphics/materials.md
+          - Sky and image-based lighting: manual/graphics/sky-and-ibl.md
           - Exposure and tone mapping: manual/graphics/tone-mapping.md
           - Metal: manual/graphics/metal.md
       - Physics:

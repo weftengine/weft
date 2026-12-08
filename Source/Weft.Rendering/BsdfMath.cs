@@ -482,6 +482,19 @@ public static class BsdfMath
         return (layered * (1f - energy.CoatAlbedo)) + (coatRadiance * (energy.CoatAlbedo * coatSpecularOcclusion));
     }
 
+    /// <summary>
+    /// What a surface shows of an environment that is not the same from everywhere (<c>bsdfImageBased</c>): <paramref name="irradiance"/> is the irradiance over pi on it, the radiances the environment prefiltered
+    /// for each lobe. The light that bounced more than once between the microfacets is lit by the irradiance (Fdez-Aguera 2019); in a uniform environment this is <c>Ambient</c>.
+    /// </summary>
+    public static Vector3 ImageBased(BsdfSurface surface, BsdfEnergy energy, Vector3 irradiance, Vector3 specularRadiance, Vector3 coatRadiance, float occlusion, float specularOcclusion, float coatSpecularOcclusion)
+    {
+        Vector3 single = energy.SpecularAlbedo / energy.SpecularScale;
+        Vector3 multiple = energy.SpecularAlbedo - single;
+        Vector3 baseLight = (irradiance * surface.DiffuseColor * energy.DiffuseWeight * occlusion) + (((specularRadiance * single) + (irradiance * multiple)) * specularOcclusion);
+        Vector3 layered = (baseLight * energy.SheenScale) + (irradiance * energy.SheenAlbedo * occlusion);
+        return (layered * (1f - energy.CoatAlbedo)) + (coatRadiance * (energy.CoatAlbedo * coatSpecularOcclusion));
+    }
+
     /// <summary>What the surface shows of an environment (<c>bsdfAmbient</c>) when its clearcoat, if it has one, reflects what the base does.</summary>
     public static Vector3 Ambient(BsdfSurface surface, BsdfEnergy energy, Vector3 diffuseRadiance, Vector3 specularRadiance, float occlusion, float specularOcclusion) =>
         Ambient(surface, energy, diffuseRadiance, specularRadiance, specularRadiance, occlusion, specularOcclusion, specularOcclusion);
@@ -501,5 +514,22 @@ public static class BsdfMath
     {
         float a = roughness * roughness;
         return Vector3.Normalize(Vector3.Lerp(n, r, (1f - a) * (MathF.Sqrt(1f - a) + a)));
+    }
+
+    /// <summary>
+    /// The normal a reflection of an environment is taken from (<c>bsdfAnisotropicNormal</c>): a surface stretched along its tangent reflects as if it were curved around its bitangent, so the normal turns toward the
+    /// part of <paramref name="v"/> that is across the bitangent, by the anisotropy and (it fades on a smooth surface) by <c>5 * roughness</c>. A surface that is not anisotropic keeps <paramref name="n"/>.
+    /// </summary>
+    public static Vector3 AnisotropicNormal(BsdfSurface surface, Vector3 n, Vector3 v)
+    {
+        if (!surface.IsAnisotropic)
+        {
+            return n;
+        }
+
+        Vector3 acrossTangent = Vector3.Cross(surface.Bitangent, v);
+        Vector3 facing = Vector3.Cross(acrossTangent, surface.Bitangent);
+        Vector3 bent = Vector3.Lerp(n, facing, surface.Anisotropy * Math.Clamp(5f * surface.Roughness, 0f, 1f));
+        return bent.LengthSquared() > 1e-8f ? Vector3.Normalize(bent) : n;
     }
 }

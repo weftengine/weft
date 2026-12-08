@@ -25,6 +25,9 @@ public class ShaderCompilationTests
     [InlineData("tonemap.slang", new[] { "fullscreenVs", "tonemapFs" })]
     [InlineData("exposure.slang", new[] { "buildHistogram", "resolveExposure" })]
     [InlineData("dfg.slang", new[] { "generateDfg" })]
+    [InlineData("atmosphere.slang", new[] { "transmittanceTable", "multiScatteringTable", "skyViewTable", "captureSky" })]
+    [InlineData("ibl.slang", new[] { "downsampleFace", "prefilterFace", "projectSh" })]
+    [InlineData("sky.slang", new[] { "skyVs", "skyFs" })]
     public void AShippedShaderCompilesWithItsEntryPoints(string file, string[] entryPoints)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));

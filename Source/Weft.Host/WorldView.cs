@@ -27,7 +27,7 @@ public sealed class WorldView : IDisposable
         _shaders = shaders;
         _session = session;
         _overlay = overlay;
-        _world = new RenderWorld(session.World, session.Models);
+        _world = new RenderWorld(session.World, session.Models, session.Environments);
     }
 
     /// <summary>The renderer of the scene, once there has been a frame that needed it.</summary>

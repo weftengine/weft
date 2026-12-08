@@ -17,11 +17,12 @@ The forward pass computes **luminance in cd/m²** (nits) from lights in the unit
 
 | What | Unit | In the code |
 |---|---|---|
-| The sun (`Light.Sun`, `RenderScene.SunColor`) | **lux** (illuminance on a surface facing the sun) | `SunColor` is color × lux; a surface facing the sun is lit with that many lux |
+| The sun (`Light.Sun`, `RenderScene.SunColor`) | **lux** (illuminance on a surface facing the sun) | `SunColor` is color × lux; a surface facing the sun is lit with that many lux. Under an [atmosphere](sky-and-ibl.md) it is the lux above the air, and less reaches the ground |
 | Point and spot lights (`Light.Point`, `Intensity`) | **candela** (luminous intensity) | color × candela, divided by the squared distance: lux on a surface facing the light |
 | Ambient (`AmbientSky`, `AmbientGround`) | **cd/m²**: the radiance of the environment | multiplied by the surface's albedo (not by π: a radiance is not an illuminance) |
 | Emissive (`MaterialData.EmissiveFactor`, `KHR_materials_emissive_strength`) | **cd/m²** (nits) | added as it is |
-| Unlit materials, the sky color, debug lines | **display-referred** colors | not light: the exposure does not change them |
+| A [sky](sky-and-ibl.md) (`SkyEnvironment`) | **cd/m²** | the atmosphere follows the sun's lux; an environment map's values are cd/m², times its brightness in stops. Exposed and metered like the surfaces |
+| Unlit materials, `RenderSettings.SkyColor`, debug lines | **display-referred** colors | not light: the exposure does not change them |
 
 A surface of albedo `a` lit by `E` lux straight on, seen from the front, has the luminance `E · (a / π)` (plus a little specular): 100 000 lux of sun on a white wall of 0.8 is about 25 000 cd/m². The
 tests check this: a sun of 2 lux and a point light of 200 cd 10 m above the same ground give the same picture, and its luminance is the one the BRDF gives.
@@ -72,7 +73,7 @@ Two compute passes run after the forward pass, and nothing is read back to the C
 
 1. **Luminance histogram** (`buildHistogram`). Every pixel where something lit was drawn adds one to a bin of a 256-bin histogram of its luminance's log2. Bin 0 counts what is not measured (black, below the range,
    NaN or infinite), bins 1 to 254 divide the range 2⁻¹⁰ to 2¹⁸ cd/m² (0.001 to 262 000, 28 stops, about a ninth of a stop per bin) evenly, and bin 255 holds what is at or above the top. A pixel's luminance is its
-   value divided by the exposure the frame was drawn with. What is not light is left out: pixels where nothing was drawn (the sky color), found by their depth, and opaque unlit pixels, which the forward pass writes
+   value divided by the exposure the frame was drawn with. What is not light is left out: pixels where nothing was drawn (the plain sky color; the pixels of a [`SkyEnvironment`](sky-and-ibl.md) are light and are measured), found by their depth, and opaque unlit pixels, which the forward pass writes
    with alpha 0 (an unlit color divided by the exposure would read as a luminance that moves with the exposure, and push it further every frame). A blended unlit surface mixes with what is behind it and is measured
    with it. The group counts in shared memory and adds its counts to the global histogram.
 2. **Resolve exposure** (`resolveExposure`). One thread averages the histogram without its darkest 10 % and brightest 10 % of pixels (a few lamps should not darken the image, a dark corner should not brighten it),

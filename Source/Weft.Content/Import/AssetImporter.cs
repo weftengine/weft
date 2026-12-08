@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Weft.Content.Assets;
 using Weft.Content.Audio;
+using Weft.Content.Environments;
 using Weft.Content.FileSystem;
 using Weft.Content.Formats;
 using Weft.Content.Models;
@@ -85,8 +86,8 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
 
     private readonly IReadOnlyList<IAssetImporter> _importers = importers ?? Defaults;
 
-    /// <summary>The importers of the content library: models, then images, then sounds.</summary>
-    public static IReadOnlyList<IAssetImporter> Defaults { get; } = [new ModelImporter(), new ImageImporter(), new AudioImporter()];
+    /// <summary>The importers of the content library: models, then images, then sounds, then environment maps.</summary>
+    public static IReadOnlyList<IAssetImporter> Defaults { get; } = [new ModelImporter(), new ImageImporter(), new AudioImporter(), new EnvironmentImporter()];
 
     /// <summary>What the index in <paramref name="files"/> says has been imported (empty when there is none).</summary>
     public static IReadOnlyList<ImportEntry> LoadIndex(VirtualFileSystem files) => [.. ImportIndex.Load(files).Entries];
@@ -1042,6 +1043,22 @@ public sealed class ContentLoader(VirtualFileSystem files)
         }
 
         return ImportedFor(canonical) is { } imported ? WsndFile.Read(files.ReadAllBytes(imported.Path), imported.Path) : null;
+    }
+
+    /// <summary>
+    /// The environment map at <paramref name="path"/>: the imported cube map when there is one, a <c>.wtex</c> cube map as it is, and an <c>.hdr</c> picture that was not imported converted now (only a game in development has the source).
+    /// </summary>
+    /// <exception cref="ContentException">The file is damaged, is not an environment map, or is over a limit.</exception>
+    public EnvironmentData LoadEnvironment(string path)
+    {
+        string canonical = VfsPath.Normalize(path);
+        if (ImportedFor(canonical) is { } imported)
+        {
+            return EnvironmentData.FromWtex(imported.Path, files.ReadAllBytes(imported.Path));
+        }
+
+        byte[] bytes = files.ReadAllBytes(canonical);
+        return AssetFormats.Texture.Matches(canonical) ? EnvironmentData.FromWtex(canonical, bytes) : EnvironmentData.FromEquirectangular(RadianceHdr.Read(canonical, bytes));
     }
 
     /// <summary>

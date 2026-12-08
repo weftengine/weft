@@ -47,7 +47,7 @@ Which extension is which kind of file is written once, in the table `AssetFormat
 | `Authored` | XML written by people and tools, its own source: the UID is in its root, no sidecar; cooked to binary XML in a cooked pack | `.wscn`, `.wprf`, `.wmat`, `.wdat`, `.wcur`, `.wloc`, `.wfnt`, `.wphy`, `.wgph` |
 | `Manifest` | read from where it is, by name; not an asset | `.wgam`, `.wmod` |
 | `Sidecar` | the import settings and the UID of the source beside it | `.wimp` |
-| `Source` | made by other tools; an importer makes an artifact of it | `.glb`, `.gltf` (and `.bin`, which a `.gltf` reads), `.png`, `.jpg`, `.jpeg`, `.ktx2`, `.slang` |
+| `Source` | made by other tools; an importer makes an artifact of it | `.glb`, `.gltf` (and `.bin`, which a `.gltf` reads), `.png`, `.jpg`, `.jpeg`, `.ktx2`, `.hdr` (an [environment map](../graphics/sky-and-ibl.md#environment-maps)), `.slang` |
 | `Imported` | what an importer makes, in `imported/` | `.wmdl`, `.wshd`, `.wtex` |
 | `Pack` | a pack | `.wpak` |
 | `Cooked` | XML cooked into a tree; it keeps the extension of its source, so it has none | the magic `WXMB` |

@@ -17,7 +17,10 @@ public class LayoutAndMathTests
         Assert.Equal(144, Unsafe.SizeOf<GpuInstance>());      // two matrices and four uints
         Assert.Equal(656, Unsafe.SizeOf<GpuMaterial>());      // 41 16-byte rows: three of factors, four of indices, four of layer factors, four more of indices, 26 of texture transforms
         Assert.Equal(64, Unsafe.SizeOf<GpuLight>());
-        Assert.Equal(432, Unsafe.SizeOf<GpuFrameData>());
+        Assert.Equal(480, Unsafe.SizeOf<GpuFrameData>());
+        Assert.Equal(64, Unsafe.SizeOf<GpuAtmospherePush>());
+        Assert.Equal(48, Unsafe.SizeOf<GpuIblPush>());
+        Assert.Equal(48, Unsafe.SizeOf<GpuSkyPush>());
         Assert.Equal(32, Unsafe.SizeOf<GpuDrawPush>());
         Assert.Equal(16, Unsafe.SizeOf<GpuTonemapPush>());
         Assert.Equal(80, Unsafe.SizeOf<GpuExposurePush>());
@@ -36,6 +39,10 @@ public class LayoutAndMathTests
         Assert.Equal(416, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.ExposureState)));
         Assert.Equal(424, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.DfgTexture)));
         Assert.Equal(428, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.DfgSampler)));
+        Assert.Equal(384, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Irradiance)));
+        Assert.Equal(432, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Environment)));
+        Assert.Equal(448, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.EnvironmentScale)));
+        Assert.Equal(464, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.EnvironmentRotation)));
         Assert.Equal(16, Unsafe.SizeOf<GpuDfgPush>());
         Assert.Equal(128, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.VertexOffset)));
         Assert.Equal(240, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Transforms)));

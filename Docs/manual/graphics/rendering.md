@@ -141,7 +141,7 @@ frame-in-flight and are rebuilt only when the projection changes. Spot lights ar
 metallic-roughness, normal, occlusion and emissive textures with `KHR_texture_transform`, alpha mask and blend, double-sided, and unlit.
 Lights are point and spot (`RenderScene.Lights`, editable every frame; light is photometric, see [Exposure and tone mapping](tone-mapping.md); intensity is candela, falling off as the inverse square and reaching
 zero exactly at the light's radius, which is its glTF `range` or where it fades below a faint threshold) plus one directional sun
-(`SunDirection`, `SunColor`, in lux) and a two-colour ambient. No shadows and no image-based lighting yet, so a smooth metal reflects only the lights.
+(`SunDirection`, `SunColor`, in lux). The light from every other direction is that of the [sky](sky-and-ibl.md) (image-based lighting) in a world that has a `SkyEnvironment`, and a two-colour ambient otherwise. No shadows yet.
 `RenderSettings.Debug = DebugView.ClusterLights` tints each pixel by its cluster's light count (dark: none; blue to red: one to eight or more); `DebugView.SingleScattering` shades without the energy compensation.
 
 **Conventions.** Right-handed, +Y up, a camera looking down -Z at yaw 0. Reverse-Z with an infinite far plane: depth 1 at the near plane, 0
@@ -187,8 +187,9 @@ A `RenderScene` is one model with its own lights. A game draws *entities*: any n
   Scripts see the library as the global `models`: `models:load("res://packages/car/car.glb")` (or `models:load("uid://…")`, see [asset identity](../content/assets.md#from-luau)). It reads any mounted path, as `audio` does: the engine's classes do not know which mod called them.
 - **Components** (`Components.cs`, all visible to scripts and, later, the editor): `ModelRenderer { Model }` draws the model at the entity's `WorldTransform` (position, rotation and scale place every mesh);
   `Light { Color, Intensity, Range, InnerCone, OuterCone, Kind }` is a point, spot or (kind 0) directional light shining along the entity's -Z, and the first directional one is the sun;
+  `SkyEnvironment` is the [sky and its light](sky-and-ibl.md) (the first one found; its maps come from an `EnvironmentLibrary`);
   `CameraComponent { FovDegrees, Near, ClusterFar }` is a lens, and the entity that also has the `MainCamera` tag is the eye. The lights a model came with move with its entity.
-- **`RenderWorld(world, models)`** reads those entities when a frame is rendered (queries over `WorldTransform`, so what the systems moved this frame is what is drawn; nothing is copied or kept in sync) and
+- **`RenderWorld(world, models, environments)`** reads those entities when a frame is rendered (queries over `WorldTransform`, so what the systems moved this frame is what is drawn; nothing is copied or kept in sync) and
   `SceneRenderer.Render(frame, renderWorld, camera, target)` draws it. `renderWorld.TryGetMainCamera(camera)` fills a `Camera` from the main camera entity (roll is ignored: yaw, then pitch).
   `DefaultSunDirection`, `DefaultSunColor` and the ambient colours are what a world without a directional light uses.
 

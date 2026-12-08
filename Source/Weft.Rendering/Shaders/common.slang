@@ -170,11 +170,14 @@ struct FrameData
     Light* lights;
     float4* clusterBounds;    // per cluster: view-space AABB min, max
     uint* clusterLights;      // per cluster: CLUSTER_STRIDE uints
-    uint2 reserved0;
+    float4* irradiance;       // the nine spherical harmonic coefficients of the environment (ibl.slang writes them)
     uint2 reserved1;
     float4 exposure;          // x: the exposure the CPU chose, y: the compensation, z: 1 to take the auto-exposure's (exposureState) instead
     float4* exposureState;    // written by exposure.slang: x: exposure (without compensation), y: the adapted EV100, z: the scene's average luminance
     uint2 dfg;                // the DFG table (dfg.slang): x: its bindless index, y: the (linear, clamped) sampler's
+    uint4 environment;        // x: the prefiltered environment (a cube), y: its sampler, z: its mip count, w: 1 when the scene is lit by it, 0 by ambientSky and ambientGround
+    float4 environmentScale;  // rgb: what the environment's values are multiplied by (for the atmosphere, the sun's illuminance above the air)
+    float4 environmentRotation; // x: cos, y: sin of the environment's turn about +Y
 };
 
 struct DrawPush

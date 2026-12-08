@@ -99,7 +99,10 @@ public sealed class RenderSettings
 
     public DebugView Debug { get; set; }
 
-    /// <summary>What the HDR image is cleared to where nothing is drawn. It is a display-referred color, not a luminance: the exposure does not change it (1 is the brightest the exposure shows without tone mapping).</summary>
+    /// <summary>
+    /// What the HDR image is cleared to where nothing is drawn. It is a display-referred color, not a luminance: the exposure does not change it (1 is the brightest the exposure shows without tone mapping). A scene with a
+    /// <see cref="SkyEnvironment"/> draws its sky there instead.
+    /// </summary>
     public Vector3 SkyColor { get; set; } = new(0.35f, 0.5f, 0.75f);
 
     /// <summary>Lines and triangles to draw over the lit scene, depth-tested against it; null draws none. The renderer reads it and leaves it alone: whoever fills it clears it for the next frame.</summary>
@@ -165,7 +168,7 @@ public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int P
 
 /// <summary>
 /// The Forward+ renderer. Every frame it builds a render graph: a depth prepass, a light-culling compute pass over the 16 x 9 x 24 cluster grid,
-/// the PBR forward pass (opaque and alpha-masked, then blended draws far to near), and a tone-mapping pass into the target.
+/// the PBR forward pass (opaque and alpha-masked, the sky of a <see cref="SkyEnvironment"/>, then blended draws far to near), and a tone-mapping pass into the target.
 /// </summary>
 public sealed unsafe class SceneRenderer : IDisposable
 {
@@ -188,6 +191,7 @@ public sealed unsafe class SceneRenderer : IDisposable
     private readonly DebugDrawRenderer _debugDraw;
     private readonly HashSet<PixelFormat> _targetFormats = [];
     private readonly DfgLut _dfg;
+    private SkyRenderer? _sky; // made the first time a frame has a SkyEnvironment
     private readonly GpuSampler _clampSampler;
     private readonly uint _clampSamplerIndex;
     private readonly GpuBuffer?[] _clusterBounds;
@@ -349,6 +353,9 @@ public sealed unsafe class SceneRenderer : IDisposable
     public ShaderLibrary Shaders => _shaders;
 
     /// <summary>How many times each group of pipelines has been rebuilt after a shader change.</summary>
+    /// <summary>The sky's resources, for tests; null until a frame has had a <see cref="SkyEnvironment"/>.</summary>
+    internal SkyRenderer? Sky => _sky;
+
     internal (int Clusters, int Depth, int Forward, int Tonemap) ShaderRebuilds => (_clusters.Rebuilds, _depth.Rebuilds, _forward.Rebuilds, _tonemap.Rebuilds);
 
     /// <summary>Waits for the rebuilds in progress (tests); the next <see cref="Render"/> then uses them.</summary>
@@ -360,6 +367,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         _tonemap.WaitForPending();
         _exposure.WaitForPending();
         _debugPipelines.WaitForPending();
+        _sky?.WaitForShaderRebuilds();
     }
 
     /// <summary>The graph of the most recent <see cref="Render"/>, for the dev overlay.</summary>
@@ -428,6 +436,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         _tonemap.Apply(frame);
         _exposure.Apply(frame);
         _debugPipelines.Apply(frame);
+        _sky?.ApplyShaderChanges(frame);
 
         uint width = target.Width;
         uint height = target.Height;
@@ -533,6 +542,15 @@ public sealed unsafe class SceneRenderer : IDisposable
         float deltaTime = settings.DeltaTime ?? MeasureDeltaTime(autoExposure);
         _exposureValid = autoExposure;
 
+        // The sky: the atmosphere, or an environment map that could be read. It lights the scene from every direction and, for the atmosphere, colours the sun by the air its light came through.
+        Vector3 toSun = _gather.SunDirection.LengthSquared() > 1e-12f ? Vector3.Normalize(_gather.SunDirection) : Vector3.UnitY;
+        SkyLighting? lighting = null;
+        if (_gather.Sky is { } sky && (sky.Source == (byte)SkySource.Atmosphere || (sky.Source == (byte)SkySource.EnvironmentMap && _gather.SkyMap is not null)))
+        {
+            _sky ??= new SkyRenderer(_device, _shaders);
+            lighting = _sky.Prepare(frame, sky, sky.Source == (byte)SkySource.Atmosphere ? null : _gather.SkyMap, toSun, _gather.SunColor, camera.Position.Y);
+        }
+
         FrameAllocation dataMemory = frame.Allocate(sizeof(GpuFrameData), 16);
         *(GpuFrameData*)dataMemory.Memory = new GpuFrameData
         {
@@ -543,8 +561,8 @@ public sealed unsafe class SceneRenderer : IDisposable
             Screen = new Vector4(width, height, 1f / width, 1f / height),
             ClusterParams = new Vector4(near, far, 1f / MathF.Log(far / near), 0f),
             Counts = new UInt4((uint)lightCount, (uint)settings.Debug, 0, 0),
-            SunDirection = new Vector4(Vector3.Normalize(_gather.SunDirection), 0f),
-            SunColor = new Vector4(_gather.SunColor, 0f),
+            SunDirection = new Vector4(toSun, 0f),
+            SunColor = new Vector4(lighting?.SunColor ?? _gather.SunColor, 0f),
             AmbientSky = new Vector4(_gather.AmbientSky, 0f),
             AmbientGround = new Vector4(_gather.AmbientGround, 0f),
             ProjScale = new Vector4(projection.M11, projection.M22, 0f, 0f),
@@ -556,6 +574,10 @@ public sealed unsafe class SceneRenderer : IDisposable
             ExposureState = _exposureState.Address,
             DfgTexture = _dfg.TextureIndex,
             DfgSampler = _dfg.SamplerIndex,
+            Environment = lighting?.Environment ?? default,
+            EnvironmentScale = lighting?.Scale ?? default,
+            EnvironmentRotation = lighting?.Rotation ?? default,
+            Irradiance = lighting?.Irradiance ?? 0,
         };
         ulong frameAddress = dataMemory.Address;
 
@@ -639,6 +661,11 @@ public sealed unsafe class SceneRenderer : IDisposable
             });
         }
 
+        if (lighting is not null)
+        {
+            _sky!.AddPasses(graph);
+        }
+
         graph.AddPass("Cull lights", PassType.Compute, pass =>
         {
             pass.Read(clusterBounds);
@@ -661,11 +688,21 @@ public sealed unsafe class SceneRenderer : IDisposable
                 pass.Read(exposureState);
             }
 
+            if (lighting is not null)
+            {
+                _sky!.DeclareReads(pass);
+            }
+
             pass.Execute(context =>
             {
                 CommandRecorder recorder = context.Recorder;
                 draws += DrawAll(recorder, _forward.Current.Opaque, opaque, frameAddress);
                 draws += DrawAll(recorder, _forward.Current.Opaque, mask, frameAddress);
+                if (lighting is not null)
+                {
+                    _sky!.Draw(recorder, frameAddress);
+                }
+
                 draws += DrawAll(recorder, _forward.Current.Blend, blend, frameAddress);
             });
         });
@@ -689,6 +726,7 @@ public sealed unsafe class SceneRenderer : IDisposable
                 SpeedBright = settings.AdaptationSpeedBright,
                 SpeedDark = settings.AdaptationSpeedDark,
                 DeltaTime = deltaTime,
+                MeterSky = lighting is null ? 0u : 1u,
             };
 
             graph.AddPass("Luminance histogram", PassType.Compute, pass =>
@@ -873,6 +911,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         _histogram.Dispose();
         _debugPipelines.Dispose();
         _debugDraw.Dispose();
+        _sky?.Dispose();
 
         _device.Bindless.RemoveSampler(_clampSamplerIndex);
         _clampSampler.Dispose();

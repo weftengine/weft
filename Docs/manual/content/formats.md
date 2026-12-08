@@ -2,7 +2,7 @@
 
 Every file the engine makes or reads that is not a format everyone already knows has its own extension, and that extension starts with `w`: `.wscn`, `.wmdl`, `.wpak`… This page is the reference for all of
 them: what each holds, how it is laid out, which version it is and which versions a reader takes, and whether the engine reads it today. The formats everyone knows keep their names: `.luau`, `.slang`, `.rml`,
-`.rcss`, `.glb`, `.gltf`, `.png`, `.jpg`, `.ktx2`, `.ogg`, `.wav`, `.flac`, `.mp3`, `.ttf`, `.otf` and `.xsd`.
+`.rcss`, `.glb`, `.gltf`, `.png`, `.jpg`, `.ktx2`, `.hdr`, `.ogg`, `.wav`, `.flac`, `.mp3`, `.ttf`, `.otf` and `.xsd`.
 
 Two kinds of format exist, and the engine keeps them apart:
 

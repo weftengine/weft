@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using Weft.Content.Assets;
+using Weft.Content.Environments;
 using Weft.Content.FileSystem;
 using Weft.Content.Models;
 using Weft.Content.Textures;
@@ -394,6 +395,30 @@ public sealed class ImageImporter : IAssetImporter
 
         TextureData texture = ImageDecoder.Decode(context.Source, context.Bytes, settings.Srgb && !settings.NormalMap && !mask, SamplerData.Default, settings.Mips);
         return new ImportResult(TextureEncoder.Encode(context.Source, texture, settings.NormalMap, settings.Compression, wtex), AssetFormats.Texture.Extension);
+    }
+}
+
+/// <summary>
+/// Radiance <c>.hdr</c> pictures, which are equirectangular environment maps, into <see cref="WtexFile"/> cube maps of half floats with their mip chain (<c>imported/&lt;source&gt;.wtex</c>, <see cref="EnvironmentData"/>).
+/// The sidecar has no settings for them. A cooked game keeps the file as it is.
+/// </summary>
+public sealed class EnvironmentImporter : IAssetImporter
+{
+    public string Name => "environment";
+
+    public IReadOnlyList<string> Extensions { get; } = AssetFormats.ExtensionsOfType("environment");
+
+    public string Fingerprint => "1; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture);
+
+    public ImportResult? Import(ImportContext context)
+    {
+        HdrImage image = RadianceHdr.Read(context.Source, context.Bytes);
+        if (image.Width != image.Height * 2)
+        {
+            Log.Warn("Content", $"{context.SourcePath}: an environment map is an equirectangular picture, twice as wide as it is tall; this one is {image.Width}x{image.Height} and is read as one anyway.");
+        }
+
+        return new ImportResult(EnvironmentData.FromEquirectangular(image).ToWtex(), AssetFormats.Texture.Extension);
     }
 }
 

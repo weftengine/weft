@@ -9,8 +9,8 @@ namespace Weft.Rendering;
 
 /// <summary>
 /// An ECS <see cref="World"/> as something to draw: every entity with a <see cref="ModelRenderer"/> and a <see cref="WorldTransform"/> shows its model there, every <see cref="Light"/> lights
-/// it, and the entity with <see cref="MainCamera"/> is the eye (<see cref="TryGetMainCamera"/>). Nothing is copied: the world is read when a frame is rendered, so what the systems
-/// moved this frame is what is drawn.
+/// it, a <see cref="SkyEnvironment"/> is its sky, and the entity with <see cref="MainCamera"/> is the eye (<see cref="TryGetMainCamera"/>). Nothing is copied: the world is read when a frame is rendered, so what the
+/// systems moved this frame is what is drawn.
 /// </summary>
 public sealed class RenderWorld : IRenderSource, IDisposable
 {
@@ -19,15 +19,24 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     private readonly Query<ModelRenderer, WorldTransform> _renderers;
     private readonly Query<Light, WorldTransform> _lights;
     private readonly Query<CameraComponent, WorldTransform> _cameras;
+    private readonly Query<SkyEnvironment> _skies;
+    private readonly EnvironmentLibrary? _environments;
+    private readonly EachAction<SkyEnvironment> _gatherSky;
     private readonly EachAction<ModelRenderer, WorldTransform> _gatherModel;
     private readonly EachAction<Light, WorldTransform> _gatherLight;
     private SceneGather? _into;
     private Double3 _camera;
     private bool _sunFound;
 
-    public RenderWorld(World world, ModelLibrary models)
+    /// <param name="world">The world to draw.</param>
+    /// <param name="models">The models its <see cref="ModelRenderer"/>s name.</param>
+    /// <param name="environments">The maps its <see cref="SkyEnvironment"/> names; without it a sky that shows a map is not drawn.</param>
+    public RenderWorld(World world, ModelLibrary models, EnvironmentLibrary? environments = null)
     {
         _world = world;
+        _environments = environments;
+        _skies = world.Query<SkyEnvironment>();
+        _gatherSky = GatherSky;
         _models = models;
         _renderers = world.Query<ModelRenderer, WorldTransform>();
         _lights = world.Query<Light, WorldTransform>();
@@ -81,7 +90,18 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         into.AmbientGround = AmbientGround;
         _renderers.Each(_gatherModel);
         _lights.Each(_gatherLight);
+        _skies.Each(_gatherSky);
         _into = null;
+    }
+
+    private void GatherSky(Entity entity, ref SkyEnvironment sky)
+    {
+        SceneGather into = _into!;
+        if (into.Sky is null)
+        {
+            into.Sky = sky;
+            into.SkyMap = sky.Source == (byte)SkySource.EnvironmentMap ? _environments?.Find(sky.Map) : null;
+        }
     }
 
     private void GatherModel(Entity entity, ref ModelRenderer renderer, ref WorldTransform placement)
@@ -141,5 +161,6 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         _renderers.Dispose();
         _lights.Dispose();
         _cameras.Dispose();
+        _skies.Dispose();
     }
 }

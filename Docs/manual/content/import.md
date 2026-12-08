@@ -1,6 +1,6 @@
 # Asset import
 
-Source assets (glTF models, PNG and JPEG images, WAV, FLAC, MP3 and Ogg Vorbis sounds, Slang shaders) are made for artists; a game wants its own formats, ready to load. *Importing* turns one into the other and keeps the result, so that it
+Source assets (glTF models, PNG and JPEG images, Radiance HDR environment maps, WAV, FLAC, MP3 and Ogg Vorbis sounds, Slang shaders) are made for artists; a game wants its own formats, ready to load. *Importing* turns one into the other and keeps the result, so that it
 is done once, not at every start.
 
 ```sh
@@ -18,6 +18,7 @@ The layout of each artifact, its magic and its version are in [File formats](for
 | `.glb`, `.gltf` | `imported/<path>.wmdl` and `imported/<path>/<n>.wtex` | the model as the engine uses it ([`WmdlFile`](formats.md#wmdl-model), on the common container): its parts, materials, nodes, lights and sockets in one small block, the vertices and indices of each mesh in blocks of their own compressed with meshoptimizer's lossless codecs (the geometry comes back bit for bit); a material carries the glTF's clearcoat, sheen, specular, index of refraction and anisotropy as well as its metallic-roughness parameters ([Materials](../graphics/materials.md#the-gltf-layers)). **Each texture is a [`.wtex`](formats.md#wtex-texture) of its own**, a sub-asset in the folder that has the name of the source (below). Loads without a glTF parser or any image decoding |
 | `.slang` | `imported/<path>.wshd` | a shader module compiled ahead of time (`ShaderBundle`, [Graphics](../graphics/graphics.md#compiled-ahead-of-time-shaderbundle)): SPIR-V (Vulkan) and Metal shading language for each entry point, and the reflection, for the module without defines and for each `<Variant>` of its settings. A module with no `[shader(…)]` entry point (a library such as `common.slang`) is not an asset; it is a **dependency** of every shader that imports it, so editing it imports those shaders again |
 | `.png`, `.jpg`, `.jpeg`, `.ktx2` | `imported/<path>.wtex` | a [texture](formats.md#wtex-texture) with its whole mip chain, in its **portable** form: **Basis Universal UASTC** blocks (below), or with `compression="none"` 8-bit RGBA. The levels are compressed with zstd, one block each. A `.ktx2` is a source here, not an artifact ([below](#ktx-2-files-as-sources)) |
+| `.hdr` | `imported/<path>.wtex` | an [environment map](../graphics/sky-and-ibl.md#environment-maps): the equirectangular picture as a **cube map** of half floats with its mips (`Cube` and `Hdr`, `Rgba16f`), faces about a quarter of the picture's width. It has no settings, and a cooked pack holds it as it is |
 | `.ogg`, `.wav`, `.flac`, `.mp3` | `imported/<path>.wsnd` | a [sound](formats.md#wsnd-sound): its length, its loop points, its integrated loudness and its peak, measured with the decoders the audio system plays with, and the sound file as it is (or, with `preload="pcm"`, 16-bit samples) ([below](#sounds)) |
 
 `imported/index.xml` says which source each artifact came from and which other files it was made from (a glTF's `.bin` and its textures):
@@ -294,7 +295,7 @@ and a `.ktx2` convert to each other by rewrapping), and a `.ktx2` is accepted as
 
 **How it grows.** `AssetImporter` is a small registry. An importer (`IAssetImporter`) is a name, the extensions it takes, a **fingerprint** (part of the key: its version, and the versions and options of the tools it calls, such as Slang's, so
 changing what it writes imports again), and a function from the source and its settings to an artifact, or to nothing for a file that is not an asset on its own. It reads files through the `ImportContext`, which records them as the
-artifact's dependencies. `new AssetImporter(files, importers)` runs them in the order of the list (a file an earlier importer read is not imported by a later one); `AssetImporter.Defaults` is models, images and sounds and the runtime adds
+artifact's dependencies. `new AssetImporter(files, importers)` runs them in the order of the list (a file an earlier importer read is not imported by a later one); `AssetImporter.Defaults` is models, images, environment maps and sounds and the runtime adds
 `ShaderImporter`, which lives in Weft.Rendering because Content does not reference Graphics. A new kind of asset is a new importer and a `Load…` that takes its artifact; the index, the keys, the sidecar settings, `--import`
 and `--pack --cooked` stay as they are.
 

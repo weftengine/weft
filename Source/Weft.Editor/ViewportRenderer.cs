@@ -56,7 +56,7 @@ public sealed class ViewportRenderer : IDisposable
         _session = session;
         Renderer = new SceneRenderer(device, shaders);
         session.Models.Attach(Renderer, new TextureCaps(device.SupportsBc, device.SupportsAstc));
-        _renderWorld = new RenderWorld(session.World, session.Models);
+        _renderWorld = new RenderWorld(session.World, session.Models, session.Environments);
         _slots = new Slot[Math.Max(framesInFlight, 1)];
         for (int i = 0; i < _slots.Length; i++)
         {

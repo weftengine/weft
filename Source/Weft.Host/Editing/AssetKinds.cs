@@ -29,6 +29,7 @@ public static class AssetKinds
     {
         Register("model", ExtensionsOfImporter("model", AssetFormats.ExtensionsOfType("model")), "Model");
         Register("texture", ExtensionsOfImporter("image", AssetFormats.ExtensionsOfType("texture")), "Texture");
+        Register("environment", ExtensionsOfImporter("environment", AssetFormats.ExtensionsOfType("environment")), "Environment map");
         Register("scene", AssetFormats.ExtensionsOfType("scene"), "Scene");
     }
 

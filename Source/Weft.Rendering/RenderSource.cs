@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
+using Weft.Content.Environments;
 using Weft.Core.Numerics;
 
 namespace Weft.Rendering;
@@ -29,10 +30,17 @@ internal sealed class SceneGather
 
     public Vector3 AmbientGround { get; set; }
 
+    /// <summary>The sky, or null for none; <see cref="SkyMap"/> is its environment map when it is one.</summary>
+    public SkyEnvironment? Sky { get; set; }
+
+    public EnvironmentData? SkyMap { get; set; }
+
     public void Clear()
     {
         Placements.Clear();
         Lights.Clear();
+        Sky = null;
+        SkyMap = null;
     }
 }
 

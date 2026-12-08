@@ -47,6 +47,7 @@ public class AssetFormatsTests
             (AssetFormats.Jpg, ".jpg", AssetFormKind.Source, null),
             (AssetFormats.Jpeg, ".jpeg", AssetFormKind.Source, null),
             (AssetFormats.Ktx2, ".ktx2", AssetFormKind.Source, null),
+            (AssetFormats.Hdr, ".hdr", AssetFormKind.Source, null),
             (AssetFormats.Slang, ".slang", AssetFormKind.Source, null),
         ];
         foreach ((AssetFormat format, string extension, AssetFormKind kind, string? magic) in expected)
@@ -174,6 +175,7 @@ public class AssetFormatsTests
         Assert.Equal(AssetFormats.ExtensionsOfType("texture"), new ImageImporter().Extensions);
         Assert.Equal([".glb", ".gltf"], new ModelImporter().Extensions);
         Assert.Equal([".png", ".jpg", ".jpeg", ".ktx2"], new ImageImporter().Extensions);
+        Assert.Equal([".hdr"], new EnvironmentImporter().Extensions);
         Assert.Equal(AssetFormats.Sidecar.Extension, ImportSidecar.Suffix);
     }
 

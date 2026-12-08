@@ -9,7 +9,7 @@ struct ExposurePush
     FrameData* frame;
     uint* histogram;          // 256 counters: bin 0 the pixels too dark to measure, 1 to 255 along the log2 luminance range
     uint texture;             // the HDR image
-    uint depth;               // the depth image: pixels where nothing was drawn (reverse-Z depth 0) are the sky, a display-referred color and not light, and are not measured
+    uint depth;               // the depth image: pixels where nothing was drawn (reverse-Z depth 0) hold the clear color, display-referred and not light, and are not measured (unless meterSky)
     uint width;
     uint height;
     uint reset;               // 1: the exposure starts at the target (the first frame of auto-exposure), instead of moving towards it
@@ -22,7 +22,7 @@ struct ExposurePush
     float speedBright;        // per second, when the scene got brighter
     float speedDark;          // per second, when it got darker
     float deltaTime;
-    float unused0;
+    uint meterSky;            // 1: the pixels where nothing was drawn are the sky, which is light (a SkyEnvironment), and are measured
     float unused1;
 };
 [[vk::push_constant]] ConstantBuffer<ExposurePush> push PUSH_SLOT;
@@ -61,9 +61,9 @@ void buildHistogram(uint3 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
     gBins[index] = 0;
     GroupMemoryBarrierWithGroupSync();
 
-    // Measured: pixels where something lit was drawn. Where nothing was (depth 0, the sky) or where the forward pass wrote alpha 0 (an unlit color), the value is a display-referred color, not
-    // light, and dividing it by the exposure would feed the exposure back into itself.
-    if (id.x < push.width && id.y < push.height && gTextures[push.depth].Load(int3(int2(id.xy), 0)).x > 0.0)
+    // Measured: pixels where something lit was drawn, and a lit sky (meterSky). A clear color where nothing was drawn (depth 0), or a pixel the forward pass wrote alpha 0 to (an unlit color), is a
+    // display-referred color, not light, and dividing it by the exposure would feed the exposure back into itself.
+    if (id.x < push.width && id.y < push.height && (push.meterSky != 0 || gTextures[push.depth].Load(int3(int2(id.xy), 0)).x > 0.0))
     {
         float4 texel = gTextures[push.texture].Load(int3(int2(id.xy), 0));
         float3 color = texel.a > 0.5 ? texel.rgb : float3(0.0, 0.0, 0.0);

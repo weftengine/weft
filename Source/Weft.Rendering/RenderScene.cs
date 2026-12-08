@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Weft.Content;
+using Weft.Content.Environments;
 using Weft.Core.Numerics;
 
 namespace Weft.Rendering;
@@ -50,6 +51,15 @@ public sealed class RenderScene : IRenderSource, IDisposable
 
     public Vector3 AmbientGround { get; set; } = new(0.05f, 0.045f, 0.04f);
 
+    /// <summary>
+    /// The sky and the light from every direction, or null (the default) for the clear colour and <see cref="AmbientSky"/> and <see cref="AmbientGround"/>. For an environment map set <see cref="SkyMap"/> too
+    /// (<see cref="SkyEnvironment.Map"/> is for entities and is not read here).
+    /// </summary>
+    public SkyEnvironment? Sky { get; set; }
+
+    /// <summary>The environment map of a <see cref="Sky"/> that shows one.</summary>
+    public EnvironmentData? SkyMap { get; set; }
+
     public int MeshCount => Model.MeshCount;
 
     void IRenderSource.Gather(SceneGather into, Double3 camera)
@@ -65,6 +75,8 @@ public sealed class RenderScene : IRenderSource, IDisposable
         into.SunColor = SunColor;
         into.AmbientSky = AmbientSky;
         into.AmbientGround = AmbientGround;
+        into.Sky = Sky;
+        into.SkyMap = SkyMap;
     }
 
     /// <summary>KHR_texture_transform: uv' = T * R * S * uv, as two rows of a 2x3 matrix.</summary>

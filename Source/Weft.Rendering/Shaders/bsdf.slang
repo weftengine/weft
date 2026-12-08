@@ -559,6 +559,22 @@ float3 bsdfDominantDirection(float3 N, float3 R, float roughness)
     return normalize(lerp(N, R, (1.0 - a) * (sqrt(1.0 - a) + a)));
 }
 
+// KHR_materials_anisotropy under image-based light: the normal a reflection is taken from. A surface stretched along the tangent reflects as if it were curved around the bitangent, so the normal
+// turns toward the view's part that is across the bitangent, by the strength (the anisotropy of the lobe, recovered from its alpha) and, as the effect fades on a smooth surface, by the roughness
+// (a common approximation; the bend is a guess at where a single prefiltered lookup should look, the lobe itself is not stretched). A surface that is not anisotropic keeps its normal.
+// BsdfMath.AnisotropicNormal is the twin.
+float3 bsdfAnisotropicNormal(BsdfSurface surface, float3 N, float3 V)
+{
+    if (!bsdfIsAnisotropic(surface))
+        return N;
+
+    float strength = sqrt(saturate((surface.alphaT - surface.alpha) / max(1.0 - surface.alpha, 1e-6)));
+    float3 acrossTangent = cross(surface.bitangent, V);
+    float3 facing = cross(acrossTangent, surface.bitangent);
+    float3 bent = lerp(N, facing, strength * saturate(5.0 * surface.roughness));
+    return dot(bent, bent) > 1e-8 ? normalize(bent) : N;
+}
+
 // How much of the ambient specular light the surface's ambient occlusion hides: less than the diffuse light it hides on a smooth surface seen head-on, as much on a rough one (Lagarde and de
 // Rousiers 2014). 1 where there is no occlusion. Takes the GGX alpha (roughness squared), as in the paper, and an occlusion kept between 0 and 1 (the power of a negative number is NaN).
 float bsdfSpecularOcclusion(float NoV, float occlusion, float alpha)
@@ -582,4 +598,16 @@ float3 bsdfAmbient(BsdfSurface surface, BsdfEnergy energy, float3 diffuseRadianc
 float3 bsdfAmbient(BsdfSurface surface, BsdfEnergy energy, float3 diffuseRadiance, float3 specularRadiance, float occlusion, float specularOcclusion)
 {
     return bsdfAmbient(surface, energy, diffuseRadiance, specularRadiance, specularRadiance, occlusion, specularOcclusion, specularOcclusion);
+}
+
+// What a surface shows of an environment that is not the same from everywhere (image-based lighting): `irradiance` is the irradiance over pi on the surface, `specularRadiance` and
+// `coatRadiance` the environment prefiltered for each lobe's roughness. As bsdfAmbient, except that the light that bounced more than once between the microfacets, which leaves in no
+// particular direction, is lit by the irradiance and not by the mirror's side of the environment (Fdez-Aguera 2019). In a uniform environment the two are the same function.
+float3 bsdfImageBased(BsdfSurface surface, BsdfEnergy energy, float3 irradiance, float3 specularRadiance, float3 coatRadiance, float occlusion, float specularOcclusion, float coatSpecularOcclusion)
+{
+    float3 single = energy.specularAlbedo / energy.specularScale;   // the albedo of one bounce
+    float3 multiple = energy.specularAlbedo - single;
+    float3 base = irradiance * surface.diffuseColor * energy.diffuseWeight * occlusion + (specularRadiance * single + irradiance * multiple) * specularOcclusion;
+    float3 layered = base * energy.sheenScale + irradiance * energy.sheenAlbedo * occlusion;
+    return layered * (1.0 - energy.coatAlbedo) + coatRadiance * (energy.coatAlbedo * coatSpecularOcclusion);
 }
