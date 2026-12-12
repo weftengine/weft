@@ -25,7 +25,7 @@ In scope, and welcome: bug fixes, tests, documentation, performance work with a 
 
 ## How the code is written
 
-The conventions are in [CLAUDE.md](CLAUDE.md) (the project's style guide). The ones that cause most review comments:
+The conventions are in [AGENTS.md](AGENTS.md) (the project's style guide). The ones that cause most review comments:
 
 - **AOT-safe:** no runtime reflection, no `Reflection.Emit`, no loading managed code at run time in `Source/`. Use the source generators (`[WeftClass]`, `[Property]`, `[Method]`, `[Signal]`). Shipped games are NativeAOT.
 - **Warnings are errors**, trim and AOT analyzers included. Allocation-free hot paths; `unsafe` and unmanaged memory where they count, and only there.
