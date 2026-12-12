@@ -215,4 +215,26 @@ public sealed class ShaderCompilerTests : IDisposable
         Assert.False(compiler.CompileSource("corrupt", Compute).FromCache);
         Assert.True(compiler.CompileSource("corrupt", Compute).FromCache);
     }
+
+    [Fact]
+    public void AliasedVulkanBindingsCompileWithoutWarnings()
+    {
+        const string source = """
+            [[vk::binding(0, 0)]] Texture2D<float4> textures[16];
+            [[vk::binding(0, 0)]] TextureCube<float4> cubes[16];
+            [[vk::binding(1, 0)]] SamplerState samplers[8];
+            RWStructuredBuffer<float4> output;
+            [shader("compute")] [numthreads(1, 1, 1)]
+            void run(uint3 id : SV_DispatchThreadID)
+            {
+                output[0] = textures[0].SampleLevel(samplers[0], float2(0.5, 0.5), 0)
+                          + cubes[0].SampleLevel(samplers[0], float3(0, 1, 0), 0);
+            }
+            """;
+
+        CompiledShader shader = new ShaderCompiler().CompileSource("aliased", source);
+
+        Assert.Equal(["run"], shader.EntryPoints);
+        Assert.Empty(shader.Warnings);
+    }
 }

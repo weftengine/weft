@@ -90,10 +90,10 @@ int32_t weft_slang_session_create(const WeftSlangSessionDesc* desc, WeftSlangSes
     options[1].value.intValue0 = desc->optimization;
     options[2].name = slang::CompilerOptionName::DebugInformation;
     options[2].value.intValue0 = desc->debug_info;
-    // The engine's shaders pin Metal buffer indices with `register(bN)` (Metal has no descriptor sets); Slang warns that Vulkan has no matching binding, which a Metal build does not need.
+    // Metal pins buffer indices with `register(bN)` (no descriptor sets); Vulkan aliases bindless arrays of different dimensions/formats on bindings 0 and 2.
     options[3].name = slang::CompilerOptionName::DisableWarning;
     options[3].value.kind = slang::CompilerOptionValueKind::String;
-    options[3].value.stringValue0 = "39029";
+    options[3].value.stringValue0 = desc->target == WEFT_SLANG_TARGET_METAL ? "39029" : "39001";
 
     std::vector<slang::PreprocessorMacroDesc> macros;
     for (int32_t i = 0; i < desc->macro_count; i++)
@@ -110,7 +110,7 @@ int32_t weft_slang_session_create(const WeftSlangSessionDesc* desc, WeftSlangSes
     session_desc.preprocessorMacros = macros.data();
     session_desc.preprocessorMacroCount = static_cast<SlangInt>(macros.size());
     session_desc.compilerOptionEntries = options;
-    session_desc.compilerOptionEntryCount = desc->target == WEFT_SLANG_TARGET_METAL ? 4 : 3;
+    session_desc.compilerOptionEntryCount = 4;
 
     auto* session = new WeftSlangSession();
     SlangResult result = global->createSession(session_desc, session->session.writeRef());

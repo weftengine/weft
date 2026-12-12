@@ -28,11 +28,13 @@ public class ShaderCompilationTests
     [InlineData("atmosphere.slang", new[] { "transmittanceTable", "multiScatteringTable", "skyViewTable", "captureSky" })]
     [InlineData("ibl.slang", new[] { "downsampleFace", "prefilterFace", "projectSh" })]
     [InlineData("sky.slang", new[] { "skyVs", "skyFs" })]
+    [InlineData("debug_draw.slang", new[] { "lineVs", "triangleVs", "debugFs" })]
     public void AShippedShaderCompilesWithItsEntryPoints(string file, string[] entryPoints)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
 
         Assert.Equal(entryPoints.Order(), shader.EntryPoints.Order());
+        Assert.Empty(shader.Warnings);
         Assert.Contains(shader.Dependencies, d => d.EndsWith("common.slang", StringComparison.Ordinal));
     }
 

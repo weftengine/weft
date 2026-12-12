@@ -6,10 +6,7 @@
 #ifdef WEFT_METAL
 #define gIblOutput gStorage
 #else
-#pragma warning(push)
-#pragma warning(disable: 39001)
 [[vk::binding(2, 0)]] [format("rgba16f")] RWTexture2D<float4> gIblOutput[256];
-#pragma warning(pop)
 #endif
 
 struct IblPush

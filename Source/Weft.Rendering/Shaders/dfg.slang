@@ -13,10 +13,7 @@
 #ifdef WEFT_METAL
 #define gDfgOutput gStorage
 #else
-#pragma warning(push)
-#pragma warning(disable: 39001)
 [[vk::binding(2, 0)]] [format("rgba16f")] RWTexture2D<float4> gDfgOutput[256];
-#pragma warning(pop)
 #endif
 
 struct DfgPush

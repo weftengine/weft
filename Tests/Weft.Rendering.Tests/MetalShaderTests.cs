@@ -45,6 +45,7 @@ public sealed partial class MetalShaderTests
         foreach (string path in EngineShaders().Where(p => File.ReadAllText(p).Contains("[shader(", StringComparison.Ordinal)))
         {
             CompiledShader shader = compiler.CompileFile(path);
+            Assert.Empty(shader.Warnings);
             foreach (string entry in shader.EntryPoints)
             {
                 yield return (Path.GetFileNameWithoutExtension(path), entry, shader.Msl(entry));

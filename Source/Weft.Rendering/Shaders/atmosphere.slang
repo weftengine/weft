@@ -7,10 +7,7 @@
 #ifdef WEFT_METAL
 #define gSkyOutput gStorage
 #else
-#pragma warning(push)
-#pragma warning(disable: 39001)
 [[vk::binding(2, 0)]] [format("rgba16f")] RWTexture2D<float4> gSkyOutput[256];
-#pragma warning(pop)
 #endif
 
 struct AtmospherePush

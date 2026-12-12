@@ -54,15 +54,12 @@ ParameterBlock<BindlessResources> gBindless BINDLESS_SLOT;
 #else
 [[vk::binding(0, 0)]] Texture2D<float4> gTextures[16384];
 [[vk::binding(1, 0)]] SamplerState gSamplers[256];
-// The aliasing below is on purpose.
-#pragma warning(push)
-#pragma warning(disable: 39001)
+// The aliasing below is on purpose (warning 39001 is disabled for SPIR-V in weft_slang.cpp).
 [[vk::binding(0, 0)]] TextureCube<float4> gCubes[16384];
 [[vk::binding(0, 0)]] Texture2DArray<float4> gArrays[16384];
 [[vk::binding(0, 0)]] Texture3D<float4> gVolumes[16384];
 [[vk::binding(0, 0)]] Texture2D<uint> gUintTextures[16384];
 [[vk::binding(2, 0)]] RWTexture2D<float4> gStorage[256];
-#pragma warning(pop)
 #endif
 
 static const float PI = 3.14159265358979;
