@@ -13,5 +13,5 @@ public sealed class ImGuiKeyState(ImGuiHost host) : IKeyState
     public bool IsDown(ImGuiKey key) => Gui.KeyDown(key);
 
     /// <inheritdoc />
-    public bool KeyboardCaptured => host.WantsKeyboard;
+    public bool KeyboardCaptured => Gui.WantsTextInput(host) || Gui.AnyPopupOpen();
 }

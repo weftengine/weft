@@ -319,4 +319,6 @@ public static unsafe class Gui
     public static bool MouseReleased(ImGuiMouseButton button) => ImGui.IsMouseReleasedNil(button);
 
     public static bool WantsTextInput(ImGuiHost host) => host.IO->WantTextInput;
+
+    public static bool AnyPopupOpen() => ImGui.IsPopupOpenStr(null, ImGuiPopupFlags.AnyPopup);
 }

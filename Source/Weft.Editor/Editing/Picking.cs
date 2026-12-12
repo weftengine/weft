@@ -37,21 +37,42 @@ public static class Picking
     /// The distance along the ray at which it enters an oriented box (<paramref name="min"/> to <paramref name="max"/> in the box's own space, placed in the world by <paramref name="placement"/>), or
     /// null when it misses. A non-uniform scale is exact when the box is not rotated against it, as everywhere (see <see cref="Trs"/>).
     /// </summary>
-    public static float? HitBox(PickRay ray, in Trs placement, Vector3 min, Vector3 max)
-    {
-        Quaternion inverse = Quaternion.Inverse(placement.Rotation);
-        Vector3 origin = placement.InverseTransformPoint(ray.Origin);
-        Vector3 direction = Vector3.Transform(ray.Direction, inverse) / placement.Scale;
+    public static double? HitBox(PickRay ray, in Trs placement, Vector3 min, Vector3 max) => HitBox(ray, placement, min, max, out _, out _);
 
-        float near = 0f;
-        float far = float.MaxValue;
-        for (int axis = 0; axis < 3; axis++)
+    /// <summary>
+    /// <see cref="HitBox(PickRay, in Trs, Vector3, Vector3)"/> that also says through which face of the box the ray entered: <paramref name="axis"/> (0, 1 or 2 for x, y, z of the box; -1 when the ray starts inside
+    /// it) and <paramref name="face"/>, the coordinate of that face on the axis.
+    /// </summary>
+    public static double? HitBox(PickRay ray, in Trs placement, Vector3 min, Vector3 max, out int axis, out float face)
+    {
+        int entered = -1;
+        float enteredAt = 0f;
+        axis = -1;
+        face = 0f;
+        Quaternion inverse = Quaternion.Inverse(placement.Rotation);
+        Double3 origin = Rotate(ray.Origin - placement.Position, inverse);
+        Double3 direction = Rotate(ray.Direction, inverse);
+
+        double near = 0;
+        double far = double.MaxValue;
+        for (int i = 0; i < 3; i++)
         {
-            float o = Component(origin, axis);
-            float d = Component(direction, axis);
-            float lo = Component(min, axis);
-            float hi = Component(max, axis);
-            if (MathF.Abs(d) < 1e-8f)
+            double o = Component(origin, i);
+            double d = Component(direction, i);
+            double s = Component(placement.Scale, i);
+            double a = Component(min, i);
+            double b = Component(max, i);
+            double lo = a * s;
+            double hi = b * s;
+            float loFace = (float)a;
+            float hiFace = (float)b;
+            if (lo > hi)
+            {
+                (lo, hi) = (hi, lo);
+                (loFace, hiFace) = (hiFace, loFace);
+            }
+
+            if (Math.Abs(d) < 1e-8)
             {
                 if (o < lo || o > hi)
                 {
@@ -61,40 +82,52 @@ public static class Picking
                 continue;
             }
 
-            float t1 = (lo - o) / d;
-            float t2 = (hi - o) / d;
+            double t1 = (lo - o) / d;
+            double t2 = (hi - o) / d;
+            float entryFace = d > 0 ? loFace : hiFace;
             if (t1 > t2)
             {
                 (t1, t2) = (t2, t1);
             }
 
-            near = MathF.Max(near, t1);
-            far = MathF.Min(far, t2);
+            if (t1 > near)
+            {
+                near = t1;
+                entered = i;
+                enteredAt = entryFace;
+            }
+
+            far = Math.Min(far, t2);
             if (near > far)
             {
                 return null;
             }
         }
 
+        axis = entered;
+        face = enteredAt;
         return near;
     }
 
     /// <summary>The distance along the ray at which it enters a sphere, or null.</summary>
-    public static float? HitSphere(PickRay ray, Double3 center, float radius)
+    public static double? HitSphere(PickRay ray, Double3 center, float radius)
     {
-        Vector3 toCenter = center.RelativeTo(ray.Origin);
-        float along = Vector3.Dot(toCenter, ray.Direction);
-        float perpendicularSquared = toCenter.LengthSquared() - (along * along);
-        float radiusSquared = radius * radius;
+        // The distance of the centre from the ray is taken from the part of the offset that is across it, in double: an orthographic view looks from kilometres away, where subtracting two large squares in float
+        // would leave nothing of a radius of centimetres.
+        Double3 toCenter = center - ray.Origin;
+        Double3 direction = ray.Direction;
+        double along = Double3.Dot(toCenter, direction) / direction.LengthSquared();
+        double perpendicularSquared = (toCenter - (direction * along)).LengthSquared();
+        double radiusSquared = (double)radius * radius;
         if (perpendicularSquared > radiusSquared)
         {
             return null;
         }
 
-        float inside = MathF.Sqrt(radiusSquared - perpendicularSquared);
-        float entry = along - inside;
-        float exit = along + inside;
-        return exit < 0 ? null : MathF.Max(entry, 0f);
+        double inside = Math.Sqrt(radiusSquared - perpendicularSquared);
+        double entry = along - inside;
+        double exit = along + inside;
+        return exit < 0 ? null : Math.Max(entry, 0);
     }
 
     /// <summary>
@@ -104,7 +137,7 @@ public static class Picking
     public static Entity? Pick(World world, PickRay ray, Func<uint, (Vector3 Min, Vector3 Max)?> boundsOf, IEnumerable<Entity>? candidates = null)
     {
         Entity? best = null;
-        float bestDistance = float.MaxValue;
+        double bestDistance = double.MaxValue;
         foreach (Entity entity in candidates ?? world.UserEntities())
         {
             if (!world.TryGet(entity, out WorldTransform placed))
@@ -113,7 +146,7 @@ public static class Picking
             }
 
             Trs placement = placed.ToTrs();
-            float? hit = null;
+            double? hit = null;
             if (world.TryGet(entity, out ModelRenderer renderer) && boundsOf(renderer.Model) is { } bounds)
             {
                 hit = HitBox(ray, placement, bounds.Min, bounds.Max);
@@ -252,8 +285,107 @@ public static class Picking
         }
 
         double t = -ray.Origin.Y / ray.Direction.Y;
-        return t < 0 ? null : ray.Origin + (Double3)(ray.Direction * (float)t);
+        return t < 0 ? null : ray.Origin + ((Double3)ray.Direction * t);
+    }
+
+    /// <summary>
+    /// Where something put down where the ray points should be (a model dropped into the viewport): on the ground plane, else five metres along the ray. In an orthographic view the ray starts kilometres away
+    /// and, looking along the ground, never meets it near the scene: there it is the point on the upright plane through the camera's target.
+    /// </summary>
+    public static Double3 Placement(PickRay ray, EditorCamera camera)
+    {
+        if (!camera.Orthographic)
+        {
+            return HitGround(ray) ?? ray.Origin + (Double3)(ray.Direction * 5f);
+        }
+
+        Vector3 forward = camera.Forward;
+        if (MathF.Abs(forward.Y) > 0.1f && HitGround(ray) is { } ground)
+        {
+            return ground;
+        }
+
+        double t = Double3.Dot(camera.Target - ray.Origin, forward) / Vector3.Dot(ray.Direction, forward);
+        return ray.Origin + ((Double3)ray.Direction * t);
+    }
+
+    /// <summary>
+    /// The points that bound what the entities are in the world, with everything under them: the eight corners of every model's box, and for a branch that has no model the origins in it. Used to frame a selection and
+    /// to rest it on a surface.
+    /// </summary>
+    public static List<Double3> Extent(World world, IEnumerable<Entity> roots, Func<uint, (Vector3 Min, Vector3 Max)?> boundsOf)
+    {
+        var points = new List<Double3>();
+        var origins = new List<Double3>();
+        foreach (Entity root in roots)
+        {
+            if (!world.IsAlive(root))
+            {
+                continue;
+            }
+
+            int before = points.Count;
+            origins.Clear();
+            foreach (Entity entity in world.Subtree(root))
+            {
+                if (!world.Has<Transform>(entity))
+                {
+                    continue;
+                }
+
+                Trs placement = world.ComputeWorldTransform(entity);
+                origins.Add(placement.Position);
+                if (world.TryGet(entity, out ModelRenderer renderer) && boundsOf(renderer.Model) is { } bounds)
+                {
+                    for (int i = 0; i < 8; i++)
+                    {
+                        points.Add(placement.TransformPoint(new Vector3((i & 1) == 0 ? bounds.Min.X : bounds.Max.X, (i & 2) == 0 ? bounds.Min.Y : bounds.Max.Y, (i & 4) == 0 ? bounds.Min.Z : bounds.Max.Z)));
+                    }
+                }
+            }
+
+            if (points.Count == before)
+            {
+                points.AddRange(origins);
+            }
+        }
+
+        return points;
+    }
+
+    /// <summary>The sphere around the entities (<see cref="Extent"/>) that the camera frames, never smaller than <paramref name="minimumRadius"/>; null when none of them is anywhere.</summary>
+    public static (Double3 Center, float Radius)? Sphere(World world, IEnumerable<Entity> roots, Func<uint, (Vector3 Min, Vector3 Max)?> boundsOf, float minimumRadius = 1f)
+    {
+        List<Double3> points = Extent(world, roots, boundsOf);
+        if (points.Count == 0)
+        {
+            return null;
+        }
+
+        Double3 min = points[0];
+        Double3 max = points[0];
+        foreach (Double3 point in points)
+        {
+            min = Double3.Min(min, point);
+            max = Double3.Max(max, point);
+        }
+
+        return ((min + max) * 0.5, MathF.Max((float)((max - min).Length() * 0.5), minimumRadius));
     }
 
     private static float Component(Vector3 v, int axis) => axis == 0 ? v.X : axis == 1 ? v.Y : v.Z;
+
+    private static double Component(Double3 v, int axis) => axis == 0 ? v.X : axis == 1 ? v.Y : v.Z;
+
+    private static Double3 Rotate(Double3 v, Quaternion q)
+    {
+        double x = q.X, y = q.Y, z = q.Z, w = q.W;
+        double tx = 2.0 * ((y * v.Z) - (z * v.Y));
+        double ty = 2.0 * ((z * v.X) - (x * v.Z));
+        double tz = 2.0 * ((x * v.Y) - (y * v.X));
+        return new Double3(
+            v.X + (w * tx) + ((y * tz) - (z * ty)),
+            v.Y + (w * ty) + ((z * tx) - (x * tz)),
+            v.Z + (w * tz) + ((x * ty) - (y * tx)));
+    }
 }

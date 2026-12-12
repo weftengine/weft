@@ -19,14 +19,28 @@ using Weft.Content.Assets;
 namespace Weft.Editor.Panels;
 
 /// <summary>
-/// The world as the viewport image: the scene through the editor's camera, a gizmo on the selection, a view cube, picking by click, and drag and drop of models. While playing it shows the game, and the
-/// game gets the pointer and the keyboard when the viewport has them.
+/// The world as the viewport image: the scene through the editor's camera (perspective or orthographic), icons over what has nothing to see, a gizmo on the selection, a view cube, picking by click, putting the
+/// selection on a surface (Ctrl+Shift and drag), and drag and drop of models. While playing it shows the game, and the game gets the pointer and the keyboard when the viewport has them. The decisions are in
+/// plain classes (<see cref="EditorCamera"/>, <see cref="Picking"/>, <see cref="SurfaceDrag"/>, <see cref="SceneIcons"/>, <see cref="GizmoView"/>); this one reads the mouse and draws.
 /// </summary>
 public sealed unsafe class ViewportPanel
 {
+    private static readonly (string Action, AxisView View)[] s_axisViews =
+    [
+        ("view.front", AxisView.Front), ("view.back", AxisView.Back), ("view.right", AxisView.Right), ("view.left", AxisView.Left), ("view.top", AxisView.Top), ("view.bottom", AxisView.Bottom),
+    ];
+
+    private readonly Camera _view = new();   // what this frame's image is drawn with, for everything that is laid over it
     private GizmoDrag? _drag;               // the gizmo drag's life, over the project's history
+    private SurfaceDrag? _surface;          // the same for a drag over surfaces
+    private EditHistory? _history;          // the history those two belong to: another project has its own
+    private GizmoView? _gizmoView;          // kept for the whole of a drag
+    private Matrix4x4? _cubeView;           // the view cube's own state while it is dragged or turning
+    private List<SceneIcon> _icons = [];
+    private bool _overlayBusy;              // the gizmo or the view cube had the pointer in the last frame
     private Vector2 _pressAt;
     private Vector2? _boxFrom;      // where a selection box was started, while the left button is held
+    private Vector2? _surfaceFrom;  // where a Ctrl+Shift drag of the selection was started
 
     /// <summary>True when the panel asked for an image this frame, so the app records the scene into it.</summary>
     public bool Wanted { get; private set; }
@@ -48,14 +62,11 @@ public sealed unsafe class ViewportPanel
             return null;
         }
 
-        return Place(renderer, Vector2.Clamp(point, Rect.Min, Rect.Min + Rect.Size) - Rect.Min, Rect.Size);
+        return Place(ctx, renderer, Vector2.Clamp(point, Rect.Min, Rect.Min + Rect.Size) - Rect.Min, Rect.Size);
     }
 
-    private static Double3 Place(ViewportRenderer renderer, Vector2 local, Vector2 size)
-    {
-        PickRay ray = Picking.RayThrough(renderer.Camera, local, size);
-        return Picking.HitGround(ray) ?? ray.Origin + (Double3)(ray.Direction * 5f);
-    }
+    private static Double3 Place(EditorContext ctx, ViewportRenderer renderer, Vector2 local, Vector2 size) =>
+        Picking.Placement(Picking.RayThrough(renderer.Camera, local, size), ctx.Camera);
 
     public void Draw(EditorContext ctx, Frame? frame, float density, float deltaSeconds)
     {
@@ -102,10 +113,30 @@ public sealed unsafe class ViewportPanel
             ForwardToGame(ctx, min, density, hovered);
         }
 
+        if (!ReferenceEquals(_history, project.History))
+        {
+            _history = project.History;
+            _drag = new GizmoDrag(project.History);
+            _surface = new SurfaceDrag(project.History);
+            _surfaceFrom = _boxFrom = null;
+        }
+
         if (!gameView)
         {
-            bool gizmoBusy = DrawGizmo(ctx, renderer, min, size, density);
-            Navigate(ctx, renderer, hovered, gizmoBusy, size, min, deltaSeconds);
+            MoveCamera(ctx, hovered && !_overlayBusy, size, deltaSeconds);
+            ctx.Camera.ApplyTo(_view);
+
+            _icons = !project.IsPlaying && ctx.Gizmo.ShowHelpers ? SceneIcons.Layout(project.World, _view, size, IconRadius) : [];
+            DrawIcons(ctx, min, size, hovered);
+            bool gizmoBusy = DrawGizmo(ctx, min, size);
+            bool cubeBusy = DrawViewCube(ctx, min, size);
+            DrawViewName(ctx, min);
+            _overlayBusy = gizmoBusy || cubeBusy;
+            Interact(ctx, hovered, _overlayBusy, size, min);
+        }
+        else
+        {
+            EndSurfaceDrag();
         }
 
         Ui.End();
@@ -152,23 +183,77 @@ public sealed unsafe class ViewportPanel
             g.Pivot = (PivotMode)pivot;
         }
 
-        Gui.SameLine();
+        float frame = ImGui.GetFrameHeight();
+        float spacing = ImGui.GetStyle()->ItemInnerSpacing.X;
+        float Box(string label) => frame + spacing + IconUi.TextWidth(label);
+
+        // What does not fit on the line goes on the next.
+        void Next(float width)
+        {
+            Gui.SameLine();
+            if (Gui.Available.X < width)
+            {
+                ImGui.NewLine();
+            }
+        }
+
+        float field = Gui.Scaled(76f);
+        Next(Box("Snap") + spacing + field);
         bool snap = g.Snap;
         if (Gui.Checkbox("Snap", ref snap))
         {
             g.Snap = snap;
         }
 
-        Gui.SameLine();
+        Gui.SameLine(spacing);
+        float step = g.Step;
+        (float least, float most) = GizmoSettings.StepRange(g.Operation);
+        (float pace, string format, string what) = (AgzOperation)g.Operation switch
+        {
+            AgzOperation.Rotate => (0.5f, "%.4g deg", "Degrees a rotation snaps to"),
+            AgzOperation.Scale => (0.005f, "x %.4g", "The factor a scale snaps to"),
+            _ => (0.01f, "%.4g m", "Metres a move snaps to"),
+        };
+        ImGui.SetNextItemWidth(field);
+        if (Gui.DragFloat("##step", ref step, pace, least, most, format))
+        {
+            g.Step = step;
+        }
+
+        Gui.Tooltip(what + " (drag, or Ctrl+click to type). Each tool has its own.");
+
+        Next(Box("Helpers"));
         bool helpers = g.ShowHelpers;
         if (Gui.Checkbox("Helpers", ref helpers))
         {
             g.ShowHelpers = helpers;
         }
 
+        Next(Box("Ortho"));
+        bool ortho = ctx.Camera.Orthographic;
+        if (Gui.Checkbox("Ortho", ref ortho))
+        {
+            ctx.Camera.Orthographic = ortho;
+        }
+
+        Gui.Tooltip($"Orthographic view ({ctx.Shortcut("view.ortho") ?? "no key"})");
+
+        Next(IconUi.TextWidth("Speed") + spacing + field);
+        ImGui.AlignTextToFramePadding();
+        Ui.Text("Speed");
+        Gui.SameLine(spacing);
+        float fly = (float)ctx.Preferences.CameraSpeed;
+        ImGui.SetNextItemWidth(field);
+        if (Gui.DragFloat("##speed", ref fly, 0.1f, GizmoSettings.MinCameraSpeed, GizmoSettings.MaxCameraSpeed, "%.1f m/s") && float.IsFinite(fly))
+        {
+            ctx.Preferences.CameraSpeed = Math.Round(Math.Clamp(fly, GizmoSettings.MinCameraSpeed, GizmoSettings.MaxCameraSpeed), 3);
+        }
+
+        Gui.Tooltip("How fast the camera flies (hold the right mouse button; Shift is three times as fast).");
+
         if (ctx.Project.IsPlaying)
         {
-            Gui.SameLine();
+            Next(Box("Game camera"));
             bool game = g.PreferGameCamera;
             if (Gui.Checkbox("Game camera", ref game))
             {
@@ -186,7 +271,7 @@ public sealed unsafe class ViewportPanel
 
         if (Gui.AcceptText("ASSET") is { } path && AssetFormats.Find(path) is { AssetType: "model" })
         {
-            ctx.Project.CreateModel(path, Place(renderer, Gui.Mouse - min, size));
+            ctx.Project.CreateModel(path, Place(ctx, renderer, Gui.Mouse - min, size));
         }
 
         Gui.EndDropTarget();
@@ -225,23 +310,78 @@ public sealed unsafe class ViewportPanel
         }
     }
 
-    private bool DrawGizmo(EditorContext ctx, ViewportRenderer renderer, Vector2 min, Vector2 size, float density)
+    private static float IconSize => Gui.Scaled(18f);
+
+    private static float IconRadius => (IconSize * 0.5f) + Gui.Scaled(4f);
+
+    /// <summary>The pictures over lights, cameras and sound, each on a dark disc, ringed when selected (brighter for the active one) or under the pointer.</summary>
+    private void DrawIcons(EditorContext ctx, Vector2 min, Vector2 size, bool hovered)
+    {
+        if (_icons.Count == 0)
+        {
+            return;
+        }
+
+        ImDrawList* draw = ImGui.GetWindowDrawList();
+        ImGui.ImDrawListPushClipRect(draw, Gui.V(min), Gui.V(min + size), true);
+        Selection selection = ctx.Project.Selected;
+        Entity? under = hovered && !_overlayBusy ? SceneIcons.HitTest(_icons, Gui.Mouse - min, IconRadius) : null;
+        float points = IconSize;
+        float radius = IconRadius;
+        foreach (SceneIcon icon in _icons)
+        {
+            Vector2 center = min + icon.Position;
+            ImGui.ImDrawListAddCircleFilled(draw, Gui.V(center), radius, 0xB0202020, 0);
+            if (selection.Contains(icon.Entity))
+            {
+                // ImGui colours are 0xAABBGGRR: the orange of the selection's bounds.
+                ImGui.ImDrawListAddCircle(draw, Gui.V(center), radius, selection.Active == icon.Entity ? 0xFF46C8FF : 0xFF1E78C8, 0, 2f, ImDrawFlags.None);
+            }
+            else if (under == icon.Entity)
+            {
+                ImGui.ImDrawListAddCircle(draw, Gui.V(center), radius, 0xC0FFFFFF, 0, 1f, ImDrawFlags.None);
+            }
+
+            IconPicture picture = IconUi.Pick(ctx.Icons, icon.Icon, points);
+            if (picture.IsAvailable)
+            {
+                IconUi.Draw(draw, picture, center - new Vector2(points * 0.5f), points, IconColor(icon.Tint));
+            }
+            else
+            {
+                ImGui.ImDrawListAddCircleFilled(draw, Gui.V(center), points * 0.25f, IconColor(icon.Tint), 0);
+            }
+        }
+
+        ImGui.ImDrawListPopClipRect(draw);
+    }
+
+    /// <summary>The tint of an icon: white, or for a light a pale version of its colour (as bright as it can be, so a dim colour still shows).</summary>
+    private static uint IconColor(Vector3? light)
+    {
+        if (light is not { } color)
+        {
+            return 0xFFF0F0F0;
+        }
+
+        float most = MathF.Max(MathF.Max(color.X, color.Y), MathF.Max(color.Z, 1e-3f));
+        static uint Channel(float linear) => (uint)((0.35f + (0.65f * MathF.Pow(Math.Clamp(linear, 0f, 1f), 1f / 2.2f))) * 255f);
+        return 0xFF000000 | (Channel(color.Z / most) << 16) | (Channel(color.Y / most) << 8) | Channel(color.X / most);
+    }
+
+    private bool DrawGizmo(EditorContext ctx, Vector2 min, Vector2 size)
     {
         EditorProject project = ctx.Project;
         World world = project.World;
-        Camera camera = renderer.Camera;
         float aspect = size.X / size.Y;
-        Matrix4x4 view = camera.View;
-        Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(camera.VerticalFov, aspect, MathF.Max(camera.Near, 0.01f), 2000f);
 
-        Gizmo.SetOrthographic(false);
         Gizmo.SetDrawlist(ImGui.GetWindowDrawList());
         Gizmo.SetRect(min.X, min.Y, size.X, size.Y);
 
         bool busy = false;
         GizmoSettings g = ctx.Gizmo;
         bool scaling = g.Operation == (int)AgzOperation.Scale;
-        GizmoDrag drag = _drag ??= new GizmoDrag(project.History);
+        GizmoDrag drag = _drag!;
 
         // The drag's life (captured idle every frame, started when ImGuizmo reports use, dropped and sealed when cut short) is GizmoDrag's; see there.
         TransformGesture? gesture = drag.Prepare(world, project.Selected.Version, !project.IsPlaying, Gui.MouseDown(ImGuiMouseButton.Left), () =>
@@ -252,45 +392,94 @@ public sealed unsafe class ViewportPanel
 
         if (gesture is not null)
         {
-            Matrix4x4 sent = drag.Pivot.ToMatrix(camera.Position);
-            Matrix4x4 model = sent;
-            float* snap = stackalloc float[3];
-            float step = g.Operation == (int)AgzOperation.Rotate ? g.RotateStep : scaling ? g.ScaleStep : g.MoveStep;
-            snap[0] = snap[1] = snap[2] = step;
-            bool changed = Gizmo.Manipulate((float*)&view, (float*)&projection, g.Operation, g.World ? (int)AgzMode.World : (int)AgzMode.Local, (float*)&model, null, g.Snap ? snap : null, null, null);
-            bool using3d = Gizmo.IsUsing();
-            drag.Observe(using3d);
-
-            if (changed && drag.Active is { } active)
+            // The matrices stay as they were when the drag began: ImGuizmo remembers where it grabbed in their coordinates.
+            if (drag.Active is null)
             {
-                // ImGuizmo works in floats relative to the camera. Of what it gives back only the part this operation changes is used (a move: the difference of the translations, added to the double position), so
-                // rounding noise never moves or turns the group.
-                GroupOperation operation = g.Operation == (int)AgzOperation.Rotate ? GroupOperation.Rotate : scaling ? GroupOperation.Scale : GroupOperation.Move;
-                Trs pivot = GroupTransform.PivotAfter(drag.Pivot, operation, sent, model);
-                drag.MoveTo(pivot);
-                string verb = operation == GroupOperation.Rotate ? "Rotate" : scaling ? "Scale" : "Move";
-                string what = active.Members.Count == 1 ? world.GetName(active.Members[0]) ?? "entity" : $"{active.Members.Count} entities";
-                SetTransformsCommand? command = SetTransformsCommand.Create(project.WorldRef, active.Evaluate(pivot).Select(e => (e.Entity, e.Local)), $"{verb} {what}");
-                if (command is not null)
-                {
-                    project.History.Execute(command);
-                }
+                _gizmoView = GizmoView.For(_view, ctx.Camera.Orthographic, drag.Pivot.Position, aspect);
             }
 
-            busy = using3d || Gizmo.IsOver();
+            if (_gizmoView is { } placed)
+            {
+                // With Ctrl+Shift held the left button drags the selection over surfaces: the gizmo is shown greyed and takes nothing.
+                bool surface = drag.Active is null && (_surfaceFrom is not null || (Gui.Ctrl && Gui.Shift));
+                Gizmo.SetOrthographic(placed.Orthographic);
+                Gizmo.Enable(!surface);
+                Matrix4x4 view = placed.View;
+                Matrix4x4 projection = placed.Projection;
+                Matrix4x4 sent = drag.Pivot.ToMatrix(placed.Origin);
+                Matrix4x4 model = sent;
+                float* snap = stackalloc float[3];
+                snap[0] = snap[1] = snap[2] = g.Step;
+                bool changed = Gizmo.Manipulate((float*)&view, (float*)&projection, g.Operation, g.World ? (int)AgzMode.World : (int)AgzMode.Local, (float*)&model, null, g.Snap ? snap : null, null, null);
+                bool using3d = Gizmo.IsUsing();
+                drag.Observe(using3d);
+
+                if (changed && drag.Active is { } active)
+                {
+                    // ImGuizmo works in floats relative to the view's origin. Of what it gives back only the part this operation changes is used (a move: the difference of the translations, added to the double position), so
+                    // rounding noise never moves or turns the group.
+                    GroupOperation operation = g.Operation == (int)AgzOperation.Rotate ? GroupOperation.Rotate : scaling ? GroupOperation.Scale : GroupOperation.Move;
+                    Trs pivot = GroupTransform.PivotAfter(drag.Pivot, operation, sent, model);
+                    drag.MoveTo(pivot);
+                    string verb = operation == GroupOperation.Rotate ? "Rotate" : scaling ? "Scale" : "Move";
+                    string what = active.Members.Count == 1 ? world.GetName(active.Members[0]) ?? "entity" : $"{active.Members.Count} entities";
+                    SetTransformsCommand? command = SetTransformsCommand.Create(project.WorldRef, active.Evaluate(pivot).Select(e => (e.Entity, e.Local)), $"{verb} {what}");
+                    if (command is not null)
+                    {
+                        project.History.Execute(command);
+                    }
+                }
+
+                busy = !surface && (using3d || Gizmo.IsOver());
+                Gizmo.Enable(true);
+            }
         }
 
-        // The view cube: clicking a face turns the camera to look along that axis.
+        return busy;
+    }
+
+    /// <summary>The view cube: clicking a face, an edge or a corner turns the camera to look from there, and dragging it turns the camera. True while it has the pointer.</summary>
+    private bool DrawViewCube(EditorContext ctx, Vector2 min, Vector2 size)
+    {
+        // ImGuizmo takes the cube's handedness, and whether the pointer is over the viewport, from the last Manipulate, which may not have run (nothing selected) or may have had a parallel projection: one with no
+        // operation, which draws and changes nothing, gives it a right-handed perspective one.
+        Matrix4x4 camera = _view.View;
+        Matrix4x4 projection = Matrix4x4.CreatePerspectiveFieldOfView(1f, size.X / size.Y, 0.1f, 100f);
+        Matrix4x4 ahead = Matrix4x4.CreateTranslation(_view.Forward * 5f);
+        Gizmo.SetOrthographic(false);
+        Gizmo.Manipulate((float*)&camera, (float*)&projection, 0, (int)AgzMode.World, (float*)&ahead, null, null, null, null);
+
+        // While it is dragged or turning the cube keeps its own matrix: the camera snaps to what the cube asks (see EditorCamera.LookAlong), which must not feed back into the cube's turn.
+        Matrix4x4 view = _cubeView ?? camera;
         Matrix4x4 before = view;
-        Gizmo.ViewManipulate((float*)&view, ctx.Camera.Distance, min.X + size.X - 96, min.Y + 6, 90, 90, 0x20101010);
-        if (view != before)
+        Gizmo.ViewManipulate((float*)&view, 8f, min.X + size.X - 96, min.Y + 6, 90, 90, 0x20101010);
+        bool sound = MathF.Abs(view.GetDeterminant() - 1f) < 0.01f;    // dragged from straight above or below, its first matrix can be flat
+        if (view != before && sound)
         {
-            Vector3 forward = -new Vector3(view.M13, view.M23, view.M33);
-            ctx.Camera.Yaw = MathF.Atan2(-forward.X, -forward.Z);
-            ctx.Camera.Pitch = MathF.Asin(Math.Clamp(forward.Y, -1f, 1f));
+            ctx.Camera.LookAlong(-new Vector3(view.M13, view.M23, view.M33));
         }
 
-        return busy || Gizmo.IsUsingViewManipulate() || Gizmo.IsViewManipulateHovered();
+        bool turning = Gizmo.IsUsingViewManipulate();
+        _cubeView = turning && sound ? view : null;
+        return turning || Gizmo.IsViewManipulateHovered();
+    }
+
+    /// <summary>In the corner of an orthographic view or one along an axis: what it is.</summary>
+    private static void DrawViewName(EditorContext ctx, Vector2 min)
+    {
+        AxisView? axis = ctx.Camera.Axis;
+        if (!ctx.Camera.Orthographic && axis is null)
+        {
+            return;
+        }
+
+        string name = (axis?.ToString() ?? "User") + (ctx.Camera.Orthographic ? " orthographic" : " perspective");
+        fixed (byte* text = Weft.Interop.Utf8.ToZeroTerminated(name))
+        {
+            Vector2 at = min + new Vector2(8f, 6f);
+            ImGui.ImDrawListAddTextVec2(ImGui.GetWindowDrawList(), Gui.V(at + Vector2.One), 0xC0000000, text, null);
+            ImGui.ImDrawListAddTextVec2(ImGui.GetWindowDrawList(), Gui.V(at), 0xFFF0F0F0, text, null);
+        }
     }
 
     /// <summary>The bounds of an entity's model in its own space, or null for an entity with no model (or one that does not load).</summary>
@@ -299,9 +488,9 @@ public sealed unsafe class ViewportPanel
 
     /// <summary>
     /// A selection box dragged from empty space: drawn while the left button is down (Escape or another button cancels it), and on release it selects what <see cref="Picking.InRect"/> finds (Ctrl toggles
-    /// those, Shift adds them, otherwise they replace the selection). A press that did not move is a click, which <see cref="Navigate"/> handles.
+    /// those, Shift adds them, otherwise they replace the selection). A press that did not move is a click, which <see cref="Interact"/> handles.
     /// </summary>
-    private void DrawSelectionBox(EditorContext ctx, ViewportRenderer renderer, Vector2 min, Vector2 size)
+    private void DrawSelectionBox(EditorContext ctx, Vector2 size, Vector2 min)
     {
         if (_boxFrom is not { } from)
         {
@@ -339,7 +528,7 @@ public sealed unsafe class ViewportPanel
 
         _boxFrom = null;
         ModelLibrary models = ctx.Project.Session.Models;
-        List<Entity> inside = Picking.InRect(ctx.Project.World, renderer.Camera, size, low - min, high - min, id => models.BoundsOf(id));
+        List<Entity> inside = Picking.InRect(ctx.Project.World, _view, size, low - min, high - min, id => models.BoundsOf(id));
         Selection selection = ctx.Project.Selected;
         if (Gui.Ctrl)
         {
@@ -361,18 +550,14 @@ public sealed unsafe class ViewportPanel
         }
     }
 
-    private void Navigate(EditorContext ctx, ViewportRenderer renderer, bool hovered, bool gizmoBusy, Vector2 size, Vector2 min, float dt)
+    /// <summary>What moves the camera: the mouse (look and fly, pan, zoom) and the keys for the views and for framing the selection. It runs before the frame's overlays, so that they match its image.</summary>
+    private void MoveCamera(EditorContext ctx, bool hovered, Vector2 size, float dt)
     {
         EditorCamera camera = ctx.Camera;
         ImGuiIO* io = ctx.Host.IO;
         Vector2 delta = Gui.N(io->MouseDelta);
         bool rmb = Gui.MouseDown(ImGuiMouseButton.Right);
-        if (hovered && Gui.MouseClicked(ImGuiMouseButton.Left))
-        {
-            _pressAt = Gui.Mouse;
-        }
-
-        if (hovered && !gizmoBusy)
+        if (hovered)
         {
             if (rmb)
             {
@@ -397,15 +582,66 @@ public sealed unsafe class ViewportPanel
             {
                 camera.Zoom(io->MouseWheel);
             }
+        }
 
+        // A gizmo drag keeps the view it began with.
+        if (_drag?.Active is not null)
+        {
+            return;
+        }
+
+        KeyContext keys = ctx.ViewportFocused && !rmb ? KeyContext.Viewport : KeyContext.Global;
+        if (ctx.Pressed("view.ortho", keys))
+        {
+            camera.Orthographic = !camera.Orthographic;
+        }
+
+        foreach ((string action, AxisView view) in s_axisViews)
+        {
+            if (ctx.Pressed(action, keys))
+            {
+                camera.Look(view);
+            }
+        }
+
+        if (!ctx.Project.IsPlaying && ctx.Pressed("view.frame", keys))
+        {
+            ModelLibrary models = ctx.Project.Session.Models;
+            if (Picking.Sphere(ctx.Project.World, ctx.Project.Selected.TopLevel(), id => models.BoundsOf(id)) is { } around)
+            {
+                camera.Frame(around.Center, around.Radius, size.X / MathF.Max(size.Y, 1f));
+            }
+        }
+    }
+
+    /// <summary>What is under a point of the image: the icon on top there, else what the ray through it hits.</summary>
+    private Entity? Under(EditorContext ctx, Vector2 local, Vector2 size)
+    {
+        if (SceneIcons.HitTest(_icons, local, IconRadius) is { } icon)
+        {
+            return icon;
+        }
+
+        ModelLibrary models = ctx.Project.Session.Models;
+        return Picking.Pick(ctx.Project.World, Picking.RayThrough(_view, local, size), id => models.BoundsOf(id));
+    }
+
+    /// <summary>Clicks, selection boxes, drags over surfaces and the tool keys.</summary>
+    private void Interact(EditorContext ctx, bool hovered, bool gizmoBusy, Vector2 size, Vector2 min)
+    {
+        bool rmb = Gui.MouseDown(ImGuiMouseButton.Right);
+        if (hovered && Gui.MouseClicked(ImGuiMouseButton.Left))
+        {
+            _pressAt = Gui.Mouse;
+        }
+
+        if (hovered && !gizmoBusy)
+        {
             // A click that did not drag picks what is under the pointer: Ctrl toggles it, Shift adds it, and a click on nothing clears the selection (unless one of them is held).
             if (Gui.MouseReleased(ImGuiMouseButton.Left) && Vector2.Distance(Gui.Mouse, _pressAt) < 4f)
             {
-                PickRay ray = Picking.RayThrough(renderer.Camera, Gui.Mouse - min, size);
-                ModelLibrary models = ctx.Project.Session.Models;
-                Entity? hit = Picking.Pick(ctx.Project.World, ray, id => models.BoundsOf(id));
                 Selection selection = ctx.Project.Selected;
-                if (hit is { } picked)
+                if (Under(ctx, Gui.Mouse - min, size) is { } picked)
                 {
                     if (Gui.Ctrl)
                     {
@@ -426,17 +662,24 @@ public sealed unsafe class ViewportPanel
                 }
             }
 
-            // A left press on empty space (no entity, not the gizmo) starts a selection box.
-            if (Gui.MouseClicked(ImGuiMouseButton.Left) && !gizmoBusy && !rmb)
+            // A left press with Ctrl+Shift drags the selection over surfaces when there is something to move; otherwise a press on empty space (no entity, no icon, not the gizmo) starts a selection box.
+            if (Gui.MouseClicked(ImGuiMouseButton.Left) && !rmb)
             {
-                PickRay ray = Picking.RayThrough(renderer.Camera, Gui.Mouse - min, size);
-                ModelLibrary models = ctx.Project.Session.Models;
-                _boxFrom = Picking.Pick(ctx.Project.World, ray, id => models.BoundsOf(id)) is null ? Gui.Mouse : null;
+                if (Gui.Ctrl && Gui.Shift && !ctx.Project.IsPlaying && ctx.Project.Selected.TopLevel().Any(ctx.Project.World.Has<Transform>))
+                {
+                    _surfaceFrom = Gui.Mouse;
+                    _boxFrom = null;
+                }
+                else
+                {
+                    _boxFrom = Under(ctx, Gui.Mouse - min, size) is null ? Gui.Mouse : null;
+                }
             }
         }
 
+        DragOverSurfaces(ctx, size, min);
         bool boxing = _boxFrom is not null;
-        DrawSelectionBox(ctx, renderer, min, size);
+        DrawSelectionBox(ctx, size, min);
 
         // Escape cancels a box being dragged; otherwise it clears the selection. The keymap says which keys; the viewport has to be focused and not flying.
         KeyContext keys = ctx.ViewportFocused && !rmb ? KeyContext.Viewport : KeyContext.Global;
@@ -450,10 +693,45 @@ public sealed unsafe class ViewportPanel
             if (ctx.Pressed("gizmo.move", keys)) { ctx.Gizmo.Operation = (int)AgzOperation.Translate; }
             if (ctx.Pressed("gizmo.rotate", keys)) { ctx.Gizmo.Operation = (int)AgzOperation.Rotate; }
             if (ctx.Pressed("gizmo.scale", keys)) { ctx.Gizmo.Operation = (int)AgzOperation.Scale; }
-            if (ctx.Pressed("view.frame", keys) && ctx.Project.Selection is { } selected && ctx.Project.World.TryGet(selected, out WorldTransform placed))
-            {
-                camera.Frame(placed.Position, 2f);
-            }
         }
+    }
+
+    /// <summary>The Ctrl+Shift drag: it begins when the pointer has moved a few pixels (a press that does not is a click) and ends when the button is let go (see <see cref="SurfaceDrag"/>).</summary>
+    private void DragOverSurfaces(EditorContext ctx, Vector2 size, Vector2 min)
+    {
+        if (_surfaceFrom is not { } from)
+        {
+            return;
+        }
+
+        bool down = Gui.MouseDown(ImGuiMouseButton.Left);
+        if (!down && !Gui.MouseReleased(ImGuiMouseButton.Left))
+        {
+            EndSurfaceDrag();
+            return;
+        }
+
+        EditorProject project = ctx.Project;
+        ModelLibrary models = project.Session.Models;
+        SurfaceDrag drag = _surface!;
+        if (!drag.Active && Vector2.Distance(Gui.Mouse, from) >= 4f
+            && !drag.Begin(project.World, project.Selected.TopLevel(), project.Selected.Active, ctx.Gizmo.Pivot, project.Selected.Version, id => models.BoundsOf(id)))
+        {
+            EndSurfaceDrag();
+            return;
+        }
+
+        PickRay ray = Picking.RayThrough(_view, Vector2.Clamp(Gui.Mouse, min, min + size) - min, size);
+        bool cut = drag.Active && !drag.Move(project.WorldRef, project.Selected.Version, !project.IsPlaying, ray, id => models.BoundsOf(id));
+        if (cut || !down)
+        {
+            EndSurfaceDrag();
+        }
+    }
+
+    private void EndSurfaceDrag()
+    {
+        _surface?.End();
+        _surfaceFrom = null;
     }
 }

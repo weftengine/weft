@@ -28,13 +28,13 @@ a small field leaves room, the label goes on the line above.
 ## The panels
 
 - **Viewport.** The world drawn into an image that ImGui shows as a texture (`RenderTarget.Texture`; one image per frame in flight, so the GPU never samples what the frame is writing). The editor's camera is not an
-  entity: right mouse button looks around and, with W A S D Q E (Shift is faster), flies; middle button pans; the wheel zooms; F frames the active entity. A click that does not drag picks the entity under the pointer:
+  entity: right mouse button looks around and, with W A S D Q E (Shift is faster), flies; middle button pans; the wheel zooms; F frames the whole selection (every selected entity's bounds, or the origins of those with no model). A click that does not drag picks the entity under the pointer:
   a ray against the models' bounds (measured from the file, so no GPU is needed), and a small sphere for entities that have no model (lights, cameras, empty entities). Ctrl-click toggles the entity in the
   [selection](#selection), Shift-click adds it, and a click on nothing clears the selection (unless Ctrl or Shift is held). **Dragging from empty space** (not on an entity, not on the gizmo) draws a selection box;
   letting go selects every entity whose bounds touch it (its model's bounds, projected; an entity without a model counts by its origin) and that is in front of the camera: with Ctrl the box toggles them, with Shift
   it adds them, otherwise it replaces the selection. Escape clears the selection (while a box is being dragged it cancels the box instead). **ImGuizmo** moves, rotates and scales the whole selection
-  (W, E and R choose; local or world axes; optional snapping; the *Pivot* box chooses where a group turns, see [Group transforms](#group-transforms)); a drag is one undo step. The view cube in the corner turns the camera. The helpers drawn as debug lines (a ground grid, the bounds of every selected entity,
-  the active one brighter, a mark for each light and camera) can be turned off. Dropping a `.glb` or `.gltf` from the assets panel makes an entity at the point of the ground under the pointer; dropping model files **from the system** copies them into the game, imports them and does the same (see [Bringing files in](#bringing-files-in)).
+  (W, E and R choose; local or world axes; optional snapping; the *Pivot* box chooses where a group turns, see [Group transforms](#group-transforms)); a drag is one undo step. The view cube in the corner turns the camera, and clicking one of its faces looks along that axis. The helpers drawn as debug lines (a ground grid, the bounds of every selected entity,
+  the active one brighter) and the [icons](#viewport-views-snapping-and-icons) over lights, the sun, cameras and sound can be turned off with *Helpers* (they are not drawn while the game plays). Dropping a `.glb` or `.gltf` from the assets panel makes an entity at the point of the ground under the pointer; dropping model files **from the system** copies them into the game, imports them and does the same (see [Bringing files in](#bringing-files-in)).
 - **Project settings** (*Project > Settings...*). A floating window that edits the game's `game.wgam`: see [Project settings](#project-settings).
 - **Hierarchy.** The scene as a tree: click to select, **Ctrl-click to toggle, Shift-click to select a range** (in the order the tree shows, so entities inside a collapsed branch are skipped), **drag on the empty space to
   select with a box**, Ctrl+A for all and Escape for none. Double click or F2 renames the active entity, Ctrl+X, Ctrl+C, Ctrl+V and Ctrl+D cut, copy, paste and duplicate the selection (see [Copy and paste](#copy-and-paste)), **Delete removes every selected entity as one undo step** ("Delete 3 entities"), right click
@@ -402,6 +402,23 @@ The edits are **live**: they go straight to the object, they are **not part of t
 *Undo* and *Redo* buttons for them: one step for each property (the frames of one drag are one step; so is one click on *Add*, *Remove* or *Up*). The window says all of this at its top. When the shown object is another one,
 which is what Play and Stop do (they replace the session), its history is dropped: the objects it changed are gone. Which object is shown is remembered by name.
 
+## Viewport views, snapping and icons
+
+- **Orthographic and axis views.** *Ortho* in the viewport's toolbar (Numpad5, or 5) switches between a perspective and an orthographic view of the same spot: the size of what is seen at the camera's target is kept, so
+  the picture does not jump. Numpad1, Numpad3 and Numpad7 look along the axes (front, right and top; with Ctrl, back, left and bottom), and the digits 1, 3 and 7 do the same on a keyboard with no numpad. All of them are rows of the
+  [keymap](#shortcuts), so they can be rebound. Clicking a face of the view cube does the same, and dragging the cube turns the camera freely (a direction within a quarter of a degree of an axis snaps to it).
+  A view along an axis, and an orthographic one, names itself in the corner. In an orthographic view the wheel changes how much is seen, W and S fly in and out of the picture, and F frames the selection.
+  Picking, the selection box, framing, the gizmo and the icons all use the camera that drew the picture, so they agree in every view. The orthographic picture is made by the same renderer as the perspective one, from far away with a
+  very narrow lens (the distance is a few hundred times the height of the view), so its error is below a two-hundredth of the height of the view; a renderer with a true parallel projection would remove it.
+- **Snap steps and camera speed.** The box beside *Snap* holds the step of the tool that is chosen: metres for *Move*, degrees for *Rotate*, a factor for *Scale*. Drag it, or Ctrl+click to type. Each tool keeps its own
+  step, and so does *Speed*, the fly speed of the camera. They are saved in the [preferences](#preferences) (`editor.gizmo.snap_*`, `editor.camera.speed`).
+- **Placing the selection on a surface.** Hold Ctrl and Shift and drag with the left button: the selection moves, as one group, to the surface under the pointer and rests on it (the lowest point of its bounds, along the
+  surface's normal, touches it). A surface is a face of a model's bounds, as picking sees them, or the ground when nothing is under the pointer; the selection itself is never a surface. Nothing turns, every member keeps its
+  offset from the others, and the point under the pointer is the group's pivot (see *Pivot* below). The whole drag is one undo step ("Place Cube on a surface"), and positions far from the origin keep their precision: the
+  maths is done in double precision. A Ctrl+Shift click without a drag toggles the entity under it as before.
+- **Icons.** Lights, the sun (a directional light), cameras (the main camera has its own icon), audio listeners and reverb zones show a picture over their origin, on a dark disc (a light's picture is tinted with its colour).
+  Clicking one selects it (with Ctrl and Shift as for any pick); a selected one is ringed in orange. They come from the editor's [icon set](#icons).
+
 ## Group transforms
 
 The gizmo acts on the selection's top level (the selected entities that have a `Transform` and no selected ancestor: a selected child rides on its selected parent and is never moved twice). A drag is one undo step
@@ -476,6 +493,13 @@ shortcut text from the same table, so a label never disagrees with the key. On m
 | Delete the selected assets | Delete | Assets focused |
 | Clear the selection | Escape | Viewport focused |
 | Frame the selection | F | Viewport focused |
+| Orthographic or perspective view | Numpad5 or 5 | Viewport focused |
+| Front view | Numpad1 or 1 | Viewport focused |
+| Back view | Ctrl+Numpad1 or Ctrl+1 | Viewport focused |
+| Right view | Numpad3 or 3 | Viewport focused |
+| Left view | Ctrl+Numpad3 or Ctrl+3 | Viewport focused |
+| Top view | Numpad7 or 7 | Viewport focused |
+| Bottom view | Ctrl+Numpad7 or Ctrl+7 | Viewport focused |
 | Move tool | W | Viewport focused |
 | Rotate tool | E | Viewport focused |
 | Scale tool | R | Viewport focused |
@@ -514,7 +538,7 @@ mods, is replaced when Play starts, and every mod can read it. The file is the e
 
 | Keys | Holds |
 | --- | --- |
-| `editor.camera.speed` | the fly speed of the camera in metres per second (6; Shift is three times as fast) |
+| `editor.camera.speed` | the fly speed of the camera in metres per second (6; 0.5 to 200; Shift is three times as fast) |
 | `editor.gizmo.mode`, `.world`, `.pivot`, `.snap` | the tool (`move`, `rotate`, `scale`), world or local space, the pivot of a group (`center`, `active`, `individual`) and whether it snaps |
 | `editor.gizmo.snap_move`, `.snap_rotate`, `.snap_scale` | the snap steps (0.5 m, 15 degrees, 0.1) |
 | `editor.helpers`, `editor.game_camera` | the viewport's helpers, and the game camera while playing |

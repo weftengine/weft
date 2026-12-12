@@ -96,6 +96,53 @@ public sealed class GizmoSettings
 
     public float ScaleStep { get; set; } = 0.1f;
 
+    /// <summary>The range of the camera's fly speed, in metres per second.</summary>
+    public const float MinCameraSpeed = 0.5f;
+
+    /// <summary>The fastest the camera flies, in metres per second.</summary>
+    public const float MaxCameraSpeed = 200f;
+
+    /// <summary>The smallest and the largest snap step of a tool (<see cref="Weft.Native.ImGuizmo.AgzOperation"/>): metres to move, degrees to rotate, a factor to scale.</summary>
+    public static (float Min, float Max) StepRange(int operation) => (Weft.Native.ImGuizmo.AgzOperation)operation switch
+    {
+        Weft.Native.ImGuizmo.AgzOperation.Rotate => (0.01f, 180f),
+        Weft.Native.ImGuizmo.AgzOperation.Scale => (0.001f, 100f),
+        _ => (0.001f, 1000f),
+    };
+
+    /// <summary>The snap step of the current tool. A value outside <see cref="StepRange"/> is brought into it, and one that is not a number changes nothing.</summary>
+    public float Step
+    {
+        get => (Weft.Native.ImGuizmo.AgzOperation)Operation switch
+        {
+            Weft.Native.ImGuizmo.AgzOperation.Rotate => RotateStep,
+            Weft.Native.ImGuizmo.AgzOperation.Scale => ScaleStep,
+            _ => MoveStep,
+        };
+        set
+        {
+            if (float.IsNaN(value))
+            {
+                return;
+            }
+
+            (float min, float max) = StepRange(Operation);
+            float step = Math.Clamp(value, min, max);
+            switch ((Weft.Native.ImGuizmo.AgzOperation)Operation)
+            {
+                case Weft.Native.ImGuizmo.AgzOperation.Rotate:
+                    RotateStep = step;
+                    break;
+                case Weft.Native.ImGuizmo.AgzOperation.Scale:
+                    ScaleStep = step;
+                    break;
+                default:
+                    MoveStep = step;
+                    break;
+            }
+        }
+    }
+
     public bool ShowHelpers { get; set; } = true;
 
     public bool PreferGameCamera { get; set; } = true;

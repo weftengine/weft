@@ -570,7 +570,8 @@ public static unsafe class EditorApp
 
                 if (project.IsPlaying && project.Session.Physics.DebugDraw)
                 {
-                    project.Session.Physics.DrawDebug(project.Session.DebugDraw, camera: viewport.Camera.Position);
+                    // The camera position only chooses how finely shapes are drawn; an orthographic view is taken from kilometres away.
+                    project.Session.Physics.DrawDebug(project.Session.DebugDraw, camera: ctx.Camera.Orthographic && !viewport.UsedGameCamera ? ctx.Camera.Target : viewport.Camera.Position);
                 }
 
                 viewport.Render(frame, ctx.Camera, project.IsPlaying, ctx.Gizmo.PreferGameCamera, _window.PixelDensity);
@@ -632,7 +633,7 @@ public static unsafe class EditorApp
             _dropSurface.ModalOpen = AnyPopupOpen();
         }
 
-        private static bool AnyPopupOpen() => ImGui.IsPopupOpenStr(null, ImGuiPopupFlags.AnyPopup);
+        private static bool AnyPopupOpen() => Gui.AnyPopupOpen();
 
         private static void BuildLayout(uint dock, ImVec2 size)
         {

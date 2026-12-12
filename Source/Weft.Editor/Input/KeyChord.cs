@@ -31,7 +31,7 @@ public readonly record struct KeyChord(ImGuiKey Key, KeyMods Mods = KeyMods.None
     private static readonly Dictionary<string, ImGuiKey> KeysByName = BuildNames();
     private static readonly Dictionary<ImGuiKey, string> NamesByKey = BuildReverse();
 
-    /// <summary>Every key a chord can be made of (letters, digits, F1 to F12, Escape, Delete, the arrows and so on), in a fixed order: what the rebinding screen looks through for the key that was pressed.</summary>
+    /// <summary>Every key a chord can be made of (letters, digits, the number pad's digits, F1 to F12, Escape, Delete, the arrows and so on), in a fixed order: what the rebinding screen looks through for the key that was pressed.</summary>
     public static IReadOnlyList<ImGuiKey> Keys { get; } = [.. NamesByKey.Keys.Order()];
 
     /// <summary>The chord that is no key at all: an action bound to it never fires.</summary>
@@ -162,6 +162,11 @@ public readonly record struct KeyChord(ImGuiKey Key, KeyMods Mods = KeyMods.None
             names["f" + i] = ImGuiKey.ImGuiKeyF1 + (uint)(i - 1);
         }
 
+        for (int i = 0; i < 10; i++)
+        {
+            names["numpad" + i] = names["keypad" + i] = ImGuiKey.ImGuiKeyKeypad0 + (uint)i;
+        }
+
         return names;
     }
 
@@ -199,6 +204,11 @@ public readonly record struct KeyChord(ImGuiKey Key, KeyMods Mods = KeyMods.None
         for (int i = 1; i <= 12; i++)
         {
             names[ImGuiKey.ImGuiKeyF1 + (uint)(i - 1)] = "F" + i;
+        }
+
+        for (int i = 0; i < 10; i++)
+        {
+            names[ImGuiKey.ImGuiKeyKeypad0 + (uint)i] = "Numpad" + i;
         }
 
         return names;

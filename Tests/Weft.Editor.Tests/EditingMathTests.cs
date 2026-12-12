@@ -160,7 +160,7 @@ public sealed unsafe class EditingMathTests
         Assert.Equal(9f, Picking.HitBox(ray, new Trs(Double3.Zero, Quaternion.Identity, Vector3.One), min, max)!.Value, 1e-4f);
         Assert.Equal(5f, Picking.HitBox(ray, new Trs(Double3.Zero, Quaternion.Identity, new Vector3(5, 5, 5)), min, max)!.Value, 1e-4f);                     // scaled: its face is 5 away
         Assert.Null(Picking.HitBox(ray, new Trs(new Double3(3, 0, 0), Quaternion.Identity, Vector3.One), min, max));                                      // beside it
-        float turned = Picking.HitBox(ray, new Trs(Double3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 4), Vector3.One), min, max)!.Value;
+        double turned = Picking.HitBox(ray, new Trs(Double3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 4), Vector3.One), min, max)!.Value;
         Assert.Equal(10f - MathF.Sqrt(2), turned, 1e-3f);                                                                                                 // a corner towards us
         Assert.Null(Picking.HitBox(new PickRay(new Double3(0, 0, -10), new Vector3(0, 0, -1)), new Trs(Double3.Zero, Quaternion.Identity, Vector3.One), min, max));   // behind the ray
         Assert.Equal(0f, Picking.HitBox(new PickRay(Double3.Zero, new Vector3(0, 0, -1)), new Trs(Double3.Zero, Quaternion.Identity, Vector3.One), min, max)!.Value);  // starting inside
@@ -230,5 +230,122 @@ public sealed unsafe class EditingMathTests
         Assert.True(Double3.Distance(ground, new Double3(3, 0, 4)) < 1e-4);
         Assert.Null(Picking.HitGround(new PickRay(new Double3(0, 5, 0), Vector3.UnitY)));      // looking up
         Assert.Null(Picking.HitGround(new PickRay(new Double3(0, 5, 0), Vector3.UnitX)));      // along the plane
+    }
+
+    [Fact]
+    public void OrthographicModeKeepsViewHeightAndMatchesPickingAndGizmo()
+    {
+        var camera = new EditorCamera { Target = new Double3(2, 1, -3), Distance = 10f, FovDegrees = 60f, Orthographic = true };
+        camera.Look(AxisView.Front);
+        Assert.Equal(AxisView.Front, camera.Axis);
+
+        var renderer = new Camera();
+        camera.ApplyTo(renderer);
+        Assert.True(renderer.Near >= 500f);
+        Assert.True(renderer.ClusterFar > camera.LensDistance * 2f);
+
+        // At Target, a ray through the top of the viewport lands half a ViewHeight above Target.
+        PickRay top = Picking.RayThrough(renderer, new Vector2(400, 0), new Vector2(800, 600));
+        double atTarget = Double3.Dot(camera.Target - top.Origin, renderer.Forward) / Vector3.Dot(top.Direction, renderer.Forward);
+        Double3 topPoint = top.Origin + ((Double3)top.Direction * atTarget);
+        Assert.Equal(camera.Target.Y + (camera.ViewHeight * 0.5), topPoint.Y, 0.02);
+
+        // Orthographic fly along Z changes zoom distance without sliding Target.
+        Double3 beforeTarget = camera.Target;
+        float beforeDistance = camera.Distance;
+        camera.Fly(new Vector3(0, 0, 4), 0.5f);
+        Assert.Equal(beforeTarget, camera.Target);
+        Assert.Equal(beforeDistance - 2f, camera.Distance, 1e-4f);
+
+        // GizmoView reports orthographic when pivot is in front, and null when behind.
+        GizmoView? front = GizmoView.For(renderer, true, camera.Target, 800f / 600f);
+        Assert.NotNull(front);
+        Assert.True(front!.Value.Orthographic);
+        Assert.Null(GizmoView.For(renderer, true, renderer.Position + new Double3(0, 0, 10), 800f / 600f));
+    }
+
+    [Fact]
+    public void AxisViewsAndLookAlongSnapWithinTolerance()
+    {
+        var camera = new EditorCamera();
+        foreach (AxisView view in Enum.GetValues<AxisView>())
+        {
+            camera.Look(view);
+            Assert.Equal(view, camera.Axis);
+            Assert.True(Vector3.Dot(camera.Forward, EditorCamera.DirectionOf(view)) > 0.9999f);
+        }
+
+        // Slightly off an axis snaps cleanly onto it; tilted away clears Axis and clamps pitch.
+        camera.LookAlong(Vector3.Normalize(new Vector3(0.001f, 0f, -1f)));
+        Assert.Equal(AxisView.Front, camera.Axis);
+        camera.LookAlong(Vector3.Normalize(new Vector3(0.3f, 0.99f, 0.1f)));
+        Assert.Null(camera.Axis);
+        Assert.True(camera.Pitch <= EditorCamera.MaxOrbitPitch + 1e-6f);
+    }
+
+    [Fact]
+    public void OrthographicPickingBoxSelectPlacementAndExtentAgree()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        Entity box = project.CreateEmpty(default, new Double3(1, 0, 0));
+        rig.World.Set(box, new ModelRenderer { Model = 1 });
+        Entity child = project.CreateEmpty(box, new Double3(4, 0, 0));
+        project.World.Progress(0f);
+
+        static (Vector3, Vector3)? Bounds(uint model) => model == 1 ? (new Vector3(-1, -1, -1), new Vector3(1, 1, 1)) : null;
+
+        var editorCam = new EditorCamera { Target = new Double3(1, 0, 0), Distance = 10f, Orthographic = true };
+        editorCam.Look(AxisView.Front);
+        var camera = new Camera();
+        editorCam.ApplyTo(camera);
+        var size = new Vector2(800, 600);
+
+        PickRay throughBox = Picking.RayThrough(camera, new Vector2(400, 300), size);
+        Assert.Equal(box, Picking.Pick(rig.World, throughBox, Bounds));
+        Assert.Contains(box, Picking.InRect(rig.World, camera, size, new Vector2(390, 290), new Vector2(410, 310), Bounds));
+
+        // Horizontal orthographic view drops onto the upright plane through Target; top-down drops onto y = 0 with double precision.
+        Double3 placedFront = Picking.Placement(throughBox, editorCam);
+        Assert.Equal(editorCam.Target.Z, placedFront.Z, 1e-3);
+
+        editorCam.Look(AxisView.Top);
+        editorCam.Target = new Double3(1e7 + 3, 2, -4);
+        editorCam.ApplyTo(camera);
+        PickRay throughTop = Picking.RayThrough(camera, new Vector2(400, 300), size);
+        Double3 placedTop = Picking.Placement(throughTop, editorCam);
+        Assert.Equal(1e7 + 3, placedTop.X, 1e-3);
+        Assert.Equal(0, placedTop.Y, 1e-6);
+
+        // Sphere bounds the model corners (0..2 on X, -1..1 on Y/Z) even with a model-less child.
+        (Double3 center, float radius)? sphere = Picking.Sphere(rig.World, [box], Bounds);
+        Assert.NotNull(sphere);
+        Assert.True(Double3.Distance(sphere!.Value.center, new Double3(1, 0, 0)) < 1e-4);
+        Assert.True(sphere.Value.radius >= MathF.Sqrt(3f) - 1e-3f);
+        _ = child;
+    }
+
+    [Fact]
+    public void FarOrthographicPickingDistinguishesCloseEntities()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        // Back entities created first so tie-breaking on float distances would pick them over the nearer ones.
+        Entity backSphere = project.CreateEmpty(default, new Double3(0, 0, -1));
+        Entity frontSphere = project.CreateEmpty(default, new Double3(0, 0, 0));
+        Entity backBox = project.CreateEmpty(default, new Double3(5, 0, -1));
+        Entity frontBox = project.CreateEmpty(default, new Double3(5, 0, 0));
+        rig.World.Set(backBox, new ModelRenderer { Model = 1 });
+        rig.World.Set(frontBox, new ModelRenderer { Model = 1 });
+        project.World.Progress(0f);
+
+        static (Vector3, Vector3)? Bounds(uint model) => model == 1 ? (new Vector3(-0.4f, -0.4f, -0.4f), new Vector3(0.4f, 0.4f, 0.4f)) : null;
+
+        // At max Frame distance (100,000 m), the orthographic lens sits ~57.7 million metres away (float ULP ~4 m).
+        var raySpheres = new PickRay(new Double3(0, 0, 60_000_000), -Vector3.UnitZ);
+        Assert.Equal(frontSphere, Picking.Pick(rig.World, raySpheres, Bounds, [backSphere, frontSphere]));
+
+        var rayBoxes = new PickRay(new Double3(5, 0, 60_000_000), -Vector3.UnitZ);
+        Assert.Equal(frontBox, Picking.Pick(rig.World, rayBoxes, Bounds, [backBox, frontBox]));
     }
 }

@@ -94,7 +94,9 @@ public sealed class KeymapTests
             "edit.undo=Ctrl+Z/Global", "edit.redo=Ctrl+Y,Ctrl+Shift+Z/Global", "file.save=Ctrl+S/Global", "file.save_as=Ctrl+Shift+S/Global", "play.toggle=F5/Global",
             "edit.cut=Ctrl+X/Global", "edit.copy=Ctrl+C/Global", "edit.paste=Ctrl+V/Global", "edit.paste_child=Ctrl+Shift+V/Global", "edit.duplicate=Ctrl+D/Global",
             "edit.delete=Delete/Hierarchy", "entity.rename=F2/Hierarchy", "assets.rename=F2/Assets", "assets.delete=Delete/Assets",
-            "selection.clear=Escape/Viewport", "view.frame=F/Viewport", "gizmo.move=W/Viewport", "gizmo.rotate=E/Viewport", "gizmo.scale=R/Viewport",
+            "selection.clear=Escape/Viewport", "view.frame=F/Viewport",
+            "view.ortho=Numpad5,5/Viewport", "view.front=Numpad1,1/Viewport", "view.back=Ctrl+Numpad1,Ctrl+1/Viewport", "view.right=Numpad3,3/Viewport", "view.left=Ctrl+Numpad3,Ctrl+3/Viewport",
+            "view.top=Numpad7,7/Viewport", "view.bottom=Ctrl+Numpad7,Ctrl+7/Viewport", "gizmo.move=W/Viewport", "gizmo.rotate=E/Viewport", "gizmo.scale=R/Viewport",
             "view.fly_forward=W/ViewportFly", "view.fly_back=S/ViewportFly", "view.fly_left=A/ViewportFly", "view.fly_right=D/ViewportFly", "view.fly_up=E/ViewportFly", "view.fly_down=Q/ViewportFly",
         ];
         Assert.Equal(expected, keymap.Actions.Select(a => $"{a.Id}={string.Join(",", keymap.Bindings(a.Id).Select(c => c.ToString(false)))}/{a.Context}"));

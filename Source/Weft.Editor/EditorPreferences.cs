@@ -216,7 +216,7 @@ public sealed class EditorPreferences
 
     private void Define()
     {
-        _store.Define(SettingDef.OfNumber(CameraSpeedKey, 6, min: 0.5, max: 200, help: "How fast the camera flies, in metres per second."));
+        _store.Define(SettingDef.OfNumber(CameraSpeedKey, 6, min: GizmoSettings.MinCameraSpeed, max: GizmoSettings.MaxCameraSpeed, help: "How fast the camera flies, in metres per second."));
         _store.Define(SettingDef.OfChoice(GizmoModeKey, "move", Modes));
         _store.Define(SettingDef.OfBool(GizmoWorldKey, true));
         _store.Define(SettingDef.OfChoice(GizmoPivotKey, "center", Pivots));
