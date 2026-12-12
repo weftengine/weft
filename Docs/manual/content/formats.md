@@ -832,18 +832,18 @@ Metal GPUs of Apple silicon and Intel Macs are documented to as well, but the Me
 | Portable texture that is proven a world texture | GPU form | `Portable` flag |
 |---|---|---|
 | UASTC, group `ui` | RGBA8 | cleared |
+| UASTC, `normalMap="true"` (two-channel normal map) | BC5 | cleared |
 | UASTC, `channels="r"` (a mask) | BC4 | cleared |
-| UASTC, anything else (colour, data, normal maps) | BC7 | cleared |
+| UASTC, anything else (colour, data, anisotropy maps) | BC7 | cleared |
 | RGBA8 (`compression="none"`, under 4 pixels) | RGBA8, the pixels as they are | cleared |
 
 A texture that is not 2D (an array, a cube map, a 3D texture: the engine does not load them) is packed as it is, with a warning in the log. Everything else in the file is as it was: the shape, the flags (sRGB, normal map,
 alpha coverage), the group, the LOD bias, the sampler, the UID and the import hash. The levels of the GPU form are stored as they are (no zstd per block: the pack compresses the whole file), so that the file is the
-same bytes every time and a level is a run of bytes of the file itself. Normal maps are BC7 for now, as the shader reads three channels from them; the two channel form (BC5, `NormalMapRG` with a shader that rebuilds the
-third channel) is a later step. A `channels="r"` mask that is BC4 samples as `(r, 0, 0, 1)`: in development a GPU with BC samples BC7 of the same image, so a shader that reads the green, blue or alpha of such a
-mask sees them only until the game is shipped. A GPU form that the GPU cannot sample (BC7 or BC4 on a device without BC) is a `ContentException` that names the texture, its form and the `group` setting. Raw BC7 is 8 bits a
+same bytes every time and a level is a run of bytes of the file itself. Normal maps flagged `NormalMapRG` transcode to two-channel BC5 (with `forward.slang` reconstructing the Z component from XY in `decodeTangentNormal`), while anisotropy maps stay BC7 so all three channels (XY direction and B strength) are preserved. A `channels="r"` mask that is BC4 samples as `(r, 0, 0, 1)`: in development a GPU with BC samples BC7 of the same image, so a shader that reads the green, blue or alpha of such a
+mask sees them only until the game is shipped. A GPU form that the GPU cannot sample (BC7, BC5 or BC4 on a device without BC) is a `ContentException` that names the texture, its form and the `group` setting. Raw BC7 is 8 bits a
 texel as raw UASTC is, but UASTC with RDO and zstd is smaller on disk than raw BC7 by an amount that depends on the image (not measured here); the pack's own compression narrows the difference.
 
-**Reading the GPU form.** `TextureLoader` reads a BC7, BC4 or RGBA8 file without libktx: the header and the table are checked, every block's CRC is verified, and the texture is a `TextureData` whose levels are *packed*: a
+**Reading the GPU form.** `TextureLoader` reads a BC7, BC5, BC4 or RGBA8 file without libktx: the header and the table are checked, every block's CRC is verified, and the texture is a `TextureData` whose levels are *packed*: a
 buffer and the offset of each level in it. When no block is compressed (what a cooked game has) the buffer is the file itself and each level's offset is where its block, or its place in the tail, is in the file, so
 nothing is copied before the staging buffer; a file with zstd blocks is decoded into one tightly packed buffer instead. The renderer uploads the buffer in one call with a region at each level's offset
 (`GraphicsDevice.UploadImage`, which refuses a region that is not inside the data or does not start at a multiple of the bytes of a block of its format; `GpuTextureUpload`). Every offset is a multiple of the bytes of a
@@ -883,7 +883,7 @@ level (`level 3 = 128x128, 65536 bytes, in TAIL+0`, or in `MIP3`) after the cont
 **Versioning.** The format version in the container header; a reader takes the versions it knows (1) and refuses the others, with "Update the engine" for a newer one and "import it again" for an older one.
 
 **Status.** Implemented: the reader, the writer, the conversion to and from KTX 2, the dump, the image import that writes the portable form (a `.png`, `.jpg` or `.ktx2` source: [Asset import](import.md#what-it-makes)), and the
-loader (`TextureLoader`, `ContentLoader.LoadTexture`), the cooking of a portable texture to the GPU form (`--pack --cooked` and export, with the cache) and the load of the GPU form with a one-buffer upload. Not yet: the two channel form of normal maps (BC5), ASTC as a GPU form, HDR textures. Owning page: [Asset import](import.md#gpu-texture-compression).
+loader (`TextureLoader`, `ContentLoader.LoadTexture`), the cooking of a portable texture to the GPU form (`--pack --cooked` and export, with the cache) including two-channel BC5 normal maps, and the load of the GPU form with a one-buffer upload. Not yet: ASTC as a GPU form, HDR textures. Owning page: [Asset import](import.md#gpu-texture-compression).
 
 ### wsnd: sound
 

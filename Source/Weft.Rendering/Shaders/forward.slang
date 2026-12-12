@@ -76,6 +76,15 @@ float3 orthogonalTangent(float3 tangent, float3 N)
     return t * rsqrt(max(lengthSquared, 1e-30));
 }
 
+// Reconstructs a tangent-space normal from its X and Y channels so RGB and two-channel (BC5) normal maps decode the same way.
+float3 decodeTangentNormal(float2 encoded, float scale)
+{
+    float2 xy = encoded * 2.0 - 1.0;
+    float z = sqrt(saturate(1.0 - dot(xy, xy)));
+    float3 n = float3(xy * scale, z);
+    return dot(n, n) <= 1e-12 ? float3(0.0, 0.0, 1.0) : n;
+}
+
 // A color without NaN (a NaN would spread through the later passes; it is dark here) and inside the half floats of the HDR image (65 504): a bright highlight of a point light at a low EV100 would
 // overflow to infinity there, and an infinity turns into NaN too.
 float3 finiteColor(float3 color)
@@ -141,8 +150,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
 
     if ((flags & FLAG_NORMAL_MAP) != 0)
     {
-        float3 tangentNormal = sampleTexture(material, SLOT_NORMAL, material.textures0.z, material.samplers0.z, input.uv, input.uv1).xyz * 2.0 - 1.0;
-        tangentNormal.xy *= material.shading.y;
+        float3 tangentNormal = decodeTangentNormal(sampleTexture(material, SLOT_NORMAL, material.textures0.z, material.samplers0.z, input.uv, input.uv1).xy, material.shading.y);
         N = normalize(T * tangentNormal.x + B * tangentNormal.y + N * tangentNormal.z);
     }
 
@@ -199,8 +207,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
             Nc = geometricNormal;
             if ((flags & FLAG_CLEARCOAT_NORMAL_MAP) != 0)
             {
-                float3 coatNormal = sampleTexture(material, SLOT_CLEARCOAT_NORMAL, material.textures2.z, material.samplers2.z, input.uv, input.uv1).xyz * 2.0 - 1.0;
-                coatNormal.xy *= material.clearcoat.z;
+                float3 coatNormal = decodeTangentNormal(sampleTexture(material, SLOT_CLEARCOAT_NORMAL, material.textures2.z, material.samplers2.z, input.uv, input.uv1).xy, material.clearcoat.z);
                 Nc = normalize(T * coatNormal.x + B * coatNormal.y + geometricNormal * coatNormal.z);
             }
         }

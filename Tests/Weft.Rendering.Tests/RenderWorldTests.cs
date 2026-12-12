@@ -409,7 +409,7 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
             Assert.Equal(source.Materials.Select(m => (m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture)), imported.Materials.Select(m => (m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture)));
             if (Device.SupportsBc)
             {
-                Assert.All(imported.Textures, t => Assert.True(t.Format is PixelFormat.Bc7SrgbBlock or PixelFormat.Bc7UnormBlock));
+                Assert.All(imported.Textures, t => Assert.True(t.Format is PixelFormat.Bc7SrgbBlock or PixelFormat.Bc7UnormBlock or PixelFormat.Bc5UnormBlock));
             }
         }
         finally

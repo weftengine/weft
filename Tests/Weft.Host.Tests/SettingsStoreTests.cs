@@ -264,6 +264,23 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void TextureQualitySettingHasValidChoicesAndParses()
+    {
+        SettingsStore store = Open();
+        EngineSettings.Register(store, new EngineSettingDefaults());
+
+        Assert.Equal("high", store.GetString(EngineSettings.GraphicsTextureQuality));
+        Assert.Equal(Weft.Rendering.TextureQuality.High, EngineSettings.GetTextureQuality(store));
+
+        store.Set(EngineSettings.GraphicsTextureQuality, Value.String("medium"));
+        Assert.True(store.NeedsRestart);
+        Assert.Equal(Weft.Rendering.TextureQuality.Medium, EngineSettings.GetTextureQuality(store));
+
+        store.Set(EngineSettings.GraphicsTextureQuality, Value.String("low"));
+        Assert.Equal(Weft.Rendering.TextureQuality.Low, EngineSettings.GetTextureQuality(store));
+    }
+
+    [Fact]
     public void SavingIsDebouncedAndFlushedOnDispose()
     {
         var clock = new FakeClock();

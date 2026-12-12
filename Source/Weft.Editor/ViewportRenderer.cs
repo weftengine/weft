@@ -54,7 +54,10 @@ public sealed class ViewportRenderer : IDisposable
         _device = device;
         _shaders = shaders;
         _session = session;
-        Renderer = new SceneRenderer(device, shaders);
+        Renderer = new SceneRenderer(device, shaders)
+        {
+            TextureQuality = EngineSettings.GetTextureQuality(session.Settings),
+        };
         session.Models.Attach(Renderer, new TextureCaps(device.SupportsBc, device.SupportsAstc));
         _renderWorld = new RenderWorld(session.World, session.Models, session.Environments);
         _slots = new Slot[Math.Max(framesInFlight, 1)];

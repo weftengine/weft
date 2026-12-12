@@ -45,7 +45,7 @@ public sealed unsafe class GpuModel : IDisposable
     private readonly List<uint> _imageSlots = [];
     private readonly List<uint> _samplerSlots = [];
 
-    internal GpuModel(GraphicsDevice device, ModelData model)
+    internal GpuModel(GraphicsDevice device, ModelData model, TextureQuality quality = TextureQuality.High)
     {
         _device = device;
         Name = model.Name;
@@ -59,7 +59,7 @@ public sealed unsafe class GpuModel : IDisposable
             SunColor = sun.Color * sun.Intensity;
         }
 
-        (uint[] imageIndex, uint[] samplerIndex) = UploadTextures(model);
+        (uint[] imageIndex, uint[] samplerIndex) = UploadTextures(model, quality);
         Materials = CreateMaterials(model, imageIndex, samplerIndex);
         (Vertices, Indices, Nodes) = UploadGeometry(model);
     }
@@ -90,7 +90,7 @@ public sealed unsafe class GpuModel : IDisposable
 
     internal ModelNode[] Nodes { get; }
 
-    private (uint[] Images, uint[] Samplers) UploadTextures(ModelData model)
+    private (uint[] Images, uint[] Samplers) UploadTextures(ModelData model, TextureQuality quality)
     {
         uint[] imageIndex = new uint[model.Textures.Count];
         uint[] samplerIndex = new uint[model.Textures.Count];
@@ -98,7 +98,7 @@ public sealed unsafe class GpuModel : IDisposable
         for (int i = 0; i < model.Textures.Count; i++)
         {
             TextureData texture = model.Textures[i];
-            GpuImage image = GpuTextureUpload.Upload(_device, texture);
+            GpuImage image = GpuTextureUpload.Upload(_device, texture, quality);
             _images.Add(image);
             imageIndex[i] = _device.Bindless.AddSampledImage(image);
             _imageSlots.Add(imageIndex[i]);

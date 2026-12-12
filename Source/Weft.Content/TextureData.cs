@@ -123,6 +123,12 @@ public sealed class TextureData
 
     public SamplerData Sampler { get; }
 
+    /// <summary>The texture group used for quality scaling (UI textures never drop top mip levels).</summary>
+    public Textures.WtexGroup Group { get; init; } = Textures.WtexGroup.World;
+
+    /// <summary>Per-texture mip bias from import settings.</summary>
+    public sbyte LodBias { get; init; }
+
     private byte[][] BuildMips()
     {
         byte[][] mips = new byte[LevelCount][];

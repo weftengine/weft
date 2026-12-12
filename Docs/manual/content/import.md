@@ -65,9 +65,7 @@ is, without libktx. The encoder is the one in libktx (KTX-Software 4.4.2, [Nativ
 the GPU samples directly ([below](#cooked-textures)).
 
 - **Colour and data maps**: UASTC level 2 (the default speed/quality trade-off) with RDO at quality 1.0, which shapes the blocks so that zstd squeezes them further, then zstd level 18 over the levels.
-- **Normal maps** (a material's normal texture inside a model, or an image whose settings say `normalMap="true"`): UASTC level 3, no RDO, and linear whatever `srgb` says: errors in a normal show as lighting noise, so these take
-  the slower and more accurate settings. They stay RGB, so shaders read them as they always did. (libktx has a "normal map" mode that keeps two channels as RRRG, which would need the shaders and a BC5 target to go with it;
-  it is not used.)
+- **Normal maps** (a material's base/clearcoat normal texture inside a model unless shared with a multi-channel slot, or an image whose settings say `normalMap="true"`): encoded as UASTC level 3 with no RDO (and linear whatever `srgb` says) and flagged `NormalMapRG`, so `TextureLoader` and `--pack --cooked` transcode them to two-channel BC5 (`decodeTangentNormal` in `forward.slang` reconstructs the Z component from X and Y). Anisotropy maps use the same accurate UASTC encoding without `NormalMapRG` so they transcode to BC7 and keep their blue strength channel.
 - **sRGB or linear** is written in the file (the `Srgb` flag of the `.wtex`); `ContentLoader` reads it from there, so a caller cannot get it wrong. The mip chain is the one the importer built (sRGB averaged in linear light).
 - A texture with a side under 4 pixels stays RGBA8 (a block would be bigger than the texture). `compression="none"` in the settings keeps RGBA8 for anything, such as a UI image that must not show block artifacts. Both are flagged `Portable`. (A game that is cooked keeps RGBA8 as it is.)
 - The encoder is deterministic (the same bytes on any number of cores) and **slow**, which is what the import cache is for: nothing is encoded again until the image, its settings or the encoder settings (part of the importer's
@@ -76,7 +74,7 @@ the GPU samples directly ([below](#cooked-textures)).
 ### Cooked textures
 
 `--pack --cooked` and export rewrite a portable `.wtex` to what the GPUs of the platform sample, at the same path in the pack (`TextureCooker`; [wtex forms](formats.md#wtex-texture) has the rules and the table), but only
-when it is **proven to be a world texture**: a model's texture, or a standalone image whose sidecar names a `group` (`<Import group="world"/>`). UASTC becomes **BC7** (colour, data and normal maps), a mask (`channels="r"`) **BC4**,
+when it is **proven to be a world texture**: a model's texture, or a standalone image whose sidecar names a `group` (`<Import group="world"/>`). UASTC becomes **BC7** (colour, data and anisotropy maps), **BC5** for normal maps (`NormalMapRG`), **BC4** for masks (`channels="r"`),
 and group `ui` **RGBA8**; RGBA8 stays RGBA8. **A standalone image that does not name a group is not touched**: it stays portable in the pack and loads through libktx, in a shipped game as in development, so an image the
 user interface shows needs no setting. The result is transcoded once and kept in `imported/.cooked/` of the game folder (a self-ignoring folder, named after the portable file, the target's texture profile and the
 transcoder's version), and the shipped game reads it without libktx and uploads it from the bytes of the file. A development run does not change: it keeps loading the portable form and transcoding it for the GPU it has,

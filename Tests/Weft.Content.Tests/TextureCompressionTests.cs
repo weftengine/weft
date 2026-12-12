@@ -248,7 +248,7 @@ public class TextureCompressionTests
         Assert.Equal(3, compressed.Files.EnumerateFiles("res://imported/pbr.glb", "*.wtex").Count);
         Assert.True(Textures(compressed) < Textures(plain));
         Assert.Equal(model.Textures.Select(t => t.Srgb), bc.Textures.Select(t => t.Srgb));
-        Assert.Equal([PixelFormat.Bc7SrgbBlock, PixelFormat.Bc7UnormBlock, PixelFormat.Bc7UnormBlock], bc.Textures.Select(t => t.Format));
+        Assert.Equal([PixelFormat.Bc7SrgbBlock, PixelFormat.Bc7UnormBlock, PixelFormat.Bc5UnormBlock], bc.Textures.Select(t => t.Format));
         Assert.Equal([PixelFormat.R8G8B8A8Srgb, PixelFormat.R8G8B8A8Unorm, PixelFormat.R8G8B8A8Unorm], none.Textures.Select(t => t.Format));
         Assert.True(MeanDifference(model.Textures[0].Mips[0], none.Textures[0].Mips[0]) < 4);
         Assert.Equal(model.Meshes[0].Vertices, none.Meshes[0].Vertices);
@@ -292,5 +292,27 @@ public class TextureCompressionTests
         };
         builder.AddMesh(GltfBuilder.Triangle, indices: [0, 1, 2], material: 0);
         return builder.ToBytes();
+    }
+
+    [Fact]
+    public void TextureSharedBetweenNormalAndOtherSlotOnSameMaterialStaysBc7()
+    {
+        var builder = new GltfBuilder
+        {
+            Images = $"[{{\"uri\":\"{GltfBuilder.PngUri(16, 16, (x, y) => ((byte)(x * 16), (byte)(y * 16), 200, 255))}\"}}]",
+            Textures = "[{\"source\":0}]",
+            Materials = "[{\"pbrMetallicRoughness\":{\"metallicRoughnessTexture\":{\"index\":0}},\"normalTexture\":{\"index\":0}}]",
+        };
+        builder.AddMesh(GltfBuilder.Quad, indices: [0, 1, 2, 0, 2, 3], normals: [Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ], uvs: [Vector2.Zero, Vector2.UnitX, Vector2.One, Vector2.UnitY], material: 0);
+
+        using var project = new Project();
+        project.Write("shared.glb", builder.ToBytes());
+        Assert.True(project.Import().Success);
+
+        WtexFile wtex = WtexFile.Read(project.Files.ReadAllBytes("res://imported/shared.glb/0.wtex"));
+        Assert.Equal(WtexTraits.Portable, wtex.Info.Flags);
+
+        ModelData loaded = new ContentLoader(project.Files).LoadModel("res://shared.glb", new ContentOptions { TextureCaps = new TextureCaps(Bc: true, Astc: false) });
+        Assert.Equal(PixelFormat.Bc7UnormBlock, Assert.Single(loaded.Textures).Format);
     }
 }

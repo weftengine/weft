@@ -274,6 +274,8 @@ of alpha-masked materials read the second set for the textures whose bit is set 
 tangent is at 40 degrees from behind too. (Before, only the normal was negated, which mirrored them.) A test renders the back of an anisotropic wall and of a normal-mapped, clearcoated one against the twin.
 **Mirrored instances** (a negative determinant in the node's matrix) are a known limitation: the tangent's `w` is not multiplied by the sign of the determinant, so a mirrored model's bitangent is mirrored. The importer flattens the glTF hierarchy into one matrix per mesh, so it happens for a model with a negative scale on a node; the fix is the sign of the
 determinant in the instance's data (and the winding of the faces, which a mirrored instance reverses) and is left for the step that touches the instances.
+**Normal maps.** Base normal maps and `clearcoatNormalTexture` decode their tangent-space X and Y from the red and green channels in `decodeTangentNormal` (`z = sqrt(saturate(1 - dot(xy, xy)))`, `xy` scaled by the texture's normal scale), so two-channel `BC5` normal maps and RGB normal maps evaluate identically in `forward.slang`. Anisotropy maps remain `BC7` so their blue strength channel is kept.
+
 **Degenerate tangents**: a tangent that is zero (a mesh whose tangents are missing) or lies along the normal (a normal-mapped normal in the tangent plane) is replaced by any perpendicular vector (`orthogonalTangent`), so that nothing is NaN; and the final color is made finite (a NaN is dark) before the 65,504 clamp.
 
 ### In the forward pass

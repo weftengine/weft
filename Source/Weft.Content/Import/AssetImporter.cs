@@ -80,7 +80,7 @@ public sealed record ImportReport(IReadOnlyList<string> Imported, IReadOnlyList<
 public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetImporter>? importers = null)
 {
     /// <summary>Bumped when the key or the index changes, so that old artifacts are made again.</summary>
-    public const int ImporterVersion = 6;
+    public const int ImporterVersion = 7;
 
     public const string CacheFolder = "imported";
 

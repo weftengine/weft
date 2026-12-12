@@ -413,15 +413,15 @@ public class BsdfLayerForwardTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.True(difference > 20.0, $"the mirrored brush would look different: {difference}");
 
         // A normal map and a clearcoat's own normal map, each a constant tilted normal: from behind the shading normals are the negatives of the front's.
-        TextureData[] textures = [Pixel("normal", 192, 128, 224, 255), Pixel("coat normal", 100, 170, 230, 255)];
+        TextureData[] textures = [Pixel("normal", 192, 128, 237, 255), Pixel("coat normal", 100, 170, 245, 255)];
         var mapped = new MaterialData
         {
             BaseColorFactor = new Vector4(0.6f, 0.3f, 0.2f, 1f), MetallicFactor = 0f, RoughnessFactor = 0.4f, DoubleSided = true,
             NormalTexture = Ref(0), ClearcoatFactor = 1f, ClearcoatRoughnessFactor = 0.3f, ClearcoatNormalTexture = Ref(1),
         };
         Vector3 Tilted(byte r, byte g, byte b) => Vector3.Normalize(new Vector3(((r / 255f) * 2f) - 1f, ((g / 255f) * 2f) - 1f, ((b / 255f) * 2f) - 1f));      // the frame is (X, Y, Z) at the front
-        Vector3 baseNormal = -Tilted(192, 128, 224);
-        Vector3 coatNormal = -Tilted(100, 170, 230);
+        Vector3 baseNormal = -Tilted(192, 128, 237);
+        Vector3 coatNormal = -Tilted(100, 170, 245);
         (camera, probes) = BackOfAWall(baseNormal);
         image = Render(DoubleSidedWall(mapped, textures), new Vector3(0.1f), s_sunColor, camera, s_backSun);
         BsdfSurface surface = BsdfMath.MakeSurface(new Vector3(0.6f, 0.3f, 0.2f), 0f, 0.4f) with { Clearcoat = 1f, ClearcoatRoughness = 0.3f };

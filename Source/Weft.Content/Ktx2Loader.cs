@@ -41,13 +41,33 @@ public static unsafe class Ktx2Loader
     }
 
     /// <param name="srgb">Whether the colors are sRGB (base color, emissive) or linear (normals, roughness…); it picks the sampled format, whatever the file says.</param>
-    public static TextureData Load(string name, ReadOnlySpan<byte> file, bool srgb, TextureCaps caps, SamplerData sampler) => Load(name, file, srgb, caps, sampler, null);
+    public static TextureData Load(string name, ReadOnlySpan<byte> file, bool srgb, TextureCaps caps, SamplerData sampler) =>
+        Load(name, file, srgb, caps, sampler, null, Textures.WtexGroup.World, 0);
+
+    internal static TextureData Load(string name, ReadOnlySpan<byte> file, bool srgb, TextureCaps caps, SamplerData sampler, Textures.WtexGroup group, sbyte lodBias) =>
+        Load(name, file, srgb, caps, sampler, null, group, lodBias);
 
     /// <summary>Transcodes the Basis Universal data of a KTX 2 file to <paramref name="target"/>, whatever the GPU is: what a cooked game's textures are made with.</summary>
     /// <exception cref="ContentException">The file is not Basis Universal data, or is not a 2D texture or cannot be transcoded.</exception>
-    internal static TextureData Transcode(string name, ReadOnlySpan<byte> file, bool srgb, TextureTarget target, SamplerData sampler) => Load(name, file, srgb, TextureCaps.None, sampler, target);
+    internal static TextureData Transcode(
+        string name,
+        ReadOnlySpan<byte> file,
+        bool srgb,
+        TextureTarget target,
+        SamplerData sampler,
+        Textures.WtexGroup group = Textures.WtexGroup.World,
+        sbyte lodBias = 0) =>
+        Load(name, file, srgb, TextureCaps.None, sampler, target, group, lodBias);
 
-    private static TextureData Load(string name, ReadOnlySpan<byte> file, bool srgb, TextureCaps caps, SamplerData sampler, TextureTarget? forced)
+    private static TextureData Load(
+        string name,
+        ReadOnlySpan<byte> file,
+        bool srgb,
+        TextureCaps caps,
+        SamplerData sampler,
+        TextureTarget? forced,
+        Textures.WtexGroup group,
+        sbyte lodBias)
     {
         Texture2* texture;
         Result result;
@@ -74,6 +94,7 @@ public static unsafe class Ktx2Loader
                 (TranscodeFmt target, format) = forced switch
                 {
                     TextureTarget.Bc7 => (TranscodeFmt.TtfBc7Rgba, srgb ? PixelFormat.Bc7SrgbBlock : PixelFormat.Bc7UnormBlock),
+                    TextureTarget.Bc5 => (TranscodeFmt.TtfBc5Rg, PixelFormat.Bc5UnormBlock),
                     TextureTarget.Bc4 => (TranscodeFmt.TtfBc4R, PixelFormat.Bc4UnormBlock),
                     TextureTarget.Rgba8 => (TranscodeFmt.TtfRgba32, srgb ? PixelFormat.R8G8B8A8Srgb : PixelFormat.R8G8B8A8Unorm),
                     _ => caps switch
@@ -119,7 +140,7 @@ public static unsafe class Ktx2Loader
                 mips.Add(new ReadOnlySpan<byte>(texture->PData + offset, size).ToArray());
             }
 
-            return new TextureData(name, format, width, height, mips, srgb, sampler);
+            return new TextureData(name, format, width, height, mips, srgb, sampler) { Group = group, LodBias = lodBias };
         }
         finally
         {
@@ -136,6 +157,10 @@ public static unsafe class Ktx2Loader
                 return srgb ? PixelFormat.R8G8B8A8Srgb : PixelFormat.R8G8B8A8Unorm;
             case PixelFormat.Bc7UnormBlock or PixelFormat.Bc7SrgbBlock when caps.Bc:
                 return srgb ? PixelFormat.Bc7SrgbBlock : PixelFormat.Bc7UnormBlock;
+            case PixelFormat.Bc5UnormBlock when caps.Bc:
+                return PixelFormat.Bc5UnormBlock;
+            case PixelFormat.Bc4UnormBlock when caps.Bc:
+                return PixelFormat.Bc4UnormBlock;
             case PixelFormat.Astc4X4UnormBlock or PixelFormat.Astc4X4SrgbBlock when caps.Astc:
                 return srgb ? PixelFormat.Astc4X4SrgbBlock : PixelFormat.Astc4X4UnormBlock;
             default:
@@ -149,6 +174,9 @@ internal enum TextureTarget
 {
     /// <summary>BC7, four channels.</summary>
     Bc7,
+
+    /// <summary>BC5, two channels (normal maps).</summary>
+    Bc5,
 
     /// <summary>BC4, the red channel only.</summary>
     Bc4,

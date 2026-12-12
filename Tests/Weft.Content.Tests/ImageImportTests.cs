@@ -156,7 +156,7 @@ public class ImageImportTests
         Assert.True(project.Import().Success);
 
         Assert.Equal(WtexTraits.Portable, project.Texture("rough.png.wtex").Info.Flags);
-        Assert.Equal(WtexTraits.Portable, project.Texture("normal.png.wtex").Info.Flags); // linear whatever srgb says
+        Assert.Equal(WtexTraits.Portable | WtexTraits.NormalMapRG, project.Texture("normal.png.wtex").Info.Flags); // linear and two-channel normal map whatever srgb says
         Assert.Equal(1, project.Texture("flat.png.wtex").Info.MipCount);
     }
 

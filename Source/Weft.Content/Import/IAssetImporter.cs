@@ -299,6 +299,8 @@ public sealed class ModelImporter : IAssetImporter
         }
 
         var normalMaps = new HashSet<int>();
+        var twoChannelNormals = new HashSet<int>();
+        var multiChannel = new HashSet<int>();
         foreach (MaterialData material in model.Materials)
         {
             foreach ((TextureRef reference, bool isNormalMap) in material.TextureReferences())
@@ -308,7 +310,42 @@ public sealed class ModelImporter : IAssetImporter
                     normalMaps.Add(reference.Texture);
                 }
             }
+
+            if (material.NormalTexture is { } norm)
+            {
+                twoChannelNormals.Add(norm.Texture);
+            }
+
+            if (material.ClearcoatNormalTexture is { } coatNorm)
+            {
+                twoChannelNormals.Add(coatNorm.Texture);
+            }
+
+            // A texture shared with a 3- or 4-channel slot (e.g. anisotropy direction+strength in RGB) must keep all channels as BC7, not two-channel BC5.
+            TextureRef?[] multiChannelSlots =
+            [
+                material.BaseColorTexture,
+                material.MetallicRoughnessTexture,
+                material.OcclusionTexture,
+                material.EmissiveTexture,
+                material.ClearcoatTexture,
+                material.ClearcoatRoughnessTexture,
+                material.SheenColorTexture,
+                material.SheenRoughnessTexture,
+                material.SpecularTexture,
+                material.SpecularColorTexture,
+                material.AnisotropyTexture,
+            ];
+            foreach (TextureRef? slot in multiChannelSlots)
+            {
+                if (slot is { } r)
+                {
+                    multiChannel.Add(r.Texture);
+                }
+            }
         }
+
+        twoChannelNormals.ExceptWith(multiChannel);
 
         // A texture is a file of its own, written once: the model's textures are already one for each image, sampler and colour space that a material uses.
         var subAssets = new List<ImportSubFile>(model.Textures.Count);
@@ -318,7 +355,8 @@ public sealed class ModelImporter : IAssetImporter
             TextureData texture = model.Textures[i];
             AssetUid uid = uids[model.Materials.Count + i];
             textureUids.Add(uid);
-            byte[] file = TextureEncoder.Encode(texture.Name, texture, normalMaps.Contains(i), context.Settings.Compression, new WtexSettings(), new WtexWriteOptions { Uid = uid });
+            var settings = new WtexSettings { Flags = twoChannelNormals.Contains(i) ? WtexTraits.NormalMapRG : WtexTraits.None };
+            byte[] file = TextureEncoder.Encode(texture.Name, texture, normalMaps.Contains(i), context.Settings.Compression, settings, new WtexWriteOptions { Uid = uid });
             subAssets.Add(new ImportSubFile(names[model.Materials.Count + i], i.ToString(CultureInfo.InvariantCulture) + AssetFormats.Texture.Extension, file, uid));
         }
 
@@ -394,7 +432,8 @@ public sealed class ImageImporter : IAssetImporter
         }
 
         TextureData texture = ImageDecoder.Decode(context.Source, context.Bytes, settings.Srgb && !settings.NormalMap && !mask, SamplerData.Default, settings.Mips);
-        return new ImportResult(TextureEncoder.Encode(context.Source, texture, settings.NormalMap, settings.Compression, wtex), AssetFormats.Texture.Extension);
+        WtexSettings encoded = settings.NormalMap ? wtex with { Flags = wtex.Flags | WtexTraits.NormalMapRG } : wtex;
+        return new ImportResult(TextureEncoder.Encode(context.Source, texture, settings.NormalMap, settings.Compression, encoded), AssetFormats.Texture.Extension);
     }
 }
 
@@ -441,7 +480,7 @@ internal static class TextureEncoder
         bool compress = compression == TextureCompression.Uastc && Math.Min(texture.Width, texture.Height) >= BasisEncoder.MinimumSize;
         if (compress)
         {
-            return WtexFile.FromKtx2(name, BasisEncoder.Encode(texture, normalMap), wtex, options);
+            return WtexFile.FromKtx2(name, BasisEncoder.Encode(texture, normalMap, (wtex.Flags & WtexTraits.NormalMapRG) != 0), wtex, options);
         }
 
         WtexInfo info = new()

@@ -392,11 +392,14 @@ public sealed unsafe class SceneRenderer : IDisposable
         return (BitConverter.ToSingle(bytes, 0), BitConverter.ToSingle(bytes, 4), BitConverter.ToSingle(bytes, 8));
     }
 
+    /// <summary>World texture quality used when uploading textures of newly created models (read when the renderer starts).</summary>
+    public TextureQuality TextureQuality { get; set; } = TextureQuality.High;
+
     /// <summary>Puts a model on the GPU, with its origin at <paramref name="at"/> in the world (the world's origin by default). The scene owns the model.</summary>
-    public RenderScene CreateScene(ModelData model, Double3 at = default) => new(new GpuModel(_device, model), at);
+    public RenderScene CreateScene(ModelData model, Double3 at = default) => new(new GpuModel(_device, model, TextureQuality), at);
 
     /// <summary>Puts a model on the GPU to place it many times (see <see cref="ModelLibrary"/>, which does it for models by path).</summary>
-    public GpuModel CreateModel(ModelData model) => new(_device, model);
+    public GpuModel CreateModel(ModelData model) => new(_device, model, TextureQuality);
 
     /// <summary>Records a frame of <paramref name="scene"/> seen by <paramref name="camera"/> into <paramref name="frame"/>, ending with the image in <paramref name="target"/>.</summary>
     public void Render(Frame frame, RenderScene scene, Camera camera, in RenderTarget target, RenderSettings? settings = null, IRenderOverlay? overlay = null) =>

@@ -44,7 +44,8 @@ public class TextureCookerTests
     private static byte[] Portable(int width, int height, bool srgb = true, WtexGroup group = WtexGroup.World, WtexChannels channels = WtexChannels.Rgba, WtexTraits flags = WtexTraits.None, SamplerData? sampler = null)
     {
         TextureData texture = new("g", srgb ? PixelFormat.R8G8B8A8Srgb : PixelFormat.R8G8B8A8Unorm, width, height, ImageDecoder.BuildMipChain(Gradient(width, height), width, height, srgb), srgb, sampler ?? SamplerData.Default);
-        byte[] ktx2 = BasisEncoder.Encode(texture, normalMap: false);
+        bool normal = (flags & WtexTraits.NormalMapRG) != 0;
+        byte[] ktx2 = BasisEncoder.Encode(texture, normalMap: normal, normalMapRg: normal);
         var settings = new WtexSettings { Group = group, Channels = channels, Flags = flags, LodBias = -1, AlphaCutoff = 0.25f, Sampler = texture.Sampler };
         return WtexFile.FromKtx2("g", ktx2, settings, new WtexWriteOptions { Uid = s_uid, ImportHash = Enumerable.Range(1, 16).Select(i => (byte)i).ToArray() });
     }
@@ -163,14 +164,17 @@ public class TextureCookerTests
     }
 
     [Fact]
-    public void ANormalMapIsBc7UntilTheTwoChannelFormIsUsed()
+    public void ANormalMapIsCookedToBc5()
     {
-        // The shader reads the three channels of a normal; BC5 comes with the shader that rebuilds the third.
         byte[] portable = Portable(32, 32, srgb: false, flags: WtexTraits.NormalMapRG);
 
-        WtexFile file = WtexFile.Read(TextureCooker.Cook("n.wtex", portable, TextureProfile.Desktop));
+        byte[] cooked = TextureCooker.Cook("n.wtex", portable, TextureProfile.Desktop);
+        WtexFile file = WtexFile.Read(cooked);
 
-        Assert.Equal((WtexPayload.Bc7, WtexTraits.NormalMapRG), (file.Info.Payload, file.Info.Flags));
+        Assert.Equal((WtexPayload.Bc5, WtexTraits.NormalMapRG), (file.Info.Payload, file.Info.Flags));
+        Assert.Equal(PixelFormat.Bc5UnormBlock, TextureLoader.Load("n.wtex", portable, srgb: false, new TextureCaps(Bc: true, Astc: false)).Format);
+        Assert.Equal(PixelFormat.Bc5UnormBlock, TextureLoader.Load("n.wtex", cooked, srgb: false, new TextureCaps(Bc: true, Astc: false)).Format);
+        Assert.Equal(PixelFormat.Astc4X4UnormBlock, TextureLoader.Load("n.wtex", portable, srgb: false, new TextureCaps(Bc: false, Astc: true)).Format);
     }
 
     [Fact]

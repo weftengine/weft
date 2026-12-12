@@ -87,14 +87,21 @@ public static class TextureLoader
         switch (info.Payload)
         {
             case WtexPayload.Uastc:
-                return Ktx2Loader.Load(name, wtex.ToKtx2(), srgb, caps, use);
+                if ((info.Flags & WtexTraits.NormalMapRG) != 0 && caps.Bc)
+                {
+                    return Ktx2Loader.Transcode(name, wtex.ToKtx2(), false, TextureTarget.Bc5, use, info.Group, info.LodBias);
+                }
+
+                return Ktx2Loader.Load(name, wtex.ToKtx2(), srgb, caps, use, info.Group, info.LodBias);
             case WtexPayload.Rgba8:
                 return Direct(name, file, wtex, srgb ? PixelFormat.R8G8B8A8Srgb : PixelFormat.R8G8B8A8Unorm, srgb, use);
             case WtexPayload.Bc7 when caps.Bc:
                 return Direct(name, file, wtex, srgb ? PixelFormat.Bc7SrgbBlock : PixelFormat.Bc7UnormBlock, srgb, use);
+            case WtexPayload.Bc5 when caps.Bc:
+                return Direct(name, file, wtex, PixelFormat.Bc5UnormBlock, false, use);
             case WtexPayload.Bc4 when caps.Bc:
                 return Direct(name, file, wtex, PixelFormat.Bc4UnormBlock, false, use);
-            case WtexPayload.Bc7 or WtexPayload.Bc4:
+            case WtexPayload.Bc7 or WtexPayload.Bc5 or WtexPayload.Bc4:
                 throw new ContentException($"Texture '{name}' is stored as {info.Payload}, the form a cooked game gives a world texture (a model's texture, or an image whose import settings say group=\"{info.Group.ToString().ToLowerInvariant()}\"), "
                     + "and this GPU cannot sample block-compressed BC formats. An image that the user interface shows must not name a world group in its settings: leave the group out, or use group=\"ui\", and a cooked game keeps it portable or as RGBA8.");
             default:
@@ -123,7 +130,7 @@ public static class TextureLoader
 
             if (aligned)
             {
-                return new TextureData(name, format, info.Width, info.Height, file, offsets, srgb, sampler);
+                return new TextureData(name, format, info.Width, info.Height, file, offsets, srgb, sampler) { Group = info.Group, LodBias = info.LodBias };
             }
         }
 
@@ -142,6 +149,6 @@ public static class TextureLoader
             cursor += levels[level].Length;
         }
 
-        return new TextureData(name, format, info.Width, info.Height, texels, offsets, srgb, sampler);
+        return new TextureData(name, format, info.Width, info.Height, texels, offsets, srgb, sampler) { Group = info.Group, LodBias = info.LodBias };
     }
 }

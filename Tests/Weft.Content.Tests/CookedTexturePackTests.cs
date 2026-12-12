@@ -108,10 +108,8 @@ public class CookedTexturePackTests
         Assert.Equal(WtexPayload.Bc4, game.Packed("cooked.wpak", "imported/textures/mask.png.wtex").Info.Payload);
         WtexFile logo = game.Packed("cooked.wpak", "imported/ui/logo.png.wtex");
         Assert.Equal((WtexPayload.Rgba8, WtexGroup.Ui, false), (logo.Info.Payload, logo.Info.Group, logo.Info.IsPortable));
-        foreach (string model in new[] { "imported/models/crate.glb/0.wtex", "imported/models/crate.glb/1.wtex" })
-        {
-            Assert.Equal((WtexPayload.Bc7, false), (game.Packed("cooked.wpak", model).Info.Payload, game.Packed("cooked.wpak", model).Info.IsPortable));
-        }
+        Assert.Equal((WtexPayload.Bc7, false), (game.Packed("cooked.wpak", "imported/models/crate.glb/0.wtex").Info.Payload, game.Packed("cooked.wpak", "imported/models/crate.glb/0.wtex").Info.IsPortable));
+        Assert.Equal((WtexPayload.Bc5, false), (game.Packed("cooked.wpak", "imported/models/crate.glb/1.wtex").Info.Payload, game.Packed("cooked.wpak", "imported/models/crate.glb/1.wtex").Info.IsPortable));
 
         Assert.Equal((s_textures.Length, 0), (report.TexturesTranscoded, report.TexturesCached)); // the plain image is not one of them
     }
@@ -146,7 +144,8 @@ public class CookedTexturePackTests
         files.Mount("res://", pack);
         Assert.Equal(PixelFormat.R8G8B8A8Srgb, new ContentLoader(files).LoadTexture("res://ui/logo.png", srgb: false, TextureCaps.None).Format);
         ModelData model = new ContentLoader(files).LoadModel("res://models/crate.glb", new ContentOptions { TextureCaps = s_bc });
-        Assert.All(model.Textures, t => Assert.True(t.IsPacked && t.Format is PixelFormat.Bc7SrgbBlock or PixelFormat.Bc7UnormBlock)); // colour and the normal map
+        Assert.All(model.Textures, t => Assert.True(t.IsPacked && t.Format is PixelFormat.Bc7SrgbBlock or PixelFormat.Bc5UnormBlock)); // colour as BC7, normal map as BC5
+        Assert.Contains(model.Textures, t => t.Format == PixelFormat.Bc5UnormBlock);
         Assert.Equal(2, model.Textures.Count);
     }
 

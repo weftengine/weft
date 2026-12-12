@@ -13,7 +13,7 @@ namespace Weft.Content.Textures;
 /// </summary>
 public enum TextureProfile
 {
-    /// <summary>BC formats: colour and data are BC7, a mask of one channel (<see cref="WtexChannels.R"/>) is BC4, and a texture of the user interface is RGBA8.</summary>
+    /// <summary>BC formats: colour and data are BC7, normal maps (<see cref="WtexTraits.NormalMapRG"/>) are BC5, a mask of one channel (<see cref="WtexChannels.R"/>) is BC4, and a texture of the user interface is RGBA8.</summary>
     Desktop = 0,
 }
 
@@ -116,7 +116,11 @@ public static class TextureCooker
             return info.Payload; // RGBA8 stays what the import settings asked for (compression none), and a form that is not UASTC is a GPU one already
         }
 
-        return info.Group == WtexGroup.Ui ? WtexPayload.Rgba8 : info.Channels == WtexChannels.R ? WtexPayload.Bc4 : WtexPayload.Bc7;
+        return info.Group == WtexGroup.Ui
+            ? WtexPayload.Rgba8
+            : info.Channels == WtexChannels.R
+                ? WtexPayload.Bc4
+                : (info.Flags & WtexTraits.NormalMapRG) != 0 ? WtexPayload.Bc5 : WtexPayload.Bc7;
     }
 
     /// <summary>The GPU form of a portable texture for <paramref name="profile"/>.</summary>
@@ -146,6 +150,7 @@ public static class TextureCooker
         {
             TextureTarget transcode = target switch
             {
+                WtexPayload.Bc5 => TextureTarget.Bc5,
                 WtexPayload.Bc4 => TextureTarget.Bc4,
                 WtexPayload.Rgba8 => TextureTarget.Rgba8,
                 _ => TextureTarget.Bc7,

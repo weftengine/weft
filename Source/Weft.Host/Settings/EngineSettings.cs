@@ -1,6 +1,7 @@
 using System;
 using Weft.Audio;
 using Weft.Platform;
+using Weft.Rendering;
 
 namespace Weft.Host;
 
@@ -26,6 +27,9 @@ public static class EngineSettings
     /// <summary>Whether frames wait for the display (read when the game starts).</summary>
     public const string GraphicsVSync = "graphics.vsync";
 
+    /// <summary>World texture quality: <c>low</c>, <c>medium</c> or <c>high</c> (read when the renderer starts).</summary>
+    public const string GraphicsTextureQuality = "graphics.texture_quality";
+
     /// <summary>The master volume, 0 to 1.</summary>
     public const string AudioVolume = "audio.volume";
 
@@ -41,7 +45,20 @@ public static class EngineSettings
         store.Define(SettingDef.OfInt(WindowHeight, defaults.Height, min: 240, help: "The height of the window."));
         store.Define(SettingDef.OfBool(WindowFullscreen, defaults.Fullscreen, help: "Fullscreen."));
         store.Define(SettingDef.OfBool(GraphicsVSync, defaults.VSync, restart: true, help: "Wait for the display before showing a frame. Applies at the next start."));
+        store.Define(SettingDef.OfChoice(GraphicsTextureQuality, "high", ["low", "medium", "high"], restart: true, help: "World texture resolution: high (full), medium (half), low (quarter). Applies at the next start."));
         store.Define(SettingDef.OfNumber(AudioVolume, 1, min: 0, max: 1, help: "The master volume."));
+    }
+
+    /// <summary>Reads <see cref="GraphicsTextureQuality"/> from <paramref name="store"/> as a <see cref="TextureQuality"/>.</summary>
+    public static TextureQuality GetTextureQuality(SettingsStore store)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        return store.GetString(GraphicsTextureQuality) switch
+        {
+            "low" => TextureQuality.Low,
+            "medium" => TextureQuality.Medium,
+            _ => TextureQuality.High,
+        };
     }
 
     /// <summary>

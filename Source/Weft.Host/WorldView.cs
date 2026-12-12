@@ -45,7 +45,10 @@ public sealed class WorldView : IDisposable
 
         if (_renderer is null)
         {
-            _renderer = new SceneRenderer(_device, _shaders);
+            _renderer = new SceneRenderer(_device, _shaders)
+            {
+                TextureQuality = EngineSettings.GetTextureQuality(_session.Settings),
+            };
             _session.Models.Attach(_renderer, new TextureCaps(_device.SupportsBc, _device.SupportsAstc));
         }
 
