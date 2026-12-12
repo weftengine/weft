@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 
@@ -17,12 +18,12 @@ public sealed class VfsWatcher : IDisposable
     private readonly List<FileSystemWatcher> _watchers = [];
     private readonly ConcurrentDictionary<string, long> _pending = new(StringComparer.Ordinal);
     private readonly Mount[] _mounts;
-    private readonly long _debounceTicks;
+    private readonly TimeSpan _debounce;
 
     public VfsWatcher(VirtualFileSystem files, TimeSpan? debounce = null)
     {
         _mounts = [.. files.Mounts];
-        _debounceTicks = (debounce ?? TimeSpan.FromMilliseconds(150)).Ticks;
+        _debounce = debounce ?? TimeSpan.FromMilliseconds(150);
         foreach (Mount mount in _mounts.Where(m => m.Source is DirectorySource))
         {
             var source = (DirectorySource)mount.Source;
@@ -34,6 +35,7 @@ public sealed class VfsWatcher : IDisposable
             var watcher = new FileSystemWatcher(source.Root)
             {
                 IncludeSubdirectories = true,
+                InternalBufferSize = 65536,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime,
             };
             watcher.Changed += (_, e) => Note(source.Root, mount.Prefix, e.FullPath);
@@ -52,11 +54,10 @@ public sealed class VfsWatcher : IDisposable
     /// <summary>The paths that changed and have been quiet for the debounce time, sorted; each is returned once.</summary>
     public IReadOnlyList<string> TakeChanges()
     {
-        long now = DateTime.UtcNow.Ticks;
         var ready = new List<string>();
         foreach (KeyValuePair<string, long> entry in _pending)
         {
-            if (now - entry.Value >= _debounceTicks && _pending.TryRemove(entry))
+            if (Stopwatch.GetElapsedTime(entry.Value) >= _debounce && _pending.TryRemove(entry))
             {
                 ready.Add(entry.Key);
             }
@@ -97,7 +98,7 @@ public sealed class VfsWatcher : IDisposable
             return;
         }
 
-        long now = DateTime.UtcNow.Ticks;
+        long now = Stopwatch.GetTimestamp();
         string virtualPath = prefix.EndsWith('/') ? prefix + relative : prefix + "/" + relative;
         _pending[virtualPath] = now;
         foreach (Mount mount in _mounts)

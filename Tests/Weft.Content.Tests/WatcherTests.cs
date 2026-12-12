@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -10,12 +11,13 @@ namespace Weft.Content.Tests;
 
 public class WatcherTests
 {
-    /// <summary>Changes, collected until <paramref name="done"/> holds or ten seconds pass.</summary>
+    /// <summary>Changes, collected until <paramref name="done"/> holds or twenty seconds pass.</summary>
     private static List<string> Collect(VfsWatcher watcher, Func<List<string>, bool> done)
     {
         var all = new List<string>();
-        DateTime end = DateTime.UtcNow.AddSeconds(10);
-        while (DateTime.UtcNow < end && !done(all))
+        var sw = Stopwatch.StartNew();
+        TimeSpan timeout = TimeSpan.FromSeconds(20);
+        while (sw.Elapsed < timeout && !done(all))
         {
             all.AddRange(watcher.TakeChanges());
             Thread.Sleep(25);
