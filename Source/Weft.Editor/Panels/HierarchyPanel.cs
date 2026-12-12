@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Weft.Content.Assets;
 using Weft.DevTools;
 using Weft.Ecs;
 using Weft.Editor.Editing;
@@ -25,6 +26,8 @@ public sealed unsafe class HierarchyPanel
     private List<Entity> _visible = [];       // the nodes drawn this frame, top to bottom: what a multi-select request's item indexes mean
     private List<Entity> _drawnBefore = [];   // and last frame's, which the requests ImGui makes at the start of a frame refer to
     private Entity? _clicked;
+    private World? _lastWorld;
+    private string? _pendingOpenPrefab;
 
     public void Draw(EditorContext ctx)
     {
@@ -35,8 +38,17 @@ public sealed unsafe class HierarchyPanel
         }
 
         EditorProject project = ctx.Project;
-        World world = project.World;
         bool locked = project.IsPlaying;
+
+        PrefabBreadcrumb.Draw(ctx, "hierarchy_crumb");
+        World world = project.World;
+        if (!ReferenceEquals(_lastWorld, world))
+        {
+            _lastWorld = world;
+            _renaming = null;
+            _renameText = "";
+            _drawnBefore.Clear();
+        }
 
         Gui.Disabled(locked, () =>
         {
@@ -64,6 +76,7 @@ public sealed unsafe class HierarchyPanel
         ApplyRequests(io, selection, _drawnBefore);
         _visible.Clear();
         _clicked = null;
+        _pendingOpenPrefab = null;
         foreach (Entity root in world.Roots())
         {
             DrawNode(ctx, root, locked);
@@ -90,6 +103,15 @@ public sealed unsafe class HierarchyPanel
             else if (ctx.Pressed("entity.rename", KeyContext.Hierarchy))
             {
                 BeginRename(world, selected);
+            }
+        }
+
+        if (_pendingOpenPrefab is { } openPrefab)
+        {
+            _pendingOpenPrefab = null;
+            if (!project.TryOpenPrefab(openPrefab, out string? error) && error is not null)
+            {
+                ctx.Message = error;
             }
         }
 
@@ -164,6 +186,13 @@ public sealed unsafe class HierarchyPanel
             if (AcceptEntities() is { } dropped)
             {
                 ctx.Project.Reparent(dropped, default);
+            }
+            else if (Gui.AcceptText("ASSET") is { } assetPath && AssetFormats.Prefab.Matches(assetPath))
+            {
+                if (!ctx.Project.TryInstantiatePrefab(assetPath, default, null, out _, out string? error) && error is not null)
+                {
+                    ctx.Message = error;
+                }
             }
 
             Gui.EndDropTarget();
@@ -255,9 +284,24 @@ public sealed unsafe class HierarchyPanel
         }
         else
         {
+            Entity? stageRoot = project.ActiveStage?.Stage.Root;
+            bool isStageRoot = stageRoot == entity;
+            bool isInstance = world.IsPrefabInstance(entity);
+            bool isMember = world.IsPrefabMember(entity);
+            bool tinted = isInstance || isMember;
+            if (tinted)
+            {
+                ImGui.PushStyleColorVec4(ImGuiCol.Text, isInstance ? PrefabBreadcrumb.PrefabColor : PrefabBreadcrumb.MemberColor);
+            }
+
             ImGui.SetNextItemSelectionUserData(_visible.Count);     // the index in the list of visible nodes, which is what a request names
             _visible.Add(entity);
             open = IconUi.TreeNode(ctx.Icons, IconCatalog.ForEntity(world, entity), name + "###node", flags);
+            if (tinted)
+            {
+                ImGui.PopStyleColor(1);
+            }
+
             if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && !ImGui.IsItemToggledOpen())
             {
                 _clicked = entity;
@@ -268,7 +312,7 @@ public sealed unsafe class HierarchyPanel
                 BeginRename(world, entity);
             }
 
-            if (!locked && Gui.BeginDragSource())
+            if (!locked && !isStageRoot && Gui.BeginDragSource())
             {
                 // Dragging a selected node carries the whole selection (what has no selected ancestor); an unselected one goes alone.
                 IReadOnlyList<Entity> carried = selection.Contains(entity) ? selection.TopLevel() : [entity];
@@ -298,6 +342,13 @@ public sealed unsafe class HierarchyPanel
                 {
                     project.Reparent(dropped, entity);
                 }
+                else if (Gui.AcceptText("ASSET") is { } assetPath && AssetFormats.Prefab.Matches(assetPath))
+                {
+                    if (!project.TryInstantiatePrefab(assetPath, entity, null, out _, out string? error) && error is not null)
+                    {
+                        ctx.Message = error;
+                    }
+                }
 
                 Gui.EndDropTarget();
             }
@@ -316,7 +367,9 @@ public sealed unsafe class HierarchyPanel
 
                 Ui.Separator();
                 bool canPaste = ClipboardScene.LooksLikeScene(ctx.Clipboard.GetText());
-                if (IconUi.MenuItem(ctx.Icons, IconId.Cut, "Cut", ctx.Shortcut("edit.cut")))
+                IReadOnlyList<Entity> top = selection.TopLevel();
+                bool canMutateSelection = top.Any(e => e != stageRoot);
+                if (IconUi.MenuItem(ctx.Icons, IconId.Cut, "Cut", ctx.Shortcut("edit.cut"), canMutateSelection))
                 {
                     project.Cut(ctx.Clipboard);
                 }
@@ -336,19 +389,70 @@ public sealed unsafe class HierarchyPanel
                     project.Paste(ctx.Clipboard, entity);
                 }
 
-                if (IconUi.MenuItem(ctx.Icons, IconId.Duplicate, "Duplicate", ctx.Shortcut("edit.duplicate")))
+                if (IconUi.MenuItem(ctx.Icons, IconId.Duplicate, "Duplicate", ctx.Shortcut("edit.duplicate"), canMutateSelection))
                 {
-                    project.Duplicate(selection.TopLevel());
+                    project.Duplicate(top);
                 }
 
                 Ui.Separator();
 
-                if (IconUi.MenuItem(ctx.Icons, IconId.Delete, selection.Count > 1 ? $"Delete {selection.Count} entities" : "Delete", ctx.Shortcut("edit.delete")))
+                if (IconUi.MenuItem(ctx.Icons, IconId.Delete, selection.Count > 1 ? $"Delete {selection.Count} entities" : "Delete", ctx.Shortcut("edit.delete"), canMutateSelection))
                 {
-                    project.Delete(selection.TopLevel());
+                    project.Delete(top);
                 }
 
                 Ui.Separator();
+                if (isInstance)
+                {
+                    string? prefabPath = world.Prefabs.PathOf(world.Get<PrefabInstance>(entity).Prefab);
+                    if (IconUi.MenuItem(ctx.Icons, IconId.OpenExternal, "Open prefab", null, prefabPath is not null))
+                    {
+                        _pendingOpenPrefab = prefabPath;
+                    }
+
+                    if (!isMember)
+                    {
+                        if (IconUi.MenuItem(ctx.Icons, IconId.Prefab, "Unpack prefab"))
+                        {
+                            if (!project.TryUnpackPrefab(entity, completely: false, out _, out string? error) && error is not null)
+                            {
+                                ctx.Message = error;
+                            }
+                        }
+
+                        bool hasNested = world.Subtree(entity).Any(e => e != entity && world.IsPrefabInstance(e));
+                        if (hasNested && IconUi.MenuItem(ctx.Icons, IconId.Prefab, "Unpack completely"))
+                        {
+                            if (!project.TryUnpackPrefab(entity, completely: true, out _, out string? error) && error is not null)
+                            {
+                                ctx.Message = error;
+                            }
+                        }
+                    }
+
+                    Ui.Separator();
+                }
+                else if (isMember)
+                {
+                    Entity owner = world.InstanceOf(entity);
+                    string? prefabPath = !owner.IsNull && world.TryGet(owner, out PrefabInstance ownerInst) ? world.Prefabs.PathOf(ownerInst.Prefab) : null;
+                    if (IconUi.MenuItem(ctx.Icons, IconId.OpenExternal, "Open prefab", null, prefabPath is not null))
+                    {
+                        _pendingOpenPrefab = prefabPath;
+                    }
+
+                    if (!owner.IsNull && IconUi.MenuItem(ctx.Icons, IconId.Prefab, "Select prefab root"))
+                    {
+                        selection.Set(owner);
+                    }
+
+                    Ui.Separator();
+                }
+                else if (!isStageRoot && IconUi.MenuItem(ctx.Icons, IconId.Prefab, "Create prefab..."))
+                {
+                    ctx.RequestCreatePrefab?.Invoke(entity);
+                }
+
                 if (IconUi.BeginMenu(ctx.Icons, IconId.New, "Create child"))
                 {
                     CreateMenu(ctx.Icons, project, entity);

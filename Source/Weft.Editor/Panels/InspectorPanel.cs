@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Weft.DevTools;
 using Weft.Ecs;
 using Weft.Editor.Editing;
@@ -21,9 +22,11 @@ public sealed class InspectorPanel
     private string _filter = "";
     private string _nameText = "";
     private Entity? _nameFor;
+    private World? _nameWorld;
     private EditorProject? _viewFor;
     private InspectorView? _view;
     private InspectorEditor? _editor;
+    private PrefabInspectorModel? _prefabModel;
     private readonly AssetInspectorPanel _asset = new();
     private InspectorFocus? _focus;
     private EditorProject? _focusFor;
@@ -60,23 +63,39 @@ public sealed class InspectorPanel
             return;
         }
 
-        if (_viewFor != project || _view is null || _editor is null)
+        if (_viewFor != project || _view is null || _editor is null || _prefabModel is null)
         {
             _viewFor = project;
             _view = new InspectorView(project);
             _editor = new InspectorEditor(project);
+            _prefabModel = new PrefabInspectorModel(project);
         }
 
         IReadOnlyList<Entity> targets = _editor.Targets;
         bool locked = project.IsPlaying;
-        if (_nameFor != entity)
+        if (_nameFor != entity || !ReferenceEquals(_nameWorld, world))
         {
             _nameFor = entity;
+            _nameWorld = world;
             _nameText = world.GetName(entity) ?? "";
+        }
+
+        PrefabEntityInfo? prefab = targets.Count == 1 ? _prefabModel.Inspect(entity) : null;
+        if (prefab is not null)
+        {
+            if (DrawPrefabBanner(ctx, project, prefab, locked))
+            {
+                Ui.End();
+                return;
+            }
+
+            Ui.Separator();
         }
 
         _ui.Icons = ctx.Icons;
         IconUi.Inline(ctx.Icons, IconCatalog.ForEntity(world, entity), field: true);
+        bool nameOverridden = prefab?.IsNameOverridden == true;
+        _ui.BeginOverridden(nameOverridden);
         ImGui.BeginDisabled(locked);
         if (Gui.InputText(Gui.Field("Name"), ref _nameText, ImGuiInputTextFlags.EnterReturnsTrue))
         {
@@ -87,6 +106,33 @@ public sealed class InspectorPanel
         }
 
         ImGui.EndDisabled();
+        _ui.EndOverridden(nameOverridden);
+        if (!locked && nameOverridden && prefab is not null && Gui.BeginContextMenu("name_menu"))
+        {
+            PrefabOverride nameOverride = prefab.EntityOverrides.First(static o => o.Kind == PrefabOverrideKind.Name);
+            if (IconUi.MenuItem(ctx.Icons, IconId.Undo, "Revert name to prefab"))
+            {
+                if (!_prefabModel.TryRevert(prefab, [nameOverride], out string? error) && error is not null)
+                {
+                    ctx.Message = error;
+                }
+                else
+                {
+                    _nameText = world.GetName(entity) ?? "";
+                }
+            }
+
+            if (IconUi.MenuItem(ctx.Icons, IconId.Save, "Apply name to prefab", null, prefab.CanApplyToSource))
+            {
+                if (!_prefabModel.TryApply(prefab, [nameOverride], prefab.IsNested ? PrefabApplyTarget.SourcePrefab : PrefabApplyTarget.InstancePrefab, out string? error) && error is not null)
+                {
+                    ctx.Message = error;
+                }
+            }
+
+            Gui.EndPopup();
+        }
+
         Ui.Text($"Entity {entity.Id & 0xFFFFFFFF}" + (locked ? "   (playing: values show the game's, stop to edit)" : ""));
         if (targets.Count > 1)
         {
@@ -103,9 +149,42 @@ public sealed class InspectorPanel
             }
 
             Gui.PushId((int)(id.Id & 0x7FFFFFFF));
+            bool compOverridden = prefab is not null && prefab.IsComponentOverridden(info.Name);
+            if (compOverridden)
+            {
+                ImGui.PushStyleColorVec4(ImGuiCol.Text, PrefabBreadcrumb.PrefabColor);
+            }
+
             bool open = IconUi.TreeNode(ctx.Icons, IconCatalog.ForComponent(info.Name), info.Name, ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.Framed | ImGuiTreeNodeFlags.SpanAvailWidth);
+            if (compOverridden)
+            {
+                ImGui.PopStyleColor(1);
+            }
+
             if (!locked && Gui.BeginContextMenu())
             {
+                if (compOverridden && prefab is not null)
+                {
+                    if (IconUi.MenuItem(ctx.Icons, IconId.Undo, "Revert component to prefab"))
+                    {
+                        if (!_prefabModel.TryRevert(prefab, prefab.ComponentOverrides(info.Name), out string? error) && error is not null)
+                        {
+                            ctx.Message = error;
+                        }
+                    }
+
+                    if (IconUi.MenuItem(ctx.Icons, IconId.Save, "Apply component to prefab", null, prefab.CanApplyToSource))
+                    {
+                        PrefabApplyTarget target = prefab.IsNested ? PrefabApplyTarget.SourcePrefab : PrefabApplyTarget.InstancePrefab;
+                        if (!_prefabModel.TryApply(prefab, prefab.ComponentOverrides(info.Name), target, out string? error) && error is not null)
+                        {
+                            ctx.Message = error;
+                        }
+                    }
+
+                    Ui.Separator();
+                }
+
                 if (IconUi.MenuItem(ctx.Icons, IconId.Undo, "Reset to default", null, !info.IsTag))
                 {
                     _editor.ResetComponent(targets, id, info);
@@ -127,7 +206,29 @@ public sealed class InspectorPanel
                 }
                 else
                 {
-                    _view.DrawComponent(_ui, targets, entity, id, info, locked);
+                    _view.DrawComponent(
+                        _ui,
+                        targets,
+                        entity,
+                        id,
+                        info,
+                        locked,
+                        prefab,
+                        o =>
+                        {
+                            if (!_prefabModel.TryRevert(prefab!, [o], out string? error) && error is not null)
+                            {
+                                ctx.Message = error;
+                            }
+                        },
+                        o =>
+                        {
+                            PrefabApplyTarget target = prefab!.IsNested ? PrefabApplyTarget.SourcePrefab : PrefabApplyTarget.InstancePrefab;
+                            if (!_prefabModel.TryApply(prefab, [o], target, out string? error) && error is not null)
+                            {
+                                ctx.Message = error;
+                            }
+                        });
                 }
 
                 Gui.TreePop();
@@ -146,6 +247,290 @@ public sealed class InspectorPanel
         ImGui.EndDisabled();
         DrawAddPopup(ctx.Icons, targets, _editor);
         Ui.End();
+    }
+
+    private bool DrawPrefabBanner(EditorContext ctx, EditorProject project, PrefabEntityInfo prefab, bool locked)
+    {
+        uint tint = prefab.IsMissing ? 0xFF5555FF : 0xFFFFC278;
+        IconUi.Inline(ctx.Icons, IconId.Prefab, tint: tint);
+        if (prefab.IsMissing)
+        {
+            Ui.TextColored(new System.Numerics.Vector4(1f, 0.35f, 0.3f, 1f), prefab.DisplayName + " (missing)");
+        }
+        else
+        {
+            ImGui.PushStyleColorVec4(ImGuiCol.Text, PrefabBreadcrumb.PrefabColor);
+            Ui.Text(prefab.DisplayName);
+            ImGui.PopStyleColor(1);
+        }
+
+        if (prefab.PrefabPath is { } path)
+        {
+            Gui.Tooltip(path);
+        }
+
+        bool switchedStage = false;
+        ImGui.BeginDisabled(locked || prefab.IsMissing || prefab.PrefabPath is null);
+        if (IconUi.SmallButton(ctx.Icons, IconId.OpenExternal, "Open"))
+        {
+            if (project.TryOpenPrefab(prefab.PrefabPath!, out string? error))
+            {
+                switchedStage = true;
+            }
+            else if (error is not null)
+            {
+                ctx.Message = error;
+            }
+        }
+
+        ImGui.EndDisabled();
+        if (switchedStage)
+        {
+            return true;
+        }
+
+        Gui.SameLine();
+        int count = prefab.Overrides.Count;
+        ImGui.BeginDisabled(count == 0);
+        if (Gui.SmallButton($"Overrides ({count})"))
+        {
+            Gui.OpenPopup("prefab_overrides");
+        }
+
+        ImGui.EndDisabled();
+        DrawOverridesPopup(ctx, project.World, prefab, locked);
+
+        if (prefab.IsInstanceRoot && !prefab.IsNested)
+        {
+            Gui.SameLine();
+            ImGui.BeginDisabled(locked);
+            if (Gui.SmallButton("Unpack"))
+            {
+                if (prefab.HasNestedInstances)
+                {
+                    Gui.OpenPopup("unpack_menu");
+                }
+                else if (!project.TryUnpackPrefab(prefab.InstanceRoot, completely: false, out _, out string? error) && error is not null)
+                {
+                    ctx.Message = error;
+                }
+            }
+
+            ImGui.EndDisabled();
+            if (Gui.BeginPopup("unpack_menu"))
+            {
+                if (Gui.MenuItem("Unpack"))
+                {
+                    if (!project.TryUnpackPrefab(prefab.InstanceRoot, completely: false, out _, out string? error) && error is not null)
+                    {
+                        ctx.Message = error;
+                    }
+                }
+
+                if (Gui.MenuItem("Unpack completely"))
+                {
+                    if (!project.TryUnpackPrefab(prefab.InstanceRoot, completely: true, out _, out string? error) && error is not null)
+                    {
+                        ctx.Message = error;
+                    }
+                }
+
+                Gui.EndPopup();
+            }
+        }
+
+        return false;
+    }
+
+    private void DrawOverridesPopup(EditorContext ctx, World world, PrefabEntityInfo prefab, bool locked)
+    {
+        if (!Gui.BeginPopup("prefab_overrides"))
+        {
+            return;
+        }
+
+        if (prefab.Overrides.Count == 0)
+        {
+            Ui.Text("No overrides.");
+            Gui.EndPopup();
+            return;
+        }
+
+        for (int i = 0; i < prefab.Overrides.Count; i++)
+        {
+            PrefabOverride o = prefab.Overrides[i];
+            Gui.PushId(i);
+            Ui.Text(PrefabInspectorModel.Describe(world, o));
+            if (!locked)
+            {
+                Gui.SameLine(12f);
+                if (o.Kind == PrefabOverrideKind.Unapplied)
+                {
+                    if (Gui.SmallButton("Drop"))
+                    {
+                        if (!_prefabModel!.TryRevert(prefab, [o], out string? error) && error is not null)
+                        {
+                            ctx.Message = error;
+                        }
+
+                        Gui.ClosePopup();
+                    }
+                }
+                else
+                {
+                    if (Gui.SmallButton("Revert"))
+                    {
+                        if (!_prefabModel!.TryRevert(prefab, [o], out string? error) && error is not null)
+                        {
+                            ctx.Message = error;
+                        }
+
+                        Gui.ClosePopup();
+                    }
+
+                    if (prefab.CanApply)
+                    {
+                        Gui.SameLine();
+                        if (!prefab.IsNested)
+                        {
+                            if (Gui.SmallButton("Apply"))
+                            {
+                                if (!_prefabModel!.TryApply(prefab, [o], PrefabApplyTarget.InstancePrefab, out string? error) && error is not null)
+                                {
+                                    ctx.Message = error;
+                                }
+
+                                Gui.ClosePopup();
+                            }
+                        }
+                        else
+                        {
+                            if (Gui.SmallButton("Apply..."))
+                            {
+                                Gui.OpenPopup("apply_target");
+                            }
+
+                            if (Gui.BeginPopup("apply_target"))
+                            {
+                                string innerName = prefab.DisplayName;
+                                string outerName = prefab.OutermostPrefabPath is { } op ? Weft.Content.FileSystem.VfsPath.FileName(op) : "outer prefab";
+                                if (Gui.MenuItem($"To {innerName}", enabled: prefab.CanApplyToSource))
+                                {
+                                    if (!_prefabModel!.TryApply(prefab, [o], PrefabApplyTarget.SourcePrefab, out string? error) && error is not null)
+                                    {
+                                        ctx.Message = error;
+                                    }
+
+                                    Gui.ClosePopup();
+                                }
+
+                                if (Gui.MenuItem($"To {outerName}", enabled: prefab.CanApplyToInstance))
+                                {
+                                    if (!_prefabModel!.TryApply(prefab, [o], PrefabApplyTarget.InstancePrefab, out string? error) && error is not null)
+                                    {
+                                        ctx.Message = error;
+                                    }
+
+                                    Gui.ClosePopup();
+                                }
+
+                                Gui.EndPopup();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Gui.PopId();
+        }
+
+        if (!locked)
+        {
+            Ui.Separator();
+            if (prefab.ApplicableOverrides.Count > 0)
+            {
+                if (Gui.Button("Revert all"))
+                {
+                    if (!_prefabModel!.TryRevertAll(prefab, out string? error) && error is not null)
+                    {
+                        ctx.Message = error;
+                    }
+
+                    Gui.ClosePopup();
+                }
+
+                if (prefab.CanApply)
+                {
+                    Gui.SameLine();
+                    if (!prefab.IsNested)
+                    {
+                        if (Gui.Button("Apply all"))
+                        {
+                            if (!_prefabModel!.TryApplyAll(prefab, PrefabApplyTarget.InstancePrefab, out string? error) && error is not null)
+                            {
+                                ctx.Message = error;
+                            }
+
+                            Gui.ClosePopup();
+                        }
+                    }
+                    else
+                    {
+                        if (Gui.Button("Apply all..."))
+                        {
+                            Gui.OpenPopup("apply_all_target");
+                        }
+
+                        if (Gui.BeginPopup("apply_all_target"))
+                        {
+                            string innerName = prefab.DisplayName;
+                            string outerName = prefab.OutermostPrefabPath is { } op ? Weft.Content.FileSystem.VfsPath.FileName(op) : "outer prefab";
+                            if (Gui.MenuItem($"To {innerName}", enabled: prefab.CanApplyToSource))
+                            {
+                                if (!_prefabModel!.TryApplyAll(prefab, PrefabApplyTarget.SourcePrefab, out string? error) && error is not null)
+                                {
+                                    ctx.Message = error;
+                                }
+
+                                Gui.ClosePopup();
+                            }
+
+                            if (Gui.MenuItem($"To {outerName}", enabled: prefab.CanApplyToInstance))
+                            {
+                                if (!_prefabModel!.TryApplyAll(prefab, PrefabApplyTarget.InstancePrefab, out string? error) && error is not null)
+                                {
+                                    ctx.Message = error;
+                                }
+
+                                Gui.ClosePopup();
+                            }
+
+                            Gui.EndPopup();
+                        }
+                    }
+                }
+            }
+
+            if (prefab.UnappliedOverrides.Count > 0)
+            {
+                if (prefab.ApplicableOverrides.Count > 0)
+                {
+                    Gui.SameLine();
+                }
+
+                if (Gui.Button("Drop unapplied"))
+                {
+                    if (!_prefabModel!.TryDropUnapplied(prefab, out string? error) && error is not null)
+                    {
+                        ctx.Message = error;
+                    }
+
+                    Gui.ClosePopup();
+                }
+            }
+        }
+
+        Gui.EndPopup();
     }
 
     private void DrawAddPopup(EditorIcons? icons, IReadOnlyList<Entity> targets, InspectorEditor editor)

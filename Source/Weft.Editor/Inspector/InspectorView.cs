@@ -18,9 +18,18 @@ public sealed class InspectorView(EditorProject project, DrawerTable? drawers = 
 
     /// <summary>
     /// Draws <paramref name="info"/> of <paramref name="active"/>, editing it on all of <paramref name="targets"/>. With <paramref name="locked"/> (the game is playing) everything is greyed and
-    /// nothing is written.
+    /// nothing is written. When <paramref name="prefab"/> is given, overridden fields are highlighted and their context menu offers revert/apply actions.
     /// </summary>
-    public void DrawComponent(IInspectorUi ui, IReadOnlyList<Entity> targets, Entity active, Entity component, ComponentInfo info, bool locked)
+    public void DrawComponent(
+        IInspectorUi ui,
+        IReadOnlyList<Entity> targets,
+        Entity active,
+        Entity component,
+        ComponentInfo info,
+        bool locked,
+        PrefabEntityInfo? prefab = null,
+        Action<PrefabOverride>? onRevertField = null,
+        Action<PrefabOverride>? onApplyField = null)
     {
         if (_drawers.FindComponent(info.Name) is { } whole)
         {
@@ -52,16 +61,48 @@ public sealed class InspectorView(EditorProject project, DrawerTable? drawers = 
             int size = field.Kind.SizeOf();
             bool editable = !locked && meta?.ReadOnly != true;
             DrawerChoice choice = _drawers.Find(info, field);
+            PrefabOverride? fieldOverride = targets.Count == 1 ? prefab?.FieldOverride(info.Name, field.Name) : null;
+            bool overridden = fieldOverride is not null;
 
             ui.PushId(field.Name);
+            ui.BeginOverridden(overridden);
             ui.BeginDisabled(!editable);
             bool changed = choice.Field!(new FieldEdit(info, field, bytes.AsSpan(field.Offset, size), mixed[index], project, ui, field.Name, active));
             bool done = ui.ItemDeactivatedAfterEdit || (changed && !ui.ItemActive);
             ui.EndDisabled();
+            ui.EndOverridden(overridden);
 
-            if (editable && ui.ContextMenuItem("Reset to default"))
+            if (editable)
             {
-                _editor.ResetField(targets, component, info, field);
+                if (prefab is not null)
+                {
+                    if (ui.BeginFieldContextMenu())
+                    {
+                        if (fieldOverride is not null)
+                        {
+                            if (ui.ContextMenuOption("Revert to prefab"))
+                            {
+                                onRevertField?.Invoke(fieldOverride);
+                            }
+
+                            if (ui.ContextMenuOption("Apply to prefab", prefab.CanApplyToSource))
+                            {
+                                onApplyField?.Invoke(fieldOverride);
+                            }
+                        }
+
+                        if (ui.ContextMenuOption("Reset to default"))
+                        {
+                            _editor.ResetField(targets, component, info, field);
+                        }
+
+                        ui.EndFieldContextMenu();
+                    }
+                }
+                else if (ui.ContextMenuItem("Reset to default"))
+                {
+                    _editor.ResetField(targets, component, info, field);
+                }
             }
 
             ui.PopId();

@@ -84,6 +84,7 @@ public sealed unsafe class ViewportPanel
         }
 
         WindowRect = (Gui.N(ImGui.GetWindowPos()), Gui.N(ImGui.GetWindowSize()));
+        PrefabBreadcrumb.Draw(ctx, "viewport_crumb");
         DrawOptions(ctx);
 
         Vector2 size = Gui.Available;
@@ -269,9 +270,19 @@ public sealed unsafe class ViewportPanel
             return;
         }
 
-        if (Gui.AcceptText("ASSET") is { } path && AssetFormats.Find(path) is { AssetType: "model" })
+        if (Gui.AcceptText("ASSET") is { } path)
         {
-            ctx.Project.CreateModel(path, Place(ctx, renderer, Gui.Mouse - min, size));
+            if (AssetFormats.Find(path) is { AssetType: "model" })
+            {
+                ctx.Project.CreateModel(path, Place(ctx, renderer, Gui.Mouse - min, size));
+            }
+            else if (AssetFormats.Prefab.Matches(path))
+            {
+                if (!ctx.Project.TryInstantiatePrefab(path, default, Place(ctx, renderer, Gui.Mouse - min, size), out _, out string? error) && error is not null)
+                {
+                    ctx.Message = error;
+                }
+            }
         }
 
         Gui.EndDropTarget();

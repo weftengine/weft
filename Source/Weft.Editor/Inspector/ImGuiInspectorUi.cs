@@ -381,6 +381,39 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         return chosen;
     }
 
+    /// <inheritdoc />
+    public void BeginOverridden(bool overridden)
+    {
+        if (!overridden)
+        {
+            return;
+        }
+
+        System.Numerics.Vector2 cursor = Gui.CursorScreen;
+        float height = ImGui.GetFrameHeight();
+        ImDrawList* draw = ImGui.GetWindowDrawList();
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(new System.Numerics.Vector2(cursor.X - Gui.Scaled(4f), cursor.Y)), Gui.V(new System.Numerics.Vector2(cursor.X - Gui.Scaled(1f), cursor.Y + height)), 0xFFFFC278, 0f, ImDrawFlags.None);
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, new ImVec4 { X = 0.47f, Y = 0.76f, Z = 1f, W = 1f });
+    }
+
+    /// <inheritdoc />
+    public void EndOverridden(bool overridden)
+    {
+        if (overridden)
+        {
+            ImGui.PopStyleColor(1);
+        }
+    }
+
+    /// <inheritdoc />
+    public bool BeginFieldContextMenu() => Gui.BeginContextMenu("context");
+
+    /// <inheritdoc />
+    public bool ContextMenuOption(string label, bool enabled = true) => IconUi.MenuItem(Icons, IconId.Undo, label, null, enabled);
+
+    /// <inheritdoc />
+    public void EndFieldContextMenu() => Gui.EndPopup();
+
     private static void Mixed(bool mixed)
     {
         if (mixed)

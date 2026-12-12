@@ -724,7 +724,8 @@ public sealed partial class AssetBrowserModel(EditorProject project)
     // ---- Opening ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// What a double click does: a folder becomes the one shown, a scene is opened in the editor. A scene that does not open leaves the open one as it was and says why in <see cref="Notice"/>. Anything else does nothing yet.
+    /// What a double click does: a folder becomes the one shown, a scene is opened in the editor, and a prefab is opened in prefab mode. A scene or prefab that does not open leaves the open one as it was
+    /// and says why in <see cref="Notice"/>. Anything else does nothing yet.
     /// </summary>
     public OpenOutcome Open(string path)
     {
@@ -740,6 +741,24 @@ public sealed partial class AssetBrowserModel(EditorProject project)
             return Navigate(path) ? OpenOutcome.EnteredFolder : OpenOutcome.Nothing;
         }
 
+        if (entry.IsPrefab)
+        {
+            if (_project.IsPlaying)
+            {
+                Notice = "Stop the game before opening a prefab.";
+                return OpenOutcome.Failed;
+            }
+
+            if (_project.TryOpenPrefab(path, out string? prefabError))
+            {
+                Notice = "";
+                return OpenOutcome.OpenedPrefab;
+            }
+
+            Notice = prefabError ?? $"The prefab {path} could not be opened.";
+            return OpenOutcome.Failed;
+        }
+
         if (!entry.IsScene)
         {
             return OpenOutcome.Nothing;
@@ -748,6 +767,12 @@ public sealed partial class AssetBrowserModel(EditorProject project)
         if (_project.IsPlaying)
         {
             Notice = "Stop the game before opening a scene.";
+            return OpenOutcome.Failed;
+        }
+
+        if (_project.HasUnsavedPrefabs)
+        {
+            Notice = "Save or discard prefab changes before opening a scene.";
             return OpenOutcome.Failed;
         }
 

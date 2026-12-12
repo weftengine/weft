@@ -26,6 +26,7 @@ public sealed unsafe class InspectorEditor(EditorProject project)
     {
         World world = project.World;
         List<(Entity Id, ComponentInfo Info)> shown = world.ComponentsOf(active);
+        shown.RemoveAll(static component => component.Info.Name is nameof(PrefabInstance) or nameof(PrefabMember));
         if (targets.Count > 1)
         {
             shown.RemoveAll(component => targets.Any(other => other != active && !world.Has(other, component.Id)));
@@ -135,7 +136,7 @@ public sealed unsafe class InspectorEditor(EditorProject project)
         var candidates = new SortedDictionary<string, ComponentInfo>(StringComparer.Ordinal);
         foreach (ComponentInfo info in TypeRegistry.Components.Concat(world.Components))
         {
-            if (everyoneHas?.Contains(info.Name) != true && info.Name is not (nameof(WorldTransform) or nameof(EditorOnly)) && info.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            if (everyoneHas?.Contains(info.Name) != true && info.Name is not (nameof(WorldTransform) or nameof(EditorOnly) or nameof(PrefabInstance) or nameof(PrefabMember)) && info.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
             {
                 candidates[info.Name] = info;
             }

@@ -76,6 +76,15 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
 
     /// <summary>Asks the app to show a message the player must read (a failed Play).</summary>
     public string? Message { get; set; }
+
+    /// <summary>Asks the app to close prefab stages down to the given count (0 exits prefab mode back to the scene), prompting to save if any closing stage is dirty.</summary>
+    public Action<int>? RequestExitPrefabStages { get; set; }
+
+    /// <summary>Asks the app to save the active prefab stage, prompting to overwrite if the file changed on disk.</summary>
+    public Action? RequestSaveActiveStage { get; set; }
+
+    /// <summary>Asks the app to prompt for a path and save the given entity as a prefab.</summary>
+    public Action<Weft.Reflection.Entity>? RequestCreatePrefab { get; set; }
 }
 
 /// <summary>Which gizmo the viewport draws and how it snaps.</summary>

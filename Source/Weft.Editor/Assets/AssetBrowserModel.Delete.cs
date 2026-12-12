@@ -175,6 +175,14 @@ public sealed partial class AssetBrowserModel
             refused.Add(new DeleteRefusal(open, "It is the open scene: open another one or start a new one first, then delete it."));
         }
 
+        foreach (Editing.PrefabStageEntry stage in _project.PrefabStages)
+        {
+            if (files.Contains(stage.Path))
+            {
+                refused.Add(new DeleteRefusal(stage.Path, "It is open in prefab mode: close prefab mode first, then delete it."));
+            }
+        }
+
         files.Sort(StringComparer.Ordinal);
         folders.Sort((a, b) => string.CompareOrdinal(b, a)); // "res://a/b" after "res://a": deepest first
         HashSet<string> gone = [.. files, .. sidecars];
@@ -215,6 +223,14 @@ public sealed partial class AssetBrowserModel
         if (OpenScene() is { } open && plan.Files.Contains(open))
         {
             return Done(new DeleteResult([], [], 0, $"Nothing was deleted: {open} is the open scene."));
+        }
+
+        foreach (Editing.PrefabStageEntry stage in _project.PrefabStages)
+        {
+            if (plan.Files.Contains(stage.Path))
+            {
+                return Done(new DeleteResult([], [], 0, $"Nothing was deleted: {stage.Path} is open in prefab mode."));
+            }
         }
 
         if (!_project.ImportGate.TryEnter())

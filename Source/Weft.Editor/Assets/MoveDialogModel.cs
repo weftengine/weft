@@ -106,7 +106,7 @@ public sealed partial class MoveDialogModel
     public bool SaveSceneConsent { get; set; }
 
     /// <summary>The open scene has a file and unsaved changes: it has to be saved before anything moves (and its undo history is cleared after), which needs <see cref="SaveSceneConsent"/>.</summary>
-    public bool SavesOpenScene => _project.ScenePath is not null && _project.Dirty;
+    public bool SavesOpenScene => _project.ScenePath is not null && _project.SceneDirty;
 
     /// <summary>The open scene names a file that moves (or the scene moves with them), so it is read again from its file afterwards (its undo history is cleared).</summary>
     public bool ReloadsOpenScene => OpenSceneOf(_project) is { } scene && Preview.Documents.Contains(scene);
@@ -132,6 +132,11 @@ public sealed partial class MoveDialogModel
             if (_project.IsPlaying)
             {
                 return "Stop the game first: its files are open while it runs.";
+            }
+
+            if (_project.InPrefabMode)
+            {
+                return "Exit prefab mode before moving or renaming files.";
             }
 
             if (_project.ImportBusy)
@@ -163,7 +168,7 @@ public sealed partial class MoveDialogModel
         XmlNode scene;
         try
         {
-            scene = XmlNode.Parse(_project.World.SaveScene(), "the open scene");
+            scene = XmlNode.Parse(_project.SceneWorld.SaveScene(), "the open scene");
         }
         catch (ContentException)
         {

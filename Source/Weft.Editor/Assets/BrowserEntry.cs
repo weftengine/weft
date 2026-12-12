@@ -108,6 +108,9 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
     /// <summary>The row is a scene, which a double click opens.</summary>
     public bool IsScene => Format is { } format && format == AssetFormats.Scene;
 
+    /// <summary>The row is a prefab, which a double click opens in prefab mode.</summary>
+    public bool IsPrefab => Format is { } format && format == AssetFormats.Prefab;
+
     /// <summary>The picture of a file with <paramref name="format"/>, or of one no format knows (<paramref name="format"/> null).</summary>
     public static BrowserIcon IconOf(AssetFormat? format)
     {
@@ -214,7 +217,10 @@ public enum OpenOutcome
     /// <summary>The scene is now the open scene.</summary>
     OpenedScene,
 
-    /// <summary>The scene could not be opened (<see cref="AssetBrowserModel.Notice"/> says why).</summary>
+    /// <summary>The prefab was opened in prefab mode.</summary>
+    OpenedPrefab,
+
+    /// <summary>The scene or prefab could not be opened (<see cref="AssetBrowserModel.Notice"/> says why).</summary>
     Failed,
 }
 

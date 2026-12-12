@@ -5,11 +5,13 @@ using System.Diagnostics;
 using System.IO;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Core;
 using Weft.Core.Diagnostics;
 using Weft.Core.Logging;
 using Weft.DevTools;
+using Weft.Ecs;
 using Weft.Editor.Assets;
 using Weft.Editor.Editing;
 using Weft.Editor.Exporting;
@@ -24,6 +26,7 @@ using Weft.Graphics.Shaders;
 using Weft.Native.CImGui;
 using Weft.Native.ImGuizmo;
 using Weft.Platform;
+using Weft.Reflection;
 using Weft.Rendering.Graph;
 using Weft.Rendering.Shaders;
 using Weft.Scripting;
@@ -218,6 +221,15 @@ public static unsafe class EditorApp
         private string? _confirmSwitch;
         private bool _openConfirmSwitch;
 
+        private enum StageExitAction { None, CloseStages, NewScene, OpenScene }
+        private StageExitAction _pendingStageAction;
+        private int _pendingStageExit;
+        private bool _openUnsavedPrefabs;
+        private bool _openPrefabOverwrite;
+        private Entity _createPrefabEntity;
+        private string _createPrefabPath = "";
+        private bool _openCreatePrefab;
+
         public Frames(EditorLog log, Window window, GraphicsDevice device, FrameLoop loop, TransientPool pool, ImGuiRenderer imgui, ImGuiHost host, ShaderLibrary shaders, ProjectHost projects, ThumbnailGpuSource thumbnailGpu, EditorIcons icons, IFileDialogs dialogs, EditorPreferences prefs, bool hasLayout)
         {
             _log = log;
@@ -325,6 +337,10 @@ public static unsafe class EditorApp
             }
 
             _export = null;
+            _pendingStageAction = StageExitAction.None;
+            _openUnsavedPrefabs = false;
+            _openPrefabOverwrite = false;
+            _openCreatePrefab = false;
             _loop.WaitIdle();
             ctx.Viewport?.Dispose();
             ctx.Viewport = null;
@@ -363,6 +379,9 @@ public static unsafe class EditorApp
             _context.Thumbnails = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps), _thumbnailGpu.Get);
             _context.PreviewModels = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps, ThumbnailGpuSource.PreviewSize), _thumbnailGpu.GetPreview, new ThumbnailOptions { ByteBudget = 24L * 1024 * 1024, MaxEntries = 8, ModelsPerUpdate = 1, MaxWorkers = 1, MaxInFlight = 2 });
             _context.Preview = new AssetPreview(project, _thumbnailGpu.Get);
+            _context.RequestExitPrefabStages = targetCount => RequestExitPrefabStages(project, targetCount);
+            _context.RequestSaveActiveStage = () => _ = SaveActiveStage(project);
+            _context.RequestCreatePrefab = entity => OpenCreatePrefab(project, entity);
             project.SessionReplacing += () =>
             {
                 ctx.Viewport?.Dispose();
@@ -574,7 +593,7 @@ public static unsafe class EditorApp
                     project.Session.Physics.DrawDebug(project.Session.DebugDraw, camera: ctx.Camera.Orthographic && !viewport.UsedGameCamera ? ctx.Camera.Target : viewport.Camera.Position);
                 }
 
-                viewport.Render(frame, ctx.Camera, project.IsPlaying, ctx.Gizmo.PreferGameCamera, _window.PixelDensity);
+                viewport.Render(frame, project.World, ctx.Camera, project.IsPlaying, ctx.Gizmo.PreferGameCamera, _window.PixelDensity);
             }
 
             var graph = new RenderGraph(_device, _pool);
@@ -787,7 +806,7 @@ public static unsafe class EditorApp
                 ("edit.paste_child", Editing, () => project.Paste(ctx.Clipboard, project.Selected.Active)),
                 ("edit.duplicate", Editing, () => project.Duplicate(project.Selected.TopLevel())),
                 ("file.save", () => true, () => _ = Save(project)),
-                ("file.save_as", () => true, _dialogFlow.SaveSceneAs),
+                ("file.save_as", () => !project.InPrefabMode, _dialogFlow.SaveSceneAs),
                 ("play.toggle", () => true, () => TogglePlay(project)),
             ];
         }
@@ -810,8 +829,11 @@ public static unsafe class EditorApp
             }
         }
 
+        /// <summary>Saves the active prefab stage when in prefab mode, or the scene otherwise.</summary>
+        private bool Save(EditorProject project) => project.InPrefabMode ? SaveActiveStage(project) : SaveSceneOnly(project);
+
         /// <summary>Saves the scene to its file; a scene that has none yet asks where (the Save as dialog) and is not saved yet when this returns.</summary>
-        private bool Save(EditorProject project)
+        private bool SaveSceneOnly(EditorProject project)
         {
             if (project.TrySaveScene(out string? error))
             {
@@ -828,6 +850,76 @@ public static unsafe class EditorApp
             }
 
             return false;
+        }
+
+        private bool SaveActiveStage(EditorProject project)
+        {
+            if (project.TrySaveActiveStage(out string? error))
+            {
+                return true;
+            }
+
+            if (error is not null)
+            {
+                if (error.Contains("changed since", StringComparison.Ordinal))
+                {
+                    _openPrefabOverwrite = true;
+                }
+                else
+                {
+                    Say(error);
+                }
+            }
+
+            return false;
+        }
+
+        private bool SaveAllDirty(EditorProject project)
+        {
+            if (project.HasUnsavedPrefabs && !project.TrySaveAllDirtyStages(out string? prefabError))
+            {
+                Say(prefabError!);
+                return false;
+            }
+
+            return !project.SceneDirty || SaveSceneOnly(project);
+        }
+
+        private void RequestExitPrefabStages(EditorProject project, int targetCount)
+        {
+            bool anyDirty = false;
+            for (int i = targetCount; i < project.PrefabStages.Count; i++)
+            {
+                if (project.PrefabStages[i].Dirty)
+                {
+                    anyDirty = true;
+                    break;
+                }
+            }
+
+            if (!anyDirty)
+            {
+                project.ClosePrefabStagesTo(targetCount);
+                return;
+            }
+
+            _pendingStageExit = targetCount;
+            _pendingStageAction = StageExitAction.CloseStages;
+            _openUnsavedPrefabs = true;
+        }
+
+        private void OpenCreatePrefab(EditorProject project, Entity entity)
+        {
+            string baseName = project.World.GetName(entity) ?? "Prefab";
+            string safe = string.Concat(baseName.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
+            if (safe.Length == 0)
+            {
+                safe = "Prefab";
+            }
+
+            _createPrefabEntity = entity;
+            _createPrefabPath = $"res://prefabs/{safe}{AssetFormats.Prefab.Extension}";
+            _openCreatePrefab = true;
         }
 
         private void TogglePlay(EditorProject project)
@@ -859,20 +951,37 @@ public static unsafe class EditorApp
                 bool dialogFree = !_dialogFlow.Busy;
                 if (IconUi.MenuItem(_icons, IconId.NewFile, "New scene", null, dialogFree)) // a Save as that is answered after a New scene would write the empty scene
                 {
-                    project.NewScene();
+                    if (project.HasUnsavedPrefabs)
+                    {
+                        _pendingStageAction = StageExitAction.NewScene;
+                        _openUnsavedPrefabs = true;
+                    }
+                    else
+                    {
+                        project.NewScene();
+                    }
                 }
 
                 if (IconUi.MenuItem(_icons, IconId.FolderOpen, "Open scene...", null, dialogFree))
                 {
-                    _dialogFlow.OpenScene();
+                    if (project.HasUnsavedPrefabs)
+                    {
+                        _pendingStageAction = StageExitAction.OpenScene;
+                        _openUnsavedPrefabs = true;
+                    }
+                    else
+                    {
+                        _dialogFlow.OpenScene();
+                    }
                 }
 
-                if (IconUi.MenuItem(_icons, IconId.Save, "Save", ctx.Shortcut("file.save"), dialogFree || project.ScenePath is not null))
+                bool canSave = project.InPrefabMode ? (project.ActiveStage?.CanSave ?? false) : (dialogFree || project.ScenePath is not null);
+                if (IconUi.MenuItem(_icons, IconId.Save, project.InPrefabMode ? "Save prefab" : "Save", ctx.Shortcut("file.save"), canSave))
                 {
                     _ = Save(project);
                 }
 
-                if (IconUi.MenuItem(_icons, IconId.SaveAs, "Save as...", ctx.Shortcut("file.save_as"), dialogFree))
+                if (IconUi.MenuItem(_icons, IconId.SaveAs, "Save as...", ctx.Shortcut("file.save_as"), !project.InPrefabMode && dialogFree))
                 {
                     _dialogFlow.SaveSceneAs();
                 }
@@ -1025,9 +1134,14 @@ public static unsafe class EditorApp
                 }
             }
 
-            string scene = (project.ScenePath ?? "(unsaved scene)") + (project.Dirty ? " *" : "");
+            string status = (project.ScenePath ?? "(unsaved scene)") + (project.SceneDirty ? " *" : "");
+            if (project.InPrefabMode)
+            {
+                status += "  >  " + string.Join(" > ", project.PrefabStages.Select(s => s.DisplayName + (s.Dirty ? " *" : "")));
+            }
+
             Gui.SameLine(30);
-            Ui.Text(scene);
+            Ui.Text(status);
             if (_drops.Status is { } importing)
             {
                 Gui.SameLine(30);
@@ -1075,6 +1189,24 @@ public static unsafe class EditorApp
             {
                 _openConfirmSwitch = false;
                 Gui.OpenPopup("Unsaved changes in this project");
+            }
+
+            if (_openUnsavedPrefabs && project is not null)
+            {
+                _openUnsavedPrefabs = false;
+                Gui.OpenPopup("Unsaved prefab changes");
+            }
+
+            if (_openPrefabOverwrite && project is not null)
+            {
+                _openPrefabOverwrite = false;
+                Gui.OpenPopup("Prefab changed on disk");
+            }
+
+            if (_openCreatePrefab && project is not null)
+            {
+                _openCreatePrefab = false;
+                Gui.OpenPopup("Create prefab");
             }
 
             if (_drops.Pending is not null && !_clashAsked)
@@ -1161,10 +1293,15 @@ public static unsafe class EditorApp
 
             if (project is not null && Modal("Unsaved changes"))
             {
-                Ui.Text("The scene has changes that are not saved.");
+                string prompt = project.HasUnsavedPrefabs && project.SceneDirty
+                    ? "The scene and open prefabs have changes that are not saved."
+                    : project.HasUnsavedPrefabs
+                        ? "An open prefab has changes that are not saved."
+                        : "The scene has changes that are not saved.";
+                Ui.Text(prompt);
                 if (Gui.Button("Save and quit"))
                 {
-                    _quit = Save(project);
+                    _quit = SaveAllDirty(project);
                     Gui.ClosePopup();
                 }
 
@@ -1205,10 +1342,10 @@ public static unsafe class EditorApp
 
             if (Modal("Unsaved changes in this project"))
             {
-                Ui.Text("The scene has changes that are not saved. Opening another project closes this one.");
-                if (project?.ScenePath is not null && Gui.Button("Save and open"))
+                Ui.Text("The project has changes that are not saved. Opening another project closes this one.");
+                if (project is not null && (!project.SceneDirty || project.ScenePath is not null) && Gui.Button("Save and open"))
                 {
-                    if (Save(project))
+                    if (SaveAllDirty(project))
                     {
                         _switchTo = _confirmSwitch;
                     }
@@ -1229,6 +1366,96 @@ public static unsafe class EditorApp
                 if (Gui.Button("Cancel"))
                 {
                     _confirmSwitch = null;
+                    Gui.ClosePopup();
+                }
+
+                Gui.EndPopup();
+            }
+
+            if (project is not null && Modal("Unsaved prefab changes"))
+            {
+                Ui.Text("An open prefab has changes that are not saved.");
+                int from = _pendingStageAction == StageExitAction.CloseStages ? _pendingStageExit : 0;
+                bool allWritable = project.PrefabStages.Skip(from).Where(static s => s.Dirty).All(static s => s.CanSave);
+                if (allWritable && Gui.Button("Save"))
+                {
+                    if (project.TrySaveAllDirtyStages(out string? error, from))
+                    {
+                        RunPendingStageAction(project);
+                    }
+                    else if (error is not null)
+                    {
+                        Say(error);
+                        _pendingStageAction = StageExitAction.None;
+                    }
+
+                    Gui.ClosePopup();
+                }
+
+                if (allWritable)
+                {
+                    Gui.SameLine();
+                }
+
+                if (Gui.Button("Discard"))
+                {
+                    RunPendingStageAction(project);
+                    Gui.ClosePopup();
+                }
+
+                Gui.SameLine();
+                if (Gui.Button("Cancel"))
+                {
+                    _pendingStageAction = StageExitAction.None;
+                    Gui.ClosePopup();
+                }
+
+                Gui.EndPopup();
+            }
+
+            if (project is not null && Modal("Prefab changed on disk"))
+            {
+                Ui.Text($"{project.ActiveStage?.Path ?? "The prefab"} changed on disk since it was opened. Overwrite it?");
+                if (Gui.Button("Overwrite"))
+                {
+                    if (!project.TrySaveActiveStage(out string? error, overwrite: true) && error is not null)
+                    {
+                        Say(error);
+                    }
+
+                    Gui.ClosePopup();
+                }
+
+                Gui.SameLine();
+                if (Gui.Button("Cancel"))
+                {
+                    Gui.ClosePopup();
+                }
+
+                Gui.EndPopup();
+            }
+
+            if (project is not null && Modal("Create prefab"))
+            {
+                Ui.Text("Save the entity and its children as a prefab asset:");
+                Gui.InputText("Path", ref _createPrefabPath);
+                bool blank = string.IsNullOrWhiteSpace(_createPrefabPath);
+                Gui.Disabled(blank, () =>
+                {
+                    if (Gui.Button("Create"))
+                    {
+                        if (!project.TryCreatePrefab(_createPrefabEntity, _createPrefabPath.Trim(), out string? error) && error is not null)
+                        {
+                            Say(error);
+                        }
+
+                        Gui.ClosePopup();
+                    }
+                });
+
+                Gui.SameLine();
+                if (Gui.Button("Cancel"))
+                {
                     Gui.ClosePopup();
                 }
 
@@ -1308,6 +1535,25 @@ public static unsafe class EditorApp
             }
 
             Gui.EndPopup();
+        }
+
+        private void RunPendingStageAction(EditorProject project)
+        {
+            StageExitAction action = _pendingStageAction;
+            _pendingStageAction = StageExitAction.None;
+            switch (action)
+            {
+                case StageExitAction.CloseStages:
+                    project.ClosePrefabStagesTo(_pendingStageExit);
+                    break;
+                case StageExitAction.NewScene:
+                    project.NewScene();
+                    break;
+                case StageExitAction.OpenScene:
+                    project.ExitPrefabMode();
+                    _dialogFlow.OpenScene();
+                    break;
+            }
         }
 
         private static bool Modal(string title)

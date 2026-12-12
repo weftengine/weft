@@ -20,13 +20,16 @@ public enum InspectorTarget
 public sealed class InspectorFocus
 {
     private readonly EditorProject _project;
+    private Selection _selection;
     private bool _detached;
 
     /// <summary>Follows the entity selection and the asset browser's selection of <paramref name="project"/>.</summary>
     public InspectorFocus(EditorProject project)
     {
         _project = project ?? throw new ArgumentNullException(nameof(project));
-        _project.Selected.Changed += OnEntities;
+        _selection = _project.Selected;
+        _selection.Changed += OnEntities;
+        _project.StageChanged += OnStageChanged;
         _project.Browser.SelectionChanged += OnAssets;
     }
 
@@ -35,6 +38,14 @@ public sealed class InspectorFocus
 
     /// <summary>The asset the inspector shows when <see cref="Target"/> is <see cref="InspectorTarget.Asset"/> (the browser's active row), or null.</summary>
     public string? AssetPath => Target == InspectorTarget.Asset ? _project.Browser.Active : null;
+
+    private void OnStageChanged()
+    {
+        _selection.Changed -= OnEntities;
+        _selection = _project.Selected;
+        _selection.Changed += OnEntities;
+        Target = InspectorTarget.Entity;
+    }
 
     private void OnEntities()
     {
@@ -65,7 +76,8 @@ public sealed class InspectorFocus
         }
 
         _detached = true;
-        _project.Selected.Changed -= OnEntities;
+        _selection.Changed -= OnEntities;
+        _project.StageChanged -= OnStageChanged;
         _project.Browser.SelectionChanged -= OnAssets;
     }
 }

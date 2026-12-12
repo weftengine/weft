@@ -89,4 +89,19 @@ public interface IInspectorUi
 
     /// <summary>The menu of a right click on the last widget, with one entry; true when it was chosen.</summary>
     bool ContextMenuItem(string label);
+
+    /// <summary>Marks a field as overridden from a prefab (accent bar and text tint).</summary>
+    void BeginOverridden(bool overridden) { }
+
+    /// <summary>Ends <see cref="BeginOverridden"/>.</summary>
+    void EndOverridden(bool overridden) { }
+
+    /// <summary>Begins a multi-item context menu on the last widget; call <see cref="EndFieldContextMenu"/> only when true.</summary>
+    bool BeginFieldContextMenu() => false;
+
+    /// <summary>Draws an option inside an open <see cref="BeginFieldContextMenu"/>; true when chosen.</summary>
+    bool ContextMenuOption(string label, bool enabled = true) => false;
+
+    /// <summary>Ends a menu opened by <see cref="BeginFieldContextMenu"/>.</summary>
+    void EndFieldContextMenu() { }
 }

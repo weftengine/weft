@@ -33,7 +33,10 @@ namespace Weft.Editor;
 public sealed class EditorProject : IDisposable
 {
     private WorldSnapshot? _beforePlay;
-    private readonly WorldRef _worldRef;
+    private readonly WorldRef _sceneWorldRef;
+    private readonly EditHistory _sceneHistory = new();
+    private readonly Selection _sceneSelected;
+    private readonly List<PrefabStageEntry> _stages = [];
     private bool _disposed;
 
     public EditorProject(string gameFolder, string? userFolder = null)
@@ -42,9 +45,9 @@ public sealed class EditorProject : IDisposable
         GameFolder = Path.GetFullPath(gameFolder);
         UserFolder = userFolder;
         ImportGate = ImportGate.ForFolder(GameFolder);
-        _worldRef = new WorldRef(() => Session?.World ?? throw new InvalidOperationException("The project has no session."));
+        _sceneWorldRef = new WorldRef(() => Session?.World ?? throw new InvalidOperationException("The project has no session."));
         Session = Start(runScripts: false, scene: null, realAudio: false);
-        Selected = new Selection(() => World);
+        _sceneSelected = new Selection(() => Session.World);
         SessionReplacing += ReleaseCatalog;   // the catalog reads the session's files: it lets go before they are disposed
     }
 
@@ -124,20 +127,37 @@ public sealed class EditorProject : IDisposable
     /// <summary>The current session: an editing one, or while playing the game's.</summary>
     public ScriptSession Session { get; private set; }
 
-    /// <summary>The world as commands look it up: it follows the session when Play and Stop replace it.</summary>
-    public WorldRef WorldRef => _worldRef;
+    /// <summary>The world of the open scene (always <see cref="ScriptSession.World"/>, even while editing a prefab).</summary>
+    public World SceneWorld => Session.World;
 
-    public World World => Session.World;
+    /// <summary>The world as commands look it up: the active prefab stage's world in prefab mode, or the scene's.</summary>
+    public WorldRef WorldRef => ActiveStage is { } stage ? stage.WorldRef : _sceneWorldRef;
+
+    /// <summary>The active world being edited or played: the top prefab stage's world in prefab mode, otherwise the session's world.</summary>
+    public World World => ActiveStage is { } stage ? stage.Stage.World : Session.World;
 
     public bool IsPlaying { get; private set; }
 
     /// <summary>While playing: the world is not stepped (but <see cref="Step"/> advances it one frame).</summary>
     public bool IsPaused { get; set; }
 
-    public EditHistory History { get; } = new();
+    /// <summary>The undo history of the active world (the active prefab stage's in prefab mode, otherwise the scene's).</summary>
+    public EditHistory History => ActiveStage is { } stage ? stage.History : _sceneHistory;
 
-    /// <summary>The selected entities (several can be), kept across Play and Stop. See <see cref="Editing.Selection"/>.</summary>
-    public Selection Selected { get; }
+    /// <summary>The selected entities in the active world (the active prefab stage's in prefab mode, otherwise the scene's). See <see cref="Editing.Selection"/>.</summary>
+    public Selection Selected => ActiveStage is { } stage ? stage.Selected : _sceneSelected;
+
+    /// <summary>The open prefab stages, outermost first; empty when editing the scene.</summary>
+    public IReadOnlyList<PrefabStageEntry> PrefabStages => _stages;
+
+    /// <summary>The top open prefab stage, or null when editing the scene.</summary>
+    public PrefabStageEntry? ActiveStage => _stages.Count > 0 ? _stages[^1] : null;
+
+    /// <summary>True when a prefab is open for isolated editing.</summary>
+    public bool InPrefabMode => _stages.Count > 0;
+
+    /// <summary>Raised when a prefab stage is opened, navigated to, or closed.</summary>
+    public event Action? StageChanged;
 
     /// <summary>The active entity of <see cref="Selected"/> (the last one picked), or none. Setting it selects only that entity, or clears the selection. An entity that was destroyed counts as none.</summary>
     public Entity? Selection
@@ -159,8 +179,17 @@ public sealed class EditorProject : IDisposable
     /// <summary>The virtual path of the scene file (<c>res://scenes/level.wscn</c>), or null for one that was never saved.</summary>
     public string? ScenePath { get; private set; }
 
-    /// <summary>The scene has changes that are not in its file. Undoing back to the saved state clears it (see <see cref="EditHistory.IsAtSavePoint"/>).</summary>
-    public bool Dirty => !History.IsAtSavePoint;
+    /// <summary>The open scene has changes that are not in its file.</summary>
+    public bool SceneDirty => !_sceneHistory.IsAtSavePoint;
+
+    /// <summary>The active prefab stage has changes that are not in its file (false when not in prefab mode).</summary>
+    public bool StageDirty => ActiveStage?.Dirty ?? false;
+
+    /// <summary>At least one open prefab stage has changes that have not been saved.</summary>
+    public bool HasUnsavedPrefabs => _stages.Any(static s => s.Dirty);
+
+    /// <summary>The scene or an open prefab stage has changes that are not in its file. Undoing back to the saved state clears it (see <see cref="EditHistory.IsAtSavePoint"/>).</summary>
+    public bool Dirty => SceneDirty || HasUnsavedPrefabs;
 
     /// <summary>The last problem Play had (a script that failed): shown by the editor, cleared by the next Play.</summary>
     public string? PlayError { get; private set; }
@@ -195,7 +224,7 @@ public sealed class EditorProject : IDisposable
             {
                 if (update.Updated.Count > 0)
                 {
-                    History.Clear();
+                    _sceneHistory.Clear();
                 }
             };
         }
@@ -203,21 +232,194 @@ public sealed class EditorProject : IDisposable
         return session;
     }
 
+    // ---- Prefab mode (isolated prefab stages) ----
+
+    /// <summary>
+    /// Opens <paramref name="path"/> in a <see cref="PrefabStage"/> on top of the stage stack (or pops back to it if it is already open lower on the stack). Refuses while playing, or when returning to an outer
+    /// open prefab while an inner stage still has unsaved changes.
+    /// </summary>
+    public bool TryOpenPrefab(string path, out string? error)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (IsPlaying)
+        {
+            error = "Stop the game before opening a prefab.";
+            return false;
+        }
+
+        string resolved = Session.World.Assets?.ResolvePath(path) ?? path;
+        for (int i = 0; i < _stages.Count; i++)
+        {
+            if (string.Equals(_stages[i].Path, resolved, StringComparison.Ordinal))
+            {
+                if (i == _stages.Count - 1)
+                {
+                    error = null;
+                    return true;
+                }
+
+                for (int j = i + 1; j < _stages.Count; j++)
+                {
+                    if (_stages[j].Dirty)
+                    {
+                        error = "That prefab is already open. Save or close the inner prefab first.";
+                        return false;
+                    }
+                }
+
+                ClosePrefabStagesTo(i + 1);
+                error = null;
+                return true;
+            }
+        }
+
+        try
+        {
+            PrefabStage stage = PrefabStage.Open(Session, resolved);
+            var entry = new PrefabStageEntry(stage);
+            entry.Selected.Set(stage.Root);
+            stage.World.PrefabsChanged += update =>
+            {
+                if (update.Updated.Count > 0)
+                {
+                    entry.History.Clear();
+                }
+            };
+            _stages.Add(entry);
+            StageChanged?.Invoke();
+            Log.Info("Editor", $"Opened prefab {entry.Path}");
+            error = null;
+            return true;
+        }
+        catch (Exception e) when (IsFileProblem(e) || e is InvalidOperationException)
+        {
+            Log.Error("Editor", $"Could not open prefab {path}: {e.Message}");
+            error = $"The prefab {path} could not be opened:\n{e.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Writes the active prefab stage to its file, refreshes the scene and any outer open stages, and marks the stage's history saved.
+    /// </summary>
+    public bool TrySaveActiveStage(out string? error, bool overwrite = false)
+    {
+        if (ActiveStage is not { } entry)
+        {
+            error = "No prefab stage is open.";
+            return false;
+        }
+
+        try
+        {
+            entry.Stage.Save(overwrite);
+            for (int i = 0; i < _stages.Count - 1; i++)
+            {
+                _stages[i].Stage.World.ApplyPrefabUpdates();
+            }
+
+            entry.History.MarkSaved();
+            NotifyAssetsChanged();
+            Log.Info("Editor", $"Saved {entry.Path}");
+            error = null;
+            return true;
+        }
+        catch (Exception e) when (IsFileProblem(e) || e is InvalidOperationException)
+        {
+            Log.Error("Editor", $"Could not save {entry.Path}: {e.Message}");
+            error = $"The prefab could not be saved to {entry.Path}:\n{e.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>Saves every dirty open prefab stage from innermost down to <paramref name="fromIndex"/>. Stops on the first failure.</summary>
+    public bool TrySaveAllDirtyStages(out string? error, int fromIndex = 0)
+    {
+        fromIndex = Math.Clamp(fromIndex, 0, _stages.Count);
+        bool savedAny = false;
+        for (int i = _stages.Count - 1; i >= fromIndex; i--)
+        {
+            PrefabStageEntry entry = _stages[i];
+            if (!entry.Dirty)
+            {
+                continue;
+            }
+
+            try
+            {
+                entry.Stage.Save();
+                for (int j = 0; j < i; j++)
+                {
+                    _stages[j].Stage.World.ApplyPrefabUpdates();
+                }
+
+                entry.History.MarkSaved();
+                savedAny = true;
+                Log.Info("Editor", $"Saved {entry.Path}");
+            }
+            catch (Exception e) when (IsFileProblem(e) || e is InvalidOperationException)
+            {
+                if (savedAny)
+                {
+                    NotifyAssetsChanged();
+                }
+
+                Log.Error("Editor", $"Could not save {entry.Path}: {e.Message}");
+                error = $"The prefab could not be saved to {entry.Path}:\n{e.Message}";
+                return false;
+            }
+        }
+
+        if (savedAny)
+        {
+            NotifyAssetsChanged();
+        }
+
+        error = null;
+        return true;
+    }
+
+    /// <summary>Closes prefab stages from the top of the stack until <paramref name="targetCount"/> remain (0 exits prefab mode back to the scene).</summary>
+    public void ClosePrefabStagesTo(int targetCount)
+    {
+        targetCount = Math.Clamp(targetCount, 0, _stages.Count);
+        if (_stages.Count == targetCount)
+        {
+            return;
+        }
+
+        while (_stages.Count > targetCount)
+        {
+            PrefabStageEntry entry = _stages[^1];
+            _stages.RemoveAt(_stages.Count - 1);
+            entry.Stage.Dispose();
+        }
+
+        StageChanged?.Invoke();
+    }
+
+    /// <summary>Closes the active prefab stage, returning to the outer stage or the scene.</summary>
+    public void ClosePrefabStage() => ClosePrefabStagesTo(_stages.Count - 1);
+
+    /// <summary>Closes all open prefab stages and returns to editing the scene.</summary>
+    public void ExitPrefabMode() => ClosePrefabStagesTo(0);
+
     // ---- Scenes ----
 
     /// <summary>Starts an empty scene.</summary>
     public void NewScene()
     {
         StopIfPlaying();
-        foreach (Entity root in World.Roots())
+        ExitPrefabMode();
+        foreach (Entity root in SceneWorld.Roots())
         {
-            World.Destroy(root);
+            SceneWorld.Destroy(root);
         }
 
         ScenePath = null;
-        Selected.Clear();
-        History.Clear();
-        History.MarkSaved();
+        _sceneSelected.Clear();
+        _sceneHistory.Clear();
+        _sceneHistory.MarkSaved();
     }
 
     /// <summary>
@@ -227,32 +429,34 @@ public sealed class EditorProject : IDisposable
     public void OpenScene(string path)
     {
         StopIfPlaying();
-        if (!Session.Files!.FileExists(World.Assets?.ResolvePath(path) ?? path))
+        if (!Session.Files!.FileExists(SceneWorld.Assets?.ResolvePath(path) ?? path))
         {
             throw new FileNotFoundException($"The scene {path} does not exist.", path); // before the scene being edited is cleared
         }
 
+        ExitPrefabMode();
+
         // The file can still fail halfway (a version check, a component): the world is put back from this, so nothing is lost and the next Save cannot write an empty scene over the old one.
-        WorldSnapshot before = World.Snapshot();
-        foreach (Entity root in World.Roots())
+        WorldSnapshot before = SceneWorld.Snapshot();
+        foreach (Entity root in SceneWorld.Roots())
         {
-            World.Destroy(root);
+            SceneWorld.Destroy(root);
         }
 
         try
         {
-            World.LoadSceneFile(path);
+            SceneWorld.LoadSceneFile(path);
         }
         catch
         {
-            World.Restore(before);
+            SceneWorld.Restore(before);
             throw;
         }
 
         ScenePath = path;
-        Selected.Clear();
-        History.Clear();
-        History.MarkSaved();
+        _sceneSelected.Clear();
+        _sceneHistory.Clear();
+        _sceneHistory.MarkSaved();
         Log.Info("Editor", $"Opened {path}");
     }
 
@@ -332,9 +536,9 @@ public sealed class EditorProject : IDisposable
         }
 
         StopIfPlaying();
-        World.SaveSceneFile(path);
+        SceneWorld.SaveSceneFile(path);
         ScenePath = path;
-        History.MarkSaved();
+        _sceneHistory.MarkSaved();
         Log.Info("Editor", $"Saved {path}");
     }
 
@@ -505,9 +709,17 @@ public sealed class EditorProject : IDisposable
             return false;
         }
 
+        if (HasUnsavedPrefabs)
+        {
+            PlayError = "Save or discard prefab changes before playing.";
+            return false;
+        }
+
+        ExitPrefabMode();
+
         // The selection is kept as ids, alive or not: an entity can be gone in the play world and back after Stop.
-        _beforePlay = World.Snapshot();
-        string scene = World.SaveScene();
+        _beforePlay = SceneWorld.Snapshot();
+        string scene = SceneWorld.SaveScene();
         SessionReplacing?.Invoke();
         Session.Dispose();
         try
@@ -590,6 +802,8 @@ public sealed class EditorProject : IDisposable
             }
         }
 
+        ApplyPrefabUpdatesToAllWorlds();
+
         if (IsPlaying && !IsPaused)
         {
             Session.Progress(deltaSeconds);
@@ -603,8 +817,10 @@ public sealed class EditorProject : IDisposable
 
     // ---- Edits: each is a command, so each can be undone ----
 
+    private Entity EffectiveParent(Entity parent) => ActiveStage is { } stage && parent.IsNull ? stage.Stage.Root : parent;
+
     /// <summary>A name that no sibling under <paramref name="parent"/> has: <paramref name="baseName"/>, then "baseName 2", "baseName 3".</summary>
-    public string UniqueName(string baseName, Entity parent = default) => World.UniqueName(baseName, parent);
+    public string UniqueName(string baseName, Entity parent = default) => World.UniqueName(baseName, EffectiveParent(parent));
 
     private Entity Make(string name, Entity parent, Double3 at, Action<Entity>? configure = null)
     {
@@ -622,8 +838,9 @@ public sealed class EditorProject : IDisposable
 
     private Entity Create(string commandName, string name, Entity parent, Double3 at, Action<Entity>? configure = null)
     {
-        string unique = UniqueName(name, parent);
-        var command = new CreateEntityCommand(_worldRef, commandName, () => Make(unique, parent, at, configure));
+        Entity under = EffectiveParent(parent);
+        string unique = World.UniqueName(name, under);
+        var command = new CreateEntityCommand(WorldRef, commandName, () => Make(unique, under, at, configure));
         History.Execute(command);
         History.Seal();
         Selection = command.Entity;
@@ -671,13 +888,18 @@ public sealed class EditorProject : IDisposable
     public IReadOnlyList<Entity> Duplicate(IReadOnlyList<Entity> entities)
     {
         IReadOnlyList<Entity> top = Editing.Selection.TopLevelOf(World, entities);
+        if (ActiveStage is { } stage)
+        {
+            top = [.. top.Where(e => e != stage.Stage.Root)];
+        }
+
         if (top.Count == 0 || IsPlaying)
         {
             return [];
         }
 
         string name = top.Count == 1 ? "Duplicate " + (World.GetName(top[0]) ?? "entity") : $"Duplicate {top.Count} entities";
-        var command = new CreateEntitiesCommand(_worldRef, name, () => [.. top.Select(root => World.Clone(root))]);
+        var command = new CreateEntitiesCommand(WorldRef, name, () => [.. top.Select(root => World.Clone(root))]);
         History.Execute(command);
         History.Seal();
         Selected.Set(command.Entities);
@@ -745,7 +967,7 @@ public sealed class EditorProject : IDisposable
             return [];
         }
 
-        List<XmlNode> tops = [.. scene.Children.Where(node => node.Name == "Entity" && !node.HasAttribute("prefab"))];
+        List<XmlNode> tops = [.. scene.Children.Where(node => node.Name == "Entity")];
         if (tops.Count == 0)
         {
             Log.Warn("Editor", "Nothing pasted: the scene on the clipboard has no entities");
@@ -758,9 +980,11 @@ public sealed class EditorProject : IDisposable
             under = default;
         }
 
+        under = EffectiveParent(under);
+
         string name = tops.Count == 1 ? "Paste " + (tops[0].Attribute("name") ?? "entity") : $"Paste {tops.Count} entities";
         // The loader gives each pasted root a name that is free among the siblings that were there and the roots before it.
-        var command = new CreateEntitiesCommand(_worldRef, name, () => ClipboardScene.RootsOf(World, World.LoadScene(scene, under), under));
+        var command = new CreateEntitiesCommand(WorldRef, name, () => ClipboardScene.RootsOf(World, World.LoadScene(scene, under), under));
         try
         {
             History.Execute(command);
@@ -805,12 +1029,158 @@ public sealed class EditorProject : IDisposable
             return [];
         }
 
+        Entity under = EffectiveParent(default);
         string name = loaded.Count == 1 ? "Add " + loaded[0].Name : $"Add {loaded.Count} models";
-        var command = new CreateEntitiesCommand(_worldRef, name, () => [.. loaded.Select(m => Make(UniqueName(m.Name), default, m.At, e => World.Set(e, new ModelRenderer { Model = m.Id })))]);
+        var command = new CreateEntitiesCommand(WorldRef, name, () => [.. loaded.Select(m => Make(World.UniqueName(m.Name, under), under, m.At, e => World.Set(e, new ModelRenderer { Model = m.Id })))]);
         History.Execute(command);
         History.Seal();
         Selected.Set(command.Entities);
         return command.Entities;
+    }
+
+    /// <summary>
+    /// Instantiates the prefab at <paramref name="path"/> under <paramref name="parent"/> (or the stage root in prefab mode) as one undoable step, optionally moving it to <paramref name="at"/>.
+    /// </summary>
+    public bool TryInstantiatePrefab(string path, Entity parent, Double3? at, out Entity created, out string? error)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        created = default;
+        if (IsPlaying)
+        {
+            error = "Stop the game before instantiating a prefab.";
+            return false;
+        }
+
+        Entity under = EffectiveParent(parent);
+        try
+        {
+            if (at is { } position)
+            {
+                string label = "Instantiate " + VfsPath.FileName(path);
+                var cmd = new CreateEntitiesCommand(WorldRef, label, () =>
+                {
+                    Entity e = World.Instantiate(path, under);
+                    if (World.TryGet(e, out Transform t))
+                    {
+                        t.Position = position;
+                        World.Set(e, t);
+                    }
+                    else
+                    {
+                        World.Set(e, Transform.At(position));
+                    }
+
+                    return [e];
+                });
+                History.Execute(cmd);
+                History.Seal();
+                created = cmd.Entities[0];
+            }
+            else
+            {
+                InstantiatePrefabCommand cmd = PrefabCommands.Instantiate(WorldRef, path, under);
+                History.Execute(cmd);
+                History.Seal();
+                created = cmd.Instance;
+            }
+
+            Selected.Set(created);
+            error = null;
+            return true;
+        }
+        catch (Exception e) when (IsFileProblem(e) || e is InvalidOperationException)
+        {
+            Log.Error("Editor", $"Could not instantiate {path}: {e.Message}");
+            error = $"The prefab {path} could not be instantiated:\n{e.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>Updates instances in the scene and every open prefab stage when their source prefab changed.</summary>
+    internal void ApplyPrefabUpdatesToAllWorlds()
+    {
+        if (SceneWorld.HasPendingPrefabUpdates)
+        {
+            SceneWorld.ApplyPrefabUpdates();
+        }
+
+        foreach (PrefabStageEntry stage in _stages)
+        {
+            if (stage.Stage.World.HasPendingPrefabUpdates)
+            {
+                stage.Stage.World.ApplyPrefabUpdates();
+            }
+        }
+    }
+
+    /// <summary>Saves <paramref name="root"/> as a prefab at <paramref name="path"/> and turns it into an instance of that prefab as one undoable step.</summary>
+    public bool TryCreatePrefab(Entity root, string path, out string? error)
+    {
+        path = (path ?? "").Trim();
+        if (path.Length == 0)
+        {
+            error = "Enter a path for the prefab.";
+            return false;
+        }
+
+        if (ActiveStage is { } stage && root == stage.Stage.Root)
+        {
+            error = "The root of a prefab being edited cannot be turned into a prefab instance.";
+            return false;
+        }
+
+        if (IsPlaying)
+        {
+            error = "Stop the game before creating a prefab.";
+            return false;
+        }
+
+        if (!AssetFormats.Prefab.Matches(path))
+        {
+            path += AssetFormats.Prefab.Extension;
+        }
+
+        try
+        {
+            History.Execute(PrefabCommands.CreatePrefab(WorldRef, root, path));
+            History.Seal();
+            NotifyAssetsChanged();
+            error = null;
+            return true;
+        }
+        catch (Exception e) when (IsFileProblem(e) || e is InvalidOperationException || e is ArgumentException)
+        {
+            Log.Error("Editor", $"Could not create prefab {path}: {e.Message}");
+            error = $"The prefab could not be created at {path}:\n{e.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>Breaks the prefab link of the instance at <paramref name="root"/> as one undoable step.</summary>
+    public bool TryUnpackPrefab(Entity root, bool completely, out PrefabLinkReport? report, out string? error)
+    {
+        report = null;
+        if (IsPlaying)
+        {
+            error = "Stop the game before unpacking a prefab.";
+            return false;
+        }
+
+        try
+        {
+            UnpackPrefabCommand command = PrefabCommands.BreakLink(WorldRef, root, completely);
+            History.Execute(command);
+            History.Seal();
+            report = command.Report;
+            error = null;
+            return true;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            Log.Error("Editor", $"Could not unpack prefab: {e.Message}");
+            error = e.Message;
+            return false;
+        }
     }
 
     public void Delete(Entity entity) => Delete([entity]);
@@ -822,6 +1192,11 @@ public sealed class EditorProject : IDisposable
     public void Delete(IReadOnlyList<Entity> entities)
     {
         IReadOnlyList<Entity> top = Editing.Selection.TopLevelOf(World, entities);
+        if (ActiveStage is { } stage)
+        {
+            top = [.. top.Where(e => e != stage.Stage.Root)];
+        }
+
         if (top.Count == 0)
         {
             return;
@@ -837,11 +1212,11 @@ public sealed class EditorProject : IDisposable
 
         if (top.Count == 1)
         {
-            History.Execute(new DestroyEntityCommand(_worldRef, top[0]));
+            History.Execute(new DestroyEntityCommand(WorldRef, top[0]));
         }
         else
         {
-            History.Execute(new CompositeCommand($"Delete {top.Count} entities", [.. top.Select(e => new DestroyEntityCommand(_worldRef, e))]));
+            History.Execute(new CompositeCommand($"Delete {top.Count} entities", [.. top.Select(e => new DestroyEntityCommand(WorldRef, e))]));
         }
 
         History.Seal();
@@ -854,7 +1229,7 @@ public sealed class EditorProject : IDisposable
             return false;
         }
 
-        History.Execute(new RenameCommand(_worldRef, entity, name));
+        History.Execute(new RenameCommand(WorldRef, entity, name));
         History.Seal();
         return true;
     }
@@ -867,6 +1242,11 @@ public sealed class EditorProject : IDisposable
     /// </summary>
     public bool Reparent(IReadOnlyList<Entity> entities, Entity parent)
     {
+        if (ActiveStage is not null && parent.IsNull)
+        {
+            return false;
+        }
+
         IEnumerable<Entity> siblings = parent.IsNull ? World.Roots() : World.Children(parent);
         HashSet<string?> taken = [.. siblings.Select(World.GetName)];
         var steps = new List<IEditCommand>();
@@ -874,7 +1254,7 @@ public sealed class EditorProject : IDisposable
         string? firstName = null;
         foreach (Entity entity in Editing.Selection.TopLevelOf(World, entities))
         {
-            if (!ReparentCommand.IsAllowed(World, entity, parent) || World.GetParent(entity) == parent)
+            if ((ActiveStage is { } stage && entity == stage.Stage.Root) || !ReparentCommand.IsAllowed(World, entity, parent) || World.GetParent(entity) == parent)
             {
                 continue;
             }
@@ -889,12 +1269,12 @@ public sealed class EditorProject : IDisposable
                     n++;
                 }
 
-                steps.Add(new RenameCommand(_worldRef, entity, $"{name} {n}"));
+                steps.Add(new RenameCommand(WorldRef, entity, $"{name} {n}"));
                 name = $"{name} {n}";
             }
 
             taken.Add(name);
-            steps.Add(new ReparentCommand(_worldRef, entity, parent));
+            steps.Add(new ReparentCommand(WorldRef, entity, parent));
             if (moved++ == 0)
             {
                 firstName = World.GetName(entity);
@@ -919,6 +1299,7 @@ public sealed class EditorProject : IDisposable
         }
 
         _disposed = true;
+        ExitPrefabMode();
         ReleaseCatalog();
         var inUse = new List<Task>();
         if (_externalFiles is { IsCompleted: false } exporting)

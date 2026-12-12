@@ -39,7 +39,7 @@ public sealed class ViewportRenderer : IDisposable
     private readonly GraphicsDevice _device;
     private readonly ScriptSession _session;
     private readonly ShaderLibrary _shaders;
-    private readonly RenderWorld _renderWorld;
+    private RenderWorld _renderWorld;
     private readonly Camera _camera = new();
     private readonly Slot[] _slots;
     private readonly InputDevices? _devices;
@@ -125,8 +125,26 @@ public sealed class ViewportRenderer : IDisposable
     /// <summary>
     /// Records the scene into this frame's image (after <see cref="Acquire"/>). While playing, the world's main camera is used when it has one and <paramref name="preferGameCamera"/> is set.
     /// </summary>
-    public void Render(Frame frame, EditorCamera editorCamera, bool playing, bool preferGameCamera, float density)
+    public void Render(Frame frame, EditorCamera editorCamera, bool playing, bool preferGameCamera, float density) =>
+        Render(frame, _session.World, editorCamera, playing, preferGameCamera, density);
+
+    /// <summary>
+    /// Records <paramref name="world"/> (the session's scene world or an open prefab stage's world) into this frame's image (after <see cref="Acquire"/>).
+    /// </summary>
+    public void Render(Frame frame, Weft.Ecs.World world, EditorCamera editorCamera, bool playing, bool preferGameCamera, float density)
     {
+        if (!ReferenceEquals(_renderWorld.World, world))
+        {
+            _renderWorld.Dispose();
+            _renderWorld = new RenderWorld(world, _session.Models, _session.Environments);
+            if (!ReferenceEquals(world, _session.World))
+            {
+                // A prefab edited on its own rarely carries a sun light: give it clear studio lighting so models stay visible.
+                _renderWorld.DefaultSunColor = new Vector3(2.4f, 2.35f, 2.25f);
+                _renderWorld.AmbientSky = new Vector3(0.22f, 0.25f, 0.30f);
+            }
+        }
+
         Slot slot = _slots[frame.SlotIndex % _slots.Length];
         UsedGameCamera = playing && preferGameCamera && _renderWorld.TryGetMainCamera(_camera);
         if (!UsedGameCamera)
