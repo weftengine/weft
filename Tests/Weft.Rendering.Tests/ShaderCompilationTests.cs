@@ -19,6 +19,7 @@ public class ShaderCompilationTests
 
     [Theory]
     [InlineData("depth.slang", new[] { "depthVs", "depthMaskFs" })]
+    [InlineData("shadow.slang", new[] { "shadowVs", "shadowMaskFs" })]
     [InlineData("cluster_build.slang", new[] { "buildClusters" })]
     [InlineData("light_cull.slang", new[] { "cullLights" })]
     [InlineData("forward.slang", new[] { "forwardVs", "forwardFs" })]

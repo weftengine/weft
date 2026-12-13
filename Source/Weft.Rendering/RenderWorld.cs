@@ -52,6 +52,9 @@ public sealed class RenderWorld : IRenderSource, IDisposable
 
     public Vector3 DefaultSunColor { get; set; }
 
+    /// <summary>Whether <see cref="DefaultSunColor"/> casts directional shadows when no directional <see cref="Light"/> entity is present.</summary>
+    public bool DefaultSunCastsShadows { get; set; }
+
     public Vector3 AmbientSky { get; set; } = new(0.12f, 0.15f, 0.2f);
 
     public Vector3 AmbientGround { get; set; } = new(0.05f, 0.045f, 0.04f);
@@ -86,6 +89,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         _sunFound = false;
         into.SunDirection = DefaultSunDirection;
         into.SunColor = DefaultSunColor;
+        into.SunCastsShadows = DefaultSunCastsShadows;
         into.AmbientSky = AmbientSky;
         into.AmbientGround = AmbientGround;
         _renderers.Each(_gatherModel);
@@ -131,6 +135,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
                     light.Range,
                     light.InnerConeAngle,
                     light.OuterConeAngle));
+                into.LightCastsShadows.Add(false);
             }
         }
     }
@@ -147,12 +152,14 @@ public sealed class RenderWorld : IRenderSource, IDisposable
                 _sunFound = true;
                 into.SunDirection = -direction;
                 into.SunColor = light.Color * light.Intensity;
+                into.SunCastsShadows = light.CastsShadows;
             }
 
             return;
         }
 
         into.Lights.Add(SceneRenderer.ToGpu(kind, (Vector3)(placement.Position - _camera), direction, light.Color, light.Intensity, light.Range, light.InnerCone, light.OuterCone));
+        into.LightCastsShadows.Add(light.CastsShadows);
     }
 
     /// <summary>Releases the queries. The world and the models are not owned.</summary>

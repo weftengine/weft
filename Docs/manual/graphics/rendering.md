@@ -124,11 +124,11 @@ renderer.Render(frame, scene, camera, RenderTarget.Window(frame.Backbuffer!.Valu
 loop.EndFrame(frame);
 ```
 
-**The frame.** *Depth prepass* (opaque and alpha-masked geometry into a reverse-Z D32 image) → *Build clusters* (only when the projection changed)
+**The frame.** *Shadow cascade 0–3* and *Local shadows* (when shadow-casting lights are active) → *Depth prepass* (opaque and alpha-masked geometry into a reverse-Z D32 image) → *Build clusters* (only when the projection changed)
 → *Cull lights* → *Forward* (PBR into an RGBA16F image, opaque and masked, then blended surfaces far to near, depth-tested against the
 prepass; the camera's exposure is applied here) → *Luminance histogram* and *Resolve exposure* (auto-exposure only) → *Tonemap* (the GT7 or the Khronos PBR Neutral tone mapper, and the sRGB transfer function,
-into the target). The units of the lights, the exposure and the tone mappers are in [Exposure and tone mapping](tone-mapping.md). `renderer.LastPlan` is
-the graph and `LastStats` the draw, light and cluster counts.
+into the target). See [Shadows](shadows.md) for the cascaded directional and local shadow atlas passes, and [Exposure and tone mapping](tone-mapping.md) for light units and exposure. `renderer.LastPlan` is
+the graph and `LastStats` the draw, shadow draw, light and cluster counts.
 
 **Clusters.** The view is cut into 16 x 9 cells over the screen and 24 slices in depth, spaced exponentially between the camera's `Near` and
 `ClusterFar` (a slice is thin close to the camera and long far away, so every cell holds a similar amount of space as seen from the eye).
@@ -141,8 +141,8 @@ frame-in-flight and are rebuilt only when the projection changes. Spot lights ar
 metallic-roughness, normal, occlusion and emissive textures with `KHR_texture_transform`, alpha mask and blend, double-sided, and unlit.
 Lights are point and spot (`RenderScene.Lights`, editable every frame; light is photometric, see [Exposure and tone mapping](tone-mapping.md); intensity is candela, falling off as the inverse square and reaching
 zero exactly at the light's radius, which is its glTF `range` or where it fades below a faint threshold) plus one directional sun
-(`SunDirection`, `SunColor`, in lux). The light from every other direction is that of the [sky](sky-and-ibl.md) (image-based lighting) in a world that has a `SkyEnvironment`, and a two-colour ambient otherwise. No shadows yet.
-`RenderSettings.Debug = DebugView.ClusterLights` tints each pixel by its cluster's light count (dark: none; blue to red: one to eight or more); `DebugView.SingleScattering` shades without the energy compensation.
+(`SunDirection`, `SunColor`, in lux), with [cascaded and local atlas shadows](shadows.md) when enabled. The light from every other direction is that of the [sky](sky-and-ibl.md) (image-based lighting) in a world that has a `SkyEnvironment`, and a two-colour ambient otherwise.
+`RenderSettings.Debug = DebugView.ClusterLights` tints each pixel by its cluster's light count (dark: none; blue to red: one to eight or more); `DebugView.SingleScattering` shades without the energy compensation; `DebugView.ShadowCascades` tints pixels by their active directional cascade.
 
 **Conventions.** Right-handed, +Y up, a camera looking down -Z at yaw 0. Reverse-Z with an infinite far plane: depth 1 at the near plane, 0
 at infinity, compare greater-or-equal. The projection flips y (Vulkan's normalized y points down), which keeps the image and so the winding:

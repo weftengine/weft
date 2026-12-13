@@ -86,8 +86,56 @@ public struct GpuLight
     /// <summary>xyz: the direction a spot light shines; w: cosine of its outer cone angle.</summary>
     public Vector4 DirectionCone;
 
-    /// <summary>x: 1 / (cos inner - cos outer); y: -cos outer * x.</summary>
+    /// <summary>x: 1 / (cos inner - cos outer); y: -cos outer * x; z: base entry in <c>LocalShadows</c> (negative if unshadowed).</summary>
     public Vector4 Spot;
+}
+
+/// <summary>One directional shadow cascade (<c>ShadowCascade</c> in <c>common.slang</c>).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuShadowCascade
+{
+    /// <summary>Row-major camera-relative light view-projection matrix.</summary>
+    public Matrix4x4 ViewProj;
+
+    /// <summary>x: view-space split far distance; y: world-space texel size; z: normal bias (texels); w: reverse-Z depth bias.</summary>
+    public Vector4 Params;
+}
+
+/// <summary>One local (spot or point-face) shadow tile in the atlas (<c>LocalShadow</c> in <c>common.slang</c>).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuLocalShadow
+{
+    /// <summary>Row-major camera-relative light view-projection matrix.</summary>
+    public Matrix4x4 ViewProj;
+
+    /// <summary>xy: tile origin in normalized atlas UVs; zw: tile scale in normalized atlas UVs.</summary>
+    public Vector4 AtlasRect;
+
+    /// <summary>x: world texel scale per unit distance; y: normal bias (texels); z: reverse-Z depth bias; w: 1 for point face, 0 for spot.</summary>
+    public Vector4 Params;
+}
+
+/// <summary>Push constants for rendering into a directional cascade or local shadow atlas tile.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuShadowPush
+{
+    /// <summary>Device address of <see cref="GpuFrameData"/>.</summary>
+    public ulong Frame;
+
+    /// <summary>Device address of the model's vertex buffer.</summary>
+    public ulong Vertices;
+
+    /// <summary>Device address of the model's material buffer.</summary>
+    public ulong Materials;
+
+    /// <summary>Pointer to the cascade or local tile's view-projection matrix.</summary>
+    public ulong ViewProj;
+
+    /// <summary>Index in the frame's instance buffer.</summary>
+    public uint Instance;
+
+    /// <summary>Reserved padding for 8-byte alignment.</summary>
+    public uint Unused;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -135,6 +183,18 @@ public struct GpuFrameData
 
     /// <summary>x: the cosine and y: the sine of the environment's turn about +Y.</summary>
     public Vector4 EnvironmentRotation;
+
+    /// <summary>Pointer to the directional <see cref="GpuShadowCascade"/> array (four entries when enabled).</summary>
+    public ulong ShadowCascades;
+
+    /// <summary>Pointer to the <see cref="GpuLocalShadow"/> atlas entries for local lights.</summary>
+    public ulong LocalShadows;
+
+    /// <summary>x: directional cascade 2D-array bindless index; y: local shadow atlas 2D bindless index; z: unused; w: cascade count (0 or 4).</summary>
+    public UInt4 ShadowMaps;
+
+    /// <summary>x: inverse directional shadow map resolution; y: directional fade start distance; z: directional shadow max distance; w: inverse local atlas resolution.</summary>
+    public Vector4 ShadowParams;
 }
 
 [StructLayout(LayoutKind.Sequential)]

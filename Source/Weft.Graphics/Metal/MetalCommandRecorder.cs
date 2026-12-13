@@ -386,14 +386,19 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
 
     public override void EndRendering() => End();
 
-    public override void SetViewport(uint width, uint height)
+    public override void SetViewport(int x, int y, uint width, uint height)
     {
         RenderEncoder* render = Render();
-        Mtl.RenderEncoderSetViewport(render, 0, 0, width, height, 0, 1);
-        Mtl.RenderEncoderSetScissor(render, 0, 0, width, height);
+        Mtl.RenderEncoderSetViewport(render, x, y, width, height, 0, 1);
+        (uint sx, uint sy, uint sw, uint sh) = ClampScissor(x, y, width, height);
+        Mtl.RenderEncoderSetScissor(render, sx, sy, sw, sh);
     }
 
-    public override void SetScissor(int x, int y, uint width, uint height) => Mtl.RenderEncoderSetScissor(Render(), (uint)Math.Max(x, 0), (uint)Math.Max(y, 0), width, height);
+    public override void SetScissor(int x, int y, uint width, uint height)
+    {
+        (uint sx, uint sy, uint sw, uint sh) = ClampScissor(x, y, width, height);
+        Mtl.RenderEncoderSetScissor(Render(), sx, sy, sw, sh);
+    }
 
     public override void Draw(uint vertexCount, uint instanceCount = 1, uint firstVertex = 0, uint firstInstance = 0) =>
         Mtl.RenderEncoderDraw(Render(), _primitive, firstVertex, vertexCount, instanceCount, firstInstance);

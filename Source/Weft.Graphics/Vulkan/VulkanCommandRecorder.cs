@@ -228,17 +228,19 @@ public sealed unsafe class VulkanCommandRecorder : CommandRecorder
 
     public override void EndRendering() => Commands.CmdEndRendering(Handle);
 
-    public override void SetViewport(uint width, uint height)
+    public override void SetViewport(int x, int y, uint width, uint height)
     {
-        var viewport = new VkViewport { Width = width, Height = height, MinDepth = 0f, MaxDepth = 1f };
-        var scissor = new VkRect2D { Extent = new VkExtent2D { Width = width, Height = height } };
+        var viewport = new VkViewport { X = x, Y = y, Width = width, Height = height, MinDepth = 0f, MaxDepth = 1f };
+        (uint sx, uint sy, uint sw, uint sh) = ClampScissor(x, y, width, height);
+        var scissor = new VkRect2D { Offset = new VkOffset2D { X = (int)sx, Y = (int)sy }, Extent = new VkExtent2D { Width = sw, Height = sh } };
         Commands.CmdSetViewport(Handle, 0, 1, &viewport);
         Commands.CmdSetScissor(Handle, 0, 1, &scissor);
     }
 
     public override void SetScissor(int x, int y, uint width, uint height)
     {
-        var scissor = new VkRect2D { Offset = new VkOffset2D { X = x, Y = y }, Extent = new VkExtent2D { Width = width, Height = height } };
+        (uint sx, uint sy, uint sw, uint sh) = ClampScissor(x, y, width, height);
+        var scissor = new VkRect2D { Offset = new VkOffset2D { X = (int)sx, Y = (int)sy }, Extent = new VkExtent2D { Width = sw, Height = sh } };
         Commands.CmdSetScissor(Handle, 0, 1, &scissor);
     }
 

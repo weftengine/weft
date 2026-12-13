@@ -47,6 +47,12 @@ public sealed class RenderScene : IRenderSource, IDisposable
 
     public Vector3 SunColor { get; set; }
 
+    /// <summary>Whether the sun casts directional shadows (default false on standalone <see cref="RenderScene"/>).</summary>
+    public bool SunCastsShadows { get; set; }
+
+    /// <summary>Whether point and spot lights in <see cref="Lights"/> cast shadows (default false on standalone <see cref="RenderScene"/>).</summary>
+    public bool LocalLightsCastShadows { get; set; }
+
     public Vector3 AmbientSky { get; set; } = new(0.12f, 0.15f, 0.2f);
 
     public Vector3 AmbientGround { get; set; } = new(0.05f, 0.045f, 0.04f);
@@ -69,10 +75,12 @@ public sealed class RenderScene : IRenderSource, IDisposable
         foreach (LightData light in Lights)
         {
             into.Lights.Add(SceneRenderer.ToGpu(light, sceneToCamera));
+            into.LightCastsShadows.Add(LocalLightsCastShadows);
         }
 
         into.SunDirection = SunDirection;
         into.SunColor = SunColor;
+        into.SunCastsShadows = SunCastsShadows;
         into.AmbientSky = AmbientSky;
         into.AmbientGround = AmbientGround;
         into.Sky = Sky;

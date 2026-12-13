@@ -47,9 +47,18 @@ public struct Light
     [Property(Min = 0, Max = 2, Category = "Light", Enum = typeof(Weft.Content.LightKind))]
     public byte Kind;
 
-    public static Light Point(Vector3 color, float intensity, float range = 0f) => new() { Color = color, Intensity = intensity, Range = range, Kind = (byte)Weft.Content.LightKind.Point };
+    /// <summary>Whether this light casts shadows.</summary>
+    [Property(Category = "Shadows")]
+    public bool CastsShadows;
 
-    public static Light Sun(Vector3 color, float illuminance) => new() { Color = color, Intensity = illuminance, Kind = (byte)Weft.Content.LightKind.Directional };
+    public static Light Point(Vector3 color, float intensity, float range = 0f, bool castsShadows = false) =>
+        new() { Color = color, Intensity = intensity, Range = range, Kind = (byte)Weft.Content.LightKind.Point, CastsShadows = castsShadows };
+
+    public static Light Spot(Vector3 color, float intensity, float innerCone, float outerCone, float range = 0f, bool castsShadows = false) =>
+        new() { Color = color, Intensity = intensity, Range = range, InnerCone = innerCone, OuterCone = outerCone, Kind = (byte)Weft.Content.LightKind.Spot, CastsShadows = castsShadows };
+
+    public static Light Sun(Vector3 color, float illuminance, bool castsShadows = true) =>
+        new() { Color = color, Intensity = illuminance, Kind = (byte)Weft.Content.LightKind.Directional, CastsShadows = castsShadows };
 }
 
 /// <summary>What a <see cref="SkyEnvironment"/> shows behind the scene and lights it with.</summary>

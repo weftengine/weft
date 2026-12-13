@@ -4,6 +4,7 @@
 #include "common.slang"
 #include "bsdf.slang"
 #include "environment.slang"
+#include "shadows.slang"
 
 [[vk::push_constant]] ConstantBuffer<DrawPush> push PUSH_SLOT;
 
@@ -224,10 +225,15 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     float NoVc = max(dot(Nc, V), 1e-4);
     BsdfEnergy energy = bsdfEnergy(surface, sampleBsdfLookups(frame->dfg, surface, NoV, NoVc), frame->counts.y != DEBUG_SINGLE_SCATTERING);
 
-    float3 color = evaluateLight(frame->sunDirection.xyz, frame->sunColor.rgb, N, Nc, V, surface, energy, frame->dfg);
+    float viewDepth = -mul(float4(input.worldPosition, 1.0), frame->view).z;
+    uint sunCascade = 0;
+    float3 sunLight = evaluateLight(frame->sunDirection.xyz, frame->sunColor.rgb, N, Nc, V, surface, energy, frame->dfg);
+    float sunVisibility = 1.0;
+    if (frame->shadowMaps.w > 0 && (dot(N, frame->sunDirection.xyz) > 0.0 || dot(Nc, frame->sunDirection.xyz) > 0.0 || frame->counts.y == DEBUG_SHADOW_CASCADES))
+        sunVisibility = evaluateSunShadow(frame, input.worldPosition, geometricNormal, frame->sunDirection.xyz, viewDepth, sunCascade);
+    float3 color = sunLight * sunVisibility;
 
     // The lights of this pixel's cluster.
-    float viewDepth = -mul(float4(input.worldPosition, 1.0), frame->view).z;
     uint cx = min(uint(input.position.x * frame->screen.z * float(CLUSTERS_X)), CLUSTERS_X - 1);
     uint cy = min(uint(input.position.y * frame->screen.w * float(CLUSTERS_Y)), CLUSTERS_Y - 1);
     uint cluster = (clusterSlice(frame, viewDepth) * CLUSTERS_Y + cy) * CLUSTERS_X + cx;
@@ -239,7 +245,8 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
         Light light = frame->lights[list[1 + i]];
         float3 toLight = light.positionRadius.xyz - input.worldPosition;
         float distance2 = max(dot(toLight, toLight), 1e-4);
-        float3 L = toLight * rsqrt(distance2);
+        float invDistance = rsqrt(distance2);
+        float3 L = toLight * invDistance;
 
         // Inverse-square falloff that reaches exactly zero at the light's radius.
         float radius2 = light.positionRadius.w * light.positionRadius.w;
@@ -251,7 +258,11 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
             attenuation *= cone * cone;
         }
 
-        color += evaluateLight(L, light.colorType.rgb * attenuation, N, Nc, V, surface, energy, frame->dfg);
+        float3 contrib = evaluateLight(L, light.colorType.rgb * attenuation, N, Nc, V, surface, energy, frame->dfg);
+        if (attenuation > 0.0 && (dot(N, L) > 0.0 || dot(Nc, L) > 0.0))
+            contrib *= evaluateLocalShadow(frame, light, input.worldPosition, geometricNormal, L, 1.0 / invDistance);
+
+        color += contrib;
     }
 
     // The light that comes from everywhere: the scene's environment (image-based lighting) when it has one, else a flat two-colour hemisphere. The diffuse lobe sees what is around the normal,
@@ -298,10 +309,16 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     // Kept finite and inside the half floats of the HDR image (65 504): a bright highlight of a point light at a low EV100 would overflow to infinity there, and an infinity turns into NaN in later passes.
     color = finiteColor(color * sceneExposure(frame));
 
-    // The debug heatmap is display-referred too, and not measured by the auto-exposure.
+    // The debug views are display-referred too, and not measured by the auto-exposure.
     if (frame->counts.y == 1)
     {
         color = lerp(color * 0.25, heatmap(lightCount), 0.85);
+        if ((flags & FLAG_ALPHA_BLEND) == 0)
+            alpha = 0.0;
+    }
+    else if (frame->counts.y == DEBUG_SHADOW_CASCADES && frame->shadowMaps.w > 0 && viewDepth <= frame->shadowParams.z)
+    {
+        color = lerp(color, cascadeDebugColor(sunCascade), 0.45);
         if ((flags & FLAG_ALPHA_BLEND) == 0)
             alpha = 0.0;
     }

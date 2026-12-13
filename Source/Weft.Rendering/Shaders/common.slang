@@ -71,6 +71,7 @@ static const uint CLUSTER_STRIDE = MAX_LIGHTS_PER_CLUSTER + 1;    // a cluster's
 
 static const uint DFG_SIZE = 128;                 // the DFG table's width and height (DfgLut.Size)
 static const uint DEBUG_SINGLE_SCATTERING = 2;     // FrameData::counts.y: the debug view without the energy compensation (DebugView)
+static const uint DEBUG_SHADOW_CASCADES = 3;       // FrameData::counts.y: tint lit surfaces by the active directional shadow cascade (DebugView)
 
 static const uint FLAG_ALPHA_MASK = 1;
 static const uint FLAG_ALPHA_BLEND = 2;
@@ -144,7 +145,30 @@ struct Light
     float4 positionRadius;    // world position, culling radius
     float4 colorType;         // rgb: color * intensity, a: 0 point, 1 spot
     float4 directionCone;     // spot: direction the light shines, w: cosine of the outer cone angle
-    float4 spot;              // x: 1 / (cos inner - cos outer), y: -cos outer * x
+    float4 spot;              // x: 1 / (cos inner - cos outer), y: -cos outer * x, z: base index in localShadows (negative if unshadowed)
+};
+
+struct ShadowCascade
+{
+    float4x4 viewProj;
+    float4 params;            // x: split far distance, y: world texel size, z: normal bias (texels), w: reverse-Z depth bias
+};
+
+struct LocalShadow
+{
+    float4x4 viewProj;
+    float4 atlasRect;         // xy: tile origin in normalized atlas UVs, zw: tile size in normalized atlas UVs
+    float4 params;            // x: world texel scale per unit distance, y: normal bias (texels), z: reverse-Z depth bias, w: 1 point face, 0 spot
+};
+
+struct ShadowPush
+{
+    FrameData* frame;
+    Vertex* vertices;
+    Material* materials;
+    float4x4* viewProj;
+    uint instance;
+    uint unused;
 };
 
 struct FrameData
@@ -175,6 +199,10 @@ struct FrameData
     uint4 environment;        // x: the prefiltered environment (a cube), y: its sampler, z: its mip count, w: 1 when the scene is lit by it, 0 by ambientSky and ambientGround
     float4 environmentScale;  // rgb: what the environment's values are multiplied by (for the atmosphere, the sun's illuminance above the air)
     float4 environmentRotation; // x: cos, y: sin of the environment's turn about +Y
+    ShadowCascade* shadowCascades;
+    LocalShadow* localShadows;
+    uint4 shadowMaps;         // x: directional CSM array bindless index, y: local shadow atlas bindless index, z: unused, w: cascade count (0 or 4)
+    float4 shadowParams;      // x: inv directional map size, y: fade start distance, z: shadow max distance, w: inv local atlas size
 };
 
 struct DrawPush

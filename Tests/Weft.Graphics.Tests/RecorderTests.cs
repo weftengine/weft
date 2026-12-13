@@ -331,6 +331,36 @@ public unsafe class RecorderTests(GpuFixture gpu) : GpuTest(gpu)
         Device.Bindless.RemoveSampledImage(textureIndex);
     }
 
+    [Fact]
+    public void SetViewportAndSetScissorClampNegativeOffsetsCleanly()
+    {
+        CompiledShader shader = Compiler().CompileSource("tris", Triangles);
+        using Pipeline pipeline = Device.CreateGraphicsPipeline(
+            new GraphicsPipelineDescription(shader.Code("vsMain"), shader.Code("fsMain"), [PixelFormat.R8G8B8A8Unorm], CullMode: CullMode.None),
+            "scissor test");
+        using GpuImage target = Device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, 8, 8, ImageUsage.ColorAttachment), "scissor target");
+
+        Device.Immediate.Submit(recorder =>
+        {
+            recorder.Barrier(ImageBarrier.For(target, ImageState.Undefined, ImageState.ColorAttachment));
+            recorder.BeginRendering(8, 8, [new ColorTarget(target.View, Clear: true, ClearColor: Vector4.Zero)]);
+            recorder.BindPipeline(pipeline);
+            recorder.PushConstants(new Vector4(1f, 0f, 0f, 1f));
+            recorder.SetViewport(-2, -3, 6, 7);
+            recorder.Draw(6);
+            recorder.SetScissor(-2, -3, 6, 7);
+            recorder.Draw(6);
+            recorder.EndRendering();
+            recorder.Barrier(ImageBarrier.For(target, ImageState.ColorAttachment, ImageState.TransferSource));
+        });
+
+        byte[] pixels = Device.ReadImage(target, ImageState.TransferSource);
+        // Only x in [0, 4) and y in [0, 4) should be red; x >= 4 must remain black (0).
+        Assert.Equal(255, pixels[((1 * 8 + 1) * 4) + 0]);
+        Assert.Equal(0, pixels[((1 * 8 + 5) * 4) + 0]);
+        Assert.Equal(0, pixels[((5 * 8 + 1) * 4) + 0]);
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct SamplePush
     {

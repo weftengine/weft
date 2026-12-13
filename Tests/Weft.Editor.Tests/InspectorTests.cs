@@ -220,8 +220,8 @@ public sealed class InspectorTests
 
         rig.DrawKeeping(a);
 
-        Assert.Equal(["Light", "Spot cone"], rig.Ui.Headings);                 // grouped by category, in the order they first appear
-        Assert.Equal(["Color", "Intensity", "Range", "Kind", "InnerCone", "OuterCone"], rig.Ui.Drawn.Select(w => w.Label));
+        Assert.Equal(["Light", "Spot cone", "Shadows"], rig.Ui.Headings);                 // grouped by category, in the order they first appear
+        Assert.Equal(["Color", "Intensity", "Range", "Kind", "InnerCone", "OuterCone", "CastsShadows"], rig.Ui.Drawn.Select(w => w.Label));
 
         DrawnWidget intensity = rig.Ui.Single("drag", "Intensity");
         Assert.Equal([80.0], intensity.Numbers);

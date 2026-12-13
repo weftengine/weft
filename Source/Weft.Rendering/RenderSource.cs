@@ -6,7 +6,7 @@ using Weft.Core.Numerics;
 namespace Weft.Rendering;
 
 /// <summary>One mesh instance, ready to draw: which instance record to read, which indices of its model to draw, and where it is (an offset from the camera, to sort blended draws).</summary>
-internal readonly record struct Draw(uint Instance, uint FirstIndex, uint IndexCount, DrawClass Class, bool DoubleSided, Vector3 Center, GpuModel Model);
+internal readonly record struct Draw(uint Instance, uint FirstIndex, uint IndexCount, DrawClass Class, bool DoubleSided, Vector3 Center, Vector3 Extents, GpuModel Model);
 
 /// <summary>One placement of a model in the world: where it is, in double precision, and how it is turned and scaled.</summary>
 internal readonly record struct Placement(GpuModel Model, Double3 Position, Quaternion Rotation, Vector3 Scale)
@@ -21,10 +21,16 @@ internal sealed class SceneGather
 
     public List<GpuLight> Lights { get; } = [];
 
+    /// <summary>Whether each entry in <see cref="Lights"/> casts shadows.</summary>
+    public List<bool> LightCastsShadows { get; } = [];
+
     /// <summary>The direction toward the sun (unit length), and its color times illuminance.</summary>
     public Vector3 SunDirection { get; set; }
 
     public Vector3 SunColor { get; set; }
+
+    /// <summary>Whether the directional sun light casts shadows.</summary>
+    public bool SunCastsShadows { get; set; }
 
     public Vector3 AmbientSky { get; set; }
 
@@ -39,6 +45,8 @@ internal sealed class SceneGather
     {
         Placements.Clear();
         Lights.Clear();
+        LightCastsShadows.Clear();
+        SunCastsShadows = false;
         Sky = null;
         SkyMap = null;
     }

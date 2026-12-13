@@ -22,6 +22,9 @@ public enum DebugView
 
     /// <summary>Shades without the multiple-scattering energy compensation (see <c>Docs/manual/graphics/materials.md</c>): what the single-scattering GGX alone gives, to see how much light the compensation adds (rough metals).</summary>
     SingleScattering = 2,
+
+    /// <summary>Tints each lit pixel by the directional shadow cascade that shadows it (red, green, blue, yellow).</summary>
+    ShadowCascades = 3,
 }
 
 /// <summary>The tone mapper that turns the exposed HDR image into the display's range. See <c>Docs/manual/graphics/tone-mapping.md</c>.</summary>
@@ -116,6 +119,30 @@ public sealed class RenderSettings
 
     /// <summary>Leave out the draws whose bounds are outside the camera's view (on the CPU, with SIMD). Turn it off to compare, in tools and tests.</summary>
     public bool CullDraws { get; set; } = true;
+
+    /// <summary>Whether shadow-casting lights render shadow maps.</summary>
+    public bool Shadows { get; set; } = true;
+
+    /// <summary>Resolution (width and height in texels) of each directional shadow cascade.</summary>
+    public int ShadowMapSize { get; set; } = 2048;
+
+    /// <summary>Maximum view distance in metres covered by the directional shadow cascades.</summary>
+    public float ShadowDistance { get; set; } = 150f;
+
+    /// <summary>Practical Split Scheme blend between uniform (0) and logarithmic (1) cascade spacing.</summary>
+    public float ShadowSplitLambda { get; set; } = 0.75f;
+
+    /// <summary>Resolution (width and height in texels) of the local shadow atlas shared by spot and point lights.</summary>
+    public int LocalShadowAtlasSize { get; set; } = 2048;
+
+    /// <summary>Tile size in texels allocated per spot light (1 tile) or point light face (6 tiles) in the local atlas.</summary>
+    public int LocalShadowTileSize { get; set; } = 512;
+
+    /// <summary>Normal-offset shadow bias in world-space shadow texels to prevent shadow acne on angled surfaces.</summary>
+    public float ShadowNormalBias { get; set; } = 1.5f;
+
+    /// <summary>Constant reverse-Z depth bias added to the receiver reference depth when sampling shadow maps.</summary>
+    public float ShadowDepthBias { get; set; } = 0.0005f;
 }
 
 /// <summary>Where the final image goes: the window's image, an offscreen one that is read back, or one that is drawn as a texture afterwards (an editor's viewport).</summary>
@@ -164,7 +191,7 @@ public interface IRenderOverlay
     void AddPasses(RenderGraph graph, ImageHandle output, Frame frame);
 }
 
-public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0);
+public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0);
 
 /// <summary>
 /// The Forward+ renderer. Every frame it builds a render graph: a depth prepass, a light-culling compute pass over the 16 x 9 x 24 cluster grid,
@@ -180,10 +207,13 @@ public sealed unsafe class SceneRenderer : IDisposable
     private readonly List<Draw> _opaqueDraws = [];
     private readonly List<Draw> _maskDraws = [];
     private readonly List<Draw> _blendDraws = [];
+    private readonly List<Draw> _shadowOpaqueDraws = [];
+    private readonly List<Draw> _shadowMaskDraws = [];
     private readonly TransientPool _pool;
     private readonly ShaderLibrary _shaders;
     private readonly ReloadablePipelines<ClusterPipelines> _clusters;
     private readonly ReloadablePipelines<DepthPipelines> _depth;
+    private readonly ReloadablePipelines<DepthPipelines> _shadow;
     private readonly ReloadablePipelines<ForwardPipelines> _forward;
     private readonly ReloadablePipelines<TonemapPipelines> _tonemap;
     private readonly ReloadablePipelines<ExposurePipelines> _exposure;
@@ -282,6 +312,26 @@ public sealed unsafe class SceneRenderer : IDisposable
             return new DepthPipelines(opaque, mask);
         });
 
+        _shadow = new ReloadablePipelines<DepthPipelines>(shaders, "Shadow pipelines", ["shaders://shadow.slang"], scope =>
+        {
+            CompiledShader shadow = shaders.Load("shaders://shadow.slang", backend: device.ShaderBackend);
+            var vertex = shadow.Code("shadowVs");
+            var fragment = shadow.Code("shadowMaskFs");
+            var opaque = new Pipeline[2];
+            var mask = new Pipeline[2];
+            for (int doubleSided = 0; doubleSided < 2; doubleSided++)
+            {
+                CullMode cull = doubleSided == 1 ? CullMode.None : CullMode.Back;
+                string suffix = doubleSided == 1 ? " (double sided)" : "";
+                opaque[doubleSided] = scope.Add(device.CreateGraphicsPipeline(
+                    new GraphicsPipelineDescription(vertex, null, [], PixelFormat.D32Sfloat, CullMode: cull, DepthTest: true, DepthWrite: true), "Shadow" + suffix));
+                mask[doubleSided] = scope.Add(device.CreateGraphicsPipeline(
+                    new GraphicsPipelineDescription(vertex, fragment, [], PixelFormat.D32Sfloat, CullMode: cull, DepthTest: true, DepthWrite: true), "Shadow mask" + suffix));
+            }
+
+            return new DepthPipelines(opaque, mask);
+        });
+
         _forward = new ReloadablePipelines<ForwardPipelines>(shaders, "Forward pipelines", ["shaders://forward.slang"], scope =>
         {
             CompiledShader forward = shaders.Load("shaders://forward.slang", backend: device.ShaderBackend);
@@ -363,6 +413,7 @@ public sealed unsafe class SceneRenderer : IDisposable
     {
         _clusters.WaitForPending();
         _depth.WaitForPending();
+        _shadow.WaitForPending();
         _forward.WaitForPending();
         _tonemap.WaitForPending();
         _exposure.WaitForPending();
@@ -435,6 +486,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         // Pipelines rebuilt since the last frame (a shader changed) replace the old ones here, never in the middle of a frame.
         _clusters.Apply(frame);
         _depth.Apply(frame);
+        _shadow.Apply(frame);
         _forward.Apply(frame);
         _tonemap.Apply(frame);
         _exposure.Apply(frame);
@@ -523,7 +575,7 @@ public sealed unsafe class SceneRenderer : IDisposable
 
                 Vector3 center = (Vector3)fromCamera + boxCenter;
                 _boxes.Set(index, center, boxExtents);
-                all.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, node.Class, node.DoubleSided, center, placement.Model));
+                all.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, node.Class, node.DoubleSided, center, boxExtents, placement.Model));
             }
         }
 
@@ -554,6 +606,85 @@ public sealed unsafe class SceneRenderer : IDisposable
             lighting = _sky.Prepare(frame, sky, sky.Source == (byte)SkySource.Atmosphere ? null : _gather.SkyMap, toSun, _gather.SunColor, camera.Position.Y);
         }
 
+        Vector3 sunColor = lighting?.SunColor ?? _gather.SunColor;
+
+        // Shadows: 4 stabilized directional cascades for the sun, plus a local shadow atlas for closest shadow-casting spot/point lights.
+        int csmSize = Math.Clamp(settings.ShadowMapSize, 128, 8192);
+        int localAtlasSize = Math.Clamp(settings.LocalShadowAtlasSize, 128, 8192);
+        int localTileSize = Math.Clamp(settings.LocalShadowTileSize, 64, localAtlasSize);
+        float shadowDistance = MathF.Max(settings.ShadowDistance, near + 1f);
+        bool hasSunShadows = settings.Shadows && _gather.SunCastsShadows && sunColor.LengthSquared() > 0f;
+
+        CascadeData[] cascades = [];
+        ulong cascadeAddress = 0;
+        if (hasSunShadows)
+        {
+            float sceneMaxLightZ = float.NegativeInfinity;
+            for (int i = 0; i < all.Count; i++)
+            {
+                Draw draw = all[i];
+                float extentAlongSun = (MathF.Abs(toSun.X) * draw.Extents.X) + (MathF.Abs(toSun.Y) * draw.Extents.Y) + (MathF.Abs(toSun.Z) * draw.Extents.Z);
+                sceneMaxLightZ = MathF.Max(sceneMaxLightZ, Vector3.Dot(draw.Center, toSun) + extentAlongSun);
+            }
+
+            if (float.IsNegativeInfinity(sceneMaxLightZ))
+            {
+                sceneMaxLightZ = 0f;
+            }
+
+            Span<float> splits = stackalloc float[ShadowMath.CascadeCount + 1];
+            ShadowMath.ComputeSplitDistances(near, shadowDistance, settings.ShadowSplitLambda, splits);
+            cascades = new CascadeData[ShadowMath.CascadeCount];
+            FrameAllocation cascadeMemory = frame.Allocate(ShadowMath.CascadeCount * sizeof(GpuShadowCascade), 16);
+            var gpuCascades = (GpuShadowCascade*)cascadeMemory.Memory;
+            float camAspect = width / (float)height;
+            for (int c = 0; c < ShadowMath.CascadeCount; c++)
+            {
+                CascadeData cascade = ShadowMath.ComputeDirectionalCascade(camera, camAspect, toSun, splits[c], splits[c + 1], csmSize, sceneMaxLightZ);
+                cascades[c] = cascade;
+                gpuCascades[c] = new GpuShadowCascade
+                {
+                    ViewProj = cascade.ViewProj,
+                    Params = new Vector4(cascade.SplitFar, cascade.WorldTexelSize, settings.ShadowNormalBias, settings.ShadowDepthBias),
+                };
+            }
+
+            cascadeAddress = cascadeMemory.Address;
+        }
+
+        List<LocalShadowTile> localTiles = [];
+        ulong localShadowAddress = 0;
+        if (settings.Shadows && lightCount > 0)
+        {
+            Span<int> baseTiles = stackalloc int[lightCount];
+            localTiles = ShadowMath.AllocateLocalShadowTiles(_gather.Lights, _gather.LightCastsShadows, lightCount, localAtlasSize, localTileSize, baseTiles);
+            for (int i = 0; i < lightCount; i++)
+            {
+                gpuLights[i].Spot.Z = baseTiles[i] >= 0 ? baseTiles[i] : -1f;
+            }
+
+            if (localTiles.Count > 0)
+            {
+                FrameAllocation localMemory = frame.Allocate(localTiles.Count * sizeof(GpuLocalShadow), 16);
+                var gpuLocal = (GpuLocalShadow*)localMemory.Memory;
+                for (int t = 0; t < localTiles.Count; t++)
+                {
+                    LocalShadowTile tile = localTiles[t];
+                    bool isPoint = gpuLights[tile.LightIndex].ColorType.W <= 0.5f;
+                    gpuLocal[t] = new GpuLocalShadow
+                    {
+                        ViewProj = tile.ViewProj,
+                        AtlasRect = tile.AtlasRect,
+                        Params = new Vector4(tile.WorldTexelScale, settings.ShadowNormalBias, settings.ShadowDepthBias, isPoint ? 1f : 0f),
+                    };
+                }
+
+                localShadowAddress = localMemory.Address;
+            }
+        }
+
+        bool hasLocalShadows = localTiles.Count > 0;
+
         FrameAllocation dataMemory = frame.Allocate(sizeof(GpuFrameData), 16);
         *(GpuFrameData*)dataMemory.Memory = new GpuFrameData
         {
@@ -565,7 +696,7 @@ public sealed unsafe class SceneRenderer : IDisposable
             ClusterParams = new Vector4(near, far, 1f / MathF.Log(far / near), 0f),
             Counts = new UInt4((uint)lightCount, (uint)settings.Debug, 0, 0),
             SunDirection = new Vector4(toSun, 0f),
-            SunColor = new Vector4(lighting?.SunColor ?? _gather.SunColor, 0f),
+            SunColor = new Vector4(sunColor, 0f),
             AmbientSky = new Vector4(_gather.AmbientSky, 0f),
             AmbientGround = new Vector4(_gather.AmbientGround, 0f),
             ProjScale = new Vector4(projection.M11, projection.M22, 0f, 0f),
@@ -581,6 +712,10 @@ public sealed unsafe class SceneRenderer : IDisposable
             EnvironmentScale = lighting?.Scale ?? default,
             EnvironmentRotation = lighting?.Rotation ?? default,
             Irradiance = lighting?.Irradiance ?? 0,
+            ShadowCascades = cascadeAddress,
+            LocalShadows = localShadowAddress,
+            ShadowMaps = new UInt4(0, 0, 0, hasSunShadows ? (uint)ShadowMath.CascadeCount : 0u),
+            ShadowParams = new Vector4(1f / csmSize, shadowDistance * 0.9f, shadowDistance, 1f / localAtlasSize),
         };
         ulong frameAddress = dataMemory.Address;
 
@@ -638,6 +773,100 @@ public sealed unsafe class SceneRenderer : IDisposable
         }
 
         int draws = 0;
+        int shadowDraws = 0;
+
+        ImageHandle sunShadowMap = default;
+        if (hasSunShadows)
+        {
+            sunShadowMap = graph.CreateImage(
+                "Sun shadow map",
+                new ImageDescription(PixelFormat.D32Sfloat, (uint)csmSize, (uint)csmSize, ImageUsage.DepthStencilAttachment | ImageUsage.Sampled, ArrayLayers: ShadowMath.CascadeCount));
+            for (int c = 0; c < ShadowMath.CascadeCount; c++)
+            {
+                int cascadeIndex = c;
+                CascadeData cascade = cascades[cascadeIndex];
+                ulong vpAddress = cascadeAddress + (ulong)(cascadeIndex * sizeof(GpuShadowCascade));
+                graph.AddPass($"Shadow cascade {cascadeIndex}", PassType.Graphics, pass =>
+                {
+                    pass.WriteDepth(sunShadowMap, clear: 0f, range: SubresourceRange.Layer((uint)cascadeIndex));
+                    pass.Execute(context =>
+                    {
+                        List<Draw> shadowOpaque = _shadowOpaqueDraws;
+                        List<Draw> shadowMask = _shadowMaskDraws;
+                        shadowOpaque.Clear();
+                        shadowMask.Clear();
+                        for (int i = 0; i < all.Count; i++)
+                        {
+                            Draw draw = all[i];
+                            if (draw.Class == DrawClass.Blend)
+                            {
+                                continue;
+                            }
+
+                            if (!ShadowMath.IntersectsOrtho(draw.Center, draw.Extents, cascade))
+                            {
+                                continue;
+                            }
+
+                            (draw.Class == DrawClass.Mask ? shadowMask : shadowOpaque).Add(draw);
+                        }
+
+                        CommandRecorder recorder = context.Recorder;
+                        shadowDraws += DrawShadows(recorder, _shadow.Current.Opaque, shadowOpaque, frameAddress, vpAddress);
+                        shadowDraws += DrawShadows(recorder, _shadow.Current.Mask, shadowMask, frameAddress, vpAddress);
+                    });
+                });
+            }
+        }
+
+        ImageHandle localShadowAtlas = default;
+        if (hasLocalShadows)
+        {
+            localShadowAtlas = graph.CreateImage(
+                "Local shadow atlas",
+                new ImageDescription(PixelFormat.D32Sfloat, (uint)localAtlasSize, (uint)localAtlasSize, ImageUsage.DepthStencilAttachment | ImageUsage.Sampled));
+            graph.AddPass("Local shadows", PassType.Graphics, pass =>
+            {
+                pass.WriteDepth(localShadowAtlas, clear: 0f);
+                pass.Execute(context =>
+                {
+                    CommandRecorder recorder = context.Recorder;
+                    List<Draw> shadowOpaque = _shadowOpaqueDraws;
+                    List<Draw> shadowMask = _shadowMaskDraws;
+                    for (int t = 0; t < localTiles.Count; t++)
+                    {
+                        LocalShadowTile tile = localTiles[t];
+                        shadowOpaque.Clear();
+                        shadowMask.Clear();
+                        for (int i = 0; i < all.Count; i++)
+                        {
+                            Draw draw = all[i];
+                            if (draw.Class == DrawClass.Blend)
+                            {
+                                continue;
+                            }
+
+                            if (!ShadowMath.IntersectsSphere(draw.Center, draw.Extents, tile.Position, tile.Radius))
+                            {
+                                continue;
+                            }
+
+                            (draw.Class == DrawClass.Mask ? shadowMask : shadowOpaque).Add(draw);
+                        }
+
+                        if (shadowOpaque.Count == 0 && shadowMask.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        ulong vpAddress = localShadowAddress + (ulong)(t * sizeof(GpuLocalShadow));
+                        recorder.SetViewport(tile.TileX, tile.TileY, (uint)localTileSize, (uint)localTileSize);
+                        shadowDraws += DrawShadows(recorder, _shadow.Current.Opaque, shadowOpaque, frameAddress, vpAddress);
+                        shadowDraws += DrawShadows(recorder, _shadow.Current.Mask, shadowMask, frameAddress, vpAddress);
+                    }
+                });
+            });
+        }
 
         graph.AddPass("Depth prepass", PassType.Graphics, pass =>
         {
@@ -696,8 +925,29 @@ public sealed unsafe class SceneRenderer : IDisposable
                 _sky!.DeclareReads(pass);
             }
 
+            if (hasSunShadows)
+            {
+                pass.ReadSampled(sunShadowMap);
+            }
+
+            if (hasLocalShadows)
+            {
+                pass.ReadSampled(localShadowAtlas);
+            }
+
             pass.Execute(context =>
             {
+                var frameData = (GpuFrameData*)dataMemory.Memory;
+                if (hasSunShadows)
+                {
+                    frameData->ShadowMaps.X = context.Image(sunShadowMap).SampledIndex;
+                }
+
+                if (hasLocalShadows)
+                {
+                    frameData->ShadowMaps.Y = context.Image(localShadowAtlas).SampledIndex;
+                }
+
                 CommandRecorder recorder = context.Recorder;
                 draws += DrawAll(recorder, _forward.Current.Opaque, opaque, frameAddress);
                 draws += DrawAll(recorder, _forward.Current.Opaque, mask, frameAddress);
@@ -816,7 +1066,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         overlay?.AddPasses(graph, output, frame);
         graph.Execute(frame);
         LastPlan = graph.Plan;
-        LastStats = new RenderStats(draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, culled);
+        LastStats = new RenderStats(draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, culled, shadowDraws);
     }
 
     /// <summary>The seconds since the previous frame that adapted the exposure (0.25 at most, so a stall does not make the exposure jump), for the adaptation of auto-exposure.</summary>
@@ -851,6 +1101,32 @@ public sealed unsafe class SceneRenderer : IDisposable
             }
 
             recorder.PushConstants(new GpuDrawPush { Frame = frameAddress, Vertices = model!.Vertices.Address, Materials = model.Materials.Address, Instance = draw.Instance });
+            recorder.DrawIndexed(draw.IndexCount, 1, draw.FirstIndex);
+        }
+
+        return draws.Count;
+    }
+
+    private static int DrawShadows(CommandRecorder recorder, Pipeline[] pipelinesByCull, List<Draw> draws, ulong frameAddress, ulong viewProjAddress)
+    {
+        int bound = -1;
+        GpuModel? model = null;
+        foreach (Draw draw in draws)
+        {
+            int cull = draw.DoubleSided ? 1 : 0;
+            if (cull != bound)
+            {
+                recorder.BindPipeline(pipelinesByCull[cull]);
+                bound = cull;
+            }
+
+            if (!ReferenceEquals(draw.Model, model))
+            {
+                model = draw.Model;
+                recorder.BindIndexBuffer(model.Indices);
+            }
+
+            recorder.PushConstants(new GpuShadowPush { Frame = frameAddress, Vertices = model!.Vertices.Address, Materials = model.Materials.Address, ViewProj = viewProjAddress, Instance = draw.Instance });
             recorder.DrawIndexed(draw.IndexCount, 1, draw.FirstIndex);
         }
 
@@ -897,7 +1173,7 @@ public sealed unsafe class SceneRenderer : IDisposable
             PositionRadius = new Vector4(position, EffectiveRadius(color, intensity, range)),
             ColorType = new Vector4(color * intensity, spot ? 1f : 0f),
             DirectionCone = new Vector4(direction, cosOuter),
-            Spot = new Vector4(scale, -cosOuter * scale, 0f, 0f),
+            Spot = new Vector4(scale, -cosOuter * scale, -1f, 0f),
         };
     }
 
@@ -907,6 +1183,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         _pool.Dispose();
         _clusters.Dispose();
         _depth.Dispose();
+        _shadow.Dispose();
         _forward.Dispose();
         _tonemap.Dispose();
         _exposure.Dispose();

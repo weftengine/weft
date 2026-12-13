@@ -120,10 +120,23 @@ public abstract unsafe class CommandRecorder
     public abstract void EndRendering();
 
     /// <summary>Sets viewport and scissor to the whole target. The viewport is not flipped: clip-space +Y is down in the image.</summary>
-    public abstract void SetViewport(uint width, uint height);
+    public void SetViewport(uint width, uint height) => SetViewport(0, 0, width, height);
+
+    /// <summary>Sets viewport and scissor to a rectangle of the target, in pixels. The viewport is not flipped: clip-space +Y is down in the image.</summary>
+    public abstract void SetViewport(int x, int y, uint width, uint height);
 
     /// <summary>Restricts drawing to a rectangle of the target, in pixels (the viewport is left as it is).</summary>
     public abstract void SetScissor(int x, int y, uint width, uint height);
+
+    /// <summary>Clamps a scissor rectangle so negative offsets are trimmed to zero instead of extending past the intended extent.</summary>
+    protected static (uint X, uint Y, uint Width, uint Height) ClampScissor(int x, int y, uint width, uint height)
+    {
+        int clampedX = Math.Max(x, 0);
+        int clampedY = Math.Max(y, 0);
+        uint clippedW = (uint)Math.Max(0L, width - ((long)clampedX - x));
+        uint clippedH = (uint)Math.Max(0L, height - ((long)clampedY - y));
+        return ((uint)clampedX, (uint)clampedY, clippedW, clippedH);
+    }
 
     public abstract void Draw(uint vertexCount, uint instanceCount = 1, uint firstVertex = 0, uint firstInstance = 0);
 

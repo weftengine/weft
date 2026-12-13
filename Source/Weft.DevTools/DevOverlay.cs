@@ -371,7 +371,7 @@ public sealed class DevOverlay
             }
 
             int view = (int)settings.Debug;
-            if (Ui.Combo("View", ref view, "Final image", "Cluster lights (heatmap)"))
+            if (Ui.Combo("View", ref view, "Final image", "Cluster lights (heatmap)", "Single scattering", "Shadow cascades"))
             {
                 settings.Debug = (DebugView)view;
             }
