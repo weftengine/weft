@@ -33,10 +33,20 @@ The forward pass multiplies the ambient occlusion term (`material.occlusion *= g
 
 The final mip 0 bloom image is added into the HDR color multiplied by `RenderSettings.BloomIntensity` inside `tonemap.slang` right before GT7 or PBR Neutral tone mapping so highlights compress naturally into the display's gamut.
 
+## Activating and tuning post-processing
+
+The core `SceneRenderer` defaults (`new RenderSettings()`) keep `Gtao`, `Taa`, and `Bloom` off for standalone low-level rendering passes and reproducible rendering tests. Games, the runtime, the editor, and the viewer enable and control them in three layers:
+
+1. **Player settings ([`settings`](../platform/settings.md)):** `graphics.gtao`, `graphics.taa`, `graphics.bloom`, and `graphics.shadows` all default to `true` in `EngineSettings`, driving both the runtime (`WorldView`) and the editor viewport (`ViewportRenderer`) and persisting in `user://settings.xml`. `Samples/Viewer` also enables all three by default.
+2. **Per-scene `PostProcess` component:** Add a `PostProcess` component to any entity in a `.wscn` scene (or from C#/Luau) to customize `Gtao`, `GtaoRadius`, `GtaoStrength`, `Taa`, `TaaBlendFactor`, `Bloom`, `BloomIntensity`, `BloomThreshold`, and `BloomSoftKnee`. Player toggles (`graphics.*`) act as upper bounds so players can still disable any effect in options.
+3. **Dev overlay (`F1`):** Press `F1` in the runtime or viewer (or inspect the Lighting section) to toggle `GTAO`, `TAA`, `Bloom`, and `DebugView.AmbientOcclusion` live at runtime.
+
 ## Settings reference
 
-All three effects default to `false` on `RenderSettings` so callers opt in as needed:
+On raw `RenderSettings` (`new RenderSettings()`):
 
 - `Gtao` (`false`), `GtaoRadius` (`0.75` m), `GtaoStrength` (`1.0`).
 - `Taa` (`false`), `TaaBlendFactor` (`0.1`).
 - `Bloom` (`false`), `BloomIntensity` (`0.04`), `BloomThreshold` (`1.0`), `BloomSoftKnee` (`0.5`).
+
+On `PostProcess.Default` (scene component / editor inspector defaults) and `EngineSettings`, `Gtao`, `Taa`, and `Bloom` all default to `true` with the same numeric defaults above.

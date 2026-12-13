@@ -79,7 +79,17 @@ internal static class RuntimeLoop
             ScriptGui.RunGui();
             if (options.Overlay)
             {
-                overlay.Draw(new DevOverlayData { GpuName = device.Name, CpuFrameMilliseconds = 16, GpuTimings = loop.Timings, ShaderErrors = shaders.Errors, Toggles = toggles });
+                overlay.Draw(new DevOverlayData
+                {
+                    GpuName = device.Name,
+                    CpuFrameMilliseconds = 16,
+                    GpuTimings = loop.Timings,
+                    Plan = view.Renderer?.LastPlan,
+                    Stats = view.Renderer?.LastStats,
+                    Settings = view.Settings,
+                    ShaderErrors = shaders.Errors,
+                    Toggles = toggles,
+                });
             }
 
             host.EndFrame();
@@ -189,7 +199,17 @@ internal static class RuntimeLoop
                 session.Progress(delta);
                 host.BeginFrame(Math.Max(delta, 1e-4f));
                 ScriptGui.RunGui();
-                overlay.Draw(new DevOverlayData { GpuName = device.Name, CpuFrameMilliseconds = cpuMilliseconds, GpuTimings = loop.Timings, ShaderErrors = shaders.Errors, Toggles = toggles });
+                overlay.Draw(new DevOverlayData
+                {
+                    GpuName = device.Name,
+                    CpuFrameMilliseconds = cpuMilliseconds,
+                    GpuTimings = loop.Timings,
+                    Plan = view.Renderer?.LastPlan,
+                    Stats = view.Renderer?.LastStats,
+                    Settings = view.Settings,
+                    ShaderErrors = shaders.Errors,
+                    Toggles = toggles,
+                });
                 host.EndFrame();
 
                 Frame? frame = loop.BeginFrame();

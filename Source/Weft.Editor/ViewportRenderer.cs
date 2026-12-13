@@ -45,9 +45,11 @@ public sealed class ViewportRenderer : IDisposable
     private readonly InputDevices? _devices;
     private readonly UiInput? _uiInput;
     private readonly Func<bool>? _viewportHasKeyboard;
+    private readonly Weft.Reflection.Connection _settingsChanged;
     private UiRenderer? _ui;
     private uint _renderedWidth;
     private uint _renderedHeight;
+    private bool _hadScenePostProcess;
 
     public ViewportRenderer(GraphicsDevice device, ShaderLibrary shaders, ScriptSession session, int framesInFlight, bool playing, Func<bool> viewportHasKeyboard, Func<bool> viewportHasMouse, uint windowId = 0)
     {
@@ -60,6 +62,8 @@ public sealed class ViewportRenderer : IDisposable
         };
         session.Models.Attach(Renderer, new TextureCaps(device.SupportsBc, device.SupportsAstc));
         _renderWorld = new RenderWorld(session.World, session.Models, session.Environments);
+        EngineSettings.ApplyGraphics(_session.Settings, Settings);
+        _settingsChanged = _session.Settings.Changed.Connect(OnSettingChanged);
         _slots = new Slot[Math.Max(framesInFlight, 1)];
         for (int i = 0; i < _slots.Length; i++)
         {
@@ -78,6 +82,17 @@ public sealed class ViewportRenderer : IDisposable
     }
 
     public SceneRenderer Renderer { get; }
+
+    /// <summary>The renderer settings applied each frame in the viewport.</summary>
+    public RenderSettings Settings { get; } = new();
+
+    private void OnSettingChanged(string key)
+    {
+        if (key.StartsWith("graphics.", StringComparison.Ordinal))
+        {
+            EngineSettings.ApplyGraphics(_session.Settings, Settings, hasScenePostProcess: _hadScenePostProcess);
+        }
+    }
 
     /// <summary>Once a frame while playing, after the events were pumped: starts SDL's text input when a text field of the game's UI has the focus and the viewport has the keyboard, and stops it otherwise.</summary>
     public void UpdateInput(Weft.Platform.Window window)
@@ -167,11 +182,31 @@ public sealed class ViewportRenderer : IDisposable
             overlay = _ui;
         }
 
-        Renderer.Render(frame, _renderWorld, _camera, RenderTarget.Texture(slot.Image!, slot.Index), new RenderSettings { DebugDraw = _session.DebugDraw }, overlay);
+        Settings.DebugDraw = _session.DebugDraw;
+        if (_renderWorld.ApplyPostProcess(Settings))
+        {
+            EngineSettings.ApplyGraphics(_session.Settings, Settings, hasScenePostProcess: true);
+            _hadScenePostProcess = true;
+        }
+        else if (_hadScenePostProcess)
+        {
+            _hadScenePostProcess = false;
+            var defaults = new RenderSettings();
+            Settings.GtaoRadius = defaults.GtaoRadius;
+            Settings.GtaoStrength = defaults.GtaoStrength;
+            Settings.TaaBlendFactor = defaults.TaaBlendFactor;
+            Settings.BloomIntensity = defaults.BloomIntensity;
+            Settings.BloomThreshold = defaults.BloomThreshold;
+            Settings.BloomSoftKnee = defaults.BloomSoftKnee;
+            EngineSettings.ApplyGraphics(_session.Settings, Settings);
+        }
+
+        Renderer.Render(frame, _renderWorld, _camera, RenderTarget.Texture(slot.Image!, slot.Index), Settings, overlay);
     }
 
     public void Dispose()
     {
+        _settingsChanged.Disconnect();
         _device.WaitIdle();
         _devices?.Dispose();
         _uiInput?.Dispose();

@@ -30,6 +30,18 @@ public static class EngineSettings
     /// <summary>World texture quality: <c>low</c>, <c>medium</c> or <c>high</c> (read when the renderer starts).</summary>
     public const string GraphicsTextureQuality = "graphics.texture_quality";
 
+    /// <summary>Whether real-time directional and local shadow maps render.</summary>
+    public const string GraphicsShadows = "graphics.shadows";
+
+    /// <summary>Whether Ground-Truth Ambient Occlusion (GTAO) is enabled.</summary>
+    public const string GraphicsGtao = "graphics.gtao";
+
+    /// <summary>Whether Temporal Anti-Aliasing (TAA) is enabled.</summary>
+    public const string GraphicsTaa = "graphics.taa";
+
+    /// <summary>Whether physically based mip-chain bloom is enabled.</summary>
+    public const string GraphicsBloom = "graphics.bloom";
+
     /// <summary>The master volume, 0 to 1.</summary>
     public const string AudioVolume = "audio.volume";
 
@@ -46,7 +58,37 @@ public static class EngineSettings
         store.Define(SettingDef.OfBool(WindowFullscreen, defaults.Fullscreen, help: "Fullscreen."));
         store.Define(SettingDef.OfBool(GraphicsVSync, defaults.VSync, restart: true, help: "Wait for the display before showing a frame. Applies at the next start."));
         store.Define(SettingDef.OfChoice(GraphicsTextureQuality, "high", ["low", "medium", "high"], restart: true, help: "World texture resolution: high (full), medium (half), low (quarter). Applies at the next start."));
+        store.Define(SettingDef.OfBool(GraphicsShadows, true, help: "Render directional and local light shadow maps."));
+        store.Define(SettingDef.OfBool(GraphicsGtao, true, help: "Ground-Truth Ambient Occlusion from the depth buffer."));
+        store.Define(SettingDef.OfBool(GraphicsTaa, true, help: "Temporal Anti-Aliasing."));
+        store.Define(SettingDef.OfBool(GraphicsBloom, true, help: "Physically based HDR bloom."));
         store.Define(SettingDef.OfNumber(AudioVolume, 1, min: 0, max: 1, help: "The master volume."));
+    }
+
+    /// <summary>
+    /// Applies the player's graphics toggles (<c>graphics.shadows</c>, <c>graphics.gtao</c>, <c>graphics.taa</c>, <c>graphics.bloom</c>) to <paramref name="settings"/>.
+    /// When <paramref name="hasScenePostProcess"/> is true, post-processing switches act as upper-bound gates so a disabled scene effect stays off while a disabled player setting turns it off.
+    /// </summary>
+    public static void ApplyGraphics(SettingsStore store, RenderSettings settings, bool hasScenePostProcess = false)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(settings);
+        settings.Shadows = store.GetBool(GraphicsShadows);
+        bool gtao = store.GetBool(GraphicsGtao);
+        bool taa = store.GetBool(GraphicsTaa);
+        bool bloom = store.GetBool(GraphicsBloom);
+        if (hasScenePostProcess)
+        {
+            settings.Gtao &= gtao;
+            settings.Taa &= taa;
+            settings.Bloom &= bloom;
+        }
+        else
+        {
+            settings.Gtao = gtao;
+            settings.Taa = taa;
+            settings.Bloom = bloom;
+        }
     }
 
     /// <summary>Reads <see cref="GraphicsTextureQuality"/> from <paramref name="store"/> as a <see cref="TextureQuality"/>.</summary>

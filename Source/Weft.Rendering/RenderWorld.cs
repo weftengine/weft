@@ -20,6 +20,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     private readonly Query<Light, WorldTransform> _lights;
     private readonly Query<CameraComponent, WorldTransform> _cameras;
     private readonly Query<SkyEnvironment> _skies;
+    private readonly Query<PostProcess> _postProcesses;
     private readonly EnvironmentLibrary? _environments;
     private readonly EachAction<SkyEnvironment> _gatherSky;
     private readonly EachAction<ModelRenderer, WorldTransform> _gatherModel;
@@ -36,6 +37,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         _world = world;
         _environments = environments;
         _skies = world.Query<SkyEnvironment>();
+        _postProcesses = world.Query<PostProcess>();
         _gatherSky = GatherSky;
         _models = models;
         _renderers = world.Query<ModelRenderer, WorldTransform>();
@@ -80,6 +82,46 @@ public sealed class RenderWorld : IRenderSource, IDisposable
             camera.ClusterFar = lens.ClusterFar;
         });
         return found;
+    }
+
+    /// <summary>Copies the first <see cref="PostProcess"/> component found in the world into <paramref name="post"/>.</summary>
+    public bool TryGetPostProcess(out PostProcess post)
+    {
+        bool found = false;
+        PostProcess value = default;
+        _postProcesses.Each((Entity _, ref PostProcess component) =>
+        {
+            if (found)
+            {
+                return;
+            }
+
+            found = true;
+            value = component;
+        });
+        post = value;
+        return found;
+    }
+
+    /// <summary>Copies the world's first <see cref="PostProcess"/> component onto <paramref name="settings"/> when one exists.</summary>
+    public bool ApplyPostProcess(RenderSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!TryGetPostProcess(out PostProcess post))
+        {
+            return false;
+        }
+
+        settings.Gtao = post.Gtao;
+        settings.GtaoRadius = post.GtaoRadius;
+        settings.GtaoStrength = post.GtaoStrength;
+        settings.Taa = post.Taa;
+        settings.TaaBlendFactor = post.TaaBlendFactor;
+        settings.Bloom = post.Bloom;
+        settings.BloomIntensity = post.BloomIntensity;
+        settings.BloomThreshold = post.BloomThreshold;
+        settings.BloomSoftKnee = post.BloomSoftKnee;
+        return true;
     }
 
     void IRenderSource.Gather(SceneGather into, Double3 camera)
@@ -169,5 +211,6 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         _lights.Dispose();
         _cameras.Dispose();
         _skies.Dispose();
+        _postProcesses.Dispose();
     }
 }

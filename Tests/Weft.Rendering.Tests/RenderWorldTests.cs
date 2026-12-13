@@ -447,4 +447,46 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
         library.Attach(rig.Renderer, new TextureCaps(Device.SupportsBc, Device.SupportsAstc));
         Assert.NotNull(library.Find(id));
     }
+
+    [Fact]
+    public void PostProcessComponentAppliesToRenderSettingsAndRoundTripsXmlScene()
+    {
+        using var rig = new Rig(Device);
+        var settings = new RenderSettings();
+        Assert.False(rig.View.ApplyPostProcess(settings));
+
+        Entity root = rig.Ecs.CreateEntity("post");
+        rig.Ecs.Set(root, new PostProcess
+        {
+            Gtao = true,
+            GtaoRadius = 1.25f,
+            GtaoStrength = 1.5f,
+            Taa = false,
+            TaaBlendFactor = 0.2f,
+            Bloom = true,
+            BloomIntensity = 0.08f,
+            BloomThreshold = 1.2f,
+            BloomSoftKnee = 0.4f,
+        });
+
+        Assert.True(rig.View.TryGetPostProcess(out PostProcess read));
+        Assert.Equal(1.25f, read.GtaoRadius);
+        Assert.True(rig.View.ApplyPostProcess(settings));
+        Assert.True(settings.Gtao);
+        Assert.Equal(1.25f, settings.GtaoRadius);
+        Assert.Equal(1.5f, settings.GtaoStrength);
+        Assert.False(settings.Taa);
+        Assert.Equal(0.2f, settings.TaaBlendFactor);
+        Assert.True(settings.Bloom);
+        Assert.Equal(0.08f, settings.BloomIntensity);
+        Assert.Equal(1.2f, settings.BloomThreshold);
+        Assert.Equal(0.4f, settings.BloomSoftKnee);
+
+        string xml = rig.Ecs.SaveScene();
+        using var restored = new World();
+        restored.LoadScene(xml);
+        using var restoredView = new RenderWorld(restored, rig.Models);
+        Assert.True(restoredView.TryGetPostProcess(out PostProcess roundTripped));
+        Assert.Equal(read, roundTripped);
+    }
 }

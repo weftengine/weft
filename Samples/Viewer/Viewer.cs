@@ -122,7 +122,7 @@ internal static class Viewer
             imgui.Attach(window);
             using var overlayRenderer = new ImGuiRenderer(device, shaders);
             var overlay = new DevOverlay();
-            var settings = new RenderSettings();
+            var settings = new RenderSettings { Gtao = true, Taa = true, Bloom = true };
             using var input = new InputState(window.Id);
             var fly = new FlyCamera(scene.Camera);
 

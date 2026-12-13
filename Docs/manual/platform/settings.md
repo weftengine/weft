@@ -78,6 +78,10 @@ A key is two or more words of `a-z`, `0-9` and `_` joined by dots: `audio.volume
 | `window.fullscreen` | bool | the `<Window>` of `game.wgam`, else `false` | Takes effect at once. |
 | `graphics.vsync` | bool, `restart` | `true` | Frames wait for the display. Read when the window is made: the change shows at the next start, and `settings.needs_restart` says so. |
 | `graphics.texture_quality` | choice (`low`, `medium`, `high`), `restart` | `high` | World texture resolution (`high` = full, `medium` = half, `low` = quarter). Skips top mip levels on upload (and combines with per-texture LOD bias); `ui` textures keep full resolution. Applies at the next start. |
+| `graphics.shadows` | bool | `true` | Directional and local shadow maps. Takes effect at once. |
+| `graphics.gtao` | bool | `true` | Ground-Truth Ambient Occlusion. Takes effect at once (and gates any scene `PostProcess` component). |
+| `graphics.taa` | bool | `true` | Temporal Anti-Aliasing. Takes effect at once (and gates any scene `PostProcess` component). |
+| `graphics.bloom` | bool | `true` | Physically based HDR bloom. Takes effect at once (and gates any scene `PostProcess` component). |
 | `audio.volume` | number, 0 to 1 | `1` | The master volume (`audio.volume` of the audio system). |
 | `audio.bus.<name>` | number, defined by the game | | The volume of the bus `<name>`: define `audio.bus.music` as a number and `audio:get_bus("music").volume` follows it, from the start (with the saved value) and on every change. |
 

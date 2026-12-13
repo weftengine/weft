@@ -595,4 +595,45 @@ public sealed class SettingsStoreTests : IDisposable
         store.Set("window.width", Value.Int(100)); // below the minimum
         Assert.Equal(320, store.GetInt("window.width"));
     }
+
+    [Fact]
+    public void GraphicsPostProcessAndShadowTogglesApplyAndGateSceneOverrides()
+    {
+        SettingsStore store = Open();
+        EngineSettings.Register(store, new EngineSettingDefaults());
+
+        Assert.True(store.GetBool(EngineSettings.GraphicsShadows));
+        Assert.True(store.GetBool(EngineSettings.GraphicsGtao));
+        Assert.True(store.GetBool(EngineSettings.GraphicsTaa));
+        Assert.True(store.GetBool(EngineSettings.GraphicsBloom));
+        Assert.False(store.NeedsRestart);
+
+        var settings = new Weft.Rendering.RenderSettings();
+        EngineSettings.ApplyGraphics(store, settings);
+        Assert.True(settings.Shadows);
+        Assert.True(settings.Gtao);
+        Assert.True(settings.Taa);
+        Assert.True(settings.Bloom);
+
+        // When a scene supplies PostProcess overrides, disabling player settings turns them off without enabling effects the scene disabled.
+        settings.Gtao = false;
+        settings.Taa = true;
+        settings.Bloom = true;
+        store.Set(EngineSettings.GraphicsShadows, Value.Bool(false));
+        store.Set(EngineSettings.GraphicsTaa, Value.Bool(false));
+        EngineSettings.ApplyGraphics(store, settings, hasScenePostProcess: true);
+        Assert.False(settings.Shadows);
+        Assert.False(settings.Gtao);
+        Assert.False(settings.Taa);
+        Assert.True(settings.Bloom);
+        Assert.False(store.NeedsRestart);
+
+        // Persists across reload.
+        Assert.True(store.Save());
+        SettingsStore reloaded = Open();
+        EngineSettings.Register(reloaded, new EngineSettingDefaults());
+        Assert.False(reloaded.GetBool(EngineSettings.GraphicsShadows));
+        Assert.False(reloaded.GetBool(EngineSettings.GraphicsTaa));
+        Assert.True(reloaded.GetBool(EngineSettings.GraphicsBloom));
+    }
 }

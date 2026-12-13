@@ -132,4 +132,62 @@ public struct CameraComponent
 [Component]
 public struct MainCamera;
 
+/// <summary>
+/// Scene post-processing overrides (GTAO, TAA, and Bloom). When present in a world, the first entity found supplies the frame's
+/// post-processing settings; player settings (<c>graphics.gtao</c>, <c>graphics.taa</c>, <c>graphics.bloom</c>) still gate each effect off when disabled.
+/// </summary>
+[Component]
+public struct PostProcess
+{
+    /// <summary>Whether Ground-Truth Ambient Occlusion (GTAO) darkens crevices and contact areas from the depth buffer.</summary>
+    [Property(Category = "GTAO")]
+    public bool Gtao;
+
+    /// <summary>World-space sampling radius in metres for GTAO.</summary>
+    [Property(Min = 0.05, Max = 10, Step = 0.05, Category = "GTAO")]
+    public float GtaoRadius;
+
+    /// <summary>Exponent controlling GTAO contrast (1 is physically linear).</summary>
+    [Property(Min = 0, Max = 4, Step = 0.05, Category = "GTAO")]
+    public float GtaoStrength;
+
+    /// <summary>Whether Temporal Anti-Aliasing is enabled.</summary>
+    [Property(Category = "TAA")]
+    public bool Taa;
+
+    /// <summary>History responsiveness in (0, 1]; higher values converge faster with less temporal smoothing.</summary>
+    [Property(Min = 0.01, Max = 1, Step = 0.01, Category = "TAA")]
+    public float TaaBlendFactor;
+
+    /// <summary>Whether physically based mip-chain bloom is added to bright HDR pixels before tone mapping.</summary>
+    [Property(Category = "Bloom")]
+    public bool Bloom;
+
+    /// <summary>Linear multiplier for the upsampled bloom contribution added before tone mapping.</summary>
+    [Property(Min = 0, Max = 2, Step = 0.01, Category = "Bloom")]
+    public float BloomIntensity;
+
+    /// <summary>Luminance threshold above which pixels contribute to bloom (0 disables thresholding).</summary>
+    [Property(Min = 0, Max = 20, Step = 0.1, Category = "Bloom")]
+    public float BloomThreshold;
+
+    /// <summary>Width of the soft transition knee around <see cref="BloomThreshold"/> in [0, 1].</summary>
+    [Property(Min = 0, Max = 1, Step = 0.05, Category = "Bloom")]
+    public float BloomSoftKnee;
+
+    /// <summary>Recommended default post-processing settings (GTAO, TAA, and Bloom all enabled).</summary>
+    public static PostProcess Default => new()
+    {
+        Gtao = true,
+        GtaoRadius = 0.75f,
+        GtaoStrength = 1f,
+        Taa = true,
+        TaaBlendFactor = 0.1f,
+        Bloom = true,
+        BloomIntensity = 0.04f,
+        BloomThreshold = 1f,
+        BloomSoftKnee = 0.5f,
+    };
+}
+
 #pragma warning restore CA1051

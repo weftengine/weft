@@ -19,7 +19,9 @@ public sealed class WorldView : IDisposable
     private readonly IRenderOverlay _overlay;
     private readonly RenderWorld _world;
     private readonly Camera _camera = new();
+    private readonly Weft.Reflection.Connection _settingsChanged;
     private SceneRenderer? _renderer;
+    private bool _hadScenePostProcess;
 
     public WorldView(GraphicsDevice device, ShaderLibrary shaders, ScriptSession session, IRenderOverlay overlay)
     {
@@ -28,10 +30,23 @@ public sealed class WorldView : IDisposable
         _session = session;
         _overlay = overlay;
         _world = new RenderWorld(session.World, session.Models, session.Environments);
+        EngineSettings.ApplyGraphics(_session.Settings, Settings);
+        _settingsChanged = _session.Settings.Changed.Connect(OnSettingChanged);
     }
+
+    /// <summary>The renderer settings applied each frame (driven by <see cref="EngineSettings"/> and any <see cref="PostProcess"/> component in the world).</summary>
+    public RenderSettings Settings { get; } = new();
 
     /// <summary>The renderer of the scene, once there has been a frame that needed it.</summary>
     public SceneRenderer? Renderer => _renderer;
+
+    private void OnSettingChanged(string key)
+    {
+        if (key.StartsWith("graphics.", StringComparison.Ordinal))
+        {
+            EngineSettings.ApplyGraphics(_session.Settings, Settings, hasScenePostProcess: _hadScenePostProcess);
+        }
+    }
 
     /// <summary>
     /// Records the frame into <paramref name="frame"/>, ending with the image in <paramref name="target"/>, and returns true; or returns false, recording nothing, when the world has no main camera.
@@ -57,12 +72,32 @@ public sealed class WorldView : IDisposable
             _session.Physics.DrawDebug(_session.DebugDraw, camera: _camera.Position);
         }
 
-        _renderer.Render(frame, _world, _camera, target, new RenderSettings { DebugDraw = _session.DebugDraw }, _overlay);
+        Settings.DebugDraw = _session.DebugDraw;
+        if (_world.ApplyPostProcess(Settings))
+        {
+            EngineSettings.ApplyGraphics(_session.Settings, Settings, hasScenePostProcess: true);
+            _hadScenePostProcess = true;
+        }
+        else if (_hadScenePostProcess)
+        {
+            _hadScenePostProcess = false;
+            var defaults = new RenderSettings();
+            Settings.GtaoRadius = defaults.GtaoRadius;
+            Settings.GtaoStrength = defaults.GtaoStrength;
+            Settings.TaaBlendFactor = defaults.TaaBlendFactor;
+            Settings.BloomIntensity = defaults.BloomIntensity;
+            Settings.BloomThreshold = defaults.BloomThreshold;
+            Settings.BloomSoftKnee = defaults.BloomSoftKnee;
+            EngineSettings.ApplyGraphics(_session.Settings, Settings);
+        }
+
+        _renderer.Render(frame, _world, _camera, target, Settings, _overlay);
         return true;
     }
 
     public void Dispose()
     {
+        _settingsChanged.Disconnect();
         _device.WaitIdle();
         _session.Models.Detach(); // the models go before the device does
         _world.Dispose();
