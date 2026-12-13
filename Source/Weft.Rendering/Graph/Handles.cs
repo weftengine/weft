@@ -124,6 +124,8 @@ internal sealed class ResourceNode
 
     public uint ImportedSampledIndex { get; init; }
 
+    public uint ImportedStorageIndex { get; init; }
+
     public ImageState ImageInitial { get; init; }
 
     public ImageState ImageFinal { get; init; }

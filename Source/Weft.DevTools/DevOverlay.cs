@@ -371,9 +371,27 @@ public sealed class DevOverlay
             }
 
             int view = (int)settings.Debug;
-            if (Ui.Combo("View", ref view, "Final image", "Cluster lights (heatmap)", "Single scattering", "Shadow cascades"))
+            if (Ui.Combo("View", ref view, "Final image", "Cluster lights (heatmap)", "Single scattering", "Shadow cascades", "Ambient occlusion"))
             {
                 settings.Debug = (DebugView)view;
+            }
+
+            bool gtao = settings.Gtao;
+            if (Ui.Checkbox("GTAO", ref gtao))
+            {
+                settings.Gtao = gtao;
+            }
+
+            bool taa = settings.Taa;
+            if (Ui.Checkbox("TAA", ref taa))
+            {
+                settings.Taa = taa;
+            }
+
+            bool bloom = settings.Bloom;
+            if (Ui.Checkbox("Bloom", ref bloom))
+            {
+                settings.Bloom = bloom;
             }
         }
 

@@ -87,6 +87,7 @@ nav:
           - Shadows: manual/graphics/shadows.md
           - Sky and image-based lighting: manual/graphics/sky-and-ibl.md
           - Exposure and tone mapping: manual/graphics/tone-mapping.md
+          - Post-processing: manual/graphics/post-processing.md
           - Metal: manual/graphics/metal.md
       - Physics:
           - Physics: manual/physics/physics.md

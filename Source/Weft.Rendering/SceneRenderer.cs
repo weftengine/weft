@@ -25,6 +25,9 @@ public enum DebugView
 
     /// <summary>Tints each lit pixel by the directional shadow cascade that shadows it (red, green, blue, yellow).</summary>
     ShadowCascades = 3,
+
+    /// <summary>Displays the denoised Ground-Truth Ambient Occlusion buffer on opaque and masked geometry.</summary>
+    AmbientOcclusion = 4,
 }
 
 /// <summary>The tone mapper that turns the exposed HDR image into the display's range. See <c>Docs/manual/graphics/tone-mapping.md</c>.</summary>
@@ -143,6 +146,33 @@ public sealed class RenderSettings
 
     /// <summary>Constant reverse-Z depth bias added to the receiver reference depth when sampling shadow maps.</summary>
     public float ShadowDepthBias { get; set; } = 0.0005f;
+
+    /// <summary>Whether Ground-Truth Ambient Occlusion (GTAO) darkens crevices and contact areas from the depth buffer.</summary>
+    public bool Gtao { get; set; }
+
+    /// <summary>World-space sampling radius in metres for GTAO.</summary>
+    public float GtaoRadius { get; set; } = 0.75f;
+
+    /// <summary>Exponent controlling GTAO contrast (1 is physically linear).</summary>
+    public float GtaoStrength { get; set; } = 1f;
+
+    /// <summary>Whether Temporal Anti-Aliasing (Halton sub-pixel jitter and motion-reprojected history accumulation) is enabled.</summary>
+    public bool Taa { get; set; }
+
+    /// <summary>History responsiveness in (0, 1]; higher values converge faster with less temporal smoothing.</summary>
+    public float TaaBlendFactor { get; set; } = 0.1f;
+
+    /// <summary>Whether physically based mip-chain bloom is added to bright HDR pixels before tone mapping.</summary>
+    public bool Bloom { get; set; }
+
+    /// <summary>Linear multiplier for the upsampled bloom contribution added before tone mapping.</summary>
+    public float BloomIntensity { get; set; } = 0.04f;
+
+    /// <summary>Luminance threshold above which pixels contribute to bloom (0 disables thresholding).</summary>
+    public float BloomThreshold { get; set; } = 1f;
+
+    /// <summary>Width of the soft transition knee around <see cref="BloomThreshold"/> in [0, 1].</summary>
+    public float BloomSoftKnee { get; set; } = 0.5f;
 }
 
 /// <summary>Where the final image goes: the window's image, an offscreen one that is read back, or one that is drawn as a texture afterwards (an editor's viewport).</summary>
@@ -217,6 +247,9 @@ public sealed unsafe class SceneRenderer : IDisposable
     private readonly ReloadablePipelines<ForwardPipelines> _forward;
     private readonly ReloadablePipelines<TonemapPipelines> _tonemap;
     private readonly ReloadablePipelines<ExposurePipelines> _exposure;
+    private readonly ReloadablePipelines<GtaoPipelines> _gtao;
+    private readonly ReloadablePipelines<TaaPipelines> _taa;
+    private readonly ReloadablePipelines<BloomPipelines> _bloom;
     private readonly ReloadablePipelines<DebugPipelines> _debugPipelines;
     private readonly DebugDrawRenderer _debugDraw;
     private readonly HashSet<PixelFormat> _targetFormats = [];
@@ -224,10 +257,20 @@ public sealed unsafe class SceneRenderer : IDisposable
     private SkyRenderer? _sky; // made the first time a frame has a SkyEnvironment
     private readonly GpuSampler _clampSampler;
     private readonly uint _clampSamplerIndex;
+    private readonly GpuSampler _linearClampSampler;
+    private readonly uint _linearClampSamplerIndex;
     private readonly GpuBuffer?[] _clusterBounds;
     private readonly GpuBuffer?[] _clusterLights;
     private readonly Vector4[] _clusterKeys;
     private readonly GpuBuffer?[] _instanceBuffers;
+    private readonly TaaHistoryBuffer?[] _taaHistory = new TaaHistoryBuffer?[2];
+    private uint _taaWidth;
+    private uint _taaHeight;
+    private int _taaWriteIndex;
+    private bool _taaHistoryValid;
+    private int _taaFrameIndex;
+    private Double3 _prevCameraPosition;
+    private Matrix4x4 _prevUnjitteredViewProj = Matrix4x4.Identity;
 
     // The auto-exposure's state lives on the GPU between frames: the adapted exposure (read by the next frame's forward pass) and the luminance histogram (cleared by the pass that reads it).
     private readonly GpuBuffer _exposureState;
@@ -247,6 +290,40 @@ public sealed unsafe class SceneRenderer : IDisposable
     /// <summary>The debug lines (depth-tested, and a faint pass without the test for what is hidden) and triangles.</summary>
     /// <summary>The auto-exposure's two compute passes: the luminance histogram of the HDR image, and the exposure it leads to.</summary>
     private sealed record ExposurePipelines(Pipeline Histogram, Pipeline Resolve);
+
+    private sealed record GtaoPipelines(Pipeline Compute, Pipeline Denoise);
+
+    private sealed record TaaPipelines(Pipeline Resolve);
+
+    private sealed record BloomPipelines(Pipeline Downsample, Pipeline Upsample);
+
+    private sealed class TaaHistoryBuffer : IDisposable
+    {
+        private readonly GraphicsDevice _device;
+
+        public TaaHistoryBuffer(GraphicsDevice device, uint width, uint height, string name)
+        {
+            _device = device;
+            Image = device.CreateImage(new ImageDescription(PixelFormat.R16G16B16A16Sfloat, width, height, ImageUsage.Sampled | ImageUsage.Storage), name);
+            SampledIndex = device.Bindless.AddSampledImage(Image);
+            StorageIndex = device.Bindless.AddStorageImage(Image.View);
+        }
+
+        public GpuImage Image { get; }
+
+        public uint SampledIndex { get; }
+
+        public uint StorageIndex { get; }
+
+        public ImageState State { get; set; } = ImageState.Undefined;
+
+        public void Dispose()
+        {
+            _device.Bindless.RemoveStorageImage(StorageIndex);
+            _device.Bindless.RemoveSampledImage(SampledIndex);
+            Image.Dispose();
+        }
+    }
 
     private sealed record DebugPipelines(Pipeline Lines, Pipeline HiddenLines, Pipeline Triangles);
 
@@ -378,6 +455,28 @@ public sealed unsafe class SceneRenderer : IDisposable
                 scope.Add(device.CreateComputePipeline(exposure.Code("resolveExposure"), "Resolve exposure")));
         });
 
+        _gtao = new ReloadablePipelines<GtaoPipelines>(shaders, "GTAO pipelines", ["shaders://gtao.slang"], scope =>
+        {
+            CompiledShader gtao = shaders.Load("shaders://gtao.slang", backend: device.ShaderBackend);
+            return new GtaoPipelines(
+                scope.Add(device.CreateComputePipeline(gtao.Code("computeGtao"), "Compute GTAO")),
+                scope.Add(device.CreateComputePipeline(gtao.Code("denoiseGtao"), "Denoise GTAO")));
+        });
+
+        _taa = new ReloadablePipelines<TaaPipelines>(shaders, "TAA pipelines", ["shaders://taa.slang"], scope =>
+        {
+            CompiledShader taa = shaders.Load("shaders://taa.slang", backend: device.ShaderBackend);
+            return new TaaPipelines(scope.Add(device.CreateComputePipeline(taa.Code("resolveTaa"), "Resolve TAA")));
+        });
+
+        _bloom = new ReloadablePipelines<BloomPipelines>(shaders, "Bloom pipelines", ["shaders://bloom.slang"], scope =>
+        {
+            CompiledShader bloom = shaders.Load("shaders://bloom.slang", backend: device.ShaderBackend);
+            return new BloomPipelines(
+                scope.Add(device.CreateComputePipeline(bloom.Code("bloomDownsample"), "Bloom downsample")),
+                scope.Add(device.CreateComputePipeline(bloom.Code("bloomUpsample"), "Bloom upsample")));
+        });
+
         _exposureState = device.CreateBuffer(new byte[4 * sizeof(float)], BufferUsage.Storage, "Exposure state");
         _histogram = device.CreateBuffer(new byte[ExposureMath.HistogramBins * sizeof(uint)], BufferUsage.Storage, "Luminance histogram");
 
@@ -396,6 +495,8 @@ public sealed unsafe class SceneRenderer : IDisposable
         // except that a linear filter also multiplies the neighbours by a weight of zero: an infinite pixel would make that 0 * Inf = NaN on a GPU that does not skip zero weights, and blacken the pixel beside it.
         _clampSampler = device.CreateSampler(SamplerDescription.NearestClamp, "HDR sampler");
         _clampSamplerIndex = device.Bindless.AddSampler(_clampSampler);
+        _linearClampSampler = device.CreateSampler(SamplerDescription.LinearClamp, "Post-process sampler");
+        _linearClampSamplerIndex = device.Bindless.AddSampler(_linearClampSampler);
 
     }
 
@@ -417,6 +518,9 @@ public sealed unsafe class SceneRenderer : IDisposable
         _forward.WaitForPending();
         _tonemap.WaitForPending();
         _exposure.WaitForPending();
+        _gtao.WaitForPending();
+        _taa.WaitForPending();
+        _bloom.WaitForPending();
         _debugPipelines.WaitForPending();
         _sky?.WaitForShaderRebuilds();
     }
@@ -490,6 +594,9 @@ public sealed unsafe class SceneRenderer : IDisposable
         _forward.Apply(frame);
         _tonemap.Apply(frame);
         _exposure.Apply(frame);
+        _gtao.Apply(frame);
+        _taa.Apply(frame);
+        _bloom.Apply(frame);
         _debugPipelines.Apply(frame);
         _sky?.ApplyShaderChanges(frame);
 
@@ -500,16 +607,40 @@ public sealed unsafe class SceneRenderer : IDisposable
 
         // The renderer works relative to the camera: the view has no translation, and the instances and lights below are offsets from it.
         Matrix4x4 view = camera.View;
-        Matrix4x4 projection = camera.Projection(width / (float)height);
+        Matrix4x4 unjitteredProjection = camera.Projection(width / (float)height);
+        bool enableTaa = settings.Taa && width >= 1 && height >= 1;
+        Vector2 jitterNdc = enableTaa ? PostProcessMath.TaaJitterNdc(_taaFrameIndex, width, height) : Vector2.Zero;
+        Matrix4x4 projection = enableTaa ? PostProcessMath.ApplyJitter(unjitteredProjection, jitterNdc) : unjitteredProjection;
         float near = camera.Near;
         float far = camera.ClusterFar;
 
         // Per-frame-slot cluster buffers: a slot's bounds are rebuilt when the projection changes, and the GPU is done with the slot by now.
         GpuBuffer bounds = _clusterBounds[slot] ??= _device.CreateBuffer((ulong)(ClusterGrid.Total * 2 * sizeof(Vector4)), BufferUsage.Storage, MemoryKind.DeviceLocal, $"Cluster bounds {slot}");
         GpuBuffer lists = _clusterLights[slot] ??= _device.CreateBuffer((ulong)(ClusterGrid.Total * ClusterGrid.Stride * sizeof(uint)), BufferUsage.Storage, MemoryKind.DeviceLocal, $"Cluster lights {slot}");
-        var key = new Vector4(projection.M11, projection.M22, near, far);
+        var key = new Vector4(unjitteredProjection.M11, unjitteredProjection.M22, near, far);
         bool rebuild = _clusterKeys[slot] != key;
         _clusterKeys[slot] = key;
+
+        if (!enableTaa)
+        {
+            _taaHistoryValid = false;
+        }
+        else if (_taaWidth != width || _taaHeight != height)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                if (_taaHistory[i] is { } oldHistory)
+                {
+                    frame.Defer(oldHistory);
+                    _taaHistory[i] = null;
+                }
+            }
+
+            _taaWidth = width;
+            _taaHeight = height;
+            _taaWriteIndex = 0;
+            _taaHistoryValid = false;
+        }
 
         _gather.Clear();
         source.Gather(_gather, camera.Position);
@@ -716,6 +847,8 @@ public sealed unsafe class SceneRenderer : IDisposable
             LocalShadows = localShadowAddress,
             ShadowMaps = new UInt4(0, 0, 0, hasSunShadows ? (uint)ShadowMath.CascadeCount : 0u),
             ShadowParams = new Vector4(1f / csmSize, shadowDistance * 0.9f, shadowDistance, 1f / localAtlasSize),
+            Jitter = new Vector4(jitterNdc.X, jitterNdc.Y, 0f, 0f),
+            PostMaps = default,
         };
         ulong frameAddress = dataMemory.Address;
 
@@ -910,6 +1043,64 @@ public sealed unsafe class SceneRenderer : IDisposable
             });
         });
 
+        bool enableGtao = settings.Gtao;
+        ImageHandle gtao = default;
+        if (enableGtao)
+        {
+            ImageHandle gtaoRaw = graph.CreateImage("GTAO", new ImageDescription(PixelFormat.R8G8B8A8Unorm, width, height, ImageUsage.Storage | ImageUsage.Sampled));
+            gtao = graph.CreateImage("GTAO denoise", new ImageDescription(PixelFormat.R8G8B8A8Unorm, width, height, ImageUsage.Storage | ImageUsage.Sampled));
+            uint gtaoFrame = enableTaa ? (uint)_taaFrameIndex : 0u;
+            float gtaoRadius = float.IsFinite(settings.GtaoRadius) ? MathF.Max(settings.GtaoRadius, 0.05f) : 0.75f;
+            float gtaoStrength = float.IsFinite(settings.GtaoStrength) ? MathF.Max(settings.GtaoStrength, 0f) : 1f;
+
+            graph.AddPass("GTAO", PassType.Compute, pass =>
+            {
+                pass.ReadSampled(depth);
+                pass.WriteStorage(gtaoRaw);
+                pass.Execute(context =>
+                {
+                    context.Recorder.BindPipeline(_gtao.Current.Compute);
+                    context.Recorder.PushConstants(new GpuGtaoPush
+                    {
+                        Frame = frameAddress,
+                        Depth = context.Image(depth).SampledIndex,
+                        Input = 0,
+                        Output = context.Image(gtaoRaw).StorageIndex,
+                        Width = width,
+                        Height = height,
+                        FrameIndex = gtaoFrame,
+                        Radius = gtaoRadius,
+                        Strength = gtaoStrength,
+                    });
+                    context.Recorder.Dispatch((width + 7) / 8, (height + 7) / 8);
+                });
+            });
+
+            graph.AddPass("GTAO denoise", PassType.Compute, pass =>
+            {
+                pass.ReadSampled(depth);
+                pass.ReadSampled(gtaoRaw);
+                pass.WriteStorage(gtao);
+                pass.Execute(context =>
+                {
+                    context.Recorder.BindPipeline(_gtao.Current.Denoise);
+                    context.Recorder.PushConstants(new GpuGtaoPush
+                    {
+                        Frame = frameAddress,
+                        Depth = context.Image(depth).SampledIndex,
+                        Input = context.Image(gtaoRaw).SampledIndex,
+                        Output = context.Image(gtao).StorageIndex,
+                        Width = width,
+                        Height = height,
+                        FrameIndex = gtaoFrame,
+                        Radius = gtaoRadius,
+                        Strength = gtaoStrength,
+                    });
+                    context.Recorder.Dispatch((width + 7) / 8, (height + 7) / 8);
+                });
+            });
+        }
+
         graph.AddPass("Forward", PassType.Graphics, pass =>
         {
             pass.ReadDepth(depth);
@@ -935,6 +1126,11 @@ public sealed unsafe class SceneRenderer : IDisposable
                 pass.ReadSampled(localShadowAtlas);
             }
 
+            if (enableGtao)
+            {
+                pass.ReadSampled(gtao);
+            }
+
             pass.Execute(context =>
             {
                 var frameData = (GpuFrameData*)dataMemory.Memory;
@@ -948,6 +1144,11 @@ public sealed unsafe class SceneRenderer : IDisposable
                     frameData->ShadowMaps.Y = context.Image(localShadowAtlas).SampledIndex;
                 }
 
+                if (enableGtao)
+                {
+                    frameData->PostMaps.X = context.Image(gtao).SampledIndex;
+                }
+
                 CommandRecorder recorder = context.Recorder;
                 draws += DrawAll(recorder, _forward.Current.Opaque, opaque, frameAddress);
                 draws += DrawAll(recorder, _forward.Current.Opaque, mask, frameAddress);
@@ -959,6 +1160,71 @@ public sealed unsafe class SceneRenderer : IDisposable
                 draws += DrawAll(recorder, _forward.Current.Blend, blend, frameAddress);
             });
         });
+
+        bool hasDebugDraw = settings.DebugDraw is { IsEmpty: false };
+        ImageHandle hdrForPost = hdr;
+        ImageHandle hdrForTonemap = hdr;
+        TaaHistoryBuffer? historyWriteBuffer = null;
+
+        if (enableTaa)
+        {
+            int writeSlot = _taaWriteIndex;
+            int readSlot = 1 - writeSlot;
+            historyWriteBuffer = _taaHistory[writeSlot] ??= new TaaHistoryBuffer(_device, width, height, $"TAA history {writeSlot}");
+            TaaHistoryBuffer? historyReadBuffer = _taaHistoryValid ? _taaHistory[readSlot] : null;
+            bool historyValid = historyReadBuffer is not null;
+            ImageHandle historyWrite = graph.ImportImage($"TAA history write {writeSlot}", historyWriteBuffer.Image, historyWriteBuffer.State, ImageState.ShaderRead, output: true, sampledIndex: historyWriteBuffer.SampledIndex, storageIndex: historyWriteBuffer.StorageIndex);
+            ImageHandle historyRead = historyValid
+                ? graph.ImportImage($"TAA history read {readSlot}", historyReadBuffer!.Image, historyReadBuffer.State, ImageState.ShaderRead, sampledIndex: historyReadBuffer.SampledIndex, storageIndex: historyReadBuffer.StorageIndex)
+                : default;
+            ImageHandle hdrDebugCopy = hasDebugDraw
+                ? graph.CreateImage("HDR TAA debug copy", new ImageDescription(PixelFormat.R16G16B16A16Sfloat, width, height, ImageUsage.ColorAttachment | ImageUsage.Storage | ImageUsage.Sampled))
+                : default;
+
+            Vector3 cameraDelta = historyValid ? (Vector3)(camera.Position - _prevCameraPosition) : Vector3.Zero;
+            float blendFactor = float.IsFinite(settings.TaaBlendFactor) ? Math.Clamp(settings.TaaBlendFactor, 0.01f, 1f) : 0.1f;
+            Matrix4x4 prevViewProj = historyValid ? _prevUnjitteredViewProj : Matrix4x4.Identity;
+
+            graph.AddPass("TAA", PassType.Compute, pass =>
+            {
+                pass.ReadSampled(hdr);
+                pass.ReadSampled(depth);
+                if (historyValid)
+                {
+                    pass.ReadSampled(historyRead);
+                }
+
+                pass.WriteStorage(historyWrite);
+                if (hasDebugDraw)
+                {
+                    pass.WriteStorage(hdrDebugCopy);
+                }
+
+                pass.Execute(context =>
+                {
+                    context.Recorder.BindPipeline(_taa.Current.Resolve);
+                    context.Recorder.PushConstants(new GpuTaaPush
+                    {
+                        PrevViewProj = prevViewProj,
+                        CameraDelta = new Vector4(cameraDelta, blendFactor),
+                        Frame = frameAddress,
+                        CurrentTexture = context.Image(hdr).SampledIndex,
+                        HistoryTexture = historyValid ? context.Image(historyRead).SampledIndex : 0u,
+                        DepthTexture = context.Image(depth).SampledIndex,
+                        OutputStorage = historyWriteBuffer.StorageIndex,
+                        DebugCopyStorage = hasDebugDraw ? context.Image(hdrDebugCopy).StorageIndex : 0u,
+                        LinearSampler = _linearClampSamplerIndex,
+                        Width = width,
+                        Height = height,
+                        HistoryValid = historyValid ? 1u : 0u,
+                    });
+                    context.Recorder.Dispatch((width + 7) / 8, (height + 7) / 8);
+                });
+            });
+
+            hdrForPost = historyWrite;
+            hdrForTonemap = hasDebugDraw ? hdrDebugCopy : historyWrite;
+        }
 
         if (autoExposure)
         {
@@ -984,7 +1250,7 @@ public sealed unsafe class SceneRenderer : IDisposable
 
             graph.AddPass("Luminance histogram", PassType.Compute, pass =>
             {
-                pass.ReadSampled(hdr);
+                pass.ReadSampled(hdrForPost);
                 pass.ReadSampled(depth);
                 pass.ReadWrite(histogram);
                 if (useAdapted)
@@ -995,7 +1261,7 @@ public sealed unsafe class SceneRenderer : IDisposable
                 pass.Execute(context =>
                 {
                     GpuExposurePush constants = push;
-                    constants.Texture = context.Image(hdr).SampledIndex;
+                    constants.Texture = context.Image(hdrForPost).SampledIndex;
                     constants.Depth = context.Image(depth).SampledIndex;
                     context.Recorder.BindPipeline(_exposure.Current.Histogram);
                     context.Recorder.PushConstants(constants);
@@ -1016,13 +1282,121 @@ public sealed unsafe class SceneRenderer : IDisposable
             });
         }
 
+        float bloomIntensity = float.IsFinite(settings.BloomIntensity) ? MathF.Max(settings.BloomIntensity, 0f) : 0f;
+        int bloomMips = settings.Bloom && bloomIntensity > 0f ? PostProcessMath.BloomMipCount(width, height) : 0;
+        ImageHandle bloomResult = default;
+        if (bloomMips > 0)
+        {
+            uint bloomWidth = Math.Max(1u, width / 2);
+            uint bloomHeight = Math.Max(1u, height / 2);
+            float bloomThreshold = float.IsFinite(settings.BloomThreshold) ? MathF.Max(settings.BloomThreshold, 0f) : 1f;
+            float bloomSoftKnee = float.IsFinite(settings.BloomSoftKnee) ? Math.Clamp(settings.BloomSoftKnee, 0f, 1f) : 0.5f;
+            ImageHandle bloomDown = graph.CreateImage("Bloom downsample", new ImageDescription(PixelFormat.R16G16B16A16Sfloat, bloomWidth, bloomHeight, ImageUsage.Storage | ImageUsage.Sampled, MipLevels: (uint)bloomMips));
+
+            for (uint mip = 0; mip < (uint)bloomMips; mip++)
+            {
+                uint level = mip;
+                bool isFirst = level == 0;
+                graph.AddPass($"Bloom downsample {level}", PassType.Compute, pass =>
+                {
+                    if (isFirst)
+                    {
+                        pass.ReadSampled(hdrForPost);
+                    }
+                    else
+                    {
+                        pass.ReadSampled(bloomDown, SubresourceRange.Mip(level - 1));
+                    }
+
+                    pass.WriteStorage(bloomDown, SubresourceRange.Mip(level));
+                    pass.Execute(context =>
+                    {
+                        ResolvedImage src = isFirst ? context.Image(hdrForPost) : context.Image(bloomDown, SubresourceRange.Mip(level - 1));
+                        ResolvedImage dst = context.Image(bloomDown, SubresourceRange.Mip(level));
+                        context.Recorder.BindPipeline(_bloom.Current.Downsample);
+                        context.Recorder.PushConstants(new GpuBloomPush
+                        {
+                            SourceTexture = src.SampledIndex,
+                            AdditiveTexture = 0,
+                            OutputStorage = dst.StorageIndex,
+                            Sampler = _linearClampSamplerIndex,
+                            Width = dst.Width,
+                            Height = dst.Height,
+                            IsFirstPass = isFirst ? 1u : 0u,
+                            Threshold = bloomThreshold,
+                            SoftKnee = bloomSoftKnee,
+                            FilterRadius = 1f,
+                            SourceWidth = src.Width,
+                            SourceHeight = src.Height,
+                        });
+                        context.Recorder.Dispatch((dst.Width + 7) / 8, (dst.Height + 7) / 8);
+                    });
+                });
+            }
+
+            if (bloomMips == 1)
+            {
+                bloomResult = bloomDown;
+            }
+            else
+            {
+                ImageHandle bloomUp = graph.CreateImage("Bloom upsample", new ImageDescription(PixelFormat.R16G16B16A16Sfloat, bloomWidth, bloomHeight, ImageUsage.Storage | ImageUsage.Sampled, MipLevels: (uint)(bloomMips - 1)));
+                for (int mip = bloomMips - 2; mip >= 0; mip--)
+                {
+                    uint level = (uint)mip;
+                    bool fromDown = mip == bloomMips - 2;
+                    graph.AddPass($"Bloom upsample {level}", PassType.Compute, pass =>
+                    {
+                        if (fromDown)
+                        {
+                            pass.ReadSampled(bloomDown, SubresourceRange.Mip(level + 1));
+                        }
+                        else
+                        {
+                            pass.ReadSampled(bloomUp, SubresourceRange.Mip(level + 1));
+                        }
+
+                        pass.ReadSampled(bloomDown, SubresourceRange.Mip(level));
+                        pass.WriteStorage(bloomUp, SubresourceRange.Mip(level));
+                        pass.Execute(context =>
+                        {
+                            ResolvedImage src = fromDown
+                                ? context.Image(bloomDown, SubresourceRange.Mip(level + 1))
+                                : context.Image(bloomUp, SubresourceRange.Mip(level + 1));
+                            ResolvedImage add = context.Image(bloomDown, SubresourceRange.Mip(level));
+                            ResolvedImage dst = context.Image(bloomUp, SubresourceRange.Mip(level));
+                            context.Recorder.BindPipeline(_bloom.Current.Upsample);
+                            context.Recorder.PushConstants(new GpuBloomPush
+                            {
+                                SourceTexture = src.SampledIndex,
+                                AdditiveTexture = add.SampledIndex,
+                                OutputStorage = dst.StorageIndex,
+                                Sampler = _linearClampSamplerIndex,
+                                Width = dst.Width,
+                                Height = dst.Height,
+                                IsFirstPass = 0u,
+                                Threshold = 0f,
+                                SoftKnee = 0f,
+                                FilterRadius = 1f,
+                                SourceWidth = src.Width,
+                                SourceHeight = src.Height,
+                            });
+                            context.Recorder.Dispatch((dst.Width + 7) / 8, (dst.Height + 7) / 8);
+                        });
+                    });
+                }
+
+                bloomResult = bloomUp;
+            }
+        }
+
         if (settings.DebugDraw is { IsEmpty: false } debug)
         {
             (ulong lineAddress, int lineCount, ulong triangleAddress, int triangleCount) = _debugDraw.Upload(frame, debug, camera.Position);
             graph.AddPass("Debug draw", PassType.Graphics, pass =>
             {
                 pass.ReadDepth(depth);
-                pass.WriteColor(hdr); // over the lit scene
+                pass.WriteColor(hdrForTonemap); // over the lit scene
                 pass.Execute(context =>
                 {
                     CommandRecorder recorder = context.Recorder;
@@ -1051,20 +1425,45 @@ public sealed unsafe class SceneRenderer : IDisposable
             });
         }
 
+        float tonemapBloomIntensity = bloomMips > 0 ? bloomIntensity : 0f;
         graph.AddPass("Tonemap", PassType.Graphics, pass =>
         {
-            pass.ReadSampled(hdr);
+            pass.ReadSampled(hdrForTonemap);
+            if (bloomMips > 0)
+            {
+                pass.ReadSampled(bloomResult, SubresourceRange.Mip(0));
+            }
+
             pass.WriteColor(output, Vector4.Zero);
             pass.Execute(context =>
             {
+                uint bloomIndex = bloomMips > 0 ? context.Image(bloomResult, SubresourceRange.Mip(0)).SampledIndex : 0u;
                 context.Recorder.BindPipeline(TonemapPipeline(targetFormat));
-                context.Recorder.PushConstants(new GpuTonemapPush { Texture = context.Image(hdr).SampledIndex, Sampler = _clampSamplerIndex, Tonemapper = (uint)settings.Tonemapper });
+                context.Recorder.PushConstants(new GpuTonemapPush
+                {
+                    Texture = context.Image(hdrForTonemap).SampledIndex,
+                    Sampler = _clampSamplerIndex,
+                    Tonemapper = (uint)settings.Tonemapper,
+                    BloomTexture = bloomIndex,
+                    BloomSampler = _linearClampSamplerIndex,
+                    BloomIntensity = tonemapBloomIntensity,
+                });
                 context.Recorder.Draw(3);
             });
         });
 
         overlay?.AddPasses(graph, output, frame);
         graph.Execute(frame);
+        if (historyWriteBuffer is not null)
+        {
+            historyWriteBuffer.State = ImageState.ShaderRead;
+            _prevCameraPosition = camera.Position;
+            _prevUnjitteredViewProj = view * unjitteredProjection;
+            _taaWriteIndex = 1 - _taaWriteIndex;
+            _taaHistoryValid = true;
+            _taaFrameIndex++;
+        }
+
         LastPlan = graph.Plan;
         LastStats = new RenderStats(draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, culled, shadowDraws);
     }
@@ -1187,14 +1586,25 @@ public sealed unsafe class SceneRenderer : IDisposable
         _forward.Dispose();
         _tonemap.Dispose();
         _exposure.Dispose();
+        _gtao.Dispose();
+        _taa.Dispose();
+        _bloom.Dispose();
         _exposureState.Dispose();
         _histogram.Dispose();
         _debugPipelines.Dispose();
         _debugDraw.Dispose();
         _sky?.Dispose();
 
+        for (int i = 0; i < 2; i++)
+        {
+            _taaHistory[i]?.Dispose();
+            _taaHistory[i] = null;
+        }
+
         _device.Bindless.RemoveSampler(_clampSamplerIndex);
         _clampSampler.Dispose();
+        _device.Bindless.RemoveSampler(_linearClampSamplerIndex);
+        _linearClampSampler.Dispose();
         _dfg.Dispose();
         foreach (GpuBuffer? buffer in _clusterBounds.Concat(_clusterLights).Concat(_instanceBuffers))
         {

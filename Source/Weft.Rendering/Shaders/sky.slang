@@ -29,7 +29,7 @@ float4 skyFs(float4 position : SV_Position) : SV_Target
     FrameData* frame = push.frame;
 
     // The world direction through the pixel: in view space it is (ndc / projection scale, -1), and the view has no translation, so its transpose turns it back to the world.
-    float2 ndc = position.xy * frame->screen.zw * 2.0 - 1.0;
+    float2 ndc = position.xy * frame->screen.zw * 2.0 - 1.0 - frame->jitter.xy;
     float3 viewDirection = float3(ndc / frame->projScale.xy, -1.0);
     float3 direction = normalize(mul(frame->view, float4(viewDirection, 0.0)).xyz);
 

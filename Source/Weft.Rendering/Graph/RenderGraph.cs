@@ -78,7 +78,8 @@ public sealed class RenderGraph
     /// With <paramref name="output"/> the passes that write it always run.
     /// </summary>
     /// <param name="sampledIndex">The image's bindless index, if the passes read it by index.</param>
-    public ImageHandle ImportImage(string name, GpuImage image, ImageState initial, ImageState final, bool output = false, uint sampledIndex = 0)
+    /// <param name="storageIndex">The image's bindless storage index, if passes write it as a storage image.</param>
+    public ImageHandle ImportImage(string name, GpuImage image, ImageState initial, ImageState final, bool output = false, uint sampledIndex = 0, uint storageIndex = 0)
     {
         _plan = null;
         _resources.Add(new ResourceNode
@@ -92,6 +93,7 @@ public sealed class RenderGraph
             MipCount = image.MipLevels,
             LayerCount = image.Layers,
             ImportedSampledIndex = sampledIndex,
+            ImportedStorageIndex = storageIndex,
             ImageInitial = initial,
             ImageFinal = final,
         });
@@ -282,7 +284,7 @@ public sealed class RenderGraph
                 }
                 else if (resource.ImportedImage is { } image)
                 {
-                    _images[resource.Index] = new ResolvedImage(image, image.View, image.Format, image.Width, image.Height, resource.ImportedSampledIndex, 0);
+                    _images[resource.Index] = new ResolvedImage(image, image.View, image.Format, image.Width, image.Height, resource.ImportedSampledIndex, resource.ImportedStorageIndex);
                 }
                 else
                 {

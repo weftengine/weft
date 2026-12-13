@@ -20,13 +20,16 @@ public class LayoutAndMathTests
         Assert.Equal(80, Unsafe.SizeOf<GpuShadowCascade>());
         Assert.Equal(96, Unsafe.SizeOf<GpuLocalShadow>());
         Assert.Equal(40, Unsafe.SizeOf<GpuShadowPush>());
-        Assert.Equal(528, Unsafe.SizeOf<GpuFrameData>());
+        Assert.Equal(560, Unsafe.SizeOf<GpuFrameData>());
         Assert.Equal(64, Unsafe.SizeOf<GpuAtmospherePush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuIblPush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuSkyPush>());
         Assert.Equal(32, Unsafe.SizeOf<GpuDrawPush>());
-        Assert.Equal(16, Unsafe.SizeOf<GpuTonemapPush>());
+        Assert.Equal(32, Unsafe.SizeOf<GpuTonemapPush>());
         Assert.Equal(80, Unsafe.SizeOf<GpuExposurePush>());
+        Assert.Equal(40, Unsafe.SizeOf<GpuGtaoPush>());
+        Assert.Equal(128, Unsafe.SizeOf<GpuTaaPush>());
+        Assert.Equal(48, Unsafe.SizeOf<GpuBloomPush>());
     }
 
     [Fact]
@@ -50,6 +53,8 @@ public class LayoutAndMathTests
         Assert.Equal(488, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.LocalShadows)));
         Assert.Equal(496, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.ShadowMaps)));
         Assert.Equal(512, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.ShadowParams)));
+        Assert.Equal(528, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Jitter)));
+        Assert.Equal(544, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.PostMaps)));
         Assert.Equal(16, Unsafe.SizeOf<GpuDfgPush>());
         Assert.Equal(128, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.VertexOffset)));
         Assert.Equal(240, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Transforms)));

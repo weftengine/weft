@@ -125,9 +125,9 @@ loop.EndFrame(frame);
 ```
 
 **The frame.** *Shadow cascade 0–3* and *Local shadows* (when shadow-casting lights are active) → *Depth prepass* (opaque and alpha-masked geometry into a reverse-Z D32 image) → *Build clusters* (only when the projection changed)
-→ *Cull lights* → *Forward* (PBR into an RGBA16F image, opaque and masked, then blended surfaces far to near, depth-tested against the
-prepass; the camera's exposure is applied here) → *Luminance histogram* and *Resolve exposure* (auto-exposure only) → *Tonemap* (the GT7 or the Khronos PBR Neutral tone mapper, and the sRGB transfer function,
-into the target). See [Shadows](shadows.md) for the cascaded directional and local shadow atlas passes, and [Exposure and tone mapping](tone-mapping.md) for light units and exposure. `renderer.LastPlan` is
+→ *Cull lights* → *GTAO* and *GTAO denoise* (when `RenderSettings.Gtao` is enabled) → *Forward* (PBR into an RGBA16F image, opaque and masked, then blended surfaces far to near, depth-tested against the
+prepass; the camera's exposure is applied here) → *TAA* (when `RenderSettings.Taa` is enabled) → *Luminance histogram* and *Resolve exposure* (auto-exposure only) → *Bloom downsample/upsample* (when `RenderSettings.Bloom` is enabled) → *Tonemap* (the GT7 or the Khronos PBR Neutral tone mapper, and the sRGB transfer function,
+into the target). See [Shadows](shadows.md) for the cascaded directional and local shadow atlas passes, [Post-processing](post-processing.md) for GTAO, TAA and bloom, and [Exposure and tone mapping](tone-mapping.md) for light units and exposure. `renderer.LastPlan` is
 the graph and `LastStats` the draw, shadow draw, light and cluster counts.
 
 **Clusters.** The view is cut into 16 x 9 cells over the screen and 24 slices in depth, spaced exponentially between the camera's `Near` and
@@ -142,7 +142,7 @@ metallic-roughness, normal, occlusion and emissive textures with `KHR_texture_tr
 Lights are point and spot (`RenderScene.Lights`, editable every frame; light is photometric, see [Exposure and tone mapping](tone-mapping.md); intensity is candela, falling off as the inverse square and reaching
 zero exactly at the light's radius, which is its glTF `range` or where it fades below a faint threshold) plus one directional sun
 (`SunDirection`, `SunColor`, in lux), with [cascaded and local atlas shadows](shadows.md) when enabled. The light from every other direction is that of the [sky](sky-and-ibl.md) (image-based lighting) in a world that has a `SkyEnvironment`, and a two-colour ambient otherwise.
-`RenderSettings.Debug = DebugView.ClusterLights` tints each pixel by its cluster's light count (dark: none; blue to red: one to eight or more); `DebugView.SingleScattering` shades without the energy compensation; `DebugView.ShadowCascades` tints pixels by their active directional cascade.
+`RenderSettings.Debug = DebugView.ClusterLights` tints each pixel by its cluster's light count (dark: none; blue to red: one to eight or more); `DebugView.SingleScattering` shades without the energy compensation; `DebugView.ShadowCascades` tints pixels by their active directional cascade; `DebugView.AmbientOcclusion` shows the GTAO factor.
 
 **Conventions.** Right-handed, +Y up, a camera looking down -Z at yaw 0. Reverse-Z with an infinite far plane: depth 1 at the near plane, 0
 at infinity, compare greater-or-equal. The projection flips y (Vulkan's normalized y points down), which keeps the image and so the winding:

@@ -72,6 +72,7 @@ static const uint CLUSTER_STRIDE = MAX_LIGHTS_PER_CLUSTER + 1;    // a cluster's
 static const uint DFG_SIZE = 128;                 // the DFG table's width and height (DfgLut.Size)
 static const uint DEBUG_SINGLE_SCATTERING = 2;     // FrameData::counts.y: the debug view without the energy compensation (DebugView)
 static const uint DEBUG_SHADOW_CASCADES = 3;       // FrameData::counts.y: tint lit surfaces by the active directional shadow cascade (DebugView)
+static const uint DEBUG_AMBIENT_OCCLUSION = 4;     // FrameData::counts.y: display screen-space GTAO (DebugView)
 
 static const uint FLAG_ALPHA_MASK = 1;
 static const uint FLAG_ALPHA_BLEND = 2;
@@ -203,6 +204,8 @@ struct FrameData
     LocalShadow* localShadows;
     uint4 shadowMaps;         // x: directional CSM array bindless index, y: local shadow atlas bindless index, z: unused, w: cascade count (0 or 4)
     float4 shadowParams;      // x: inv directional map size, y: fade start distance, z: shadow max distance, w: inv local atlas size
+    float4 jitter;            // xy: current frame NDC jitter, zw: unused
+    uint4 postMaps;           // x: denoised GTAO texture bindless index (0 when disabled)
 };
 
 struct DrawPush

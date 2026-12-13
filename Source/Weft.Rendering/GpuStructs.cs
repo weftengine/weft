@@ -195,6 +195,12 @@ public struct GpuFrameData
 
     /// <summary>x: inverse directional shadow map resolution; y: directional fade start distance; z: directional shadow max distance; w: inverse local atlas resolution.</summary>
     public Vector4 ShadowParams;
+
+    /// <summary>xy: current frame sub-pixel NDC jitter; zw: unused.</summary>
+    public Vector4 Jitter;
+
+    /// <summary>x: denoised GTAO bindless texture index (0 when disabled); y, z, w: unused.</summary>
+    public UInt4 PostMaps;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -228,6 +234,7 @@ public struct GpuDebugPush
     public uint Unused1;
 }
 
+/// <summary>Push constants for the final tone-mapping and bloom composite pass (<c>tonemap.slang</c>).</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuTonemapPush
 {
@@ -236,7 +243,134 @@ public struct GpuTonemapPush
 
     /// <summary>A <see cref="Tonemapper"/>.</summary>
     public uint Tonemapper;
-    public uint Unused;
+
+    /// <summary>Upsampled bloom texture bindless index (0 when bloom is disabled).</summary>
+    public uint BloomTexture;
+
+    /// <summary>Linear clamp sampler bindless index used for bloom upsample.</summary>
+    public uint BloomSampler;
+
+    /// <summary>Linear multiplier applied to the bloom contribution before tone mapping.</summary>
+    public float BloomIntensity;
+    public uint Unused0;
+    public uint Unused1;
+}
+
+/// <summary>Push constants for Ground-Truth Ambient Occlusion and its bilateral spatial denoise (<c>gtao.slang</c>).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuGtaoPush
+{
+    /// <summary>Device address of <see cref="GpuFrameData"/>.</summary>
+    public ulong Frame;
+
+    /// <summary>Bindless sampled depth buffer index.</summary>
+    public uint Depth;
+
+    /// <summary>Bindless sampled raw GTAO index (used by the denoise pass).</summary>
+    public uint Input;
+
+    /// <summary>Bindless storage image index written by the pass.</summary>
+    public uint Output;
+
+    /// <summary>Target width in pixels.</summary>
+    public uint Width;
+
+    /// <summary>Target height in pixels.</summary>
+    public uint Height;
+
+    /// <summary>Temporal noise phase index.</summary>
+    public uint FrameIndex;
+
+    /// <summary>World-space occlusion sampling radius in metres.</summary>
+    public float Radius;
+
+    /// <summary>Contrast exponent applied to the resolved AO value.</summary>
+    public float Strength;
+}
+
+/// <summary>Push constants for Temporal Anti-Aliasing (<c>taa.slang</c>).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuTaaPush
+{
+    /// <summary>Row-major unjittered view-projection matrix of the previous frame.</summary>
+    public Matrix4x4 PrevViewProj;
+
+    /// <summary>xyz: offset from current camera-relative space to previous camera-relative space; w: history blend weight for the current frame.</summary>
+    public Vector4 CameraDelta;
+
+    /// <summary>Device address of <see cref="GpuFrameData"/>.</summary>
+    public ulong Frame;
+
+    /// <summary>Bindless sampled current-frame HDR texture index.</summary>
+    public uint CurrentTexture;
+
+    /// <summary>Bindless sampled previous-frame TAA history index.</summary>
+    public uint HistoryTexture;
+
+    /// <summary>Bindless sampled reverse-Z depth buffer index.</summary>
+    public uint DepthTexture;
+
+    /// <summary>Bindless storage index for the resolved TAA history write target.</summary>
+    public uint OutputStorage;
+
+    /// <summary>Optional bindless storage index for a transient HDR copy when <c>DebugDraw</c> runs after TAA (0 when unused).</summary>
+    public uint DebugCopyStorage;
+
+    /// <summary>Bindless linear clamp sampler index for history reconstruction.</summary>
+    public uint LinearSampler;
+
+    /// <summary>Target width in pixels.</summary>
+    public uint Width;
+
+    /// <summary>Target height in pixels.</summary>
+    public uint Height;
+
+    /// <summary>Non-zero when <see cref="HistoryTexture"/> contains valid prior-frame data.</summary>
+    public uint HistoryValid;
+
+    /// <summary>Reserved padding for 16-byte push constant size alignment.</summary>
+    public uint Unused0;
+}
+
+/// <summary>Push constants for the bloom downsample and upsample compute passes (<c>bloom.slang</c>).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuBloomPush
+{
+    /// <summary>Bindless sampled source mip index.</summary>
+    public uint SourceTexture;
+
+    /// <summary>Bindless sampled downsample mip added during upsampling.</summary>
+    public uint AdditiveTexture;
+
+    /// <summary>Bindless storage index for the destination mip.</summary>
+    public uint OutputStorage;
+
+    /// <summary>Bindless linear clamp sampler index.</summary>
+    public uint Sampler;
+
+    /// <summary>Destination mip width in pixels.</summary>
+    public uint Width;
+
+    /// <summary>Destination mip height in pixels.</summary>
+    public uint Height;
+
+    /// <summary>Non-zero on the first downsample pass to apply the soft-knee threshold and Karis average.</summary>
+    public uint IsFirstPass;
+
+    /// <summary>Luminance threshold above which pixels contribute to bloom.</summary>
+    public float Threshold;
+
+    /// <summary>Soft-knee width around <see cref="Threshold"/> in [0, 1].</summary>
+    public float SoftKnee;
+
+    /// <summary>Tent filter radius in source texels during upsampling.</summary>
+    public float FilterRadius;
+
+    /// <summary>Source mip width in pixels.</summary>
+    public uint SourceWidth;
+
+    /// <summary>Source mip height in pixels.</summary>
+    public uint SourceHeight;
 }
 
 /// <summary>The push constants of both auto-exposure passes (<c>exposure.slang</c>).</summary>

@@ -11,7 +11,11 @@ struct TonemapPush
     uint texture;
     uint sampler;
     uint tonemapper;    // 0: GT7, 1: Khronos PBR Neutral
-    uint unused;
+    uint bloomTexture;
+    uint bloomSampler;
+    float bloomIntensity;
+    uint unused0;
+    uint unused1;
 };
 [[vk::push_constant]] ConstantBuffer<TonemapPush> push PUSH_SLOT;
 
@@ -242,6 +246,14 @@ float4 tonemapFs(FullscreenOutput input) : SV_Target
 {
     float3 hdr = gTextures[push.texture].SampleLevel(gSamplers[push.sampler], input.uv, 0).rgb;
     hdr = float3(gtSanitize(hdr.r), gtSanitize(hdr.g), gtSanitize(hdr.b));     // for both tone mappers: an infinity or a NaN is not a color
+    if (push.bloomTexture != 0 && push.bloomIntensity > 0.0)
+    {
+        float3 bloom = gTextures[push.bloomTexture].SampleLevel(gSamplers[push.bloomSampler], input.uv, 0).rgb;
+        bloom = float3(gtSanitize(bloom.r), gtSanitize(bloom.g), gtSanitize(bloom.b));
+        hdr += bloom * push.bloomIntensity;
+        hdr = float3(gtSanitize(hdr.r), gtSanitize(hdr.g), gtSanitize(hdr.b));
+    }
+
     float3 display = push.tonemapper == 0 ? gt7Display(hdr) : saturate(neutralTonemap(hdr));
     return float4(linearToSrgb(display), 1.0);
 }

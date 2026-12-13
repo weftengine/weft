@@ -126,6 +126,8 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     float roughness = clamp(material.shading.x * metallicRoughness.g, 0.045, 1.0);
     // glTF keeps the occlusion strength between 0 and 1; a file that does not would make this negative, and the power in the specular occlusion NaN.
     float occlusion = saturate(1.0 + material.shading.z * (sampleTexture(material, SLOT_OCCLUSION, material.textures0.w, material.samplers0.w, input.uv, input.uv1).r - 1.0));
+    float gtao = ((flags & FLAG_ALPHA_BLEND) == 0 && frame->postMaps.x != 0) ? gTextures[frame->postMaps.x].Load(int3(int2(input.position.xy), 0)).r : 1.0;
+    occlusion *= gtao;
     float3 emissive = material.emissiveMetallic.rgb * sampleTexture(material, SLOT_EMISSIVE, material.textures1.x, material.samplers1.x, input.uv, input.uv1).rgb;
 
     float3 N = normalize(input.normal);
@@ -319,6 +321,12 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     else if (frame->counts.y == DEBUG_SHADOW_CASCADES && frame->shadowMaps.w > 0 && viewDepth <= frame->shadowParams.z)
     {
         color = lerp(color, cascadeDebugColor(sunCascade), 0.45);
+        if ((flags & FLAG_ALPHA_BLEND) == 0)
+            alpha = 0.0;
+    }
+    else if (frame->counts.y == DEBUG_AMBIENT_OCCLUSION)
+    {
+        color = float3(gtao, gtao, gtao);
         if ((flags & FLAG_ALPHA_BLEND) == 0)
             alpha = 0.0;
     }
