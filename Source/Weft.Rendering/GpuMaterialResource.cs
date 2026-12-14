@@ -1,0 +1,115 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using Weft.Content;
+using Weft.Graphics;
+
+namespace Weft.Rendering;
+
+/// <summary>
+/// A single material on the GPU: its <see cref="GpuMaterial"/> storage buffer, uploaded textures, samplers, and bindless slots.
+/// Used to override a model's material via <see cref="ModelRenderer.Material"/> or <see cref="RenderScene.MaterialOverride"/>.
+/// </summary>
+public sealed unsafe class GpuMaterialResource : IDisposable
+{
+    private readonly GraphicsDevice _device;
+    private readonly List<GpuImage> _images = [];
+    private readonly List<GpuSampler> _samplers = [];
+    private readonly List<uint> _imageSlots = [];
+    private readonly List<uint> _samplerSlots = [];
+    private bool _disposed;
+
+    internal GpuMaterialResource(
+        GraphicsDevice device,
+        MaterialData material,
+        IReadOnlyList<TextureData>? textures = null,
+        TextureQuality quality = TextureQuality.High)
+    {
+        _device = device;
+        Class = material.AlphaMode switch
+        {
+            AlphaMode.Mask => DrawClass.Mask,
+            AlphaMode.Blend => DrawClass.Blend,
+            _ => DrawClass.Opaque,
+        };
+        DoubleSided = material.DoubleSided;
+
+        int count = textures?.Count ?? 0;
+        uint[] imageIndex = new uint[count];
+        uint[] samplerIndex = new uint[count];
+        var samplerBySettings = new Dictionary<SamplerData, uint>();
+
+        for (int i = 0; i < count; i++)
+        {
+            TextureData texture = textures![i];
+            GpuImage image = GpuTextureUpload.Upload(device, texture, quality);
+            _images.Add(image);
+            imageIndex[i] = device.Bindless.AddSampledImage(image);
+            _imageSlots.Add(imageIndex[i]);
+
+            if (!samplerBySettings.TryGetValue(texture.Sampler, out uint slot))
+            {
+                GpuSampler gpuSampler = GpuModel.CreateSampler(device, texture.Sampler);
+                _samplers.Add(gpuSampler);
+                slot = device.Bindless.AddSampler(gpuSampler);
+                _samplerSlots.Add(slot);
+                samplerBySettings[texture.Sampler] = slot;
+            }
+
+            samplerIndex[i] = slot;
+        }
+
+        GpuMaterial gpuMaterial = GpuModel.MakeMaterial(material, imageIndex, samplerIndex);
+        Buffer = device.CreateBuffer(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref gpuMaterial, 1)), BufferUsage.Storage, $"Material {material.Name}");
+    }
+
+    internal GpuBuffer Buffer { get; }
+
+    internal DrawClass Class { get; }
+
+    internal bool DoubleSided { get; }
+
+    /// <summary>Frees the GPU resources after waiting for the device to finish using them.</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _device.WaitIdle();
+        DisposeAfterWaitIdle();
+    }
+
+    /// <summary>Frees the GPU resources without waiting for the device (the caller has already called <see cref="GraphicsDevice.WaitIdle"/>).</summary>
+    internal void DisposeAfterWaitIdle()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        foreach (uint slot in _imageSlots)
+        {
+            _device.Bindless.RemoveSampledImage(slot);
+        }
+
+        foreach (uint slot in _samplerSlots)
+        {
+            _device.Bindless.RemoveSampler(slot);
+        }
+
+        foreach (GpuImage image in _images)
+        {
+            image.Dispose();
+        }
+
+        foreach (GpuSampler sampler in _samplers)
+        {
+            sampler.Dispose();
+        }
+
+        Buffer.Dispose();
+    }
+}

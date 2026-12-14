@@ -29,7 +29,7 @@ public sealed class WorldView : IDisposable
         _shaders = shaders;
         _session = session;
         _overlay = overlay;
-        _world = new RenderWorld(session.World, session.Models, session.Environments);
+        _world = new RenderWorld(session.World, session.Models, session.Environments, session.Materials);
         EngineSettings.ApplyGraphics(_session.Settings, Settings);
         _settingsChanged = _session.Settings.Changed.Connect(OnSettingChanged);
     }
@@ -64,7 +64,9 @@ public sealed class WorldView : IDisposable
             {
                 TextureQuality = EngineSettings.GetTextureQuality(_session.Settings),
             };
-            _session.Models.Attach(_renderer, new TextureCaps(_device.SupportsBc, _device.SupportsAstc));
+            var caps = new TextureCaps(_device.SupportsBc, _device.SupportsAstc);
+            _session.Models.Attach(_renderer, caps);
+            _session.Materials.Attach(_renderer, caps);
         }
 
         if (_session.Physics.DebugDraw)
@@ -100,6 +102,7 @@ public sealed class WorldView : IDisposable
         _settingsChanged.Disconnect();
         _device.WaitIdle();
         _session.Models.Detach(); // the models go before the device does
+        _session.Materials.Detach();
         _world.Dispose();
         _renderer?.Dispose();
     }

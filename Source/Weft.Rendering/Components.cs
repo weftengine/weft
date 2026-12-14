@@ -15,6 +15,10 @@ public struct ModelRenderer
     /// <summary>The model's id in the <see cref="ModelLibrary"/>; an inspector shows its path instead.</summary>
     [Property(Category = "Model", Asset = "model")]
     public uint Model;
+
+    /// <summary>Optional <c>.wmat</c> material id from <see cref="MaterialLibrary"/> that overrides the model's materials; 0 uses the model's own materials.</summary>
+    [Property(Category = "Model", Asset = "material")]
+    public uint Material;
 }
 
 /// <summary>

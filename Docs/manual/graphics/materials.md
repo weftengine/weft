@@ -8,6 +8,16 @@ shader with it.
 The material layout is glTF's metallic-roughness: base color, metallic, roughness, and the occlusion and emissive terms (see [Rendering](rendering.md)), and the layers of the glTF extensions clearcoat, sheen, specular, ior and anisotropy,
 which are more lobes of the same BSDF ([The glTF layers](#the-gltf-layers)).
 
+## Runtime `.wmat` materials
+
+Models carry their own embedded materials, and entities can override them with a `.wmat` material asset via `ModelRenderer.Material` (or `RenderScene.MaterialOverride` in C#).
+
+- **Loading:** `materials:load(path)` in Luau (or `MaterialLibrary.Load` in C#) resolves a `.wmat` path or `uid://…` to a stable id.
+- **Inheritance:** A `.wmat` can set `parent="res://…"` to inherit parameters, textures, `alphaMode`, `alphaCutoff`, and `doubleSided` from its parent chain, overriding only what it lists.
+- **Standard BSDF parameters:** `baseColor` (`Color`/`Vec4`/`Vec3`), `metallic` (`Float`), `roughness` (`Float`), `normalScale` (`Float`), `occlusionStrength` (`Float`), `emissive` (`Vec3`/`Color`), `unlit` (`Bool`), plus R1.2 extensions (`clearcoat`, `clearcoatRoughness`, `clearcoatNormalScale`, `sheenColor`, `sheenRoughness`, `specular`, `specularColor`, `ior`, `anisotropyStrength`, `anisotropyRotation`).
+- **Standard texture slots:** sRGB (`baseColor`, `emissive`, `sheenColor`, `specularColor`) and linear (`metallicRoughness`, `normal`, `occlusion`, `clearcoat`, `clearcoatRoughness`, `clearcoatNormal`, `sheenRoughness`, `specular`, `anisotropy`).
+- **Hot reload:** Editing a `.wmat`, any parent in its chain, or a referenced texture reloads the affected GPU materials in place under their existing ids.
+
 ## Conventions
 
 - Directions point **away from the surface**: `N` is the normal, `V` goes toward the viewer, `L` toward the light, and `H = normalize(L + V)`. `NoV`, `NoL`, `NoH` and `VoH` are their dot products.

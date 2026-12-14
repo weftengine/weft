@@ -66,11 +66,14 @@ public sealed class RenderScene : IRenderSource, IDisposable
     /// <summary>The environment map of a <see cref="Sky"/> that shows one.</summary>
     public EnvironmentData? SkyMap { get; set; }
 
+    /// <summary>Optional material resource overriding all mesh materials in this scene.</summary>
+    public GpuMaterialResource? MaterialOverride { get; set; }
+
     public int MeshCount => Model.MeshCount;
 
     void IRenderSource.Gather(SceneGather into, Double3 camera)
     {
-        into.Placements.Add(new Placement(Model, Origin, Quaternion.Identity, Vector3.One));
+        into.Placements.Add(new Placement(Model, Origin, Quaternion.Identity, Vector3.One, MaterialOverride));
         Vector3 sceneToCamera = (Vector3)(Origin - camera);
         foreach (LightData light in Lights)
         {

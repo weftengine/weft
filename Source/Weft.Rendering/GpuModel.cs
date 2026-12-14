@@ -105,19 +105,7 @@ public sealed unsafe class GpuModel : IDisposable
 
             if (!samplerBySettings.TryGetValue(texture.Sampler, out uint slot))
             {
-                var wrap = (TextureWrap w) => w switch
-                {
-                    TextureWrap.ClampToEdge => AddressMode.ClampToEdge,
-                    TextureWrap.MirroredRepeat => AddressMode.MirroredRepeat,
-                    _ => AddressMode.Repeat,
-                };
-                var gpuSampler = _device.CreateSampler(
-                    new SamplerDescription(
-                        texture.Sampler.Filter == TextureFilter.Nearest ? Filter.Nearest : Filter.Linear,
-                        texture.Sampler.Mipmaps && texture.Sampler.Filter == TextureFilter.Linear ? MipmapMode.Linear : MipmapMode.Nearest,
-                        wrap(texture.Sampler.WrapU),
-                        texture.Sampler.Filter == TextureFilter.Linear ? 8f : 1f),
-                    "glTF sampler");
+                GpuSampler gpuSampler = CreateSampler(_device, texture.Sampler);
                 _samplers.Add(gpuSampler);
                 slot = _device.Bindless.AddSampler(gpuSampler);
                 _samplerSlots.Add(slot);
@@ -128,6 +116,24 @@ public sealed unsafe class GpuModel : IDisposable
         }
 
         return (imageIndex, samplerIndex);
+    }
+
+    internal static GpuSampler CreateSampler(GraphicsDevice device, SamplerData sampler)
+    {
+        static AddressMode Wrap(TextureWrap w) => w switch
+        {
+            TextureWrap.ClampToEdge => AddressMode.ClampToEdge,
+            TextureWrap.MirroredRepeat => AddressMode.MirroredRepeat,
+            _ => AddressMode.Repeat,
+        };
+
+        return device.CreateSampler(
+            new SamplerDescription(
+                sampler.Filter == TextureFilter.Nearest ? Filter.Nearest : Filter.Linear,
+                sampler.Mipmaps && sampler.Filter == TextureFilter.Linear ? MipmapMode.Linear : MipmapMode.Nearest,
+                Wrap(sampler.WrapU),
+                sampler.Filter == TextureFilter.Linear ? 8f : 1f),
+            "Material sampler");
     }
 
     private GpuBuffer CreateMaterials(ModelData model, uint[] imageIndex, uint[] samplerIndex)

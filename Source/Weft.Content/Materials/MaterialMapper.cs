@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Weft.Content.Materials;
+
+/// <summary>One well-known texture slot of a <c>.wmat</c> material and whether its image is authored in sRGB.</summary>
+/// <param name="Name">The texture name in the <c>.wmat</c> document.</param>
+/// <param name="Srgb">True for color textures (baseColor, emissive, sheenColor, specularColor); false for linear data maps.</param>
+public readonly record struct MaterialTextureSlot(string Name, bool Srgb);
+
+/// <summary>
+/// Converts a <see cref="ResolvedMaterial"/> (parameters and loaded textures) into a <see cref="MaterialData"/> for the renderer's unified BSDF.
+/// Shared by the runtime <c>MaterialLibrary</c> and the editor's material preview.
+/// </summary>
+public static class MaterialMapper
+{
+    /// <summary>All well-known BSDF texture slots in a <c>.wmat</c> material, with their color-space convention.</summary>
+    public static IReadOnlyList<MaterialTextureSlot> TextureSlots { get; } =
+    [
+        new("baseColor", true),
+        new("metallicRoughness", false),
+        new("normal", false),
+        new("occlusion", false),
+        new("emissive", true),
+        new("clearcoat", false),
+        new("clearcoatRoughness", false),
+        new("clearcoatNormal", false),
+        new("sheenColor", true),
+        new("sheenRoughness", false),
+        new("specular", false),
+        new("specularColor", true),
+        new("anisotropy", false),
+    ];
+
+    /// <summary>
+    /// Maps <paramref name="resolved"/> and its loaded <paramref name="textures"/> (keyed by slot name from <see cref="TextureSlots"/>) into a <see cref="MaterialData"/> and its ordered texture list.
+    /// </summary>
+    public static (MaterialData Material, List<TextureData> Textures) ToMaterialData(
+        ResolvedMaterial resolved,
+        string name,
+        IReadOnlyDictionary<string, TextureData> textures)
+    {
+        ArgumentNullException.ThrowIfNull(resolved);
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(textures);
+
+        var data = new List<TextureData>();
+        TextureRef? Texture(string slot)
+        {
+            if (!textures.TryGetValue(slot, out TextureData? texture))
+            {
+                return null;
+            }
+
+            data.Add(texture);
+            return new TextureRef(data.Count - 1, 0, Vector2.Zero, Vector2.One, 0f);
+        }
+
+        TextureRef? metallicRoughness = Texture("metallicRoughness");
+        Vector4 baseColor = Color4(resolved, "baseColor", Vector4.One);
+        float defaultMetallic = metallicRoughness is null ? 0f : 1f;
+        float defaultRoughness = metallicRoughness is null ? 0.5f : 1f;
+
+        var material = new MaterialData
+        {
+            Name = name,
+            BaseColorFactor = baseColor,
+            BaseColorTexture = Texture("baseColor"),
+            MetallicFactor = Math.Clamp(Float(resolved, "metallic", defaultMetallic), 0f, 1f),
+            RoughnessFactor = Math.Clamp(Float(resolved, "roughness", defaultRoughness), 0f, 1f),
+            MetallicRoughnessTexture = metallicRoughness,
+            NormalTexture = Texture("normal"),
+            NormalScale = MathF.Max(Float(resolved, "normalScale", 1f), 0f),
+            OcclusionTexture = Texture("occlusion"),
+            OcclusionStrength = Math.Clamp(Float(resolved, "occlusionStrength", 1f), 0f, 1f),
+            EmissiveFactor = Vector3.Max(Color3(resolved, "emissive", Vector3.Zero), Vector3.Zero),
+            EmissiveTexture = Texture("emissive"),
+            AlphaMode = resolved.AlphaMode,
+            AlphaCutoff = Math.Clamp(float.IsFinite(resolved.AlphaCutoff) ? resolved.AlphaCutoff : MaterialAsset.DefaultAlphaCutoff, 0f, 1f),
+            DoubleSided = resolved.DoubleSided,
+            Unlit = Bool(resolved, "unlit", false),
+            ClearcoatFactor = Math.Clamp(Float(resolved, "clearcoat", 0f), 0f, 1f),
+            ClearcoatTexture = Texture("clearcoat"),
+            ClearcoatRoughnessFactor = Math.Clamp(Float(resolved, "clearcoatRoughness", 0f), 0f, 1f),
+            ClearcoatRoughnessTexture = Texture("clearcoatRoughness"),
+            ClearcoatNormalTexture = Texture("clearcoatNormal"),
+            ClearcoatNormalScale = MathF.Max(Float(resolved, "clearcoatNormalScale", 1f), 0f),
+            SheenColorFactor = Vector3.Max(Color3(resolved, "sheenColor", Vector3.Zero), Vector3.Zero),
+            SheenColorTexture = Texture("sheenColor"),
+            SheenRoughnessFactor = Math.Clamp(Float(resolved, "sheenRoughness", 0f), 0f, 1f),
+            SheenRoughnessTexture = Texture("sheenRoughness"),
+            SpecularFactor = Math.Clamp(Float(resolved, "specular", 1f), 0f, 1f),
+            SpecularTexture = Texture("specular"),
+            SpecularColorFactor = Vector3.Max(Color3(resolved, "specularColor", Vector3.One), Vector3.Zero),
+            SpecularColorTexture = Texture("specularColor"),
+            Ior = Math.Clamp(Float(resolved, "ior", 1.5f), 1f, 3f),
+            AnisotropyStrength = Math.Clamp(Float(resolved, "anisotropyStrength", 0f), 0f, 1f),
+            AnisotropyRotation = Float(resolved, "anisotropyRotation", 0f),
+            AnisotropyTexture = Texture("anisotropy"),
+        };
+
+        return (material, data);
+    }
+
+    private static float Float(ResolvedMaterial material, string name, float fallback) =>
+        material.Parameter(name) is { Type: MaterialParameterType.Float } parameter && float.IsFinite(parameter.AsFloat) ? parameter.AsFloat : fallback;
+
+    private static bool Bool(ResolvedMaterial material, string name, bool fallback) =>
+        material.Parameter(name) is { Type: MaterialParameterType.Bool } parameter ? parameter.AsBool : fallback;
+
+    private static Vector4 Color4(ResolvedMaterial material, string name, Vector4 fallback)
+    {
+        if (material.Parameter(name) is not { } parameter)
+        {
+            return fallback;
+        }
+
+        Vector4 value = parameter.Type switch
+        {
+            MaterialParameterType.Color or MaterialParameterType.Vec4 => parameter.Value,
+            MaterialParameterType.Vec3 => new Vector4(parameter.Value.X, parameter.Value.Y, parameter.Value.Z, 1f),
+            _ => fallback,
+        };
+        return Finite(value, fallback);
+    }
+
+    private static Vector3 Color3(ResolvedMaterial material, string name, Vector3 fallback)
+    {
+        if (material.Parameter(name) is not { } parameter)
+        {
+            return fallback;
+        }
+
+        if (parameter.Type is not (MaterialParameterType.Vec3 or MaterialParameterType.Color or MaterialParameterType.Vec4))
+        {
+            return fallback;
+        }
+
+        var value = new Vector3(parameter.Value.X, parameter.Value.Y, parameter.Value.Z);
+        return float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z) ? value : fallback;
+    }
+
+    private static Vector4 Finite(Vector4 value, Vector4 fallback) =>
+        float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z) && float.IsFinite(value.W) ? value : fallback;
+}

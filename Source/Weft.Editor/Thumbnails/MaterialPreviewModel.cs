@@ -29,50 +29,7 @@ public static class MaterialPreviewModel
         ArgumentNullException.ThrowIfNull(material);
         ArgumentNullException.ThrowIfNull(textures);
 
-        var data = new List<TextureData>();
-        TextureRef? Texture(string slot)
-        {
-            if (!textures.TryGetValue(slot, out TextureData? texture))
-            {
-                return null;
-            }
-
-            data.Add(texture);
-            return new TextureRef(data.Count - 1, 0, Vector2.Zero, Vector2.One, 0f);
-        }
-
-        Vector4 baseColor = Vector4.One;
-        if (material.Parameter("baseColor") is { } color)
-        {
-            baseColor = color.Type switch
-            {
-                MaterialParameterType.Color or MaterialParameterType.Vec4 => color.Value,
-                MaterialParameterType.Vec3 => new Vector4(color.Value.X, color.Value.Y, color.Value.Z, 1f),
-                _ => baseColor,
-            };
-        }
-
-        var surface = new MaterialData
-        {
-            Name = name,
-            BaseColorFactor = baseColor,
-            BaseColorTexture = Texture("baseColor"),
-            MetallicFactor = Float(material, "metallic", 0f),
-            RoughnessFactor = Float(material, "roughness", 0.5f),
-            MetallicRoughnessTexture = Texture("metallicRoughness"),
-            NormalTexture = Texture("normal"),
-            NormalScale = Float(material, "normalScale", 1f),
-            OcclusionTexture = Texture("occlusion"),
-            OcclusionStrength = Float(material, "occlusionStrength", 1f),
-            EmissiveFactor = material.Parameter("emissive") is { Type: MaterialParameterType.Vec3 or MaterialParameterType.Color or MaterialParameterType.Vec4 } emissive
-                ? new Vector3(emissive.Value.X, emissive.Value.Y, emissive.Value.Z)
-                : Vector3.Zero,
-            EmissiveTexture = Texture("emissive"),
-            AlphaMode = material.AlphaMode,
-            AlphaCutoff = material.AlphaCutoff,
-            DoubleSided = material.DoubleSided,
-            Unlit = material.Parameter("unlit") is { Type: MaterialParameterType.Bool } unlit && unlit.AsBool,
-        };
+        (MaterialData surface, List<TextureData> data) = MaterialMapper.ToMaterialData(material, name, textures);
 
         MeshData sphere = ProceduralMeshes.Sphere("Material preview", Radius, 48, 24, 0);
         return new ModelData
@@ -87,7 +44,4 @@ public static class MaterialPreviewModel
             BoundsMax = sphere.BoundsMax,
         };
     }
-
-    private static float Float(ResolvedMaterial material, string name, float fallback) =>
-        material.Parameter(name) is { Type: MaterialParameterType.Float } parameter && float.IsFinite(parameter.AsFloat) ? parameter.AsFloat : fallback;
 }

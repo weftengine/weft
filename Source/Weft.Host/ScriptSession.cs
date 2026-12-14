@@ -46,16 +46,18 @@ public sealed class ScriptSession : IDisposable
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(SteamSystem).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(NetSystem).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(ModelLibrary).Module.ModuleHandle);
+        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(MaterialLibrary).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(UiSystem).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(GameLibrary).Module.ModuleHandle);
     }
 
     /// <summary>A scene holds a model's or an environment map's path and UID, not its number in this run's library; and a physics body only exists in the run that made it (scripts make them again).</summary>
-    private static void RegisterSceneSupport(World world, VirtualFileSystem files, ModelLibrary models, EnvironmentLibrary environments, AssetDatabase assets)
+    private static void RegisterSceneSupport(World world, VirtualFileSystem files, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, AssetDatabase assets)
     {
         world.Files = files;
         world.Assets = assets;
         world.RegisterAssetType("model", id => models.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? models.Load(path) : 0);
+        world.RegisterAssetType("material", id => materials.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? materials.Load(path) : 0);
         world.RegisterAssetType("environment", id => environments.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? environments.Load(path) : 0);
         world.IgnoreInScenes("Body");
     }
@@ -77,7 +79,7 @@ public sealed class ScriptSession : IDisposable
         var editing = new World();
         try
         {
-            RegisterSceneSupport(editing, World.Files!, Models, Environments, World.Assets!);
+            RegisterSceneSupport(editing, World.Files!, Models, Materials, Environments, World.Assets!);
             editing.Prefabs = World.Prefabs;
         }
         catch
@@ -129,12 +131,13 @@ public sealed class ScriptSession : IDisposable
     /// <summary>Everything a session can import: models, images and shaders.</summary>
     public static IReadOnlyList<IAssetImporter> Importers { get; } = [.. AssetImporter.Defaults, new ShaderImporter()];
 
-    private ScriptSession(World world, LuauVm vm, InputActionRouter input, PhysicsWorld physics, AudioSystem audio, SteamSystem steam, NetSystem net, ModelLibrary models, EnvironmentLibrary environments, UiSystem ui, AssetLibrary assets, SettingsStore settings, IDisposable? owned = null)
+    private ScriptSession(World world, LuauVm vm, InputActionRouter input, PhysicsWorld physics, AudioSystem audio, SteamSystem steam, NetSystem net, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, UiSystem ui, AssetLibrary assets, SettingsStore settings, IDisposable? owned = null)
     {
         World = world;
         Settings = settings;
         Ui = ui;
         Models = models;
+        Materials = materials;
         Environments = environments;
         Assets = assets;
 
@@ -200,6 +203,18 @@ public sealed class ScriptSession : IDisposable
         models.Adopt();
         vm.SetGlobal("models", models);
         return models;
+    }
+
+    /// <summary>The <c>.wmat</c> materials entities can override on <see cref="ModelRenderer"/>, the scripts' <c>materials</c> global.</summary>
+    public MaterialLibrary Materials { get; }
+
+    /// <summary>Makes the material library scripts see as <c>materials</c> (the engine owns it: it lives until the session ends).</summary>
+    private static MaterialLibrary InstallMaterials(LuauVm vm, VirtualFileSystem files, ContentLoader content)
+    {
+        var materials = new MaterialLibrary(files, content);
+        materials.Adopt();
+        vm.SetGlobal("materials", materials);
+        return materials;
     }
 
     /// <summary>The environment maps a sky shows, the scripts' <c>environments</c> global.</summary>
@@ -371,6 +386,7 @@ public sealed class ScriptSession : IDisposable
         SteamSystem? steam = null;
         NetSystem? net = null;
         ModelLibrary? models = null;
+        MaterialLibrary? materials = null;
         EnvironmentLibrary? environments = null;
         UiSystem? ui = null;
         SettingsStore? settings = null;
@@ -387,12 +403,13 @@ public sealed class ScriptSession : IDisposable
             var nothingContent = new ContentLoader(nothing);
             models = InstallModels(vm, nothing, nothingContent);
             environments = InstallEnvironments(vm, nothing, nothingContent);
+            materials = InstallMaterials(vm, nothing, nothingContent);
             ui = InstallUi(vm, nothing, nothingContent);
-            RegisterSceneSupport(world, nothing, models, environments, nothingContent.Assets);
+            RegisterSceneSupport(world, nothing, models, materials, environments, nothingContent.Assets);
             AssetLibrary assets = InstallAssets(vm, nothingContent);
             settings = InstallSettings(vm, new SettingsStore(), input, audio, new EngineSettingDefaults()); // a single script keeps no settings between runs
             vm.Execute(vm.BaseOwner, "@" + path, File.ReadAllText(path, Encoding.UTF8));
-            return new ScriptSession(world, vm, input, physics, audio, steam, net, models, environments, ui, assets, settings);
+            return new ScriptSession(world, vm, input, physics, audio, steam, net, models, materials, environments, ui, assets, settings);
         }
         catch
         {
@@ -523,6 +540,7 @@ public sealed class ScriptSession : IDisposable
         AudioSystem? audio = null;
         NetSystem? net = null;
         ModelLibrary? models = null;
+        MaterialLibrary? materials = null;
         EnvironmentLibrary? environments = null;
         UiSystem? uiSystem = null;
         AssetLibrary? assets = null;
@@ -576,8 +594,9 @@ public sealed class ScriptSession : IDisposable
             audio.Content = content; // a sound loads from its imported artifact when it has one
             models = InstallModels(vm, files, content);
             environments = InstallEnvironments(vm, files, content);
+            materials = InstallMaterials(vm, files, content);
             uiSystem = InstallUi(vm, files, content);
-            RegisterSceneSupport(world, files, models, environments, content.Assets);
+            RegisterSceneSupport(world, files, models, materials, environments, content.Assets);
             assets = InstallAssets(vm, content, packages);
 
             // The player's settings before any script runs: scripts define their keys at load and find the saved values waiting. The window of game.wgam is what the engine's window keys default to.
@@ -644,6 +663,19 @@ public sealed class ScriptSession : IDisposable
                         {
                             Log.Error("HotReload", $"environment map {changed} not reloaded, the old one stays: {e.Message}");
                         }
+
+                        try
+                        {
+                            int updatedMaterials = materials.ReloadByTexture(changed);
+                            if (updatedMaterials > 0)
+                            {
+                                Log.Info("HotReload", $"reloaded {updatedMaterials} material(s) using {changed}");
+                            }
+                        }
+                        catch (Exception e) when (e is not OutOfMemoryException)
+                        {
+                            Log.Error("HotReload", $"material texture {changed} not reloaded, the old one stays: {e.Message}");
+                        }
                     }
                 };
                 // A prefab file that changed is read again, and its instances in the world follow it (in place, with what they changed kept): this runs where the reload is polled, a frame boundary.
@@ -652,11 +684,25 @@ public sealed class ScriptSession : IDisposable
                 {
                     content.Refresh();
                     ReloadPrefabs(followed, paths);
+                    foreach (string changed in paths)
+                    {
+                        try
+                        {
+                            if (materials.Reload(changed))
+                            {
+                                Log.Info("HotReload", $"material {changed} reloaded");
+                            }
+                        }
+                        catch (Exception e) when (e is not OutOfMemoryException)
+                        {
+                            Log.Error("HotReload", $"material {changed} not reloaded, the old one stays: {e.Message}");
+                        }
+                    }
                 };
                 Log.Info("Runtime", "Watching for changes: scripts that were required, definitions and assets are reloaded when their files change.");
             }
 
-            return new ScriptSession(world, vm, input, physics, audio, steamSystem, net, models, environments, uiSystem, assets, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)] };
+            return new ScriptSession(world, vm, input, physics, audio, steamSystem, net, models, materials, environments, uiSystem, assets, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)] };
         }
         catch
         {

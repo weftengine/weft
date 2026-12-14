@@ -550,11 +550,18 @@ public sealed unsafe class SceneRenderer : IDisposable
     /// <summary>World texture quality used when uploading textures of newly created models (read when the renderer starts).</summary>
     public TextureQuality TextureQuality { get; set; } = TextureQuality.High;
 
+    /// <summary>The graphics device this renderer draws on.</summary>
+    internal GraphicsDevice Device => _device;
+
     /// <summary>Puts a model on the GPU, with its origin at <paramref name="at"/> in the world (the world's origin by default). The scene owns the model.</summary>
     public RenderScene CreateScene(ModelData model, Double3 at = default) => new(new GpuModel(_device, model, TextureQuality), at);
 
     /// <summary>Puts a model on the GPU to place it many times (see <see cref="ModelLibrary"/>, which does it for models by path).</summary>
     public GpuModel CreateModel(ModelData model) => new(_device, model, TextureQuality);
+
+    /// <summary>Uploads a single material and its textures to the GPU for overriding a model's material.</summary>
+    public GpuMaterialResource CreateMaterial(MaterialData material, IReadOnlyList<TextureData>? textures = null) =>
+        new(_device, material, textures, TextureQuality);
 
     /// <summary>Records a frame of <paramref name="scene"/> seen by <paramref name="camera"/> into <paramref name="frame"/>, ending with the image in <paramref name="target"/>.</summary>
     public void Render(Frame frame, RenderScene scene, Camera camera, in RenderTarget target, RenderSettings? settings = null, IRenderOverlay? overlay = null) =>
@@ -678,6 +685,7 @@ public sealed unsafe class SceneRenderer : IDisposable
                 normalOrientation = Matrix4x4.CreateScale(new Vector3(SafeInverse(s.X), SafeInverse(s.Y), SafeInverse(s.Z))) * Matrix4x4.CreateFromQuaternion(placement.Rotation);
             }
 
+            GpuMaterialResource? materialOverride = placement.MaterialOverride;
             foreach (ModelNode node in placement.Model.Nodes)
             {
                 int index = all.Count;
@@ -701,12 +709,15 @@ public sealed unsafe class SceneRenderer : IDisposable
 
                 instance.World.Translation = (Vector3)(fromCamera + offset);
                 instance.VertexOffset = node.VertexOffset;
-                instance.Material = node.Material;
+                instance.Material = materialOverride is not null ? 0u : node.Material;
                 destination[index] = instance;
 
                 Vector3 center = (Vector3)fromCamera + boxCenter;
                 _boxes.Set(index, center, boxExtents);
-                all.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, node.Class, node.DoubleSided, center, boxExtents, placement.Model));
+                DrawClass drawClass = materialOverride?.Class ?? node.Class;
+                bool doubleSided = materialOverride?.DoubleSided ?? node.DoubleSided;
+                GpuBuffer materialsBuffer = materialOverride?.Buffer ?? placement.Model.Materials;
+                all.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model, materialsBuffer));
             }
         }
 
@@ -1499,7 +1510,7 @@ public sealed unsafe class SceneRenderer : IDisposable
                 recorder.BindIndexBuffer(model.Indices);
             }
 
-            recorder.PushConstants(new GpuDrawPush { Frame = frameAddress, Vertices = model!.Vertices.Address, Materials = model.Materials.Address, Instance = draw.Instance });
+            recorder.PushConstants(new GpuDrawPush { Frame = frameAddress, Vertices = model!.Vertices.Address, Materials = draw.MaterialsBuffer.Address, Instance = draw.Instance });
             recorder.DrawIndexed(draw.IndexCount, 1, draw.FirstIndex);
         }
 
@@ -1525,7 +1536,7 @@ public sealed unsafe class SceneRenderer : IDisposable
                 recorder.BindIndexBuffer(model.Indices);
             }
 
-            recorder.PushConstants(new GpuShadowPush { Frame = frameAddress, Vertices = model!.Vertices.Address, Materials = model.Materials.Address, ViewProj = viewProjAddress, Instance = draw.Instance });
+            recorder.PushConstants(new GpuShadowPush { Frame = frameAddress, Vertices = model!.Vertices.Address, Materials = draw.MaterialsBuffer.Address, ViewProj = viewProjAddress, Instance = draw.Instance });
             recorder.DrawIndexed(draw.IndexCount, 1, draw.FirstIndex);
         }
 

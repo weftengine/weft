@@ -16,6 +16,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
 {
     private readonly World _world;
     private readonly ModelLibrary _models;
+    private readonly MaterialLibrary? _materials;
     private readonly Query<ModelRenderer, WorldTransform> _renderers;
     private readonly Query<Light, WorldTransform> _lights;
     private readonly Query<CameraComponent, WorldTransform> _cameras;
@@ -32,10 +33,12 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     /// <param name="world">The world to draw.</param>
     /// <param name="models">The models its <see cref="ModelRenderer"/>s name.</param>
     /// <param name="environments">The maps its <see cref="SkyEnvironment"/> names; without it a sky that shows a map is not drawn.</param>
-    public RenderWorld(World world, ModelLibrary models, EnvironmentLibrary? environments = null)
+    /// <param name="materials">Optional <c>.wmat</c> material library for <see cref="ModelRenderer.Material"/> overrides.</param>
+    public RenderWorld(World world, ModelLibrary models, EnvironmentLibrary? environments = null, MaterialLibrary? materials = null)
     {
         _world = world;
         _environments = environments;
+        _materials = materials;
         _skies = world.Query<SkyEnvironment>();
         _postProcesses = world.Query<PostProcess>();
         _gatherSky = GatherSky;
@@ -159,7 +162,8 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         }
 
         SceneGather into = _into!;
-        into.Placements.Add(new Placement(model, placement.Position, placement.Rotation, placement.Scale));
+        GpuMaterialResource? materialOverride = renderer.Material != 0 ? _materials?.Find(renderer.Material) : null;
+        into.Placements.Add(new Placement(model, placement.Position, placement.Rotation, placement.Scale, materialOverride));
 
         // The lights the model came with move with it.
         if (model.Lights.Count > 0)
