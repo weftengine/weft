@@ -28,6 +28,7 @@ public sealed unsafe class AssetInspectorPanel
     private readonly ImGuiInspectorUi _ui = new();
     private EditorProject? _project;
     private ImportSettingsModel? _model;
+    private MaterialInspectorModel? _materialModel;
 
     /// <summary>Draws the asset at <paramref name="path"/> into the window that is open (the inspector's).</summary>
     public void Draw(EditorContext ctx, string path)
@@ -49,6 +50,22 @@ public sealed unsafe class AssetInspectorPanel
             ImGui.PushTextWrapPos(0f);
             Ui.Text($"A file the import of {(owner is null ? "another asset" : VfsPath.FileName(owner))} made and keeps beside its artifact (a sub-asset). Select {(owner is null ? "that asset" : VfsPath.FileName(owner))} to change how it is imported.");
             DrawPreview(ctx, path, row);
+            ImGui.PopTextWrapPos();
+            return;
+        }
+
+        if (AssetFormats.Material.Matches(path))
+        {
+            if (_materialModel is null || !ReferenceEquals(_project, project) || _materialModel.Path != path)
+            {
+                _project = project;
+                _materialModel = new MaterialInspectorModel(project, path);
+            }
+
+            ImGui.PushTextWrapPos(0f);
+            DrawPreview(ctx, path, row);
+            Ui.Separator();
+            MaterialInspectorView.Draw(_ui, _materialModel, project.Catalog, project.Session.World.Assets, target => project.Browser.Select([target]));
             ImGui.PopTextWrapPos();
             return;
         }
@@ -102,6 +119,9 @@ public sealed unsafe class AssetInspectorPanel
                 break;
             case PreviewKind.Model when ctx.PreviewModels is { } models:
                 DrawModel(models, path, row?.Icon ?? BrowserIcon.Folder, width);
+                break;
+            case PreviewKind.Material when ctx.PreviewModels is { } models:
+                DrawMaterialPreview(models, path, row?.Icon ?? BrowserIcon.Material, width);
                 break;
             case PreviewKind.Sound when ctx.Preview is { } preview:
                 DrawSound(preview, width);
@@ -191,6 +211,27 @@ public sealed unsafe class AssetInspectorPanel
             ThumbnailState.Failed => "The model could not be drawn (the console says why).",
             ThumbnailState.Ready => "The model, drawn from the three-quarter view.",
             _ => models.GpuDisabled ? "No preview: the renderer is not available." : "Drawing the model...",
+        });
+    }
+
+    private static void DrawMaterialPreview(ThumbnailService models, string path, BrowserIcon icon, float width)
+    {
+        ThumbnailPicture picture = models.PictureOf(path, ThumbnailKind.Material, icon);
+        float side = Math.Min(width, ThumbnailGpuSource.PreviewSize);
+        Vector2 at = Gui.CursorScreen;
+        ImGui.Dummy(Gui.V(new Vector2(side, side)));
+        ImDrawList* draw = ImGui.GetWindowDrawList();
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + new Vector2(side, side)), 0xFF262626, 4f, ImDrawFlags.None);
+        if (!picture.IsPlaceholder)
+        {
+            ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = picture.Texture }, Gui.V(at), Gui.V(at + new Vector2(side, side)), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);
+        }
+
+        Ui.Text(models.StateOf(path) switch
+        {
+            ThumbnailState.Failed => "The material could not be drawn (the console says why).",
+            ThumbnailState.Ready => "Material preview sphere.",
+            _ => models.GpuDisabled ? "No preview: the renderer is not available." : "Drawing the material...",
         });
     }
 

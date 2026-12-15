@@ -20,6 +20,9 @@ public enum PreviewKind
 
     /// <summary>A sound: its length, loop, loudness and (for samples the file holds) its waveform, from the imported file.</summary>
     Sound,
+
+    /// <summary>A material (<c>.wmat</c>): drawn by the thumbnail renderer as a preview sphere.</summary>
+    Material,
 }
 
 /// <summary>Which channels of an image the preview shows.</summary>
@@ -66,6 +69,7 @@ public static class PreviewKinds
         {
             ThumbnailKind.Image => PreviewKind.Image,
             ThumbnailKind.Model => PreviewKind.Model,
+            ThumbnailKind.Material => PreviewKind.Material,
             _ => PreviewKind.None,
         };
     }

@@ -127,11 +127,11 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
         try
         {
             resolved = MaterialAsset.Load(files, path).Resolve(assets ?? throw new ContentException("The game has no asset database."), path);
-            foreach (string slot in MaterialPreviewModel.TextureNames)
+            foreach (MaterialTextureSlot slot in MaterialMapper.TextureSlots)
             {
-                if (resolved.Texture(slot) is { } texture && assets.Resolve(texture.Ref) is { } texturePath && files.FileExists(texturePath))
+                if (resolved.Texture(slot.Name) is { } texture && assets.Resolve(texture.Ref) is { } texturePath && files.FileExists(texturePath))
                 {
-                    textures.Add((slot, texturePath));
+                    textures.Add((slot.Name, texturePath));
                 }
             }
         }

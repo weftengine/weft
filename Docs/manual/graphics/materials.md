@@ -17,6 +17,7 @@ Models carry their own embedded materials, and entities can override them with a
 - **Standard BSDF parameters:** `baseColor` (`Color`/`Vec4`/`Vec3`), `metallic` (`Float`), `roughness` (`Float`), `normalScale` (`Float`), `occlusionStrength` (`Float`), `emissive` (`Vec3`/`Color`), `unlit` (`Bool`), plus R1.2 extensions (`clearcoat`, `clearcoatRoughness`, `clearcoatNormalScale`, `sheenColor`, `sheenRoughness`, `specular`, `specularColor`, `ior`, `anisotropyStrength`, `anisotropyRotation`).
 - **Standard texture slots:** sRGB (`baseColor`, `emissive`, `sheenColor`, `specularColor`) and linear (`metallicRoughness`, `normal`, `occlusion`, `clearcoat`, `clearcoatRoughness`, `clearcoatNormal`, `sheenRoughness`, `specular`, `anisotropy`).
 - **Hot reload:** Editing a `.wmat`, any parent in its chain, or a referenced texture reloads the affected GPU materials in place under their existing ids.
+- **Editor inspector:** Selecting a `.wmat` in the Asset Browser shows a live 256×256 preview sphere and edits its shader, parent, alpha mode, sidedness, BSDF parameters, and texture slots live.
 
 ## Conventions
 
