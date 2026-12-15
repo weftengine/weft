@@ -140,6 +140,9 @@ public static class AssetFormats
     /// <summary>XML cooked into a tree (<see cref="Weft.Content.Xml.XmlBinary"/>): it has the extension of its source.</summary>
     public static readonly AssetFormat CookedXml = Register(new("", AssetFormKind.Cooked, "Cooked XML", Version: 1, Magic: Fourcc('W', 'X', 'M', 'B')));
 
+    /// <summary>An animation clip (<see cref="Weft.Content.Animation.WanimFile"/>) on the binary container.</summary>
+    public static readonly AssetFormat Animation = Register(new(".wanim", AssetFormKind.Imported, "Animation", Version: 1, Magic: Fourcc('W', 'A', 'N', 'M'), AssetType: "animation"));
+
     /// <summary>A binary glTF model, a source.</summary>
     public static readonly AssetFormat Glb = Register(new(".glb", AssetFormKind.Source, "glTF binary model", AssetType: "model"));
 

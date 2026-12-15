@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Weft.Content.Animation;
 
 namespace Weft.Content;
 
@@ -186,10 +187,19 @@ public sealed class MeshData(string name, Vertex[] vertices, uint[] indices, int
     public Vector3 BoundsMin { get; } = boundsMin;
 
     public Vector3 BoundsMax { get; } = boundsMax;
+
+    /// <summary>Optional per-vertex skinning weights (same length as <see cref="Vertices"/>).</summary>
+    public SkinVertex[]? SkinVertices { get; init; }
+
+    /// <summary>Optional morph targets (blend shapes) for this primitive.</summary>
+    public IReadOnlyList<MorphTargetData>? MorphTargets { get; init; }
+
+    /// <summary>Optional default morph target weights.</summary>
+    public float[]? DefaultMorphWeights { get; init; }
 }
 
 /// <summary>A mesh placed in the world by the scene's node hierarchy.</summary>
-public readonly record struct MeshInstance(int Mesh, Matrix4x4 World);
+public readonly record struct MeshInstance(int Mesh, Matrix4x4 World, int SkinIndex = -1);
 
 /// <summary>The kind of a light. A byte, which is what <c>Light.Kind</c> (a one-byte component field) holds.</summary>
 public enum LightKind : byte
@@ -221,6 +231,12 @@ public sealed class ModelData
     public required Vector3 BoundsMin { get; init; }
 
     public required Vector3 BoundsMax { get; init; }
+
+    /// <summary>Skeletal skins in the model.</summary>
+    public IReadOnlyList<SkinData> Skins { get; init; } = [];
+
+    /// <summary>Animation clips in the model.</summary>
+    public IReadOnlyList<AnimationClipData> Animations { get; init; } = [];
 }
 
 public sealed class ContentOptions

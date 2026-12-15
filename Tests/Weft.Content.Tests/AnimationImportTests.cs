@@ -1,0 +1,249 @@
+using System;
+using System.IO;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Text;
+using Weft.Content.Animation;
+using Weft.Content.Assets;
+using Weft.Core.Assets;
+using Xunit;
+
+namespace Weft.Content.Tests;
+
+public class AnimationImportTests
+{
+    private static byte[] BuildSkinnedMorphAnimatedGlb()
+    {
+        // Build binary buffer:
+        // 0: positions (3 * vec3 = 36 bytes)
+        // 36: normals (3 * vec3 = 36 bytes)
+        // 72: joints (3 * 4 ushort = 24 bytes)
+        // 96: weights (3 * vec4 = 48 bytes)
+        // 144: morph pos deltas (3 * vec3 = 36 bytes)
+        // 180: indices (3 ushort = 6 bytes + 2 pad = 8 bytes)
+        // 188: IBMs (2 * mat4 = 128 bytes)
+        // 316: anim times (2 floats = 8 bytes)
+        // 324: anim translations (2 * vec3 = 24 bytes)
+        // 348: anim rotations (2 * vec4 = 32 bytes)
+        // 380: anim morph weights (2 * float = 8 bytes)
+        // Total = 388 bytes
+        using var bin = new MemoryStream();
+        using (var bw = new BinaryWriter(bin, Encoding.UTF8, leaveOpen: true))
+        {
+            // Positions
+            WriteFloats(bw, [0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f]);
+            // Normals
+            WriteFloats(bw, [0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f]);
+            // Joints (ushort4)
+            WriteUShorts(bw, [0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0]);
+            // Weights (unnormalized 2,2,0,0 -> should normalize to 0.5, 0.5, 0, 0)
+            WriteFloats(bw, [2f, 2f, 0f, 0f, 1f, 0f, 0f, 0f, 0.25f, 0.75f, 0f, 0f]);
+            // Morph position deltas
+            WriteFloats(bw, [0f, 0.5f, 0f, 0f, 0.5f, 0f, 0f, 0.5f, 0f]);
+            // Indices (3 ushorts + 2 bytes padding)
+            WriteUShorts(bw, [0, 1, 2, 0]);
+            // IBMs (2 identity matrices)
+            for (int m = 0; m < 2; m++)
+            {
+                WriteFloats(bw, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+            }
+
+            // Anim times
+            WriteFloats(bw, [0f, 1.5f]);
+            // Anim translations
+            WriteFloats(bw, [0f, 0f, 0f, 0f, 2f, 0f]);
+            // Anim rotations
+            WriteFloats(bw, [0f, 0f, 0f, 1f, 0f, 0.70710677f, 0f, 0.70710677f]);
+            // Anim morph weights
+            WriteFloats(bw, [0f, 1f]);
+        }
+
+        byte[] binBytes = bin.ToArray();
+        string json = """
+            {
+              "asset": { "version": "2.0" },
+              "scene": 0,
+              "scenes": [{ "nodes": [0, 1] }],
+              "nodes": [
+                { "name": "MeshNode", "mesh": 0, "skin": 0 },
+                { "name": "RootJoint", "children": [2], "translation": [0, 1, 0] },
+                { "name": "ChildJoint", "translation": [0, 1, 0] }
+              ],
+              "skins": [
+                { "name": "Armature", "joints": [1, 2], "inverseBindMatrices": 6 }
+              ],
+              "meshes": [
+                {
+                  "name": "SkinnedTri",
+                  "weights": [0.25],
+                  "primitives": [{
+                    "attributes": { "POSITION": 0, "NORMAL": 1, "JOINTS_0": 2, "WEIGHTS_0": 3 },
+                    "indices": 5,
+                    "targets": [{ "POSITION": 4 }]
+                  }]
+                }
+              ],
+              "animations": [
+                {
+                  "name": "Wave",
+                  "samplers": [
+                    { "input": 7, "output": 8, "interpolation": "LINEAR" },
+                    { "input": 7, "output": 9, "interpolation": "LINEAR" },
+                    { "input": 7, "output": 10, "interpolation": "STEP" }
+                  ],
+                  "channels": [
+                    { "sampler": 0, "target": { "node": 1, "path": "translation" } },
+                    { "sampler": 1, "target": { "node": 2, "path": "rotation" } },
+                    { "sampler": 2, "target": { "node": 0, "path": "weights" } }
+                  ]
+                }
+              ],
+              "buffers": [{ "byteLength": 388 }],
+              "bufferViews": [
+                { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
+                { "buffer": 0, "byteOffset": 36, "byteLength": 36 },
+                { "buffer": 0, "byteOffset": 72, "byteLength": 24 },
+                { "buffer": 0, "byteOffset": 96, "byteLength": 48 },
+                { "buffer": 0, "byteOffset": 144, "byteLength": 36 },
+                { "buffer": 0, "byteOffset": 180, "byteLength": 6 },
+                { "buffer": 0, "byteOffset": 188, "byteLength": 128 },
+                { "buffer": 0, "byteOffset": 316, "byteLength": 8 },
+                { "buffer": 0, "byteOffset": 324, "byteLength": 24 },
+                { "buffer": 0, "byteOffset": 348, "byteLength": 32 },
+                { "buffer": 0, "byteOffset": 380, "byteLength": 8 }
+              ],
+              "accessors": [
+                { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0,0,0], "max": [1,1,0] },
+                { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 2, "componentType": 5123, "count": 3, "type": "VEC4" },
+                { "bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC4" },
+                { "bufferView": 4, "componentType": 5126, "count": 3, "type": "VEC3" },
+                { "bufferView": 5, "componentType": 5123, "count": 3, "type": "SCALAR" },
+                { "bufferView": 6, "componentType": 5126, "count": 2, "type": "MAT4" },
+                { "bufferView": 7, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0], "max": [1.5] },
+                { "bufferView": 8, "componentType": 5126, "count": 2, "type": "VEC3" },
+                { "bufferView": 9, "componentType": 5126, "count": 2, "type": "VEC4" },
+                { "bufferView": 10, "componentType": 5126, "count": 2, "type": "SCALAR" }
+              ]
+            }
+            """;
+
+        byte[] jsonBytes = Encoding.UTF8.GetBytes(json);
+        int jsonPad = (4 - (jsonBytes.Length % 4)) % 4;
+        int binPad = (4 - (binBytes.Length % 4)) % 4;
+        int totalLen = 12 + 8 + jsonBytes.Length + jsonPad + 8 + binBytes.Length + binPad;
+
+        using var glb = new MemoryStream(totalLen);
+        using var gw = new BinaryWriter(glb, Encoding.UTF8, leaveOpen: true);
+        gw.Write(0x46546C67u); // glTF
+        gw.Write(2u);
+        gw.Write((uint)totalLen);
+
+        gw.Write((uint)(jsonBytes.Length + jsonPad));
+        gw.Write(0x4E4F534Au); // JSON
+        gw.Write(jsonBytes);
+        for (int i = 0; i < jsonPad; i++)
+        {
+            gw.Write((byte)0x20);
+        }
+
+        gw.Write((uint)(binBytes.Length + binPad));
+        gw.Write(0x004E4942u); // BIN
+        gw.Write(binBytes);
+        for (int i = 0; i < binPad; i++)
+        {
+            gw.Write((byte)0);
+        }
+
+        return glb.ToArray();
+    }
+
+    private static void WriteFloats(BinaryWriter bw, float[] values)
+    {
+        foreach (float v in values)
+        {
+            bw.Write(v);
+        }
+    }
+
+    private static void WriteUShorts(BinaryWriter bw, ushort[] values)
+    {
+        foreach (ushort v in values)
+        {
+            bw.Write(v);
+        }
+    }
+
+    [Fact]
+    public void GltfLoaderImportsSkinsMorphTargetsAndAnimations()
+    {
+        byte[] glb = BuildSkinnedMorphAnimatedGlb();
+        ModelData model = GltfLoader.Load(glb, "", new ContentOptions { OptimizeMeshes = true }, "rig");
+
+        Assert.Single(model.Skins);
+        SkinData skin = model.Skins[0];
+        Assert.Equal("Armature", skin.Name);
+        Assert.Equal(2, skin.Joints.Length);
+        Assert.Equal("RootJoint", skin.Joints[0].Name);
+        Assert.Equal(-1, skin.Joints[0].ParentIndex);
+        Assert.Equal("ChildJoint", skin.Joints[1].Name);
+        Assert.Equal(0, skin.Joints[1].ParentIndex);
+        Assert.Equal(new Vector3(0f, 1f, 0f), skin.Joints[0].RestTranslation);
+
+        Assert.Single(model.Instances);
+        Assert.Equal(0, model.Instances[0].SkinIndex);
+
+        MeshData mesh = Assert.Single(model.Meshes);
+        Assert.NotNull(mesh.SkinVertices);
+        Assert.Equal(mesh.Vertices.Length, mesh.SkinVertices!.Length);
+        Assert.Equal(new Vector4(0.5f, 0.5f, 0f, 0f), mesh.SkinVertices[0].Weights);
+
+        Assert.NotNull(mesh.MorphTargets);
+        MorphTargetData morph = Assert.Single(mesh.MorphTargets!);
+        Assert.Equal(new Vector3(0f, 0.5f, 0f), morph.PositionDeltas[0]);
+        Assert.Equal([0.25f], mesh.DefaultMorphWeights!);
+
+        AnimationClipData clip = Assert.Single(model.Animations);
+        Assert.Equal("Wave", clip.Name);
+        Assert.Equal(1.5f, clip.Duration);
+        Assert.Equal(3, clip.Channels.Count);
+        Assert.Equal(0, clip.Channels[0].TargetIndex);
+        Assert.Equal(AnimationTargetPath.Translation, clip.Channels[0].Path);
+        Assert.Equal(1, clip.Channels[1].TargetIndex);
+        Assert.Equal(AnimationTargetPath.Rotation, clip.Channels[1].Path);
+        Assert.Equal(AnimationTargetPath.Weights, clip.Channels[2].Path);
+        Assert.Equal(AnimationInterpolation.Step, clip.Channels[2].Interpolation);
+    }
+
+    [Fact]
+    public void WanimFileRoundTripsAndRejectsHostileInput()
+    {
+        Assert.Same(AssetFormats.Animation, AssetFormats.Find("res://anims/walk.wanim"));
+
+        var ch = new AnimationChannelData(
+            2,
+            "Spine",
+            AnimationTargetPath.Rotation,
+            AnimationInterpolation.CubicSpline,
+            [0f, 0.5f],
+            new float[2 * 4 * 3],
+            4);
+        var clip = new AnimationClipData("Walk", 0.5f, [ch]);
+
+        byte[] bytes = WanimFile.Write(clip, AssetUid.New());
+        AnimationClipData back = WanimFile.Read(bytes, "res://anims/walk.wanim");
+
+        Assert.Equal("Walk", back.Name);
+        Assert.Equal(0.5f, back.Duration);
+        AnimationChannelData backCh = Assert.Single(back.Channels);
+        Assert.Equal(2, backCh.TargetIndex);
+        Assert.Equal("Spine", backCh.TargetName);
+        Assert.Equal(AnimationTargetPath.Rotation, backCh.Path);
+        Assert.Equal(AnimationInterpolation.CubicSpline, backCh.Interpolation);
+        Assert.Equal([0f, 0.5f], backCh.Times);
+        Assert.Equal(24, backCh.Values.Length);
+
+        Assert.Throws<ContentException>(() => WanimFile.Read(bytes.AsMemory(0, bytes.Length - 4), "bad.wanim"));
+        Assert.Throws<ContentException>(() => WanimFile.Read(new byte[] { 1, 2, 3, 4 }, "bad.wanim"));
+    }
+}

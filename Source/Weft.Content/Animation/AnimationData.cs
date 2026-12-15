@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.InteropServices;
+
+namespace Weft.Content.Animation;
+
+/// <summary>Per-vertex skinning weights for up to 4 bone influences (24 bytes).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public readonly record struct SkinVertex(ushort J0, ushort J1, ushort J2, ushort J3, Vector4 Weights);
+
+/// <summary>One joint in a <see cref="SkinData"/> hierarchy.</summary>
+/// <param name="Name">Joint node name.</param>
+/// <param name="ParentIndex">Index of the parent joint in <see cref="SkinData.Joints"/>, or <c>-1</c> for a root joint.</param>
+/// <param name="InverseBindMatrix">Row-major inverse bind matrix transforming model space into joint space.</param>
+/// <param name="RestTranslation">Rest-pose local translation.</param>
+/// <param name="RestRotation">Rest-pose local rotation.</param>
+/// <param name="RestScale">Rest-pose local scale.</param>
+public sealed record SkeletonJoint(
+    string Name,
+    int ParentIndex,
+    Matrix4x4 InverseBindMatrix,
+    Vector3 RestTranslation,
+    Quaternion RestRotation,
+    Vector3 RestScale);
+
+/// <summary>A skeletal skin imported from a model.</summary>
+public sealed class SkinData(string name, SkeletonJoint[] joints)
+{
+    /// <summary>Skin name.</summary>
+    public string Name { get; } = name;
+
+    /// <summary>Ordered joints referenced by <see cref="SkinVertex"/> indices.</summary>
+    public SkeletonJoint[] Joints { get; } = joints;
+
+    /// <summary>Returns the index of the joint named <paramref name="name"/>, or <c>-1</c>.</summary>
+    public int FindJoint(string name)
+    {
+        for (int i = 0; i < Joints.Length; i++)
+        {
+            if (Joints[i].Name == name)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+}
+
+/// <summary>A morph target (blend shape) on a mesh primitive.</summary>
+/// <param name="Name">Morph target name.</param>
+/// <param name="PositionDeltas">Per-vertex position offsets (length matches mesh vertex count).</param>
+/// <param name="NormalDeltas">Optional per-vertex normal offsets.</param>
+public sealed class MorphTargetData(string name, Vector3[] positionDeltas, Vector3[]? normalDeltas = null)
+{
+    /// <summary>Target name.</summary>
+    public string Name { get; } = name;
+
+    /// <summary>Per-vertex position deltas.</summary>
+    public Vector3[] PositionDeltas { get; } = positionDeltas;
+
+    /// <summary>Optional per-vertex normal deltas.</summary>
+    public Vector3[]? NormalDeltas { get; } = normalDeltas;
+}
+
+/// <summary>Interpolation mode for an animation sampler.</summary>
+public enum AnimationInterpolation : byte
+{
+    /// <summary>Linear interpolation (spherical linear for rotations).</summary>
+    Linear = 0,
+
+    /// <summary>Constant step interpolation (holds previous keyframe value).</summary>
+    Step = 1,
+
+    /// <summary>Cubic Hermite spline interpolation with in/out tangents.</summary>
+    CubicSpline = 2,
+}
+
+/// <summary>Property animated by an <see cref="AnimationChannelData"/>.</summary>
+public enum AnimationTargetPath : byte
+{
+    /// <summary>Local translation (3 floats).</summary>
+    Translation = 0,
+
+    /// <summary>Local rotation quaternion (4 floats).</summary>
+    Rotation = 1,
+
+    /// <summary>Local scale (3 floats).</summary>
+    Scale = 2,
+
+    /// <summary>Morph target weights.</summary>
+    Weights = 3,
+}
+
+/// <summary>A single keyframed channel within an <see cref="AnimationClipData"/>.</summary>
+/// <param name="TargetIndex">Joint index in the model's primary skin, or <c>-1</c> if targeting a non-joint node.</param>
+/// <param name="TargetName">Target node name.</param>
+/// <param name="Path">Animated property (translation, rotation, scale, or morph weights).</param>
+/// <param name="Interpolation">Sampler interpolation mode.</param>
+/// <param name="Times">Monotonically non-decreasing keyframe timestamps in seconds.</param>
+/// <param name="Values">Packed keyframe values (3 floats for T/S, 4 for R, <see cref="ComponentsPerValue"/> for Weights; 3× per keyframe for <see cref="AnimationInterpolation.CubicSpline"/>).</param>
+/// <param name="ComponentsPerValue">Number of scalar floats per logical keyframe value.</param>
+public sealed class AnimationChannelData(
+    int targetIndex,
+    string targetName,
+    AnimationTargetPath path,
+    AnimationInterpolation interpolation,
+    float[] times,
+    float[] values,
+    int componentsPerValue)
+{
+    /// <summary>Joint index in the primary skin, or -1 for non-joint nodes.</summary>
+    public int TargetIndex { get; } = targetIndex;
+
+    /// <summary>Target node name.</summary>
+    public string TargetName { get; } = targetName;
+
+    /// <summary>Animated property.</summary>
+    public AnimationTargetPath Path { get; } = path;
+
+    /// <summary>Sampler interpolation mode.</summary>
+    public AnimationInterpolation Interpolation { get; } = interpolation;
+
+    /// <summary>Keyframe timestamps in seconds.</summary>
+    public float[] Times { get; } = times;
+
+    /// <summary>Packed keyframe values.</summary>
+    public float[] Values { get; } = values;
+
+    /// <summary>Number of scalar floats per logical keyframe value.</summary>
+    public int ComponentsPerValue { get; } = componentsPerValue;
+}
+
+/// <summary>An animation clip containing one or more keyframed channels.</summary>
+public sealed class AnimationClipData(string name, float duration, IReadOnlyList<AnimationChannelData> channels)
+{
+    /// <summary>Clip name.</summary>
+    public string Name { get; } = name;
+
+    /// <summary>Clip duration in seconds.</summary>
+    public float Duration { get; } = duration;
+
+    /// <summary>Channels in the clip.</summary>
+    public IReadOnlyList<AnimationChannelData> Channels { get; } = channels;
+}

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Core.Logging;
 using Weft.Interop;
@@ -126,6 +127,10 @@ public static class GltfLoader
         private readonly Dictionary<(nint Image, nint Sampler, bool Srgb), int> _textureByKey = [];
         private readonly List<MeshInstance> _instances = [];
         private readonly List<LightData> _lights = [];
+        private readonly List<SkinData> _skins = [];
+        private readonly Dictionary<nint, int> _skinByPointer = [];
+        private readonly Dictionary<nint, int> _nodeToJointIndex = [];
+        private readonly List<AnimationClipData> _animations = [];
         private Gltf.Data* _data;
         private int _defaultMaterial = -1;
         private long _vertexTotal;
@@ -186,7 +191,9 @@ public static class GltfLoader
 
                 RefuseCompression();
                 NoteExtensions();
+                LoadSkins();
                 VisitScene();
+                LoadAnimations();
                 return Finish();
             }
             finally
@@ -302,12 +309,13 @@ public static class GltfLoader
             Matrix4x4 world = WorldMatrix(node);
             if (node->Mesh != null)
             {
+                int skinIndex = node->Skin != null && _skinByPointer.TryGetValue((nint)node->Skin, out int si) ? si : -1;
                 for (nuint p = 0; p < node->Mesh->PrimitivesCount; p++)
                 {
                     int mesh = MeshFor(node->Mesh, &node->Mesh->Primitives[p], (int)p);
                     if (mesh >= 0)
                     {
-                        _instances.Add(new MeshInstance(mesh, world));
+                        _instances.Add(new MeshInstance(mesh, world, skinIndex));
                     }
                 }
             }
@@ -380,6 +388,8 @@ public static class GltfLoader
             Gltf.Accessor* tangents = null;
             Gltf.Accessor* uvs = null;
             Gltf.Accessor* uvs1 = null;
+            Gltf.Accessor* joints0 = null;
+            Gltf.Accessor* weights0 = null;
             for (nuint a = 0; a < primitive->AttributesCount; a++)
             {
                 Gltf.Attribute* attribute = &primitive->Attributes[a];
@@ -399,6 +409,12 @@ public static class GltfLoader
                         break;
                     case Gltf.AttributeType.Texcoord when attribute->Index == 1:
                         uvs1 = attribute->Data;
+                        break;
+                    case Gltf.AttributeType.Joints when attribute->Index == 0:
+                        joints0 = attribute->Data;
+                        break;
+                    case Gltf.AttributeType.Weights when attribute->Index == 0:
+                        weights0 = attribute->Data;
                         break;
                 }
             }
@@ -465,13 +481,59 @@ public static class GltfLoader
             uint[] indices = TriangleIndices(primitive, count);
             int material = primitive->Material != null ? MaterialFor(primitive->Material) : DefaultMaterial();
 
+            SkinVertex[]? skinVertices = ReadSkinVertices(joints0, weights0, count);
+            List<MorphTargetData>? morphTargets = ReadMorphTargets(primitive, count);
+            float[]? defaultMorphWeights = null;
+            if (morphTargets is not null && mesh->WeightsCount > 0 && mesh->Weights != null)
+            {
+                defaultMorphWeights = new float[checked((int)mesh->WeightsCount)];
+                for (int w = 0; w < defaultMorphWeights.Length; w++)
+                {
+                    defaultMorphWeights[w] = mesh->Weights[w];
+                }
+            }
+
             if (normals == null)
             {
+                uint[] originalIndices = indices;
                 (vertices, indices) = MeshProcessing.WithFlatNormals(vertices, indices);
+                if (skinVertices is not null)
+                {
+                    var expanded = new SkinVertex[originalIndices.Length];
+                    for (int i = 0; i < originalIndices.Length; i++)
+                    {
+                        expanded[i] = skinVertices[originalIndices[i]];
+                    }
+
+                    skinVertices = expanded;
+                }
+
+                if (morphTargets is not null)
+                {
+                    var expandedTargets = new List<MorphTargetData>(morphTargets.Count);
+                    foreach (MorphTargetData mt in morphTargets)
+                    {
+                        var pos = new Vector3[originalIndices.Length];
+                        Vector3[]? nrm = mt.NormalDeltas is not null ? new Vector3[originalIndices.Length] : null;
+                        for (int i = 0; i < originalIndices.Length; i++)
+                        {
+                            uint idx = originalIndices[i];
+                            pos[i] = mt.PositionDeltas[idx];
+                            if (nrm is not null)
+                            {
+                                nrm[i] = mt.NormalDeltas![idx];
+                            }
+                        }
+
+                        expandedTargets.Add(new MorphTargetData(mt.Name, pos, nrm));
+                    }
+
+                    morphTargets = expandedTargets;
+                }
             }
 
             // The tangents a normal map, a clearcoat's normal map or an anisotropic lobe needs, when the file has none: MikkTSpace, which splits the vertices where the tangent space differs.
-            if (tangents == null && _materials[material].NeedsTangents)
+            if (tangents == null && _materials[material].NeedsTangents && skinVertices is null && morphTargets is null)
             {
                 if (indices.Length / 3 > MikkTSpace.MaxTriangles)
                 {
@@ -481,7 +543,7 @@ public static class GltfLoader
                 (vertices, indices) = MeshProcessing.GenerateTangents(vertices, indices);
             }
 
-            if (_options.OptimizeMeshes)
+            if (_options.OptimizeMeshes && skinVertices is null && morphTargets is null)
             {
                 (vertices, indices) = MeshProcessing.Optimize(vertices, indices);
             }
@@ -494,7 +556,12 @@ public static class GltfLoader
                 max = Vector3.Max(max, v.Position);
             }
 
-            _meshes.Add(new MeshData(meshName, vertices, indices, material, min, max));
+            _meshes.Add(new MeshData(meshName, vertices, indices, material, min, max)
+            {
+                SkinVertices = skinVertices,
+                MorphTargets = morphTargets,
+                DefaultMorphWeights = defaultMorphWeights,
+            });
             return _meshes.Count - 1;
         }
 
@@ -914,7 +981,260 @@ public static class GltfLoader
                 Lights = _lights,
                 BoundsMin = min,
                 BoundsMax = max,
+                Skins = _skins,
+                Animations = _animations,
             };
+        }
+
+        private void LoadSkins()
+        {
+            for (nuint s = 0; s < _data->SkinsCount; s++)
+            {
+                Gltf.Skin* skin = &_data->Skins[s];
+                string skinName = Utf8.FromPointer(skin->Name) ?? $"skin_{s}";
+                int jointCount = checked((int)skin->JointsCount);
+                var jointIndexByPtr = new Dictionary<nint, int>(jointCount);
+                for (int j = 0; j < jointCount; j++)
+                {
+                    nint ptr = (nint)skin->Joints[j];
+                    jointIndexByPtr[ptr] = j;
+                    if (s == 0)
+                    {
+                        _nodeToJointIndex[ptr] = j;
+                    }
+                }
+
+                float[]? ibmFloats = skin->InverseBindMatrices != null ? ReadFloats(skin->InverseBindMatrices, 16) : null;
+                var joints = new SkeletonJoint[jointCount];
+                for (int j = 0; j < jointCount; j++)
+                {
+                    Gltf.Node* node = skin->Joints[j];
+                    if (node == null)
+                    {
+                        throw new ContentException($"'{_name}': skin '{skinName}' has a null joint at index {j}.");
+                    }
+                    string jointName = Utf8.FromPointer(node->Name) ?? $"joint_{j}";
+                    int parentIndex = node->Parent != null && jointIndexByPtr.TryGetValue((nint)node->Parent, out int pi) ? pi : -1;
+
+                    Matrix4x4 ibm = Matrix4x4.Identity;
+                    if (ibmFloats is not null && (j * 16) + 15 < ibmFloats.Length)
+                    {
+                        int o = j * 16;
+                        ibm = new Matrix4x4(
+                            ibmFloats[o + 0], ibmFloats[o + 1], ibmFloats[o + 2], ibmFloats[o + 3],
+                            ibmFloats[o + 4], ibmFloats[o + 5], ibmFloats[o + 6], ibmFloats[o + 7],
+                            ibmFloats[o + 8], ibmFloats[o + 9], ibmFloats[o + 10], ibmFloats[o + 11],
+                            ibmFloats[o + 12], ibmFloats[o + 13], ibmFloats[o + 14], ibmFloats[o + 15]);
+                    }
+
+                    Vector3 t = Vector3.Zero;
+                    Quaternion r = Quaternion.Identity;
+                    Vector3 sc = Vector3.One;
+                    if (node->HasMatrix != 0)
+                    {
+                        var m = new Matrix4x4(
+                            node->Matrix[0], node->Matrix[1], node->Matrix[2], node->Matrix[3],
+                            node->Matrix[4], node->Matrix[5], node->Matrix[6], node->Matrix[7],
+                            node->Matrix[8], node->Matrix[9], node->Matrix[10], node->Matrix[11],
+                            node->Matrix[12], node->Matrix[13], node->Matrix[14], node->Matrix[15]);
+                        Matrix4x4.Decompose(m, out sc, out r, out t);
+                    }
+                    else
+                    {
+                        if (node->HasTranslation != 0)
+                        {
+                            t = new Vector3(node->Translation[0], node->Translation[1], node->Translation[2]);
+                        }
+
+                        if (node->HasRotation != 0)
+                        {
+                            r = new Quaternion(node->Rotation[0], node->Rotation[1], node->Rotation[2], node->Rotation[3]);
+                        }
+
+                        if (node->HasScale != 0)
+                        {
+                            sc = new Vector3(node->Scale[0], node->Scale[1], node->Scale[2]);
+                        }
+                    }
+
+                    joints[j] = new SkeletonJoint(jointName, parentIndex, ibm, t, r, sc);
+                }
+
+                _skinByPointer[(nint)skin] = _skins.Count;
+                _skins.Add(new SkinData(skinName, joints));
+            }
+        }
+
+        private static SkinVertex[]? ReadSkinVertices(Gltf.Accessor* joints0, Gltf.Accessor* weights0, int count)
+        {
+            if (joints0 == null || weights0 == null)
+            {
+                return null;
+            }
+
+            if (joints0->Count < (nuint)count || weights0->Count < (nuint)count)
+            {
+                throw new ContentException("Skinning attribute accessor has fewer elements than POSITION.");
+            }
+
+            uint[] jRaw = new uint[count * 4];
+            fixed (uint* jp = jRaw)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    _ = CgltfApi.AccessorReadUint(joints0, (nuint)i, jp + (i * 4), 4);
+                }
+            }
+
+            float[] wRaw = ReadFloats(weights0, 4);
+            var result = new SkinVertex[count];
+            for (int i = 0; i < count; i++)
+            {
+                int o = i * 4;
+                float w0 = MathF.Max(0f, wRaw[o + 0]);
+                float w1 = MathF.Max(0f, wRaw[o + 1]);
+                float w2 = MathF.Max(0f, wRaw[o + 2]);
+                float w3 = MathF.Max(0f, wRaw[o + 3]);
+                float sum = w0 + w1 + w2 + w3;
+                Vector4 w = sum > 1e-6f ? new Vector4(w0, w1, w2, w3) / sum : new Vector4(1f, 0f, 0f, 0f);
+                result[i] = new SkinVertex(
+                    (ushort)Math.Min(jRaw[o + 0], ushort.MaxValue),
+                    (ushort)Math.Min(jRaw[o + 1], ushort.MaxValue),
+                    (ushort)Math.Min(jRaw[o + 2], ushort.MaxValue),
+                    (ushort)Math.Min(jRaw[o + 3], ushort.MaxValue),
+                    w);
+            }
+
+            return result;
+        }
+
+        private static List<MorphTargetData>? ReadMorphTargets(Gltf.Primitive* primitive, int count)
+        {
+            if (primitive->TargetsCount == 0 || primitive->Targets == null)
+            {
+                return null;
+            }
+
+            var targets = new List<MorphTargetData>(checked((int)primitive->TargetsCount));
+            for (nuint t = 0; t < primitive->TargetsCount; t++)
+            {
+                Gltf.MorphTarget* target = &primitive->Targets[t];
+                Gltf.Accessor* posAcc = null;
+                Gltf.Accessor* nrmAcc = null;
+                for (nuint a = 0; a < target->AttributesCount; a++)
+                {
+                    Gltf.Attribute* attr = &target->Attributes[a];
+                    if (attr->Type == Gltf.AttributeType.Position)
+                    {
+                        posAcc = attr->Data;
+                    }
+                    else if (attr->Type == Gltf.AttributeType.Normal)
+                    {
+                        nrmAcc = attr->Data;
+                    }
+                }
+
+                if (posAcc != null && posAcc->Count < (nuint)count)
+            {
+                throw new ContentException("Morph target POSITION accessor has fewer elements than base POSITION.");
+            }
+
+            if (nrmAcc != null && nrmAcc->Count < (nuint)count)
+            {
+                throw new ContentException("Morph target NORMAL accessor has fewer elements than base POSITION.");
+            }
+
+            var pos = new Vector3[count];
+                if (posAcc != null)
+                {
+                    float[] pf = ReadFloats(posAcc, 3);
+                    for (int i = 0; i < count; i++)
+                    {
+                        pos[i] = new Vector3(pf[i * 3], pf[i * 3 + 1], pf[i * 3 + 2]);
+                    }
+                }
+
+                Vector3[]? nrm = null;
+                if (nrmAcc != null)
+                {
+                    nrm = new Vector3[count];
+                    float[] nf = ReadFloats(nrmAcc, 3);
+                    for (int i = 0; i < count; i++)
+                    {
+                        nrm[i] = new Vector3(nf[i * 3], nf[i * 3 + 1], nf[i * 3 + 2]);
+                    }
+                }
+
+                targets.Add(new MorphTargetData($"target_{t}", pos, nrm));
+            }
+
+            return targets;
+        }
+
+        private void LoadAnimations()
+        {
+            for (nuint a = 0; a < _data->AnimationsCount; a++)
+            {
+                Gltf.Animation* anim = &_data->Animations[a];
+                string clipName = Utf8.FromPointer(anim->Name) ?? $"anim_{a}";
+                var channels = new List<AnimationChannelData>(checked((int)anim->ChannelsCount));
+                float duration = 0f;
+
+                for (nuint c = 0; c < anim->ChannelsCount; c++)
+                {
+                    Gltf.AnimationChannel* ch = &anim->Channels[c];
+                    if (ch->Sampler == null || ch->Sampler->Input == null || ch->Sampler->Output == null || ch->TargetNode == null)
+                    {
+                        continue;
+                    }
+
+                    AnimationTargetPath? path = ch->TargetPath switch
+                    {
+                        Gltf.AnimationPathType.Translation => AnimationTargetPath.Translation,
+                        Gltf.AnimationPathType.Rotation => AnimationTargetPath.Rotation,
+                        Gltf.AnimationPathType.Scale => AnimationTargetPath.Scale,
+                        Gltf.AnimationPathType.Weights => AnimationTargetPath.Weights,
+                        _ => null,
+                    };
+                    if (path is null)
+                    {
+                        continue;
+                    }
+
+                    AnimationInterpolation interp = ch->Sampler->Interpolation switch
+                    {
+                        Gltf.InterpolationType.Step => AnimationInterpolation.Step,
+                        Gltf.InterpolationType.CubicSpline => AnimationInterpolation.CubicSpline,
+                        _ => AnimationInterpolation.Linear,
+                    };
+
+                    float[] times = ReadFloats(ch->Sampler->Input, 1);
+                    if (times.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    duration = MathF.Max(duration, times[^1]);
+
+                    int components = path.Value switch
+                    {
+                        AnimationTargetPath.Rotation => 4,
+                        AnimationTargetPath.Weights => ch->TargetNode->Mesh != null && ch->TargetNode->Mesh->WeightsCount > 0
+                            ? checked((int)ch->TargetNode->Mesh->WeightsCount)
+                            : Math.Max(1, checked((int)ch->Sampler->Output->Count) / (times.Length * (interp == AnimationInterpolation.CubicSpline ? 3 : 1))),
+                        _ => 3,
+                    };
+
+                    int scalarComponents = (int)CgltfApi.NumComponents(ch->Sampler->Output->Type);
+                    float[] values = ReadFloats(ch->Sampler->Output, scalarComponents);
+                    int targetIndex = _nodeToJointIndex.TryGetValue((nint)ch->TargetNode, out int ji) ? ji : -1;
+                    string targetName = Utf8.FromPointer(ch->TargetNode->Name) ?? "";
+
+                    channels.Add(new AnimationChannelData(targetIndex, targetName, path.Value, interp, times, values, components));
+                }
+
+                _animations.Add(new AnimationClipData(clipName, duration, channels));
+            }
         }
     }
 }

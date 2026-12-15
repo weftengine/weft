@@ -187,7 +187,7 @@ public class AssetFormatsTests
         Assert.True(AssetFormats.IsAuthored("res://a/b.WPRF"));
         Assert.False(AssetFormats.IsAuthored("res://a/b.wimp"));
         Assert.False(AssetFormats.IsAuthored("res://a/b.xml"));
-        Assert.Equal([AssetFormats.Model, AssetFormats.Shader, AssetFormats.Texture, AssetFormats.Sound], AssetFormats.ImportedArtifacts);
+        Assert.Equal([AssetFormats.Model, AssetFormats.Shader, AssetFormats.Texture, AssetFormats.Sound, AssetFormats.Animation], AssetFormats.ImportedArtifacts);
         Assert.Equal([".wscn"], AssetFormats.ExtensionsOfType("scene"));
         Assert.Equal([".slang"], AssetFormats.ExtensionsOfType("shader"));
         Assert.Empty(AssetFormats.ExtensionsOfType("nobody"));
