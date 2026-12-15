@@ -70,6 +70,19 @@ public sealed unsafe class AssetInspectorPanel
             return;
         }
 
+        if (AssetFormats.Graph.Matches(path))
+        {
+            ImGui.PushTextWrapPos(0f);
+            Ui.Text("Node graph document (.wgph).");
+            if (Gui.Button("Open in Material Graph Editor"))
+            {
+                ctx.OpenMaterialGraph?.Invoke(path);
+            }
+
+            ImGui.PopTextWrapPos();
+            return;
+        }
+
         if (_model is null || !ReferenceEquals(_project, project) || _model.Path != path)
         {
             _project = project;

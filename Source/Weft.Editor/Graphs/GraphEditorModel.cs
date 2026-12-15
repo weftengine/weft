@@ -1,0 +1,346 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Weft.Content;
+using Weft.Content.FileSystem;
+using Weft.Content.Graphs;
+using Weft.Content.Materials;
+
+namespace Weft.Editor.Graphs;
+
+/// <summary>
+/// Reusable, undoable editing model for any <see cref="GraphDocument"/> (<c>.wgph</c>) asset.
+/// No ImGui dependency; drives <see cref="MaterialGraphCompiler"/> automatically for <c>material</c> graphs.
+/// </summary>
+public sealed class GraphEditorModel
+{
+    private readonly VirtualFileSystem _files;
+    private readonly Func<string, string, float, float, GraphNode> _nodeFactory;
+    private readonly Stack<GraphDocument> _undo = new();
+    private readonly Stack<GraphDocument> _redo = new();
+    private int _nextId = 1;
+
+    /// <summary>Creates an editing model for the <c>.wgph</c> file at <paramref name="path"/>.</summary>
+    public GraphEditorModel(
+        VirtualFileSystem files,
+        string path,
+        Func<string, string, float, float, GraphNode>? nodeFactory = null,
+        bool disallowCycles = true)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(path);
+        _files = files;
+        Path = VfsPath.Normalize(path);
+        _nodeFactory = nodeFactory ?? MaterialGraphRegistry.CreateNode;
+        DisallowCycles = disallowCycles;
+        ReadOnly = !Path.StartsWith("res://", StringComparison.OrdinalIgnoreCase);
+        Reload();
+    }
+
+    /// <summary>Normalized virtual path of the <c>.wgph</c> document.</summary>
+    public string Path { get; }
+
+    /// <summary>Whether links that introduce a cycle are rejected.</summary>
+    public bool DisallowCycles { get; }
+
+    /// <summary>True when the file is in a read-only source.</summary>
+    public bool ReadOnly { get; }
+
+    /// <summary>True when there are unsaved changes.</summary>
+    public bool Dirty { get; private set; }
+
+    /// <summary>True when an undo step is available.</summary>
+    public bool CanUndo => _undo.Count > 0;
+
+    /// <summary>True when a redo step is available.</summary>
+    public bool CanRedo => _redo.Count > 0;
+
+    /// <summary>Error message if loading failed; null when valid.</summary>
+    public string? LoadProblem { get; private set; }
+
+    /// <summary>Error message if saving failed; null when clean.</summary>
+    public string? SaveProblem { get; private set; }
+
+    /// <summary>The current graph document.</summary>
+    public GraphDocument Document { get; private set; } = new();
+
+    /// <summary>The most recent compile result for <c>material</c> graphs.</summary>
+    public MaterialGraphCompileResult? LastCompile { get; private set; }
+
+    /// <summary>Reloads the graph from disk and clears undo/redo history.</summary>
+    public void Reload()
+    {
+        LoadProblem = null;
+        SaveProblem = null;
+        _undo.Clear();
+        _redo.Clear();
+        Dirty = false;
+        try
+        {
+            Document = GraphDocument.Load(_files, Path);
+            _nextId = Document.Nodes.Count + 1;
+            Compile();
+        }
+        catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
+        {
+            Document = new GraphDocument();
+            LoadProblem = e.Message;
+            LastCompile = null;
+        }
+    }
+
+    /// <summary>Adds a new node of <paramref name="type"/> at (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    public GraphNode AddNode(string type, float x, float y)
+    {
+        string id;
+        do
+        {
+            id = $"n{_nextId++}";
+        }
+        while (Document.FindNode(id) is not null);
+
+        GraphNode node = _nodeFactory(id, type, x, y);
+        PushMutation(Clone(Document, nodes: [.. Document.Nodes, node]));
+        return node;
+    }
+
+    /// <summary>Removes <paramref name="nodeId"/> and any links connected to it.</summary>
+    public bool RemoveNode(string nodeId)
+    {
+        if (Document.FindNode(nodeId) is null)
+        {
+            return false;
+        }
+
+        var nodes = new List<GraphNode>(Document.Nodes.Count);
+        foreach (GraphNode n in Document.Nodes)
+        {
+            if (n.Id != nodeId)
+            {
+                nodes.Add(n);
+            }
+        }
+
+        var links = new List<GraphLink>(Document.Links.Count);
+        foreach (GraphLink l in Document.Links)
+        {
+            if (l.FromNode != nodeId && l.ToNode != nodeId)
+            {
+                links.Add(l);
+            }
+        }
+
+        PushMutation(Clone(Document, nodes: nodes, links: links));
+        return true;
+    }
+
+    /// <summary>Updates the editor position of <paramref name="nodeId"/>.</summary>
+    public void MoveNode(string nodeId, float x, float y)
+    {
+        var nodes = new List<GraphNode>(Document.Nodes);
+        int idx = nodes.FindIndex(n => n.Id == nodeId);
+        if (idx < 0)
+        {
+            return;
+        }
+
+        if (MathF.Abs(nodes[idx].X - x) < 0.01f && MathF.Abs(nodes[idx].Y - y) < 0.01f)
+        {
+            return;
+        }
+
+        nodes[idx] = nodes[idx] with { X = x, Y = y };
+        PushMutation(Clone(Document, nodes: nodes));
+    }
+
+    /// <summary>Validates and adds a link from an output pin to an input pin, replacing any existing link on a single-link input.</summary>
+    public bool TryAddLink(string fromNode, string fromPin, string toNode, string toPin, out string? error)
+    {
+        error = null;
+        if (fromNode == toNode)
+        {
+            error = "Cannot link a node to itself.";
+            return false;
+        }
+
+        GraphNode? src = Document.FindNode(fromNode);
+        GraphNode? dst = Document.FindNode(toNode);
+        if (src is null || dst is null)
+        {
+            error = "Source or target node does not exist.";
+            return false;
+        }
+
+        GraphPin? outPin = src.FindPin(fromPin, GraphPinDirection.Out);
+        GraphPin? inPin = dst.FindPin(toPin, GraphPinDirection.In);
+        if (outPin is null || inPin is null)
+        {
+            error = "Invalid pin direction or name.";
+            return false;
+        }
+
+        int maxLinks = inPin.MaxLinks ?? Document.InputLinks;
+        var links = new List<GraphLink>(Document.Links.Count + 1);
+        foreach (GraphLink existing in Document.Links)
+        {
+            if (existing.FromNode == fromNode && existing.FromPin == fromPin && existing.ToNode == toNode && existing.ToPin == toPin)
+            {
+                return true; // already linked
+            }
+
+            if (maxLinks == 1 && existing.ToNode == toNode && existing.ToPin == toPin)
+            {
+                continue; // replace existing single-input link
+            }
+
+            links.Add(existing);
+        }
+
+        links.Add(new GraphLink(fromNode, fromPin, toNode, toPin));
+        GraphDocument candidate = Clone(Document, links: links);
+        if (DisallowCycles && candidate.HasCycle())
+        {
+            error = "Link would create a cycle.";
+            return false;
+        }
+
+        PushMutation(candidate);
+        return true;
+    }
+
+    /// <summary>Removes <paramref name="link"/> from the graph.</summary>
+    public bool RemoveLink(GraphLink link)
+    {
+        var links = new List<GraphLink>(Document.Links);
+        if (!links.Remove(link))
+        {
+            return false;
+        }
+
+        PushMutation(Clone(Document, links: links));
+        return true;
+    }
+
+    /// <summary>Sets or replaces <paramref name="property"/> on <paramref name="nodeId"/>.</summary>
+    public void SetProperty(string nodeId, GraphProperty property)
+    {
+        var nodes = new List<GraphNode>(Document.Nodes);
+        int idx = nodes.FindIndex(n => n.Id == nodeId);
+        if (idx < 0)
+        {
+            return;
+        }
+
+        var props = new List<GraphProperty>(nodes[idx].Properties);
+        int pIdx = props.FindIndex(p => p.Name == property.Name);
+        if (pIdx >= 0)
+        {
+            props[pIdx] = property;
+        }
+        else
+        {
+            props.Add(property);
+        }
+
+        nodes[idx] = nodes[idx] with { Properties = props };
+        PushMutation(Clone(Document, nodes: nodes));
+    }
+
+    /// <summary>Reverts the last edit.</summary>
+    public bool Undo()
+    {
+        if (_undo.Count == 0)
+        {
+            return false;
+        }
+
+        _redo.Push(Document);
+        Document = _undo.Pop();
+        Dirty = true;
+        Compile();
+        return true;
+    }
+
+    /// <summary>Re-applies the last undone edit.</summary>
+    public bool Redo()
+    {
+        if (_redo.Count == 0)
+        {
+            return false;
+        }
+
+        _undo.Push(Document);
+        Document = _redo.Pop();
+        Dirty = true;
+        Compile();
+        return true;
+    }
+
+    /// <summary>Compiles the current document when its kind is <c>material</c>.</summary>
+    public void Compile()
+    {
+        LastCompile = Document.Kind == MaterialGraphRegistry.Kind
+            ? MaterialGraphCompiler.Compile(Document)
+            : null;
+    }
+
+    /// <summary>Writes the <c>.wgph</c> XML to disk and, for valid <c>material</c> graphs, writes the generated <c>.slang</c> beside it.</summary>
+    public bool Save()
+    {
+        if (ReadOnly)
+        {
+            SaveProblem = "This graph is read-only.";
+            return false;
+        }
+
+        SaveProblem = null;
+        try
+        {
+            _files.WriteAllText(Path, Document.ToXml());
+            Compile();
+            if (LastCompile is { Success: true } compile)
+            {
+                string slangPath = System.IO.Path.ChangeExtension(Path, ".slang").Replace('\\', '/');
+                _files.WriteAllText(slangPath, compile.SlangSource);
+            }
+
+            Dirty = false;
+            return true;
+        }
+        catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
+        {
+            SaveProblem = e.Message;
+            return false;
+        }
+    }
+
+    private void PushMutation(GraphDocument next)
+    {
+        if (ReadOnly)
+        {
+            return;
+        }
+
+        _undo.Push(Document);
+        _redo.Clear();
+        Document = next;
+        Dirty = true;
+        Compile();
+    }
+
+    private static GraphDocument Clone(
+        GraphDocument doc,
+        IReadOnlyList<GraphNode>? nodes = null,
+        IReadOnlyList<GraphLink>? links = null) =>
+        new()
+        {
+            Uid = doc.Uid,
+            Version = doc.Version,
+            Kind = doc.Kind,
+            InputLinks = doc.InputLinks,
+            Nodes = nodes ?? doc.Nodes,
+            Links = links ?? doc.Links,
+            Comments = doc.Comments,
+            Groups = doc.Groups,
+        };
+}

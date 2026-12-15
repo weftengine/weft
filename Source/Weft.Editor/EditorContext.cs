@@ -85,6 +85,9 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
 
     /// <summary>Asks the app to prompt for a path and save the given entity as a prefab.</summary>
     public Action<Weft.Reflection.Entity>? RequestCreatePrefab { get; set; }
+
+    /// <summary>Opens a <c>.wgph</c> material graph in the Material Graph Editor.</summary>
+    public Action<string>? OpenMaterialGraph { get; set; }
 }
 
 /// <summary>Which gizmo the viewport draws and how it snaps.</summary>

@@ -18,6 +18,7 @@ Models carry their own embedded materials, and entities can override them with a
 - **Standard texture slots:** sRGB (`baseColor`, `emissive`, `sheenColor`, `specularColor`) and linear (`metallicRoughness`, `normal`, `occlusion`, `clearcoat`, `clearcoatRoughness`, `clearcoatNormal`, `sheenRoughness`, `specular`, `anisotropy`).
 - **Hot reload:** Editing a `.wmat`, any parent in its chain, or a referenced texture reloads the affected GPU materials in place under their existing ids.
 - **Editor inspector:** Selecting a `.wmat` in the Asset Browser shows a live 256×256 preview sphere and edits its shader, parent, alpha mode, sidedness, BSDF parameters, and texture slots live.
+- **Material graphs (`.wgph`):** Authoring a `material` node graph (`const.*`, `input.*`, `texture.sample`, `math.*` -> `output.surface`) in the ImNodes **Material graph** editor compiles deterministic Slang (`evaluateMaterialGraph`) alongside the `.wgph` on save.
 
 ## Conventions
 
