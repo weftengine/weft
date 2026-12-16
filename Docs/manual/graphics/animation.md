@@ -27,3 +27,9 @@ For blend trees and state machines, author a `.wgph` graph with `Kind="animation
 
 - **Nodes:** `clip.sample`, `blend.lerp`, `blend.1d`, `blend.additive` (with optional `maskJoint` subtree masking), `state.machine` (states, parameter-driven transitions, and `clip@time:eventName` events), and `output.pose`.
 - **Luau API:** `animation:set_graph(entity, "res://...")`, `animation:set_param(entity, name, value)`, `animation:get_param(entity, name)`, `animation:set_root_motion(entity, enabled)`, `animation:root_motion_delta(entity)`, and the `event_fired(entity, eventName)` signal.
+
+## Inverse Kinematics (IK)
+
+`IkSolver` provides analytical two-bone IK (`IkSolver.SolveTwoBone`) and constrained look-at IK (`IkSolver.SolveLookAt`) on `AnimationPose`:
+
+- **Luau API:** `animation:set_two_bone_ik(entity, rootJoint, midJoint, tipJoint, target, pole, weight)`, `animation:set_look_at_ik(entity, jointName, target, localForward, maxAngleRadians, weight)`, and `animation:clear_ik(entity)`.

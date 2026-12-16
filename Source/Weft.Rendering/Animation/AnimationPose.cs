@@ -69,21 +69,16 @@ public sealed class AnimationPose
     }
 
     /// <summary>
-    /// Computes final skinning matrices (<c>InverseBindMatrix * WorldMatrix</c> in row-vector convention) into <paramref name="output"/>.
+    /// Computes world-space joint matrices into <paramref name="worldMatrices"/>.
     /// Handles arbitrary joint parent ordering and guards against cyclic parent references.
     /// </summary>
-    public void ComputeSkinningMatrices(SkinData skin, Span<Matrix4x4> output, Span<Matrix4x4> worldScratch)
+    public void ComputeWorldMatrices(SkinData skin, Span<Matrix4x4> worldMatrices)
     {
         ArgumentNullException.ThrowIfNull(skin);
         int n = skin.Joints.Length;
-        if (output.Length < n)
+        if (worldMatrices.Length < n)
         {
-            throw new ArgumentException($"Output span length ({output.Length}) is smaller than joint count ({n}).", nameof(output));
-        }
-
-        if (worldScratch.Length < n)
-        {
-            throw new ArgumentException($"Scratch span length ({worldScratch.Length}) is smaller than joint count ({n}).", nameof(worldScratch));
+            throw new ArgumentException($"World span length ({worldMatrices.Length}) is smaller than joint count ({n}).", nameof(worldMatrices));
         }
 
         if (n == 0)
@@ -97,7 +92,26 @@ public sealed class AnimationPose
 
         for (int i = 0; i < n; i++)
         {
-            ComputeWorldMatrix(i, skin, worldScratch, state);
+            ComputeWorldMatrix(i, skin, worldMatrices, state);
+        }
+    }
+
+    /// <summary>
+    /// Computes final skinning matrices (<c>InverseBindMatrix * WorldMatrix</c> in row-vector convention) into <paramref name="output"/>.
+    /// Handles arbitrary joint parent ordering and guards against cyclic parent references.
+    /// </summary>
+    public void ComputeSkinningMatrices(SkinData skin, Span<Matrix4x4> output, Span<Matrix4x4> worldScratch)
+    {
+        ArgumentNullException.ThrowIfNull(skin);
+        int n = skin.Joints.Length;
+        if (output.Length < n)
+        {
+            throw new ArgumentException($"Output span length ({output.Length}) is smaller than joint count ({n}).", nameof(output));
+        }
+
+        ComputeWorldMatrices(skin, worldScratch);
+        for (int i = 0; i < n; i++)
+        {
             output[i] = skin.Joints[i].InverseBindMatrix * worldScratch[i];
         }
     }

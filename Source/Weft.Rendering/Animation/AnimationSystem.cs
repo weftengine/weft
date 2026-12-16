@@ -26,6 +26,9 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     private readonly List<ulong> _staleKeys = [];
     private uint _tick;
 
+    private readonly record struct TwoBoneIkRequest(int Root, int Mid, int Tip, Vector3 Target, Vector3 Pole, float Weight);
+    private readonly record struct LookAtIkRequest(int Joint, Vector3 Target, Vector3 LocalForward, float MaxAngleRadians, float Weight);
+
     private sealed class EntityAnimState
     {
         public AnimationPose CurrentPose;
@@ -39,6 +42,8 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         public float BlendElapsed;
         public float BlendDuration;
         public AnimationGraphInstance? GraphInstance;
+        public List<TwoBoneIkRequest>? TwoBoneIks;
+        public List<LookAtIkRequest>? LookAtIks;
         public uint LastTick;
 
         public EntityAnimState(SkinData skin, int morphCount)
@@ -114,6 +119,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             if (state.GraphInstance is { } graph)
             {
                 graph.Evaluate(skin, clips, deltaSeconds, state.CurrentPose, evt => EventFired.Emit(entity, evt));
+                ApplyIk(state, skin);
                 state.CurrentPose.ComputeSkinningMatrices(skin, state.SkinMatrices, state.WorldScratch);
                 return;
             }
@@ -175,6 +181,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
                 }
             }
 
+            ApplyIk(state, skin);
             state.CurrentPose.ComputeSkinningMatrices(skin, state.SkinMatrices, state.WorldScratch);
         });
 
@@ -442,6 +449,127 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         }
 
         return null;
+    }
+
+    /// <summary>Adds or updates a two-bone analytical IK constraint on <paramref name="entity"/>.</summary>
+    [Method]
+    public bool SetTwoBoneIk(Entity entity, string rootJoint, string midJoint, string tipJoint, Vector3 target, Vector3 pole, float weight = 1f)
+    {
+        if (!IsValidEntity(entity) || string.IsNullOrEmpty(rootJoint) || string.IsNullOrEmpty(midJoint) || string.IsNullOrEmpty(tipJoint))
+        {
+            return false;
+        }
+
+        if (!_world.Has<ModelRenderer>(entity)
+            || _models.AnimationDataOf(_world.Get<ModelRenderer>(entity).Model) is not { } animData
+            || animData.Skins.Count == 0)
+        {
+            return false;
+        }
+
+        SkinData skin = animData.Skins[0];
+        int r = skin.FindJoint(rootJoint);
+        int m = skin.FindJoint(midJoint);
+        int t = skin.FindJoint(tipJoint);
+        if (r < 0 || m < 0 || t < 0)
+        {
+            return false;
+        }
+
+        EntityAnimState? state = EnsureEntityState(entity);
+        if (state is null)
+        {
+            return false;
+        }
+
+        state.TwoBoneIks ??= [];
+        var req = new TwoBoneIkRequest(r, m, t, target, pole, weight);
+        for (int i = 0; i < state.TwoBoneIks.Count; i++)
+        {
+            if (state.TwoBoneIks[i].Tip == t)
+            {
+                state.TwoBoneIks[i] = req;
+                return true;
+            }
+        }
+
+        state.TwoBoneIks.Add(req);
+        return true;
+    }
+
+    /// <summary>Adds or updates a look-at IK constraint on <paramref name="entity"/>.</summary>
+    [Method]
+    public bool SetLookAtIk(Entity entity, string jointName, Vector3 target, Vector3 localForward, float maxAngleRadians = 1.5707964f, float weight = 1f)
+    {
+        if (!IsValidEntity(entity) || string.IsNullOrEmpty(jointName))
+        {
+            return false;
+        }
+
+        if (!_world.Has<ModelRenderer>(entity)
+            || _models.AnimationDataOf(_world.Get<ModelRenderer>(entity).Model) is not { } animData
+            || animData.Skins.Count == 0)
+        {
+            return false;
+        }
+
+        int j = animData.Skins[0].FindJoint(jointName);
+        if (j < 0)
+        {
+            return false;
+        }
+
+        EntityAnimState? state = EnsureEntityState(entity);
+        if (state is null)
+        {
+            return false;
+        }
+
+        state.LookAtIks ??= [];
+        var req = new LookAtIkRequest(j, target, localForward, maxAngleRadians, weight);
+        for (int i = 0; i < state.LookAtIks.Count; i++)
+        {
+            if (state.LookAtIks[i].Joint == j)
+            {
+                state.LookAtIks[i] = req;
+                return true;
+            }
+        }
+
+        state.LookAtIks.Add(req);
+        return true;
+    }
+
+    /// <summary>Clears all IK constraints on <paramref name="entity"/>.</summary>
+    [Method]
+    public void ClearIk(Entity entity)
+    {
+        if (IsValidEntity(entity) && _states.TryGetValue(entity.Id, out EntityAnimState? state))
+        {
+            state.TwoBoneIks?.Clear();
+            state.LookAtIks?.Clear();
+        }
+    }
+
+    private static void ApplyIk(EntityAnimState state, SkinData skin)
+    {
+        if (state.TwoBoneIks is { Count: > 0 } twoBones)
+        {
+            for (int i = 0; i < twoBones.Count; i++)
+            {
+                TwoBoneIkRequest ik = twoBones[i];
+                IkSolver.SolveTwoBone(state.CurrentPose, skin, ik.Root, ik.Mid, ik.Tip, ik.Target, ik.Pole, ik.Weight);
+            }
+        }
+
+        if (state.LookAtIks is { Count: > 0 } lookAts)
+        {
+            for (int i = 0; i < lookAts.Count; i++)
+            {
+                LookAtIkRequest ik = lookAts[i];
+                IkSolver.SolveLookAt(state.CurrentPose, skin, ik.Joint, ik.Target, ik.LocalForward, ik.MaxAngleRadians, ik.Weight);
+            }
+        }
     }
 
     /// <summary>Returns whether <paramref name="entity"/>'s <see cref="Animator"/> is currently playing.</summary>
