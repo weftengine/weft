@@ -1,0 +1,46 @@
+using Weft.Content.Localization;
+using Xunit;
+
+namespace Weft.Host.Tests;
+
+public class LocalizationLibraryTests
+{
+    [Fact]
+    public void LookupPluralFormatAndFallbackWork()
+    {
+        var tables = new StringTables("en");
+        tables.Add("core", new StringTable("en", [
+            new StringEntry("hello", "Hello!"),
+            new StringEntry("greet", "Hi {name}"),
+            new StringEntry("items", [
+                new PluralForm(PluralCategory.One, "{count} item"),
+                new PluralForm(PluralCategory.Other, "{count} items"),
+            ]),
+        ]));
+        tables.Add("core", new StringTable("fr", [
+            new StringEntry("hello", "Bonjour !"),
+            new StringEntry("items", [
+                new PluralForm(PluralCategory.One, "{count} élément"),
+                new PluralForm(PluralCategory.Other, "{count} éléments"),
+            ]),
+        ]));
+
+        var loc = new LocalizationLibrary(tables);
+        Assert.Equal("Hello!", loc.Tr("hello"));
+        Assert.Equal("Hi Sam", loc.TrFormat("greet", "name", "Sam"));
+        Assert.Equal("1 item", loc.TrPlural("items", 1));
+        Assert.Equal("3 items", loc.TrPlural("items", 3));
+        Assert.Equal("missing.key", loc.Tr("missing.key"));
+        Assert.True(loc.Has("hello"));
+        Assert.False(loc.Has("missing.key"));
+        Assert.Equal(2, loc.LanguageCount());
+
+        string? changedTo = null;
+        loc.LanguageChanged.Connect(lang => changedTo = lang);
+        loc.Language = "fr-CA";
+        Assert.Equal("fr-CA", changedTo);
+        Assert.Equal("Bonjour !", loc.Tr("hello")); // fr-CA -> fr
+        Assert.Equal("Hi Sam", loc.TrFormat("greet", "name", "Sam")); // fr-CA -> fr -> en
+        Assert.Equal("0 élément", loc.TrPlural("items", 0)); // French 0 is One
+    }
+}
