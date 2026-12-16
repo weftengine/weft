@@ -761,6 +761,11 @@ public sealed unsafe class SceneRenderer : IDisposable
                     // Per glTF 2.0 §3.7.3.1, skinned meshes ignore the node's own local transform.
                     instance.World = upright ? Matrix4x4.Identity : orientation;
                     instance.NormalMatrix = upright ? Matrix4x4.Identity : normalOrientation;
+                    if (!upright)
+                    {
+                        boxCenter = Vector3.TransformNormal(boxCenter, orientation);
+                        boxExtents = RenderScene.WorldExtents(boxExtents, orientation);
+                    }
                 }
                 else if (upright)
                 {
@@ -1072,7 +1077,7 @@ public sealed unsafe class SceneRenderer : IDisposable
                                 continue;
                             }
 
-                            if (!ShadowMath.IntersectsOrtho(draw.Center, draw.Extents, cascade))
+                            if (!draw.IsSkinned && !ShadowMath.IntersectsOrtho(draw.Center, draw.Extents, cascade))
                             {
                                 continue;
                             }
@@ -1119,7 +1124,7 @@ public sealed unsafe class SceneRenderer : IDisposable
                                 continue;
                             }
 
-                            if (!ShadowMath.IntersectsSphere(draw.Center, draw.Extents, tile.Position, tile.Radius))
+                            if (!draw.IsSkinned && !ShadowMath.IntersectsSphere(draw.Center, draw.Extents, tile.Position, tile.Radius))
                             {
                                 continue;
                             }

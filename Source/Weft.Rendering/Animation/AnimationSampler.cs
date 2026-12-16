@@ -204,8 +204,8 @@ public static class AnimationSampler
 
         int o0 = i0 * stride;
         int o1 = i1 * stride;
-        var q0 = new Quaternion(values[o0], values[o0 + 1], values[o0 + 2], values[o0 + 3]);
-        var q1 = new Quaternion(values[o1], values[o1 + 1], values[o1 + 2], values[o1 + 3]);
+        Quaternion q0 = AnimationPose.NormalizeSafe(new Quaternion(values[o0], values[o0 + 1], values[o0 + 2], values[o0 + 3]));
+        Quaternion q1 = AnimationPose.NormalizeSafe(new Quaternion(values[o1], values[o1 + 1], values[o1 + 2], values[o1 + 3]));
         if (Quaternion.Dot(q0, q1) < 0f)
         {
             q1 = -q1;

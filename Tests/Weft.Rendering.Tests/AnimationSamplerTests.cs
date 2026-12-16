@@ -147,5 +147,13 @@ public class AnimationSamplerTests
         Assert.Equal(0, anim.ClipCount(entity));
         anim.Update(0.016f);
         anim.Stop(entity);
+
+        // Invalid/destroyed entity & missing clip must not crash or attach Animator.
+        Entity noAnim = world.CreateEntity("NoAnim");
+        Assert.False(anim.Play(noAnim, "Missing"));
+        Assert.False(world.Has<Animator>(noAnim));
+        Assert.False(anim.Play(default, "Missing"));
+        anim.Stop(default);
+        Assert.Equal(0, anim.ClipCount(default));
     }
 }

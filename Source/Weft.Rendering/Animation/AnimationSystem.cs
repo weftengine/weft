@@ -53,6 +53,8 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
                 BlendFromPose = AnimationPose.FromRestPose(skin);
                 SkinMatrices = new Matrix4x4[n];
                 WorldScratch = new Matrix4x4[n];
+                BlendDuration = 0f;
+                BlendFromClip = -1;
             }
         }
     }
@@ -102,7 +104,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             if (animator.Clip >= 0 && animator.Clip < clips.Count)
             {
                 AnimationClipData clip = clips[animator.Clip];
-                if (animator.Playing && deltaSeconds != 0f)
+                if (animator.Playing && float.IsFinite(deltaSeconds) && deltaSeconds != 0f && float.IsFinite(animator.Speed))
                 {
                     float nextTime = animator.Time + (deltaSeconds * animator.Speed);
                     if (animator.Loop)
@@ -135,16 +137,17 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
                 state.CurrentPose.ResetToRestPose(skin);
             }
 
-            if (state.BlendDuration > 0f && state.BlendFromClip >= 0 && state.BlendFromClip < clips.Count)
+            if (animator.Playing && state.BlendDuration > 0f && state.BlendFromClip >= 0 && state.BlendFromClip < clips.Count)
             {
                 AnimationClipData fromClip = clips[state.BlendFromClip];
+                float dt = float.IsFinite(deltaSeconds) ? MathF.Max(deltaSeconds, 0f) : 0f;
                 state.BlendFromTime = AnimationSampler.WrapTime(
-                    state.BlendFromTime + (deltaSeconds * state.BlendFromSpeed),
+                    state.BlendFromTime + (dt * state.BlendFromSpeed),
                     fromClip.Duration,
                     state.BlendFromLoop);
                 AnimationSampler.Sample(fromClip, skin, state.BlendFromTime, state.BlendFromPose, state.BlendFromLoop);
 
-                state.BlendElapsed += MathF.Max(deltaSeconds, 0f);
+                state.BlendElapsed += dt;
                 float weight = Math.Clamp(state.BlendElapsed / state.BlendDuration, 0f, 1f);
                 PoseBlender.Blend(state.BlendFromPose, state.CurrentPose, weight, state.CurrentPose);
 
@@ -192,13 +195,14 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             state.BlendFromClip = -1;
         }
 
-        Animator anim = _world.Get<Animator>(entity);
-        anim.Clip = clipIndex;
-        anim.Time = 0f;
-        anim.Loop = loop;
-        anim.Speed = speed;
-        anim.Playing = true;
-        _world.Set(entity, anim);
+        _world.Set(entity, new Animator
+        {
+            Clip = clipIndex,
+            Time = 0f,
+            Loop = loop,
+            Speed = float.IsFinite(speed) ? speed : 1f,
+            Playing = true,
+        });
         return true;
     }
 
@@ -211,8 +215,13 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             return false;
         }
 
+        if (!float.IsFinite(duration) || duration <= 0f || !_world.Has<Animator>(entity))
+        {
+            return Play(entity, clipName, loop, speed);
+        }
+
         Animator anim = _world.Get<Animator>(entity);
-        if (duration <= 0f || anim.Clip < 0)
+        if (anim.Clip < 0)
         {
             return Play(entity, clipName, loop, speed);
         }
@@ -238,12 +247,14 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             state.BlendDuration = duration;
         }
 
-        anim.Clip = clipIndex;
-        anim.Time = 0f;
-        anim.Loop = loop;
-        anim.Speed = speed;
-        anim.Playing = true;
-        _world.Set(entity, anim);
+        _world.Set(entity, new Animator
+        {
+            Clip = clipIndex,
+            Time = 0f,
+            Loop = loop,
+            Speed = float.IsFinite(speed) ? speed : 1f,
+            Playing = true,
+        });
         return true;
     }
 
@@ -251,7 +262,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     [Method]
     public void Stop(Entity entity)
     {
-        if (_world.Has<Animator>(entity))
+        if (IsValidEntity(entity) && _world.Has<Animator>(entity))
         {
             Animator anim = _world.Get<Animator>(entity);
             anim.Playing = false;
@@ -263,7 +274,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     [Method]
     public void SetSpeed(Entity entity, float speed)
     {
-        if (_world.Has<Animator>(entity))
+        if (IsValidEntity(entity) && float.IsFinite(speed) && _world.Has<Animator>(entity))
         {
             Animator anim = _world.Get<Animator>(entity);
             anim.Speed = speed;
@@ -275,7 +286,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     [Method]
     public int ClipCount(Entity entity)
     {
-        if (!_world.Has<ModelRenderer>(entity))
+        if (!IsValidEntity(entity) || !_world.Has<ModelRenderer>(entity))
         {
             return 0;
         }
@@ -288,7 +299,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     [Method]
     public string ClipName(Entity entity, int index)
     {
-        if (!_world.Has<ModelRenderer>(entity))
+        if (!IsValidEntity(entity) || !_world.Has<ModelRenderer>(entity))
         {
             return string.Empty;
         }
@@ -306,7 +317,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     [Method]
     public float ClipDuration(Entity entity, int index)
     {
-        if (!_world.Has<ModelRenderer>(entity))
+        if (!IsValidEntity(entity) || !_world.Has<ModelRenderer>(entity))
         {
             return 0f;
         }
@@ -322,19 +333,16 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
     /// <summary>Returns whether <paramref name="entity"/>'s <see cref="Animator"/> is currently playing.</summary>
     [Method]
-    public bool IsPlaying(Entity entity) => _world.Has<Animator>(entity) && _world.Get<Animator>(entity).Playing;
+    public bool IsPlaying(Entity entity) => IsValidEntity(entity) && _world.Has<Animator>(entity) && _world.Get<Animator>(entity).Playing;
+
+    private bool IsValidEntity(Entity entity) => entity.Id != 0 && _world.IsAlive(entity);
 
     private bool TryResolveClip(Entity entity, string clipName, out int clipIndex)
     {
         clipIndex = -1;
-        if (string.IsNullOrEmpty(clipName) || !_world.Has<ModelRenderer>(entity))
+        if (!IsValidEntity(entity) || string.IsNullOrEmpty(clipName) || !_world.Has<ModelRenderer>(entity))
         {
             return false;
-        }
-
-        if (!_world.Has<Animator>(entity))
-        {
-            _world.Set(entity, new Animator { Clip = -1, Speed = 1f, Loop = true });
         }
 
         uint modelId = _world.Get<ModelRenderer>(entity).Model;

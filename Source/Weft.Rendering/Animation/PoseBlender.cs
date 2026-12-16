@@ -16,7 +16,7 @@ public static class PoseBlender
         ArgumentNullException.ThrowIfNull(b);
         ArgumentNullException.ThrowIfNull(output);
 
-        float w = Math.Clamp(weight, 0f, 1f);
+        float w = float.IsFinite(weight) ? Math.Clamp(weight, 0f, 1f) : 0f;
         int jointCount = Math.Min(output.JointCount, Math.Min(a.JointCount, b.JointCount));
         for (int i = 0; i < jointCount; i++)
         {

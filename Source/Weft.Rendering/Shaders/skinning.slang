@@ -76,7 +76,7 @@ void skinVertices(uint3 id : SV_DispatchThreadID)
     float3 nIn = float3(v.nx, v.ny, v.nz);
     float3 nRaw = mul(nIn, cofactor3x3(m));
     float nLenSq = dot(nRaw, nRaw);
-    float3 nOut = nLenSq > 1e-12 ? nRaw * rsqrt(nLenSq) : nIn;
+    float3 nOut = nLenSq > 1e-24 ? nRaw * rsqrt(nLenSq) : nIn;
 
     float3 tIn = float3(v.tx, v.ty, v.tz);
     float3x3 m3 = float3x3(
