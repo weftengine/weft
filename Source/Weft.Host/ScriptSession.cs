@@ -53,6 +53,7 @@ public sealed class ScriptSession : IDisposable
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(UiSystem).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(GameLibrary).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(LocalizationLibrary).Module.ModuleHandle);
+        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(SaveSystem).Module.ModuleHandle);
     }
 
     /// <summary>A scene holds a model's or an environment map's path and UID, not its number in this run's library; and a physics body only exists in the run that made it (scripts make them again).</summary>
@@ -135,7 +136,7 @@ public sealed class ScriptSession : IDisposable
     /// <summary>Everything a session can import: models, images and shaders.</summary>
     public static IReadOnlyList<IAssetImporter> Importers { get; } = [.. AssetImporter.Defaults, new ShaderImporter()];
 
-    private ScriptSession(World world, LuauVm vm, InputActionRouter input, PhysicsWorld physics, AudioSystem audio, SteamSystem steam, NetSystem net, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, AnimationSystem animation, UiSystem ui, AssetLibrary assets, LocalizationLibrary localization, SettingsStore settings, IDisposable? owned = null)
+    private ScriptSession(World world, LuauVm vm, InputActionRouter input, PhysicsWorld physics, AudioSystem audio, SteamSystem steam, NetSystem net, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, AnimationSystem animation, UiSystem ui, AssetLibrary assets, LocalizationLibrary localization, SaveSystem saves, SettingsStore settings, IDisposable? owned = null)
     {
         World = world;
         Settings = settings;
@@ -146,6 +147,7 @@ public sealed class ScriptSession : IDisposable
         Animation = animation;
         Assets = assets;
         Localization = localization;
+        Saves = saves;
 
         DebugDrawLibrary.Target = DebugDraw;
         _vm = vm;
@@ -221,6 +223,17 @@ public sealed class ScriptSession : IDisposable
         materials.Adopt();
         vm.SetGlobal("materials", materials);
         return materials;
+    }
+
+    /// <summary>The save-game slot manager, the scripts' <c>saves</c> global.</summary>
+    public SaveSystem Saves { get; }
+
+    private static SaveSystem InstallSaves(LuauVm vm, VirtualFileSystem files, World world, IReadOnlyList<string>? activeMods = null)
+    {
+        var saves = new SaveSystem(files, world, activeMods);
+        saves.Adopt();
+        vm.SetGlobal("saves", saves);
+        return saves;
     }
 
     /// <summary>The runtime localization library, the scripts' <c>loc</c> global.</summary>
@@ -438,9 +451,10 @@ public sealed class ScriptSession : IDisposable
             RegisterSceneSupport(world, nothing, models, materials, environments, nothingContent.Assets);
             AssetLibrary assets = InstallAssets(vm, nothingContent);
             LocalizationLibrary localization = InstallLocalization(vm, new StringTables());
+            SaveSystem saves = InstallSaves(vm, nothing, world);
             settings = InstallSettings(vm, new SettingsStore(), input, audio, new EngineSettingDefaults()); // a single script keeps no settings between runs
             vm.Execute(vm.BaseOwner, "@" + path, File.ReadAllText(path, Encoding.UTF8));
-            return new ScriptSession(world, vm, input, physics, audio, steam, net, models, materials, environments, animation, ui, assets, localization, settings);
+            return new ScriptSession(world, vm, input, physics, audio, steam, net, models, materials, environments, animation, ui, assets, localization, saves, settings);
         }
         catch
         {
@@ -577,6 +591,7 @@ public sealed class ScriptSession : IDisposable
         UiSystem? uiSystem = null;
         AssetLibrary? assets = null;
         LocalizationLibrary? localization = null;
+        SaveSystem? saves = null;
         SettingsStore? settings = null;
         HotReloader? reloader = null;
         try
@@ -633,6 +648,7 @@ public sealed class ScriptSession : IDisposable
             RegisterSceneSupport(world, files, models, materials, environments, content.Assets);
             assets = InstallAssets(vm, content, packages);
             localization = InstallLocalization(vm, StringTables.Load(files, packages));
+            saves = InstallSaves(vm, files, world, [.. packages.LoadOrder.Select(p => p.Id)]);
 
             // The player's settings before any script runs: scripts define their keys at load and find the saved values waiting. The window of game.wgam is what the engine's window keys default to.
             GameWindow window = manifest?.Window ?? GameWindow.Default;
@@ -737,7 +753,7 @@ public sealed class ScriptSession : IDisposable
                 Log.Info("Runtime", "Watching for changes: scripts that were required, definitions and assets are reloaded when their files change.");
             }
 
-            return new ScriptSession(world, vm, input, physics, audio, steamSystem, net, models, materials, environments, animation, uiSystem, assets, localization, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)] };
+            return new ScriptSession(world, vm, input, physics, audio, steamSystem, net, models, materials, environments, animation, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)] };
         }
         catch
         {
@@ -904,6 +920,7 @@ public sealed class ScriptSession : IDisposable
         Models.Dispose();
         Environments.Dispose();
         Localization.Destroy();
+        Saves.Destroy();
         Assets.Destroy();
         Audio.Dispose();   // before the world: it holds queries on it
         Physics.Dispose(); // before the world: it has an observer in it
