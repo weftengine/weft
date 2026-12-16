@@ -74,9 +74,26 @@ public sealed unsafe class AssetInspectorPanel
         {
             ImGui.PushTextWrapPos(0f);
             Ui.Text("Node graph document (.wgph).");
-            if (Gui.Button("Open in Material Graph Editor"))
+            if (Gui.Button("Open in Graph Editor"))
             {
-                ctx.OpenMaterialGraph?.Invoke(path);
+                string kind = "";
+                try
+                {
+                    kind = Weft.Content.Graphs.GraphDocument.Load(project.Session.World.Files!, path).Kind;
+                }
+                catch
+                {
+                    // Fall back to material graph editor on malformed files so errors are shown there.
+                }
+
+                if (kind == Weft.Content.Animation.AnimationGraphRegistry.Kind)
+                {
+                    ctx.OpenAnimationGraph?.Invoke(path);
+                }
+                else
+                {
+                    ctx.OpenMaterialGraph?.Invoke(path);
+                }
             }
 
             ImGui.PopTextWrapPos();

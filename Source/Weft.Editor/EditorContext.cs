@@ -88,6 +88,9 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
 
     /// <summary>Opens a <c>.wgph</c> material graph in the Material Graph Editor.</summary>
     public Action<string>? OpenMaterialGraph { get; set; }
+
+    /// <summary>Opens a <c>.wgph</c> animation graph in the Animation Graph Editor.</summary>
+    public Action<string>? OpenAnimationGraph { get; set; }
 }
 
 /// <summary>Which gizmo the viewport draws and how it snaps.</summary>

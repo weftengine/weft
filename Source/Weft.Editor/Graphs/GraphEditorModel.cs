@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Weft.Content;
+using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
 using Weft.Content.Materials;
@@ -66,6 +67,9 @@ public sealed class GraphEditorModel
 
     /// <summary>The most recent compile result for <c>material</c> graphs.</summary>
     public MaterialGraphCompileResult? LastCompile { get; private set; }
+
+    /// <summary>The most recent compile result for <c>animation</c> graphs.</summary>
+    public AnimationGraphCompileResult? LastAnimationCompile { get; private set; }
 
     /// <summary>Reloads the graph from disk and clears undo/redo history.</summary>
     public void Reload()
@@ -281,6 +285,9 @@ public sealed class GraphEditorModel
     {
         LastCompile = Document.Kind == MaterialGraphRegistry.Kind
             ? MaterialGraphCompiler.Compile(Document)
+            : null;
+        LastAnimationCompile = Document.Kind == AnimationGraphRegistry.Kind
+            ? AnimationGraphCompiler.Compile(Document)
             : null;
     }
 

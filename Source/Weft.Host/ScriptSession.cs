@@ -224,9 +224,9 @@ public sealed class ScriptSession : IDisposable
     public AnimationSystem Animation { get; }
 
     /// <summary>Makes the animation system scripts see as <c>animation</c> (the engine owns it: it lives until the session ends).</summary>
-    private static AnimationSystem InstallAnimation(LuauVm vm, World world, ModelLibrary models)
+    private static AnimationSystem InstallAnimation(LuauVm vm, World world, ModelLibrary models, VirtualFileSystem files)
     {
-        var animation = new AnimationSystem(world, models);
+        var animation = new AnimationSystem(world, models, files);
         animation.Adopt();
         vm.SetGlobal("animation", animation);
         return animation;
@@ -419,7 +419,7 @@ public sealed class ScriptSession : IDisposable
             models = InstallModels(vm, nothing, nothingContent);
             environments = InstallEnvironments(vm, nothing, nothingContent);
             materials = InstallMaterials(vm, nothing, nothingContent);
-            AnimationSystem animation = InstallAnimation(vm, world, models);
+            AnimationSystem animation = InstallAnimation(vm, world, models, nothing);
             ui = InstallUi(vm, nothing, nothingContent);
             RegisterSceneSupport(world, nothing, models, materials, environments, nothingContent.Assets);
             AssetLibrary assets = InstallAssets(vm, nothingContent);
@@ -612,7 +612,7 @@ public sealed class ScriptSession : IDisposable
             models = InstallModels(vm, files, content);
             environments = InstallEnvironments(vm, files, content);
             materials = InstallMaterials(vm, files, content);
-            animation = InstallAnimation(vm, world, models);
+            animation = InstallAnimation(vm, world, models, files);
             uiSystem = InstallUi(vm, files, content);
             RegisterSceneSupport(world, files, models, materials, environments, content.Assets);
             assets = InstallAssets(vm, content, packages);

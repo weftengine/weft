@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Weft.Content.Animation;
+using Weft.Content.FileSystem;
+using Weft.Content.Graphs;
 using Weft.Ecs;
 using Weft.Reflection;
 
@@ -17,8 +19,10 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 {
     private readonly World _world;
     private readonly ModelLibrary _models;
+    private readonly VirtualFileSystem? _files;
     private readonly Query<Animator, ModelRenderer> _animators;
     private readonly Dictionary<ulong, EntityAnimState> _states = [];
+    private readonly Dictionary<string, CompiledAnimationGraph> _graphCache = new(StringComparer.Ordinal);
     private readonly List<ulong> _staleKeys = [];
     private uint _tick;
 
@@ -34,6 +38,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         public float BlendFromSpeed = 1f;
         public float BlendElapsed;
         public float BlendDuration;
+        public AnimationGraphInstance? GraphInstance;
         public uint LastTick;
 
         public EntityAnimState(SkinData skin, int morphCount)
@@ -60,14 +65,19 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     }
 
     /// <summary>Creates an animation system operating on <paramref name="world"/> and <paramref name="models"/>.</summary>
-    public AnimationSystem(World world, ModelLibrary models)
+    public AnimationSystem(World world, ModelLibrary models, VirtualFileSystem? files = null)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(models);
         _world = world;
         _models = models;
+        _files = files;
         _animators = world.Query<Animator, ModelRenderer>();
     }
+
+    /// <summary>Fired when an animation event is crossed on an entity's <see cref="AnimationGraphInstance"/>.</summary>
+    [Signal]
+    public Signal<Entity, string> EventFired { get; } = new();
 
     /// <summary>Advances all active <see cref="Animator"/> components by <paramref name="deltaSeconds"/> and updates skinning matrices.</summary>
     public void Update(float deltaSeconds)
@@ -100,6 +110,13 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
             state.LastTick = currentTick;
             IReadOnlyList<AnimationClipData> clips = animData.Animations;
+
+            if (state.GraphInstance is { } graph)
+            {
+                graph.Evaluate(skin, clips, deltaSeconds, state.CurrentPose, evt => EventFired.Emit(entity, evt));
+                state.CurrentPose.ComputeSkinningMatrices(skin, state.SkinMatrices, state.WorldScratch);
+                return;
+            }
 
             if (animator.Clip >= 0 && animator.Clip < clips.Count)
             {
@@ -329,6 +346,102 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         }
 
         return animData.Animations[index].Duration;
+    }
+
+    /// <summary>Assigns an animation <c>.wgph</c> graph to <paramref name="entity"/>.</summary>
+    [Method]
+    public bool SetGraph(Entity entity, string graphPath)
+    {
+        if (!IsValidEntity(entity) || string.IsNullOrEmpty(graphPath) || _files is null)
+        {
+            return false;
+        }
+
+        string canonical = VfsPath.Normalize(graphPath);
+        if (!_graphCache.TryGetValue(canonical, out CompiledAnimationGraph? compiled))
+        {
+            if (!_files.FileExists(canonical))
+            {
+                return false;
+            }
+
+            GraphDocument doc = GraphDocument.Load(_files, canonical);
+            AnimationGraphCompileResult result = AnimationGraphCompiler.Compile(doc);
+            if (!result.Success || result.Graph is null)
+            {
+                return false;
+            }
+
+            compiled = result.Graph;
+            _graphCache[canonical] = compiled;
+        }
+
+        EntityAnimState? state = EnsureEntityState(entity);
+        if (state is null)
+        {
+            return false;
+        }
+
+        state.GraphInstance = new AnimationGraphInstance(compiled);
+        if (!_world.Has<Animator>(entity))
+        {
+            _world.Set(entity, new Animator { Clip = -1, Speed = 1f, Loop = true, Playing = true });
+        }
+
+        return true;
+    }
+
+    /// <summary>Sets a float parameter on <paramref name="entity"/>'s animation graph.</summary>
+    [Method]
+    public void SetParam(Entity entity, string name, float value)
+    {
+        if (IsValidEntity(entity) && _states.TryGetValue(entity.Id, out EntityAnimState? state))
+        {
+            state.GraphInstance?.SetParam(name, value);
+        }
+    }
+
+    /// <summary>Gets a float parameter from <paramref name="entity"/>'s animation graph.</summary>
+    [Method]
+    public float GetParam(Entity entity, string name) =>
+        IsValidEntity(entity) && _states.TryGetValue(entity.Id, out EntityAnimState? state) && state.GraphInstance is { } g
+            ? g.GetParam(name)
+            : 0f;
+
+    /// <summary>Enables or disables root-motion extraction on <paramref name="entity"/>'s animation graph.</summary>
+    [Method]
+    public void SetRootMotion(Entity entity, bool enabled)
+    {
+        if (IsValidEntity(entity) && _states.TryGetValue(entity.Id, out EntityAnimState? state) && state.GraphInstance is { } g)
+        {
+            g.RootMotion = enabled;
+        }
+    }
+
+    /// <summary>Returns the root-motion translation delta extracted on the last update for <paramref name="entity"/>.</summary>
+    [Method]
+    public Vector3 RootMotionDelta(Entity entity) =>
+        IsValidEntity(entity) && _states.TryGetValue(entity.Id, out EntityAnimState? state) && state.GraphInstance is { } g
+            ? g.LastRootMotionDelta
+            : Vector3.Zero;
+
+    private EntityAnimState? EnsureEntityState(Entity entity)
+    {
+        if (_states.TryGetValue(entity.Id, out EntityAnimState? existing))
+        {
+            return existing;
+        }
+
+        if (_world.Has<ModelRenderer>(entity)
+            && _models.AnimationDataOf(_world.Get<ModelRenderer>(entity).Model) is { } animData
+            && animData.Skins.Count > 0)
+        {
+            var created = new EntityAnimState(animData.Skins[0], 0);
+            _states[entity.Id] = created;
+            return created;
+        }
+
+        return null;
     }
 
     /// <summary>Returns whether <paramref name="entity"/>'s <see cref="Animator"/> is currently playing.</summary>

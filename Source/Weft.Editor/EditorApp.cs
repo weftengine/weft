@@ -190,6 +190,7 @@ public static unsafe class EditorApp
         private readonly ConsolePanel _console = new();
         private readonly RenderGraphPanel _graph = new();
         private readonly MaterialGraphPanel _materialGraph = new();
+        private readonly AnimationGraphPanel _animationGraph = new();
         private readonly EngineObjectsPanel _engineObjects = new();
         private readonly ViewportPanel _viewport = new();
         private EditorContext? _context;
@@ -634,8 +635,10 @@ public static unsafe class EditorApp
             _console.Draw(ctx);
             ProfilerPanel.Draw(ctx);
             ctx.OpenMaterialGraph ??= path => _materialGraph.OpenGraph(project, path);
+            ctx.OpenAnimationGraph ??= path => _animationGraph.OpenGraph(project, path);
             _graph.Draw(ctx);
             _materialGraph.Draw(ctx);
+        _animationGraph.Draw(ctx);
             _engineObjects.Draw(ctx);
 
             _prefsWindow.Draw();
