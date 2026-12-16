@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Weft.Content;
+using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Core.Logging;
@@ -36,6 +37,9 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
 
         /// <summary>The model's box, measured from the file when it is first asked for (a picking ray needs it with no GPU).</summary>
         public (System.Numerics.Vector3 Min, System.Numerics.Vector3 Max)? Bounds { get; set; }
+
+        /// <summary>Cached skins and animation clips for headless evaluation before a GPU is attached.</summary>
+        public (IReadOnlyList<SkinData> Skins, IReadOnlyList<AnimationClipData> Animations)? Animation { get; set; }
 
         /// <summary>The file did not load; not tried again until it is reloaded.</summary>
         public bool Failed { get; set; }
@@ -108,9 +112,14 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
     /// <summary>Puts a model made in code on the GPU and returns its id. There has to be a renderer (<see cref="Attach"/>).</summary>
     public uint Add(ModelData model)
     {
+        ArgumentNullException.ThrowIfNull(model);
         SceneRenderer renderer = _renderer ?? throw new InvalidOperationException("Attach a renderer first.");
         uint id = _next++;
-        _models[id] = new Entry(null) { Model = renderer.CreateModel(model) };
+        _models[id] = new Entry(null)
+        {
+            Model = renderer.CreateModel(model),
+            Animation = (model.Skins, model.Animations),
+        };
         return id;
     }
 
@@ -171,6 +180,40 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         return entry.Bounds;
     }
 
+    /// <summary>
+    /// Returns the skins and animation clips of model <paramref name="id"/>, or <c>null</c> if the id is unknown or fails to load.
+    /// Works both with a GPU attached and headlessly (loading from disk once if needed).
+    /// </summary>
+    public (IReadOnlyList<SkinData> Skins, IReadOnlyList<AnimationClipData> Animations)? AnimationDataOf(uint id)
+    {
+        if (!_models.TryGetValue(id, out Entry? entry))
+        {
+            return null;
+        }
+
+        if (entry.Model is { } onGpu)
+        {
+            return (onGpu.Skins, onGpu.Animations);
+        }
+
+        if (entry.Animation is null && !entry.Failed && entry.Path is not null)
+        {
+            try
+            {
+                ModelData data = _content.LoadModel(entry.Path, _options);
+                entry.Bounds ??= (data.BoundsMin, data.BoundsMax);
+                entry.Animation = (data.Skins, data.Animations);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                entry.Failed = true;
+                Log.Error("Models", $"{entry.Path} does not load: {exception.Message}");
+            }
+        }
+
+        return entry.Animation;
+    }
+
     /// <summary>The path the model <paramref name="id"/> was loaded from, or null for an id the library does not know: what a scene saves instead of the number.</summary>
     public string? PathOf(uint id)
     {
@@ -202,6 +245,8 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
 
         Entry entry = _models[id];
         entry.Failed = false;
+        entry.Animation = null;
+        entry.Bounds = null;
         if (entry.Model is null || _renderer is not { } renderer)
         {
             return true; // not on the GPU: the next draw reads the new file

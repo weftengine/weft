@@ -12,3 +12,11 @@ Weft imports skeletal skins, morph targets (blend shapes), and keyframed animati
 ## `.wanim` Binary Format
 
 `WanimFile` (`AssetFormats.Animation`, extension `.wanim`, magic `WANM`, version 1) stores an `AnimationClipData` on Weft's shared `BinaryAsset` container with Zstd-compressed `META` and `DATA` blocks, validating channel counts, monotonic finite timestamps, and exact value-buffer bounds on read.
+
+## Runtime Playback & Compute Skinning
+
+Attach an `Animator` component alongside `ModelRenderer` to play clips on an entity:
+
+- `AnimationSystem` (exposed to Luau scripts as the `animation` global) advances `Animator.Time`, samples `AnimationClipData` via `AnimationSampler`, cross-fades clips with `PoseBlender`, and computes per-joint skinning matrices (`AnimationPose.ComputeSkinningMatrices`).
+- `animation.play(entity, clipName, loop, speed)` and `animation.cross_fade(entity, clipName, duration, loop, speed)` control playback from Luau.
+- `SceneRenderer` dispatches a GPU compute skinning pass (`skinning.slang`) into a per-frame vertex buffer before shadow, depth, and forward passes. Static meshes incur zero skinning overhead.

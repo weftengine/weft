@@ -250,6 +250,7 @@ public sealed unsafe class SceneRenderer : IDisposable
     private readonly ReloadablePipelines<GtaoPipelines> _gtao;
     private readonly ReloadablePipelines<TaaPipelines> _taa;
     private readonly ReloadablePipelines<BloomPipelines> _bloom;
+    private readonly ReloadablePipelines<SkinningPipelines> _skinning;
     private readonly ReloadablePipelines<DebugPipelines> _debugPipelines;
     private readonly DebugDrawRenderer _debugDraw;
     private readonly HashSet<PixelFormat> _targetFormats = [];
@@ -263,6 +264,8 @@ public sealed unsafe class SceneRenderer : IDisposable
     private readonly GpuBuffer?[] _clusterLights;
     private readonly Vector4[] _clusterKeys;
     private readonly GpuBuffer?[] _instanceBuffers;
+    private readonly GpuBuffer?[] _skinnedVertices;
+    private readonly List<SkinDispatch> _skinDispatches = [];
     private readonly TaaHistoryBuffer?[] _taaHistory = new TaaHistoryBuffer?[2];
     private uint _taaWidth;
     private uint _taaHeight;
@@ -296,6 +299,8 @@ public sealed unsafe class SceneRenderer : IDisposable
     private sealed record TaaPipelines(Pipeline Resolve);
 
     private sealed record BloomPipelines(Pipeline Downsample, Pipeline Upsample);
+    private sealed record SkinningPipelines(Pipeline SkinVertices);
+    private readonly record struct SkinDispatch(ulong SourceVertices, ulong SkinVertices, ulong JointMatrices, ulong OutputVertices, uint SourceOffset, uint OutputOffset, uint VertexCount, uint JointCount);
 
     private sealed class TaaHistoryBuffer : IDisposable
     {
@@ -358,6 +363,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         _clusterLights = new GpuBuffer?[framesInFlight];
         _clusterKeys = new Vector4[framesInFlight];
         _instanceBuffers = new GpuBuffer?[framesInFlight];
+        _skinnedVertices = new GpuBuffer?[framesInFlight];
 
         _clusters = new ReloadablePipelines<ClusterPipelines>(shaders, "Cluster pipelines", ["shaders://cluster_build.slang", "shaders://light_cull.slang"], scope =>
         {
@@ -477,6 +483,12 @@ public sealed unsafe class SceneRenderer : IDisposable
                 scope.Add(device.CreateComputePipeline(bloom.Code("bloomUpsample"), "Bloom upsample")));
         });
 
+        _skinning = new ReloadablePipelines<SkinningPipelines>(shaders, "Skinning pipelines", ["shaders://skinning.slang"], scope =>
+        {
+            CompiledShader skinning = shaders.Load("shaders://skinning.slang", backend: device.ShaderBackend);
+            return new SkinningPipelines(scope.Add(device.CreateComputePipeline(skinning.Code("skinVertices"), "Skin vertices")));
+        });
+
         _exposureState = device.CreateBuffer(new byte[4 * sizeof(float)], BufferUsage.Storage, "Exposure state");
         _histogram = device.CreateBuffer(new byte[ExposureMath.HistogramBins * sizeof(uint)], BufferUsage.Storage, "Luminance histogram");
 
@@ -521,6 +533,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         _gtao.WaitForPending();
         _taa.WaitForPending();
         _bloom.WaitForPending();
+        _skinning.WaitForPending();
         _debugPipelines.WaitForPending();
         _sky?.WaitForShaderRebuilds();
     }
@@ -590,6 +603,24 @@ public sealed unsafe class SceneRenderer : IDisposable
         return buffer;
     }
 
+    private GpuBuffer SkinnedVertexBuffer(Frame frame, int slot, uint vertexCount)
+    {
+        ulong needed = (ulong)Math.Max(1u, vertexCount) * 56UL;
+        GpuBuffer? buffer = _skinnedVertices[slot];
+        if (buffer is null || buffer.Size < needed)
+        {
+            if (buffer is not null)
+            {
+                frame.Defer(buffer);
+            }
+
+            ulong grown = buffer is null ? 0 : buffer.Size + (buffer.Size / 2);
+            buffer = _skinnedVertices[slot] = _device.CreateBuffer(Math.Max(needed, Math.Max(grown, 1024UL * 56UL)), BufferUsage.Storage, MemoryKind.DeviceLocal, $"Skinned vertices {slot}");
+        }
+
+        return buffer;
+    }
+
     private void RenderSource(Frame frame, IRenderSource source, Camera camera, in RenderTarget target, RenderSettings? settings, IRenderOverlay? overlay)
     {
         settings ??= new RenderSettings();
@@ -604,6 +635,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         _gtao.Apply(frame);
         _taa.Apply(frame);
         _bloom.Apply(frame);
+        _skinning.Apply(frame);
         _debugPipelines.Apply(frame);
         _sky?.ApplyShaderChanges(frame);
 
@@ -671,6 +703,25 @@ public sealed unsafe class SceneRenderer : IDisposable
         var destination = (GpuInstance*)instances.Mapped;
         List<Draw> all = _allDraws;
         all.Clear();
+        _skinDispatches.Clear();
+        uint skinnedVertexCursor = 0;
+        foreach (Placement placement in placements)
+        {
+            if (placement.JointMatrices.Length > 0 && placement.Model.IsSkinned)
+            {
+                foreach (ModelNode node in placement.Model.Nodes)
+                {
+                    if (node.SkinIndex >= 0)
+                    {
+                        skinnedVertexCursor += node.VertexCount;
+                    }
+                }
+            }
+        }
+
+        GpuBuffer? skinnedBuffer = skinnedVertexCursor > 0 ? SkinnedVertexBuffer(frame, slot, skinnedVertexCursor) : null;
+        uint skinnedWriteOffset = 0;
+
         foreach (Placement placement in placements)
         {
             Double3 fromCamera = placement.Position - camera.Position;
@@ -685,15 +736,33 @@ public sealed unsafe class SceneRenderer : IDisposable
                 normalOrientation = Matrix4x4.CreateScale(new Vector3(SafeInverse(s.X), SafeInverse(s.Y), SafeInverse(s.Z))) * Matrix4x4.CreateFromQuaternion(placement.Rotation);
             }
 
+            ulong jointAddress = 0;
+            uint jointCount = 0;
+            if (skinnedBuffer is not null && placement.JointMatrices.Length > 0 && placement.Model.IsSkinned)
+            {
+                ReadOnlySpan<Matrix4x4> joints = placement.JointMatrices.Span;
+                jointCount = (uint)joints.Length;
+                FrameAllocation jointAlloc = frame.Allocate(joints.Length * sizeof(Matrix4x4), 16);
+                joints.CopyTo(new Span<Matrix4x4>(jointAlloc.Memory, joints.Length));
+                jointAddress = jointAlloc.Address;
+            }
+
             GpuMaterialResource? materialOverride = placement.MaterialOverride;
             foreach (ModelNode node in placement.Model.Nodes)
             {
                 int index = all.Count;
                 GpuInstance instance = default;
-                Vector3 offset = node.Offset;
+                bool isSkinnedNode = jointAddress != 0 && node.SkinIndex >= 0 && node.VertexCount > 0;
+                Vector3 offset = isSkinnedNode ? Vector3.Zero : node.Offset;
                 Vector3 boxCenter = node.BoxCenter;
                 Vector3 boxExtents = node.BoxExtents;
-                if (upright)
+                if (isSkinnedNode)
+                {
+                    // Per glTF 2.0 §3.7.3.1, skinned meshes ignore the node's own local transform.
+                    instance.World = upright ? Matrix4x4.Identity : orientation;
+                    instance.NormalMatrix = upright ? Matrix4x4.Identity : normalOrientation;
+                }
+                else if (upright)
                 {
                     instance.World = node.World;
                     instance.NormalMatrix = node.Normal;
@@ -708,7 +777,29 @@ public sealed unsafe class SceneRenderer : IDisposable
                 }
 
                 instance.World.Translation = (Vector3)(fromCamera + offset);
-                instance.VertexOffset = node.VertexOffset;
+                ulong verticesAddress;
+                if (isSkinnedNode)
+                {
+                    uint outOffset = skinnedWriteOffset;
+                    skinnedWriteOffset += node.VertexCount;
+                    instance.VertexOffset = outOffset;
+                    verticesAddress = skinnedBuffer!.Address;
+                    _skinDispatches.Add(new SkinDispatch(
+                        placement.Model.Vertices.Address,
+                        placement.Model.SkinVertices!.Address,
+                        jointAddress,
+                        skinnedBuffer.Address,
+                        node.VertexOffset,
+                        outOffset,
+                        node.VertexCount,
+                        jointCount));
+                }
+                else
+                {
+                    instance.VertexOffset = node.VertexOffset;
+                    verticesAddress = placement.Model.Vertices.Address;
+                }
+
                 instance.Material = materialOverride is not null ? 0u : node.Material;
                 destination[index] = instance;
 
@@ -717,7 +808,7 @@ public sealed unsafe class SceneRenderer : IDisposable
                 DrawClass drawClass = materialOverride?.Class ?? node.Class;
                 bool doubleSided = materialOverride?.DoubleSided ?? node.DoubleSided;
                 GpuBuffer materialsBuffer = materialOverride?.Buffer ?? placement.Model.Materials;
-                all.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model, materialsBuffer));
+                all.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model, materialsBuffer, verticesAddress, isSkinnedNode));
             }
         }
 
@@ -885,13 +976,13 @@ public sealed unsafe class SceneRenderer : IDisposable
 
         for (int i = 0; i < all.Count; i++)
         {
-            if (visible.Length > 0 && !FrustumCulling.IsVisible(visible, i))
+            Draw draw = all[i];
+            if (!draw.IsSkinned && visible.Length > 0 && !FrustumCulling.IsVisible(visible, i))
             {
                 culled++;
                 continue;
             }
 
-            Draw draw = all[i];
             (draw.Class switch { DrawClass.Mask => mask, DrawClass.Blend => blend, _ => opaque }).Add(draw);
         }
 
@@ -906,6 +997,36 @@ public sealed unsafe class SceneRenderer : IDisposable
         ImageHandle hdr = graph.CreateImage("HDR color", new ImageDescription(PixelFormat.R16G16B16A16Sfloat, width, height, ImageUsage.ColorAttachment | ImageUsage.Sampled));
         BufferHandle clusterBounds = graph.ImportBuffer("Cluster bounds", bounds, BufferState.ShaderRead, BufferState.ShaderRead);
         BufferHandle clusterLists = graph.ImportBuffer("Cluster lights", lists, BufferState.ShaderRead, BufferState.ShaderRead);
+        BufferHandle skinnedVertices = default;
+        if (_skinDispatches.Count > 0 && skinnedBuffer is not null)
+        {
+            skinnedVertices = graph.ImportBuffer("Skinned vertices", skinnedBuffer, BufferState.ShaderRead, BufferState.ShaderRead);
+            graph.AddPass("Skinning", PassType.Compute, pass =>
+            {
+                pass.Write(skinnedVertices);
+                pass.Execute(context =>
+                {
+                    CommandRecorder recorder = context.Recorder;
+                    recorder.BindPipeline(_skinning.Current.SkinVertices);
+                    for (int i = 0; i < _skinDispatches.Count; i++)
+                    {
+                        SkinDispatch d = _skinDispatches[i];
+                        recorder.PushConstants(new GpuSkinningPush
+                        {
+                            SourceVertices = d.SourceVertices,
+                            SkinVertices = d.SkinVertices,
+                            JointMatrices = d.JointMatrices,
+                            OutputVertices = d.OutputVertices,
+                            SourceOffset = d.SourceOffset,
+                            OutputOffset = d.OutputOffset,
+                            VertexCount = d.VertexCount,
+                            JointCount = d.JointCount,
+                        });
+                        recorder.Dispatch((d.VertexCount + 63) / 64);
+                    }
+                });
+            });
+        }
 
         // The auto-exposure's buffers are outputs, so the passes that write them are not culled; they stay readable between frames.
         BufferHandle exposureState = default;
@@ -933,6 +1054,10 @@ public sealed unsafe class SceneRenderer : IDisposable
                 graph.AddPass($"Shadow cascade {cascadeIndex}", PassType.Graphics, pass =>
                 {
                     pass.WriteDepth(sunShadowMap, clear: 0f, range: SubresourceRange.Layer((uint)cascadeIndex));
+                    if (_skinDispatches.Count > 0)
+                    {
+                        pass.Read(skinnedVertices);
+                    }
                     pass.Execute(context =>
                     {
                         List<Draw> shadowOpaque = _shadowOpaqueDraws;
@@ -972,6 +1097,10 @@ public sealed unsafe class SceneRenderer : IDisposable
             graph.AddPass("Local shadows", PassType.Graphics, pass =>
             {
                 pass.WriteDepth(localShadowAtlas, clear: 0f);
+                if (_skinDispatches.Count > 0)
+                {
+                    pass.Read(skinnedVertices);
+                }
                 pass.Execute(context =>
                 {
                     CommandRecorder recorder = context.Recorder;
@@ -1015,6 +1144,10 @@ public sealed unsafe class SceneRenderer : IDisposable
         graph.AddPass("Depth prepass", PassType.Graphics, pass =>
         {
             pass.WriteDepth(depth);
+            if (_skinDispatches.Count > 0)
+            {
+                pass.Read(skinnedVertices);
+            }
             pass.Execute(context =>
             {
                 CommandRecorder recorder = context.Recorder;
@@ -1117,6 +1250,10 @@ public sealed unsafe class SceneRenderer : IDisposable
             pass.ReadDepth(depth);
             pass.WriteColor(hdr, new Vector4(settings.SkyColor, 1f));
             pass.Read(clusterLists);
+            if (_skinDispatches.Count > 0)
+            {
+                pass.Read(skinnedVertices);
+            }
             if (useAdapted)
             {
                 pass.Read(exposureState);
@@ -1510,7 +1647,7 @@ public sealed unsafe class SceneRenderer : IDisposable
                 recorder.BindIndexBuffer(model.Indices);
             }
 
-            recorder.PushConstants(new GpuDrawPush { Frame = frameAddress, Vertices = model!.Vertices.Address, Materials = draw.MaterialsBuffer.Address, Instance = draw.Instance });
+            recorder.PushConstants(new GpuDrawPush { Frame = frameAddress, Vertices = draw.VerticesAddress, Materials = draw.MaterialsBuffer.Address, Instance = draw.Instance });
             recorder.DrawIndexed(draw.IndexCount, 1, draw.FirstIndex);
         }
 
@@ -1536,7 +1673,7 @@ public sealed unsafe class SceneRenderer : IDisposable
                 recorder.BindIndexBuffer(model.Indices);
             }
 
-            recorder.PushConstants(new GpuShadowPush { Frame = frameAddress, Vertices = model!.Vertices.Address, Materials = draw.MaterialsBuffer.Address, ViewProj = viewProjAddress, Instance = draw.Instance });
+            recorder.PushConstants(new GpuShadowPush { Frame = frameAddress, Vertices = draw.VerticesAddress, Materials = draw.MaterialsBuffer.Address, ViewProj = viewProjAddress, Instance = draw.Instance });
             recorder.DrawIndexed(draw.IndexCount, 1, draw.FirstIndex);
         }
 
@@ -1600,6 +1737,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         _gtao.Dispose();
         _taa.Dispose();
         _bloom.Dispose();
+        _skinning.Dispose();
         _exposureState.Dispose();
         _histogram.Dispose();
         _debugPipelines.Dispose();
@@ -1617,7 +1755,7 @@ public sealed unsafe class SceneRenderer : IDisposable
         _device.Bindless.RemoveSampler(_linearClampSamplerIndex);
         _linearClampSampler.Dispose();
         _dfg.Dispose();
-        foreach (GpuBuffer? buffer in _clusterBounds.Concat(_clusterLights).Concat(_instanceBuffers))
+        foreach (GpuBuffer? buffer in _clusterBounds.Concat(_clusterLights).Concat(_instanceBuffers).Concat(_skinnedVertices))
         {
             buffer?.Dispose();
         }

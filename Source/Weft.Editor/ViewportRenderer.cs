@@ -63,7 +63,7 @@ public sealed class ViewportRenderer : IDisposable
         var caps = new TextureCaps(device.SupportsBc, device.SupportsAstc);
         session.Models.Attach(Renderer, caps);
         session.Materials.Attach(Renderer, caps);
-        _renderWorld = new RenderWorld(session.World, session.Models, session.Environments, session.Materials);
+        _renderWorld = new RenderWorld(session.World, session.Models, session.Environments, session.Materials, session.Animation);
         EngineSettings.ApplyGraphics(_session.Settings, Settings);
         _settingsChanged = _session.Settings.Changed.Connect(OnSettingChanged);
         _slots = new Slot[Math.Max(framesInFlight, 1)];
@@ -156,7 +156,7 @@ public sealed class ViewportRenderer : IDisposable
         if (!ReferenceEquals(_renderWorld.World, world))
         {
             _renderWorld.Dispose();
-            _renderWorld = new RenderWorld(world, _session.Models, _session.Environments, _session.Materials);
+            _renderWorld = new RenderWorld(world, _session.Models, _session.Environments, _session.Materials, _session.Animation);
             if (!ReferenceEquals(world, _session.World))
             {
                 // A prefab edited on its own rarely carries a sun light: give it clear studio lighting so models stay visible.

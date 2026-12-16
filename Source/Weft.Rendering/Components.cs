@@ -22,6 +22,38 @@ public struct ModelRenderer
 }
 
 /// <summary>
+/// Plays skeletal animations on an entity that also has a <see cref="ModelRenderer"/>.
+/// <see cref="AnimationSystem"/> advances <see cref="Time"/> each frame, evaluates the active clip, and uploads skinning matrices to the GPU.
+/// </summary>
+[Component]
+public struct Animator
+{
+    /// <summary>Zero-based index of the active clip in the model's <see cref="GpuModel.Animations"/>, or <c>-1</c> for none.</summary>
+    [Property(Min = -1, Category = "Animation")]
+    public int Clip;
+
+    /// <summary>Current playback time in seconds.</summary>
+    [Property(Min = 0, Step = 0.01, Category = "Animation")]
+    public float Time;
+
+    /// <summary>Playback speed multiplier (1 is normal speed, negative plays backward).</summary>
+    [Property(Step = 0.1, Category = "Animation")]
+    public float Speed;
+
+    /// <summary>Whether playback wraps back to the start when reaching the end of the clip.</summary>
+    [Property(Category = "Animation")]
+    public bool Loop;
+
+    /// <summary>Whether <see cref="AnimationSystem"/> advances <see cref="Time"/> each frame.</summary>
+    [Property(Category = "Animation")]
+    public bool Playing;
+
+    /// <summary>Creates an <see cref="Animator"/> playing <paramref name="clip"/>.</summary>
+    public static Animator Play(int clip = 0, bool loop = true, float speed = 1f) =>
+        new() { Clip = clip, Loop = loop, Speed = speed, Playing = true };
+}
+
+/// <summary>
 /// A light at the entity's <see cref="Ecs.WorldTransform"/>, shining along its -Z (as glTF lights do). A directional light is the world's sun: its color and direction set the sun (the
 /// first one wins), and its position does not matter.
 /// </summary>

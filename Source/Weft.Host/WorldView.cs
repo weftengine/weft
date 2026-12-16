@@ -29,7 +29,7 @@ public sealed class WorldView : IDisposable
         _shaders = shaders;
         _session = session;
         _overlay = overlay;
-        _world = new RenderWorld(session.World, session.Models, session.Environments, session.Materials);
+        _world = new RenderWorld(session.World, session.Models, session.Environments, session.Materials, session.Animation);
         EngineSettings.ApplyGraphics(_session.Settings, Settings);
         _settingsChanged = _session.Settings.Changed.Connect(OnSettingChanged);
     }

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Weft.Content;
+using Weft.Content.Animation;
 using Weft.Graphics;
 
 namespace Weft.Rendering;
@@ -25,6 +26,8 @@ internal readonly record struct ModelNode(
     Matrix4x4 Normal,
     Vector3 Offset,
     uint VertexOffset,
+    uint VertexCount,
+    int SkinIndex,
     uint Material,
     Vector3 BoxCenter,
     Vector3 BoxExtents,
@@ -51,6 +54,8 @@ public sealed unsafe class GpuModel : IDisposable
         Name = model.Name;
         BoundsMin = model.BoundsMin;
         BoundsMax = model.BoundsMax;
+        Skins = model.Skins;
+        Animations = model.Animations;
         Lights = [.. model.Lights.Where(l => l.Kind != LightKind.Directional)];
         LightData? sun = model.Lights.FirstOrDefault(l => l.Kind == LightKind.Directional);
         if (sun is not null)
@@ -61,7 +66,7 @@ public sealed unsafe class GpuModel : IDisposable
 
         (uint[] imageIndex, uint[] samplerIndex) = UploadTextures(model, quality);
         Materials = CreateMaterials(model, imageIndex, samplerIndex);
-        (Vertices, Indices, Nodes) = UploadGeometry(model);
+        (Vertices, SkinVertices, Indices, Nodes) = UploadGeometry(model);
     }
 
     public string Name { get; }
@@ -82,7 +87,18 @@ public sealed unsafe class GpuModel : IDisposable
     /// <summary>The number of mesh instances: the draws one placement of the model makes.</summary>
     public int MeshCount => Nodes.Length;
 
+    /// <summary>Skeletal skins imported with this model.</summary>
+    public IReadOnlyList<SkinData> Skins { get; }
+
+    /// <summary>Animation clips imported with this model.</summary>
+    public IReadOnlyList<AnimationClipData> Animations { get; }
+
+    /// <summary>True when this model has at least one skin and uploaded skinning vertex weights.</summary>
+    public bool IsSkinned => SkinVertices is not null;
+
     internal GpuBuffer Vertices { get; }
+
+    internal GpuBuffer? SkinVertices { get; }
 
     internal GpuBuffer Indices { get; }
 
@@ -218,11 +234,13 @@ public sealed unsafe class GpuModel : IDisposable
         return gpu;
     }
 
-    private (GpuBuffer Vertices, GpuBuffer Indices, ModelNode[] Nodes) UploadGeometry(ModelData model)
+    private (GpuBuffer Vertices, GpuBuffer? SkinVertices, GpuBuffer Indices, ModelNode[] Nodes) UploadGeometry(ModelData model)
     {
         int vertexCount = model.Meshes.Sum(m => m.Vertices.Length);
         int indexCount = model.Meshes.Sum(m => m.Indices.Length);
+        bool hasAnySkin = model.Skins.Count > 0 && model.Meshes.Any(m => m.SkinVertices is { Length: > 0 });
         var vertices = new Vertex[Math.Max(1, vertexCount)];
+        SkinVertex[]? skinVertices = hasAnySkin ? new SkinVertex[Math.Max(1, vertexCount)] : null;
         var indices = new uint[Math.Max(1, indexCount)];
         var vertexOffsets = new uint[model.Meshes.Count];
         var firstIndices = new uint[model.Meshes.Count];
@@ -234,6 +252,18 @@ public sealed unsafe class GpuModel : IDisposable
             vertexOffsets[i] = (uint)vertexCursor;
             firstIndices[i] = (uint)indexCursor;
             mesh.Vertices.CopyTo(vertices, vertexCursor);
+            if (skinVertices is not null)
+            {
+                if (mesh.SkinVertices is { Length: > 0 } sv)
+                {
+                    sv.AsSpan(0, Math.Min(sv.Length, mesh.Vertices.Length)).CopyTo(skinVertices.AsSpan(vertexCursor));
+                }
+                else
+                {
+                    skinVertices.AsSpan(vertexCursor, mesh.Vertices.Length).Fill(new SkinVertex(0, 0, 0, 0, Vector4.UnitX));
+                }
+            }
+
             mesh.Indices.CopyTo(indices, indexCursor);
             vertexCursor += mesh.Vertices.Length;
             indexCursor += mesh.Indices.Length;
@@ -254,6 +284,8 @@ public sealed unsafe class GpuModel : IDisposable
                 Matrix4x4.Transpose(inverse),
                 instance.World.Translation,
                 vertexOffsets[instance.Mesh],
+                (uint)mesh.Vertices.Length,
+                instance.SkinIndex,
                 (uint)materialIndex,
                 center,
                 RenderScene.WorldExtents((mesh.BoundsMax - mesh.BoundsMin) * 0.5f, instance.World),
@@ -265,6 +297,7 @@ public sealed unsafe class GpuModel : IDisposable
 
         return (
             _device.CreateBuffer(MemoryMarshal.AsBytes<Vertex>(vertices), BufferUsage.Storage, "Model vertices"),
+            skinVertices is not null ? _device.CreateBuffer(MemoryMarshal.AsBytes<SkinVertex>(skinVertices), BufferUsage.Storage, "Model skin vertices") : null,
             _device.CreateBuffer(MemoryMarshal.AsBytes<uint>(indices), BufferUsage.Index, "Model indices"),
             nodes);
     }
@@ -295,6 +328,7 @@ public sealed unsafe class GpuModel : IDisposable
         _images.ForEach(i => i.Dispose());
         _samplers.ForEach(s => s.Dispose());
         Vertices.Dispose();
+        SkinVertices?.Dispose();
         Indices.Dispose();
         Materials.Dispose();
     }

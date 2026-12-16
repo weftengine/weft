@@ -69,11 +69,14 @@ public sealed class RenderScene : IRenderSource, IDisposable
     /// <summary>Optional material resource overriding all mesh materials in this scene.</summary>
     public GpuMaterialResource? MaterialOverride { get; set; }
 
+    /// <summary>Optional per-joint skinning matrices for skeletal animation.</summary>
+    public ReadOnlyMemory<Matrix4x4> JointMatrices { get; set; }
+
     public int MeshCount => Model.MeshCount;
 
     void IRenderSource.Gather(SceneGather into, Double3 camera)
     {
-        into.Placements.Add(new Placement(Model, Origin, Quaternion.Identity, Vector3.One, MaterialOverride));
+        into.Placements.Add(new Placement(Model, Origin, Quaternion.Identity, Vector3.One, MaterialOverride, JointMatrices));
         Vector3 sceneToCamera = (Vector3)(Origin - camera);
         foreach (LightData light in Lights)
         {

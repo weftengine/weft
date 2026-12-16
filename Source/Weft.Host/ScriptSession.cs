@@ -23,6 +23,7 @@ using Weft.Network;
 using Weft.Input;
 using Weft.Physics;
 using Weft.Rendering;
+using Weft.Rendering.Animation;
 using Weft.UI;
 using Weft.Steam;
 using Weft.Graphics.Shaders;
@@ -47,6 +48,7 @@ public sealed class ScriptSession : IDisposable
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(NetSystem).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(ModelLibrary).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(MaterialLibrary).Module.ModuleHandle);
+        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(AnimationSystem).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(UiSystem).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(GameLibrary).Module.ModuleHandle);
     }
@@ -131,7 +133,7 @@ public sealed class ScriptSession : IDisposable
     /// <summary>Everything a session can import: models, images and shaders.</summary>
     public static IReadOnlyList<IAssetImporter> Importers { get; } = [.. AssetImporter.Defaults, new ShaderImporter()];
 
-    private ScriptSession(World world, LuauVm vm, InputActionRouter input, PhysicsWorld physics, AudioSystem audio, SteamSystem steam, NetSystem net, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, UiSystem ui, AssetLibrary assets, SettingsStore settings, IDisposable? owned = null)
+    private ScriptSession(World world, LuauVm vm, InputActionRouter input, PhysicsWorld physics, AudioSystem audio, SteamSystem steam, NetSystem net, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, AnimationSystem animation, UiSystem ui, AssetLibrary assets, SettingsStore settings, IDisposable? owned = null)
     {
         World = world;
         Settings = settings;
@@ -139,6 +141,7 @@ public sealed class ScriptSession : IDisposable
         Models = models;
         Materials = materials;
         Environments = environments;
+        Animation = animation;
         Assets = assets;
 
         DebugDrawLibrary.Target = DebugDraw;
@@ -215,6 +218,18 @@ public sealed class ScriptSession : IDisposable
         materials.Adopt();
         vm.SetGlobal("materials", materials);
         return materials;
+    }
+
+    /// <summary>The skeletal animation system, the scripts' <c>animation</c> global.</summary>
+    public AnimationSystem Animation { get; }
+
+    /// <summary>Makes the animation system scripts see as <c>animation</c> (the engine owns it: it lives until the session ends).</summary>
+    private static AnimationSystem InstallAnimation(LuauVm vm, World world, ModelLibrary models)
+    {
+        var animation = new AnimationSystem(world, models);
+        animation.Adopt();
+        vm.SetGlobal("animation", animation);
+        return animation;
     }
 
     /// <summary>The environment maps a sky shows, the scripts' <c>environments</c> global.</summary>
@@ -404,12 +419,13 @@ public sealed class ScriptSession : IDisposable
             models = InstallModels(vm, nothing, nothingContent);
             environments = InstallEnvironments(vm, nothing, nothingContent);
             materials = InstallMaterials(vm, nothing, nothingContent);
+            AnimationSystem animation = InstallAnimation(vm, world, models);
             ui = InstallUi(vm, nothing, nothingContent);
             RegisterSceneSupport(world, nothing, models, materials, environments, nothingContent.Assets);
             AssetLibrary assets = InstallAssets(vm, nothingContent);
             settings = InstallSettings(vm, new SettingsStore(), input, audio, new EngineSettingDefaults()); // a single script keeps no settings between runs
             vm.Execute(vm.BaseOwner, "@" + path, File.ReadAllText(path, Encoding.UTF8));
-            return new ScriptSession(world, vm, input, physics, audio, steam, net, models, materials, environments, ui, assets, settings);
+            return new ScriptSession(world, vm, input, physics, audio, steam, net, models, materials, environments, animation, ui, assets, settings);
         }
         catch
         {
@@ -542,6 +558,7 @@ public sealed class ScriptSession : IDisposable
         ModelLibrary? models = null;
         MaterialLibrary? materials = null;
         EnvironmentLibrary? environments = null;
+        AnimationSystem? animation = null;
         UiSystem? uiSystem = null;
         AssetLibrary? assets = null;
         SettingsStore? settings = null;
@@ -595,6 +612,7 @@ public sealed class ScriptSession : IDisposable
             models = InstallModels(vm, files, content);
             environments = InstallEnvironments(vm, files, content);
             materials = InstallMaterials(vm, files, content);
+            animation = InstallAnimation(vm, world, models);
             uiSystem = InstallUi(vm, files, content);
             RegisterSceneSupport(world, files, models, materials, environments, content.Assets);
             assets = InstallAssets(vm, content, packages);
@@ -702,7 +720,7 @@ public sealed class ScriptSession : IDisposable
                 Log.Info("Runtime", "Watching for changes: scripts that were required, definitions and assets are reloaded when their files change.");
             }
 
-            return new ScriptSession(world, vm, input, physics, audio, steamSystem, net, models, materials, environments, uiSystem, assets, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)] };
+            return new ScriptSession(world, vm, input, physics, audio, steamSystem, net, models, materials, environments, animation, uiSystem, assets, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)] };
         }
         catch
         {
@@ -798,6 +816,7 @@ public sealed class ScriptSession : IDisposable
         Input.Update(InputDevices.Now); // holds that came due and taps that timed out fire before the systems and scripts read the actions
         Physics.Update(scaled);         // before the world, so that its systems see the poses it wrote and the transform system composes them
         World.Progress(scaled);
+        Animation.Update(scaled);
         _vm.AdvanceTime(scaled, deltaSeconds); // tasks after the world: they see this frame's physics and transforms, and what they change is heard and laid out below
         Audio.Update(deltaSeconds);     // after the world: it reads the entities' world transforms
         Ui.Update(deltaSeconds);        // after the world and the scripts: it lays out what they changed
@@ -864,6 +883,7 @@ public sealed class ScriptSession : IDisposable
         Net.Dispose();
         Steam.Dispose();
         Ui.Dispose();      // after the scripts (their elements are handles into it), before RmlUi's files go
+        Animation.Dispose();
         Models.Dispose();
         Environments.Dispose();
         Assets.Destroy();

@@ -476,3 +476,17 @@ internal struct GpuSkyPush
     public float MapSize;
     public Vector4 SunDirection;
 }
+
+/// <summary>Push constants for the GPU compute skinning pass (<c>skinning.slang</c>).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuSkinningPush
+{
+    public ulong SourceVertices;
+    public ulong SkinVertices;
+    public ulong JointMatrices;
+    public ulong OutputVertices;
+    public uint SourceOffset;
+    public uint OutputOffset;
+    public uint VertexCount;
+    public uint JointCount;
+}
