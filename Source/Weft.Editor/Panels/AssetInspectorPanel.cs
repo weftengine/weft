@@ -64,6 +64,14 @@ public sealed unsafe class AssetInspectorPanel
 
             ImGui.PushTextWrapPos(0f);
             DrawPreview(ctx, path, row);
+            if (!_materialModel.Shader.IsEmpty && _materialModel.Shader.HasPath && AssetFormats.Graph.Matches(_materialModel.Shader.Path))
+            {
+                if (Gui.Button("Edit Material Graph"))
+                {
+                    ctx.OpenMaterialGraph?.Invoke(_materialModel.Shader.Path);
+                }
+            }
+
             Ui.Separator();
             MaterialInspectorView.Draw(_ui, _materialModel, project.Catalog, project.Session.World.Assets, target => project.Browser.Select([target]));
             ImGui.PopTextWrapPos();

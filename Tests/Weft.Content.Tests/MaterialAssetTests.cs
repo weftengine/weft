@@ -267,7 +267,8 @@ public class MaterialAssetTests
     {
         Assert.Contains("'a' is used twice", Refusal(Doc(children: "<Float name=\"a\" value=\"1\"/><Int name=\"a\" value=\"2\"/>")), StringComparison.Ordinal);
         Assert.Contains("texture 'a' is used twice", Refusal(Doc(children: "<Texture name=\"a\" ref=\"res://a.png\"/><Texture name=\"a\" ref=\"res://b.png\"/>")), StringComparison.Ordinal);
-        Assert.Contains("no shader and no parent", Refusal("<Material/>"), StringComparison.Ordinal);
+        Assert.True(Parse("<Material/>").Shader.IsEmpty);
+        Assert.True(Parse("<Material shader=\"res://surface.wgph\"/>").Shader.HasPath);
         Assert.Contains("not an asset reference", Refusal("<Material shader=\"res://a.slang|nonsense\"/>"), StringComparison.Ordinal);
         Assert.Contains("the shader", Refusal("<Material shader=\"res://a.png\"/>"), StringComparison.Ordinal);
         Assert.Contains("the parent", Refusal("<Material parent=\"res://a.png\"/>"), StringComparison.Ordinal);
@@ -527,9 +528,8 @@ public class MaterialAssetTests
         project.Write("m/a.wmat", "<Material parent=\"res://m/b.wmat\"/>");
         project.Write("m/b.wmat", "<Material><Float name=\"a\" value=\"1\"/></Material>");
 
-        ContentException error = Assert.Throws<ContentException>(() => MaterialAsset.Load(project.Files, "res://m/a.wmat").Resolve(project.Assets, "res://m/a.wmat"));
-
-        Assert.Contains("no shader and no parent", error.Message, StringComparison.Ordinal);
+        ResolvedMaterial resolved = MaterialAsset.Load(project.Files, "res://m/a.wmat").Resolve(project.Assets, "res://m/a.wmat");
+        Assert.True(resolved.Shader.IsEmpty);
     }
 
     [Fact]

@@ -340,11 +340,6 @@ public sealed class MaterialInspectorModel
         try
         {
             MaterialAsset candidate = mutate(Document);
-            if (candidate.Shader.IsEmpty && candidate.Parent.IsEmpty)
-            {
-                throw new ContentException("A material must have either a shader or a parent.");
-            }
-
             ResolvedMaterial resolved = candidate.Resolve(_assets, Path);
             string xml = candidate.ToXml();
             _files.WriteAllText(Path, xml);

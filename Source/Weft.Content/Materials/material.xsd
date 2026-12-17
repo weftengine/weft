@@ -124,7 +124,7 @@
         <xs:annotation><xs:documentation>The material's identity: the engine writes it, and it stays when the file moves.</xs:documentation></xs:annotation>
       </xs:attribute>
       <xs:attribute name="shader" type="AssetRef">
-        <xs:annotation><xs:documentation>The shader template (a .slang module) as an asset reference. Required unless there is a parent, which then supplies it.</xs:documentation></xs:annotation>
+        <xs:annotation><xs:documentation>Optional shader template (a .slang module or .wgph material graph) as an asset reference. Empty uses the parent's shader or the built-in PBR BSDF.</xs:documentation></xs:annotation>
       </xs:attribute>
       <xs:attribute name="parent" type="AssetRef">
         <xs:annotation><xs:documentation>Another material (a .wmat) as an asset reference: this one starts as a copy of it and changes what it names.</xs:documentation></xs:annotation>
