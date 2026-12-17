@@ -29,6 +29,7 @@ public sealed unsafe class AssetInspectorPanel
     private EditorProject? _project;
     private ImportSettingsModel? _model;
     private MaterialInspectorModel? _materialModel;
+    private PhysicsMaterialInspectorModel? _physicsMaterialModel;
 
     /// <summary>Draws the asset at <paramref name="path"/> into the window that is open (the inspector's).</summary>
     public void Draw(EditorContext ctx, string path)
@@ -74,6 +75,20 @@ public sealed unsafe class AssetInspectorPanel
 
             Ui.Separator();
             MaterialInspectorView.Draw(_ui, _materialModel, project.Catalog, project.Session.World.Assets, target => project.Browser.Select([target]));
+            ImGui.PopTextWrapPos();
+            return;
+        }
+
+        if (AssetFormats.PhysicsMaterial.Matches(path))
+        {
+            if (_physicsMaterialModel is null || !ReferenceEquals(_project, project) || _physicsMaterialModel.Path != path)
+            {
+                _project = project;
+                _physicsMaterialModel = new PhysicsMaterialInspectorModel(project, path);
+            }
+
+            ImGui.PushTextWrapPos(0f);
+            PhysicsMaterialInspectorView.Draw(_ui, _physicsMaterialModel, project.Catalog, project.Session.World.Assets, target => project.Browser.Select([target]));
             ImGui.PopTextWrapPos();
             return;
         }
