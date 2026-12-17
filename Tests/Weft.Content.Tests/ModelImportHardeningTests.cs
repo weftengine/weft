@@ -100,7 +100,7 @@ public class ModelImportHardeningTests
         using var project = new Project();
         project.Write("models/crate..v2.glb", Crate());
         Assert.True(project.Import().Success);
-        Assert.Equal(2, project.Entry("models/crate..v2.glb").SubAssets.Count);
+        Assert.Equal(4, project.Entry("models/crate..v2.glb").SubAssets.Count);
 
         new AssetDatabase(project.Files).Move("res://models/crate..v2.glb", "res://props/box.glb");
 

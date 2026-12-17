@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Weft.Core.Assets;
 
 namespace Weft.Content.Materials;
 
@@ -101,6 +102,71 @@ public static class MaterialMapper
         };
 
         return (material, data);
+    }
+
+    /// <summary>
+    /// Converts a <see cref="MaterialData"/> (from an imported model) into a <see cref="MaterialAsset"/> document using the built-in PBR BSDF, resolving each referenced texture index via
+    /// <paramref name="resolveTexture"/>.
+    /// </summary>
+    public static MaterialAsset FromMaterialData(MaterialData material, AssetUid uid, Func<int, AssetRef> resolveTexture)
+    {
+        ArgumentNullException.ThrowIfNull(material);
+        ArgumentNullException.ThrowIfNull(resolveTexture);
+
+        var parameters = new List<MaterialParameter>
+        {
+            MaterialParameter.Color("baseColor", material.BaseColorFactor),
+            MaterialParameter.Float("metallic", material.MetallicFactor),
+            MaterialParameter.Float("roughness", material.RoughnessFactor),
+        };
+
+        if (material.NormalScale != 1f) parameters.Add(MaterialParameter.Float("normalScale", material.NormalScale));
+        if (material.OcclusionStrength != 1f) parameters.Add(MaterialParameter.Float("occlusionStrength", material.OcclusionStrength));
+        if (material.EmissiveFactor != Vector3.Zero) parameters.Add(MaterialParameter.Vec3("emissive", material.EmissiveFactor));
+        if (material.Unlit) parameters.Add(MaterialParameter.Bool("unlit", true));
+        if (material.ClearcoatFactor != 0f) parameters.Add(MaterialParameter.Float("clearcoat", material.ClearcoatFactor));
+        if (material.ClearcoatRoughnessFactor != 0f) parameters.Add(MaterialParameter.Float("clearcoatRoughness", material.ClearcoatRoughnessFactor));
+        if (material.ClearcoatNormalScale != 1f) parameters.Add(MaterialParameter.Float("clearcoatNormalScale", material.ClearcoatNormalScale));
+        if (material.SheenColorFactor != Vector3.Zero) parameters.Add(MaterialParameter.Vec3("sheenColor", material.SheenColorFactor));
+        if (material.SheenRoughnessFactor != 0f) parameters.Add(MaterialParameter.Float("sheenRoughness", material.SheenRoughnessFactor));
+        if (material.SpecularFactor != 1f) parameters.Add(MaterialParameter.Float("specular", material.SpecularFactor));
+        if (material.SpecularColorFactor != Vector3.One) parameters.Add(MaterialParameter.Vec3("specularColor", material.SpecularColorFactor));
+        if (material.Ior != MaterialData.DefaultIor) parameters.Add(MaterialParameter.Float("ior", material.Ior));
+        if (material.AnisotropyStrength != 0f) parameters.Add(MaterialParameter.Float("anisotropyStrength", material.AnisotropyStrength));
+        if (material.AnisotropyRotation != 0f) parameters.Add(MaterialParameter.Float("anisotropyRotation", material.AnisotropyRotation));
+
+        var textures = new List<MaterialTexture>();
+        void AddTex(string slot, TextureRef? texRef)
+        {
+            if (texRef is { } r)
+            {
+                textures.Add(new MaterialTexture(slot, resolveTexture(r.Texture)));
+            }
+        }
+
+        AddTex("baseColor", material.BaseColorTexture);
+        AddTex("metallicRoughness", material.MetallicRoughnessTexture);
+        AddTex("normal", material.NormalTexture);
+        AddTex("occlusion", material.OcclusionTexture);
+        AddTex("emissive", material.EmissiveTexture);
+        AddTex("clearcoat", material.ClearcoatTexture);
+        AddTex("clearcoatRoughness", material.ClearcoatRoughnessTexture);
+        AddTex("clearcoatNormal", material.ClearcoatNormalTexture);
+        AddTex("sheenColor", material.SheenColorTexture);
+        AddTex("sheenRoughness", material.SheenRoughnessTexture);
+        AddTex("specular", material.SpecularTexture);
+        AddTex("specularColor", material.SpecularColorTexture);
+        AddTex("anisotropy", material.AnisotropyTexture);
+
+        return new MaterialAsset
+        {
+            Uid = uid,
+            AlphaMode = material.AlphaMode == AlphaMode.Opaque ? null : material.AlphaMode,
+            AlphaCutoff = material.AlphaMode == AlphaMode.Mask && material.AlphaCutoff != MaterialAsset.DefaultAlphaCutoff ? material.AlphaCutoff : null,
+            DoubleSided = material.DoubleSided ? true : null,
+            Parameters = parameters,
+            Textures = textures,
+        };
     }
 
     private static float Float(ResolvedMaterial material, string name, float fallback) =>

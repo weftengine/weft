@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Content.Materials;
 using Weft.Content.Models;
 using Weft.Content.Packs;
 using Weft.Content.Textures;
@@ -94,11 +95,12 @@ public class ModelSubAssetTests
 
         Assert.True(report.Success);
         ImportEntry entry = project.Entry("models/crate.glb");
-        Assert.Equal(s_textureFiles, entry.SubAssets.Select(s => s.Path));
-        Assert.Equal(["texture/image0", "texture/image1"], entry.SubAssets.Select(s => s.Name));
+        ImportedSubAsset[] textureSubs = [.. entry.SubAssets.Where(s => s.Path.EndsWith(".wtex", StringComparison.Ordinal))];
+        Assert.Equal(s_textureFiles, textureSubs.Select(s => s.Path));
+        Assert.Equal(["texture/image0", "texture/image1"], textureSubs.Select(s => s.Name));
         ImportSettings sidecar = project.Sidecar("models/crate.glb");
         byte[] hash = Convert.FromHexString(entry.Key)[..16];
-        foreach (ImportedSubAsset sub in entry.SubAssets)
+        foreach (ImportedSubAsset sub in textureSubs)
         {
             WtexFile texture = WtexFile.Read(project.Read(sub.Path), sub.Path);
             Assert.Equal(sidecar.SubAssets.Single(s => s.Name == sub.Name).Uid, texture.Uid);
@@ -180,9 +182,7 @@ public class ModelSubAssetTests
 
         Assert.True(project.Import().Success);
 
-        Assert.Empty(project.Entry("models/flat.glb").SubAssets);
-        Assert.False(project.Files.Exists("res://imported/models/flat.glb"));
-        Assert.DoesNotContain("<SubAsset", project.Files.ReadAllText("res://imported/index.xml"), StringComparison.Ordinal);
+        Assert.DoesNotContain(project.Entry("models/flat.glb").SubAssets, s => s.Path.EndsWith(".wtex", StringComparison.Ordinal));
         Assert.Empty(new ContentLoader(project.Files).LoadModel("res://models/flat.glb").Textures);
     }
 
@@ -197,8 +197,8 @@ public class ModelSubAssetTests
         project.Write("models/crate.glb", Plain());
         Assert.Equal(["models/crate.glb"], project.Import().Imported);
 
-        Assert.Empty(project.Entry("models/crate.glb").SubAssets);
-        Assert.False(project.Files.Exists("res://imported/models/crate.glb")); // not even the folder
+        Assert.DoesNotContain(project.Entry("models/crate.glb").SubAssets, s => s.Path.EndsWith(".wtex", StringComparison.Ordinal));
+        Assert.False(project.Files.Exists("res://imported/models/crate.glb/0.wtex"));
         Assert.Null(new AssetDatabase(project.Files).PathOf(gone));
     }
 
@@ -346,7 +346,7 @@ public class ModelSubAssetTests
         Assert.Equal(texture, project.Read("imported/props/box.glb/1.wtex"));
         Assert.True(File.Exists(project.Full("imported/props/box.glb.wmdl")));
         ImportEntry entry = project.Entry("props/box.glb");
-        Assert.Equal(["imported/props/box.glb/0.wtex", "imported/props/box.glb/1.wtex"], entry.SubAssets.Select(s => s.Path));
+        Assert.Equal(["imported/props/box.glb/0.wtex", "imported/props/box.glb/1.wtex", "imported/props/box.glb/m0.wmat", "imported/props/box.glb/m1.wmat"], entry.SubAssets.Select(s => s.Path));
         Assert.Equal("res://imported/props/box.glb/1.wtex", database.PathOf(uid));
         Assert.Contains("imported/props/box.glb/1.wtex", project.Files.ReadAllText("res://imported/assets.xml"), StringComparison.Ordinal);
         Assert.DoesNotContain("crate", project.Files.ReadAllText("res://imported/assets.xml"), StringComparison.Ordinal);
@@ -536,5 +536,106 @@ public class ModelSubAssetTests
         }
 
         Directory.Delete(Path.GetDirectoryName(output)!, recursive: true);
+    }
+
+    [Fact]
+    public void EachMaterialIsAWmatSubAssetWithSidecarUidAndTextureRefs()
+    {
+        using var project = new Project();
+        project.Write("models/crate.glb", Crate());
+
+        ImportReport report = project.Import();
+        Assert.True(report.Success);
+
+        ImportEntry entry = project.Entry("models/crate.glb");
+        ImportedSubAsset[] materialSubs = [.. entry.SubAssets.Where(s => s.Path.EndsWith(".wmat", StringComparison.Ordinal))];
+        Assert.Equal(["imported/models/crate.glb/m0.wmat", "imported/models/crate.glb/m1.wmat"], materialSubs.Select(s => s.Path));
+
+        ImportSettings sidecar = project.Sidecar("models/crate.glb");
+        WmdlFile model = WmdlFile.Read(project.Read("imported/models/crate.glb.wmdl"), "crate.wmdl");
+        Assert.Equal(materialSubs.Length, model.MaterialSlots.Count);
+
+        for (int i = 0; i < materialSubs.Length; i++)
+        {
+            ImportedSubAsset sub = materialSubs[i];
+            AssetUid sidecarUid = sidecar.SubAssets.Single(s => s.Name == sub.Name).Uid;
+            Assert.Equal(sidecarUid, model.MaterialSlots[i].Uid);
+
+            MaterialAsset loaded = MaterialAsset.Load(project.Files, "res://" + sub.Path);
+            Assert.Equal(sidecarUid, loaded.Uid);
+            Assert.True(loaded.Shader.IsEmpty);
+            Assert.Contains(loaded.Parameters, p => p.Name == "baseColor");
+            Assert.Contains(loaded.Parameters, p => p.Name == "metallic");
+            Assert.Contains(loaded.Parameters, p => p.Name == "roughness");
+            Assert.All(loaded.Textures, t => Assert.StartsWith("res://imported/models/crate.glb/", t.Ref.Path, StringComparison.Ordinal));
+            Assert.All(loaded.Textures, t => Assert.False(t.Ref.Uid.IsNone));
+        }
+
+        // Re-importing without changes is a no-op and preserves material UIDs.
+        ImportReport second = project.Import();
+        Assert.Empty(second.Imported);
+        Assert.Equal(AssetStatus.UpToDate, new AssetImporter(project.Files).StatusOf("models/crate.glb"));
+    }
+
+    [Fact]
+    public void MaterialMapperFromMaterialDataRoundTripsExtensionFields()
+    {
+        var texUid = AssetUid.New();
+        var matUid = AssetUid.New();
+        var source = new MaterialData
+        {
+            Name = "custom",
+            BaseColorFactor = new Vector4(0.8f, 0.2f, 0.1f, 0.9f),
+            BaseColorTexture = new TextureRef(0, 0, Vector2.Zero, Vector2.One, 0f),
+            MetallicFactor = 0.25f,
+            RoughnessFactor = 0.6f,
+            NormalScale = 1.4f,
+            OcclusionStrength = 0.7f,
+            EmissiveFactor = new Vector3(0.5f, 0.4f, 0.1f),
+            AlphaMode = AlphaMode.Mask,
+            AlphaCutoff = 0.35f,
+            DoubleSided = true,
+            Unlit = true,
+            ClearcoatFactor = 0.8f,
+            ClearcoatRoughnessFactor = 0.2f,
+            ClearcoatNormalScale = 0.9f,
+            SheenColorFactor = new Vector3(0.3f, 0.4f, 0.5f),
+            SheenRoughnessFactor = 0.45f,
+            SpecularFactor = 0.85f,
+            SpecularColorFactor = new Vector3(0.9f, 0.8f, 0.7f),
+            Ior = 1.65f,
+            AnisotropyStrength = 0.5f,
+            AnisotropyRotation = 0.75f,
+        };
+
+        MaterialAsset asset = MaterialMapper.FromMaterialData(source, matUid, i => new AssetRef($"res://imported/m/{i}.wtex", texUid));
+        ResolvedMaterial resolved = asset.Resolve(new AssetDatabase(new VirtualFileSystem()), "res://imported/m/m0.wmat");
+        var textures = new Dictionary<string, TextureData>
+        {
+            ["baseColor"] = new TextureData("albedo", PixelFormat.R8G8B8A8Srgb, 1, 1, new byte[] { 255, 255, 255, 255 }, [0L], true, SamplerData.Default),
+        };
+
+        (MaterialData roundTripped, List<TextureData> loadedTextures) = MaterialMapper.ToMaterialData(resolved, "custom", textures);
+        Assert.Single(loadedTextures);
+        Assert.Equal(source.BaseColorFactor, roundTripped.BaseColorFactor);
+        Assert.Equal(source.MetallicFactor, roundTripped.MetallicFactor);
+        Assert.Equal(source.RoughnessFactor, roundTripped.RoughnessFactor);
+        Assert.Equal(source.NormalScale, roundTripped.NormalScale);
+        Assert.Equal(source.OcclusionStrength, roundTripped.OcclusionStrength);
+        Assert.Equal(source.EmissiveFactor, roundTripped.EmissiveFactor);
+        Assert.Equal(source.AlphaMode, roundTripped.AlphaMode);
+        Assert.Equal(source.AlphaCutoff, roundTripped.AlphaCutoff);
+        Assert.Equal(source.DoubleSided, roundTripped.DoubleSided);
+        Assert.Equal(source.Unlit, roundTripped.Unlit);
+        Assert.Equal(source.ClearcoatFactor, roundTripped.ClearcoatFactor);
+        Assert.Equal(source.ClearcoatRoughnessFactor, roundTripped.ClearcoatRoughnessFactor);
+        Assert.Equal(source.ClearcoatNormalScale, roundTripped.ClearcoatNormalScale);
+        Assert.Equal(source.SheenColorFactor, roundTripped.SheenColorFactor);
+        Assert.Equal(source.SheenRoughnessFactor, roundTripped.SheenRoughnessFactor);
+        Assert.Equal(source.SpecularFactor, roundTripped.SpecularFactor);
+        Assert.Equal(source.SpecularColorFactor, roundTripped.SpecularColorFactor);
+        Assert.Equal(source.Ior, roundTripped.Ior);
+        Assert.Equal(source.AnisotropyStrength, roundTripped.AnisotropyStrength);
+        Assert.Equal(source.AnisotropyRotation, roundTripped.AnisotropyRotation);
     }
 }

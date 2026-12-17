@@ -417,7 +417,10 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         BinaryAsset.Stamp(result.Bytes, uid, key);
         foreach (ImportSubFile file in result.SubAssets)
         {
-            BinaryAsset.Stamp(file.Bytes, file.Uid, key);
+            if (!AuthoredAssets.IsAuthored(file.FileName))
+            {
+                BinaryAsset.Stamp(file.Bytes, file.Uid, key);
+            }
         }
     }
 
@@ -435,7 +438,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             }
 
             using System.IO.Stream stream = files.OpenRead(path);
-            return BinaryAsset.ReadUid(stream);
+            return AuthoredAssets.IsAuthored(path) ? AuthoredAssets.ReadUid(stream) : BinaryAsset.ReadUid(stream);
         }
         catch (System.IO.IOException)
         {

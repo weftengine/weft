@@ -746,9 +746,9 @@ public sealed class ImportSettingsModelTests
         ImportSubAsset listed = ImportSettings.Parse(File.ReadAllText(Physical(rig, "car.glb.wimp")), "x").SubAssets.Single();
         Assert.Equal("material/paint", listed.Name);
         string sub = rows.Single(r => r.Label == "Sub-asset").Value;
-        Assert.StartsWith("material/paint: inside the artifact, ", sub, StringComparison.Ordinal);   // a material is part of the model file: no file of its own
+        Assert.StartsWith("material/paint: res://imported/car.glb/m0.wmat (", sub, StringComparison.Ordinal);
         Assert.Contains(listed.Uid.ToString(), sub, StringComparison.Ordinal);
-        Assert.Contains(model.Info.SubAssets, s => s.Name == "material/paint" && s.Uid == listed.Uid && s.Path is null);
+        Assert.Contains(model.Info.SubAssets, s => s.Name == "material/paint" && s.Uid == listed.Uid && s.Path == "res://imported/car.glb/m0.wmat");
     }
 
     [Fact]

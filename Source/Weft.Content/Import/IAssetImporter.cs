@@ -185,8 +185,8 @@ public sealed class ImportContext
 }
 
 /// <summary>
-/// glTF models into <see cref="WmdlFile"/>s (<c>imported/&lt;source&gt;.wmdl</c>), and each of their textures into a <see cref="WtexFile"/> sub-asset (<c>imported/&lt;source&gt;/&lt;n&gt;.wtex</c>, the portable form: GPU-compressed unless the
-/// settings say otherwise). A texture is written once however many materials use it, with the UID the sidecar keeps for it. The sidecar's <c>&lt;MaterialRemap/&gt;</c> and <c>&lt;Socket/&gt;</c> elements go into the model file.
+/// glTF models into <see cref="WmdlFile"/>s (<c>imported/&lt;source&gt;.wmdl</c>), each of their textures into a <see cref="WtexFile"/> sub-asset (<c>imported/&lt;source&gt;/&lt;n&gt;.wtex</c>, the portable form: GPU-compressed unless the
+/// settings say otherwise), and each of their materials into a <see cref="Weft.Content.Materials.MaterialAsset"/> sub-asset (<c>imported/&lt;source&gt;/m&lt;n&gt;.wmat</c>). A texture is written once however many materials use it, with the UID the sidecar keeps for it. The sidecar's <c>&lt;MaterialRemap/&gt;</c> and <c>&lt;Socket/&gt;</c> elements go into the model file.
 /// </summary>
 public sealed class ModelImporter : IAssetImporter
 {
@@ -194,7 +194,7 @@ public sealed class ModelImporter : IAssetImporter
 
     public IReadOnlyList<string> Extensions { get; } = AssetFormats.ExtensionsOfType("model");
 
-    public string Fingerprint => "5; wmdl " + WmdlFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
+    public string Fingerprint => "6; wmdl " + WmdlFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
 
     /// <summary>
     /// The names a model's materials and textures have as sub-assets: <c>material/&lt;name&gt;</c> (<c>material/&lt;index&gt;</c> for one with no name) and <c>texture/&lt;name&gt;</c>. Names are what a UID is kept by, so they
@@ -348,7 +348,7 @@ public sealed class ModelImporter : IAssetImporter
         twoChannelNormals.ExceptWith(multiChannel);
 
         // A texture is a file of its own, written once: the model's textures are already one for each image, sampler and colour space that a material uses.
-        var subAssets = new List<ImportSubFile>(model.Textures.Count);
+        var subAssets = new List<ImportSubFile>(model.Textures.Count + model.Materials.Count);
         var textureUids = new List<AssetUid>(model.Textures.Count);
         for (int i = 0; i < model.Textures.Count; i++)
         {
@@ -358,6 +358,17 @@ public sealed class ModelImporter : IAssetImporter
             var settings = new WtexSettings { Flags = twoChannelNormals.Contains(i) ? WtexTraits.NormalMapRG : WtexTraits.None };
             byte[] file = TextureEncoder.Encode(texture.Name, texture, normalMaps.Contains(i), context.Settings.Compression, settings, new WtexWriteOptions { Uid = uid });
             subAssets.Add(new ImportSubFile(names[model.Materials.Count + i], i.ToString(CultureInfo.InvariantCulture) + AssetFormats.Texture.Extension, file, uid));
+        }
+
+        // Each glTF material becomes a .wmat sub-asset referencing the imported textures and carrying the sidecar's material UID.
+        for (int i = 0; i < model.Materials.Count; i++)
+        {
+            Materials.MaterialAsset matAsset = Materials.MaterialMapper.FromMaterialData(
+                model.Materials[i],
+                uids[i],
+                texIndex => new AssetRef($"res://imported/{context.Source}/{texIndex}{AssetFormats.Texture.Extension}", textureUids[texIndex]));
+            byte[] matBytes = System.Text.Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" + matAsset.ToXml());
+            subAssets.Add(new ImportSubFile(names[i], "m" + i.ToString(CultureInfo.InvariantCulture) + AssetFormats.Material.Extension, matBytes, uids[i]));
         }
 
         // The slots: the UID of each material and the .wmat the sidecar says replaces it.
