@@ -79,6 +79,9 @@ public sealed class AssetTemplateTests
             Assert.False(Path.Exists(Path.Combine(rig.Root, "game", path["res://".Length..] + ".wimp")));   // an authored file has no sidecar
         }
 
+        var compiled = Weft.Content.Materials.MaterialGraphCompiler.Compile(Weft.Content.Graphs.GraphDocument.Load(files, graph));
+        Assert.True(compiled.Success, string.Join('\n', compiled.Diagnostics));
+
         project.OpenScene(scene);                                                           // an empty scene that opens
         Assert.Empty(rig.World.Roots());
         project.History.Execute(PrefabCommands.Instantiate(project.WorldRef, prefab));      // a prefab with one entity, named after its file
@@ -97,7 +100,7 @@ public sealed class AssetTemplateTests
         Assert.Equal((float?)PhysicsMaterialAsset.DefaultFriction, surface.Friction);
         GraphDocument document = GraphDocument.Load(files, graph);
         Assert.Equal("material", document.Kind);                                              // the first kind the format's documentation names
-        Assert.Empty(document.Nodes);
+        Assert.Contains(document.Nodes, n => n.Type == "output.surface");
     }
 
     [Fact]

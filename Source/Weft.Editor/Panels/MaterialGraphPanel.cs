@@ -79,16 +79,20 @@ public sealed unsafe class MaterialGraphPanel
 
         DrawToolbar();
         Ui.Separator();
-        DrawCanvas();
 
         if (_model.LastCompile is { Success: false } failed)
         {
-            Ui.Separator();
+            ImGui.PushTextWrapPos(0f);
             foreach (string diag in failed.Diagnostics)
             {
                 Ui.TextColored(new System.Numerics.Vector4(1f, 0.4f, 0.4f, 1f), diag);
             }
+
+            ImGui.PopTextWrapPos();
+            Ui.Separator();
         }
+
+        DrawCanvas();
 
         Ui.End();
     }
@@ -127,7 +131,8 @@ public sealed unsafe class MaterialGraphPanel
 
         if (Gui.BeginPopup("AddMaterialNode"))
         {
-            foreach (IGrouping<string, MaterialNodeDef> group in MaterialGraphRegistry.All.Where(d => d.Type != "output.surface").GroupBy(d => d.Category))
+            bool hasOutput = model.Document.Nodes.Any(n => n.Type == "output.surface");
+            foreach (IGrouping<string, MaterialNodeDef> group in MaterialGraphRegistry.All.Where(d => d.Type != "output.surface" || !hasOutput).GroupBy(d => d.Category))
             {
                 if (Gui.BeginMenu(group.Key))
                 {
@@ -155,6 +160,7 @@ public sealed unsafe class MaterialGraphPanel
         else if (model.LastCompile is { Success: false } err)
         {
             Ui.TextColored(new System.Numerics.Vector4(1f, 0.4f, 0.4f, 1f), $"Slang: {err.Diagnostics.Count} error(s)");
+            Gui.Tooltip(string.Join('\n', err.Diagnostics));
         }
     }
 

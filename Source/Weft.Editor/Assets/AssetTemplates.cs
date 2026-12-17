@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using Weft.Content;
+using Weft.Content.Animation;
 using Weft.Content.Assets;
 using Weft.Content.Curves;
 using Weft.Content.Data;
@@ -253,8 +254,34 @@ public static class AssetTemplates
             Density = PhysicsMaterialAsset.DefaultDensity,
         }.ToXml());
 
-    private static void WriteGraph(TemplateContext c, string path, TemplateOption? option) =>
-        c.WriteDocument(path, new GraphDocument { Uid = AssetUid.New(), Kind = Need(option).Value }.ToXml());
+    private static void WriteGraph(TemplateContext c, string path, TemplateOption? option)
+    {
+        string kind = Need(option).Value;
+        AssetUid uid = AssetUid.New();
+        GraphDocument doc;
+        if (kind == MaterialGraphRegistry.Kind)
+        {
+            doc = MaterialGraphRegistry.CreateDefaultGraph(uid);
+        }
+        else if (kind == AnimationGraphRegistry.Kind)
+        {
+            GraphDocument anim = AnimationGraphRegistry.CreateDefaultGraph();
+            doc = new GraphDocument
+            {
+                Uid = uid,
+                Version = AssetFormats.Graph.Version,
+                Kind = anim.Kind,
+                Nodes = anim.Nodes,
+                Links = anim.Links,
+            };
+        }
+        else
+        {
+            doc = new GraphDocument { Uid = uid, Kind = kind };
+        }
+
+        c.WriteDocument(path, doc.ToXml());
+    }
 
     private static TemplateOption Need(TemplateOption? option) => option ?? throw new ArgumentException("This template needs its choice made first.");
 
