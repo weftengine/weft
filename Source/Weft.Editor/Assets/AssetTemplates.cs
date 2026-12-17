@@ -113,7 +113,7 @@ public sealed class TemplateContext(EditorProject project)
 /// <param name="Format">The format of the file made.</param>
 /// <param name="DefaultName">The name a new file starts with, without its extension (<c>New Material</c>).</param>
 /// <param name="OptionTitle">What the choice is (<c>Shader</c>), or null when the template needs none.</param>
-/// <param name="MissingOption">What to tell the user when the choice has no candidates (<c>The project has no .slang shader: add one first.</c>).</param>
+/// <param name="MissingOption">What to tell the user when the choice has no candidates (<c>The project has no .ttf or .otf font: a font family needs one. Add a font file first.</c>).</param>
 /// <param name="Options">Lists the candidates for the choice; null when the template needs none.</param>
 /// <param name="Write">Writes the document at the path (which does not exist) with the option chosen (null when the template has none).</param>
 public sealed record AssetTemplate(
@@ -146,7 +146,7 @@ public static class AssetTemplates
     [
         new("scene", "Scene", AssetFormats.Scene, "New Scene", null, null, null, WriteScene),
         new("prefab", "Prefab", AssetFormats.Prefab, "New Prefab", null, null, null, WritePrefab),
-        new("material", "Material", AssetFormats.Material, "New Material", "Shader", $"The project has no {AssetFormats.Slang.Extension} shader: a material needs one. Add a shader first.", ShaderOptions, WriteMaterial),
+        new("material", "Material", AssetFormats.Material, "New Material", null, null, null, WriteMaterial),
         new("data", "Data record", AssetFormats.Data, "New Data", "Type", "No package declares a type of data record that can start empty.", DataTypeOptions, WriteData),
         new("curve", "Curve", AssetFormats.Curve, "New Curve", null, null, null, WriteCurve),
         new("strings", "String table", AssetFormats.Strings, "New Strings", "Language", null, LanguageOptions, WriteStrings),
@@ -159,9 +159,6 @@ public static class AssetTemplates
     public static AssetTemplate? Find(string id) => All.FirstOrDefault(t => t.Id == id);
 
     // ---- Options ---------------------------------------------------------------------------------------------------------------------
-
-    private static IReadOnlyList<TemplateOption> ShaderOptions(TemplateContext c) =>
-        [.. c.FindFiles(AssetFormats.Slang).Select(p => new TemplateOption(p, p))];
 
     private static IReadOnlyList<TemplateOption> FontOptions(TemplateContext c) =>
         [.. c.FindFiles(AssetFormats.Ttf, AssetFormats.Otf).Select(p => new TemplateOption(p, p))];
@@ -223,7 +220,8 @@ public static class AssetTemplates
 
     private static void WriteMaterial(TemplateContext c, string path, TemplateOption? option)
     {
-        var material = new MaterialAsset { Uid = AssetUid.New(), Shader = c.Assets.RefOf(Need(option).Value) };
+        AssetRef shader = option is { Value.Length: > 0 } ? c.Assets.RefOf(option.Value) : default;
+        var material = new MaterialAsset { Uid = AssetUid.New(), Shader = shader };
         c.WriteDocument(path, material.ToXml());
     }
 

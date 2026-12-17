@@ -85,7 +85,7 @@ public sealed class AssetTemplateTests
         Assert.Equal("New Prefab", rig.World.GetName(rig.World.Roots().Single()));
 
         MaterialAsset materialDocument = MaterialAsset.Load(files, material);
-        Assert.Equal("res://shaders/lit.slang", materialDocument.Shader.Path);
+        Assert.True(materialDocument.Shader.IsEmpty);
         Assert.Equal("Monster", DataAsset.Load(files, data, project.Session.Schemas).Type);
         Assert.Equal(2, CurveAsset.Load(files, curve).Curve.Keys.Count);
         StringTable table = StringTable.Parse(files.ReadAllText(strings), strings);
@@ -101,30 +101,27 @@ public sealed class AssetTemplateTests
     }
 
     [Fact]
-    public void AMaterialAndAFontFamilyNeedAShaderAndAFontToPointAt()
+    public void AMaterialNeedsNoShaderWhileAFontFamilyNeedsAFontToPointAt()
     {
         using var rig = new ProjectRig(schema: s_schema);
         AssetBrowserModel browser = rig.Project.Browser;
         AssetTemplate material = AssetTemplates.Find("material")!;
         AssetTemplate font = AssetTemplates.Find("font")!;
 
-        Assert.Contains(".slang", browser.UnavailableReason(material), StringComparison.Ordinal);
+        Assert.Null(browser.UnavailableReason(material));
         Assert.Contains(".ttf", browser.UnavailableReason(font), StringComparison.Ordinal);
-        Assert.False(browser.BeginNew(material));
-        Assert.Contains("shader", browser.Notice, StringComparison.Ordinal);
-        Assert.Null(browser.Prompt);
+        Assert.True(browser.BeginNew(material));
+        string? materialPath = browser.AcceptPrompt();
+        Assert.Equal("res://New Material.wmat", materialPath);
+        Assert.True(MaterialAsset.Load(rig.Project.Session.Files!, materialPath!).Shader.IsEmpty);
+
         Assert.Null(browser.UnavailableReason(AssetTemplates.Find("scene")!));
         Assert.Null(browser.UnavailableReason(AssetTemplates.Find("strings")!));             // it asks for a language, and there are always some
 
-        rig.Write("game/shaders/lit.slang", "x");
-        rig.Write("game/packages/scene/shaders/toon.slang", "x");
-        rig.Write("game/imported/shaders/cached.slang", "x");                                  // the import cache offers nothing
+        rig.Write("game/imported/fonts/cached.ttf", "x");                                      // the import cache offers nothing
         rig.Write("game/fonts/Body Text-Bold.otf", "x");
         rig.Project.NotifyAssetsChanged();
-        Assert.Null(browser.UnavailableReason(material));
-        Assert.Equal(["mod://scene/shaders/toon.slang", "res://shaders/lit.slang"], browser.OptionsOf(material).Select(o => o.Value));
         Assert.Equal(["res://fonts/Body Text-Bold.otf"], browser.OptionsOf(font).Select(o => o.Value));
-        Assert.False(browser.BeginNew(material));                                             // the choice has to be made
 
         Assert.True(browser.BeginNew(font, browser.OptionsOf(font)[0]));
         Assert.Equal("res://New Font.wfnt", browser.AcceptPrompt());
