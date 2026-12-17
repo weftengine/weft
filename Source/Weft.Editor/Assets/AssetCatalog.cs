@@ -307,6 +307,29 @@ public sealed class AssetCatalog : IDisposable
         }
     }
 
+    /// <summary>A picker for one field that accepts files from several asset types (such as <c>shader</c> and <c>graph</c>).</summary>
+    public AssetPicker PickerFor(IReadOnlyList<string> types, string label, string key, Func<CatalogEntry, bool>? accept = null)
+    {
+        ArgumentNullException.ThrowIfNull(types);
+        if (types.Count == 0)
+        {
+            throw new ArgumentException("At least one asset type is required.", nameof(types));
+        }
+
+        ArgumentException.ThrowIfNullOrEmpty(label);
+        ArgumentException.ThrowIfNullOrEmpty(key);
+        lock (_lock)
+        {
+            string id = string.Join(',', types) + "|" + key;
+            if (!_pickers.TryGetValue(id, out AssetPicker? picker))
+            {
+                _pickers[id] = picker = new AssetPicker(this, types, label, accept);
+            }
+
+            return picker;
+        }
+    }
+
     /// <summary>The reference to the file at <paramref name="path"/>, with its UID when it has one.</summary>
     public AssetRef RefOf(string path) => _assets.RefOf(path);
 

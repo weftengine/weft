@@ -295,4 +295,22 @@ public sealed class AssetCatalogTests : IDisposable
         Assert.Equal("res://models/car.glb", catalog.TakeReveal());
         Assert.Null(catalog.TakeReveal());
     }
+
+    [Fact]
+    public void MaterialAndMultiTypePickersReturnMatchingFiles()
+    {
+        Write(_folder, "materials/testmat.wmat");
+        Write(_folder, "shaders/custom.slang");
+        Write(_folder, "graphs/surface.wgph");
+        using AssetCatalog catalog = Catalog();
+        catalog.Refresh();
+
+        AssetPicker matPicker = catalog.PickerFor("material");
+        Assert.Equal("res://materials/testmat.wmat", Assert.Single(matPicker.Results).Path);
+
+        AssetPicker shaderPicker = catalog.PickerFor(["shader", "graph"], "Shader", "material_shader");
+        Assert.Equal("Shader", shaderPicker.Label);
+        Assert.Contains(shaderPicker.Results, e => e.Path == "res://shaders/custom.slang");
+        Assert.Contains(shaderPicker.Results, e => e.Path == "res://graphs/surface.wgph");
+    }
 }

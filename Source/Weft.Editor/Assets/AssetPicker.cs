@@ -12,6 +12,8 @@ namespace Weft.Editor.Assets;
 public sealed class AssetPicker
 {
     private readonly AssetCatalog _catalog;
+    private readonly IReadOnlyList<string> _types;
+    private readonly string? _label;
     private string _filter = "";
     private List<CatalogEntry> _results = [];
     private int _seenVersion = -1;
@@ -19,17 +21,23 @@ public sealed class AssetPicker
     private readonly Func<CatalogEntry, bool>? _accept;
 
     internal AssetPicker(AssetCatalog catalog, string type, Func<CatalogEntry, bool>? accept = null)
+        : this(catalog, [type], null, accept)
+    {
+    }
+
+    internal AssetPicker(AssetCatalog catalog, IReadOnlyList<string> types, string? label = null, Func<CatalogEntry, bool>? accept = null)
     {
         _catalog = catalog;
-        Type = type;
+        _types = types;
+        _label = label;
         _accept = accept;
     }
 
     /// <summary>The asset type the picker lists (<c>model</c>).</summary>
-    public string Type { get; }
+    public string Type => _types[0];
 
     /// <summary>What a person calls it (<c>Model</c>), for the popup's title.</summary>
-    public string Label => AssetKinds.LabelOf(Type);
+    public string Label => _label ?? AssetKinds.LabelOf(Type);
 
     /// <summary>The text the file names and paths are matched against (see <see cref="AssetCatalog.Search"/>); empty lists everything.</summary>
     public string Filter
@@ -43,11 +51,27 @@ public sealed class AssetPicker
     {
         get
         {
-            _ = _catalog.Entries(Type);   // cheap: it only starts a new listing when one is due
+            foreach (string type in _types)
+            {
+                _ = _catalog.Entries(type);   // cheap: it only starts a new listing when one is due
+            }
+
             int version = _catalog.Version;
             if (version != _seenVersion || !string.Equals(_filter, _seenFilter, StringComparison.Ordinal))
             {
-                _results = _catalog.Search(Type, _filter);
+                if (_types.Count == 1)
+                {
+                    _results = _catalog.Search(_types[0], _filter);
+                }
+                else
+                {
+                    _results = [];
+                    foreach (string type in _types)
+                    {
+                        _results.AddRange(_catalog.Search(type, _filter));
+                    }
+                }
+
                 if (_accept is not null)
                 {
                     _ = _results.RemoveAll(entry => !_accept(entry));   // a picker for one field may take fewer files than the type has (the icon: only PNG, only the game folder)
@@ -73,6 +97,9 @@ public sealed class AssetPicker
         _filter = "";
         _seenFilter = null;
         _seenVersion = -1;
-        _ = _catalog.Entries(Type);
+        foreach (string type in _types)
+        {
+            _ = _catalog.Entries(type);
+        }
     }
 }
