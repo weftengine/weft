@@ -4,10 +4,14 @@ using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using Weft.Content.Assets;
+using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
 using Weft.Content.Materials;
+using Weft.Core.Assets;
 using Weft.DevTools;
+using Weft.Editor.Assets;
 using Weft.Editor.Graphs;
+using Weft.Host.Editing;
 using Weft.Native.CImGui;
 using Weft.Native.ImNodes;
 using ContentGraphNode = Weft.Content.Graphs.GraphNode;
@@ -34,6 +38,7 @@ public sealed unsafe class MaterialGraphPanel
     private string _nodeSearch = "";
     private Vector2? _spawnScreenPos;
     private string? _contextNodeId;
+    private string? _pickingTextureNodeId;
 
     /// <summary>Whether the Material Graph window is open.</summary>
     public bool Open { get; set; }
@@ -104,9 +109,10 @@ public sealed unsafe class MaterialGraphPanel
             Ui.Separator();
         }
 
-        DrawCanvas();
+        DrawCanvas(ctx);
         DrawAddNodePopup(_model);
         DrawNodeContextMenu(_model);
+        DrawTexturePickerPopup(ctx, _model);
         HandleShortcuts(ctx);
 
         Ui.End();
@@ -271,7 +277,7 @@ public sealed unsafe class MaterialGraphPanel
         ImGui.EndPopup();
     }
 
-    private void DrawCanvas()
+    private void DrawCanvas(EditorContext ctx)
     {
         GraphEditorModel model = _model!;
         _nodeIds.Clear();
@@ -339,7 +345,7 @@ public sealed unsafe class MaterialGraphPanel
                 Nodes.PopColorStyle();
             }
 
-            DrawNodeProperties(model, node);
+            DrawNodeProperties(ctx, model, node);
             Nodes.EndNode();
 
             Nodes.PopColorStyle();
@@ -539,7 +545,58 @@ public sealed unsafe class MaterialGraphPanel
         _placeNodes = true;
     }
 
-    private static void DrawNodeProperties(GraphEditorModel model, ContentGraphNode node)
+    private void DrawTexturePickerPopup(EditorContext ctx, GraphEditorModel model)
+    {
+        if (!Gui.BeginPopup("PickNodeTexture"))
+        {
+            return;
+        }
+
+        AssetPicker picker = ctx.Project.Catalog.PickerFor("texture");
+        if (ImGui.IsWindowAppearing())
+        {
+            ImGui.SetKeyboardFocusHere(0);
+        }
+
+        ImGui.SetNextItemWidth(Gui.Scaled(260f));
+        string filter = picker.Filter;
+        if (Gui.InputText("##tex_filter", ref filter))
+        {
+            picker.Filter = filter;
+        }
+
+        IReadOnlyList<CatalogEntry> results = picker.Results;
+        if (results.Count == 0)
+        {
+            Ui.Text(picker.Loading ? "Listing textures..." : "No matching textures.");
+        }
+        else if (Gui.BeginChild("##tex_list", Gui.Scaled(260f, 220f)))
+        {
+            for (int i = 0; i < results.Count; i++)
+            {
+                CatalogEntry entry = results[i];
+                if (Gui.Selectable($"{entry.Name}##{i}", false))
+                {
+                    if (_pickingTextureNodeId is { } nodeId)
+                    {
+                        AssetDatabase? assets = ctx.Project.Session.World.Assets;
+                        AssetRef nextRef = assets?.RefOf(entry.Path) ?? AssetRef.FromPath(entry.Path);
+                        model.SetProperty(nodeId, GraphProperty.Asset("texture", nextRef));
+                    }
+
+                    Gui.ClosePopup();
+                }
+
+                Gui.Tooltip(entry.Path);
+            }
+
+            Gui.EndChild();
+        }
+
+        ImGui.EndPopup();
+    }
+
+    private void DrawNodeProperties(EditorContext ctx, GraphEditorModel model, ContentGraphNode node)
     {
         foreach (GraphProperty prop in node.Properties)
         {
@@ -615,6 +672,51 @@ public sealed unsafe class MaterialGraphPanel
                 if (Gui.InputText(id, ref text))
                 {
                     model.SetProperty(node.Id, GraphProperty.Text(prop.Name, text));
+                }
+            }
+        }
+
+        if (node.Type == "texture.sample")
+        {
+            GraphProperty? texProp = node.FindProperty("texture");
+            bool hasTex = texProp is { IsRef: true, Ref.IsEmpty: false };
+            string? resolved = hasTex ? ctx.Project.Session.World.Assets?.Resolve(texProp!.Ref) : null;
+            string display = !hasTex
+                ? "None (uses slot)"
+                : resolved is not null
+                    ? VfsPath.FileName(resolved)
+                    : texProp!.Ref.ToString();
+
+            if (Gui.Button($"{display}##tex_{node.Id}", new Vector2(Gui.Scaled(140f), 0f)))
+            {
+                _pickingTextureNodeId = node.Id;
+                ctx.Project.Catalog.PickerFor("texture").Open();
+                Gui.OpenPopup("PickNodeTexture");
+            }
+
+            if (resolved is not null)
+            {
+                Gui.Tooltip(resolved);
+            }
+
+            if (Gui.BeginDropTarget())
+            {
+                if (Gui.AcceptText("ASSET") is { } dropped && AssetKinds.TypeOfPath(dropped) == "texture")
+                {
+                    AssetDatabase? assets = ctx.Project.Session.World.Assets;
+                    AssetRef nextRef = assets?.RefOf(dropped) ?? AssetRef.FromPath(dropped);
+                    model.SetProperty(node.Id, GraphProperty.Asset("texture", nextRef));
+                }
+
+                Gui.EndDropTarget();
+            }
+
+            if (hasTex)
+            {
+                Ui.SameLine();
+                if (Gui.SmallButton($"x##clrtex_{node.Id}"))
+                {
+                    model.RemoveProperty(node.Id, "texture");
                 }
             }
         }

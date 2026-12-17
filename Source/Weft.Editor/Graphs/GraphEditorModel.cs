@@ -250,6 +250,31 @@ public sealed class GraphEditorModel
         PushMutation(Clone(Document, nodes: nodes));
     }
 
+    /// <summary>Removes a property from <paramref name="nodeId"/> if present.</summary>
+    public void RemoveProperty(string nodeId, string propertyName)
+    {
+        if (ReadOnly || LoadProblem is not null)
+        {
+            return;
+        }
+
+        var nodes = new List<GraphNode>(Document.Nodes);
+        int idx = nodes.FindIndex(n => n.Id == nodeId);
+        if (idx < 0)
+        {
+            return;
+        }
+
+        var props = new List<GraphProperty>(nodes[idx].Properties);
+        if (props.RemoveAll(p => p.Name == propertyName) == 0)
+        {
+            return;
+        }
+
+        nodes[idx] = nodes[idx] with { Properties = props };
+        PushMutation(Clone(Document, nodes: nodes));
+    }
+
     /// <summary>Reverts the last edit.</summary>
     public bool Undo()
     {

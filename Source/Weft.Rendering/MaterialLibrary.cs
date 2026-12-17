@@ -324,6 +324,33 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
                 if (compiled.Success)
                 {
                     shaderSource = compiled.SlangSource;
+                    foreach (Weft.Content.Graphs.GraphNode node in graph.Nodes)
+                    {
+                        if (node.Type != "texture.sample" || node.FindProperty("texture") is not { IsRef: true, Ref.IsEmpty: false } texProp)
+                        {
+                            continue;
+                        }
+
+                        string slot = node.FindProperty("slot")?.Value ?? "baseColor";
+                        if (loadedTextures.ContainsKey(slot))
+                        {
+                            continue;
+                        }
+
+                        if (_content.Assets.Resolve(texProp.Ref) is { } nodeTexPath)
+                        {
+                            string canonicalNodeTex = VfsPath.Normalize(nodeTexPath);
+                            trackedTextures.Add(canonicalNodeTex);
+                            try
+                            {
+                                loadedTextures[slot] = _content.LoadTexture(canonicalNodeTex, slot is "baseColor" or "emissive", _caps);
+                            }
+                            catch (Exception exception) when (exception is not OutOfMemoryException)
+                            {
+                                Log.Warn("Materials", $"{path}: graph texture '{slot}' ({canonicalNodeTex}) failed to load: {exception.Message}");
+                            }
+                        }
+                    }
                 }
                 else
                 {
