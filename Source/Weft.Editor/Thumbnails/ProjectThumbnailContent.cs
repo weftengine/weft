@@ -154,63 +154,26 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
             parts.Append('|').Append(slot).Append('=').Append(KeyOf("texture", files, texturePath));
         }
 
-        string? shaderSource = null;
-        string? shaderPath = null;
-        if (!resolved.Shader.IsEmpty && assets.Resolve(resolved.Shader) is { } resolvedShaderPath && files.FileExists(resolvedShaderPath))
+        // The material's custom shader: the thumbnail is of what the shader makes of it, so the key is of every file it is made from (the shader's contents, and the files of the textures its graph names).
+        MaterialShader? shader = MaterialShader.Resolve(files, assets, resolved);
+        if (shader is not null)
         {
-            shaderPath = VfsPath.Normalize(resolvedShaderPath);
-            parts.Append("|shader=").Append(KeyOf("shader", files, shaderPath)).Append('#').Append(HashOf(files, shaderPath));
-            if (AssetFormats.Graph.Matches(shaderPath))
+            parts.Append("|shader=").Append(KeyOf("shader", files, shader.Path)).Append('#').Append(HashOf(files, shader.Path));
+            foreach (string dependency in shader.Files.Skip(1))
             {
-                try
-                {
-                    Weft.Content.Graphs.GraphDocument graph = Weft.Content.Graphs.GraphDocument.Load(files, shaderPath);
-                    MaterialGraphCompileResult compiled = MaterialGraphCompiler.Compile(graph);
-                    if (compiled.Success)
-                    {
-                        shaderSource = compiled.SlangSource;
-                        foreach (Weft.Content.Graphs.GraphNode node in graph.Nodes)
-                        {
-                            if (node.Type != "texture.sample" || node.FindProperty("texture") is not { IsRef: true, Ref.IsEmpty: false } texProp)
-                            {
-                                continue;
-                            }
-
-                            string slot = node.FindProperty("slot")?.Value ?? "baseColor";
-                            if (textures.Any(t => t.Slot == slot))
-                            {
-                                continue;
-                            }
-
-                            if (assets.Resolve(texProp.Ref) is { } nodeTexPath && files.FileExists(nodeTexPath))
-                            {
-                                textures.Add((slot, nodeTexPath));
-                            }
-                        }
-                    }
-                }
-                catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
-                {
-                    // Fall back to default preview if the graph cannot be read.
-                }
+                parts.Append('|').Append(KeyOf("shader-file", files, dependency));
             }
-            else if (AssetFormats.Slang.Matches(shaderPath))
+
+            foreach (MaterialShaderTexture texture in shader.Textures)
             {
-                try
-                {
-                    shaderSource = files.ReadAllText(shaderPath);
-                }
-                catch (Exception e) when (e is IOException or VfsException or UnauthorizedAccessException)
-                {
-                    // Fall back to default preview if the shader cannot be read.
-                }
+                textures.Add((texture.Slot, texture.Path));
             }
         }
 
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(parts.ToString())))[..24];
         TextureCaps caps = _caps;
         string name = VfsPath.FileName(path);
-        return new ThumbnailRequest(key, token => new ThumbnailPayload { Model = LoadMaterial(files, roots, resolved, name, textures, caps, token), ShaderSource = shaderSource, ShaderKey = shaderPath });
+        return new ThumbnailRequest(key, token => new ThumbnailPayload { Model = LoadMaterial(files, roots, resolved, name, textures, caps, token), Shader = shader?.Source is null ? null : shader });
     }
 
     // ---- Keys ----------------------------------------------------------------------------------------------------------------------------
@@ -418,7 +381,7 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
             token.ThrowIfCancellationRequested();
             try
             {
-                textures[slot] = Shrink(LoadTextureChecked(files, loader, path, srgb: slot is "baseColor" or "emissive", caps, mipmaps: true, token));
+                textures[slot] = Shrink(LoadTextureChecked(files, loader, path, srgb: MaterialMapper.IsSrgb(slot), caps, mipmaps: true, token));
             }
             catch (Exception e) when (e is ContentException or IOException or VfsException or FormatException)
             {

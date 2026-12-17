@@ -5,6 +5,8 @@ using System.Numerics;
 using System.Threading;
 using Weft.Content;
 using Weft.Content.FileSystem;
+using Weft.Content.Graphs;
+using Weft.Content.Materials;
 using Weft.Content.Textures;
 using Weft.Content.Tests;
 using Weft.Editor.Thumbnails;
@@ -184,6 +186,75 @@ public sealed class ThumbnailContentTests
         WritePng(rig, "textures/brick.png", 32, 32);
         string afterTexture = content.Prepare("res://materials/brick.wmat", ThumbnailKind.Material)!.Key;
         Assert.NotEqual(afterParent, afterTexture);
+    }
+
+    /// <summary>A material graph with one texture node that gives the base color.</summary>
+    private static string TexturedGraph(string texture)
+    {
+        GraphNode sample = MaterialGraphRegistry.CreateNode("albedo", "texture.sample");
+        sample = sample with { Properties = [.. sample.Properties.Where(p => p.Name != "texture"), GraphProperty.Asset("texture", Weft.Core.Assets.AssetRef.FromPath(texture))] };
+        return new GraphDocument
+        {
+            Kind = MaterialGraphRegistry.Kind,
+            Nodes = [MaterialGraphRegistry.CreateNode("uv", "input.uv"), sample, MaterialGraphRegistry.CreateNode("out", "output.surface")],
+            Links = [new GraphLink("uv", "uv", "albedo", "uv"), new GraphLink("albedo", "rgb", "out", "baseColor")],
+        }.ToXml();
+    }
+
+    [Fact]
+    public void AMaterialWithACustomShaderCarriesItAndItsKeyFollowsTheShaderAndWhatItsGraphReads()
+    {
+        using var rig = new ProjectRig();
+        WritePng(rig, "textures/a.png", 8, 8);
+        WritePng(rig, "textures/b.png", 8, 8);
+        rig.Write("game/graphs/g.wgph", TexturedGraph("res://textures/a.png"));
+        rig.Write("game/materials/m.wmat", "<Material version=\"1\" shader=\"res://graphs/g.wgph\"/>");
+        ProjectThumbnailContent content = ContentOf(rig);
+
+        ThumbnailRequest request = content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!;
+        ThumbnailPayload payload = request.Load(TestContext.Current.CancellationToken);
+
+        MaterialShader shader = Assert.IsType<MaterialShader>(payload.Shader);
+        Assert.Contains("evaluateMaterialGraph(", shader.Source);
+        Assert.NotNull(payload.Model!.Materials[0].BaseColorTexture);       // the graph's default texture is the sphere's
+        Assert.Single(payload.Model.Textures);
+        string key = request.Key;
+        Assert.Equal(key, content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!.Key);
+
+        // A texture the graph reads, edited (same name, other time): a new key.
+        WritePng(rig, "textures/a.png", 16, 16);
+        string afterTexture = content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!.Key;
+        Assert.NotEqual(key, afterTexture);
+
+        // The graph names another texture, with the file the same length and the same time: its contents are in the key.
+        string graph = Path.Combine(rig.Root, "game/graphs/g.wgph");
+        DateTime written = File.GetLastWriteTimeUtc(graph);
+        File.WriteAllText(graph, TexturedGraph("res://textures/b.png"));
+        File.SetLastWriteTimeUtc(graph, written);
+        string afterGraph = content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!.Key;
+        Assert.NotEqual(afterTexture, afterGraph);
+    }
+
+    [Fact]
+    public void ASlangShaderOfAMaterialIsInItsKeyByItsContentsAndAShaderThatDoesNotWorkLeavesThePlainSphere()
+    {
+        using var rig = new ProjectRig();
+        string file = rig.Write("game/shaders/custom.slang", "// one");
+        rig.Write("game/materials/m.wmat", "<Material version=\"1\" shader=\"res://shaders/custom.slang\"/>");
+        rig.Write("game/graphs/empty.wgph", new GraphDocument { Kind = MaterialGraphRegistry.Kind }.ToXml());
+        rig.Write("game/materials/broken.wmat", "<Material version=\"1\" shader=\"res://graphs/empty.wgph\"/>");
+        ProjectThumbnailContent content = ContentOf(rig);
+        ThumbnailRequest request = content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!;
+        Assert.Equal("// one", request.Load(TestContext.Current.CancellationToken).Shader!.Source);
+
+        DateTime written = File.GetLastWriteTimeUtc(file);
+        File.WriteAllText(file, "// two");
+        File.SetLastWriteTimeUtc(file, written);
+        Assert.NotEqual(request.Key, content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!.Key);
+
+        ThumbnailPayload plain = content.Prepare("res://materials/broken.wmat", ThumbnailKind.Material)!.Load(TestContext.Current.CancellationToken);
+        Assert.Null(plain.Shader);                      // the graph has no output: the sphere is the material without its shader
+        Assert.NotNull(plain.Model);
     }
 
     [Fact]

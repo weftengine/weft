@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Weft.Content;
+using Weft.Content.Materials;
 using Weft.Core.Graphics;
 using Weft.Core.Logging;
 using Weft.Graphics;
@@ -158,10 +159,7 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
     }
 
     /// <inheritdoc/>
-    public IThumbnailTexture Render(ModelData model) => Render(model, null, null);
-
-    /// <inheritdoc/>
-    public IThumbnailTexture Render(ModelData model, string? shaderSource, string? shaderKey)
+    public IThumbnailTexture Render(ModelData model, MaterialShader? shader = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ThrowIfUnusable();
@@ -176,9 +174,10 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
         {
             index = _device.Bindless.AddSampledImage(image);
             scene = renderer.CreateScene(model);
-            if (!string.IsNullOrWhiteSpace(shaderSource) && model.Materials.Count > 0)
+            if (shader is not null && model.Materials.Count > 0)
             {
-                materialOverride = renderer.CreateMaterial(model.Materials[0], model.Textures, shaderSource, shaderKey);
+                // The picture is made once and kept, so the shader's pipelines are waited for: a thumbnail drawn before they are built would show the material without its shader for good.
+                materialOverride = renderer.CreateMaterial(model.Materials[0], model.Textures, shader, waitForShader: true);
                 scene.MaterialOverride = materialOverride;
             }
             ThumbnailView view = ThumbnailFraming.For(scene.BoundsMin, scene.BoundsMax);

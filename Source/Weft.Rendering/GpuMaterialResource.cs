@@ -24,10 +24,10 @@ public sealed unsafe class GpuMaterialResource : IDisposable
         MaterialData material,
         IReadOnlyList<TextureData>? textures = null,
         TextureQuality quality = TextureQuality.High,
-        (Pipeline[] Opaque, Pipeline[] Blend)? customForward = null)
+        CustomShader? shader = null)
     {
         _device = device;
-        CustomForward = customForward;
+        Shader = shader;
         Class = material.AlphaMode switch
         {
             AlphaMode.Mask => DrawClass.Mask,
@@ -71,7 +71,8 @@ public sealed unsafe class GpuMaterialResource : IDisposable
 
     internal bool DoubleSided { get; }
 
-    internal (Pipeline[] Opaque, Pipeline[] Blend)? CustomForward { get; }
+    /// <summary>The material's custom shader (held until this is disposed), or null.</summary>
+    internal CustomShader? Shader { get; }
 
     /// <summary>Frees the GPU resources after waiting for the device to finish using them.</summary>
     public void Dispose()
@@ -115,5 +116,6 @@ public sealed unsafe class GpuMaterialResource : IDisposable
         }
 
         Buffer.Dispose();
+        Shader?.Release();
     }
 }

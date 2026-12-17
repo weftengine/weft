@@ -34,6 +34,20 @@ public static class MaterialMapper
         new("anisotropy", false),
     ];
 
+    /// <summary>Whether the image of the texture slot called <paramref name="slot"/> is authored in sRGB (<see cref="TextureSlots"/>): the one rule for every place that loads a material's textures.</summary>
+    public static bool IsSrgb(string slot)
+    {
+        foreach (MaterialTextureSlot known in TextureSlots)
+        {
+            if (known.Name == slot)
+            {
+                return known.Srgb;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Maps <paramref name="resolved"/> and its loaded <paramref name="textures"/> (keyed by slot name from <see cref="TextureSlots"/>) into a <see cref="MaterialData"/> and its ordered texture list.
     /// </summary>

@@ -5,6 +5,7 @@ using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using Weft.Content;
+using Weft.Content.Materials;
 using Weft.Core.Logging;
 using Weft.Editor.Assets;
 using Weft.Editor.Thumbnails;
@@ -54,6 +55,9 @@ internal sealed class FakeThumbnailGpu : IThumbnailGpu
 
     public List<string> Order { get; } = [];
 
+    /// <summary>The shader of each model that was rendered (null for none).</summary>
+    public List<MaterialShader?> Shaders { get; } = [];
+
     public IThumbnailTexture Upload(ThumbnailBitmap bitmap)
     {
         Uploads++;
@@ -61,9 +65,10 @@ internal sealed class FakeThumbnailGpu : IThumbnailGpu
         return Make(bitmap.Width, bitmap.Height);
     }
 
-    public IThumbnailTexture Render(ModelData model)
+    public IThumbnailTexture Render(ModelData model, MaterialShader? shader = null)
     {
         Renders++;
+        Shaders.Add(shader);
         Order.Add("render " + model.Name);
         return Make(64, 64);
     }
@@ -234,6 +239,26 @@ public sealed class ThumbnailServiceTests
         Assert.Equal(1, rig.Gpu.Uploads);
         Assert.Equal(2, rig.Gpu.Renders);
         Assert.Equal(3, rig.Service.TextureCount);
+    }
+
+    [Fact]
+    public void AMaterialsShaderIsHandedToTheRendererWithItsModel()
+    {
+        var rig = new Rig();
+        var shader = new MaterialShader("res://s.slang", "// source", [], ["res://s.slang"], []);
+        rig.Content.Set("res://shiny.wmat", "k", () => new ThumbnailPayload { Model = FakeThumbnailContent.Model("shiny").Model, Shader = shader });
+        rig.Content.Set("res://plain.wmat", "k", () => FakeThumbnailContent.Model("plain"));
+
+        for (int i = 0; i < 4; i++)
+        {
+            _ = rig.Service.PictureOf("res://shiny.wmat", ThumbnailKind.Material, BrowserIcon.Material);
+            _ = rig.Service.PictureOf("res://plain.wmat", ThumbnailKind.Material, BrowserIcon.Material);
+            rig.Service.Update(rig.Defer, i * 0.016, true);
+        }
+
+        Assert.Equal(2, rig.Gpu.Shaders.Count);
+        Assert.Equal(1, rig.Gpu.Shaders.Count(s => ReferenceEquals(s, shader)));
+        Assert.Equal(1, rig.Gpu.Shaders.Count(s => s is null));
     }
 
     [Fact]

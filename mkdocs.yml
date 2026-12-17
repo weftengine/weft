@@ -84,6 +84,7 @@ nav:
           - Graphics: manual/graphics/graphics.md
           - Rendering: manual/graphics/rendering.md
           - Materials: manual/graphics/materials.md
+          - Custom material shaders: manual/graphics/custom-material-shaders.md
           - Animation: manual/graphics/animation.md
           - Shadows: manual/graphics/shadows.md
           - Sky and image-based lighting: manual/graphics/sky-and-ibl.md

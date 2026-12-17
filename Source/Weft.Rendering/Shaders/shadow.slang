@@ -1,5 +1,6 @@
 // Shadow depth rendering for directional cascades and local spot/point atlas tiles.
-// Opaque geometry runs only the vertex shader; alpha-masked geometry also runs the fragment shader to discard cutouts.
+// Opaque geometry runs only the vertex shader; alpha-masked geometry also runs the fragment shader to discard cutouts. A material with a custom shader (the engine puts its evaluateMaterialGraph in
+// front of this file and defines USE_MATERIAL_GRAPH) discards by the alpha of that shader, as the forward pass does; the view direction it is given is the camera's, not the light's.
 #include "common.slang"
 
 [[vk::push_constant]] ConstantBuffer<ShadowPush> push PUSH_SLOT;
@@ -10,6 +11,10 @@ struct ShadowOutput
     float2 uv : TEXCOORD0;
     nointerpolation uint material : TEXCOORD1;
     float2 uv1 : TEXCOORD2;
+#ifdef USE_MATERIAL_GRAPH
+    float3 worldPosition : TEXCOORD3;
+    float3 normal : TEXCOORD4;
+#endif
 };
 
 [shader("vertex")]
@@ -19,20 +24,33 @@ ShadowOutput shadowVs(uint vertexId : SV_VertexID)
     Instance instance = frame->instances[push.instance];
     Vertex v = push.vertices[instance.vertexOffset + vertexId];
 
+    float4 world = mul(float4(v.px, v.py, v.pz, 1.0), instance.world);
     ShadowOutput output;
-    output.position = clipPosition(mul(mul(float4(v.px, v.py, v.pz, 1.0), instance.world), *push.viewProj));
+    output.position = clipPosition(mul(world, *push.viewProj));
     output.uv = float2(v.u, v.v);
     output.uv1 = float2(v.u1, v.v1);
     output.material = instance.material;
+#ifdef USE_MATERIAL_GRAPH
+    output.worldPosition = world.xyz;
+    output.normal = mul(float4(v.nx, v.ny, v.nz, 0.0), instance.normalMatrix).xyz;
+#endif
     return output;
 }
 
 [shader("fragment")]
-void shadowMaskFs(ShadowOutput input)
+void shadowMaskFs(ShadowOutput input, bool frontFacing : SV_IsFrontFace)
 {
     Material material = push.materials[input.material];
+#ifdef USE_MATERIAL_GRAPH
+    float3 N = normalize(input.normal);
+    if (!frontFacing)
+        N = -N;
+    float3 V = normalize(push.frame->cameraPosition.xyz - input.worldPosition);
+    float alpha = evaluateMaterialGraph(material, input.worldPosition, N, V, input.uv, input.uv1).alpha;
+#else
     float2 uv = transformUv(material.transforms[0], material.transforms[1], ((material.textures1.z >> SLOT_BASE_COLOR) & 1u) != 0 ? input.uv1 : input.uv);
     float alpha = material.baseColor.a * gTextures[material.textures0.x].Sample(gSamplers[material.samplers0.x], uv).a;
+#endif
     if (alpha < material.shading.w)
         discard;
 }

@@ -13,7 +13,8 @@ namespace Weft.Rendering;
 /// <summary>
 /// The materials that entities and scripts load (<see cref="ModelRenderer.Material"/> is an id from here; scripts see this as <c>materials</c>).
 /// A <c>.wmat</c> document is loaded once per path, resolved through its parent chain, and uploaded to the GPU on first use after <see cref="Attach"/>.
-/// Reloading a parent <c>.wmat</c> or a referenced texture updates all affected child materials in place under their existing ids.
+/// Reloading a parent <c>.wmat</c>, a referenced texture or the material's custom shader (a <c>.wgph</c> graph or a <c>.slang</c> file, and the textures its graph names) updates all affected child
+/// materials in place under their existing ids.
 /// </summary>
 [WeftClass]
 public sealed partial class MaterialLibrary : EngineObject, IDisposable
@@ -35,8 +36,6 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         public HashSet<string> Chain { get; } = new(StringComparer.Ordinal);
 
         public HashSet<string> Textures { get; } = new(StringComparer.Ordinal);
-
-        public string? ShaderPath { get; set; }
 
         public bool Failed { get; set; }
     }
@@ -65,6 +64,7 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         Detach();
         _renderer = renderer;
         _caps = caps;
+        renderer.Shaders.FilesChanged += OnShaderFilesChanged;
     }
 
     /// <summary>Frees the GPU side (before the device goes away). The ids stay, and the materials come back on the next <see cref="Attach"/>.</summary>
@@ -72,6 +72,7 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
     {
         if (_renderer is { } renderer)
         {
+            renderer.Shaders.FilesChanged -= OnShaderFilesChanged;
             renderer.Device.WaitIdle();
         }
 
@@ -133,8 +134,7 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         {
             try
             {
-                entry.Resource = BuildResource(renderer, entry.Path, entry.Chain, entry.Textures, out string? shaderPath);
-                entry.ShaderPath = shaderPath;
+                entry.Resource = BuildResource(renderer, entry.Path, entry.Chain, entry.Textures);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
@@ -164,8 +164,8 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
     public uint IdOf(string path) => _byPath.TryGetValue(VfsPath.Normalize(path), out uint id) ? id : 0;
 
     /// <summary>
-    /// Reloads the material at <paramref name="path"/> and any loaded child material whose parent chain includes it, swapping their GPU resources in place under the same ids.
-    /// Returns true when at least one material matched.
+    /// Reloads the material at <paramref name="path"/> and any loaded material that is made from it (a child, a material whose custom shader it is: the <c>.wgph</c> or <c>.slang</c> file), swapping
+    /// their GPU resources in place under the same ids. Returns true when at least one material matched.
     /// </summary>
     public bool Reload(string path)
     {
@@ -200,24 +200,6 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         foreach (Entry entry in _materials.Values)
         {
             if (entry.Path is not null && entry.Textures.Contains(canonical))
-            {
-                ReloadEntry(entry);
-                reloaded++;
-            }
-        }
-
-        return reloaded;
-    }
-
-    /// <summary>Reloads any loaded material that references <paramref name="shaderPath"/>. Returns the number of materials reloaded.</summary>
-    public int ReloadByShader(string shaderPath)
-    {
-        string canonical = VfsPath.Normalize(shaderPath);
-        string? companionSlang = Weft.Content.Assets.AssetFormats.Graph.Matches(canonical) ? Path.ChangeExtension(canonical, Weft.Content.Assets.AssetFormats.Slang.Extension) : null;
-        int reloaded = 0;
-        foreach (Entry entry in _materials.Values)
-        {
-            if (entry.Path is not null && (entry.ShaderPath == canonical || (companionSlang is not null && entry.ShaderPath == companionSlang)))
             {
                 ReloadEntry(entry);
                 reloaded++;
@@ -263,10 +245,9 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
 
         var chain = new HashSet<string>(StringComparer.Ordinal);
         var textures = new HashSet<string>(StringComparer.Ordinal);
-        GpuMaterialResource fresh = BuildResource(renderer, entry.Path, chain, textures, out string? shaderPath);
+        GpuMaterialResource fresh = BuildResource(renderer, entry.Path, chain, textures);
         GpuMaterialResource old = entry.Resource;
         entry.Resource = fresh;
-        entry.ShaderPath = shaderPath;
         entry.Chain.Clear();
         entry.Chain.UnionWith(chain);
         entry.Textures.Clear();
@@ -274,7 +255,26 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         old.Dispose();
     }
 
-    private GpuMaterialResource BuildResource(SceneRenderer renderer, string path, HashSet<string> chain, HashSet<string> trackedTextures, out string? shaderPath)
+    /// <summary>A shader file that changed (<see cref="Shaders.ShaderLibrary.FilesChanged"/>): the materials that have it as their shader are made again.</summary>
+    private void OnShaderFilesChanged(IReadOnlyCollection<string> paths)
+    {
+        foreach (string changed in paths)
+        {
+            try
+            {
+                if (Reload(changed))
+                {
+                    Log.Info("HotReload", $"materials using the shader {changed} reloaded");
+                }
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                Log.Error("HotReload", $"materials using the shader {changed} not reloaded, the old ones stay: {exception.Message}");
+            }
+        }
+    }
+
+    private GpuMaterialResource BuildResource(SceneRenderer renderer, string path, HashSet<string> chain, HashSet<string> trackedTextures)
     {
         MaterialAsset asset = MaterialAsset.Load(_files, path);
         ResolvedMaterial resolved = asset.Resolve(_content.Assets, path);
@@ -312,58 +312,32 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
             }
         }
 
-        shaderPath = null;
-        string? shaderSource = null;
-        if (!resolved.Shader.IsEmpty && _content.Assets.Resolve(resolved.Shader) is { } resolvedShaderPath && _files.FileExists(resolvedShaderPath))
+        // The custom shader, if there is one: its file is one of what the material is made from (so reloading it reloads the material), and so are the textures its graph names. A shader that does not work
+        // is warned about, once for this build, and the material is shaded as one without a shader.
+        MaterialShader? shader = MaterialShader.Resolve(_files, _content.Assets, resolved);
+        if (shader is not null)
         {
-            shaderPath = VfsPath.Normalize(resolvedShaderPath);
-            if (Weft.Content.Assets.AssetFormats.Graph.Matches(shaderPath))
+            chain.Add(shader.Path);
+            foreach (string problem in shader.Problems)
             {
-                Weft.Content.Graphs.GraphDocument graph = Weft.Content.Graphs.GraphDocument.Load(_files, shaderPath);
-                MaterialGraphCompileResult compiled = MaterialGraphCompiler.Compile(graph);
-                if (compiled.Success)
-                {
-                    shaderSource = compiled.SlangSource;
-                    foreach (Weft.Content.Graphs.GraphNode node in graph.Nodes)
-                    {
-                        if (node.Type != "texture.sample" || node.FindProperty("texture") is not { IsRef: true, Ref.IsEmpty: false } texProp)
-                        {
-                            continue;
-                        }
-
-                        string slot = node.FindProperty("slot")?.Value ?? "baseColor";
-                        if (loadedTextures.ContainsKey(slot))
-                        {
-                            continue;
-                        }
-
-                        if (_content.Assets.Resolve(texProp.Ref) is { } nodeTexPath)
-                        {
-                            string canonicalNodeTex = VfsPath.Normalize(nodeTexPath);
-                            trackedTextures.Add(canonicalNodeTex);
-                            try
-                            {
-                                loadedTextures[slot] = _content.LoadTexture(canonicalNodeTex, slot is "baseColor" or "emissive", _caps);
-                            }
-                            catch (Exception exception) when (exception is not OutOfMemoryException)
-                            {
-                                Log.Warn("Materials", $"{path}: graph texture '{slot}' ({canonicalNodeTex}) failed to load: {exception.Message}");
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    Log.Warn("Materials", $"{path}: material graph '{shaderPath}' failed to compile: {string.Join("; ", compiled.Diagnostics)}");
-                }
+                Log.Warn("Materials", $"{path}: {problem}");
             }
-            else if (Weft.Content.Assets.AssetFormats.Slang.Matches(shaderPath))
+
+            foreach (MaterialShaderTexture texture in shader.Textures)
             {
-                shaderSource = _files.ReadAllText(shaderPath);
+                trackedTextures.Add(texture.Path);
+                try
+                {
+                    loadedTextures[texture.Slot] = _content.LoadTexture(texture.Path, texture.Srgb, _caps);
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    Log.Warn("Materials", $"{path}: the shader's texture '{texture.Slot}' ({texture.Path}) failed to load: {exception.Message}");
+                }
             }
         }
 
         (MaterialData materialData, List<TextureData> textures) = MaterialMapper.ToMaterialData(resolved, path, loadedTextures);
-        return renderer.CreateMaterial(materialData, textures, shaderSource, shaderPath);
+        return renderer.CreateMaterial(materialData, textures, shader);
     }
 }

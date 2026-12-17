@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Weft.Content;
+using Weft.Content.Materials;
 using Weft.Core.Logging;
 using Weft.Editor.Assets;
 
@@ -37,12 +38,9 @@ public interface IThumbnailGpu
     /// <exception cref="Exception">The GPU could not (out of memory, a lost device): the service shows the placeholder and tries again later.</exception>
     IThumbnailTexture Upload(ThumbnailBitmap bitmap);
 
-    /// <summary>Draws <paramref name="model"/> into a new thumbnail.</summary>
+    /// <summary>Draws <paramref name="model"/> into a new thumbnail, its first material shaded by <paramref name="shader"/> when there is one (a preview of a material with a custom shader).</summary>
     /// <exception cref="Exception">The model could not be put on the GPU or drawn.</exception>
-    IThumbnailTexture Render(ModelData model);
-
-    /// <summary>Renders <paramref name="model"/> with an optional custom material shader.</summary>
-    IThumbnailTexture Render(ModelData model, string? shaderSource, string? shaderKey) => Render(model);
+    IThumbnailTexture Render(ModelData model, MaterialShader? shader = null);
 
     /// <summary>Returns when the GPU has finished everything this renderer submitted and every frame that samples its textures.</summary>
     void WaitIdle();
@@ -57,11 +55,8 @@ public sealed class ThumbnailPayload
     /// <summary>The model to draw, for a <see cref="ThumbnailKind.Model"/> or a <see cref="ThumbnailKind.Material"/>.</summary>
     public ModelData? Model { get; init; }
 
-    /// <summary>Optional custom Slang shader source for material previews.</summary>
-    public string? ShaderSource { get; init; }
-
-    /// <summary>Optional cache key for <see cref="ShaderSource"/>.</summary>
-    public string? ShaderKey { get; init; }
+    /// <summary>The custom shader of the material to draw, for a <see cref="ThumbnailKind.Material"/> that has one.</summary>
+    public MaterialShader? Shader { get; init; }
 }
 
 /// <summary>
@@ -506,9 +501,7 @@ public sealed class ThumbnailService : IDisposable
             IThumbnailTexture? texture = null;
             try
             {
-                texture = payload.Model is { } model
-                    ? (payload.ShaderSource is not null ? gpu.Render(model, payload.ShaderSource, payload.ShaderKey) : gpu.Render(model))
-                    : gpu.Upload(payload.Bitmap ?? throw new InvalidOperationException("The thumbnail has no data."));
+                texture = payload.Model is { } model ? gpu.Render(model, payload.Shader) : gpu.Upload(payload.Bitmap ?? throw new InvalidOperationException("The thumbnail has no data."));
                 _gpuFailures = 0;
             }
             catch (Exception e) when (e is not OutOfMemoryException)

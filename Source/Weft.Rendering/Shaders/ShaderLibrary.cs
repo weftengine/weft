@@ -47,6 +47,9 @@ public sealed class ShaderLibrary
     /// <summary>Raised, on the thread that called <see cref="NotifyChanged"/>, with the modules that were loaded and depend on a file that changed.</summary>
     public event Action<IReadOnlyCollection<string>>? ModulesChanged;
 
+    /// <summary>Raised, on the thread that called <see cref="NotifyChanged"/>, with the virtual paths of the files that changed, whether or not a module was made from them: for what reads shader files that are not modules (a material's shader).</summary>
+    public event Action<IReadOnlyCollection<string>>? FilesChanged;
+
     /// <summary>The compile errors of the shaders that are being rebuilt and could not be, one message per group of pipelines; empty when everything is as the files say. The dev overlay shows them.</summary>
     public IReadOnlyList<string> Errors
     {
@@ -163,19 +166,41 @@ public sealed class ShaderLibrary
             : compiler.CompileSource(moduleName, Files.ReadAllText(canonical), canonical));
     }
 
-    /// <summary>Compiles Slang <paramref name="source"/> in memory using the engine shader search paths.</summary>
-    public CompiledShader CompileSource(string moduleName, string source, ShaderBackend backend = ShaderBackend.Spirv)
+    /// <summary>
+    /// Compiles Slang <paramref name="source"/> that does not come from a file: a module made at run time (a material's shader put together with an engine shader). Its <c>#include</c>s are looked
+    /// for next to <paramref name="includeNextTo"/>, a file of this library. The files it ends up depending on are remembered under <paramref name="moduleName"/>, so that <see cref="ModulesChanged"/> names it
+    /// when one of them changes; <see cref="Forget"/> takes it out again.
+    /// </summary>
+    /// <param name="moduleName">The module's name: in diagnostics, in the cache, and in <see cref="ModulesChanged"/>.</param>
+    /// <param name="source">The Slang source text.</param>
+    /// <param name="includeNextTo">A virtual path of a shader file (<c>shaders://forward.slang</c>) whose folder holds the files the source includes.</param>
+    /// <param name="backend">The code to make (a device's <c>ShaderBackend</c>).</param>
+    /// <exception cref="ShaderCompileException">The compiler is not there, <paramref name="includeNextTo"/> is not a file on disk, or the source does not compile.</exception>
+    public CompiledShader CompileSource(string moduleName, string source, string includeNextTo, ShaderBackend backend = ShaderBackend.Spirv)
     {
         ArgumentException.ThrowIfNullOrEmpty(moduleName);
         ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrEmpty(includeNextTo);
         if (!CanCompile)
         {
             throw ShaderCompileException.Unavailable(moduleName, $"Cannot compile '{moduleName}': this build does not have the shader compiler.");
         }
 
-        ShaderCompiler compiler = CompilerFor(ShaderBundle.VariantKey(new Dictionary<string, string>()), null, backend);
-        string? forwardPath = Files.TryGetPhysicalPath("shaders://forward.slang");
-        return compiler.CompileSource(moduleName, source, forwardPath);
+        string physical = Files.TryGetPhysicalPath(includeNextTo)
+            ?? throw ShaderCompileException.Unavailable(moduleName, $"Cannot compile '{moduleName}': '{includeNextTo}' is not a file on disk, so there is no folder to include from.");
+        // The folder of that file is searched for the includes; the module itself is a file of its own name there that does not exist (so that it can include a file of the folder that has the name of the pass it is for).
+        string directory = Path.GetDirectoryName(physical)!;
+        ShaderCompiler compiler = CompilerFor(ShaderBundle.VariantKey(new Dictionary<string, string>()), null, backend, directory);
+        return Remember(VfsPath.Normalize(moduleName), compiler.CompileSource(moduleName, source, Path.Combine(directory, moduleName + ".slang")));
+    }
+
+    /// <summary>Stops remembering what the module that <see cref="CompileSource"/> made under <paramref name="moduleName"/> depends on.</summary>
+    internal void Forget(string moduleName)
+    {
+        lock (_lock)
+        {
+            _loaded.Remove(VfsPath.Normalize(moduleName));
+        }
     }
 
     /// <summary>
@@ -216,6 +241,8 @@ public sealed class ShaderLibrary
         {
             ModulesChanged?.Invoke(affected);
         }
+
+        FilesChanged?.Invoke(changed);
     }
 
     /// <summary>Records (or, with null, clears) the error of the group of pipelines called <paramref name="group"/>.</summary>
@@ -244,11 +271,11 @@ public sealed class ShaderLibrary
         return shader;
     }
 
-    private ShaderCompiler CompilerFor(string variant, IReadOnlyDictionary<string, string>? defines, ShaderBackend backend)
+    private ShaderCompiler CompilerFor(string variant, IReadOnlyDictionary<string, string>? defines, ShaderBackend backend, string? includeDirectory = null)
     {
         lock (_lock)
         {
-            string key = $"{(int)backend}:{variant}";
+            string key = $"{(int)backend}:{variant}:{includeDirectory}";
             if (!_compilers.TryGetValue(key, out ShaderCompiler? compiler))
             {
                 var merged = new Dictionary<string, string>(_options.Defines);
@@ -259,7 +286,7 @@ public sealed class ShaderLibrary
 
                 _compilers[key] = compiler = _createCompiler(new ShaderCompilerOptions
                 {
-                    SearchPaths = _options.SearchPaths,
+                    SearchPaths = includeDirectory is null ? _options.SearchPaths : [.. _options.SearchPaths, includeDirectory],
                     Defines = merged,
                     Optimization = _options.Optimization,
                     DebugInfo = _options.DebugInfo,

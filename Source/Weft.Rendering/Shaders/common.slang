@@ -141,6 +141,19 @@ struct Material
     float4 transforms[26];    // per texture (SLOT_*), two rows (m00 m01 m02 _) and (m10 m11 m12 _)
 };
 
+// What a custom material shader (a .wgph graph or a .slang file, see Docs/manual/graphics/custom-material-shaders.md) gives for a pixel: it replaces the material's textures and factors in the
+// forward pass, and in the depth and shadow passes of an alpha-masked material (where only `alpha` is read). Linear values; `normal` is in world space.
+struct MaterialGraphOutput
+{
+    float3 baseColor;
+    float alpha;
+    float metallic;
+    float roughness;
+    float3 normal;
+    float occlusion;
+    float3 emissive;
+};
+
 struct Light
 {
     float4 positionRadius;    // world position, culling radius

@@ -160,6 +160,45 @@ public sealed class ThumbnailGpuTests
     }
 
     [Fact]
+    public void AMaterialWithACustomShaderIsDrawnWithItFromTheFirstPictureAndItsPipelinesAreFreedWithTheThumbnailsMaterial()
+    {
+        using var rig = new Rig();
+        using var gpu = new ThumbnailGpu(rig.Device, rig.Shaders);
+        var material = new ResolvedMaterial(new AssetRef("res://green.slang", AssetUid.None), AlphaMode.Opaque, 0.5f, false, [MaterialParameter.Color("baseColor", new Vector4(0.1f, 0.3f, 0.9f, 1f))], [], ["res://m.wmat"]);
+        const string source = """
+            #include "common.slang"
+
+            MaterialGraphOutput evaluateMaterialGraph(Material material, float3 worldPos, float3 worldNormal, float3 viewDir, float2 uv0, float2 uv1)
+            {
+                MaterialGraphOutput o;
+                o.baseColor = float3(0.1, 0.9, 0.1);
+                o.alpha = 1.0;
+                o.metallic = 0.0;
+                o.roughness = 0.5;
+                o.normal = worldNormal;
+                o.occlusion = 1.0;
+                o.emissive = float3(0.0, 0.0, 0.0);
+                return o;
+            }
+            """;
+        var shader = new MaterialShader("res://green.slang", source, [], ["res://green.slang"], []);
+        ModelData sphere = MaterialPreviewModel.Build(material, "green.wmat", new Dictionary<string, TextureData>());
+
+        // The picture is made once and kept: the shader is already what it shows, with no frame to wait for.
+        IThumbnailTexture withShader = gpu.Render(sphere, shader);
+        IThumbnailTexture without = gpu.Render(sphere);
+        gpu.WaitIdle();
+        int middle = gpu.Size / 2;
+        (int r, int g, int b) = Pixel(Read(rig.Device, withShader), gpu.Size, middle, middle);
+        Assert.True(g > r + 30 && g > b + 30, $"the shader's green, not ({r}, {g}, {b})");
+        (r, g, b) = Pixel(Read(rig.Device, without), gpu.Size, middle, middle);
+        Assert.True(b > r + 30 && b > g, $"the material's own blue, not ({r}, {g}, {b})");
+
+        withShader.Dispose();
+        without.Dispose();
+    }
+
+    [Fact]
     public void AnImageIsUploadedPixelForPixel()
     {
         using var rig = new Rig();

@@ -43,7 +43,8 @@ public sealed class PipelineScope : IDisposable
 /// compiled through the <see cref="ShaderLibrary"/> and the pipelines made, while the renderer carries on with <see cref="Current"/>. The renderer calls <see cref="Apply"/> at the start of a frame; if a
 /// build has finished, the new pipelines become current there, and the old ones are destroyed through <see cref="Frame.Defer"/> once the GPU is done with the frames that used them. A build that fails
 /// (a shader that does not compile) leaves <see cref="Current"/> as it was, is logged, and shows in <see cref="ShaderLibrary.Errors"/> until a later build works. Changes that arrive during a build
-/// start another one right after it.
+/// start another one right after it. With <c>buildInBackground</c> the first build is not made by the constructor either: <see cref="Current"/> is not there until a build has finished and been applied
+/// (<see cref="Ready"/> says), and the renderer shades with something else until then (a material's own shader, which is compiled the first time a material that has one is made).
 /// </summary>
 /// <typeparam name="T">What the renderer uses: the pipelines, however it arranges them.</typeparam>
 public sealed class ReloadablePipelines<T> : IDisposable
@@ -59,6 +60,7 @@ public sealed class ReloadablePipelines<T> : IDisposable
     private bool _running;
     private bool _again;
     private (T Value, PipelineScope Scope)? _ready;
+    private T? _current;
     private bool _failed;
     private string? _failure;
     private bool _disposed;
@@ -67,7 +69,8 @@ public sealed class ReloadablePipelines<T> : IDisposable
     /// <param name="name">Names the group in logs and in <see cref="ShaderLibrary.Errors"/>.</param>
     /// <param name="modules">The modules this group is built from (<c>shaders://forward.slang</c>); a change to one of them, or to a file it imports, rebuilds the group.</param>
     /// <param name="build">Makes the pipelines, adding each to the scope it is given as soon as it is made. It runs on the calling thread now, and on another one for rebuilds.</param>
-    public ReloadablePipelines(ShaderLibrary library, string name, IReadOnlyList<string> modules, Func<PipelineScope, T> build)
+    /// <param name="buildInBackground">Starts the first build on another thread and returns at once, instead of running it on the calling thread.</param>
+    public ReloadablePipelines(ShaderLibrary library, string name, IReadOnlyList<string> modules, Func<PipelineScope, T> build, bool buildInBackground = false)
     {
         _library = library;
         _name = name;
@@ -75,9 +78,16 @@ public sealed class ReloadablePipelines<T> : IDisposable
         _build = build;
 
         _scope = new PipelineScope();
+        if (buildInBackground)
+        {
+            library.ModulesChanged += OnModulesChanged;
+            Invalidate();
+            return;
+        }
+
         try
         {
-            Current = build(_scope);
+            _current = build(_scope);
         }
         catch
         {
@@ -89,7 +99,23 @@ public sealed class ReloadablePipelines<T> : IDisposable
     }
 
     /// <summary>What to render with now.</summary>
-    public T Current { get; private set; }
+    /// <exception cref="InvalidOperationException">The first build was started in the background and has not been applied yet (<see cref="Ready"/> is null).</exception>
+    public T Current => _current ?? throw new InvalidOperationException($"{_name}: the pipelines are not built yet.");
+
+    /// <summary>What to render with now, or null while the first build, made in the background, has not been applied.</summary>
+    public T? Ready => _current;
+
+    /// <summary>Whether a build is running (one that has finished and waits for <see cref="Apply"/> is not).</summary>
+    public bool IsBuilding
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _running;
+            }
+        }
+    }
 
     /// <summary>How many rebuilds have replaced the first build.</summary>
     public int Rebuilds { get; private set; }
@@ -144,10 +170,15 @@ public sealed class ReloadablePipelines<T> : IDisposable
 
         frame.Defer(_scope);
         _scope = built.Scope;
-        Current = built.Value;
-        Rebuilds++;
+        bool first = _current is null;
+        _current = built.Value;
         _library.SetError(_name, null);
-        Log.Info("Shaders", $"{_name}: pipelines rebuilt");
+        if (!first)
+        {
+            Rebuilds++;
+            Log.Info("Shaders", $"{_name}: pipelines rebuilt");
+        }
+
         return true;
     }
 

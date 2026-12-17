@@ -122,7 +122,7 @@ public sealed unsafe class MaterialGraphPanel
     {
         if (_model is { } model && model.Save())
         {
-            ctx.Project.Session.Materials.ReloadByShader(model.Path);
+            ctx.Project.Session.Materials.Reload(model.Path);
         }
     }
 

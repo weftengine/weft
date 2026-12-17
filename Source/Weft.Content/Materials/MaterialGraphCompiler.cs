@@ -3,18 +3,58 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using Weft.Content.Graphs;
+using Weft.Core.Assets;
 
 namespace Weft.Content.Materials;
+
+/// <summary>
+/// The default texture of one <c>texture.sample</c> node of a compiled graph: the node samples the material's texture in <paramref name="Slot"/>, and when the material has none there, this one is used.
+/// </summary>
+/// <param name="NodeId">The id of the node.</param>
+/// <param name="Slot">The slot the node samples (one of <see cref="MaterialGraphCompiler.SampledSlots"/>; a node that names another slot samples <c>baseColor</c>).</param>
+/// <param name="Texture">The texture the node names.</param>
+public sealed record MaterialGraphTexture(string NodeId, string Slot, AssetRef Texture);
 
 /// <summary>Result of compiling a <c>material</c> <see cref="GraphDocument"/> to Slang.</summary>
 /// <param name="Success">True when compilation succeeded with no errors.</param>
 /// <param name="SlangSource">Generated Slang source code (empty on failure).</param>
 /// <param name="Diagnostics">Error messages when <see cref="Success"/> is false.</param>
-public sealed record MaterialGraphCompileResult(bool Success, string SlangSource, IReadOnlyList<string> Diagnostics);
+/// <param name="Textures">The textures named by the <c>texture.sample</c> nodes that the generated code contains (those that lead to the output), in the graph's node order; empty on failure.</param>
+public sealed record MaterialGraphCompileResult(bool Success, string SlangSource, IReadOnlyList<string> Diagnostics, IReadOnlyList<MaterialGraphTexture> Textures);
 
 /// <summary>Compiles a <c>material</c> <see cref="GraphDocument"/> into a deterministic Slang shader module.</summary>
 public static class MaterialGraphCompiler
 {
+    /// <summary>
+    /// The texture slots a <c>texture.sample</c> node can sample, with the bindless index and the sampler of the slot in the shader's <c>Material</c>. The node's <c>slot</c> property names one;
+    /// a missing or unknown name means <c>baseColor</c>.
+    /// </summary>
+    private static readonly (string Slot, string Texture, string Sampler)[] s_slots =
+    [
+        ("baseColor", "material.textures0.x", "material.samplers0.x"),
+        ("metallicRoughness", "material.textures0.y", "material.samplers0.y"),
+        ("normal", "material.textures0.z", "material.samplers0.z"),
+        ("occlusion", "material.textures0.w", "material.samplers0.w"),
+        ("emissive", "material.textures1.x", "material.samplers1.x"),
+    ];
+
+    /// <summary>The names of the slots a <c>texture.sample</c> node can sample.</summary>
+    public static IReadOnlyList<string> SampledSlots { get; } = [.. Array.ConvertAll(s_slots, s => s.Slot)];
+
+    private static (string Slot, string Texture, string Sampler) SlotOf(GraphNode node)
+    {
+        string name = node.FindProperty("slot")?.Value ?? "baseColor";
+        foreach ((string Slot, string Texture, string Sampler) slot in s_slots)
+        {
+            if (slot.Slot == name)
+            {
+                return slot;
+            }
+        }
+
+        return s_slots[0];
+    }
+
     /// <summary>Compiles <paramref name="graph"/> to Slang.</summary>
     public static MaterialGraphCompileResult Compile(GraphDocument graph)
     {
@@ -24,13 +64,13 @@ public static class MaterialGraphCompiler
         if (graph.Kind != MaterialGraphRegistry.Kind)
         {
             diagnostics.Add($"Expected graph kind '{MaterialGraphRegistry.Kind}', found '{graph.Kind}'.");
-            return new MaterialGraphCompileResult(false, "", diagnostics);
+            return new MaterialGraphCompileResult(false, "", diagnostics, []);
         }
 
         if (graph.HasCycle())
         {
             diagnostics.Add("Material graph contains a cycle.");
-            return new MaterialGraphCompileResult(false, "", diagnostics);
+            return new MaterialGraphCompileResult(false, "", diagnostics, []);
         }
 
         GraphNode? outputNode = null;
@@ -47,13 +87,13 @@ public static class MaterialGraphCompiler
         if (outputCount == 0 || outputNode is null)
         {
             diagnostics.Add("Material graph has no 'output.surface' node.");
-            return new MaterialGraphCompileResult(false, "", diagnostics);
+            return new MaterialGraphCompileResult(false, "", diagnostics, []);
         }
 
         if (outputCount > 1)
         {
             diagnostics.Add($"Material graph has {outputCount} 'output.surface' nodes; expected exactly 1.");
-            return new MaterialGraphCompileResult(false, "", diagnostics);
+            return new MaterialGraphCompileResult(false, "", diagnostics, []);
         }
 
         var incomingByPin = new Dictionary<(string NodeId, string PinName), GraphLink>();
@@ -98,26 +138,12 @@ public static class MaterialGraphCompiler
         Visit(outputNode);
         if (diagnostics.Count > 0)
         {
-            return new MaterialGraphCompileResult(false, "", diagnostics);
+            return new MaterialGraphCompileResult(false, "", diagnostics, []);
         }
 
         var sb = new StringBuilder();
         sb.AppendLine("// Generated by Weft MaterialGraphCompiler.");
         sb.AppendLine("#include \"common.slang\"");
-        sb.AppendLine("#include \"bsdf.slang\"");
-        sb.AppendLine("#include \"environment.slang\"");
-        sb.AppendLine("#include \"shadows.slang\"");
-        sb.AppendLine();
-        sb.AppendLine("struct MaterialGraphOutput");
-        sb.AppendLine("{");
-        sb.AppendLine("    float3 baseColor;");
-        sb.AppendLine("    float alpha;");
-        sb.AppendLine("    float metallic;");
-        sb.AppendLine("    float roughness;");
-        sb.AppendLine("    float3 normal;");
-        sb.AppendLine("    float occlusion;");
-        sb.AppendLine("    float3 emissive;");
-        sb.AppendLine("};");
         sb.AppendLine();
         sb.AppendLine("MaterialGraphOutput evaluateMaterialGraph(Material material, float3 worldPos, float3 worldNormal, float3 viewDir, float2 uv0, float2 uv1)");
         sb.AppendLine("{");
@@ -172,7 +198,17 @@ public static class MaterialGraphCompiler
         }
 
         sb.AppendLine("}");
-        return new MaterialGraphCompileResult(true, sb.ToString(), []);
+
+        var textures = new List<MaterialGraphTexture>();
+        foreach (GraphNode node in graph.Nodes)
+        {
+            if (node.Type == "texture.sample" && visited.Contains(node.Id) && node.FindProperty("texture") is { IsRef: true, Ref.IsEmpty: false } texture)
+            {
+                textures.Add(new MaterialGraphTexture(node.Id, SlotOf(node).Slot, texture.Ref));
+            }
+        }
+
+        return new MaterialGraphCompileResult(true, sb.ToString(), [], textures);
     }
 
     private static void EmitNode(StringBuilder sb, GraphNode node, Func<GraphNode, MaterialPinDef, string> inputExpr)
@@ -236,15 +272,7 @@ public static class MaterialGraphCompiler
             case "texture.sample":
             {
                 string uv = inputExpr(node, In("uv"));
-                string slot = node.FindProperty("slot")?.Value ?? "baseColor";
-                (string tex, string samp) = slot switch
-                {
-                    "metallicRoughness" => ("material.textures0.y", "material.samplers0.y"),
-                    "normal" => ("material.textures0.z", "material.samplers0.z"),
-                    "occlusion" => ("material.textures0.w", "material.samplers0.w"),
-                    "emissive" => ("material.textures1.x", "material.samplers1.x"),
-                    _ => ("material.textures0.x", "material.samplers0.x"),
-                };
+                (_, string tex, string samp) = SlotOf(node);
                 string rgba = VarName(node.Id, "rgba");
                 sb.AppendLine(CultureInfo.InvariantCulture, $"    float4 {rgba} = gTextures[{tex}].Sample(gSamplers[{samp}], {uv});");
                 sb.AppendLine(CultureInfo.InvariantCulture, $"    float3 {VarName(node.Id, "rgb")} = {rgba}.rgb;");

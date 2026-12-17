@@ -104,7 +104,28 @@ float3 heatmap(uint count)
     return float3(saturate(1.5 - abs(4.0 * t - 3.0)), saturate(1.5 - abs(4.0 * t - 2.0)), saturate(1.5 - abs(4.0 * t - 1.0)));
 }
 
-// #MATERIAL_GRAPH_HOOK
+// The geometric frame of the pixel: the normal and, when the material uses a normal map, a clearcoat normal map or anisotropy, the tangent and bitangent that go with it. Seen from behind (a
+// double-sided material) the whole frame turns over: the normal, the tangent and the bitangent are negated, so that the maps and the anisotropy's direction are not mirrored. Without those
+// features T and B are zero (nothing reads them).
+void geometricFrame(ForwardInput input, uint flags, bool frontFacing, out float3 N, out float3 T, out float3 B)
+{
+    N = normalize(input.normal);
+    T = float3(0.0, 0.0, 0.0);
+    B = float3(0.0, 0.0, 0.0);
+    if ((flags & (FLAG_NORMAL_MAP | FLAG_CLEARCOAT_NORMAL_MAP | FLAG_ANISOTROPY)) != 0)
+    {
+        T = orthogonalTangent(input.tangent.xyz, N);
+        B = cross(N, T) * input.tangent.w;
+    }
+
+    if (!frontFacing)
+    {
+        N = -N;
+        T = -T;
+        B = -B;
+    }
+}
+
 [shader("fragment")]
 float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Target
 {
@@ -113,13 +134,16 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     uint flags = material.textures1.y;
 
 #ifdef USE_MATERIAL_GRAPH
-    float3 N = normalize(input.normal);
-    if (!frontFacing)
-        N = -N;
+    // A custom material shader (a graph or a .slang file that defines evaluateMaterialGraph, put in front of this file by the engine) gives the base color, alpha, metallic, roughness, normal, occlusion and
+    // emissive color instead of the material's textures and factors. The frame, the clearcoat, sheen, specular and anisotropy layers of the material still apply as they do to any other.
+    float3 N;
+    float3 T;
+    float3 B;
+    geometricFrame(input, flags, frontFacing, N, T, B);
     float3 geometricNormal = N;
     float3 V = normalize(frame->cameraPosition.xyz - input.worldPosition);
-    MaterialGraphOutput mg = evaluateMaterialGraph(material, input.worldPosition, geometricNormal, V, input.uv, input.uv1);
-    float4 baseColor = float4(mg.baseColor, mg.alpha);
+    MaterialGraphOutput surfaceOutput = evaluateMaterialGraph(material, input.worldPosition, geometricNormal, V, input.uv, input.uv1);
+    float4 baseColor = float4(surfaceOutput.baseColor, surfaceOutput.alpha);
     if ((flags & FLAG_ALPHA_MASK) != 0 && baseColor.a < material.shading.w)
         discard;
 
@@ -127,14 +151,14 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     if ((flags & FLAG_UNLIT) != 0)
         return float4(baseColor.rgb, (flags & FLAG_ALPHA_BLEND) != 0 ? alpha : 0.0);
 
-    float metallic = saturate(mg.metallic);
-    float roughness = clamp(mg.roughness, 0.045, 1.0);
+    float metallic = saturate(surfaceOutput.metallic);
+    float roughness = clamp(surfaceOutput.roughness, 0.045, 1.0);
     float gtao = ((flags & FLAG_ALPHA_BLEND) == 0 && frame->postMaps.x != 0) ? gTextures[frame->postMaps.x].Load(int3(int2(input.position.xy), 0)).r : 1.0;
-    float occlusion = saturate(mg.occlusion) * gtao;
-    float3 emissive = mg.emissive;
-    N = normalize(mg.normal);
-    float3 T = float3(0.0, 0.0, 0.0);
-    float3 B = float3(0.0, 0.0, 0.0);
+    float occlusion = saturate(surfaceOutput.occlusion) * gtao;
+    float3 emissive = surfaceOutput.emissive;
+    // A normal that is zero (or NaN) has no direction: the geometric one stands in.
+    float normalLengthSquared = dot(surfaceOutput.normal, surfaceOutput.normal);
+    N = normalLengthSquared >= 1e-12 ? surfaceOutput.normal * rsqrt(normalLengthSquared) : geometricNormal;
 #else
     float4 baseColor = material.baseColor * sampleTexture(material, SLOT_BASE_COLOR, material.textures0.x, material.samplers0.x, input.uv, input.uv1);
     if ((flags & FLAG_ALPHA_MASK) != 0 && baseColor.a < material.shading.w)
@@ -155,25 +179,10 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     occlusion *= gtao;
     float3 emissive = material.emissiveMetallic.rgb * sampleTexture(material, SLOT_EMISSIVE, material.textures1.x, material.samplers1.x, input.uv, input.uv1).rgb;
 
-    float3 N = normalize(input.normal);
-
-    // The geometric tangent frame, for the normal maps and the anisotropy's direction.
-    float3 T = float3(0.0, 0.0, 0.0);
-    float3 B = float3(0.0, 0.0, 0.0);
-    if ((flags & (FLAG_NORMAL_MAP | FLAG_CLEARCOAT_NORMAL_MAP | FLAG_ANISOTROPY)) != 0)
-    {
-        T = orthogonalTangent(input.tangent.xyz, N);
-        B = cross(N, T) * input.tangent.w;
-    }
-
-    // Seen from behind (a double-sided material) the whole frame turns over: the normal, the tangent and the bitangent are negated, so that the maps and the anisotropy's direction are not mirrored.
-    if (!frontFacing)
-    {
-        N = -N;
-        T = -T;
-        B = -B;
-    }
-
+    float3 N;
+    float3 T;
+    float3 B;
+    geometricFrame(input, flags, frontFacing, N, T, B);
     float3 geometricNormal = N;
 
     if ((flags & FLAG_NORMAL_MAP) != 0)
