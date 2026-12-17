@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using Weft.Content.Assets;
 using Weft.Content.Graphs;
+using Weft.Core.Assets;
 
 namespace Weft.Content.Animation;
 
@@ -119,8 +121,8 @@ public static class AnimationGraphRegistry
         return new GraphNode(id, type, x, y, pins, props);
     }
 
-    /// <summary>Creates a default animation graph sampling <paramref name="defaultClip"/> into <c>output.pose</c>.</summary>
-    public static GraphDocument CreateDefaultGraph(string defaultClip = "Idle")
+    /// <summary>Creates a default animation graph with the given <paramref name="uid"/>, sampling <paramref name="defaultClip"/> into <c>output.pose</c>.</summary>
+    public static GraphDocument CreateDefaultGraph(AssetUid uid, string defaultClip = "Idle")
     {
         GraphNode sample = CreateNode("n1", "clip.sample", 100f, 100f);
         var props = new List<GraphProperty>(sample.Properties.Count);
@@ -133,6 +135,8 @@ public static class AnimationGraphRegistry
         GraphNode output = CreateNode("n2", "output.pose", 380f, 100f);
         return new GraphDocument
         {
+            Uid = uid,
+            Version = AssetFormats.Graph.Version,
             Kind = Kind,
             Nodes = [sample, output],
             Links = [new GraphLink("n1", "out", "n2", "in")],

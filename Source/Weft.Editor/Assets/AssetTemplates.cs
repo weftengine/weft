@@ -140,6 +140,13 @@ public static class AssetTemplates
     // What a node graph is for. The format keeps any identifier; these are the kinds its documentation names, and what reads a kind owns its node types.
     private static readonly string[] s_graphKinds = ["material", "animation", "logic"];
 
+    // The kinds that start with nodes in them: the registry of each kind makes its starter graph. The others start empty.
+    private static readonly Dictionary<string, Func<AssetUid, GraphDocument>> s_graphStarters = new(StringComparer.Ordinal)
+    {
+        [MaterialGraphRegistry.Kind] = MaterialGraphRegistry.CreateDefaultGraph,
+        [AnimationGraphRegistry.Kind] = uid => AnimationGraphRegistry.CreateDefaultGraph(uid),
+    };
+
     private static readonly string[] s_languages = ["en", "fr", "de", "es", "it", "pt-BR", "ja", "ko", "zh-Hans", "ru"];
 
     /// <summary>The templates, in the order the menu lists them.</summary>
@@ -258,28 +265,7 @@ public static class AssetTemplates
     {
         string kind = Need(option).Value;
         AssetUid uid = AssetUid.New();
-        GraphDocument doc;
-        if (kind == MaterialGraphRegistry.Kind)
-        {
-            doc = MaterialGraphRegistry.CreateDefaultGraph(uid);
-        }
-        else if (kind == AnimationGraphRegistry.Kind)
-        {
-            GraphDocument anim = AnimationGraphRegistry.CreateDefaultGraph();
-            doc = new GraphDocument
-            {
-                Uid = uid,
-                Version = AssetFormats.Graph.Version,
-                Kind = anim.Kind,
-                Nodes = anim.Nodes,
-                Links = anim.Links,
-            };
-        }
-        else
-        {
-            doc = new GraphDocument { Uid = uid, Kind = kind };
-        }
-
+        GraphDocument doc = s_graphStarters.TryGetValue(kind, out Func<AssetUid, GraphDocument>? start) ? start(uid) : new GraphDocument { Uid = uid, Kind = kind };
         c.WriteDocument(path, doc.ToXml());
     }
 

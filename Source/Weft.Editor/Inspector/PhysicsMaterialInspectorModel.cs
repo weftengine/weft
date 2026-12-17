@@ -12,34 +12,20 @@ namespace Weft.Editor.Inspector;
 /// <summary>
 /// Pure editor state for inspecting and editing a <c>.wphy</c> physics material document: loads the document, resolves its parent chain, tracks overrides, and validates edits before saving. No ImGui dependency.
 /// </summary>
-public sealed class PhysicsMaterialInspectorModel
+public sealed class PhysicsMaterialInspectorModel : AssetFileModel
 {
     private readonly VirtualFileSystem _files;
     private readonly AssetDatabase? _assets;
 
     /// <summary>Creates a model for the <c>.wphy</c> file at <paramref name="path"/>.</summary>
     public PhysicsMaterialInspectorModel(EditorProject project, string path)
+        : base(path)
     {
         ArgumentNullException.ThrowIfNull(project);
-        ArgumentNullException.ThrowIfNull(path);
         _files = project.Session.World.Files ?? throw new InvalidOperationException("The project has no virtual file system.");
         _assets = project.Session.World.Assets;
-        Path = VfsPath.Normalize(path);
-        ReadOnly = !Path.StartsWith("res://", StringComparison.OrdinalIgnoreCase);
         Reload();
     }
-
-    /// <summary>Normalized virtual path of the physics material.</summary>
-    public string Path { get; }
-
-    /// <summary>True when the file is in a read-only source (e.g. a mod or package).</summary>
-    public bool ReadOnly { get; }
-
-    /// <summary>Error message if the file could not be loaded or resolved; null when valid.</summary>
-    public string? LoadProblem { get; private set; }
-
-    /// <summary>Error message if the last edit was rejected (e.g. parent cycle or invalid value); null when clean.</summary>
-    public string? SaveProblem { get; private set; }
 
     /// <summary>The loaded physics material document, or null when <see cref="LoadProblem"/> is set.</summary>
     public PhysicsMaterialAsset? Document { get; private set; }
@@ -85,6 +71,7 @@ public sealed class PhysicsMaterialInspectorModel
     {
         LoadProblem = null;
         SaveProblem = null;
+        DiscardPendingEdit();
         try
         {
             if (_assets is null)
@@ -107,51 +94,57 @@ public sealed class PhysicsMaterialInspectorModel
 
     /// <summary>Sets the parent physics material reference.</summary>
     public void SetParent(AssetRef parent) =>
-        TryApply(doc => new PhysicsMaterialAsset
-        {
-            Uid = doc.Uid,
-            Version = doc.Version,
-            Parent = parent,
-            Friction = doc.Friction,
-            Restitution = doc.Restitution,
-            Density = doc.Density,
-            Surface = doc.Surface,
-        });
+        TryApply(doc => doc with { Parent = parent });
 
     /// <summary>Sets the friction value.</summary>
     public void SetFriction(float value) =>
-        TryApply(doc => Clone(doc, friction: Math.Clamp(value, 0f, PhysicsMaterialAsset.MaxFriction)));
+        TryApply(doc => doc with { Friction = Math.Clamp(value, 0f, PhysicsMaterialAsset.MaxFriction) });
 
     /// <summary>Clears the local friction override so the parent's (or default) is used.</summary>
     public void ResetFriction() =>
-        TryApply(doc => Clone(doc, clearFriction: true));
+        TryApply(doc => doc with { Friction = null });
 
     /// <summary>Sets the restitution value.</summary>
     public void SetRestitution(float value) =>
-        TryApply(doc => Clone(doc, restitution: Math.Clamp(value, 0f, 1f)));
+        TryApply(doc => doc with { Restitution = Math.Clamp(value, 0f, 1f) });
 
     /// <summary>Clears the local restitution override so the parent's (or default) is used.</summary>
     public void ResetRestitution() =>
-        TryApply(doc => Clone(doc, clearRestitution: true));
+        TryApply(doc => doc with { Restitution = null });
 
     /// <summary>Sets the density value in kg/m³.</summary>
     public void SetDensity(float value) =>
-        TryApply(doc => Clone(doc, density: Math.Clamp(value, 0.001f, PhysicsMaterialAsset.MaxDensity)));
+        TryApply(doc => doc with { Density = Math.Clamp(value, 0.001f, PhysicsMaterialAsset.MaxDensity) });
 
     /// <summary>Clears the local density override so the parent's (or default) is used.</summary>
     public void ResetDensity() =>
-        TryApply(doc => Clone(doc, clearDensity: true));
+        TryApply(doc => doc with { Density = null });
 
     /// <summary>Sets the surface name (empty/whitespace clears to null).</summary>
-    public void SetSurface(string value)
-    {
-        string? trimmed = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-        TryApply(doc => trimmed is null ? Clone(doc, clearSurface: true) : Clone(doc, surface: trimmed));
-    }
+    public void SetSurface(string value) =>
+        TryApply(doc => doc with { Surface = string.IsNullOrWhiteSpace(value) ? null : value.Trim() });
 
     /// <summary>Clears the local surface override so the parent's (or none) is used.</summary>
     public void ResetSurface() =>
-        TryApply(doc => Clone(doc, clearSurface: true));
+        TryApply(doc => doc with { Surface = null });
+
+    /// <inheritdoc />
+    protected override void Write()
+    {
+        if (Document is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _files.WriteAllText(Path, AssetTemplates.Declaration + Document.ToXml());
+        }
+        catch (Exception e) when (e is IOException or VfsException or UnauthorizedAccessException)
+        {
+            SaveProblem = e.Message;
+        }
+    }
 
     private void TryApply(Func<PhysicsMaterialAsset, PhysicsMaterialAsset> mutate)
     {
@@ -165,36 +158,16 @@ public sealed class PhysicsMaterialInspectorModel
         {
             PhysicsMaterialAsset candidate = mutate(Document);
             ResolvedPhysicsMaterial resolved = candidate.Resolve(_assets, Path);
-            string xml = AssetTemplates.Declaration + candidate.ToXml();
-            _ = PhysicsMaterialAsset.Parse(xml, Path);
-            _files.WriteAllText(Path, xml);
+            _ = PhysicsMaterialAsset.Parse(AssetTemplates.Declaration + candidate.ToXml(), Path);   // what is written must read back
             Document = candidate;
             Resolved = resolved;
         }
-        catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
+        catch (ContentException e)
         {
             SaveProblem = e.Message;
+            return;
         }
-    }
 
-    private static PhysicsMaterialAsset Clone(
-        PhysicsMaterialAsset doc,
-        float? friction = null,
-        bool clearFriction = false,
-        float? restitution = null,
-        bool clearRestitution = false,
-        float? density = null,
-        bool clearDensity = false,
-        string? surface = null,
-        bool clearSurface = false) =>
-        new()
-        {
-            Uid = doc.Uid,
-            Version = doc.Version,
-            Parent = doc.Parent,
-            Friction = clearFriction ? null : (friction ?? doc.Friction),
-            Restitution = clearRestitution ? null : (restitution ?? doc.Restitution),
-            Density = clearDensity ? null : (density ?? doc.Density),
-            Surface = clearSurface ? null : (surface ?? doc.Surface),
-        };
+        EditApplied();
+    }
 }

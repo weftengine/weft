@@ -1,13 +1,16 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Weft.Content;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
+using Weft.Content.Graphs;
 using Weft.Content.Import;
 using Weft.Core.Assets;
 using Weft.Core.Logging;
@@ -21,10 +24,11 @@ public sealed class CatalogEntry
     private readonly Func<string, AssetRef> _refOf;
     private AssetRef? _ref;
 
-    internal CatalogEntry(string path, string type, Func<string, AssetRef> refOf)
+    internal CatalogEntry(string path, string type, Func<string, AssetRef> refOf, string? graphKind = null)
     {
         Path = path;
         Type = type;
+        GraphKind = graphKind;
         Name = VfsPath.FileName(path);
         _refOf = refOf;
     }
@@ -37,6 +41,12 @@ public sealed class CatalogEntry
 
     /// <summary>The asset type of the file (see <see cref="AssetKinds"/>).</summary>
     public string Type { get; }
+
+    /// <summary>For a node graph (<c>graph</c>), what it is a graph of: its <c>kind</c> (<c>material</c>, <c>animation</c>), or an empty text when the file cannot be read as a graph; null for other types.</summary>
+    public string? GraphKind { get; }
+
+    /// <summary>The place of the entry in its listing (root by root, each by path): what lists of several types are sorted by.</summary>
+    internal int Order { get; set; }
 
     /// <summary>
     /// The reference to the file, with its UID when it has one (<see cref="AssetDatabase.RefOf"/>). It is looked up the first time it is asked for, not when the catalog lists the file: a list of tens of thousands of
@@ -75,7 +85,7 @@ public readonly record struct ReferenceStatus(ReferenceState State, string? Path
 /// <see cref="Refresh"/> makes a listing on the calling thread (tests, and whatever needs the answer now). The members are safe to call from any thread.
 /// </para>
 /// </summary>
-public sealed class AssetCatalog : IDisposable
+public sealed partial class AssetCatalog : IDisposable
 {
     /// <summary>The most files a listing looks at; the rest are not listed (<see cref="Truncated"/>).</summary>
     public const int MaxFiles = 200_000;
@@ -104,6 +114,7 @@ public sealed class AssetCatalog : IDisposable
     private readonly CancellationTokenSource _cancel = new();
     private readonly Dictionary<string, ReferenceStatus> _statuses = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AssetPicker> _pickers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _graphKinds = new(StringComparer.Ordinal);   // path -> kind of the node graph there, so a listing reads each file once
     private readonly Dictionary<string, (string Text, double Until)> _notices = new(StringComparer.Ordinal);
     private string? _reveal;
     private Listing _current = Listing.Empty;
@@ -181,6 +192,8 @@ public sealed class AssetCatalog : IDisposable
             _stale = true;
             _statuses.Clear();
         }
+
+        _graphKinds.Clear();   // a graph may have been rewritten as another kind
     }
 
     /// <summary>The files of the asset type <paramref name="type"/> from the last listing: <c>res://</c> first, then each package in load order, each by path. Starts a new listing when one is due.</summary>
@@ -195,14 +208,31 @@ public sealed class AssetCatalog : IDisposable
     /// The files of the type whose name contains <paramref name="text"/> (not case-sensitive), then those that only have it in the folder part of their path; all of them when <paramref name="text"/> is empty.
     /// Each group is in the order of <see cref="Entries"/>.
     /// </summary>
-    public List<CatalogEntry> Search(string type, string text)
+    public List<CatalogEntry> Search(string type, string text) => Search([type], text);
+
+    /// <summary>
+    /// The files of the <paramref name="types"/> as <see cref="Search(string, string)"/> lists those of one: names that match, then paths that match, the files of all the types sorted together (<c>res://</c> first, then
+    /// each package, each by path).
+    /// </summary>
+    public List<CatalogEntry> Search(IReadOnlyList<string> types, string text)
     {
+        ArgumentNullException.ThrowIfNull(types);
         ArgumentNullException.ThrowIfNull(text);
-        IReadOnlyList<CatalogEntry> all = Entries(type);
+        List<CatalogEntry> all = [];
+        foreach (string type in types.Distinct())
+        {
+            all.AddRange(Entries(type));
+        }
+
+        if (types.Count > 1)
+        {
+            all.Sort(static (a, b) => a.Order.CompareTo(b.Order));
+        }
+
         text = text.Trim();
         if (text.Length == 0)
         {
-            return [.. all];
+            return all;
         }
 
         var byName = new List<CatalogEntry>();
@@ -272,15 +302,7 @@ public sealed class AssetCatalog : IDisposable
     public AssetPicker PickerFor(string type)
     {
         ArgumentException.ThrowIfNullOrEmpty(type);
-        lock (_lock)
-        {
-            if (!_pickers.TryGetValue(type, out AssetPicker? picker))
-            {
-                _pickers[type] = picker = new AssetPicker(this, type);
-            }
-
-            return picker;
-        }
+        return PickerFor([type]);
     }
 
     /// <summary>
@@ -293,31 +315,27 @@ public sealed class AssetCatalog : IDisposable
     public AssetPicker PickerFor(string type, string key, Func<CatalogEntry, bool> accept)
     {
         ArgumentException.ThrowIfNullOrEmpty(type);
-        ArgumentException.ThrowIfNullOrEmpty(key);
         ArgumentNullException.ThrowIfNull(accept);
-        lock (_lock)
-        {
-            string id = type + "|" + key;
-            if (!_pickers.TryGetValue(id, out AssetPicker? picker))
-            {
-                _pickers[id] = picker = new AssetPicker(this, type, accept);
-            }
-
-            return picker;
-        }
+        return PickerFor([type], key, accept);
     }
 
-    /// <summary>A picker for one field that accepts files from several asset types (such as <c>shader</c> and <c>graph</c>).</summary>
-    public AssetPicker PickerFor(IReadOnlyList<string> types, string label, string key, Func<CatalogEntry, bool>? accept = null)
+    /// <summary>
+    /// A picker for a field that accepts files of several asset types (a material's shader: <c>shader</c> and <c>graph</c>), their files listed together: the same one each time for the same
+    /// <paramref name="types"/> and <paramref name="key"/>. Every other <c>PickerFor</c> is a case of this one.
+    /// </summary>
+    /// <param name="types">The asset types; at least one.</param>
+    /// <param name="key">What tells this picker from the others of the same types (the field's name); empty for the one that lists everything of the types.</param>
+    /// <param name="accept">Whether an entry is listed; null lists every file of the types.</param>
+    /// <param name="label">What the popup calls the files (<c>Shader</c>); null names the types.</param>
+    public AssetPicker PickerFor(IReadOnlyList<string> types, string key = "", Func<CatalogEntry, bool>? accept = null, string? label = null)
     {
         ArgumentNullException.ThrowIfNull(types);
+        ArgumentNullException.ThrowIfNull(key);
         if (types.Count == 0)
         {
             throw new ArgumentException("At least one asset type is required.", nameof(types));
         }
 
-        ArgumentException.ThrowIfNullOrEmpty(label);
-        ArgumentException.ThrowIfNullOrEmpty(key);
         lock (_lock)
         {
             string id = string.Join(',', types) + "|" + key;
@@ -512,6 +530,7 @@ public sealed class AssetCatalog : IDisposable
         var byType = new Dictionary<string, List<CatalogEntry>>(StringComparer.Ordinal);
         int count = 0;
         int folders = 0;
+        int order = 0;
         bool truncated = false;
         foreach (string root in roots)
         {
@@ -542,7 +561,7 @@ public sealed class AssetCatalog : IDisposable
                         break;
                     }
 
-                    inRoot.Add(new CatalogEntry(file, type, _assets.RefOf));
+                    inRoot.Add(new CatalogEntry(file, type, _assets.RefOf, type == "graph" ? GraphKindOf(file) : null));
                 }
 
                 if (depth >= _maxDepth)
@@ -568,6 +587,7 @@ public sealed class AssetCatalog : IDisposable
             inRoot.Sort(static (a, b) => string.CompareOrdinal(a.Path, b.Path));
             foreach (CatalogEntry entry in inRoot)
             {
+                entry.Order = order++;
                 if (!byType.TryGetValue(entry.Type, out List<CatalogEntry>? list))
                 {
                     byType[entry.Type] = list = [];
@@ -615,6 +635,38 @@ public sealed class AssetCatalog : IDisposable
             return [];
         }
     }
+
+    // What a node graph is a graph of, from the start of the file (the kind is an attribute of the root element), not by parsing it: a listing sees every graph of the game. A file that is not text (a cooked one) is read whole.
+    private string GraphKindOf(string path)
+    {
+        if (_graphKinds.TryGetValue(path, out string? known))
+        {
+            return known;
+        }
+
+        string kind = "";
+        try
+        {
+            using Stream stream = _files.OpenRead(path);
+            byte[] head = new byte[1024];
+            int length = stream.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+            string text = System.Text.Encoding.UTF8.GetString(head, 0, length);
+            int root = text.IndexOf("<" + AssetFormats.Graph.RootElement, StringComparison.Ordinal);
+            int end = root < 0 ? -1 : text.IndexOf('>', root);
+            Match match = end < 0 ? Match.Empty : KindAttribute().Match(text, root, end - root);
+            kind = match.Success ? match.Groups["kind"].Value : GraphDocument.Load(_files, path).Kind;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or ContentException or VfsException)
+        {
+            // Not readable as a graph: it has no kind, and no field that wants one lists it.
+        }
+
+        _graphKinds[path] = kind;
+        return kind;
+    }
+
+    [GeneratedRegex("""\skind\s*=\s*(?:"(?<kind>[^"]*)"|'(?<kind>[^']*)')""", RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex KindAttribute();
 
     private ReferenceStatus Look(AssetRef reference)
     {

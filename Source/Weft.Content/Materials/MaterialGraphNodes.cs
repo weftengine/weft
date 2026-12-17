@@ -24,18 +24,80 @@ public enum MaterialValueType
 /// <param name="DefaultExpression">Slang fallback expression when an input pin is unconnected.</param>
 public sealed record MaterialPinDef(string Name, GraphPinDirection Direction, MaterialValueType Type, string DefaultExpression = "");
 
+/// <summary>How the editor shows and edits a property of a node (see <see cref="MaterialPropertyDef"/>).</summary>
+public enum MaterialPropertyKind
+{
+    /// <summary>Free text.</summary>
+    Text,
+
+    /// <summary>One number, written as text (<c>0.5</c>).</summary>
+    Float,
+
+    /// <summary>Two numbers separated by spaces (<c>0 0</c>).</summary>
+    Vec2,
+
+    /// <summary>Three numbers separated by spaces (<c>0 0 0</c>).</summary>
+    Vec3,
+
+    /// <summary>Four numbers (red, green, blue, alpha) separated by spaces, edited with a colour picker.</summary>
+    Color,
+
+    /// <summary>One of <see cref="MaterialPropertyDef.Options"/>.</summary>
+    Choice,
+
+    /// <summary>A reference to an asset of <see cref="MaterialPropertyDef.AssetType"/>; the node has the property only once an asset is chosen.</summary>
+    Asset,
+}
+
+/// <summary>Definition of a property on a <see cref="MaterialNodeDef"/>: its name and the kind of value the editor draws a widget for.</summary>
+/// <param name="Name">Property identifier on the node.</param>
+/// <param name="Kind">What the value is.</param>
+/// <param name="Default">The value a new node starts with (not used by <see cref="MaterialPropertyKind.Asset"/>: such a property is absent until an asset is chosen).</param>
+/// <param name="Options">The values a <see cref="MaterialPropertyKind.Choice"/> offers, or null.</param>
+/// <param name="AssetType">The asset type (<c>texture</c>) a <see cref="MaterialPropertyKind.Asset"/> accepts, or null.</param>
+/// <param name="EmptyText">What the editor shows while an asset property has no asset, or null.</param>
+public sealed record MaterialPropertyDef(
+    string Name,
+    MaterialPropertyKind Kind,
+    string Default = "",
+    IReadOnlyList<string>? Options = null,
+    string? AssetType = null,
+    string? EmptyText = null)
+{
+    /// <summary>A text property.</summary>
+    public static MaterialPropertyDef Text(string name, string value) => new(name, MaterialPropertyKind.Text, value);
+
+    /// <summary>A number property.</summary>
+    public static MaterialPropertyDef Float(string name, string value) => new(name, MaterialPropertyKind.Float, value);
+
+    /// <summary>A property of two numbers.</summary>
+    public static MaterialPropertyDef Vec2(string name, string value) => new(name, MaterialPropertyKind.Vec2, value);
+
+    /// <summary>A property of three numbers.</summary>
+    public static MaterialPropertyDef Vec3(string name, string value) => new(name, MaterialPropertyKind.Vec3, value);
+
+    /// <summary>A colour property (four numbers).</summary>
+    public static MaterialPropertyDef Color(string name, string value) => new(name, MaterialPropertyKind.Color, value);
+
+    /// <summary>A property that is one of <paramref name="options"/>.</summary>
+    public static MaterialPropertyDef Choice(string name, string value, IReadOnlyList<string> options) => new(name, MaterialPropertyKind.Choice, value, options);
+
+    /// <summary>An optional reference to an asset of <paramref name="assetType"/>.</summary>
+    public static MaterialPropertyDef Asset(string name, string assetType, string emptyText) => new(name, MaterialPropertyKind.Asset, AssetType: assetType, EmptyText: emptyText);
+}
+
 /// <summary>Definition of a node type in a <c>material</c> <see cref="GraphDocument"/>.</summary>
 /// <param name="Type">Unique node type identifier (e.g. <c>math.lerp</c>).</param>
 /// <param name="Category">Menu category in the graph editor.</param>
 /// <param name="Label">Human-readable title.</param>
 /// <param name="Pins">Ordered input and output pins.</param>
-/// <param name="DefaultProperties">Default properties created with new nodes of this type.</param>
+/// <param name="Properties">The properties of the node type, with the kind of value each holds; a new node gets the ones that are not assets, with their defaults.</param>
 public sealed record MaterialNodeDef(
     string Type,
     string Category,
     string Label,
     IReadOnlyList<MaterialPinDef> Pins,
-    IReadOnlyList<GraphProperty> DefaultProperties);
+    IReadOnlyList<MaterialPropertyDef> Properties);
 
 /// <summary>Registry of all node types supported by <see cref="MaterialGraphCompiler"/>.</summary>
 public static class MaterialGraphRegistry
@@ -43,13 +105,19 @@ public static class MaterialGraphRegistry
     /// <summary>The <see cref="GraphDocument.Kind"/> value for material graphs.</summary>
     public const string Kind = "material";
 
+    /// <summary>The type of the node that receives the surface values (there is exactly one in a graph).</summary>
+    public const string SurfaceOutput = "output.surface";
+
+    /// <summary>The texture slots of a material that a <c>texture.sample</c> node can read, in the order the editor lists them.</summary>
+    public static IReadOnlyList<string> TextureSlots { get; } = ["baseColor", "metallicRoughness", "normal", "occlusion", "emissive"];
+
     private static readonly Dictionary<string, MaterialNodeDef> s_byType;
 
     /// <summary>All registered material node definitions.</summary>
     public static IReadOnlyList<MaterialNodeDef> All { get; } =
     [
         // Output
-        new("output.surface", "Output", "Surface Output",
+        new(SurfaceOutput, "Output", "Surface Output",
         [
             new("baseColor", GraphPinDirection.In, MaterialValueType.Vec3, "float3(1.0, 1.0, 1.0)"),
             new("alpha", GraphPinDirection.In, MaterialValueType.Float, "1.0"),
@@ -64,24 +132,24 @@ public static class MaterialGraphRegistry
         new("const.float", "Constants", "Float",
         [
             new("value", GraphPinDirection.Out, MaterialValueType.Float),
-        ], [GraphProperty.Text("value", "0.5")]),
+        ], [MaterialPropertyDef.Float("value", "0.5")]),
 
         new("const.vec2", "Constants", "Vec2",
         [
             new("value", GraphPinDirection.Out, MaterialValueType.Vec2),
-        ], [GraphProperty.Text("value", "0 0")]),
+        ], [MaterialPropertyDef.Vec2("value", "0 0")]),
 
         new("const.vec3", "Constants", "Vec3",
         [
             new("value", GraphPinDirection.Out, MaterialValueType.Vec3),
-        ], [GraphProperty.Text("value", "0 0 0")]),
+        ], [MaterialPropertyDef.Vec3("value", "0 0 0")]),
 
         new("const.color", "Constants", "Color",
         [
             new("rgb", GraphPinDirection.Out, MaterialValueType.Vec3),
             new("a", GraphPinDirection.Out, MaterialValueType.Float),
             new("rgba", GraphPinDirection.Out, MaterialValueType.Vec4),
-        ], [GraphProperty.Text("value", "1 1 1 1")]),
+        ], [MaterialPropertyDef.Color("value", "1 1 1 1")]),
 
         // Inputs
         new("input.uv", "Inputs", "UV",
@@ -115,7 +183,11 @@ public static class MaterialGraphRegistry
             new("g", GraphPinDirection.Out, MaterialValueType.Float),
             new("b", GraphPinDirection.Out, MaterialValueType.Float),
             new("a", GraphPinDirection.Out, MaterialValueType.Float),
-        ], [GraphProperty.Text("slot", "baseColor")]),
+        ],
+        [
+            MaterialPropertyDef.Choice("slot", "baseColor", TextureSlots),
+            MaterialPropertyDef.Asset("texture", "texture", "None (uses slot)"),
+        ]),
 
         // Math
         new("math.add", "Math", "Add",
@@ -244,7 +316,16 @@ public static class MaterialGraphRegistry
             pins[i] = new GraphPin(p.Name, p.Direction, p.Type.ToString().ToLowerInvariant());
         }
 
-        return new GraphNode(id, def.Type, x, y, pins, [.. def.DefaultProperties]);
+        var properties = new List<GraphProperty>(def.Properties.Count);
+        foreach (MaterialPropertyDef p in def.Properties)
+        {
+            if (p.Kind != MaterialPropertyKind.Asset)
+            {
+                properties.Add(GraphProperty.Text(p.Name, p.Default));
+            }
+        }
+
+        return new GraphNode(id, def.Type, x, y, pins, properties);
     }
 
     /// <summary>True when <paramref name="from"/> can be implicitly converted to <paramref name="to"/>.</summary>

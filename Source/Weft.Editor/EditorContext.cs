@@ -71,6 +71,12 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
 
     public bool ViewportFocused { get; set; }
 
+    /// <summary>Set by the material graph window each frame: it has the keyboard focus, so the shortcuts it shares with the editor (undo, save) are its own (<see cref="KeyContext.Graph"/>).</summary>
+    public bool GraphFocused { get; set; }
+
+    /// <summary>The context the editor's global shortcuts are matched in: <see cref="KeyContext.Graph"/> while a graph window has the focus (it takes the chords it uses), otherwise <see cref="KeyContext.Global"/>.</summary>
+    public KeyContext GlobalShortcutContext => GraphFocused ? KeyContext.Graph : KeyContext.Global;
+
     /// <summary>The selection tool of the gizmo.</summary>
     public GizmoSettings Gizmo { get; init; } = new();
 

@@ -20,7 +20,7 @@ namespace Weft.Content.PhysicsMaterials;
 /// the kind of file it should), and refuse hostile input: more than <see cref="MaxBytes"/>, a chain of parents longer than <see cref="MaxParentDepth"/> or one that loops.
 /// </para>
 /// </summary>
-public sealed class PhysicsMaterialAsset
+public sealed record PhysicsMaterialAsset
 {
     /// <summary>The largest document read, in bytes. A real one is a hundred; a bigger one is refused rather than parsed.</summary>
     public const int MaxBytes = 64 * 1024;

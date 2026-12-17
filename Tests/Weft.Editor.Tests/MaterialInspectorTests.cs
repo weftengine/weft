@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using Weft.Content;
+using Weft.Content.FileSystem;
 using Weft.Content.Materials;
 using Weft.Core.Assets;
 using Weft.Editor.Inspector;
@@ -125,7 +126,7 @@ public sealed class MaterialInspectorTests
     }
 
     [Fact]
-    public void AssetSlotsHaveDistinctBalancedIdScopes()
+    public void AnAssetFieldHasOneIdScopeItsOwnNotOneMoreFromTheView()
     {
         using ProjectRig rig = MaterialRig();
         var model = new MaterialInspectorModel(rig.Project, "res://materials/base.wmat");
@@ -134,9 +135,102 @@ public sealed class MaterialInspectorTests
         MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
 
         Assert.Equal(0, ui.Depth);
-        Assert.Equal(ui.AssetSlotIds.Count, ui.AssetSlotIds.Distinct().Count());
-        Assert.Contains(ui.AssetSlotIds, id => id.Contains("shader", StringComparison.Ordinal));
-        Assert.Contains(ui.AssetSlotIds, id => id.Contains("parent", StringComparison.Ordinal));
+        Assert.All(ui.AssetSlotIds, id => Assert.Equal("", id));                                          // the ImGui widget scopes its ids by its label (ImGuiInspectorUi.AssetReference)...
+        Assert.Equal(ui.AssetLabels.Count, ui.AssetLabels.Distinct().Count());                            // ...so the labels of the fields are what keep them apart
+        Assert.Contains("Shader", ui.AssetLabels);
+        Assert.Contains("Parent", ui.AssetLabels);
+        Assert.Contains("Base color map", ui.AssetLabels);
+    }
+
+    [Fact]
+    public void ADragWritesTheMaterialWhenItIsLetGoNotOnEveryFrame()
+    {
+        using ProjectRig rig = MaterialRig();
+        var model = new MaterialInspectorModel(rig.Project, "res://materials/base.wmat");
+        var ui = new FakeInspectorUi();
+        VirtualFileSystem files = rig.Project.Session.World.Files!;
+        float OnDisk() => MaterialAsset.Load(files, "res://materials/base.wmat").Parameters.Single(p => p.Name == "roughness").AsFloat;
+
+        ui.HeldOn.Add("Roughness");
+        ui.DragTo["Roughness"] = [0.5];
+        MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
+        ui.DragTo["Roughness"] = [0.6];
+        MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
+
+        Assert.Equal(0.6f, model.GetFloat("roughness", 0f));                                              // the inspector shows the drag...
+        Assert.True(model.HasPendingEdit);
+        Assert.Equal(0.35f, OnDisk());                                                                    // ...the file is not written yet
+
+        ui.HeldOn.Clear();
+        ui.DragTo.Clear();
+        ui.ReleasedOn.Add("Roughness");
+        MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
+
+        Assert.False(model.HasPendingEdit);
+        Assert.Equal(0.6f, OnDisk());
+    }
+
+    [Fact]
+    public void AToggleAndAPickWriteAtOnce()
+    {
+        using ProjectRig rig = MaterialRig();
+        var model = new MaterialInspectorModel(rig.Project, "res://materials/base.wmat");
+        VirtualFileSystem files = rig.Project.Session.World.Files!;
+
+        model.SetDoubleSided(true);
+
+        Assert.False(model.HasPendingEdit);
+        Assert.Equal(true, MaterialAsset.Load(files, "res://materials/base.wmat").DoubleSided);
+    }
+
+    [Fact]
+    public void AColorFieldWritesWhenThePickerIsLetGo()
+    {
+        using ProjectRig rig = MaterialRig();
+        var model = new MaterialInspectorModel(rig.Project, "res://materials/base.wmat");
+        var ui = new FakeInspectorUi();
+        VirtualFileSystem files = rig.Project.Session.World.Files!;
+
+        ui.HeldOn.Add("Base color");
+        ui.ColorTo["Base color"] = [1f, 0f, 0f];
+        MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
+
+        Assert.Equal(new Vector4(1f, 0f, 0f, 1f), model.GetColor4("baseColor", Vector4.Zero));
+        Assert.Equal(new Vector4(0.2f, 0.4f, 0.6f, 1f), MaterialAsset.Load(files, "res://materials/base.wmat").Parameters.Single(p => p.Name == "baseColor").Value);
+
+        ui.HeldOn.Clear();
+        ui.ColorTo.Clear();
+        ui.ReleasedOn.Add("Base color");
+        MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
+
+        Assert.Equal(new Vector4(1f, 0f, 0f, 1f), MaterialAsset.Load(files, "res://materials/base.wmat").Parameters.Single(p => p.Name == "baseColor").Value);
+    }
+
+    [Fact]
+    public void ARejectedEditIsNotKeptNorWritten()
+    {
+        using ProjectRig rig = MaterialRig();
+        var child = new MaterialInspectorModel(rig.Project, "res://materials/child.wmat");
+        VirtualFileSystem files = rig.Project.Session.World.Files!;
+        string before = files.ReadAllText("res://materials/child.wmat");
+
+        child.Preview(() => child.SetParent(AssetRef.FromPath("res://materials/child.wmat")));             // a cycle
+
+        Assert.NotNull(child.SaveProblem);
+        Assert.False(child.HasPendingEdit);
+        Assert.Equal("res://materials/base.wmat", child.Parent.Path);
+        child.Commit();
+        Assert.Equal(before, files.ReadAllText("res://materials/child.wmat"));
+    }
+
+    [Fact]
+    public void AMaterialOfAPackageIsReadOnlyByTheRuleThePhysicsMaterialSharesWithIt()
+    {
+        Assert.False(AssetFileModel.IsReadOnlyPath("res://materials/a.wmat"));
+        Assert.False(AssetFileModel.IsReadOnlyPath("RES://materials/a.wmat"));
+        Assert.True(AssetFileModel.IsReadOnlyPath("mod://pack/a.wmat"));
+        Assert.True(typeof(AssetFileModel).IsAssignableFrom(typeof(MaterialInspectorModel)));
+        Assert.True(typeof(AssetFileModel).IsAssignableFrom(typeof(PhysicsMaterialInspectorModel)));
     }
 
     private sealed class TrackingInspectorUi : IInspectorUi
@@ -146,6 +240,7 @@ public sealed class MaterialInspectorTests
 
         public int Depth => _ids.Count;
         public List<string> AssetSlotIds { get; } = [];
+        public List<string> AssetLabels { get; } = [];
 
         public bool ItemActive => _inner.ItemActive;
         public bool ItemDeactivatedAfterEdit => _inner.ItemDeactivatedAfterEdit;
@@ -178,6 +273,7 @@ public sealed class MaterialInspectorTests
         public Weft.Editor.Inspector.AssetFieldResult AssetReference(string label, in Weft.Editor.Inspector.AssetFieldView view, Weft.Editor.Assets.AssetPicker picker)
         {
             AssetSlotIds.Add(string.Join('/', _ids.Reverse()));
+            AssetLabels.Add(label);
             return _inner.AssetReference(label, in view, picker);
         }
 

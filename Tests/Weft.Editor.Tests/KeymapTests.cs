@@ -94,6 +94,7 @@ public sealed class KeymapTests
             "edit.undo=Ctrl+Z/Global", "edit.redo=Ctrl+Y,Ctrl+Shift+Z/Global", "file.save=Ctrl+S/Global", "file.save_as=Ctrl+Shift+S/Global", "play.toggle=F5/Global",
             "edit.cut=Ctrl+X/Global", "edit.copy=Ctrl+C/Global", "edit.paste=Ctrl+V/Global", "edit.paste_child=Ctrl+Shift+V/Global", "edit.duplicate=Ctrl+D/Global",
             "edit.delete=Delete/Hierarchy", "entity.rename=F2/Hierarchy", "assets.rename=F2/Assets", "assets.delete=Delete/Assets",
+            "graph.undo=Ctrl+Z/Graph", "graph.redo=Ctrl+Y,Ctrl+Shift+Z/Graph", "graph.save=Ctrl+S/Graph", "graph.duplicate=Ctrl+D/Graph", "graph.delete=Delete,Backspace/Graph",
             "selection.clear=Escape/Viewport", "view.frame=F/Viewport",
             "view.ortho=Numpad5,5/Viewport", "view.front=Numpad1,1/Viewport", "view.back=Ctrl+Numpad1,Ctrl+1/Viewport", "view.right=Numpad3,3/Viewport", "view.left=Ctrl+Numpad3,Ctrl+3/Viewport",
             "view.top=Numpad7,7/Viewport", "view.bottom=Ctrl+Numpad7,Ctrl+7/Viewport", "gizmo.move=W/Viewport", "gizmo.rotate=E/Viewport", "gizmo.scale=R/Viewport",
@@ -204,9 +205,9 @@ public sealed class KeymapTests
         Assert.False(keymap.Pressed("gizmo.move", KeyContext.Hierarchy, w));
         Assert.False(keymap.Pressed("gizmo.move", KeyContext.ViewportFly, w));       // flying: W is the camera's
 
-        // A global action fires whichever panel is focused.
+        // A global action fires whichever panel is focused (the graph editor takes the chords it uses for itself: see TheGraphEditorsShortcutsAreRowsOfTheTable...).
         var save = new FakeKeys().Press("Ctrl+S");
-        foreach (KeyContext focused in Enum.GetValues<KeyContext>())
+        foreach (KeyContext focused in Enum.GetValues<KeyContext>().Where(c => c != KeyContext.Graph))
         {
             Assert.True(keymap.Pressed("file.save", focused, save), focused.ToString());
         }
@@ -265,5 +266,68 @@ public sealed class KeymapTests
         int end = page.IndexOf(End, start, StringComparison.Ordinal);
         Assert.True(end > start);
         Assert.Equal(new Keymap().MarkdownTable(macOs: false).TrimEnd('\n'), page[start..end].Trim('\n'));
+    }
+
+    [Fact]
+    public void TheGraphEditorsShortcutsAreRowsOfTheTableAndDoNotCollideWithTheGlobalOnes()
+    {
+        var keymap = new Keymap();
+        string[] ids = ["graph.undo", "graph.redo", "graph.save", "graph.duplicate", "graph.delete"];
+        foreach (string id in ids)
+        {
+            Assert.Equal(KeyContext.Graph, keymap.Action(id).Context);
+            Assert.NotEmpty(keymap.Bindings(id));
+        }
+
+        Assert.Equal("Ctrl+Z", keymap.ShortcutText("graph.undo", macOs: false));
+        Assert.Equal(KeyChord.Parse("Backspace"), keymap.Bindings("graph.delete")[1]);
+        Assert.Empty(keymap.Conflicts());                                 // Ctrl+Z, Ctrl+S, Ctrl+D are also Global chords: the graph's shadow them, they do not collide
+        Assert.Equal("Graph editor focused", Keymap.Describe(KeyContext.Graph));
+    }
+
+    [Fact]
+    public void AKeyTheGraphWindowHandlesDoesNotAlsoFireTheEditorsGlobalAction()
+    {
+        var keymap = new Keymap();
+        foreach ((string graph, string global, string chord) in new[]
+        {
+            ("graph.undo", "edit.undo", "Ctrl+Z"),
+            ("graph.redo", "edit.redo", "Ctrl+Y"),
+            ("graph.redo", "edit.redo", "Ctrl+Shift+Z"),
+            ("graph.save", "file.save", "Ctrl+S"),
+            ("graph.duplicate", "edit.duplicate", "Ctrl+D"),
+        })
+        {
+            // The editor matches its Global shortcuts with the graph context while the graph window is focused: it does not fire, and the graph's own action does.
+            Assert.False(keymap.Pressed(global, KeyContext.Graph, new FakeKeys().Press(chord)), chord);
+            Assert.True(keymap.Pressed(graph, KeyContext.Graph, new FakeKeys().Press(chord)), chord);
+
+            // With any other panel focused it is the other way round.
+            Assert.True(keymap.Pressed(global, KeyContext.Global, new FakeKeys().Press(chord)), chord);
+            Assert.False(keymap.Pressed(graph, KeyContext.Global, new FakeKeys().Press(chord)), chord);
+            Assert.False(keymap.Pressed(graph, KeyContext.Viewport, new FakeKeys().Press(chord)), chord);
+        }
+    }
+
+    [Fact]
+    public void WhileTheGraphIsFocusedGlobalActionsItDoesNotUseStillFire()
+    {
+        var keymap = new Keymap();
+        Assert.True(keymap.Pressed("play.toggle", KeyContext.Graph, new FakeKeys().Press("F5")));
+        Assert.True(keymap.Pressed("edit.copy", KeyContext.Graph, new FakeKeys().Press("Ctrl+C")));
+        Assert.True(keymap.Pressed("file.save_as", KeyContext.Graph, new FakeKeys().Press("Ctrl+Shift+S")));   // exact modifiers: Ctrl+Shift+S is not the graph's Ctrl+S
+        Assert.False(keymap.Pressed("graph.save", KeyContext.Graph, new FakeKeys().Press("Ctrl+Shift+S")));
+        Assert.False(keymap.Pressed("graph.undo", KeyContext.Graph, new FakeKeys { KeyboardCaptured = true }.Press("Ctrl+Z")));   // typing in a field of the node
+    }
+
+    [Fact]
+    public void TheGraphShortcutsCanBeRebound()
+    {
+        var keymap = new Keymap();
+        keymap.Rebind("graph.save", KeyChord.Parse("Ctrl+Alt+S"));
+
+        Assert.False(keymap.Pressed("graph.save", KeyContext.Graph, new FakeKeys().Press("Ctrl+S")));
+        Assert.True(keymap.Pressed("graph.save", KeyContext.Graph, new FakeKeys().Press("Ctrl+Alt+S")));
+        Assert.True(keymap.Pressed("file.save", KeyContext.Graph, new FakeKeys().Press("Ctrl+S")));   // the chord is free now: the editor's save is back while the graph is focused
     }
 }

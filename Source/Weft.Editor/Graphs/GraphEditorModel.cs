@@ -96,45 +96,78 @@ public sealed class GraphEditorModel
     /// <summary>Adds a new node of <paramref name="type"/> at (<paramref name="x"/>, <paramref name="y"/>).</summary>
     public GraphNode AddNode(string type, float x, float y)
     {
-        string id;
-        do
-        {
-            id = $"n{_nextId++}";
-        }
-        while (Document.FindNode(id) is not null);
-
-        GraphNode node = _nodeFactory(id, type, x, y);
+        GraphNode node = _nodeFactory(NewNodeId(), type, x, y);
         PushMutation(Clone(Document, nodes: [.. Document.Nodes, node]));
         return node;
     }
 
-    /// <summary>Removes <paramref name="nodeId"/> and any links connected to it.</summary>
-    public bool RemoveNode(string nodeId)
+    /// <summary>
+    /// Adds a copy of each node of <paramref name="nodeIds"/> (its type and properties, not its links), moved by (<paramref name="offsetX"/>, <paramref name="offsetY"/>), as one undo step.
+    /// Ids that name no node are skipped; with none left (or when the graph is read-only) nothing is changed.
+    /// </summary>
+    /// <returns>The new nodes, in the order of <paramref name="nodeIds"/>.</returns>
+    public IReadOnlyList<GraphNode> DuplicateNodes(IEnumerable<string> nodeIds, float offsetX, float offsetY)
     {
-        if (Document.FindNode(nodeId) is null)
+        ArgumentNullException.ThrowIfNull(nodeIds);
+        var copies = new List<GraphNode>();
+        foreach (string id in ReadOnly ? [] : nodeIds)
         {
-            return false;
+            if (Document.FindNode(id) is { } source)
+            {
+                GraphNode copy = _nodeFactory(NewNodeId(), source.Type, source.X + offsetX, source.Y + offsetY);
+                copies.Add(copy with { Properties = [.. source.Properties] });
+            }
         }
 
+        if (copies.Count > 0)
+        {
+            PushMutation(Clone(Document, nodes: [.. Document.Nodes, .. copies]));
+        }
+
+        return copies;
+    }
+
+    /// <summary>Adds a copy of <paramref name="nodeId"/> with its properties (one undo step), or returns null when there is no such node.</summary>
+    public GraphNode? DuplicateNode(string nodeId, float offsetX, float offsetY) =>
+        DuplicateNodes([nodeId], offsetX, offsetY) is [{ } copy] ? copy : null;
+
+    /// <summary>Removes <paramref name="nodeId"/> and any links connected to it.</summary>
+    public bool RemoveNode(string nodeId) => Remove([nodeId], []);
+
+    /// <summary>
+    /// Removes <paramref name="nodeIds"/> with the links connected to them and <paramref name="links"/>, as one undo step. Ids and links that are not in the graph are skipped.
+    /// </summary>
+    /// <returns>True when something was removed.</returns>
+    public bool Remove(IReadOnlyCollection<string> nodeIds, IReadOnlyCollection<GraphLink> links)
+    {
+        ArgumentNullException.ThrowIfNull(nodeIds);
+        ArgumentNullException.ThrowIfNull(links);
+        var doomed = new HashSet<string>(nodeIds, StringComparer.Ordinal);
+        var doomedLinks = new HashSet<GraphLink>(links);
         var nodes = new List<GraphNode>(Document.Nodes.Count);
         foreach (GraphNode n in Document.Nodes)
         {
-            if (n.Id != nodeId)
+            if (!doomed.Contains(n.Id))
             {
                 nodes.Add(n);
             }
         }
 
-        var links = new List<GraphLink>(Document.Links.Count);
+        var kept = new List<GraphLink>(Document.Links.Count);
         foreach (GraphLink l in Document.Links)
         {
-            if (l.FromNode != nodeId && l.ToNode != nodeId)
+            if (!doomed.Contains(l.FromNode) && !doomed.Contains(l.ToNode) && !doomedLinks.Contains(l))
             {
-                links.Add(l);
+                kept.Add(l);
             }
         }
 
-        PushMutation(Clone(Document, nodes: nodes, links: links));
+        if (nodes.Count == Document.Nodes.Count && kept.Count == Document.Links.Count)
+        {
+            return false;
+        }
+
+        PushMutation(Clone(Document, nodes: nodes, links: kept));
         return true;
     }
 
@@ -344,6 +377,19 @@ public sealed class GraphEditorModel
             SaveProblem = e.Message;
             return false;
         }
+    }
+
+    // An id no node has; the counter only goes up, so the copies made in one step get different ones too.
+    private string NewNodeId()
+    {
+        string id;
+        do
+        {
+            id = $"n{_nextId++}";
+        }
+        while (Document.FindNode(id) is not null);
+
+        return id;
     }
 
     private void PushMutation(GraphDocument next)

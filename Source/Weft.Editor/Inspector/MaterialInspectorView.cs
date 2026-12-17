@@ -59,6 +59,13 @@ public static class MaterialInspectorView
         ui.EndDisabled();
     }
 
+    /// <summary>The picker of a material's shader: Slang files, and the node graphs that are material graphs (an animation graph is no shader).</summary>
+    public static AssetPicker ShaderPicker(AssetCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        return catalog.PickerFor(["shader", "graph"], "material_shader", entry => entry.Type != "graph" || entry.GraphKind == MaterialGraphRegistry.Kind, "Shader");
+    }
+
     private static void DrawDocumentSection(
         IInspectorUi ui,
         MaterialInspectorModel model,
@@ -68,13 +75,8 @@ public static class MaterialInspectorView
     {
         ui.Heading("Material");
 
-        ui.PushId("shader");
-        DrawAssetSlot(ui, "Shader", model.Shader, catalog.PickerFor(["shader", "graph"], "Shader", "material_shader"), assets, overridden: false, model.SetShader, () => model.SetShader(default), navigateToAsset);
-        ui.PopId();
-
-        ui.PushId("parent");
+        DrawAssetSlot(ui, "Shader", model.Shader, ShaderPicker(catalog), assets, overridden: false, model.SetShader, () => model.SetShader(default), navigateToAsset);
         DrawAssetSlot(ui, "Parent", model.Parent, catalog.PickerFor("material"), assets, overridden: false, model.SetParent, () => model.SetParent(default), navigateToAsset);
-        ui.PopId();
 
         bool alphaOverridden = model.HasParent && model.IsAlphaModeOverridden;
         ui.BeginOverridden(alphaOverridden);
@@ -221,24 +223,8 @@ public static class MaterialInspectorView
         double max,
         bool overridden,
         Action<float> apply,
-        Action reset)
-    {
-        ui.PushId(id);
-        ui.BeginOverridden(overridden);
-        Span<double> values = [value];
-        if (ui.Drag(label, values, speed, min, max, "%.3f", mixed: false))
-        {
-            apply((float)values[0]);
-        }
-
-        ui.EndOverridden(overridden);
-        if (overridden && ui.ContextMenuItem("Reset to inherited"))
-        {
-            reset();
-        }
-
-        ui.PopId();
-    }
+        Action reset) =>
+        AssetFileFields.Float(ui, model, label, id, value, speed, min, max, "%.3f", overridden, apply, reset);
 
     private static void DrawColor(
         IInspectorUi ui,
@@ -246,25 +232,8 @@ public static class MaterialInspectorView
         string label,
         string paramName,
         Vector3 value,
-        Action<Vector3> apply)
-    {
-        bool overridden = model.HasParent && model.HasOwnParameter(paramName);
-        ui.PushId(paramName);
-        ui.BeginOverridden(overridden);
-        Span<float> rgb = [value.X, value.Y, value.Z];
-        if (ui.Color(label, rgb, mixed: false))
-        {
-            apply(new Vector3(rgb[0], rgb[1], rgb[2]));
-        }
-
-        ui.EndOverridden(overridden);
-        if (overridden && ui.ContextMenuItem("Reset to inherited"))
-        {
-            model.ResetParameter(paramName);
-        }
-
-        ui.PopId();
-    }
+        Action<Vector3> apply) =>
+        AssetFileFields.Color(ui, model, label, paramName, value, model.HasParent && model.HasOwnParameter(paramName), apply, () => model.ResetParameter(paramName));
 
     private static void DrawParamBool(
         IInspectorUi ui,
@@ -284,11 +253,7 @@ public static class MaterialInspectorView
         }
 
         ui.EndOverridden(overridden);
-        if (overridden && ui.ContextMenuItem("Reset to inherited"))
-        {
-            model.ResetParameter(paramName);
-        }
-
+        AssetFileFields.Reset(ui, overridden, () => model.ResetParameter(paramName));
         ui.PopId();
     }
 
@@ -302,7 +267,6 @@ public static class MaterialInspectorView
         Action<string>? navigateToAsset)
     {
         bool overridden = model.HasParent && model.HasOwnTexture(slotName);
-        ui.PushId("tex_" + slotName);
         DrawAssetSlot(
             ui,
             label,
@@ -313,7 +277,6 @@ public static class MaterialInspectorView
             r => model.SetTexture(slotName, r),
             () => model.ResetTexture(slotName),
             navigateToAsset);
-        ui.PopId();
     }
 
     private static void DrawAssetSlot(

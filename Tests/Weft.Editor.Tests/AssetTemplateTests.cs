@@ -104,6 +104,32 @@ public sealed class AssetTemplateTests
     }
 
     [Fact]
+    public void ANodeGraphStartsFromTheRegistryOfItsKindOrEmpty()
+    {
+        using var rig = new ProjectRig(schema: s_schema);
+        rig.Project.Browser.Navigate("res://");
+        var files = rig.Project.Session.Files!;
+
+        GraphDocument material = GraphDocument.Load(files, Make(rig, "graph", "material"));
+        GraphDocument animation = GraphDocument.Load(files, Make(rig, "graph", "animation"));
+        GraphDocument logic = GraphDocument.Load(files, Make(rig, "graph", "logic"));
+
+        Assert.Equal("material", material.Kind);
+        Assert.Contains(material.Nodes, n => n.Type == MaterialGraphRegistry.SurfaceOutput);
+        Assert.Equal("animation", animation.Kind);
+        Assert.Contains(animation.Nodes, n => n.Type == "output.pose");
+        Assert.Equal(["logic"], [logic.Kind]);
+        Assert.Empty(logic.Nodes);                                                           // a kind nobody owns starts empty
+        foreach (GraphDocument graph in new[] { material, animation, logic })
+        {
+            Assert.False(graph.Uid.IsNone);
+            Assert.Equal(AssetFormats.Graph.Version, graph.Version);
+        }
+
+        Assert.NotEqual(material.Uid, animation.Uid);
+    }
+
+    [Fact]
     public void AMaterialNeedsNoShaderWhileAFontFamilyNeedsAFontToPointAt()
     {
         using var rig = new ProjectRig(schema: s_schema);

@@ -5,6 +5,7 @@ using Weft.Content.FileSystem;
 using Weft.Content.Assets;
 using Weft.Core.Assets;
 using Weft.Editor.Assets;
+using Weft.Editor.Inspector;
 using Weft.Host.Editing;
 using Xunit;
 
@@ -296,21 +297,101 @@ public sealed class AssetCatalogTests : IDisposable
         Assert.Null(catalog.TakeReveal());
     }
 
+    private const string MaterialGraphText = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Graph version=\"1\" uid=\"uid://0000000000abc\" kind=\"material\"/>";
+
+    private static string GraphText(string kind) => MaterialGraphText.Replace("material", kind, StringComparison.Ordinal);
+
     [Fact]
     public void MaterialAndMultiTypePickersReturnMatchingFiles()
     {
         Write(_folder, "materials/testmat.wmat");
         Write(_folder, "shaders/custom.slang");
-        Write(_folder, "graphs/surface.wgph");
+        Write(_folder, "graphs/surface.wgph", MaterialGraphText);
         using AssetCatalog catalog = Catalog();
         catalog.Refresh();
 
         AssetPicker matPicker = catalog.PickerFor("material");
         Assert.Equal("res://materials/testmat.wmat", Assert.Single(matPicker.Results).Path);
 
-        AssetPicker shaderPicker = catalog.PickerFor(["shader", "graph"], "Shader", "material_shader");
+        AssetPicker shaderPicker = catalog.PickerFor(["shader", "graph"], "material_shader", label: "Shader");
         Assert.Equal("Shader", shaderPicker.Label);
+        Assert.Equal(["shader", "graph"], shaderPicker.Types);
         Assert.Contains(shaderPicker.Results, e => e.Path == "res://shaders/custom.slang");
         Assert.Contains(shaderPicker.Results, e => e.Path == "res://graphs/surface.wgph");
+    }
+
+    [Fact]
+    public void ThePickersOfSeveralTypesAreOneListSortedTogetherAndNamedAfterTheirTypes()
+    {
+        Write(_folder, "shaders/a.slang");
+        Write(_folder, "graphs/b.wgph", MaterialGraphText);
+        Write(_folder, "shaders/c.slang");
+        Write(_folder, "graphs/slang.wgph", MaterialGraphText);
+        using AssetCatalog catalog = Catalog();
+        catalog.Refresh();
+
+        AssetPicker picker = catalog.PickerFor(["shader", "graph"]);
+        Assert.Equal("Shader or Node graph", picker.Label);
+        Assert.Equal(["res://graphs/b.wgph", "res://graphs/slang.wgph", "res://shaders/a.slang", "res://shaders/c.slang"], picker.Results.Select(e => e.Path));   // by path: not the shaders and then the graphs
+
+        picker.Filter = "slang";                                               // the names that contain it, of both types together
+        Assert.Equal(["res://graphs/slang.wgph", "res://shaders/a.slang", "res://shaders/c.slang"], picker.Results.Select(e => e.Path));
+        picker.Filter = "graphs";                                              // no name has it: the paths that do
+        Assert.Equal(["res://graphs/b.wgph", "res://graphs/slang.wgph"], picker.Results.Select(e => e.Path));
+
+        Assert.Same(catalog.PickerFor("shader"), catalog.PickerFor(["shader"]));   // the single-type call is the one-entry list
+        Assert.Equal(["shader"], catalog.PickerFor("shader").Types);
+        Assert.Throws<ArgumentException>(() => catalog.PickerFor([]));
+    }
+
+    [Fact]
+    public void AGraphKnowsItsKindFromTheStartOfTheFile()
+    {
+        Write(_folder, "graphs/surface.wgph", MaterialGraphText);
+        Write(_folder, "graphs/walk.wgph", GraphText("animation"));
+        Write(_folder, "graphs/single.wgph", MaterialGraphText.Replace('"', '\''));
+        Write(_folder, "graphs/broken.wgph", "this is not a graph");
+        Write(_folder, "graphs/unchecked.wgph", "<Graph kind=\"material\"><Nonsense/></Graph>");   // the kind is read from the start of the tag: the rest of the file is not parsed
+        Write(_folder, "shaders/custom.slang");
+        using AssetCatalog catalog = Catalog();
+        catalog.Refresh();
+
+        Assert.Equal("material", catalog.Find("res://graphs/unchecked.wgph")!.GraphKind);
+        Assert.Equal("material", catalog.Find("res://graphs/surface.wgph")!.GraphKind);
+        Assert.Equal("animation", catalog.Find("res://graphs/walk.wgph")!.GraphKind);
+        Assert.Equal("material", catalog.Find("res://graphs/single.wgph")!.GraphKind);   // single quotes are XML too
+        Assert.Equal("", catalog.Find("res://graphs/broken.wgph")!.GraphKind);           // no kind: no field that wants one lists it
+        Assert.Null(catalog.Find("res://shaders/custom.slang")!.GraphKind);              // not a graph
+    }
+
+    [Fact]
+    public void AMaterialsShaderPickerListsSlangFilesAndMaterialGraphsButNoOtherGraph()
+    {
+        Write(_folder, "shaders/custom.slang");
+        Write(_folder, "graphs/surface.wgph", MaterialGraphText);
+        Write(_folder, "graphs/walk.wgph", GraphText("animation"));
+        Write(_folder, "graphs/logic.wgph", GraphText("logic"));
+        Write(_folder, "graphs/broken.wgph", "nope");
+        using AssetCatalog catalog = Catalog();
+        catalog.Refresh();
+
+        AssetPicker picker = MaterialInspectorView.ShaderPicker(catalog);
+        Assert.Equal("Shader", picker.Label);
+        Assert.Equal(["res://graphs/surface.wgph", "res://shaders/custom.slang"], picker.Results.Select(e => e.Path));
+        Assert.Same(picker, MaterialInspectorView.ShaderPicker(catalog));
+    }
+
+    [Fact]
+    public void AGraphThatChangesKindIsReadAgainAfterTheCatalogIsInvalidated()
+    {
+        Write(_folder, "graphs/g.wgph", GraphText("animation"));
+        using AssetCatalog catalog = Catalog();
+        catalog.Refresh();
+        Assert.Empty(MaterialInspectorView.ShaderPicker(catalog).Results);
+
+        Write(_folder, "graphs/g.wgph", MaterialGraphText);
+        catalog.Invalidate();
+        catalog.Refresh();
+        Assert.Equal("res://graphs/g.wgph", Assert.Single(MaterialInspectorView.ShaderPicker(catalog).Results).Path);
     }
 }

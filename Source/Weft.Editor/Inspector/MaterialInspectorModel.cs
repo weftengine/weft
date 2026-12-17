@@ -14,7 +14,7 @@ namespace Weft.Editor.Inspector;
 /// Pure editor state for inspecting and editing a <c>.wmat</c> material document: loads the document, resolves its parent chain, tracks overrides, validates edits before saving,
 /// and triggers live hot reload in <see cref="Weft.Rendering.MaterialLibrary"/>. No ImGui dependency.
 /// </summary>
-public sealed class MaterialInspectorModel
+public sealed class MaterialInspectorModel : AssetFileModel
 {
     private readonly EditorProject _project;
     private readonly VirtualFileSystem _files;
@@ -22,28 +22,14 @@ public sealed class MaterialInspectorModel
 
     /// <summary>Creates a model for the <c>.wmat</c> file at <paramref name="path"/>.</summary>
     public MaterialInspectorModel(EditorProject project, string path)
+        : base(path)
     {
         ArgumentNullException.ThrowIfNull(project);
-        ArgumentNullException.ThrowIfNull(path);
         _project = project;
         _files = project.Session.World.Files ?? throw new InvalidOperationException("The project has no virtual file system.");
         _assets = project.Session.World.Assets;
-        Path = VfsPath.Normalize(path);
-        ReadOnly = !Path.StartsWith("res://", StringComparison.OrdinalIgnoreCase);
         Reload();
     }
-
-    /// <summary>Normalized virtual path of the material.</summary>
-    public string Path { get; }
-
-    /// <summary>True when the file is in a read-only source (e.g. a mod or package).</summary>
-    public bool ReadOnly { get; }
-
-    /// <summary>Error message if the file could not be loaded or resolved; null when valid.</summary>
-    public string? LoadProblem { get; private set; }
-
-    /// <summary>Error message if the last edit was rejected (e.g. parent cycle or missing shader); null when clean.</summary>
-    public string? SaveProblem { get; private set; }
 
     /// <summary>The loaded material document, or null when <see cref="LoadProblem"/> is set.</summary>
     public MaterialAsset? Document { get; private set; }
@@ -86,6 +72,7 @@ public sealed class MaterialInspectorModel
     {
         LoadProblem = null;
         SaveProblem = null;
+        DiscardPendingEdit();
         try
         {
             if (_assets is null)
@@ -185,57 +172,35 @@ public sealed class MaterialInspectorModel
 
     /// <summary>Sets the shader template reference.</summary>
     public void SetShader(AssetRef shader) =>
-        TryApply(doc => new MaterialAsset
-        {
-            Uid = doc.Uid,
-            Version = doc.Version,
-            Shader = shader,
-            Parent = doc.Parent,
-            AlphaMode = doc.AlphaMode,
-            AlphaCutoff = doc.AlphaCutoff,
-            DoubleSided = doc.DoubleSided,
-            Parameters = doc.Parameters,
-            Textures = doc.Textures,
-        });
+        TryApply(doc => doc with { Shader = shader });
 
     /// <summary>Sets the parent material reference.</summary>
     public void SetParent(AssetRef parent) =>
-        TryApply(doc => new MaterialAsset
-        {
-            Uid = doc.Uid,
-            Version = doc.Version,
-            Shader = doc.Shader,
-            Parent = parent,
-            AlphaMode = doc.AlphaMode,
-            AlphaCutoff = doc.AlphaCutoff,
-            DoubleSided = doc.DoubleSided,
-            Parameters = doc.Parameters,
-            Textures = doc.Textures,
-        });
+        TryApply(doc => doc with { Parent = parent });
 
     /// <summary>Sets the alpha mode.</summary>
     public void SetAlphaMode(AlphaMode mode) =>
-        TryApply(doc => Clone(doc, alphaMode: mode, clearAlphaMode: false));
+        TryApply(doc => doc with { AlphaMode = mode });
 
     /// <summary>Clears the alpha mode override.</summary>
     public void ResetAlphaMode() =>
-        TryApply(doc => Clone(doc, alphaMode: null, clearAlphaMode: true));
+        TryApply(doc => doc with { AlphaMode = null });
 
     /// <summary>Sets the alpha cutoff for masked materials.</summary>
     public void SetAlphaCutoff(float cutoff) =>
-        TryApply(doc => Clone(doc, alphaCutoff: Math.Clamp(cutoff, 0f, 1f), clearAlphaCutoff: false));
+        TryApply(doc => doc with { AlphaCutoff = Math.Clamp(cutoff, 0f, 1f) });
 
     /// <summary>Clears the alpha cutoff override.</summary>
     public void ResetAlphaCutoff() =>
-        TryApply(doc => Clone(doc, alphaCutoff: null, clearAlphaCutoff: true));
+        TryApply(doc => doc with { AlphaCutoff = null });
 
     /// <summary>Sets whether both triangle faces are drawn.</summary>
     public void SetDoubleSided(bool doubleSided) =>
-        TryApply(doc => Clone(doc, doubleSided: doubleSided, clearDoubleSided: false));
+        TryApply(doc => doc with { DoubleSided = doubleSided });
 
     /// <summary>Clears the double-sided override.</summary>
     public void ResetDoubleSided() =>
-        TryApply(doc => Clone(doc, doubleSided: null, clearDoubleSided: true));
+        TryApply(doc => doc with { DoubleSided = null });
 
     /// <summary>Sets a color parameter.</summary>
     public void SetColor(string name, Vector4 value) =>
@@ -266,7 +231,7 @@ public sealed class MaterialInspectorModel
                 }
             }
 
-            return Clone(doc, parameters: list);
+            return doc with { Parameters = list };
         });
 
     /// <summary>Sets a texture slot reference.</summary>
@@ -292,7 +257,7 @@ public sealed class MaterialInspectorModel
                 list.Add(updated);
             }
 
-            return Clone(doc, textures: list);
+            return doc with { Textures = list };
         });
     }
 
@@ -309,7 +274,7 @@ public sealed class MaterialInspectorModel
                 }
             }
 
-            return Clone(doc, textures: list);
+            return doc with { Textures = list };
         });
 
     private void SetParameter(MaterialParameter parameter) =>
@@ -326,8 +291,27 @@ public sealed class MaterialInspectorModel
                 list.Add(parameter);
             }
 
-            return Clone(doc, parameters: list);
+            return doc with { Parameters = list };
         });
+
+    /// <inheritdoc />
+    protected override void Write()
+    {
+        if (Document is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _files.WriteAllText(Path, Document.ToXml());
+            _project.Session.Materials.Reload(Path);
+        }
+        catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
+        {
+            SaveProblem = e.Message;
+        }
+    }
 
     private void TryApply(Func<MaterialAsset, MaterialAsset> mutate)
     {
@@ -341,38 +325,16 @@ public sealed class MaterialInspectorModel
         {
             MaterialAsset candidate = mutate(Document);
             ResolvedMaterial resolved = candidate.Resolve(_assets, Path);
-            string xml = candidate.ToXml();
-            _files.WriteAllText(Path, xml);
+            _ = candidate.ToXml();   // what is written must serialize
             Document = candidate;
             Resolved = resolved;
-            _project.Session.Materials.Reload(Path);
         }
-        catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
+        catch (ContentException e)
         {
             SaveProblem = e.Message;
+            return;
         }
-    }
 
-    private static MaterialAsset Clone(
-        MaterialAsset doc,
-        AlphaMode? alphaMode = null,
-        bool clearAlphaMode = false,
-        float? alphaCutoff = null,
-        bool clearAlphaCutoff = false,
-        bool? doubleSided = null,
-        bool clearDoubleSided = false,
-        IReadOnlyList<MaterialParameter>? parameters = null,
-        IReadOnlyList<MaterialTexture>? textures = null) =>
-        new()
-        {
-            Uid = doc.Uid,
-            Version = doc.Version,
-            Shader = doc.Shader,
-            Parent = doc.Parent,
-            AlphaMode = clearAlphaMode ? null : (alphaMode ?? doc.AlphaMode),
-            AlphaCutoff = clearAlphaCutoff ? null : (alphaCutoff ?? doc.AlphaCutoff),
-            DoubleSided = clearDoubleSided ? null : (doubleSided ?? doc.DoubleSided),
-            Parameters = parameters ?? doc.Parameters,
-            Textures = textures ?? doc.Textures,
-        };
+        EditApplied();
+    }
 }

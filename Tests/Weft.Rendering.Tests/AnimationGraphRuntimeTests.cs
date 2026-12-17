@@ -6,6 +6,7 @@ using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
 using Weft.Content.Import;
+using Weft.Core.Assets;
 using Weft.Ecs;
 using Weft.Rendering.Animation;
 using Xunit;
@@ -140,7 +141,7 @@ public class AnimationGraphRuntimeTests
         Directory.CreateDirectory(dir);
         try
         {
-            File.WriteAllText(Path.Combine(dir, "actor.wgph"), AnimationGraphRegistry.CreateDefaultGraph("Walk").ToXml());
+            File.WriteAllText(Path.Combine(dir, "actor.wgph"), AnimationGraphRegistry.CreateDefaultGraph(AssetUid.None, "Walk").ToXml());
             var files = new VirtualFileSystem();
             files.Mount("res://", new DirectorySource(dir, writable: false));
             var models = new ModelLibrary(files, new ContentLoader(files));

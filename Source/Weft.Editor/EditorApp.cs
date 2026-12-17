@@ -824,7 +824,7 @@ public static unsafe class EditorApp
             _shortcuts ??= BuildShortcuts();
             foreach ((string id, Func<bool> enabled, Action run) in _shortcuts)
             {
-                if (ctx.Pressed(id))
+                if (ctx.Pressed(id, ctx.GlobalShortcutContext))
                 {
                     if (enabled())
                     {

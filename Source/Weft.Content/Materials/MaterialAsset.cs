@@ -22,7 +22,7 @@ namespace Weft.Content.Materials;
 /// parents longer than <see cref="MaxParentDepth"/> or one that loops.
 /// </para>
 /// </summary>
-public sealed class MaterialAsset
+public sealed record MaterialAsset
 {
     /// <summary>The largest document read, in bytes. A real one is a few hundred; a bigger one is refused rather than parsed.</summary>
     public const int MaxBytes = 1 << 20;

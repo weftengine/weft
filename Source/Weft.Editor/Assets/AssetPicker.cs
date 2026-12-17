@@ -1,13 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Weft.Host.Editing;
 
 namespace Weft.Editor.Assets;
 
 /// <summary>
-/// What the picker popup of an asset field shows: the files of one asset type from the <see cref="AssetCatalog"/> that match a filter text. The popup reads <see cref="Results"/> and draws only the rows that
+/// What the picker popup of an asset field shows: the files of one asset type (or of a few, listed together) from the <see cref="AssetCatalog"/> that match a filter text. The popup reads <see cref="Results"/> and draws only the rows that
 /// are on the screen, so fifty thousand files cost the same as a hundred; the matching is done again only when the filter or the catalog's listing changed, not every frame. There is one for each asset type
-/// (<see cref="AssetCatalog.PickerFor"/>): a person has one popup open at a time. A field that takes only some files of a type makes its own picker with a test for the entries (the project settings' icon). No ImGui here, so tests drive it.
+/// (<see cref="AssetCatalog.PickerFor(string)"/>): a person has one popup open at a time. A field that takes only some files of a type makes its own picker with a test for the entries (the project settings' icon). No ImGui here, so tests drive it.
 /// </summary>
 public sealed class AssetPicker
 {
@@ -20,11 +21,6 @@ public sealed class AssetPicker
     private string? _seenFilter;
     private readonly Func<CatalogEntry, bool>? _accept;
 
-    internal AssetPicker(AssetCatalog catalog, string type, Func<CatalogEntry, bool>? accept = null)
-        : this(catalog, [type], null, accept)
-    {
-    }
-
     internal AssetPicker(AssetCatalog catalog, IReadOnlyList<string> types, string? label = null, Func<CatalogEntry, bool>? accept = null)
     {
         _catalog = catalog;
@@ -33,11 +29,11 @@ public sealed class AssetPicker
         _accept = accept;
     }
 
-    /// <summary>The asset type the picker lists (<c>model</c>).</summary>
-    public string Type => _types[0];
+    /// <summary>The asset types the picker lists (<c>model</c>; a field that takes several lists them together).</summary>
+    public IReadOnlyList<string> Types => _types;
 
-    /// <summary>What a person calls it (<c>Model</c>), for the popup's title.</summary>
-    public string Label => _label ?? AssetKinds.LabelOf(Type);
+    /// <summary>What a person calls the files (<c>Model</c>), for the popup's title: the label the picker was made with, or the names of its types.</summary>
+    public string Label => _label ?? string.Join(" or ", _types.Select(AssetKinds.LabelOf));
 
     /// <summary>The text the file names and paths are matched against (see <see cref="AssetCatalog.Search"/>); empty lists everything.</summary>
     public string Filter
@@ -59,19 +55,7 @@ public sealed class AssetPicker
             int version = _catalog.Version;
             if (version != _seenVersion || !string.Equals(_filter, _seenFilter, StringComparison.Ordinal))
             {
-                if (_types.Count == 1)
-                {
-                    _results = _catalog.Search(_types[0], _filter);
-                }
-                else
-                {
-                    _results = [];
-                    foreach (string type in _types)
-                    {
-                        _results.AddRange(_catalog.Search(type, _filter));
-                    }
-                }
-
+                _results = _catalog.Search(_types, _filter);
                 if (_accept is not null)
                 {
                     _ = _results.RemoveAll(entry => !_accept(entry));   // a picker for one field may take fewer files than the type has (the icon: only PNG, only the game folder)

@@ -1,5 +1,6 @@
 using Weft.Content.Animation;
 using Weft.Content.Graphs;
+using Weft.Core.Assets;
 using Xunit;
 
 namespace Weft.Content.Tests;
@@ -9,7 +10,7 @@ public class AnimationGraphCompilerTests
     [Fact]
     public void DefaultGraphRoundTripsAndCompiles()
     {
-        GraphDocument doc = AnimationGraphRegistry.CreateDefaultGraph("Walk");
+        GraphDocument doc = AnimationGraphRegistry.CreateDefaultGraph(AssetUid.None, "Walk");
         string xml = doc.ToXml();
         GraphDocument parsed = GraphDocument.Parse(xml, "test.wgph");
 

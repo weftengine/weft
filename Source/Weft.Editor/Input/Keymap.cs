@@ -23,6 +23,12 @@ public enum KeyContext
 
     /// <summary>The asset browser has the keyboard focus.</summary>
     Assets,
+
+    /// <summary>
+    /// A node graph window (the material graph editor) has the keyboard focus. It takes the keyboard: a <see cref="Global"/> action bound to the same chord as one of its own (Ctrl+Z, Ctrl+S) does not fire
+    /// while it is focused, so the graph's undo does not also undo the scene.
+    /// </summary>
+    Graph,
 }
 
 /// <summary>What the keyboard looks like this frame: the key presses the matching reads. ImGui implements it (<see cref="ImGuiKeyState"/>); tests use a fake.</summary>
@@ -93,6 +99,11 @@ public sealed class Keymap
         new("entity.rename", "Rename", KeyContext.Hierarchy, [Chord("F2")]),
         new("assets.rename", "Rename the selected asset", KeyContext.Assets, [Chord("F2")]),
         new("assets.delete", "Delete the selected assets", KeyContext.Assets, [Chord("Delete")]),
+        new("graph.undo", "Undo in the graph editor", KeyContext.Graph, [Chord("Ctrl+Z")]),
+        new("graph.redo", "Redo in the graph editor", KeyContext.Graph, [Chord("Ctrl+Y"), Chord("Ctrl+Shift+Z")]),
+        new("graph.save", "Save the graph", KeyContext.Graph, [Chord("Ctrl+S")]),
+        new("graph.duplicate", "Duplicate the selected nodes", KeyContext.Graph, [Chord("Ctrl+D")]),
+        new("graph.delete", "Delete the selected nodes and links", KeyContext.Graph, [Chord("Delete"), Chord("Backspace")]),
         new("selection.clear", "Clear the selection", KeyContext.Viewport, [Chord("Escape")]),
         new("view.frame", "Frame the selection", KeyContext.Viewport, [Chord("F")]),
         new("view.ortho", "Orthographic or perspective view", KeyContext.Viewport, [Chord("Numpad5"), Chord("5")]),
@@ -209,6 +220,11 @@ public sealed class Keymap
                     continue;
                 }
 
+                if (a.Context != b.Context && (a.Context == KeyContext.Graph || b.Context == KeyContext.Graph))
+                {
+                    continue;   // a graph window takes the keyboard: its chords shadow the Global ones, they do not collide with them
+                }
+
                 foreach (KeyChord chord in _bindings[a.Id].Distinct())
                 {
                     if (!chord.IsNone && _bindings[b.Id].Contains(chord))
@@ -243,7 +259,7 @@ public sealed class Keymap
         KeyMods mods = Modifiers(keys);
         foreach (KeyChord chord in _bindings[id])
         {
-            if (!chord.IsNone && chord.Mods == mods && keys.IsPressed(chord.Key))
+            if (!chord.IsNone && chord.Mods == mods && keys.IsPressed(chord.Key) && !IsShadowed(action, chord, focused))
             {
                 return true;
             }
@@ -302,8 +318,13 @@ public sealed class Keymap
         KeyContext.ViewportFly => "Viewport, right mouse button held",
         KeyContext.Hierarchy => "Hierarchy focused",
         KeyContext.Assets => "Assets focused",
+        KeyContext.Graph => "Graph editor focused",
         _ => context.ToString(),
     };
+
+    // A Global action does not fire when the focused context takes the keyboard (the graph editor) and has an action of its own on the same chord.
+    private bool IsShadowed(EditorAction action, KeyChord chord, KeyContext focused) =>
+        action.Context == KeyContext.Global && focused == KeyContext.Graph && _order.Any(other => other.Context == focused && _bindings[other.Id].Contains(chord));
 
     private static bool Applies(EditorAction action, KeyContext focused, IKeyState keys) =>
         !keys.KeyboardCaptured && (action.Context == KeyContext.Global || action.Context == focused);
