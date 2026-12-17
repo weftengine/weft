@@ -154,10 +154,63 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
             parts.Append('|').Append(slot).Append('=').Append(KeyOf("texture", files, texturePath));
         }
 
+        string? shaderSource = null;
+        string? shaderPath = null;
+        if (!resolved.Shader.IsEmpty && assets.Resolve(resolved.Shader) is { } resolvedShaderPath && files.FileExists(resolvedShaderPath))
+        {
+            shaderPath = VfsPath.Normalize(resolvedShaderPath);
+            parts.Append("|shader=").Append(KeyOf("shader", files, shaderPath)).Append('#').Append(HashOf(files, shaderPath));
+            if (AssetFormats.Graph.Matches(shaderPath))
+            {
+                try
+                {
+                    Weft.Content.Graphs.GraphDocument graph = Weft.Content.Graphs.GraphDocument.Load(files, shaderPath);
+                    MaterialGraphCompileResult compiled = MaterialGraphCompiler.Compile(graph);
+                    if (compiled.Success)
+                    {
+                        shaderSource = compiled.SlangSource;
+                        foreach (Weft.Content.Graphs.GraphNode node in graph.Nodes)
+                        {
+                            if (node.Type != "texture.sample" || node.FindProperty("texture") is not { IsRef: true, Ref.IsEmpty: false } texProp)
+                            {
+                                continue;
+                            }
+
+                            string slot = node.FindProperty("slot")?.Value ?? "baseColor";
+                            if (textures.Any(t => t.Slot == slot))
+                            {
+                                continue;
+                            }
+
+                            if (assets.Resolve(texProp.Ref) is { } nodeTexPath && files.FileExists(nodeTexPath))
+                            {
+                                textures.Add((slot, nodeTexPath));
+                            }
+                        }
+                    }
+                }
+                catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
+                {
+                    // Fall back to default preview if the graph cannot be read.
+                }
+            }
+            else if (AssetFormats.Slang.Matches(shaderPath))
+            {
+                try
+                {
+                    shaderSource = files.ReadAllText(shaderPath);
+                }
+                catch (Exception e) when (e is IOException or VfsException or UnauthorizedAccessException)
+                {
+                    // Fall back to default preview if the shader cannot be read.
+                }
+            }
+        }
+
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(parts.ToString())))[..24];
         TextureCaps caps = _caps;
         string name = VfsPath.FileName(path);
-        return new ThumbnailRequest(key, token => new ThumbnailPayload { Model = LoadMaterial(files, roots, resolved, name, textures, caps, token) });
+        return new ThumbnailRequest(key, token => new ThumbnailPayload { Model = LoadMaterial(files, roots, resolved, name, textures, caps, token), ShaderSource = shaderSource, ShaderKey = shaderPath });
     }
 
     // ---- Keys ----------------------------------------------------------------------------------------------------------------------------

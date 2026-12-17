@@ -82,7 +82,7 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
     private readonly GraphicsDevice _device;
     private readonly ShaderLibrary _shaders;
     private readonly FrameLoop _loop;
-    private readonly List<(RenderScene Scene, ulong Frame)> _drawn = [];
+    private readonly List<(RenderScene Scene, GpuMaterialResource? Material, ulong Frame)> _drawn = [];
     private SceneRenderer? _renderer;
     private bool _broken;
     private bool _disposed;
@@ -158,7 +158,10 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
     }
 
     /// <inheritdoc/>
-    public IThumbnailTexture Render(ModelData model)
+    public IThumbnailTexture Render(ModelData model) => Render(model, null, null);
+
+    /// <inheritdoc/>
+    public IThumbnailTexture Render(ModelData model, string? shaderSource, string? shaderKey)
     {
         ArgumentNullException.ThrowIfNull(model);
         ThrowIfUnusable();
@@ -167,11 +170,17 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
         GpuImage image = _device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, (uint)Size, (uint)Size, ImageUsage.ColorAttachment | ImageUsage.Sampled), "Thumbnail");
         uint index = 0;
         RenderScene? scene = null;
+        GpuMaterialResource? materialOverride = null;
         bool submitted = false;
         try
         {
             index = _device.Bindless.AddSampledImage(image);
             scene = renderer.CreateScene(model);
+            if (!string.IsNullOrWhiteSpace(shaderSource) && model.Materials.Count > 0)
+            {
+                materialOverride = renderer.CreateMaterial(model.Materials[0], model.Textures, shaderSource, shaderKey);
+                scene.MaterialOverride = materialOverride;
+            }
             ThumbnailView view = ThumbnailFraming.For(scene.BoundsMin, scene.BoundsMax);
 
             // The scene's own lights and sun are left out: every thumbnail is lit the same way, by a key light from above and in front, and a soft sky.
@@ -195,7 +204,7 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
             ulong number = frame.Number;
             Submit(frame);
             submitted = true;
-            _drawn.Add((scene, number)); // freed a few calls from now (FreeFinished), by WaitIdle or by Dispose: the frame that drew it may still be running
+            _drawn.Add((scene, materialOverride, number)); // freed a few calls from now (FreeFinished), by WaitIdle or by Dispose: the frame that drew it may still be running
             return new GpuThumbnail(_device, image, index);
         }
         catch
@@ -302,6 +311,7 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
         {
             if (_drawn[i].Frame + (ulong)_loop.FramesInFlight < begun)
             {
+                _drawn[i].Material?.Dispose();
                 _drawn[i].Scene.DisposeAfterWaitIdle();
                 _drawn.RemoveAt(i);
             }
@@ -311,8 +321,9 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
     /// <summary>Frees every drawn model; the GPU has to be done with them (the device was waited for).</summary>
     private void FreeDrawn()
     {
-        foreach ((RenderScene scene, _) in _drawn)
+        foreach ((RenderScene scene, GpuMaterialResource? material, _) in _drawn)
         {
+            material?.Dispose();
             scene.DisposeAfterWaitIdle();
         }
 

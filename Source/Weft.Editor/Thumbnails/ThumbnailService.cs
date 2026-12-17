@@ -41,6 +41,9 @@ public interface IThumbnailGpu
     /// <exception cref="Exception">The model could not be put on the GPU or drawn.</exception>
     IThumbnailTexture Render(ModelData model);
 
+    /// <summary>Renders <paramref name="model"/> with an optional custom material shader.</summary>
+    IThumbnailTexture Render(ModelData model, string? shaderSource, string? shaderKey) => Render(model);
+
     /// <summary>Returns when the GPU has finished everything this renderer submitted and every frame that samples its textures.</summary>
     void WaitIdle();
 }
@@ -53,6 +56,12 @@ public sealed class ThumbnailPayload
 
     /// <summary>The model to draw, for a <see cref="ThumbnailKind.Model"/> or a <see cref="ThumbnailKind.Material"/>.</summary>
     public ModelData? Model { get; init; }
+
+    /// <summary>Optional custom Slang shader source for material previews.</summary>
+    public string? ShaderSource { get; init; }
+
+    /// <summary>Optional cache key for <see cref="ShaderSource"/>.</summary>
+    public string? ShaderKey { get; init; }
 }
 
 /// <summary>
@@ -497,7 +506,9 @@ public sealed class ThumbnailService : IDisposable
             IThumbnailTexture? texture = null;
             try
             {
-                texture = payload.Model is { } model ? gpu.Render(model) : gpu.Upload(payload.Bitmap ?? throw new InvalidOperationException("The thumbnail has no data."));
+                texture = payload.Model is { } model
+                    ? (payload.ShaderSource is not null ? gpu.Render(model, payload.ShaderSource, payload.ShaderKey) : gpu.Render(model))
+                    : gpu.Upload(payload.Bitmap ?? throw new InvalidOperationException("The thumbnail has no data."));
                 _gpuFailures = 0;
             }
             catch (Exception e) when (e is not OutOfMemoryException)
