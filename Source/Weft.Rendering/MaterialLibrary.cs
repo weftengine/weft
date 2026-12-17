@@ -36,6 +36,8 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
 
         public HashSet<string> Textures { get; } = new(StringComparer.Ordinal);
 
+        public string? ShaderPath { get; set; }
+
         public bool Failed { get; set; }
     }
 
@@ -131,7 +133,8 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         {
             try
             {
-                entry.Resource = BuildResource(renderer, entry.Path, entry.Chain, entry.Textures);
+                entry.Resource = BuildResource(renderer, entry.Path, entry.Chain, entry.Textures, out string? shaderPath);
+                entry.ShaderPath = shaderPath;
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
@@ -206,6 +209,24 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         return reloaded;
     }
 
+    /// <summary>Reloads any loaded material that references <paramref name="shaderPath"/>. Returns the number of materials reloaded.</summary>
+    public int ReloadByShader(string shaderPath)
+    {
+        string canonical = VfsPath.Normalize(shaderPath);
+        string? companionSlang = Weft.Content.Assets.AssetFormats.Graph.Matches(canonical) ? Path.ChangeExtension(canonical, Weft.Content.Assets.AssetFormats.Slang.Extension) : null;
+        int reloaded = 0;
+        foreach (Entry entry in _materials.Values)
+        {
+            if (entry.Path is not null && (entry.ShaderPath == canonical || (companionSlang is not null && entry.ShaderPath == companionSlang)))
+            {
+                ReloadEntry(entry);
+                reloaded++;
+            }
+        }
+
+        return reloaded;
+    }
+
     /// <summary>Frees a material; entities that still name its id fall back to the model's own materials. Returns false when there was none.</summary>
     public bool Remove(uint id)
     {
@@ -242,9 +263,10 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
 
         var chain = new HashSet<string>(StringComparer.Ordinal);
         var textures = new HashSet<string>(StringComparer.Ordinal);
-        GpuMaterialResource fresh = BuildResource(renderer, entry.Path, chain, textures);
+        GpuMaterialResource fresh = BuildResource(renderer, entry.Path, chain, textures, out string? shaderPath);
         GpuMaterialResource old = entry.Resource;
         entry.Resource = fresh;
+        entry.ShaderPath = shaderPath;
         entry.Chain.Clear();
         entry.Chain.UnionWith(chain);
         entry.Textures.Clear();
@@ -252,7 +274,7 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         old.Dispose();
     }
 
-    private GpuMaterialResource BuildResource(SceneRenderer renderer, string path, HashSet<string> chain, HashSet<string> trackedTextures)
+    private GpuMaterialResource BuildResource(SceneRenderer renderer, string path, HashSet<string> chain, HashSet<string> trackedTextures, out string? shaderPath)
     {
         MaterialAsset asset = MaterialAsset.Load(_files, path);
         ResolvedMaterial resolved = asset.Resolve(_content.Assets, path);
@@ -290,7 +312,31 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
             }
         }
 
+        shaderPath = null;
+        string? shaderSource = null;
+        if (!resolved.Shader.IsEmpty && _content.Assets.Resolve(resolved.Shader) is { } resolvedShaderPath && _files.FileExists(resolvedShaderPath))
+        {
+            shaderPath = VfsPath.Normalize(resolvedShaderPath);
+            if (Weft.Content.Assets.AssetFormats.Graph.Matches(shaderPath))
+            {
+                Weft.Content.Graphs.GraphDocument graph = Weft.Content.Graphs.GraphDocument.Load(_files, shaderPath);
+                MaterialGraphCompileResult compiled = MaterialGraphCompiler.Compile(graph);
+                if (compiled.Success)
+                {
+                    shaderSource = compiled.SlangSource;
+                }
+                else
+                {
+                    Log.Warn("Materials", $"{path}: material graph '{shaderPath}' failed to compile: {string.Join("; ", compiled.Diagnostics)}");
+                }
+            }
+            else if (Weft.Content.Assets.AssetFormats.Slang.Matches(shaderPath))
+            {
+                shaderSource = _files.ReadAllText(shaderPath);
+            }
+        }
+
         (MaterialData materialData, List<TextureData> textures) = MaterialMapper.ToMaterialData(resolved, path, loadedTextures);
-        return renderer.CreateMaterial(materialData, textures);
+        return renderer.CreateMaterial(materialData, textures, shaderSource, shaderPath);
     }
 }

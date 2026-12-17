@@ -7,7 +7,7 @@ using Weft.Core.Numerics;
 namespace Weft.Rendering;
 
 /// <summary>One mesh instance, ready to draw: which instance record to read, which indices of its model to draw, and where it is (an offset from the camera, to sort blended draws).</summary>
-internal readonly record struct Draw(uint Instance, uint FirstIndex, uint IndexCount, DrawClass Class, bool DoubleSided, Vector3 Center, Vector3 Extents, GpuModel Model, Weft.Graphics.GpuBuffer MaterialsBuffer, ulong VerticesAddress, bool IsSkinned = false);
+internal readonly record struct Draw(uint Instance, uint FirstIndex, uint IndexCount, DrawClass Class, bool DoubleSided, Vector3 Center, Vector3 Extents, GpuModel Model, Weft.Graphics.GpuBuffer MaterialsBuffer, ulong VerticesAddress, bool IsSkinned = false, Weft.Graphics.Pipeline? CustomPipeline = null);
 
 /// <summary>One placement of a model in the world: where it is, in double precision, and how it is turned and scaled.</summary>
 internal readonly record struct Placement(GpuModel Model, Double3 Position, Quaternion Rotation, Vector3 Scale, GpuMaterialResource? MaterialOverride = null, ReadOnlyMemory<Matrix4x4> JointMatrices = default)

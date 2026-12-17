@@ -77,7 +77,7 @@ public sealed unsafe class MaterialGraphPanel
             return;
         }
 
-        DrawToolbar();
+        DrawToolbar(ctx);
         Ui.Separator();
 
         if (_model.LastCompile is { Success: false } failed)
@@ -97,12 +97,12 @@ public sealed unsafe class MaterialGraphPanel
         Ui.End();
     }
 
-    private void DrawToolbar()
+    private void DrawToolbar(EditorContext ctx)
     {
         GraphEditorModel model = _model!;
-        if (Gui.Button(model.Dirty ? "Save*" : "Save"))
+        if (Gui.Button(model.Dirty ? "Save*" : "Save") && model.Save())
         {
-            model.Save();
+            ctx.Project.Session.Materials.ReloadByShader(model.Path);
         }
 
         Ui.SameLine();

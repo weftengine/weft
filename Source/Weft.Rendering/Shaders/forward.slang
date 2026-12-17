@@ -104,6 +104,7 @@ float3 heatmap(uint count)
     return float3(saturate(1.5 - abs(4.0 * t - 3.0)), saturate(1.5 - abs(4.0 * t - 2.0)), saturate(1.5 - abs(4.0 * t - 1.0)));
 }
 
+// #MATERIAL_GRAPH_HOOK
 [shader("fragment")]
 float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Target
 {
@@ -111,6 +112,30 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     Material material = push.materials[input.material];
     uint flags = material.textures1.y;
 
+#ifdef USE_MATERIAL_GRAPH
+    float3 N = normalize(input.normal);
+    if (!frontFacing)
+        N = -N;
+    float3 geometricNormal = N;
+    float3 V = normalize(frame->cameraPosition.xyz - input.worldPosition);
+    MaterialGraphOutput mg = evaluateMaterialGraph(material, input.worldPosition, geometricNormal, V, input.uv, input.uv1);
+    float4 baseColor = float4(mg.baseColor, mg.alpha);
+    if ((flags & FLAG_ALPHA_MASK) != 0 && baseColor.a < material.shading.w)
+        discard;
+
+    float alpha = (flags & FLAG_ALPHA_BLEND) != 0 ? baseColor.a : 1.0;
+    if ((flags & FLAG_UNLIT) != 0)
+        return float4(baseColor.rgb, (flags & FLAG_ALPHA_BLEND) != 0 ? alpha : 0.0);
+
+    float metallic = saturate(mg.metallic);
+    float roughness = clamp(mg.roughness, 0.045, 1.0);
+    float gtao = ((flags & FLAG_ALPHA_BLEND) == 0 && frame->postMaps.x != 0) ? gTextures[frame->postMaps.x].Load(int3(int2(input.position.xy), 0)).r : 1.0;
+    float occlusion = saturate(mg.occlusion) * gtao;
+    float3 emissive = mg.emissive;
+    N = normalize(mg.normal);
+    float3 T = float3(0.0, 0.0, 0.0);
+    float3 B = float3(0.0, 0.0, 0.0);
+#else
     float4 baseColor = material.baseColor * sampleTexture(material, SLOT_BASE_COLOR, material.textures0.x, material.samplers0.x, input.uv, input.uv1);
     if ((flags & FLAG_ALPHA_MASK) != 0 && baseColor.a < material.shading.w)
         discard;
@@ -158,6 +183,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     }
 
     float3 V = normalize(frame->cameraPosition.xyz - input.worldPosition);
+#endif
     BsdfSurface surface;
     if ((flags & FLAG_SPECULAR) != 0)
     {

@@ -572,9 +572,66 @@ public sealed unsafe class SceneRenderer : IDisposable
     /// <summary>Puts a model on the GPU to place it many times (see <see cref="ModelLibrary"/>, which does it for models by path).</summary>
     public GpuModel CreateModel(ModelData model) => new(_device, model, TextureQuality);
 
+    private readonly Dictionary<string, (Pipeline[] Opaque, Pipeline[] Blend)> _customForwardPipelines = new(StringComparer.Ordinal);
+
     /// <summary>Uploads a single material and its textures to the GPU for overriding a model's material.</summary>
-    public GpuMaterialResource CreateMaterial(MaterialData material, IReadOnlyList<TextureData>? textures = null) =>
-        new(_device, material, textures, TextureQuality);
+    public GpuMaterialResource CreateMaterial(MaterialData material, IReadOnlyList<TextureData>? textures = null, string? shaderSource = null, string? shaderKey = null) =>
+        new(_device, material, textures, TextureQuality, string.IsNullOrWhiteSpace(shaderSource) ? null : TryGetCustomForwardPipelines(shaderKey ?? "custom", shaderSource));
+
+    private (Pipeline[] Opaque, Pipeline[] Blend)? TryGetCustomForwardPipelines(string shaderKey, string shaderSource)
+    {
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(shaderSource)));
+        string cacheKey = $"{shaderKey}:{hash}";
+        if (_customForwardPipelines.TryGetValue(cacheKey, out (Pipeline[] Opaque, Pipeline[] Blend) cached))
+        {
+            return cached;
+        }
+
+        try
+        {
+            string fullSource;
+            if (shaderSource.Contains("[shader(\"fragment\")]", StringComparison.Ordinal))
+            {
+                fullSource = shaderSource;
+            }
+            else
+            {
+                string forwardSource = _shaders.Files.ReadAllText("shaders://forward.slang");
+                string stripped = string.Join('\n', shaderSource
+                    .Replace("\r\n", "\n", StringComparison.Ordinal)
+                    .Split('\n')
+                    .Where(l => !l.TrimStart().StartsWith("#include \"common.slang\"", StringComparison.Ordinal)
+                             && !l.TrimStart().StartsWith("#include \"bsdf.slang\"", StringComparison.Ordinal)
+                             && !l.TrimStart().StartsWith("#include \"environment.slang\"", StringComparison.Ordinal)
+                             && !l.TrimStart().StartsWith("#include \"shadows.slang\"", StringComparison.Ordinal)));
+                fullSource = forwardSource.Replace("// #MATERIAL_GRAPH_HOOK", "#define USE_MATERIAL_GRAPH 1\n" + stripped, StringComparison.Ordinal);
+            }
+
+            CompiledShader compiled = _shaders.CompileSource($"mat_{hash[..12]}", fullSource, _device.ShaderBackend);
+            ShaderCode vertex = compiled.Code("forwardVs");
+            ShaderCode fragment = compiled.Code("forwardFs");
+            var opaque = new Pipeline[2];
+            var blend = new Pipeline[2];
+            for (int doubleSided = 0; doubleSided < 2; doubleSided++)
+            {
+                CullMode cull = doubleSided == 1 ? CullMode.None : CullMode.Back;
+                string suffix = doubleSided == 1 ? " (double sided)" : "";
+                opaque[doubleSided] = _device.CreateGraphicsPipeline(
+                    new GraphicsPipelineDescription(vertex, fragment, [PixelFormat.R16G16B16A16Sfloat], PixelFormat.D32Sfloat, CullMode: cull, DepthTest: true), $"Custom Forward {shaderKey}{suffix}");
+                blend[doubleSided] = _device.CreateGraphicsPipeline(
+                    new GraphicsPipelineDescription(vertex, fragment, [PixelFormat.R16G16B16A16Sfloat], PixelFormat.D32Sfloat, CullMode: cull, DepthTest: true, Blend: BlendMode.Alpha), $"Custom Forward blend {shaderKey}{suffix}");
+            }
+
+            var entry = (opaque, blend);
+            _customForwardPipelines[cacheKey] = entry;
+            return entry;
+        }
+        catch (Exception e) when (e is Weft.Graphics.Shaders.ShaderCompileException or GraphicsException or IOException)
+        {
+            Weft.Core.Logging.Log.Error("Materials", $"Failed to compile custom material shader '{shaderKey}': {e.Message}");
+            return null;
+        }
+    }
 
     /// <summary>Records a frame of <paramref name="scene"/> seen by <paramref name="camera"/> into <paramref name="frame"/>, ending with the image in <paramref name="target"/>.</summary>
     public void Render(Frame frame, RenderScene scene, Camera camera, in RenderTarget target, RenderSettings? settings = null, IRenderOverlay? overlay = null) =>
@@ -813,7 +870,10 @@ public sealed unsafe class SceneRenderer : IDisposable
                 DrawClass drawClass = materialOverride?.Class ?? node.Class;
                 bool doubleSided = materialOverride?.DoubleSided ?? node.DoubleSided;
                 GpuBuffer materialsBuffer = materialOverride?.Buffer ?? placement.Model.Materials;
-                all.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model, materialsBuffer, verticesAddress, isSkinnedNode));
+                Pipeline? customPipeline = materialOverride?.CustomForward is { } cf
+                    ? (drawClass == DrawClass.Blend ? cf.Blend[doubleSided ? 1 : 0] : cf.Opaque[doubleSided ? 1 : 0])
+                    : null;
+                all.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model, materialsBuffer, verticesAddress, isSkinnedNode, customPipeline));
             }
         }
 
@@ -1303,14 +1363,14 @@ public sealed unsafe class SceneRenderer : IDisposable
                 }
 
                 CommandRecorder recorder = context.Recorder;
-                draws += DrawAll(recorder, _forward.Current.Opaque, opaque, frameAddress);
-                draws += DrawAll(recorder, _forward.Current.Opaque, mask, frameAddress);
+                draws += DrawAll(recorder, _forward.Current.Opaque, opaque, frameAddress, useCustomPipeline: true);
+                draws += DrawAll(recorder, _forward.Current.Opaque, mask, frameAddress, useCustomPipeline: true);
                 if (lighting is not null)
                 {
                     _sky!.Draw(recorder, frameAddress);
                 }
 
-                draws += DrawAll(recorder, _forward.Current.Blend, blend, frameAddress);
+                draws += DrawAll(recorder, _forward.Current.Blend, blend, frameAddress, useCustomPipeline: true);
             });
         });
 
@@ -1633,17 +1693,18 @@ public sealed unsafe class SceneRenderer : IDisposable
     /// <summary>1 / <paramref name="scale"/>, kept finite for a scale of zero (a flattened object has no meaningful normal anyway).</summary>
     private static float SafeInverse(float scale) => 1f / (MathF.Abs(scale) < 1e-6f ? (scale < 0f ? -1e-6f : 1e-6f) : scale);
 
-    private static int DrawAll(CommandRecorder recorder, Pipeline[] pipelinesByCull, List<Draw> draws, ulong frameAddress)
+    private static int DrawAll(CommandRecorder recorder, Pipeline[] pipelinesByCull, List<Draw> draws, ulong frameAddress, bool useCustomPipeline = false)
     {
-        int bound = -1;
+        Pipeline? bound = null;
         GpuModel? model = null;
         foreach (Draw draw in draws)
         {
             int cull = draw.DoubleSided ? 1 : 0;
-            if (cull != bound)
+            Pipeline pipeline = (useCustomPipeline ? draw.CustomPipeline : null) ?? pipelinesByCull[cull];
+            if (!ReferenceEquals(pipeline, bound))
             {
-                recorder.BindPipeline(pipelinesByCull[cull]);
-                bound = cull;
+                recorder.BindPipeline(pipeline);
+                bound = pipeline;
             }
 
             if (!ReferenceEquals(draw.Model, model))
@@ -1737,6 +1798,20 @@ public sealed unsafe class SceneRenderer : IDisposable
         _depth.Dispose();
         _shadow.Dispose();
         _forward.Dispose();
+        foreach ((Pipeline[] opaque, Pipeline[] blend) in _customForwardPipelines.Values)
+        {
+            foreach (Pipeline p in opaque)
+            {
+                p.Dispose();
+            }
+
+            foreach (Pipeline p in blend)
+            {
+                p.Dispose();
+            }
+        }
+
+        _customForwardPipelines.Clear();
         _tonemap.Dispose();
         _exposure.Dispose();
         _gtao.Dispose();

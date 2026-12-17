@@ -163,6 +163,21 @@ public sealed class ShaderLibrary
             : compiler.CompileSource(moduleName, Files.ReadAllText(canonical), canonical));
     }
 
+    /// <summary>Compiles Slang <paramref name="source"/> in memory using the engine shader search paths.</summary>
+    public CompiledShader CompileSource(string moduleName, string source, ShaderBackend backend = ShaderBackend.Spirv)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(moduleName);
+        ArgumentNullException.ThrowIfNull(source);
+        if (!CanCompile)
+        {
+            throw ShaderCompileException.Unavailable(moduleName, $"Cannot compile '{moduleName}': this build does not have the shader compiler.");
+        }
+
+        ShaderCompiler compiler = CompilerFor(ShaderBundle.VariantKey(new Dictionary<string, string>()), null, backend);
+        string? forwardPath = Files.TryGetPhysicalPath("shaders://forward.slang");
+        return compiler.CompileSource(moduleName, source, forwardPath);
+    }
+
     /// <summary>
     /// Says that these files changed (virtual paths, as <c>HotReloader.ShadersChanged</c> reports them): the artifact indexes are read again, and <see cref="ModulesChanged"/> is raised with the
     /// loaded modules that are one of the files or were made from one.

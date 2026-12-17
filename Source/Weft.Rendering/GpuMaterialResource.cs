@@ -23,9 +23,11 @@ public sealed unsafe class GpuMaterialResource : IDisposable
         GraphicsDevice device,
         MaterialData material,
         IReadOnlyList<TextureData>? textures = null,
-        TextureQuality quality = TextureQuality.High)
+        TextureQuality quality = TextureQuality.High,
+        (Pipeline[] Opaque, Pipeline[] Blend)? customForward = null)
     {
         _device = device;
+        CustomForward = customForward;
         Class = material.AlphaMode switch
         {
             AlphaMode.Mask => DrawClass.Mask,
@@ -68,6 +70,8 @@ public sealed unsafe class GpuMaterialResource : IDisposable
     internal DrawClass Class { get; }
 
     internal bool DoubleSided { get; }
+
+    internal (Pipeline[] Opaque, Pipeline[] Blend)? CustomForward { get; }
 
     /// <summary>Frees the GPU resources after waiting for the device to finish using them.</summary>
     public void Dispose()
