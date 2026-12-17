@@ -145,13 +145,23 @@ public sealed unsafe class ViewportPanel
 
     private static void DrawOptions(EditorContext ctx)
     {
+        ImDrawList* draw = ImGui.GetWindowDrawList();
+        ImVec2 barMin = ImGui.GetCursorScreenPos();
+        float barWidth = Gui.Available.X;
+        ImGuiStyle* style = ImGui.GetStyle();
+        float barHeight = ImGui.GetFrameHeight() + (style->FramePadding.Y * 2f);
+        ImVec2 barMax = new() { X = barMin.X + barWidth, Y = barMin.Y + barHeight };
+        ImGui.ImDrawListAddRectFilled(draw, barMin, barMax, ImGui.GetColorU32Col(ImGuiCol.MenuBarBg, 1f), 0f, ImDrawFlags.None);
+        ImGui.ImDrawListAddLine(draw, new ImVec2 { X = barMin.X, Y = barMax.Y }, barMax, ImGui.GetColorU32Col(ImGuiCol.Border, 1f), 1f, ImDrawFlags.None);
+        ImGui.SetCursorScreenPos(new ImVec2 { X = barMin.X + style->FramePadding.X, Y = barMin.Y + style->FramePadding.Y });
+
         GizmoSettings g = ctx.Gizmo;
         void Mode(IconId icon, string name, string action, AgzOperation op)
         {
             bool on = g.Operation == (int)op;
             if (on)
             {
-                ImGui.PushStyleColorVec4(ImGuiCol.Button, new ImVec4 { X = 0.2f, Y = 0.45f, Z = 0.75f, W = 1f });
+                ImGui.PushStyleColorVec4(ImGuiCol.Button, EditorTheme.Accent);
             }
 
             if (IconUi.IconButton(ctx.Icons, icon, action, name, ctx.Shortcut(action))) // the shortcut follows a rebinding
@@ -463,7 +473,7 @@ public sealed unsafe class ViewportPanel
         // While it is dragged or turning the cube keeps its own matrix: the camera snaps to what the cube asks (see EditorCamera.LookAlong), which must not feed back into the cube's turn.
         Matrix4x4 view = _cubeView ?? camera;
         Matrix4x4 before = view;
-        Gizmo.ViewManipulate((float*)&view, 8f, min.X + size.X - 96, min.Y + 6, 90, 90, 0x20101010);
+        Gizmo.ViewManipulate((float*)&view, 8f, min.X + size.X - 96, min.Y + 6, 90, 90, 0x00000000);
         bool sound = MathF.Abs(view.GetDeterminant() - 1f) < 0.01f;    // dragged from straight above or below, its first matrix can be flat
         if (view != before && sound)
         {

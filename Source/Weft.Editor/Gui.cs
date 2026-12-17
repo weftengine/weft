@@ -119,9 +119,10 @@ public static unsafe class Gui
             double hi = double.IsNaN(max) ? double.MaxValue : max;
             void* pMin = double.IsNaN(min) && double.IsNaN(max) ? null : &lo;
             void* pMax = double.IsNaN(min) && double.IsNaN(max) ? null : &hi;
+            ImGuiSliderFlags dragFlags = values.Length is 3 or 4 ? ImGuiSliderFlags.ColorMarkers : ImGuiSliderFlags.None;
             return slider
                 ? ImGui.SliderScalar(text, ImGuiDataType.Double, v, &lo, &hi, fmt, ImGuiSliderFlags.None)
-                : ImGui.DragScalarN(text, ImGuiDataType.Double, v, values.Length, (float)speed, pMin, pMax, fmt, ImGuiSliderFlags.None);
+                : ImGui.DragScalarN(text, ImGuiDataType.Double, v, values.Length, (float)speed, pMin, pMax, fmt, dragFlags);
         }
     }
 

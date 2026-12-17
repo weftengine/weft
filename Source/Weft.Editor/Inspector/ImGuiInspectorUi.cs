@@ -128,6 +128,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     /// <inheritdoc />
     public bool EntityReference(string label, string text, ref ulong id, bool mixed)
     {
+        Gui.PushId(label);
         bool changed = false;
         float width = ReferenceWidth(label, out bool beside);
         Gui.Button($"{text}##ref", new System.Numerics.Vector2(width, 0));
@@ -150,12 +151,14 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         }
 
         ReferenceLabel(label, beside);
+        Gui.PopId();
         return changed;
     }
 
     /// <inheritdoc />
     public AssetFieldResult AssetReference(string label, in AssetFieldView view, AssetPicker picker)
     {
+        Gui.PushId(label);
         AssetFieldResult result = default;
         bool broken = view.Broken;
         float width = ReferenceWidth(label, out bool beside);
@@ -164,7 +167,9 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
             ImGui.PushStyleColorVec4(ImGuiCol.Text, new ImVec4 { X = 1f, Y = 0.35f, Z = 0.3f, W = 1f });
         }
 
+        ImGui.PushStyleVarVec2(ImGuiStyleVar.ButtonTextAlign, new ImVec2 { X = 0f, Y = 0.5f });
         bool open = Gui.Button($"{view.Text}##asset", new System.Numerics.Vector2(width, 0));
+        ImGui.PopStyleVar(1);
         if (broken)
         {
             ImGui.PopStyleColor(1);
@@ -207,10 +212,13 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         }
 
         Gui.SameLine();
+        ImGui.PushStyleColorVec4(ImGuiCol.Button, new ImVec4 { X = 0f, Y = 0f, Z = 0f, W = 0f });
         if (IconUi.SmallButton(Icons, IconId.Close, "Clear"))
         {
             result = new AssetFieldResult(AssetFieldAction.Clear);
         }
+
+        ImGui.PopStyleColor(1);
 
         ReferenceLabel(label, beside);
         if (view.Problem is { } problem)
@@ -218,6 +226,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
             Ui.TextColored(new System.Numerics.Vector4(1f, 0.35f, 0.3f, 1f), problem);
         }
 
+        Gui.PopId();
         Remember(false);
         return result;
     }

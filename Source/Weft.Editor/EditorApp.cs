@@ -124,6 +124,7 @@ public static unsafe class EditorApp
             ShaderLibrary shaders = ShaderLibrary.Standard(Path.Combine(UserFolders.LocalApplicationData, "Weft", "ShaderCache"));
             using var host = new ImGuiHost();
             host.UseFont(UiSystem.DefaultFontData(), FontSize); // Inter, the font of the game UI; the dev tools inside a game keep ImGui's own
+            EditorTheme.Apply();
             host.EnableDocking();
             host.Attach(window);
             host.IO->IniFilename = (byte*)ini;
