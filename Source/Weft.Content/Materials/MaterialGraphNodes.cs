@@ -276,7 +276,7 @@ public static class MaterialGraphRegistry
         };
     }
 
-    /// <summary>Creates a starter material graph with a color constant connected to the surface output.</summary>
+    /// <summary>Creates a starter material graph with a color constant and texture sampler alongside the surface output.</summary>
     public static GraphDocument CreateDefaultGraph(AssetUid uid) => new()
     {
         Uid = uid,
@@ -284,8 +284,9 @@ public static class MaterialGraphRegistry
         Kind = Kind,
         Nodes =
         [
-            CreateNode("color", "const.color", 40f, 80f),
-            CreateNode("out", "output.surface", 340f, 80f),
+            CreateNode("color", "const.color", 40f, 60f),
+            CreateNode("tex", "texture.sample", 40f, 240f),
+            CreateNode("out", "output.surface", 360f, 100f),
         ],
         Links =
         [
