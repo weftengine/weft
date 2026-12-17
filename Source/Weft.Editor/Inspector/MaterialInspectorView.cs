@@ -68,8 +68,13 @@ public static class MaterialInspectorView
     {
         ui.Heading("Material");
 
-        DrawAssetSlot(ui, "Shader", model.Shader, catalog.PickerFor("shader"), assets, overridden: false, model.SetShader, () => model.SetShader(default), navigateToAsset);
+        ui.PushId("shader");
+        DrawAssetSlot(ui, "Shader", model.Shader, catalog.PickerFor(["shader", "graph"], "Shader", "material_shader"), assets, overridden: false, model.SetShader, () => model.SetShader(default), navigateToAsset);
+        ui.PopId();
+
+        ui.PushId("parent");
         DrawAssetSlot(ui, "Parent", model.Parent, catalog.PickerFor("material"), assets, overridden: false, model.SetParent, () => model.SetParent(default), navigateToAsset);
+        ui.PopId();
 
         bool alphaOverridden = model.HasParent && model.IsAlphaModeOverridden;
         ui.BeginOverridden(alphaOverridden);
@@ -112,7 +117,7 @@ public static class MaterialInspectorView
 
         Vector4 baseColor = model.GetColor4("baseColor", Vector4.One);
         DrawColor(ui, model, "Base color", "baseColor", new Vector3(baseColor.X, baseColor.Y, baseColor.Z), rgb => model.SetColor("baseColor", new Vector4(rgb, baseColor.W)));
-        DrawParamFloat(ui, model, "Alpha", "baseColor", baseColor.W, 0.01, 0, 1, a => model.SetColor("baseColor", new Vector4(baseColor.X, baseColor.Y, baseColor.Z, a)));
+        DrawFloat(ui, model, "Alpha", "baseColor_alpha", baseColor.W, 0.01, 0, 1, model.HasParent && model.HasOwnParameter("baseColor"), a => model.SetColor("baseColor", new Vector4(baseColor.X, baseColor.Y, baseColor.Z, a)), () => model.ResetParameter("baseColor"));
 
         bool hasMrTex = !model.GetTexture("metallicRoughness").IsEmpty;
         DrawParamFloat(ui, model, "Metallic", "metallic", model.GetFloat("metallic", hasMrTex ? 1f : 0f), 0.01, 0, 1, v => model.SetFloat("metallic", v));
