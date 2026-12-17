@@ -44,6 +44,18 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
     private bool _disposed;
     private PhysicsWorld? _physics;
     private float _masterVolume = 1;
+    private double _elapsedTime;
+    private readonly Dictionary<string, SoundEventAsset> _eventCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AudioSound> _eventSoundCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, EventRuntimeState> _eventStates = new(StringComparer.Ordinal);
+    private readonly Random _rng = new();
+
+    private sealed class EventRuntimeState
+    {
+        public int LastClipIndex = -1;
+        public double LastPlayedTime = double.NegativeInfinity;
+        public List<AudioVoice> ActiveVoices = [];
+    }
 
     /// <summary>Makes the audio of an ECS world. If OpenAL Soft is not installed (or will not start) the system is inactive and says so once in the log.</summary>
     public AudioSystem(World ecs, AudioOptions? options = null, VirtualFileSystem? files = null)
@@ -143,6 +155,11 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
         if (!IsActive)
         {
             return;
+        }
+
+        if (float.IsFinite(deltaSeconds) && deltaSeconds > 0f)
+        {
+            _elapsedTime += deltaSeconds;
         }
 
         UpdateListeners(deltaSeconds);
@@ -333,6 +350,92 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
             }
         }
     }
+
+    /// <summary>Plays a <c>.wsfx</c> sound event with randomized clip, volume, pitch, cooldown, and voice-limit rules.</summary>
+    [Method]
+    public AudioVoice PlayEvent(string path, Entity entity = default)
+    {
+        if (!IsActive || Files is null || string.IsNullOrEmpty(path))
+        {
+            return new AudioVoice(this);
+        }
+
+        string canonical = VfsPath.Normalize(path);
+        if (!_eventCache.TryGetValue(canonical, out SoundEventAsset? evt))
+        {
+            if (!Files.FileExists(canonical))
+            {
+                return new AudioVoice(this);
+            }
+
+            evt = SoundEventAsset.Load(Files, canonical);
+            _eventCache[canonical] = evt;
+        }
+
+        if (evt.Clips.Count == 0)
+        {
+            return new AudioVoice(this);
+        }
+
+        if (!_eventStates.TryGetValue(canonical, out EventRuntimeState? state))
+        {
+            state = new EventRuntimeState();
+            _eventStates[canonical] = state;
+        }
+
+        if (evt.Cooldown > 0f && (_elapsedTime - state.LastPlayedTime) < evt.Cooldown)
+        {
+            return new AudioVoice(this);
+        }
+
+        for (int i = state.ActiveVoices.Count - 1; i >= 0; i--)
+        {
+            AudioVoice v = state.ActiveVoices[i];
+            if (v.IsDestroyed || !v.IsPlaying)
+            {
+                state.ActiveVoices.RemoveAt(i);
+            }
+        }
+
+        if (evt.MaxVoices > 0 && state.ActiveVoices.Count >= evt.MaxVoices)
+        {
+            return new AudioVoice(this);
+        }
+
+        int clipIdx = evt.PickClipIndex(_rng, state.LastClipIndex);
+        if (clipIdx < 0)
+        {
+            return new AudioVoice(this);
+        }
+
+        state.LastClipIndex = clipIdx;
+        state.LastPlayedTime = _elapsedTime;
+
+        SoundClipEntry clip = evt.Clips[clipIdx];
+        string soundKey = $"{clip.Path}|{evt.Is3D}|{evt.Loop}";
+        if (!_eventSoundCache.TryGetValue(soundKey, out AudioSound? sound))
+        {
+            sound = LoadSound(clip.Path, stream: false, is3D: evt.Is3D, loop: evt.Loop);
+            _eventSoundCache[soundKey] = sound;
+        }
+
+        float volume = evt.VolumeMin + ((float)_rng.NextDouble() * (evt.VolumeMax - evt.VolumeMin));
+        float pitch = evt.PitchMin + ((float)_rng.NextDouble() * (evt.PitchMax - evt.PitchMin));
+        AudioVoice voice = sound.Play(evt.Bus, volume, pitch, evt.Loop, entity);
+        voice.MinDistance = evt.MinDistance;
+        if (evt.MaxDistance > 0f)
+        {
+            voice.MaxDistance = evt.MaxDistance;
+        }
+
+        voice.Occlusion = evt.Occlusion;
+        state.ActiveVoices.Add(voice);
+        return voice;
+    }
+
+    /// <summary>Clears cached <c>.wsfx</c> sound event definitions so edits are picked up on the next <see cref="PlayEvent"/>.</summary>
+    [Method]
+    public void ReloadEvents() => _eventCache.Clear();
 
     // ---- Sounds -----------------------------------------------------------------------------------------------------------------
 
