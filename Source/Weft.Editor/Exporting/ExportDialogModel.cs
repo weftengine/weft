@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Weft.Content.Import;
 using Weft.Content.Packages;
+using Weft.Editor.Assets;
 using Weft.Editor.Editing;
 using Weft.Platform;
 using Weft.Export;
@@ -53,6 +55,7 @@ public sealed class ExportDialogModel : IDisposable
     private GameManifest? _manifest;
     private ExportPreflight.IconLook? _icon;
     private Task<ImportScanResult>? _scan;
+    private bool _scanAll;
     private CancellationTokenSource _scanCancel = new();
     private ExportJob? _job;
     private string _jobName = "";
@@ -264,6 +267,11 @@ public sealed class ExportDialogModel : IDisposable
                 }
             }
 
+            if (!_cooked && Scan is { Skipped: { } notLooked })
+            {
+                list.Add(new ExportCheck(Info, $"The materials' shaders were not looked at early: {notLooked}. The export checks them itself."));
+            }
+
             if (Scan is { } looked)
             {
                 foreach (string shaderProblem in MaterialShaderExportCheck.Problems(looked.ShaderUses, _cooked))
@@ -350,15 +358,47 @@ public sealed class ExportDialogModel : IDisposable
         _problem = null;
     }
 
-    /// <summary>Starts the check of which assets are imported and of the materials' shaders, on a worker (see <see cref="ImportScan"/>); does nothing while another check runs.</summary>
+    /// <summary>
+    /// Starts the check of the materials' shaders, and of which assets are imported when the export is cooked (the only export that reports them), on a worker (see <see cref="ImportScan"/>). It does nothing while a check for the
+    /// same kind of export runs; one for the other kind is stopped at its next step, and the right one follows it. The export checks the shaders itself (<see cref="MaterialShaderExportCheck"/>), so this is only the early word.
+    /// </summary>
     public void StartScan()
     {
-        if (_disposed || _host.Files is not { } files || IsScanning || IsRunning)
+        if (_disposed || _host.Files is not { } files || IsRunning)
         {
             return;
         }
 
-        _scan = ImportScan.Start(files, _host.Importers, _host.ImportGate, _scanCancel.Token);
+        bool all = _cooked;
+        IReadOnlyList<IAssetImporter> importers = _host.Importers;
+        ImportGate gate = _host.ImportGate;
+        if (IsScanning)
+        {
+            if (_scanAll == all)
+            {
+                return;
+            }
+
+            CancellationTokenSource stopped = _scanCancel;
+            stopped.Cancel();
+            _scanCancel = new CancellationTokenSource();
+            CancellationToken token = _scanCancel.Token;
+            _scan = _scan!.ContinueWith(
+                _ =>
+                {
+                    stopped.Dispose();
+                    return ImportScan.Start(files, importers, gate, all, token);
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default).Unwrap();
+        }
+        else
+        {
+            _scan = ImportScan.Start(files, importers, gate, all, _scanCancel.Token);
+        }
+
+        _scanAll = all;
     }
 
     /// <summary>

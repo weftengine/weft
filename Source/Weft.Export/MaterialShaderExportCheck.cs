@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Weft.Content;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
@@ -9,7 +10,7 @@ using Weft.Content.Import;
 using Weft.Content.Materials;
 using Weft.Graphics.Shaders;
 
-namespace Weft.Host;
+namespace Weft.Export;
 
 /// <summary>A material that has a custom shader whose compiled artifact is not up to date, as <see cref="MaterialShaderExportCheck.Uses"/> found it.</summary>
 /// <param name="Material">The material's file, a virtual path.</param>
@@ -19,25 +20,24 @@ public sealed record MaterialShaderUse(string Material, string Shader, AssetStat
 
 /// <summary>
 /// The check an export makes of the materials that have a custom shader (a <c>.slang</c> file or a <c>.wgph</c> material graph, see <c>Docs/manual/graphics/custom-material-shaders.md</c>), before anything is written. A game
-/// shipped without the shader compiler draws such a material only from the compiled artifact the import made (<see cref="ShaderImporter"/>), so a shader that has none (or one that is out of date) is a material that
+/// shipped without the shader compiler draws such a material only from the compiled artifact the import made (the shader importer of <c>Weft.Rendering</c>), so a shader that has none (or one that is out of date) is a material that
 /// would be drawn with the standard shading. A cooked export imports the game in a copy, which makes the artifact, but only where the compiler is: the check says where it is not. An export that is not cooked packs the
-/// project as it is, so its artifacts have to be there and current already. The editor's Export window and <c>Weft.Runtime --export</c> both call it.
+/// project as it is, so its artifacts have to be there and current already. <see cref="GameExporter.Export"/> makes the check itself, before it writes anything, so that every way of exporting (the editor's Export window,
+/// <c>Weft.Runtime --export</c>, a program of your own) gets the same answer and none can skip it; the Export window also shows it early.
 /// </summary>
 public static class MaterialShaderExportCheck
 {
-    /// <summary>The folders an export never packs, and so whose materials it does not look at.</summary>
-    private static readonly string[] s_neverPacked = ["data/", "dev_mods/"];
-
     /// <summary>The problems with the materials of the game folder <paramref name="gameFolder"/>, one line each (empty when there are none). It only reads.</summary>
     /// <param name="gameFolder">The game folder.</param>
     /// <param name="importers">The importers that import the game (<see cref="ScriptSession.Importers"/>).</param>
     /// <param name="cooked">The export is cooked: it imports in a copy first.</param>
     /// <param name="canCompile">Whether the export runs where the shader compiler is; by default whether it loads.</param>
-    public static IReadOnlyList<string> Problems(string gameFolder, IReadOnlyList<IAssetImporter> importers, bool cooked, bool? canCompile = null)
+    /// <param name="cancellation">Stops the look between two materials (it throws <see cref="OperationCanceledException"/>).</param>
+    public static IReadOnlyList<string> Problems(string gameFolder, IReadOnlyList<IAssetImporter>? importers, bool cooked, bool? canCompile = null, CancellationToken cancellation = default)
     {
         var files = new VirtualFileSystem();
         files.Mount("res://", new DirectorySource(gameFolder, writable: false));
-        return Problems(Uses(files, importers), cooked, canCompile);
+        return Problems(Uses(files, importers, cancellation), cooked, canCompile);
     }
 
     /// <summary>The problems with <paramref name="uses"/> (<see cref="Uses"/>) for an export that is <paramref name="cooked"/> or not, one line each: a shader that is not up to date matters when the export does not import the game, or imports it where there is no compiler.</summary>
@@ -48,19 +48,23 @@ public static class MaterialShaderExportCheck
         return [.. uses.Where(u => !cooked || !compiler || u.Status == AssetStatus.NotImportable).Select(u => Describe(u.Material, u.Shader, u.Status, cooked))];
     }
 
-    /// <summary>The materials of the game (<c>res://</c> is the game folder) whose custom shader is not imported, is out of date, or is not one that can be. It only reads, and does not depend on how the export is made.</summary>
-    public static IReadOnlyList<MaterialShaderUse> Uses(VirtualFileSystem files, IReadOnlyList<IAssetImporter> importers)
+    /// <summary>
+    /// The materials of the game (<c>res://</c> is the game folder) whose custom shader is not imported, is out of date, or is not one that can be. It only reads, and does not depend on how the export is made. It looks at
+    /// the materials and their shaders only (not at every asset of the project), and stops between two of them when <paramref name="cancellation"/> is cancelled.
+    /// </summary>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellation"/> was cancelled.</exception>
+    public static IReadOnlyList<MaterialShaderUse> Uses(VirtualFileSystem files, IReadOnlyList<IAssetImporter>? importers, CancellationToken cancellation = default)
     {
         ArgumentNullException.ThrowIfNull(files);
-        ArgumentNullException.ThrowIfNull(importers);
         var content = new ContentLoader(files);
         var importer = new AssetImporter(files, importers);
         var shaders = new Dictionary<string, AssetStatus>(StringComparer.Ordinal);
         var uses = new List<MaterialShaderUse>();
         foreach (string path in files.EnumerateFiles("res://", "*" + AssetFormats.Material.Extension, recursive: true).Order(StringComparer.Ordinal))
         {
+            cancellation.ThrowIfCancellationRequested();
             string relative = path["res://".Length..];
-            if (relative.StartsWith(AssetImporter.CacheFolder + "/", StringComparison.Ordinal) || relative.Split('/').Any(s => s.StartsWith('.')) || s_neverPacked.Any(p => relative.StartsWith(p, StringComparison.Ordinal)))
+            if (relative.StartsWith(AssetImporter.CacheFolder + "/", StringComparison.Ordinal) || relative.Split('/').Any(s => s.StartsWith('.')) || GameExporter.NeverPacked.Any(p => relative.StartsWith(p, StringComparison.Ordinal)))
             {
                 continue;
             }

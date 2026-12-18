@@ -1,9 +1,13 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
 using Weft.Core.Graphics;
 using Weft.Graphics;
 using Weft.Graphics.Shaders;
@@ -84,7 +88,7 @@ internal sealed record MaterialShaderSource(string Path, string? Source);
 /// makes a material shader's code: <see cref="Compile"/> takes the artifact of the import first (<see cref="MaterialShaderArtifact"/>), which is how a shipped game, with no shader compiler, draws one, and compiles
 /// only when there is none; the importer (<see cref="ShaderImporter"/>) makes that artifact from <see cref="Compose"/>, so that the two are the same code.
 /// </summary>
-internal static class MaterialShaderCompiler
+internal static partial class MaterialShaderCompiler
 {
     /// <summary>The file of the engine's shaders that the module is made next to: its folder is where the includes are found.</summary>
     internal const string EngineShaders = "shaders://";
@@ -99,31 +103,96 @@ internal static class MaterialShaderCompiler
     /// <summary>The name of the module made for <paramref name="pass"/> from the shader with the key <paramref name="key"/>: what <see cref="ShaderLibrary.ModulesChanged"/> names.</summary>
     public static string ModuleName(string key, MaterialShaderPass pass) => $"material-{key}-{FileOf(pass)}";
 
+    /// <summary>
+    /// The name a build of <see cref="ModuleName"/> is watched under (<see cref="ShaderLibrary.ModulesChanged"/> names it): the module's, or, with an <paramref name="instance"/> (one <see cref="CustomShader"/>), one that is
+    /// its own, so that two builds of the same module (an opaque and a masked material, two renderers on one library, a shader made again) never forget or report each other's.
+    /// </summary>
+    public static string WatchedName(string key, MaterialShaderPass pass, string? instance = null) => instance is null ? ModuleName(key, pass) : ModuleName(key, pass) + "#" + instance;
+
     /// <summary>What identifies a shader's source: a hash of its text. An artifact says which source it was made from by it.</summary>
     public static string SourceKey(string source) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)))[..24];
 
-    /// <summary>What identifies the engine shaders a material shader is put together with: a hash of the <c>.slang</c> files of <paramref name="folder"/>, by name, in order. A change to one of them (the pass, or what it includes) changes it.</summary>
+    /// <summary>
+    /// What identifies the engine shaders a material shader is put together with: a hash of the files the passes are made of (<c>forward.slang</c>, <c>depth.slang</c>, <c>shadow.slang</c> and, from their <c>#include</c>s,
+    /// what they include in turn), by name, in order. A change to one of them changes it; a change to another shader of the folder (the dev tools' or the UI's, which a published program has beside these and a run from the
+    /// repository has in folders of their own) does not, so the import and the renderer agree whichever folder they look at. It is worked out again only when one of those files changed (its length or time), not each time
+    /// it is asked.
+    /// </summary>
     public static string EngineKey(string folder)
     {
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (string file in Directory.EnumerateFiles(folder, "*.slang").OrderBy(f => System.IO.Path.GetFileName(f), StringComparer.Ordinal))
+        string full = System.IO.Path.GetFullPath(folder);
+        if (s_engineKeys.TryGetValue(full, out EngineKeyEntry? known) && known.Stamps.All(StampIsCurrent))
         {
-            hash.AppendData(Encoding.UTF8.GetBytes(System.IO.Path.GetFileName(file) + "\n"));
+            return known.Key;
+        }
+
+        List<string> files = IncludeClosure(full);
+        List<(string File, long Length, long Ticks)> stamps = [.. files.Select(f => (f, new FileInfo(f))).Select(p => (p.f, p.Item2.Exists ? p.Item2.Length : -1L, p.Item2.Exists ? p.Item2.LastWriteTimeUtc.Ticks : 0L))];
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (string file in files)
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(System.IO.Path.GetRelativePath(full, file).Replace('\\', '/') + "\n"));
             hash.AppendData(File.ReadAllBytes(file));
         }
 
-        return Convert.ToHexString(hash.GetHashAndReset())[..24];
+        string key = Convert.ToHexString(hash.GetHashAndReset())[..24];
+        if (s_engineKeys.Count > MaxEngineKeys)
+        {
+            s_engineKeys.Clear();
+        }
+
+        s_engineKeys[full] = new EngineKeyEntry(stamps, key);
+        return key;
+
+        static bool StampIsCurrent((string File, long Length, long Ticks) stamp)
+        {
+            var info = new FileInfo(stamp.File);
+            return info.Exists ? info.Length == stamp.Length && info.LastWriteTimeUtc.Ticks == stamp.Ticks : stamp.Length < 0;
+        }
     }
+
+    private const int MaxEngineKeys = 32;
+
+    private sealed record EngineKeyEntry(IReadOnlyList<(string File, long Length, long Ticks)> Stamps, string Key);
+
+    private static readonly ConcurrentDictionary<string, EngineKeyEntry> s_engineKeys = new(StringComparer.Ordinal);
+
+    /// <summary>The files of the pass shaders in <paramref name="folder"/> and what they include, directly or not, in order; a file that is named and not there is left out (the key then changes when it appears).</summary>
+    private static List<string> IncludeClosure(string folder)
+    {
+        var found = new SortedSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>(Passes.Select(p => System.IO.Path.Combine(folder, FileOf(p))));
+        while (pending.Count > 0)
+        {
+            string file = pending.Pop();
+            if (!File.Exists(file) || !found.Add(file))
+            {
+                continue;
+            }
+
+            foreach (Match include in IncludeLine().Matches(File.ReadAllText(file)))
+            {
+                pending.Push(System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(file)!, include.Groups["file"].Value)));
+            }
+        }
+
+        return [.. found];
+    }
+
+    [GeneratedRegex("""^[ \t]*#[ \t]*include[ \t]+"(?<file>[^"\r\n]+)""", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex IncludeLine();
 
     /// <summary>
     /// The shader's code for a pass: from the artifact of the import when there is a usable one, else compiled from the source. A usable artifact is the project's own (it is looked for under the shader's file), made
     /// from this source (when the source is known) and, where the compiler is there to say, from these engine shaders.
     /// </summary>
+    /// <param name="instance">Whose build it is (<see cref="WatchedName"/>); null for a build that is nobody's.</param>
     /// <exception cref="ShaderCompileException">There is no usable artifact and the shader cannot be compiled (the compiler is not there, or there is no source), or it does not compile; the message names the shader.</exception>
-    public static CompiledShader Compile(ShaderLibrary shaders, ShaderBackend backend, string key, MaterialShaderSource shader, MaterialShaderPass pass)
+    public static CompiledShader Compile(ShaderLibrary shaders, ShaderBackend backend, string key, MaterialShaderSource shader, MaterialShaderPass pass, string? instance = null)
     {
         string module = ModuleName(key, pass);
-        if (shaders.LoadMaterialArtifact(shader.Path, module, pass, backend, shader.Source is null ? null : SourceKey(shader.Source), out string? why) is { } artifact)
+        string watched = WatchedName(key, pass, instance);
+        if (shaders.LoadMaterialArtifact(shader.Path, watched, pass, backend, shader.Source is null ? null : SourceKey(shader.Source), out string? why) is { } artifact)
         {
             return artifact;
         }
@@ -139,7 +208,7 @@ internal static class MaterialShaderCompiler
             throw ShaderCompileException.Unavailable(module, $"The material shader {shader.Path} cannot be used: {reason}, and this build does not have the shader compiler. Import the game with Weft.Runtime --import where it is, then export it again.");
         }
 
-        return shaders.CompileSource(module, Compose(shader.Source, pass), EngineShaders + FileOf(pass), backend);
+        return shaders.CompileSource(module, Compose(shader.Source, pass), EngineShaders + FileOf(pass), backend, watched);
     }
 
     /// <summary>
@@ -203,6 +272,8 @@ internal sealed class CustomShader : IDisposable
     private readonly CustomShaderCache _owner;
     private readonly ReloadablePipelines<CustomPipelines> _pipelines;
     private readonly ShaderLibrary _library;
+    private static int s_instances;
+
     private readonly string _name;
     private readonly string[] _modules;
 
@@ -212,22 +283,26 @@ internal sealed class CustomShader : IDisposable
         _library = library;
         Key = key;
         string label = shader.Path;
-        _name = "Material shader " + label;
+
+        // Everything this registers in the library (the files its modules depend on, its error) is under a name that is its own: the same source is built for an opaque and a masked material, by several renderers that
+        // share a library (the editor's viewport and its thumbnails), and again after it was freed, and none of them may forget or clear what another registered.
+        string instance = Interlocked.Increment(ref s_instances).ToString(CultureInfo.InvariantCulture);
+        _name = $"Material shader {label} ({key}#{instance})";
         MaterialShaderPass[] passes = masked ? MaterialShaderCompiler.Passes : [MaterialShaderPass.Forward];
-        _modules = [.. Array.ConvertAll(passes, pass => MaterialShaderCompiler.ModuleName(key, pass))];
+        _modules = [.. Array.ConvertAll(passes, pass => MaterialShaderCompiler.WatchedName(key, pass, instance))];
         string suffix = " [" + label + "]";
         ShaderBackend backend = device.ShaderBackend;
         _pipelines = new ReloadablePipelines<CustomPipelines>(library, _name, _modules, scope =>
         {
-            CompiledShader forward = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.Forward);
+            CompiledShader forward = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.Forward, instance);
             ForwardPipelines forwardPipelines = ForwardPipelines.Create(device, scope, forward.Code("forwardVs"), forward.Code("forwardFs"), suffix);
             if (!masked)
             {
                 return new CustomPipelines(forwardPipelines, null, null);
             }
 
-            CompiledShader depth = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.Depth);
-            CompiledShader shadow = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.Shadow);
+            CompiledShader depth = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.Depth, instance);
+            CompiledShader shadow = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.Shadow, instance);
             return new CustomPipelines(
                 forwardPipelines,
                 DepthPipelines.Create(device, scope, depth.Code("depthVs"), depth.Code("depthMaskFs"), "Depth", suffix),
@@ -249,6 +324,12 @@ internal sealed class CustomShader : IDisposable
 
     /// <summary>Lets go of the shader: the pipelines are freed, once the frames that may use them are done, when no material holds it any more.</summary>
     public void Release() => _owner.Release(this);
+
+    /// <summary>Nothing holds the shader: it does not rebuild for a change to an engine shader any more (it is about to be freed, and freeing it would have to wait for the build).</summary>
+    internal void Retire() => _pipelines.Pause();
+
+    /// <summary>A material holds the shader again, before it was freed: it follows changes again, and rebuilds now for one that came while it was retired.</summary>
+    internal void Revive() => _pipelines.Resume();
 
     /// <summary>Waits until the build in progress is done (the thumbnails, which draw once and keep the picture, and tests); <see cref="CustomShaderCache.Apply"/> then makes it current.</summary>
     internal void WaitUntilBuilt() => _pipelines.WaitForPending();
@@ -292,7 +373,20 @@ internal sealed class CustomShaderCache(GraphicsDevice device, ShaderLibrary sha
         string key = (source.Source is { } text ? MaterialShaderCompiler.SourceKey(text) : "artifact-" + MaterialShaderCompiler.SourceKey(source.Path)) + (masked ? "m" : "o");
         if (!_shaders.TryGetValue(key, out CustomShader? shader))
         {
-            _shaders[key] = shader = new CustomShader(this, shaders, device, key, source, masked);
+            int retired = _retired.FindIndex(r => r.Key == key);
+            if (retired >= 0)
+            {
+                // A shader nothing held, that has not been freed yet (a material was reloaded, and made again from the same source): it is the same build, which is held again, not a second build of the same source.
+                shader = _retired[retired];
+                _retired.RemoveAt(retired);
+                shader.Revive();
+            }
+            else
+            {
+                shader = new CustomShader(this, shaders, device, key, source, masked);
+            }
+
+            _shaders[key] = shader;
         }
 
         shader.References++;
@@ -307,6 +401,7 @@ internal sealed class CustomShaderCache(GraphicsDevice device, ShaderLibrary sha
         }
 
         _shaders.Remove(shader.Key);
+        shader.Retire();
         _retired.Add(shader);
     }
 

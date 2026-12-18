@@ -1,6 +1,6 @@
 // Shadow depth rendering for directional cascades and local spot/point atlas tiles.
 // Opaque geometry runs only the vertex shader; alpha-masked geometry also runs the fragment shader to discard cutouts. A material with a custom shader (the engine puts its evaluateMaterialGraph in
-// front of this file and defines USE_MATERIAL_GRAPH) discards by the alpha of that shader, as the forward pass does; the view direction it is given is the camera's, not the light's.
+// front of this file and defines USE_MATERIAL_GRAPH) discards by the alpha of that shader, as the forward pass does; the view direction and the side of the surface the normal faces are the camera's, not the light's.
 #include "common.slang"
 
 [[vk::push_constant]] ConstantBuffer<ShadowPush> push PUSH_SLOT;
@@ -38,14 +38,16 @@ ShadowOutput shadowVs(uint vertexId : SV_VertexID)
 }
 
 [shader("fragment")]
-void shadowMaskFs(ShadowOutput input, bool frontFacing : SV_IsFrontFace)
+void shadowMaskFs(ShadowOutput input)
 {
     Material material = push.materials[input.material];
 #ifdef USE_MATERIAL_GRAPH
+    // The shader is given what the forward pass gives it: the normal turned toward the viewer (the camera, not the light: SV_IsFrontFace here is the light's), and the camera's view direction. The forward pass turns
+    // the normal over for a back face; here the face is told apart by which side of the surface the camera is on, so that a shader that reads the normal cuts the same holes in the shadow as on the screen.
     float3 N = normalize(input.normal);
-    if (!frontFacing)
-        N = -N;
     float3 V = normalize(push.frame->cameraPosition.xyz - input.worldPosition);
+    if (dot(N, V) < 0.0)
+        N = -N;
     float alpha = evaluateMaterialGraph(material, input.worldPosition, N, V, input.uv, input.uv1).alpha;
 #else
     float2 uv = transformUv(material.transforms[0], material.transforms[1], ((material.textures1.z >> SLOT_BASE_COLOR) & 1u) != 0 ? input.uv1 : input.uv);

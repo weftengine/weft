@@ -97,7 +97,10 @@ public sealed record MaterialShader(string Path, string? Source, IReadOnlyList<M
 
             if (AssetFormats.Slang.Matches(path))
             {
-                return new MaterialShader(path, files.ReadAllText(path), [], [path], []);
+                string slang = files.ReadAllText(path);
+                return MaterialShaderSyntax.HasEntryPoint(slang)
+                    ? Broken(path, $"The shader {path} is not a material shader: it has an entry point ([shader(...)]), and the engine adds the entry points of its passes to a material shader, which only defines evaluateMaterialGraph.")
+                    : new MaterialShader(path, slang, [], [path], []);
             }
 
             return Broken(path, $"The shader {path} is neither a material graph ({AssetFormats.Graph.Extension}) nor a Slang file ({AssetFormats.Slang.Extension}).");

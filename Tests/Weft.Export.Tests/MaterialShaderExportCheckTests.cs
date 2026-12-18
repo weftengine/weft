@@ -6,7 +6,7 @@ using Weft.Native.Tests;
 using Weft.Rendering.Shaders;
 using Xunit;
 
-namespace Weft.Host.Tests;
+namespace Weft.Export.Tests;
 
 /// <summary>
 /// The export's check of the materials whose custom shader has no compiled artifact (<see cref="MaterialShaderExportCheck"/>): a game shipped without the shader compiler would draw them with the standard
@@ -73,15 +73,15 @@ public sealed class MaterialShaderExportCheckTests : IDisposable
         WriteGame();
 
         // Cooked: the export imports in a copy, which needs the compiler.
-        Assert.Empty(MaterialShaderExportCheck.Problems(_root, Importers, cooked: true, canCompile: true));
-        string problem = Assert.Single(MaterialShaderExportCheck.Problems(_root, Importers, cooked: true, canCompile: false));
+        Assert.Empty(MaterialShaderExportCheck.Problems(_root, Importers, cooked: true, canCompile: true, cancellation: TestContext.Current.CancellationToken));
+        string problem = Assert.Single(MaterialShaderExportCheck.Problems(_root, Importers, cooked: true, canCompile: false, cancellation: TestContext.Current.CancellationToken));
         Assert.Contains("materials/green.wmat", problem, StringComparison.Ordinal);
         Assert.Contains("shaders/green.slang", problem, StringComparison.Ordinal);
         Assert.Contains("no compiled artifact", problem, StringComparison.Ordinal);
         Assert.Contains("--import", problem, StringComparison.Ordinal);
 
         // Not cooked: the files are packed as they are, so the artifact has to be there already.
-        string packed = Assert.Single(MaterialShaderExportCheck.Problems(_root, Importers, cooked: false, canCompile: true));
+        string packed = Assert.Single(MaterialShaderExportCheck.Problems(_root, Importers, cooked: false, canCompile: true, cancellation: TestContext.Current.CancellationToken));
         Assert.Contains("not cooked", packed, StringComparison.Ordinal);
     }
 
@@ -95,14 +95,14 @@ public sealed class MaterialShaderExportCheckTests : IDisposable
 
         foreach (bool cooked in new[] { true, false })
         {
-            Assert.Empty(MaterialShaderExportCheck.Problems(_root, Importers, cooked, canCompile: false));
+            Assert.Empty(MaterialShaderExportCheck.Problems(_root, Importers, cooked, canCompile: false, cancellation: TestContext.Current.CancellationToken));
         }
 
         Write("shaders/green.slang", Shader.Replace("0.0, 1.0, 0.0", "0.0, 0.5, 0.0", StringComparison.Ordinal));
-        string stale = Assert.Single(MaterialShaderExportCheck.Problems(_root, Importers, cooked: true, canCompile: false));
+        string stale = Assert.Single(MaterialShaderExportCheck.Problems(_root, Importers, cooked: true, canCompile: false, cancellation: TestContext.Current.CancellationToken));
         Assert.Contains("out of date", stale, StringComparison.Ordinal);
-        Assert.Single(MaterialShaderExportCheck.Problems(_root, Importers, cooked: false, canCompile: true));
-        Assert.Empty(MaterialShaderExportCheck.Problems(_root, Importers, cooked: true, canCompile: true));
+        Assert.Single(MaterialShaderExportCheck.Problems(_root, Importers, cooked: false, canCompile: true, cancellation: TestContext.Current.CancellationToken));
+        Assert.Empty(MaterialShaderExportCheck.Problems(_root, Importers, cooked: true, canCompile: true, cancellation: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class MaterialShaderExportCheckTests : IDisposable
         Write("shaders/odd.slang", "// no evaluateMaterialGraph in here\n");
         Write("materials/odd.wmat", "<Material version=\"1\" shader=\"res://shaders/odd.slang\"/>");
 
-        string problem = Assert.Single(MaterialShaderExportCheck.Problems(_root, Importers, cooked: true, canCompile: true));
+        string problem = Assert.Single(MaterialShaderExportCheck.Problems(_root, Importers, cooked: true, canCompile: true, cancellation: TestContext.Current.CancellationToken));
 
         Assert.Contains("materials/odd.wmat", problem, StringComparison.Ordinal);
         Assert.Contains("evaluateMaterialGraph", problem, StringComparison.Ordinal);

@@ -14,9 +14,9 @@ namespace Weft.Rendering.Shaders;
 /// <summary>
 /// Slang modules into <see cref="ShaderBundle"/>s (<c>.wshd</c>): each module with entry points is compiled to SPIR-V (Vulkan) and to Metal shading language (Metal), with its reflection, once without defines and once for each
 /// <c>&lt;Variant&gt;</c> its <c>.wimp</c> lists. The files the compiler read (<c>import</c>, <c>#include</c>) are the artifact's dependencies, so editing a library re-imports every shader
-/// that uses it, and the library is not imported on its own. A module with no <c>[shader(…)]</c> entry point is not an asset: it only serves the others.
+/// that uses it, and the library is not imported on its own. A module with no <c>[shader(…)]</c> entry point (in code: a comment does not count) is not an asset: it only serves the others.
 /// <para>
-/// A <em>material shader</em> (a <c>.slang</c> file that defines <c>evaluateMaterialGraph</c> and has no entry point, or a material graph, <c>.wgph</c> of the kind <c>material</c>, compiled to Slang) is put together with each
+/// A <em>material shader</em> (a <c>.slang</c> file that defines <c>evaluateMaterialGraph</c> and has no entry point, see <see cref="MaterialShaderSyntax"/>, or a material graph, <c>.wgph</c> of the kind <c>material</c>, compiled to Slang) is put together with each
 /// of the engine's passes (<see cref="MaterialShaderCompiler.Compose"/>) and compiled for both backends, into one bundle that has a variant for each pass (<see cref="MaterialShaderArtifact"/>). Its key is the source's, and
 /// the fingerprint holds the engine shaders it is put together with: a change to <c>forward.slang</c>, <c>depth.slang</c>, <c>shadow.slang</c> or what they include imports it again. A game with no shader compiler draws a
 /// material with such a shader from this artifact (<see cref="MaterialShaderCompiler.Compile"/>).
@@ -50,8 +50,7 @@ public sealed class ShaderImporter : IAssetImporter
             return MaterialGraphOf(bytes, source) is not null;
         }
 
-        string text = System.Text.Encoding.UTF8.GetString(bytes);
-        return text.Contains("[shader(", StringComparison.Ordinal) || IsMaterialShader(text);
+        return MaterialShaderSyntax.IsImportable(System.Text.Encoding.UTF8.GetString(bytes));
     }
 
     public ImportResult? Import(ImportContext context)
@@ -63,9 +62,9 @@ public sealed class ShaderImporter : IAssetImporter
         }
 
         string text = System.Text.Encoding.UTF8.GetString(context.Bytes);
-        if (!text.Contains("[shader(", StringComparison.Ordinal))
+        if (!MaterialShaderSyntax.HasEntryPoint(text))
         {
-            return IsMaterialShader(text) ? ImportMaterialShader(context, text) : null;
+            return MaterialShaderSyntax.IsMaterialShader(text) ? ImportMaterialShader(context, text) : null;
         }
 
         if (context.PhysicalPath(context.SourcePath) is not { } physical || context.PhysicalRoot is not { } root)
@@ -119,8 +118,6 @@ public sealed class ShaderImporter : IAssetImporter
         return new ImportResult(ShaderBundle.Write(Path.GetFileNameWithoutExtension(context.Source), variants), AssetFormats.Shader.Extension);
     }
 
-    private static bool IsMaterialShader(string text) => text.Contains("evaluateMaterialGraph(", StringComparison.Ordinal);
-
     /// <summary>The material graph's compiled Slang, or null when the file is not a material graph (a graph of another kind, or a file that is not a graph).</summary>
     private static MaterialGraphCompileResult? MaterialGraphOf(byte[] bytes, string source)
     {
@@ -140,9 +137,8 @@ public sealed class ShaderImporter : IAssetImporter
         string folder = _engineShaders ?? throw new ContentException($"'{context.Source}' is a material shader: it is put together with the engine's shaders (forward.slang and the other passes), and the folder with them was not found next to the program.");
         string sourceKey = MaterialShaderCompiler.SourceKey(source);
         string engineKey = MaterialShaderCompiler.EngineKey(folder);
-        string[] searchPaths = context.PhysicalRoot is { } root ? [folder, root] : [folder];
+        string[] searchPaths = [folder];   // the engine's shaders only, as a live compile finds them: a project file included here would compile now and not in the editor, and its edits would leave this artifact stale
         var passes = new List<(MaterialShaderPass, IReadOnlyList<CompiledShader>)>();
-        var dependencies = new HashSet<string>(StringComparer.Ordinal);
         foreach (MaterialShaderPass pass in MaterialShaderCompiler.Passes)
         {
             var backends = new List<CompiledShader>();
@@ -156,23 +152,11 @@ public sealed class ShaderImporter : IAssetImporter
                 }
                 catch (ShaderCompileException e)
                 {
-                    throw new ContentException($"{e.Message} (the material shader {context.Source}, put together with {MaterialShaderCompiler.FileOf(pass)}{(backend == ShaderBackend.Spirv ? "" : $", compiling for {backend}")})");
+                    throw new ContentException($"{e.Message} (the material shader {context.Source}{(e.Message.Contains("include", StringComparison.OrdinalIgnoreCase) ? ", which may include the engine's shaders only" : "")}, put together with {MaterialShaderCompiler.FileOf(pass)}{(backend == ShaderBackend.Spirv ? "" : $", compiling for {backend}")})");
                 }
             }
 
             passes.Add((pass, backends));
-            dependencies.UnionWith(backends.SelectMany(b => b.Dependencies));
-        }
-
-        if (context.PhysicalRoot is { } projectRoot)
-        {
-            foreach (string dependency in dependencies)
-            {
-                if (RelativeToProject(projectRoot, dependency) is { } relative)
-                {
-                    context.Depend("res://" + relative);
-                }
-            }
         }
 
         return new ImportResult(MaterialShaderArtifact.Write(sourceKey, engineKey, passes), AssetFormats.Shader.Extension);

@@ -30,13 +30,13 @@ public sealed record ExportOptions
     public PackKey? Key { get; init; }
 
     /// <summary>
-    /// Stops the export between its steps: it is looked at before the runtime is copied, between the files of a copy, before and after the game is packed and before the platform's step, and when it is cancelled the export
+    /// Stops the export between its steps: it is looked at between the materials of the check of their shaders, before the runtime is copied, between the files of a copy, before and after the game is packed and before the platform's step, and when it is cancelled the export
     /// throws <see cref="System.OperationCanceledException"/> there. A step that has begun (the import, the packing) runs to its end. What was written stays in the output folder, which is still marked as an unfinished
     /// export, so that the next export may clear it. The command line does not set it.
     /// </summary>
     public CancellationToken Cancellation { get; init; }
 
-    /// <summary>The importers that import the game's assets when <see cref="Cooked"/>; null: the content library's (models, images). The runtime also has the shader importer.</summary>
+    /// <summary>The importers that import the game's assets when <see cref="Cooked"/>, and say which of its materials' shaders are imported (<see cref="MaterialShaderExportCheck"/>, made by every export); null: the content library's (models, images), which import no shader, so a material with a custom shader is refused. The runtime also has the shader importer.</summary>
     public IReadOnlyList<IAssetImporter>? Importers { get; init; }
 }
 

@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="../Weft.Core/Weft.Core.csproj" />
     <ProjectReference Include="../Weft.Content/Weft.Content.csproj" />
+    <ProjectReference Include="../Weft.Graphics/Weft.Graphics.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Weft.Export.Tests" />

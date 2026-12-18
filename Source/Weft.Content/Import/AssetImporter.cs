@@ -264,7 +264,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             return AssetStatus.NotImported;
         }
 
-        return KeyOf(importer, SettingsTextOf(source), sourceBytes, entry.Dependencies) == entry.Key ? AssetStatus.UpToDate : AssetStatus.Stale;
+        return KeyOf(importer, source, SettingsTextOf(source), sourceBytes, entry.Dependencies) == entry.Key ? AssetStatus.UpToDate : AssetStatus.Stale;
     }
 
     /// <summary>Imports one asset again whether or not it changed, and leaves the rest of the index as it is. A file no importer takes is reported as failed.</summary>
@@ -285,13 +285,11 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         ImportIndex.Save(files, kept.Values.OrderBy(e => e.Source, StringComparer.Ordinal));
 
         // Only this asset's row of the project's list changes (the copies of the other assets are told apart by Run, which looks at all of them).
-        if (SidecarUid(source) is { IsNone: false } uid)
+        bool authored = AuthoredAssets.IsAuthored(source); // its UID is in the file, not in a sidecar
+        listed.Remove("res://" + source);
+        foreach (KeyValuePair<string, AssetUid> row in CurrentUids(authored ? [] : [source], authored && files.FileExists("res://" + source) ? [source] : []))
         {
-            listed["res://" + source] = uid;
-        }
-        else
-        {
-            listed.Remove("res://" + source);
+            listed[row.Key] = row.Value;
         }
 
         foreach (string row in listed.Keys.Where(k => k.StartsWith($"res://{CacheFolder}/{source}/", StringComparison.Ordinal)).ToList())
@@ -339,7 +337,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             ImportEntry? previous = index.Find(source);
             List<ImportSubAsset> recovered = previous is null ? [] : RecoveredSubAssets(previous, settings);
 
-            if (!force && previous is not null && IsComplete(previous) && KeyOf(importer, settingsText, sourceBytes, previous.Dependencies) == previous.Key && HeadersMatch(previous, settings))
+            if (!force && previous is not null && IsComplete(previous) && KeyOf(importer, source, settingsText, sourceBytes, previous.Dependencies) == previous.Key && HeadersMatch(previous, settings))
             {
                 kept[source] = previous;
                 consumed.UnionWith(previous.Dependencies);
@@ -368,7 +366,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             // have changed its shape around it (a root that had no content has some now).
             string sidecarBefore = !authored && files.FileExists(settingsPath) ? ReadText(settingsPath) : "";
             string sidecar = authored ? "" : SidecarText(source, sidecarBefore, sourceBytes, uids, context.NewSubAssets, context.RequestedSubAssets);
-            string key = KeyOf(importer, WithoutByteOrderMark(sidecar), sourceBytes, dependencies);
+            string key = KeyOf(importer, source, WithoutByteOrderMark(sidecar), sourceBytes, dependencies);
             if (result.StampHeaders)
             {
                 StampHeaders(result, ImportSidecar.ReadUid(sidecar), Convert.FromHexString(key));
@@ -873,7 +871,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
     }
 
     /// <summary>The hash of everything the result depends on.</summary>
-    private string KeyOf(IAssetImporter importer, string settingsText, byte[] sourceBytes, IReadOnlyList<string> dependencies)
+    private string KeyOf(IAssetImporter importer, string source, string settingsText, byte[] sourceBytes, IReadOnlyList<string> dependencies)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(ReadOnlySpan<byte> bytes) => hash.AppendData(bytes);
@@ -883,7 +881,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         AddText(importer.Name);
         AddText(importer.Fingerprint);
         AddText(ImportSettings.KeyText(settingsText)); // without the uid: minting one must not import the asset again
-        Add(SHA256.HashData(sourceBytes));
+        Add(SHA256.HashData(AuthoredAssets.IsAuthored(source) ? AuthoredAssets.WithoutUid(sourceBytes) : sourceBytes)); // an authored file's UID is written by the import: not part of what it is made from
         foreach (string dependency in dependencies)
         {
             AddText(dependency);

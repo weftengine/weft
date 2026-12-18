@@ -57,7 +57,11 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
     /// <summary>The virtual paths of the materials loaded by path.</summary>
     public IReadOnlyCollection<string> Paths => _byPath.Keys;
 
-    /// <summary>Lets materials go on the GPU of <paramref name="renderer"/>; <paramref name="caps"/> are the compressed texture formats it samples.</summary>
+    /// <summary>
+    /// Lets materials go on the GPU of <paramref name="renderer"/>; <paramref name="caps"/> are the compressed texture formats it samples. The library then follows the renderer's shader files
+    /// (<see cref="Shaders.ShaderLibrary.FilesChanged"/>): that event is raised on the thread that calls <see cref="Shaders.ShaderLibrary.NotifyChanged"/> and reloads materials there, so it has to be the thread that renders and loads
+    /// materials (the one that polls the hot reloader), not a file watcher's.
+    /// </summary>
     public void Attach(SceneRenderer renderer, TextureCaps caps)
     {
         ArgumentNullException.ThrowIfNull(renderer);

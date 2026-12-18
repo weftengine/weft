@@ -109,6 +109,12 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
     /// <summary>The models that were drawn and are not freed yet (for tests: it stays small however many thumbnails are drawn, and is 0 after <see cref="WaitIdle"/>).</summary>
     internal int RetainedModels => _drawn.Count;
 
+    /// <summary>Called with the scene once its material is made and before the frame is recorded; a test makes it throw to see what a picture that fails leaves behind.</summary>
+    internal Action<RenderScene>? BeforeDrawing { get; set; }
+
+    /// <summary>How many custom material shaders the renderer holds for materials that are alive (tests: a picture that failed must not leave one behind).</summary>
+    internal int HeldShaders => _renderer?.CustomShaderCount ?? 0;
+
     /// <inheritdoc/>
     public bool IsUsable => !_broken && !_disposed;
 
@@ -180,6 +186,7 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
                 materialOverride = renderer.CreateMaterial(model.Materials[0], model.Textures, shader, waitForShader: true);
                 scene.MaterialOverride = materialOverride;
             }
+            BeforeDrawing?.Invoke(scene);
             ThumbnailView view = ThumbnailFraming.For(scene.BoundsMin, scene.BoundsMax);
 
             // The scene's own lights and sun are left out: every thumbnail is lit the same way, by a key light from above and in front, and a soft sky.
@@ -210,6 +217,7 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
         {
             if (!submitted)
             {
+                materialOverride?.Dispose();   // nothing was submitted, so nothing draws with it: its buffer, its textures and its hold on the shader go
                 scene?.Dispose();
                 Release(image, index, null);
             }

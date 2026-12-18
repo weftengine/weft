@@ -183,8 +183,9 @@ public sealed class ShaderLibrary
     /// <param name="source">The Slang source text.</param>
     /// <param name="includeNextTo">A virtual path of a shader file (<c>shaders://forward.slang</c>) whose folder holds the files the source includes.</param>
     /// <param name="backend">The code to make (a device's <c>ShaderBackend</c>).</param>
+    /// <param name="watchedAs">The name the files it depends on are remembered under, and <see cref="ModulesChanged"/> names it by; <paramref name="moduleName"/> when null. A caller that makes the same module more than once gives each a name of its own, so that freeing one does not forget the other.</param>
     /// <exception cref="ShaderCompileException">The compiler is not there, <paramref name="includeNextTo"/> is not a file on disk, or the source does not compile.</exception>
-    public CompiledShader CompileSource(string moduleName, string source, string includeNextTo, ShaderBackend backend = ShaderBackend.Spirv)
+    public CompiledShader CompileSource(string moduleName, string source, string includeNextTo, ShaderBackend backend = ShaderBackend.Spirv, string? watchedAs = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(moduleName);
         ArgumentNullException.ThrowIfNull(source);
@@ -199,7 +200,7 @@ public sealed class ShaderLibrary
         // The folder of that file is searched for the includes; the module itself is a file of its own name there that does not exist (so that it can include a file of the folder that has the name of the pass it is for).
         string directory = Path.GetDirectoryName(physical)!;
         ShaderCompiler compiler = CompilerFor(ShaderBundle.VariantKey(new Dictionary<string, string>()), null, backend, directory);
-        string module = VfsPath.Normalize(moduleName);
+        string module = VfsPath.Normalize(watchedAs ?? moduleName);
         try
         {
             return Remember(module, compiler.CompileSource(moduleName, source, Path.Combine(directory, moduleName + ".slang")));

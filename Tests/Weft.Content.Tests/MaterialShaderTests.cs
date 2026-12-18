@@ -105,6 +105,43 @@ public sealed class MaterialShaderTests : IDisposable
         Assert.Empty(shader.Problems);
     }
 
+    [Theory]
+    [InlineData("MaterialGraphOutput evaluateMaterialGraph(Material material) { }", true)]
+    [InlineData("static MaterialGraphOutput evaluateMaterialGraph (Material m,\n float3 p)\n{ }", true)]
+    [InlineData("// MaterialGraphOutput evaluateMaterialGraph(Material material) { }", false)]
+    [InlineData("/* MaterialGraphOutput evaluateMaterialGraph(Material material) { } */", false)]
+    [InlineData("float3 a = evaluateMaterialGraph(material).baseColor; // a call is not a definition", false)]
+    [InlineData("MaterialGraphOutput evaluateMaterialGraph(Material material);", false)]
+    [InlineData("string s = \"MaterialGraphOutput evaluateMaterialGraph(Material material) {\";", false)]
+    [InlineData("[shader(\"fragment\")] float4 fs() { return 0; }\nMaterialGraphOutput evaluateMaterialGraph(Material material) { }", false)]
+    [InlineData("// no evaluateMaterialGraph( in here\n", false)]
+    public void OnlyCodeThatDefinesTheFunctionAndHasNoEntryPointIsAMaterialShader(string slang, bool expected)
+    {
+        Assert.Equal(expected, MaterialShaderSyntax.IsMaterialShader(slang));
+    }
+
+    [Theory]
+    [InlineData("[shader(\"vertex\")] float4 vs() { return 0; }", true, true)]
+    [InlineData("// [shader(\"vertex\")]\nfloat helper() { return 1; }", false, false)]
+    [InlineData("float helper() { return 1; }", false, false)]
+    public void AnEntryPointInCodeMakesAnOrdinaryShaderAndOneInACommentDoesNot(string slang, bool entryPoint, bool importable)
+    {
+        Assert.Equal(entryPoint, MaterialShaderSyntax.HasEntryPoint(slang));
+        Assert.Equal(importable, MaterialShaderSyntax.IsImportable(slang));
+    }
+
+    [Fact]
+    public void ASlangFileWithEntryPointsIsNotAMaterialShaderAndSaysSo()
+    {
+        _folder.Write("s/pass.slang", "[shader(\"fragment\")] float4 fs() { return 0; }\nMaterialGraphOutput evaluateMaterialGraph(Material material) { }");
+
+        MaterialShader? shader = MaterialShader.Resolve(_files, _assets, Material("res://s/pass.slang"));
+
+        Assert.NotNull(shader);
+        Assert.Null(shader.Source);
+        Assert.Contains("not a material shader", Assert.Single(shader.Problems), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AGraphIsCompiledAndItsTexturesAreResolvedFirstNodeOfASlotWinning()
     {

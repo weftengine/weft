@@ -15,7 +15,7 @@ Weft.Runtime --export <game folder> <out folder> --target <rid> [--cooked] [--ru
 
 | | |
 | --- | --- |
-| `<game folder>` | the game: a folder with a [`game.wgam`](../content/game-manifest.md). Before anything is written the command checks the materials' [custom shaders](../graphics/custom-material-shaders.md#the-export-check): one with no usable compiled artifact that cannot be made here is an error (exit code 2). It is only read, except for the cache of [cooked textures](#cooked-textures) that a cooked export keeps in `imported/.cooked/`. |
+| `<game folder>` | the game: a folder with a [`game.wgam`](../content/game-manifest.md). Before anything is written the export checks the materials' [custom shaders](../graphics/custom-material-shaders.md#the-export-check) (`GameExporter.Export` does it itself, so the command and the editor give the same answer): one with no usable compiled artifact that cannot be made here is an error (exit code 2). It is only read, except for the cache of [cooked textures](#cooked-textures) that a cooked export keeps in `imported/.cooked/`. |
 | `<out folder>` | where the export goes: it does not exist, is empty, or holds an earlier export, which is then replaced (see [The output folder](#the-output-folder)). Anything else is an error, so that nothing of yours is deleted. It cannot be inside the game folder, nor contain it (also when a link hides it). |
 | `--target <rid>` | the platform: `linux-x64`, `win-x64`, `osx-arm64` or `osx-x64` (the platforms the engine has complete native libraries for). Anything else is an error that lists these. |
 | `--cooked` | pack the [imported](../content/import.md) artifacts and the [cooked](../content/packs.md#making-one) documents instead of the sources they replace (the game is imported first, in a copy), and the textures in the [form the target's GPUs sample](#cooked-textures). |
@@ -297,7 +297,7 @@ This is the test that runs an export on each operating system: the unit tests bu
   says `key set (from WEFT_PACK_KEY)`, `key set (entered for this session)` or `no key: packs will not be encrypted`, and never shows the key. The `.env` file is read by the `./build.sh` wrappers, not by the editor.
 - **Checks before the export** (errors refuse it, warnings do not): `game.wgam` valid, the engine range, the entry scene, the icon (decodes, size), the output folder (not the game's, not inside it, not holding it, not inside the engine's own folder or `Bin`, not a file,
   empty or an earlier export, whose record lists everything in the folder, that you confirm to replace; [see the output folder](#the-output-folder)), the runtime, and the playing and importing state. Warnings: unsaved changes in the scene (*Save the scene* is offered; an export reads the files on disk), unapplied changes of the
-  Project settings window, assets that are not imported or are out of date (a cooked export imports them in a copy, which takes longer), a small icon, no key. A material whose [custom shader](../graphics/custom-material-shaders.md#the-export-check) has no compiled artifact (or an out-of-date one) is an error when the export is not cooked, or is cooked where there is no shader compiler: the game would draw it with the standard shading.
+  Project settings window, assets that are not imported or are out of date (a cooked export imports them in a copy, which takes longer), a small icon, no key. A material whose [custom shader](../graphics/custom-material-shaders.md#the-export-check) has no compiled artifact (or an out-of-date one) is an error when the export is not cooked, or is cooked where there is no shader compiler: the game would draw it with the standard shading. The window looks at this while it is open (for an export that is not cooked it looks at the materials' shaders only, and it stops when you start the export), but the exporter checks again itself when you click Export, so that an export started before the look has ended, or after a file changed, is still refused with the same message and writes nothing.
 - **The run.** The importer is paused while the export runs (the worker holds the same gate as an import, so the hot reloader does not write `imported/` while the game is copied) and Play, project switches and quitting wait for it. The game folder is not written to
   except for the cache of [cooked textures](#cooked-textures) in `imported/.cooked/`. *Cancel* stops the export between its steps (before the runtime is copied, between the files of a copy, before and after packing, before the platform's step): a step that
   has begun runs to its end, and what was written stays in the output folder, with a record that says it is unfinished, so that the next export replaces exactly that. The window shows the phase, the exporter's log lines and its warnings, and at the end the
@@ -336,9 +336,9 @@ ExportResult result = GameExporter.Export(
         Target = new ExportTarget("linux", "x64"),
         RuntimeDirectory = null,                 // look for a published runtime
         Cooked = true,                           // also cooks the textures for the target's GPUs
-        Cancellation = token,                    // optional: looked at between the steps; the export then throws OperationCanceledException
+        Cancellation = token,                    // optional: looked at between the steps (and between the materials of the check of their shaders); the export then throws OperationCanceledException
         Key = PackKey.FromEnvironment(),
-        Importers = ScriptSession.Importers,     // the importers of the game (models, images, sounds, shaders); null: models, images and sounds
+        Importers = ScriptSession.Importers,     // the importers of the game (models, images, sounds, shaders); null: models, images and sounds (a material with a custom shader is then refused: nothing imports it)
     },
     Console.WriteLine);
 foreach (string warning in result.Warnings) { /* ... */ }

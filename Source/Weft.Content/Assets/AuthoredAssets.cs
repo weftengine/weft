@@ -95,6 +95,22 @@ public static class AuthoredAssets
     }
 
     /// <summary>
+    /// The document without the <c>uid</c> of its root, everything else as it was: what an import key is made from, because the import itself writes the UID into an authored file it takes (a new one for a file
+    /// that has none, a different one for a copy), which is not an edit. A document that is not XML with a root tag this can read is returned as it is.
+    /// </summary>
+    public static byte[] WithoutUid(byte[] document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (XmlBinary.IsBinary(document) || BinaryAsset.IsContainer(document))
+        {
+            return document;
+        }
+
+        string text = System.Text.Encoding.UTF8.GetString(document);
+        return RootTag.TryFind(text, out RootTag.Tag? tag) && tag.Find("uid") is not null ? System.Text.Encoding.UTF8.GetBytes(RootTag.Remove(text, tag, "uid")) : document;
+    }
+
+    /// <summary>
     /// The document's text with <paramref name="uid"/> as the UID of its root: replaced in place or added after the last attribute of the root tag, with everything else exactly as it was
     /// (comments, indentation, quotes, line endings). Overwriting a scene keeps the UID of the file it replaces by calling this on the new text.
     /// </summary>

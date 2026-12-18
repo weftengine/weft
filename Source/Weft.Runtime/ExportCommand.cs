@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.IO;
 using Weft.Content.Packs;
 using Weft.Export;
 using Weft.Host;
@@ -34,18 +32,6 @@ internal static class ExportCommand
         {
             Console.Error.WriteLine(problem);
             return 1;
-        }
-
-        // Before anything is written: a material whose custom shader has no compiled artifact, and cannot get one where this runs, would be drawn with the standard shading in the game.
-        IReadOnlyList<string> shaderProblems = MaterialShaderExportCheck.Problems(Path.GetFullPath(options.Path), ScriptSession.Importers, options.Cooked);
-        if (shaderProblems.Count > 0)
-        {
-            foreach (string shaderProblem in shaderProblems)
-            {
-                Console.Error.WriteLine(shaderProblem);
-            }
-
-            return 2;
         }
 
         try

@@ -63,6 +63,8 @@ public sealed class ReloadablePipelines<T> : IDisposable
     private T? _current;
     private bool _failed;
     private string? _failure;
+    private bool _paused;
+    private bool _missed;
     private bool _disposed;
 
     /// <param name="library">Where the modules are loaded from, and which says when they change.</param>
@@ -114,6 +116,35 @@ public sealed class ReloadablePipelines<T> : IDisposable
             {
                 return _running;
             }
+        }
+    }
+
+    /// <summary>
+    /// Stops rebuilding when a module changes (for a group nothing uses any more, which is waiting to be freed: a build that starts then would have to be waited for by whoever frees it). A change that arrives meanwhile is
+    /// remembered, and <see cref="Resume"/> rebuilds for it.
+    /// </summary>
+    public void Pause()
+    {
+        lock (_lock)
+        {
+            _paused = true;
+        }
+    }
+
+    /// <summary>Rebuilds when a module changes again, after <see cref="Pause"/>; starts a rebuild now when one changed while it was paused.</summary>
+    public void Resume()
+    {
+        bool missed;
+        lock (_lock)
+        {
+            _paused = false;
+            missed = _missed;
+            _missed = false;
+        }
+
+        if (missed)
+        {
+            Invalidate();
         }
     }
 
@@ -209,10 +240,21 @@ public sealed class ReloadablePipelines<T> : IDisposable
 
     private void OnModulesChanged(IReadOnlyCollection<string> modules)
     {
-        if (modules.Any(_modules.Contains))
+        if (!modules.Any(_modules.Contains))
         {
-            Invalidate();
+            return;
         }
+
+        lock (_lock)
+        {
+            if (_paused)
+            {
+                _missed = true;
+                return;
+            }
+        }
+
+        Invalidate();
     }
 
     private void Rebuild()

@@ -46,6 +46,7 @@ public sealed class ViewportRenderer : IDisposable
     private readonly UiInput? _uiInput;
     private readonly Func<bool>? _viewportHasKeyboard;
     private readonly Weft.Reflection.Connection _settingsChanged;
+    private readonly IDisposable _shaderWatch;
     private UiRenderer? _ui;
     private uint _renderedWidth;
     private uint _renderedHeight;
@@ -61,6 +62,7 @@ public sealed class ViewportRenderer : IDisposable
             TextureQuality = EngineSettings.GetTextureQuality(session.Settings),
         };
         var caps = new TextureCaps(device.SupportsBc, device.SupportsAstc);
+        _shaderWatch = session.WatchShaders(shaders);   // a shader file edited on disk: the hot reloader tells this library, as it does the runtime's, and the materials made from it follow
         session.Models.Attach(Renderer, caps);
         session.Materials.Attach(Renderer, caps);
         _renderWorld = new RenderWorld(session.World, session.Models, session.Environments, session.Materials, session.Animation);
@@ -209,6 +211,7 @@ public sealed class ViewportRenderer : IDisposable
     public void Dispose()
     {
         _settingsChanged.Disconnect();
+        _shaderWatch.Dispose();
         _device.WaitIdle();
         _devices?.Dispose();
         _uiInput?.Dispose();

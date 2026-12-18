@@ -22,8 +22,8 @@ public static class GameExporter
     /// <summary>The file in an output folder that holds the <see cref="ExportRecord"/> of the export that made it: what a later export may delete there, and nothing else.</summary>
     public const string MarkerFile = ".weft-export";
 
-    /// <summary>The folder-relative names a game's pack never holds: the packs themselves, dev mods, the manifest (it is written beside the pack), and the Steam switch of a development folder.</summary>
-    private static readonly string[] s_neverPacked = ["data/", "dev_mods/", GameManifest.FileName, "steam_appid.txt"];
+    /// <summary>The folder-relative names a game's pack never holds: the packs themselves, dev mods, the manifest (it is written beside the pack), and the Steam switch of a development folder. What the export looks at (<see cref="MaterialShaderExportCheck"/>) leaves them out too.</summary>
+    public static IReadOnlyList<string> NeverPacked { get; } = ["data/", "dev_mods/", GameManifest.FileName, "steam_appid.txt"];
 
     /// <summary>Exports the game.</summary>
     /// <param name="options">What to export and where.</param>
@@ -48,6 +48,14 @@ public static class GameExporter
 
         string runtime = RuntimeFolder.Resolve(options.RuntimeDirectory, options.Target);
         ExportLayout layout = ExportLayout.For(options.Target, manifest, options.OutputFolder);
+
+        // Before anything is written, and here so that no way of exporting can skip it: a material whose custom shader has no compiled artifact, and cannot get one where this runs, would be drawn with the standard shading.
+        IReadOnlyList<string> shaderProblems = MaterialShaderExportCheck.Problems(gameFolder, options.Importers, options.Cooked, cancellation: options.Cancellation);
+        if (shaderProblems.Count > 0)
+        {
+            throw new ExportException(string.Join(Environment.NewLine, shaderProblems));
+        }
+
         ExportJournal journal = PrepareOutput(gameFolder, layout.Output, options.Target);
         try
         {
@@ -72,7 +80,7 @@ public static class GameExporter
         CopyRuntime(runtime, layout, journal, log, cancellation);
         journal.Save();
 
-        string[] exclude = [.. s_neverPacked, .. IconExclusion(manifest)];
+        string[] exclude = [.. NeverPacked, .. IconExclusion(manifest)];
         cancellation.ThrowIfCancellationRequested();
         journal.Plan([layout.PackPath]);
         PackGame(options, gameFolder, layout, exclude, log, cancellation);

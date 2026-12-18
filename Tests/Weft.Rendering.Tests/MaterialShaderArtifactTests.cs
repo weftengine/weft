@@ -138,6 +138,38 @@ public sealed class MaterialShaderArtifactTests : IDisposable
     }
 
     [Fact]
+    public void AModuleThatOnlyMentionsTheFunctionInACommentIsNotAMaterialShaderAndOneWithEntryPointsIsAnOrdinaryShader()
+    {
+        Write("shaders/mention.slang", "// see evaluateMaterialGraph(Material material) in green.slang\nfloat helper() { return 1.0; }\n");
+        Write("shaders/pass.slang", "[shader(\"compute\")] [numthreads(1, 1, 1)] void cs() { }\n// MaterialGraphOutput evaluateMaterialGraph(Material material) { }\n");
+        var importer = new AssetImporter(_files, [Importer()]);
+
+        Assert.Equal(AssetStatus.NotImportable, importer.StatusOf("shaders/mention.slang"));
+        Assert.False(Importer().Takes("shaders/mention.slang", System.Text.Encoding.UTF8.GetBytes("/* evaluateMaterialGraph( */ float x;")));
+
+        // An ordinary shader is compiled as it is: its artifact is not a material shader's (no variant for each pass).
+        ImportReport report = Import();
+        Assert.Equal(["shaders/pass.slang"], report.Imported);
+        Assert.DoesNotContain("forward", VariantsOf(_files.ReadAllBytes("res://imported/shaders/pass.slang.wshd")));
+    }
+
+    [Fact]
+    public void AMaterialShaderMayIncludeTheEnginesShadersOnlyAndAProjectFileIsAnErrorOfTheImportNotOfTheGame()
+    {
+        // A live compile (the editor, a development run) looks for includes in the engine's shader folder alone, so the import must not be more generous: a shader that compiled at import and not in the editor would
+        // work in the shipped game and break when it is edited, and an edit to the file it included would leave a stale artifact in use.
+        Write("shaders/noise.slang", "float noise(float2 p) { return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }\n");
+        Write("shaders/uses.slang", "#include \"shaders/noise.slang\"\n" + Flat("0.0, 1.0, 0.0"));
+
+        ImportReport report = Import();
+
+        (string source, string message) = Assert.Single(report.Failed);
+        Assert.Equal("shaders/uses.slang", source);
+        Assert.Contains("noise.slang", message, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(_root, "imported", "shaders", "uses.slang.wshd")));
+    }
+
+    [Fact]
     public void AnEditToTheSourceToTheEngineShaderItIncludesOrToTheGraphImportsItAgainAndNothingElseDoes()
     {
         Write("shaders/green.slang", Flat("0.0, 1.0, 0.0"));
@@ -218,6 +250,48 @@ public sealed class MaterialShaderArtifactTests : IDisposable
         var error = Assert.Throws<InvalidOperationException>(() => MaterialShaderCompiler.Compile(library, ShaderBackend.Spirv, "k", new MaterialShaderSource(ShaderPath, source), MaterialShaderPass.Depth));
         Assert.Equal("the compiler was started", error.Message);
         Assert.Null(MaterialShaderCompiler.Unusable(Library(canCompile: false), ShaderBackend.Spirv, new MaterialShaderSource(ShaderPath, source))); // without the compiler it is taken as it is
+    }
+
+    [Fact]
+    public void TheEngineKeyIsTheSameForTheShadersFolderOfAPublishedProgramAndForTheSourceFoldersOfAWatchedRunFromTheRepository()
+    {
+        // A published program has the engine's shaders in one folder, with the dev tools' and the UI's beside the renderer's. A run from the repository mounts the renderer's source folder alone as shaders:// (the others
+        // are mounted beside it, but are not in its folder): the import (which uses the first) and the renderer (which looks at the second) have to agree on what the material modules are made of.
+        File.WriteAllText(Path.Combine(_engine, "imgui.slang"), "// the dev tools' shader");
+        File.WriteAllText(Path.Combine(_engine, "ui.slang"), "// the UI's shader");
+        string renderer = Directory.CreateTempSubdirectory("weft-material-artifact-renderer").FullName;
+        try
+        {
+            foreach (string file in Directory.GetFiles(_engine, "*.slang").Where(f => Path.GetFileName(f) is not ("imgui.slang" or "ui.slang")))
+            {
+                File.Copy(file, Path.Combine(renderer, Path.GetFileName(file)));
+            }
+
+            string source = Flat("0.0, 1.0, 0.0");
+            Write("shaders/green.slang", source);
+            Assert.True(Import().Success);
+            var watched = new VirtualFileSystem();
+            watched.Mount("shaders://", new DirectorySource(renderer));
+            watched.Mount("res://", new DirectorySource(_root));
+            var library = new ShaderLibrary(watched, createCompiler: _ => throw new InvalidOperationException("the compiler was started"));
+
+            CompiledShader compiled = MaterialShaderCompiler.Compile(library, ShaderBackend.Spirv, "k", new MaterialShaderSource(ShaderPath, source), MaterialShaderPass.Forward);
+
+            Assert.NotEmpty(compiled.EntryPoints);
+            Assert.Equal(MaterialShaderCompiler.EngineKey(_engine), MaterialShaderCompiler.EngineKey(renderer));
+
+            // What a material module cannot depend on does not change it, and what it includes does.
+            string before = MaterialShaderCompiler.EngineKey(_engine);
+            File.AppendAllText(Path.Combine(_engine, "ui.slang"), "\n// an edit\n");
+            File.AppendAllText(Path.Combine(_engine, "tonemap.slang"), "\n// an edit\n");
+            Assert.Equal(before, MaterialShaderCompiler.EngineKey(_engine));
+            File.AppendAllText(Path.Combine(_engine, "bsdf.slang"), "\n// an edit\n");     // forward.slang includes common.slang, which includes it
+            Assert.NotEqual(before, MaterialShaderCompiler.EngineKey(_engine));
+        }
+        finally
+        {
+            Directory.Delete(renderer, recursive: true);
+        }
     }
 
     [Fact]

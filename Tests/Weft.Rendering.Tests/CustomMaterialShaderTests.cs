@@ -28,7 +28,7 @@ namespace Weft.Rendering.Tests;
 /// a broken one leaves the material as it was, that the depth prepass and the shadows agree with it, that the tangent frame it is drawn with is valid, how long its pipelines live, and that they follow an edit
 /// of the shaders (of the material's own file, and of an engine shader it is made with).
 /// </summary>
-public sealed class CustomMaterialShaderTests : GpuTest, IDisposable
+public sealed partial class CustomMaterialShaderTests : GpuTest, IDisposable
 {
     private const uint Width = 192;
     private const uint Height = 108;

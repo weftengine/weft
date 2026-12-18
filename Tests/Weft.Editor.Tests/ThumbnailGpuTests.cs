@@ -11,6 +11,7 @@ using Weft.Core.Numerics;
 using Weft.Editor.Assets;
 using Weft.Editor.Thumbnails;
 using Weft.Graphics;
+using Weft.Native.Tests;
 using Weft.Rendering;
 using Weft.Rendering.Shaders;
 using Xunit;
@@ -329,6 +330,38 @@ public sealed class ThumbnailGpuTests
         Assert.Throws<ObjectDisposedException>(() => gpu.Render(Box(Vector4.One)));
         gpu.WaitIdle();                                                // harmless
         gpu.Dispose();                                                 // a second time too
+    }
+
+    [Fact]
+    public void AMaterialThatCannotBeDrawnIsFreedWithItsCustomShader()
+    {
+        NativeRequirements.Require(typeof(Weft.Native.Slang.Slang).Assembly, "slang_c");
+        using var rig = new Rig();
+        using var gpu = new ThumbnailGpu(rig.Device, rig.Shaders);
+        const string source = """
+            #include "common.slang"
+
+            MaterialGraphOutput evaluateMaterialGraph(Material material, float3 worldPos, float3 worldNormal, float3 viewDir, float2 uv0, float2 uv1)
+            {
+                MaterialGraphOutput o;
+                o.baseColor = float3(0.0, 1.0, 0.0);
+                o.alpha = 1.0;
+                o.metallic = 0.0;
+                o.roughness = 0.5;
+                o.normal = worldNormal;
+                o.occlusion = 1.0;
+                o.emissive = float3(0.0, 0.0, 0.0);
+                return o;
+            }
+            """;
+        var shader = new MaterialShader("res://shaders/t.slang", source, [], ["res://shaders/t.slang"], []);
+
+        // The material and its shader are made, and then the picture fails before it is recorded.
+        gpu.BeforeDrawing = _ => throw new InvalidOperationException("the picture failed");
+        Assert.Throws<InvalidOperationException>(() => gpu.Render(Box(new Vector4(0.2f, 0.2f, 0.9f, 1f)), shader));
+
+        Assert.Equal(0, gpu.HeldShaders);                              // the material was freed, and let go of the shader
+        Assert.True(gpu.IsUsable);
     }
 
     [Fact]

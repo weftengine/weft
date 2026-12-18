@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
-using Weft.Host;
+using Weft.Export;
 
 namespace Weft.Editor.Exporting;
 
@@ -28,6 +28,8 @@ public sealed record ImportScanResult(int Checked, int NotImported, int Stale, I
 /// <summary>
 /// Looks, on a worker thread, at which assets of the game are not imported or are out of date (<see cref="AssetImporter.StatusOf"/>), without changing anything: the export of a cooked game imports in a copy, so it is right
 /// either way, and this only says that the export has more to do than it would. It holds the importer gate while it looks (the hot reloader writes the import index, which the scan reads), and gives it back when it ends.
+/// An export that is not cooked has no use for the status of every asset (it packs the files as they are), so for it only the materials' shaders are looked at (<see cref="MaterialShaderExportCheck"/>): hashing
+/// every asset of a big project to throw the result away is what <c>all</c> being false avoids.
 /// </summary>
 public static class ImportScan
 {
@@ -38,8 +40,9 @@ public static class ImportScan
     /// <param name="files">The project's files.</param>
     /// <param name="importers">The importers of the game.</param>
     /// <param name="gate">The importer gate: taken for the scan, given back at its end.</param>
-    /// <param name="cancellation">Stops the scan between two assets.</param>
-    public static Task<ImportScanResult> Start(VirtualFileSystem files, IReadOnlyList<IAssetImporter> importers, Assets.ImportGate gate, CancellationToken cancellation)
+    /// <param name="all">Look at every asset of the project (a cooked export reports them); false looks only at the materials' shaders.</param>
+    /// <param name="cancellation">Stops the scan between two assets (and between two materials, for the shaders).</param>
+    public static Task<ImportScanResult> Start(VirtualFileSystem files, IReadOnlyList<IAssetImporter> importers, Assets.ImportGate gate, bool all, CancellationToken cancellation)
     {
         if (!gate.TryEnter())
         {
@@ -51,7 +54,7 @@ public static class ImportScan
             {
                 try
                 {
-                    return Run(files, importers, cancellation);
+                    return Run(files, importers, all, cancellation);
                 }
                 finally
                 {
@@ -63,19 +66,23 @@ public static class ImportScan
             TaskScheduler.Default);
     }
 
-    private static ImportScanResult Run(VirtualFileSystem files, IReadOnlyList<IAssetImporter> importers, CancellationToken cancellation)
+    private static ImportScanResult Run(VirtualFileSystem files, IReadOnlyList<IAssetImporter> importers, bool all, CancellationToken cancellation)
     {
         IReadOnlyList<MaterialShaderUse> uses;
         try
         {
-            uses = MaterialShaderExportCheck.Uses(files, importers);
+            uses = MaterialShaderExportCheck.Uses(files, importers, cancellation);
+        }
+        catch (OperationCanceledException)
+        {
+            return new ImportScanResult(0, 0, 0, [], "the check was cancelled");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             uses = [];
         }
 
-        return Scan(files, importers, cancellation) with { ShaderUses = uses };
+        return (all ? Scan(files, importers, cancellation) : new ImportScanResult(0, 0, 0, [], null)) with { ShaderUses = uses };
     }
 
     private static ImportScanResult Scan(VirtualFileSystem files, IReadOnlyList<IAssetImporter> importers, CancellationToken cancellation)

@@ -353,12 +353,49 @@ public sealed class ScriptSession : IDisposable
         }
 
         var library = new ShaderLibrary(Files, new ShaderCompilerOptions { CacheDirectory = cacheDirectory });
-        if (Reloader is not null)
+        _ = WatchShaders(library);   // for the session's life
+        return library;
+    }
+
+    /// <summary>
+    /// Makes a change to a shader file that the hot reloader reports (<see cref="HotReloader.ShadersChanged"/>) reach <paramref name="library"/> (<see cref="ShaderLibrary.NotifyChanged"/>): the pipelines made from the file are
+    /// rebuilt, and so are the materials whose shader it is. This is the one connection, for every renderer of the session: the runtime's library (<see cref="CreateShaderLibrary"/>) and the editor's, which is not made by the
+    /// session. A session that is not watched has nothing to connect.
+    /// </summary>
+    /// <returns>What to dispose to disconnect (a renderer that goes away before the session does).</returns>
+    public IDisposable WatchShaders(ShaderLibrary library)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        HotReloader? reloader = Reloader;
+        if (reloader is null)
         {
-            Reloader.ShadersChanged += library.NotifyChanged;
+            return NoWatch.Instance;
         }
 
-        return library;
+        reloader.ShadersChanged += library.NotifyChanged;
+        return new ShaderWatch(reloader, library);
+    }
+
+    private sealed class NoWatch : IDisposable
+    {
+        public static readonly NoWatch Instance = new();
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class ShaderWatch(HotReloader reloader, ShaderLibrary library) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                reloader.ShadersChanged -= library.NotifyChanged;
+            }
+        }
     }
 
     /// <summary>

@@ -228,7 +228,7 @@ public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int P
 /// The Forward+ renderer. Every frame it builds a render graph: a depth prepass, a light-culling compute pass over the 16 x 9 x 24 cluster grid,
 /// the PBR forward pass (opaque and alpha-masked, the sky of a <see cref="SkyEnvironment"/>, then blended draws far to near), and a tone-mapping pass into the target.
 /// </summary>
-public sealed unsafe class SceneRenderer : IDisposable
+public sealed unsafe partial class SceneRenderer : IDisposable
 {
     private const int MaxLights = 1024;
 
