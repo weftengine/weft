@@ -171,23 +171,37 @@ public sealed class GraphEditorModel
         return true;
     }
 
-    /// <summary>Updates the editor position of <paramref name="nodeId"/>.</summary>
-    public void MoveNode(string nodeId, float x, float y)
+    /// <summary>Updates the editor position of <paramref name="nodeId"/> (one undo step).</summary>
+    public void MoveNode(string nodeId, float x, float y) => MoveNodes([(nodeId, x, y)]);
+
+    /// <summary>
+    /// Updates the editor position of each of <paramref name="moves"/> as one undo step. Ids that name no node, and nodes that are already there, are skipped.
+    /// </summary>
+    /// <returns>True when a node was moved.</returns>
+    public bool MoveNodes(IEnumerable<(string NodeId, float X, float Y)> moves)
     {
+        ArgumentNullException.ThrowIfNull(moves);
         var nodes = new List<GraphNode>(Document.Nodes);
-        int idx = nodes.FindIndex(n => n.Id == nodeId);
-        if (idx < 0)
+        bool moved = false;
+        foreach ((string nodeId, float x, float y) in moves)
         {
-            return;
+            int idx = nodes.FindIndex(n => n.Id == nodeId);
+            if (idx < 0 || (MathF.Abs(nodes[idx].X - x) < 0.01f && MathF.Abs(nodes[idx].Y - y) < 0.01f))
+            {
+                continue;
+            }
+
+            nodes[idx] = nodes[idx] with { X = x, Y = y };
+            moved = true;
         }
 
-        if (MathF.Abs(nodes[idx].X - x) < 0.01f && MathF.Abs(nodes[idx].Y - y) < 0.01f)
+        if (!moved || ReadOnly)
         {
-            return;
+            return false;
         }
 
-        nodes[idx] = nodes[idx] with { X = x, Y = y };
         PushMutation(Clone(Document, nodes: nodes));
+        return true;
     }
 
     /// <summary>Validates and adds a link from an output pin to an input pin, replacing any existing link on a single-link input.</summary>

@@ -268,14 +268,14 @@ public sealed class DropFlow(Func<EditorProject?> current, IDropSurface surface,
         }
 
         _running = new Running(project, _area, _at);
-        Log.Info("Import", $"Adding {plan.Files.Count} file(s) to {_folder}.");
+        Log.Info("Import", $"Adding {Plural.Of(plan.Files.Count, "file")} to {_folder}.");
     }
 
     private static bool IsModel(string path) => AssetFormats.Find(path) is { AssetType: "model" };
 
     private static void Summarize(ImportJobReport report, DropPlan plan)
     {
-        string text = $"Added {report.Copied.Count} file(s), " + (report.NotImported ? "not imported (the project has not been imported yet)" : $"imported {report.Imported.Count}")
+        string text = $"Added {Plural.Of(report.Copied.Count, "file")}, " + (report.NotImported ? "not imported (the project has not been imported yet)" : $"imported {report.Imported.Count}")
             + (report.Failed.Count > 0 ? $", {report.Failed.Count} failed" : "")
             + (report.Cancelled ? " (cancelled: what was copied stays)" : "")
             + (plan.Refused.Count > 0 ? $", {plan.Refused.Count} not added" : "") + ".";

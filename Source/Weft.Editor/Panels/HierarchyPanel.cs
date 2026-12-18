@@ -330,7 +330,7 @@ public sealed unsafe class HierarchyPanel
                     }
 
                     Gui.SetPayload("ENTITIES", ids);
-                    Ui.Text($"{carried.Count} entities");
+                    Ui.Text(Plural.Of(carried.Count, "entity", "entities"));
                 }
 
                 Gui.EndDragSource();

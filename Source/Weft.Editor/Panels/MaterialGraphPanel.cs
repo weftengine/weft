@@ -163,7 +163,7 @@ public sealed unsafe class MaterialGraphPanel
         }
         else if (model.LastCompile is { Success: false } err)
         {
-            Ui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), $"Slang: {err.Diagnostics.Count} error(s)");
+            Ui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), $"Slang: {Plural.Of(err.Diagnostics.Count, "error")}");
             Gui.Tooltip(string.Join('\n', err.Diagnostics));
         }
     }
@@ -418,6 +418,8 @@ public sealed unsafe class MaterialGraphPanel
             model.RemoveLink(removed);
         }
 
+        // The canvas moves a dragged node itself; the model hears of it once, when the button is released.
+        var positions = new List<(string NodeId, float X, float Y)>(model.Document.Nodes.Count);
         foreach (ContentGraphNode node in model.Document.Nodes)
         {
             if (_nodeIds.TryGetValue(node.Id, out int nid))
@@ -425,12 +427,11 @@ public sealed unsafe class MaterialGraphPanel
                 float gx = 0f;
                 float gy = 0f;
                 Nodes.GetNodeGridSpacePos(nid, &gx, &gy);
-                if (MathF.Abs(gx - node.X) > 0.5f || MathF.Abs(gy - node.Y) > 0.5f)
-                {
-                    model.MoveNode(node.Id, gx, gy);
-                }
+                positions.Add((node.Id, gx, gy));
             }
         }
+
+        GraphNodeDrag.Settle(model, positions, Gui.MouseDown(ImGuiMouseButton.Left));
     }
 
     // The shortcuts go through the editor's keymap (rebindable in Preferences, shown there). This window takes the keyboard while it is focused: the editor's own undo and save, which share these

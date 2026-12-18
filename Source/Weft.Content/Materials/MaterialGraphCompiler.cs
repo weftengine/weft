@@ -77,7 +77,7 @@ public static class MaterialGraphCompiler
         int outputCount = 0;
         foreach (GraphNode node in graph.Nodes)
         {
-            if (node.Type == "output.surface")
+            if (node.Type == MaterialGraphRegistry.SurfaceOutput)
             {
                 outputNode = node;
                 outputCount++;
@@ -86,13 +86,13 @@ public static class MaterialGraphCompiler
 
         if (outputCount == 0 || outputNode is null)
         {
-            diagnostics.Add("Material graph has no 'output.surface' node.");
+            diagnostics.Add($"Material graph has no '{MaterialGraphRegistry.SurfaceOutput}' node.");
             return new MaterialGraphCompileResult(false, "", diagnostics, []);
         }
 
         if (outputCount > 1)
         {
-            diagnostics.Add($"Material graph has {outputCount} 'output.surface' nodes; expected exactly 1.");
+            diagnostics.Add($"Material graph has {outputCount} '{MaterialGraphRegistry.SurfaceOutput}' nodes; expected exactly 1.");
             return new MaterialGraphCompileResult(false, "", diagnostics, []);
         }
 
@@ -181,9 +181,9 @@ public static class MaterialGraphCompiler
 
         foreach (GraphNode node in order)
         {
-            if (node.Type == "output.surface")
+            if (node.Type == MaterialGraphRegistry.SurfaceOutput)
             {
-                MaterialNodeDef outDef = MaterialGraphRegistry.Find("output.surface")!;
+                MaterialNodeDef outDef = MaterialGraphRegistry.Find(MaterialGraphRegistry.SurfaceOutput)!;
                 sb.AppendLine("    MaterialGraphOutput output;");
                 foreach (MaterialPinDef pin in outDef.Pins)
                 {

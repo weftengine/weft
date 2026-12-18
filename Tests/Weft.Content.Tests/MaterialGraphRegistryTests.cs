@@ -57,6 +57,7 @@ public sealed class MaterialGraphRegistryTests
         Assert.Equal(MaterialPropertyKind.Choice, slot.Kind);
         Assert.Equal(MaterialGraphRegistry.TextureSlots, slot.Options);
         Assert.Equal(["baseColor", "metallicRoughness", "normal", "occlusion", "emissive"], MaterialGraphRegistry.TextureSlots);
+        Assert.Equal(MaterialGraphCompiler.SampledSlots, MaterialGraphRegistry.TextureSlots);
 
         MaterialPropertyDef texture = Property("texture.sample", "texture");
         Assert.Equal(MaterialPropertyKind.Asset, texture.Kind);

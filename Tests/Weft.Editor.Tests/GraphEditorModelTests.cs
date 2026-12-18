@@ -169,6 +169,67 @@ public sealed class GraphEditorModelTests : IDisposable
     }
 
     [Fact]
+    public void ADragOfNodesIsOneUndoStepWhenTheMouseIsReleased()
+    {
+        GraphEditorModel model = OpenDefault(addMore: false);
+        GraphNode color = model.Document.FindNode("color")!;
+        GraphNode tex = model.Document.FindNode("tex")!;
+
+        // The mouse is down for ten frames and the canvas moves both nodes a little further each frame: the model is not touched.
+        for (int frame = 1; frame <= 10; frame++)
+        {
+            GraphNodeDrag.Settle(model, [("color", color.X + frame * 5f, color.Y + frame * 2f), ("tex", tex.X + frame * 5f, tex.Y)], mouseDown: true);
+        }
+
+        Assert.Equal(color.X, model.Document.FindNode("color")!.X);
+        Assert.False(model.CanUndo);
+
+        // Released: one step for both nodes.
+        Assert.True(GraphNodeDrag.Settle(model, [("color", color.X + 50f, color.Y + 20f), ("tex", tex.X + 50f, tex.Y)], mouseDown: false));
+        Assert.Equal(color.X + 50f, model.Document.FindNode("color")!.X);
+        Assert.Equal(tex.X + 50f, model.Document.FindNode("tex")!.X);
+        Assert.True(model.Dirty);
+
+        // Nothing is left to commit once the document has caught up.
+        Assert.False(GraphNodeDrag.Settle(model, [("color", color.X + 50f, color.Y + 20f), ("tex", tex.X + 50f, tex.Y)], mouseDown: false));
+
+        Assert.True(model.Undo());
+        Assert.Equal(color.X, model.Document.FindNode("color")!.X);
+        Assert.Equal(tex.X, model.Document.FindNode("tex")!.X);
+        Assert.False(model.CanUndo);                                   // the drag was the only step
+    }
+
+    [Fact]
+    public void AClickOnANodeWithoutMovingItRecordsNothing()
+    {
+        GraphEditorModel model = OpenDefault(addMore: false);
+        GraphNode color = model.Document.FindNode("color")!;
+
+        Assert.False(GraphNodeDrag.Settle(model, [("color", color.X, color.Y)], mouseDown: true));
+        Assert.False(GraphNodeDrag.Settle(model, [("color", color.X + 0.2f, color.Y)], mouseDown: false));   // below what the eye sees
+
+        Assert.False(model.CanUndo);
+        Assert.False(model.Dirty);
+    }
+
+    [Fact]
+    public void MovingSeveralNodesIsOneStepAndIgnoresUnknownOnes()
+    {
+        GraphEditorModel model = OpenDefault(addMore: false);
+        GraphNode color = model.Document.FindNode("color")!;
+
+        Assert.False(model.MoveNodes([("missing", 1f, 1f), ("color", color.X, color.Y)]));
+        Assert.False(model.CanUndo);
+
+        Assert.True(model.MoveNodes([("color", 11f, 12f), ("tex", 21f, 22f), ("missing", 1f, 1f)]));
+        Assert.Equal(11f, model.Document.FindNode("color")!.X);
+        Assert.Equal(22f, model.Document.FindNode("tex")!.Y);
+        Assert.True(model.Undo());
+        Assert.False(model.CanUndo);
+        Assert.Equal(color.X, model.Document.FindNode("color")!.X);
+    }
+
+    [Fact]
     public void AGraphOfAModOrPackageCannotBeEdited()
     {
         var files = new VirtualFileSystem();

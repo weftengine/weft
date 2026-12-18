@@ -282,7 +282,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         }
         else
         {
-            Ui.Text(picker.Truncated ? $"{results.Count} files (the list is cut short: the project has too many)" : $"{results.Count} files");
+            Ui.Text(picker.Truncated ? $"{Plural.Of(results.Count, "file")} (the list is cut short: the project has too many)" : Plural.Of(results.Count, "file"));
         }
 
         if (Gui.BeginChild("##list", Gui.Scaled(420, 260)))

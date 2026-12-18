@@ -288,7 +288,7 @@ public sealed partial class AssetBrowserModel
 
         _project.NotifyAssetsChanged();
         string message = failed.Count == 0
-            ? $"Deleted {Describe(plan)}" + (removed > 0 ? $" and {removed} imported file(s) made from them." : ".")
+            ? $"Deleted {Describe(plan)}" + (removed > 0 ? $" and {Plural.Of(removed, "imported file")} made from them." : ".")
             : $"{failed.Count} could not be deleted: {failed[0].Item1} ({failed[0].Item2})";
         return Done(new DeleteResult(deleted, failed, removed, message));
     }
@@ -310,8 +310,8 @@ public sealed partial class AssetBrowserModel
 
     private static string Describe(DeletePlan plan)
     {
-        string files = plan.Files.Count == 1 ? "1 file" : $"{plan.Files.Count} files";
-        return plan.Folders.Count == 0 ? files : $"{files} and {(plan.Folders.Count == 1 ? "1 folder" : plan.Folders.Count + " folders")}";
+        string files = Plural.Of(plan.Files.Count, "file");
+        return plan.Folders.Count == 0 ? files : $"{files} and {Plural.Of(plan.Folders.Count, "folder")}";
     }
 
     private static bool TryDelete(VirtualFileSystem files, string path, List<(string, string)> failed)

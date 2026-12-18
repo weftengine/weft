@@ -693,7 +693,7 @@ public sealed unsafe class AssetBrowserPanel
         }
         else
         {
-            Ui.Text(selection.Length > 0 ? selection : $"{model.Entries.Count(e => !e.IsSubAsset)} items");
+            Ui.Text(selection.Length > 0 ? selection : Plural.Of(model.Entries.Count(e => !e.IsSubAsset), "item"));
         }
     }
 
@@ -832,8 +832,8 @@ public sealed unsafe class AssetBrowserPanel
         }
 
         Ui.Text(plan.Folders.Count == 0
-            ? $"Delete {plan.Files.Count} file(s) from the game?"
-            : $"Delete {plan.Files.Count} file(s) and {plan.Folders.Count} folder(s) from the game?");
+            ? $"Delete {Plural.Of(plan.Files.Count, "file")} from the game?"
+            : $"Delete {Plural.Of(plan.Files.Count, "file")} and {Plural.Of(plan.Folders.Count, "folder")} from the game?");
         if (Gui.BeginChild("##deletelist", Gui.Scaled(560, 120)))
         {
             foreach (string target in plan.Targets.Take(40))
@@ -891,7 +891,7 @@ public sealed unsafe class AssetBrowserPanel
 
         if (plan.References.Count > 0)
         {
-            Ui.TextColored(new Vector4(1f, 0.55f, 0.45f, 1f), $"{plan.References.Count} place(s) refer to them and will break:");
+            Ui.TextColored(new Vector4(1f, 0.55f, 0.45f, 1f), $"{Plural.Of(plan.References.Count, "place")} {(plan.References.Count == 1 ? "refers" : "refer")} to them and will break:");
             if (Gui.BeginChild("##deleterefs", Gui.Scaled(560, 160)))
             {
                 foreach (DeleteReference reference in plan.References.Take(200))
@@ -993,7 +993,7 @@ public sealed unsafe class AssetBrowserPanel
         Ui.Text(preview.Requested.Count == 1
             ? $"Move {preview.Requested[0].From}\nto {preview.Requested[0].To}?"
             : $"Move {preview.Requested.Count} items?");
-        Ui.Text($"{preview.FileCount} file(s) move, with their import settings and imported files.");
+        Ui.Text($"{Plural.Of(preview.FileCount, "file")} {(preview.FileCount == 1 ? "moves" : "move")}, with their import settings and imported files.");
         if (dialog.SavesOpenScene)
         {
             Ui.TextColored(yellow, "The open scene has unsaved changes. A move needs its file saved first, and clears its undo history afterwards; there is no way to discard the changes here.");

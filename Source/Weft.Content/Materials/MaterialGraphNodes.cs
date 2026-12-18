@@ -367,7 +367,7 @@ public static class MaterialGraphRegistry
         [
             CreateNode("color", "const.color", 40f, 60f),
             CreateNode("tex", "texture.sample", 40f, 240f),
-            CreateNode("out", "output.surface", 360f, 100f),
+            CreateNode("out", SurfaceOutput, 360f, 100f),
         ],
         Links =
         [

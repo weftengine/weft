@@ -570,9 +570,9 @@ public sealed partial class MoveDialogModel
         string savedNote = saved ? "\nThe open scene was saved first." : "";
         if (ok)
         {
-            string what = preview.Requested.Count == 1 ? $"{VfsPath.FileName(preview.Requested[0].From)} to {preview.Requested[0].To}" : $"{preview.Requested.Count} items";
+            string what = preview.Requested.Count == 1 ? $"{VfsPath.FileName(preview.Requested[0].From)} to {preview.Requested[0].To}" : Plural.Of(preview.Requested.Count, "item");
             int rewritten = preview.Changes.Select(c => c.Document).Distinct(StringComparer.Ordinal).Count();
-            string refs = preview.Changes.Count == 0 ? "" : $", {preview.Changes.Count} reference(s) in {rewritten} document(s) rewritten";
+            string refs = preview.Changes.Count == 0 ? "" : $", {Plural.Of(preview.Changes.Count, "reference")} in {Plural.Of(rewritten, "document")} rewritten";
             return $"Moved {what}{refs}.{savedNote}{notes}{sceneMessage}";
         }
 

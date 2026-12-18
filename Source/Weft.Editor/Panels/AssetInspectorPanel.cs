@@ -329,7 +329,7 @@ public sealed unsafe class AssetInspectorPanel
             ImGui.ImDrawListAddLine(draw, Gui.V(new Vector2(at.X, middle)), Gui.V(new Vector2(at.X + size.X, middle)), 0xFF808080, 1f, ImDrawFlags.None);
         }
 
-        Ui.Text($"{PreviewKinds.Duration(info.Seconds)}, {info.SampleRate} Hz, {(info.Channels == 1 ? "mono" : "stereo")}, {info.Frames} frames; "
+        Ui.Text($"{PreviewKinds.Duration(info.Seconds)}, {info.SampleRate} Hz, {(info.Channels == 1 ? "mono" : "stereo")}, {Plural.Of(info.Frames, "frame")}; "
             + (info.Payload == Weft.Content.Audio.WsndPayload.Pcm16 ? "the samples are in the file (a waveform is drawn)" : "the file keeps the source sound (no waveform: it is not decoded for a preview)"));
         Ui.Text($"Loudness {info.LoudnessLufs:0.0} LUFS, peak {info.Peak:0.000}" + (info.HasLoop ? $"; loop from frame {info.LoopStart} to {info.LoopEnd} ({PreviewKinds.Duration((double)info.LoopStart / info.SampleRate)} to {PreviewKinds.Duration((double)info.LoopEnd / info.SampleRate)})" : "; no loop") + (info.Streams ? "; streamed" : ""));
     }
