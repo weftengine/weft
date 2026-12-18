@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Weft.Content;
+using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Graphics.Shaders;
@@ -80,6 +81,13 @@ public sealed class ShaderLibrary
         {
             files.Mount("shaders://", new DirectorySource(directory));
         }
+    }
+
+    /// <summary>The folder with the engine's pass shaders (<c>forward.slang</c> and what it includes) as a program that compiles finds them: the <c>Shaders</c> folder next to it, else the source folder when it runs from the repository. Null when there is none.</summary>
+    internal static string? EngineShaderFolder()
+    {
+        string next = Path.Combine(AppContext.BaseDirectory, "Shaders");
+        return File.Exists(Path.Combine(next, "forward.slang")) ? next : SourceFolders().FirstOrDefault(f => File.Exists(Path.Combine(f, "forward.slang")));
     }
 
     /// <summary>The folders of the shaders' sources (<c>Source/Weft.Rendering/Shaders</c>, <c>Source/Weft.DevTools/Shaders</c>, <c>Source/Weft.UI/Shaders</c>) above the program, or none when it does not run from the repository.</summary>
@@ -191,7 +199,79 @@ public sealed class ShaderLibrary
         // The folder of that file is searched for the includes; the module itself is a file of its own name there that does not exist (so that it can include a file of the folder that has the name of the pass it is for).
         string directory = Path.GetDirectoryName(physical)!;
         ShaderCompiler compiler = CompilerFor(ShaderBundle.VariantKey(new Dictionary<string, string>()), null, backend, directory);
-        return Remember(VfsPath.Normalize(moduleName), compiler.CompileSource(moduleName, source, Path.Combine(directory, moduleName + ".slang")));
+        string module = VfsPath.Normalize(moduleName);
+        try
+        {
+            return Remember(module, compiler.CompileSource(moduleName, source, Path.Combine(directory, moduleName + ".slang")));
+        }
+        catch (ShaderCompileException)
+        {
+            // A module that has not compiled yet has no list of the files it read: the one it is put together with and the files beside it (what it can include) are what fixing it would change, so that a
+            // change to one of them rebuilds what is made from it. A list from an earlier compile that worked is the precise one and stays.
+            RememberIfNew(module, [includeNextTo, .. Directory.EnumerateFiles(directory, "*" + AssetFormats.Slang.Extension)]);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The code for one pass of the custom material shader whose file is <paramref name="shaderPath"/> (a <c>.slang</c> or a <c>.wgph</c>) from the artifact its project's import made (<see cref="MaterialShaderArtifact"/>), or null with
+    /// <paramref name="problem"/> saying why not (null when there is no artifact at all). The artifact has to be made from <paramref name="sourceKey"/> when the source is known, and, where the compiler is there to
+    /// compile instead (a development build, which has the engine's shader files), from the engine shaders as they are now: an artifact is then only a cache that is looked at. Without the compiler it is what the game has,
+    /// and is taken as it is. The module is remembered as <paramref name="module"/> (unless that is null: a look that builds nothing), depending on the engine's shader files, so that <see cref="ModulesChanged"/> names it when one changes.
+    /// </summary>
+    internal CompiledShader? LoadMaterialArtifact(string shaderPath, string? module, MaterialShaderPass pass, ShaderBackend backend, string? sourceKey, out string? problem)
+    {
+        problem = null;
+        string canonical = VfsPath.Normalize(shaderPath);
+        string? artifact;
+        IReadOnlyList<string> dependencies;
+        lock (_lock)
+        {
+            artifact = _content.ArtifactPathFor(canonical);
+            dependencies = artifact is null ? [] : _content.ArtifactDependenciesFor(canonical);
+        }
+
+        if (artifact is null)
+        {
+            return null;
+        }
+
+        CompiledShader shader;
+        try
+        {
+            shader = ShaderBundle.Read(Files.ReadAllBytes(artifact), MaterialShaderArtifact.Variant(pass), dependencies, backend: backend);
+        }
+        catch (Exception e) when (e is ShaderCompileException or InvalidDataException or IOException)
+        {
+            problem = $"its compiled artifact {artifact} cannot be used: {e.Message}";
+            return null;
+        }
+
+        (string source, string engine) = MaterialShaderArtifact.Keys(shader.ModuleName);
+        string? engineFolder = Files.TryGetPhysicalPath(MaterialShaderCompiler.EngineShaders + MaterialShaderCompiler.FileOf(pass)) is { } file ? Path.GetDirectoryName(file) : null;
+        if (sourceKey is not null && source != sourceKey)
+        {
+            problem = $"its compiled artifact {artifact} was made from another version of the shader: import the game again";
+            return null;
+        }
+
+        if (CanCompile && engineFolder is not null && engine != MaterialShaderCompiler.EngineKey(engineFolder))
+        {
+            problem = $"its compiled artifact {artifact} was made with other engine shaders: import the game again";
+            return null;
+        }
+
+        if (module is null)
+        {
+            return shader;
+        }
+
+        lock (_lock)
+        {
+            _loaded[VfsPath.Normalize(module)] = [.. dependencies, .. engineFolder is null ? [] : Directory.EnumerateFiles(engineFolder, "*" + AssetFormats.Slang.Extension)];
+        }
+
+        return shader;
     }
 
     /// <summary>Stops remembering what the module that <see cref="CompileSource"/> made under <paramref name="moduleName"/> depends on.</summary>
@@ -258,6 +338,14 @@ public sealed class ShaderLibrary
             {
                 _errors[group] = message;
             }
+        }
+    }
+
+    private void RememberIfNew(string module, IReadOnlyList<string> dependencies)
+    {
+        lock (_lock)
+        {
+            _loaded.TryAdd(module, dependencies);
         }
     }
 

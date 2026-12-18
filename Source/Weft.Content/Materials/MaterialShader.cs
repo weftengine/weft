@@ -26,13 +26,20 @@ public sealed record MaterialShaderTexture(string Slot, string Path, bool Srgb);
 public sealed record MaterialShader(string Path, string? Source, IReadOnlyList<MaterialShaderTexture> Textures, IReadOnlyList<string> Files, IReadOnlyList<string> Problems)
 {
     /// <summary>
+    /// The shader is only its compiled artifact: a cooked game does not have the <c>.slang</c> file, the import replaced it (<see cref="Source"/> is null and there are no <see cref="Problems"/>). The renderer
+    /// takes the code from the artifact, and there is nothing to compile it from.
+    /// </summary>
+    public bool Precompiled { get; init; }
+
+    /// <summary>
     /// The shader of <paramref name="material"/> (<see cref="ResolvedMaterial.Shader"/>, inherited from its parents), or null when it names none. A shader that is named but cannot be used is returned
     /// with <see cref="Source"/> null and the reason in <see cref="Problems"/>; this never throws for a file that is missing, damaged or does not compile.
     /// </summary>
     /// <param name="files">Where the shader file is read from.</param>
     /// <param name="assets">Resolves the references of the material and of the graph.</param>
     /// <param name="material">The material, with its parents laid under it.</param>
-    public static MaterialShader? Resolve(VirtualFileSystem files, AssetDatabase assets, ResolvedMaterial material)
+    /// <param name="hasArtifact">Says whether a file has a compiled artifact (<see cref="ContentLoader.ArtifactPathFor"/>): a <c>.slang</c> shader that is not there but has one is <see cref="Precompiled"/>.</param>
+    public static MaterialShader? Resolve(VirtualFileSystem files, AssetDatabase assets, ResolvedMaterial material, Func<string, bool>? hasArtifact = null)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(assets);
@@ -50,7 +57,9 @@ public sealed record MaterialShader(string Path, string? Source, IReadOnlyList<M
         string path = VfsPath.Normalize(resolved);
         if (!files.FileExists(path))
         {
-            return Broken(path, $"The shader {path} does not exist.");
+            return AssetFormats.Slang.Matches(path) && hasArtifact?.Invoke(path) == true
+                ? new MaterialShader(path, null, [], [path], []) { Precompiled = true }
+                : Broken(path, $"The shader {path} does not exist.");
         }
 
         try

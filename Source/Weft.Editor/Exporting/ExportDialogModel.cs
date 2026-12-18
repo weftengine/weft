@@ -9,6 +9,7 @@ using Weft.Content.Packages;
 using Weft.Editor.Editing;
 using Weft.Platform;
 using Weft.Export;
+using Weft.Host;
 using Weft.Core.Logging;
 using static Weft.Editor.Exporting.ExportCheckLevel;
 
@@ -263,6 +264,14 @@ public sealed class ExportDialogModel : IDisposable
                 }
             }
 
+            if (Scan is { } looked)
+            {
+                foreach (string shaderProblem in MaterialShaderExportCheck.Problems(looked.ShaderUses, _cooked))
+                {
+                    list.Add(new ExportCheck(Error, shaderProblem));
+                }
+            }
+
             if (_problem is not null)
             {
                 list.Add(new ExportCheck(Warning, _problem));
@@ -341,10 +350,10 @@ public sealed class ExportDialogModel : IDisposable
         _problem = null;
     }
 
-    /// <summary>Starts the check of which assets are imported, on a worker (see <see cref="ImportScan"/>); does nothing for an export that is not cooked, or while another check runs.</summary>
+    /// <summary>Starts the check of which assets are imported and of the materials' shaders, on a worker (see <see cref="ImportScan"/>); does nothing while another check runs.</summary>
     public void StartScan()
     {
-        if (!_cooked || _disposed || _host.Files is not { } files || IsScanning || IsRunning)
+        if (_disposed || _host.Files is not { } files || IsScanning || IsRunning)
         {
             return;
         }

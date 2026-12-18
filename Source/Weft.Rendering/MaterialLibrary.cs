@@ -314,13 +314,20 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
 
         // The custom shader, if there is one: its file is one of what the material is made from (so reloading it reloads the material), and so are the textures its graph names. A shader that does not work
         // is warned about, once for this build, and the material is shaded as one without a shader.
-        MaterialShader? shader = MaterialShader.Resolve(_files, _content.Assets, resolved);
+        MaterialShader? shader = MaterialShader.Resolve(_files, _content.Assets, resolved, file => _content.ArtifactPathFor(file) is not null);
         if (shader is not null)
         {
             chain.Add(shader.Path);
             foreach (string problem in shader.Problems)
             {
                 Log.Warn("Materials", $"{path}: {problem}");
+            }
+
+            // A game with no shader compiler draws the shader from the artifact of the import: without one the material is drawn as one without a shader, and this says so, once for the material and not for every frame.
+            if (renderer.CustomShaderProblem(shader) is { } unusable)
+            {
+                Log.Warn("Materials", $"{path}: its shader {shader.Path} cannot be used, {unusable}: the material is drawn with the standard shading. Import the game (Weft.Runtime --import) before it is exported.");
+                shader = shader with { Source = null, Precompiled = false };
             }
 
             foreach (MaterialShaderTexture texture in shader.Textures)

@@ -53,6 +53,14 @@ public interface IAssetImporter
     /// <summary>Everything that changes what it writes and is not in the asset or its <c>.wimp</c>: its own version, the version and the options of the tools it calls.</summary>
     string Fingerprint { get; }
 
+    /// <summary>
+    /// Whether the importer takes this file of one of its extensions. An importer for an extension that holds other things too (a node graph that is a material's shader, among the animation graphs) says no to
+    /// the others, which are then not importable at all: no status, no entry in the index. The default takes every file.
+    /// </summary>
+    /// <param name="source">The path of the file relative to <c>res://</c>.</param>
+    /// <param name="bytes">The file.</param>
+    bool Takes(string source, byte[] bytes) => true;
+
     /// <summary>The artifact of the asset, or null when the asset is not one (a shader module that only other shaders import): it then has no entry in the index.</summary>
     /// <exception cref="ContentException">The asset cannot be imported.</exception>
     ImportResult? Import(ImportContext context);

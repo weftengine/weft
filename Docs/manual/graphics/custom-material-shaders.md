@@ -101,12 +101,44 @@ The compiled pipelines belong to the renderer (`CustomShaderCache`), not to a ma
 - **Shared and counted.** Materials with the same source (and the same alpha masking) share one build. When the last material that uses it is disposed (or reloaded with another shader), the pipelines are handed to the next frame to free,
   which destroys them once the frames in flight that may draw with them are done. Nothing grows with the number of times a graph is saved.
 - **Rebuilt when an engine shader changes.** A module made from your source depends on `forward.slang` (or the pass's file) and what they include; editing one of them rebuilds the pipelines of every custom material in the background, and the old ones stay
-  in use until the new ones are ready. A build that fails leaves the old ones, logs, and shows in `ShaderLibrary.Errors` (the dev overlay).
+  in use until the new ones are ready. A build that fails leaves the old ones, logs, and shows in `ShaderLibrary.Errors` (the dev overlay). A shader whose first build failed (a broken engine shader, say) has no pipelines yet and is built again when the pass's file, or a file beside it, is fixed: a module that has not compiled depends on the pass file and on the engine shader files it could include.
 - **Reloaded when the shader's file changes.** The shader file (and the textures its graph names) is one of the files the material is made from, as a parent material and the textures of its slots are: `MaterialLibrary.Reload(path)`
   reloads the materials that use it, a changed `.wgph` is reported by the hot reloader as a changed document, and a changed `.slang` by `ShaderLibrary.NotifyChanged` (which the material library listens to).
   The editor's material graph panel calls `Reload` on the graph it saved.
 
-A shipped game (NativeAOT, with no shader compiler) cannot build these pipelines from source: its materials with a custom shader are drawn as materials without one, with a warning in the log.
+## In a shipped game
+
+A shipped game (NativeAOT) has no shader compiler, so a custom shader reaches it **compiled**, the way the engine's own shaders do. Importing the game (`Weft.Runtime --import`, the editor's import, and the import a cooked export makes
+in a copy of the game) makes one artifact for each material shader: `imported/<shader file>.wshd`, for a `.slang` file that defines `evaluateMaterialGraph` and for a `.wgph` of the kind `material`. It holds the shader put together with
+each of the engine's passes (`forward`, `depth` and `shadow`), for SPIR-V and for Metal shading language, so that an alpha-masked material has its prepass and shadow variants too. (A graph of another kind, an animation graph, is not
+imported, and neither is a `.slang` library module with no entry point; a material graph that does not compile has no artifact, and every material that uses it warns when it loads.)
+
+The artifact says what it was made from, and is imported again when any of it changes:
+
+- the shader's Slang source (for a graph, what it compiles to), so editing the `.slang` file or the graph;
+- the engine shaders it is put together with: the importer's fingerprint holds a hash of the engine's `*.slang` files, so editing `forward.slang`, `depth.slang`, `shadow.slang` or what they include (`common.slang`, `bsdf.slang`...) imports every material shader again;
+- the Slang version and the shader ABI, as for any shader.
+
+`MaterialShaderCompiler.Compile` takes the artifact first, and compiles only when there is none and the compiler is there. An artifact is taken when it was made from the source the renderer has. Where the compiler is (the editor, a
+development build) it must also have been made with the engine shaders as they are now, otherwise it is compiled as before; so editing an engine shader in development never draws with a stale artifact. Where the compiler is not, the artifact is what the
+game has, and is taken as it is.
+
+A cooked export carries the artifacts (`imported/` is packed). The `.slang` source of an imported shader is replaced by its artifact, as for any imported asset (`MaterialShader.Precompiled`: the material library loads the shader from the
+artifact alone). A `.wgph` stays in the pack as a cooked document, since the graph's compiled source and its default textures are read from it; the artifact is found by what the graph compiles to. The game draws the material as the editor does.
+
+When a material's shader has no artifact (or one made from another source) and nothing can compile it, the material library logs **one warning** when the material is loaded, naming the material and the shader and what is missing, and draws the
+material with the standard shading, as for a shader that does not compile (the message is also in `ShaderLibrary.Errors`). It never repeats per frame.
+
+### The export check
+
+An export looks at the materials of the game before it writes anything (`MaterialShaderExportCheck`): the editor's Export window lists a material whose custom shader is not imported, or is out of date, as an **error**, and `Weft.Runtime --export`
+prints the same lines and exits with code 2. It matters when:
+
+- the export is **not cooked**: the project is packed as it is, so its artifacts must already be there and current (import the game first, or export it cooked);
+- the export is **cooked** and runs where there is no shader compiler (a NativeAOT `Weft.Runtime` that does not have the Slang libraries): the import in the copy cannot make the artifact; import the game where the compiler is, then export;
+- the shader is a `.slang` file that does not define `evaluateMaterialGraph`, which cannot be imported at all.
+
+A cooked export where the compiler is has nothing to report: it makes the artifacts itself. The check reads the materials of the game folder only (not those of mods).
 
 ## Thumbnails
 
@@ -122,6 +154,8 @@ so editing either makes the thumbnail again.
 | `MaterialGraphOutput` and `Material` | `Source/Weft.Rendering/Shaders/common.slang` |
 | The passes' use of the shader | `USE_MATERIAL_GRAPH` in `forward.slang`, `depth.slang`, `shadow.slang` |
 | Putting them together, the pipelines and their lifetime | `Source/Weft.Rendering/MaterialShaders.cs` (`MaterialShaderCompiler`, `CustomShader`, `CustomShaderCache`), `ShaderLibrary.CompileSource`, `ReloadablePipelines` |
+| The artifact: made, read, checked | `ShaderImporter` (`ImportMaterialShader`), `MaterialShaderArtifact`, `ShaderLibrary.LoadMaterialArtifact`, `MaterialShaderCompiler.Compile` |
+| The export check | `Source/Weft.Host/MaterialShaderExportCheck.cs`, `Source/Weft.Editor/Exporting/ImportScan.cs`, `Source/Weft.Runtime/ExportCommand.cs` |
 | The materials that load a shader | `MaterialLibrary` (`BuildResource`, `Reload`) |
 | Thumbnails | `Source/Weft.Editor/Thumbnails/ProjectThumbnailContent.cs`, `ThumbnailGpu.cs` |
-| Tests | `Tests/Weft.Content.Tests/MaterialShaderTests.cs` (the resolver and the compiler's bindings), `Tests/Weft.Rendering.Tests/CustomMaterialShaderTests.cs` (composition, drawing, the prepass and the shadows, the tangent frame, the pipelines' lifetime, reloading), `Tests/Weft.Editor.Tests/ThumbnailContentTests.cs` and `ThumbnailGpuTests.cs` |
+| Tests | `Tests/Weft.Content.Tests/MaterialShaderTests.cs` (the resolver and the compiler's bindings), `Tests/Weft.Rendering.Tests/CustomMaterialShaderTests.cs` (composition, drawing, the prepass and the shadows, the tangent frame, the pipelines' lifetime, reloading), `Tests/Weft.Rendering.Tests/MaterialShaderArtifactTests.cs` (import, invalidation, no compiler, a cooked pack), `Tests/Weft.Host.Tests/MaterialShaderExportCheckTests.cs`, `Tests/Weft.Editor.Tests/ExportRealTests.cs`, `Tests/Weft.Editor.Tests/ThumbnailContentTests.cs` and `ThumbnailGpuTests.cs` |

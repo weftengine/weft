@@ -272,7 +272,11 @@ public static class GamePacker
                 var missing = new List<string>();
                 foreach (ImportEntry entry in entries)
                 {
-                    replaced.Add(entry.Source);
+                    if (!AuthoredAssets.IsAuthored(entry.Source))
+                    {
+                        replaced.Add(entry.Source); // an authored asset an importer takes (a material graph) is its own source: it stays, cooked, for what reads it as a document
+                    }
+
                     replaced.Add(entry.Source + ImportSidecar.Suffix);
                     replaced.UnionWith(entry.Dependencies);
                     wanted.Add(entry.Artifact);

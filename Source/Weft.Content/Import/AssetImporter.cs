@@ -252,15 +252,19 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             return AssetStatus.NotImportable;
         }
 
+        byte[] sourceBytes = files.ReadAllBytes("res://" + source);
+        if (!importer.Takes(source, sourceBytes))
+        {
+            return AssetStatus.NotImportable;
+        }
+
         ImportIndex index = ImportIndex.Load(files);
         if (index.Find(source) is not { } entry || !IsComplete(entry))
         {
             return AssetStatus.NotImported;
         }
 
-        string settingsPath = "res://" + source + ImportSidecar.Suffix;
-        string settingsText = files.FileExists(settingsPath) ? files.ReadAllText(settingsPath) : "";
-        return KeyOf(importer, settingsText, files.ReadAllBytes("res://" + source), entry.Dependencies) == entry.Key ? AssetStatus.UpToDate : AssetStatus.Stale;
+        return KeyOf(importer, SettingsTextOf(source), sourceBytes, entry.Dependencies) == entry.Key ? AssetStatus.UpToDate : AssetStatus.Stale;
     }
 
     /// <summary>Imports one asset again whether or not it changed, and leaves the rest of the index as it is. A file no importer takes is reported as failed.</summary>
@@ -307,6 +311,13 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         return new ImportReport(imported, upToDate, [], failed);
     }
 
+    /// <summary>The text of the asset's <c>.wimp</c>, empty when it has none. An authored asset (a node graph an importer takes) has no settings: its UID is in the file itself, and it never gets a sidecar.</summary>
+    private string SettingsTextOf(string source)
+    {
+        string path = "res://" + source + ImportSidecar.Suffix;
+        return !AuthoredAssets.IsAuthored(source) && files.FileExists(path) ? files.ReadAllText(path) : "";
+    }
+
     private IAssetImporter? ImporterOf(string source) =>
         source.StartsWith(CacheFolder + "/", StringComparison.Ordinal) || source.Split('/').Any(segment => segment.StartsWith('.')) ? null : _importers.FirstOrDefault(i => Has(source, i.Extensions));
 
@@ -314,10 +325,17 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
     {
         try
         {
+            // An authored asset an importer takes (a node graph) keeps its UID in the file and has no settings and no sidecar: the import makes its artifact and nothing else.
+            bool authored = AuthoredAssets.IsAuthored(source);
             string settingsPath = "res://" + source + ImportSidecar.Suffix;
-            string settingsText = files.FileExists(settingsPath) ? files.ReadAllText(settingsPath) : "";
+            string settingsText = SettingsTextOf(source);
             ImportSettings settings = settingsText.Length > 0 ? ImportSettings.Parse(settingsText, settingsPath) : new ImportSettings();
             byte[] sourceBytes = files.ReadAllBytes("res://" + source);
+            if (!importer.Takes(source, sourceBytes))
+            {
+                return;
+            }
+
             ImportEntry? previous = index.Find(source);
             List<ImportSubAsset> recovered = previous is null ? [] : RecoveredSubAssets(previous, settings);
 
@@ -325,7 +343,11 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             {
                 kept[source] = previous;
                 consumed.UnionWith(previous.Dependencies);
-                EnsureSidecar(source, sourceBytes, uids, recovered); // a project imported before UIDs, hashes or version 2 existed gets them here, without importing anything
+                if (!authored)
+                {
+                    EnsureSidecar(source, sourceBytes, uids, recovered); // a project imported before UIDs, hashes or version 2 existed gets them here, without importing anything
+                }
+
                 upToDate.Add(source);
                 return;
             }
@@ -344,8 +366,8 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             // Everything is worked out before the first file is written, so that an import that fails (a texture that cannot be encoded, a sidecar that cannot be edited) leaves nothing behind. The sidecar is written
             // after the import (the UID, the hash of the source, the sub-assets that were minted), and the key is made from it as it is now: what is written is not part of the key, but the text that people wrote may
             // have changed its shape around it (a root that had no content has some now).
-            string sidecarBefore = files.FileExists(settingsPath) ? ReadText(settingsPath) : "";
-            string sidecar = SidecarText(source, sidecarBefore, sourceBytes, uids, context.NewSubAssets, context.RequestedSubAssets);
+            string sidecarBefore = !authored && files.FileExists(settingsPath) ? ReadText(settingsPath) : "";
+            string sidecar = authored ? "" : SidecarText(source, sidecarBefore, sourceBytes, uids, context.NewSubAssets, context.RequestedSubAssets);
             string key = KeyOf(importer, WithoutByteOrderMark(sidecar), sourceBytes, dependencies);
             if (result.StampHeaders)
             {

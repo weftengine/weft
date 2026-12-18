@@ -197,6 +197,32 @@ public sealed class ExportRealTests
     }
 
     [Fact]
+    public void AMaterialWhoseCustomShaderIsNotImportedIsAnErrorOfAnExportThatPacksTheFilesAsTheyAre()
+    {
+        NativeRequirements.Require(typeof(Weft.Native.Slang.Slang).Assembly, "slang_c");
+        using var rig = new ExportRig();
+        rig.Write("game/shaders/green.slang", "MaterialGraphOutput evaluateMaterialGraph(Material material) { }");
+        rig.Write("game/materials/green.wmat", "<Material version=\"1\" shader=\"res://shaders/green.slang\"/>");
+        rig.Host.Files = FilesOf(rig.Game);
+        rig.Host.Importers = [new Weft.Rendering.Shaders.ShaderImporter()];
+        using ExportDialogModel model = rig.Model();
+        model.Cooked = false;
+        Assert.True(SpinWait.SpinUntil(() => model.Scan is not null, TimeSpan.FromSeconds(30)));
+
+        ExportCheck check = model.Checks.Single(c => c.Text.Contains("shaders/green.slang", StringComparison.Ordinal));
+
+        Assert.Equal(ExportCheckLevel.Error, check.Level);
+        Assert.Contains("materials/green.wmat", check.Text, StringComparison.Ordinal);
+        Assert.Contains("no compiled artifact", check.Text, StringComparison.Ordinal);
+        Assert.False(model.CanStart);
+
+        // A cooked export imports the game in a copy, where the compiler is (here): nothing to report.
+        model.Cooked = true;
+        Assert.True(SpinWait.SpinUntil(() => !model.IsScanning, TimeSpan.FromSeconds(30)));
+        Assert.DoesNotContain(model.Checks, c => c.Level == ExportCheckLevel.Error && c.Text.Contains("shaders/green.slang", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void TheScanStepsAsideForAnImportThatRuns()
     {
         using var rig = new ExportRig();

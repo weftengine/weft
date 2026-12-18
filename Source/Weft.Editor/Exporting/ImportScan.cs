@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Host;
 
 namespace Weft.Editor.Exporting;
 
@@ -17,6 +18,9 @@ namespace Weft.Editor.Exporting;
 /// <param name="Skipped">The scan did not run, and why (an import was running); null when it ran.</param>
 public sealed record ImportScanResult(int Checked, int NotImported, int Stale, IReadOnlyList<string> Examples, string? Skipped)
 {
+    /// <summary>The materials whose custom shader is not imported or is out of date (<see cref="MaterialShaderExportCheck.Uses"/>); <see cref="MaterialShaderExportCheck.Problems(IReadOnlyList{MaterialShaderUse}, bool, bool?)"/> says which of them matter for an export.</summary>
+    public IReadOnlyList<MaterialShaderUse> ShaderUses { get; init; } = [];
+
     /// <summary>Some asset is not imported or is out of date.</summary>
     public bool HasWork => NotImported + Stale > 0;
 }
@@ -60,6 +64,21 @@ public static class ImportScan
     }
 
     private static ImportScanResult Run(VirtualFileSystem files, IReadOnlyList<IAssetImporter> importers, CancellationToken cancellation)
+    {
+        IReadOnlyList<MaterialShaderUse> uses;
+        try
+        {
+            uses = MaterialShaderExportCheck.Uses(files, importers);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            uses = [];
+        }
+
+        return Scan(files, importers, cancellation) with { ShaderUses = uses };
+    }
+
+    private static ImportScanResult Scan(VirtualFileSystem files, IReadOnlyList<IAssetImporter> importers, CancellationToken cancellation)
     {
         // A project that was never imported loads its files from their sources: say it once, not once per file.
         if (!files.FileExists("res://" + AssetImporter.CacheFolder + "/index.xml"))

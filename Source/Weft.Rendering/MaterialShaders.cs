@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using Weft.Core.Graphics;
@@ -72,14 +74,23 @@ internal enum MaterialShaderPass
     Shadow,
 }
 
+/// <summary>The shader of a material as the renderer builds it.</summary>
+/// <param name="Path">The shader's file (a <c>.slang</c> or a <c>.wgph</c>), a canonical virtual path: the artifact of an imported project is looked for under it, and it names the shader in messages.</param>
+/// <param name="Source">The Slang source that defines <c>evaluateMaterialGraph</c>, or null when the game only has the compiled artifact (<see cref="MaterialShader.Precompiled"/>).</param>
+internal sealed record MaterialShaderSource(string Path, string? Source);
+
 /// <summary>
 /// Puts a material's shader (Slang that defines <c>evaluateMaterialGraph</c>, see <c>Docs/manual/graphics/custom-material-shaders.md</c>) together with an engine pass and compiles them. The one place that
-/// makes a material shader's code: a build that ships it compiled ahead of time looks for the module here first.
+/// makes a material shader's code: <see cref="Compile"/> takes the artifact of the import first (<see cref="MaterialShaderArtifact"/>), which is how a shipped game, with no shader compiler, draws one, and compiles
+/// only when there is none; the importer (<see cref="ShaderImporter"/>) makes that artifact from <see cref="Compose"/>, so that the two are the same code.
 /// </summary>
 internal static class MaterialShaderCompiler
 {
     /// <summary>The file of the engine's shaders that the module is made next to: its folder is where the includes are found.</summary>
-    private const string EngineShaders = "shaders://";
+    internal const string EngineShaders = "shaders://";
+
+    /// <summary>The passes a material shader is made for, in the order of an artifact.</summary>
+    internal static readonly MaterialShaderPass[] Passes = [MaterialShaderPass.Forward, MaterialShaderPass.Depth, MaterialShaderPass.Shadow];
 
     /// <summary>The Slang module for a pass: the material's source, then <c>USE_MATERIAL_GRAPH</c> (which makes the pass call <c>evaluateMaterialGraph</c>), then the pass's own file. The material's lines keep their numbers in diagnostics.</summary>
     public static string Compose(string materialSource, MaterialShaderPass pass) =>
@@ -88,17 +99,98 @@ internal static class MaterialShaderCompiler
     /// <summary>The name of the module made for <paramref name="pass"/> from the shader with the key <paramref name="key"/>: what <see cref="ShaderLibrary.ModulesChanged"/> names.</summary>
     public static string ModuleName(string key, MaterialShaderPass pass) => $"material-{key}-{FileOf(pass)}";
 
-    /// <summary>Compiles the shader for <paramref name="pass"/>.</summary>
-    /// <exception cref="ShaderCompileException">The compiler is not there, or the module does not compile (the message says where).</exception>
-    public static CompiledShader Compile(ShaderLibrary shaders, ShaderBackend backend, string key, string materialSource, MaterialShaderPass pass) =>
-        shaders.CompileSource(ModuleName(key, pass), Compose(materialSource, pass), EngineShaders + FileOf(pass), backend);
+    /// <summary>What identifies a shader's source: a hash of its text. An artifact says which source it was made from by it.</summary>
+    public static string SourceKey(string source) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)))[..24];
 
-    private static string FileOf(MaterialShaderPass pass) => pass switch
+    /// <summary>What identifies the engine shaders a material shader is put together with: a hash of the <c>.slang</c> files of <paramref name="folder"/>, by name, in order. A change to one of them (the pass, or what it includes) changes it.</summary>
+    public static string EngineKey(string folder)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (string file in Directory.EnumerateFiles(folder, "*.slang").OrderBy(f => System.IO.Path.GetFileName(f), StringComparer.Ordinal))
+        {
+            hash.AppendData(Encoding.UTF8.GetBytes(System.IO.Path.GetFileName(file) + "\n"));
+            hash.AppendData(File.ReadAllBytes(file));
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset())[..24];
+    }
+
+    /// <summary>
+    /// The shader's code for a pass: from the artifact of the import when there is a usable one, else compiled from the source. A usable artifact is the project's own (it is looked for under the shader's file), made
+    /// from this source (when the source is known) and, where the compiler is there to say, from these engine shaders.
+    /// </summary>
+    /// <exception cref="ShaderCompileException">There is no usable artifact and the shader cannot be compiled (the compiler is not there, or there is no source), or it does not compile; the message names the shader.</exception>
+    public static CompiledShader Compile(ShaderLibrary shaders, ShaderBackend backend, string key, MaterialShaderSource shader, MaterialShaderPass pass)
+    {
+        string module = ModuleName(key, pass);
+        if (shaders.LoadMaterialArtifact(shader.Path, module, pass, backend, shader.Source is null ? null : SourceKey(shader.Source), out string? why) is { } artifact)
+        {
+            return artifact;
+        }
+
+        string reason = why ?? "it has no compiled artifact";
+        if (shader.Source is null)
+        {
+            throw ShaderCompileException.Unavailable(module, $"The material shader {shader.Path} is not in the game as source and has no usable compiled artifact ({reason}). Import the game with Weft.Runtime --import where the shader compiler is, then export it again.");
+        }
+
+        if (!shaders.CanCompile)
+        {
+            throw ShaderCompileException.Unavailable(module, $"The material shader {shader.Path} cannot be used: {reason}, and this build does not have the shader compiler. Import the game with Weft.Runtime --import where it is, then export it again.");
+        }
+
+        return shaders.CompileSource(module, Compose(shader.Source, pass), EngineShaders + FileOf(pass), backend);
+    }
+
+    /// <summary>
+    /// Why the renderer cannot draw with the shader, or null when it can: there is no usable artifact and nothing to compile it with (the compiler is not there, or the game has no source). A look, nothing is built.
+    /// </summary>
+    public static string? Unusable(ShaderLibrary shaders, ShaderBackend backend, MaterialShaderSource shader)
+    {
+        if (shaders.CanCompile && shader.Source is not null)
+        {
+            return null;
+        }
+
+        if (shaders.LoadMaterialArtifact(shader.Path, null, MaterialShaderPass.Forward, backend, shader.Source is null ? null : SourceKey(shader.Source), out string? why) is not null)
+        {
+            return null;
+        }
+
+        return (shader.Source is null ? "the game has only its compiled artifact, and " : "this build does not have the shader compiler, and ") + (why ?? "it has no compiled artifact");
+    }
+
+    /// <summary>The engine's file for a pass.</summary>
+    internal static string FileOf(MaterialShaderPass pass) => pass switch
     {
         MaterialShaderPass.Forward => "forward.slang",
         MaterialShaderPass.Depth => "depth.slang",
         _ => "shadow.slang",
     };
+}
+
+/// <summary>
+/// The compiled form of a material shader (<c>x.slang.wshd</c>, <c>x.wgph.wshd</c> in <c>imported/</c>), a <see cref="ShaderBundle"/> with one variant for each pass (<c>forward</c>, <c>depth</c>, <c>shadow</c>; SPIR-V and Metal
+/// shading language in each). Its module name says what it was made from: <c>sourceKey/engineKey</c> (<see cref="MaterialShaderCompiler.SourceKey"/> of the Slang source, <see cref="MaterialShaderCompiler.EngineKey"/> of the engine shaders).
+/// </summary>
+internal static class MaterialShaderArtifact
+{
+    /// <summary>The variant of a pass.</summary>
+    public static string Variant(MaterialShaderPass pass) => pass.ToString().ToLowerInvariant();
+
+    /// <summary>The module name of an artifact made from these.</summary>
+    public static string Name(string sourceKey, string engineKey) => sourceKey + "/" + engineKey;
+
+    /// <summary>The source and the engine shaders an artifact says it was made from.</summary>
+    public static (string Source, string Engine) Keys(string moduleName)
+    {
+        int slash = moduleName.IndexOf('/', StringComparison.Ordinal);
+        return slash < 0 ? (moduleName, "") : (moduleName[..slash], moduleName[(slash + 1)..]);
+    }
+
+    /// <summary>The artifact for the code of each pass, each compiled for every backend in its list.</summary>
+    public static byte[] Write(string sourceKey, string engineKey, IReadOnlyList<(MaterialShaderPass Pass, IReadOnlyList<CompiledShader> Backends)> passes) =>
+        ShaderBundle.Write(Name(sourceKey, engineKey), [.. passes.Select(p => (Variant(p.Pass), p.Backends))]);
 }
 
 /// <summary>
@@ -114,27 +206,28 @@ internal sealed class CustomShader : IDisposable
     private readonly string _name;
     private readonly string[] _modules;
 
-    internal CustomShader(CustomShaderCache owner, ShaderLibrary library, GraphicsDevice device, string key, string label, string source, bool masked)
+    internal CustomShader(CustomShaderCache owner, ShaderLibrary library, GraphicsDevice device, string key, MaterialShaderSource shader, bool masked)
     {
         _owner = owner;
         _library = library;
         Key = key;
+        string label = shader.Path;
         _name = "Material shader " + label;
-        MaterialShaderPass[] passes = masked ? [MaterialShaderPass.Forward, MaterialShaderPass.Depth, MaterialShaderPass.Shadow] : [MaterialShaderPass.Forward];
+        MaterialShaderPass[] passes = masked ? MaterialShaderCompiler.Passes : [MaterialShaderPass.Forward];
         _modules = [.. Array.ConvertAll(passes, pass => MaterialShaderCompiler.ModuleName(key, pass))];
         string suffix = " [" + label + "]";
         ShaderBackend backend = device.ShaderBackend;
         _pipelines = new ReloadablePipelines<CustomPipelines>(library, _name, _modules, scope =>
         {
-            CompiledShader forward = MaterialShaderCompiler.Compile(library, backend, key, source, MaterialShaderPass.Forward);
+            CompiledShader forward = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.Forward);
             ForwardPipelines forwardPipelines = ForwardPipelines.Create(device, scope, forward.Code("forwardVs"), forward.Code("forwardFs"), suffix);
             if (!masked)
             {
                 return new CustomPipelines(forwardPipelines, null, null);
             }
 
-            CompiledShader depth = MaterialShaderCompiler.Compile(library, backend, key, source, MaterialShaderPass.Depth);
-            CompiledShader shadow = MaterialShaderCompiler.Compile(library, backend, key, source, MaterialShaderPass.Shadow);
+            CompiledShader depth = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.Depth);
+            CompiledShader shadow = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.Shadow);
             return new CustomPipelines(
                 forwardPipelines,
                 DepthPipelines.Create(device, scope, depth.Code("depthVs"), depth.Code("depthMaskFs"), "Depth", suffix),
@@ -192,14 +285,14 @@ internal sealed class CustomShaderCache(GraphicsDevice device, ShaderLibrary sha
     /// <summary>How many shaders no material holds that are waiting to be freed by the next frame.</summary>
     internal int Retired => _retired.Count;
 
-    /// <summary>The shader with this source for a material (alpha-masked or not), counted as held by it: started to be built if it is new. <paramref name="label"/> names it in logs and pipelines.</summary>
-    internal CustomShader Acquire(string label, string source, bool masked)
+    /// <summary>The shader for a material (alpha-masked or not), counted as held by it: started to be built if it is new. Shaders with the same source are one; a shader that is only its artifact is one by its file.</summary>
+    internal CustomShader Acquire(MaterialShaderSource source, bool masked)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)))[..24] + (masked ? "m" : "o");
+        string key = (source.Source is { } text ? MaterialShaderCompiler.SourceKey(text) : "artifact-" + MaterialShaderCompiler.SourceKey(source.Path)) + (masked ? "m" : "o");
         if (!_shaders.TryGetValue(key, out CustomShader? shader))
         {
-            _shaders[key] = shader = new CustomShader(this, shaders, device, key, label, source, masked);
+            _shaders[key] = shader = new CustomShader(this, shaders, device, key, source, masked);
         }
 
         shader.References++;
@@ -238,7 +331,7 @@ internal sealed class CustomShaderCache(GraphicsDevice device, ShaderLibrary sha
     /// <summary>Waits until every build in progress is done.</summary>
     internal void WaitForPending()
     {
-        foreach (CustomShader shader in _shaders.Values)
+        foreach (CustomShader shader in _shaders.Values.Concat(_retired))
         {
             shader.WaitUntilBuilt();
         }

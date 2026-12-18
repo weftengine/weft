@@ -531,11 +531,18 @@ public sealed unsafe class SceneRenderer : IDisposable
     /// <summary>Puts a model on the GPU to place it many times (see <see cref="ModelLibrary"/>, which does it for models by path).</summary>
     public GpuModel CreateModel(ModelData model) => new(_device, model, TextureQuality);
 
+    /// <summary>
+    /// Why this renderer cannot draw with the custom shader, or null when it can (<see cref="CreateMaterial"/> would build it): a game shipped with no shader compiler needs the compiled artifact of the import
+    /// (<c>Docs/manual/graphics/custom-material-shaders.md</c>), and says what is missing.
+    /// </summary>
+    public string? CustomShaderProblem(MaterialShader shader) =>
+        shader is { Source: not null } or { Precompiled: true } ? MaterialShaderCompiler.Unusable(_shaders, _device.ShaderBackend, new MaterialShaderSource(shader.Path, shader.Source)) : null;
+
     /// <summary>The custom material shaders that materials of this renderer hold, for tests.</summary>
     internal CustomShaderCache CustomShaders => _customShaders;
 
     /// <summary>
-    /// Uploads a single material and its textures to the GPU for overriding a model's material. With a <paramref name="shader"/> that has a <see cref="MaterialShader.Source"/> the material is shaded by it
+    /// Uploads a single material and its textures to the GPU for overriding a model's material. With a <paramref name="shader"/> that has a <see cref="MaterialShader.Source"/> (or is <see cref="MaterialShader.Precompiled"/>) the material is shaded by it
     /// (<c>Docs/manual/graphics/custom-material-shaders.md</c>) once its pipelines are built, which happens on another thread (see <see cref="CustomShaderCache"/>): until then, and when it does not compile
     /// (the error is in <see cref="ShaderLibrary.Errors"/> and the log), the material is shaded as one without a shader.
     /// </summary>
@@ -545,7 +552,7 @@ public sealed unsafe class SceneRenderer : IDisposable
     /// <param name="waitForShader">Waits for the shader's pipelines to be built, for what is drawn once and kept (a thumbnail).</param>
     public GpuMaterialResource CreateMaterial(MaterialData material, IReadOnlyList<TextureData>? textures = null, MaterialShader? shader = null, bool waitForShader = false)
     {
-        CustomShader? custom = shader?.Source is { } source ? _customShaders.Acquire(shader.Path, source, material.AlphaMode == AlphaMode.Mask) : null;
+        CustomShader? custom = shader is { Source: not null } or { Precompiled: true } ? _customShaders.Acquire(new MaterialShaderSource(shader.Path, shader.Source), material.AlphaMode == AlphaMode.Mask) : null;
         try
         {
             var resource = new GpuMaterialResource(_device, material, textures, TextureQuality, custom);

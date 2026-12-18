@@ -6,6 +6,7 @@ using System.Numerics;
 using Weft.Content;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Content.Packs;
 using Weft.Content.Graphs;
 using Weft.Content.Materials;
 using Weft.Core.Graphics;
@@ -215,7 +216,7 @@ public sealed class CustomMaterialShaderTests : GpuTest, IDisposable
         {
             foreach (MaterialShaderPass pass in Enum.GetValues<MaterialShaderPass>())
             {
-                CompiledShader compiled = MaterialShaderCompiler.Compile(shaders, backend, "test", source, pass);
+                CompiledShader compiled = MaterialShaderCompiler.Compile(shaders, backend, "test", new MaterialShaderSource("res://shaders/test.slang", source), pass);
                 Assert.NotEmpty(compiled.EntryPoints);
             }
         }
@@ -267,14 +268,14 @@ public sealed class CustomMaterialShaderTests : GpuTest, IDisposable
     {
         private readonly string _root;
 
-        public WorldRig(GraphicsDevice device, string root)
+        public WorldRig(GraphicsDevice device, string root, ShaderLibrary? shaders = null, IFileSource? source = null)
         {
             NativeRequirements.Require(typeof(Flecs).Assembly, "flecs");
             _root = root;
             Files = new VirtualFileSystem();
-            Files.Mount("res://", new DirectorySource(root, writable: true));
+            Files.Mount("res://", source ?? new DirectorySource(root, writable: true));
             Content = new ContentLoader(Files);
-            Rig = new Rig(device);
+            Rig = new Rig(device, shaders);
             Models = new ModelLibrary(Files, Content);
             Materials = new MaterialLibrary(Files, Content);
             var caps = new TextureCaps(device.SupportsBc, device.SupportsAstc);
@@ -598,6 +599,210 @@ public sealed class CustomMaterialShaderTests : GpuTest, IDisposable
         world.Rig.Renderer.Shaders.NotifyChanged(["res://shaders/a.slang"]);       // what HotReloader.ShadersChanged raises for a .slang file
 
         Assert.NotSame(before, world.Materials.Find(id));
+    }
+
+    /// <summary>
+    /// A shipped game: the engine's shaders and the project's material shader imported (<see cref="ShaderImporter"/>), the compiler not there. Draws <paramref name="material"/> with the shader in <paramref name="shader"/>
+    /// on a renderer whose library has the artifacts only, and returns the picture and the shader's pipelines.
+    /// </summary>
+    private (byte[] Picture, CustomPipelines? Pipelines, IReadOnlyList<string> Errors, string? Problem) DrawWithNoCompiler(string engine, MaterialData material, MaterialShader shader)
+    {
+        var game = new VirtualFileSystem();
+        game.Mount("shaders://", new DirectorySource(engine));
+        game.Mount("res://", new DirectorySource(_folder));
+        var library = new ShaderLibrary(game, canCompile: false);
+        using var rig = new Rig(Device, library);
+        using RenderScene scene = rig.Renderer.CreateScene(Quad(material));
+        using GpuMaterialResource custom = rig.Renderer.CreateMaterial(material, null, shader);
+        scene.MaterialOverride = custom;
+        rig.Renderer.WaitForShaderRebuilds();
+        rig.Render(scene, FacingTheQuad());
+        return (rig.Render(scene, FacingTheQuad()), custom.Shader?.Current, library.Errors, rig.Renderer.CustomShaderProblem(shader));
+    }
+
+    private byte[] DrawCompiled(MaterialData material, MaterialShader shader)
+    {
+        using var rig = new Rig(Device);
+        using RenderScene scene = rig.Renderer.CreateScene(Quad(material));
+        using GpuMaterialResource custom = rig.Renderer.CreateMaterial(material, null, shader);
+        scene.MaterialOverride = custom;
+        rig.Renderer.WaitForShaderRebuilds();
+        rig.Render(scene, FacingTheQuad());
+        Assert.NotNull(custom.Shader!.Current);
+        return rig.Render(scene, FacingTheQuad());
+    }
+
+    [Fact]
+    public void AGameWithNoShaderCompilerDrawsACustomMaterialFromItsImportedArtifactAsTheCompiledShaderIsDrawn()
+    {
+        string engine = Directory.CreateTempSubdirectory("weft-custom-material-engine").FullName;
+        try
+        {
+            foreach (string file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Shaders"), "*.slang"))
+            {
+                File.Copy(file, Path.Combine(engine, Path.GetFileName(file)));
+            }
+
+            // The engine's own shaders, as ./build.sh aot imports them, and the project's material shaders (importing needs the compiler: it is what an export does before it ships a game without one).
+            var engineFiles = new VirtualFileSystem();
+            engineFiles.Mount("res://", new DirectorySource(engine, writable: true));
+            Assert.True(new AssetImporter(engineFiles, [new ShaderImporter(engineShaders: engine)]).Run().Success);
+            string flat = FlatShader("0.0, 1.0, 0.0");
+            string masked = FlatShader("0.2, 0.9, 0.2", "uv0.y >= 0.5 ? 1.0 : 0.0");
+            Directory.CreateDirectory(Path.Combine(_folder, "shaders"));
+            File.WriteAllText(Path.Combine(_folder, "shaders", "flat.slang"), flat);
+            File.WriteAllText(Path.Combine(_folder, "shaders", "masked.slang"), masked);
+            var projectFiles = new VirtualFileSystem();
+            projectFiles.Mount("res://", new DirectorySource(_folder, writable: true));
+            ImportReport imported = new AssetImporter(projectFiles, [new ShaderImporter(engineShaders: engine)]).Run();
+            Assert.True(imported.Success, string.Join("\n", imported.Failed));
+
+            var plain = new MaterialData { Name = "Red", BaseColorFactor = new Vector4(1f, 0f, 0f, 1f), Unlit = true };
+            var cutout = new MaterialData { Name = "Cutout", BaseColorFactor = new Vector4(1f, 0f, 0f, 1f), Unlit = true, AlphaMode = AlphaMode.Mask, AlphaCutoff = 0.5f };
+            MaterialShader flatShader = ShaderOf(flat, "res://shaders/flat.slang");
+            MaterialShader maskedShader = ShaderOf(masked, "res://shaders/masked.slang");
+
+            // As the editor draws them: compiled.
+            byte[] flatExpected = DrawCompiled(plain, flatShader);
+            byte[] maskedExpected = DrawCompiled(cutout, maskedShader);
+
+            // As a shipped game does: from the artifacts, and the same pictures. The game has the source of a graph, and only the artifact of a Slang file that was replaced by it.
+            (byte[] picture, CustomPipelines? pipelines, IReadOnlyList<string> errors, string? problem) = DrawWithNoCompiler(engine, plain, flatShader);
+            Assert.Null(problem);
+            Assert.Empty(errors);
+            Assert.NotNull(pipelines);
+            Assert.Equal(flatExpected, picture);
+            (byte r, byte g, byte b) = PixelAt(picture, (int)Width / 2, (int)Height / 2);
+            Assert.True(g > 200 && r < 50 && b < 50, $"the shader's green: ({r},{g},{b})");
+
+            (picture, pipelines, errors, problem) = DrawWithNoCompiler(engine, cutout, maskedShader);
+            Assert.Null(problem);
+            Assert.Empty(errors);
+            Assert.NotNull(pipelines!.Depth);
+            Assert.NotNull(pipelines.Shadow);
+            Assert.Equal(maskedExpected, picture);
+
+            (picture, pipelines, errors, problem) = DrawWithNoCompiler(engine, plain, new MaterialShader("res://shaders/flat.slang", null, [], ["res://shaders/flat.slang"], []) { Precompiled = true });
+            Assert.Null(problem);
+            Assert.Equal(flatExpected, picture);
+
+            // A shader whose artifact is missing, or is of another source: standard shading, and one message that names the shader.
+            MaterialShader never = ShaderOf(flat, "res://shaders/never.slang");
+            (picture, pipelines, errors, problem) = DrawWithNoCompiler(engine, plain, never);
+            Assert.Null(pipelines);
+            Assert.Contains("no compiled artifact", problem, StringComparison.Ordinal);
+            Assert.Single(errors);
+            Assert.Contains("res://shaders/never.slang", errors[0], StringComparison.Ordinal);
+            (r, g, b) = PixelAt(picture, (int)Width / 2, (int)Height / 2);
+            Assert.True(r > 200 && g < 50 && b < 50, $"the material is shaded without its shader: ({r},{g},{b})");
+
+            (_, pipelines, _, problem) = DrawWithNoCompiler(engine, plain, ShaderOf(FlatShader("1.0, 1.0, 0.0"), "res://shaders/flat.slang"));
+            Assert.Null(pipelines);
+            Assert.Contains("another version", problem, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(engine, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void TheMaterialLibraryOfAGameWithNoCompilerLoadsAShaderThatIsOnlyItsArtifactAndDrawsAMaterialWhoseShaderHasNoneAsPlain()
+    {
+        string engine = Directory.CreateTempSubdirectory("weft-custom-material-engine").FullName;
+        try
+        {
+            foreach (string file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Shaders"), "*.slang"))
+            {
+                File.Copy(file, Path.Combine(engine, Path.GetFileName(file)));
+            }
+
+            var engineFiles = new VirtualFileSystem();
+            engineFiles.Mount("res://", new DirectorySource(engine, writable: true));
+            Assert.True(new AssetImporter(engineFiles, [new ShaderImporter(engineShaders: engine)]).Run().Success);
+            Directory.CreateDirectory(Path.Combine(_folder, "shaders"));
+            File.WriteAllText(Path.Combine(_folder, "shaders", "red.slang"), FlatShader("1.0, 0.0, 0.0"));
+            GraphDocument graph = MaterialGraphRegistry.CreateDefaultGraph(Weft.Core.Assets.AssetUid.New());
+            Directory.CreateDirectory(Path.Combine(_folder, "graphs"));
+            File.WriteAllText(Path.Combine(_folder, "graphs", "g.wgph"), graph.ToXml());
+            Directory.CreateDirectory(Path.Combine(_folder, "materials"));
+            File.WriteAllText(Path.Combine(_folder, "materials", "red.wmat"), "<Material version=\"1\" shader=\"res://shaders/red.slang\"><Bool name=\"unlit\" value=\"true\"/></Material>");
+            File.WriteAllText(Path.Combine(_folder, "materials", "graph.wmat"), "<Material version=\"1\" shader=\"res://graphs/g.wgph\"><Bool name=\"unlit\" value=\"true\"/></Material>");
+            var projectFiles = new VirtualFileSystem();
+            projectFiles.Mount("res://", new DirectorySource(_folder, writable: true));
+            var importers = new IAssetImporter[] { new ShaderImporter(engineShaders: engine) };
+            Assert.True(new AssetImporter(projectFiles, importers).Run().Success);
+
+            // A shader that was not imported, written after it, and a cooked pack of the game: the Slang file of the first is replaced by its artifact.
+            File.WriteAllText(Path.Combine(_folder, "shaders", "never.slang"), FlatShader("0.0, 0.0, 1.0"));
+            File.WriteAllText(Path.Combine(_folder, "materials", "never.wmat"), "<Material version=\"1\" shader=\"res://shaders/never.slang\"><Color name=\"baseColor\" value=\"0 0 1 1\"/><Bool name=\"unlit\" value=\"true\"/></Material>");
+            string pack = Path.Combine(engine, "game.wpak");
+            GamePacker.Pack(new PackRequest { Folder = _folder, Output = pack, Cooked = true });
+            using PackSource packed = PackSource.Open(pack);
+            var game = new VirtualFileSystem();
+            game.Mount("shaders://", new DirectorySource(engine));
+            game.Mount("res://", packed);
+            Assert.False(game.FileExists("res://shaders/red.slang"));
+            using var world = new WorldRig(Device, _folder, new ShaderLibrary(game, canCompile: false), packed);
+            uint red = world.Materials.Load("res://materials/red.wmat");
+            uint graphMaterial = world.Materials.Load("res://materials/graph.wmat");
+            uint never = world.Materials.Load("res://materials/never.wmat");
+
+            Assert.NotNull(world.Materials.Find(red)!.Shader);
+            Assert.NotNull(world.Materials.Find(graphMaterial)!.Shader);
+            Assert.Null(world.Materials.Find(never)!.Shader);
+            (byte r, byte g, byte b) = CenterOf(world, red);
+            Assert.True(r > 200 && g < 50 && b < 50, $"the artifact's red: ({r},{g},{b})");
+            (r, g, b) = CenterOf(world, never);
+            Assert.True(b > 200 && r < 50 && g < 50, $"the material's own blue, as for a material with no shader: ({r},{g},{b})");
+        }
+        finally
+        {
+            Directory.Delete(engine, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ACustomShaderWhoseFirstBuildFailedBecauseAnEngineShaderIsBrokenIsBuiltWhenThatShaderIsFixed()
+    {
+        string shaders = Directory.CreateTempSubdirectory("weft-custom-material-shaders").FullName;
+        try
+        {
+            foreach (string file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Shaders"), "*.slang"))
+            {
+                File.Copy(file, Path.Combine(shaders, Path.GetFileName(file)));
+            }
+
+            string depth = Path.Combine(shaders, "depth.slang");
+            string good = File.ReadAllText(depth);
+            File.WriteAllText(depth, good + "\n#ifdef USE_MATERIAL_GRAPH\nthis does not compile\n#endif\n"); // only a custom shader's depth pass sees it
+            var files = new VirtualFileSystem();
+            files.Mount("shaders://", new DirectorySource(shaders));
+            var library = new ShaderLibrary(files);
+            using var rig = new Rig(Device, library);
+            var material = new MaterialData { Name = "Masked", BaseColorFactor = new Vector4(1f, 0f, 0f, 1f), Unlit = true, AlphaMode = AlphaMode.Mask, AlphaCutoff = 0.5f };
+            using RenderScene scene = rig.Renderer.CreateScene(Quad(material));
+            using GpuMaterialResource custom = rig.Renderer.CreateMaterial(material, null, ShaderOf(FlatShader("0.0, 1.0, 0.0")));
+            scene.MaterialOverride = custom;
+            rig.Renderer.WaitForShaderRebuilds();
+            rig.Render(scene, FacingTheQuad());
+            Assert.Null(custom.Shader!.Current);
+            Assert.NotEmpty(library.Errors);
+
+            File.WriteAllText(depth, good);
+            library.NotifyChanged(["shaders://depth.slang"]);
+            rig.Renderer.WaitForShaderRebuilds();
+            rig.Render(scene, FacingTheQuad());
+
+            Assert.NotNull(custom.Shader.Current);
+            Assert.Empty(library.Errors);
+            (byte r, byte g, byte b) = PixelAt(rig.Render(scene, FacingTheQuad()), (int)Width / 2, (int)Height / 2);
+            Assert.True(g > 200 && r < 50 && b < 50, $"the shader's green: ({r},{g},{b})");
+        }
+        finally
+        {
+            Directory.Delete(shaders, recursive: true);
+        }
     }
 
     [Fact]

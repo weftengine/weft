@@ -1211,6 +1211,22 @@ public class CommandTests
     }
 
     [Fact]
+    public void AnExportOfAGameWhoseMaterialShaderHasNoArtifactIsRefusedBeforeAnythingIsWritten()
+    {
+        using var scratch = new Scratch();
+        scratch.Write("game/game.wgam", "<Game name=\"Shaded\" organization=\"Test\" version=\"1.0.0\" executable=\"ShadedGame\"/>");
+        scratch.Write("game/shaders/green.slang", "MaterialGraphOutput evaluateMaterialGraph(Material material) { }");
+        scratch.Write("game/materials/green.wmat", "<Material version=\"1\" shader=\"res://shaders/green.slang\"/>");
+        string output = System.IO.Path.Combine(scratch.Root, "export");
+
+        // Not cooked: the project is packed as it is, and it was never imported.
+        int code = ExportCommand.Export(Options("--export", System.IO.Path.Combine(scratch.Root, "game"), output, "--target", Weft.Export.ExportTarget.Host.Rid, "--runtime", FakeRuntimeFolder(scratch)), null);
+
+        Assert.Equal(2, code);
+        Assert.False(Directory.Exists(output));
+    }
+
+    [Fact]
     public void ALaunchWithoutAGameXmlOrWithABrokenOneIsAnError()
     {
         using var scratch = new Scratch();
