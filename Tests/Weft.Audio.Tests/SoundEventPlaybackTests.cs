@@ -7,6 +7,8 @@ using Xunit;
 
 namespace Weft.Audio.Tests;
 
+// OpenAL's current context is process-wide, so the classes that start an audio system run one at a time: without this one in the collection it ran beside the others and took their context.
+[Collection("Audio")]
 public class SoundEventPlaybackTests
 {
     private static byte[] MakeSilentWav(int sampleRate = 22050, int samples = 4410)
