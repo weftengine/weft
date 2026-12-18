@@ -207,7 +207,7 @@ public sealed unsafe partial class LuauVm : IDisposable, IScriptEnvironments
 
         // Closing the state collects every userdata, which notes the objects scripts made; those the engine did not adopt end here.
         Lua.CloseVm(_main);
-        s_vms.TryRemove((nint)_main, out _);
+        Unregister((nint)_main, this);
         while (_orphans.TryDequeue(out SlotHandle handle))
         {
             if (EngineObject.TryGet(handle, out EngineObject? obj) && !obj.IsAdopted)
@@ -274,6 +274,14 @@ public sealed unsafe partial class LuauVm : IDisposable, IScriptEnvironments
     internal State* Main => _main;
 
     internal ScriptOwner OwnerOf(State* thread) => _owners[(int)(nint)Lua.Getthreaddata(thread) - 1];
+
+    internal nint StateAddress => (nint)_main;
+
+    /// <summary>
+    /// Takes the VM off the registry of states. Only if it is still the one registered: the memory of a state that was closed can be handed to a new state at once (by another thread), which registers itself
+    /// at the same address before the old VM gets here, and removing by address alone would take the new one's registration (then every call from its scripts into the engine fails to find its VM).
+    /// </summary>
+    internal static void Unregister(nint address, LuauVm vm) => s_vms.TryRemove(new KeyValuePair<nint, LuauVm>(address, vm));
 
     private static LuauVm VmOf(State* thread) => s_vms[(nint)Lua.Mainthread(thread)];
 

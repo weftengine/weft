@@ -41,6 +41,19 @@ public sealed class VmFixture : IDisposable
 public class VmTests
 {
     [Fact]
+    public void ClosingAVmLeavesTheRegistrationOfAnotherThatTookItsAddress()
+    {
+        NativeRequirements.Require(typeof(Lua).Assembly, "luau");
+        using var f = new VmFixture();
+        using var other = new VmFixture();
+
+        // A closed state's memory is allocated again at once (by another thread, in parallel tests): the one that closed it takes away its own registration, not the new state's at the same address.
+        LuauVm.Unregister(f.Vm.StateAddress, other.Vm);
+
+        Assert.Equal(0, f.Run("return #defs.types()")[0].ToDouble());
+    }
+
+    [Fact]
     public void AChunkReturnsItsValues()
     {
         using var f = new VmFixture();

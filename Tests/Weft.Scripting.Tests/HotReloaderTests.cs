@@ -224,8 +224,21 @@ public class HotReloaderTests
         Assert.Equal(["res://ground.png"], report.Assets);
         Assert.Equal(["res://ground.png"], raised);
         Assert.NotEqual(before, File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.wtex")));
-        Thread.Sleep(300);
-        Assert.False(reloader.Poll().Any); // writing the artifact is not a change of an asset
+
+        // Writing the artifact (and the sidecar) is not a change of an asset. The system may still be telling about the write of the image itself, though: Windows reports the size and the time of a file
+        // when its cache is flushed, which can be long after the write, so the same image can be named once more. What must not appear, in any report over the next while, is anything the importer wrote.
+        DateTime end = DateTime.UtcNow.AddSeconds(1);
+        while (DateTime.UtcNow < end)
+        {
+            ReloadReport later = reloader.Poll();
+            Assert.All(later.Assets, path => Assert.Equal("res://ground.png", path));
+            Assert.Empty(later.Failures);
+            Assert.Empty(later.NeedsRestart);
+            Assert.Empty(later.Shaders);
+            Assert.Empty(later.Modules);
+            Assert.True(later.Documents is null or { Count: 0 });
+            Thread.Sleep(25);
+        }
     }
 
     [Fact]
