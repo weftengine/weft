@@ -33,6 +33,7 @@ namespace Weft.Editor;
 public sealed class EditorProject : IDisposable
 {
     private WorldSnapshot? _beforePlay;
+    private (List<Entity> Items, Entity? Active) _selectedBeforePlay = ([], null); // the selection as it was in the edited world: Stop gives it back, ids and all
     private readonly WorldRef _sceneWorldRef;
     private readonly EditHistory _sceneHistory = new();
     private readonly Selection _sceneSelected;
@@ -770,8 +771,12 @@ public sealed class EditorProject : IDisposable
 
         ExitPrefabMode();
 
-        // The selection is kept as ids, alive or not: an entity can be gone in the play world and back after Stop.
+        // The play world is made from the scene file, so its entities have other ids than the edited ones (a script or the engine can make entities before the scene loads): the selection follows its
+        // entities there by their names from the top down, and Stop gives the edited ids back (the edited world is put back as it was, ids and all).
         _beforePlay = SceneWorld.Snapshot();
+        _selectedBeforePlay = ([.. Selected.Items], Selected.Active);
+        List<List<string>?> selectedPaths = [.. _selectedBeforePlay.Items.Select(e => NamePath(SceneWorld, e))];
+        List<string>? activePath = _selectedBeforePlay.Active is { } active ? NamePath(SceneWorld, active) : null;
         string scene = SceneWorld.SaveScene();
         SessionReplacing?.Invoke();
         Session.Dispose();
@@ -786,12 +791,14 @@ public sealed class EditorProject : IDisposable
             Session = Start(runScripts: false, scene: null, realAudio: false);
             Session.World.Restore(_beforePlay);
             _beforePlay = null;
+            Selected.Set(_selectedBeforePlay.Items, _selectedBeforePlay.Active);
             SessionReplaced?.Invoke();
             return false;
         }
 
         IsPlaying = true;
         IsPaused = false;
+        Selected.Set(selectedPaths.Select(path => FindByNamePath(World, path)), FindByNamePath(World, activePath));
         Log.Info("Editor", "Playing");
         SessionReplaced?.Invoke();
         return true;
@@ -812,8 +819,51 @@ public sealed class EditorProject : IDisposable
         Session = Start(runScripts: false, scene: null, realAudio: false);
         Session.World.Restore(_beforePlay!);
         _beforePlay = null;
+        Selected.Set(_selectedBeforePlay.Items, _selectedBeforePlay.Active);
         Log.Info("Editor", "Stopped");
         SessionReplaced?.Invoke();
+    }
+
+    // The names from the top-level entity down to this one (siblings have different names), or null when one of them has none.
+    private static List<string>? NamePath(World world, Entity entity)
+    {
+        var names = new List<string>();
+        for (Entity at = entity; !at.IsNull; at = world.GetParent(at))
+        {
+            if (world.GetName(at) is not { Length: > 0 } name)
+            {
+                return null;
+            }
+
+            names.Add(name);
+        }
+
+        names.Reverse();
+        return names;
+    }
+
+    // The entity of the world at that path of names (see NamePath), or the null entity.
+    private static Entity FindByNamePath(World world, List<string>? path)
+    {
+        if (path is null || path.Count == 0)
+        {
+            return default;
+        }
+
+        Entity found = default;
+        List<Entity> level = world.Roots();
+        foreach (string name in path)
+        {
+            found = level.FirstOrDefault(e => world.GetName(e) == name);
+            if (found.IsNull)
+            {
+                return default;
+            }
+
+            level = world.Children(found);
+        }
+
+        return found;
     }
 
     private void StopIfPlaying()

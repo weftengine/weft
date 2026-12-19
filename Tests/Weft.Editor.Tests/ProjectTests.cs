@@ -331,6 +331,32 @@ public sealed class ProjectTests
     }
 
     [Fact]
+    public void TheSelectionFollowsItsEntitiesIntoThePlayWorldByTheirNames()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        Entity a = project.CreateEmpty();
+        Entity parent = project.CreateEmpty();
+        Entity child = rig.World.CreateEntity("Child", parent);
+        project.Selected.Set([child, a], active: child);
+        string? aName = rig.World.GetName(a);
+        string? parentName = rig.World.GetName(parent);
+
+        Assert.True(project.Play(), project.PlayError);
+        // The play world is made from the scene file (the engine makes entities of its own first), so the ids differ: the selection names the same entities there.
+        Assert.Equal(2, project.Selected.Count);
+        Entity playChild = project.Selection!.Value;
+        Assert.Equal("Child", rig.World.GetName(playChild));
+        Assert.Equal(parentName, rig.World.GetName(rig.World.GetParent(playChild)));
+        Assert.Equal(aName, rig.World.GetName(project.Selected.Items[1]));
+        Assert.NotEqual(child, playChild);
+
+        project.Stop();
+        Assert.Equal([child, a], project.Selected.Items);                // the edited ids are back
+        Assert.Equal(child, project.Selection);
+    }
+
+    [Fact]
     public void SeveralSelectedEntitiesSurvivePlayAndStop()
     {
         using var rig = new ProjectRig();
