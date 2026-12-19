@@ -36,6 +36,11 @@
     <FileVersion>$(WeftVersionCore).$([MSBuild]::Modulo($(WeftBuildNumber), 65536))</FileVersion>
   </PropertyGroup>
 
+  <!-- Every test project reads Tests/xunit.runner.json: a test still running after five minutes is reported by name, so that a test that hangs in CI says which one it is. -->
+  <ItemGroup Condition="$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)', '$(MSBuildProjectDirectory)').Replace('\', '/').StartsWith('Tests/'))">
+    <None Include="$(MSBuildThisFileDirectory)Tests/xunit.runner.json" Link="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- The commit the build is of: the SDK appends SourceRevisionId to the informational version, and Weft.Core writes it into EngineVersion.Commit. Left empty outside a git checkout. -->
   <Target Name="WeftSourceRevision" BeforeTargets="InitializeSourceControlInformation" Condition="'$(SourceRevisionId)' == ''">
     <Exec Command="git rev-parse --short=7 HEAD" WorkingDirectory="$(MSBuildThisFileDirectory)" ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
