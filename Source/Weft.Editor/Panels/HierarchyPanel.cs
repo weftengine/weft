@@ -15,7 +15,8 @@ namespace Weft.Editor.Panels;
 
 /// <summary>
 /// The scene as a tree: select (click, Ctrl-click to toggle, Shift-click for a range, drag a box on the empty space), rename, create, duplicate, delete, and drag the selected entities onto another to
-/// make them children (or onto the empty space below to make them roots). ImGui's multi-select does the clicking and the box; what it asks for is applied to the project's selection by
+/// make them children (or onto the empty space below to make them roots). Selecting happens when the button is let go (<c>SelectOnClickRelease</c>): pressing a row and dragging carries that row, selected or not, without
+/// changing the selection first. ImGui's multi-select does the clicking and the box; what it asks for is applied to the project's selection by
 /// <see cref="SelectionRequests"/>, against the list of nodes that are visible (a collapsed branch is skipped by a range).
 /// </summary>
 public sealed unsafe class HierarchyPanel
@@ -72,14 +73,32 @@ public sealed unsafe class HierarchyPanel
         Ui.Separator();
 
         Selection selection = project.Selected;
-        ImGuiMultiSelectIO* io = ImGui.BeginMultiSelect(ImGuiMultiSelectFlags.BoxSelect1d | ImGuiMultiSelectFlags.ClearOnEscape | ImGuiMultiSelectFlags.ClearOnClickVoid, selection.Count, _drawnBefore.Count);
+        ImGuiMultiSelectIO* io = ImGui.BeginMultiSelect(ImGuiMultiSelectFlags.BoxSelect1d | ImGuiMultiSelectFlags.SelectOnClickRelease | ImGuiMultiSelectFlags.ClearOnEscape | ImGuiMultiSelectFlags.ClearOnClickVoid, selection.Count, _drawnBefore.Count);
         ApplyRequests(io, selection, _drawnBefore);
         _visible.Clear();
         _clicked = null;
         _pendingOpenPrefab = null;
+
+        // ImGui draws the keyboard cursor on the focused row of a multi-select whatever the mouse does (it is how it shows the last row clicked); only a person who navigates with the keyboard gets to see it.
+        bool hideCursor = !Gui.KeyboardNavigation;
+        if (hideCursor)
+        {
+            ImGui.PushStyleColorVec4(ImGuiCol.NavCursor, new ImVec4());
+        }
+
         foreach (Entity root in world.Roots())
         {
             DrawNode(ctx, root, locked);
+        }
+
+        if (hideCursor)
+        {
+            ImGui.PopStyleColor(1);
+        }
+
+        if (!locked)
+        {
+            EmptyMenu(ctx);
         }
 
         io = ImGui.EndMultiSelect();
@@ -198,17 +217,33 @@ public sealed unsafe class HierarchyPanel
             Gui.EndDropTarget();
         }
 
-        if (!locked && Gui.BeginContextMenu("empty_menu", onItem: false))
+        // A right click on the empty space opens the menu (drawn by EmptyMenu, before the multi-select ends).
+        if (!locked && Gui.MouseReleased(ImGuiMouseButton.Right) && ImGui.IsWindowHovered(ImGuiHoveredFlags.None) && !ImGui.IsAnyItemHovered() && !Gui.AnyPopupOpen())
         {
-            if (IconUi.MenuItem(ctx.Icons, IconId.Paste, "Paste", ctx.Shortcut("edit.paste"), ClipboardScene.LooksLikeScene(ctx.Clipboard.GetText())))
-            {
-                ctx.Project.Paste(ctx.Clipboard, default(Entity));
-            }
-
-            Ui.Separator();
-            CreateMenu(ctx.Icons, ctx.Project, default);
-            Gui.EndPopup();
+            Gui.OpenPopup("empty_menu");
         }
+    }
+
+    /// <summary>
+    /// The menu of the empty space: <i>Paste</i> and what can be created. It is drawn inside the multi-select, with the rows' own menus: ImGui's multi-select takes a click on any window opened from its window (a popup is one) that
+    /// lands while nothing is hovered as a click on the empty space (it starts a box and focuses the window, which closes the popup under the click), and a popup that is submitted after the multi-select has ended has not
+    /// said yet that it is hovered.
+    /// </summary>
+    private static void EmptyMenu(EditorContext ctx)
+    {
+        if (!Gui.BeginPopup("empty_menu"))
+        {
+            return;
+        }
+
+        if (IconUi.MenuItem(ctx.Icons, IconId.Paste, "Paste", ctx.Shortcut("edit.paste"), ClipboardScene.LooksLikeScene(ctx.Clipboard.GetText())))
+        {
+            ctx.Project.Paste(ctx.Clipboard, default(Entity));
+        }
+
+        Ui.Separator();
+        CreateMenu(ctx.Icons, ctx.Project, default);
+        Gui.EndPopup();
     }
 
     private void BeginRename(World world, Entity entity)
@@ -296,7 +331,9 @@ public sealed unsafe class HierarchyPanel
 
             ImGui.SetNextItemSelectionUserData(_visible.Count);     // the index in the list of visible nodes, which is what a request names
             _visible.Add(entity);
+            EditorTheme.PushRow(selection.Contains(entity));
             open = IconUi.TreeNode(ctx.Icons, IconCatalog.ForEntity(world, entity), name + "###node", flags);
+            EditorTheme.PopRow();
             if (tinted)
             {
                 ImGui.PopStyleColor(1);

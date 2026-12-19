@@ -105,7 +105,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
             model.Target = ExportDialogModel.Targets[target];
         }
 
-        if (Gui.InputText("Output folder", ref _output))
+        if (Gui.InputText(Gui.Field("Output folder", ButtonRoom("Browse...##output", IconId.FolderOpen)), ref _output))
         {
             model.OutputFolder = _output;
         }
@@ -117,16 +117,16 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         }
 
         bool cooked = model.Cooked;
-        if (Ui.Checkbox("Cooked (pack the imported form of the assets)", ref cooked))
+        if (Gui.FieldCheckbox("Cooked", ref cooked))
         {
             model.Cooked = cooked;
         }
 
-        Gui.Tooltip("The game is imported in a copy first, and the pack holds what the game loads fastest: textures in the target's format, documents in binary. Off, the pack holds the files as they are.");
+        Gui.Tooltip("Pack the imported form of the assets. The game is imported in a copy first, and the pack holds what the game loads fastest: textures in the target's format, documents in binary. Off, the pack holds the files as they are.");
         if (model.Target.Os == "win")
         {
             bool console = model.Console;
-            if (Ui.Checkbox("Keep the console window", ref console))
+            if (Gui.FieldCheckbox("Console window", ref console))
             {
                 model.Console = console;
             }
@@ -174,10 +174,13 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         }
     }
 
+    // The room a button after a field takes: its width and the space before it.
+    private float ButtonRoom(string label, IconId icon) => IconUi.ButtonWidth(Icons, icon, label) + ImGui.GetStyle()->ItemSpacing.X;
+
     private void DrawRuntime()
     {
         Ui.Text("Runtime: " + (model.ResolvedRuntime ?? "none found"));
-        if (Gui.InputText("Runtime folder", ref _runtime))
+        if (Gui.InputText(Gui.Field("Runtime folder", ButtonRoom("Browse...##runtime", IconId.FolderOpen)), ref _runtime))
         {
             model.RuntimeOverride = _runtime;
         }
@@ -197,13 +200,13 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         bool encrypt = model.Encrypt;
         Gui.Disabled(!key.Available, () =>
         {
-            if (Ui.Checkbox("Encrypt the packs", ref encrypt))
+            if (Gui.FieldCheckbox("Encrypt the packs", ref encrypt))
             {
                 model.Encrypt = encrypt;
             }
         });
 
-        fixed (byte* label = Utf8.ToZeroTerminated("Key for this session"))
+        fixed (byte* label = Utf8.ToZeroTerminated(Gui.Field("Key for this session", ButtonRoom("Use key", IconId.Key))))
         fixed (byte* buffer = _keyBuffer)
         {
             _ = ImGui.InputText(label, buffer, KeyBufferSize, ImGuiInputTextFlags.Password, null, null);

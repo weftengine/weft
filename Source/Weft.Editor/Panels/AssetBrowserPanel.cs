@@ -109,15 +109,10 @@ public sealed unsafe partial class AssetBrowserPanel
         _lastFolder = model.Folder;     // before the files are drawn: a folder opened by a click in them is seen as changed on the next frame
         if (BeginTree(ctx.Icons, model, available.X, Math.Max(40f, available.Y - footer)))
         {
-            ImGui.PushStyleColorVec4(ImGuiCol.Header, EditorTheme.TreeSelected);
-            ImGui.PushStyleColorVec4(ImGuiCol.HeaderHovered, EditorTheme.TreeHovered);
-            ImGui.PushStyleColorVec4(ImGuiCol.HeaderActive, EditorTheme.TreeSelected);
             foreach (string root in model.Roots)
             {
                 DrawTree(ctx.Icons, model, root, RootLabel(root), folderChanged);
             }
-
-            ImGui.PopStyleColor(3);
         }
 
         Gui.EndChild();
@@ -503,7 +498,9 @@ public sealed unsafe partial class AssetBrowserPanel
 
         // The picture says whether the node is open, which ImGui knows from last frame (a click changes it for the next one).
         bool wasOpen = children.Count > 0 && IsNodeOpen(label + "##tree" + folder);
+        EditorTheme.PushRow(folder == model.Folder);
         bool open = IconUi.TreeNode(icons, wasOpen ? IconId.FileFolderOpen : IconId.FileFolder, label + "##tree" + folder, flags);
+        EditorTheme.PopRow();
         if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && !ImGui.IsItemToggledOpen())
         {
             _ = model.Navigate(folder);

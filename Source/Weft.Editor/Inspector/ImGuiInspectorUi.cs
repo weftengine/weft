@@ -68,7 +68,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     public bool Toggle(string label, ref bool value, bool mixed)
     {
         Mixed(mixed);
-        bool changed = Gui.Checkbox(label, ref value);
+        bool changed = Gui.FieldCheckbox(label, ref value);
         Unmixed(mixed);
         Remember(false);
         return changed;
@@ -130,8 +130,8 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     {
         Gui.PushId(label);
         bool changed = false;
-        float width = ReferenceWidth(label, out bool beside);
-        Gui.Button($"{text}##ref", new System.Numerics.Vector2(width, 0));
+        float width = ReferenceWidth(label);
+        _ = ReferenceButton(IconId.EntityEmpty, text, id == 0 && !mixed, false, width);
         if (Gui.BeginDropTarget())
         {
             if (Gui.AcceptId("ENTITY") is { } dropped)
@@ -143,14 +143,12 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
             Gui.EndDropTarget();
         }
 
-        Gui.SameLine();
-        if (IconUi.SmallButton(Icons, IconId.Close, "Clear"))
+        if (ClearButton(id != 0))
         {
             id = 0;
             changed = true;
         }
 
-        ReferenceLabel(label, beside);
         Gui.PopId();
         return changed;
     }
@@ -160,21 +158,9 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     {
         Gui.PushId(label);
         AssetFieldResult result = default;
-        bool broken = view.Broken;
-        float width = ReferenceWidth(label, out bool beside);
-        if (broken)
-        {
-            ImGui.PushStyleColorVec4(ImGuiCol.Text, new ImVec4 { X = 1f, Y = 0.35f, Z = 0.3f, W = 1f });
-        }
-
-        ImGui.PushStyleVarVec2(ImGuiStyleVar.ButtonTextAlign, new ImVec2 { X = 0f, Y = 0.5f });
-        bool open = Gui.Button($"{view.Text}##asset", new System.Numerics.Vector2(width, 0));
-        ImGui.PopStyleVar(1);
-        if (broken)
-        {
-            ImGui.PopStyleColor(1);
-        }
-
+        float width = ReferenceWidth(label);
+        IconId icon = view.FilePath is { } file ? IconCatalog.ForPath(file) : view.Broken ? IconId.Warning : IconId.FileDocument;
+        bool open = ReferenceButton(icon, view.Text, view.Empty || view.Mixed, view.Broken, width);
         if (view.Detail is { } detail)
         {
             Gui.Tooltip(detail);
@@ -211,16 +197,11 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
             result = new AssetFieldResult(AssetFieldAction.Pick, picked);
         }
 
-        Gui.SameLine();
-        ImGui.PushStyleColorVec4(ImGuiCol.Button, new ImVec4 { X = 0f, Y = 0f, Z = 0f, W = 0f });
-        if (IconUi.SmallButton(Icons, IconId.Close, "Clear"))
+        if (ClearButton(!view.Empty))
         {
             result = new AssetFieldResult(AssetFieldAction.Clear);
         }
 
-        ImGui.PopStyleColor(1);
-
-        ReferenceLabel(label, beside);
         if (view.Problem is { } problem)
         {
             Ui.TextColored(new System.Numerics.Vector4(1f, 0.35f, 0.3f, 1f), problem);
@@ -231,22 +212,55 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         return result;
     }
 
-    // The button of a reference field and its Clear button take the place of one field, so the label starts where the labels of the other fields do. Gives the width of the button.
-    private float ReferenceWidth(string label, out bool beside)
+    // The label in its column, then the room for the field: all but the width of the small x that clears it (the room is kept when there is nothing to clear, so the fields of a form end at the same place).
+    private float ReferenceWidth(string label) => Math.Max(ImGui.GetFontSize() * 3f, Gui.BeginField(label) - ClearWidth());
+
+    private float ClearWidth() => ImGui.GetFrameHeight() + ImGui.GetStyle()->ItemSpacing.X;
+
+    /// <summary>
+    /// The face of a reference field: a box as high as a field and <paramref name="width"/> wide with the picture of what it holds and its name (cut with an ellipsis, grey when <paramref name="empty"/>, red when
+    /// <paramref name="broken"/>). True when it was clicked.
+    /// </summary>
+    private bool ReferenceButton(IconId icon, string text, bool empty, bool broken, float width)
     {
-        _ = Gui.FieldLabel(label, out float width, out bool above);
-        beside = !above;
-        float clear = IconUi.ButtonWidth(Icons, IconId.Close, "Clear") + ImGui.GetStyle()->ItemSpacing.X;
-        return Math.Max(ImGui.GetFontSize() * 3f, width - clear);
+        ImGuiStyle* style = ImGui.GetStyle();
+        float points = IconUi.TextPoints;
+        bool pictured = !empty && IconUi.Pick(Icons, icon, points).IsAvailable;
+        float lead = pictured ? points + style->ItemInnerSpacing.X : 0f;
+        float room = Math.Max(1f, width - (style->FramePadding.X * 2f) - lead);
+        string fitted = IconUi.TextWidth(text) > room ? Assets.LabelLayout.Wrap(text, room, 1, IconUi.TextWidth)[0] : text;
+        System.Numerics.Vector2 at = Gui.CursorScreen;
+        ImGui.PushStyleVarVec2(ImGuiStyleVar.ButtonTextAlign, new ImVec2 { X = 0f, Y = 0.5f });
+        ImGui.PushStyleColorVec4(ImGuiCol.Button, style->Colors[(int)ImGuiCol.FrameBg]);
+        ImGui.PushStyleColorVec4(ImGuiCol.ButtonHovered, style->Colors[(int)ImGuiCol.FrameBgHovered]);
+        ImGui.PushStyleColorVec4(ImGuiCol.ButtonActive, style->Colors[(int)ImGuiCol.FrameBgActive]);
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, broken ? new ImVec4 { X = 1f, Y = 0.35f, Z = 0.3f, W = 1f } : empty ? EditorTheme.TextMutedVec : style->Colors[(int)ImGuiCol.Text]);
+        bool pressed = Gui.Button((pictured ? IconUi.Gap(points) : "") + fitted + "###ref", new System.Numerics.Vector2(width, 0));
+        ImGui.PopStyleColor(4);
+        ImGui.PopStyleVar(1);
+        if (pictured)
+        {
+            IconPicture picture = IconUi.Pick(Icons, icon, points);
+            System.Numerics.Vector2 size = Gui.N(ImGui.GetItemRectSize());
+            IconUi.Draw(ImGui.GetWindowDrawList(), picture, new System.Numerics.Vector2(at.X + style->FramePadding.X, at.Y + ((size.Y - points) * 0.5f)), points, IconUi.TintOf(icon));
+        }
+
+        return pressed;
     }
 
-    private static void ReferenceLabel(string label, bool beside)
+    /// <summary>The small x after a reference field, shown only when there is something to clear (<paramref name="shown"/>). True when it was pressed.</summary>
+    private bool ClearButton(bool shown)
     {
-        if (beside)
+        if (!shown)
         {
-            Gui.SameLine(ImGui.GetStyle()->ItemInnerSpacing.X);
-            Ui.Text(label);
+            return false;
         }
+
+        Gui.SameLine();
+        ImGui.PushStyleColorVec4(ImGuiCol.Button, new ImVec4 { X = 0f, Y = 0f, Z = 0f, W = 0f });
+        bool pressed = IconUi.IconButton(Icons, IconId.Close, "clear", "Clear");
+        ImGui.PopStyleColor(1);
+        return pressed;
     }
 
     // The popup: a filter box and the files that match, drawn through a clipper so that only the rows on the screen cost anything. Returns the path chosen this frame.

@@ -37,7 +37,7 @@ curl -sSfL -o folder.svg https://raw.githubusercontent.com/Templarian/MaterialDe
 ```
 
 **What each SVG was checked for.** It must be a plain `svg` of shapes (`path`, `rect`, `circle`, `line`, `polyline` and `g`): no `script`, no `style`, no `use`, no `image` (nothing embedded as a raster), no `foreignObject`, no event attribute, no
-`href`, no external URL, no `DOCTYPE` or entity. All 89 chosen files are only `svg`, `path`, `rect`, `circle`, `line` and `polyline` elements. An icon that was anything else would have been left out.
+`href`, no external URL, no `DOCTYPE` or entity. All 93 chosen files are only `svg`, `path`, `rect`, `circle`, `line` and `polyline` elements. An icon that was anything else would have been left out.
 
 **The licence of each icon.** Material Icon Theme has one licence for all of its icons. Lucide's `LICENSE` is ISC for everything and lists, by name, the icons derived from Feather, which are MIT (Cole Bemis). Lucide has
 renamed many icons since that list was written, and keeps the old name as an alias in the icon's metadata file; so for each chosen icon the name and every alias were looked up in that list: an icon whose name or alias
@@ -77,7 +77,7 @@ The PNGs are made with `rsvg-convert` (librsvg: `pacman -S librsvg`, `apt instal
 cd Source/Weft.Editor/Resources/icons
 
 # Interface icons (Lucide), white
-for pair in new=plus new-file=file-plus new-folder=folder-plus delete=trash rename=pencil refresh=refresh-cw search=search filter=funnel folder=folder folder-open=folder-open grid-view=layout-grid list-view=list play=play stop=square pause=pause settings=settings save=save undo=undo-2 redo=redo-2 export=upload import=download copy=copy duplicate=copy-plus cut=scissors paste=clipboard-paste close=x check=check expand=chevron-down next=chevron-right up=arrow-up back=arrow-left forward=arrow-right visible=eye hidden=eye-off sort=arrow-up-down info=info warning=triangle-exclamation-point locked=lock open-external=external-link save-as=save-all open-project=folder-input history=rotate-ccw-clock quit=log-out paste-child=clipboard-plus preferences=sliders-horizontal entity=square-dashed light=lightbulb sun=sun camera=camera model=box component=component move=move rotate=rotate-3d scale=scale-3d transform=move-3d step=step-forward debugger=bug shapes=shapes engine-objects=boxes keys=keyboard key=key-round error=circle-x main-camera=video body=weight listener=ear reverb=audio-waveform prefab=package; do
+for pair in new=plus new-file=file-plus new-folder=folder-plus delete=trash rename=pencil refresh=refresh-cw search=search filter=funnel folder=folder folder-open=folder-open grid-view=layout-grid list-view=list play=play stop=square pause=pause settings=settings save=save undo=undo-2 redo=redo-2 export=upload import=download copy=copy duplicate=copy-plus cut=scissors paste=clipboard-paste close=x check=check expand=chevron-down next=chevron-right up=arrow-up back=arrow-left forward=arrow-right visible=eye hidden=eye-off sort=arrow-up-down info=info warning=triangle-exclamation-point locked=lock open-external=external-link save-as=save-all open-project=folder-input history=rotate-ccw-clock quit=log-out paste-child=clipboard-plus preferences=sliders-horizontal entity=square-dashed light=lightbulb sun=sun camera=camera model=box component=component move=move rotate=rotate-3d scale=scale-3d transform=move-3d step=step-forward debugger=bug shapes=shapes engine-objects=boxes keys=keyboard key=key-round error=circle-x main-camera=video body=weight listener=ear reverb=audio-waveform prefab=package world=globe snap=magnet speed=gauge ortho=grid-3x3; do
   for n in 16 20 24 32 48; do
     rsvg-convert -s source/lucide.css -w $n -h $n source/lucide/${pair#*=}.svg -o png/ui-${pair%%=*}-$n.png
   done
@@ -98,7 +98,7 @@ for name in folder folder-open; do
 done
 ```
 
-That is 65 icons at 5 sizes and 22 at 7: 479 files, about 365 KB in all. The pairs are the table below, which is also `IconCatalog` in code; a test checks that every picture the table names is embedded and
+That is 71 icons at 5 sizes and 22 at 7: 509 files, about 375 KB in all. The pairs are the table below, which is also `IconCatalog` in code; a test checks that every picture the table names is embedded and
 decodes as a square of its size, and that nothing else is embedded.
 
 ## Adding or changing an icon
@@ -180,6 +180,10 @@ decodes as a square of its size, and that nothing else is embedded.
 | `Listener` | `ui-listener-<size>.png` | `ear` | Lucide | ISC |
 | `Reverb` | `ui-reverb-<size>.png` | `audio-waveform` | Lucide | ISC |
 | `Prefab` | `ui-prefab-<size>.png` | `package` | Lucide | ISC |
+| `World` | `ui-world-<size>.png` | `globe` | Lucide | ISC |
+| `Snap` | `ui-snap-<size>.png` | `magnet` | Lucide | ISC |
+| `Speed` | `ui-speed-<size>.png` | `gauge` | Lucide | ISC |
+| `Ortho` | `ui-ortho-<size>.png` | `grid-3x3` | Lucide | ISC |
 | `FileFolder` | `file-folder-<size>.png` | `folder` | Material Design Icons | Apache-2.0 |
 | `FileFolderOpen` | `file-folder-open-<size>.png` | `folder-open` | Material Design Icons | Apache-2.0 |
 | `FileScene` | `file-scene-<size>.png` | `tree` | Material Icon Theme | MIT |

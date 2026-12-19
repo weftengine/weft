@@ -8,6 +8,7 @@ using Weft.Ecs;
 using Weft.Editor.Assets;
 using Weft.Editor.Editing;
 using Weft.Editor.Icons;
+using Weft.Editor.Inspector;
 using Weft.Native.CImGui;
 using Weft.Native.Tests;
 using Weft.Physics;
@@ -87,13 +88,64 @@ public sealed class EditorPolishTests
     public void TheSpacesBeforeALabelAreAsWideAsThePictureAndItsGap(float points, float space, int expected) => Assert.Equal(expected, IconUi.Spaces(points, space));
 
     [Theory]
-    [InlineData(600f, 390f, 80f, 390f, false)] // room for both: as wide as ImGui would make it
-    [InlineData(300f, 195f, 150f, 144f, false)] // narrower, so that the label stays inside
-    [InlineData(200f, 130f, 150f, 200f, true)] // no room beside it: the label goes above and the field takes the row
-    [InlineData(200f, 130f, 0f, 130f, false)] // no label
-    [InlineData(0f, 130f, 50f, 1f, true)]
-    public void AFieldLeavesItsLabelInsideTheWindow(float available, float preferred, float label, float width, bool above) =>
-        Assert.Equal(new FieldPlacement(width, above), FormLayout.Place(available, preferred, label, spacing: 6f, minimum: 90f));
+    [InlineData(0f, 0f, 400f, 160f, 160f, 240f)] // the labels take 40 percent of the form: 160 of 400
+    [InlineData(0f, 0f, 1000f, 195f, 195f, 805f)] // a wide window: the label column stops growing at 13 lines of text high
+    [InlineData(0f, 0f, 250f, 105f, 105f, 145f)] // a narrow one: and does not shrink below 7
+    public void TheLabelsAreInAColumnOfTheSameWidthOnTheLeft(float left, float cursor, float right, float expectedValueX, float expectedLabelPlusSpacing, float expectedValueWidth)
+    {
+        FormColumns columns = FormLayout.Columns(left, cursor, right, fontSize: 15f, spacing: 6f, hasLabel: true);
+        Assert.False(columns.Stacked);
+        Assert.Equal(expectedValueX, columns.ValueX);
+        Assert.Equal(expectedLabelPlusSpacing - 6f, columns.LabelWidth);
+        Assert.Equal(expectedValueWidth, columns.ValueWidth);
+    }
+
+    [Fact]
+    public void TheFieldsOfAnIndentedRowStartWhereTheOthersDoAndItsLabelHasLessRoom()
+    {
+        FormColumns top = FormLayout.Columns(0f, 0f, 400f, 15f, 6f, true);
+        FormColumns indented = FormLayout.Columns(0f, 14f, 400f, 15f, 6f, true);
+        Assert.Equal(top.ValueX, indented.ValueX);
+        Assert.Equal(top.ValueWidth, indented.ValueWidth);
+        Assert.Equal(top.LabelWidth - 14f, indented.LabelWidth);
+    }
+
+    [Fact]
+    public void ARowTooNarrowForTwoColumnsStacksItsLabelOverTheField()
+    {
+        FormColumns narrow = FormLayout.Columns(0f, 0f, 150f, 15f, 6f, true);
+        Assert.True(narrow.Stacked);
+        Assert.Equal(150f, narrow.ValueWidth);
+        Assert.Equal(0f, narrow.ValueX);
+    }
+
+    [Fact]
+    public void AFieldWithNoLabelTakesTheRow()
+    {
+        FormColumns none = FormLayout.Columns(0f, 20f, 400f, 15f, 6f, hasLabel: false);
+        Assert.False(none.Stacked);
+        Assert.Equal(0f, none.LabelWidth);
+        Assert.Equal(20f, none.ValueX);
+        Assert.Equal(380f, none.ValueWidth);
+    }
+
+    [Fact]
+    public void AnAssetFieldKnowsWhetherItHoldsAFileAndWhichOne()
+    {
+        var none = new AssetFieldView("None", null, false, false, false);
+        Assert.True(none.Empty);
+        Assert.Null(none.FilePath);
+
+        var file = new AssetFieldView("Boom.glb", "res://models/Boom.glb\nuid://abc", false, false, true);
+        Assert.False(file.Empty);
+        Assert.Equal("res://models/Boom.glb", file.FilePath);
+
+        var named = new AssetFieldView("None", "res://None\nuid://abc", false, false, true);
+        Assert.False(named.Empty);     // a file that is called None is not an empty field
+
+        Assert.Null(new AssetFieldView("---", "different", false, true, false).FilePath);
+        Assert.Null(new AssetFieldView("gone.glb", "missing", true, false, false).FilePath);
+    }
 
     [Theory]
     [InlineData(120f, 900f, 170f)] // short names: the minimum

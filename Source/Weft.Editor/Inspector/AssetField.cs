@@ -7,7 +7,17 @@ namespace Weft.Editor.Inspector;
 /// <param name="Mixed">The selected entities have different values.</param>
 /// <param name="CanShow">There is a file to show in the asset browser.</param>
 /// <param name="Problem">A message about the last pick (it could not be used), drawn in red under the field; null for none.</param>
-public readonly record struct AssetFieldView(string Text, string? Detail, bool Broken, bool Mixed, bool CanShow, string? Problem = null);
+public readonly record struct AssetFieldView(string Text, string? Detail, bool Broken, bool Mixed, bool CanShow, string? Problem = null)
+{
+    /// <summary>The text of a field that holds nothing.</summary>
+    public const string NoneText = "None";
+
+    /// <summary>The field holds nothing: there is no Clear button, and the text is grey.</summary>
+    public bool Empty => Text == NoneText && Detail is null && !Broken && !Mixed;
+
+    /// <summary>The path of the file the field names when there is one (the first line of <see cref="Detail"/>), for its picture; null for an empty, mixed or broken field.</summary>
+    public string? FilePath => Empty || Mixed || Broken || Detail is null ? null : Detail.Split('\n', 2)[0];
+}
 
 /// <summary>What the person did to an asset field this frame.</summary>
 public enum AssetFieldAction

@@ -1,7 +1,7 @@
 # The editor
 
 !!! warning "Very bare-bones for now"
-    The editor is very bare-bones for now: files are brought in by [dragging them from the system](#bringing-files-in) and their [import settings](#import-settings) are a small form in the inspector (there is no import dialog), and it has no materials and no animations (a game is [exported](#exporting-a-game) from its Export dialog or from the command line). See [What is not here](#what-is-not-here).
+    The editor is bare-bones for now: files are brought in by [dragging them from the system](#bringing-files-in) and their [import settings](#import-settings) are a small form in the inspector (there is no import dialog); materials and animation graphs are edited as node graphs, but there is no logic graph and no timeline (a game is [exported](#exporting-a-game) from its Export dialog or from the command line). See [What is not here](#what-is-not-here).
 
 `Source/Weft.Editor` is an ImGui editor for a game folder. It is a CoreCLR program (a tool, never published with NativeAOT) built on [Dear ImGui with docking](devtools.md), [ImGuizmo, ImPlot and imnodes](devtools.md#implot-imguizmo-and-imnodes),
 [`Weft.Host`](../scripting/runtime.md#wefthost-what-runs-a-game) and the [scene format](../core/ecs.md#editing-hierarchy-copies-snapshots-and-scenes).
@@ -13,7 +13,7 @@ dotnet run --project Source/Weft.Editor -- [game folder] [--user <folder>]
 With no game folder the editor shows its [start screen](#the-start-screen-and-opening-a-project).
 
 The layout (a dock space: hierarchy on the left, inspector on the right, the viewport in the middle, tabs of assets, console, profiler and render graph below) is saved to `imgui.ini` in
-`~/.local/share/Weft/Editor` (the platform's local application data folder); the first run, with no file, builds the default one. Quitting with unsaved changes asks first.
+`~/.local/share/Weft/Editor` (the platform's local application data folder); the first run, with no file, builds the default one, with the Assets tab selected in the bottom dock. Quitting with unsaved changes asks first.
 
 The editor's window has the Weft mark as its icon (the compact mark of [the brand page](../../contributing/brand.md), embedded in `Weft.Host` and set through `Window.SetIcon`). What the title bar or the task bar shows of it is up to the
 platform; a driver that has no window icons shows none.
@@ -24,11 +24,17 @@ this: the [dev tools](devtools.md) inside a running game keep Dear ImGui's built
 
 **The theme.** `EditorTheme.Apply()` (called once when the editor starts) gives Dear ImGui the editor's look: a dark charcoal palette (`#1E2025` windows, `#15171B` for fields and child areas, `#2E313A` borders), compact
 spacing, lightly rounded corners (3 pixels for fields and buttons, 4 for popups, none for windows), and **one** accent colour, a blue (`EditorTheme.Accent`, `#4C8BF5`, with a hovered and an active shade). The accent marks
-what is on or chosen: check marks and slider grabs, the overline of the focused tab, a docking target, the active tool button of the viewport, the keyboard navigation cursor. Everything else is a grey of the same family, so a panel never has a second
-colour competing with it. The visual shader editor draws its canvas, nodes and links in the same greys (`MaterialGraphStyle`), with a colour for each category of node and each pin type that is its own (below).
+what is on or chosen: check marks and slider grabs, the overline of the focused tab, a docking target, a toggle button that is on, a selected row, the keyboard navigation cursor. Everything else is a grey of the same family, so a panel never has a second
+colour competing with it. **Rows** (a node of the hierarchy, a folder of the tree, an entry of a list) have three states in that one family (`EditorTheme.PushRow`): under the pointer, a light wash; selected, the accent at 42 percent, so the text on it stays readable;
+selected and under the pointer, a brighter accent, so the hover never hides the selection. The framed headers of the inspector's components stay neutral grey (`PushPanelHeader`). The visual shader editor draws its canvas, nodes and links in the same greys (`MaterialGraphStyle`), with a colour for each category of node and each pin type that is its own (below).
 
-**Forms** (the inspector, project settings, import settings, preferences, export) write a field's label at its right and make the field narrower when the window is narrow, so that the label stays inside it; when not even
-a small field leaves room, the label goes on the line above.
+**Forms** (the inspector, project settings, import settings, preferences, export) have the **labels in a column on the left** and the fields on the right, stretched to the edge of the window. The label column is 40 percent of the
+width of the window (not less than seven and not more than thirteen lines of text) and ends at the same place in every row of a window, so the fields line up, whatever the indent of the row; a label that does not fit is cut with an ellipsis and
+its tooltip has the whole text. Where the window is too narrow for two columns, the label goes on the line above its field instead. Checkboxes are in the field column too, and a vector field keeps its red, green and blue axis bars.
+Every form goes through `Gui.Field` (or `Gui.FieldCheckbox`), which draws the label and sizes the next widget; `FormLayout.Columns` is the arithmetic, tested without a window.
+
+**The keyboard cursor.** The rectangle ImGui draws on the widget the keyboard would act on is hidden whenever the mouse is in use (a click, a drag, a move of the pointer, the wheel) and stays hidden until a key that moves through the widgets goes down (Tab, the arrows,
+Enter, Space): a mouse user never sees it, a keyboard user does (`Gui.HideNavCursorWhileMouseIsUsed`, once a frame).
 
 ## The panels
 
@@ -43,7 +49,9 @@ a small field leaves room, the label goes on the line above.
 - **Project settings** (*Project > Settings...*). A floating window that edits the game's `game.wgam`: see [Project settings](#project-settings).
 - **Hierarchy.** The scene as a tree: click to select, **Ctrl-click to toggle, Shift-click to select a range** (in the order the tree shows, so entities inside a collapsed branch are skipped), **drag on the empty space to
   select with a box**, Ctrl+A for all and Escape for none. Double click or F2 renames the active entity, Ctrl+X, Ctrl+C, Ctrl+V and Ctrl+D cut, copy, paste and duplicate the selection (see [Copy and paste](#copy-and-paste)), **Delete removes every selected entity as one undo step** ("Delete 3 entities"), right click
-  opens the menu, each row has the [icon](#icons) of what the entity is, and **dragging a node drags the whole selection** (or only that node when it is not selected) **onto another to make them children** (onto the empty space below to make them roots), as one step.
+  opens the menu, each row has the [icon](#icons) of what the entity is, and **dragging a node drags the whole selection** (or only that node when it is not selected, and **without selecting it first**: a row is selected when the button is let go, so a press that turns into a drag leaves the selection alone) **onto another to make them children** (onto the empty space below to make them roots), as one step.
+  A right click on a row has *Rename*, *Cut*, *Copy*, *Paste*, *Paste as child*, *Duplicate*, *Delete*, *Create prefab...* and *Create child* (with their shortcuts); a right click on the empty space has *Paste* and the entities that can be made, the same as the *Create* button.
+  The world has no order among siblings (they come in the order they were made), so there is no dropping between two rows to put one before the other.
   An entity keeps its place in the world when it changes parent, and a name a sibling already has is made unique, also between the entities that move together.
 - **Inspector.** The components of the selected entities, drawn from the registry's descriptions: see [The inspector](#the-inspector). With several entities selected it shows the active entity's components
   that all of them have, and an edit changes every one. It follows the selection that changed last: click a file in the Assets panel and it shows that file's [import settings](#import-settings) and a preview instead; click an entity and the components are back.
@@ -212,7 +220,7 @@ The icon of a file is chosen from the one table of formats: the format gives the
 **Where they are.**
 
 - **Menus** (*File*, *Edit*, *Entity*, *Project*, *Debug*, the context menus and the *New* menu) have an icon before the text of their items.
-- **Icon-only buttons**: *Play* / *Stop*, *Pause* / *Resume* and *Step* at the top, and *Move*, *Rotate* and *Scale* in the viewport's toolbar. Hover one for its name and its shortcut.
+- **Icon-only buttons**: *Play*, *Pause*, *Step* and *Stop* in the middle of the menu bar, and in the viewport's toolbar the tools (*Move*, *Rotate*, *Scale*), the world or local axes, *Snap*, the helpers, *Ortho* and the camera. Hover one for its name and its shortcut (when it has one).
 - **Hierarchy**: the *Create* button and its menu, and a picture on each entity for what it is, by its components (`IconCatalog.ForEntity`): a camera, then a light (a directional light is a sun), a model, a prefab
   instance, else an empty entity.
 - **Inspector**: the entity's heading, each component's heading and each line of *Add component* (`IconCatalog.ForComponent`; a game's own component has the general one).
@@ -327,12 +335,15 @@ multi-select (a click, a range, the box, Escape) into `SelectionRequest`s, which
 
 ## The inspector
 
+The top of the inspector is the entity: its picture and its name in one field (Enter renames it; there is no *Name* label), and its number after it in grey (hover it for the full text). Under it come the components, each under a header that opens and closes.
+**WorldTransform**, the position the entity has once its parents are applied, is computed and read-only, and says the same as *Transform*: its header starts closed (a click opens it, and it stays open), so the inspector is not doubled.
+
 A field is drawn by a **drawer**, picked from a table in this order: a drawer registered for the whole component, one for the field, one for the field's asset type, then the defaults, which look at what the registry says about the field
 (an enum, a colour) and then at its kind (an asset field with a type gets the picker whatever its type). The defaults are:
 
 - **Numbers.** A checkbox, a drag field (a slider when `[Property]` gives a `Min` and a `Max`), three drag fields for a vector or a double position, three angles for a rotation. An asset handle with no asset type has no picker to name a file, so it is a plain number too.
 - **Asset reference.** Every field that holds an asset (`[Property(Asset = "model")]`, as `ModelRenderer.Model` does) is edited by the file it names: see [Asset fields](#asset-fields).
-- **Entity reference.** The entity's name on a button that takes a dropped entity, and *Clear*.
+- **Entity reference.** The entity's name on a button that takes a dropped entity, and a small *x* that clears it (shown only when an entity is set).
 - **Enum.** A field the registry says holds an enum (`[Property(Enum = typeof(LightKind))]`, or a field of an enum type) is a combo of the enum's members; a flags enum is a node with a checkbox for each member that has a bit.
   A value that is no member shows as its number and stays until another is picked, and the bits of a flags value that no member names are kept when a checkbox changes.
 - **Colour.** A `Vector3` marked `Color = true` is a colour picker (`ColorEdit3`, HDR and float): a light can be brighter than white, so values outside 0 to 1 are shown and kept.
@@ -352,14 +363,14 @@ Changing the name still renames the active entity only.
 
 An asset field is a number in memory (a handle that only means something in this run) and a path with a UID in the scene (`res://models/car.glb|uid://…`, see [Asset identity](../content/assets.md)). The inspector shows the second:
 
-- **The button** shows the file's name; hover it for the full path and the `uid://` (a file that has not been imported yet has none, and the tooltip says so: it gets one at its first import). An empty field says *None*, and several selected
+- **The button** shows the picture of the kind of file and its name, cut with an ellipsis when it is long; hover it for the full path and the `uid://` (a file that has not been imported yet has none, and the tooltip says so: it gets one at its first import). An empty field says *None*, and several selected
   entities that differ say `---`. Click it to open the picker.
 - **The picker** is a popup with a filter box (focused when it opens) and the game's files of that kind: a model field lists `.glb` and `.gltf`, a texture field images, a scene field `.wscn`. The filter matches the file name first and then the rest of the path, whatever the case.
   The list is drawn a screen at a time, so a project with fifty thousand files opens as fast as one with fifty. Files of `res://` come first, then those of each package (`mod://id/…`), each in path order. The list leaves out the import cache (`imported/`), names
   that start with a dot and `.wimp` files; a package that sits under `res://packages/` and is also mounted as `mod://id/` is listed once, as `mod://`. The listing is made on another thread (the popup says so for the very first one), is repeated at most every two
   seconds while a picker is in use and at once when the hot reloader reports changed files, and stops at 200,000 files, 100,000 folders or 24 levels (the popup says the list is cut short).
 - **Drop a file** from the Assets panel on the button. A file of another kind (a texture on a model field) is refused with a message under the field.
-- **Clear** (the small button) empties the field. **Show in assets** (right click the button) switches to the Assets panel, opens the file's folder and marks the file.
+- **Clear** (the small *x* after the field, shown only when the field holds something) empties the field. **Show in assets** (right click the button) switches to the Assets panel, opens the file's folder and marks the file.
 
 A choice is turned into a handle through the world's converter (`World.AssetHandleOf`), which loads the file when the type needs it, so the field holds what a scene would load; it is written like any edit, as **one undo step** for all the selected entities, and undo puts the old
 handle back. A file that is picked and gives **no handle** (it vanished from the disk since the list was made, or does not load) is **not written** (0 would pass for *Clear*): the field stays as it was, and a red message under it says which file and why to look at the console.
@@ -434,6 +445,8 @@ which is what Play and Stop do (they replace the session), its history is droppe
 
 ## Viewport views, snapping and icons
 
+- **The toolbar.** Icon buttons in groups, with a thin line between them: the transform tools (*Move*, *Rotate*, *Scale*, W, E and R); the gizmo's space (the globe: world axes when lit, the object's own when not) and the *Pivot* box; *Snap* (the magnet, lit when on)
+  and its step; the view (the eye shows or hides the helpers, the grid is *Ortho*, and while the game plays the video camera chooses the game's camera); and the camera's speed. A button that is on is filled with the accent colour; hover one for what it does and its shortcut.
 - **Orthographic and axis views.** *Ortho* in the viewport's toolbar (Numpad5, or 5) switches between a perspective and an orthographic view of the same spot: the size of what is seen at the camera's target is kept, so
   the picture does not jump. Numpad1, Numpad3 and Numpad7 look along the axes (front, right and top; with Ctrl, back, left and bottom), and the digits 1, 3 and 7 do the same on a keyboard with no numpad. All of them are rows of the
   [keymap](#shortcuts), so they can be rebound. Clicking a face of the view cube does the same, and dragging the cube turns the camera freely (a direction within a quarter of a degree of an axis snaps to it).
@@ -821,9 +834,9 @@ model, the job and the key are tested with a fake project, a fake exporter and f
 
 ## Play
 
-**Play** (F5, or the button at the top of the window) runs the game inside the editor. The editor keeps a snapshot of the world, replaces its session with the game's (the same `ScriptSession` the runtime makes: packages, mods and scripts, physics, audio,
+**Play** (F5, or the button in the middle of the menu bar) runs the game inside the editor. The editor keeps a snapshot of the world, replaces its session with the game's (the same `ScriptSession` the runtime makes: packages, mods and scripts, physics, audio,
 the UI) over a copy of the scene, loaded before the scripts run, and shows the game in the viewport through the world's main camera (or the editor's camera when it has none, or when *Game camera* is off). The game gets
-the pointer and the input actions while the viewport is hovered or focused; keys and typed text also go to the game's own UI (its text fields) while the viewport has the keyboard; the pointer reaches it through the panel, in the panel's coordinates. *Pause* and *Step* freeze and advance the world. **Stop** makes an editing
+the pointer and the input actions while the viewport is hovered or focused; keys and typed text also go to the game's own UI (its text fields) while the viewport has the keyboard; the pointer reaches it through the panel, in the panel's coordinates. *Pause* and *Step* freeze and advance the world (the four buttons of the menu bar are *Play*, *Pause*, *Step* and *Stop*: *Play* is lit green while the game runs and resumes a paused one, *Pause* is lit amber while paused, *Step* works while paused, *Stop* while playing; the scene's name is at the right edge of the bar). **Stop** makes an editing
 session again and puts the world back as it was *under the same entity ids*, so the selection and the undo history still point at the same entities. A game whose scripts fail does not start: the editor says why and
 stays in editing. Only one session exists at a time (the UI library and others hold process-wide state), which is why Play and Stop replace it. *Debug* toggles the physics shapes and RmlUi's debugger while playing, and opens the [Engine objects](#engine-objects) window, which works in both modes.
 

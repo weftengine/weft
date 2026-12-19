@@ -17,6 +17,60 @@ public static unsafe class EditorTheme
     /// <summary>Pressed state of <see cref="Accent"/>.</summary>
     public static readonly ImVec4 AccentActive = Rgba(0x3B, 0x79, 0xE0, 1.00f);
 
+    /// <summary>The Play button while the game plays.</summary>
+    public static readonly ImVec4 PlayingGreen = Rgba(0x2F, 0x9E, 0x5E, 1.00f);
+
+    /// <summary>The Pause button while the game is paused.</summary>
+    public static readonly ImVec4 PausedAmber = Rgba(0xD9, 0x95, 0x2B, 1.00f);
+
+    // ---- Rows: the selected, hovered and pressed states of a row (a tree node, a list entry) ----------------------------------------
+    // One accent family: a hovered row is a light wash, a selected row is the accent, and a selected row under the pointer is a brighter accent, so that the selection is never lost to the hover.
+
+    /// <summary>A selected row: the accent, see through, so that the text on it stays readable.</summary>
+    public static readonly ImVec4 RowSelected = Rgba(0x4C, 0x8B, 0xF5, 0.42f);
+
+    /// <summary>A selected row under the pointer.</summary>
+    public static readonly ImVec4 RowSelectedHovered = Rgba(0x62, 0x9B, 0xF7, 0.55f);
+
+    /// <summary>A selected row while the button is held on it.</summary>
+    public static readonly ImVec4 RowSelectedActive = Rgba(0x62, 0x9B, 0xF7, 0.68f);
+
+    /// <summary>A row under the pointer that is not selected.</summary>
+    public static readonly ImVec4 RowHovered = Rgba(0xFF, 0xFF, 0xFF, 0.09f);
+
+    /// <summary>A row that is not selected, while the button is held on it.</summary>
+    public static readonly ImVec4 RowActive = Rgba(0xFF, 0xFF, 0xFF, 0.15f);
+
+    /// <summary>The header of a component in the inspector (a framed node): a neutral bar, not the accent of a selection.</summary>
+    public static readonly ImVec4 PanelHeader = Rgba(0x27, 0x2A, 0x32, 1.00f);
+
+    /// <summary>The header of a component under the pointer.</summary>
+    public static readonly ImVec4 PanelHeaderHovered = Rgba(0x31, 0x35, 0x40, 1.00f);
+
+    /// <summary>The header of a component while the button is held on it.</summary>
+    public static readonly ImVec4 PanelHeaderActive = Rgba(0x3B, 0x40, 0x4E, 1.00f);
+
+    /// <summary>
+    /// Sets the colours of the next row (a tree node, a selectable) for its state: <paramref name="selected"/> or not. Pushes three colours; <see cref="PopRow"/> takes them off, after the row has been drawn.
+    /// </summary>
+    public static void PushRow(bool selected)
+    {
+        ImGui.PushStyleColorVec4(ImGuiCol.Header, selected ? RowSelected : RowHovered);
+        ImGui.PushStyleColorVec4(ImGuiCol.HeaderHovered, selected ? RowSelectedHovered : RowHovered);
+        ImGui.PushStyleColorVec4(ImGuiCol.HeaderActive, selected ? RowSelectedActive : RowActive);
+    }
+
+    /// <summary>Takes off what <see cref="PushRow"/> pushed.</summary>
+    public static void PopRow() => ImGui.PopStyleColor(3);
+
+    /// <summary>Gives the framed headers of the inspector their neutral bars (the global header colours are the accent of a selection). Pushes three colours; <see cref="PopRow"/> takes them off.</summary>
+    public static void PushPanelHeader()
+    {
+        ImGui.PushStyleColorVec4(ImGuiCol.Header, PanelHeader);
+        ImGui.PushStyleColorVec4(ImGuiCol.HeaderHovered, PanelHeaderHovered);
+        ImGui.PushStyleColorVec4(ImGuiCol.HeaderActive, PanelHeaderActive);
+    }
+
     // ---- The asset browser ----------------------------------------------------------------------------------------------------------
     // Colours for what the panel draws itself with a draw list (so as 0xAABBGGRR, what the draw list takes).
 
@@ -48,10 +102,10 @@ public static unsafe class EditorTheme
     public static readonly ImVec4 TextMutedVec = Rgba(0x85, 0x8A, 0x96, 1.00f);
 
     /// <summary>The row of the current folder in the folder tree (the accent, see through): clearly visible against the panel.</summary>
-    public static readonly ImVec4 TreeSelected = Rgba(0x4C, 0x8B, 0xF5, 0.32f);
+    public static readonly ImVec4 TreeSelected = RowSelected;
 
     /// <summary>The row of the folder tree under the pointer.</summary>
-    public static readonly ImVec4 TreeHovered = Rgba(0xFF, 0xFF, 0xFF, 0.07f);
+    public static readonly ImVec4 TreeHovered = RowHovered;
 
     /// <summary>The ground of a file's name while it is being typed on its tile.</summary>
     public static readonly uint RenameField = Packed(0x10, 0x11, 0x14, 1.00f);
@@ -137,9 +191,10 @@ public static unsafe class EditorTheme
         colors[(int)ImGuiCol.ButtonHovered] = Rgba(0x36, 0x3A, 0x45, 1.00f);
         colors[(int)ImGuiCol.ButtonActive] = Rgba(0x41, 0x46, 0x54, 1.00f);
 
-        colors[(int)ImGuiCol.Header] = Rgba(0x27, 0x2A, 0x32, 1.00f);
-        colors[(int)ImGuiCol.HeaderHovered] = Rgba(0x31, 0x35, 0x40, 1.00f);
-        colors[(int)ImGuiCol.HeaderActive] = Rgba(0x3B, 0x40, 0x4E, 1.00f);
+        // Header is what a selected row, a selected list entry and a hovered menu item are drawn with.
+        colors[(int)ImGuiCol.Header] = RowSelected;
+        colors[(int)ImGuiCol.HeaderHovered] = Rgba(0x36, 0x40, 0x56, 1.00f);
+        colors[(int)ImGuiCol.HeaderActive] = RowSelectedActive;
 
         colors[(int)ImGuiCol.Separator] = Rgba(0x2E, 0x31, 0x3A, 1.00f);
         colors[(int)ImGuiCol.SeparatorHovered] = Accent;
@@ -167,7 +222,7 @@ public static unsafe class EditorTheme
         colors[(int)ImGuiCol.TableRowBgAlt] = Rgba(0xFF, 0xFF, 0xFF, 0.02f);
 
         colors[(int)ImGuiCol.DragDropTarget] = Accent;
-        colors[(int)ImGuiCol.NavCursor] = Accent;
+        colors[(int)ImGuiCol.NavCursor] = AccentHovered;
     }
 
     private static uint Packed(byte r, byte g, byte b, float a) =>

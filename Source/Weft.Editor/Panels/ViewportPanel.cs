@@ -156,47 +156,11 @@ public sealed unsafe class ViewportPanel
         ImGui.SetCursorScreenPos(new ImVec2 { X = barMin.X + style->FramePadding.X, Y = barMin.Y + style->FramePadding.Y });
 
         GizmoSettings g = ctx.Gizmo;
-        void Mode(IconId icon, string name, string action, AgzOperation op)
-        {
-            bool on = g.Operation == (int)op;
-            if (on)
-            {
-                ImGui.PushStyleColorVec4(ImGuiCol.Button, EditorTheme.Accent);
-            }
-
-            if (IconUi.IconButton(ctx.Icons, icon, action, name, ctx.Shortcut(action))) // the shortcut follows a rebinding
-            {
-                g.Operation = (int)op;
-            }
-
-            if (on)
-            {
-                ImGui.PopStyleColor(1);
-            }
-
-            Gui.SameLine();
-        }
-
-        Mode(IconId.Move, "Move", "gizmo.move", AgzOperation.Translate);
-        Mode(IconId.Rotate, "Rotate", "gizmo.rotate", AgzOperation.Rotate);
-        Mode(IconId.Scale, "Scale", "gizmo.scale", AgzOperation.Scale);
-        bool world = g.World;
-        if (Gui.Checkbox("World", ref world))
-        {
-            g.World = world;
-        }
-
-        Gui.SameLine();
-        int pivot = (int)g.Pivot;
-        ImGui.SetNextItemWidth(IconUi.TextWidth("Pivot: Individual") + (ImGui.GetStyle()->FramePadding.X * 2f) + ImGui.GetFrameHeight()); // the longest choice and the arrow
-        if (Ui.Combo("##pivot", ref pivot, "Pivot: Center", "Pivot: Active", "Pivot: Individual"))
-        {
-            g.Pivot = (PivotMode)pivot;
-        }
-
         float frame = ImGui.GetFrameHeight();
         float spacing = ImGui.GetStyle()->ItemInnerSpacing.X;
-        float Box(string label) => frame + spacing + IconUi.TextWidth(label);
+        float field = Gui.Scaled(76f);
+        float button = frame + 6f;
+        float gap = ImGui.GetStyle()->ItemSpacing.X;
 
         // What does not fit on the line goes on the next.
         void Next(float width)
@@ -208,12 +172,56 @@ public sealed unsafe class ViewportPanel
             }
         }
 
-        float field = Gui.Scaled(76f);
-        Next(Box("Snap") + spacing + field);
-        bool snap = g.Snap;
-        if (Gui.Checkbox("Snap", ref snap))
+        // A thin line between the groups of tools.
+        void Separate()
         {
-            g.Snap = snap;
+            Gui.SameLine();
+            Vector2 at = Gui.CursorScreen;
+            ImGui.Dummy(new ImVec2 { X = 1f, Y = frame });
+            ImGui.ImDrawListAddLine(draw, new ImVec2 { X = at.X, Y = at.Y + 2f }, new ImVec2 { X = at.X, Y = at.Y + frame - 2f }, ImGui.GetColorU32Col(ImGuiCol.Border, 1f), 1f, ImDrawFlags.None);
+            Gui.SameLine();
+        }
+
+        bool Mode(IconId icon, string name, string action, AgzOperation op)
+        {
+            bool pressed = ToggleButton(ctx, icon, action, name, ctx.Shortcut(action), g.Operation == (int)op); // the shortcut follows a rebinding
+            if (pressed)
+            {
+                g.Operation = (int)op;
+            }
+
+            Gui.SameLine();
+            return pressed;
+        }
+
+        // The transform tools.
+        Mode(IconId.Move, "Move", "gizmo.move", AgzOperation.Translate);
+        Mode(IconId.Rotate, "Rotate", "gizmo.rotate", AgzOperation.Rotate);
+        Mode(IconId.Scale, "Scale", "gizmo.scale", AgzOperation.Scale);
+
+        // The space of the gizmo and its pivot.
+        Separate();
+        if (ToggleButton(ctx, IconId.World, "gizmo.world", g.World ? "World axes (click for the object's own)" : "Local axes (click for the world's)", null, g.World))
+        {
+            g.World = !g.World;
+        }
+
+        Gui.SameLine();
+        int pivot = (int)g.Pivot;
+        ImGui.SetNextItemWidth(IconUi.TextWidth("Pivot: Individual") + (ImGui.GetStyle()->FramePadding.X * 2f) + ImGui.GetFrameHeight()); // the longest choice and the arrow
+        if (Ui.Combo("##pivot", ref pivot, "Pivot: Center", "Pivot: Active", "Pivot: Individual"))
+        {
+            g.Pivot = (PivotMode)pivot;
+        }
+
+        Gui.Tooltip("What the gizmo turns and scales around when several entities are selected.");
+
+        // Snapping and its step.
+        Next(button + spacing + field);
+        Separate();
+        if (ToggleButton(ctx, IconId.Snap, "gizmo.snap", g.Snap ? "Snap on (click to turn it off)" : "Snap off (click to snap to the step)", null, g.Snap))
+        {
+            g.Snap = !g.Snap;
         }
 
         Gui.SameLine(spacing);
@@ -233,26 +241,36 @@ public sealed unsafe class ViewportPanel
 
         Gui.Tooltip(what + " (drag, or Ctrl+click to type). Each tool has its own.");
 
-        Next(Box("Helpers"));
-        bool helpers = g.ShowHelpers;
-        if (Gui.Checkbox("Helpers", ref helpers))
+        // The view.
+        Next(button + gap + button);
+        Separate();
+        if (ToggleButton(ctx, IconId.Visible, "view.helpers", g.ShowHelpers ? "Helpers shown: icons of lights and cameras, outlines (click to hide)" : "Helpers hidden (click to show icons of lights and cameras, outlines)", null, g.ShowHelpers))
         {
-            g.ShowHelpers = helpers;
+            g.ShowHelpers = !g.ShowHelpers;
         }
 
-        Next(Box("Ortho"));
+        Gui.SameLine();
         bool ortho = ctx.Camera.Orthographic;
-        if (Gui.Checkbox("Ortho", ref ortho))
+        if (ToggleButton(ctx, IconId.Ortho, "view.ortho", ortho ? "Orthographic view (click for perspective)" : "Perspective view (click for orthographic)", ctx.Shortcut("view.ortho"), ortho))
         {
-            ctx.Camera.Orthographic = ortho;
+            ctx.Camera.Orthographic = !ortho;
         }
 
-        Gui.Tooltip($"Orthographic view ({ctx.Shortcut("view.ortho") ?? "no key"})");
+        if (ctx.Project.IsPlaying)
+        {
+            Gui.SameLine();
+            bool game = g.PreferGameCamera;
+            if (ToggleButton(ctx, IconId.MainCamera, "view.game_camera", game ? "Looking through the game's camera (click for the editor's)" : "Looking through the editor's camera (click for the game's)", null, game))
+            {
+                g.PreferGameCamera = !game;
+            }
+        }
 
-        Next(IconUi.TextWidth("Speed") + spacing + field);
+        // How fast the camera flies.
+        Next(frame + spacing + field);
+        Separate();
         ImGui.AlignTextToFramePadding();
-        Ui.Text("Speed");
-        Gui.SameLine(spacing);
+        IconUi.Inline(ctx.Icons, IconId.Speed, field: true);
         float fly = (float)ctx.Preferences.CameraSpeed;
         ImGui.SetNextItemWidth(field);
         if (Gui.DragFloat("##speed", ref fly, 0.1f, GizmoSettings.MinCameraSpeed, GizmoSettings.MaxCameraSpeed, "%.1f m/s") && float.IsFinite(fly))
@@ -260,17 +278,26 @@ public sealed unsafe class ViewportPanel
             ctx.Preferences.CameraSpeed = Math.Round(Math.Clamp(fly, GizmoSettings.MinCameraSpeed, GizmoSettings.MaxCameraSpeed), 3);
         }
 
-        Gui.Tooltip("How fast the camera flies (hold the right mouse button; Shift is three times as fast).");
+        Gui.Tooltip("Camera speed: how fast it flies (hold the right mouse button; Shift is three times as fast).");
+    }
 
-        if (ctx.Project.IsPlaying)
+    /// <summary>An icon button that stays lit in the accent colour while it is on, with a tooltip that names it and its shortcut. True when it was pressed.</summary>
+    private static bool ToggleButton(EditorContext ctx, IconId icon, string id, string name, string? shortcut, bool on)
+    {
+        if (on)
         {
-            Next(Box("Game camera"));
-            bool game = g.PreferGameCamera;
-            if (Gui.Checkbox("Game camera", ref game))
-            {
-                g.PreferGameCamera = game;
-            }
+            ImGui.PushStyleColorVec4(ImGuiCol.Button, EditorTheme.Accent);
+            ImGui.PushStyleColorVec4(ImGuiCol.ButtonHovered, EditorTheme.AccentHovered);
+            ImGui.PushStyleColorVec4(ImGuiCol.ButtonActive, EditorTheme.AccentActive);
         }
+
+        bool pressed = IconUi.IconButton(ctx.Icons, icon, id, name, shortcut);
+        if (on)
+        {
+            ImGui.PopStyleColor(3);
+        }
+
+        return pressed;
     }
 
     private static void HandleDrop(EditorContext ctx, ViewportRenderer renderer, Vector2 min, Vector2 size)

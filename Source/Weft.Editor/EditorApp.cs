@@ -205,6 +205,7 @@ public static unsafe class EditorApp
         private bool _openQuitExport;
         private bool _quitWhenExportEnds;
         private bool _layoutBuilt;
+        private int _selectAssetsFrames;     // frames to wait before the Assets tab is selected: the windows are docked a frame or two after the layout is built
         private string _savePath = "res://scenes/untitled";
         private string _projectPath = "";
         private string? _startMessage;
@@ -541,6 +542,7 @@ public static unsafe class EditorApp
 
                 Frame? frame = _loop.BeginFrame();
                 _host.BeginFrame(Math.Max(delta, 1e-4f));
+                Gui.HideNavCursorWhileMouseIsUsed();
                 ApplyUiScale();
                 KeepPreferences(project);
                 Gizmo.BeginFrame();
@@ -624,6 +626,7 @@ public static unsafe class EditorApp
             {
                 BuildLayout(dock, main->Size);
                 _layoutBuilt = true;
+                _selectAssetsFrames = 3;
             }
 
             Shortcuts(project);
@@ -633,6 +636,15 @@ public static unsafe class EditorApp
             _inspector.Draw(ctx);
             _viewport.Draw(ctx, frame, density, delta);
             _assets.Draw(ctx, now);
+            if (_selectAssetsFrames > 0 && --_selectAssetsFrames == 0)
+            {
+                // A fresh layout opens on the last tab docked in the bottom node: Assets is the one to start on.
+                fixed (byte* name = Weft.Interop.Utf8.ToZeroTerminated("Assets"))
+                {
+                    ImGui.SetWindowFocusStr(name);
+                }
+            }
+
             _console.Draw(ctx);
             ProfilerPanel.Draw(ctx);
             ctx.OpenMaterialGraph ??= path => _materialGraph.OpenGraph(project, path);
@@ -1119,28 +1131,7 @@ public static unsafe class EditorApp
                 Gui.EndMenu();
             }
 
-            // The play controls, in the middle of the bar.
-            Gui.SameLine(30);
-            Gui.Disabled(!project.IsPlaying && project.ImportBusy, () => // Play waits for an import to end
-            {
-                if (IconUi.IconButton(_icons, project.IsPlaying ? IconId.Stop : IconId.Play, "play", project.IsPlaying ? "Stop" : "Play", ctx.Shortcut("play.toggle"), small: true))
-                {
-                    TogglePlay(project);
-                }
-            });
-
-            if (project.IsPlaying)
-            {
-                if (IconUi.IconButton(_icons, project.IsPaused ? IconId.Play : IconId.Pause, "pause", project.IsPaused ? "Resume" : "Pause", small: true))
-                {
-                    project.IsPaused = !project.IsPaused;
-                }
-
-                if (project.IsPaused && IconUi.IconButton(_icons, IconId.Step, "step", "Step", small: true))
-                {
-                    project.Step(1f / 60f);
-                }
-            }
+            DrawPlayControls(project);
 
             string status = (project.ScenePath ?? "(unsaved scene)") + (project.SceneDirty ? " *" : "");
             if (project.InPrefabMode)
@@ -1148,15 +1139,100 @@ public static unsafe class EditorApp
                 status += "  >  " + string.Join(" > ", project.PrefabStages.Select(s => s.DisplayName + (s.Dirty ? " *" : "")));
             }
 
-            Gui.SameLine(30);
-            Ui.Text(status);
             if (_drops.Status is { } importing)
             {
-                Gui.SameLine(30);
-                Ui.Text(importing);
+                status = importing + "    " + status;
             }
 
+            // The scene's name at the right edge, out of the way of the controls in the middle.
+            float barWidth = ImGui.GetWindowWidth();
+            float room = barWidth - IconUi.TextWidth(status) - ImGui.GetStyle()->WindowPadding.X;
+            Gui.SameLine(0f);
+            ImGui.SameLine(Math.Max(ImGui.GetCursorPosX() - ImGui.GetStyle()->ItemSpacing.X + 30f, room), 0f);
+            Ui.Text(status);
+
             Gui.EndMainMenuBar();
+        }
+
+        /// <summary>
+        /// Play, Pause, Step and Stop as icon buttons in the middle of the menu bar. Play is lit green while the game plays (and starts it, or resumes it when paused), Pause is lit amber while it is paused, Step
+        /// advances one frame of a paused game, Stop ends it. Play and Stop have the shortcut of <c>play.toggle</c>.
+        /// </summary>
+        private void DrawPlayControls(EditorProject project)
+        {
+            ImGuiStyle* style = ImGui.GetStyle();
+            float button = IconUi.TextWidth(IconUi.Gap(IconUi.TextPoints)) + (style->FramePadding.X * 2f);
+            float total = (button * 4f) + (style->ItemSpacing.X * 3f);
+            float barWidth = ImGui.GetWindowWidth();
+            Gui.SameLine(0f);
+            ImGui.SameLine(Math.Max(ImGui.GetCursorPosX() - style->ItemSpacing.X + 30f, (barWidth - total) * 0.5f), 0f);
+
+            bool playing = project.IsPlaying;
+            bool paused = project.IsPaused;
+            string? toggle = ctx.Shortcut("play.toggle");
+
+            Gui.Disabled(!playing && project.ImportBusy, () => // Play waits for an import to end
+            {
+                bool running = playing && !paused;
+                string name = !playing ? "Play" : paused ? "Resume" : "Playing";
+                if (StateButton(IconId.Play, "play", name, playing ? null : toggle, running ? EditorTheme.PlayingGreen : null) && !running)
+                {
+                    if (!playing)
+                    {
+                        TogglePlay(project);
+                    }
+                    else
+                    {
+                        project.IsPaused = false;
+                    }
+                }
+            });
+
+            Gui.SameLine();
+            Gui.Disabled(!playing, () =>
+            {
+                if (StateButton(IconId.Pause, "pause", paused ? "Paused (click to resume)" : "Pause", null, paused ? EditorTheme.PausedAmber : null) && playing)
+                {
+                    project.IsPaused = !paused;
+                }
+            });
+
+            Gui.SameLine();
+            Gui.Disabled(!(playing && paused), () =>
+            {
+                if (StateButton(IconId.Step, "step", "Step one frame", null, null) && playing && paused)
+                {
+                    project.Step(1f / 60f);
+                }
+            });
+
+            Gui.SameLine();
+            Gui.Disabled(!playing, () =>
+            {
+                if (StateButton(IconId.Stop, "stop", "Stop", playing ? toggle : null, null) && playing)
+                {
+                    TogglePlay(project);
+                }
+            });
+        }
+
+        // An icon button for the menu bar that is filled with a colour while the state it shows holds (null: the ordinary button).
+        private bool StateButton(IconId icon, string id, string name, string? shortcut, ImVec4? lit)
+        {
+            if (lit is { } colour)
+            {
+                ImGui.PushStyleColorVec4(ImGuiCol.Button, colour);
+                ImGui.PushStyleColorVec4(ImGuiCol.ButtonHovered, colour);
+                ImGui.PushStyleColorVec4(ImGuiCol.ButtonActive, colour);
+            }
+
+            bool pressed = IconUi.IconButton(_icons, icon, id, name, shortcut, small: true);
+            if (lit is not null)
+            {
+                ImGui.PopStyleColor(3);
+            }
+
+            return pressed;
         }
 
         private void DrawModals(EditorProject? project)

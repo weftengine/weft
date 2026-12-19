@@ -217,6 +217,18 @@ public enum IconId
     /// <summary>A parcel: an instance of a prefab.</summary>
     Prefab,
 
+    /// <summary>A globe: the world's axes (against the object's own).</summary>
+    World,
+
+    /// <summary>A magnet: snap to a step.</summary>
+    Snap,
+
+    /// <summary>A gauge: a speed.</summary>
+    Speed,
+
+    /// <summary>A grid of squares: the orthographic view.</summary>
+    Ortho,
+
     /// <summary>A folder, for the asset browser.</summary>
     FileFolder,
 

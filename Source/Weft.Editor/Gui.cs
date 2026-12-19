@@ -2,6 +2,7 @@ using System;
 using System.Numerics;
 using System.Text;
 using Weft.DevTools;
+using Weft.Editor.Assets;
 using Weft.Editor.Editing;
 using Weft.Interop;
 using Weft.Native.CImGui;
@@ -20,6 +21,9 @@ public static unsafe class Gui
     public static Vector2 Available => N(ImGui.GetContentRegionAvail());
 
     public static Vector2 CursorScreen => N(ImGui.GetCursorScreenPos());
+
+    /// <summary>The horizontal space between two widgets on a line.</summary>
+    public static float ItemSpacing => ImGui.GetStyle()->ItemSpacing.X;
 
     // ---- Widgets ----
 
@@ -130,30 +134,58 @@ public static unsafe class Gui
     public static bool Checkbox(string label, ref bool value) => Ui.Checkbox(label, ref value);
 
     /// <summary>
-    /// Sets the width of the next field so that its label can be read (<see cref="FormLayout.Place"/>) and returns the label to give the widget. The widget's ID is the same whether the label ends up beside it or above it.
+    /// A field of a form: draws <paramref name="label"/> in the left column, sets the width of the next widget to the room that is left on the right (less <paramref name="reserve"/> for something beside it, a Browse
+    /// button) and returns the label to give the widget (only its ID: the text is already drawn). See <see cref="BeginField"/>.
     /// </summary>
-    public static string Field(string label)
+    public static string Field(string label, float reserve = 0f)
     {
-        string widget = FieldLabel(label, out float width, out _);
-        ImGui.SetNextItemWidth(width);
-        return widget;
+        float width = BeginField(label);
+        ImGui.SetNextItemWidth(Math.Max(1f, width - reserve));
+        return "###" + label;
     }
 
-    /// <summary>Like <see cref="Field"/> for a widget the caller sizes itself: gives the width of the field, writes the label above when it does not fit beside it (<paramref name="above"/>), and returns the label to give the widget.</summary>
-    public static string FieldLabel(string label, out float width, out bool above)
+    /// <summary>A checkbox in the field column of a form, with its label in the label column like every other field.</summary>
+    public static bool FieldCheckbox(string label, ref bool value)
     {
-        int hidden = label.IndexOf("##", StringComparison.Ordinal);
-        string shown = hidden < 0 ? label : label[..hidden];
-        FieldPlacement placement = FormLayout.Place(Available.X, ImGui.CalcItemWidth(), TextWidth(shown), ImGui.GetStyle()->ItemInnerSpacing.X, ImGui.GetFontSize() * 6f);
-        width = placement.Width;
-        above = placement.LabelAbove;
-        if (!above)
+        _ = BeginField(label);
+        return Ui.Checkbox("###" + label, ref value);
+    }
+
+    /// <summary>
+    /// Draws the label of a form's row in the left column (the same width for every row of a window, cut with an ellipsis and given a tooltip with the whole text when it does not fit) and puts the cursor at the start of the
+    /// field column. Returns the width of the field, which takes the rest of the row. In a window too narrow for two columns the label goes above the field instead (<see cref="FormLayout.Columns"/>). A label with
+    /// nothing before its <c>##</c> has no column: the field takes the row.
+    /// </summary>
+    public static float BeginField(string label)
+    {
+        string shown = Icons.IconUi.Visible(label);
+        Vector2 cursor = CursorScreen;
+        ImVec2 window = ImGui.GetWindowPos();
+        float left = window.X + ImGui.GetCursorStartPos().X;
+        FormColumns columns = FormLayout.Columns(left, cursor.X, cursor.X + Available.X, ImGui.GetFontSize(), ImGui.GetStyle()->ItemSpacing.X, shown.Length > 0);
+        if (shown.Length == 0)
         {
-            return shown + "###" + label;
+            return columns.ValueWidth;
         }
 
-        Ui.Text(shown);
-        return "###" + label;
+        if (!columns.Stacked)
+        {
+            ImGui.AlignTextToFramePadding();
+        }
+
+        bool clipped = TextWidth(shown) > columns.LabelWidth;
+        Ui.Text(clipped ? LabelLayout.Wrap(shown, columns.LabelWidth, 1, TextWidth)[0] : shown);
+        if (clipped)
+        {
+            Tooltip(shown);
+        }
+
+        if (!columns.Stacked)
+        {
+            ImGui.SameLine(columns.ValueX - (window.X - ImGui.GetScrollX()), 0f);
+        }
+
+        return columns.ValueWidth;
     }
 
     private static float TextWidth(string text) => Icons.IconUi.TextWidth(text);
@@ -326,6 +358,37 @@ public static unsafe class Gui
     public static bool MouseReleased(ImGuiMouseButton button) => ImGui.IsMouseReleasedNil(button);
 
     public static bool WantsTextInput(ImGuiHost host) => host.IO->WantTextInput;
+
+    private static bool s_keyboardNavigation;
+
+    /// <summary>The person is navigating with the keyboard (see <see cref="HideNavCursorWhileMouseIsUsed"/>).</summary>
+    public static bool KeyboardNavigation => s_keyboardNavigation;
+
+    /// <summary>
+    /// Hides the rectangle ImGui draws on the widget the keyboard would act on, unless the person is navigating with the keyboard: that is from the frame a key that moves through the widgets goes down (Tab, the arrows, Enter, Space) until the
+    /// mouse is used (a click, a drag, a move of the pointer, the wheel). So a mouse user never sees it, whatever ImGui does behind them (a drag and drop, a popup closing and handing the focus back, a click that leaves it on a row),
+    /// and a keyboard user does. Call once per frame, after the frame began.
+    /// </summary>
+    public static void HideNavCursorWhileMouseIsUsed()
+    {
+        ImGuiIO* io = ImGui.GetIONil();
+        bool mouse = io->MouseDelta.X != 0f || io->MouseDelta.Y != 0f || io->MouseWheel != 0f || MouseDown(ImGuiMouseButton.Left) || MouseDown(ImGuiMouseButton.Right) || MouseDown(ImGuiMouseButton.Middle);
+        bool keys = KeyPressed(ImGuiKey.ImGuiKeyTab, true) || KeyPressed(ImGuiKey.ImGuiKeyLeftArrow, true) || KeyPressed(ImGuiKey.ImGuiKeyRightArrow, true) || KeyPressed(ImGuiKey.ImGuiKeyUpArrow, true)
+            || KeyPressed(ImGuiKey.ImGuiKeyDownArrow, true) || KeyPressed(ImGuiKey.ImGuiKeyEnter) || KeyPressed(ImGuiKey.ImGuiKeySpace);
+        if (keys)
+        {
+            s_keyboardNavigation = true;
+        }
+        else if (mouse)
+        {
+            s_keyboardNavigation = false;
+        }
+
+        if (!s_keyboardNavigation)
+        {
+            ImGui.SetNavCursorVisible(false);
+        }
+    }
 
     public static bool AnyPopupOpen() => ImGui.IsPopupOpenStr(null, ImGuiPopupFlags.AnyPopup);
 }

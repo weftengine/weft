@@ -100,7 +100,7 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
 
         Gui.SeparatorText("Gizmo");
         bool world = gizmo.World;
-        if (Gui.Checkbox("World space", ref world))
+        if (Gui.FieldCheckbox("World space", ref world))
         {
             gizmo.World = world;
         }
@@ -112,7 +112,7 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
         }
 
         bool snap = gizmo.Snap;
-        if (Gui.Checkbox("Snap", ref snap))
+        if (Gui.FieldCheckbox("Snap", ref snap))
         {
             gizmo.Snap = snap;
         }
@@ -137,13 +137,13 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
 
         Gui.SeparatorText("Viewport");
         bool helpers = gizmo.ShowHelpers;
-        if (Gui.Checkbox("Helpers", ref helpers))
+        if (Gui.FieldCheckbox("Helpers", ref helpers))
         {
             gizmo.ShowHelpers = helpers;
         }
 
         bool gameCamera = gizmo.PreferGameCamera;
-        if (Gui.Checkbox("Game camera while playing", ref gameCamera))
+        if (Gui.FieldCheckbox("Game camera while playing", ref gameCamera))
         {
             gizmo.PreferGameCamera = gameCamera;
         }

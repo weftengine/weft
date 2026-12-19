@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Weft.DevTools;
@@ -97,7 +98,11 @@ public sealed class InspectorPanel
         bool nameOverridden = prefab?.IsNameOverridden == true;
         _ui.BeginOverridden(nameOverridden);
         ImGui.BeginDisabled(locked);
-        if (Gui.InputText(Gui.Field("Name"), ref _nameText, ImGuiInputTextFlags.EnterReturnsTrue))
+
+        // The name on the row of the picture, and the entity's number after it in grey (it is a detail, not a field): no "Name" label, the field is the name.
+        string idText = $"#{entity.Id & 0xFFFFFFFF}";
+        ImGui.SetNextItemWidth(Math.Max(Gui.Scaled(60f), Gui.Available.X - IconUi.TextWidth(idText) - Gui.ItemSpacing));
+        if (Gui.InputText("##entity_name", ref _nameText, ImGuiInputTextFlags.EnterReturnsTrue, hint: "Name"))
         {
             if (!project.Rename(entity, _nameText))
             {
@@ -133,7 +138,18 @@ public sealed class InspectorPanel
             Gui.EndPopup();
         }
 
-        Ui.Text($"Entity {entity.Id & 0xFFFFFFFF}" + (locked ? "   (playing: values show the game's, stop to edit)" : ""));
+        Gui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, EditorTheme.TextMutedVec);
+        Ui.Text(idText);
+        ImGui.PopStyleColor(1);
+        Gui.Tooltip($"Entity {entity.Id & 0xFFFFFFFF}");
+        if (locked)
+        {
+            Ui.TextColored(new System.Numerics.Vector4(0.52f, 0.54f, 0.59f, 1f), "Playing: the values are the game's, stop to edit.");
+        }
+
+
         if (targets.Count > 1)
         {
             Ui.Text($"{targets.Count} entities selected: the active one's values, and the components all of them have. An edit changes every one.");
@@ -155,7 +171,11 @@ public sealed class InspectorPanel
                 ImGui.PushStyleColorVec4(ImGuiCol.Text, PrefabBreadcrumb.PrefabColor);
             }
 
-            bool open = IconUi.TreeNode(ctx.Icons, IconCatalog.ForComponent(info.Name), info.Name, ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.Framed | ImGuiTreeNodeFlags.SpanAvailWidth);
+            // The computed world transform is read-only and says the same as Transform with the parents applied: it starts closed, so the inspector is not doubled (a click opens it, and it stays open).
+            ImGuiTreeNodeFlags headerFlags = ImGuiTreeNodeFlags.Framed | ImGuiTreeNodeFlags.SpanAvailWidth | (info.Name == nameof(WorldTransform) ? ImGuiTreeNodeFlags.None : ImGuiTreeNodeFlags.DefaultOpen);
+            EditorTheme.PushPanelHeader();
+            bool open = IconUi.TreeNode(ctx.Icons, IconCatalog.ForComponent(info.Name), info.Name, headerFlags);
+            EditorTheme.PopRow();
             if (compOverridden)
             {
                 ImGui.PopStyleColor(1);
