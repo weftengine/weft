@@ -54,7 +54,7 @@ return M
 
 ## Limits
 
-- Only what `require` loaded is reloaded; an entry script needs a restart. Entities and components a script created stay as they are.
+- Only what `require` loaded is reloaded (a [behaviour's](../scripting/behaviours.md#hot-reload) module is one: its instances keep their fields and get the new functions); an entry script needs a restart. Entities and components a script created stay as they are.
 - Pipelines are rebuilt from shaders, not state: a pipeline that a shader edit made differently (a different push constant layout, say) still has to agree with the code that draws with it. Texture and model reloading is the host's, from `AssetsChanged`.
 - While watching, base-game scripts can write `res://` (mods still cannot: their `fs` rules do not change).
 

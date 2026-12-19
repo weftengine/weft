@@ -605,6 +605,11 @@ public sealed unsafe partial class World
         {
             var schema = new XmlNode("Component");
             schema.SetAttribute("name", name);
+            if (info.Module is not null)
+            {
+                schema.SetAttribute("module", info.Module);   // a behaviour: the script module it belongs to
+            }
+
             foreach (FieldDef field in info.Fields)
             {
                 var entry = new XmlNode("Field");
@@ -1322,12 +1327,20 @@ public sealed unsafe partial class World
                 }
             }
 
+            string? module = schema.Attribute("module") is { Length: > 0 } text ? text : null;
             try
             {
-                DefineComponent(name, fields, assetTypes: assetTypes);
+                DefineComponent(name, fields, assetTypes: assetTypes, module: module);
             }
             catch (Exception e) when (e is InvalidOperationException or NotSupportedException)
             {
+                if (module is not null)
+                {
+                    // A behaviour's layout is its module's: the world has the module's current one, and the element's fields are read into it by name (a property the module has since dropped is skipped, a new one is its default).
+                    Log.Info("Scene", $"{schema.Origin}:{schema.Line}: the behaviour {name} in the scene has other properties than the module has now: they are read into the module's.");
+                    continue;
+                }
+
                 Log.Warn("Scene", $"{schema.Origin}:{schema.Line}: component {name} in the scene does not match the one in this world: {e.Message}");
             }
         }

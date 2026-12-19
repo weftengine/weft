@@ -27,13 +27,21 @@ public sealed unsafe partial class World
     /// its own. Adding a <see cref="Transform"/> also adds its <see cref="WorldTransform"/> (the <c>With</c> trait), so the system never
     /// misses one. Every world has it.
     /// </summary>
+    private Entity _transformSystem;
+
+    /// <summary>
+    /// Composes every <see cref="WorldTransform"/> again now, as the transform system does in <see cref="Phase.PostUpdate"/>: for code that runs after it in a frame and moves things (the behaviours' <c>on_late_update</c>), so that
+    /// what it changed is in the world transforms the frame is drawn with.
+    /// </summary>
+    public void PropagateTransforms() => _ = Flecs.Run(Native, _transformSystem.Id, 0f, null);
+
     private void InstallTransforms()
     {
         Entity local = Component<Transform>();
         Entity world = Component<WorldTransform>();
         Flecs.AddId(Native, local.Id, Flecs.MakePair(Flecs.With, world.Id));
 
-        _ = AddSystem(
+        _transformSystem = AddSystem(
             "TransformSystem",
             [new QueryTerm(local), new QueryTerm(world), new QueryTerm(world, QueryOperator.Optional, QuerySource.ParentCascade)],
             Phase.PostUpdate,

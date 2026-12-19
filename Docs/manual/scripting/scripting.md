@@ -111,6 +111,11 @@ Field types are `bool`, `i8` … `u64`, `f32`, `f64`, `vec3`, `dvec3` (a world p
 `each` are applied when it ends. An error in `each` reaches its caller. A system that fails is logged with its traceback and skipped for the rest of that frame, and
 the other systems still run.
 
+## Behaviours
+
+For the logic of one entity, write a [behaviour](behaviours.md): a module with `on_awake`, `on_start`, `on_update`, `on_fixed_update`, `on_late_update`, contact callbacks and properties the Inspector edits, which the engine calls for each entity
+that has it (`world:add_behaviour`). A system is still the tool for the same work on thousands of entities.
+
 ## Tasks and time
 
 The `task` global library (`task.spawn`, `task.wait`, `task.delay`, `task.every`, `task.defer`, `task.cancel`) runs functions over several frames on one scheduler per VM, stepped by

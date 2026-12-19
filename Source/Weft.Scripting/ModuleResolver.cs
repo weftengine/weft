@@ -53,6 +53,9 @@ internal sealed class ModuleResolver(IScriptFileSystem files)
     /// <summary>Adds a module that is part of the engine; <paramref name="name"/> is what follows <c>@engine/</c>.</summary>
     public void AddEmbedded(string name, string source) => _embedded["@engine/" + name] = source;
 
+    /// <summary>Whether a path is inside the folders scripts may load from.</summary>
+    public bool IsInsideRoots(string path) => _roots.Exists(root => VfsPath.IsUnder(path, root));
+
     public ResolvedModule Resolve(string requesterChunk, string request)
     {
         if (request.StartsWith("@engine/", StringComparison.Ordinal))

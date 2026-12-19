@@ -314,6 +314,38 @@ public sealed class ScriptSession : IDisposable
 
     public World World { get; }
 
+    /// <summary>
+    /// Runs the behaviours (the script modules attached to entities) of <see cref="World"/>; null for a session that only edits (<c>runScripts: false</c>): nothing runs while a scene is edited.
+    /// </summary>
+    public BehaviourHost? Behaviours { get; private set; }
+
+    /// <summary>Starts the behaviours of the world and connects them to the physics: <c>on_fixed_update</c> before each step, the contact and sensor callbacks as they are reported.</summary>
+    private static BehaviourHost StartBehaviours(LuauVm vm, World world, PhysicsWorld physics)
+    {
+        var host = new BehaviourHost(vm, world);
+        _ = physics.Stepping.Connect(host.FixedUpdate);
+        _ = physics.ContactBegan.Connect(host.ContactBegan);
+        _ = physics.ContactEnded.Connect(host.ContactEnded);
+        _ = physics.SensorEntered.Connect(host.SensorEntered);
+        _ = physics.SensorExited.Connect(host.SensorExited);
+        return host;
+    }
+
+    /// <summary>
+    /// Makes the behaviour components of the world match their modules (the modules are loaded to read their properties): what an editor does after it opened a scene and when a module's file changed, so that the
+    /// Inspector shows the properties the module declares now. Nothing runs. Returns how many components were looked at.
+    /// </summary>
+    public int RefreshBehaviours() => BehaviourModules.Refresh(World);
+
+    /// <summary>
+    /// The behaviour modules: loaded to show their properties, and by <see cref="Behaviours"/> to run them. A session that only edits reads them in a VM of its own that has no world, physics, audio, UI or saves
+    /// (<see cref="BehaviourModules.Bare"/>): the top-level code of a module must not act on what is being edited.
+    /// </summary>
+    public BehaviourModules BehaviourModules => DeclarationVm?.Behaviours ?? _vm.Behaviours;
+
+    /// <summary>The VM that reads behaviour declarations in a session that only edits, or null (the game's own VM reads them when scripts run).</summary>
+    internal LuauVm? DeclarationVm { get; private init; }
+
     /// <summary>The physics of <see cref="World"/>, the scripts' <c>physics</c> global.</summary>
     public PhysicsWorld Physics { get; }
 
@@ -340,6 +372,33 @@ public sealed class ScriptSession : IDisposable
 
     /// <summary>The game's files (<c>res://</c>, <c>mod://</c>, the engine's shaders as <c>shaders://</c>), or null for a single script.</summary>
     public VirtualFileSystem? Files { get; private init; }
+
+    /// <summary>The scripts the loaded packages run once at start (their manifests' <c>Script</c> entries), at their <c>mod://</c> addresses: not modules, so not behaviours.</summary>
+    public IReadOnlyList<string> EntryScripts { get; private init; } = [];
+
+    /// <summary>
+    /// The address scripts load a file by: <c>mod://id/x.luau</c> for a file of a package's folder (<c>res://packages/id/x.luau</c> is the same file), the path itself otherwise. Scripts can only load from the
+    /// packages, so a behaviour module is named this way.
+    /// </summary>
+    public string ModulePathOf(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (Files is not { } files || path.StartsWith("mod://", StringComparison.Ordinal))
+        {
+            return path;
+        }
+
+        for (int i = files.Mounts.Count - 1; i >= 0; i--)
+        {
+            Mount mount = files.Mounts[i];
+            if (mount.Prefix.StartsWith("mod://", StringComparison.Ordinal) && mount.Source is VfsSubtreeSource { Root: var root } && root.StartsWith("res://", StringComparison.Ordinal) && VfsPath.IsUnder(path, root) && path != root)
+            {
+                return mount.Prefix.TrimEnd('/') + "/" + path[root.Length..].TrimStart('/');
+            }
+        }
+
+        return path;
+    }
 
     /// <summary>
     /// The shaders for this session's renderers. A game's come from its own file system, so that its mods' compiled shaders are found, and when it is watched a change to a shader
@@ -469,6 +528,7 @@ public sealed class ScriptSession : IDisposable
         EnvironmentLibrary? environments = null;
         UiSystem? ui = null;
         SettingsStore? settings = null;
+        BehaviourHost? behaviours = null;
         try
         {
             vm.AddRoot(Path.GetDirectoryName(path)!.Replace('\\', '/'));
@@ -490,11 +550,13 @@ public sealed class ScriptSession : IDisposable
             LocalizationLibrary localization = InstallLocalization(vm, new StringTables());
             SaveSystem saves = InstallSaves(vm, nothing, world);
             settings = InstallSettings(vm, new SettingsStore(), input, audio, new EngineSettingDefaults()); // a single script keeps no settings between runs
+            behaviours = StartBehaviours(vm, world, physics);
             vm.Execute(vm.BaseOwner, "@" + path, File.ReadAllText(path, Encoding.UTF8));
-            return new ScriptSession(world, vm, input, physics, audio, steam, net, models, materials, environments, animation, ui, assets, localization, saves, settings);
+            return new ScriptSession(world, vm, input, physics, audio, steam, net, models, materials, environments, animation, ui, assets, localization, saves, settings) { Behaviours = behaviours };
         }
         catch
         {
+            behaviours?.Dispose();
             vm.Dispose();
             settings?.Destroy();
             ui?.Dispose();
@@ -631,6 +693,8 @@ public sealed class ScriptSession : IDisposable
         SaveSystem? saves = null;
         SettingsStore? settings = null;
         HotReloader? reloader = null;
+        BehaviourHost? behaviours = null;
+        LuauVm? declarations = null;
         try
         {
             foreach (SolvedPackage package in packages.Packages)
@@ -690,6 +754,11 @@ public sealed class ScriptSession : IDisposable
             // The player's settings before any script runs: scripts define their keys at load and find the saved values waiting. The window of game.wgam is what the engine's window keys default to.
             GameWindow window = manifest?.Window ?? GameWindow.Default;
             settings = InstallSettings(vm, SettingsStore.Open(files), input, audio, new EngineSettingDefaults(window.Width, window.Height, window.Fullscreen));
+            if (start.RunScripts)
+            {
+                behaviours = StartBehaviours(vm, world, physics);   // before the scene loads, so that the behaviours it holds are seen
+            }
+
             if (start.Scene is not null)
             {
                 world.LoadScene(start.Scene);
@@ -705,7 +774,23 @@ public sealed class ScriptSession : IDisposable
                 world.LoadSceneFile(entryPath);
             }
 
-            if (start.RunScripts)
+            if (!start.RunScripts)
+            {
+                // Nothing runs, but a behaviour's properties are read by running its module's top level: in a VM of its own with the packages' roots and owners and no world, physics, audio, UI or saves,
+                // so that what a module does at its top level cannot reach what is being edited.
+                var declarationLoader = new PackageLoader(files, packages);
+                declarations = new LuauVm(new LuauVmOptions
+                {
+                    TimeBudgetMilliseconds = 5000,
+                    Files = new VfsScriptFiles(files),
+                    OwnerOfModule = declarationLoader.OwnerOfModule,
+                    CanLoadModule = declarationLoader.CanLoadModule,
+                    CanAccessFile = declarationLoader.CanAccessFile,
+                });
+                declarationLoader.Prepare(declarations);
+                declarations.Behaviours.Bare = true;
+            }
+            else
             {
                 foreach (PackageRunResult result in loader.Load(vm))
                 {
@@ -720,6 +805,21 @@ public sealed class ScriptSession : IDisposable
             {
                 reloader = new HotReloader(files, vm, packages, importers: Importers);
                 owned.Add(reloader);
+                if (declarations is { } reading)
+                {
+                    // A script that changed is read again where its declarations are read (the game's VM has not loaded it).
+                    reloader.ScriptChanged += path =>
+                    {
+                        if (reading.IsModuleLoaded(path))
+                        {
+                            ModuleReload result = reading.ReloadModule(path);
+                            if (!result.Success)
+                            {
+                                Log.Error("HotReload", $"{path}: not read again, the old properties stay: {result.Message}");
+                            }
+                        }
+                    };
+                }
 
                 // A model whose file changed is read again by the renderer (the importer ran first: the loader looks at its index again).
                 ModelLibrary library = models;
@@ -790,10 +890,12 @@ public sealed class ScriptSession : IDisposable
                 Log.Info("Runtime", "Watching for changes: scripts that were required, definitions and assets are reloaded when their files change.");
             }
 
-            return new ScriptSession(world, vm, input, physics, audio, steamSystem, net, models, materials, environments, animation, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)] };
+            return new ScriptSession(world, vm, input, physics, audio, steamSystem, net, models, materials, environments, animation, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)], Behaviours = behaviours, DeclarationVm = declarations };
         }
         catch
         {
+            behaviours?.Dispose();
+            declarations?.Dispose();
             vm?.Dispose();
             settings?.Destroy();
             uiSystem?.Dispose();
@@ -946,6 +1048,8 @@ public sealed class ScriptSession : IDisposable
         }
 
         Settings.Flush(); // what changed in the last second is not lost
+        Behaviours?.Dispose(); // on_destroy for what is still alive, while the scripts and the world are
+        DeclarationVm?.Dispose();
         _vm.Dispose();
         Settings.Destroy();
         Input.Map?.Destroy();

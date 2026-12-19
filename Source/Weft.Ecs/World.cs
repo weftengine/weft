@@ -375,6 +375,11 @@ public sealed unsafe partial class World : EngineObject, IDisposable
 
         _componentsByName[info.Name] = id;
         _infoById[id] = info;
+        if (info.IsBehaviour)
+        {
+            BehaviourComponentDefined?.Invoke(id, info);
+        }
+
         return id;
     }
 
@@ -392,7 +397,12 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     /// <param name="fields">The fields and their kinds.</param>
     /// <param name="meta">Inspector hints per field name, or null.</param>
     /// <param name="assetTypes">For the <see cref="FieldKind.AssetRef"/> fields, the asset type each names (<c>model</c>), by field name, or null. It is not part of the layout: a component defined again keeps the types it was first given.</param>
-    public Entity DefineComponent(string name, IReadOnlyList<(string Name, FieldKind Kind)> fields, IReadOnlyDictionary<string, InspectorMeta>? meta = null, IReadOnlyDictionary<string, string>? assetTypes = null)
+    /// <param name="module">For a behaviour, the script module it belongs to (<see cref="ComponentInfo.Module"/>); null for any other component.</param>
+    public Entity DefineComponent(string name, IReadOnlyList<(string Name, FieldKind Kind)> fields, IReadOnlyDictionary<string, InspectorMeta>? meta = null, IReadOnlyDictionary<string, string>? assetTypes = null, string? module = null) =>
+        RegisterComponent(LayOut(name, fields, meta, assetTypes, module));
+
+    // The layout of a script-defined component: the fields in name order, each aligned to its kind.
+    public static ComponentInfo LayOut(string name, IReadOnlyList<(string Name, FieldKind Kind)> fields, IReadOnlyDictionary<string, InspectorMeta>? meta, IReadOnlyDictionary<string, string>? assetTypes, string? module)
     {
         var sorted = new List<(string Name, FieldKind Kind)>(fields);
         sorted.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
@@ -411,7 +421,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         }
 
         int size = layout.Count == 0 ? 0 : (offset + alignment - 1) / alignment * alignment;
-        return RegisterComponent(new ComponentInfo(name, null, size, alignment, layout));
+        return new ComponentInfo(name, null, size, alignment, layout, null, module);
     }
 
     private static bool SameLayout(ComponentInfo a, ComponentInfo b)

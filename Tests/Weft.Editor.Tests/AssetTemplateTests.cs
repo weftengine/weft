@@ -144,7 +144,7 @@ public sealed class AssetTemplateTests
     }
 
     [Fact]
-    public void TheScriptTemplateRunsInAWorldAndDoesWhatItSays()
+    public void TheScriptTemplateIsABehaviourThatRotatesItsEntity()
     {
         // The text the menu writes, run on its own: a session of its own cannot start while the project's is open (RmlUi has one state per process).
         string text;
@@ -169,7 +169,10 @@ public sealed class AssetTemplateTests
 
     private static void RunAndCheck(string file)
     {
-        using Weft.Host.ScriptSession session = Weft.Host.ScriptSession.Start(file.Replace('\\', '/'));   // a compile or runtime error throws
+        // A behaviour module: an entry script that adds it to an entity and runs frames.
+        string main = Path.Combine(Path.GetDirectoryName(file)!, "entry.luau");
+        File.WriteAllText(main, "local spinner = world:create_entity('spinner')\nworld:set(spinner, world:component('Transform'), { Position = Vector3(0, 0, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })\nworld:add_behaviour(spinner, require('./main'), { speed = 180 })\n");
+        using Weft.Host.ScriptSession session = Weft.Host.ScriptSession.Start(main.Replace('\\', '/'));   // a compile or runtime error throws
         Weft.Ecs.World world = session.World;
         Weft.Reflection.Entity spinner = world.Lookup("spinner");
         Assert.False(spinner.IsNull);
@@ -181,7 +184,7 @@ public sealed class AssetTemplateTests
             session.EndFrame();
         }
 
-        Assert.NotEqual(before, world.Get<Weft.Ecs.Transform>(spinner).Rotation);   // the system ran
+        Assert.NotEqual(before, world.Get<Weft.Ecs.Transform>(spinner).Rotation);   // its on_update ran
     }
 
     [Fact]

@@ -241,6 +241,9 @@ public sealed class EditorProject : IDisposable
         // would act on nothing. The history of an editing session ends there (the world is as it is, and the scene stays as modified as it was); Play's world has no history to end.
         if (!runScripts)
         {
+            // A scene or prefab that is read brings behaviour components that know their fields and not what the inspector shows of them (ranges, colours): the next Update reads the modules.
+            session.World.BehaviourComponentDefined += (_, _) => _behavioursStale = true;
+            session.BehaviourModules.Changed += _ => _behavioursStale = true;   // a script that was read again (in the VM that only reads declarations)
             session.World.PrefabsChanged += update =>
             {
                 if (update.Updated.Count > 0)
@@ -841,8 +844,9 @@ public sealed class EditorProject : IDisposable
         {
             try
             {
-                if (Session.Reload() is { Any: true })
+                if (Session.Reload() is { Any: true } report)
                 {
+                    _behavioursStale |= report.Modules.Count > 0;
                     NotifyAssetsChanged();   // files changed: what the pickers and the browser list is looked at again
                 }
             }
@@ -854,6 +858,7 @@ public sealed class EditorProject : IDisposable
 
         AutoImport.Update();
         ApplyPrefabUpdatesToAllWorlds();
+        RefreshBehaviours();
 
         if (IsPlaying && !IsPaused)
         {
@@ -864,6 +869,29 @@ public sealed class EditorProject : IDisposable
             // Editing: the transform system keeps WorldTransform up to date for picking and the gizmo, and nothing else runs.
             World.Progress(0f);
         }
+    }
+
+    private bool _behavioursStale;
+
+    /// <summary>
+    /// While editing, makes the behaviour components of the open world match their scripts (a property added in the script shows in the inspector, one that the script dropped is gone) when a scene was read
+    /// or a script changed. A game that runs does this itself.
+    /// </summary>
+    private void RefreshBehaviours()
+    {
+        if (!_behavioursStale || IsPlaying)
+        {
+            return;
+        }
+
+        _behavioursStale = false;
+        Session.RefreshBehaviours();
+        if (ActiveStage is { } stage)
+        {
+            Session.BehaviourModules.Refresh(stage.Stage.World);
+        }
+
+        _behavioursStale = false;   // the refresh itself defines components
     }
 
     // ---- Edits: each is a command, so each can be undone ----

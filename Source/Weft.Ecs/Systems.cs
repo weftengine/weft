@@ -91,6 +91,72 @@ public sealed unsafe partial class World
         return entity;
     }
 
+    /// <summary>
+    /// Adds a task: a system with no query, so that <paramref name="action"/> runs once in every <see cref="Progress"/>, in its phase, with the frame's time step. An exception it throws is held until the frame is
+    /// done (see <see cref="Progress"/>). Destroy the returned entity to remove it.
+    /// </summary>
+    public Entity AddTask(string name, Phase phase, Action<float> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        GCHandle handle = GCHandle.Alloc(new TaskData(this, action));
+        var desc = new SystemDesc
+        {
+            Phase = PhaseId(phase),
+            Run = &TaskCallback,
+            Immediate = true,
+            Ctx = (void*)GCHandle.ToIntPtr(handle),
+            CtxFree = &FreeContext,
+        };
+
+        Entity entity = CreateNamedEntity(name);
+        desc.Entity = entity.Id;
+        if (Flecs.SystemInit(Native, &desc) == 0)
+        {
+            throw new InvalidOperationException($"Flecs could not create the task {name}.");
+        }
+
+        return entity;
+    }
+
+    private sealed class TaskData(World world, Action<float> action)
+    {
+        public World World { get; } = world;
+
+        public Action<float> Action { get; } = action;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void TaskCallback(Iter* it)
+    {
+        var data = (TaskData)GCHandle.FromIntPtr((IntPtr)it->Ctx).Target!;
+
+        // An immediate system still runs deferred (the commands wait for the end of it); a task's callback is script code that changes the world and reads what it changed, so it runs with that suspended.
+        Weft.Native.Flecs.World* native = data.World.Native;
+        bool suspended = Flecs.IsDeferred(native) && !Flecs.IsDeferSuspended(native);
+        if (suspended)
+        {
+            Flecs.DeferSuspend(native);
+        }
+
+        try
+        {
+            data.Action(it->DeltaTime);
+        }
+#pragma warning disable CA1031 // Nothing may unwind through Flecs: the failure is held on the world and thrown by Progress.
+        catch (Exception failure)
+#pragma warning restore CA1031
+        {
+            data.World.Record(failure);
+        }
+        finally
+        {
+            if (suspended)
+            {
+                Flecs.DeferResume(native);
+            }
+        }
+    }
+
     public Entity AddSystem<T1>(string name, Phase phase, EachAction<T1> action)
         where T1 : unmanaged
     {

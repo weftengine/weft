@@ -91,7 +91,7 @@ public sealed record FieldDef(string Name, FieldKind Kind, int Offset, string? D
 /// <summary>An ECS component: its memory layout, so that the ECS can register it and scripts can read and write it.</summary>
 public sealed class ComponentInfo
 {
-    public ComponentInfo(string name, Type? clrType, int size, int alignment, IReadOnlyList<FieldDef> fields, string? doc = null)
+    public ComponentInfo(string name, Type? clrType, int size, int alignment, IReadOnlyList<FieldDef> fields, string? doc = null, string? module = null)
     {
         Name = name;
         ClrType = clrType;
@@ -99,6 +99,7 @@ public sealed class ComponentInfo
         Alignment = alignment;
         Fields = fields;
         Doc = doc;
+        Module = module;
     }
 
     /// <summary>The script name: the C# name, in PascalCase as ECS component names are.</summary>
@@ -115,6 +116,14 @@ public sealed class ComponentInfo
     public IReadOnlyList<FieldDef> Fields { get; }
 
     public string? Doc { get; }
+
+    /// <summary>
+    /// For a behaviour (a script module attached to entities): the module as an asset reference text (<c>res://scripts/spinner.luau</c>, with <c>|uid://…</c> when the file has a UID). The component is the behaviour's
+    /// saved state: its fields are the module's properties (plus <c>enabled</c>). Null for every other component.
+    /// </summary>
+    public string? Module { get; }
+
+    public bool IsBehaviour => Module is not null;
 
     public bool IsTag => Size == 0;
 

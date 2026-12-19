@@ -50,6 +50,9 @@ public sealed class HotReloader : IDisposable
     private readonly IReadOnlyList<IAssetImporter>? _importers;
 
     /// <param name="importers">What to import again when an asset changes (default: <see cref="AssetImporter.Defaults"/>). The host adds importers of libraries Scripting does not reference, such as shaders.</param>
+    /// <summary>Raised for every <c>.luau</c> file that changed, whether the game's VM loaded it or not: what reads scripts in a VM of its own (an editor that reads behaviours' properties) reloads its copy.</summary>
+    public event Action<string>? ScriptChanged;
+
     public HotReloader(VirtualFileSystem files, LuauVm vm, PackageSet? packages = null, TimeSpan? debounce = null, IReadOnlyList<IAssetImporter>? importers = null)
     {
         _importers = importers;
@@ -97,6 +100,7 @@ public sealed class HotReloader : IDisposable
             string extension = Path.GetExtension(name).ToLowerInvariant();
             if (extension == AssetFormats.Luau.Extension)
             {
+                ScriptChanged?.Invoke(path);
                 if (_vm.IsModuleLoaded(path))
                 {
                     ModuleReload result = _vm.ReloadModule(path);

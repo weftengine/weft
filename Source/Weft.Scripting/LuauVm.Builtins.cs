@@ -190,6 +190,14 @@ public sealed unsafe partial class LuauVm
             throw new ValueException($"module '{request}' is not one that this script may load");
         }
 
+        vm.PushRequired(L, module);
+        return 1;
+    }
+
+    /// <summary>Pushes what the module returns: from the cache, or by running it (once).</summary>
+    internal void PushRequired(State* L, ResolvedModule module)
+    {
+        LuauVm vm = this;
         byte[] key = Utf8.ToZeroTerminated(module.Key);
 
         // The cache is a table in the registry, by module key.
@@ -199,7 +207,7 @@ public sealed unsafe partial class LuauVm
             if (Lua.Rawgetfield(L, -1, keyPointer) != (int)LuaType.Tnil)
             {
                 Lua.Remove(L, -2);
-                return 1;
+                return;
             }
 
             Lua.Settop(L, -2); // the nil
@@ -235,7 +243,6 @@ public sealed unsafe partial class LuauVm
             Lua.Pushvalue(L, -1);
             Lua.Rawsetfield(L, -3, keyPointer);
             Lua.Remove(L, -2);
-            return 1;
         }
     }
 

@@ -138,32 +138,47 @@ public static class AssetTemplates
     public const string Declaration = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
 
     /// <summary>
-    /// The text of a new Luau script. Weft has no per-entity callbacks: a package runs the entry scripts its <c>mod.wmod</c> names, any other script is loaded with <c>require</c>, and a script works through the world
-    /// (components and systems) and the <c>task</c> library. A test runs it in a session.
+    /// The text of a new Luau script: a behaviour module, the logic of one entity (drop it on an entity, or Add component > Behaviour), with every callback written out as a comment and one that works, so a
+    /// script made in the editor does something at once. A test adds it to an entity and runs frames.
     /// </summary>
     public const string ScriptText = """
         --!strict
-        -- A Luau script. It runs when a package's mod.wmod names it (<Script path="..."/>), or when another script
-        -- loads it with require("./name"). Weft has no per-entity callbacks: a script defines components and systems
-        -- on the world (the `world` global), and the world runs each system every frame for the entities that have
-        -- the components it asks for. Waiting is done with the `task` library. See the manual, "Scripting".
+        -- A behaviour: the logic of one entity. Drop this file on an entity (or Add component > Behaviour) and the entity
+        -- runs it. Every entity that has it gets its own copy of the values below, which the Inspector shows and the scene
+        -- saves. The top level only defines the table (the editor reads it without a world); use `world` inside the
+        -- callbacks. Delete the callbacks you do not need: a callback that is not here costs nothing. See the manual,
+        -- "Behaviours". (A script that is not a behaviour, one that sets up systems and runs once, is a package's entry
+        -- script: mod.wmod names it with <Script path="..."/>.)
 
-        local Transform = world:component("Transform") -- built in: Position, Rotation and Scale
-        local Spin = world:component("Spin", { degrees_per_second = "f32" }) -- a component of this script
+        local Behaviour = {}
 
-        -- Turns every entity that has a Transform and a Spin about the up axis. "on_update" is the phase it runs in.
-        world:system("SpinSystem", { Transform, Spin }, function(_: any, transform: any, spin: any)
-        	local angle = math.rad(spin.degrees_per_second) * world.delta_time
-        	transform.Rotation = Quat.axisAngle(Vector3(0, 1, 0), angle) * transform.Rotation
-        end, "on_update")
+        -- What the Inspector edits: a number, a boolean or a vector, or a table with a type, a default and a range.
+        Behaviour.properties = {
+        	speed = { type = "number", default = 90, min = 0, max = 720 }, -- degrees per second
+        }
 
-        local spinner = world:create_entity("spinner")
-        world:set(spinner, Transform, { Position = Vector3(0, 0, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
-        world:set(spinner, Spin, { degrees_per_second = 90 })
+        -- function Behaviour.on_awake(self) end             -- the behaviour was made
+        -- function Behaviour.on_enable(self) end            -- it was made, or switched on
+        -- function Behaviour.on_start(self) end             -- once, before its first update
+        -- function Behaviour.on_fixed_update(self, dt) end  -- before each physics step, at a fixed rate
+        -- function Behaviour.on_late_update(self, dt) end   -- every frame, after every on_update (cameras follow here)
+        -- function Behaviour.on_disable(self) end           -- it was switched off, or is going
+        -- function Behaviour.on_destroy(self) end           -- it, or its entity, was removed
+        -- function Behaviour.on_contact_began(self, other, point, normal) end
+        -- function Behaviour.on_contact_ended(self, other) end
+        -- function Behaviour.on_sensor_entered(self, other) end
+        -- function Behaviour.on_sensor_exited(self, other) end
 
-        task.delay(1, function()
-        	print("one second of game time has passed")
-        end)
+        -- Every frame: turns the entity about the up axis. `self.entity` is the entity, `self.speed` the property,
+        -- `world` the world; anything else put on `self` is kept between calls.
+        function Behaviour.on_update(self, dt: number)
+        	local Transform = world:component("Transform")
+        	local transform = world:get(self.entity, Transform)
+        	local angle = math.rad(self.speed) * dt
+        	world:set(self.entity, Transform, { Rotation = Quat.axisAngle(Vector3(0, 1, 0), angle) * transform.Rotation })
+        end
+
+        return Behaviour
         """;
 
     /// <summary>

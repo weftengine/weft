@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Weft.Content.Assets;
 using Weft.DevTools;
 using Weft.Ecs;
 using Weft.Editor.Editing;
@@ -17,7 +18,7 @@ namespace Weft.Editor.Panels;
 /// shows the active entity's components that all of them have, and an edit changes every selected entity. This is the window around it: the name, the component headings with their menus, and the
 /// <i>Add component</i> popup; every change is a command on the history, and the changes of one drag are one step.
 /// </summary>
-public sealed class InspectorPanel
+public sealed unsafe class InspectorPanel
 {
     private readonly ImGuiInspectorUi _ui = new();
     private string _filter = "";
@@ -181,6 +182,11 @@ public sealed class InspectorPanel
                 ImGui.PopStyleColor(1);
             }
 
+            if (info.IsBehaviour)
+            {
+                Gui.Tooltip($"The behaviour of {Weft.Scripting.BehaviourModules.PathOf(world, info)}");
+            }
+
             if (!locked && Gui.BeginContextMenu())
             {
                 if (compOverridden && prefab is not null)
@@ -265,7 +271,12 @@ public sealed class InspectorPanel
         }
 
         ImGui.EndDisabled();
-        DrawAddPopup(ctx.Icons, targets, _editor);
+        DrawAddPopup(ctx, targets, _editor);
+        if (!locked)
+        {
+            AcceptScriptDrop(ctx, targets);
+        }
+
         Ui.End();
     }
 
@@ -553,13 +564,42 @@ public sealed class InspectorPanel
         Gui.EndPopup();
     }
 
-    private void DrawAddPopup(EditorIcons? icons, IReadOnlyList<Entity> targets, InspectorEditor editor)
+    /// <summary>A script dragged from the Assets panel onto the inspector (anywhere in the window) becomes a behaviour of the selected entities.</summary>
+    private void AcceptScriptDrop(EditorContext ctx, IReadOnlyList<Entity> targets)
+    {
+        ImVec2 position = ImGui.GetWindowPos();
+        ImVec2 size = ImGui.GetWindowSize();
+        var area = new ImRect { Min = position, Max = new ImVec2 { X = position.X + size.X, Y = position.Y + size.Y } };
+        uint dropId;
+        fixed (byte* name = Weft.Interop.Utf8.ToZeroTerminated("##behaviour_drop"))
+        {
+            dropId = ImGui.GetIDStr(name);
+        }
+
+        if (!ImGui.BeginDragDropTargetCustom(area, dropId))
+        {
+            return;
+        }
+
+        if (Gui.AcceptText("ASSET") is { } path && AssetFormats.Luau.Matches(path))
+        {
+            if (!_editor!.AddBehaviour(targets, path, out string? error) && error is not null)
+            {
+                ctx.Message = error;
+            }
+        }
+
+        Gui.EndDropTarget();
+    }
+
+    private void DrawAddPopup(EditorContext ctx, IReadOnlyList<Entity> targets, InspectorEditor editor)
     {
         if (!Gui.BeginPopup("add_component"))
         {
             return;
         }
 
+        EditorIcons? icons = ctx.Icons;
         Gui.InputText("##filter", ref _filter);
         foreach (ComponentInfo info in editor.AddCandidates(targets, _filter))
         {
@@ -568,6 +608,26 @@ public sealed class InspectorPanel
                 editor.AddComponent(targets, info);
                 Gui.ClosePopup();
             }
+        }
+
+        // The scripts of the game: each is a behaviour (the module's own callbacks and properties) the entity gets.
+        Ui.Separator();
+        if (Gui.BeginMenu("Behaviour"))
+        {
+            foreach (string path in editor.BehaviourFiles(_filter))
+            {
+                if (Gui.MenuItem(path))
+                {
+                    if (!editor.AddBehaviour(targets, path, out string? error) && error is not null)
+                    {
+                        ctx.Message = error;
+                    }
+
+                    Gui.ClosePopup();
+                }
+            }
+
+            Gui.EndMenu();
         }
 
         Gui.EndPopup();

@@ -116,7 +116,7 @@ the editor), has its UID in its root, and is checked by the reader of its format
 | --- | --- | --- |
 | Scene | an empty `.wscn` | |
 | Prefab | a `.wprf` with one entity at the origin, named after the file | |
-| Script | a `.luau` with a short starter in the ECS and task model: a component, a system that turns every entity that has it, an entity made with it, and a `task.delay` | |
+| Script | a `.luau` that is a [behaviour](../scripting/behaviours.md): every callback written out as a comment and a working `on_update` that turns the entity by a `speed` property. Drop it on an entity to try it; to write a package's entry script instead (it runs once, and sets up systems), delete the behaviour and write plain statements | |
 | Shader | a `.slang` custom material shader that defines `evaluateMaterialGraph` (see [Custom material shaders](../graphics/custom-material-shaders.md)) | |
 | Visual shader | a `.vshd` that starts with a colour, a texture sample and the surface output | |
 | Material | a `.wmat` with the shader you pick | a `.slang` shader in the project or a package (the menu lists them; with none it is greyed and says so) |
@@ -365,6 +365,16 @@ Each is one undo step. A game or an editor extension adds its own with `Componen
 in a checkbox, "---" in a combo). An edit writes the bytes of **that field only** on every selected entity, so each keeps its own values for the others, and one drag, pick or click is **one undo step** (a composite of one change for each
 entity, which merges with the next change to the same entities until the widget is let go of). *Add component* adds a component to every selected entity that lacks it, *Remove component* removes it from all, and *Reset to default* resets all.
 Changing the name still renames the active entity only.
+
+### Behaviours
+
+A [behaviour](../scripting/behaviours.md) is a component named after its script, and the inspector draws it like any other: its heading is the script's name (hover it for the file), and its fields are the module's `properties`, each with the control for its type
+(a number, a checkbox, a vector, a colour, an entity button, an asset picker), under the `category` headings the module gave; a hidden one is left out and a `read_only` one is greyed. The first field, *enabled*, switches the behaviour off without removing it.
+A property type the inspector does not know is drawn read-only.
+
+Add one with *Add component > Behaviour*, which lists the scripts of the game's packages (a filter box above it narrows the list), or drag a `.luau` file from the Assets panel onto an entity in the Hierarchy or anywhere in the Inspector; with several entities selected
+(or the dropped-on entity part of the selection) all get it. A file that is not a behaviour (it does not return a table, or it fails) is refused with the reason in a message, and a package's entry script is refused too. Adding is one undo step.
+The Inspector reads a script's properties by loading it, and reads it again when the file changes or a scene is opened: a property added in the script appears in the Inspector without restarting. Nothing of a behaviour runs while editing; press Play.
 
 ### Asset fields
 

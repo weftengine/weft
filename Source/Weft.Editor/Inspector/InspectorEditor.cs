@@ -136,7 +136,7 @@ public sealed unsafe class InspectorEditor(EditorProject project)
         var candidates = new SortedDictionary<string, ComponentInfo>(StringComparer.Ordinal);
         foreach (ComponentInfo info in TypeRegistry.Components.Concat(world.Components))
         {
-            if (everyoneHas?.Contains(info.Name) != true && info.Name is not (nameof(WorldTransform) or nameof(EditorOnly) or nameof(PrefabInstance) or nameof(PrefabMember) or nameof(SiblingOrder)) && info.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            if (everyoneHas?.Contains(info.Name) != true && !info.IsBehaviour && info.Name is not (nameof(WorldTransform) or nameof(EditorOnly) or nameof(PrefabInstance) or nameof(PrefabMember) or nameof(SiblingOrder)) && info.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
             {
                 candidates[info.Name] = info;
             }
@@ -153,6 +153,53 @@ public sealed unsafe class InspectorEditor(EditorProject project)
         World world = project.World;
         Entity id = world.RegisterComponent(info);
         byte[]? initial = ComponentDefaults.ValueFor(info);
+        List<IEditCommand> parts = [.. targets.Where(t => !world.Has(t, id)).Select(t => (IEditCommand)new AddComponentCommand(project.WorldRef, t, id, initial))];
+        return Finish(parts, $"Add {info.Name}");
+    }
+
+    /// <summary>
+    /// The script files that can be added as behaviours (the packages' scripts, at their <c>mod://</c> addresses, except the entry scripts that run once), matching <paramref name="filter"/> as a part of the path,
+    /// in path order. Whether a file is a behaviour module (it returns a table) is known when it is added (<see cref="AddBehaviour"/>), as a module's callbacks can only be read by running it.
+    /// </summary>
+    public List<string> BehaviourFiles(string filter)
+    {
+        Weft.Host.ScriptSession session = project.Session;
+        return [.. session.Files!.EnumerateFiles("mod://", "*" + Weft.Content.Assets.AssetFormats.Luau.Extension, recursive: true)
+            .Where(path => path.Contains(filter, StringComparison.OrdinalIgnoreCase) && !session.EntryScripts.Contains(path))
+            .Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// Adds the behaviour of the script at <paramref name="modulePath"/> to every target that does not have it, with the properties at the module's defaults, as one step. The module is run to read what it
+    /// declares; <paramref name="error"/> says why it cannot be one (it fails, or returns no table). False when nothing was added.
+    /// </summary>
+    public bool AddBehaviour(IReadOnlyList<Entity> targets, string modulePath, out string? error)
+    {
+        error = null;
+        World world = project.World;
+        modulePath = project.Session.ModulePathOf(modulePath);
+        if (project.Session.EntryScripts.Contains(modulePath))
+        {
+            error = $"{modulePath} is a script the package runs once when the game starts, not a behaviour: it would run again, in the editor.";
+            return false;
+        }
+
+        ComponentInfo info;
+        Entity id;
+        byte[] initial;
+        try
+        {
+            Weft.Scripting.BehaviourModule module = project.Session.BehaviourModules.Load(modulePath);
+            id = Weft.Scripting.BehaviourModules.Define(world, module);
+            info = world.GetComponentInfo(id)!;
+            initial = module.DefaultsFor(info);
+        }
+        catch (Exception e) when (e is Weft.Scripting.ScriptException or Weft.Reflection.ValueException)
+        {
+            error = $"{modulePath} cannot be added as a behaviour: {e.Message}";
+            return false;
+        }
+
         List<IEditCommand> parts = [.. targets.Where(t => !world.Has(t, id)).Select(t => (IEditCommand)new AddComponentCommand(project.WorldRef, t, id, initial))];
         return Finish(parts, $"Add {info.Name}");
     }

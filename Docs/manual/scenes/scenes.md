@@ -82,6 +82,9 @@ heard of the component defines it. A field of kind `AssetRef` also says what it 
 be saved, and the world warns once. A component of the engine or the game (a C# struct) is not listed: its layout is the code's. If the world already has a component of that name with other fields,
 the scene's is skipped with a warning and the existing one is used.
 
+A [behaviour](../scripting/behaviours.md) is such a component too, with one more attribute: `<Component name="GardenDoor" module="mod://garden/door.luau">` says which script module its fields belong to (the module's properties, and `enabled`),
+and an entity's `<GardenDoor height="3" enabled="true"/>` holds their values. When the project is opened the module is read again: a property it has gained is given its default on the entities, one it dropped is removed from them.
+
 ### Reading
 
 Loading is forgiving, so that a scene outlives the code around it. A component or an attribute the world does not have is logged (with the line) and skipped; an attribute whose text is not a

@@ -9,6 +9,11 @@ sim.spawn(world, handles, 50)
 
 print(`{sim.count(world, handles)} boxes in a cube of {settings.bound * 2}`)
 
+-- A behaviour: spinner.luau is the logic of one entity (its own `speed`, its own count of turns), called by the engine every frame.
+local beacon = world:create_entity("beacon")
+world:set(beacon, world:component("Transform"), { Position = Vector3(0, 0, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+local spinner = world:add_behaviour(beacon, require("./spinner"), { speed = 180 })
+
 -- Drawn every frame inside the engine's ImGui frame; with no frame (a headless run draws one but shows nothing) the calls do nothing.
 devtools.on_gui(function()
 	if imgui.begin_window("Bouncing boxes", nil, { "always_auto_resize" }) then
@@ -20,6 +25,7 @@ devtools.on_gui(function()
 		end
 		devtools.watch("speed", settings.speed)
 		devtools.watch("frame", world.frame)
+		devtools.watch("beacon turns", spinner.turns or 0)
 	end
 	imgui.end_window()
 end)

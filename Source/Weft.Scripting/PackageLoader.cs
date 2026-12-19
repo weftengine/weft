@@ -118,9 +118,21 @@ public sealed class PackageLoader
         return slash < 0 ? path["mod://".Length..] : path["mod://".Length..slash];
     }
 
-    /// <summary>Makes the owners, aliases and roots, and runs every package's scripts in <paramref name="vm"/>, which was made with this loader's hooks.</summary>
-    public IReadOnlyList<PackageRunResult> Load(LuauVm vm)
+    private bool _prepared;
+
+    /// <summary>
+    /// Makes the owners, aliases and roots of the packages in <paramref name="vm"/> without running any script: enough to load a module of a package (an editor reads a behaviour's properties this way, while a
+    /// scene is only being edited). <see cref="Load"/> does this first; doing it twice is harmless.
+    /// </summary>
+    public void Prepare(LuauVm vm)
     {
+        ArgumentNullException.ThrowIfNull(vm);
+        if (_prepared)
+        {
+            return;
+        }
+
+        _prepared = true;
         foreach (SolvedPackage package in _packages.LoadOrder)
         {
             string root = "mod://" + package.Id;
@@ -130,7 +142,12 @@ public sealed class PackageLoader
                 ? vm.BaseOwner
                 : vm.CreateOwner(package.Id, isMod: true, _options.ModMemoryLimit, _options.ModTimeBudgetMilliseconds);
         }
+    }
 
+    /// <summary>Makes the owners, aliases and roots, and runs every package's scripts in <paramref name="vm"/>, which was made with this loader's hooks.</summary>
+    public IReadOnlyList<PackageRunResult> Load(LuauVm vm)
+    {
+        Prepare(vm);
         var results = new List<PackageRunResult>();
         vm.SetPackages(_packages, results); // scripts that run now can already ask which packages there are (the list fills as they run)
         var failed = new HashSet<string>(StringComparer.Ordinal);

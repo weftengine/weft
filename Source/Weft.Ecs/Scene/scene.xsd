@@ -69,6 +69,9 @@
                     </xs:element>
                   </xs:sequence>
                   <xs:attribute name="name" type="xs:string" use="required"/>
+                  <xs:attribute name="module" type="xs:string">
+                    <xs:annotation><xs:documentation>A behaviour: the script module (a path, such as mod://door/door.luau) whose properties are this component's fields, besides enabled. Entities that have it run the module's callbacks while the game runs.</xs:documentation></xs:annotation>
+                  </xs:attribute>
                 </xs:complexType>
               </xs:element>
             </xs:sequence>

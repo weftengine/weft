@@ -19,6 +19,9 @@ public sealed unsafe partial class LuauVm
     /// <summary>The modules <c>require</c> has loaded from files, by path.</summary>
     public IReadOnlyCollection<string> LoadedModules => _scopes.Keys;
 
+    /// <summary>Raised on the VM's thread after <see cref="ReloadModule"/> has updated a module, with the module's path: what holds the module's functions (behaviours) takes them again.</summary>
+    public event Action<string>? ModuleReloaded;
+
     public bool IsModuleLoaded(string path) => _scopes.ContainsKey(ModuleResolver.Normalize(path));
 
     /// <summary>
@@ -79,6 +82,7 @@ public sealed unsafe partial class LuauVm
         Lua.Settop(L, top);
         old.Cleanup();
         _scopes[key] = scope;
+        ModuleReloaded?.Invoke(key);
         return new ModuleReload(true, patched ? "updated in place" : "replaced");
     }
 

@@ -85,6 +85,7 @@ nav:
           - Save games: manual/assets/saves.md
       - Scripting (Luau):
           - Scripting: manual/scripting/scripting.md
+          - Behaviours: manual/scripting/behaviours.md
           - Vectors, rotations and positions: manual/scripting/math.md
           - Tasks and game time: manual/scripting/tasks.md
           - Tweens: manual/scripting/tweens.md
@@ -148,6 +149,7 @@ nav:
           - Scenes and prefabs: engine/hosting/scenes-and-prefabs.md
           - The asset database: engine/hosting/assets.md
           - Tasks and tweens: engine/hosting/scheduler.md
+          - Behaviours: engine/hosting/behaviours.md
           - Input actions: engine/hosting/input.md
           - Settings: engine/hosting/settings.md
           - Logs and crash reports: engine/hosting/diagnostics.md

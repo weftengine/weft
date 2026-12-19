@@ -294,6 +294,16 @@ public sealed unsafe class HierarchyPanel
                 ctx.Message = error;
             }
         }
+        else if (Gui.AcceptText("ASSET") is { } scriptPath && AssetFormats.Luau.Matches(scriptPath))
+        {
+            // A script dropped on a node is a behaviour of that entity (of the selection too, when it is part of it).
+            Selection selection = project.Selected;
+            IReadOnlyList<Entity> onto = selection.Contains(row) ? selection.Items : [row];
+            if (!new Inspector.InspectorEditor(project).AddBehaviour(onto, scriptPath, out string? error) && error is not null)
+            {
+                ctx.Message = error;
+            }
+        }
     }
 
     private static void EmptySpace(EditorContext ctx, bool locked)

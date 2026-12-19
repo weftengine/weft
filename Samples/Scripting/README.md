@@ -6,6 +6,7 @@ Luau only, no C#: boxes that move and bounce in a cube, a panel to watch and ste
 | --- | --- |
 | `main.luau` | The program: installs the simulation into the host's `world`, spawns 50 boxes, and draws the panel with `devtools.on_gui` |
 | `sim.luau` | Components (`Position`, `Velocity`, the `Box` tag), the `Move` and `Bounce` systems, and spawning; a module, so the tests run it too |
+| `spinner.luau` | A behaviour: the logic of one entity, with a `speed` property and the callbacks `on_start` and `on_update`; `main.luau` adds it to an entity with `world:add_behaviour` |
 | `tests/sim.test.luau` | The simulation for as many frames as each case needs |
 | `.luaurc` | `languageMode` and the alias for luau-lsp |
 
