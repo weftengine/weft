@@ -97,6 +97,8 @@ public sealed class Keymap
         new("edit.duplicate", "Duplicate", KeyContext.Global, [Chord("Ctrl+D")]),
         new("edit.delete", "Delete", KeyContext.Hierarchy, [Chord("Delete")]),
         new("entity.rename", "Rename", KeyContext.Hierarchy, [Chord("F2")]),
+        new("entity.move_up", "Move the selection up among its siblings", KeyContext.Hierarchy, [Chord("Alt+Up")]),
+        new("entity.move_down", "Move the selection down among its siblings", KeyContext.Hierarchy, [Chord("Alt+Down")]),
         new("assets.rename", "Rename the selected asset", KeyContext.Assets, [Chord("F2")]),
         new("assets.delete", "Delete the selected assets", KeyContext.Assets, [Chord("Delete")]),
         new("assets.back", "Back to the previous folder", KeyContext.Assets, [Chord("Alt+Left")]),

@@ -67,7 +67,7 @@ A field that is 0 because its scene named an asset that did not load keeps the r
 What an editor needs of a world, in `World.Editing.cs` and `World.Scene.cs`. "**User entities**" are the ones a game or an editor made (`IsUserEntity`): not Flecs' own entities (modules, systems, observers),
 not the entities of registered components and the reflection data under them, not what is marked `EditorOnly` (the editor's own camera) or under such an entity.
 
-- **Hierarchy:** `Roots()`, `Children(entity)` (in creation order) and `Subtree(entity)` (parents first). `ComponentsOf(entity)` lists the components and tags the registry describes (not relationship pairs or
+- **Hierarchy:** `Roots()`, `Children(entity)` (in their order: creation order unless moved, see [scenes and prefabs](../hosting/scenes-and-prefabs.md#the-order-of-siblings); `SetSiblingIndex`, `GetSiblingIndex`, `SetChildOrder`) and `Subtree(entity)` (parents first). `ComponentsOf(entity)` lists the components and tags the registry describes (not relationship pairs or
   the name), with their `ComponentInfo`; `Components` is every component the world has registered. `SetParent` and `GetParent` were there before; `Trs.InLocalOf` gives the local transform that keeps an
   entity where it is under a new parent.
 - **Names:** a name is unique among the children of one parent, and among the top-level entities. `SetName` gives an entity a free name when a sibling has the one asked for (`Lamp`, `Lamp 2`, `Lamp 3`…; read

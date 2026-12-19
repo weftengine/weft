@@ -51,6 +51,21 @@ public sealed unsafe class HierarchyPanel
             _drawnBefore.Clear();
         }
 
+        // Alt+Up and Alt+Down move the selection among its siblings. ImGui reads the arrow as keyboard navigation too, which would move the selection to the row above or below: that is called off. It is done
+        // before the rows are drawn, so that they are drawn as the move left them.
+        if (!locked && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && project.Selection is not null)
+        {
+            bool up = ctx.Pressed("entity.move_up", KeyContext.Hierarchy);
+            if (up || ctx.Pressed("entity.move_down", KeyContext.Hierarchy))
+            {
+                ImGui.NavMoveRequestCancel();
+                if (!project.MoveSelection(up ? -1 : 1, out string? refusal) && refusal is not null)
+                {
+                    ctx.Message = refusal;
+                }
+            }
+        }
+
         Gui.Disabled(locked, () =>
         {
             if (IconUi.Button(ctx.Icons, IconId.New, "Create"))
@@ -161,15 +176,15 @@ public sealed unsafe class HierarchyPanel
         SelectionRequests.Apply(selection, visible, requests);
     }
 
-    /// <summary>The entities a drag carried: one under "ENTITY", several under "ENTITIES" (their ids in a row). Null when nothing was dropped.</summary>
-    private static List<Entity>? AcceptEntities()
+    /// <summary>The entities a drag carries: one under "ENTITY", several under "ENTITIES" (their ids in a row). Null when it carries none. <paramref name="dropped"/> says whether they were let go here or only hover.</summary>
+    private static List<Entity>? PeekEntities(out bool dropped)
     {
-        if (Gui.AcceptId("ENTITY") is { } one)
+        if (Gui.PeekPayload("ENTITY", out dropped) is { Length: 8 } one)
         {
-            return [new Entity(one)];
+            return [new Entity(BitConverter.ToUInt64(one))];
         }
 
-        if (Gui.AcceptPayload("ENTITIES") is { } bytes)
+        if (Gui.PeekPayload("ENTITIES", out dropped) is { } bytes)
         {
             var entities = new List<Entity>(bytes.Length / 8);
             for (int i = 0; i + 8 <= bytes.Length; i += 8)
@@ -181,6 +196,104 @@ public sealed unsafe class HierarchyPanel
         }
 
         return null;
+    }
+
+    /// <summary>Where on a row a drag is: in its upper quarter it goes before the row, in its lower quarter after it, and in between it becomes a child of it.</summary>
+    private enum DropZone
+    {
+        Before,
+        Onto,
+        After,
+    }
+
+    private static DropZone ZoneOf(float top, float bottom, float mouseY)
+    {
+        float t = bottom > top ? (mouseY - top) / (bottom - top) : 0.5f;
+        return t < 0.25f ? DropZone.Before : t > 0.75f ? DropZone.After : DropZone.Onto;
+    }
+
+    // What a drop on a row of the hierarchy means, as the place it names: the parent and the child it goes before (none: last). "After" a row that shows its children is before the first of them: it
+    // goes in as the first child, which is where it is drawn; after a row that does not it goes before the sibling that follows.
+    private static (Entity Parent, Entity Before) PlaceOf(World world, Entity row, DropZone zone, List<Entity> children, bool showsChildren)
+    {
+        Entity parent = world.GetParent(row);
+        switch (zone)
+        {
+            case DropZone.Before:
+                return (parent, row);
+            case DropZone.After when showsChildren && children.Count > 0:
+                return (row, children[0]);
+            case DropZone.After:
+                List<Entity> siblings = parent.IsNull ? world.Roots() : world.Children(parent);
+                int next = siblings.IndexOf(row) + 1;
+                return (parent, next < siblings.Count ? siblings[next] : default);
+            default:
+                return (row, default);
+        }
+    }
+
+    // The mark of a drag over a row: a line between two rows where it would go in, the outline of the row it would become a child of, and nothing when it cannot go there.
+    private static void DrawDropMark(DropZone zone, bool allowed)
+    {
+        if (!allowed)
+        {
+            return;
+        }
+
+        ImDrawList* draw = ImGui.GetWindowDrawList();
+        ImVec2 min = ImGui.GetItemRectMin();
+        ImVec2 max = ImGui.GetItemRectMax();
+        if (zone == DropZone.Onto)
+        {
+            ImGui.ImDrawListAddRectFilled(draw, min, max, EditorTheme.DropFill, 3f, ImDrawFlags.None);
+            ImGui.ImDrawListAddRect(draw, min, max, EditorTheme.DropMark, 3f, 1.5f, ImDrawFlags.None);
+            return;
+        }
+
+        float y = zone == DropZone.Before ? min.Y : max.Y;
+        ImGui.ImDrawListAddLine(draw, new ImVec2 { X = min.X, Y = y }, new ImVec2 { X = max.X, Y = y }, EditorTheme.DropMark, 2.5f, ImDrawFlags.None);
+        ImGui.ImDrawListAddCircleFilled(draw, new ImVec2 { X = min.X + 3f, Y = y }, 3.5f, EditorTheme.DropMark, 12);
+    }
+
+    // A drag of entities over a row: shows where it would land (or why it cannot), and moves them when it is let go.
+    private static void DropOnRow(EditorContext ctx, Entity row, bool isStageRoot, List<Entity> children, bool showsChildren)
+    {
+        EditorProject project = ctx.Project;
+        if (PeekEntities(out bool dropped) is { } carried)
+        {
+            ImVec2 min = ImGui.GetItemRectMin();
+            ImVec2 max = ImGui.GetItemRectMax();
+            DropZone zone = isStageRoot ? DropZone.Onto : ZoneOf(min.Y, max.Y, Gui.Mouse.Y);
+            (Entity parent, Entity before) = PlaceOf(project.World, row, zone, children, showsChildren);
+            bool allowed = project.CanMove(carried, parent, before, out string? why);
+            DrawDropMark(zone, allowed);
+            if (!allowed && why is not null)
+            {
+                if (ImGui.BeginTooltip())
+                {
+                    Ui.Text(why);
+                    ImGui.EndTooltip();
+                }
+            }
+
+            if (dropped)
+            {
+                if (!project.Move(carried, parent, before, out string? refusal) && refusal is not null)
+                {
+                    ctx.Message = refusal;
+                }
+            }
+
+            return;
+        }
+
+        if (Gui.AcceptText("ASSET") is { } assetPath && AssetFormats.Prefab.Matches(assetPath))
+        {
+            if (!project.TryInstantiatePrefab(assetPath, row, null, out _, out string? error) && error is not null)
+            {
+                ctx.Message = error;
+            }
+        }
     }
 
     private static void EmptySpace(EditorContext ctx, bool locked)
@@ -202,9 +315,12 @@ public sealed unsafe class HierarchyPanel
 
         if (!locked && ImGui.BeginDragDropTargetCustom(area, dropId))
         {
-            if (AcceptEntities() is { } dropped)
+            if (PeekEntities(out bool released) is { } dropped)
             {
-                ctx.Project.Reparent(dropped, default);
+                if (released && !ctx.Project.Move(dropped, default, default, out string? refusal) && refusal is not null)
+                {
+                    ctx.Message = refusal;
+                }
             }
             else if (Gui.AcceptText("ASSET") is { } assetPath && AssetFormats.Prefab.Matches(assetPath))
             {
@@ -375,18 +491,7 @@ public sealed unsafe class HierarchyPanel
 
             if (!locked && Gui.BeginDropTarget())
             {
-                if (AcceptEntities() is { } dropped)
-                {
-                    project.Reparent(dropped, entity);
-                }
-                else if (Gui.AcceptText("ASSET") is { } assetPath && AssetFormats.Prefab.Matches(assetPath))
-                {
-                    if (!project.TryInstantiatePrefab(assetPath, entity, null, out _, out string? error) && error is not null)
-                    {
-                        ctx.Message = error;
-                    }
-                }
-
+                DropOnRow(ctx, entity, isStageRoot, children, open && children.Count > 0);
                 Gui.EndDropTarget();
             }
 

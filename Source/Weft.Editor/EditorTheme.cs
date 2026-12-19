@@ -93,6 +93,12 @@ public static unsafe class EditorTheme
     public static readonly uint TileSelectedBorder = Packed(0x4C, 0x8B, 0xF5, 1.00f);
 
     /// <summary>The ground a picture of a file is drawn on, in the tile.</summary>
+    /// <summary>The line that shows where a dragged entity would go between two rows of the hierarchy, and the outline of the row it would become a child of.</summary>
+    public static readonly uint DropMark = Packed(0x4C, 0x8B, 0xF5, 1.00f);
+
+    /// <summary>The fill of the row a dragged entity would become a child of.</summary>
+    public static readonly uint DropFill = Packed(0x4C, 0x8B, 0xF5, 0.22f);
+
     public static readonly uint TileWell = Packed(0x17, 0x19, 0x1E, 1.00f);
 
     /// <summary>The text of a tile's type label and of the quiet parts of a row (the path separators, the dimmed path).</summary>

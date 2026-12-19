@@ -79,6 +79,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
 
         // Registered now, not on first use: enumerating entities asks for it, and a new entity may move the array being enumerated.
         _editorOnly = Component<EditorOnly>();
+        Component<SiblingOrder>();
 
         RegisterPrefabAssetType();
     }
@@ -113,12 +114,13 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     public Entity CreateEntity(string? name = null, Entity parent = default)
     {
         NativeWorld* world = Native;
-        if (name is null && parent.IsNull)
+        Entity made = name is null && parent.IsNull ? new Entity(Flecs.New(world)) : CreateNamedEntity(name, parent);
+        if (!Has<SiblingOrder>(made))
         {
-            return new Entity(Flecs.New(world));
+            StampOrder(made);
         }
 
-        return CreateNamedEntity(name, parent);
+        return made;
     }
 
     private Entity CreateNamedEntity(string? name, Entity parent = default)
@@ -198,6 +200,12 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         if (name is not null)
         {
             Flecs.RemoveId(Native, entity.Id, Flecs.MakePair(Flecs.IdentifierId, Flecs.Name));
+        }
+
+        // Its place among the siblings it leaves means nothing among the new ones: it goes last (SetChildOrder places it).
+        if (Has<SiblingOrder>(entity))
+        {
+            StampOrder(entity);
         }
 
         if (current.Id != 0)

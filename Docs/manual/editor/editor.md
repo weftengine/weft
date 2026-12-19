@@ -50,6 +50,8 @@ Enter, Space): a mouse user never sees it, a keyboard user does (`Gui.HideNavCur
 - **Hierarchy.** The scene as a tree: click to select, **Ctrl-click to toggle, Shift-click to select a range** (in the order the tree shows, so entities inside a collapsed branch are skipped), **drag on the empty space to
   select with a box**, Ctrl+A for all and Escape for none. Double click or F2 renames the active entity, Ctrl+X, Ctrl+C, Ctrl+V and Ctrl+D cut, copy, paste and duplicate the selection (see [Copy and paste](#copy-and-paste)), **Delete removes every selected entity as one undo step** ("Delete 3 entities"), right click
   opens the menu, each row has the [icon](#icons) of what the entity is, and **dragging a node drags the whole selection** (or only that node when it is not selected, and **without selecting it first**: a row is selected when the button is let go, so a press that turns into a drag leaves the selection alone) **onto another to make them children** (onto the empty space below to make them roots), as one step.
+  **Order of siblings.** Dragging also puts an entity **between** two rows: a thin blue line shows where it will go (in the upper or lower quarter of a row), a blue outline on the whole row means it will become a child of it. It works across parents too: the entity becomes a child of the row's parent at that place, and an entity dropped on the lower edge of an expanded row becomes that row's first child. Several selected entities keep the order the tree shows them in. **Alt+Up** and **Alt+Down** (Option on macOS) move the selection one place up or down among its siblings. Every move is one undo step (undo puts the entity back in the parent and the place it had), the order is what the scene file holds, and a script that goes through `world:children` sees it. See [the order of entities](../scenes/scenes.md#the-order-of-entities).
+  *Prefab instances.* The parts an instance gets from its prefab keep the order the prefab gives them, and stay before whatever was added to the instance: the hierarchy refuses (a tooltip says why) a drop that would move a part, or put an added entity ahead of one. What was added to an instance can be put in any order among itself, and the instance itself can go anywhere among its siblings.
   A right click on a row has *Rename*, *Cut*, *Copy*, *Paste*, *Paste as child*, *Duplicate*, *Delete*, *Create prefab...* and *Create child* (with their shortcuts); a right click on the empty space has *Paste* and the entities that can be made, the same as the *Create* button.
   The world has no order among siblings (they come in the order they were made), so there is no dropping between two rows to put one before the other.
   An entity keeps its place in the world when it changes parent, and a name a sibling already has is made unique, also between the entities that move together.
@@ -498,6 +500,8 @@ shortcut text from the same table, so a label never disagrees with the key. On m
 | Duplicate | Ctrl+D | Anywhere |
 | Delete | Delete | Hierarchy focused |
 | Rename | F2 | Hierarchy focused |
+| Move the selection up among its siblings | Alt+Up | Hierarchy focused |
+| Move the selection down among its siblings | Alt+Down | Hierarchy focused |
 | Rename the selected asset | F2 | Assets focused |
 | Delete the selected assets | Delete | Assets focused |
 | Back to the previous folder | Alt+Left | Assets focused |

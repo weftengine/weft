@@ -344,6 +344,20 @@ public static unsafe class Gui
 
     public static void PayloadText(string type, string text) => SetPayload(type, Encoding.UTF8.GetBytes(text));
 
+    /// <summary>
+    /// The payload of this type while it hovers over the target (<paramref name="dropped"/> false) and when it is let go (true), or null when there is none. ImGui draws no rectangle around the target:
+    /// the caller shows where it would land.
+    /// </summary>
+    public static byte[]? PeekPayload(string type, out bool dropped)
+    {
+        fixed (byte* name = Utf8.ToZeroTerminated(type))
+        {
+            ImGuiPayload* payload = ImGui.AcceptDragDropPayload(name, ImGuiDragDropFlags.AcceptBeforeDelivery | ImGuiDragDropFlags.AcceptNoDrawDefaultRect);
+            dropped = payload is not null && payload->Delivery == true;
+            return payload is null ? null : new ReadOnlySpan<byte>(payload->Data, payload->DataSize).ToArray();
+        }
+    }
+
     public static string? AcceptText(string type) => AcceptPayload(type) is { } bytes ? Encoding.UTF8.GetString(bytes) : null;
 
     public static void PayloadId(string type, ulong id) => SetPayload(type, BitConverter.GetBytes(id));

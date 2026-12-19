@@ -42,9 +42,22 @@ them as text. Because a scene is XML like the rest of the game's data, a mod can
 - **A component** is an element named after it, and each of its fields an attribute named after the field. A tag (or a component with no fields) is an empty element. A field the element does not
   name is zero when the scene is loaded.
 - **What is written:** every field of every component, so that a scene reads without the code at hand and diffs cleanly; components in the order of their names (an entity keeps them in the order of their ids in a world, which another world numbers differently, and a scene must be the same text whichever world saves it), entities in hierarchy order
-  (parents first, children in creation order). Saving a loaded scene again gives the same text.
+  (parents first, children in their [order](#the-order-of-entities)). Saving a loaded scene again gives the same text.
 - **What is left out:** `WorldTransform` (derived), components given to `IgnoreInScenes` (the host leaves out physics `Body`, which only means something in the run that made it), and an
   `Entity` or `AssetRef` field that points at nothing the file can name (an attribute left out; see below).
+
+### The order of entities
+
+The order of entities in the file **is** the order of the entities in the world: the top-level `<Entity>` elements are the roots in that order, and the `<Entity>` children of an element are its children in that order. Loading makes the entities
+one after the other as the document lists them, so a scene that was never reordered keeps the order it was written in (a scene written before the editor could reorder siblings loads in the order it always did). The order is not a field
+or a component of the file (the engine keeps it in a component, `SiblingOrder`, that a scene never writes): to change it, move the `<Entity>` element. An entity made after loading (by a script, or *Create* in the editor) is the last of its siblings, and an entity moved under another
+parent becomes the last child of it.
+
+In the editor, drag rows or press Alt+Up and Alt+Down in the Hierarchy ([see there](../editor/editor.md#the-panels)); from a script, `world:children(entity)` lists children in order, `world:get_sibling_index(entity)` says
+where one is and `world:set_sibling_index(entity, index)` moves it (0 is the first; an index past the end makes it the last, and the others keep their order).
+
+For the instances of [prefabs](prefabs.md): the entities that come from the prefab keep the order of the prefab file, and the entities added to the instance come after them, in the order of their `<Entity>` elements. The editor therefore only
+reorders what was added to an instance, and the instances and plain entities around it; reordering the parts of the instance itself means editing the prefab. (A script can move anything at run time, since the world of a run is not saved.)
 
 ### Field text
 

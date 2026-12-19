@@ -93,7 +93,7 @@ public sealed unsafe partial class World
         return parent.IsNull || IsUserEntity(parent);
     }
 
-    /// <summary>The children of an entity in creation order (the order of their ids), user entities only.</summary>
+    /// <summary>The children of an entity in their order (<see cref="SetChildOrder"/>; for the ones nobody ordered, creation order, after the ordered ones), user entities only.</summary>
     [Method]
     public List<Entity> Children(Entity parent)
     {
@@ -114,11 +114,11 @@ public sealed unsafe partial class World
             }
         }
 
-        children.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+        SortSiblings(children);
         return children;
     }
 
-    /// <summary>The user entities that have no parent, in creation order.</summary>
+    /// <summary>The user entities that have no parent, in their order (see <see cref="Children"/>).</summary>
     [Method]
     public List<Entity> Roots()
     {
@@ -133,7 +133,7 @@ public sealed unsafe partial class World
             }
         }
 
-        roots.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+        SortSiblings(roots);
         return roots;
     }
 
@@ -329,6 +329,11 @@ public sealed unsafe partial class World
 
         foreach ((Entity id, ComponentInfo info) in ComponentsOf(source))
         {
+            if (info.Name == nameof(SiblingOrder))
+            {
+                continue; // a copy goes last among its siblings, and what is below it is made in the order it had
+            }
+
             if (info.Name == nameof(PrefabMember) && !(TryGet(source, out PrefabMember member) && OwnerOf(source, member.Prefab) is { IsNull: false } owner && branch.Contains(owner.Id)))
             {
                 continue; // a copy of a member whose instance is not copied: a plain entity
@@ -585,6 +590,26 @@ public sealed unsafe partial class World
         foreach (EntityState state in snapshot.Entities)
         {
             SetParent(new Entity(state.Id), new Entity(state.Parent));
+            // The move above gave an entity that changed parents the last place there: it comes back with the one it had (an entity of a snapshot that has none is made the last).
+            byte[]? placed = null;
+            foreach (CapturedComponent captured in state.Components)
+            {
+                if (captured.Info.Name == nameof(SiblingOrder))
+                {
+                    placed = captured.Data;
+                }
+            }
+
+            if (placed is not null)
+            {
+                long index = BitConverter.ToInt64(placed);
+                Set(new Entity(state.Id), new SiblingOrder { Index = index });
+                NoteOrder(index);
+            }
+            else
+            {
+                StampOrder(new Entity(state.Id));
+            }
         }
 
         foreach (EntityState state in snapshot.Entities)

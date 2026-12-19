@@ -625,7 +625,7 @@ public sealed unsafe partial class World
     }
 
     // Whether a document never holds this component: derived or only meaningful in this run (IgnoreInScenes), and the two that link an entity to its prefab, which the engine makes.
-    internal bool IsSceneSkipped(string component) => _sceneIgnored.Contains(component) || component is nameof(PrefabInstance) or nameof(PrefabMember);
+    internal bool IsSceneSkipped(string component) => _sceneIgnored.Contains(component) || component is nameof(PrefabInstance) or nameof(PrefabMember) or nameof(SiblingOrder);
 
     // The text of a field, or null when the attribute is left out: an Entity outside what is written, a handle of 0, an asset the type cannot name. A field that is 0 because what it named could not be made
     // (an entity of an instance whose prefab is missing, an asset that did not load) is written as what it named, so that it names it again when it can.
@@ -1336,7 +1336,7 @@ public sealed unsafe partial class World
     private void ReadComponent(Entity entity, XmlNode node, Dictionary<string, Entity> byAddress, LoadNotes notes)
     {
         string name = node.Name;
-        if (name is nameof(PrefabInstance) or nameof(PrefabMember))
+        if (name is nameof(PrefabInstance) or nameof(PrefabMember) or nameof(SiblingOrder))
         {
             Log.Warn("Scene", $"{node.Origin}:{node.Line}: {name} is made by the engine, not read from a file: skipped");
             return;

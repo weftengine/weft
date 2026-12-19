@@ -143,7 +143,7 @@ An instance element changes its prefab in three ways: component elements directl
   and are never kept in what an instance expands to.
 - **Added entities** are ordinary entities of the document that writes them (their ids are numbered there, so a scene's own ids, or the prefab file's), and may themselves be instances. They come after the
   prefab's own children.
-- There is no order to override: siblings are in creation order, the prefab's entities first and then the added ones.
+- There is no order to override: the prefab's entities come first, in the order of the prefab file, and then the added ones, in the order of their `<Entity>` elements (the editor lets you reorder only the added ones; see [the order of entities](scenes.md#the-order-of-entities)).
 
 **Strict matching.** An override applies only to what is there. The expander reads each element and, when it cannot apply it, keeps it aside instead of guessing:
 
@@ -261,7 +261,7 @@ recorded while you edit, so a change made by the editor, by a script or by code 
   came from it are written as additions and nothing is dropped. A scene loaded without the prefab keeps its element intact and saves it as it was. An instance whose prefab is missing is only its root: what is
   edited in it (a component added to the root, an entity added below it) is saved, and goes aside again when the scene is loaded again before the prefab is back, so a tool should treat it as read-only.
 
-**What is never an override:** the order of siblings (they are in creation order, the prefab's entities first), `WorldTransform` and the other components scenes leave out (`IgnoreInScenes`), components the world
+**What is never an override:** the order of siblings (the prefab's entities first, in the prefab's order, then the added ones), `WorldTransform` and the other components scenes leave out (`IgnoreInScenes`), components the world
 cannot describe, a name that was cleared, `PrefabInstance` and `PrefabMember` (the engine makes them), and what the prefab's own nested instances could not apply (that belongs to the prefab's file).
 
 A scene that holds an instance is [version 2](scenes.md#the-format); one without is written as version 1, as before. The schemas (`scene.xsd`, `prefab.xsd`) describe `prefab` and `<Override>`, but

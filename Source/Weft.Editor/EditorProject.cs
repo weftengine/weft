@@ -1283,28 +1283,56 @@ public sealed class EditorProject : IDisposable
     public bool Reparent(Entity entity, Entity parent) => Reparent([entity], parent);
 
     /// <summary>
-    /// Makes <paramref name="entities"/> children of <paramref name="parent"/> (none: roots) as one step. An entity under another one of the list moves with it, an entity that cannot go there (under
-    /// itself) or is there already is left out; false when none moves. Names that a sibling under the new parent has (or that another moved entity just took) are made unique in the same step.
+    /// Makes <paramref name="entities"/> children of <paramref name="parent"/> (none: roots), after its other children, as one step. An entity under another one of the list moves with it, an entity that
+    /// cannot go there (under itself) or is there already is left out; false when none moves. Names that a sibling under the new parent has (or that another moved entity just took) are made unique in the same step.
     /// </summary>
-    public bool Reparent(IReadOnlyList<Entity> entities, Entity parent)
+    public bool Reparent(IReadOnlyList<Entity> entities, Entity parent) =>
+        Move([.. entities.Where(entity => World.GetParent(entity) != parent)], parent, default, out _);
+
+    /// <summary>
+    /// Whether <paramref name="entities"/> may be put under <paramref name="parent"/> (none: roots) before its child <paramref name="before"/> (none: last), as <see cref="Move"/> does it. When not,
+    /// <paramref name="refusal"/> is the reason for the person who asked when there is one (nothing to say when the entities are there already).
+    /// </summary>
+    public bool CanMove(IEnumerable<Entity> entities, Entity parent, Entity before, out string? refusal)
     {
-        if (ActiveStage is not null && parent.IsNull)
+        refusal = null;
+        if (IsPlaying || (ActiveStage is not null && parent.IsNull))
         {
             return false;
         }
 
+        return SiblingMoves.Plan(World, WithoutStageRoot(entities), parent, before, out refusal) is not null;
+    }
+
+    private IEnumerable<Entity> WithoutStageRoot(IEnumerable<Entity> entities) =>
+        ActiveStage is { } stage ? entities.Where(entity => entity != stage.Stage.Root) : entities;
+
+    /// <summary>
+    /// Puts <paramref name="entities"/> (an entity under another one of the list goes with it) under <paramref name="parent"/> (none: roots), before its child <paramref name="before"/> (none: after the last),
+    /// in the order the hierarchy lists them, as one step. Entities that change parents keep their place in the world, and a name that a sibling under the new parent has is made unique in the same step.
+    /// False when nothing moves; <paramref name="refusal"/> says why when the move is refused.
+    /// </summary>
+    public bool Move(IReadOnlyList<Entity> entities, Entity parent, Entity before, out string? refusal)
+    {
+        refusal = null;
+        if (IsPlaying || (ActiveStage is not null && parent.IsNull) || SiblingMoves.Plan(World, WithoutStageRoot(entities), parent, before, out refusal) is not { } plan)
+        {
+            return false;
+        }
+
+        List<Entity> reparented = [.. plan.Reparented(World)];
+        var steps = new List<IEditCommand>();
+
+        // What is taken out of a parent forgets its place there: the order the parents had is remembered, to be put back by an undo.
+        foreach (Entity from in reparented.Select(World.GetParent).Distinct())
+        {
+            steps.Add(new ChildOrderCommand(WorldRef, from, null, "Order"));
+        }
+
         IEnumerable<Entity> siblings = parent.IsNull ? World.Roots() : World.Children(parent);
         HashSet<string?> taken = [.. siblings.Select(World.GetName)];
-        var steps = new List<IEditCommand>();
-        int moved = 0;
-        string? firstName = null;
-        foreach (Entity entity in Editing.Selection.TopLevelOf(World, entities))
+        foreach (Entity entity in reparented)
         {
-            if ((ActiveStage is { } stage && entity == stage.Stage.Root) || !ReparentCommand.IsAllowed(World, entity, parent) || World.GetParent(entity) == parent)
-            {
-                continue;
-            }
-
             // A name that a sibling under the new parent already has is made unique first.
             string? name = World.GetName(entity);
             if (name is not null && taken.Contains(name))
@@ -1321,18 +1349,36 @@ public sealed class EditorProject : IDisposable
 
             taken.Add(name);
             steps.Add(new ReparentCommand(WorldRef, entity, parent));
-            if (moved++ == 0)
-            {
-                firstName = World.GetName(entity);
-            }
         }
 
-        if (moved == 0)
+        steps.Add(new ChildOrderCommand(WorldRef, parent, plan.Order, "Order"));
+        string label = plan.Moved.Count == 1 ? "Move " + (World.GetName(plan.Moved[0]) ?? "entity") : $"Move {plan.Moved.Count} entities";
+        History.Execute(new CompositeCommand(label, steps));
+        History.Seal();
+        return true;
+    }
+
+    /// <summary>
+    /// Moves the selected entities one place up (<paramref name="delta"/> -1) or down (1) among their siblings, as one step: each goes past the sibling beside it that is not moving, and the ones at the end stay.
+    /// False when nothing moves; <paramref name="refusal"/> says why when the order is refused.
+    /// </summary>
+    public bool MoveSelection(int delta, out string? refusal)
+    {
+        refusal = null;
+        if (IsPlaying)
         {
             return false;
         }
 
-        History.Execute(new CompositeCommand(moved == 1 ? "Move " + (firstName ?? "entity") : $"Move {moved} entities", steps));
+        List<(Entity Parent, List<Entity> Order)> plans = SiblingMoves.PlanStep(World, WithoutStageRoot(Selected.TopLevel()), delta, out refusal);
+        if (plans.Count == 0)
+        {
+            return false;
+        }
+
+        List<IEditCommand> steps = [.. plans.Select(p => (IEditCommand)new ChildOrderCommand(WorldRef, p.Parent, p.Order, "Order"))];
+        int count = Selected.TopLevel().Count;
+        History.Execute(new CompositeCommand(count == 1 ? "Move " + (World.GetName(Selected.TopLevel()[0]) ?? "entity") + (delta < 0 ? " up" : " down") : $"Move {count} entities {(delta < 0 ? "up" : "down")}", steps));
         History.Seal();
         return true;
     }

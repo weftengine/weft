@@ -208,7 +208,7 @@ public sealed class NameTests : IDisposable
         Entity inner = Named("Lamp 2", corner);
         _world.SetParent(child, corner);
         Assert.Equal("Lamp 2 2", _world.GetName(child));
-        Assert.Equal(["Lamp 2 2", "Lamp 2"], Names(_world.Children(corner)));
+        Assert.Equal(["Lamp 2", "Lamp 2 2"], Names(_world.Children(corner)));     // the entity that was moved is the last child
         Assert.Equal("Lamp 2", _world.GetName(inner));
     }
 

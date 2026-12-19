@@ -83,7 +83,7 @@ public sealed class EditingTests : IDisposable
         _world.Add<Frozen>(e);
 
         string[] names = [.. _world.ComponentsOf(e).Select(c => c.Info.Name).Order()];
-        Assert.Equal(["Frozen", "Health", "Transform", "WorldTransform"], names);   // not (ChildOf, p) or the name
+        Assert.Equal(["Frozen", "Health", "SiblingOrder", "Transform", "WorldTransform"], names);   // not (ChildOf, p) or the name
         Assert.True(_world.ComponentsOf(e).Single(c => c.Info.Name == "Frozen").Info.IsTag);
         Assert.Contains(_world.Components, c => c.Name == "Health");
         Assert.Empty(_world.ComponentsOf(new Entity(0xFFFFFF)));

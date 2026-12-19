@@ -16,6 +16,23 @@ world.LoadScene(document);
 
 `LoadScene` returns the entities it made, so a caller can move or select them. `SaveScene` and `LoadScene` read and write text; the editor and the host decide where it is kept.
 
+## The order of siblings
+
+`world.Children(parent)` and `world.Roots()` list entities in their order: the order they were made in (every `CreateEntity` takes the next place in a count that only goes up: an entity's id says nothing about it, because Flecs gives
+the number of a deleted entity to the next one made), or the one `SetChildOrder` and `SetSiblingIndex` gave them. A scene writes its entities in that order and `LoadScene` makes them in the order of the document, so the order survives saving
+and loading without being a field of the file. The place is kept in the `SiblingOrder` component, which scenes, the inspector and prefab overrides leave out, and which snapshots keep (an undo of a deletion brings an entity back in its place).
+
+```csharp
+world.SetSiblingIndex(lamp, 0);                    // first among its siblings; the others keep their order
+world.GetSiblingIndex(lamp);                       // 0
+world.SetChildOrder(parent, [b, a]);               // these first, in this order; the other children follow as they were (default parent: the top level)
+world.SetParent(lamp, other);                      // an entity moved under another parent becomes its last child
+```
+
+An editor asks `world.IsOrderAllowed(parent, order)` before it gives the children of an entity an order: the entities of a prefab instance that come from its prefab (`IsPrefabMember`) must stay first and in the prefab's order, because the instance
+is written as its prefab plus what was added, and the added entities follow the prefab's in the file. `Weft.Host.Editing.SiblingMoves` plans a move of entities (a parent and the child to go before) and refuses what the rules do not allow,
+and `ChildOrderCommand` is the undoable step (see `EditorProject.Move` and `EditorProject.MoveSelection`).
+
 ## Prefabs
 
 ```csharp

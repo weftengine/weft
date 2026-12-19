@@ -150,6 +150,34 @@ test.describe("scenes", function()
 		test.expect(world:get_parent(child2)).toBe(root2)
 	end)
 
+	test.it("lists children in their order and reorders them", function()
+		local world = test.world()
+		local root = world:create_entity("root")
+		local a = world:create_entity("a", root)
+		local b = world:create_entity("b", root)
+		local c = world:create_entity("c", root)
+		test.expect(world:children(root)[1]).toBe(a)
+		test.expect(world:get_sibling_index(c)).toBe(2)
+
+		world:set_sibling_index(c, 0)
+		local order = world:children(root)
+		test.expect(order[1]).toBe(c)
+		test.expect(order[2]).toBe(a)
+		test.expect(order[3]).toBe(b)
+		test.expect(world:get_sibling_index(b)).toBe(2)
+
+		local d = world:create_entity("d", root)   -- made later: last
+		test.expect(world:children(root)[4]).toBe(d)
+		world:set_sibling_index(a, 99)             -- past the end: last
+		test.expect(world:children(root)[4]).toBe(a)
+
+		local names = {}
+		for _, child in world:children(root) do
+			table.insert(names, world:get_name(child))
+		end
+		test.expect(table.concat(names, ",")).toBe("c,b,d,a")
+	end)
+
 	test.it("reject text that is not a scene", function()
 		local world = test.world()
 		test.expect(function() world:load_scene("not a scene") end).toThrow("not valid XML")
