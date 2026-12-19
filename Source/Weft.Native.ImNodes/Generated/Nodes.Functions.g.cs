@@ -49,6 +49,10 @@ public static unsafe partial class Nodes
     [DllImport(LibraryName, EntryPoint = "anodes_editor_free", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void EditorFree(AnodesEditor* editor);
 
+    /// <summary>The editor that is current: what a panel that sets its own gives back when it is done, so that the panels that use the default one (the render graph) are not drawn into it.</summary>
+    [DllImport(LibraryName, EntryPoint = "anodes_editor_get", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern AnodesEditor* EditorGet();
+
     [DllImport(LibraryName, EntryPoint = "anodes_editor_reset_panning", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void EditorResetPanning(float x, float y);
 
@@ -85,6 +89,10 @@ public static unsafe partial class Nodes
     [DllImport(LibraryName, EntryPoint = "anodes_get_node_screen_space_pos", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void GetNodeScreenSpacePos(int node, float* x, float* y);
 
+    /// <summary>How far the canvas is panned: a point at (x, y) in the grid's space is at (x + panX, y + panY) from the canvas's top left corner on the screen.</summary>
+    [DllImport(LibraryName, EntryPoint = "anodes_get_panning", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void GetPanning(float* x, float* y);
+
     [DllImport(LibraryName, EntryPoint = "anodes_get_selected_links", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void GetSelectedLinks(int* ids);
 
@@ -103,11 +111,19 @@ public static unsafe partial class Nodes
     [DllImport(LibraryName, EntryPoint = "anodes_is_link_destroyed", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool IsLinkDestroyed(int* link);
 
+    /// <summary>A link that was being dragged was let go of over no pin (the canvas, or a node): the attribute it started at. A link torn off an input pin that had one counts when `includingDetached`.</summary>
+    [DllImport(LibraryName, EntryPoint = "anodes_is_link_dropped", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool IsLinkDropped(int* startAttribute, CBool includingDetached);
+
     [DllImport(LibraryName, EntryPoint = "anodes_is_link_hovered", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool IsLinkHovered(int* link);
 
     [DllImport(LibraryName, EntryPoint = "anodes_is_link_selected", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool IsLinkSelected(int link);
+
+    /// <summary>A link is being dragged from a pin, as of this frame: the pin's attribute.</summary>
+    [DllImport(LibraryName, EntryPoint = "anodes_is_link_started", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool IsLinkStarted(int* startAttribute);
 
     [DllImport(LibraryName, EntryPoint = "anodes_is_node_hovered", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool IsNodeHovered(int* node);
@@ -133,8 +149,18 @@ public static unsafe partial class Nodes
     [DllImport(LibraryName, EntryPoint = "anodes_pop_color_style", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void PopColorStyle();
 
+    [DllImport(LibraryName, EntryPoint = "anodes_pop_style_var", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void PopStyleVar(int count);
+
     [DllImport(LibraryName, EntryPoint = "anodes_push_color_style", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void PushColorStyle(int color, uint abgr);
+
+    /// <summary>Sets a style number for what is drawn until the matching pop (a node takes the ones in force when it begins).</summary>
+    [DllImport(LibraryName, EntryPoint = "anodes_push_style_var_float", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void PushStyleVarFloat(int var, float value);
+
+    [DllImport(LibraryName, EntryPoint = "anodes_push_style_var_vec2", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void PushStyleVarVec2(int var, float x, float y);
 
     [DllImport(LibraryName, EntryPoint = "anodes_select_link", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void SelectLink(int link);

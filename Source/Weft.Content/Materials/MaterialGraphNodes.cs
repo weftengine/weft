@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Weft.Content.Assets;
 using Weft.Content.Graphs;
 using Weft.Core.Assets;
@@ -22,7 +23,62 @@ public enum MaterialValueType
 /// <param name="Direction">Input or output.</param>
 /// <param name="Type">Value type carried by the pin.</param>
 /// <param name="DefaultExpression">Slang fallback expression when an input pin is unconnected.</param>
-public sealed record MaterialPinDef(string Name, GraphPinDirection Direction, MaterialValueType Type, string DefaultExpression = "");
+public sealed record MaterialPinDef(string Name, GraphPinDirection Direction, MaterialValueType Type, string DefaultExpression = "")
+{
+    /// <summary>
+    /// The numbers of <see cref="DefaultExpression"/> when it is a plain value (<c>0.5</c>, <c>float3(1.0, 1.0, 1.0)</c>): what an editor starts the value of an unconnected input pin with and lets the author change (see
+    /// <see cref="MaterialGraphRegistry.DefaultPropertyPrefix"/>). Null for an input whose default is something the shader computes (<c>uv0</c>, <c>worldNormal</c>) and for an output pin.
+    /// </summary>
+    public float[]? DefaultNumbers
+    {
+        get
+        {
+            if (Direction != GraphPinDirection.In || DefaultExpression.Length == 0)
+            {
+                return null;
+            }
+
+            string text = DefaultExpression;
+            int open = text.IndexOf('(', StringComparison.Ordinal);
+            if (open >= 0)
+            {
+                if (!text.EndsWith(')') || text[..open] != Type switch
+                    {
+                        MaterialValueType.Vec2 => "float2",
+                        MaterialValueType.Vec3 => "float3",
+                        MaterialValueType.Vec4 => "float4",
+                        _ => "",
+                    })
+                {
+                    return null;
+                }
+
+                text = text[(open + 1)..^1];
+            }
+
+            string[] parts = text.Split(',', StringSplitOptions.TrimEntries);
+            var numbers = new float[parts.Length];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (!float.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out numbers[i]))
+                {
+                    return null;
+                }
+            }
+
+            return numbers.Length == Components(Type) ? numbers : null;
+        }
+    }
+
+    /// <summary>How many numbers a value of <paramref name="type"/> has.</summary>
+    public static int Components(MaterialValueType type) => type switch
+    {
+        MaterialValueType.Vec2 => 2,
+        MaterialValueType.Vec3 => 3,
+        MaterialValueType.Vec4 => 4,
+        _ => 1,
+    };
+}
 
 /// <summary>How the editor shows and edits a property of a node (see <see cref="MaterialPropertyDef"/>).</summary>
 public enum MaterialPropertyKind
@@ -104,6 +160,12 @@ public static class MaterialGraphRegistry
 {
     /// <summary>The type of the node that receives the surface values (there is exactly one in a graph).</summary>
     public const string SurfaceOutput = "output.surface";
+
+    /// <summary>
+    /// What the name of a node's property starts with when it holds the value of an <em>unconnected input pin</em>: <c>default.roughness</c> is the value the input <c>roughness</c> has while nothing is linked to it, as
+    /// numbers separated by spaces (<see cref="MaterialPinDef.DefaultNumbers"/> is what it is without the property). It is an ordinary text property of the node, so the file format is the same.
+    /// </summary>
+    public const string DefaultPropertyPrefix = "default.";
 
     /// <summary>The texture slots of a material that a <c>texture.sample</c> node can read, in the order the editor lists them.</summary>
     public static IReadOnlyList<string> TextureSlots { get; } = ["baseColor", "metallicRoughness", "normal", "occlusion", "emissive"];

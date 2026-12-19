@@ -57,6 +57,15 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     /// <summary>The models of the preview, drawn larger than the asset browser's thumbnails (<see cref="Thumbnails.ThumbnailGpuSource.PreviewSize"/>) by a service of their own; null in tests that make a context without the app.</summary>
     public Thumbnails.ThumbnailService? PreviewModels { get; set; }
 
+    /// <summary>The ImGui id of the dock node the viewport is in (what the graph windows open as a tab of), set by the viewport panel each frame; 0 while it floats.</summary>
+    public uint CentralDockId { get; set; }
+
+    /// <summary>The renderers of previews and the formats the GPU samples, for the preview of a visual shader's material; null in tests that make a context without the app.</summary>
+    public Thumbnails.ThumbnailGpuSource? ThumbnailGpu { get; set; }
+
+    /// <summary>Frees a GPU object once no frame in flight reads it (the frame being drawn does it); null in tests that make a context without the app (the object is then freed at once).</summary>
+    public Action<IDisposable>? Defer { get; set; }
+
     /// <summary>The editor's icons (file types and interface), shared by every project and disposed with the editor, before the device; null in tests that make a context without the app (the panels then draw their text alone).</summary>
     public Icons.EditorIcons? Icons { get; set; }
 

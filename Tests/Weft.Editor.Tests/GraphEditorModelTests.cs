@@ -29,7 +29,7 @@ public sealed class GraphEditorModelTests : IDisposable
     }
 
     [Fact]
-    public void EditsUndoRedoRejectsCyclesAndSavesSlang()
+    public void EditsUndoRedoRejectsCyclesAndSavesOnlyTheGraph()
     {
         var files = new VirtualFileSystem();
         files.Mount("res://", new DirectorySource(_root, writable: true));
@@ -57,12 +57,12 @@ public sealed class GraphEditorModelTests : IDisposable
         Assert.True(model.CanRedo);
         Assert.True(model.Redo());
 
-        // Save writes both .vshd and .slang
+        // Save writes the .vshd and nothing beside it: the importer compiles the .vshd itself, a .slang next to it would be a second shader in the asset browser.
         Assert.True(model.Save());
         Assert.False(model.Dirty);
-        Assert.True(files.FileExists("res://materials/test.slang"));
-        string slang = files.ReadAllText("res://materials/test.slang");
-        Assert.Contains("evaluateMaterialGraph(", slang);
+        Assert.False(files.FileExists("res://materials/test.slang"));
+        Assert.Equal(["test.vshd"], Directory.GetFiles(Path.Combine(_root, "materials")).Select(Path.GetFileName));
+        Assert.Contains("evaluateMaterialGraph(", model.GeneratedCode);
     }
 
     private GraphEditorModel OpenDefault(string folder = "res://materials/test.vshd", bool addMore = true)
@@ -244,5 +244,167 @@ public sealed class GraphEditorModelTests : IDisposable
 
         Assert.Same(before, model.Document);
         Assert.False(model.CanUndo);
+    }
+
+    [Fact]
+    public void AGraphThatDoesNotCompileHasNoGeneratedCode()
+    {
+        GraphEditorModel model = OpenDefault(addMore: false);
+        Assert.NotNull(model.GeneratedCode);
+
+        Assert.True(model.Remove(["out"], []));
+
+        Assert.False(model.LastCompile!.Success);
+        Assert.Null(model.GeneratedCode);
+    }
+
+    [Fact]
+    public void MergedEditsOfOnePropertyAreOneUndoStepUntilTheGestureEnds()
+    {
+        GraphEditorModel model = OpenDefault(addMore: false);
+        string original = model.Document.FindNode("color")!.FindProperty("value")!.Value;
+
+        for (int i = 1; i <= 5; i++)
+        {
+            model.SetProperty("color", GraphProperty.Text("value", $"0.{i} 0 0 1"), merge: true);
+        }
+
+        model.SetProperty("tex", GraphProperty.Text("slot", "normal"), merge: true);   // another property: another step
+        Assert.True(model.Undo());
+        Assert.Equal("baseColor", model.Document.FindNode("tex")!.FindProperty("slot")!.Value);
+        Assert.Equal("0.5 0 0 1", model.Document.FindNode("color")!.FindProperty("value")!.Value);
+        Assert.True(model.Undo());
+        Assert.Equal(original, model.Document.FindNode("color")!.FindProperty("value")!.Value);
+        Assert.False(model.CanUndo);
+
+        model.SetProperty("color", GraphProperty.Text("value", "1 0 0 1"), merge: true);
+        model.EndGesture();
+        model.SetProperty("color", GraphProperty.Text("value", "0 1 0 1"), merge: true);   // after the gesture ended: a new step
+        Assert.True(model.Undo());
+        Assert.Equal("1 0 0 1", model.Document.FindNode("color")!.FindProperty("value")!.Value);
+        Assert.True(model.Undo());
+        Assert.Equal(original, model.Document.FindNode("color")!.FindProperty("value")!.Value);
+    }
+
+    [Fact]
+    public void UnmergedEditsAreAStepEachAndAnEditInBetweenBreaksTheGesture()
+    {
+        GraphEditorModel model = OpenDefault(addMore: false);
+        model.SetProperty("color", GraphProperty.Text("value", "1 0 0 1"));
+        model.SetProperty("color", GraphProperty.Text("value", "0 1 0 1"));
+        Assert.True(model.Undo());
+        Assert.True(model.Undo());
+        Assert.False(model.CanUndo);
+
+        model.SetProperty("color", GraphProperty.Text("value", "1 0 0 1"), merge: true);
+        _ = model.MoveNodes([("color", 99f, 99f)]);
+        model.SetProperty("color", GraphProperty.Text("value", "0 0 1 1"), merge: true);   // the move in between ended the gesture
+        Assert.True(model.Undo());
+        Assert.Equal("1 0 0 1", model.Document.FindNode("color")!.FindProperty("value")!.Value);
+        Assert.Equal(99f, model.Document.FindNode("color")!.X);
+    }
+
+    [Fact]
+    public void ANewNodeDroppedFromAPinIsLinkedToItsFirstCompatiblePinInOneStep()
+    {
+        GraphEditorModel model = OpenDefault(addMore: false);
+        int links = model.Document.Links.Count;
+
+        // Dragging from the colour's rgb output: the new Lerp takes it on its first free vec3 input.
+        GraphNode? lerp = model.AddNodeLinked("math.lerp", 200f, 50f, "color", "rgb", GraphPinDirection.Out);
+
+        Assert.NotNull(lerp);
+        Assert.Contains(model.Document.Links, l => l == new GraphLink("color", "rgb", lerp.Id, "a"));
+        Assert.Equal(links + 1, model.Document.Links.Count);
+        Assert.True(model.Undo());                                        // the node and its link, together
+        Assert.Null(model.Document.FindNode(lerp.Id));
+        Assert.Equal(links, model.Document.Links.Count);
+        Assert.False(model.CanUndo);
+
+        // Dragging from an input pin: the new node's output feeds it, and the one that fits (a float for alpha).
+        GraphNode? dot = model.AddNodeLinked("math.dot", 0f, 0f, "out", "alpha", GraphPinDirection.In);
+        Assert.Contains(model.Document.Links, l => l == new GraphLink(dot!.Id, "result", "out", "alpha"));
+
+        // A node with no pin that fits is added alone (an input node has no input to take a link).
+        int before = model.Document.Links.Count;
+        GraphNode? uv = model.AddNodeLinked("input.uv", 0f, 0f, "color", "rgb", GraphPinDirection.Out);
+        Assert.NotNull(uv);
+        Assert.Equal(before, model.Document.Links.Count);
+    }
+
+    [Fact]
+    public void ALinkDroppedOnANodeGoesToItsFirstCompatiblePinAndIsRefusedWhenItWouldLoop()
+    {
+        GraphEditorModel model = OpenDefault(addMore: false);
+        GraphNode add = model.AddNode("math.add", 200f, 100f);
+        model.EndGesture();
+
+        Assert.True(model.LinkToNode("color", "rgb", GraphPinDirection.Out, add.Id));
+        Assert.Contains(model.Document.Links, l => l == new GraphLink("color", "rgb", add.Id, "a"));
+
+        // The second link takes the next free input, not the one that is taken.
+        GraphNode other = model.AddNode("const.vec3", 0f, 0f);
+        Assert.True(model.LinkToNode(other.Id, "value", GraphPinDirection.Out, add.Id));
+        Assert.Contains(model.Document.Links, l => l == new GraphLink(other.Id, "value", add.Id, "b"));
+
+        // From the add's output back to a node that feeds it: a loop, which the model refuses.
+        Assert.True(model.LinkToNode(add.Id, "result", GraphPinDirection.Out, "out"));
+        Assert.False(model.LinkToNode(add.Id, "result", GraphPinDirection.Out, add.Id));
+        Assert.False(model.LinkToNode("nope", "rgb", GraphPinDirection.Out, add.Id));
+    }
+
+    [Fact]
+    public void FramesAreAddedRenamedResizedMovedWithTheirNodesAndRemovedEachInOneStep()
+    {
+        GraphEditorModel model = OpenDefault(addMore: false);
+        GraphNode color = model.Document.FindNode("color")!;   // at 40, 60
+        GraphNode tex = model.Document.FindNode("tex")!;       // at 40, 240
+        GraphNode output = model.Document.FindNode("out")!;    // at 360, 100
+
+        int index = model.AddGroup("Albedo", 0f, 0f, 200f, 150f);
+        Assert.Equal(0, index);
+        Assert.Equal(["color"], model.NodesInside(model.Document.Groups[0]));
+
+        Assert.True(model.SetGroup(0, model.Document.Groups[0] with { Title = "Base", Width = 500f }));
+        Assert.False(model.SetGroup(0, model.Document.Groups[0]));                      // the same frame: no step
+        Assert.Equal(["color", "out"], model.NodesInside(model.Document.Groups[0]));
+
+        IReadOnlyList<string> carried = model.NodesInside(model.Document.Groups[0]);
+        Assert.True(model.MoveGroup(0, 10f, -5f, carried));
+        Assert.Equal(10f, model.Document.Groups[0].X);
+        Assert.Equal(color.X + 10f, model.Document.FindNode("color")!.X);
+        Assert.Equal(output.Y - 5f, model.Document.FindNode("out")!.Y);
+        Assert.Equal(tex.X, model.Document.FindNode("tex")!.X);                           // outside: it stays
+
+        Assert.True(model.Undo());                                                        // the frame and its nodes come back together
+        Assert.Equal(0f, model.Document.Groups[0].X);
+        Assert.Equal(color.X, model.Document.FindNode("color")!.X);
+        Assert.True(model.Redo());
+
+        Assert.True(model.RemoveGroup(0));
+        Assert.Empty(model.Document.Groups);
+        Assert.NotNull(model.Document.FindNode("color"));                                 // a frame holds no nodes
+        Assert.False(model.RemoveGroup(0));
+        Assert.True(model.Undo());
+        Assert.Single(model.Document.Groups);
+    }
+
+    [Fact]
+    public void FramingNodesMakesAFrameThatCoversThemAndTheFrameSurvivesSaving()
+    {
+        GraphEditorModel model = OpenDefault(addMore: false);
+        int index = model.FrameNodes(["color", "tex", "missing"], "Inputs");
+        GraphGroup group = model.Document.Groups[index];
+
+        Assert.True(group.X < 40f && group.Y < 60f);
+        Assert.True(group.X + group.Width > 40f + 200f && group.Y + group.Height > 240f + 100f);
+        Assert.Equal(["color", "tex"], model.NodesInside(group));
+        Assert.Equal(-1, model.FrameNodes(["missing"], "Nothing"));
+        Assert.True(model.Save());
+
+        var files = new VirtualFileSystem();
+        files.Mount("res://", new DirectorySource(_root, writable: true));
+        var reloaded = new GraphEditorModel(files, model.Path);
+        Assert.Equal(group, reloaded.Document.Groups.Single());
     }
 }

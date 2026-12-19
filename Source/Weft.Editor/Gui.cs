@@ -51,6 +51,15 @@ public static unsafe class Gui
         }
     }
 
+    /// <summary>A child window with the given flags (a border, its own padding, no scrollbar).</summary>
+    public static bool BeginChild(string id, Vector2 size, ImGuiChildFlags childFlags, ImGuiWindowFlags windowFlags)
+    {
+        fixed (byte* text = Utf8.ToZeroTerminated(id))
+        {
+            return ImGui.BeginChildStr(text, V(size), childFlags, windowFlags);
+        }
+    }
+
     public static void EndChild() => ImGui.EndChild();
 
     public static bool SmallButton(string label)

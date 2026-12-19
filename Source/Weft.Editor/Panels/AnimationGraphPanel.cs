@@ -1,263 +1,97 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using Weft.Content.Animation;
 using Weft.Content.Graphs;
 using Weft.DevTools;
 using Weft.Editor.Graphs;
+using Weft.Editor.Icons;
 using Weft.Native.CImGui;
-using Weft.Native.ImNodes;
+using ContentGraphNode = Weft.Content.Graphs.GraphNode;
+using ContentGraphPin = Weft.Content.Graphs.GraphPin;
 
 namespace Weft.Editor.Panels;
 
 /// <summary>
-/// Interactive ImNodes editor for <c>.wagh</c> animation graphs (blend trees and state machines).
+/// The editor of <c>.wagh</c> animation graphs (blend trees and state machines): the node canvas with the nodes of <see cref="AnimationGraphRegistry"/> and a side panel with the properties of the selected node.
 /// </summary>
-public sealed unsafe class AnimationGraphPanel
+public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation graph", "AnimationGraph", GraphKind.Animation, "Select a .wagh animation graph in the Asset Browser to edit it.")
 {
-    private GraphEditorModel? _model;
-    private readonly Dictionary<string, int> _nodeIds = new(StringComparer.Ordinal);
-    private readonly Dictionary<(string Node, string Pin, Weft.Content.Graphs.GraphPinDirection Dir), int> _pinIds = [];
-    private readonly Dictionary<int, (string Node, string Pin, Weft.Content.Graphs.GraphPinDirection Dir)> _pinById = [];
-    private readonly Dictionary<int, Weft.Content.Graphs.GraphLink> _linkById = [];
-    private bool _placeNodes;
+    /// <inheritdoc/>
+    internal override GraphEditorModel CreateModel(EditorProject project, string path) => new(project.Session.World.Files!, path, AnimationGraphRegistry.CreateNode);
 
-    /// <summary>Whether the Animation Graph window is open.</summary>
-    public bool Open { get; set; }
+    /// <inheritdoc/>
+    internal override GraphCanvasHooks CreateHooks() => new() { DrawNodeBody = DrawNodeBody };
 
-    /// <summary>Path of the currently open <c>.wagh</c> file, or null.</summary>
-    public string? CurrentPath => _model?.Path;
-
-    /// <summary>Opens <paramref name="path"/> in the Animation Graph Editor.</summary>
-    public void OpenGraph(EditorProject project, string path)
+    // A line in the node that says what it plays or reads: the clip, the parameter.
+    private static void DrawNodeBody(ContentGraphNode node, float width)
     {
-        ArgumentNullException.ThrowIfNull(project);
-        ArgumentNullException.ThrowIfNull(path);
-        _model = new GraphEditorModel(project.Session.World.Files!, path, AnimationGraphRegistry.CreateNode);
-        _placeNodes = true;
-        Open = true;
+        GraphProperty? summary = node.FindProperty("clip") is { Value.Length: > 0 } clip ? clip : node.FindProperty("param") is { Value.Length: > 0 } param ? param : null;
+        if (summary is null)
+        {
+            return;
+        }
+
+        ImGui.Dummy(Gui.V(new Vector2(0f, 2f)));
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
+        Ui.Text($"{summary.Name}: {summary.Value}");
+        ImGui.PopStyleColor(1);
     }
 
-    /// <summary>Draws the Animation Graph Editor window when <see cref="Open"/> is true.</summary>
-    public void Draw(EditorContext ctx)
+    /// <inheritdoc/>
+    private protected override void DrawSidePanel(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
     {
-        if (!Open)
+        if (canvas.SelectedNode is { } id && model.Document.FindNode(id) is { } node)
         {
-            return;
-        }
-
-        bool open = Open;
-        if (!Ui.Begin("Animation graph", ref open))
-        {
-            Open = open;
-            Ui.End();
-            return;
-        }
-
-        Open = open;
-        if (_model is null)
-        {
-            Ui.Text("Select a .wagh animation graph in the Asset Browser to edit it.");
-            Ui.End();
-            return;
-        }
-
-        if (_model.LoadProblem is { } loadProblem)
-        {
-            Ui.TextColored(new System.Numerics.Vector4(1f, 0.35f, 0.35f, 1f), loadProblem);
-            if (Gui.Button("Reload"))
-            {
-                _model.Reload();
-                _placeNodes = true;
-            }
-
-            Ui.End();
-            return;
-        }
-
-        DrawToolbar();
-        Ui.Separator();
-        DrawCanvas();
-
-        if (_model.LastAnimationCompile is { Success: false } failed)
-        {
-            Ui.Separator();
-            foreach (string diag in failed.Diagnostics)
-            {
-                Ui.TextColored(new System.Numerics.Vector4(1f, 0.4f, 0.4f, 1f), diag);
-            }
-        }
-
-        Ui.End();
-    }
-
-    private void DrawToolbar()
-    {
-        GraphEditorModel model = _model!;
-        if (Gui.Button(model.Dirty ? "Save*" : "Save"))
-        {
-            model.Save();
-        }
-
-        Ui.SameLine();
-        ImGui.BeginDisabled(!model.CanUndo);
-        if (Gui.Button("Undo"))
-        {
-            model.Undo();
-            _placeNodes = true;
-        }
-
-        ImGui.EndDisabled();
-        Ui.SameLine();
-        ImGui.BeginDisabled(!model.CanRedo);
-        if (Gui.Button("Redo"))
-        {
-            model.Redo();
-            _placeNodes = true;
-        }
-
-        ImGui.EndDisabled();
-        Ui.SameLine();
-        if (Gui.Button("Add Node"))
-        {
-            Gui.OpenPopup("AddAnimNodePopup");
-        }
-
-        if (Gui.BeginPopup("AddAnimNodePopup"))
-        {
-            foreach (IGrouping<string, AnimationNodeDef> group in AnimationGraphRegistry.All.Where(d => d.Type != "output.pose").GroupBy(d => d.Category))
-            {
-                if (Gui.BeginMenu(group.Key))
-                {
-                    foreach (AnimationNodeDef def in group)
-                    {
-                        if (Gui.MenuItem(def.DisplayName))
-                        {
-                            model.AddNode(def.Type, 180f, 180f);
-                            _placeNodes = true;
-                        }
-                    }
-
-                    ImGui.EndMenu();
-                }
-            }
-
-            ImGui.EndPopup();
-        }
-
-        Ui.SameLine();
-        Ui.Text(model.Path);
-    }
-
-    private void DrawCanvas()
-    {
-        GraphEditorModel model = _model!;
-        _nodeIds.Clear();
-        _pinIds.Clear();
-        _pinById.Clear();
-        _linkById.Clear();
-
-        int nextId = 1;
-        foreach (Weft.Content.Graphs.GraphNode node in model.Document.Nodes)
-        {
-            _nodeIds[node.Id] = nextId++;
-            foreach (Weft.Content.Graphs.GraphPin pin in node.Pins)
-            {
-                int pid = nextId++;
-                var key = (node.Id, pin.Name, pin.Direction);
-                _pinIds[key] = pid;
-                _pinById[pid] = key;
-            }
-        }
-
-        Nodes.BeginNodeEditor();
-
-        foreach (Weft.Content.Graphs.GraphNode node in model.Document.Nodes)
-        {
-            int nid = _nodeIds[node.Id];
-            Nodes.BeginNode(nid);
-            Nodes.BeginNodeTitleBar();
             AnimationNodeDef? def = AnimationGraphRegistry.Find(node.Type);
+            GraphCategoryStyle style = GraphStyle.Category(def?.Category ?? "");
+            IconUi.Inline(ctx.Icons, style.Icon, tint: GraphStyle.WithAlpha(style.Selected, 255));
             Ui.Text(def?.DisplayName ?? node.Type);
-            Nodes.EndNodeTitleBar();
-
-            foreach (Weft.Content.Graphs.GraphPin pin in node.Pins)
+            ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
+            Ui.Text($"{def?.Category ?? "Unknown"} node, id {node.Id}");
+            ImGui.PopStyleColor(1);
+            ImGui.Spacing();
+            Gui.SeparatorText("Properties");
+            bool any = false;
+            foreach (GraphProperty prop in node.Properties.Where(p => !p.IsRef))
             {
-                int pid = _pinIds[(node.Id, pin.Name, pin.Direction)];
-                if (pin.Direction == Weft.Content.Graphs.GraphPinDirection.In)
+                any = true;
+                Ui.Text(prop.Name);
+                string value = prop.Value;
+                ImGui.SetNextItemWidth(-1f);
+                if (Gui.InputText($"##{node.Id}_{prop.Name}", ref value, capacity: 4096))
                 {
-                    Nodes.BeginInputAttribute(pid, (int)AnodesPinShape.CircleFilled);
-                    Ui.Text(pin.Name);
-                    Nodes.EndInputAttribute();
-                }
-                else
-                {
-                    Nodes.BeginOutputAttribute(pid, (int)AnodesPinShape.QuadFilled);
-                    Ui.Text(pin.Name);
-                    Nodes.EndOutputAttribute();
+                    model.SetProperty(node.Id, GraphProperty.Text(prop.Name, value), merge: true);
                 }
             }
 
-            foreach (GraphProperty prop in node.Properties)
+            if (!any)
             {
-                if (prop.IsRef)
-                {
-                    continue;
-                }
-
-                string val = prop.Value;
-                ImGui.SetNextItemWidth(140f);
-                if (Gui.InputText($"{prop.Name}##{node.Id}_{prop.Name}", ref val))
-                {
-                    model.SetProperty(node.Id, GraphProperty.Text(prop.Name, val));
-                }
+                Ui.Text("This node has no properties.");
             }
 
-            Nodes.EndNode();
-
-            if (_placeNodes)
-            {
-                Nodes.SetNodeGridSpacePos(nid, node.X, node.Y);
-            }
+            return;
         }
 
-        _placeNodes = false;
-
-        int nextLinkId = 1;
-        foreach (Weft.Content.Graphs.GraphLink link in model.Document.Links)
+        if (canvas.SelectedNodes.Count > 1)
         {
-            if (_pinIds.TryGetValue((link.FromNode, link.FromPin, Weft.Content.Graphs.GraphPinDirection.Out), out int fromPid)
-                && _pinIds.TryGetValue((link.ToNode, link.ToPin, Weft.Content.Graphs.GraphPinDirection.In), out int toPid))
-            {
-                int lid = nextLinkId++;
-                _linkById[lid] = link;
-                Nodes.Link(lid, fromPid, toPid);
-            }
+            Ui.Text($"{canvas.SelectedNodes.Count} nodes selected");
+            return;
         }
 
-        Nodes.Minimap(0.18f, (int)AnodesMiniMapLocation.BottomRight);
-        Nodes.EndNodeEditor();
-
-        int startAttr = 0;
-        int endAttr = 0;
-        if (Nodes.IsLinkCreated(&startAttr, &endAttr)
-            && _pinById.TryGetValue(startAttr, out (string Node, string Pin, Weft.Content.Graphs.GraphPinDirection Dir) a)
-            && _pinById.TryGetValue(endAttr, out (string Node, string Pin, Weft.Content.Graphs.GraphPinDirection Dir) b))
-        {
-            if (a.Dir == Weft.Content.Graphs.GraphPinDirection.Out && b.Dir == Weft.Content.Graphs.GraphPinDirection.In)
-            {
-                model.TryAddLink(a.Node, a.Pin, b.Node, b.Pin, out _);
-            }
-            else if (b.Dir == Weft.Content.Graphs.GraphPinDirection.Out && a.Dir == Weft.Content.Graphs.GraphPinDirection.In)
-            {
-                model.TryAddLink(b.Node, b.Pin, a.Node, a.Pin, out _);
-            }
-        }
-
-        int destroyedLinkId = 0;
-        if (Nodes.IsLinkDestroyed(&destroyedLinkId) && _linkById.TryGetValue(destroyedLinkId, out Weft.Content.Graphs.GraphLink? removed))
-        {
-            model.RemoveLink(removed);
-        }
+        Gui.SeparatorText("Graph");
+        Ui.Text(Weft.Content.FileSystem.VfsPath.FileName(model.Path));
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
+        Ui.Text(model.Path);
+        ImGui.PopStyleColor(1);
+        ImGui.Spacing();
+        Ui.Text($"{Plural.Of(model.Document.Nodes.Count, "node")}, {Plural.Of(model.Document.Links.Count, "link")}, {Plural.Of(model.Document.Groups.Count, "frame")}");
+        Ui.Text(model.ReadOnly ? "Read-only (from a package or a mod)" : model.Dirty ? "Unsaved changes" : "Saved");
+        ImGui.Spacing();
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
+        ImGui.PushTextWrapPos(0f);
+        Ui.Text("Select a node to edit its properties. Right click, Space or Tab on the canvas adds a node; drag a link off a pin and let go on the canvas to add one that fits it.");
+        ImGui.PopTextWrapPos();
+        ImGui.PopStyleColor(1);
     }
 }

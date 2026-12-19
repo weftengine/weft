@@ -1,10 +1,13 @@
 // Our C API over imnodes: see weft_imnodes.h.
 
+#define IMGUI_DEFINE_MATH_OPERATORS   // imnodes_internal.h (for the current editor) needs the operators of ImVec2
+
 #include "weft_imnodes.h"
 
 #include <imgui.h>
 
 #include "imnodes.h"
+#include "imnodes_internal.h"
 
 static_assert((int)ImNodesPinShape_Circle == (int)ANODES_PIN_CIRCLE && (int)ImNodesPinShape_CircleFilled == (int)ANODES_PIN_CIRCLE_FILLED && (int)ImNodesPinShape_Triangle == (int)ANODES_PIN_TRIANGLE
     && (int)ImNodesPinShape_TriangleFilled == (int)ANODES_PIN_TRIANGLE_FILLED && (int)ImNodesPinShape_Quad == (int)ANODES_PIN_QUAD && (int)ImNodesPinShape_QuadFilled == (int)ANODES_PIN_QUAD_FILLED, "ImNodesPinShape");
@@ -13,6 +16,9 @@ static_assert((int)ImNodesMiniMapLocation_BottomLeft == (int)ANODES_MINIMAP_BOTT
 static_assert((int)ImNodesCol_NodeBackground == (int)ANODES_COL_NODE_BACKGROUND && (int)ImNodesCol_NodeOutline == (int)ANODES_COL_NODE_OUTLINE && (int)ImNodesCol_TitleBar == (int)ANODES_COL_TITLE_BAR
     && (int)ImNodesCol_Link == (int)ANODES_COL_LINK && (int)ImNodesCol_Pin == (int)ANODES_COL_PIN && (int)ImNodesCol_BoxSelector == (int)ANODES_COL_BOX_SELECTOR && (int)ImNodesCol_GridBackground == (int)ANODES_COL_GRID_BACKGROUND
     && (int)ImNodesCol_GridLinePrimary == (int)ANODES_COL_GRID_LINE_PRIMARY, "ImNodesCol");
+
+static_assert((int)ImNodesStyleVar_GridSpacing == (int)ANODES_STYLE_GRID_SPACING && (int)ImNodesStyleVar_NodePadding == (int)ANODES_STYLE_NODE_PADDING && (int)ImNodesStyleVar_NodeBorderThickness == (int)ANODES_STYLE_NODE_BORDER_THICKNESS
+    && (int)ImNodesStyleVar_PinCircleRadius == (int)ANODES_STYLE_PIN_CIRCLE_RADIUS && (int)ImNodesStyleVar_PinOffset == (int)ANODES_STYLE_PIN_OFFSET, "ImNodesStyleVar");
 
 namespace
 {
@@ -39,6 +45,8 @@ extern "C"
 
     WEFT_IMNODES_API void anodes_editor_set(AnodesEditor* editor) { ImNodes::EditorContextSet(reinterpret_cast<ImNodesEditorContext*>(editor)); }
 
+    WEFT_IMNODES_API AnodesEditor* anodes_editor_get(void) { return reinterpret_cast<AnodesEditor*>(ImNodes::GetCurrentContext()->EditorCtx); }
+
     WEFT_IMNODES_API void anodes_editor_reset_panning(float x, float y) { ImNodes::EditorContextResetPanning(ImVec2(x, y)); }
 
     WEFT_IMNODES_API void anodes_style_colors_dark(void) { ImNodes::StyleColorsDark(); }
@@ -48,6 +56,12 @@ extern "C"
     WEFT_IMNODES_API void anodes_push_color_style(int32_t color, uint32_t abgr) { ImNodes::PushColorStyle(color, abgr); }
 
     WEFT_IMNODES_API void anodes_pop_color_style(void) { ImNodes::PopColorStyle(); }
+
+    WEFT_IMNODES_API void anodes_push_style_var_float(int32_t var, float value) { ImNodes::PushStyleVar(var, value); }
+
+    WEFT_IMNODES_API void anodes_push_style_var_vec2(int32_t var, float x, float y) { ImNodes::PushStyleVar(var, ImVec2(x, y)); }
+
+    WEFT_IMNODES_API void anodes_pop_style_var(int32_t count) { ImNodes::PopStyleVar(count); }
 
     WEFT_IMNODES_API void anodes_begin_node_editor(void) { ImNodes::BeginNodeEditor(); }
 
@@ -95,6 +109,8 @@ extern "C"
 
     WEFT_IMNODES_API void anodes_snap_node_to_grid(int32_t node) { ImNodes::SnapNodeToGrid(node); }
 
+    WEFT_IMNODES_API void anodes_get_panning(float* x, float* y) { Write(ImNodes::EditorContextGetPanning(), x, y); }
+
     WEFT_IMNODES_API bool anodes_is_editor_hovered(void) { return ImNodes::IsEditorHovered(); }
 
     WEFT_IMNODES_API bool anodes_is_node_hovered(int32_t* node) { return ImNodes::IsNodeHovered(node); }
@@ -106,6 +122,10 @@ extern "C"
     WEFT_IMNODES_API bool anodes_is_link_created(int32_t* startAttribute, int32_t* endAttribute) { return ImNodes::IsLinkCreated(startAttribute, endAttribute); }
 
     WEFT_IMNODES_API bool anodes_is_link_destroyed(int32_t* link) { return ImNodes::IsLinkDestroyed(link); }
+
+    WEFT_IMNODES_API bool anodes_is_link_started(int32_t* startAttribute) { return ImNodes::IsLinkStarted(startAttribute); }
+
+    WEFT_IMNODES_API bool anodes_is_link_dropped(int32_t* startAttribute, bool includingDetached) { return ImNodes::IsLinkDropped(startAttribute, includingDetached); }
 
     WEFT_IMNODES_API int32_t anodes_num_selected_nodes(void) { return ImNodes::NumSelectedNodes(); }
 

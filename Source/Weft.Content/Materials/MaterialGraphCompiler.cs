@@ -153,7 +153,7 @@ public static class MaterialGraphCompiler
         {
             if (!incomingByPin.TryGetValue((node.Id, pin.Name), out GraphLink? link))
             {
-                return pin.DefaultExpression;
+                return UnconnectedExpr(node, pin);
             }
 
             GraphNode? fromNode = graph.FindNode(link.FromNode);
@@ -173,7 +173,7 @@ public static class MaterialGraphCompiler
 
             if (fromPin is null)
             {
-                return pin.DefaultExpression;
+                return UnconnectedExpr(node, pin);
             }
 
             string raw = VarName(link.FromNode, link.FromPin);
@@ -210,6 +210,34 @@ public static class MaterialGraphCompiler
         }
 
         return new MaterialGraphCompileResult(true, sb.ToString(), [], textures);
+    }
+
+    // What an input pin with no link is: the value the author gave it (the node's property "default.<pin>", read as many numbers as the pin's type has, the pin's own default for a missing or unreadable one), or the pin's default.
+    private static string UnconnectedExpr(GraphNode node, MaterialPinDef pin)
+    {
+        if (pin.DefaultNumbers is not { } defaults || node.FindProperty(MaterialGraphRegistry.DefaultPropertyPrefix + pin.Name) is not { IsRef: false } property)
+        {
+            return pin.DefaultExpression;
+        }
+
+        string[] parts = property.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        float[] values = [.. defaults];
+        for (int i = 0; i < Math.Min(values.Length, parts.Length); i++)
+        {
+            if (float.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed) && float.IsFinite(parsed))
+            {
+                values[i] = parsed;
+            }
+        }
+
+        string joined = string.Join(", ", Array.ConvertAll(values, Fmt));
+        return pin.Type switch
+        {
+            MaterialValueType.Vec2 => $"float2({joined})",
+            MaterialValueType.Vec3 => $"float3({joined})",
+            MaterialValueType.Vec4 => $"float4({joined})",
+            _ => joined,
+        };
     }
 
     private static void EmitNode(StringBuilder sb, GraphNode node, Func<GraphNode, MaterialPinDef, string> inputExpr)

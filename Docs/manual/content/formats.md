@@ -1107,6 +1107,8 @@ document whose root is not the format's root is refused. There is no logic graph
 | `<Comment x y width height text>` | a free-floating note on a rectangle (at most 4096 characters; a line break is written `&#10;`). It belongs to no node. |
 | `<Group title x y width height>` | a titled frame (at most 256 characters) that an editor draws behind the nodes inside it. It holds no node, so moving a node in or out of it changes nothing in the file but the node's position. |
 
+
+**The values of unconnected inputs.** A visual shader node keeps the value of an input pin that has no link in a property named `default.<pin>` (`<Property name="default.roughness" value="0.9"/>`): one to four numbers separated by spaces, the way the pin's type reads them. The compiler uses it for that pin instead of the pin's own default and ignores it when the pin is linked; a node without the property uses the default. It is a property like any other, so no schema change was needed and older files read as before. The visual shader editor draws these as the small fields and colour swatches next to the pins, and uses `<Group>` for the frames it draws around nodes.
 ```xml
 <VisualShader version="1" uid="uid://4k2m9x7q1w3ze">
   <Node id="1" type="texture.sample" x="-240" y="40">

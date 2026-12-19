@@ -74,6 +74,24 @@ typedef enum AnodesColor
     ANODES_COL_GRID_LINE_PRIMARY = 16,
 } AnodesColor;
 
+/** The numbers of the editor's style (ImNodesStyleVar) that anodes_push_style_var_float and anodes_push_style_var_vec2 take: a float (rounding, thickness, radius) or a pair (the padding of a node). */
+typedef enum AnodesStyleVar
+{
+    ANODES_STYLE_GRID_SPACING = 0,
+    ANODES_STYLE_NODE_CORNER_ROUNDING = 1,
+    ANODES_STYLE_NODE_PADDING = 2,
+    ANODES_STYLE_NODE_BORDER_THICKNESS = 3,
+    ANODES_STYLE_LINK_THICKNESS = 4,
+    ANODES_STYLE_LINK_LINE_SEGMENTS_PER_LENGTH = 5,
+    ANODES_STYLE_LINK_HOVER_DISTANCE = 6,
+    ANODES_STYLE_PIN_CIRCLE_RADIUS = 7,
+    ANODES_STYLE_PIN_QUAD_SIDE_LENGTH = 8,
+    ANODES_STYLE_PIN_TRIANGLE_SIDE_LENGTH = 9,
+    ANODES_STYLE_PIN_LINE_THICKNESS = 10,
+    ANODES_STYLE_PIN_HOVER_RADIUS = 11,
+    ANODES_STYLE_PIN_OFFSET = 12,
+} AnodesStyleVar;
+
 /* ---- Contexts ---- */
 
 /** Creates an imnodes context (ImGui's context must exist and be current) and makes it current. */
@@ -86,12 +104,18 @@ WEFT_IMNODES_API void anodes_set_current_context(AnodesContext* context);
 WEFT_IMNODES_API AnodesEditor* anodes_editor_create(void);
 WEFT_IMNODES_API void anodes_editor_free(AnodesEditor* editor);
 WEFT_IMNODES_API void anodes_editor_set(AnodesEditor* editor);
+/** The editor that is current: what a panel that sets its own gives back when it is done, so that the panels that use the default one (the render graph) are not drawn into it. */
+WEFT_IMNODES_API AnodesEditor* anodes_editor_get(void);
 WEFT_IMNODES_API void anodes_editor_reset_panning(float x, float y);
 
 WEFT_IMNODES_API void anodes_style_colors_dark(void);
 WEFT_IMNODES_API void anodes_style_colors_light(void);
 WEFT_IMNODES_API void anodes_push_color_style(int32_t color, uint32_t abgr);
 WEFT_IMNODES_API void anodes_pop_color_style(void);
+/** Sets a style number for what is drawn until the matching pop (a node takes the ones in force when it begins). */
+WEFT_IMNODES_API void anodes_push_style_var_float(int32_t var, float value);
+WEFT_IMNODES_API void anodes_push_style_var_vec2(int32_t var, float x, float y);
+WEFT_IMNODES_API void anodes_pop_style_var(int32_t count);
 
 /* ---- The editor and its nodes ---- */
 
@@ -123,6 +147,8 @@ WEFT_IMNODES_API void anodes_get_node_screen_space_pos(int32_t node, float* x, f
 WEFT_IMNODES_API void anodes_get_node_dimensions(int32_t node, float* width, float* height);
 WEFT_IMNODES_API void anodes_set_node_draggable(int32_t node, bool draggable);
 WEFT_IMNODES_API void anodes_snap_node_to_grid(int32_t node);
+/** How far the canvas is panned: a point at (x, y) in the grid's space is at (x + panX, y + panY) from the canvas's top left corner on the screen. */
+WEFT_IMNODES_API void anodes_get_panning(float* x, float* y);
 
 /* ---- What the player did, after anodes_end_node_editor ---- */
 
@@ -134,6 +160,10 @@ WEFT_IMNODES_API bool anodes_is_pin_hovered(int32_t* attribute);
 WEFT_IMNODES_API bool anodes_is_link_created(int32_t* startAttribute, int32_t* endAttribute);
 /** A link was detached from a pin: its id. */
 WEFT_IMNODES_API bool anodes_is_link_destroyed(int32_t* link);
+/** A link is being dragged from a pin, as of this frame: the pin's attribute. */
+WEFT_IMNODES_API bool anodes_is_link_started(int32_t* startAttribute);
+/** A link that was being dragged was let go of over no pin (the canvas, or a node): the attribute it started at. A link torn off an input pin that had one counts when `includingDetached`. */
+WEFT_IMNODES_API bool anodes_is_link_dropped(int32_t* startAttribute, bool includingDetached);
 
 WEFT_IMNODES_API int32_t anodes_num_selected_nodes(void);
 WEFT_IMNODES_API int32_t anodes_num_selected_links(void);

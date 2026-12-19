@@ -135,7 +135,7 @@ public static unsafe class EditorApp
             using var thumbnailGpu = new ThumbnailGpuSource(device, shaders);
             using var icons = new EditorIcons(thumbnailGpu.Get); // uploads through the thumbnail renderer: declared after it, so it is disposed first, with the frames done and before the device
             using var projects = new ProjectHost();
-            var app = new Frames(log, window, device, loop, pool, imgui, host, shaders, projects, thumbnailGpu, icons, new SdlFileDialogs(window), preferences, hasLayout);
+            using var app = new Frames(log, window, device, loop, pool, imgui, host, shaders, projects, thumbnailGpu, icons, new SdlFileDialogs(window), preferences, hasLayout);
             if (gameFolder is not null && !projects.TryOpen(gameFolder, user, out string? error))
             {
                 Console.Error.WriteLine(error);
@@ -164,7 +164,7 @@ public static unsafe class EditorApp
         gameFolder is null ? TitleName : TitleName + ": " + Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameFolder)));
 
     /// <summary>The frame loop and the panels it draws.</summary>
-    private sealed class Frames
+    private sealed class Frames : IDisposable
     {
         private readonly EditorLog _log;
         private readonly Window _window;
@@ -328,6 +328,13 @@ public static unsafe class EditorApp
             }
         }
 
+        /// <summary>Frees what the graph editors hold (the canvases' editor contexts and the material preview).</summary>
+        public void Dispose()
+        {
+            _materialGraph.Dispose();
+            _animationGraph.Dispose();
+        }
+
         private void OnClosing(EditorProject project)
         {
             // The GPU may still be reading what the last frames drew from this project: wait before its models and renderer go.
@@ -356,6 +363,8 @@ public static unsafe class EditorApp
             ctx.Preview = null;
             ctx.PreviewModels?.Dispose();
             ctx.PreviewModels = null;
+            _materialGraph.Close();
+            _animationGraph.Close();
         }
 
         private void OnOpened(EditorProject project)
@@ -630,6 +639,9 @@ public static unsafe class EditorApp
             }
 
             Shortcuts(project);
+            ctx.GraphFocused = false;   // set again by the graph editor that has the keyboard, drawn below
+            ctx.ThumbnailGpu = _thumbnailGpu;
+            ctx.Defer = frame is null ? null : frame.Defer;
             DrawMenu(project);
 
             _hierarchy.Draw(ctx);
@@ -652,7 +664,7 @@ public static unsafe class EditorApp
             ctx.OpenExternally ??= path => _ = SystemOpen.Open(path);
             _graph.Draw(ctx);
             _materialGraph.Draw(ctx);
-        _animationGraph.Draw(ctx);
+            _animationGraph.Draw(ctx);
             _engineObjects.Draw(ctx);
 
             _prefsWindow.Draw();

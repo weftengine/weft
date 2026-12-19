@@ -75,6 +75,7 @@ public sealed unsafe class ViewportPanel
         ImGui.PushStyleVarVec2(ImGuiStyleVar.WindowPadding, new ImVec2());
         bool visible = Ui.Begin("Viewport", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         ImGui.PopStyleVar(1);
+        ctx.CentralDockId = ImGui.GetWindowDockID();
         if (!visible)
         {
             ctx.ViewportHovered = false;

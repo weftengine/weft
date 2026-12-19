@@ -49,6 +49,24 @@ public enum AnodesPinShape : uint
     QuadFilled = 5,
 }
 
+/// <summary>The numbers of the editor's style (ImNodesStyleVar) that anodes_push_style_var_float and anodes_push_style_var_vec2 take: a float (rounding, thickness, radius) or a pair (the padding of a node).</summary>
+public enum AnodesStyleVar : uint
+{
+    GridSpacing = 0,
+    NodeCornerRounding = 1,
+    NodePadding = 2,
+    NodeBorderThickness = 3,
+    LinkThickness = 4,
+    LinkLineSegmentsPerLength = 5,
+    LinkHoverDistance = 6,
+    PinCircleRadius = 7,
+    PinQuadSideLength = 8,
+    PinTriangleSideLength = 9,
+    PinLineThickness = 10,
+    PinHoverRadius = 11,
+    PinOffset = 12,
+}
+
 [StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct AnodesContext
 {

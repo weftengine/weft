@@ -21,6 +21,7 @@ public sealed class GraphEditorModel
     private readonly Stack<GraphDocument> _undo = new();
     private readonly Stack<GraphDocument> _redo = new();
     private int _nextId = 1;
+    private string? _gesture;
 
     /// <summary>Creates an editing model for the graph file at <paramref name="path"/>: its extension says which format it is.</summary>
     public GraphEditorModel(
@@ -80,6 +81,7 @@ public sealed class GraphEditorModel
         SaveProblem = null;
         _undo.Clear();
         _redo.Clear();
+        _gesture = null;
         Dirty = false;
         try
         {
@@ -209,19 +211,82 @@ public sealed class GraphEditorModel
     /// <summary>Validates and adds a link from an output pin to an input pin, replacing any existing link on a single-link input.</summary>
     public bool TryAddLink(string fromNode, string fromPin, string toNode, string toPin, out string? error)
     {
+        GraphDocument? candidate = WithLink(Document, fromNode, fromPin, toNode, toPin, out error);
+        if (candidate is null)
+        {
+            return false;
+        }
+
+        if (!ReferenceEquals(candidate, Document))
+        {
+            PushMutation(candidate);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Adds a node of <paramref name="type"/> at (<paramref name="x"/>, <paramref name="y"/>) and links its first compatible pin (see <see cref="GraphLinking"/>) to the pin <paramref name="anchorPin"/> of
+    /// <paramref name="anchorNode"/>, as one undo step: what dropping a link on an empty part of the canvas does. When <paramref name="anchorDirection"/> is <see cref="GraphPinDirection.Out"/> the anchor feeds the new
+    /// node's input; when it is <see cref="GraphPinDirection.In"/> the new node's output feeds the anchor. A node with no compatible pin is added without a link; a link that would make a cycle is left out.
+    /// </summary>
+    /// <returns>The new node, or null when the graph is read-only.</returns>
+    public GraphNode? AddNodeLinked(string type, float x, float y, string anchorNode, string anchorPin, GraphPinDirection anchorDirection)
+    {
+        if (ReadOnly || Document.FindNode(anchorNode)?.FindPin(anchorPin, anchorDirection) is not { } anchor)
+        {
+            return ReadOnly ? null : AddNode(type, x, y);
+        }
+
+        GraphNode node = _nodeFactory(NewNodeId(), type, x, y);
+        GraphDocument withNode = Clone(Document, nodes: [.. Document.Nodes, node]);
+        GraphDocument next = withNode;
+        if (GraphLinking.FirstCompatiblePin(withNode, node, anchor) is { } pin)
+        {
+            GraphDocument? linked = anchorDirection == GraphPinDirection.Out
+                ? WithLink(withNode, anchorNode, anchorPin, node.Id, pin.Name, out _)
+                : WithLink(withNode, node.Id, pin.Name, anchorNode, anchorPin, out _);
+            next = linked ?? withNode;
+        }
+
+        PushMutation(next);
+        return node;
+    }
+
+    /// <summary>
+    /// Links the pin <paramref name="anchorPin"/> of <paramref name="anchorNode"/> to the first compatible pin of <paramref name="targetNode"/> (see <see cref="GraphLinking"/>): what dropping a link on a node, not
+    /// exactly on one of its pins, does. One undo step.
+    /// </summary>
+    /// <returns>True when a link was made (or was there already).</returns>
+    public bool LinkToNode(string anchorNode, string anchorPin, GraphPinDirection anchorDirection, string targetNode)
+    {
+        if (Document.FindNode(anchorNode)?.FindPin(anchorPin, anchorDirection) is not { } anchor || Document.FindNode(targetNode) is not { } target
+            || GraphLinking.FirstCompatiblePin(Document, target, anchor) is not { } pin)
+        {
+            return false;
+        }
+
+        return anchorDirection == GraphPinDirection.Out
+            ? TryAddLink(anchorNode, anchorPin, targetNode, pin.Name, out _)
+            : TryAddLink(targetNode, pin.Name, anchorNode, anchorPin, out _);
+    }
+
+    // The document with the link added (the same document when it is there already), or null with the reason.
+    private GraphDocument? WithLink(GraphDocument document, string fromNode, string fromPin, string toNode, string toPin, out string? error)
+    {
         error = null;
         if (fromNode == toNode)
         {
             error = "Cannot link a node to itself.";
-            return false;
+            return null;
         }
 
-        GraphNode? src = Document.FindNode(fromNode);
-        GraphNode? dst = Document.FindNode(toNode);
+        GraphNode? src = document.FindNode(fromNode);
+        GraphNode? dst = document.FindNode(toNode);
         if (src is null || dst is null)
         {
             error = "Source or target node does not exist.";
-            return false;
+            return null;
         }
 
         GraphPin? outPin = src.FindPin(fromPin, GraphPinDirection.Out);
@@ -229,16 +294,16 @@ public sealed class GraphEditorModel
         if (outPin is null || inPin is null)
         {
             error = "Invalid pin direction or name.";
-            return false;
+            return null;
         }
 
-        int maxLinks = inPin.MaxLinks ?? Document.InputLinks;
-        var links = new List<GraphLink>(Document.Links.Count + 1);
-        foreach (GraphLink existing in Document.Links)
+        int maxLinks = inPin.MaxLinks ?? document.InputLinks;
+        var links = new List<GraphLink>(document.Links.Count + 1);
+        foreach (GraphLink existing in document.Links)
         {
             if (existing.FromNode == fromNode && existing.FromPin == fromPin && existing.ToNode == toNode && existing.ToPin == toPin)
             {
-                return true; // already linked
+                return document; // already linked
             }
 
             if (maxLinks == 1 && existing.ToNode == toNode && existing.ToPin == toPin)
@@ -250,15 +315,14 @@ public sealed class GraphEditorModel
         }
 
         links.Add(new GraphLink(fromNode, fromPin, toNode, toPin));
-        GraphDocument candidate = Clone(Document, links: links);
+        GraphDocument candidate = Clone(document, links: links);
         if (DisallowCycles && candidate.HasCycle())
         {
             error = "Link would create a cycle.";
-            return false;
+            return null;
         }
 
-        PushMutation(candidate);
-        return true;
+        return candidate;
     }
 
     /// <summary>Removes <paramref name="link"/> from the graph.</summary>
@@ -274,8 +338,11 @@ public sealed class GraphEditorModel
         return true;
     }
 
-    /// <summary>Sets or replaces <paramref name="property"/> on <paramref name="nodeId"/>.</summary>
-    public void SetProperty(string nodeId, GraphProperty property)
+    /// <summary>
+    /// Sets or replaces <paramref name="property"/> on <paramref name="nodeId"/>. With <paramref name="merge"/> the edit joins the gesture that is going on (a drag over a number, the typing in a text field: each
+    /// frame sets the property again) and is one undo step with the others of the same property until <see cref="EndGesture"/>; without it, every call is a step of its own.
+    /// </summary>
+    public void SetProperty(string nodeId, GraphProperty property, bool merge = false)
     {
         var nodes = new List<GraphNode>(Document.Nodes);
         int idx = nodes.FindIndex(n => n.Id == nodeId);
@@ -296,8 +363,11 @@ public sealed class GraphEditorModel
         }
 
         nodes[idx] = nodes[idx] with { Properties = props };
-        PushMutation(Clone(Document, nodes: nodes));
+        PushMutation(Clone(Document, nodes: nodes), merge ? $"property:{nodeId}:{property.Name}" : null);
     }
+
+    /// <summary>Ends the gesture that <see cref="SetProperty"/> merged edits into: the next edit is a new undo step. The editor calls it once no widget is being dragged or typed into.</summary>
+    public void EndGesture() => _gesture = null;
 
     /// <summary>Removes a property from <paramref name="nodeId"/> if present.</summary>
     public void RemoveProperty(string nodeId, string propertyName)
@@ -324,6 +394,116 @@ public sealed class GraphEditorModel
         PushMutation(Clone(Document, nodes: nodes));
     }
 
+    /// <summary>The padding, in graph units, around the nodes that <see cref="FrameNodes"/> frames.</summary>
+    public const float FramePadding = 40f;
+
+    /// <summary>The ids of the nodes whose position is inside <paramref name="group"/> (a frame holds no nodes: "inside" is geometry).</summary>
+    public IReadOnlyList<string> NodesInside(GraphGroup group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        var ids = new List<string>();
+        foreach (GraphNode node in Document.Nodes)
+        {
+            if (node.X >= group.X && node.X <= group.X + group.Width && node.Y >= group.Y && node.Y <= group.Y + group.Height)
+            {
+                ids.Add(node.Id);
+            }
+        }
+
+        return ids;
+    }
+
+    /// <summary>Adds a titled frame (one undo step). A size that is not above 0 is made 1.</summary>
+    /// <returns>The index of the frame.</returns>
+    public int AddGroup(string title, float x, float y, float width, float height)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        var group = new GraphGroup(title.Length > GraphDocument.MaxTitleLength ? title[..GraphDocument.MaxTitleLength] : title, x, y, MathF.Max(1f, width), MathF.Max(1f, height));
+        if (ReadOnly || Document.Groups.Count >= GraphDocument.MaxGroups)
+        {
+            return -1;
+        }
+
+        PushMutation(Clone(Document, groups: [.. Document.Groups, group]));
+        return Document.Groups.Count - 1;
+    }
+
+    /// <summary>Adds a frame around the nodes <paramref name="nodeIds"/> (one undo step), <see cref="FramePadding"/> wider than the nodes' positions on each side and with room for the nodes' own size.</summary>
+    /// <returns>The index of the frame, or -1 when no node is named or the graph is read-only.</returns>
+    public int FrameNodes(IReadOnlyCollection<string> nodeIds, string title, float nodeWidth = 220f, float nodeHeight = 120f)
+    {
+        ArgumentNullException.ThrowIfNull(nodeIds);
+        float minX = float.MaxValue;
+        float minY = float.MaxValue;
+        float maxX = float.MinValue;
+        float maxY = float.MinValue;
+        foreach (string id in nodeIds)
+        {
+            if (Document.FindNode(id) is { } node)
+            {
+                minX = MathF.Min(minX, node.X);
+                minY = MathF.Min(minY, node.Y);
+                maxX = MathF.Max(maxX, node.X + nodeWidth);
+                maxY = MathF.Max(maxY, node.Y + nodeHeight);
+            }
+        }
+
+        return minX > maxX ? -1 : AddGroup(title, minX - FramePadding, minY - (FramePadding * 1.5f), maxX - minX + (2 * FramePadding), maxY - minY + (FramePadding * 2.5f));
+    }
+
+    /// <summary>Replaces the frame at <paramref name="index"/> (a rename, a resize; one undo step). Nothing is changed when it is the same frame.</summary>
+    public bool SetGroup(int index, GraphGroup group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        if (ReadOnly || index < 0 || index >= Document.Groups.Count || Document.Groups[index] == group)
+        {
+            return false;
+        }
+
+        var groups = new List<GraphGroup>(Document.Groups) { [index] = group };
+        PushMutation(Clone(Document, groups: groups));
+        return true;
+    }
+
+    /// <summary>
+    /// Moves the frame at <paramref name="index"/> by (<paramref name="dx"/>, <paramref name="dy"/>) and, with <paramref name="nodeIds"/>, the nodes they name by the same distance, as one undo step: the nodes
+    /// a frame drags along are the ones that were inside it when the drag began (<see cref="NodesInside"/>).
+    /// </summary>
+    public bool MoveGroup(int index, float dx, float dy, IEnumerable<string> nodeIds)
+    {
+        ArgumentNullException.ThrowIfNull(nodeIds);
+        if (ReadOnly || index < 0 || index >= Document.Groups.Count || (MathF.Abs(dx) < 0.01f && MathF.Abs(dy) < 0.01f))
+        {
+            return false;
+        }
+
+        GraphGroup old = Document.Groups[index];
+        var groups = new List<GraphGroup>(Document.Groups) { [index] = old with { X = old.X + dx, Y = old.Y + dy } };
+        var moving = new HashSet<string>(nodeIds, StringComparer.Ordinal);
+        var nodes = new List<GraphNode>(Document.Nodes.Count);
+        foreach (GraphNode node in Document.Nodes)
+        {
+            nodes.Add(moving.Contains(node.Id) ? node with { X = node.X + dx, Y = node.Y + dy } : node);
+        }
+
+        PushMutation(Clone(Document, nodes: nodes, groups: groups));
+        return true;
+    }
+
+    /// <summary>Removes the frame at <paramref name="index"/> (the nodes in it stay).</summary>
+    public bool RemoveGroup(int index)
+    {
+        if (ReadOnly || index < 0 || index >= Document.Groups.Count)
+        {
+            return false;
+        }
+
+        var groups = new List<GraphGroup>(Document.Groups);
+        groups.RemoveAt(index);
+        PushMutation(Clone(Document, groups: groups));
+        return true;
+    }
+
     /// <summary>Reverts the last edit.</summary>
     public bool Undo()
     {
@@ -332,6 +512,7 @@ public sealed class GraphEditorModel
             return false;
         }
 
+        _gesture = null;
         _redo.Push(Document);
         Document = _undo.Pop();
         Dirty = true;
@@ -347,6 +528,7 @@ public sealed class GraphEditorModel
             return false;
         }
 
+        _gesture = null;
         _undo.Push(Document);
         Document = _redo.Pop();
         Dirty = true;
@@ -365,7 +547,10 @@ public sealed class GraphEditorModel
             : null;
     }
 
-    /// <summary>Writes the graph XML to disk and, for a visual shader that compiles, writes the generated <c>.slang</c> beside it.</summary>
+    /// <summary>
+    /// Writes the graph XML to disk. Nothing else is written: a visual shader is compiled from the <c>.vshd</c> itself, by the importer and by everything that reads a material's shader, so a generated <c>.slang</c>
+    /// beside it would only be a second shader in the asset browser and the shader pickers (<see cref="GeneratedCode"/> shows the code).
+    /// </summary>
     public bool Save()
     {
         if (ReadOnly)
@@ -379,12 +564,6 @@ public sealed class GraphEditorModel
         {
             _files.WriteAllText(Path, Document.ToXml());
             Compile();
-            if (LastCompile is { Success: true } compile)
-            {
-                string slangPath = System.IO.Path.ChangeExtension(Path, ".slang").Replace('\\', '/');
-                _files.WriteAllText(slangPath, compile.SlangSource);
-            }
-
             Dirty = false;
             return true;
         }
@@ -394,6 +573,9 @@ public sealed class GraphEditorModel
             return false;
         }
     }
+
+    /// <summary>The Slang source a visual shader compiles to as it is now (what the importer compiles once it is saved), or null for another format and while the graph does not compile.</summary>
+    public string? GeneratedCode => LastCompile is { Success: true } compile ? compile.SlangSource : null;
 
     // No nodes, in the format of the file's extension (a visual shader when it has none a graph has): what the editor shows until the file is read, and when it cannot be.
     private static GraphDocument Empty(string path) => new() { Format = AssetFormats.Find(path) is { } format && GraphDocument.IsGraphFormat(format) ? format : AssetFormats.VisualShader };
@@ -411,14 +593,21 @@ public sealed class GraphEditorModel
         return id;
     }
 
-    private void PushMutation(GraphDocument next)
+    // A mutation with a gesture key that is the key of the last one, and no other edit in between, replaces the document the last one made instead of adding a step: a drag over a number is one step.
+    private void PushMutation(GraphDocument next, string? gesture = null)
     {
         if (ReadOnly)
         {
             return;
         }
 
-        _undo.Push(Document);
+        bool joins = gesture is not null && gesture == _gesture && _undo.Count > 0;
+        _gesture = gesture;
+        if (!joins)
+        {
+            _undo.Push(Document);
+        }
+
         _redo.Clear();
         Document = next;
         Dirty = true;
@@ -428,7 +617,8 @@ public sealed class GraphEditorModel
     private static GraphDocument Clone(
         GraphDocument doc,
         IReadOnlyList<GraphNode>? nodes = null,
-        IReadOnlyList<GraphLink>? links = null) =>
+        IReadOnlyList<GraphLink>? links = null,
+        IReadOnlyList<GraphGroup>? groups = null) =>
         new()
         {
             Uid = doc.Uid,
@@ -438,6 +628,6 @@ public sealed class GraphEditorModel
             Nodes = nodes ?? doc.Nodes,
             Links = links ?? doc.Links,
             Comments = doc.Comments,
-            Groups = doc.Groups,
+            Groups = groups ?? doc.Groups,
         };
 }

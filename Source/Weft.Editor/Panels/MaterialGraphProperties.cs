@@ -13,6 +13,7 @@ using Weft.Host.Editing;
 using Weft.Interop;
 using Weft.Native.CImGui;
 using ContentGraphNode = Weft.Content.Graphs.GraphNode;
+using ContentGraphPin = Weft.Content.Graphs.GraphPin;
 
 namespace Weft.Editor.Panels;
 
@@ -22,19 +23,28 @@ namespace Weft.Editor.Panels;
 /// </summary>
 internal static unsafe class MaterialGraphProperties
 {
-    /// <summary>Draws the properties of <paramref name="node"/>. <paramref name="pickAsset"/> is called when the button of an asset property is pressed: the caller opens its picker.</summary>
-    public static void Draw(EditorContext ctx, GraphEditorModel model, ContentGraphNode node, Action<ContentGraphNode, MaterialPropertyDef> pickAsset)
+    /// <summary>
+    /// Draws the properties of <paramref name="node"/> (its own values: a colour, a number, a texture slot). <paramref name="pickAsset"/> is called when the button of an asset property is pressed: the caller opens its picker.
+    /// With <paramref name="compact"/> (what goes in the node itself) each widget is <paramref name="width"/> wide, with no label and the colours as a swatch that opens a picker; without it (the side panel) each has its name
+    /// in front and the full widget.
+    /// </summary>
+    public static void Draw(EditorContext ctx, GraphEditorModel model, ContentGraphNode node, Action<ContentGraphNode, MaterialPropertyDef> pickAsset, bool compact, float width = 0f)
     {
         MaterialNodeDef? def = MaterialGraphRegistry.Find(node.Type);
         foreach (GraphProperty prop in node.Properties)
         {
-            if (prop.IsRef)
+            if (prop.IsRef || IsPinDefault(prop.Name))
             {
-                continue;   // an asset property: drawn below, from the registry
+                continue;   // an asset property: drawn below, from the registry; a value of an input pin: drawn at the pin
             }
 
             MaterialPropertyDef? propDef = def?.Properties.FirstOrDefault(p => p.Name == prop.Name);
-            DrawValue(model, node, prop, propDef ?? MaterialPropertyDef.Text(prop.Name, ""));
+            if (!compact)
+            {
+                Ui.Text(prop.Name);
+            }
+
+            DrawValue(model, node, prop, propDef ?? MaterialPropertyDef.Text(prop.Name, ""), compact, width);
         }
 
         if (def is null)
@@ -44,7 +54,53 @@ internal static unsafe class MaterialGraphProperties
 
         foreach (MaterialPropertyDef propDef in def.Properties.Where(p => p.Kind == MaterialPropertyKind.Asset))
         {
-            DrawAsset(ctx, model, node, propDef, pickAsset);
+            if (!compact)
+            {
+                Ui.Text(propDef.Name);
+            }
+
+            DrawAsset(ctx, model, node, propDef, pickAsset, compact ? width : Gui.Scaled(220f));
+        }
+    }
+
+    /// <summary>Whether <paramref name="name"/> is the name of the property that holds the value of an unconnected input pin (<see cref="MaterialGraphRegistry.DefaultPropertyPrefix"/>).</summary>
+    internal static bool IsPinDefault(string name) => name.StartsWith(MaterialGraphRegistry.DefaultPropertyPrefix, StringComparison.Ordinal);
+
+    /// <summary>The numbers an unconnected input pin has now: the node's <c>default.&lt;pin&gt;</c> property, or the pin's own default; null for a pin whose default is computed by the shader (<c>uv0</c>) and for an output.</summary>
+    internal static float[]? PinValue(ContentGraphNode node, ContentGraphPin pin)
+    {
+        if (pin.Direction != GraphPinDirection.In || MaterialGraphRegistry.Find(node.Type)?.Pins.FirstOrDefault(p => p.Name == pin.Name && p.Direction == GraphPinDirection.In) is not { DefaultNumbers: { } defaults })
+        {
+            return null;
+        }
+
+        return node.FindProperty(MaterialGraphRegistry.DefaultPropertyPrefix + pin.Name) is { IsRef: false } property ? ParseFloats(property.Value, defaults) : defaults;
+    }
+
+    /// <summary>How wide the value of the input pin <paramref name="pin"/> is drawn next to its label (<see cref="DrawPinValue"/>), 0 when it has none.</summary>
+    internal static float PinValueWidth(ContentGraphNode node, ContentGraphPin pin) => PinValue(node, pin) is { } values
+        ? Gui.Scaled(values.Length switch { 1 => 56f, 2 => 92f, _ => 30f })
+        : 0f;
+
+    /// <summary>Draws the value of the unconnected input pin <paramref name="pin"/> (as wide as <see cref="PinValueWidth"/>) and writes an edit to the node: a number is a drag field, two are two, three or four are a colour swatch that opens a picker.</summary>
+    internal static void DrawPinValue(GraphEditorModel model, ContentGraphNode node, ContentGraphPin pin)
+    {
+        if (PinValue(node, pin) is not { } values)
+        {
+            return;
+        }
+
+        string id = $"##{node.Id}_in_{pin.Name}";
+        string name = MaterialGraphRegistry.DefaultPropertyPrefix + pin.Name;
+        bool changed = values.Length switch
+        {
+            1 => DragOne(id, values, Gui.Scaled(56f)),
+            2 => DragVector(id, values, Gui.Scaled(92f)),
+            _ => ColorSwatch(id, values),
+        };
+        if (changed)
+        {
+            model.SetProperty(node.Id, GraphProperty.Text(name, FormatFloats(values)), merge: true);
         }
     }
 
@@ -68,16 +124,16 @@ internal static unsafe class MaterialGraphProperties
     internal static string FormatFloats(float[] values) =>
         string.Join(' ', values.Select(v => v.ToString("R", CultureInfo.InvariantCulture)));
 
-    private static void DrawValue(GraphEditorModel model, ContentGraphNode node, GraphProperty prop, MaterialPropertyDef def)
+    private static void DrawValue(GraphEditorModel model, ContentGraphNode node, GraphProperty prop, MaterialPropertyDef def, bool compact, float width)
     {
         string id = $"##{node.Id}_{prop.Name}";
+        float full = compact ? width : Gui.Scaled(220f);
         switch (def.Kind)
         {
             case MaterialPropertyKind.Float:
             {
                 float[] v = ParseFloats(prop.Value, ParseFloats(def.Default, [0f]));
-                ImGui.SetNextItemWidth(Gui.Scaled(100f));
-                if (Gui.DragFloat(id, ref v[0], 0.01f, float.MinValue, float.MaxValue, "%.3f"))
+                if (DragOne(id, v, full))
                 {
                     Set(model, node, prop, v);
                 }
@@ -85,11 +141,10 @@ internal static unsafe class MaterialGraphProperties
                 break;
             }
 
-            case MaterialPropertyKind.Vec2 or MaterialPropertyKind.Vec3:
+            case MaterialPropertyKind.Vec2:
             {
-                float[] v = ParseFloats(prop.Value, ParseFloats(def.Default, new float[def.Kind == MaterialPropertyKind.Vec2 ? 2 : 3]));
-                ImGui.SetNextItemWidth(Gui.Scaled(v.Length == 2 ? 140f : 180f));
-                if (DragVector(id, v))
+                float[] v = ParseFloats(prop.Value, ParseFloats(def.Default, new float[2]));
+                if (DragVector(id, v, full))
                 {
                     Set(model, node, prop, v);
                 }
@@ -97,11 +152,11 @@ internal static unsafe class MaterialGraphProperties
                 break;
             }
 
-            case MaterialPropertyKind.Color:
+            case MaterialPropertyKind.Vec3 or MaterialPropertyKind.Color:
             {
-                float[] v = ParseFloats(prop.Value, [1f, 1f, 1f, 1f]);
-                ImGui.SetNextItemWidth(Gui.Scaled(180f));
-                if (ColorEdit(id, v))
+                bool color = def.Kind == MaterialPropertyKind.Color;
+                float[] v = ParseFloats(prop.Value, color ? [1f, 1f, 1f, 1f] : ParseFloats(def.Default, new float[3]));
+                if (ColorSwatch(id, v, full))
                 {
                     Set(model, node, prop, v);
                 }
@@ -113,7 +168,7 @@ internal static unsafe class MaterialGraphProperties
             {
                 string[] options = [.. def.Options ?? []];
                 int selected = Math.Max(0, Array.IndexOf(options, prop.Value));
-                ImGui.SetNextItemWidth(Gui.Scaled(140f));
+                ImGui.SetNextItemWidth(full);
                 if (Ui.Combo(id, ref selected, options))
                 {
                     model.SetProperty(node.Id, GraphProperty.Text(prop.Name, options[selected]));
@@ -125,10 +180,10 @@ internal static unsafe class MaterialGraphProperties
             default:
             {
                 string text = prop.Value;
-                ImGui.SetNextItemWidth(Gui.Scaled(120f));
+                ImGui.SetNextItemWidth(full);
                 if (Gui.InputText(id, ref text))
                 {
-                    model.SetProperty(node.Id, GraphProperty.Text(prop.Name, text));
+                    model.SetProperty(node.Id, GraphProperty.Text(prop.Name, text), merge: true);
                 }
 
                 break;
@@ -137,31 +192,71 @@ internal static unsafe class MaterialGraphProperties
     }
 
     private static void Set(GraphEditorModel model, ContentGraphNode node, GraphProperty prop, float[] values) =>
-        model.SetProperty(node.Id, GraphProperty.Text(prop.Name, FormatFloats(values)));
+        model.SetProperty(node.Id, GraphProperty.Text(prop.Name, FormatFloats(values)), merge: true);
 
-    private static bool DragVector(string id, float[] values)
+    private static bool DragOne(string id, float[] values, float width)
     {
+        ImGui.SetNextItemWidth(width);
+        return Gui.DragFloat(id, ref values[0], 0.01f, float.MinValue, float.MaxValue, "%.2f");
+    }
+
+    // Two numbers side by side, sharing the width; the colour markers of ImGui tell which is x and which y.
+    private static bool DragVector(string id, float[] values, float width)
+    {
+        ImGui.SetNextItemWidth(width);
         fixed (byte* label = Utf8.ToZeroTerminated(id))
-        fixed (byte* fmt = Utf8.ToZeroTerminated("%.3f"))
+        fixed (byte* fmt = Utf8.ToZeroTerminated("%.2f"))
         fixed (float* ptr = values)
         {
-            return values.Length == 2
-                ? ImGui.DragFloat2(label, ptr, 0.01f, 0f, 0f, fmt, ImGuiSliderFlags.ColorMarkers)
-                : ImGui.DragFloat3(label, ptr, 0.01f, 0f, 0f, fmt, ImGuiSliderFlags.ColorMarkers);
+            return ImGui.DragFloat2(label, ptr, 0.01f, 0f, 0f, fmt, ImGuiSliderFlags.None);
         }
     }
 
-    private static bool ColorEdit(string id, float[] values)
+    // A colour (three numbers, or four with alpha) as a swatch button that opens a popup with the picker (which has the numbers). Without a width it is a small square next to a pin's label.
+    private static bool ColorSwatch(string id, float[] values, float width = 0f)
     {
-        fixed (byte* label = Utf8.ToZeroTerminated(id))
-        fixed (float* ptr = values)
+        bool alpha = values.Length == 4;
+        float side = ImGui.GetFrameHeight();
+        var color = new ImVec4 { X = values[0], Y = values[1], Z = values[2], W = alpha ? values[3] : 1f };
+        bool changed = false;
+        bool pressed;
+        fixed (byte* label = Utf8.ToZeroTerminated(id + "_swatch"))
         {
-            return ImGui.ColorEdit4(label, ptr, ImGuiColorEditFlags.Float | ImGuiColorEditFlags.AlphaPreviewHalf);
+            pressed = ImGui.ColorButton(label, color, alpha ? ImGuiColorEditFlags.AlphaPreviewHalf : ImGuiColorEditFlags.NoAlpha, Gui.V(new Vector2(width > 0f ? width : side, side)));
         }
+
+        string popup = id + "_popup";
+        if (pressed)
+        {
+            Gui.OpenPopup(popup);
+        }
+
+        if (Gui.BeginPopup(popup))
+        {
+            float[] edit = [values[0], values[1], values[2], alpha ? values[3] : 1f];
+            fixed (byte* label = Utf8.ToZeroTerminated(id + "_picker"))
+            fixed (float* ptr = edit)
+            {
+                ImGuiColorEditFlags flags = ImGuiColorEditFlags.Float | (alpha ? ImGuiColorEditFlags.AlphaBar | ImGuiColorEditFlags.AlphaPreviewHalf : ImGuiColorEditFlags.NoAlpha);
+                if (ImGui.ColorPicker4(label, ptr, flags, null))
+                {
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                Array.Copy(edit, values, values.Length);
+            }
+
+            ImGui.EndPopup();
+        }
+
+        return changed;
     }
 
     // An asset property: a button with the file's name that opens the caller's picker, a drop target for a file of the property's type, and a button that takes the property off the node.
-    private static void DrawAsset(EditorContext ctx, GraphEditorModel model, ContentGraphNode node, MaterialPropertyDef def, Action<ContentGraphNode, MaterialPropertyDef> pickAsset)
+    private static void DrawAsset(EditorContext ctx, GraphEditorModel model, ContentGraphNode node, MaterialPropertyDef def, Action<ContentGraphNode, MaterialPropertyDef> pickAsset, float width)
     {
         GraphProperty? prop = node.FindProperty(def.Name);
         bool has = prop is { IsRef: true, Ref.IsEmpty: false };
@@ -172,7 +267,7 @@ internal static unsafe class MaterialGraphProperties
                 ? VfsPath.FileName(resolved)
                 : prop!.Ref.ToString();
 
-        if (Gui.Button($"{display}##{def.Name}_{node.Id}", new Vector2(Gui.Scaled(140f), 0f)))
+        if (Gui.Button($"{display}##{def.Name}_{node.Id}", new Vector2(has ? width - ImGui.GetFrameHeight() - ImGui.GetStyle()->ItemSpacing.X : width, 0f)))
         {
             pickAsset(node, def);
         }

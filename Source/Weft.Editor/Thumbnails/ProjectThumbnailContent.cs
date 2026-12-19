@@ -372,7 +372,7 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
         return WithSmallTextures(model);
     }
 
-    private static ModelData LoadMaterial(VirtualFileSystem files, string[] roots, ResolvedMaterial material, string name, List<(string Slot, string Path)> paths, TextureCaps caps, CancellationToken token)
+    internal static ModelData LoadMaterial(VirtualFileSystem files, string[] roots, ResolvedMaterial material, string name, List<(string Slot, string Path)> paths, TextureCaps caps, CancellationToken token)
     {
         ContentLoader loader = NewLoader(files, roots);
         var textures = new Dictionary<string, TextureData>(StringComparer.Ordinal);

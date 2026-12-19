@@ -1,0 +1,473 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Text;
+using Weft.Content.FileSystem;
+using Weft.DevTools;
+using Weft.Editor.Graphs;
+using Weft.Editor.Icons;
+using Weft.Editor.Input;
+using Weft.Native.CImGui;
+
+namespace Weft.Editor.Panels;
+
+/// <summary>
+/// What the two graph editors (the visual shader and the animation graph) have in common: a window that opens as a tab beside the viewport and is focused, a toolbar of icon buttons, the node canvas, a side panel
+/// with a splitter and a status strip. The subclasses say what the graph is (its model and kind of nodes), what goes in its nodes, and what the side panel shows.
+/// </summary>
+public abstract unsafe class GraphPanelBase(string name, string id, GraphKind kind, string emptyText) : IDisposable
+{
+    private const float SplitterWidth = 6f;
+
+    private GraphEditorModel? _model;
+    private GraphCanvas? _canvas;
+    private bool _dockNext;
+    private bool _focusNext;
+    private float _sideWidth = 320f;
+    private bool _showCode;
+    private byte[] _code = [0];
+    private string? _codeText;
+
+    /// <summary>Whether the window is open.</summary>
+    public bool Open { get; set; }
+
+    /// <summary>Path of the graph file that is open, or null.</summary>
+    public string? CurrentPath => _model?.Path;
+
+    /// <summary>The graph being edited, or null.</summary>
+    internal GraphEditorModel? Model => _model;
+
+    /// <summary>The canvas, or null while no graph is open.</summary>
+    internal GraphCanvas? Canvas => _canvas;
+
+    /// <summary>The context of the frame being drawn (for the hooks the canvas calls).</summary>
+    internal EditorContext? Ctx { get; private set; }
+
+    /// <summary>The kind of nodes this editor has.</summary>
+    internal GraphKind Kind { get; } = kind;
+
+    /// <summary>The window's title without the file: what the tab says while no graph is open.</summary>
+    protected string Name { get; } = name;
+
+    /// <summary>Frees what the canvas holds.</summary>
+    public void Dispose()
+    {
+        Close();
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>Closes the graph and frees what the canvas holds: for when the project goes away.</summary>
+    public virtual void Close()
+    {
+        _canvas?.Dispose();
+        _canvas = null;
+        _model = null;
+        Open = false;
+    }
+
+    /// <summary>Opens <paramref name="path"/>: the window opens as a tab beside the viewport and takes the focus.</summary>
+    public void OpenGraph(EditorProject project, string path)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(path);
+        _canvas?.Dispose();
+        _model = CreateModel(project, path);
+        _canvas = new GraphCanvas(Kind, CreateHooks());
+        _showCode = false;
+        _codeText = null;
+        _dockNext = true;
+        _focusNext = true;
+        Open = true;
+        OnOpened(project);
+    }
+
+    /// <summary>Makes the editing model of the graph at <paramref name="path"/>.</summary>
+    internal abstract GraphEditorModel CreateModel(EditorProject project, string path);
+
+    /// <summary>What the nodes of the canvas draw besides their pins.</summary>
+    internal abstract GraphCanvasHooks CreateHooks();
+
+    /// <summary>Called when a graph has been opened (the subclass drops what it kept of the one before).</summary>
+    protected virtual void OnOpened(EditorProject project)
+    {
+    }
+
+    /// <summary>Called after the graph was written to disk (the visual shader reloads the materials that use it).</summary>
+    protected virtual void OnSaved(EditorContext ctx, GraphEditorModel model)
+    {
+    }
+
+    /// <summary>Whether the window has a side panel.</summary>
+    protected virtual bool HasSidePanel => true;
+
+    /// <summary>Draws the side panel (the preview and the properties).</summary>
+    private protected abstract void DrawSidePanel(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas);
+
+    /// <summary>Draws buttons after the common ones of the toolbar.</summary>
+    protected virtual void DrawToolbarExtras(EditorContext ctx, GraphEditorModel model)
+    {
+    }
+
+    /// <summary>Draws what is not inside the canvas but belongs to the window (popups the nodes open).</summary>
+    protected virtual void DrawOverlays(EditorContext ctx, GraphEditorModel model)
+    {
+    }
+
+    /// <summary>Draws the window when <see cref="Open"/> is true.</summary>
+    public void Draw(EditorContext ctx)
+    {
+        if (!Open)
+        {
+            return;
+        }
+
+        Ctx = ctx;
+        GraphEditorModel? model = _model;
+        string file = model is null ? "" : $" - {VfsPath.FileName(model.Path)}{(model.Dirty ? " *" : "")}";
+        bool docking = false;
+        if (_dockNext)
+        {
+            _dockNext = false;
+            if (ctx.CentralDockId != 0)
+            {
+                ImGui.SetNextWindowDockID(ctx.CentralDockId, ImGuiCond.Always);
+                docking = true;
+            }
+        }
+
+        if (_focusNext)
+        {
+            _focusNext = false;
+            ImGui.SetNextWindowFocus();
+        }
+
+        if (docking)
+        {
+            // Setting a position would undock the window again (a new window takes the position as its first use): only the size, for when it is floated later.
+            ImGui.SetNextWindowSize(Gui.V(Gui.Scaled(1100f, 720f)), ImGuiCond.FirstUseEver);
+        }
+        else
+        {
+            Ui.SetNextWindow(new Vector2(160f, 120f), new Vector2(1100f, 720f));
+        }
+        bool open = Open;
+        bool visible = Ui.Begin($"{Name}{file}###{id}", ref open, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        Open = open;
+        if (!visible)
+        {
+            Ui.End();
+            return;
+        }
+
+        if (model is null || _canvas is null)
+        {
+            Ui.Text(emptyText);
+            Ui.End();
+            return;
+        }
+
+        if (model.LoadProblem is { } loadProblem)
+        {
+            ImGui.PushStyleColorU32(ImGuiCol.Text, GraphStyle.Bad);
+            Ui.Text(loadProblem);
+            ImGui.PopStyleColor(1);
+            if (Gui.Button("Reload"))
+            {
+                model.Reload();
+                _canvas.PlaceAll();
+            }
+
+            Ui.End();
+            return;
+        }
+
+        DrawToolbar(ctx, model, _canvas);
+        Ui.Separator();
+        DrawBody(ctx, model, _canvas);
+        DrawStatus(ctx, model, _canvas);
+        HandleShortcuts(ctx, model, _canvas);
+        if (!ImGui.IsAnyItemActive())
+        {
+            model.EndGesture();   // no number is being dragged and no text typed: what is edited next is a new undo step
+        }
+
+        Ui.End();
+        DrawCodeWindow(ctx, model);
+    }
+
+    private void Save(EditorContext ctx, GraphEditorModel model)
+    {
+        if (model.Save())
+        {
+            OnSaved(ctx, model);
+        }
+    }
+
+    private static void Undo(GraphEditorModel model, GraphCanvas canvas)
+    {
+        if (model.Undo())
+        {
+            canvas.PlaceAll();
+        }
+    }
+
+    private static void Redo(GraphEditorModel model, GraphCanvas canvas)
+    {
+        if (model.Redo())
+        {
+            canvas.PlaceAll();
+        }
+    }
+
+    private void DrawToolbar(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
+    {
+        EditorIcons? icons = ctx.Icons;
+        ImGui.BeginDisabled(model.ReadOnly || !model.Dirty);
+        if (IconUi.IconButton(icons, IconId.Save, $"{id}_save", model.ReadOnly ? "Save (this graph is read-only)" : "Save", ctx.Shortcut("graph.save")))
+        {
+            Save(ctx, model);
+        }
+
+        ImGui.EndDisabled();
+        Ui.SameLine();
+        ImGui.BeginDisabled(!model.CanUndo);
+        if (IconUi.IconButton(icons, IconId.Undo, $"{id}_undo", "Undo", ctx.Shortcut("graph.undo")))
+        {
+            Undo(model, canvas);
+        }
+
+        ImGui.EndDisabled();
+        Ui.SameLine();
+        ImGui.BeginDisabled(!model.CanRedo);
+        if (IconUi.IconButton(icons, IconId.Redo, $"{id}_redo", "Redo", ctx.Shortcut("graph.redo")))
+        {
+            Redo(model, canvas);
+        }
+
+        ImGui.EndDisabled();
+        Ui.SameLine();
+        ImGui.BeginDisabled(model.ReadOnly);
+        if (IconUi.IconButton(icons, IconId.New, $"{id}_add", "Add node", "Space"))
+        {
+            canvas.OpenAddMenu();
+        }
+
+        ImGui.EndDisabled();
+        Ui.SameLine();
+        ImGui.BeginDisabled(model.ReadOnly || canvas.SelectedNodes.Count == 0);
+        if (IconUi.IconButton(icons, IconId.Shapes, $"{id}_frame", "Frame the selected nodes"))
+        {
+            canvas.FrameSelection(model);
+        }
+
+        ImGui.EndDisabled();
+        Ui.SameLine();
+        ImGui.BeginDisabled(model.ReadOnly || canvas.SelectedNodes.Count == 0);
+        if (IconUi.IconButton(icons, IconId.Duplicate, $"{id}_dup", "Duplicate the selected nodes", ctx.Shortcut("graph.duplicate")))
+        {
+            canvas.Duplicate(model, canvas.SelectedNodes);
+        }
+
+        ImGui.EndDisabled();
+        DrawToolbarExtras(ctx, model);
+        if (model.ReadOnly)
+        {
+            Ui.SameLine();
+            IconUi.Inline(icons, IconId.Locked);
+            Ui.Text("Read-only: this graph comes from a package or a mod");
+        }
+    }
+
+    // The canvas on the left, a splitter, the side panel on the right.
+    private void DrawBody(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
+    {
+        Vector2 avail = Gui.Available;
+        float status = ImGui.GetFrameHeight() + (ImGui.GetStyle()->ItemSpacing.Y * 2f);
+        float height = Math.Max(40f, avail.Y - status);
+        float splitter = Gui.Scaled(SplitterWidth);
+        float side = HasSidePanel ? Math.Clamp(Gui.Scaled(_sideWidth), Gui.Scaled(200f), Math.Max(Gui.Scaled(200f), avail.X - Gui.Scaled(260f))) : 0f;
+        float canvasWidth = avail.X - (HasSidePanel ? side + splitter : 0f);
+
+        ImGui.PushStyleVarVec2(ImGuiStyleVar.WindowPadding, new ImVec2());
+        ImGui.PushStyleVarFloat(ImGuiStyleVar.ChildBorderSize, 0f);
+        bool canvasVisible = Gui.BeginChild("canvas", new Vector2(canvasWidth, height), ImGuiChildFlags.None, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        ImGui.PopStyleVar(2);
+        if (canvasVisible)
+        {
+            canvas.Draw(ctx, model);
+            DrawOverlays(ctx, model);
+        }
+
+        ImGui.EndChild();
+
+        if (!HasSidePanel)
+        {
+            return;
+        }
+
+        Gui.SameLine(0f);
+        Gui.InvisibleButton("##splitter", new Vector2(splitter, height));
+        bool dragging = ImGui.IsItemActive();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.None) || dragging)
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeEW);
+        }
+
+        if (dragging)
+        {
+            _sideWidth = Math.Clamp(_sideWidth - (ImGui.GetIONil()->MouseDelta.X / Gui.Scaled(1f)), 200f, 900f);
+        }
+
+        Vector2 splitMin = Gui.N(ImGui.GetItemRectMin());
+        Vector2 splitMax = Gui.N(ImGui.GetItemRectMax());
+        ImGui.ImDrawListAddRectFilled(ImGui.GetWindowDrawList(), Gui.V(new Vector2(splitMin.X + (splitter * 0.5f) - 1f, splitMin.Y)), Gui.V(new Vector2(splitMin.X + (splitter * 0.5f) + 1f, splitMax.Y)),
+            dragging || ImGui.IsItemHovered(ImGuiHoveredFlags.None) ? GraphStyle.Selection : GraphStyle.GridMajor, 0f, ImDrawFlags.None);
+
+        Gui.SameLine(0f);
+        if (Gui.BeginChild("side", new Vector2(side, height), ImGuiChildFlags.AlwaysUseWindowPadding, ImGuiWindowFlags.None))
+        {
+            DrawSidePanel(ctx, model, canvas);
+        }
+
+        ImGui.EndChild();
+    }
+
+    // What the graph compiles to, in one line under the canvas: a check or a cross, the first thing that is wrong (a click selects the node it names), and how big the graph is.
+    private void DrawStatus(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
+    {
+        IReadOnlyList<string> diagnostics = model.LastCompile is { Success: false } failed ? failed.Diagnostics
+            : model.LastAnimationCompile is { Success: false } animationFailed ? animationFailed.Diagnostics
+            : [];
+        bool good = diagnostics.Count == 0;
+        uint color = good ? GraphStyle.Good : GraphStyle.Bad;
+        IconUi.Inline(ctx.Icons, good ? IconId.Check : IconId.Error, tint: color);
+        if (good)
+        {
+            ImGui.PushStyleColorU32(ImGuiCol.Text, color);
+            Ui.Text(model.Document.Format == Weft.Content.Assets.AssetFormats.VisualShader ? "Compiles" : "Valid");
+            ImGui.PopStyleColor(1);
+        }
+        else
+        {
+            ImGui.PushStyleColorU32(ImGuiCol.Text, color);
+            string first = diagnostics[0];
+            string? node = GraphLinking.NodeNamedIn(model.Document, first);
+            bool picked;
+            fixed (byte* label = Weft.Interop.Utf8.ToZeroTerminated($"{first}##diagnostic"))
+            {
+                picked = ImGui.SelectableBool(label, false, ImGuiSelectableFlags.None, Gui.V(new Vector2(Math.Min(Gui.Scaled(520f), Gui.Available.X * 0.6f), 0f)));
+            }
+
+            if (picked && node is not null)
+            {
+                canvas.Select(node);
+            }
+
+            ImGui.PopStyleColor(1);
+            Gui.Tooltip(string.Join('\n', diagnostics) + (node is null ? "" : "\nClick to select the node."));
+            if (diagnostics.Count > 1)
+            {
+                Gui.SameLine();
+                Ui.Text($"(+{diagnostics.Count - 1} more)");
+            }
+        }
+
+        Gui.SameLine(Gui.Scaled(16f));
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
+        Ui.Text($"{Plural.Of(model.Document.Nodes.Count, "node")}, {Plural.Of(model.Document.Links.Count, "link")}");
+        if (model.SaveProblem is { } saveProblem)
+        {
+            Gui.SameLine(Gui.Scaled(16f));
+            ImGui.PushStyleColorU32(ImGuiCol.Text, GraphStyle.Bad);
+            Ui.Text(saveProblem);
+            ImGui.PopStyleColor(1);
+        }
+
+        ImGui.PopStyleColor(1);
+    }
+
+    // The shortcuts go through the editor's keymap (rebindable in Preferences). This window takes the keyboard while it is focused: the editor's own undo and save, which share these chords, do not fire then (KeyContext.Graph).
+    private void HandleShortcuts(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
+    {
+        bool focused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
+        if (focused)
+        {
+            ctx.GraphFocused = true;
+        }
+
+        if (!focused || ImGui.IsAnyItemActive() || Gui.AnyPopupOpen())
+        {
+            return;
+        }
+
+        if (ctx.Pressed("graph.save", KeyContext.Graph))
+        {
+            Save(ctx, model);
+        }
+        else if (ctx.Pressed("graph.redo", KeyContext.Graph))
+        {
+            Redo(model, canvas);
+        }
+        else if (ctx.Pressed("graph.undo", KeyContext.Graph))
+        {
+            Undo(model, canvas);
+        }
+        else if (ctx.Pressed("graph.duplicate", KeyContext.Graph))
+        {
+            canvas.Duplicate(model, canvas.SelectedNodes);
+        }
+        else if (ctx.Pressed("graph.delete", KeyContext.Graph))
+        {
+            canvas.DeleteSelection(model);
+        }
+    }
+
+    /// <summary>Shows the generated code in a window of its own (<see cref="ShowCode"/>).</summary>
+    protected void ShowCode() => _showCode = true;
+
+    // The Slang a visual shader compiles to, as it is now: read only, scrollable, selectable, with a button that copies it.
+    private void DrawCodeWindow(EditorContext ctx, GraphEditorModel model)
+    {
+        if (!_showCode)
+        {
+            return;
+        }
+
+        Ui.SetNextWindow(new Vector2(260f, 200f), new Vector2(760f, 560f));
+        bool open = true;
+        if (Ui.Begin($"Generated code - {VfsPath.FileName(model.Path)}###{id}_code", ref open))
+        {
+            string? code = model.GeneratedCode;
+            if (code is null)
+            {
+                Ui.Text("The graph does not compile: there is no code to show (the status strip says why).");
+            }
+            else
+            {
+                if (!ReferenceEquals(code, _codeText))
+                {
+                    _codeText = code;
+                    _code = [.. Encoding.UTF8.GetBytes(code), 0];
+                }
+
+                if (Gui.Button("Copy"))
+                {
+                    ctx.Clipboard.SetText(code);
+                }
+
+                Gui.SameLine();
+                Ui.Text("Slang, as the importer compiles it from the saved graph. Read-only.");
+                fixed (byte* label = Weft.Interop.Utf8.ToZeroTerminated("##generated_code"))
+                fixed (byte* buffer = _code)
+                {
+                    ImGui.InputTextMultiline(label, buffer, (nuint)_code.Length, Gui.V(Gui.Available), ImGuiInputTextFlags.ReadOnly, null, null);
+                }
+            }
+        }
+
+        Ui.End();
+        _showCode = open;
+    }
+}

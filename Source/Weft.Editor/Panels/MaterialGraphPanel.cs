@@ -7,543 +7,235 @@ using Weft.Content.Materials;
 using Weft.DevTools;
 using Weft.Editor.Assets;
 using Weft.Editor.Graphs;
-using Weft.Editor.Input;
+using Weft.Editor.Icons;
+using Weft.Editor.Preview;
 using Weft.Native.CImGui;
-using Weft.Native.ImNodes;
 using ContentGraphNode = Weft.Content.Graphs.GraphNode;
 using ContentGraphPin = Weft.Content.Graphs.GraphPin;
-using ContentGraphLink = Weft.Content.Graphs.GraphLink;
 
 namespace Weft.Editor.Panels;
 
 /// <summary>
-/// Interactive ImNodes editor for <c>.vshd</c> visual shaders: add/remove/move/duplicate nodes, link pins, edit typed node properties, undo/redo, keybinds, and save + compile to Slang.
+/// The editor of <c>.vshd</c> visual shaders: the node canvas (<see cref="GraphCanvas"/>) with the nodes of <see cref="MaterialGraphRegistry"/>, a side panel with the material preview and the properties of the selected node,
+/// and the view of the generated code. Saving reloads the materials that use the graph.
 /// </summary>
-public sealed unsafe class MaterialGraphPanel
+public sealed unsafe class MaterialGraphPanel() : GraphPanelBase("Visual shader", "VisualShader", GraphKind.Material, "Select a .vshd visual shader in the Asset Browser to edit it.")
 {
-    private GraphEditorModel? _model;
-    private readonly Dictionary<string, int> _nodeIds = new(StringComparer.Ordinal);
-    private readonly Dictionary<int, string> _nodeById = [];
-    private readonly Dictionary<(string Node, string Pin, GraphPinDirection Dir), int> _pinIds = [];
-    private readonly Dictionary<int, (string Node, string Pin, GraphPinDirection Dir)> _pinById = [];
-    private readonly Dictionary<int, ContentGraphLink> _linkById = [];
-    private readonly Dictionary<string, Vector2> _pendingScreenPositions = new(StringComparer.Ordinal);
-    private bool _placeNodes;
-    private string _nodeSearch = "";
-    private Vector2? _spawnScreenPos;
-    private string? _contextNodeId;
+    private readonly GraphPreview _preview = new();
     private (string NodeId, MaterialPropertyDef Property)? _pickingAsset;
     private bool _openAssetPicker;
 
-    /// <summary>Whether the Visual Shader window is open.</summary>
-    public bool Open { get; set; }
+    /// <inheritdoc/>
+    internal override GraphEditorModel CreateModel(EditorProject project, string path) => new(project.Session.World.Files!, path);
 
-    /// <summary>Path of the currently open <c>.vshd</c> file, or null.</summary>
-    public string? CurrentPath => _model?.Path;
-
-    /// <summary>Opens <paramref name="path"/> in the Visual Shader Editor.</summary>
-    public void OpenGraph(EditorProject project, string path)
+    /// <inheritdoc/>
+    internal override GraphCanvasHooks CreateHooks() => new()
     {
-        ArgumentNullException.ThrowIfNull(project);
-        ArgumentNullException.ThrowIfNull(path);
-        _model = new GraphEditorModel(project.Session.World.Files!, path);
-        _placeNodes = true;
-        _pendingScreenPositions.Clear();
-        Open = true;
+        PinValueWidth = MaterialGraphProperties.PinValueWidth,
+        DrawPinValue = (node, pin) => MaterialGraphProperties.DrawPinValue(Model!, node, pin),
+        DrawNodeBody = DrawNodeBody,
+    };
+
+    /// <inheritdoc/>
+    protected override void OnSaved(EditorContext ctx, GraphEditorModel model) => ctx.Project.Session.Materials.Reload(model.Path);
+
+    /// <inheritdoc/>
+    public override void Close()
+    {
+        _preview.Dispose();
+        base.Close();
     }
 
-    /// <summary>Draws the Visual Shader Editor window when <see cref="Open"/> is true.</summary>
-    public void Draw(EditorContext ctx)
+    /// <inheritdoc/>
+    protected override void OnOpened(EditorProject project) => _preview.Invalidate();
+
+    /// <inheritdoc/>
+    protected override void DrawToolbarExtras(EditorContext ctx, GraphEditorModel model)
     {
-        ctx.GraphFocused = false;   // set again by HandleShortcuts when this window has the keyboard
-        if (!Open)
-        {
-            return;
-        }
-
-        bool open = Open;
-        if (!Ui.Begin("Visual shader", ref open))
-        {
-            Open = open;
-            Ui.End();
-            return;
-        }
-
-        Open = open;
-        if (_model is null)
-        {
-            Ui.Text("Select a .vshd visual shader in the Asset Browser to edit it.");
-            Ui.End();
-            return;
-        }
-
-        if (_model.LoadProblem is { } loadProblem)
-        {
-            Ui.TextColored(new Vector4(1f, 0.35f, 0.35f, 1f), loadProblem);
-            if (Gui.Button("Reload"))
-            {
-                _model.Reload();
-                _placeNodes = true;
-            }
-
-            Ui.End();
-            return;
-        }
-
-        DrawToolbar(ctx);
-        Ui.Separator();
-
-        if (_model.LastCompile is { Success: false } failed)
-        {
-            ImGui.PushTextWrapPos(0f);
-            foreach (string diag in failed.Diagnostics)
-            {
-                Ui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), diag);
-            }
-
-            ImGui.PopTextWrapPos();
-            Ui.Separator();
-        }
-
-        DrawCanvas(ctx);
-        DrawAddNodePopup(_model);
-        DrawNodeContextMenu(_model);
-        DrawAssetPickerPopup(ctx, _model);
-        HandleShortcuts(ctx);
-
-        Ui.End();
-    }
-
-    private void SaveAndReload(EditorContext ctx)
-    {
-        if (_model is { } model && model.Save())
-        {
-            ctx.Project.Session.Materials.Reload(model.Path);
-        }
-    }
-
-    private void DrawToolbar(EditorContext ctx)
-    {
-        GraphEditorModel model = _model!;
-        if (Gui.Button(model.Dirty ? "Save*" : "Save"))
-        {
-            SaveAndReload(ctx);
-        }
-
         Ui.SameLine();
-        ImGui.BeginDisabled(!model.CanUndo);
-        if (Gui.Button("Undo"))
+        ImGui.BeginDisabled(model.GeneratedCode is null);
+        if (IconUi.IconButton(ctx.Icons, IconId.FileShader, "VisualShader_code", "View the generated code"))
         {
-            model.Undo();
-            _placeNodes = true;
+            ShowCode();
         }
 
         ImGui.EndDisabled();
-        Ui.SameLine();
-        ImGui.BeginDisabled(!model.CanRedo);
-        if (Gui.Button("Redo"))
-        {
-            model.Redo();
-            _placeNodes = true;
-        }
-
-        ImGui.EndDisabled();
-        Ui.SameLine();
-        if (Gui.Button("Add node"))
-        {
-            _nodeSearch = "";
-            _spawnScreenPos = null;
-            Gui.OpenPopup("AddMaterialNode");
-        }
-
-        Ui.SameLine();
-        if (model.LastCompile is { Success: true })
-        {
-            Ui.TextColored(new Vector4(0.4f, 0.9f, 0.4f, 1f), "Slang: OK");
-        }
-        else if (model.LastCompile is { Success: false } err)
-        {
-            Ui.TextColored(new Vector4(1f, 0.4f, 0.4f, 1f), $"Slang: {Plural.Of(err.Diagnostics.Count, "error")}");
-            Gui.Tooltip(string.Join('\n', err.Diagnostics));
-        }
     }
 
-    private void DrawAddNodePopup(GraphEditorModel model)
+    // The node's own values, under its pins: compact, as wide as the node's rows.
+    private void DrawNodeBody(ContentGraphNode node, float width)
     {
-        if (!Gui.BeginPopup("AddMaterialNode"))
+        if (!HasBody(node))
         {
             return;
         }
 
-        if (ImGui.IsWindowAppearing())
+        ImGui.Dummy(Gui.V(new Vector2(0f, 2f)));
+        MaterialGraphProperties.Draw(Ctx!, Model!, node, BeginPickAsset, compact: true, width);
+    }
+
+    private static bool HasBody(ContentGraphNode node) =>
+        node.Properties.Any(p => !p.IsRef && !MaterialGraphProperties.IsPinDefault(p.Name)) || MaterialGraphRegistry.Find(node.Type)?.Properties.Any(p => p.Kind == MaterialPropertyKind.Asset) == true;
+
+    private void BeginPickAsset(ContentGraphNode node, MaterialPropertyDef property)
+    {
+        _pickingAsset = (node.Id, property);
+        Ctx!.Project.Catalog.PickerFor(property.AssetType!).Open();
+        _openAssetPicker = true;
+    }
+
+    /// <inheritdoc/>
+    protected override void DrawOverlays(EditorContext ctx, GraphEditorModel model) => DrawAssetPickerPopup(ctx, model);
+
+    /// <inheritdoc/>
+    private protected override void DrawSidePanel(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
+    {
+        DrawPreview(ctx, model);
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+        if (canvas.SelectedNode is { } id && model.Document.FindNode(id) is { } node)
         {
-            ImGui.SetKeyboardFocusHere(0);
+            DrawNodeProperties(ctx, model, node);
         }
-
-        ImGui.SetNextItemWidth(Gui.Scaled(220f));
-        Gui.InputText("##node_search", ref _nodeSearch);
-
-        bool hasOutput = model.Document.Nodes.Any(n => n.Type == MaterialGraphRegistry.SurfaceOutput);
-        IEnumerable<MaterialNodeDef> available = MaterialGraphRegistry.All.Where(d => d.Type != MaterialGraphRegistry.SurfaceOutput || !hasOutput);
-
-        MaterialNodeDef? picked = null;
-        if (!string.IsNullOrWhiteSpace(_nodeSearch))
+        else if (canvas.SelectedNodes.Count > 1)
         {
-            string query = _nodeSearch.Trim();
-            List<MaterialNodeDef> matches = available
-                .Where(d => d.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
-                         || d.Category.Contains(query, StringComparison.OrdinalIgnoreCase)
-                         || d.Type.Contains(query, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-
-            if (matches.Count == 0)
-            {
-                Ui.Text("No matching nodes.");
-            }
-            else
-            {
-                for (int i = 0; i < matches.Count; i++)
-                {
-                    MaterialNodeDef def = matches[i];
-                    if (Gui.MenuItem($"{def.Label}   [{def.Category}]") || (i == 0 && Gui.KeyPressed(ImGuiKey.ImGuiKeyEnter)))
-                    {
-                        picked = def;
-                    }
-                }
-            }
+            Ui.Text($"{canvas.SelectedNodes.Count} nodes selected");
         }
         else
         {
-            foreach (IGrouping<string, MaterialNodeDef> group in available.GroupBy(d => d.Category))
-            {
-                if (Gui.BeginMenu(group.Key))
-                {
-                    foreach (MaterialNodeDef def in group)
-                    {
-                        if (Gui.MenuItem(def.Label))
-                        {
-                            picked = def;
-                        }
-                    }
-
-                    ImGui.EndMenu();
-                }
-            }
-        }
-
-        if (picked is not null)
-        {
-            ContentGraphNode added = model.AddNode(picked.Type, 120f, 120f);
-            if (_spawnScreenPos is { } pos)
-            {
-                _pendingScreenPositions[added.Id] = pos;
-            }
-            else
-            {
-                _placeNodes = true;
-            }
-
-            _spawnScreenPos = null;
-            Gui.ClosePopup();
-        }
-
-        ImGui.EndPopup();
-    }
-
-    private void DrawNodeContextMenu(GraphEditorModel model)
-    {
-        if (!Gui.BeginPopup("NodeContextMenu"))
-        {
-            return;
-        }
-
-        if (_contextNodeId is { } nodeId && model.Document.Nodes.FirstOrDefault(n => n.Id == nodeId) is { } node)
-        {
-            if (node.Type != MaterialGraphRegistry.SurfaceOutput && Gui.MenuItem("Duplicate"))
-            {
-                DuplicateNodes(model, [node.Id]);
-            }
-
-            if (Gui.MenuItem("Delete") && model.RemoveNode(node.Id))
-            {
-                _placeNodes = true;
-            }
-        }
-
-        ImGui.EndPopup();
-    }
-
-    private void DrawCanvas(EditorContext ctx)
-    {
-        GraphEditorModel model = _model!;
-        _nodeIds.Clear();
-        _nodeById.Clear();
-        _pinIds.Clear();
-        _pinById.Clear();
-        _linkById.Clear();
-
-        int nextNodeId = 1;
-        int nextPinId = 1;
-        foreach (ContentGraphNode node in model.Document.Nodes)
-        {
-            int nid = nextNodeId++;
-            _nodeIds[node.Id] = nid;
-            _nodeById[nid] = node.Id;
-            foreach (ContentGraphPin pin in node.Pins)
-            {
-                int pid = nextPinId++;
-                _pinIds[(node.Id, pin.Name, pin.Direction)] = pid;
-                _pinById[pid] = (node.Id, pin.Name, pin.Direction);
-            }
-        }
-
-        Vector2 canvasMin = Gui.CursorScreen;
-        Vector2 canvasSize = Gui.Available;
-
-        MaterialGraphStyle.PushEditorColors();
-        Nodes.BeginNodeEditor();
-        foreach (ContentGraphNode node in model.Document.Nodes)
-        {
-            int nid = _nodeIds[node.Id];
-            MaterialNodeDef? def = MaterialGraphRegistry.Find(node.Type);
-            (uint titleCol, uint titleHover, uint titleSel) = MaterialGraphStyle.CategoryColors(def?.Category ?? "");
-
-            Nodes.PushColorStyle((int)AnodesColor.TitleBar, titleCol);
-            Nodes.PushColorStyle((int)AnodesColor.TitleBarHovered, titleHover);
-            Nodes.PushColorStyle((int)AnodesColor.TitleBarSelected, titleSel);
-
-            Nodes.BeginNode(nid);
-            Nodes.BeginNodeTitleBar();
-            Ui.Text(def?.Label ?? node.Type);
-            Nodes.EndNodeTitleBar();
-
-            foreach (ContentGraphPin pin in node.Pins)
-            {
-                int pid = _pinIds[(node.Id, pin.Name, pin.Direction)];
-                (uint pinCol, uint pinHover) = MaterialGraphStyle.PinColor(def?.Pins.FirstOrDefault(p => p.Name == pin.Name)?.Type ?? MaterialValueType.Float);
-                Nodes.PushColorStyle((int)AnodesColor.Pin, pinCol);
-                Nodes.PushColorStyle((int)AnodesColor.PinHovered, pinHover);
-
-                if (pin.Direction == GraphPinDirection.In)
-                {
-                    Nodes.BeginInputAttribute(pid, (int)AnodesPinShape.CircleFilled);
-                    Ui.Text(pin.Name);
-                    Nodes.EndInputAttribute();
-                }
-                else
-                {
-                    Nodes.BeginOutputAttribute(pid, (int)AnodesPinShape.QuadFilled);
-                    Ui.Text(pin.Name);
-                    Nodes.EndOutputAttribute();
-                }
-
-                Nodes.PopColorStyle();
-                Nodes.PopColorStyle();
-            }
-
-            MaterialGraphProperties.Draw(ctx, model, node, (n, property) => BeginPickAsset(ctx, n, property));
-            Nodes.EndNode();
-
-            Nodes.PopColorStyle();
-            Nodes.PopColorStyle();
-            Nodes.PopColorStyle();
-
-            if (_pendingScreenPositions.Remove(node.Id, out Vector2 screenPos))
-            {
-                Nodes.SetNodeScreenSpacePos(nid, screenPos.X, screenPos.Y);
-            }
-            else if (_placeNodes)
-            {
-                Nodes.SetNodeGridSpacePos(nid, node.X, node.Y);
-            }
-        }
-
-        _placeNodes = false;
-
-        int nextLinkId = 1;
-        foreach (ContentGraphLink link in model.Document.Links)
-        {
-            if (_pinIds.TryGetValue((link.FromNode, link.FromPin, GraphPinDirection.Out), out int fromId)
-                && _pinIds.TryGetValue((link.ToNode, link.ToPin, GraphPinDirection.In), out int toId))
-            {
-                int lid = nextLinkId++;
-                _linkById[lid] = link;
-                Nodes.Link(lid, fromId, toId);
-            }
-        }
-
-        Nodes.Minimap(0.18f, (int)AnodesMiniMapLocation.BottomRight);
-        Nodes.EndNodeEditor();
-        MaterialGraphStyle.PopEditorColors();
-
-        Vector2 mouse = Gui.Mouse;
-        bool inCanvas = ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows)
-            && mouse.X >= canvasMin.X && mouse.Y >= canvasMin.Y
-            && mouse.X <= canvasMin.X + canvasSize.X && mouse.Y <= canvasMin.Y + canvasSize.Y;
-        if (inCanvas && !Gui.AnyPopupOpen() && Gui.MouseClicked(ImGuiMouseButton.Right))
-        {
-            int hoveredNode = 0;
-            if (Nodes.IsNodeHovered(&hoveredNode) && _nodeById.TryGetValue(hoveredNode, out string? hoveredId))
-            {
-                _contextNodeId = hoveredId;
-                Gui.OpenPopup("NodeContextMenu");
-            }
-            else
-            {
-                _nodeSearch = "";
-                _spawnScreenPos = mouse;
-                Gui.OpenPopup("AddMaterialNode");
-            }
-        }
-
-        int startAttr = 0;
-        int endAttr = 0;
-        if (Nodes.IsLinkCreated(&startAttr, &endAttr)
-            && _pinById.TryGetValue(startAttr, out (string Node, string Pin, GraphPinDirection Dir) a)
-            && _pinById.TryGetValue(endAttr, out (string Node, string Pin, GraphPinDirection Dir) b))
-        {
-            if (a.Dir == GraphPinDirection.Out && b.Dir == GraphPinDirection.In)
-            {
-                model.TryAddLink(a.Node, a.Pin, b.Node, b.Pin, out _);
-            }
-            else if (b.Dir == GraphPinDirection.Out && a.Dir == GraphPinDirection.In)
-            {
-                model.TryAddLink(b.Node, b.Pin, a.Node, a.Pin, out _);
-            }
-        }
-
-        int destroyedLink = 0;
-        if (Nodes.IsLinkDestroyed(&destroyedLink) && _linkById.TryGetValue(destroyedLink, out ContentGraphLink? removed))
-        {
-            model.RemoveLink(removed);
-        }
-
-        // The canvas moves a dragged node itself; the model hears of it once, when the button is released.
-        var positions = new List<(string NodeId, float X, float Y)>(model.Document.Nodes.Count);
-        foreach (ContentGraphNode node in model.Document.Nodes)
-        {
-            if (_nodeIds.TryGetValue(node.Id, out int nid))
-            {
-                float gx = 0f;
-                float gy = 0f;
-                Nodes.GetNodeGridSpacePos(nid, &gx, &gy);
-                positions.Add((node.Id, gx, gy));
-            }
-        }
-
-        GraphNodeDrag.Settle(model, positions, Gui.MouseDown(ImGuiMouseButton.Left));
-    }
-
-    // The shortcuts go through the editor's keymap (rebindable in Preferences, shown there). This window takes the keyboard while it is focused: the editor's own undo and save, which share these
-    // chords, do not fire then (KeyContext.Graph).
-    private void HandleShortcuts(EditorContext ctx)
-    {
-        bool focused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
-        ctx.GraphFocused = focused;
-        if (!focused || ImGui.IsAnyItemActive())
-        {
-            return;
-        }
-
-        GraphEditorModel model = _model!;
-        if (ctx.Pressed("graph.save", KeyContext.Graph))
-        {
-            SaveAndReload(ctx);
-        }
-        else if (ctx.Pressed("graph.redo", KeyContext.Graph))
-        {
-            if (model.Redo())
-            {
-                _placeNodes = true;
-            }
-        }
-        else if (ctx.Pressed("graph.undo", KeyContext.Graph))
-        {
-            if (model.Undo())
-            {
-                _placeNodes = true;
-            }
-        }
-        else if (ctx.Pressed("graph.duplicate", KeyContext.Graph))
-        {
-            DuplicateNodes(model, SelectedNodeIds());
-        }
-        else if (ctx.Pressed("graph.delete", KeyContext.Graph))
-        {
-            DeleteSelection(model);
+            DrawGraphProperties(model);
         }
     }
 
-    private List<string> SelectedNodeIds()
+    // ---- The preview --------------------------------------------------------------------------------------------------------------------
+
+    private void DrawPreview(EditorContext ctx, GraphEditorModel model)
     {
-        var ids = new List<string>();
-        int count = Nodes.NumSelectedNodes();
-        if (count > 0)
+        Gui.SeparatorText("Preview");
+        string[] shapes = ["Sphere", "Cube", "Plane"];
+        for (int i = 0; i < shapes.Length; i++)
         {
-            int[] selected = new int[count];
-            fixed (int* ptr = selected)
+            if (i > 0)
             {
-                Nodes.GetSelectedNodes(ptr);
+                Gui.SameLine();
             }
 
-            foreach (int nid in selected)
+            bool active = (int)_preview.Shape == i;
+            if (active)
             {
-                if (_nodeById.TryGetValue(nid, out string? id))
-                {
-                    ids.Add(id);
-                }
+                ImGui.PushStyleColorVec4(ImGuiCol.Button, EditorTheme.Accent);
+            }
+
+            if (Gui.SmallButton($"{shapes[i]}##shape{i}") && !active)
+            {
+                _preview.Shape = (PreviewShape)i;
+                _preview.Invalidate();
+            }
+
+            if (active)
+            {
+                ImGui.PopStyleColor(1);
             }
         }
 
-        return ids;
+        bool settled = !ImGui.IsAnyItemActive() && !Gui.MouseDown(ImGuiMouseButton.Left);
+        _preview.Update(ctx, ctx.Project, model, ImGui.GetTime(), settled);
+
+        float side = Math.Min(Gui.Available.X, Gui.Scaled(Thumbnails.ThumbnailGpuSource.PreviewSize));
+        Vector2 at = Gui.CursorScreen;
+        Gui.InvisibleButton("##preview_image", new Vector2(side, side));
+        if (ImGui.IsItemActive())
+        {
+            ImVec2 delta = ImGui.GetIONil()->MouseDelta;
+            _preview.Yaw += delta.X * 0.012f;
+            _preview.Pitch = Math.Clamp(_preview.Pitch + (delta.Y * 0.012f), -1.4f, 1.4f);
+            _preview.Invalidate();
+        }
+
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.None))
+        {
+            ImGui.SetMouseCursor(ImGuiMouseCursor.ResizeAll);
+        }
+
+        ImDrawList* draw = ImGui.GetWindowDrawList();
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + new Vector2(side, side)), GraphStyle.PreviewBackground, 4f, ImDrawFlags.None);
+        if (_preview.Texture is { } texture)
+        {
+            ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = texture.Index }, Gui.V(at), Gui.V(at + new Vector2(side, side)), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);
+        }
+
+        string note = _preview.Problem is { } problem ? problem
+            : ctx.ThumbnailGpu?.GetPreview() is null ? "No preview: the renderer is not available."
+            : _preview.Texture is null ? "Drawing the material..."
+            : _preview.Busy ? "Updating..."
+            : "Drag to turn the object.";
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
+        ImGui.PushTextWrapPos(0f);
+        Ui.Text(note);
+        ImGui.PopTextWrapPos();
+        ImGui.PopStyleColor(1);
     }
 
-    // The selected links and nodes go in one undo step.
-    private void DeleteSelection(GraphEditorModel model)
+    // ---- Properties ---------------------------------------------------------------------------------------------------------------------
+
+    private void DrawNodeProperties(EditorContext ctx, GraphEditorModel model, ContentGraphNode node)
     {
-        var links = new List<ContentGraphLink>();
-        int linkCount = Nodes.NumSelectedLinks();
-        if (linkCount > 0)
+        MaterialNodeDef? def = MaterialGraphRegistry.Find(node.Type);
+        GraphCategoryStyle style = GraphStyle.Category(def?.Category ?? "");
+        IconUi.Inline(ctx.Icons, style.Icon, tint: GraphStyle.WithAlpha(style.Selected, 255));
+        Ui.Text(def?.Label ?? node.Type);
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
+        Ui.Text($"{def?.Category ?? "Unknown"} node, id {node.Id}");
+        ImGui.PopStyleColor(1);
+        ImGui.Spacing();
+
+        bool any = false;
+        if (HasBody(node))
         {
-            int[] selectedLinks = new int[linkCount];
-            fixed (int* ptr = selectedLinks)
+            Gui.SeparatorText("Properties");
+            MaterialGraphProperties.Draw(ctx, model, node, BeginPickAsset, compact: false);
+            any = true;
+        }
+
+        var linked = new HashSet<string>(model.Document.Links.Where(l => l.ToNode == node.Id).Select(l => l.ToPin), StringComparer.Ordinal);
+        List<ContentGraphPin> inputs = [.. node.Pins.Where(p => p.Direction == GraphPinDirection.In && !linked.Contains(p.Name) && MaterialGraphProperties.PinValueWidth(node, p) > 0f)];
+        if (inputs.Count > 0)
+        {
+            Gui.SeparatorText("Input values");
+            foreach (ContentGraphPin pin in inputs)
             {
-                Nodes.GetSelectedLinks(ptr);
+                ImGui.AlignTextToFramePadding();
+                Ui.Text(pin.Name);
+                Gui.SameLine(Gui.Scaled(110f));
+                MaterialGraphProperties.DrawPinValue(model, node, pin);
             }
 
-            foreach (int lid in selectedLinks)
-            {
-                if (_linkById.TryGetValue(lid, out ContentGraphLink? link))
-                {
-                    links.Add(link);
-                }
-            }
+            any = true;
         }
 
-        if (model.Remove(SelectedNodeIds(), links))
+        if (!any)
         {
-            _placeNodes = true;   // the canvas knows a node by its place in the list, which changed: put each node back where the model has it
-        }
-
-        Nodes.ClearLinkSelection();
-        Nodes.ClearNodeSelection();
-    }
-
-    // The output node is not copied: a graph has exactly one.
-    private void DuplicateNodes(GraphEditorModel model, IEnumerable<string> nodeIds)
-    {
-        string[] ids = [.. nodeIds.Where(id => model.Document.FindNode(id) is { } n && n.Type != MaterialGraphRegistry.SurfaceOutput)];
-        if (model.DuplicateNodes(ids, 40f, 40f).Count > 0)
-        {
-            _placeNodes = true;
+            Ui.Text("This node has no values of its own.");
         }
     }
 
-    private void BeginPickAsset(EditorContext ctx, ContentGraphNode node, MaterialPropertyDef property)
+    private static void DrawGraphProperties(GraphEditorModel model)
     {
-        _pickingAsset = (node.Id, property);
-        ctx.Project.Catalog.PickerFor(property.AssetType!).Open();
-        _openAssetPicker = true;   // the popup is opened outside the canvas, where it is drawn: inside it the canvas's id scope would give it another id
+        Gui.SeparatorText("Graph");
+        Ui.Text(Weft.Content.FileSystem.VfsPath.FileName(model.Path));
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
+        Ui.Text(model.Path);
+        ImGui.PopStyleColor(1);
+        ImGui.Spacing();
+        Ui.Text($"{Plural.Of(model.Document.Nodes.Count, "node")}, {Plural.Of(model.Document.Links.Count, "link")}, {Plural.Of(model.Document.Groups.Count, "frame")}");
+        Ui.Text(model.ReadOnly ? "Read-only (from a package or a mod)" : model.Dirty ? "Unsaved changes" : "Saved");
+        ImGui.Spacing();
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
+        ImGui.PushTextWrapPos(0f);
+        Ui.Text("Select a node to edit its values. Right click, Space or Tab on the canvas adds a node; drag a link off a pin and let go on the canvas to add one that fits it.");
+        ImGui.PopTextWrapPos();
+        ImGui.PopStyleColor(1);
     }
 
     // The popup of an asset property of a node (the texture of a Sample Texture node): the files of the property's asset type.
