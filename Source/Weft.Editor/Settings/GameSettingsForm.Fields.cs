@@ -18,6 +18,7 @@ public sealed partial class GameSettingsForm
         const string steam = "Steam";
         const string start = "Start and icon";
         const string windowSection = "Window";
+        const string importSection = "Import defaults";
 
         yield return new GameField("name", "Name", game, "The game's name: the window title, the bundle name, the product name of an executable. Required.", GameFieldKind.Text, "", "name", required: true);
         yield return new GameField("organization", "Organization", game, "Who made the game: the folder that holds the player's files of all your games, and the company of an executable. Required.", GameFieldKind.Text, "", "organization", required: true);
@@ -40,6 +41,8 @@ public sealed partial class GameSettingsForm
         yield return new GameField("window.height", "Height", windowSection, "The height in pixels of the window the game opens with: 16 to 16384.", GameFieldKind.Number, "Window", "height", defaultText: Number(window.Height));
         yield return new GameField("window.fullscreen", "Fullscreen", windowSection, "Whether the window starts fullscreen.", GameFieldKind.Toggle, "Window", "fullscreen", defaultText: Bool(window.Fullscreen));
         yield return new GameField("window.resizable", "Resizable", windowSection, "Whether the player can resize the window.", GameFieldKind.Toggle, "Window", "resizable", defaultText: Bool(window.Resizable));
+
+        yield return new GameField("importDefaults.maxSize", "Texture max size", importSection, "The longest side in pixels that the game's textures keep when they are imported (an image, and each texture of a model): none, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192 or 16384. A texture's own import settings, and a model's for its textures, say otherwise.", GameFieldKind.Text, "ImportDefaults", "maxSize", defaultText: "none");
     }
 
     private static string Number(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);

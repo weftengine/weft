@@ -26,6 +26,22 @@
     </xs:restriction>
   </xs:simpleType>
 
+  <xs:simpleType name="MaxTextureSize">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="none"/>
+      <xs:enumeration value="32"/>
+      <xs:enumeration value="64"/>
+      <xs:enumeration value="128"/>
+      <xs:enumeration value="256"/>
+      <xs:enumeration value="512"/>
+      <xs:enumeration value="1024"/>
+      <xs:enumeration value="2048"/>
+      <xs:enumeration value="4096"/>
+      <xs:enumeration value="8192"/>
+      <xs:enumeration value="16384"/>
+    </xs:restriction>
+  </xs:simpleType>
+
   <xs:element name="Game">
     <xs:annotation>
       <xs:documentation>A game: the folder that holds this file is the game's root.</xs:documentation>
@@ -57,6 +73,18 @@
             <xs:attribute name="height" type="WindowSize" default="720"/>
             <xs:attribute name="fullscreen" type="xs:boolean" default="false"/>
             <xs:attribute name="resizable" type="xs:boolean" default="true"/>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="ImportDefaults" minOccurs="0">
+          <xs:annotation>
+            <xs:documentation>What is imported with these settings unless the asset's own import settings (its .wimp) say otherwise.</xs:documentation>
+          </xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="maxSize" type="MaxTextureSize" default="none">
+              <xs:annotation>
+                <xs:documentation>The longest side, in pixels, that a texture of the game (an image, and a texture of a model) keeps; a bigger one is made smaller when it is imported. none keeps every size.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
           </xs:complexType>
         </xs:element>
       </xs:all>

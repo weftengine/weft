@@ -86,6 +86,12 @@ public sealed class GameManifest
     /// <summary>The window the game opens with.</summary>
     public GameWindow Window { get; private set; } = GameWindow.Default;
 
+    /// <summary>
+    /// The longest side in pixels that the game's textures keep when they are imported (<c>&lt;ImportDefaults maxSize="2048"/&gt;</c>), 0 for no limit. It is what a texture gets that neither its own <c>.wimp</c> nor
+    /// (for a model's textures) the model's says <c>maxSize</c> for.
+    /// </summary>
+    public int ImportMaxSize { get; private set; }
+
     private static SchemaSet LoadSchema()
     {
         using Stream stream = typeof(GameManifest).Assembly.GetManifestResourceStream(Assets.AssetFormats.Game.SchemaResource!) ?? throw new InvalidOperationException("The embedded schema of game.wgam is missing.");
@@ -200,6 +206,11 @@ public sealed class GameManifest
                 (window["resizable"] as DefBool)?.Value ?? GameWindow.Default.Resizable);
         }
 
+        if (record["ImportDefaults"] is DefRecord defaults && int.TryParse(Text(defaults, "maxSize"), NumberStyles.None, CultureInfo.InvariantCulture, out int maxSize))
+        {
+            built.ImportMaxSize = maxSize;
+        }
+
         if (errors.Count > 0)
         {
             return false;
@@ -305,6 +316,13 @@ public sealed class GameManifest
             xml.WriteAttributeString("fullscreen", Window.Fullscreen ? "true" : "false");
             xml.WriteAttributeString("resizable", Window.Resizable ? "true" : "false");
             xml.WriteEndElement();
+            if (ImportMaxSize > 0)
+            {
+                xml.WriteStartElement("ImportDefaults");
+                xml.WriteAttributeString("maxSize", ImportMaxSize.ToString(CultureInfo.InvariantCulture));
+                xml.WriteEndElement();
+            }
+
             xml.WriteEndElement();
         }
 

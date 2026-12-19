@@ -50,7 +50,7 @@ refuses to replace anything; between two sources it is a copy and a delete). Too
   work on virtual paths, and chunk names, errors and `OwnerOfModule` see them (`res://main.luau:12`).
 - **Models:** `ContentOptions.ReadFile = vfs.ReadAllBytes` and `GltfLoader.Load("res://models/car.gltf", options)`. The textures and the external `.bin` buffers a model refers to are
   read through it too (cgltf is given our allocator and file reader), relative to the model, so a model in a pack or a zip loads like one on disk.
-- **Textures:** `ImageDecoder`, `Ktx2Loader` and `TextureLoader` (an imported `.wtex`, or a KTX 2 file) take bytes: pass them `vfs.ReadAllBytes(path)`.
+- **Textures:** `ImageDecoder`, `Ktx2Loader` and `TextureLoader` (an imported `.wtex`, or a KTX 2 file) take bytes: pass them `vfs.ReadAllBytes(path)`. `ImageDecoder.Decode(…, maxSize)` and `ContentOptions.MaxTextureSize` make an image whose longest side is over the limit smaller as it is decoded, before its mips are built (`ImageDecoder.Downscale`, an area filter that averages sRGB colours in linear light; the importer's `maxSize` setting is what sets them, see [Asset import](../../manual/assets/import.md#maximum-texture-size)); 0, the default, keeps every size.
 - Not yet: shaders. Slang compiles from real files and finds its imports itself, so the engine's shaders stay next to the program.
 
 The names of the engine's own file formats (`.wscn`, `.wprf`, `.wmdl`...) are in [Paths and file names](../../manual/assets/paths-and-files.md#file-names).

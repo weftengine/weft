@@ -477,6 +477,7 @@ sixteen fallbacks, a name the rules above refuse (also in a cooked document), a 
 | `channels` (`rgba`) | images, KTX 2 | `rgba` or `r` (a mask: linear, and not together with `normalMap`); written into the `.wtex` |
 | `alphaCoverage` (false), `alphaCutoff` (0.5) | images, KTX 2 | the alpha is a coverage the mips keep, against the cutoff (0 to 1); written into the `.wtex`, nothing reads it yet |
 | `compression` (`uastc`) | images, textures of models | `uastc` or `none` (8-bit RGBA); a `.ktx2` keeps its own payload |
+| `maxSize` (`none`) | images, textures of models | the longest side an image keeps, in pixels: `none`, or a power of two from 32 to 16384; a bigger image is made smaller before its mips are built, keeping its aspect ratio. Not for a `.ktx2`. Written out, `none` also keeps the size against the game's default ([`<ImportDefaults>`](../packages/game-manifest.md)) |
 | `mips` (true) | images | build the mip chain |
 | `optimize` (true) | models | merge duplicate vertices and reorder for the GPU's vertex cache |
 | `preload` (`source`) | sounds | `source` keeps the sound file as it is in the artifact; `pcm` decodes it when it is imported and keeps 16-bit samples |

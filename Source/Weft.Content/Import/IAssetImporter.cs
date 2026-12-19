@@ -61,6 +61,13 @@ public interface IAssetImporter
     /// <param name="bytes">The file.</param>
     bool Takes(string source, byte[] bytes) => true;
 
+    /// <summary>
+    /// Whether the importer reads <see cref="ImportSettings.MaxSize"/> for this file, and so the game's default for it (<see cref="Packages.GameManifest.ImportMaxSize"/>): the images and models that are decoded here. It is
+    /// part of the key only for those, so changing the default imports nothing else again. No by default.
+    /// </summary>
+    /// <param name="source">The path of the file relative to <c>res://</c>.</param>
+    bool UsesMaxSize(string source) => false;
+
     /// <summary>The artifact of the asset, or null when the asset is not one (a shader module that only other shaders import): it then has no entry in the index.</summary>
     /// <exception cref="ContentException">The asset cannot be imported.</exception>
     ImportResult? Import(ImportContext context);
@@ -202,6 +209,8 @@ public sealed class ModelImporter : IAssetImporter
 
     public IReadOnlyList<string> Extensions { get; } = AssetFormats.ExtensionsOfType("model");
 
+    public bool UsesMaxSize(string source) => true;
+
     public string Fingerprint => "6; wmdl " + WmdlFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
 
     /// <summary>
@@ -285,6 +294,7 @@ public sealed class ModelImporter : IAssetImporter
         {
             TextureCaps = TextureCaps.None,
             OptimizeMeshes = context.Settings.Optimize,
+            MaxTextureSize = context.Settings.MaxTextureSize,
             ReadFile = context.ReadFile,
         });
 
@@ -417,13 +427,16 @@ public sealed class ModelImporter : IAssetImporter
 /// PNG and JPEG images, and KTX 2 files, into <see cref="WtexFile"/> textures in their portable form (<c>imported/&lt;source&gt;.wtex</c>). An image is decoded, gets its mip chain, and is GPU-compressed
 /// (<see cref="BasisEncoder"/>: UASTC, transcoded to what the GPU samples when it is loaded) unless the settings say otherwise (<c>compression="none"</c> keeps RGBA8, which is also what an image under 4
 /// pixels a side gets). A KTX 2 file is a source whose payload is rewrapped as it is (<see cref="WtexFile.FromKtx2"/>): nothing is encoded again, and one that cannot be rewrapped is refused. The settings
-/// <c>group</c>, <c>lodBias</c>, <c>channels</c>, <c>alphaCoverage</c> and <c>alphaCutoff</c> are kept in the texture file.
+/// <c>group</c>, <c>lodBias</c>, <c>channels</c>, <c>alphaCoverage</c> and <c>alphaCutoff</c> are kept in the texture file. An image bigger than <c>maxSize</c> is made smaller before its mips are built
+/// (<see cref="ImageDecoder.Downscale"/>), and so is each texture of a model (the model's <c>maxSize</c>, or the game's).
 /// </summary>
 public sealed class ImageImporter : IAssetImporter
 {
     public string Name => "image";
 
     public IReadOnlyList<string> Extensions { get; } = AssetFormats.ExtensionsOfType("texture");
+
+    public bool UsesMaxSize(string source) => !AssetFormats.Ktx2.Matches(source); // a .ktx2 keeps its payload
 
     public string Fingerprint => "3; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
 
@@ -450,7 +463,7 @@ public sealed class ImageImporter : IAssetImporter
             return new ImportResult(WtexFile.FromKtx2(context.Source, context.Bytes, wtex), AssetFormats.Texture.Extension);
         }
 
-        TextureData texture = ImageDecoder.Decode(context.Source, context.Bytes, settings.Srgb && !settings.NormalMap && !mask, SamplerData.Default, settings.Mips);
+        TextureData texture = ImageDecoder.Decode(context.Source, context.Bytes, settings.Srgb && !settings.NormalMap && !mask, SamplerData.Default, settings.Mips, settings.MaxTextureSize);
         WtexSettings encoded = settings.NormalMap ? wtex with { Flags = wtex.Flags | WtexTraits.NormalMapRG } : wtex;
         return new ImportResult(TextureEncoder.Encode(context.Source, texture, settings.NormalMap, settings.Compression, encoded), AssetFormats.Texture.Extension);
     }

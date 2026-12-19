@@ -897,7 +897,7 @@ public static class GltfLoader
 
             return Ktx2Loader.IsKtx2(file)
                 ? Ktx2Loader.Load(name, file, srgb, _options.TextureCaps, sampler)
-                : ImageDecoder.Decode(name, file, srgb, sampler, _options.GenerateMips);
+                : ImageDecoder.Decode(name, file, srgb, sampler, _options.GenerateMips, _options.MaxTextureSize);
         }
 
         private static SamplerData SamplerFor(Gltf.Sampler* sampler)

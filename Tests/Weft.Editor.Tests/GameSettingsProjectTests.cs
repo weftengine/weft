@@ -249,7 +249,7 @@ public sealed class GameSettingsProjectTests
         Assert.Equal(1, ui.Single("toggle", "Resizable").Numbers[0]);
         Assert.Equal("main.wscn", ui.Single("asset", "Entry scene").Text);
         Assert.Equal("icon.png", ui.Single("asset", "Icon").Text);
-        Assert.Equal(["Game", "Engine", "Names of an export", "Steam", "Start and icon", "Window"], ui.Headings);
+        Assert.Equal(["Game", "Engine", "Names of an export", "Steam", "Start and icon", "Window", "Import defaults"], ui.Headings);
         Assert.Contains(ui.Tooltips, t => t.Contains("major.minor.patch", StringComparison.Ordinal));
         Assert.Contains("  default: SpaceTruckers", ui.Texts);                      // the greyed default of an empty executable
         Assert.Contains(ui.Texts, t => t.Contains("any engine", StringComparison.Ordinal));

@@ -192,6 +192,48 @@ public sealed class ImportSettingsModelTests
     }
 
     [Fact]
+    public void TheMaxSizeIsASettingOfImagesAndModelsAndIsRefusedWhenItIsNotASize()
+    {
+        using ProjectRig rig = PngRig();
+        var image = new ImportSettingsModel(rig.Project, "res://shade.png");
+        ImportField field = image.Field("maxSize")!;
+        Assert.Equal("none", field.Def.CanonicalDefault);
+        Assert.Equal(["none", "32", "64", "128", "256", "512", "1024", "2048", "4096", "8192", "16384"], field.Def.Choices);
+
+        Assert.True(image.Set("maxSize", "none"));                  // the default: nothing to write
+        Assert.False(image.Dirty);
+        Assert.True(image.Set("maxSize", "2048"));
+        Assert.Contains("maxSize=\"2048\"", image.Candidate(), StringComparison.Ordinal);
+        Assert.True(image.Set("maxSize", "3000"));
+        Assert.Equal("maxSize is '3000': it has to be one of none, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384.", image.Field("maxSize")!.Problem);
+        Assert.False(image.IsValid);
+
+        File.WriteAllBytes(Physical(rig, "crate.glb"), TestAssets.Glb());
+        var model = new ImportSettingsModel(rig.Project, "res://crate.glb");
+        Assert.Equal("model", model.ImporterName);
+        Assert.Equal(["maxSize", "optimize"], model.Fields.Select(f => f.Def.Name).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public void ApplyingTheMaxSizeImportsTheTextureAtTheSmallerSize()
+    {
+        using var rig = new ProjectRig();
+        File.WriteAllBytes(Physical(rig, "wall.png"), Weft.Content.Png.Encode(256, 128, new byte[256 * 128 * 4]));
+        ImportedProject.Mark(rig.Project);
+        Assert.Equal(256, Weft.Content.Textures.WtexFile.Read(File.ReadAllBytes(Physical(rig, "imported/wall.png.wtex")), "wall").Info.Width);
+
+        var model = new ImportSettingsModel(rig.Project, "res://wall.png");
+        Assert.True(model.Set("maxSize", "64"));
+        ApplyOutcome outcome = model.Apply();
+        Assert.True(outcome.Success, outcome.Problem);
+        Finish(rig.Project);
+
+        Weft.Content.Textures.WtexInfo info = Weft.Content.Textures.WtexFile.Read(File.ReadAllBytes(Physical(rig, "imported/wall.png.wtex")), "wall").Info;
+        Assert.Equal((64, 32), (info.Width, info.Height));
+        Assert.Contains("maxSize=\"64\"", File.ReadAllText(Physical(rig, "wall.png.wimp")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AMaskCannotBeANormalMap()
     {
         using ProjectRig rig = PngRig();
@@ -728,7 +770,7 @@ public sealed class ImportSettingsModelTests
         _ = rig.Project.Browser.ComputeStatuses(50);
         var model = new ImportSettingsModel(rig.Project, "res://car.glb");
         Assert.Equal("model", model.ImporterName);
-        Assert.Equal(["optimize"], model.Fields.Select(f => f.Def.Name).ToArray());
+        Assert.Equal(["maxSize", "optimize"], model.Fields.Select(f => f.Def.Name).Order(StringComparer.Ordinal).ToArray());
 
         IReadOnlyList<(string Label, string Value)> rows = model.InfoRows;
         string Row(string label) => rows.First(r => r.Label == label).Value;

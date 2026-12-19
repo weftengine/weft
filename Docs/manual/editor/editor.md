@@ -282,8 +282,8 @@ default, and the problem under one that is wrong. The settings are the attribute
 
 | Importer | Settings |
 | --- | --- |
-| image (`.png`, `.jpg`, `.ktx2`…) | `srgb`, `normalMap`, `compression` (`uastc` or `none`), `mips`, `group`, `lodBias` (-8 to 8), `channels`, `alphaCoverage`, `alphaCutoff` (0 to 1) |
-| model (`.glb`, `.gltf`) | `optimize` |
+| image (`.png`, `.jpg`, `.ktx2`…) | `srgb`, `normalMap`, `compression` (`uastc` or `none`), `maxSize` (`none`, or the longest side to keep: 32 to 16384, a power of two; not for a `.ktx2`), `mips`, `group`, `lodBias` (-8 to 8), `channels`, `alphaCoverage`, `alphaCutoff` (0 to 1) |
+| model (`.glb`, `.gltf`) | `optimize`, `maxSize` (for each of its textures) |
 | sound (`.wav`, `.ogg`, `.flac`, `.mp3`) | `preload` (`source` or `pcm`), `stream`, `loopStart`, `loopEnd` (frames; empty is not set) |
 | shader (`.slang`) | none: the `<Variant>` list is shown and is changed in the file's text |
 
@@ -739,6 +739,7 @@ Dropping from a file manager into a sandboxed editor (Flatpak or Snap) may give 
 | Steam | the Steam app id |
 | Start and icon | the entry scene and the icon: asset fields (a picker, a drop from the Assets panel, *Clear*, *Show in assets*) |
 | Window | width, height, fullscreen, resizable |
+| Import defaults | texture max size (`none`, or the longest side textures keep when they are imported) |
 
 **Values the engine refuses are never written.** Each field is checked by putting its value in a small, valid manifest and reading that with the engine's own manifest reader (`GameManifest.TryParse`: the schema `game.xsd` and the checks
 that the runtime and the exporter make), and its message is the field's problem, in the reader's words, under the field. The whole file as it would be written is read the same way before anything is written, and the values it

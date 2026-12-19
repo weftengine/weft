@@ -183,6 +183,24 @@
           </xs:restriction>
         </xs:simpleType>
       </xs:attribute>
+      <xs:attribute name="maxSize" default="none">
+        <xs:annotation><xs:documentation>Textures: the longest side, in pixels, that an image keeps. A bigger image (and a bigger texture of a model) is made smaller before its mips are built and it is compressed, with its aspect ratio kept (the other side is rounded, and at least 1). none keeps every size, and writing it also keeps the size against the game's default (the ImportDefaults of game.wgam).</xs:documentation></xs:annotation>
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="none"/>
+            <xs:enumeration value="32"/>
+            <xs:enumeration value="64"/>
+            <xs:enumeration value="128"/>
+            <xs:enumeration value="256"/>
+            <xs:enumeration value="512"/>
+            <xs:enumeration value="1024"/>
+            <xs:enumeration value="2048"/>
+            <xs:enumeration value="4096"/>
+            <xs:enumeration value="8192"/>
+            <xs:enumeration value="16384"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
       <xs:attribute name="mips" type="xs:boolean" default="true">
         <xs:annotation><xs:documentation>Textures: build the mip chain.</xs:documentation></xs:annotation>
       </xs:attribute>

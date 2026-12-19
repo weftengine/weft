@@ -125,6 +125,15 @@ public sealed record ImportSettings
     /// <summary>Textures: build the mip chain.</summary>
     public bool Mips { get; init; } = true;
 
+    /// <summary>
+    /// Textures, and the textures of a model: the longest side an image keeps, in pixels (the <c>maxSize</c> attribute): a bigger one is made smaller before its mips are built, keeping its aspect ratio. 0 is <c>none</c> (written out,
+    /// so that a texture can keep its size against the game's <see cref="Weft.Content.Packages.GameManifest.ImportMaxSize"/>); null when the sidecar does not say, which is when the game's default applies (<see cref="MaxTextureSize"/>).
+    /// </summary>
+    public int? MaxSize { get; init; }
+
+    /// <summary>The longest side a texture keeps in pixels, 0 for no limit: <see cref="MaxSize"/> when it is set, and no limit when it is not (the importer puts the game's default in <see cref="MaxSize"/> before it imports).</summary>
+    public int MaxTextureSize => MaxSize ?? 0;
+
     /// <summary>Textures: the group of the texture (the <c>group</c> attribute); kept in the texture file.</summary>
     public WtexGroup Group { get; init; } = WtexGroup.World;
 
@@ -208,6 +217,19 @@ public sealed record ImportSettings
         return ImportSidecar.RemoveSubAssets(text);
     }
 
+    /// <summary>Whether the text of a sidecar writes <c>maxSize</c> (even as <c>none</c>): the game's default does not apply to such an asset. False for text that is not XML.</summary>
+    public static bool SaysMaxSize(string sidecarText)
+    {
+        try
+        {
+            return sidecarText.Length > 0 && sidecarText.Length <= MaxLength && XmlNode.Parse(sidecarText.TrimStart('\uFEFF'), "").Attribute("maxSize") is not null;
+        }
+        catch (XmlParseException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Reads settings from the text of a sidecar file; <paramref name="origin"/> names it in errors.</summary>
     /// <exception cref="ContentException">The file is not valid: too long, not what the schema says, written by a newer engine, or it names one thing twice (two sub-assets with the same name or UID, two sockets with the same name…).</exception>
     public static ImportSettings Parse(string text, string origin)
@@ -286,6 +308,7 @@ public sealed record ImportSettings
             Collision = record["Collision"] is DefRecord collision && Enum.TryParse(Text(collision, "shape"), ignoreCase: true, out CollisionShape shape) ? shape : null,
             Variants = variants.Count > 0 ? (IReadOnlyList<ShaderVariant>)variants : [],
             Srgb = (record["srgb"] as DefBool)?.Value ?? true,
+            MaxSize = node.Attribute("maxSize") is { Length: > 0 } maxSize ? ParseMaxSize(maxSize) : null, // the schema fills the default in: only the text says whether it was written
             Mips = (record["mips"] as DefBool)?.Value ?? true,
             Optimize = (record["optimize"] as DefBool)?.Value ?? true,
             Compression = (record["compression"] as DefText)?.Value == "none" ? TextureCompression.None : TextureCompression.Uastc,
@@ -302,6 +325,9 @@ public sealed record ImportSettings
             LoopEnd = Count(record["loopEnd"]),
         };
     }
+
+    /// <summary>The number of a <c>maxSize</c> value the schema accepted (<c>none</c>, or a power of two from 256 to 16384): 0 for <c>none</c>.</summary>
+    internal static int ParseMaxSize(string text) => int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int size) ? size : 0;
 
     private static IEnumerable<DefRecord> Items(DefRecord record, string name) => record[name] switch
     {

@@ -39,6 +39,9 @@ public sealed record ImportSettingDef(string Importer, string Name, ImportSettin
     /// <summary>For <see cref="ImportSettingKind.Choice"/>: the words it takes, in the order the panel lists them (the default first).</summary>
     public IReadOnlyList<string> Choices { get; init; } = [];
 
+    /// <summary>Other importers that read the setting as well (a model's textures take the same <c>maxSize</c> as an image); the panel of each of them lists it.</summary>
+    public IReadOnlyList<string> AlsoFor { get; init; } = [];
+
     /// <summary>The lowest value (<see cref="ImportSettingKind.Whole"/>, <see cref="ImportSettingKind.Number"/>), inclusive; null for no limit.</summary>
     public double? Min { get; init; }
 
@@ -207,6 +210,11 @@ public static class ImportSettingTable
         {
             Choices = ["uastc", "none"],
         },
+        new("image", "maxSize", ImportSettingKind.Choice, "none", "Max size", "The longest side, in pixels, that the image keeps: a bigger one is made smaller (its aspect ratio kept) before its mips are built and it is compressed. For a model it is the limit of each of its textures. none keeps every size, and also keeps the size against the game's default (Project > Settings, Import defaults).")
+        {
+            Choices = ["none", "32", "64", "128", "256", "512", "1024", "2048", "4096", "8192", "16384"],
+            AlsoFor = ["model"],
+        },
         new("image", "mips", ImportSettingKind.Bool, "true", "Mip chain", "Build the smaller copies of the image that distant surfaces sample. Turn it off for images that are always seen at their size (the user interface)."),
         new("image", "group", ImportSettingKind.Choice, "world", "Group", "The group the texture belongs to: the quality setting applies per group. Kept in the texture file.")
         {
@@ -250,11 +258,11 @@ public static class ImportSettingTable
     ];
 
     /// <summary>The settings of the importer called <paramref name="importer"/>, in the order the panel draws them; none for an importer with no settings (a shader) or an unknown one.</summary>
-    public static IReadOnlyList<ImportSettingDef> For(string importer) => [.. All.Where(d => string.Equals(d.Importer, importer, StringComparison.Ordinal))];
+    public static IReadOnlyList<ImportSettingDef> For(string importer) => [.. All.Where(d => string.Equals(d.Importer, importer, StringComparison.Ordinal) || d.AlsoFor.Contains(importer, StringComparer.Ordinal))];
 
     /// <summary>The elements the importer called <paramref name="importer"/> reads.</summary>
     public static IReadOnlyList<ImportElementDef> ElementsFor(string importer) => [.. Elements.Where(e => string.Equals(e.Importer, importer, StringComparison.Ordinal))];
 
     /// <summary>The setting called <paramref name="name"/> of <paramref name="importer"/>, or null.</summary>
-    public static ImportSettingDef? Find(string importer, string name) => All.FirstOrDefault(d => d.Importer == importer && d.Name == name);
+    public static ImportSettingDef? Find(string importer, string name) => For(importer).FirstOrDefault(d => d.Name == name);
 }

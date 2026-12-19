@@ -11,6 +11,7 @@ using Weft.Content.Environments;
 using Weft.Content.FileSystem;
 using Weft.Content.Formats;
 using Weft.Content.Models;
+using Weft.Content.Packages;
 using Weft.Content.Textures;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
@@ -309,6 +310,20 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         return new ImportReport(imported, upToDate, [], failed);
     }
 
+    /// <summary>The longest side a texture keeps by default (<c>&lt;ImportDefaults maxSize/&gt;</c> of the game's <c>game.wgam</c>), 0 for none, and for a game with no manifest or one the engine refuses (that is reported where the manifest is read).</summary>
+    private int GameMaxSize()
+    {
+        string path = "res://" + GameManifest.FileName;
+        try
+        {
+            return files.FileExists(path) && GameManifest.TryParse(files.ReadAllText(path).TrimStart('\uFEFF'), path, out GameManifest? manifest, out _) ? manifest!.ImportMaxSize : 0;
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            return 0;
+        }
+    }
+
     /// <summary>The text of the asset's <c>.wimp</c>, empty when it has none. An authored asset (a node graph an importer takes) has no settings: its UID is in the file itself, and it never gets a sidecar.</summary>
     private string SettingsTextOf(string source)
     {
@@ -328,6 +343,11 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             string settingsPath = "res://" + source + ImportSidecar.Suffix;
             string settingsText = SettingsTextOf(source);
             ImportSettings settings = settingsText.Length > 0 ? ImportSettings.Parse(settingsText, settingsPath) : new ImportSettings();
+            if (settings.MaxSize is null && importer.UsesMaxSize(source) && GameMaxSize() is > 0 and int gameMax)
+            {
+                settings = settings with { MaxSize = gameMax }; // the asset does not say: the game's default
+            }
+
             byte[] sourceBytes = files.ReadAllBytes("res://" + source);
             if (!importer.Takes(source, sourceBytes))
             {
@@ -881,6 +901,11 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         AddText(importer.Name);
         AddText(importer.Fingerprint);
         AddText(ImportSettings.KeyText(settingsText)); // without the uid: minting one must not import the asset again
+        if (importer.UsesMaxSize(source) && !ImportSettings.SaysMaxSize(settingsText) && GameMaxSize() is > 0 and int gameMax)
+        {
+            AddText("game maxSize " + gameMax.ToString(System.Globalization.CultureInfo.InvariantCulture)); // the game's default applies to this asset, so it is what it is made from; no default, no line: the keys are the ones they were
+        }
+
         Add(SHA256.HashData(AuthoredAssets.IsAuthored(source) ? AuthoredAssets.WithoutUid(sourceBytes) : sourceBytes)); // an authored file's UID is written by the import: not part of what it is made from
         foreach (string dependency in dependencies)
         {

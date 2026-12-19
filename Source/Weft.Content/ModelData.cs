@@ -247,6 +247,9 @@ public sealed class ContentOptions
     /// <summary>Builds a mip chain for PNG and JPEG textures.</summary>
     public bool GenerateMips { get; set; } = true;
 
+    /// <summary>The longest side a PNG or JPEG texture of the model may keep, in pixels: a bigger one is made smaller (<see cref="ImageDecoder.Downscale"/>) as it is decoded, before its mips are built. 0, the default, keeps every texture at the size it has.</summary>
+    public int MaxTextureSize { get; set; }
+
     /// <summary>Removes duplicate vertices and reorders for the GPU's vertex cache (meshoptimizer).</summary>
     public bool OptimizeMeshes { get; set; } = true;
 

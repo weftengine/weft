@@ -159,7 +159,7 @@ An `<asset>.wimp` next to an asset (checked against the engine's schema) changes
 <Import srgb="false" mips="false" optimize="false"/>
 ```
 
-`srgb` (default true) is for images: colour maps are sRGB, normal maps, roughness and masks are linear. `mips` (default true) builds the mip chain. `compression` is `uastc` (the default) or `none`, for images
+`srgb` (default true) is for images: colour maps are sRGB, normal maps, roughness and masks are linear. `maxSize` (default `none`) limits how big a texture is kept ([below](#maximum-texture-size)). `mips` (default true) builds the mip chain. `compression` is `uastc` (the default) or `none`, for images
 and for the textures of a model; `normalMap` (default false) says that an image is a normal map (linear, encoded for accuracy). `optimize` (default true) is for models: merge duplicate vertices and reorder for the GPU's
 vertex cache. A model's textures take their sRGB or linear setting, and whether they are normal maps, from how its materials use them (the base colour, emissive, sheen colour and specular colour maps are sRGB; the clearcoat normal map is a normal map like the base layer's; everything else is data).
 Tangents (MikkTSpace) and the second set of texture coordinates are in the vertices of the `.wmdl` ([Content](../../engine/content/loading.md#tangents)); a model imported by an earlier version of the engine (its tangents were computed another way) is imported again, as is any `.wmdl` of version 2 (before the materials' layers): the model importer's fingerprint changed.
@@ -176,6 +176,38 @@ An image or a `.ktx2` also has the engine's own fields of a texture, which the i
 
 These are stored in the texture and nothing reads them at load yet (the quality setting, the one-channel form and the coverage-preserving mips are later steps; the importer does not change the mip chain for
 `alphaCoverage`). The importer edits the sidecar as text, so the attributes you wrote stay as you wrote them.
+
+### Maximum texture size
+
+A scene made for a film or a benchmark ships 4K textures; a game rarely needs them. `maxSize` is the longest side, in pixels, that an imported texture keeps: `none` (the default: every texture keeps the size it has) or a power of two,
+32, 64, 128, 256, 512, 1024, 2048, 4096, 8192 or 16384. A bigger image is **made smaller before its mips are built and it is compressed**, so the `.wtex` (and a cooked pack, and the GPU) holds the small one and the big one is
+only ever read by the importer. The longest side becomes `maxSize` and the other keeps the aspect ratio (a 512 x 256 image with `maxSize="128"` is 128 x 64; a 300 x 100 one with `maxSize="256"` is 256 x 85; the other side is rounded and
+never under 1). An image that is not bigger than `maxSize` is not touched, and neither is a `.ktx2`, which keeps the payload it has.
+
+The filter is an **area (box) filter**: each pixel of the new image is the average of the part of the old one it covers, so the size need not be a power of two or a whole fraction of the old one. Colours of an sRGB texture are
+averaged in linear light (the same as the mip chain, and as the sampler does when it filters), alpha and the data of a linear texture (normal, roughness, masks) as they are.
+
+```xml
+<!-- textures/ground.png.wimp: this one image, at most 1024 on a side -->
+<Import maxSize="1024"/>
+```
+
+**Where it is set**, from the most specific: the image's own `.wimp`, then, for the textures of a model, the model's `.wimp` (a model's textures have no sidecar of their own: `maxSize` on `car.glb.wimp` applies to every
+texture the model has), then the **game's default**, `<ImportDefaults maxSize="…"/>` in the [`game.wgam`](../packages/game-manifest.md) (**Project > Settings > Import defaults** in the editor), then `none`. A sidecar that writes `maxSize="none"` keeps
+the full size against the game's default. The game manifest is the place for a default because it is the one file that already says something about the whole game, and one line there covers every folder, where a default for each
+folder would be one more kind of file to find and keep. The editor's import settings panel shows `maxSize` for images and models.
+
+For a big scene, for example a glTF with 135 textures of 4096 x 4096 (2.8 GB of PNG), one line in `game.wgam` is enough:
+
+```xml
+<Game name="Showcase" organization="Studio" version="1.0.0">
+  <ImportDefaults maxSize="1024"/>
+</Game>
+```
+
+and `sponza.glb.wimp` can say `<Import maxSize="2048"/>` when the model's textures should be bigger than the rest of the game's. Importing again after the change is automatic: the setting (or, for an asset that does not write
+one, the game's default) is part of the asset's import key, so only the textures and models that take it are imported again, and nothing else is (an asset with its own `maxSize`, a sound or a `.ktx2` stays as it is when the
+game's default changes). The model's textures are made smaller as they are decoded, so a scene of this size does not need the memory of the big images either.
 
 For a **shader**, `<Variant>` children each list the preprocessor defines of one more version to compile (the version with no defines is always compiled); the shader is loaded in a variant by passing the same defines to `ShaderLibrary.Load`:
 

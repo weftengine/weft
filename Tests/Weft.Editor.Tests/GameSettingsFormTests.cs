@@ -134,7 +134,7 @@ public sealed class GameSettingsFormTests
         Assert.Empty(form.Problems);
 
         // Every attribute and element of the schema has a field: nothing is left to edit by hand.
-        string[] expected = ["name", "organization", "version", "engine", "executable", "identifier", "userFolder", "steamAppId", "description", "copyright", "entryScene", "icon", "window.width", "window.height", "window.fullscreen", "window.resizable"];
+        string[] expected = ["name", "organization", "version", "engine", "executable", "identifier", "userFolder", "steamAppId", "description", "copyright", "entryScene", "icon", "window.width", "window.height", "window.fullscreen", "window.resizable", "importDefaults.maxSize"];
         Assert.Equal(expected.Order(StringComparer.Ordinal), form.Fields.Select(f => f.Id).Order(StringComparer.Ordinal));
     }
 
@@ -156,6 +156,30 @@ public sealed class GameSettingsFormTests
         Assert.DoesNotContain("executable", folder.Text(), StringComparison.Ordinal);
         Assert.DoesNotContain("identifier", folder.Text(), StringComparison.Ordinal);
         Assert.DoesNotContain("userFolder", folder.Text(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheImportDefaultIsAFieldThatIsWrittenAsItsOwnElementAndCheckedByTheEngine()
+    {
+        using ManifestFolder folder = WithHandWritten();
+        GameSettingsForm form = folder.Open();
+        Assert.Equal("none", form.Field("importDefaults.maxSize").Value);   // not in the file: the default
+        Assert.False(form.IsDirty);
+
+        Assert.True(form.Set("importDefaults.maxSize", "300"));
+        Assert.Contains("none, 32, 64, 128, 256", form.Field("importDefaults.maxSize").Problem, StringComparison.Ordinal);
+        Assert.False(form.Apply().Success);
+
+        Assert.True(form.Set("importDefaults.maxSize", "2048"));
+        Assert.True(form.Apply().Success);
+        Assert.Contains("<ImportDefaults maxSize=\"2048\"/>", folder.Text(), StringComparison.Ordinal);
+        Assert.Equal(2048, GameManifest.Load(folder.Root, out _)!.ImportMaxSize);
+
+        GameSettingsForm again = folder.Open();
+        Assert.Equal("2048", again.Field("importDefaults.maxSize").Value);
+        Assert.True(again.Set("importDefaults.maxSize", "none"));
+        Assert.True(again.Apply().Success);
+        Assert.Equal(0, GameManifest.Load(folder.Root, out _)!.ImportMaxSize);
     }
 
     // ---- Text edits that keep what was written -------------------------------------------------------------------------------------
