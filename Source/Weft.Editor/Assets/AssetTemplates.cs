@@ -197,8 +197,8 @@ public static class AssetTemplates
     [
         new("scene", "Scene", AssetFormats.Scene, "New Scene", null, null, null, WriteScene),
         new("prefab", "Prefab", AssetFormats.Prefab, "New Prefab", null, null, null, WritePrefab),
-        new("script", "Script (Luau)", AssetFormats.Luau, "New Script", null, null, null, WriteScript),
-        new("shader", "Shader (Slang)", AssetFormats.Slang, "New Shader", null, null, null, WriteShader),
+        new("script", "Script", AssetFormats.Luau, "New Script", null, null, null, WriteScript),
+        new("shader", "Shader", AssetFormats.Slang, "New Shader", null, null, null, WriteShader),
         new("visual_shader", "Visual shader", AssetFormats.VisualShader, "New Visual Shader", null, null, null, WriteVisualShader),
         new("material", "Material", AssetFormats.Material, "New Material", null, null, null, WriteMaterial),
         new("data", "Data record", AssetFormats.Data, "New Data", "Type", "No package declares a type of data record that can start empty.", DataTypeOptions, WriteData),

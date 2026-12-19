@@ -25,7 +25,7 @@ MaterialGraphOutput evaluateMaterialGraph(Material material, float3 worldPos, fl
 }
 ```
 
-In the editor, **New > Shader (Slang)** in the Asset Browser writes a starter like this one (a test imports it, so it always compiles), and **New > Visual shader** a `.vshd` with a colour, a texture sample and the surface output.
+In the editor, **New > Shader** in the Asset Browser writes a starter like this one (a test imports it, so it always compiles), and **New > Visual shader** a `.vshd` with a colour, a texture sample and the surface output.
 
 What a `.slang` material shader has to contain, exactly:
 

@@ -64,8 +64,8 @@ list, and the size of a card (Ctrl and the mouse wheel over the files change it 
 `AssetBrowserModel`, which the tests drive with a project and no window.
 
 **A card** is a dark rounded tile with the picture of the file (or its [icon](#icons)) in the middle, a thin bar under it in the colour of the kind of file (read from the kind's own icon, so a new kind of file gets its
-colour with its icon), the name centred on up to two lines (a name that does not fit ends with `...`, and breaks after a space, a dot, an underscore or a hyphen where there is one), and the kind in small grey letters (`Scene`, `Folder`,
-the label of the format in the table). The card under the pointer is lighter, and a selected one has the accent colour for its border and a wash of it. Hover a card for its name, kind, size, date and path. The list has the same kind
+colour with its icon), the name centred on up to two lines (a name that does not fit ends with `...`, and breaks after a space, a dot, an underscore or a hyphen where there is one). The
+extension and the picture already say what a file is, so the card writes no kind under the name. The card under the pointer is lighter, and a selected one has the accent colour for its border and a wash of it. Hover a card for its name, kind, size, date and path. The list has the same kind
 label and colour as a column, with the date modified, the import status and the size.
 
 **What is listed.** The folders and files under the folder shown, as the game sees them. Left out: names that start with a dot, the `.wimp` import settings (they follow their asset), and the **import cache**: the
@@ -101,8 +101,8 @@ the editor), has its UID in its root, and is checked by the reader of its format
 | --- | --- | --- |
 | Scene | an empty `.wscn` | |
 | Prefab | a `.wprf` with one entity at the origin, named after the file | |
-| Script (Luau) | a `.luau` with a short starter in the ECS and task model: a component, a system that turns every entity that has it, an entity made with it, and a `task.delay` | |
-| Shader (Slang) | a `.slang` custom material shader that defines `evaluateMaterialGraph` (see [Custom material shaders](../graphics/custom-material-shaders.md)) | |
+| Script | a `.luau` with a short starter in the ECS and task model: a component, a system that turns every entity that has it, an entity made with it, and a `task.delay` | |
+| Shader | a `.slang` custom material shader that defines `evaluateMaterialGraph` (see [Custom material shaders](../graphics/custom-material-shaders.md)) | |
 | Visual shader | a `.vshd` that starts with a colour, a texture sample and the surface output | |
 | Material | a `.wmat` with the shader you pick | a `.slang` shader in the project or a package (the menu lists them; with none it is greyed and says so) |
 | Data record | a `.wdat` of the type you pick | the types the packages' schemas declare that can start empty (a type with a required field is not offered) |

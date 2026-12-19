@@ -21,8 +21,8 @@ public sealed unsafe partial class AssetBrowserPanel
 {
     private readonly Dictionary<(string Text, int Width, int Font), IReadOnlyList<string>> _wrapped = [];
 
-    /// <summary>The measures of a card, in points: its square for the picture, the bar under it, the place of the name and the type label.</summary>
-    private readonly record struct TileLayout(float Tile, float Pad, float Thumb, float BarHeight, float NameTop, float Line, float Small, bool ShowType, float Height)
+    /// <summary>The measures of a card, in points: its square for the picture, the bar under it and the place of the name.</summary>
+    private readonly record struct TileLayout(float Tile, float Pad, float Thumb, float BarHeight, float NameTop, float Line, float Height)
     {
         public static TileLayout Of(float tile)
         {
@@ -30,10 +30,8 @@ public sealed unsafe partial class AssetBrowserPanel
             float thumb = tile - (pad * 2f);
             float bar = Gui.Scaled(3f);
             float line = ImGui.GetTextLineHeight();
-            float small = ImGui.GetFontSize() * 0.86f;
-            bool showType = tile >= Gui.Scaled(72f);
             float nameTop = pad + thumb + Gui.Scaled(5f) + bar + Gui.Scaled(4f);
-            return new TileLayout(tile, pad, thumb, bar, nameTop, line, small, showType, nameTop + (line * 2f) + (showType ? small + Gui.Scaled(3f) : 0f) + pad);
+            return new TileLayout(tile, pad, thumb, bar, nameTop, line, nameTop + (line * 2f) + pad);
         }
     }
 
@@ -91,7 +89,7 @@ public sealed unsafe partial class AssetBrowserPanel
         ImGui.Dummy(new ImVec2 { X = 1f, Y = 1f });
     }
 
-    /// <summary>Draws a card: its ground and border (hover and selection show there), the picture, the bar in the colour of the kind of file, the name on up to two lines and the type under it. True when the pointer is on the status dot.</summary>
+    /// <summary>Draws a card: its ground and border (hover and selection show there), the picture, the bar in the colour of the kind of file, and the name on up to two lines (the extension and the icon say what it is). True when the pointer is on the status dot.</summary>
     private bool DrawTile(EditorContext ctx, AssetBrowserModel model, BrowserEntry row, Vector2 min, TileLayout lay, bool selected, bool hovered, bool renaming)
     {
         ImDrawList* draw = ImGui.GetWindowDrawList();
@@ -130,13 +128,6 @@ public sealed unsafe partial class AssetBrowserPanel
                 DrawText(draw, new Vector2(min.X + ((lay.Tile - IconUi.TextWidth(line)) * 0.5f), y), text, line);
                 y += lay.Line;
             }
-        }
-
-        if (lay.ShowType)
-        {
-            string type = Wrapped(row.KindLabel, width, 1, lay.Small, fontSize: lay.Small, s => SmallWidth(s, lay.Small))[0];
-            float typeY = min.Y + lay.NameTop + (lay.Line * 2f) + Gui.Scaled(1f);
-            DrawSmallText(draw, new Vector2(min.X + ((lay.Tile - SmallWidth(type, lay.Small)) * 0.5f), typeY), EditorTheme.TextMuted, type, lay.Small);
         }
 
         return dot;
@@ -628,22 +619,6 @@ public sealed unsafe partial class AssetBrowserPanel
         fixed (byte* bytes = Utf8.ToZeroTerminated(text))
         {
             ImGui.ImDrawListAddTextVec2(draw, Gui.V(at), color, bytes, null);
-        }
-    }
-
-    private static void DrawSmallText(ImDrawList* draw, Vector2 at, uint color, string text, float size)
-    {
-        fixed (byte* bytes = Utf8.ToZeroTerminated(text))
-        {
-            ImGui.ImDrawListAddTextFontPtr(draw, ImGui.GetFont(), size, Gui.V(at), color, bytes, null, 0f, null);
-        }
-    }
-
-    private static float SmallWidth(string text, float size)
-    {
-        fixed (byte* bytes = Utf8.ToZeroTerminated(text))
-        {
-            return ImGui.ImFontCalcTextSizeA(ImGui.GetFont(), size, float.MaxValue, 0f, bytes, null, null).X;
         }
     }
 

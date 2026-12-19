@@ -551,6 +551,6 @@ public sealed class AssetBrowserModelTests
         Assert.Equal([".wscn", ".wprf", ".luau", ".slang", ".vshd", ".wmat", ".wdat", ".wcur", ".wloc", ".wfnt", ".wphy", ".wagh"], AssetTemplates.All.Select(t => t.Format.Extension));
         Assert.Equal(AssetTemplates.All[0], AssetTemplates.Find("scene"));
         Assert.Null(AssetTemplates.Find("nothing"));
-        Assert.Equal(["Scene", "Prefab", "Script (Luau)", "Shader (Slang)", "Visual shader", "Material"], AssetTemplates.All.Take(6).Select(t => t.Label));
+        Assert.Equal(["Scene", "Prefab", "Script", "Shader", "Visual shader", "Material"], AssetTemplates.All.Take(6).Select(t => t.Label));
     }
 }
