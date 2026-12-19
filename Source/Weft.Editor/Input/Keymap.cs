@@ -99,6 +99,8 @@ public sealed class Keymap
         new("entity.rename", "Rename", KeyContext.Hierarchy, [Chord("F2")]),
         new("assets.rename", "Rename the selected asset", KeyContext.Assets, [Chord("F2")]),
         new("assets.delete", "Delete the selected assets", KeyContext.Assets, [Chord("Delete")]),
+        new("assets.back", "Back to the previous folder", KeyContext.Assets, [Chord("Alt+Left")]),
+        new("assets.forward", "Forward to the next folder", KeyContext.Assets, [Chord("Alt+Right")]),
         new("graph.undo", "Undo in the graph editor", KeyContext.Graph, [Chord("Ctrl+Z")]),
         new("graph.redo", "Redo in the graph editor", KeyContext.Graph, [Chord("Ctrl+Y"), Chord("Ctrl+Shift+Z")]),
         new("graph.save", "Save the graph", KeyContext.Graph, [Chord("Ctrl+S")]),

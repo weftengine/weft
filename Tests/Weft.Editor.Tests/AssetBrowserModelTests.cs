@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Weft.Content.Assets;
+using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Core.Assets;
 using Weft.Editor.Assets;
@@ -175,7 +176,7 @@ public sealed class AssetBrowserModelTests
     }
 
     [Fact]
-    public void ARootThatIsAPackageIsListedAndReadOnly()
+    public void ARootThatIsAPackageOfTheGameIsListedAndWritesThroughItsFolder()
     {
         using var rig = new ProjectRig();
         AssetBrowserModel browser = Browser(rig);
@@ -185,7 +186,34 @@ public sealed class AssetBrowserModelTests
         Assert.True(browser.Navigate("mod://scene"));
         Assert.True(AssetBrowserModel.IsRoot(browser.Folder));
         BrowserEntry script = Assert.Single(browser.Entries, e => e.Name == "main.luau");
+        Assert.True(script.CanWrite);
+        Assert.Equal("res://packages/scene/main.luau", browser.WritableAlias("mod://scene/main.luau"));
+        Assert.Equal("res://packages/scene/main.luau", browser.ResolveWritable("mod://scene/main.luau"));
+        Assert.Equal("mod://scene/main.luau", browser.ViewAlias("res://packages/scene/main.luau"));
+        Assert.Null(browser.ReadOnlyReason("mod://scene/main.luau"));
+        Assert.True(browser.CanCreateHere(out _));
+
+        // Making a folder through the package's view makes it in the package's folder.
+        Assert.Equal("mod://scene/New Folder", browser.CreateFolder());
+        Assert.True(Directory.Exists(Path.Combine(Game(rig), "packages", "scene", "New Folder")));
+    }
+
+    [Fact]
+    public void AModThatIsNotAFolderOfTheGameStaysReadOnlyWithAReason()
+    {
+        using var rig = new ProjectRig();
+        string outside = Path.Combine(rig.Root, "outside");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "main.luau"), "x");
+        rig.Project.Session.Files!.Mount("mod://ext", new DirectorySource(outside));
+        AssetBrowserModel browser = Browser(rig);
+
+        Assert.True(browser.Navigate("mod://ext"));
+        BrowserEntry script = Assert.Single(browser.Entries, e => e.Name == "main.luau");
         Assert.False(script.CanWrite);
+        Assert.Null(browser.WritableAlias("mod://ext/main.luau"));
+        Assert.Equal("mod://ext/main.luau", browser.ResolveWritable("mod://ext/main.luau"));
+        Assert.Contains("read-only", browser.ReadOnlyReason("mod://ext/main.luau"), StringComparison.Ordinal);
         Assert.False(browser.CanCreateHere(out string reason));
         Assert.Contains("read-only", reason, StringComparison.Ordinal);
         Assert.False(browser.BeginNewFolder());

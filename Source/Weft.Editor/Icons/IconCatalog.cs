@@ -84,6 +84,8 @@ public static class IconCatalog
         UiIcon(IconId.Expand, "expand", "chevron-down", MitFeather),
         UiIcon(IconId.Next, "next", "chevron-right", MitFeather),
         UiIcon(IconId.Up, "up", "arrow-up", MitFeather),
+        UiIcon(IconId.Back, "back", "arrow-left", MitFeather),
+        UiIcon(IconId.Forward, "forward", "arrow-right", MitFeather),
         UiIcon(IconId.Visible, "visible", "eye", Isc),
         UiIcon(IconId.Hidden, "hidden", "eye-off", Isc),
         UiIcon(IconId.Sort, "sort", "arrow-up-down", Isc),
@@ -243,6 +245,61 @@ public static class IconCatalog
         ArgumentNullException.ThrowIfNull(row);
         return row.IsFolder ? IconId.FileFolder : ForKind(row.Icon);
     }
+
+    private static readonly Dictionary<IconId, uint> s_tints = [];
+
+    /// <summary>
+    /// The colour a file-type icon is known by, as <c>0xAABBGGRR</c> (alpha 255): the average of its pixels weighted by how opaque and how saturated they are, so the white highlights and grey outlines of a picture do not wash it out.
+    /// Read from the picture itself, so a new kind of file gets its colour with its icon. An icon that has no colour (all grey) gets the average grey.
+    /// </summary>
+    public static uint TintOf(IconId id)
+    {
+        lock (s_tints)
+        {
+            if (s_tints.TryGetValue(id, out uint known))
+            {
+                return known;
+            }
+
+            IconEntry entry = Entry(id);
+            ThumbnailBitmap bitmap = Load(entry, SizesOf(entry.Set)[0]);
+            double r = 0, g = 0, b = 0, weight = 0, plainR = 0, plainG = 0, plainB = 0, plain = 0;
+            for (int i = 0; i + 3 < bitmap.Rgba.Length; i += 4)
+            {
+                double alpha = bitmap.Rgba[i + 3] / 255.0;
+                if (alpha < 0.05)
+                {
+                    continue;
+                }
+
+                double pr = bitmap.Rgba[i], pg = bitmap.Rgba[i + 1], pb = bitmap.Rgba[i + 2];
+                double saturation = (Math.Max(pr, Math.Max(pg, pb)) - Math.Min(pr, Math.Min(pg, pb))) / 255.0;
+                double w = alpha * (0.05 + (saturation * saturation));
+                r += pr * w;
+                g += pg * w;
+                b += pb * w;
+                weight += w;
+                plainR += pr * alpha;
+                plainG += pg * alpha;
+                plainB += pb * alpha;
+                plain += alpha;
+            }
+
+            uint tint = 0xFF9AA0A6;
+            if (plain > 0)
+            {
+                double w = weight > 0.5 ? weight : plain;
+                (double tr, double tg, double tb) = weight > 0.5 ? (r, g, b) : (plainR, plainG, plainB);
+                tint = 0xFF000000 | ((uint)Math.Round(tb / w) << 16) | ((uint)Math.Round(tg / w) << 8) | (uint)Math.Round(tr / w);
+            }
+
+            s_tints[id] = tint;
+            return tint;
+        }
+    }
+
+    /// <summary>The colour of the kind of file of a row of the browser (see <see cref="TintOf"/>): the bar under its tile and its type label.</summary>
+    public static uint TintOf(BrowserEntry row) => TintOf(ForEntry(row));
 
     /// <summary>The kinds that <see cref="ForKind"/> knows (for the test that every kind has an icon).</summary>
     internal static IEnumerable<BrowserIcon> KnownKinds => s_kinds.Select(k => k.Kind);

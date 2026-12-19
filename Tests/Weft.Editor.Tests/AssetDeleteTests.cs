@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using Weft.Content.Assets;
+using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Core.Assets;
 using Weft.Editor.Assets;
@@ -231,7 +232,13 @@ public sealed class AssetDeleteTests
         Assert.False(browser.PlanDelete(["res://packages/scene/imported"]).CanDelete);
         Assert.Contains("manifest", Assert.Single(browser.PlanDelete(["res://game.wgam"]).Refused).Reason, StringComparison.Ordinal);
         Assert.Contains("manifest", Assert.Single(browser.PlanDelete(["res://packages/scene/mod.wmod"]).Refused).Reason, StringComparison.Ordinal);
-        Assert.Contains("read-only", Assert.Single(browser.PlanDelete(["mod://scene/main.luau"]).Refused).Reason, StringComparison.Ordinal);
+        string outside = Path.Combine(rig.Root, "outside");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "main.luau"), "x");
+        rig.Project.Session.Files!.Mount("mod://ext", new DirectorySource(outside));
+        Assert.Contains("read-only", Assert.Single(browser.PlanDelete(["mod://ext/main.luau"]).Refused).Reason, StringComparison.Ordinal);
+        // A package of the game is read through mod:// and written through its folder: the same file.
+        Assert.Equal(["res://packages/scene/main.luau"], browser.PlanDelete(["mod://scene/main.luau"]).Files);
         Assert.Contains("root", Assert.Single(browser.PlanDelete(["res://"]).Refused).Reason, StringComparison.Ordinal);
         Assert.Contains("not there", Assert.Single(browser.PlanDelete(["res://nothing.txt"]).Refused).Reason, StringComparison.Ordinal);
         Assert.False(browser.PlanDelete([]).CanDelete);

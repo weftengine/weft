@@ -126,9 +126,9 @@ public sealed partial class AssetBrowserModel
             return false;
         }
 
-        if (Files is not { } files || !files.CanWrite(VfsPath.Combine(Folder, "x")))
+        if (Files is null || !CanWriteAt(VfsPath.Combine(Folder, "x")))
         {
-            reason = $"{Folder} is read-only: it belongs to a package or a pack. Make the file in the game folder.";
+            reason = $"{Folder}: {ReadOnlyReason(VfsPath.Combine(Folder, "x")) ?? "It is read-only."}";
             return false;
         }
 
@@ -170,6 +170,26 @@ public sealed partial class AssetBrowserModel
         Prompt = new NamePrompt(PromptKind.NewAsset, $"New {template.Label.ToLowerInvariant()}", UniqueName(folder, template.DefaultName, suffix), suffix, folder,
             name => name.Trim().Length == 0 ? "Type a name." : ProblemWith(folder, name.Trim().EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? name.Trim() : name.Trim() + suffix), template, option);
         return true;
+    }
+
+    /// <summary>
+    /// Makes a folder in <see cref="Folder"/> now, with a name nothing there has (<c>New Folder</c>, <c>New Folder 2</c>...), selects it, has the panel scroll to it (<see cref="TakeReveal"/>) and starts renaming it
+    /// (<see cref="Prompt"/> is then its rename: the panel edits the name on its tile, and cancelling keeps the default one). Returns its path; null, with <see cref="Notice"/>, when it could not be made.
+    /// </summary>
+    public string? CreateFolder() => BeginNewFolder() ? Created(AcceptPrompt()) : null;
+
+    /// <summary>The same for a document made from <paramref name="template"/> (with <paramref name="option"/> when it needs a choice): the name is the template's default one, made unique.</summary>
+    public string? Create(AssetTemplate template, TemplateOption? option = null) => BeginNew(template, option) ? Created(AcceptPrompt()) : null;
+
+    // What a file made at once leaves for the person: the name is theirs to change, if they want to.
+    private string? Created(string? path)
+    {
+        if (path is not null && !BeginRename(path))
+        {
+            Notice = "";    // it was made: that the name cannot be edited now (an import is running) is not worth saying
+        }
+
+        return path;
     }
 
     /// <summary>Drops the question.</summary>
@@ -240,23 +260,24 @@ public sealed partial class AssetBrowserModel
 
         // The question was asked for a folder, which may no longer be the one shown: it is made where it was asked for.
         string path = VfsPath.Combine(prompt.Folder, prompt.FileName);
+        string target = ResolveWritable(path);       // in a package's mod:// folder, the file is made through its res:// path (see WritableAlias)
         try
         {
             if (prompt.Kind == PromptKind.NewFolder)
             {
-                files.CreateDirectory(path);
-                Log.Info("Editor", $"Made the folder {path}");
+                files.CreateDirectory(target);
+                Log.Info("Editor", $"Made the folder {target}");
             }
             else
             {
-                prompt.Template!.Write(new TemplateContext(_project), path, prompt.Option);
-                Log.Info("Editor", $"Made {path}");
+                prompt.Template!.Write(new TemplateContext(_project), target, prompt.Option);
+                Log.Info("Editor", $"Made {target}");
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ContentException or ArgumentException or InvalidOperationException or FormatException)
         {
-            Log.Error("Editor", $"Could not make {path}: {e.Message}");
-            RemoveLeftover(files, path, prompt.Kind);
+            Log.Error("Editor", $"Could not make {target}: {e.Message}");
+            RemoveLeftover(files, target, prompt.Kind);
             Notice = $"{prompt.FileName} could not be made: {e.Message}";
             Prompt = null;
             return null;

@@ -93,7 +93,7 @@ public sealed class KeymapTests
         [
             "edit.undo=Ctrl+Z/Global", "edit.redo=Ctrl+Y,Ctrl+Shift+Z/Global", "file.save=Ctrl+S/Global", "file.save_as=Ctrl+Shift+S/Global", "play.toggle=F5/Global",
             "edit.cut=Ctrl+X/Global", "edit.copy=Ctrl+C/Global", "edit.paste=Ctrl+V/Global", "edit.paste_child=Ctrl+Shift+V/Global", "edit.duplicate=Ctrl+D/Global",
-            "edit.delete=Delete/Hierarchy", "entity.rename=F2/Hierarchy", "assets.rename=F2/Assets", "assets.delete=Delete/Assets",
+            "edit.delete=Delete/Hierarchy", "entity.rename=F2/Hierarchy", "assets.rename=F2/Assets", "assets.delete=Delete/Assets", "assets.back=Alt+Left/Assets", "assets.forward=Alt+Right/Assets",
             "graph.undo=Ctrl+Z/Graph", "graph.redo=Ctrl+Y,Ctrl+Shift+Z/Graph", "graph.save=Ctrl+S/Graph", "graph.duplicate=Ctrl+D/Graph", "graph.delete=Delete,Backspace/Graph",
             "selection.clear=Escape/Viewport", "view.frame=F/Viewport",
             "view.ortho=Numpad5,5/Viewport", "view.front=Numpad1,1/Viewport", "view.back=Ctrl+Numpad1,Ctrl+1/Viewport", "view.right=Numpad3,3/Viewport", "view.left=Ctrl+Numpad3,Ctrl+3/Viewport",

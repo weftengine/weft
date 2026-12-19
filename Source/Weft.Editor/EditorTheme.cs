@@ -1,3 +1,4 @@
+using System;
 using Weft.Native.CImGui;
 
 namespace Weft.Editor;
@@ -15,6 +16,54 @@ public static unsafe class EditorTheme
 
     /// <summary>Pressed state of <see cref="Accent"/>.</summary>
     public static readonly ImVec4 AccentActive = Rgba(0x3B, 0x79, 0xE0, 1.00f);
+
+    // ---- The asset browser ----------------------------------------------------------------------------------------------------------
+    // Colours for what the panel draws itself with a draw list (so as 0xAABBGGRR, what the draw list takes).
+
+    /// <summary>A tile of the asset grid: a dark card a little lighter than the panel behind it.</summary>
+    public static readonly uint TileCard = Packed(0x21, 0x24, 0x2B, 1.00f);
+
+    /// <summary>A tile under the pointer.</summary>
+    public static readonly uint TileCardHovered = Packed(0x2A, 0x2E, 0x38, 1.00f);
+
+    /// <summary>The border of a tile.</summary>
+    public static readonly uint TileBorder = Packed(0x2E, 0x31, 0x3A, 1.00f);
+
+    /// <summary>The border of a tile under the pointer.</summary>
+    public static readonly uint TileBorderHovered = Packed(0x4A, 0x50, 0x61, 1.00f);
+
+    /// <summary>The wash over a selected tile or row: the accent, see through.</summary>
+    public static readonly uint TileSelectedFill = Packed(0x4C, 0x8B, 0xF5, 0.20f);
+
+    /// <summary>The border of a selected tile.</summary>
+    public static readonly uint TileSelectedBorder = Packed(0x4C, 0x8B, 0xF5, 1.00f);
+
+    /// <summary>The ground a picture of a file is drawn on, in the tile.</summary>
+    public static readonly uint TileWell = Packed(0x17, 0x19, 0x1E, 1.00f);
+
+    /// <summary>The text of a tile's type label and of the quiet parts of a row (the path separators, the dimmed path).</summary>
+    public static readonly uint TextMuted = Packed(0x85, 0x8A, 0x96, 1.00f);
+
+    /// <summary>The same as an <see cref="ImVec4"/>, for the widgets that take one.</summary>
+    public static readonly ImVec4 TextMutedVec = Rgba(0x85, 0x8A, 0x96, 1.00f);
+
+    /// <summary>The row of the current folder in the folder tree (the accent, see through): clearly visible against the panel.</summary>
+    public static readonly ImVec4 TreeSelected = Rgba(0x4C, 0x8B, 0xF5, 0.32f);
+
+    /// <summary>The row of the folder tree under the pointer.</summary>
+    public static readonly ImVec4 TreeHovered = Rgba(0xFF, 0xFF, 0xFF, 0.07f);
+
+    /// <summary>The ground of a file's name while it is being typed on its tile.</summary>
+    public static readonly uint RenameField = Packed(0x10, 0x11, 0x14, 1.00f);
+
+    /// <summary>The dot of a file that is imported and up to date.</summary>
+    public static readonly uint StatusImported = Packed(0x50, 0xC8, 0x78, 1.00f);
+
+    /// <summary>The dot of a file that changed since it was imported.</summary>
+    public static readonly uint StatusChanged = Packed(0xF0, 0xA0, 0x30, 1.00f);
+
+    /// <summary>The dot of a file that has not been imported.</summary>
+    public static readonly uint StatusNotImported = Packed(0x9A, 0x9A, 0x9A, 1.00f);
 
     /// <summary>Applies the editor's geometry, spacing, and colour palette to the active Dear ImGui context.</summary>
     public static void Apply()
@@ -120,6 +169,9 @@ public static unsafe class EditorTheme
         colors[(int)ImGuiCol.DragDropTarget] = Accent;
         colors[(int)ImGuiCol.NavCursor] = Accent;
     }
+
+    private static uint Packed(byte r, byte g, byte b, float a) =>
+        ((uint)Math.Round(a * 255f) << 24) | ((uint)b << 16) | ((uint)g << 8) | r;
 
     private static ImVec4 Rgba(byte r, byte g, byte b, float a) =>
         new() { X = r / 255f, Y = g / 255f, Z = b / 255f, W = a };

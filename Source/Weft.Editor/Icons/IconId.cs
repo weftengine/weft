@@ -106,6 +106,12 @@ public enum IconId
     /// <summary>An arrow pointing up: go to the parent folder.</summary>
     Up,
 
+    /// <summary>An arrow pointing left: back to the folder shown before.</summary>
+    Back,
+
+    /// <summary>An arrow pointing right: forward again, after going back.</summary>
+    Forward,
+
     /// <summary>An eye: shown.</summary>
     Visible,
 

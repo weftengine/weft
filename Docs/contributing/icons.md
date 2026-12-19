@@ -37,7 +37,7 @@ curl -sSfL -o folder.svg https://raw.githubusercontent.com/Templarian/MaterialDe
 ```
 
 **What each SVG was checked for.** It must be a plain `svg` of shapes (`path`, `rect`, `circle`, `line`, `polyline` and `g`): no `script`, no `style`, no `use`, no `image` (nothing embedded as a raster), no `foreignObject`, no event attribute, no
-`href`, no external URL, no `DOCTYPE` or entity. All 87 chosen files are only `svg`, `path`, `rect`, `circle`, `line` and `polyline` elements. An icon that was anything else would have been left out.
+`href`, no external URL, no `DOCTYPE` or entity. All 89 chosen files are only `svg`, `path`, `rect`, `circle`, `line` and `polyline` elements. An icon that was anything else would have been left out.
 
 **The licence of each icon.** Material Icon Theme has one licence for all of its icons. Lucide's `LICENSE` is ISC for everything and lists, by name, the icons derived from Feather, which are MIT (Cole Bemis). Lucide has
 renamed many icons since that list was written, and keeps the old name as an alias in the icon's metadata file; so for each chosen icon the name and every alias were looked up in that list: an icon whose name or alias
@@ -77,7 +77,7 @@ The PNGs are made with `rsvg-convert` (librsvg: `pacman -S librsvg`, `apt instal
 cd Source/Weft.Editor/Resources/icons
 
 # Interface icons (Lucide), white
-for pair in new=plus new-file=file-plus new-folder=folder-plus delete=trash rename=pencil refresh=refresh-cw search=search filter=funnel folder=folder folder-open=folder-open grid-view=layout-grid list-view=list play=play stop=square pause=pause settings=settings save=save undo=undo-2 redo=redo-2 export=upload import=download copy=copy duplicate=copy-plus cut=scissors paste=clipboard-paste close=x check=check expand=chevron-down next=chevron-right up=arrow-up visible=eye hidden=eye-off sort=arrow-up-down info=info warning=triangle-exclamation-point locked=lock open-external=external-link save-as=save-all open-project=folder-input history=rotate-ccw-clock quit=log-out paste-child=clipboard-plus preferences=sliders-horizontal entity=square-dashed light=lightbulb sun=sun camera=camera model=box component=component move=move rotate=rotate-3d scale=scale-3d transform=move-3d step=step-forward debugger=bug shapes=shapes engine-objects=boxes keys=keyboard key=key-round error=circle-x main-camera=video body=weight listener=ear reverb=audio-waveform prefab=package; do
+for pair in new=plus new-file=file-plus new-folder=folder-plus delete=trash rename=pencil refresh=refresh-cw search=search filter=funnel folder=folder folder-open=folder-open grid-view=layout-grid list-view=list play=play stop=square pause=pause settings=settings save=save undo=undo-2 redo=redo-2 export=upload import=download copy=copy duplicate=copy-plus cut=scissors paste=clipboard-paste close=x check=check expand=chevron-down next=chevron-right up=arrow-up back=arrow-left forward=arrow-right visible=eye hidden=eye-off sort=arrow-up-down info=info warning=triangle-exclamation-point locked=lock open-external=external-link save-as=save-all open-project=folder-input history=rotate-ccw-clock quit=log-out paste-child=clipboard-plus preferences=sliders-horizontal entity=square-dashed light=lightbulb sun=sun camera=camera model=box component=component move=move rotate=rotate-3d scale=scale-3d transform=move-3d step=step-forward debugger=bug shapes=shapes engine-objects=boxes keys=keyboard key=key-round error=circle-x main-camera=video body=weight listener=ear reverb=audio-waveform prefab=package; do
   for n in 16 20 24 32 48; do
     rsvg-convert -s source/lucide.css -w $n -h $n source/lucide/${pair#*=}.svg -o png/ui-${pair%%=*}-$n.png
   done
@@ -143,6 +143,8 @@ decodes as a square of its size, and that nothing else is embedded.
 | `Expand` | `ui-expand-<size>.png` | `chevron-down` | Lucide | MIT (Feather) |
 | `Next` | `ui-next-<size>.png` | `chevron-right` | Lucide | MIT (Feather) |
 | `Up` | `ui-up-<size>.png` | `arrow-up` | Lucide | MIT (Feather) |
+| `Back` | `ui-back-<size>.png` | `arrow-left` | Lucide | MIT (Feather) |
+| `Forward` | `ui-forward-<size>.png` | `arrow-right` | Lucide | MIT (Feather) |
 | `Visible` | `ui-visible-<size>.png` | `eye` | Lucide | ISC |
 | `Hidden` | `ui-hidden-<size>.png` | `eye-off` | Lucide | ISC |
 | `Sort` | `ui-sort-<size>.png` | `arrow-up-down` | Lucide | ISC |

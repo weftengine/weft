@@ -77,15 +77,16 @@ public static unsafe class Gui
     public static void TreePop() => ImGui.TreePop();
 
     /// <summary>A text field that edits <paramref name="value"/> (up to <paramref name="capacity"/> bytes of UTF-8). True when it changed.</summary>
-    public static bool InputText(string label, ref string value, ImGuiInputTextFlags flags = ImGuiInputTextFlags.None, int capacity = 512)
+    public static bool InputText(string label, ref string value, ImGuiInputTextFlags flags = ImGuiInputTextFlags.None, int capacity = 512, string? hint = null)
     {
         byte[] buffer = new byte[capacity];
         Encoding.UTF8.GetBytes(value, 0, Math.Min(value.Length, capacity / 4), buffer, 0);
         bool changed;
         fixed (byte* text = Utf8.ToZeroTerminated(label))
         fixed (byte* data = buffer)
+        fixed (byte* hintText = hint is null ? null : Utf8.ToZeroTerminated(hint))
         {
-            changed = ImGui.InputText(text, data, (nuint)capacity, flags, null, null);
+            changed = hint is null ? ImGui.InputText(text, data, (nuint)capacity, flags, null, null) : ImGui.InputTextWithHint(text, hintText, data, (nuint)capacity, flags, null, null);
         }
 
         if (changed)
@@ -261,7 +262,12 @@ public static unsafe class Gui
 
     public static void EndPopup() => ImGui.EndPopup();
 
-    public static void ClosePopup() => ImGui.CloseCurrentPopup();
+    /// <summary>Closes the popup being drawn. The keyboard focus rectangle is hidden too: a dialog closed with Enter would otherwise leave it on the button that opened it, where a mouse user does not expect one.</summary>
+    public static void ClosePopup()
+    {
+        ImGui.CloseCurrentPopup();
+        ImGui.SetNavCursorVisible(false);
+    }
 
     // ---- Drag and drop: a payload is bytes with a type name ----
 

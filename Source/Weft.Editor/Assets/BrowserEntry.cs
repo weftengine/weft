@@ -105,6 +105,9 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
     /// <summary>The row is a sub-asset of another asset.</summary>
     public bool IsSubAsset => Kind == BrowserRowKind.SubAsset;
 
+    /// <summary>When the file or folder was last written (UTC); <see cref="DateTime.MinValue"/> when the file system cannot say (a pack, a zip). Sorting by <see cref="BrowserSort.Date"/> and the list's column use it.</summary>
+    public DateTime Modified { get; init; } = DateTime.MinValue;
+
     /// <summary>The row is an authored document: a file people and tools write, its own source, with its UID inside (<see cref="AssetFormKind.Authored"/>).</summary>
     public bool IsAuthored => Format is { Kind: AssetFormKind.Authored };
 
@@ -203,7 +206,7 @@ public enum BrowserView
     /// <summary>Tiles with a picture and the name below.</summary>
     Grid,
 
-    /// <summary>A table: name, kind, status, size.</summary>
+    /// <summary>A table: name, kind, modified, status, size.</summary>
     List,
 }
 
@@ -218,6 +221,9 @@ public enum BrowserSort
 
     /// <summary>By size, then by name.</summary>
     Size,
+
+    /// <summary>By the time the file was last written, newest first, then by name.</summary>
+    Date,
 }
 
 /// <summary>What opening a row (a double click, Enter) did.</summary>

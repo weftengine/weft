@@ -123,8 +123,13 @@ public sealed partial class AssetBrowserModel(EditorProject project)
         }
     }
 
-    /// <summary>Shows the folder <paramref name="folder"/> (a virtual path). The filter and the selection are cleared. False, and nothing changes, when it is not a folder of the game or is not one the browser lists (the import cache, a hidden folder).</summary>
-    public bool Navigate(string folder)
+    /// <summary>What a person reads for a root or a folder: <c>Game</c> for <c>res://</c>, the package's id for <c>mod://id</c>, a folder's own name.</summary>
+    public static string DisplayName(string folder) => folder == "res://" ? "Game" : IsRoot(folder) && folder.StartsWith("mod://", StringComparison.Ordinal) ? folder["mod://".Length..].TrimEnd('/') : VfsPath.FileName(folder);
+
+    /// <summary>Shows the folder <paramref name="folder"/> (a virtual path). The filter and the selection are cleared, and the folder shown before is kept for <see cref="GoBack"/>. False, and nothing changes, when it is not a folder of the game or is not one the browser lists (the import cache, a hidden folder).</summary>
+    public bool Navigate(string folder) => Go(folder, remember: true);
+
+    private bool Go(string folder, bool remember)
     {
         ArgumentNullException.ThrowIfNull(folder);
         if (Files is not { } files || !VfsPath.TryParse(folder, out string canonical, out _) || !VfsPath.IsVirtual(canonical))
@@ -140,6 +145,17 @@ public sealed partial class AssetBrowserModel(EditorProject project)
 
         if (canonical != _folder)
         {
+            if (remember)
+            {
+                _back.Add(_folder);
+                if (_back.Count > MaxHistory)
+                {
+                    _back.RemoveAt(0);
+                }
+
+                _forward.Clear();
+            }
+
             _folder = canonical;
             _filter = "";
             _selected.Clear();
@@ -149,6 +165,41 @@ public sealed partial class AssetBrowserModel(EditorProject project)
         }
 
         return true;
+    }
+
+    /// <summary>How many folders <see cref="GoBack"/> can step through.</summary>
+    public const int MaxHistory = 64;
+
+    private readonly List<string> _back = [];
+    private readonly List<string> _forward = [];
+
+    /// <summary>Whether there is a folder shown before this one to go back to (<see cref="GoBack"/>).</summary>
+    public bool CanGoBack => _back.Count > 0;
+
+    /// <summary>Whether <see cref="GoBack"/> was used and there is a folder to come forward to (<see cref="GoForward"/>).</summary>
+    public bool CanGoForward => _forward.Count > 0;
+
+    /// <summary>Shows the folder that was shown before this one, the way a back button does; a folder that is gone since is skipped. False when there is none. <see cref="GoForward"/> returns.</summary>
+    public bool GoBack() => Step(_back, _forward);
+
+    /// <summary>Shows the folder <see cref="GoBack"/> left; false when there is none. Navigating somewhere else drops what could be come forward to.</summary>
+    public bool GoForward() => Step(_forward, _back);
+
+    private bool Step(List<string> from, List<string> to)
+    {
+        string current = Folder;
+        while (from.Count > 0)
+        {
+            string target = from[^1];
+            from.RemoveAt(from.Count - 1);
+            if (target != current && Go(target, remember: false))
+            {
+                to.Add(current);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Shows the folder above <see cref="Folder"/>; false at a root.</summary>
@@ -408,7 +459,7 @@ public sealed partial class AssetBrowserModel(EditorProject project)
             string name = VfsPath.FileName(directory);
             if (Matches(name))
             {
-                rows.Add(new BrowserEntry(directory, name, BrowserRowKind.Folder, null, "Folder", BrowserIcon.Folder, 0, files.CanWrite(directory + "/x")));
+                rows.Add(new BrowserEntry(directory, name, BrowserRowKind.Folder, null, "Folder", BrowserIcon.Folder, 0, CanWriteAt(directory + "/x")) { Modified = ModifiedOf(directory) });
             }
         }
 
@@ -422,7 +473,7 @@ public sealed partial class AssetBrowserModel(EditorProject project)
             }
 
             AssetFormat? format = AssetFormats.Find(file);
-            found.Add(new BrowserEntry(file, name, BrowserRowKind.File, format, BrowserEntry.KindLabelOf(format, name), BrowserEntry.IconOf(format), SizeOf(files, file), files.CanWrite(file)));
+            found.Add(new BrowserEntry(file, name, BrowserRowKind.File, format, BrowserEntry.KindLabelOf(format, name), BrowserEntry.IconOf(format), SizeOf(files, file), CanWriteAt(file)) { Modified = ModifiedOf(file) });
         }
 
         found.Sort(CompareFiles);
@@ -475,10 +526,29 @@ public sealed partial class AssetBrowserModel(EditorProject project)
         {
             BrowserSort.Kind => StringComparer.OrdinalIgnoreCase.Compare(a.KindLabel, b.KindLabel),
             BrowserSort.Size => a.Size.CompareTo(b.Size),
+            BrowserSort.Date => b.Modified.CompareTo(a.Modified),
             _ => 0,
         };
         order = order != 0 ? order : byName;
         return _descending ? -order : order;
+    }
+
+    private DateTime ModifiedOf(string path)
+    {
+        try
+        {
+            if (PhysicalPathOf(path) is { } physical)
+            {
+                DateTime time = File.GetLastWriteTimeUtc(physical);
+                return time.Year < 1700 ? DateTime.MinValue : time;      // a file that is not there reads as 1601
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            // No date: the file system cannot say.
+        }
+
+        return DateTime.MinValue;
     }
 
     private static long SizeOf(VirtualFileSystem files, string path)
@@ -709,6 +779,25 @@ public sealed partial class AssetBrowserModel(EditorProject project)
             _reimporting = null;
             Notice = outcome.Message;
             Touch();
+        }
+    }
+
+    /// <summary>What the dot on a file's tile says, as a sentence for its tooltip: where the import of the file stands and what to do about it; empty for a file that is not imported at all.</summary>
+    public static string StatusDescription(AssetStatus? status) => status switch
+    {
+        AssetStatus.UpToDate => "Imported: the imported copy is up to date.",
+        AssetStatus.Stale => "Changed since it was imported: right-click it and choose Re-import to update the imported copy.",
+        AssetStatus.NotImported => "Not imported yet: right-click it and choose Re-import to make the imported copy.",
+        _ => "",
+    };
+
+    /// <summary>The line at the bottom of the panel: how many rows the folder has, and how many are selected (<c>12 items, 2 selected</c>).</summary>
+    public string Summary
+    {
+        get
+        {
+            string items = Plural.Of(Entries.Count(e => !e.IsSubAsset), "item");
+            return Selected.Count > 0 ? $"{items}, {Selected.Count} selected" : items;
         }
     }
 

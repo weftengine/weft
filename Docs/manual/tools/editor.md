@@ -55,17 +55,25 @@ a small field leaves room, the label goes on the line above.
 
 ## The Assets panel
 
-The panel shows the game's virtual file system: `res://` (the game folder) and each mounted package as `mod://id`. The left side is the folder tree (it opens the way to the folder shown; drag its right edge to make the column wider or narrower, and the editor remembers the width with the layout); the path above the list is a
-row of buttons, one for each folder from the root, and *Up* goes to the parent. The right side is the folder shown, as **tiles** (the *size* slider sets how big) or as a **list** (name, kind, import status,
-size); a filter box keeps the names that contain its text, and the rows are ordered by name, kind or size (*Reverse* flips the files; folders always come first, by name). Everything the panel decides is in
+The panel shows the game's virtual file system: `res://` (the game folder) and each mounted package as `mod://id`. The top row has **Back** and **Forward** (the folders shown before, as in a browser; the
+mouse's side buttons over the panel, and Alt+Left and Alt+Right with the panel focused, do the same), **Up**, the **path** as links (`Game / models`: click a folder to go there, or drop files on it to move them
+there; a path too long for the room starts with `...`), **+** (the New menu), a **search** field with a cross that clears it, and the **view options** button. The left side is the folder tree (it opens the way to the folder shown, the folder
+shown is highlighted and a row is highlighted over its whole width under the pointer; drag its right edge to make the column wider or narrower, and the editor remembers the width with the layout). The right side is
+the folder shown, as **cards** or as a **list**. The view options choose what the files are sorted by (name, type, date modified, size), whether the order is reversed (folders always come first, by name), grid or
+list, and the size of a card (Ctrl and the mouse wheel over the files change it too). A line at the bottom counts the rows and the selected ones (`12 items, 2 selected`), and says what the last operation did. Everything the panel decides is in
 `AssetBrowserModel`, which the tests drive with a project and no window.
+
+**A card** is a dark rounded tile with the picture of the file (or its [icon](#icons)) in the middle, a thin bar under it in the colour of the kind of file (read from the kind's own icon, so a new kind of file gets its
+colour with its icon), the name centred on up to two lines (a name that does not fit ends with `...`, and breaks after a space, a dot, an underscore or a hyphen where there is one), and the kind in small grey letters (`Scene`, `Folder`,
+the label of the format in the table). The card under the pointer is lighter, and a selected one has the accent colour for its border and a wash of it. Hover a card for its name, kind, size, date and path. The list has the same kind
+label and colour as a column, with the date modified, the import status and the size.
 
 **What is listed.** The folders and files under the folder shown, as the game sees them. Left out: names that start with a dot, the `.wimp` import settings (they follow their asset), and the **import cache**: the
 `imported/` folder of the game and of each package. The cache belongs to the importer: nothing in it is shown, opened, moved or deleted from here (a folder that merely happens to be called `imported` deeper in the
 game is an ordinary folder). Which file is which kind comes from the one table of formats (`AssetFormats`, described in [File formats](../content/formats.md)): a tile's colour and the *Kind* column say *Scene*, *Material*,
 *PNG image*, *Luau script*…; a file no format knows is listed by its extension (`TXT file`). Each kind has an [icon](#icons) in the tree, the list, the tiles and the menus.
 
-**Import status.** A file an importer takes (a model, an image, a sound, a shader) has a dot on its tile and a word in the list: *imported*, *changed* (the file or its `.wimp` is newer than the artifact: *Re-import*
+**Import status.** A file an importer takes (a model, an image, a sound, a shader) has a dot on its card (hover the dot for what it says and what to do) and a word in the list: *imported*, *changed* (the file or its `.wimp` is newer than the artifact: *Re-import*
 in the context menu imports it again, [on a worker thread](#import-settings)) or *not imported*. The status is looked at when the files change (the hot reloader reported changes, an import ended, the editor wrote a file) and a few files per frame, never by
 a timer, because it reads and hashes the file. While a drop's import runs nothing is read.
 
@@ -74,7 +82,15 @@ the tile says there are some). They are read-only rows named as the sidecar name
 or renamed alone.
 
 **Selecting.** A click selects one row; Ctrl-click toggles one; Shift-click selects from the row clicked before to this one in the order shown (Ctrl+Shift adds the range); a click on empty space clears. Dragging a
-selected row carries the whole selection (an `ASSETS` payload, one path a line); dragging an unselected row carries only it (`ASSET`, one path).
+selected row carries the whole selection (an `ASSETS` payload, one path a line); dragging an unselected row selects it and carries only it (`ASSET`, one path). A drag can be dropped on a folder card, a folder of the tree, or a
+link of the path.
+
+**Right click.** On a file or folder: open, *Show sub-assets*, *Re-import*, **New** (the same submenu as on empty space), *Rename*, *Change extension...*, *Delete...*, *Copy path* and *Show in file manager* (the folder, through the system's
+URL opener; greyed with the reason for what is inside a pack). On empty space: **New**, *Refresh*, *Copy path* and *Show in file manager* for the folder shown. An entry that is greyed says why when you hover it.
+
+**Package files.** The game's own packages (`res://packages/id`, `res://dev_mods/id`) are also mounted read-only at `mod://id`. Seen that way, a file is the same file as the one under `res://`, which is writable, so
+renaming, moving, deleting and making files work on `mod://base_game/main.luau` as on `res://packages/base_game/main.luau` (the browser writes through the `res://` path: `AssetBrowserModel.WritableAlias`).
+What stays read-only is what has no writable path: a pack, and the mods the player installs (a zip, or a folder under `user://`), which are not edited from the project; the menu entries are greyed and their tooltip says which it is.
 
 ### New
 
@@ -96,8 +112,9 @@ the editor), has its UID in its root, and is checked by the reader of its format
 | Physics material | a `.wphy` with the default friction, restitution and density | |
 | Animation graph | a `.wagh` that starts with a clip sample and the pose output | |
 
-The new name is asked for first (the extension is added when the text does not end with it, a taken name gets a number, and a name that is empty, has a slash, starts with a dot, has a character that is not allowed on every system or is already there is refused with the reason). The file is made in
-the folder shown, selected, and scrolled to. Nothing is made while the game plays, or in a read-only part of the game (a package, a pack). A template that fails leaves nothing behind.
+The file is made **at once**, in the folder shown, with a default name nothing there has (`New Material.wmat`, `New Material 2.wmat`...), and is selected, scrolled to, and its name is open for editing on its card: type
+a name and press Enter (or click elsewhere) to rename it, or press Escape to keep the default one. A name that is empty, has a slash, starts with a dot, has a character that is not allowed on every system or is already there is
+refused with the reason (the field turns red and says why while you type). Nothing is made while the game plays, or in a read-only part of the game (a pack, an installed mod). A template that fails leaves nothing behind.
 
 ### Opening a file
 
@@ -116,7 +133,8 @@ scene or start a new one first); anything read-only; a root; and a folder of mor
 
 ### Renaming and moving
 
-*Rename* (F2 with the Assets panel focused, the context menu, or a second slow click on the one selected row) asks for the new name; **dragging** one or several rows onto a folder (a tile, or the folder tree) moves
+*Rename* (F2 with the Assets panel focused, the context menu, or a second slow click on the one selected row) edits the name on the card or in the row: Enter or a click elsewhere keeps it, Escape does not change it. The extension is kept
+as it is; *Change extension...* asks in a dialog that warns what it means. **Dragging** one or several rows onto a folder (a tile, or the folder tree) moves
 them there. Both go through `AssetDatabase.MoveMany`, the one operation that moves files with their `.wimp` settings and their imported files and rewrites the documents that name them (a document that cannot be rewritten is left as it is and reported; [Asset identity](../content/assets.md#renaming-and-moving-assets-for-tools)),
 and both show a **preview** first: `MoveDialogModel.Prepare` runs the move with a dry run (a folder is each of its files) and reads every document of the game **once** for all of them, changing nothing. The dialog says it is
 working while it does (the editor does not respond meanwhile: each document is read once and each reference looked up in a table, not compared with every file, and a folder of more than 500 files is refused).
@@ -198,7 +216,7 @@ The icon of a file is chosen from the one table of formats: the format gives the
 - **Hierarchy**: the *Create* button and its menu, and a picture on each entity for what it is, by its components (`IconCatalog.ForEntity`): a camera, then a light (a directional light is a sun), a model, a prefab
   instance, else an empty entity.
 - **Inspector**: the entity's heading, each component's heading and each line of *Add component* (`IconCatalog.ForComponent`; a game's own component has the general one).
-- **Assets**: the tree, the list, the tiles and the *Up*, *New* and view buttons (the view button shows the view it switches to).
+- **Assets**: the tree, the list, the cards and the *Back*, *Forward*, *Up*, *New*, search and view-options buttons, and the menus.
 - **Console**, **export window**, **project settings**, **preferences** and the import settings: their buttons and tabs, and the warnings and errors of the console and the export checks.
 
 ImGui has no icons in widgets, so the widget keeps its own highlight and hit area, with spaces at the start of its text to leave room, and the picture drawn over them (`IconUi`). A widget's ImGui ID does not depend
@@ -503,6 +521,8 @@ shortcut text from the same table, so a label never disagrees with the key. On m
 | Rename | F2 | Hierarchy focused |
 | Rename the selected asset | F2 | Assets focused |
 | Delete the selected assets | Delete | Assets focused |
+| Back to the previous folder | Alt+Left | Assets focused |
+| Forward to the next folder | Alt+Right | Assets focused |
 | Undo in the graph editor | Ctrl+Z | Graph editor focused |
 | Redo in the graph editor | Ctrl+Y or Ctrl+Shift+Z | Graph editor focused |
 | Save the graph | Ctrl+S | Graph editor focused |

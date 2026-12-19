@@ -132,7 +132,7 @@ public sealed partial class AssetBrowserModel
     public DeletePlan PlanDelete(IReadOnlyList<string> paths)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        IReadOnlyList<string> targets = TopLevelOf(paths);
+        IReadOnlyList<string> targets = TopLevelOf(paths.Select(ResolveWritable));    // a package's file is deleted through its res:// path (see WritableAlias)
         var files = new List<string>();
         var sidecars = new List<string>();
         var folders = new List<string>();
@@ -378,7 +378,7 @@ public sealed partial class AssetBrowserModel
 
         if (!files.CanWrite(target))
         {
-            return "It is read-only: it belongs to a package or a pack.";
+            return ReadOnlyReason(target) ?? "It is read-only: it belongs to a package or a pack.";
         }
 
         if (AssetFormats.Find(target) is { Kind: AssetFormKind.Manifest } && files.FileExists(target))

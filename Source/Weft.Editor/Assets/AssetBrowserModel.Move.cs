@@ -50,9 +50,9 @@ public sealed partial class AssetBrowserModel
             return false;
         }
 
-        if (!files.CanWrite(path))
+        if (!CanWriteAt(path))
         {
-            Notice = $"{VfsPath.FileName(path)} is read-only: it belongs to a package or a pack.";
+            Notice = $"{VfsPath.FileName(path)}: {ReadOnlyReason(path)}";
             return false;
         }
 
@@ -153,6 +153,8 @@ public sealed partial class AssetBrowserModel
             return false;
         }
 
+        // What is seen through a package's mod:// folder is moved through the same file under res:// (see WritableAlias).
+        moves = [.. moves.Select(m => (ResolveWritable(m.From), ResolveWritable(m.To)))];
         var dialog = new MoveDialogModel(_project, moves);
         // A single file that nothing names and the open scene does not care about is done at once. A folder, several items, a file something names, and a scene with changes to save always ask: a move cannot be undone.
         bool single = moves.Count == 1 && Files is { } files && files.FileExists(moves[0].From);
@@ -207,7 +209,8 @@ public sealed partial class AssetBrowserModel
         {
             Invalidate();
             Refresh();
-            Select(dialog.Requested.Select(r => r.To).Concat(result.Moved.Select(m => m.To)));
+            IEnumerable<string> moved = dialog.Requested.Select(r => r.To).Concat(result.Moved.Select(m => m.To));
+            Select(moved.Concat(moved.Select(ViewAlias).OfType<string>()));
             if (Selected.Count > 0)
             {
                 _reveal = Selected[0];
