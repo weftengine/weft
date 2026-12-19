@@ -54,7 +54,9 @@ jobs:
       # Next to the test binary is the first place .NET looks for the library.
       - name: libclang next to the generator tests
         run: cp "$LIBCLANG_PATH" Bin/Weft.Build.Tests/Release/net10.0/libclang.so
+      # A test run takes a few minutes: one that hangs fails here instead of holding the runner until the job times out.
       - run: dotnet test --solution Weft.slnx -c Release --no-build
+        timeout-minutes: 20
 
   aot:
     name: NativeAOT (linux-x64)

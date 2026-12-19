@@ -53,7 +53,9 @@ jobs:
           else
             echo "No Metal GPU that meets the baseline on this runner: the Metal GPU tests skip."
           fi
+      # A test run takes a few minutes: one that hangs fails here instead of holding the runner until the job times out.
       - run: dotnet test --solution Weft.slnx -c Release --no-build
+        timeout-minutes: 20
       # The system's crash reports (the faulting thread's frames), when a test program dies: it leaves only an exit code otherwise.
       - name: Crash diagnostics
         if: failure()

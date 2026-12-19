@@ -29,7 +29,9 @@ jobs:
         with:
           lfs: ThirdParty/*/lib/win-x64/*
       - run: dotnet build Weft.slnx -c Release
+      # A test run takes a few minutes: one that hangs fails here instead of holding the runner until the job times out.
       - run: dotnet test --solution Weft.slnx -c Release --no-build
+        timeout-minutes: 20
 
   aot:
     name: NativeAOT (win-x64)

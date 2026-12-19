@@ -367,7 +367,7 @@ public sealed class AssetBrowserModelTests
         Assert.Equal(["res://walk.wagh"], animations);
         Assert.Equal(["main.luau", "lit.slang", "data.xml", "ui.rml", "ui.rcss"], external.Select(Path.GetFileName));   // the system gets the real one
         Assert.All(external, p => Assert.True(File.Exists(p), p));
-        Assert.Equal(Path.Combine(rig.Root, "game", "main.luau"), Path.GetFullPath(external[0]));
+        Assert.Equal(Path.GetFullPath(Path.Combine(rig.Root, "game", "main.luau")), Path.GetFullPath(external[0]));
 
         // Without the hook a row needs, nothing happens.
         Assert.Equal(OpenOutcome.Nothing, browser.Open("res://lit.vshd"));

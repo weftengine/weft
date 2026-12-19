@@ -311,10 +311,10 @@ public static class AssetTemplates
     private static void WriteAnimationGraph(TemplateContext c, string path, TemplateOption? option) =>
         c.WriteDocument(path, AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
 
-    // The two plain-text sources: their text is the template.
-    private static void WriteScript(TemplateContext c, string path, TemplateOption? option) => c.Files.WriteAllText(path, ScriptText + "\n");
+    // The two plain-text sources: their text is the template, with LF endings whatever the line endings of the checkout this was built from.
+    private static void WriteScript(TemplateContext c, string path, TemplateOption? option) => c.Files.WriteAllText(path, ScriptText.ReplaceLineEndings("\n") + "\n");
 
-    private static void WriteShader(TemplateContext c, string path, TemplateOption? option) => c.Files.WriteAllText(path, ShaderText + "\n");
+    private static void WriteShader(TemplateContext c, string path, TemplateOption? option) => c.Files.WriteAllText(path, ShaderText.ReplaceLineEndings("\n") + "\n");
 
     private static TemplateOption Need(TemplateOption? option) => option ?? throw new ArgumentException("This template needs its choice made first.");
 

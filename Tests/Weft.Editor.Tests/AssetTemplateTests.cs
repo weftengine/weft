@@ -139,8 +139,8 @@ public sealed class AssetTemplateTests
         string shader = Make(rig, "shader");
 
         Assert.Equal(["res://New Script.luau", "res://New Shader.slang"], [script, shader]);
-        Assert.Equal(AssetTemplates.ScriptText, File.ReadAllText(Path.Combine(rig.Root, "game", "New Script.luau")).ReplaceLineEndings("\n").TrimEnd('\n'));
-        Assert.Equal(AssetTemplates.ShaderText, File.ReadAllText(Path.Combine(rig.Root, "game", "New Shader.slang")).ReplaceLineEndings("\n").TrimEnd('\n'));
+        Assert.Equal(AssetTemplates.ScriptText.ReplaceLineEndings("\n") + "\n", File.ReadAllText(Path.Combine(rig.Root, "game", "New Script.luau")));   // LF, even from a CRLF checkout
+        Assert.Equal(AssetTemplates.ShaderText.ReplaceLineEndings("\n") + "\n", File.ReadAllText(Path.Combine(rig.Root, "game", "New Shader.slang")));
     }
 
     [Fact]
