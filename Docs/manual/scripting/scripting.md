@@ -1,7 +1,7 @@
 # Scripting
 
 `Weft.Scripting` runs Luau, the only scripting language: the engine is C#, and games and mods are written in Luau and data. It sits on the
-Luau library and the layer over its C API described in [Native libraries](../native/native-libraries.md#luau-weftnativeluau).
+Luau library and the layer over its C API described in [Native libraries](../../engine/native/native-libraries.md#luau-weftnativeluau).
 
 ## The VM and its owners
 
@@ -31,7 +31,7 @@ An error that crosses `coroutine.wrap` arrives as a plain runtime error whose me
 Every script runs in a thread of its own with its own globals over the VM's read-only ones (`luaL_sandbox`, `luaL_sandboxthread`): a script
 cannot change `string` or `math`, and what it assigns to a global is not seen by the next script. The base library is Luau's, without
 `getfenv`, `setfenv` and `loadstring`: code comes from `require`, never from a string. `print` and `warn` go to `LuauVmOptions.Output` (the log by default,
-with the owner's id), and `Vector3(x, y, z)` makes a `vector` (`Quat` makes rotations: see [Math](../core/math.md)); the compiler turns calls with constant arguments into constants.
+with the owner's id), and `Vector3(x, y, z)` makes a `vector` (`Quat` makes rotations: see [Math](../../engine/core/math.md)); the compiler turns calls with constant arguments into constants.
 
 Scripts with `--!native` on their first line are compiled to machine code where the machine supports it (`NativeCodeEnabled`).
 
@@ -51,12 +51,12 @@ own and its single result is cached, so a module cannot yield into its requirer,
 reported (`cyclic require`). The requiring file is the nearest *Luau* function on the stack, so `pcall(require, "./x")` works from where it was written.
 A chunk is a file when its name is `@path`; a `=name` chunk is not, so it can only require `@engine` modules.
 
-Scripts are read through `IScriptFileSystem`: the real file system by default, or `VfsScriptFiles` for the content [file system](../content/content.md#file-system) (`res://`, `mod://<id>/`, zips, packs).
+Scripts are read through `IScriptFileSystem`: the real file system by default, or `VfsScriptFiles` for the content [file system](../../engine/content/loading.md#file-system) (`res://`, `mod://<id>/`, zips, packs).
 Add what scripts may load from with `AddRoot` (a folder, or a prefix such as `res://`); `./` and `../` never climb out of a scheme, and `@alias` comes from the nearest `.luaurc` as usual.
 
 ## Engine objects in scripts
 
-The classes of the [registry](../core/reflection.md) are what scripts see. A class marked `Scriptable = false` is not there at all (an object of it is `nil`).
+The classes of the [registry](../../engine/core/reflection.md) are what scripts see. A class marked `Scriptable = false` is not there at all (an object of it is `nil`).
 
 ```lua
 local actor = Actor.new()                       -- only for Creatable classes
@@ -121,7 +121,7 @@ The `task` global library (`task.spawn`, `task.wait`, `task.delay`, `task.every`
 `DefinitionWriter.Write()` writes the API as Luau type definitions (`weft.d.luau`) from the registry: classes as `declare extern type`, enums as unions of strings, signals as
 `Signal<…>`, libraries and statics as `declare` tables, and the hand-written methods with the declarations they were registered with. A host adds the globals it sets
 (`DefinitionOptions.Globals`: the runtime declares `world`) and can leave classes out (`HiddenClasses`: its smoke-test class). The runtime's `--luau-defs <folder>` writes the file
-and the engine's Luau modules (`engine/test.luau`) to a folder (see [Runtime](runtime.md)).
+and the engine's Luau modules (`engine/test.luau`) to a folder (see [Runtime](../running/runtime.md)).
 
 To use it in VS Code with the luau-lsp extension: run `Weft.Runtime --luau-defs Bin/defs`, add the file to `"luau-lsp.types.definitionFiles"`
 (`{ "@weft": "Bin/defs/weft.d.luau" }`), and give each script folder a `.luaurc` whose `engine` alias points at `Bin/defs/engine`, so that `require("@engine/test")` resolves (at

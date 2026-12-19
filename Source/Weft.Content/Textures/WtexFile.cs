@@ -348,7 +348,7 @@ public sealed record WtexWriteOptions
 
 /// <summary>
 /// A texture file on the common container (<c>.wtex</c>, <see cref="BinaryAsset"/> with the magic <c>WTEX</c>): a <c>META</c> block (<see cref="WtexInfo"/> and the index of the tail), the <c>TAIL</c> block with the small mip
-/// levels, smallest first, and the larger levels each in its own block <c>MIP&lt;n&gt;</c>, the smallest of them first in the file. The layout and its limits are in <c>Docs/manual/content/formats.md</c>.
+/// levels, smallest first, and the larger levels each in its own block <c>MIP&lt;n&gt;</c>, the smallest of them first in the file. The layout and its limits are in <c>Docs/manual/assets/formats.md</c>.
 /// </summary>
 /// <remarks>
 /// The file is untrusted. <see cref="Read(ReadOnlyMemory{byte}, string)"/> checks the container, then every number of <c>META</c> against the limits of <see cref="WtexInfo"/>, then that the blocks are exactly the ones

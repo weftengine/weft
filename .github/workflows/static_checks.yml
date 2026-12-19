@@ -1,7 +1,7 @@
 name: Static checks
 
 # Fast checks that need no build of the engine: every commit of a pull request is signed off (the DCO), text files have no CRLF or trailing whitespace, LFS files are pointers where they should be, the workflows are valid,
-# and the engine's version is written in one place only (Engine.props), which on a release tag is the tag.
+# the engine's version is written in one place only (Engine.props), which on a release tag is the tag, and no documentation heading ends in a `#` (which Markdown drops: "From C#" would be published as "From C").
 on:
   workflow_call:
   workflow_dispatch:
@@ -61,3 +61,6 @@ jobs:
           else
             ./build.sh version check
           fi
+      # Python-Markdown drops the trailing # of a heading (Docs/contributing/writing-docs.md): write C\# in a heading.
+      - name: Documentation headings
+        run: ./build.sh docs check

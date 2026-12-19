@@ -30,7 +30,7 @@ namespace Weft.Ecs;
 //
 // "id" is the entity's number in the file (what Entity-typed fields refer to, and what a patch matches on: DefDatabase.Merge pairs children by name and id), not its id in a world.
 // An <Entity prefab="…"> is an instance of a prefab: it holds only what differs from the prefab (World.Prefabs.cs, Prefabs/ScenePlan.cs to load, Prefabs/PrefabDiff.cs to save), and a document that has
-// one is version 2. docs/manual/content/scenes.md is the reference; Scene/scene.xsd describes the structure.
+// one is version 2. docs/manual/scenes/scenes.md is the reference; Scene/scene.xsd describes the structure.
 public sealed unsafe partial class World
 {
     private static readonly string SceneRoot = AssetFormats.Scene.RootElement!;

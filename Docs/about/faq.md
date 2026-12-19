@@ -12,7 +12,7 @@ There you want to own the stack and have a foundation instead of a framework.
 **Which platforms?** Windows, Linux and macOS, on x64 and Arm64 where the libraries allow. Vulkan 1.3 is the graphics API on Windows and Linux; macOS uses Metal 3, which is written but untested ([help wanted](../contributing/help-wanted.md)).
 There is no console, mobile or web target.
 
-**Is there a Direct3D 12 backend?** No, and it is not planned: Vulkan covers Windows. The [graphics page](../manual/graphics/graphics.md#other-backends) says what it would take.
+**Is there a Direct3D 12 backend?** No, and it is not planned: Vulkan covers Windows. The [graphics page](../engine/graphics/graphics.md#other-backends) says what it would take.
 
 **Do I have to use Steam?** No. `Weft.Steam` is a separate library, and a game that does not start it never touches Steam.
 

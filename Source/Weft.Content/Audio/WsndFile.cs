@@ -169,7 +169,7 @@ public sealed record WsndWriteOptions
 
 /// <summary>
 /// A sound file on the common container (<c>.wsnd</c>, <see cref="BinaryAsset"/> with the magic <c>WSND</c>): a <c>META</c> block (<see cref="WsndInfo"/>) and a <c>DATA</c> block with the payload, stored as it is
-/// (both blocks are never compressed: the payload is a compressed sound or samples). The layout and its limits are in <c>Docs/manual/content/formats.md</c>.
+/// (both blocks are never compressed: the payload is a compressed sound or samples). The layout and its limits are in <c>Docs/manual/assets/formats.md</c>.
 /// </summary>
 /// <remarks>
 /// The file is untrusted. <see cref="Read(ReadOnlyMemory{byte}, string)"/> checks the container, then every number of <c>META</c> against the limits of <see cref="WsndInfo"/>, then that the blocks are exactly

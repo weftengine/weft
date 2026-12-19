@@ -27,7 +27,7 @@ MaterialGraphOutput evaluateMaterialGraph(Material material, float3 worldPos, fl
 
 In the editor, **New > Shader** in the Asset Browser writes a starter like this one (a test imports it, so it always compiles), and **New > Visual shader** a `.vshd` with a colour, a texture sample and the surface output.
 
-Saving a visual shader writes the `.vshd` only: the importer compiles the graph to Slang itself (`MaterialShader.Resolve`), so no `.slang` appears beside it. The editor's *View the generated code* button shows the Slang the graph compiles to, read-only, and its side panel previews the material on a sphere, a cube or a plane. The value of an input pin that has no link is the node's `default.<pin>` property (see [formats](../content/formats.md)).
+Saving a visual shader writes the `.vshd` only: the importer compiles the graph to Slang itself (`MaterialShader.Resolve`), so no `.slang` appears beside it. The editor's *View the generated code* button shows the Slang the graph compiles to, read-only, and its side panel previews the material on a sphere, a cube or a plane. The value of an input pin that has no link is the node's `default.<pin>` property (see [formats](../assets/formats.md)).
 
 What a `.slang` material shader has to contain, exactly:
 

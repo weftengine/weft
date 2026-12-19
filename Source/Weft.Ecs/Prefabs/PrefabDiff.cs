@@ -7,7 +7,7 @@ using Weft.Reflection;
 
 namespace Weft.Ecs;
 
-// What an instance of a prefab changed, worked out when the scene is saved (docs/manual/content/prefabs.md, "How overrides are stored").
+// What an instance of a prefab changed, worked out when the scene is saved (docs/manual/scenes/prefabs.md, "How overrides are stored").
 //
 // The live entities are compared with what the prefab expands to on its own (PrefabExpander, no overrides): the same entities, found by the place the expansion gives them. Nothing is recorded
 // while editing; a field that is set back to the prefab's value is no longer an override, and code and scripts that changed an entity are captured like the editor is. Everything is compared as the

@@ -51,7 +51,7 @@ public sealed record WmdlWriteOptions
 /// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 3: a <c>META</c> block with everything small (the name, the bounds, the textures
 /// by sub-asset UID, the materials with their parameters and their <c>.wmat</c> remaps, the meshes, the nodes, the lights and the sockets) and, for each mesh, a block of vertices (<c>V</c> and the mesh's number as
 /// three hexadecimal digits) and one of indices (<c>I…</c>), compressed with meshoptimizer's lossless codecs. The pixels of the textures are not in the file: each is a <c>.wtex</c> sub-asset beside it
-/// (<c>imported/&lt;model path&gt;/&lt;n&gt;.wtex</c>), which <see cref="ContentLoader.LoadModel"/> loads. The layout and its limits are in <c>Docs/manual/content/formats.md</c>.
+/// (<c>imported/&lt;model path&gt;/&lt;n&gt;.wtex</c>), which <see cref="ContentLoader.LoadModel"/> loads. The layout and its limits are in <c>Docs/manual/assets/formats.md</c>.
 /// </summary>
 /// <remarks>
 /// The file is untrusted. <see cref="Read(ReadOnlyMemory{byte}, string)"/> checks the container, then every number of <c>META</c> against the limits below and against the bytes that are left (nothing is

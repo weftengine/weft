@@ -17,5 +17,5 @@ BenchmarkDotNet.Artifacts/
 /Docs/api/luau/*
 !/Docs/api/luau/index.md
 
-# The cooked forms of a game's textures that an export or a cooked pack makes (Docs/manual/tools/export.md): a cache, rebuilt when it is missing
+# The cooked forms of a game's textures that an export or a cooked pack makes (Docs/manual/export/index.md): a cache, rebuilt when it is missing
 imported/.cooked/

@@ -31,7 +31,7 @@ adds the atmosphere when you add the component.
 | Field | Meaning |
 | --- | --- |
 | `Source` | 0 the atmosphere, 1 an environment map (`SkySource`) |
-| `Map` | the environment map, an id from `environments` (an asset field: scenes save its path and UID, see [asset fields](../core/ecs.md#asset-fields)) |
+| `Map` | the environment map, an id from `environments` (an asset field: scenes save its path and UID, see [asset fields](../../engine/core/ecs.md#asset-fields)) |
 | `BrightnessStops` | the sky and its light, in stops: 1 doubles them. It does not change the sun's light |
 | `Rotation` | turns the map about +Y, in radians, counterclockwise seen from above (the atmosphere is turned by the sun) |
 | `GroundAlbedo` | what the atmosphere's ground reflects, 0 to 1 a channel; the Earth's is about 0.3 |
@@ -52,7 +52,7 @@ The [auto-exposure](tone-mapping.md#exposure) measures the sky's pixels along wi
 
 A source file is a **Radiance `.hdr`** picture in the equirectangular layout, twice as wide as it is tall: the top row looks up (+Y), the bottom down, and the middle column looks along -Z with +X to its
 right. `--import` makes it a `.wtex` **cube map** of half floats with its mips, whose faces are about a quarter of the picture's width (a power of two from 16 to 1024); the artifact is what a game ships, and
-a cooked pack holds it as it is. A game run from source folders without an import decodes the picture when it is first drawn. See [assets](../content/assets.md) for importing and
+a cooked pack holds it as it is. A game run from source folders without an import decodes the picture when it is first drawn. See [assets](../assets/assets.md) for importing and
 `Weft.Content.Environments.EnvironmentData` for the data (`EnvironmentData.FromRadiance` makes a map in code; `environments.Add` gives it an id).
 
 The reader takes `32-bit_rle_rgbe` pictures, flat or run-length encoded by row, in either row order. It refuses the older run-length scheme, XYZE pictures and column orders other than `+X`; `EXPOSURE` and

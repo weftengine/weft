@@ -1,8 +1,8 @@
 # User interface
 
-`Weft.UI` is the game's UI: [RmlUi](../native/native-libraries.md#rmlui-weftnativermlui) (HTML and CSS as the game UI world knows them, in RML and RCSS) on the engine's renderer, file system and input, behind the script
+`Weft.UI` is the game's UI: [RmlUi](../../engine/native/native-libraries.md#rmlui-weftnativermlui) (HTML and CSS as the game UI world knows them, in RML and RCSS) on the engine's renderer, file system and input, behind the script
 global `ui`. A UI is a *document* (RML text, from a file or built in code) of *elements* that scripts make, move, style and listen to. Luau-only mods author UI the same way the base game does, with documents that carry their own [scripts](#scripts-in-documents)
-and [data models](#data-models). The ImGui of the [dev tools](../tools/devtools.md) is a different thing: it is for tools and the editor, this is for players.
+and [data models](#data-models). The ImGui of the [dev tools](../../engine/devtools.md) is a different thing: it is for tools and the editor, this is for players.
 
 ```lua
 local doc = ui:load_document("res://ui/menu.rml")          -- or ui:load_document_text(rml), or ui:create_document() for an empty one
@@ -37,7 +37,7 @@ form controls and scrollbars, tables, and a `body` as big as the screen with the
 
 ## Fonts
 
-`ui:load_font(path, family, bold, italic, fallback)` loads one font file as one face of a family. A **font family document** ([`.wfnt`](../content/formats.md#wfnt-font-family)) says it all in a file that is an
+`ui:load_font(path, family, bold, italic, fallback)` loads one font file as one face of a family. A **font family document** ([`.wfnt`](../assets/formats.md#wfnt-font-family)) says it all in a file that is an
 asset: the name, a font file for each weight and style, and the fallbacks.
 
 ```xml
@@ -82,7 +82,7 @@ goes on: nothing may unwind through RmlUi's native frames. Listeners go when the
 
 The host gives the UI the player's input: `UiInput` turns SDL's events into the UI's (buttons: SDL's left, middle, right are RmlUi's 0, 2, 1; the wheel's y is flipped; keys by USB scancode; typed text; modifiers) and starts
 SDL's text input when a text field has the focus. Every call says whether the UI used the input, and `ui.wants_mouse` (the pointer is over an element) and `ui.wants_keyboard` (a text field is focused) tell the game to leave
-it alone: the runtime's [input actions](../platform/input.md) are not fed while they are true. A host that shows the UI inside something else (the [editor](../tools/editor.md) shows the game in a panel) sets `UiInput.PointerEnabled = false` when it feeds the pointer itself, and `UiInput.KeyboardEnabled` to a function that says whether keys and text may go to the UI now.
+it alone: the runtime's [input actions](../input/index.md) are not fed while they are true. A host that shows the UI inside something else (the [editor](../editor/editor.md) shows the game in a panel) sets `UiInput.PointerEnabled = false` when it feeds the pointer itself, and `UiInput.KeyboardEnabled` to a function that says whether keys and text may go to the UI now.
 
 ## Scripts in documents
 

@@ -58,7 +58,7 @@
     A NativeAOT program is compiled for a fixed instruction set (the JIT asks the CPU when the program starts; ahead-of-time code cannot), and a CPU without it does
     not start the game. The default of x64 is already x86-64-v2 (SSE4.2 and POPCNT: Vector128 at full speed, no AVX2, so Vector256.IsHardwareAccelerated is false); it is
     written down here so that it is a decision. -p:WeftAotInstructionSet=x86-64-v3 builds for AVX2 and FMA (Intel since 2013, AMD since 2015) at the price of the older CPUs. An
-    Apple-silicon Mac is at least an M1, which adds atomics, CRC, rounding multiply and dot products. See Docs/manual/core/profiling.md.
+    Apple-silicon Mac is at least an M1, which adds atomics, CRC, rounding multiply and dot products. See Docs/engine/core/profiling.md.
   -->
   <PropertyGroup Condition="'$(PublishAot)' == 'true'">
     <WeftAotArchitecture>$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)</WeftAotArchitecture>

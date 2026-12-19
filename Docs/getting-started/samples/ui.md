@@ -53,4 +53,4 @@ the engine's classes do not know which mod called them; a document's `<script sr
 ## Tests
 
 `Samples/UI/tests` holds Luau tests of the pieces that need no UI (the formatting, the volume and the minimap arithmetic, the screen flow); run them by hand with `Weft.Runtime --luau-test Samples/UI`.
-The things the sample uses are tested where they live: scripts and data models in documents (`Tests/Weft.UI.Tests`, `Tests/Weft.Runtime.Tests`), `physics.paused` ([physics](../../manual/physics/physics.md)), `game.quit` ([runtime](../../manual/scripting/runtime.md)).
+The things the sample uses are tested where they live: scripts and data models in documents (`Tests/Weft.UI.Tests`, `Tests/Weft.Runtime.Tests`), `physics.paused` ([physics](../../manual/physics/physics.md)), `game.quit` ([runtime](../../manual/running/runtime.md)).

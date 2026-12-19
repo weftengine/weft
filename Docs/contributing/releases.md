@@ -1,6 +1,6 @@
 # Releases
 
-A release is a commit that bumps the version, and a git tag on it. The version is written in one file, `Engine.props` ([Versions](../manual/core/versions.md)); the tag is that version with a `v` in front.
+A release is a commit that bumps the version, and a git tag on it. The version is written in one file, `Engine.props` ([Versions](../engine/core/versions.md)); the tag is that version with a `v` in front.
 
 ## Making a release
 

@@ -9,7 +9,7 @@ using Weft.Reflection;
 
 namespace Weft.Ecs;
 
-// Instances follow their prefab (docs/manual/content/prefabs.md, "When the prefab changes").
+// Instances follow their prefab (docs/manual/scenes/prefabs.md, "When the prefab changes").
 //
 // When a prefab file changes (PrefabLibrary.Reload for a file edited by hand or a hot reload, PrefabLibrary.Written for one an editor saved), the library tells every world that follows it, and the world
 // writes down which prefab changed and the document it had before. Nothing else happens until ApplyPrefabUpdates, which the host calls at a point where changing entities is safe (a frame boundary): all

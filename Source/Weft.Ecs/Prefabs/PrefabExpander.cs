@@ -8,7 +8,7 @@ using Weft.Core.Logging;
 
 namespace Weft.Ecs;
 
-// Expanding an instance of a prefab (docs/manual/content/prefabs.md, "Nested prefabs" and "Overrides"): pure XML in, a tree of ExpandedEntity out, no world involved.
+// Expanding an instance of a prefab (docs/manual/scenes/prefabs.md, "Nested prefabs" and "Overrides"): pure XML in, a tree of ExpandedEntity out, no world involved.
 //
 // An instance element is <Entity id name prefab="…"> in a scene or in another prefab file. It holds, in this order of meaning:
 //   * component elements        patches of the root of the instance (<Light Intensity="40"/>), or whole components with append="true", or remove="true"

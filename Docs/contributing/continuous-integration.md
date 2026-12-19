@@ -1,6 +1,6 @@
 # Continuous integration
 
-GitHub Actions builds, tests and publishes every push to `main`, every release tag (`v0.2.0`) and every pull request. Each workflow sets `WEFT_BUILD_NUMBER` to the run number, the last part of the file version of the assemblies ([Versions](../manual/core/versions.md)). The layout follows the habit of large open-source engines: `runner.yml` is the entry point and calls one workflow per concern, and each of those can also be started by hand from the Actions tab.
+GitHub Actions builds, tests and publishes every push to `main`, every release tag (`v0.2.0`) and every pull request. Each workflow sets `WEFT_BUILD_NUMBER` to the run number, the last part of the file version of the assemblies ([Versions](../engine/core/versions.md)). The layout follows the habit of large open-source engines: `runner.yml` is the entry point and calls one workflow per concern, and each of those can also be started by hand from the Actions tab.
 
 | Workflow | What it does |
 | --- | --- |

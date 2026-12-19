@@ -27,7 +27,7 @@ public readonly record struct BinaryBlock(uint Kind, BlockCodec Codec, byte Flag
 /// <summary>
 /// The file layout that every binary artifact of the engine shares (<c>.wmdl</c>, <c>.wtex</c>, <c>.wsnd</c>, <c>.wshd</c> and the planned others): a 64-byte header with the magic of the format, its version, the asset's UID
 /// and the import hash; a table of blocks; and the blocks, each a four-character kind, aligned (4096 bytes for the big ones) so that a streamer can read or map them directly. Block 0 is always <c>META</c>, a small
-/// structure the format defines. Written by <see cref="BinaryAssetWriter"/>, which makes the same bytes for the same input. The layout is in <c>Docs/manual/content/formats.md</c>.
+/// structure the format defines. Written by <see cref="BinaryAssetWriter"/>, which makes the same bytes for the same input. The layout is in <c>Docs/manual/assets/formats.md</c>.
 /// </summary>
 /// <remarks>
 /// The bytes of a file are untrusted (a mod, a pack): <see cref="Read(ReadOnlyMemory{byte}, string, uint)"/> checks every number against the length of the file before anything is allocated, refuses blocks

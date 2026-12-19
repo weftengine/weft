@@ -74,7 +74,7 @@ public sealed record AssetFormat(
 
 /// <summary>
 /// The one table of the engine's file formats, read by everything that needs to know an extension or a magic: which files are authored assets, which are imported from what, which the editor lists
-/// by kind, which a hot reload watches, what a pack cooks. <c>Docs/manual/content/formats.md</c> describes each format; this table is what the code goes by. The built-in rows are registered when
+/// by kind, which a hot reload watches, what a pack cooks. <c>Docs/manual/assets/formats.md</c> describes each format; this table is what the code goes by. The built-in rows are registered when
 /// the table is first used; a library with a format of its own adds a row with <see cref="Register"/>. Safe to use from several threads.
 /// </summary>
 public static class AssetFormats

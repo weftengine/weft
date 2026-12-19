@@ -5,7 +5,7 @@ In a game, scripts see it as the global `audio`.
 
 > OpenAL Soft is LGPL, so it is its own shared library beside the program (`libopenal.so.1`, `OpenAL32.dll`, `libopenal.1.dylib` in `ThirdParty/openal-soft/lib`), loaded at run time and replaceable: see `Legal/THIRD_PARTY_NOTICES.md`
 > for what a game that ships it does. Without the library `audio.is_active` is false: every call does nothing and returns an inert object, and the game runs in silence (the log says so once).
-> The files are decoded by dr_wav, dr_flac, dr_mp3 and stb_vorbis in our `audio_decode` library ([Native libraries](../native/native-libraries.md)).
+> The files are decoded by dr_wav, dr_flac, dr_mp3 and stb_vorbis in our `audio_decode` library ([Native libraries](../../engine/native/native-libraries.md)).
 
 ```lua
 local horn = audio:load_sound("res://sounds/horn.ogg")   -- a file from the game or a mod
@@ -32,7 +32,7 @@ system and a line in the log). `Update(dt)` is called once a frame **after** the
 
 `audio.volume` is the master volume (the listener's gain, which is also the volume of the `master` bus).
 
-The player's volumes are [settings](../platform/settings.md#the-engines-settings): the setting `audio.volume` sets the master volume at the start and whenever it changes, and a game that defines a number setting
+The player's volumes are [settings](../settings/index.md#the-engines-settings): the setting `audio.volume` sets the master volume at the start and whenever it changes, and a game that defines a number setting
 `audio.bus.music` (`settings:define("audio.bus.music", { type = "number", default = 1, min = 0, max = 1 })`) gets the volume of the bus `music` kept in the player's file and applied from the start.
 
 **Files.** Sounds are read through the game's virtual file system: `res://`, `mod://<id>/`, packs and zips, so a mod brings its sounds and a pack can hold them. **Only virtual paths are read**: a path with no
@@ -44,7 +44,7 @@ quarter of a second (music, long ambience). Files with more than two channels ar
 
 ## Imported sounds
 
-A sound that was [imported](../content/import.md#sounds) (`imported/sounds/door.ogg.wsnd`, [format](../content/formats.md#wsnd-sound)) loads from that: `load_sound("res://sounds/door.ogg")` takes the artifact when
+A sound that was [imported](../assets/import.md#sounds) (`imported/sounds/door.ogg.wsnd`, [format](../assets/formats.md#wsnd-sound)) loads from that: `load_sound("res://sounds/door.ogg")` takes the artifact when
 there is one and the source file when there is not (a game in development that was never imported), and a shipped game, whose pack holds only the artifact, loads the same. The artifact holds the sound file as it was
 (decoded at load as always) or, imported with `preload="pcm"`, 16-bit samples that go to the buffer with no decoder. A sound imported with `stream="true"` streams even when the call does not say so; a call with
 `stream` true streams any sound, a sound of samples too (it is wrapped in a WAV header in memory).

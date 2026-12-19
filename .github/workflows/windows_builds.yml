@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  # The number of the run: the last part of the file version of every assembly and EngineVersion.Build (Docs/manual/core/versions.md).
+  # The number of the run: the last part of the file version of every assembly and EngineVersion.Build (Docs/engine/core/versions.md).
   WEFT_BUILD_NUMBER: ${{ github.run_number }}
   # The native libraries that must load (the tests fail instead of skipping).
   WEFT_REQUIRE_NATIVE: SDL3,flecs,luau,cimgui,vma,meshoptimizer,cgltf,stb_image,audio_decode,openal,weft_net,zstd,freetype,ktx,slang_c,jolt
@@ -59,7 +59,7 @@ jobs:
           test -s "$RUNNER_TEMP/game-user/prefab.txt"
           test -s "$RUNNER_TEMP/game-user/def.txt"
           test -s "$RUNNER_TEMP/game-user/moddata/patcher/ran.txt"
-      # The export test (docs: Docs/manual/tools/export.md). The fixture game is exported for this platform, cooked and encrypted, by the published runtime. WEFT_PACK_KEY is a fixed test key that is set on
+      # The export test (docs: Docs/manual/export/index.md). The fixture game is exported for this platform, cooked and encrypted, by the published runtime. WEFT_PACK_KEY is a fixed test key that is set on
       # this step only. It is PUBLIC and worthless: it is made up, protects nothing, and an exported game carries its key anyway. Never ship a game with it; a real game's key is a secret of the release process.
       - name: Export the fixture game, cooked and encrypted
         env:
@@ -146,7 +146,7 @@ jobs:
         run: |
           Bin/publish/runtime/Weft.Runtime --luau-defs Bin/defs
           test -s Bin/defs/weft.d.luau
-      # The published runtime and the export, for whoever exports for this platform from another one (--runtime <dir>, see Docs/manual/tools/export.md) or wants to try the exported game.
+      # The published runtime and the export, for whoever exports for this platform from another one (--runtime <dir>, see Docs/manual/export/index.md) or wants to try the exported game.
       - name: Runtime artifact
         uses: actions/upload-artifact@v4
         with:

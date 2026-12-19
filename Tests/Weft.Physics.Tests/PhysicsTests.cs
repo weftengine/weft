@@ -68,7 +68,7 @@ public class BodyTests : PhysicsFixture
     [Fact]
     public void PositionsKeepTheirPrecisionTenThousandKilometresFromTheOrigin()
     {
-        // The world is double precision (Docs/manual/core/math.md): the same drop, 10 000 km out, rests to the millimeter.
+        // The world is double precision (Docs/engine/core/math.md): the same drop, 10 000 km out, rests to the millimeter.
         const double Far = 1.0e7;
         AddGround(top: 0, x: Far, z: -Far);
         Entity box = AddBox(new Double3(Far + 3.25, 2, -Far + 1.5));

@@ -90,17 +90,7 @@ A task cannot cancel itself with `task.cancel`: return from it instead.
 
 ## Hot reload
 
-A task started while a module loads, or by a task that one started, belongs to that module. When the module is reloaded ([Hot reload](../content/hot-reload.md)), the tasks of the old run are cancelled
+A task started while a module loads, or by a task that one started, belongs to that module. When the module is reloaded ([Hot reload](../running/hot-reload.md)), the tasks of the old run are cancelled
 and the new run starts its own; if the new code fails, its tasks are cancelled and the old ones stay. A task started later by an event handler that is not in a task has no module, and is the script's to manage.
 
-## From C#
-
-```csharp
-vm.AdvanceTime(gameSeconds: 1.0 / 60, realSeconds: 1.0 / 60);    // one frame; there is no clock inside the VM
-vm.RunDeferred();                                                // the end of a frame
-ScriptScheduler tasks = vm.Scheduler;                            // Time, RealTime, Count, CountOf(owner), TaskFailed, CancelOwner, CancelAll
-```
-
-Disposing the VM cancels every task (and tween). Tweens ([Tweens](tweens.md)) are stepped by the same `AdvanceTime`, after the due tasks, and a task can wait for one with `Tween:wait()`. `LuauTestRunner` calls `AdvanceTime(1/60, 1/60)` after each frame of a Luau test, so the tests of `Tests/Luau/task.test.luau` count frames with `test.frames(n)`.
-
-The yield is made by a function in the native library (`WEFT_LUAU_YIELD` in `Native/luau/weft_luau.h`): run `./build.sh native` after updating, or `Weft.Native.Tests` will say that the library is old.
+**From C#:** [Tasks and tweens from C#](../../engine/hosting/scheduler.md).

@@ -1,7 +1,7 @@
 # Physics
 
 `Weft.Physics` is Jolt Physics for the ECS: entities get **bodies**, the simulation steps at a fixed rate, and the entities' transforms follow. The raw library is in
-[Native libraries](../native/native-libraries.md#jolt-physics-weftnativejolt); this is what the engine makes of it. In a game, scripts see the world as the global `physics`.
+[Native libraries](../../engine/native/native-libraries.md#jolt-physics-weftnativejolt); this is what the engine makes of it. In a game, scripts see the world as the global `physics`.
 
 ```lua
 local Transform = world:component("Transform")
@@ -34,7 +34,7 @@ local hit, entity, point, normal, distance = physics:raycast(Vector3(0, 10, 0), 
 - **`stepping`** (`Stepping` in C#) is raised before each fixed step. Anything that must act once per step, vehicle controls above all, connects there, not to a per-frame callback.
 - **Interpolation** (`Interpolate`, on by default): the entity of a moving dynamic body shows the pose between its last two steps by how far the accumulator is into the next one, so motion is smooth at any frame
   rate, at the price of showing the past by up to one step. `physics:pose(entity)` is the exact pose of the last step. A body that comes to rest shows exactly where it is, not a blend.
-- **Determinism:** the library is built so that the same inputs give the same bits on every OS (see [Native libraries](../native/native-libraries.md#jolt-physics-weftnativejolt)), whatever `ThreadCount` is.
+- **Determinism:** the library is built so that the same inputs give the same bits on every OS (see [Native libraries](../../engine/native/native-libraries.md#jolt-physics-weftnativejolt)), whatever `ThreadCount` is.
 - Options: `MaxBodies` (10 240), `MaxBodyPairs`, `MaxContactConstraints`, `TempBufferBytes` (32 MiB), `Gravity`, `VelocitySteps` 10, `PositionSteps` 2, `EventCapacity` (4096). These are the old project's settings.
 
 ## Bodies
@@ -52,7 +52,7 @@ whether it reports `events`, `allow_sleeping`, `bullet` (sweep the whole path, s
 
 ### Physics materials
 
-A **physics material** is a [`.wphy` document](../content/formats.md#wphy-physics-material): friction, restitution, density and a `surface` name, with an optional `parent` it overrides. In a script:
+A **physics material** is a [`.wphy` document](../assets/formats.md#wphy-physics-material): friction, restitution, density and a `surface` name, with an optional `parent` it overrides. In a script:
 
 ```lua
 local ice = assets:load_physics_material("res://packages/core/physics/ice.wphy")
@@ -80,7 +80,7 @@ it is. Dimensions are checked: a zero radius or a mesh index past the vertices i
 
 ### How a body fits the entity tree
 
-`Transform` is local to the parent and `WorldTransform` is computed top-down (see [Math](../core/math.md)). A body takes its **world** pose from `World.ComputeWorldTransform(entity)` when it is made, and a dynamic body
+`Transform` is local to the parent and `WorldTransform` is computed top-down (see [Math](../../engine/core/math.md)). A body takes its **world** pose from `World.ComputeWorldTransform(entity)` when it is made, and a dynamic body
 **writes back a local `Transform`**: its world pose from Jolt, taken into the space of its parent (`parentWorld⁻¹ × pose`, with the position subtraction done in double). The scale is left alone. So a crate under a moving
 platform entity falls in the world's space, and its local transform changes to match. A kinematic body reads its entity's world transform. The rule that keeps this simple: **a body's ancestors must not be dynamic bodies**
 (`add_body` refuses); a parent that is not a body, or is static or kinematic, is fine.
@@ -131,7 +131,7 @@ steps with the world, and its entity follows, blended like a dynamic body. `tele
 ## Far from the origin
 
 Jolt is built with double positions, so a body, a ray or a character is as exact 10 000 km out as at the origin; the tests run the same scenes at `x = 1e7`. Rotations, scales, velocities and forces are floats. Scripts
-see positions as `vector`s, narrowed to float (see [Math](../core/math.md)): a script that works that far out keeps its coordinates relative to something near.
+see positions as `vector`s, narrowed to float (see [Math](../../engine/core/math.md)): a script that works that far out keeps its coordinates relative to something near.
 
 ## Pausing
 
@@ -140,7 +140,7 @@ see positions as `vector`s, narrowed to float (see [Math](../core/math.md)): a s
 ## Debug drawing
 
 `physics.debug_draw = true` (or the *Physics shapes* checkbox in the dev overlay's Debug section) draws the world over the picture: every body's shape as wireframe, colored by what it is, the joints and drawbars, a vehicle's wheels
-and suspension, and the capsules of characters. In C#, `PhysicsWorld.DrawDebug(DebugDraw draw, PhysicsDebugOptions? options, Double3 camera)` adds the same to any [`DebugDraw`](../graphics/rendering.md#debug-drawing);
+and suspension, and the capsules of characters. In C#, `PhysicsWorld.DrawDebug(DebugDraw draw, PhysicsDebugOptions? options, Double3 camera)` adds the same to any [`DebugDraw`](../graphics/debug-drawing.md#debug-drawing);
 `PhysicsDebugOptions` chooses what: shapes (solid or wireframe), bounding boxes, centers of mass, velocities, constraints and their limits, characters. `camera` picks the level of detail of round shapes.
 
 Jolt draws, and our C API only collects: `aj_world_draw_debug` runs Jolt's `DebugRendererSimple` into one process-wide collector (Jolt allows one debug renderer at a time; it is made on first use and freed by `aj_shutdown`),

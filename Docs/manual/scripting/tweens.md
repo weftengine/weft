@@ -87,7 +87,7 @@ time 0 and exactly 1 at time 1.
 
 ## A curve as the easing
 
-The `ease` option may be a `Curve` instead of a name: a [curve asset](../content/formats.md#wcur-curve) (`.wcur`) that a script loads with `assets:load_curve`. It is how a game makes an easing of its own (an anticipation,
+The `ease` option may be a `Curve` instead of a name: a [curve asset](../assets/formats.md#wcur-curve) (`.wcur`) that a script loads with `assets:load_curve`. It is how a game makes an easing of its own (an anticipation,
 a bounce with its own heights, a pulse) and shares it between tweens as a file.
 
 ```lua
@@ -111,7 +111,7 @@ fraction**, the number a named ease gives: the tween writes `from + (to - from) 
 - An `ease` that is neither a name nor a `Curve` is a script error at the call, like an unknown name.
 
 `curve:evaluate(t)` is available to any script (the curve may be used for anything, such as a spawn rate by the minute), and a `Curve` has `start_time`, `end_time` and `key_count`. The maths of a curve is in
-[`.wcur`](../content/formats.md#wcur-curve).
+[`.wcur`](../assets/formats.md#wcur-curve).
 
 ## Clocks
 
@@ -131,7 +131,7 @@ collected when no script holds it; a script that kept the handle can still read 
 
 A tween is cancelled, without emitting `cancelled`, when:
 
-- the module that made it (or a task of that module) is reloaded or fails to load ([Hot reload](../content/hot-reload.md)) — a failed reload cancels the new run's tweens and keeps the old ones;
+- the module that made it (or a task of that module) is reloaded or fails to load ([Hot reload](../running/hot-reload.md)) — a failed reload cancels the new run's tweens and keeps the old ones;
 - its owner is unloaded: a mod that fails to load has its tweens cancelled, as its tasks are;
 - the VM ends, with the session.
 
@@ -146,16 +146,4 @@ entity died, or the component was removed. A target that goes away is not an err
 `tween.property` and `tween.field` make **no Luau call** per frame: the engine reads the start once, then interpolates and writes the property or the memory of the component itself. Only
 `tween.value` calls a Luau function (its setter) every step, under the time budget and memory category of the owner that made it. Use the first two for anything that has a property or a field.
 
-## From C#
-
-```csharp
-ScriptScheduler tasks = vm.Scheduler;     // TweenCount, TweenCountOf(owner), CancelOwner(owner), CancelAll()
-vm.AdvanceTime(1.0 / 60, 1.0 / 60);       // one frame: tasks, then tweens, then the deferred tasks
-double eased = Easing.Apply(Ease.QuadInOut, 0.25);
-var curve = new Curve([new CurveKey(0, 0, Interpolation: CurveInterpolation.Cubic), new CurveKey(1, 1)]);   // Weft.Core.Numerics
-double fraction = curve.Evaluate(0.25);                                  // what a tween that eases with it uses
-vm.SetGlobal("ease", new ScriptCurve(curve));                            // a script's tween { ease = ease }
-```
-
-`Tween` is an engine class (`Tween.Playing`, `Tween.Cancel()`, `Tween.Completed`…), so it is in the generated definitions and reference. The tests of the library are in
-`Tests/Weft.Scripting.Tests/TweenTests.cs` and `Tests/Luau/tween.test.luau`, whose cases count frames at the runner's 60 Hz clock; the curve easing is in the first and in `Tests/Luau/curve.test.luau`.
+**From C#:** [Tasks and tweens from C#](../../engine/hosting/scheduler.md#tweens).

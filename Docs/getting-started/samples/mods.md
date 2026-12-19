@@ -1,6 +1,6 @@
 # Mods sample
 
-`Samples/Mods` is a small game made only of [packages](../../manual/content/packages.md), with mods that [change its data](../../manual/content/defs.md) and run [scripts](../../manual/scripting/scripting.md), shown by two panels. It is also what CI
+`Samples/Mods` is a small game made only of [packages](../../manual/packages/packages.md), with mods that [change its data](../../manual/assets/defs.md) and run [scripts](../../manual/scripting/scripting.md), shown by two panels. It is also what CI
 runs end to end: the package loader, definitions with schemas and patches, the sandbox, packs, and a rendered image.
 
 ```sh

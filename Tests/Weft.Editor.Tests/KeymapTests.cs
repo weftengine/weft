@@ -257,7 +257,7 @@ public sealed class KeymapTests
         }
 
         Assert.NotNull(folder);
-        string page = File.ReadAllText(Path.Combine(folder, "Docs", "manual", "tools", "editor.md")).Replace("\r\n", "\n");
+        string page = File.ReadAllText(Path.Combine(folder, "Docs", "manual", "editor", "editor.md")).Replace("\r\n", "\n");
         const string Begin = "<!-- keymap:begin (checked against Keymap.Defaults by KeymapTests) -->\n";
         const string End = "<!-- keymap:end -->";
         int start = page.IndexOf(Begin, StringComparison.Ordinal);

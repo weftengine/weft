@@ -9,7 +9,8 @@ namespace Weft.Build;
 /// <summary>
 /// <c>./build.sh docs [serve]</c>: builds the API reference pages, then the site. The C# API comes from DocFX (<c>Tools/docfx/docfx.json</c>, one Markdown page per type),
 /// the Luau API from the runtime (<c>--luau-docs</c>); both go into <c>Docs/api</c>, where git ignores them, and MkDocs builds the whole of <c>Docs</c> into <c>Bin/site</c>. The version of the engine
-/// (<c>Engine.props</c>) is on the namespaces page and in the footer of the site (<c>WEFT_DOCS_FOOTER</c>, which <c>mkdocs.yml</c> reads).
+/// (<c>Engine.props</c>) is on the namespaces page and in the footer of the site (<c>WEFT_DOCS_FOOTER</c>, which <c>mkdocs.yml</c> reads). Before anything is built it checks the pages for what MkDocs would
+/// silently get wrong (<see cref="CheckHeadings"/>); <c>./build.sh docs check</c> only does that, which is what the static checks of CI run.
 /// </summary>
 public static class DocsCommand
 {
@@ -23,14 +24,31 @@ public static class DocsCommand
     public static int Run(string root, string[] args)
     {
         bool serve = args.Length == 1 && args[0] == "serve";
-        if (args.Length > 0 && !serve)
+        bool checkOnly = args.Length == 1 && args[0] == "check";
+        if (args.Length > 0 && !serve && !checkOnly)
         {
-            Console.Error.WriteLine("Usage: ./build.sh docs [serve]");
+            Console.Error.WriteLine("Usage: ./build.sh docs [serve|check]");
             return 1;
         }
 
         try
         {
+            List<string> problems = CheckHeadings(root);
+            if (problems.Count > 0)
+            {
+                foreach (string problem in problems)
+                {
+                    Console.Error.WriteLine($"docs: {problem}");
+                }
+
+                return 1;
+            }
+
+            if (checkOnly)
+            {
+                return 0;
+            }
+
             string version = EngineProps.Load(root).Text;
             Environment.SetEnvironmentVariable(FooterVariable, Footer(version));
             int status = CSharpApi(root, version);
@@ -51,6 +69,76 @@ public static class DocsCommand
             Console.Error.WriteLine($"docs: {e.Message}");
             return 1;
         }
+    }
+
+    /// <summary>
+    /// The Markdown headings of <c>Docs</c> (not the generated <c>Docs/api</c>) that end in an unescaped <c>#</c>, as <c>file:line: message</c>. Python-Markdown, which MkDocs uses, reads trailing <c>#</c> characters of an
+    /// ATX heading as the optional closing sequence and drops them, so <c>## From C#</c> is shown as "From C"; write <c>C\#</c> (or reword).
+    /// </summary>
+    /// <param name="root">The repository root.</param>
+    public static List<string> CheckHeadings(string root)
+    {
+        string docs = Path.Combine(root, "Docs");
+        string api = Path.Combine(docs, "api") + Path.DirectorySeparatorChar;
+        var problems = new List<string>();
+        if (!Directory.Exists(docs))
+        {
+            return problems;
+        }
+
+        foreach (string file in Directory.EnumerateFiles(docs, "*.md", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            if (file.StartsWith(api, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string name = Path.GetRelativePath(root, file).Replace('\\', '/');
+            foreach (int line in HeadingsEndingInHash(File.ReadAllText(file)))
+            {
+                problems.Add($"{name}:{line}: a heading ends in an unescaped '#', which Markdown drops (write C\\# for C#)");
+            }
+        }
+
+        return problems;
+    }
+
+    /// <summary>The 1-based numbers of the lines of a Markdown text that are ATX headings ending in an unescaped <c>#</c>, outside fenced code blocks.</summary>
+    /// <param name="markdown">The text of a page.</param>
+    public static List<int> HeadingsEndingInHash(string markdown)
+    {
+        var lines = new List<int>();
+        char fence = '\0';
+        int number = 0;
+        foreach (string raw in markdown.Split('\n'))
+        {
+            number++;
+            string line = raw.TrimEnd('\r', ' ', '\t');
+            string trimmed = line.TrimStart();
+            if (trimmed.StartsWith("```", StringComparison.Ordinal) || trimmed.StartsWith("~~~", StringComparison.Ordinal))
+            {
+                fence = fence == '\0' ? trimmed[0] : fence == trimmed[0] ? '\0' : fence;
+                continue;
+            }
+
+            if (fence != '\0' || line.Length == 0 || line[0] != '#')
+            {
+                continue;
+            }
+
+            string text = line.TrimStart('#');
+            if (line.Length - text.Length > 6 || text.Trim(' ', '#').Length == 0)
+            {
+                continue;
+            }
+
+            if (text.EndsWith('#') && !text.EndsWith("\\#", StringComparison.Ordinal))
+            {
+                lines.Add(number);
+            }
+        }
+
+        return lines;
     }
 
     private static int CSharpApi(string root, string version)

@@ -1,7 +1,7 @@
 name: macOS builds
 
 # Apple silicon and Intel. Each job builds the solution in Release and runs every test project, then publishes the runtime with NativeAOT (./build.sh aot), runs the Luau tests and a fixture game from it,
-# and uploads the binaries for whoever has a Mac to try. The hosted runners have a paravirtual GPU that is not Metal 3 (see Docs/manual/graphics/metal.md), so the Metal GPU tests skip unless the probe finds
+# and uploads the binaries for whoever has a Mac to try. The hosted runners have a paravirtual GPU that is not Metal 3 (see Docs/engine/graphics/metal.md), so the Metal GPU tests skip unless the probe finds
 # one that qualifies: the Metal backend is a help-wanted task (Docs/contributing/help-wanted.md). The Intel job is experimental until the SIGFPE described there is explained: its failure does not fail the run.
 on:
   workflow_call:
@@ -32,7 +32,7 @@ jobs:
       run:
         shell: bash
     env:
-      # The number of the run: the last part of the file version of every assembly and EngineVersion.Build (Docs/manual/core/versions.md).
+      # The number of the run: the last part of the file version of every assembly and EngineVersion.Build (Docs/engine/core/versions.md).
       WEFT_BUILD_NUMBER: ${{ github.run_number }}
       # The native libraries that must load (the tests fail instead of skipping).
       WEFT_REQUIRE_NATIVE: SDL3,flecs,luau,cimgui,vma,meshoptimizer,cgltf,stb_image,audio_decode,openal,weft_net,zstd,freetype,ktx,slang_c,jolt,metal_c
@@ -88,7 +88,7 @@ jobs:
         run: |
           Bin/publish/runtime/Weft.Runtime --game Tests/Fixtures/ShippedGame --user "$RUNNER_TEMP/game-user-metal" --headless --size 640x360 --frames 10 --screenshot Bin/game-metal.png
           test -s Bin/game-metal.png
-      # The export test (docs: Docs/manual/tools/export.md). The fixture game is exported for this platform, cooked and encrypted, by the published runtime. WEFT_PACK_KEY is a fixed test key that is set on
+      # The export test (docs: Docs/manual/export/index.md). The fixture game is exported for this platform, cooked and encrypted, by the published runtime. WEFT_PACK_KEY is a fixed test key that is set on
       # this step only. It is PUBLIC and worthless: it is made up, protects nothing, and an exported game carries its key anyway. Never ship a game with it; a real game's key is a secret of the release process.
       - name: Export the fixture game, cooked and encrypted
         env:

@@ -13,7 +13,7 @@ on paper. GitHub's macOS runners have a paravirtual GPU that is not Metal 3, so 
 
 | Task | Where to look | Done when |
 | --- | --- | --- |
-| **Run it and fix what breaks.** Start with `--gpu-info`, then `WEFT_REQUIRE_METAL=1 ./build.sh test`, then the viewer and the samples. | [Metal on a Mac](../manual/graphics/metal.md), `Source/Weft.Graphics/Metal/`, `Native/metal_c/` | the GPU tests pass with no skips, and the viewer draws the courtyard in a window |
+| **Run it and fix what breaks.** Start with `--gpu-info`, then `WEFT_REQUIRE_METAL=1 ./build.sh test`, then the viewer and the samples. | [Metal on a Mac](../engine/graphics/metal.md), `Source/Weft.Graphics/Metal/`, `Native/metal_c/` | the GPU tests pass with no skips, and the viewer draws the courtyard in a window |
 | **Measure the image tolerance.** Metal's rasterizer is not Mesa's, which made the reference images; the Metal bound (mean 2, worst channel 64) is a guess. | `GpuTest.ReferenceTolerance` in `Tests/Weft.Graphics.Tests/GpuFixture.cs` | the bound is tightened to what Macs measure, or Metal gets reference images of its own |
 | **Compile and run `exposure.slang` on Metal.** The auto-exposure's histogram uses `InterlockedAdd` on a pointer to a `uint` buffer and on groupshared memory, and a Slang-to-MSL translation of those atomics has never been seen: the shader is only known to compile to SPIR-V. `MetalShaderTests` compiles every engine shader to Metal shading language and needs a Mac; the GPU tests in `ExposureTests` then show whether the passes run. Metal's fast math may also make `isnan` and comparisons with NaN unreliable in `tonemap.slang` and `exposure.slang`. | `Source/Weft.Rendering/Shaders/exposure.slang`, `tonemap.slang`, `Tests/Weft.Rendering.Tests/MetalShaderTests.cs` | `MetalShaderTests` passes with `exposure.slang` in it, and `ExposureTests` passes on Metal |
 | **GPU timings.** `FrameLoop.Timings` is empty on Metal. Counter sample buffers (`MTLCounterSampleBuffer`) sample at encoder boundaries, and not on every GPU. | `MetalFrameLoop`, `MetalDevice.SupportsTimestamps`, `weft_metal.h` | `GpuScopesAreTimedAndLabelled` runs (is not skipped) and passes on Metal |
@@ -42,9 +42,9 @@ hardware.
 
 | Task | Where to look | Done when |
 | --- | --- | --- |
-| Windows: export `Tests/Fixtures/ShippedGame` for win-x64 from a published NativeAOT runtime and double-click the .exe. | `Docs/manual/tools/export.md`, `Source/Weft.Export/Windows/` | it starts with no console window, Explorer shows the icon, the Details tab shows the version, and the loader accepts the rewritten image (or the problem is reported). |
-| macOS: export for osx-arm64, copy the executable out of the bundle and run `codesign --verify --strict --verbose=4` on the copy, run `plutil -lint` on `Contents/Info.plist`, then launch the .app on Apple silicon. | `Source/Weft.Export/Mac/`, the macOS section of `Docs/manual/tools/export.md` | the signature verifies and the game starts, or the failure is reported. |
-| Linux: run an exported folder on the oldest distribution you can (the runtime needs the glibc of the machine that built it). | the Linux section of `Docs/manual/tools/export.md` | it starts without LD_LIBRARY_PATH, or the missing library or glibc version is reported. |
+| Windows: export `Tests/Fixtures/ShippedGame` for win-x64 from a published NativeAOT runtime and double-click the .exe. | `Docs/manual/export/index.md`, `Source/Weft.Export/Windows/` | it starts with no console window, Explorer shows the icon, the Details tab shows the version, and the loader accepts the rewritten image (or the problem is reported). |
+| macOS: export for osx-arm64, copy the executable out of the bundle and run `codesign --verify --strict --verbose=4` on the copy, run `plutil -lint` on `Contents/Info.plist`, then launch the .app on Apple silicon. | `Source/Weft.Export/Mac/`, the macOS section of `Docs/manual/export/index.md` | the signature verifies and the game starts, or the failure is reported. |
+| Linux: run an exported folder on the oldest distribution you can (the runtime needs the glibc of the machine that built it). | the Linux section of `Docs/manual/export/index.md` | it starts without LD_LIBRARY_PATH, or the missing library or glibc version is reported. |
 
 Building the release runtimes in CI on the oldest supported distribution is part of this work.
 

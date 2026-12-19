@@ -2,7 +2,7 @@
   <!--
     The one place the engine's version is written. Everything else is derived from these values: the assemblies' versions (Directory.Build.props), the EngineVersion constants (Source/Weft.Core), the
     native libraries' weft_version.h (Native/CMakeLists.txt), the documentation, the Windows and macOS metadata of an export. ./build.sh version check verifies it; Docs/contributing/releases.md
-    says how a release bumps it. Docs/manual/core/versions.md says what each value means.
+    says how a release bumps it. Docs/engine/core/versions.md says what each value means.
   -->
   <PropertyGroup>
     <WeftVersionMajor>0</WeftVersionMajor>

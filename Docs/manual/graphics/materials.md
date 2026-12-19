@@ -5,7 +5,7 @@ tracer that checks the renderer against a reference will call the same functions
 (multiple-scattering compensation and the DFG table it needs), and the units and conventions. `Weft.Rendering/BsdfMath.cs` is its twin on the CPU, written the same way, and the tests compare the
 shader with it.
 
-The material layout is glTF's metallic-roughness: base color, metallic, roughness, and the occlusion and emissive terms (see [Rendering](rendering.md)), and the layers of the glTF extensions clearcoat, sheen, specular, ior and anisotropy,
+The material layout is glTF's metallic-roughness: base color, metallic, roughness, and the occlusion and emissive terms (see [Rendering](../../engine/graphics/rendering.md)), and the layers of the glTF extensions clearcoat, sheen, specular, ior and anisotropy,
 which are more lobes of the same BSDF ([The glTF layers](#the-gltf-layers)).
 
 ## Runtime `.wmat` materials
@@ -165,7 +165,7 @@ image, which Metal can write on every GPU the engine supports (read-write textur
 
 ## The glTF layers
 
-A material may have, besides the metallic-roughness base, the layers of five glTF extensions. They are in the BSDF (`bsdf.slang`), in the CPU twin, in `ModelData`'s `MaterialData`, in the `.wmdl` (format version 3, [wmdl](../content/formats.md#wmdl-model))
+A material may have, besides the metallic-roughness base, the layers of five glTF extensions. They are in the BSDF (`bsdf.slang`), in the CPU twin, in `ModelData`'s `MaterialData`, in the `.wmdl` (format version 3, [wmdl](../assets/formats.md#wmdl-model))
 and in the shader's `Material`. A layer that is off (a weight of 0, a colour of black, the default values) costs nothing: the material's flags (`FLAG_CLEARCOAT`, `FLAG_SHEEN`, `FLAG_ANISOTROPY`, `FLAG_SPECULAR`) tell the shader to skip it and to leave
 its textures unread, and a material without layers is shaded exactly as it was (the golden image of the forward pass did not change, and a test draws a material with every layer at its default and a plain one and compares the bytes).
 `transmission` and `volume` are not read yet (the loader ignores them with a note in the log), nor are `iridescence` and the others.
@@ -279,9 +279,9 @@ reflection vector is not bent toward the tangent frame, as the extension suggest
 
 ### Texture coordinates and tangents
 
-A texture of a material says which set of texture coordinates it reads (glTF's `texCoord`, and the one of `KHR_texture_transform` that overrides it): the vertex has two, `TEXCOORD_0` and `TEXCOORD_1` (56 bytes, [wmdl](../content/formats.md#wmdl-model)). The forward pass and the depth prepass
+A texture of a material says which set of texture coordinates it reads (glTF's `texCoord`, and the one of `KHR_texture_transform` that overrides it): the vertex has two, `TEXCOORD_0` and `TEXCOORD_1` (56 bytes, [wmdl](../assets/formats.md#wmdl-model)). The forward pass and the depth prepass
 of alpha-masked materials read the second set for the textures whose bit is set in the material's mask (`Material::textures1.z`: bit `SLOT_*`), and then apply the texture's transform to it. An ambient occlusion map with `texCoord` 1, the usual case, is honoured; a model that has no
-`TEXCOORD_1` gives its materials the first set in its place. A `texCoord` above 1 is read as 0, with a warning at load. The mesh's tangents, which the normal maps and the anisotropic lobe use, are MikkTSpace ([Content](../content/content.md#tangents)) with the handedness glTF says.
+`TEXCOORD_1` gives its materials the first set in its place. A `texCoord` above 1 is read as 0, with a warning at load. The mesh's tangents, which the normal maps and the anisotropic lobe use, are MikkTSpace ([Content](../../engine/content/loading.md#tangents)) with the handedness glTF says.
 
 **Back faces.** Seen from behind (a double-sided material), the shading frame is the front's turned over: the normal, the tangent **and** the bitangent are negated (as in the Khronos sample viewer), so the base normal map, the clearcoat's normal map and the direction of the anisotropy are not mirrored: a brush at 40 degrees to the
 tangent is at 40 degrees from behind too. (Before, only the normal was negated, which mirrored them.) A test renders the back of an anisotropic wall and of a normal-mapped, clearcoated one against the twin.

@@ -106,7 +106,7 @@ internal sealed class EditSite
     public bool IsInstance => Element.HasAttribute("prefab");
 }
 
-// The edits that apply an override to a prefab file, as XML, with the file's ids and the layout the world writes (docs/manual/content/prefabs.md, "Applying an override"). Nothing here knows
+// The edits that apply an override to a prefab file, as XML, with the file's ids and the layout the world writes (docs/manual/scenes/prefabs.md, "Applying an override"). Nothing here knows
 // of a world or a disk: every refusal is an InvalidOperationException before anything is written.
 internal sealed class PrefabFileEdit(Func<string, PrefabEditFile> open)
 {

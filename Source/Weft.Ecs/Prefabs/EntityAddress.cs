@@ -5,7 +5,7 @@ using System.Text;
 
 namespace Weft.Ecs;
 
-// The address of an entity inside what a prefab expands to (docs/manual/content/prefabs.md): entity ids separated by '/'.
+// The address of an entity inside what a prefab expands to (docs/manual/scenes/prefabs.md): entity ids separated by '/'.
 //
 //   4        entity 4 of this document (a scene, or the prefab being expanded)
 //   4/2      entity 2 of the prefab that was instanced as entity 4

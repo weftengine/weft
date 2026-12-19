@@ -18,7 +18,7 @@ Requires the .NET 10 SDK, CMake and Ninja (native libraries), Git LFS (prebuilt 
 
 Libraries that are vendored as binaries live in `ThirdParty/<lib>/lib/<rid>`; libraries built from source are built by
 `./build.sh native` into `Bin/native/<rid>`. Either way `ThirdParty/NativeLibraries.props` copies the ones for the current
-platform next to a project's output, where `NativeLibraries` finds them (see [Interop](../manual/core/interop.md)). `ThirdParty/README.md`
+platform next to a project's output, where `NativeLibraries` finds them (see [Interop](../engine/core/interop.md)). `ThirdParty/README.md`
 says where each library comes from and how it was built.
 
 **Steamworks** is proprietary. Valve lets us publish the SDK's `redistributable_bin` libraries, which are in the repository; `./build.sh sdk steam <zip>`

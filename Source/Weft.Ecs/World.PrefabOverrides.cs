@@ -40,7 +40,7 @@ internal sealed class CaptureEdit(Entity root, World.SavePlan saved, XmlNode doc
     public XmlNode? InstanceElement => Document.Children.Find(static child => child.Name == "Entity");
 }
 
-// The editor-facing API for what an instance changed (docs/manual/content/prefabs.md, "From an editor or a tool"): list the overrides, revert them, apply them to the prefab file, break the link.
+// The editor-facing API for what an instance changed (docs/manual/scenes/prefabs.md, "From an editor or a tool"): list the overrides, revert them, apply them to the prefab file, break the link.
 //
 // The overrides are not recorded: they are read from the same form an instance is saved in (World.Scene.cs, PlanSave/WriteInstance), so what the list says is what a scene would hold. A revert changes that
 // form (takes the override out) and updates the instance from it in place, as a prefab that changed does (World.PrefabRefresh.cs): the entities keep their ids. An apply writes the override into the

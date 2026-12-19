@@ -42,6 +42,10 @@ not_in_nav: |
   /api/luau/classes/
   /api/luau/libraries/
 
+# A link to a heading that does not exist (a renamed section, a page that was split) fails the build, like a link to a page that does not exist.
+validation:
+  anchors: warn
+
 markdown_extensions:
   - admonition
   - tables
@@ -57,6 +61,7 @@ nav:
       - FAQ: about/faq.md
       - License: about/license.md
   - Getting started:
+      - Getting started: getting-started/index.md
       - Building: getting-started/building.md
       - Samples:
           - Viewer: getting-started/samples/viewer.md
@@ -64,25 +69,33 @@ nav:
           - Mods: getting-started/samples/mods.md
           - UI: getting-started/samples/ui.md
   - Manual:
-      - Core:
-          - Core: manual/core/core.md
-          - Logs and crash reports: manual/core/crashes.md
-          - Interop: manual/core/interop.md
-          - Math and the world: manual/core/math.md
-          - Reflection: manual/core/reflection.md
-          - ECS: manual/core/ecs.md
-          - Profiling and SIMD: manual/core/profiling.md
-          - Versions: manual/core/versions.md
-      - Native code:
-          - Native bindings: manual/native/bindings.md
-          - Native libraries: manual/native/native-libraries.md
-      - Platform:
-          - Platform: manual/platform/platform.md
-          - Input actions: manual/platform/input.md
-          - Settings: manual/platform/settings.md
+      - Manual: manual/index.md
+      - Editor:
+          - The editor: manual/editor/editor.md
+      - Scenes and prefabs:
+          - Scenes: manual/scenes/scenes.md
+          - Prefabs: manual/scenes/prefabs.md
+      - Assets and import:
+          - Paths and file names: manual/assets/paths-and-files.md
+          - Asset import: manual/assets/import.md
+          - Asset identity: manual/assets/assets.md
+          - File formats: manual/assets/formats.md
+          - Definitions and schemas: manual/assets/defs.md
+          - Localization: manual/assets/localization.md
+          - Save games: manual/assets/saves.md
+      - Scripting (Luau):
+          - Scripting: manual/scripting/scripting.md
+          - Vectors, rotations and positions: manual/scripting/math.md
+          - Tasks and game time: manual/scripting/tasks.md
+          - Tweens: manual/scripting/tweens.md
+      - Running and debugging:
+          - Running a game and testing scripts: manual/running/runtime.md
+          - Hot reload: manual/running/hot-reload.md
+          - Dev tools: manual/running/devtools.md
+          - Logs and crash reports: manual/running/crashes.md
       - Graphics:
-          - Graphics: manual/graphics/graphics.md
-          - Rendering: manual/graphics/rendering.md
+          - Graphics: manual/graphics/index.md
+          - Models, lights and cameras: manual/graphics/models-lights-cameras.md
           - Materials: manual/graphics/materials.md
           - Custom material shaders: manual/graphics/custom-material-shaders.md
           - Animation: manual/graphics/animation.md
@@ -90,49 +103,69 @@ nav:
           - Sky and image-based lighting: manual/graphics/sky-and-ibl.md
           - Exposure and tone mapping: manual/graphics/tone-mapping.md
           - Post-processing: manual/graphics/post-processing.md
-          - Metal: manual/graphics/metal.md
+          - Debug drawing: manual/graphics/debug-drawing.md
       - Physics:
           - Physics: manual/physics/physics.md
           - Vehicles and hitches: manual/physics/vehicles.md
-      - Audio: manual/audio/index.md
-      - Network:
+      - Audio:
+          - Audio: manual/audio/index.md
+          - Sound events: manual/audio/sound-events.md
+      - User interface: manual/ui/index.md
+      - Input: manual/input/index.md
+      - Settings: manual/settings/index.md
+      - Networking and Steam:
           - Network: manual/network/network.md
           - Steam: manual/network/steam.md
-      - Scripting:
-          - Scripting: manual/scripting/scripting.md
-          - Tasks and game time: manual/scripting/tasks.md
-          - Tweens: manual/scripting/tweens.md
-          - Runtime and Luau tests: manual/scripting/runtime.md
-      - Content:
-          - Content: manual/content/content.md
-          - Definitions and schemas: manual/content/defs.md
-          - Packages and mods: manual/content/packages.md
-          - Game manifest: manual/content/game-manifest.md
-          - Packs: manual/content/packs.md
-          - Asset import: manual/content/import.md
-          - File formats: manual/content/formats.md
-          - Asset identity: manual/content/assets.md
-          - Scenes: manual/content/scenes.md
-          - Prefabs: manual/content/prefabs.md
-          - Hot reload: manual/content/hot-reload.md
-      - User interface: manual/ui/index.md
-      - Tools:
-          - Dev tools: manual/tools/devtools.md
-          - Editor: manual/tools/editor.md
-          - Exporting a game: manual/tools/export.md
+      - Packages and mods:
+          - Packages and mods: manual/packages/packages.md
+          - Game manifest: manual/packages/game-manifest.md
+          - Packs: manual/packages/packs.md
+      - Exporting a game: manual/export/index.md
+  - Engine development:
+      - Engine development: engine/index.md
+      - Architecture: engine/architecture.md
+      - Foundations:
+          - Core: engine/core/core.md
+          - Interop: engine/core/interop.md
+          - Math and the world: engine/core/math.md
+          - Reflection: engine/core/reflection.md
+          - ECS: engine/core/ecs.md
+          - Profiling and SIMD: engine/core/profiling.md
+          - Versions: engine/core/versions.md
+      - Native code:
+          - Native bindings: engine/native/bindings.md
+          - Native libraries: engine/native/native-libraries.md
+      - Platform: engine/platform.md
+      - Content loading: engine/content/loading.md
+      - Graphics:
+          - Graphics API: engine/graphics/graphics.md
+          - Rendering: engine/graphics/rendering.md
+          - Metal: engine/graphics/metal.md
+      - Dev tools: engine/devtools.md
+      - Using the engine from C#:
+          - Overview: engine/hosting/index.md
+          - Weft.Host and the session: engine/hosting/runtime.md
+          - Scenes and prefabs: engine/hosting/scenes-and-prefabs.md
+          - The asset database: engine/hosting/assets.md
+          - Tasks and tweens: engine/hosting/scheduler.md
+          - Input actions: engine/hosting/input.md
+          - Settings: engine/hosting/settings.md
+          - Logs and crash reports: engine/hosting/diagnostics.md
+          - Manifests, hot reload, packs and export: engine/hosting/content.md
+          - Editor extensions: engine/hosting/editor-extensions.md
+      - Contributing:
+          - Contributing: contributing/index.md
+          - Help wanted: contributing/help-wanted.md
+          - Continuous integration: contributing/continuous-integration.md
+          - Releases: contributing/releases.md
+          - Writing docs: contributing/writing-docs.md
+          - Editor icons: contributing/icons.md
   - API reference:
       - Overview: api/index.md
-      - C#:
-          - Overview: api/csharp/index.md
-          - Namespaces: api/csharp/namespaces.md
       - Luau:
           - Overview: api/luau/index.md
           - Reference: api/luau/reference.md
           - Enums: api/luau/enums.md
-  - Contributing:
-      - Contributing: contributing/index.md
-      - Help wanted: contributing/help-wanted.md
-      - Continuous integration: contributing/continuous-integration.md
-      - Releases: contributing/releases.md
-      - Writing docs: contributing/writing-docs.md
-      - Editor icons: contributing/icons.md
+      - C#:
+          - Overview: api/csharp/index.md
+          - Namespaces: api/csharp/namespaces.md

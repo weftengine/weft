@@ -17,16 +17,17 @@ Steamworks · Dear ImGui (dev tools and the editor) · RmlUi with Luau in its do
 - `Source/Weft.Host/`: what runs a game (session, world view, undo history), shared by `Weft.Runtime` and `Weft.Editor` (the ImGui editor).
 - `Source/Weft.Export/`: game export (the runtime of a platform, native libraries, packs, the embedded pack key).
 - `Tools/Weft.Build/`: build orchestration and the bindings generator (ClangSharp, written from scratch).
-- `Tests/`: one xUnit project per library. `Samples/`, `Docs/` (MkDocs: Manual, API reference, contributor guides), `Legal/`, `Bin/` (build output).
+- `Tests/`: one xUnit project per library. `Samples/`, `Legal/`, `Bin/` (build output).
+- `Docs/` (MkDocs): `manual/` is the Manual for game makers (Luau, data, the editor), `engine/` is Engine development for maintainers and C# users (architecture, libraries, hosting; `contributing/` is under it), and `api/` the API reference.
 
 ## Commands
 
 ```sh
 ./build.sh          # dotnet build Weft.slnx
 ./build.sh test     # dotnet test
-./build.sh bench [filter]   # BenchmarkDotNet over Samples/Benchmarks (a sample: run by hand; Release; see Docs/manual/core/profiling.md)
+./build.sh bench [filter]   # BenchmarkDotNet over Samples/Benchmarks (a sample: run by hand; Release; see Docs/engine/core/profiling.md)
 ./build.sh version [check]   # print the engine's version (Engine.props, the only place it is written); `check` is the CI check (see Docs/contributing/releases.md)
-./build.sh docs     # the C# (DocFX) and Luau (--luau-docs) API pages, then the site with mkdocs --strict into Bin/site; `docs serve` to preview
+./build.sh docs     # the C# (DocFX) and Luau (--luau-docs) API pages, then the site with mkdocs --strict into Bin/site; `docs serve` to preview, `docs check` for the heading check alone (CI static checks)
 ./build.sh native   # CMake: the shared libraries in Native/ (Flecs, Luau) into Bin/native/<rid>
 ./build.sh aot        # NativeAOT publish of Weft.Runtime into Bin/publish, then its shaders compiled ahead of time (Shaders/imported); ./build.sh aot-viewer does the Viewer sample
 dotnet run --project Source/Weft.Editor -- <game folder> [--user <dir>]     # the ImGui editor (CoreCLR only): viewport, hierarchy, inspector, assets, play-in-editor
@@ -56,7 +57,7 @@ Bin/publish/runtime/Weft.Runtime --export <game folder> <out dir> --target <linu
 - Everything is always compiled: no feature toggles. Options are build modes and dev tools only.
 - Plain and direct: link libraries, vendor prebuilt binaries (README says how they were built), no abstraction layers or
   one-off tooling nobody asked for. Removing a feature games might use needs the maintainer's OK.
-- Every feature has tests and a page in `Docs/manual`. Public members get `///` comments: they are the C# API reference, and (on `[WeftClass]` members) the Luau one.
+- Every feature has tests and a page in `Docs/manual` (what a game maker does) or `Docs/engine` (how the engine works, and its C# side); see `Docs/contributing/writing-docs.md`. Public members get `///` comments: they are the C# API reference, and (on `[WeftClass]` members) the Luau one.
 - **Tests are not samples.** `Tests/` runs in CI (and by hand); a fixture a test needs lives in `Tests/` (`Tests/Fixtures`, a project's own `Fixtures/`). `Samples/` (demo scenes: lighting, UI, physics; benchmarks) is run by hand by people: no CI step runs a sample, no test depends on one, no reference screenshots.
 - Libraries must allow closed-source distribution; LGPL ones are linked dynamically.
 - **Redistributable by default:** the engine ships only libraries whose headers and binaries we may redistribute, so a clone builds and runs with nothing to download.

@@ -1,7 +1,7 @@
 # Jolt Physics and our C API over it (weft_jolt.h) as one shared library.
 #
 # Jolt is built the way its own Build/CMakeLists.txt and Jolt/Jolt.cmake would build it, with these choices:
-#  - JPH_DOUBLE_PRECISION: positions are doubles (the world is Double3, see Docs/manual/core/math.md); rotations, scales and velocities stay float.
+#  - JPH_DOUBLE_PRECISION: positions are doubles (the world is Double3, see Docs/engine/core/math.md); rotations, scales and velocities stay float.
 #  - JPH_CROSS_PLATFORM_DETERMINISTIC: the same inputs give the same results on every OS and compiler (no fused multiply-add, strict float
 #    contraction, no fast math), which lockstep multiplayer and replays need. It costs about 8% of the simulation.
 #  - JPH_OBJECT_LAYER_BITS=32: an object layer holds a body's layers and its mask (see weft_jolt.cpp).

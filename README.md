@@ -82,7 +82,7 @@ More: the editor, which is very bare-bones for now (`dotnet run --project Source
 
 ## Documentation
 
-The Manual, with a page per library and feature, the generated C# and Luau API references, and the contributor guides, is at **[weftengine.github.io/docs](https://weftengine.github.io/docs/)**. It lives in [`Docs/`](Docs), next to the code.
+The Manual for game makers, the Engine development section for people who work on the engine itself, the generated Luau and C# API references, and the contributor guides are at **[weftengine.github.io/docs](https://weftengine.github.io/docs/)**. It lives in [`Docs/`](Docs), next to the code.
 
 ## Help wanted
 

@@ -7,7 +7,7 @@ using Weft.Core.Logging;
 
 namespace Weft.Ecs;
 
-// The structure of a prefab file (see docs/manual/content/prefabs.md and Scene/prefab.xsd): a <Prefab version uid nextId> with its optional <Components> and exactly one <Entity> whose ids are
+// The structure of a prefab file (see docs/manual/scenes/prefabs.md and Scene/prefab.xsd): a <Prefab version uid nextId> with its optional <Components> and exactly one <Entity> whose ids are
 // positive numbers, each used once in the file.
 internal static class PrefabDocument
 {

@@ -13,7 +13,7 @@ using Weft.Reflection;
 
 namespace Weft.Ecs;
 
-// Prefabs: a `.wprf` file is one entity and what is below it, as XML, like a scene (docs/manual/content/prefabs.md; Scene/prefab.xsd).
+// Prefabs: a `.wprf` file is one entity and what is below it, as XML, like a scene (docs/manual/scenes/prefabs.md; Scene/prefab.xsd).
 //
 //   <Prefab version="1" uid="uid://…" nextId="4">
 //     <Entity id="1" name="Lamp"><Transform …/><Entity id="2" name="Bulb">…</Entity></Entity>

@@ -66,7 +66,7 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
 - Built: `./build.sh native` (`Native/luau/CMakeLists.txt`) as one shared library with the C API under C linkage (`LUA_API`,
   `LUACODE_API` and `LUACODEGEN_API` are Luau's hooks for that) and `LUA_USE_LONGJMP=1`, because C++ exceptions cannot cross managed
   frames. Our layer, `Native/luau/weft_luau.{h,cpp}`, is part of it: the allocator with its limits, the interrupt for the time
-  budget, the wrapper for managed functions, protected calls and loading (see `Docs/manual/native/native-libraries.md`). Errors raised from
+  budget, the wrapper for managed functions, protected calls and loading (see `Docs/engine/native/native-libraries.md`). Errors raised from
   managed callbacks must not unwind through managed code: callbacks return a code and the wrapper calls `lua_error`. A callback may also return `WEFT_LUAU_YIELD`, and the wrapper yields its thread (`lua_yield`): that is how the `task` library waits. The bindings
   leave out what can raise an error on input a script controls. CodeGen is built for both x64 and arm64 and picks at run time; a
   macOS app signed with the hardened runtime needs the `allow-jit` entitlement.
@@ -152,7 +152,7 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
   of upstream (`Build/`), the assets.
 - Built: `./build.sh native` (`Native/jolt/CMakeLists.txt`) as one shared library, `jolt`, together with our C API over it, `Native/jolt/weft_jolt.{h,cpp}` (there is no third-party wrapper: JoltC was used first and replaced). The sources are
   `Jolt/**/*.cpp` without the DirectX 12, Metal and Vulkan compute back ends. The flags and definitions are what upstream's `Build/CMakeLists.txt` and `Jolt/Jolt.cmake` would pass for our options, written out in our CMake file (a Jolt update
-  re-reads both): double precision, cross-platform determinism, 32-bit object layers, SSE 4.2 (`-DWEFT_JOLT_AVX2=ON` for AVX2), no exceptions, no RTTI, strict floating point. See `Docs/manual/native/native-libraries.md`.
+  re-reads both): double precision, cross-platform determinism, 32-bit object layers, SSE 4.2 (`-DWEFT_JOLT_AVX2=ON` for AVX2), no exceptions, no RTTI, strict floating point. See `Docs/engine/native/native-libraries.md`.
 - Bound by: `Tools/Weft.Build/Bindings/Configs/jolt.json` into `Source/Weft.Native.Jolt` (class `Jolt`), generated from `weft_jolt.h`.
 
 ## rmlui
