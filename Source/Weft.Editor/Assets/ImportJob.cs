@@ -97,6 +97,24 @@ public sealed class ImportJob
         _total = 1;
     }
 
+    /// <summary>
+    /// A job that imports what <paramref name="changed"/> (virtual paths, as the watcher or the editor's own writes name them: a source, or its <c>.wimp</c>) left out of date, and nothing else: the ones an importer takes whose
+    /// artifact is missing or not current are imported, the ones that are current, deleted or taken by no importer are left alone, and so is the rest of the project, but the assets that were imported before and depend
+    /// on a changed file (a shader module a visual shader imports) are imported again. It is what the editor starts by itself (see <see cref="AutoImporter"/>); it copies nothing and works the same on a project that was never imported.
+    /// </summary>
+    public ImportJob(VirtualFileSystem files, IReadOnlyList<IAssetImporter> importers, IReadOnlyList<string> changed, Action release)
+        : this(files, importers, new NoTargets(), DropPlan.Empty, release)
+    {
+        ArgumentNullException.ThrowIfNull(changed);
+        _changed = [.. changed];
+        _total = _changed.Count;
+    }
+
+    /// <summary>The paths an automatic job looks at (see the constructor), or null for any other job.</summary>
+    public IReadOnlyList<string>? Changed => _changed;
+
+    private readonly List<string>? _changed;
+
     /// <summary>The asset a re-import job imports again (a virtual path), or null for a job that copies a drop.</summary>
     public string? ReimportPath => _reimport;
 
@@ -165,6 +183,10 @@ public sealed class ImportJob
             if (_reimport is not null)
             {
                 ImportFiles([_reimport], imported, failed);
+            }
+            else if (_changed is not null)
+            {
+                ImportChanged(imported, failed);
             }
             else
             {
@@ -350,8 +372,8 @@ public sealed class ImportJob
 
     private void ImportAll(List<string> copied, List<string> imported, List<(string, string)> failed)
     {
-        // A project that was never imported loads its files from their sources, and the hot reloader leaves it so until an import index exists. Importing one file would make that index, and the reloader would
-        // then import the whole project, on the main thread, as soon as the gate is free. So nothing is imported here: the files are in the project, and the asset browser's Re-import is the way to start.
+        // A project that was never imported loads its files from their sources, and the hot reloader leaves it so until an import index exists. A drop does not start that: nothing is imported here, the files are in
+        // the project. The editor's own import (AutoImporter) sees them a moment later and imports those files, and only them, without making the rest of the project be imported.
         if (!_files.FileExists("res://" + AssetImporter.CacheFolder + "/index.xml"))
         {
             _notImported = true;
@@ -361,6 +383,59 @@ public sealed class ImportJob
 
         HashSet<string> there = [.. copied];
         ImportFiles(_plan.Importable.Select(f => f.Target).Where(there.Contains), imported, failed);
+    }
+
+    private void ImportChanged(List<string> imported, List<(string, string)> failed)
+    {
+        var importer = new AssetImporter(_files, _importers);
+        var due = new List<string>();
+        var looked = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string target in _changed!)
+        {
+            if (Cancelled)
+            {
+                _stopped = true;
+                return;
+            }
+
+            Step($"Looking at {target}");
+            if (AutoImporter.SourceOf(target) is { } source && looked.Add(source) && StatusOrNull(importer, source) is { } status && status is AssetStatus.NotImported or AssetStatus.Stale)
+            {
+                due.Add("res://" + source);
+            }
+
+            Advance();
+        }
+
+        // What was imported before and depends on what changed (not on a file of the changed list itself) is out of date too: it is imported again with the rest, so that the project is as the importer would leave it.
+        foreach (ImportEntry entry in AssetImporter.LoadIndex(_files))
+        {
+            if (Cancelled)
+            {
+                _stopped = true;
+                return;
+            }
+
+            if (looked.Add(entry.Source) && StatusOrNull(importer, entry.Source) == AssetStatus.Stale)
+            {
+                due.Add("res://" + entry.Source);
+            }
+        }
+
+        Interlocked.Add(ref _total, due.Count);
+        ImportFiles(due, imported, failed);
+    }
+
+    private static AssetStatus? StatusOrNull(AssetImporter importer, string source)
+    {
+        try
+        {
+            return importer.StatusOf(source);
+        }
+        catch (Exception e) when (e is IOException or ContentException or UnauthorizedAccessException)
+        {
+            return null; // a file that cannot be read now (still being written, say) is looked at when it changes again
+        }
     }
 
     private void ImportFiles(IEnumerable<string> targets, List<string> imported, List<(string, string)> failed)

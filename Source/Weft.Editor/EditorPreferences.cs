@@ -77,6 +77,9 @@ public sealed class EditorPreferences
     /// <summary>Whether the viewport looks through the scene's main camera while playing.</summary>
     public const string GameCameraKey = "editor.game_camera";
 
+    /// <summary>Whether the node graph editors draw their minimap (off by default: it covers nodes).</summary>
+    public const string GraphMinimapKey = "editor.graph.minimap";
+
     /// <summary>The scale of the interface, 1 being normal.</summary>
     public const string UiScaleKey = "editor.ui.scale";
 
@@ -226,6 +229,7 @@ public sealed class EditorPreferences
         _store.Define(SettingDef.OfNumber(SnapScaleKey, 0.1, min: 0.001, max: 100));
         _store.Define(SettingDef.OfBool(HelpersKey, true));
         _store.Define(SettingDef.OfBool(GameCameraKey, true));
+        _store.Define(SettingDef.OfBool(GraphMinimapKey, false, help: "Draws a minimap in the node graph editors."));
         _store.Define(SettingDef.OfNumber(UiScaleKey, 1, min: 0.5, max: 3, help: "The scale of the interface."));
         for (int i = 0; i < MaxRecent; i++)
         {
@@ -240,6 +244,13 @@ public sealed class EditorPreferences
     {
         get => _store.GetNumber(CameraSpeedKey);
         set => _store.Set(CameraSpeedKey, Value.Float(value));
+    }
+
+    /// <summary>Whether the node graph editors (visual shader, animation graph, render graph) draw their minimap.</summary>
+    public bool GraphMinimap
+    {
+        get => _store.GetBool(GraphMinimapKey);
+        set => _store.Set(GraphMinimapKey, Value.Bool(value));
     }
 
     /// <summary>The interface scale (applied at once).</summary>

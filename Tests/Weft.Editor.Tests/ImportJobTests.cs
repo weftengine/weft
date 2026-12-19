@@ -495,12 +495,11 @@ public sealed class ImportJobTests
     }
 
     [Fact]
-    public void AProjectThatWasNeverImportedGetsNoIndexAndNoWholeProjectImport()
+    public void AFileDroppedIntoAProjectNeverImportedIsImportedByTheEditorAfterTheJob()
     {
         using var rig = new ProjectRig();
         using var source = new DropSource();
         EditorProject project = rig.Project;
-        File.WriteAllBytes(Path.Combine(Game(rig), "other.png"), TestAssets.Png(7));              // something else in the project: a whole-project import would make an artifact of it
         var seen = new List<string>();
         project.Session.Reloader!.AssetsChanged += seen.AddRange;
 
@@ -520,8 +519,8 @@ public sealed class ImportJobTests
             project.Update(0f);                                                                     // the reloader has noticed the files
         }
 
-        Assert.Contains("res://a.png", seen);
-        Assert.False(Directory.Exists(Path.Combine(Game(rig), "imported")));                       // and imported nothing: no index, no artifact of other.png
+        Assert.Contains("res://a.png", seen);                                                       // raised once the editor had imported the file the watcher saw (see AutoImporter)
+        Assert.True(File.Exists(Path.Combine(Game(rig), "imported", "a.png.wtex")));
     }
 
     [Fact]

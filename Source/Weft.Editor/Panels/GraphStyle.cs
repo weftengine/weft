@@ -19,6 +19,12 @@ internal static class GraphStyle
     // The colours the node editor itself draws, pushed around the whole canvas. The grid it draws is made invisible: the canvas draws its own (two levels of dots and lines).
     private const int EditorColorCount = 10;
 
+    /// <summary>How much of the canvas the minimap takes (a fraction of its width and height): small, so that it hides little of the graph.</summary>
+    public const float MinimapSize = 0.12f;
+
+    /// <summary>The corner of the canvas the minimap is in: the bottom left, which a graph (inputs on the left, the output on the right, the side panel beside) leaves emptiest.</summary>
+    public const AnodesMiniMapLocation MinimapLocation = AnodesMiniMapLocation.BottomLeft;
+
     /// <summary>The canvas's background.</summary>
     public static readonly uint Background = Abgr(0x14, 0x15, 0x18);
 

@@ -275,7 +275,7 @@ public sealed class DropFlow(Func<EditorProject?> current, IDropSurface surface,
 
     private static void Summarize(ImportJobReport report, DropPlan plan)
     {
-        string text = $"Added {Plural.Of(report.Copied.Count, "file")}, " + (report.NotImported ? "not imported (the project has not been imported yet)" : $"imported {report.Imported.Count}")
+        string text = $"Added {Plural.Of(report.Copied.Count, "file")}, " + (report.NotImported ? "not imported by the drop (the project has not been imported yet: the editor imports them next)" : $"imported {report.Imported.Count}")
             + (report.Failed.Count > 0 ? $", {report.Failed.Count} failed" : "")
             + (report.Cancelled ? " (cancelled: what was copied stays)" : "")
             + (plan.Refused.Count > 0 ? $", {plan.Refused.Count} not added" : "") + ".";

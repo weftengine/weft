@@ -201,6 +201,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     {
         if (model.Save())
         {
+            ctx.Project.NoteWritten(model.Path);   // a visual shader is imported again now, in the background
             OnSaved(ctx, model);
         }
     }
@@ -271,6 +272,14 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         }
 
         ImGui.EndDisabled();
+        Ui.SameLine();
+        bool minimap = ctx.Preferences.GraphMinimap;
+        if (Gui.Checkbox("Minimap", ref minimap))
+        {
+            ctx.Preferences.GraphMinimap = minimap;     // kept in the editor's preferences: one switch for every graph editor
+        }
+
+        Gui.Tooltip("Shows a small map of the whole graph in the bottom-left corner of the canvas. It is off by default: it is drawn over the nodes under it.");
         DrawToolbarExtras(ctx, model);
         if (model.ReadOnly)
         {

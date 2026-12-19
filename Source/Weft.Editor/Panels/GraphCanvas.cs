@@ -176,7 +176,11 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
             Nodes.PopColorStyle();
         }
 
-        Nodes.Minimap(0.16f, (int)AnodesMiniMapLocation.BottomRight);
+        if (ctx.Preferences.GraphMinimap)
+        {
+            Nodes.Minimap(GraphStyle.MinimapSize, (int)GraphStyle.MinimapLocation);
+        }
+
         Nodes.EndNodeEditor();
         GraphStyle.PopEditorColors();
 

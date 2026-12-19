@@ -215,7 +215,7 @@ TextureData ground = content.LoadTexture("res://textures/ground.png", srgb: true
 
 A sound is loaded by `AudioSystem.LoadSound` (`audio:load_sound` in Luau) through the same loader: from the `.wsnd` when there is one, from the source when not.
 
-It does not check that an artifact is current: importing is the step that does (and hot reload, in the editor, runs it when a file changes). The textures of an imported model (its `.wtex` files) or image are transcoded for the GPU in `ContentOptions.TextureCaps` / the `caps` argument, as those of a source model are; those of a cooked pack are in a GPU form already and are read as they are ([cooked textures](#cooked-textures)), so a device without BC cannot load them and says so; a standalone image that was not told it is a world texture is not one of them.
+It does not check that an artifact is current: importing is the step that does (and, in the editor, a worker thread imports what was made or changed by itself, so a new visual shader needs no *Re-import*: [the Assets panel](../editor/editor.md#the-assets-panel)). The textures of an imported model (its `.wtex` files) or image are transcoded for the GPU in `ContentOptions.TextureCaps` / the `caps` argument, as those of a source model are; those of a cooked pack are in a GPU form already and are read as they are ([cooked textures](#cooked-textures)), so a device without BC cannot load them and says so; a standalone image that was not told it is a world texture is not one of them.
 
 ## Packing
 

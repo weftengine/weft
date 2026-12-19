@@ -209,12 +209,33 @@ public sealed class EditorProject : IDisposable
     /// <summary>An import job runs, or has ended and has not been taken yet (see <see cref="ReleaseJob"/>): Play and new imports wait.</summary>
     public bool ImportBusy => ImportGate.IsHeld || Job is not null;
 
+    /// <summary>Imports by itself what is made or changed in the project while the editor runs (see <see cref="AutoImporter"/>).</summary>
+    public AutoImporter AutoImport => _autoImport ??= new AutoImporter(this);
+
+    private AutoImporter? _autoImport;
+
+    /// <summary>
+    /// Says that the editor wrote or changed these files (a document made from the New menu, a graph that was saved): the ones an importer takes are imported at once, in the background, and the lists look at the
+    /// files again. The hot reloader would find them too, a moment later; this does not wait for it.
+    /// </summary>
+    public void NoteWritten(params string[] paths)
+    {
+        AutoImport.Note(paths);
+        NotifyAssetsChanged();
+    }
+
     /// <summary>The import of dropped files that is running or has just ended (its report not taken yet), or null. See <see cref="TryStartImport"/>.</summary>
     public ImportJob? Job { get; private set; }
 
     private ScriptSession Start(bool runScripts, string? scene, bool realAudio)
     {
         ScriptSession session = ScriptSession.StartGame(GameFolder, UserFolder, watch: true, realAudio: realAudio, realSteam: false, runScripts: runScripts, scene: scene);
+
+        // What the watcher sees change is imported on a worker (see AutoImporter); a running game imports in place, as it always did.
+        if (session.Reloader is { } reloader)
+        {
+            reloader.DeferImport = AutoImport.Defer;
+        }
 
         // A prefab that changes on disk makes its instances follow it in place (entities are made and destroyed), which is not a step of the history: a command that names an entity the update destroyed
         // would act on nothing. The history of an editing session ends there (the world is as it is, and the scene stays as modified as it was); Play's world has no history to end.
@@ -586,6 +607,30 @@ public sealed class EditorProject : IDisposable
         return problem is null;
     }
 
+    /// <summary>Starts the job that imports what <paramref name="changed"/> left out of date (see <see cref="ImportJob"/>'s constructor for it). False when the importer is busy or the game is playing: it is tried again later.</summary>
+    internal bool TryStartAutoImport(IReadOnlyList<string> changed, out ImportJob? job)
+    {
+        job = null;
+        if (IsPlaying || _disposed || Session.Files is not { } files || Job is not null || !ImportGate.TryEnter())
+        {
+            return false;
+        }
+
+        try
+        {
+            job = new ImportJob(files, Importers, changed, ImportGate.Exit);
+            job.Start(); // from here the worker gives the gate back
+            Job = job;
+        }
+        catch
+        {
+            ImportGate.Exit(); // the worker never started: nobody else will
+            throw;
+        }
+
+        return true;
+    }
+
     /// <summary>The importers the editor imports with: the engine's (<see cref="ScriptSession.Importers"/>); a test puts its own.</summary>
     public IReadOnlyList<IAssetImporter> Importers { get; set; } = ScriptSession.Importers;
 
@@ -802,6 +847,7 @@ public sealed class EditorProject : IDisposable
             }
         }
 
+        AutoImport.Update();
         ApplyPrefabUpdatesToAllWorlds();
 
         if (IsPlaying && !IsPaused)

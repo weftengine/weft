@@ -86,6 +86,12 @@ public sealed class RenderGraphPanel
         bool place = signature != _positionedFor;
         _positionedFor = signature;
 
+        bool minimap = ctx.Preferences.GraphMinimap;
+        if (Gui.Checkbox("Minimap", ref minimap))
+        {
+            ctx.Preferences.GraphMinimap = minimap;
+        }
+
         Nodes.BeginNodeEditor();
         foreach (GraphNode node in nodes)
         {
@@ -119,7 +125,11 @@ public sealed class RenderGraphPanel
             Nodes.Link(link.Id, link.FromPin, link.ToPin);
         }
 
-        Nodes.Minimap(0.2f, (int)AnodesMiniMapLocation.BottomRight);
+        if (ctx.Preferences.GraphMinimap)
+        {
+            Nodes.Minimap(GraphStyle.MinimapSize, (int)GraphStyle.MinimapLocation);
+        }
+
         Nodes.EndNodeEditor();
         Ui.End();
     }

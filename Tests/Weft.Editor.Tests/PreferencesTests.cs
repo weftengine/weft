@@ -60,8 +60,10 @@ public sealed class PreferencesTests : IDisposable
         Assert.Equal(6, first.CameraSpeed);
         Assert.True(first.Persistent);
         Assert.Empty(first.Problems);
+        Assert.False(first.GraphMinimap);                    // the graph editors' minimap covers nodes: off until asked for
 
         first.CameraSpeed = 12.5;
+        first.GraphMinimap = true;
         first.UiScale = 1.25;
         var gizmo = new GizmoSettings { Operation = (int)AgzOperation.Rotate, World = false, Pivot = PivotMode.Individual, Snap = true, MoveStep = 2f, RotateStep = 45f, ScaleStep = 0.25f, ShowHelpers = false, PreferGameCamera = false };
         first.CaptureFrom(gizmo);
@@ -73,6 +75,7 @@ public sealed class PreferencesTests : IDisposable
 
         EditorPreferences second = Open();
         Assert.Equal(12.5, second.CameraSpeed);
+        Assert.True(second.GraphMinimap);
         Assert.Equal(1.25, second.UiScale);
         var restored = new GizmoSettings();
         second.ApplyTo(restored);

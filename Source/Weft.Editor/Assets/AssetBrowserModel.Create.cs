@@ -285,7 +285,7 @@ public sealed partial class AssetBrowserModel
 
         Prompt = null;
         Notice = "";
-        _project.NotifyAssetsChanged();
+        _project.NoteWritten(target);   // a document an importer takes (a visual shader) is imported in the background, not left for Re-import
         if (prompt.Folder == _folder)
         {
             Refresh();

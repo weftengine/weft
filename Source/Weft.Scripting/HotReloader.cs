@@ -71,6 +71,14 @@ public sealed class HotReloader : IDisposable
     /// </summary>
     public event Action<IReadOnlyList<string>>? DocumentsChanged;
 
+    /// <summary>
+    /// Lets the host import what changed somewhere else than in <see cref="Poll"/> (the editor does it on a worker thread, so that a model or a texture does not stop its window). It is called, on the thread that calls
+    /// <see cref="Poll"/>, with the paths that changed and what <see cref="Poll"/> would do once they are imported (raise <see cref="AssetsChanged"/>, <see cref="ShadersChanged"/> or <see cref="DocumentsChanged"/>), and
+    /// returns true when it took them over: <see cref="Poll"/> then neither imports nor raises the event, and the host runs the action itself, when the import has ended. False (the default, no hook) imports in
+    /// <see cref="Poll"/>, as before.
+    /// </summary>
+    public Func<IReadOnlyList<string>, Action, bool>? DeferImport { get; set; }
+
     /// <summary>Reloads what changed since the last call (and has been quiet for the debounce time).</summary>
     public ReloadReport Poll()
     {
@@ -160,29 +168,40 @@ public sealed class HotReloader : IDisposable
 
         if (assets.Count > 0)
         {
-            ImportChanged(assets, failures);
-            AssetsChanged?.Invoke(assets);
+            if (DeferImport?.Invoke(assets, () => AssetsChanged?.Invoke(assets)) != true)
+            {
+                ImportChanged(assets, failures);
+                AssetsChanged?.Invoke(assets);
+            }
         }
 
         if (shaders.Count > 0)
         {
-            if (shaders.Any(p => p.StartsWith("res://", StringComparison.Ordinal)))
+            bool imports = shaders.Any(p => p.StartsWith("res://", StringComparison.Ordinal));
+            if (!imports || DeferImport?.Invoke([.. shaders.Where(p => p.StartsWith("res://", StringComparison.Ordinal))], () => ShadersChanged?.Invoke(shaders)) != true)
             {
-                ImportChanged([], failures);
-            }
+                if (imports)
+                {
+                    ImportChanged([], failures);
+                }
 
-            ShadersChanged?.Invoke(shaders);
+                ShadersChanged?.Invoke(shaders);
+            }
         }
 
         if (documents.Count > 0)
         {
             // A document an importer takes (a visual shader: its compiled artifact is what an export packs) is imported again first, so that it is not left out of date by every save, and what is told to follow it reads the new artifact.
-            if (documents.Any(IsImported))
+            List<string> imported = [.. documents.Where(IsImported)];
+            if (imported.Count == 0 || DeferImport?.Invoke(imported, () => DocumentsChanged?.Invoke(documents)) != true)
             {
-                ImportChanged([], failures);
-            }
+                if (imported.Count > 0)
+                {
+                    ImportChanged([], failures);
+                }
 
-            DocumentsChanged?.Invoke(documents);
+                DocumentsChanged?.Invoke(documents);
+            }
         }
 
         foreach (string path in restart)

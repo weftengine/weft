@@ -40,6 +40,13 @@ public sealed class ConsolePanel
             }
         }
 
+        else if (ctx.Project.AutoImport is { Progress: { } autoProgress } auto)
+        {
+            // What the editor imports by itself (a file that was made or changed): how far, what now. No Cancel: it is small, and it is imported when it changes again.
+            Gui.SameLine();
+            Ui.ProgressBar(autoProgress, Gui.Scaled(260, 0), auto.Status ?? "");
+        }
+
         Ui.Separator();
         if (Gui.BeginChild("##log"))
         {

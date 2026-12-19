@@ -1,0 +1,206 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Weft.Content.Import;
+using Weft.Editor.Assets;
+using Weft.Host;
+using Weft.Native.Stb;
+using Weft.Native.Tests;
+using Xunit;
+using KtxApi = Weft.Native.Ktx.Ktx;
+
+namespace Weft.Editor.Tests;
+
+/// <summary>
+/// What the editor imports by itself: the decision from the paths alone, and the work on a real project, driven by hand (the project's <c>Update</c> and the job's wait: no timer, no file watcher is waited for).
+/// </summary>
+[Collection("editor")]
+public sealed class AutoImporterTests
+{
+    private static readonly TimeSpan s_wait = TimeSpan.FromSeconds(60);
+
+    private static string Game(ProjectRig rig) => Path.Combine(rig.Root, "game");
+
+    /// <summary>Frames until what waits has been imported and taken: the job is started by one, waited for, and taken by the next.</summary>
+    private static void Settle(EditorProject project)
+    {
+        for (int i = 0; i < 4 && (project.AutoImport.HasPending || project.Job is not null); i++)
+        {
+            project.Update(0f);
+            if (project.Job is { } job)
+            {
+                Assert.True(job.Wait(s_wait));
+            }
+        }
+
+        project.Update(0f);
+        Assert.False(project.AutoImport.HasPending);
+        Assert.Null(project.Job);
+        Assert.False(project.ImportGate.IsHeld);
+    }
+
+    [Fact]
+    public void WhatTheImportLooksAtIsDecidedFromThePathsAlone()
+    {
+        IReadOnlyList<IAssetImporter> importers = ScriptSession.Importers;
+        string[] paths =
+        [
+            "res://textures/a.png",
+            "res://textures/a.png.wimp",             // its sidecar: the same asset, once
+            "res://models/m.glb",
+            "res://shaders/water.vshd",
+            "res://scripts/main.luau",               // no importer takes a script
+            "res://notes.txt",
+            "res://imported/textures/a.png.wtex",    // what an import made
+            "res://.hidden/b.png",
+            "res://textures/.cache/c.png",
+            "mod://core/d.png",                      // not the game's own file
+            "res://",
+            "res://TEXTURES/UPPER.PNG",
+        ];
+
+        Assert.Equal(["res://textures/a.png", "res://models/m.glb", "res://shaders/water.vshd", "res://TEXTURES/UPPER.PNG"], AutoImporter.Candidates(paths, importers));
+        Assert.Equal("textures/a.png", AutoImporter.SourceOf("res://textures/a.png.wimp"));
+        Assert.Null(AutoImporter.SourceOf("res://imported/index.xml"));
+        Assert.Null(AutoImporter.SourceOf("user://x.png"));
+    }
+
+    [Fact]
+    public void AVisualShaderMadeFromTheNewMenuIsImportedWithNoReimportEvenInAProjectNeverImported()
+    {
+        NativeRequirements.Require(typeof(Weft.Native.Slang.Slang).Assembly, "slang_c");
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        AssetBrowserModel browser = project.Browser;
+        browser.Navigate("res://");
+        Assert.False(File.Exists(Path.Combine(Game(rig), "imported", "index.xml")));
+
+        Assert.True(browser.BeginNew(AssetTemplates.Find("visual_shader")!), browser.Notice);
+        string? path = browser.AcceptPrompt();
+        Assert.Equal("res://New Visual Shader.vshd", path);
+        Assert.True(project.AutoImport.HasPending);                      // told by the editor's own write: no waiting for the file watcher
+
+        project.Update(0f);
+        Assert.NotNull(project.Job);                                      // started at once, on a worker
+        Assert.True(project.Job!.Wait(s_wait));
+        Settle(project);
+
+        _ = browser.ComputeStatuses(50);
+        Assert.Equal(AssetStatus.UpToDate, browser.StatusOf(path!));
+        Assert.True(File.Exists(Path.Combine(Game(rig), "imported", "New Visual Shader.vshd.wshd")));
+    }
+
+    [Fact]
+    public void OnlyWhatChangedIsImportedAndOnAWorkerThread()
+    {
+        NativeRequirements.Require(typeof(Stbi).Assembly, "stb_image");
+        NativeRequirements.Require(typeof(KtxApi).Assembly, "ktx");
+        using var rig = new ProjectRig();
+        File.WriteAllBytes(Path.Combine(Game(rig), "a.png"), TestAssets.Png(10));
+        File.WriteAllBytes(Path.Combine(Game(rig), "b.png"), TestAssets.Png(20));
+        EditorProject project = rig.Project;
+        ImportedProject.Mark(project);
+        var watched = new WatchedImporter(new ImageImporter());
+        project.Importers = [watched];
+
+        // Nothing changed: the editor writes a file that is imported already, and nothing is imported again.
+        project.NoteWritten("res://a.png");
+        Settle(project);
+        Assert.Empty(watched.Threads);
+
+        // One of the two changed on disk: it is imported, the other is not touched.
+        File.WriteAllBytes(Path.Combine(Game(rig), "a.png"), TestAssets.Png(200));
+        project.NoteWritten("res://a.png", "res://b.png");
+        project.Update(0f);
+        Assert.NotNull(project.Job);
+        Assert.True(project.AutoImport.IsRunning || project.Job!.IsEnded);
+        Settle(project);
+
+        int worker = Assert.Single(watched.Threads);
+        Assert.NotEqual(Environment.CurrentManagedThreadId, worker);
+        var importer = new AssetImporter(project.Session.Files!, [watched]);
+        Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("a.png"));
+        Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("b.png"));
+    }
+
+    [Fact]
+    public void FilesWaitWhileTheImporterIsHeldAndAreImportedWhenItIsFree()
+    {
+        NativeRequirements.Require(typeof(Stbi).Assembly, "stb_image");
+        NativeRequirements.Require(typeof(KtxApi).Assembly, "ktx");
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        ImportedProject.Mark(project);
+        File.WriteAllBytes(Path.Combine(Game(rig), "late.png"), TestAssets.Png(30));
+
+        Assert.True(project.ImportGate.TryEnter());                       // another import (a drop, a re-import) is running
+        project.NoteWritten("res://late.png");
+        project.Update(0f);
+        project.Update(0f);
+        Assert.Null(project.Job);
+        Assert.True(project.AutoImport.HasPending);
+        project.ImportGate.Exit();
+
+        Settle(project);
+        Assert.Equal(AssetStatus.UpToDate, new AssetImporter(project.Session.Files!, project.Importers).StatusOf("late.png"));
+    }
+
+    [Fact]
+    public void WhatTheReloaderWouldRaiseWaitsForTheImportAndRunsOnceItEnded()
+    {
+        NativeRequirements.Require(typeof(Stbi).Assembly, "stb_image");
+        NativeRequirements.Require(typeof(KtxApi).Assembly, "ktx");
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        ImportedProject.Mark(project);
+        File.WriteAllBytes(Path.Combine(Game(rig), "tex.png"), TestAssets.Png(40));
+        int raised = 0;
+
+        // Something no importer takes: nothing to wait for.
+        Assert.True(project.AutoImport.Defer(["res://notes.txt"], () => raised++));
+        Assert.Equal(1, raised);
+
+        // A texture: held until it is imported.
+        Assert.True(project.AutoImport.Defer(["res://tex.png"], () => raised++));
+        Assert.Equal(1, raised);
+        project.Update(0f);
+        Assert.NotNull(project.Job);
+        Assert.True(project.Job!.Wait(s_wait));
+        Assert.Equal(1, raised);                                          // the job ended, nobody took it yet
+        project.Update(0f);
+        Assert.Equal(2, raised);
+        Assert.Equal(AssetStatus.UpToDate, new AssetImporter(project.Session.Files!, project.Importers).StatusOf("tex.png"));
+    }
+
+    [Fact]
+    public void ARunningGameImportsInPlaceAsItAlwaysDid()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        Assert.True(project.Play(), project.PlayError);
+        int raised = 0;
+
+        Assert.False(project.AutoImport.Defer(["res://tex.png"], () => raised++));   // the reloader imports and raises it itself
+        Assert.Equal(0, raised);
+        project.Stop();
+    }
+
+    [Fact]
+    public void AFileThatCannotBeImportedIsReportedAndLeftForReimport()
+    {
+        NativeRequirements.Require(typeof(Stbi).Assembly, "stb_image");
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        ImportedProject.Mark(project);
+        File.WriteAllText(Path.Combine(Game(rig), "broken.png"), "this is not a png");
+
+        project.NoteWritten("res://broken.png");
+        Settle(project);                                                  // the job ended and was taken: it did not stop the editor
+
+        Assert.Equal(AssetStatus.NotImported, new AssetImporter(project.Session.Files!, project.Importers).StatusOf("broken.png"));
+        project.Browser.Navigate("res://");
+        _ = project.Browser.ComputeStatuses(50);
+        Assert.True(project.Browser.CanReimport("res://broken.png"));      // Re-import is still there
+    }
+}

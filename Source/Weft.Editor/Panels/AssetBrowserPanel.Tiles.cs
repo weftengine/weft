@@ -232,12 +232,12 @@ public sealed unsafe partial class AssetBrowserPanel
 
     private void DrawList(EditorContext ctx, AssetBrowserModel model, IReadOnlyList<BrowserEntry> rows, bool locked)
     {
-        if (!Ui.BeginTable("##assetlist", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.Resizable))
+        if (!Ui.BeginTable("##assetlist", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.Resizable))
         {
             return;
         }
 
-        Ui.TableHeader("Name", "Type", "Modified", "Status", "Size");
+        Ui.TableHeader("Name", "Modified", "Status", "Size");   // no Type: the icon and the extension say it (the tooltip has it, and the sort menu sorts by it)
         NamePrompt? renaming = InlinePrompt(model);
         foreach (BrowserEntry row in rows)
         {
@@ -257,28 +257,12 @@ public sealed unsafe partial class AssetBrowserPanel
             }
 
             Gui.PopId();
-            ImGui.TableNextColumn();
-            DrawTypeCell(row);
             Ui.Cell(row.Modified == DateTime.MinValue || row.IsSubAsset ? "" : DateText(row.Modified));
             Ui.Cell(row.Kind == BrowserRowKind.File ? AssetBrowserModel.StatusText(model.StatusOf(row.Path)) : "");
             Ui.Cell(row.Kind == BrowserRowKind.File || row.IsSubAsset ? SizeText(row.Size) : "");
         }
 
         Ui.EndTable();
-    }
-
-    // The same label and colour as under a tile: a small bar in the colour of the kind of file, then its name.
-    private static void DrawTypeCell(BrowserEntry row)
-    {
-        Vector2 at = Gui.CursorScreen;
-        float height = ImGui.GetTextLineHeight();
-        float bar = Gui.Scaled(3f);
-        ImGui.ImDrawListAddRectFilled(ImGui.GetWindowDrawList(), new ImVec2 { X = at.X, Y = at.Y + 1f }, new ImVec2 { X = at.X + bar, Y = at.Y + height - 1f }, IconCatalog.TintOf(row), bar * 0.5f, ImDrawFlags.None);
-        ImGui.Dummy(new ImVec2 { X = bar, Y = height });
-        Gui.SameLine(Gui.Scaled(6f));
-        ImGui.PushStyleColorU32(ImGuiCol.Text, EditorTheme.TextMuted);
-        Ui.Text(row.KindLabel);
-        ImGui.PopStyleColor(1);
     }
 
     // ---- What a click, a drag and a right click do -----------------------------------------------------------------------------------
