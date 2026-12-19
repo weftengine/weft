@@ -28,6 +28,10 @@ public sealed class AutoImporter(EditorProject project)
     private readonly List<(Action After, ScriptSession Session)> _afters = []; // what the hot reloader raises once the pending files are imported
     private ImportJob? _job;
     private List<(Action After, ScriptSession Session)> _jobAfters = [];
+    private readonly Dictionary<string, FileStamp> _settled = new(StringComparer.Ordinal); // what an ended job imported or tried to, as the files were then (see Settle)
+
+    // A file as it is on disk: when it was written and how long it is (-1 when it is not there). The source and its sidecar together say whether an asset changed.
+    private readonly record struct FileStamp(long SourceTicks, long SourceLength, long SidecarTicks, long SidecarLength);
 
     /// <summary>Files wait for a job: something changed that no import has taken yet.</summary>
     public bool HasPending => _pending.Count > 0 || _afters.Count > 0;
@@ -133,8 +137,57 @@ public sealed class AutoImporter(EditorProject project)
         }
     }
 
+    /// <summary>
+    /// An import job of the editor ended (<see cref="EditorProject.ReleaseJob"/>): what it imported, or tried to import and failed, is remembered as it is on disk now. A change the watcher reports for one of
+    /// those files afterwards (the job's own writes: the settings file that Apply and re-import saved, the files a drop copied) is not imported again unless the file changed since: so a failed import is not
+    /// tried over and over by itself, and a job is not followed by a second one that imports what it just did.
+    /// </summary>
+    internal void Settle(ImportJobReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        foreach (string path in report.Imported.Concat(report.Failed.Select(f => f.Path)))
+        {
+            if (SourceOf(path) is { } source)
+            {
+                string asset = "res://" + source;
+                _settled[asset] = Stamp(asset);
+            }
+        }
+    }
+
+    // True when the asset is as the last job that looked at it left it.
+    private bool Settled(string asset) => _settled.TryGetValue(asset, out FileStamp stamp) && stamp == Stamp(asset);
+
+    private FileStamp Stamp(string asset)
+    {
+        (long sourceTicks, long sourceLength) = StampOf(asset);
+        (long sidecarTicks, long sidecarLength) = StampOf(asset + ImportSidecar.Suffix);
+        return new FileStamp(sourceTicks, sourceLength, sidecarTicks, sidecarLength);
+    }
+
+    private (long Ticks, long Length) StampOf(string path)
+    {
+        if (project.Session.Files?.TryGetPhysicalPath(path) is not { } real)
+        {
+            return (-1, -1);
+        }
+
+        var info = new System.IO.FileInfo(real);
+        return info.Exists ? (info.LastWriteTimeUtc.Ticks, info.Length) : (-1, -1);
+    }
+
     private void Start()
     {
+        _pending.RemoveAll(Settled);
+        if (_pending.Count == 0)
+        {
+            // Nothing is left to import: what waited for it is done now.
+            List<(Action After, ScriptSession Session)> waiting = [.. _afters];
+            _afters.Clear();
+            RunAfters(waiting);
+            return;
+        }
+
         List<string> changed = [.. _pending];
         if (!project.TryStartAutoImport(changed, out ImportJob? job))
         {
@@ -170,6 +223,11 @@ public sealed class AutoImporter(EditorProject project)
             Log.Error(LogCategory, $"{path} was not imported: {message} (Re-import in the Assets panel tries again)");
         }
 
+        RunAfters(afters);
+    }
+
+    private void RunAfters(List<(Action After, ScriptSession Session)> afters)
+    {
         foreach ((Action after, ScriptSession session) in afters)
         {
             if (ReferenceEquals(session, project.Session))    // what asked was a session that is gone (Play, Stop): nothing is left to tell

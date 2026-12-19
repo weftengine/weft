@@ -730,8 +730,13 @@ public sealed class EditorProject : IDisposable
     /// <summary>Forgets the ended job (its report was taken).</summary>
     public void ReleaseJob()
     {
-        if (Job is { IsEnded: true })
+        if (Job is { IsEnded: true } ended)
         {
+            if (ended.Report is { } report)
+            {
+                AutoImport.Settle(report);
+            }
+
             Job = null;
             NotifyAssetsChanged(); // the job copied and imported files
         }

@@ -203,4 +203,32 @@ public sealed class AutoImporterTests
         _ = project.Browser.ComputeStatuses(50);
         Assert.True(project.Browser.CanReimport("res://broken.png"));      // Re-import is still there
     }
+
+    [Fact]
+    public void WhatAJobJustLookedAtIsNotImportedAgainUntilItChanges()
+    {
+        NativeRequirements.Require(typeof(Stbi).Assembly, "stb_image");
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        ImportedProject.Mark(project);
+        string broken = Path.Combine(Game(rig), "broken.png");
+        File.WriteAllText(broken, "this is not a png");
+        project.NoteWritten("res://broken.png");
+        Settle(project);
+
+        // The watcher reports the file (and its settings file) late, after the job that failed on it ended: nothing starts, and what waited for the import runs at once.
+        bool after = false;
+        Assert.True(project.AutoImport.Defer(["res://broken.png", "res://broken.png.wimp"], () => after = true));
+        project.Update(0f);
+        Assert.Null(project.Job);
+        Assert.True(after);
+        Assert.False(project.AutoImport.HasPending);
+
+        // Once the file changes, it is imported again.
+        File.WriteAllText(broken, "still not a png, and longer");
+        project.NoteWritten("res://broken.png");
+        project.Update(0f);
+        Assert.NotNull(project.Job);
+        Settle(project);
+    }
 }
