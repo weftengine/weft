@@ -3,7 +3,7 @@ using Weft.Native.ImNodes;
 
 namespace Weft.Editor.Panels;
 
-/// <summary>The colours of the material graph editor: the canvas, the title bar of each category of node, and the pin of each value type.</summary>
+/// <summary>The colours of the visual shader editor: the canvas, the title bar of each category of node, and the pin of each value type.</summary>
 internal static class MaterialGraphStyle
 {
     /// <summary>The number of colours <see cref="PushEditorColors"/> pushes (what <see cref="PopEditorColors"/> pops).</summary>

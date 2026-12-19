@@ -11,7 +11,7 @@ using Weft.Native.ImNodes;
 namespace Weft.Editor.Panels;
 
 /// <summary>
-/// Interactive ImNodes editor for <c>.wgph</c> animation graphs (blend trees and state machines).
+/// Interactive ImNodes editor for <c>.wagh</c> animation graphs (blend trees and state machines).
 /// </summary>
 public sealed unsafe class AnimationGraphPanel
 {
@@ -25,7 +25,7 @@ public sealed unsafe class AnimationGraphPanel
     /// <summary>Whether the Animation Graph window is open.</summary>
     public bool Open { get; set; }
 
-    /// <summary>Path of the currently open <c>.wgph</c> file, or null.</summary>
+    /// <summary>Path of the currently open <c>.wagh</c> file, or null.</summary>
     public string? CurrentPath => _model?.Path;
 
     /// <summary>Opens <paramref name="path"/> in the Animation Graph Editor.</summary>
@@ -57,7 +57,7 @@ public sealed unsafe class AnimationGraphPanel
         Open = open;
         if (_model is null)
         {
-            Ui.Text("Select an animation .wgph graph in the Asset Browser to edit it.");
+            Ui.Text("Select a .wagh animation graph in the Asset Browser to edit it.");
             Ui.End();
             return;
         }

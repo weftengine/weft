@@ -2,6 +2,7 @@ using Weft.Content.Animation;
 using Weft.Content.Graphs;
 using Weft.Core.Assets;
 using Xunit;
+using Weft.Content.Assets;
 
 namespace Weft.Content.Tests;
 
@@ -12,7 +13,7 @@ public class AnimationGraphCompilerTests
     {
         GraphDocument doc = AnimationGraphRegistry.CreateDefaultGraph(AssetUid.None, "Walk");
         string xml = doc.ToXml();
-        GraphDocument parsed = GraphDocument.Parse(xml, "test.wgph");
+        GraphDocument parsed = GraphDocument.Parse(xml, "test.wagh", AssetFormats.AnimationGraph);
 
         AnimationGraphCompileResult result = AnimationGraphCompiler.Compile(parsed);
         Assert.True(result.Success);
@@ -39,7 +40,7 @@ public class AnimationGraphCompilerTests
         GraphNode outNode = AnimationGraphRegistry.CreateNode("n2", "output.pose", 200f, 0f);
         var doc = new GraphDocument
         {
-            Kind = AnimationGraphRegistry.Kind,
+            Format = AssetFormats.AnimationGraph,
             Nodes = [sm, outNode],
             Links = [new GraphLink("n1", "out", "n2", "in")],
         };
@@ -55,14 +56,14 @@ public class AnimationGraphCompilerTests
     }
 
     [Fact]
-    public void RejectsWrongKindAndMissingOutput()
+    public void RejectsWrongFormatAndMissingOutput()
     {
-        var wrongKind = new GraphDocument { Kind = "material", Nodes = [] };
-        Assert.False(AnimationGraphCompiler.Compile(wrongKind).Success);
+        var wrongFormat = new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [] };
+        Assert.False(AnimationGraphCompiler.Compile(wrongFormat).Success);
 
         var missingOutput = new GraphDocument
         {
-            Kind = AnimationGraphRegistry.Kind,
+            Format = AssetFormats.AnimationGraph,
             Nodes = [AnimationGraphRegistry.CreateNode("n1", "clip.sample", 0f, 0f)],
         };
         Assert.False(AnimationGraphCompiler.Compile(missingOutput).Success);

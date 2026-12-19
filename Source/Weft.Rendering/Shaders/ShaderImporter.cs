@@ -16,7 +16,7 @@ namespace Weft.Rendering.Shaders;
 /// <c>&lt;Variant&gt;</c> its <c>.wimp</c> lists. The files the compiler read (<c>import</c>, <c>#include</c>) are the artifact's dependencies, so editing a library re-imports every shader
 /// that uses it, and the library is not imported on its own. A module with no <c>[shader(…)]</c> entry point (in code: a comment does not count) is not an asset: it only serves the others.
 /// <para>
-/// A <em>material shader</em> (a <c>.slang</c> file that defines <c>evaluateMaterialGraph</c> and has no entry point, see <see cref="MaterialShaderSyntax"/>, or a material graph, <c>.wgph</c> of the kind <c>material</c>, compiled to Slang) is put together with each
+/// A <em>material shader</em> (a <c>.slang</c> file that defines <c>evaluateMaterialGraph</c> and has no entry point, see <see cref="MaterialShaderSyntax"/>, or a visual shader, <c>.vshd</c>, compiled to Slang) is put together with each
 /// of the engine's passes (<see cref="MaterialShaderCompiler.Compose"/>) and compiled for both backends, into one bundle that has a variant for each pass (<see cref="MaterialShaderArtifact"/>). Its key is the source's, and
 /// the fingerprint holds the engine shaders it is put together with: a change to <c>forward.slang</c>, <c>depth.slang</c>, <c>shadow.slang</c> or what they include imports it again. A game with no shader compiler draws a
 /// material with such a shader from this artifact (<see cref="MaterialShaderCompiler.Compile"/>).
@@ -37,15 +37,15 @@ public sealed class ShaderImporter : IAssetImporter
 
     public string Name => "shader";
 
-    public IReadOnlyList<string> Extensions { get; } = [.. AssetFormats.ExtensionsOfType("shader"), AssetFormats.Graph.Extension];
+    public IReadOnlyList<string> Extensions { get; } = [.. AssetFormats.ExtensionsOfType("shader"), AssetFormats.VisualShader.Extension];
 
     /// <summary>Slang's version, the optimization level, the ABI the code is for, and the engine shaders material shaders are put together with: a new compiler, a new engine layout or an edited engine shader imports again.</summary>
     public string Fingerprint => $"material shaders 1; slang {ShaderCompiler.CompilerVersion}; abi {ShaderAbi.Version}; opt {_optimization}; engine {(_engineShaders is { } folder ? MaterialShaderCompiler.EngineKey(folder) : "none")}";
 
-    /// <summary>Whether the file is a shader module with an entry point, a material shader, or a material graph: a library module and the other kinds of graph (animation, logic) are not assets.</summary>
+    /// <summary>Whether the file is a shader module with an entry point, a material shader, or a visual shader: a library module is not an asset.</summary>
     public bool Takes(string source, byte[] bytes)
     {
-        if (AssetFormats.Graph.Matches(source))
+        if (AssetFormats.VisualShader.Matches(source))
         {
             return MaterialGraphOf(bytes, source) is not null;
         }
@@ -55,9 +55,9 @@ public sealed class ShaderImporter : IAssetImporter
 
     public ImportResult? Import(ImportContext context)
     {
-        if (AssetFormats.Graph.Matches(context.Source))
+        if (AssetFormats.VisualShader.Matches(context.Source))
         {
-            // A graph that does not compile has no artifact: every material that uses it says so when it is loaded.
+            // A visual shader that does not compile has no artifact: every material that uses it says so when it is loaded.
             return MaterialGraphOf(context.Bytes, context.Source) is { Success: true } graph ? ImportMaterialShader(context, graph.SlangSource) : null;
         }
 
@@ -118,13 +118,12 @@ public sealed class ShaderImporter : IAssetImporter
         return new ImportResult(ShaderBundle.Write(Path.GetFileNameWithoutExtension(context.Source), variants), AssetFormats.Shader.Extension);
     }
 
-    /// <summary>The material graph's compiled Slang, or null when the file is not a material graph (a graph of another kind, or a file that is not a graph).</summary>
+    /// <summary>The visual shader's compiled Slang, or null when the file is not a visual shader that reads.</summary>
     private static MaterialGraphCompileResult? MaterialGraphOf(byte[] bytes, string source)
     {
         try
         {
-            GraphDocument graph = GraphDocument.Parse(bytes, source);
-            return graph.Kind == MaterialGraphRegistry.Kind ? MaterialGraphCompiler.Compile(graph) : null;
+            return MaterialGraphCompiler.Compile(GraphDocument.Parse(bytes, source, AssetFormats.VisualShader));
         }
         catch (ContentException)
         {

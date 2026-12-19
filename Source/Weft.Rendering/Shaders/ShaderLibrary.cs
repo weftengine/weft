@@ -215,7 +215,7 @@ public sealed class ShaderLibrary
     }
 
     /// <summary>
-    /// The code for one pass of the custom material shader whose file is <paramref name="shaderPath"/> (a <c>.slang</c> or a <c>.wgph</c>) from the artifact its project's import made (<see cref="MaterialShaderArtifact"/>), or null with
+    /// The code for one pass of the custom material shader whose file is <paramref name="shaderPath"/> (a <c>.slang</c> or a <c>.vshd</c>) from the artifact its project's import made (<see cref="MaterialShaderArtifact"/>), or null with
     /// <paramref name="problem"/> saying why not (null when there is no artifact at all). The artifact has to be made from <paramref name="sourceKey"/> when the source is known, and, where the compiler is there to
     /// compile instead (a development build, which has the engine's shader files), from the engine shaders as they are now: an artifact is then only a cache that is looked at. Without the compiler it is what the game has,
     /// and is taken as it is. The module is remembered as <paramref name="module"/> (unless that is null: a look that builds nothing), depending on the engine's shader files, so that <see cref="ModulesChanged"/> names it when one changes.

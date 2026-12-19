@@ -39,7 +39,7 @@ public sealed class MaterialShaderTests : IDisposable
     /// <summary>A graph whose base color is the first sample node, plus one more node on another slot, and one that is not connected to the output.</summary>
     private static GraphDocument TexturedGraph(string roughSlot = "metallicRoughness") => new()
     {
-        Kind = MaterialGraphRegistry.Kind,
+        Format = AssetFormats.VisualShader,
         Nodes =
         [
             MaterialGraphRegistry.CreateNode("uv", "input.uv"),
@@ -85,7 +85,7 @@ public sealed class MaterialShaderTests : IDisposable
         Assert.Equal("baseColor", result.Textures.Single(t => t.NodeId == "rough").Slot);
         Assert.Contains("gTextures[material.textures0.x]", result.SlangSource);
 
-        MaterialGraphCompileResult failed = MaterialGraphCompiler.Compile(new GraphDocument { Kind = MaterialGraphRegistry.Kind });
+        MaterialGraphCompileResult failed = MaterialGraphCompiler.Compile(new GraphDocument { Format = AssetFormats.VisualShader });
         Assert.False(failed.Success);
         Assert.Empty(failed.Textures);
     }
@@ -145,31 +145,31 @@ public sealed class MaterialShaderTests : IDisposable
     [Fact]
     public void AGraphIsCompiledAndItsTexturesAreResolvedFirstNodeOfASlotWinning()
     {
-        _folder.Write("g.wgph", TexturedGraph().ToXml());
+        _folder.Write("g.vshd", TexturedGraph().ToXml());
         foreach (string texture in new[] { "albedo", "rough", "second", "unused" })
         {
             _folder.Write($"tex/{texture}.png", "x");
         }
 
-        MaterialShader? shader = MaterialShader.Resolve(_files, _assets, Material("res://g.wgph"));
+        MaterialShader? shader = MaterialShader.Resolve(_files, _assets, Material("res://g.vshd"));
 
         Assert.NotNull(shader);
         Assert.Contains("evaluateMaterialGraph(", shader.Source);
         Assert.Equal([("baseColor", "res://tex/albedo.png", true), ("metallicRoughness", "res://tex/rough.png", false)], shader.Textures.Select(t => (t.Slot, t.Path, t.Srgb)));
-        Assert.Equal(["res://g.wgph", "res://tex/albedo.png", "res://tex/rough.png"], shader.Files);
+        Assert.Equal(["res://g.vshd", "res://tex/albedo.png", "res://tex/rough.png"], shader.Files);
         Assert.Empty(shader.Problems);
     }
 
     [Fact]
     public void ATextureTheMaterialNamesItselfWinsOverTheGraphs()
     {
-        _folder.Write("g.wgph", TexturedGraph().ToXml());
+        _folder.Write("g.vshd", TexturedGraph().ToXml());
         foreach (string texture in new[] { "albedo", "rough", "own" })
         {
             _folder.Write($"tex/{texture}.png", "x");
         }
 
-        MaterialShader? shader = MaterialShader.Resolve(_files, _assets, Material("res://g.wgph", "<Texture name=\"baseColor\" ref=\"res://tex/own.png\"/>"));
+        MaterialShader? shader = MaterialShader.Resolve(_files, _assets, Material("res://g.vshd", "<Texture name=\"baseColor\" ref=\"res://tex/own.png\"/>"));
 
         Assert.Equal(["metallicRoughness"], shader!.Textures.Select(t => t.Slot));
     }
@@ -177,10 +177,10 @@ public sealed class MaterialShaderTests : IDisposable
     [Fact]
     public void ATextureThatCannotBeFoundIsAProblemAndNotAFailure()
     {
-        _folder.Write("g.wgph", TexturedGraph().ToXml());
+        _folder.Write("g.vshd", TexturedGraph().ToXml());
         _folder.Write("tex/albedo.png", "x");
 
-        MaterialShader? shader = MaterialShader.Resolve(_files, _assets, Material("res://g.wgph"));
+        MaterialShader? shader = MaterialShader.Resolve(_files, _assets, Material("res://g.vshd"));
 
         Assert.NotNull(shader!.Source);
         Assert.Equal(["baseColor"], shader.Textures.Select(t => t.Slot));
@@ -191,11 +191,11 @@ public sealed class MaterialShaderTests : IDisposable
     [Fact]
     public void AShaderThatDoesNotWorkNeverThrowsAndSaysWhy()
     {
-        _folder.Write("empty.wgph", new GraphDocument { Kind = MaterialGraphRegistry.Kind }.ToXml());
-        _folder.Write("damaged.wgph", "this is not XML");
+        _folder.Write("empty.vshd", new GraphDocument { Format = AssetFormats.VisualShader }.ToXml());
+        _folder.Write("damaged.vshd", "this is not XML");
 
-        MaterialShader? noOutput = MaterialShader.Resolve(_files, _assets, Material("res://empty.wgph"));
-        MaterialShader? damaged = MaterialShader.Resolve(_files, _assets, Material("res://damaged.wgph"));
+        MaterialShader? noOutput = MaterialShader.Resolve(_files, _assets, Material("res://empty.vshd"));
+        MaterialShader? damaged = MaterialShader.Resolve(_files, _assets, Material("res://damaged.vshd"));
         MaterialShader? missing = MaterialShader.Resolve(_files, _assets, Material("res://nowhere.slang"));
 
         foreach (MaterialShader? broken in new[] { noOutput, damaged, missing })
@@ -207,8 +207,8 @@ public sealed class MaterialShaderTests : IDisposable
         }
 
         Assert.Contains("output.surface", noOutput!.Problems[0], StringComparison.Ordinal);
-        Assert.Equal("res://empty.wgph", noOutput.Path);
-        Assert.Equal(["res://empty.wgph"], noOutput.Files);
+        Assert.Equal("res://empty.vshd", noOutput.Path);
+        Assert.Equal(["res://empty.vshd"], noOutput.Files);
     }
 
     [Fact]

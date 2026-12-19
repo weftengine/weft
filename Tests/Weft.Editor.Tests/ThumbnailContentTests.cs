@@ -11,6 +11,7 @@ using Weft.Content.Textures;
 using Weft.Content.Tests;
 using Weft.Editor.Thumbnails;
 using Xunit;
+using Weft.Content.Assets;
 
 namespace Weft.Editor.Tests;
 
@@ -195,7 +196,7 @@ public sealed class ThumbnailContentTests
         sample = sample with { Properties = [.. sample.Properties.Where(p => p.Name != "texture"), GraphProperty.Asset("texture", Weft.Core.Assets.AssetRef.FromPath(texture))] };
         return new GraphDocument
         {
-            Kind = MaterialGraphRegistry.Kind,
+            Format = AssetFormats.VisualShader,
             Nodes = [MaterialGraphRegistry.CreateNode("uv", "input.uv"), sample, MaterialGraphRegistry.CreateNode("out", "output.surface")],
             Links = [new GraphLink("uv", "uv", "albedo", "uv"), new GraphLink("albedo", "rgb", "out", "baseColor")],
         }.ToXml();
@@ -207,8 +208,8 @@ public sealed class ThumbnailContentTests
         using var rig = new ProjectRig();
         WritePng(rig, "textures/a.png", 8, 8);
         WritePng(rig, "textures/b.png", 8, 8);
-        rig.Write("game/graphs/g.wgph", TexturedGraph("res://textures/a.png"));
-        rig.Write("game/materials/m.wmat", "<Material version=\"1\" shader=\"res://graphs/g.wgph\"/>");
+        rig.Write("game/graphs/g.vshd", TexturedGraph("res://textures/a.png"));
+        rig.Write("game/materials/m.wmat", "<Material version=\"1\" shader=\"res://graphs/g.vshd\"/>");
         ProjectThumbnailContent content = ContentOf(rig);
 
         ThumbnailRequest request = content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!;
@@ -227,7 +228,7 @@ public sealed class ThumbnailContentTests
         Assert.NotEqual(key, afterTexture);
 
         // The graph names another texture, with the file the same length and the same time: its contents are in the key.
-        string graph = Path.Combine(rig.Root, "game/graphs/g.wgph");
+        string graph = Path.Combine(rig.Root, "game/graphs/g.vshd");
         DateTime written = File.GetLastWriteTimeUtc(graph);
         File.WriteAllText(graph, TexturedGraph("res://textures/b.png"));
         File.SetLastWriteTimeUtc(graph, written);
@@ -241,8 +242,8 @@ public sealed class ThumbnailContentTests
         using var rig = new ProjectRig();
         string file = rig.Write("game/shaders/custom.slang", "// one");
         rig.Write("game/materials/m.wmat", "<Material version=\"1\" shader=\"res://shaders/custom.slang\"/>");
-        rig.Write("game/graphs/empty.wgph", new GraphDocument { Kind = MaterialGraphRegistry.Kind }.ToXml());
-        rig.Write("game/materials/broken.wmat", "<Material version=\"1\" shader=\"res://graphs/empty.wgph\"/>");
+        rig.Write("game/graphs/empty.vshd", new GraphDocument { Format = AssetFormats.VisualShader }.ToXml());
+        rig.Write("game/materials/broken.wmat", "<Material version=\"1\" shader=\"res://graphs/empty.vshd\"/>");
         ProjectThumbnailContent content = ContentOf(rig);
         ThumbnailRequest request = content.Prepare("res://materials/m.wmat", ThumbnailKind.Material)!;
         Assert.Equal("// one", request.Load(TestContext.Current.CancellationToken).Shader!.Source);

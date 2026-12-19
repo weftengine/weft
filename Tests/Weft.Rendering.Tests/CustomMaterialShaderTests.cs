@@ -566,17 +566,17 @@ public sealed partial class CustomMaterialShaderTests : GpuTest, IDisposable
 
         // A graph: the constant color node is the base color.
         GraphDocument graph = MaterialGraphRegistry.CreateDefaultGraph(Weft.Core.Assets.AssetUid.New());
-        world.Write("graphs/g.wgph", graph.ToXml());
-        world.Write("materials/graph.wmat", "<Material version=\"1\" shader=\"res://graphs/g.wgph\"><Bool name=\"unlit\" value=\"true\"/></Material>");
+        world.Write("graphs/g.vshd", graph.ToXml());
+        world.Write("materials/graph.wmat", "<Material version=\"1\" shader=\"res://graphs/g.vshd\"><Bool name=\"unlit\" value=\"true\"/></Material>");
         uint graphId = world.Materials.Load("res://materials/graph.wmat");
         world.Spawn(world.Models.Add(Quad(new MaterialData()) is var quad ? quad : null!), graphId);
         world.Render(CameraAtTheWall());
         world.Rig.Renderer.WaitForShaderRebuilds();
         Assert.NotNull(world.Materials.Find(graphId)!.Shader);
         GpuMaterialResource before = world.Materials.Find(graphId)!;
-        Assert.True(world.Materials.Reload("res://graphs/g.wgph"));
+        Assert.True(world.Materials.Reload("res://graphs/g.vshd"));
         Assert.NotSame(before, world.Materials.Find(graphId));
-        Assert.False(world.Materials.Reload("res://graphs/unrelated.wgph"));
+        Assert.False(world.Materials.Reload("res://graphs/unrelated.vshd"));
     }
 
     private static Camera CameraAtTheWall()
@@ -724,10 +724,10 @@ public sealed partial class CustomMaterialShaderTests : GpuTest, IDisposable
             File.WriteAllText(Path.Combine(_folder, "shaders", "red.slang"), FlatShader("1.0, 0.0, 0.0"));
             GraphDocument graph = MaterialGraphRegistry.CreateDefaultGraph(Weft.Core.Assets.AssetUid.New());
             Directory.CreateDirectory(Path.Combine(_folder, "graphs"));
-            File.WriteAllText(Path.Combine(_folder, "graphs", "g.wgph"), graph.ToXml());
+            File.WriteAllText(Path.Combine(_folder, "graphs", "g.vshd"), graph.ToXml());
             Directory.CreateDirectory(Path.Combine(_folder, "materials"));
             File.WriteAllText(Path.Combine(_folder, "materials", "red.wmat"), "<Material version=\"1\" shader=\"res://shaders/red.slang\"><Bool name=\"unlit\" value=\"true\"/></Material>");
-            File.WriteAllText(Path.Combine(_folder, "materials", "graph.wmat"), "<Material version=\"1\" shader=\"res://graphs/g.wgph\"><Bool name=\"unlit\" value=\"true\"/></Material>");
+            File.WriteAllText(Path.Combine(_folder, "materials", "graph.wmat"), "<Material version=\"1\" shader=\"res://graphs/g.vshd\"><Bool name=\"unlit\" value=\"true\"/></Material>");
             var projectFiles = new VirtualFileSystem();
             projectFiles.Mount("res://", new DirectorySource(_folder, writable: true));
             var importers = new IAssetImporter[] { new ShaderImporter(engineShaders: engine) };

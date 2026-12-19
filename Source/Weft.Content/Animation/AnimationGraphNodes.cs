@@ -11,7 +11,7 @@ namespace Weft.Content.Animation;
 /// <param name="PinType">Pin value type (<c>pose</c>).</param>
 public sealed record AnimationPinDef(string Name, GraphPinDirection Direction, string PinType = "pose");
 
-/// <summary>Definition of a node type in an animation <c>.wgph</c> graph.</summary>
+/// <summary>Definition of a node type in an animation graph (<c>.wagh</c>).</summary>
 /// <param name="Type">Unique node type identifier.</param>
 /// <param name="DisplayName">Human-readable title in the editor.</param>
 /// <param name="Category">Menu category in the editor.</param>
@@ -24,12 +24,9 @@ public sealed record AnimationNodeDef(
     IReadOnlyList<AnimationPinDef> Pins,
     IReadOnlyDictionary<string, string> DefaultProperties);
 
-/// <summary>Registry of built-in animation graph node types (<c>Kind == "animation"</c>).</summary>
+/// <summary>Registry of built-in animation graph node types (<c>.wagh</c> files).</summary>
 public static class AnimationGraphRegistry
 {
-    /// <summary>Graph kind identifier for animation graphs.</summary>
-    public const string Kind = "animation";
-
     private static readonly Dictionary<string, string> EmptyProps = new();
 
     /// <summary>All registered animation node definitions.</summary>
@@ -136,8 +133,8 @@ public static class AnimationGraphRegistry
         return new GraphDocument
         {
             Uid = uid,
-            Version = AssetFormats.Graph.Version,
-            Kind = Kind,
+            Format = AssetFormats.AnimationGraph,
+            Version = AssetFormats.AnimationGraph.Version,
             Nodes = [sample, output],
             Links = [new GraphLink("n1", "out", "n2", "in")],
         };

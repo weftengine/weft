@@ -271,6 +271,9 @@ public enum IconId
     /// <summary>An import's artifact: an arrow going into a tray.</summary>
     FileImported,
 
-    /// <summary>A node graph: nodes joined by links.</summary>
-    FileGraph,
+    /// <summary>A visual shader: nodes joined by links.</summary>
+    FileVisualShader,
+
+    /// <summary>An animation graph: a clapperboard.</summary>
+    FileAnimationGraph,
 }

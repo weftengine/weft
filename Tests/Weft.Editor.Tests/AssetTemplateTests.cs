@@ -11,6 +11,7 @@ using Weft.Content.Localization;
 using Weft.Content.Materials;
 using Weft.Content.PhysicsMaterials;
 using Weft.Core.Assets;
+using Weft.Native.Tests;
 using Weft.Editor.Assets;
 using Weft.Host.Editing;
 using Xunit;
@@ -66,11 +67,12 @@ public sealed class AssetTemplateTests
         string strings = Make(rig, "strings");
         string font = Make(rig, "font");
         string physics = Make(rig, "physics_material");
-        string graph = Make(rig, "graph");
+        string graph = Make(rig, "visual_shader");
+        string animationGraph = Make(rig, "animation_graph");
 
-        Assert.Equal(["res://New Scene.wscn", "res://New Prefab.wprf", "res://New Material.wmat", "res://New Data.wdat", "res://New Curve.wcur", "res://New Strings.wloc", "res://New Font.wfnt", "res://New Physics Material.wphy", "res://New Graph.wgph"],
-            new[] { scene, prefab, material, data, curve, strings, font, physics, graph });
-        foreach (string path in new[] { scene, prefab, material, data, curve, strings, font, physics, graph })
+        Assert.Equal(["res://New Scene.wscn", "res://New Prefab.wprf", "res://New Material.wmat", "res://New Data.wdat", "res://New Curve.wcur", "res://New Strings.wloc", "res://New Font.wfnt", "res://New Physics Material.wphy", "res://New Visual Shader.vshd", "res://New Animation Graph.wagh"],
+            new[] { scene, prefab, material, data, curve, strings, font, physics, graph, animationGraph });
+        foreach (string path in new[] { scene, prefab, material, data, curve, strings, font, physics, graph, animationGraph })
         {
             Assert.StartsWith("<?xml", File.ReadAllText(Path.Combine(rig.Root, "game", path["res://".Length..])), StringComparison.Ordinal);
             AssetUid uid = AuthoredAssets.ReadUid(files.ReadAllBytes(path));
@@ -99,34 +101,104 @@ public sealed class AssetTemplateTests
         PhysicsMaterialAsset surface = PhysicsMaterialAsset.Parse(files.ReadAllText(physics), physics);
         Assert.Equal((float?)PhysicsMaterialAsset.DefaultFriction, surface.Friction);
         GraphDocument document = GraphDocument.Load(files, graph);
-        Assert.Equal("material", document.Kind);                                              // the first kind the format's documentation names
+        Assert.Equal(AssetFormats.VisualShader, document.Format);
         Assert.Contains(document.Nodes, n => n.Type == "output.surface");
     }
 
     [Fact]
-    public void ANodeGraphStartsFromTheRegistryOfItsKindOrEmpty()
+    public void AVisualShaderAndAnAnimationGraphStartFromTheirRegistryInTheirOwnFormat()
     {
         using var rig = new ProjectRig(schema: s_schema);
         rig.Project.Browser.Navigate("res://");
         var files = rig.Project.Session.Files!;
 
-        GraphDocument material = GraphDocument.Load(files, Make(rig, "graph", "material"));
-        GraphDocument animation = GraphDocument.Load(files, Make(rig, "graph", "animation"));
-        GraphDocument logic = GraphDocument.Load(files, Make(rig, "graph", "logic"));
+        GraphDocument shader = GraphDocument.Load(files, Make(rig, "visual_shader"));
+        GraphDocument animation = GraphDocument.Load(files, Make(rig, "animation_graph"));
 
-        Assert.Equal("material", material.Kind);
-        Assert.Contains(material.Nodes, n => n.Type == MaterialGraphRegistry.SurfaceOutput);
-        Assert.Equal("animation", animation.Kind);
+        Assert.Equal(AssetFormats.VisualShader, shader.Format);
+        Assert.Contains(shader.Nodes, n => n.Type == MaterialGraphRegistry.SurfaceOutput);
+        Assert.Equal(AssetFormats.AnimationGraph, animation.Format);
         Assert.Contains(animation.Nodes, n => n.Type == "output.pose");
-        Assert.Equal(["logic"], [logic.Kind]);
-        Assert.Empty(logic.Nodes);                                                           // a kind nobody owns starts empty
-        foreach (GraphDocument graph in new[] { material, animation, logic })
+        foreach (GraphDocument graph in new[] { shader, animation })
         {
             Assert.False(graph.Uid.IsNone);
-            Assert.Equal(AssetFormats.Graph.Version, graph.Version);
+            Assert.Equal(graph.Format.Version, graph.Version);
         }
 
-        Assert.NotEqual(material.Uid, animation.Uid);
+        Assert.NotEqual(shader.Uid, animation.Uid);
+        Assert.StartsWith("<VisualShader", files.ReadAllText("res://New Visual Shader.vshd").Replace("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n", "", StringComparison.Ordinal), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheScriptAndShaderTemplatesWriteTheirTextAsItIsWithNoUid()
+    {
+        using var rig = new ProjectRig(schema: s_schema);
+        rig.Project.Browser.Navigate("res://");
+
+        string script = Make(rig, "script");
+        string shader = Make(rig, "shader");
+
+        Assert.Equal(["res://New Script.luau", "res://New Shader.slang"], [script, shader]);
+        Assert.Equal(AssetTemplates.ScriptText, File.ReadAllText(Path.Combine(rig.Root, "game", "New Script.luau")).ReplaceLineEndings("\n").TrimEnd('\n'));
+        Assert.Equal(AssetTemplates.ShaderText, File.ReadAllText(Path.Combine(rig.Root, "game", "New Shader.slang")).ReplaceLineEndings("\n").TrimEnd('\n'));
+    }
+
+    [Fact]
+    public void TheScriptTemplateRunsInAWorldAndDoesWhatItSays()
+    {
+        // The text the menu writes, run on its own: a session of its own cannot start while the project's is open (RmlUi has one state per process).
+        string text;
+        using (var rig = new ProjectRig(schema: s_schema))
+        {
+            rig.Project.Browser.Navigate("res://");
+            text = File.ReadAllText(Path.Combine(rig.Root, "game", Make(rig, "script")["res://".Length..]));
+        }
+
+        string dir = Directory.CreateTempSubdirectory("weft-script-template").FullName;
+        try
+        {
+            string file = Path.Combine(dir, "main.luau");
+            File.WriteAllText(file, text);
+            RunAndCheck(file);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static void RunAndCheck(string file)
+    {
+        using Weft.Host.ScriptSession session = Weft.Host.ScriptSession.Start(file.Replace('\\', '/'));   // a compile or runtime error throws
+        Weft.Ecs.World world = session.World;
+        Weft.Reflection.Entity spinner = world.Lookup("spinner");
+        Assert.False(spinner.IsNull);
+        System.Numerics.Quaternion before = world.Get<Weft.Ecs.Transform>(spinner).Rotation;
+
+        for (int i = 0; i < 10; i++)
+        {
+            session.Progress(1f / 60f);
+            session.EndFrame();
+        }
+
+        Assert.NotEqual(before, world.Get<Weft.Ecs.Transform>(spinner).Rotation);   // the system ran
+    }
+
+    [Fact]
+    public void TheShaderTemplateIsAMaterialShaderThatCompilesThroughTheImporter()
+    {
+        NativeRequirements.Require(typeof(Weft.Native.Slang.Slang).Assembly, "slang_c");
+        using var rig = new ProjectRig(schema: s_schema);
+        rig.Project.Browser.Navigate("res://");
+        string shader = Make(rig, "shader");
+        string text = rig.Project.Session.Files!.ReadAllText(shader);
+
+        Assert.True(MaterialShaderSyntax.IsMaterialShader(text));
+        Assert.False(MaterialShaderSyntax.HasEntryPoint(text));
+        ImportedProject.Mark(rig.Project);
+
+        byte[] bundle = File.ReadAllBytes(Path.Combine(rig.Root, "game", "imported", "New Shader.slang.wshd"));
+        Assert.Equal(["forward", "depth", "shadow"], Weft.Graphics.Shaders.ShaderBundle.Variants(bundle));
     }
 
     [Fact]

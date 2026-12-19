@@ -79,7 +79,7 @@ internal enum MaterialShaderPass
 }
 
 /// <summary>The shader of a material as the renderer builds it.</summary>
-/// <param name="Path">The shader's file (a <c>.slang</c> or a <c>.wgph</c>), a canonical virtual path: the artifact of an imported project is looked for under it, and it names the shader in messages.</param>
+/// <param name="Path">The shader's file (a <c>.slang</c> or a <c>.vshd</c>), a canonical virtual path: the artifact of an imported project is looked for under it, and it names the shader in messages.</param>
 /// <param name="Source">The Slang source that defines <c>evaluateMaterialGraph</c>, or null when the game only has the compiled artifact (<see cref="MaterialShader.Precompiled"/>).</param>
 internal sealed record MaterialShaderSource(string Path, string? Source);
 
@@ -239,7 +239,7 @@ internal static partial class MaterialShaderCompiler
 }
 
 /// <summary>
-/// The compiled form of a material shader (<c>x.slang.wshd</c>, <c>x.wgph.wshd</c> in <c>imported/</c>), a <see cref="ShaderBundle"/> with one variant for each pass (<c>forward</c>, <c>depth</c>, <c>shadow</c>; SPIR-V and Metal
+/// The compiled form of a material shader (<c>x.slang.wshd</c>, <c>x.vshd.wshd</c> in <c>imported/</c>), a <see cref="ShaderBundle"/> with one variant for each pass (<c>forward</c>, <c>depth</c>, <c>shadow</c>; SPIR-V and Metal
 /// shading language in each). Its module name says what it was made from: <c>sourceKey/engineKey</c> (<see cref="MaterialShaderCompiler.SourceKey"/> of the Slang source, <see cref="MaterialShaderCompiler.EngineKey"/> of the engine shaders).
 /// </summary>
 internal static class MaterialShaderArtifact

@@ -17,7 +17,7 @@ using ContentGraphLink = Weft.Content.Graphs.GraphLink;
 namespace Weft.Editor.Panels;
 
 /// <summary>
-/// Interactive ImNodes editor for <c>.wgph</c> material graphs: add/remove/move/duplicate nodes, link pins, edit typed node properties, undo/redo, keybinds, and save + compile to Slang.
+/// Interactive ImNodes editor for <c>.vshd</c> visual shaders: add/remove/move/duplicate nodes, link pins, edit typed node properties, undo/redo, keybinds, and save + compile to Slang.
 /// </summary>
 public sealed unsafe class MaterialGraphPanel
 {
@@ -35,13 +35,13 @@ public sealed unsafe class MaterialGraphPanel
     private (string NodeId, MaterialPropertyDef Property)? _pickingAsset;
     private bool _openAssetPicker;
 
-    /// <summary>Whether the Material Graph window is open.</summary>
+    /// <summary>Whether the Visual Shader window is open.</summary>
     public bool Open { get; set; }
 
-    /// <summary>Path of the currently open <c>.wgph</c> file, or null.</summary>
+    /// <summary>Path of the currently open <c>.vshd</c> file, or null.</summary>
     public string? CurrentPath => _model?.Path;
 
-    /// <summary>Opens <paramref name="path"/> in the Material Graph Editor.</summary>
+    /// <summary>Opens <paramref name="path"/> in the Visual Shader Editor.</summary>
     public void OpenGraph(EditorProject project, string path)
     {
         ArgumentNullException.ThrowIfNull(project);
@@ -52,7 +52,7 @@ public sealed unsafe class MaterialGraphPanel
         Open = true;
     }
 
-    /// <summary>Draws the Material Graph Editor window when <see cref="Open"/> is true.</summary>
+    /// <summary>Draws the Visual Shader Editor window when <see cref="Open"/> is true.</summary>
     public void Draw(EditorContext ctx)
     {
         ctx.GraphFocused = false;   // set again by HandleShortcuts when this window has the keyboard
@@ -62,7 +62,7 @@ public sealed unsafe class MaterialGraphPanel
         }
 
         bool open = Open;
-        if (!Ui.Begin("Material graph", ref open))
+        if (!Ui.Begin("Visual shader", ref open))
         {
             Open = open;
             Ui.End();
@@ -72,7 +72,7 @@ public sealed unsafe class MaterialGraphPanel
         Open = open;
         if (_model is null)
         {
-            Ui.Text("Select a .wgph material graph in the Asset Browser to edit it.");
+            Ui.Text("Select a .vshd visual shader in the Asset Browser to edit it.");
             Ui.End();
             return;
         }

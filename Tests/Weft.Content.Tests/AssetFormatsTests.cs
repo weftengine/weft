@@ -30,7 +30,8 @@ public class AssetFormatsTests
             (AssetFormats.Strings, ".wloc", AssetFormKind.Authored, null),
             (AssetFormats.FontFamily, ".wfnt", AssetFormKind.Authored, null),
             (AssetFormats.PhysicsMaterial, ".wphy", AssetFormKind.Authored, null),
-            (AssetFormats.Graph, ".wgph", AssetFormKind.Authored, null),
+            (AssetFormats.VisualShader, ".vshd", AssetFormKind.Authored, null),
+            (AssetFormats.AnimationGraph, ".wagh", AssetFormKind.Authored, null),
             (AssetFormats.Sidecar, ".wimp", AssetFormKind.Sidecar, null),
             (AssetFormats.Game, ".wgam", AssetFormKind.Manifest, null),
             (AssetFormats.Mod, ".wmod", AssetFormKind.Manifest, null),
@@ -95,7 +96,7 @@ public class AssetFormatsTests
         Assert.Null(AssetFormats.Data.RootElement);
         Assert.Null(AssetFormats.Data.SchemaResource);
 
-        Assert.Equal(["Scene", "Prefab", "Material", null, "Curve", "Strings", "FontFamily", "PhysicsMaterial", "Graph"], AssetFormats.All.Where(f => f.Kind == AssetFormKind.Authored).Select(f => f.RootElement));
+        Assert.Equal(["Scene", "Prefab", "Material", null, "Curve", "Strings", "FontFamily", "PhysicsMaterial", "VisualShader", "AnimationGraph"], AssetFormats.All.Where(f => f.Kind == AssetFormKind.Authored).Select(f => f.RootElement));
         Assert.Equal(2, AssetFormats.Scene.Version);
         Assert.Equal(1, AssetFormats.Prefab.Version);
 
@@ -182,7 +183,7 @@ public class AssetFormatsTests
     [Fact]
     public void AuthoredAndImportedAreListedFromTheTable()
     {
-        Assert.Equal([".wscn", ".wprf", ".wmat", ".wdat", ".wcur", ".wloc", ".wfnt", ".wphy", ".wgph"], AssetFormats.ExtensionsOf(AssetFormKind.Authored));
+        Assert.Equal([".wscn", ".wprf", ".wmat", ".wdat", ".wcur", ".wloc", ".wfnt", ".wphy", ".vshd", ".wagh"], AssetFormats.ExtensionsOf(AssetFormKind.Authored));
         Assert.Equal(AuthoredAssets.Extensions, AssetFormats.ExtensionsOf(AssetFormKind.Authored));
         Assert.True(AssetFormats.IsAuthored("res://a/b.WPRF"));
         Assert.False(AssetFormats.IsAuthored("res://a/b.wimp"));

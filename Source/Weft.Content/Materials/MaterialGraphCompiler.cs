@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Weft.Content.Assets;
 using Weft.Content.Graphs;
 using Weft.Core.Assets;
 
@@ -61,15 +62,15 @@ public static class MaterialGraphCompiler
         ArgumentNullException.ThrowIfNull(graph);
         var diagnostics = new List<string>();
 
-        if (graph.Kind != MaterialGraphRegistry.Kind)
+        if (graph.Format != AssetFormats.VisualShader)
         {
-            diagnostics.Add($"Expected graph kind '{MaterialGraphRegistry.Kind}', found '{graph.Kind}'.");
+            diagnostics.Add($"Expected a visual shader ({AssetFormats.VisualShader.Extension}), found {graph.Format.Label.ToLowerInvariant()} ({graph.Format.Extension}).");
             return new MaterialGraphCompileResult(false, "", diagnostics, []);
         }
 
         if (graph.HasCycle())
         {
-            diagnostics.Add("Material graph contains a cycle.");
+            diagnostics.Add("The visual shader contains a cycle.");
             return new MaterialGraphCompileResult(false, "", diagnostics, []);
         }
 
@@ -86,13 +87,13 @@ public static class MaterialGraphCompiler
 
         if (outputCount == 0 || outputNode is null)
         {
-            diagnostics.Add($"Material graph has no '{MaterialGraphRegistry.SurfaceOutput}' node.");
+            diagnostics.Add($"The visual shader has no '{MaterialGraphRegistry.SurfaceOutput}' node.");
             return new MaterialGraphCompileResult(false, "", diagnostics, []);
         }
 
         if (outputCount > 1)
         {
-            diagnostics.Add($"Material graph has {outputCount} '{MaterialGraphRegistry.SurfaceOutput}' nodes; expected exactly 1.");
+            diagnostics.Add($"The visual shader has {outputCount} '{MaterialGraphRegistry.SurfaceOutput}' nodes; expected exactly 1.");
             return new MaterialGraphCompileResult(false, "", diagnostics, []);
         }
 

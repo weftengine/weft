@@ -13,7 +13,7 @@ namespace Weft.Rendering;
 /// <summary>
 /// The materials that entities and scripts load (<see cref="ModelRenderer.Material"/> is an id from here; scripts see this as <c>materials</c>).
 /// A <c>.wmat</c> document is loaded once per path, resolved through its parent chain, and uploaded to the GPU on first use after <see cref="Attach"/>.
-/// Reloading a parent <c>.wmat</c>, a referenced texture or the material's custom shader (a <c>.wgph</c> graph or a <c>.slang</c> file, and the textures its graph names) updates all affected child
+/// Reloading a parent <c>.wmat</c>, a referenced texture or the material's custom shader (a <c>.vshd</c> visual shader or a <c>.slang</c> file, and the textures its graph names) updates all affected child
 /// materials in place under their existing ids.
 /// </summary>
 [WeftClass]
@@ -168,7 +168,7 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
     public uint IdOf(string path) => _byPath.TryGetValue(VfsPath.Normalize(path), out uint id) ? id : 0;
 
     /// <summary>
-    /// Reloads the material at <paramref name="path"/> and any loaded material that is made from it (a child, a material whose custom shader it is: the <c>.wgph</c> or <c>.slang</c> file), swapping
+    /// Reloads the material at <paramref name="path"/> and any loaded material that is made from it (a child, a material whose custom shader it is: the <c>.vshd</c> or <c>.slang</c> file), swapping
     /// their GPU resources in place under the same ids. Returns true when at least one material matched.
     /// </summary>
     public bool Reload(string path)

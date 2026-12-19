@@ -637,6 +637,7 @@ public static unsafe class EditorApp
             ProfilerPanel.Draw(ctx);
             ctx.OpenMaterialGraph ??= path => _materialGraph.OpenGraph(project, path);
             ctx.OpenAnimationGraph ??= path => _animationGraph.OpenGraph(project, path);
+            ctx.OpenExternally ??= path => _ = SystemOpen.Open(path);
             _graph.Draw(ctx);
             _materialGraph.Draw(ctx);
         _animationGraph.Draw(ctx);

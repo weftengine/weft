@@ -14,7 +14,7 @@ namespace Weft.Content.Materials;
 public sealed record MaterialShaderTexture(string Slot, string Path, bool Srgb);
 
 /// <summary>
-/// The custom shader of a material, resolved: which file it is, the Slang source that gives its <c>evaluateMaterialGraph</c> (a <c>.slang</c> file as it is, a <c>.wgph</c> material graph compiled by
+/// The custom shader of a material, resolved: which file it is, the Slang source that gives its <c>evaluateMaterialGraph</c> (a <c>.slang</c> file as it is, a <c>.vshd</c> visual shader compiled by
 /// <see cref="MaterialGraphCompiler"/>), the textures its graph names, and every file all that was made from. This is the one place that reads a material's shader: the material library of the
 /// renderer and the editor's thumbnails both use it, so they agree on what a material's shader is and on what is wrong with it.
 /// </summary>
@@ -64,12 +64,12 @@ public sealed record MaterialShader(string Path, string? Source, IReadOnlyList<M
 
         try
         {
-            if (AssetFormats.Graph.Matches(path))
+            if (AssetFormats.VisualShader.Matches(path))
             {
                 MaterialGraphCompileResult compiled = MaterialGraphCompiler.Compile(GraphDocument.Load(files, path));
                 if (!compiled.Success)
                 {
-                    return Broken(path, $"The material graph {path} does not compile: {string.Join("; ", compiled.Diagnostics)}");
+                    return Broken(path, $"The visual shader {path} does not compile: {string.Join("; ", compiled.Diagnostics)}");
                 }
 
                 var problems = new List<string>();
@@ -103,7 +103,7 @@ public sealed record MaterialShader(string Path, string? Source, IReadOnlyList<M
                     : new MaterialShader(path, slang, [], [path], []);
             }
 
-            return Broken(path, $"The shader {path} is neither a material graph ({AssetFormats.Graph.Extension}) nor a Slang file ({AssetFormats.Slang.Extension}).");
+            return Broken(path, $"The shader {path} is neither a visual shader ({AssetFormats.VisualShader.Extension}) nor a Slang file ({AssetFormats.Slang.Extension}).");
         }
         catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException)
         {

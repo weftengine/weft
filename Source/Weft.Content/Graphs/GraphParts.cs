@@ -19,7 +19,7 @@ public enum GraphPinDirection
 /// </summary>
 /// <param name="Name">The name, an identifier (<see cref="GraphDocument.IsIdentifier"/>), used by links.</param>
 /// <param name="Direction">Whether the pin receives or gives.</param>
-/// <param name="Type">What the pin carries, an identifier the consumer defines (<c>float</c>, <c>vec3</c>, <c>flow</c>), or empty when the pin is untyped. The document does not compare the types of the two ends of a link: the registry of the graph's kind does.</param>
+/// <param name="Type">What the pin carries, an identifier the consumer defines (<c>float</c>, <c>vec3</c>, <c>flow</c>), or empty when the pin is untyped. The document does not compare the types of the two ends of a link: the registry of the graph's format does.</param>
 /// <param name="MaxLinks">For an input pin, how many links may end at it when it is not the graph's <see cref="GraphDocument.InputLinks"/>; null for the graph's number. Always null for an output pin, which accepts any number.</param>
 public sealed record GraphPin(string Name, GraphPinDirection Direction, string Type = "", int? MaxLinks = null);
 

@@ -158,7 +158,9 @@ public class EditorIconsTests
         Assert.Equal(IconId.FileScene, EditorIcons.ForFormat(AssetFormats.Scene));
         Assert.Equal(IconId.FilePrefab, EditorIcons.ForFormat(AssetFormats.Prefab));
         Assert.Equal(IconId.FileMaterial, EditorIcons.ForFormat(AssetFormats.Material));
-        Assert.Equal(IconId.FileGraph, EditorIcons.ForFormat(AssetFormats.Graph));
+        Assert.Equal(IconId.FileVisualShader, EditorIcons.ForFormat(AssetFormats.VisualShader));
+        Assert.Equal(IconId.FileAnimationGraph, EditorIcons.ForFormat(AssetFormats.AnimationGraph));
+        Assert.NotEqual(EditorIcons.ForFormat(AssetFormats.VisualShader), EditorIcons.ForFormat(AssetFormats.Slang));
         Assert.Equal(IconId.FileModel, EditorIcons.ForFormat(AssetFormats.Glb));
         Assert.Equal(IconId.FileTexture, EditorIcons.ForFormat(AssetFormats.Png));
         Assert.Equal(IconId.FileTexture, EditorIcons.ForFormat(AssetFormats.Texture));

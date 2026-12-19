@@ -8,7 +8,7 @@ namespace Weft.Content.Materials;
 
 #pragma warning disable CA1720 // names follow Slang/shader types (Float)
 
-/// <summary>Value types carried by pins in a material graph.</summary>
+/// <summary>Value types carried by pins in a visual shader.</summary>
 public enum MaterialValueType
 {
     Float,
@@ -102,9 +102,6 @@ public sealed record MaterialNodeDef(
 /// <summary>Registry of all node types supported by <see cref="MaterialGraphCompiler"/>.</summary>
 public static class MaterialGraphRegistry
 {
-    /// <summary>The <see cref="GraphDocument.Kind"/> value for material graphs.</summary>
-    public const string Kind = "material";
-
     /// <summary>The type of the node that receives the surface values (there is exactly one in a graph).</summary>
     public const string SurfaceOutput = "output.surface";
 
@@ -357,12 +354,12 @@ public static class MaterialGraphRegistry
         };
     }
 
-    /// <summary>Creates a starter material graph with a color constant and texture sampler alongside the surface output.</summary>
+    /// <summary>Creates a starter visual shader with a color constant and texture sampler alongside the surface output.</summary>
     public static GraphDocument CreateDefaultGraph(AssetUid uid) => new()
     {
         Uid = uid,
-        Version = AssetFormats.Graph.Version,
-        Kind = Kind,
+        Format = AssetFormats.VisualShader,
+        Version = AssetFormats.VisualShader.Version,
         Nodes =
         [
             CreateNode("color", "const.color", 40f, 60f),

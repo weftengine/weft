@@ -25,12 +25,12 @@ public sealed class MaterialGraphImportTests
         var seen = new List<string>();
         project.Session.Reloader!.DocumentsChanged += seen.AddRange;
         GraphDocument graph = MaterialGraphRegistry.CreateDefaultGraph(AssetUid.New());
-        rig.Write("game/graphs/g.wgph", graph.ToXml());
-        WaitFor(project, seen, "res://graphs/g.wgph");                      // the editor noticed the new file (the project is not imported yet: nothing to import into)
+        rig.Write("game/graphs/g.vshd", graph.ToXml());
+        WaitFor(project, seen, "res://graphs/g.vshd");                      // the editor noticed the new file (the project is not imported yet: nothing to import into)
         ImportedProject.Mark(project);
         var importer = new AssetImporter(project.Session.Files!, project.Importers);
-        Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("graphs/g.wgph"));
-        string artifact = Path.Combine(rig.Root, "game", "imported", "graphs", "g.wgph.wshd");
+        Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("graphs/g.vshd"));
+        string artifact = Path.Combine(rig.Root, "game", "imported", "graphs", "g.vshd.wshd");
         Assert.True(File.Exists(artifact));
         byte[] before = File.ReadAllBytes(artifact);
 
@@ -39,10 +39,10 @@ public sealed class MaterialGraphImportTests
         string xml = graph.ToXml();
         string moved = System.Text.RegularExpressions.Regex.Replace(xml, "(<Node [^>]*?\\bx=\")([^\"]*)\"", m => m.Groups[1].Value + (float.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) + 40f).ToString(System.Globalization.CultureInfo.InvariantCulture) + "\"", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(5));
         Assert.NotEqual(xml, moved);
-        rig.Write("game/graphs/g.wgph", moved);
-        WaitFor(project, seen, "res://graphs/g.wgph");
+        rig.Write("game/graphs/g.vshd", moved);
+        WaitFor(project, seen, "res://graphs/g.vshd");
 
-        Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("graphs/g.wgph"));
+        Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("graphs/g.vshd"));
         Assert.Equal(before, File.ReadAllBytes(artifact));                  // the same shader: the artifact is the same
     }
 

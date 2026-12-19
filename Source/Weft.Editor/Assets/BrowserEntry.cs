@@ -62,8 +62,11 @@ public enum BrowserIcon
     /// <summary>A Luau script.</summary>
     Script,
 
-    /// <summary>A node graph.</summary>
-    Graph,
+    /// <summary>A visual shader.</summary>
+    VisualShader,
+
+    /// <summary>An animation graph.</summary>
+    AnimationGraph,
 
     /// <summary>A text document the engine reads (XML, a UI document or style sheet) or an authored format without a picture of its own.</summary>
     Document,
@@ -111,6 +114,17 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
     /// <summary>The row is a prefab, which a double click opens in prefab mode.</summary>
     public bool IsPrefab => Format is { } format && format == AssetFormats.Prefab;
 
+    /// <summary>The row is a visual shader, which a double click opens in the Visual Shader Editor.</summary>
+    public bool IsVisualShader => Format is { } format && format == AssetFormats.VisualShader;
+
+    /// <summary>The row is an animation graph, which a double click opens in the Animation Graph Editor.</summary>
+    public bool IsAnimationGraph => Format is { } format && format == AssetFormats.AnimationGraph;
+
+    /// <summary>The row is a text source people write in an editor of their choice (a script, a Slang shader, an XML, UI or style sheet file), which a double click opens in the system's default application for it.</summary>
+    public bool IsTextSource => Format is { } format && s_textSources.Contains(format);
+
+    private static readonly AssetFormat[] s_textSources = [AssetFormats.Luau, AssetFormats.Slang, AssetFormats.XmlData, AssetFormats.Rml, AssetFormats.Rcss];
+
     /// <summary>The picture of a file with <paramref name="format"/>, or of one no format knows (<paramref name="format"/> null).</summary>
     public static BrowserIcon IconOf(AssetFormat? format)
     {
@@ -156,7 +170,8 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
         (AssetFormats.Material, BrowserIcon.Material),
         (AssetFormats.Data, BrowserIcon.Data),
         (AssetFormats.Curve, BrowserIcon.Curve),
-        (AssetFormats.Graph, BrowserIcon.Graph),
+        (AssetFormats.VisualShader, BrowserIcon.VisualShader),
+        (AssetFormats.AnimationGraph, BrowserIcon.AnimationGraph),
         (AssetFormats.Strings, BrowserIcon.Strings),
         (AssetFormats.FontFamily, BrowserIcon.Font),
         (AssetFormats.Ttf, BrowserIcon.Font),
@@ -208,7 +223,7 @@ public enum BrowserSort
 /// <summary>What opening a row (a double click, Enter) did.</summary>
 public enum OpenOutcome
 {
-    /// <summary>Nothing: the row is a file that has no editor here yet.</summary>
+    /// <summary>Nothing: the row is a file with nothing to open it with (a model, a sound, a material, which the inspector shows), or whatever opens it is not there (a test without an editor window).</summary>
     Nothing,
 
     /// <summary>The folder is now the one shown.</summary>
@@ -220,9 +235,27 @@ public enum OpenOutcome
     /// <summary>The prefab was opened in prefab mode.</summary>
     OpenedPrefab,
 
+    /// <summary>The visual shader is open in the Visual Shader Editor.</summary>
+    OpenedVisualShader,
+
+    /// <summary>The animation graph is open in the Animation Graph Editor.</summary>
+    OpenedAnimationGraph,
+
+    /// <summary>The text source was handed to the operating system, which opens it in the application the user has for it.</summary>
+    OpenedExternally,
+
     /// <summary>The scene or prefab could not be opened (<see cref="AssetBrowserModel.Notice"/> says why).</summary>
     Failed,
 }
+
+/// <summary>
+/// What opening a file in the editor hands off to: the graph editors (windows of the editor) and the operating system. The editor fills them in (<see cref="EditorContext.OpenHandlers"/>); a test gives its own and
+/// looks at what was asked, so the routing is tested without a window and without starting an application.
+/// </summary>
+/// <param name="OpenVisualShader">Opens the visual shader at a virtual path in the Visual Shader Editor.</param>
+/// <param name="OpenAnimationGraph">Opens the animation graph at a virtual path in the Animation Graph Editor.</param>
+/// <param name="OpenExternally">Opens the file at a real path in the operating system's default application.</param>
+public sealed record OpenHandlers(Action<string>? OpenVisualShader = null, Action<string>? OpenAnimationGraph = null, Action<string>? OpenExternally = null);
 
 /// <summary>A link of the path above the list: its label and the folder it goes to.</summary>
 /// <param name="Label">What the link says (<c>res://</c>, <c>models</c>).</param>

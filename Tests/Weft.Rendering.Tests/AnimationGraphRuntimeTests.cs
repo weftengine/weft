@@ -11,6 +11,7 @@ using Weft.Ecs;
 using Weft.Rendering.Animation;
 using Xunit;
 using Entity = Weft.Reflection.Entity;
+using Weft.Content.Assets;
 
 namespace Weft.Rendering.Tests;
 
@@ -55,7 +56,7 @@ public class AnimationGraphRuntimeTests
         GraphNode o = AnimationGraphRegistry.CreateNode("o", "output.pose", 0f, 0f);
         var doc = new GraphDocument
         {
-            Kind = AnimationGraphRegistry.Kind,
+            Format = AssetFormats.AnimationGraph,
             Nodes = [c0, c1, c2, b, o],
             Links =
             [
@@ -86,7 +87,7 @@ public class AnimationGraphRuntimeTests
         GraphNode o = AnimationGraphRegistry.CreateNode("o", "output.pose", 0f, 0f);
         var doc = new GraphDocument
         {
-            Kind = AnimationGraphRegistry.Kind,
+            Format = AssetFormats.AnimationGraph,
             Nodes = [baseClip, layerClip, layer, o],
             Links =
             [
@@ -117,7 +118,7 @@ public class AnimationGraphRuntimeTests
         GraphNode o = AnimationGraphRegistry.CreateNode("o", "output.pose", 0f, 0f);
         var doc = new GraphDocument
         {
-            Kind = AnimationGraphRegistry.Kind,
+            Format = AssetFormats.AnimationGraph,
             Nodes = [sm, o],
             Links = [new GraphLink("sm", "out", "o", "in")],
         };
@@ -141,14 +142,14 @@ public class AnimationGraphRuntimeTests
         Directory.CreateDirectory(dir);
         try
         {
-            File.WriteAllText(Path.Combine(dir, "actor.wgph"), AnimationGraphRegistry.CreateDefaultGraph(AssetUid.None, "Walk").ToXml());
+            File.WriteAllText(Path.Combine(dir, "actor.wagh"), AnimationGraphRegistry.CreateDefaultGraph(AssetUid.None, "Walk").ToXml());
             var files = new VirtualFileSystem();
             files.Mount("res://", new DirectorySource(dir, writable: false));
             var models = new ModelLibrary(files, new ContentLoader(files));
             using var world = new World();
             using var anim = new AnimationSystem(world, models, files);
             Entity e = world.CreateEntity("Actor");
-            Assert.False(anim.SetGraph(e, "res://actor.wgph")); // no ModelRenderer
+            Assert.False(anim.SetGraph(e, "res://actor.wagh")); // no ModelRenderer
             Assert.Equal(0f, anim.GetParam(e, "speed"));
         }
         finally

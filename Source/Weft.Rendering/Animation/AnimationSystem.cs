@@ -355,7 +355,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         return animData.Animations[index].Duration;
     }
 
-    /// <summary>Assigns an animation <c>.wgph</c> graph to <paramref name="entity"/>.</summary>
+    /// <summary>Assigns an animation graph (<c>.wagh</c>) to <paramref name="entity"/>.</summary>
     [Method]
     public bool SetGraph(Entity entity, string graphPath)
     {

@@ -427,12 +427,5 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         }
     }
 
-    private static void OpenFolder(string folder)
-    {
-        string uri = new Uri(System.IO.Path.GetFullPath(folder)).AbsoluteUri;
-        fixed (byte* url = Utf8.ToZeroTerminated(uri))
-        {
-            _ = SDL.OpenURL(url);
-        }
-    }
+    private static void OpenFolder(string folder) => _ = SystemOpen.Open(folder);
 }

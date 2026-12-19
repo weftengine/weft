@@ -65,9 +65,9 @@ public sealed unsafe class AssetInspectorPanel
 
             ImGui.PushTextWrapPos(0f);
             DrawPreview(ctx, path, row);
-            if (!_materialModel.Shader.IsEmpty && _materialModel.Shader.HasPath && AssetFormats.Graph.Matches(_materialModel.Shader.Path))
+            if (!_materialModel.Shader.IsEmpty && _materialModel.Shader.HasPath && AssetFormats.VisualShader.Matches(_materialModel.Shader.Path))
             {
-                if (Gui.Button("Edit Material Graph"))
+                if (Gui.Button("Edit Visual Shader"))
                 {
                     ctx.OpenMaterialGraph?.Invoke(_materialModel.Shader.Path);
                 }
@@ -93,30 +93,26 @@ public sealed unsafe class AssetInspectorPanel
             return;
         }
 
-        if (AssetFormats.Graph.Matches(path))
+        if (AssetFormats.VisualShader.Matches(path))
         {
             ImGui.PushTextWrapPos(0f);
-            Ui.Text("Node graph document (.wgph).");
-            if (Gui.Button("Open in Graph Editor"))
+            Ui.Text("Visual shader (.vshd).");
+            if (Gui.Button("Open in Visual Shader Editor"))
             {
-                string kind = "";
-                try
-                {
-                    kind = Weft.Content.Graphs.GraphDocument.Load(project.Session.World.Files!, path).Kind;
-                }
-                catch
-                {
-                    // Fall back to material graph editor on malformed files so errors are shown there.
-                }
+                ctx.OpenMaterialGraph?.Invoke(path);
+            }
 
-                if (kind == Weft.Content.Animation.AnimationGraphRegistry.Kind)
-                {
-                    ctx.OpenAnimationGraph?.Invoke(path);
-                }
-                else
-                {
-                    ctx.OpenMaterialGraph?.Invoke(path);
-                }
+            ImGui.PopTextWrapPos();
+            return;
+        }
+
+        if (AssetFormats.AnimationGraph.Matches(path))
+        {
+            ImGui.PushTextWrapPos(0f);
+            Ui.Text("Animation graph (.wagh).");
+            if (Gui.Button("Open in Animation Graph Editor"))
+            {
+                ctx.OpenAnimationGraph?.Invoke(path);
             }
 
             ImGui.PopTextWrapPos();

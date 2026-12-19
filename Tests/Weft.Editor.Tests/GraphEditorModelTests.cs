@@ -34,9 +34,9 @@ public sealed class GraphEditorModelTests : IDisposable
         var files = new VirtualFileSystem();
         files.Mount("res://", new DirectorySource(_root, writable: true));
         GraphDocument initial = MaterialGraphRegistry.CreateDefaultGraph(AssetUid.New());
-        files.WriteAllText("res://materials/test.wgph", initial.ToXml());
+        files.WriteAllText("res://materials/test.vshd", initial.ToXml());
 
-        var model = new GraphEditorModel(files, "res://materials/test.wgph");
+        var model = new GraphEditorModel(files, "res://materials/test.vshd");
         Assert.Null(model.LoadProblem);
         Assert.True(model.LastCompile?.Success);
 
@@ -57,7 +57,7 @@ public sealed class GraphEditorModelTests : IDisposable
         Assert.True(model.CanRedo);
         Assert.True(model.Redo());
 
-        // Save writes both .wgph and .slang
+        // Save writes both .vshd and .slang
         Assert.True(model.Save());
         Assert.False(model.Dirty);
         Assert.True(files.FileExists("res://materials/test.slang"));
@@ -65,7 +65,7 @@ public sealed class GraphEditorModelTests : IDisposable
         Assert.Contains("evaluateMaterialGraph(", slang);
     }
 
-    private GraphEditorModel OpenDefault(string folder = "res://materials/test.wgph", bool addMore = true)
+    private GraphEditorModel OpenDefault(string folder = "res://materials/test.vshd", bool addMore = true)
     {
         var files = new VirtualFileSystem();
         files.Mount("res://", new DirectorySource(_root, writable: true));
@@ -234,8 +234,8 @@ public sealed class GraphEditorModelTests : IDisposable
     {
         var files = new VirtualFileSystem();
         files.Mount("mod://pack/", new DirectorySource(_root, writable: true));
-        files.WriteAllText("mod://pack/g.wgph", MaterialGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
-        var model = new GraphEditorModel(files, "mod://pack/g.wgph");
+        files.WriteAllText("mod://pack/g.vshd", MaterialGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
+        var model = new GraphEditorModel(files, "mod://pack/g.vshd");
         GraphDocument before = model.Document;
 
         Assert.True(model.ReadOnly);

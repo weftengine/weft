@@ -88,15 +88,15 @@ public sealed class MaterialGraphRegistryTests
     public void BothGraphRegistriesStartAGraphFromAUid()
     {
         AssetUid uid = AssetUid.New();
-        foreach ((string kind, GraphDocument graph) in new[]
+        foreach ((AssetFormat format, GraphDocument graph) in new[]
         {
-            (MaterialGraphRegistry.Kind, MaterialGraphRegistry.CreateDefaultGraph(uid)),
-            (AnimationGraphRegistry.Kind, AnimationGraphRegistry.CreateDefaultGraph(uid)),
+            (AssetFormats.VisualShader, MaterialGraphRegistry.CreateDefaultGraph(uid)),
+            (AssetFormats.AnimationGraph, AnimationGraphRegistry.CreateDefaultGraph(uid)),
         })
         {
-            Assert.Equal(kind, graph.Kind);
+            Assert.Equal(format, graph.Format);
             Assert.Equal(uid, graph.Uid);
-            Assert.Equal(AssetFormats.Graph.Version, graph.Version);
+            Assert.Equal(format.Version, graph.Version);
             Assert.NotEmpty(graph.Nodes);
         }
 

@@ -71,7 +71,7 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
 
     public bool ViewportFocused { get; set; }
 
-    /// <summary>Set by the material graph window each frame: it has the keyboard focus, so the shortcuts it shares with the editor (undo, save) are its own (<see cref="KeyContext.Graph"/>).</summary>
+    /// <summary>Set by the visual shader window each frame: it has the keyboard focus, so the shortcuts it shares with the editor (undo, save) are its own (<see cref="KeyContext.Graph"/>).</summary>
     public bool GraphFocused { get; set; }
 
     /// <summary>The context the editor's global shortcuts are matched in: <see cref="KeyContext.Graph"/> while a graph window has the focus (it takes the chords it uses), otherwise <see cref="KeyContext.Global"/>.</summary>
@@ -92,11 +92,17 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     /// <summary>Asks the app to prompt for a path and save the given entity as a prefab.</summary>
     public Action<Weft.Reflection.Entity>? RequestCreatePrefab { get; set; }
 
-    /// <summary>Opens a <c>.wgph</c> material graph in the Material Graph Editor.</summary>
+    /// <summary>Opens a <c>.vshd</c> visual shader in the Visual Shader Editor.</summary>
     public Action<string>? OpenMaterialGraph { get; set; }
 
-    /// <summary>Opens a <c>.wgph</c> animation graph in the Animation Graph Editor.</summary>
+    /// <summary>Opens a <c>.wagh</c> animation graph in the Animation Graph Editor.</summary>
     public Action<string>? OpenAnimationGraph { get; set; }
+
+    /// <summary>Opens the file at a real path (not a virtual one) in the operating system's default application: what a double click on a script or a text source in the asset browser does. The editor sets it; tests set their own.</summary>
+    public Action<string>? OpenExternally { get; set; }
+
+    /// <summary>The hooks above as the asset browser takes them (<see cref="Assets.AssetBrowserModel.Open"/>).</summary>
+    public Assets.OpenHandlers OpenHandlers => new(OpenMaterialGraph, OpenAnimationGraph, OpenExternally);
 }
 
 /// <summary>Which gizmo the viewport draws and how it snaps.</summary>

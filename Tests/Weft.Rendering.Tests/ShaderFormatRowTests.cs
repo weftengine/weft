@@ -23,8 +23,8 @@ public class ShaderFormatRowTests
     }
 
     [Fact]
-    public void TheShaderImporterTakesTheSlangRowAndTheNodeGraphsThatAreMaterialShaders()
+    public void TheShaderImporterTakesTheSlangRowAndTheVisualShaders()
     {
-        Assert.Equal([AssetFormats.Slang.Extension, AssetFormats.Graph.Extension], new ShaderImporter().Extensions);
+        Assert.Equal([AssetFormats.Slang.Extension, AssetFormats.VisualShader.Extension], new ShaderImporter().Extensions);
     }
 }

@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Weft.Content.Tests;
 
-/// <summary>Node graph documents (<c>.wgph</c>): reading and writing, the schema, each rule of validation, cycles, hostile input, a fuzz of valid documents, the UID, moves and the cooked pack.</summary>
+/// <summary>Node graph documents (<c>.vshd</c> visual shaders and <c>.wagh</c> animation graphs, one layout): reading and writing, the schema, each rule of validation, cycles, hostile input, a fuzz of valid documents, the UID, moves and the cooked pack.</summary>
 public class GraphDocumentTests
 {
     /// <summary>Keeps the images a graph names as they are, so that the project has an import (and a cooked pack has its index) without any native library.</summary>
@@ -62,7 +62,7 @@ public class GraphDocumentTests
 
     // The document of the manual, in the form the writer gives it.
     private static readonly string s_example = Lf("""
-        <Graph version="1" uid="uid://4k2m9x7q1w3ze" kind="material">
+        <VisualShader version="1" uid="uid://4k2m9x7q1w3ze">
           <Node id="1" type="texture.sample" x="-240" y="40">
             <Pin name="uv" direction="in" type="vec2"/>
             <Pin name="color" direction="out" type="vec4"/>
@@ -82,15 +82,15 @@ public class GraphDocumentTests
           <Link from="2" fromPin="result" to="output" toPin="base_color"/>
           <Comment x="-260" y="-120" width="240" height="60" text="Tint the rock&#10;before it is shown"/>
           <Group title="Albedo" x="-280" y="-20" width="620" height="200"/>
-        </Graph>
+        </VisualShader>
 
         """);
 
-    private static GraphDocument Parse(string text) => GraphDocument.Parse(text, "g.wgph");
+    private static GraphDocument Parse(string text) => GraphDocument.Parse(text, "g.vshd", AssetFormats.VisualShader);
 
     private static string Refusal(string text) => Assert.Throws<ContentException>(() => Parse(text)).Message;
 
-    private static string Doc(string body = "", string attributes = "kind=\"logic\"") => $"<Graph {attributes}>{body}</Graph>";
+    private static string Doc(string body = "", string attributes = "") => $"<VisualShader{(attributes.Length > 0 ? " " + attributes : "")}>{body}</VisualShader>";
 
     // A node with an input pin "in", an output pin "out" and nothing else.
     private static string Node(string id, string pins = "<Pin name=\"in\" direction=\"in\"/><Pin name=\"out\" direction=\"out\"/>") => $"<Node id=\"{id}\" type=\"t\">{pins}</Node>";
@@ -100,23 +100,33 @@ public class GraphDocumentTests
     // ---- The format ---------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void ItIsAnAuthoredFormatInTheTableWithItsSchemaEmbedded()
+    public void BothGraphFormatsAreAuthoredFormatsInTheTableWithOneSchemaEmbedded()
     {
-        AssetFormat format = AssetFormats.Graph;
+        AssetFormat shader = AssetFormats.VisualShader;
+        AssetFormat animation = AssetFormats.AnimationGraph;
 
-        Assert.Same(format, AssetFormats.Find("res://graphs/lit.WGPH"));
-        Assert.Equal(".wgph", format.Extension);
-        Assert.Equal(AssetFormKind.Authored, format.Kind);
-        Assert.Equal("Graph", format.RootElement);
-        Assert.Equal(1, format.Version);
-        Assert.Equal(CookRule.Xml, format.Cook);
-        Assert.Equal("graph", format.AssetType);
-        Assert.Contains(".wgph", AuthoredAssets.Extensions);
-        Assert.True(AuthoredAssets.IsAuthored("res://graphs/lit.wgph"));
-        Assert.Equal([".wgph"], AssetFormats.ExtensionsOfType("graph"));
-        using Stream? schema = typeof(GraphDocument).Assembly.GetManifestResourceStream(format.SchemaResource!);
+        Assert.Same(shader, AssetFormats.Find("res://graphs/lit.VSHD"));
+        Assert.Same(animation, AssetFormats.Find("res://graphs/walk.WAGH"));
+        Assert.Equal((".vshd", ".wagh"), (shader.Extension, animation.Extension));
+        Assert.Equal(("Visual shader", "Animation graph"), (shader.Label, animation.Label));
+        Assert.Equal(("VisualShader", "AnimationGraph"), (shader.RootElement, animation.RootElement));
+        Assert.All(new[] { shader, animation }, f =>
+        {
+            Assert.Equal(AssetFormKind.Authored, f.Kind);
+            Assert.Equal(1, f.Version);
+            Assert.Equal(CookRule.Xml, f.Cook);
+            Assert.Equal("Graphs/graph.xsd", f.SchemaResource);
+            Assert.True(GraphDocument.IsGraphFormat(f));
+        });
+        Assert.False(GraphDocument.IsGraphFormat(AssetFormats.Scene));
+        Assert.Equal(("visualshader", "animationgraph"), (shader.AssetType, animation.AssetType));
+        Assert.Equal([".vshd"], AssetFormats.ExtensionsOfType("visualshader"));
+        Assert.Equal([".wagh"], AssetFormats.ExtensionsOfType("animationgraph"));
+        Assert.Contains(".vshd", AuthoredAssets.Extensions);
+        Assert.Contains(".wagh", AuthoredAssets.Extensions);
+        Assert.True(AuthoredAssets.IsAuthored("res://graphs/lit.vshd"));
+        using Stream? schema = typeof(GraphDocument).Assembly.GetManifestResourceStream(shader.SchemaResource!);
         Assert.NotNull(schema);
-        Assert.Equal("Graphs/graph.xsd", format.SchemaResource);
     }
 
     [Fact]
@@ -126,7 +136,7 @@ public class GraphDocumentTests
 
         Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), graph.Uid);
         Assert.Equal(1, graph.Version);
-        Assert.Equal("material", graph.Kind);
+        Assert.Equal(AssetFormats.VisualShader, graph.Format);
         Assert.Equal(1, graph.InputLinks);
         Assert.Equal(["1", "2", "output"], graph.Nodes.Select(n => n.Id));
 
@@ -178,24 +188,60 @@ public class GraphDocumentTests
 
         Assert.Empty(graph.Nodes);
         Assert.False(graph.HasCycle());
-        Assert.Equal("<Graph version=\"1\" kind=\"logic\"/>\n", graph.ToXml());
+        Assert.Equal("<VisualShader version=\"1\"/>\n", graph.ToXml());
     }
 
     [Fact]
     public void ABomAndCommentsAreFine()
     {
-        string text = "\uFEFF<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- sticky -->\n<Graph kind=\"logic\"><!-- none --><Node id=\"a\" type=\"t\"/></Graph>\n";
+        string text = "\uFEFF<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- sticky -->\n<VisualShader><!-- none --><Node id=\"a\" type=\"t\"/></VisualShader>\n";
 
         Assert.Equal("a", Parse(text).Nodes.Single().Id);
-        Assert.Equal("a", GraphDocument.Parse(Encoding.UTF8.GetBytes(text), "g.wgph").Nodes.Single().Id);
+        Assert.Equal("a", GraphDocument.Parse(Encoding.UTF8.GetBytes(text), "g.vshd", AssetFormats.VisualShader).Nodes.Single().Id);
     }
 
-    [Theory]
-    [InlineData("logic")]
-    [InlineData("material")]
-    [InlineData("_private")]
-    [InlineData("anim.state-machine")]
-    public void AKindIsAnyIdentifier(string kind) => Assert.Equal(kind, Parse(Doc(attributes: $"kind=\"{kind}\"")).Kind);
+    [Fact]
+    public void TheRootElementIsTheFormatsAndTheCallerSaysWhichFormatItReads()
+    {
+        string shader = "<VisualShader><Node id=\"a\" type=\"t\"/></VisualShader>";
+        string animation = "<AnimationGraph><Node id=\"a\" type=\"t\"/></AnimationGraph>";
+
+        GraphDocument asShader = GraphDocument.Parse(shader, "g.vshd", AssetFormats.VisualShader);
+        GraphDocument asAnimation = GraphDocument.Parse(animation, "g.wagh", AssetFormats.AnimationGraph);
+
+        Assert.Equal(AssetFormats.VisualShader, asShader.Format);
+        Assert.Equal(AssetFormats.AnimationGraph, asAnimation.Format);
+        Assert.StartsWith("<VisualShader", asShader.ToXml(), StringComparison.Ordinal);
+        Assert.StartsWith("<AnimationGraph", asAnimation.ToXml(), StringComparison.Ordinal);
+        Assert.Equal(["a"], asAnimation.Nodes.Select(n => n.Id));   // one layout for both
+
+        // Each format reads its own root and no other: what a file is does not depend on a name inside it.
+        Assert.Contains("is not a visual shader", Assert.Throws<ContentException>(() => GraphDocument.Parse(animation, "g.vshd", AssetFormats.VisualShader)).Message, StringComparison.Ordinal);
+        Assert.Contains("is not an animation graph", Assert.Throws<ContentException>(() => GraphDocument.Parse(shader, "g.wagh", AssetFormats.AnimationGraph)).Message, StringComparison.Ordinal);
+        Assert.Contains("is not a visual shader", Assert.Throws<ContentException>(() => GraphDocument.Parse("<Graph kind=\"material\"/>", "g.vshd", AssetFormats.VisualShader)).Message, StringComparison.Ordinal);   // the old root is nothing
+        Assert.Throws<ArgumentException>(() => GraphDocument.Parse(shader, "g.wscn", AssetFormats.Scene));
+    }
+
+    [Fact]
+    public void LoadingTakesTheFormatFromTheExtension()
+    {
+        using var project = new Project();
+        project.Write("a.vshd", "<VisualShader/>");
+        project.Write("b.wagh", "<AnimationGraph/>");
+        project.Write("c.vshd", "<AnimationGraph/>");
+        project.Write("d.xml", "<VisualShader/>");
+
+        Assert.Equal(AssetFormats.VisualShader, GraphDocument.Load(project.Files, "res://a.vshd").Format);
+        Assert.Equal(AssetFormats.AnimationGraph, GraphDocument.Load(project.Files, "res://b.wagh").Format);
+        Assert.Equal(AssetFormats.VisualShader, GraphDocument.FormatOf("res://graphs/LIT.VSHD"));   // not case-sensitive
+        Assert.Contains("is not a visual shader", Assert.Throws<ContentException>(() => GraphDocument.Load(project.Files, "res://c.vshd")).Message, StringComparison.Ordinal);   // the extension decides, and the root has to agree
+        Assert.Contains("not a node graph", Assert.Throws<ContentException>(() => GraphDocument.Load(project.Files, "res://d.xml")).Message, StringComparison.Ordinal);
+        Assert.Contains("not a node graph", Assert.Throws<ContentException>(() => GraphDocument.Load(project.Files, "res://a.wscn")).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void KindIsNoAttributeAnyMore() =>
+        Assert.Contains("kind", Refusal(Doc(attributes: "kind=\"material\"")), StringComparison.Ordinal);
 
     [Theory]
     [InlineData("7")]
@@ -210,7 +256,7 @@ public class GraphDocumentTests
     private static GraphDocument Everything() => new()
     {
         Uid = AssetUid.Parse("uid://4k2m9x7q1w3ze"),
-        Kind = "animation",
+        Format = AssetFormats.AnimationGraph,
         InputLinks = 3,
         Nodes =
         [
@@ -229,10 +275,10 @@ public class GraphDocumentTests
         original.Validate();
 
         string xml = original.ToXml();
-        GraphDocument back = Parse(xml);
+        GraphDocument back = GraphDocument.Parse(xml, "g.wagh", AssetFormats.AnimationGraph);
 
         Assert.Equal(original.Uid, back.Uid);
-        Assert.Equal(("animation", 3), (back.Kind, back.InputLinks));
+        Assert.Equal((AssetFormats.AnimationGraph, 3), (back.Format, back.InputLinks));
         Assert.Equal(original.Nodes.Select(n => (n.Id, n.Type, n.X, n.Y)), back.Nodes.Select(n => (n.Id, n.Type, n.X, n.Y)));
         Assert.Equal(original.Nodes.SelectMany(n => n.Pins), back.Nodes.SelectMany(n => n.Pins));
         Assert.Equal(original.Nodes.SelectMany(n => n.Properties).Select(p => (p.Name, p.Value, p.IsRef, p.Ref)), back.Nodes.SelectMany(n => n.Properties).Select(p => (p.Name, p.Value, p.IsRef, p.Ref)));
@@ -240,13 +286,13 @@ public class GraphDocumentTests
         Assert.Equal(original.Comments, back.Comments);
         Assert.Equal(original.Groups, back.Groups);
         Assert.Equal(xml, back.ToXml());
-        Assert.StartsWith("<Graph version=\"1\" uid=\"uid://4k2m9x7q1w3ze\" kind=\"animation\" inputLinks=\"3\">", xml, StringComparison.Ordinal);
+        Assert.StartsWith("<AnimationGraph version=\"1\" uid=\"uid://4k2m9x7q1w3ze\" inputLinks=\"3\">", xml, StringComparison.Ordinal);
     }
 
     [Fact]
     public void WhatIsNotSetIsNotWritten()
     {
-        string xml = new GraphDocument { Kind = "logic", Nodes = [new GraphNode("1", "t", 2, 3, [new GraphPin("p", GraphPinDirection.In)], [])] }.ToXml();
+        string xml = new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("1", "t", 2, 3, [new GraphPin("p", GraphPinDirection.In)], [])] }.ToXml();
 
         Assert.DoesNotContain("uid", xml, StringComparison.Ordinal);
         Assert.DoesNotContain("inputLinks", xml, StringComparison.Ordinal);
@@ -263,7 +309,7 @@ public class GraphDocumentTests
             "<Node id=\"z\" type=\"t\"><Property name=\"b\" value=\"2\"/><Ref name=\"m\" ref=\"res://m.png\"/><Property name=\"a\" value=\"1\"/><Pin name=\"y\" direction=\"out\"/><Pin name=\"x\" direction=\"in\"/></Node>"
             + "<Node id=\"a\" type=\"t\" y=\"5\"><Pin name=\"x\" direction=\"in\"/></Node><Node id=\"m\" type=\"t\"/>"
             + Link("z", "a", "y", "x"),
-            "kind=\"logic\" inputLinks=\"1\"");
+            "inputLinks=\"1\"");
 
         GraphDocument first = Parse(text);
         string written = first.ToXml();
@@ -287,7 +333,7 @@ public class GraphDocumentTests
     [InlineData(1_000_000f)]
     public void PositionsComeBackExactly(float value)
     {
-        GraphDocument graph = Parse(new GraphDocument { Kind = "k", Nodes = [new GraphNode("n", "t", value, -value)] }.ToXml());
+        GraphDocument graph = Parse(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("n", "t", value, -value)] }.ToXml());
 
         Assert.Equal(BitConverter.SingleToInt32Bits(value), BitConverter.SingleToInt32Bits(graph.Nodes[0].X));
         Assert.Equal(BitConverter.SingleToInt32Bits(-value), BitConverter.SingleToInt32Bits(graph.Nodes[0].Y));
@@ -295,7 +341,7 @@ public class GraphDocumentTests
 
     [Fact]
     public void ANegativeZeroPositionComesBackAsOne() =>
-        Assert.Equal(BitConverter.SingleToInt32Bits(-0f), BitConverter.SingleToInt32Bits(Parse(new GraphDocument { Kind = "k", Nodes = [new GraphNode("n", "t", -0f, 0)] }.ToXml()).Nodes[0].X));
+        Assert.Equal(BitConverter.SingleToInt32Bits(-0f), BitConverter.SingleToInt32Bits(Parse(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("n", "t", -0f, 0)] }.ToXml()).Nodes[0].X));
 
     [Fact]
     public void TextsKeepEveryCharacterThroughTextAndCookedForm()
@@ -303,13 +349,13 @@ public class GraphDocumentTests
         string tricky = "  a & b < c > d \"q\" 'r'\r\n\ttab\nline é 日本 \U0001F600  ";
         var original = new GraphDocument
         {
-            Kind = "k",
+            Format = AssetFormats.VisualShader,
             Nodes = [new GraphNode("n", "t", 0, 0, [], [GraphProperty.Text("v", tricky)])],
             Comments = [new GraphComment(0, 0, 1, 1, tricky)],
             Groups = [new GraphGroup(tricky, 0, 0, 1, 1)],
         };
 
-        foreach (GraphDocument back in new[] { Parse(original.ToXml()), GraphDocument.Parse(XmlBinary.Write(original.ToNode()), "g.wgph") })
+        foreach (GraphDocument back in new[] { Parse(original.ToXml()), GraphDocument.Parse(XmlBinary.Write(original.ToNode()), "g.vshd", AssetFormats.VisualShader) })
         {
             Assert.Equal(tricky, back.Nodes[0].Properties[0].Value);
             Assert.Equal(tricky, back.Comments[0].Text);
@@ -320,66 +366,61 @@ public class GraphDocumentTests
     // ---- The schema ---------------------------------------------------------------------------------------------------------------
 
     [Theory]
-    [InlineData("", "", "kind")]
-    [InlineData("", "kind=\"\"", "kind")]
-    [InlineData("", "kind=\"1abc\"", "1abc")]
-    [InlineData("", "kind=\"has space\"", "has space")]
-    [InlineData("", "kind=\"a/b\"", "a/b")]
-    [InlineData("", "kind=\"k\" inputLinks=\"0\"", "inputLinks")]
-    [InlineData("", "kind=\"k\" inputLinks=\"1025\"", "inputLinks")]
-    [InlineData("", "kind=\"k\" inputLinks=\"many\"", "many")]
-    [InlineData("", "kind=\"k\" uid=\"uid://nope\"", "nope")]
-    [InlineData("", "kind=\"k\" version=\"0\"", "version")]
-    [InlineData("", "kind=\"k\" version=\"one\"", "one")]
-    [InlineData("", "kind=\"k\" colour=\"red\"", "colour")]
-    [InlineData("<Node type=\"t\"/>", "kind=\"k\"", "id")]
-    [InlineData("<Node id=\"a\"/>", "kind=\"k\"", "type")]
-    [InlineData("<Node id=\"\" type=\"t\"/>", "kind=\"k\"", "id")]
-    [InlineData("<Node id=\"a b\" type=\"t\"/>", "kind=\"k\"", "a b")]
-    [InlineData("<Node id=\"a/b\" type=\"t\"/>", "kind=\"k\"", "a/b")]
-    [InlineData("<Node id=\"a\" type=\"1t\"/>", "kind=\"k\"", "1t")]
-    [InlineData("<Node id=\"a\" type=\"t\" x=\"NaN\"/>", "kind=\"k\"", "NaN")]
-    [InlineData("<Node id=\"a\" type=\"t\" x=\"INF\"/>", "kind=\"k\"", "INF")]
-    [InlineData("<Node id=\"a\" type=\"t\" y=\"-INF\"/>", "kind=\"k\"", "INF")]
-    [InlineData("<Node id=\"a\" type=\"t\" x=\"1000001\"/>", "kind=\"k\"", "x")]
-    [InlineData("<Node id=\"a\" type=\"t\" y=\"-1000001\"/>", "kind=\"k\"", "y")]
-    [InlineData("<Node id=\"a\" type=\"t\" x=\"1e39\"/>", "kind=\"k\"", "x")]
-    [InlineData("<Node id=\"a\" type=\"t\" x=\"left\"/>", "kind=\"k\"", "left")]
-    [InlineData("<Node id=\"a\" type=\"t\" colour=\"red\"/>", "kind=\"k\"", "colour")]
-    [InlineData("<Node id=\"a\" type=\"t\"><Port/></Node>", "kind=\"k\"", "Port")]
-    [InlineData("<Node id=\"a\" type=\"t\"><Pin direction=\"in\"/></Node>", "kind=\"k\"", "name")]
-    [InlineData("<Node id=\"a\" type=\"t\"><Pin name=\"p\"/></Node>", "kind=\"k\"", "direction")]
-    [InlineData("<Node id=\"a\" type=\"t\"><Pin name=\"p\" direction=\"sideways\"/></Node>", "kind=\"k\"", "sideways")]
-    [InlineData("<Node id=\"a\" type=\"t\"><Pin name=\"1p\" direction=\"in\"/></Node>", "kind=\"k\"", "1p")]
-    [InlineData("<Node id=\"a\" type=\"t\"><Pin name=\"p\" direction=\"in\" type=\"a b\"/></Node>", "kind=\"k\"", "a b")]
-    [InlineData("<Node id=\"a\" type=\"t\"><Pin name=\"p\" direction=\"in\" links=\"0\"/></Node>", "kind=\"k\"", "links")]
-    [InlineData("<Node id=\"a\" type=\"t\"><Pin name=\"p\" direction=\"in\" links=\"1025\"/></Node>", "kind=\"k\"", "links")]
-    [InlineData("<Node id=\"a\" type=\"t\"><Property name=\"p\"/></Node>", "kind=\"k\"", "value")]
-    [InlineData("<Node id=\"a\" type=\"t\"><Property value=\"p\"/></Node>", "kind=\"k\"", "name")]
-    [InlineData("<Node id=\"a\" type=\"t\"><Property name=\"a b\" value=\"p\"/></Node>", "kind=\"k\"", "a b")]
-    [InlineData("<Node id=\"a\" type=\"t\"><Ref name=\"p\"/></Node>", "kind=\"k\"", "ref")]
-    [InlineData("<Node id=\"a\" type=\"t\"><Ref name=\"p\" ref=\"\"/></Node>", "kind=\"k\"", "ref")]
-    [InlineData("<Link fromPin=\"o\" to=\"b\" toPin=\"i\"/>", "kind=\"k\"", "from")]
-    [InlineData("<Link from=\"a\" to=\"b\" toPin=\"i\"/>", "kind=\"k\"", "fromPin")]
-    [InlineData("<Link from=\"a\" fromPin=\"o\" toPin=\"i\"/>", "kind=\"k\"", "to")]
-    [InlineData("<Link from=\"a\" fromPin=\"o\" to=\"b\"/>", "kind=\"k\"", "toPin")]
-    [InlineData("<Link from=\"a b\" fromPin=\"o\" to=\"b\" toPin=\"i\"/>", "kind=\"k\"", "a b")]
-    [InlineData("<Edge/>", "kind=\"k\"", "Edge")]
-    [InlineData("<Comment y=\"0\" width=\"1\" height=\"1\" text=\"\"/>", "kind=\"k\"", "x")]
-    [InlineData("<Comment x=\"0\" y=\"0\" width=\"0\" height=\"1\" text=\"\"/>", "kind=\"k\"", "width")]
-    [InlineData("<Comment x=\"0\" y=\"0\" width=\"1\" height=\"-1\" text=\"\"/>", "kind=\"k\"", "height")]
-    [InlineData("<Comment x=\"0\" y=\"0\" width=\"1000001\" height=\"1\" text=\"\"/>", "kind=\"k\"", "width")]
-    [InlineData("<Comment x=\"0\" y=\"0\" width=\"1\" height=\"1\"/>", "kind=\"k\"", "text")]
-    [InlineData("<Comment x=\"NaN\" y=\"0\" width=\"1\" height=\"1\" text=\"\"/>", "kind=\"k\"", "NaN")]
-    [InlineData("<Group x=\"0\" y=\"0\" width=\"1\" height=\"1\"/>", "kind=\"k\"", "title")]
-    [InlineData("<Group title=\"g\" x=\"0\" y=\"0\" width=\"1\"/>", "kind=\"k\"", "height")]
-    [InlineData("<Group title=\"g\" x=\"0\" y=\"0\" width=\"1\" height=\"INF\"/>", "kind=\"k\"", "INF")]
+    [InlineData("", "inputLinks=\"0\"", "inputLinks")]
+    [InlineData("", "inputLinks=\"1025\"", "inputLinks")]
+    [InlineData("", "inputLinks=\"many\"", "many")]
+    [InlineData("", "uid=\"uid://nope\"", "nope")]
+    [InlineData("", "version=\"0\"", "version")]
+    [InlineData("", "version=\"one\"", "one")]
+    [InlineData("", "colour=\"red\"", "colour")]
+    [InlineData("<Node type=\"t\"/>", "", "id")]
+    [InlineData("<Node id=\"a\"/>", "", "type")]
+    [InlineData("<Node id=\"\" type=\"t\"/>", "", "id")]
+    [InlineData("<Node id=\"a b\" type=\"t\"/>", "", "a b")]
+    [InlineData("<Node id=\"a/b\" type=\"t\"/>", "", "a/b")]
+    [InlineData("<Node id=\"a\" type=\"1t\"/>", "", "1t")]
+    [InlineData("<Node id=\"a\" type=\"t\" x=\"NaN\"/>", "", "NaN")]
+    [InlineData("<Node id=\"a\" type=\"t\" x=\"INF\"/>", "", "INF")]
+    [InlineData("<Node id=\"a\" type=\"t\" y=\"-INF\"/>", "", "INF")]
+    [InlineData("<Node id=\"a\" type=\"t\" x=\"1000001\"/>", "", "x")]
+    [InlineData("<Node id=\"a\" type=\"t\" y=\"-1000001\"/>", "", "y")]
+    [InlineData("<Node id=\"a\" type=\"t\" x=\"1e39\"/>", "", "x")]
+    [InlineData("<Node id=\"a\" type=\"t\" x=\"left\"/>", "", "left")]
+    [InlineData("<Node id=\"a\" type=\"t\" colour=\"red\"/>", "", "colour")]
+    [InlineData("<Node id=\"a\" type=\"t\"><Port/></Node>", "", "Port")]
+    [InlineData("<Node id=\"a\" type=\"t\"><Pin direction=\"in\"/></Node>", "", "name")]
+    [InlineData("<Node id=\"a\" type=\"t\"><Pin name=\"p\"/></Node>", "", "direction")]
+    [InlineData("<Node id=\"a\" type=\"t\"><Pin name=\"p\" direction=\"sideways\"/></Node>", "", "sideways")]
+    [InlineData("<Node id=\"a\" type=\"t\"><Pin name=\"1p\" direction=\"in\"/></Node>", "", "1p")]
+    [InlineData("<Node id=\"a\" type=\"t\"><Pin name=\"p\" direction=\"in\" type=\"a b\"/></Node>", "", "a b")]
+    [InlineData("<Node id=\"a\" type=\"t\"><Pin name=\"p\" direction=\"in\" links=\"0\"/></Node>", "", "links")]
+    [InlineData("<Node id=\"a\" type=\"t\"><Pin name=\"p\" direction=\"in\" links=\"1025\"/></Node>", "", "links")]
+    [InlineData("<Node id=\"a\" type=\"t\"><Property name=\"p\"/></Node>", "", "value")]
+    [InlineData("<Node id=\"a\" type=\"t\"><Property value=\"p\"/></Node>", "", "name")]
+    [InlineData("<Node id=\"a\" type=\"t\"><Property name=\"a b\" value=\"p\"/></Node>", "", "a b")]
+    [InlineData("<Node id=\"a\" type=\"t\"><Ref name=\"p\"/></Node>", "", "ref")]
+    [InlineData("<Node id=\"a\" type=\"t\"><Ref name=\"p\" ref=\"\"/></Node>", "", "ref")]
+    [InlineData("<Link fromPin=\"o\" to=\"b\" toPin=\"i\"/>", "", "from")]
+    [InlineData("<Link from=\"a\" to=\"b\" toPin=\"i\"/>", "", "fromPin")]
+    [InlineData("<Link from=\"a\" fromPin=\"o\" toPin=\"i\"/>", "", "to")]
+    [InlineData("<Link from=\"a\" fromPin=\"o\" to=\"b\"/>", "", "toPin")]
+    [InlineData("<Link from=\"a b\" fromPin=\"o\" to=\"b\" toPin=\"i\"/>", "", "a b")]
+    [InlineData("<Edge/>", "", "Edge")]
+    [InlineData("<Comment y=\"0\" width=\"1\" height=\"1\" text=\"\"/>", "", "x")]
+    [InlineData("<Comment x=\"0\" y=\"0\" width=\"0\" height=\"1\" text=\"\"/>", "", "width")]
+    [InlineData("<Comment x=\"0\" y=\"0\" width=\"1\" height=\"-1\" text=\"\"/>", "", "height")]
+    [InlineData("<Comment x=\"0\" y=\"0\" width=\"1000001\" height=\"1\" text=\"\"/>", "", "width")]
+    [InlineData("<Comment x=\"0\" y=\"0\" width=\"1\" height=\"1\"/>", "", "text")]
+    [InlineData("<Comment x=\"NaN\" y=\"0\" width=\"1\" height=\"1\" text=\"\"/>", "", "NaN")]
+    [InlineData("<Group x=\"0\" y=\"0\" width=\"1\" height=\"1\"/>", "", "title")]
+    [InlineData("<Group title=\"g\" x=\"0\" y=\"0\" width=\"1\"/>", "", "height")]
+    [InlineData("<Group title=\"g\" x=\"0\" y=\"0\" width=\"1\" height=\"INF\"/>", "", "INF")]
     public void TheSchemaRefusesWhatItDoesNotDescribe(string body, string attributes, string mention)
     {
         string message = Refusal(Doc(body, attributes));
 
         Assert.Contains(mention, message, StringComparison.Ordinal);
-        Assert.Contains("g.wgph", message, StringComparison.Ordinal);
+        Assert.Contains("g.vshd", message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -403,24 +444,23 @@ public class GraphDocumentTests
         string name = new('n', GraphDocument.MaxNameLength);
         string tooLong = name + "n";
 
-        GraphDocument graph = Parse(Doc($"<Node id=\"{name}\" type=\"{name}\"><Pin name=\"{name}\" direction=\"in\" type=\"{name}\"/><Property name=\"{name}\" value=\"\"/></Node>", $"kind=\"{name}\""));
-        Assert.Equal(name, graph.Kind);
+        GraphDocument graph = Parse(Doc($"<Node id=\"{name}\" type=\"{name}\"><Pin name=\"{name}\" direction=\"in\" type=\"{name}\"/><Property name=\"{name}\" value=\"\"/></Node>"));
+        Assert.Equal(name, graph.Nodes.Single().Type);
         Assert.Contains("id", Refusal(Doc($"<Node id=\"{tooLong}\" type=\"t\"/>")), StringComparison.Ordinal);
         Assert.Contains("type", Refusal(Doc($"<Node id=\"a\" type=\"{tooLong}\"/>")), StringComparison.Ordinal);
         Assert.Contains("name", Refusal(Doc($"<Node id=\"a\" type=\"t\"><Pin name=\"{tooLong}\" direction=\"in\"/></Node>")), StringComparison.Ordinal);
-        Assert.Contains("kind", Refusal(Doc(attributes: $"kind=\"{tooLong}\"")), StringComparison.Ordinal);
     }
 
     [Fact]
     public void ADocumentThatIsNotAGraphOrIsNewerIsRefused()
     {
-        Assert.Contains("not a node graph", Refusal("<Curve><Key time=\"0\" value=\"0\"/></Curve>"), StringComparison.Ordinal);
-        Assert.Contains("version 2", Refusal(Doc(attributes: "version=\"2\" kind=\"k\"")), StringComparison.Ordinal);
+        Assert.Contains("its root is <Curve>", Refusal("<Curve><Key time=\"0\" value=\"0\"/></Curve>"), StringComparison.Ordinal);
+        Assert.Contains("version 2", Refusal(Doc(attributes: "version=\"2\"")), StringComparison.Ordinal);
     }
 
     [Fact]
     public void ANotWellFormedDocumentIsAContentError() =>
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse("<Graph kind=\"k\"></Other>")));
+        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse("<VisualShader></Other>")));
 
     // ---- The rules of validation --------------------------------------------------------------------------------------------------
 
@@ -431,7 +471,7 @@ public class GraphDocumentTests
 
         Assert.Contains("the node id 'a' is used twice", message, StringComparison.Ordinal);
         Assert.Contains("(line 3)", message, StringComparison.Ordinal);
-        Assert.Contains("g.wgph", message, StringComparison.Ordinal);
+        Assert.Contains("g.vshd", message, StringComparison.Ordinal);
         Assert.Contains("used twice", Refusal(Doc("<Node id=\"7\" type=\"t\"/><Node id=\"7\" type=\"u\"/>")), StringComparison.Ordinal);
     }
 
@@ -525,7 +565,7 @@ public class GraphDocumentTests
         Assert.Single(Parse(Doc(sources + target + Links("a"))).Links);
 
         // The graph says two.
-        string two = "kind=\"k\" inputLinks=\"2\"";
+        string two = "inputLinks=\"2\"";
         Assert.Equal(2, Parse(Doc(sources + target + Links("a", "b"), two)).Links.Count);
         Assert.Contains("accepts 2 links", Refusal(Doc(sources + target + Links("a", "b", "c"), two)), StringComparison.Ordinal);
 
@@ -552,7 +592,7 @@ public class GraphDocumentTests
 
     [Fact]
     public void OnlyAnInputPinHasALinkLimit() =>
-        Assert.Contains("only an input pin has one", Assert.Throws<ContentException>(() => new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "t", 0, 0, [new GraphPin("o", GraphPinDirection.Out, "", 2)], [])] }.Validate()).Message, StringComparison.Ordinal);
+        Assert.Contains("only an input pin has one", Assert.Throws<ContentException>(() => new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "t", 0, 0, [new GraphPin("o", GraphPinDirection.Out, "", 2)], [])] }.Validate()).Message, StringComparison.Ordinal);
 
     [Fact]
     public void ALinkFromANodeToItselfIsAllowedAndIsACycle()
@@ -567,24 +607,23 @@ public class GraphDocumentTests
     {
         GraphNode a = new("a", "t", 0, 0, [new GraphPin("o", GraphPinDirection.Out)], []);
         GraphNode b = new("b", "t", 0, 0, [new GraphPin("i", GraphPinDirection.In)], []);
-        GraphDocument good = new() { Kind = "k", Nodes = [a, b], Links = [new GraphLink("a", "o", "b", "i")] };
+        GraphDocument good = new() { Format = AssetFormats.VisualShader, Nodes = [a, b], Links = [new GraphLink("a", "o", "b", "i")] };
         good.Validate();
 
         string Problem(GraphDocument graph) => Assert.Throws<ContentException>(graph.Validate).Message;
 
-        Assert.Contains("kind", Problem(new GraphDocument()), StringComparison.Ordinal);
-        Assert.Contains("kind", Problem(new GraphDocument { Kind = "has space" }), StringComparison.Ordinal);
-        Assert.Contains("inputLinks", Problem(new GraphDocument { Kind = "k", InputLinks = 0 }), StringComparison.Ordinal);
-        Assert.Contains("used twice", Problem(new GraphDocument { Kind = "k", Nodes = [a, a] }), StringComparison.Ordinal);
-        Assert.Contains("not valid", Problem(new GraphDocument { Kind = "k", Nodes = [new GraphNode("", "t")] }), StringComparison.Ordinal);
-        Assert.Contains("not an identifier", Problem(new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "")] }), StringComparison.Ordinal);
-        Assert.Contains("not an identifier", Problem(new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "t", 0, 0, [new GraphPin("p", GraphPinDirection.In, "bad type")], [])] }), StringComparison.Ordinal);
-        Assert.Contains("identifier for a name", Problem(new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "t", 0, 0, [new GraphPin("", GraphPinDirection.In)], [])] }), StringComparison.Ordinal);
-        Assert.Contains("which is not between", Problem(new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "t", 0, 0, [new GraphPin("p", GraphPinDirection.In, "", 0)], [])] }), StringComparison.Ordinal);
-        Assert.Contains("does not exist", Problem(new GraphDocument { Kind = "k", Nodes = [a], Links = [new GraphLink("a", "o", "b", "i")] }), StringComparison.Ordinal);
-        Assert.Contains("is written twice", Problem(new GraphDocument { Kind = "k", Nodes = [a, b], Links = [good.Links[0], good.Links[0] with { }] }), StringComparison.Ordinal);
-        Assert.Contains("names no asset", Problem(new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "t", 0, 0, [], [GraphProperty.Asset("p", default)])] }), StringComparison.Ordinal);
-        Assert.Contains("used twice", Problem(new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "t", 0, 0, [], [GraphProperty.Text("p", ""), GraphProperty.Asset("p", new AssetRef("res://x.png", AssetUid.None))])] }), StringComparison.Ordinal);
+        Assert.Contains("not a node graph format", Problem(new GraphDocument { Format = AssetFormats.Scene }), StringComparison.Ordinal);
+        Assert.Contains("inputLinks", Problem(new GraphDocument { Format = AssetFormats.VisualShader, InputLinks = 0 }), StringComparison.Ordinal);
+        Assert.Contains("used twice", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [a, a] }), StringComparison.Ordinal);
+        Assert.Contains("not valid", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("", "t")] }), StringComparison.Ordinal);
+        Assert.Contains("not an identifier", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "")] }), StringComparison.Ordinal);
+        Assert.Contains("not an identifier", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "t", 0, 0, [new GraphPin("p", GraphPinDirection.In, "bad type")], [])] }), StringComparison.Ordinal);
+        Assert.Contains("identifier for a name", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "t", 0, 0, [new GraphPin("", GraphPinDirection.In)], [])] }), StringComparison.Ordinal);
+        Assert.Contains("which is not between", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "t", 0, 0, [new GraphPin("p", GraphPinDirection.In, "", 0)], [])] }), StringComparison.Ordinal);
+        Assert.Contains("does not exist", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [a], Links = [new GraphLink("a", "o", "b", "i")] }), StringComparison.Ordinal);
+        Assert.Contains("is written twice", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [a, b], Links = [good.Links[0], good.Links[0] with { }] }), StringComparison.Ordinal);
+        Assert.Contains("names no asset", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "t", 0, 0, [], [GraphProperty.Asset("p", default)])] }), StringComparison.Ordinal);
+        Assert.Contains("used twice", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "t", 0, 0, [], [GraphProperty.Text("p", ""), GraphProperty.Asset("p", new AssetRef("res://x.png", AssetUid.None))])] }), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -594,29 +633,29 @@ public class GraphDocumentTests
 
         foreach (float bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, 1_000_001f, -1_000_001f })
         {
-            Assert.Contains("not a position", Problem(new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "t", bad, 0)] }), StringComparison.Ordinal);
-            Assert.Contains("not a position", Problem(new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "t", 0, bad)] }), StringComparison.Ordinal);
-            Assert.Contains("not a position", Problem(new GraphDocument { Kind = "k", Comments = [new GraphComment(bad, 0, 1, 1, "")] }), StringComparison.Ordinal);
-            Assert.Contains("not a position", Problem(new GraphDocument { Kind = "k", Groups = [new GraphGroup("g", 0, bad, 1, 1)] }), StringComparison.Ordinal);
+            Assert.Contains("not a position", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "t", bad, 0)] }), StringComparison.Ordinal);
+            Assert.Contains("not a position", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "t", 0, bad)] }), StringComparison.Ordinal);
+            Assert.Contains("not a position", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Comments = [new GraphComment(bad, 0, 1, 1, "")] }), StringComparison.Ordinal);
+            Assert.Contains("not a position", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Groups = [new GraphGroup("g", 0, bad, 1, 1)] }), StringComparison.Ordinal);
         }
 
         foreach (float bad in new[] { float.NaN, float.PositiveInfinity, 0f, -1f, 1_000_001f })
         {
-            Assert.Contains("not a size", Problem(new GraphDocument { Kind = "k", Comments = [new GraphComment(0, 0, bad, 1, "")] }), StringComparison.Ordinal);
-            Assert.Contains("not a size", Problem(new GraphDocument { Kind = "k", Groups = [new GraphGroup("g", 0, 0, 1, bad)] }), StringComparison.Ordinal);
+            Assert.Contains("not a size", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Comments = [new GraphComment(0, 0, bad, 1, "")] }), StringComparison.Ordinal);
+            Assert.Contains("not a size", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Groups = [new GraphGroup("g", 0, 0, 1, bad)] }), StringComparison.Ordinal);
         }
     }
 
     [Fact]
     public void TextThatXmlCannotHoldIsRefusedWhenBuiltInMemory()
     {
-        string Problem(string text) => Assert.Throws<ContentException>(new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "t", 0, 0, [], [GraphProperty.Text("p", text)])] }.Validate).Message;
+        string Problem(string text) => Assert.Throws<ContentException>(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "t", 0, 0, [], [GraphProperty.Text("p", text)])] }.Validate).Message;
 
         Assert.Contains("U+0001", Problem("a\u0001b"), StringComparison.Ordinal);
         Assert.Contains("U+FFFE", Problem("\uFFFE"), StringComparison.Ordinal);
         Assert.Contains("surrogate", Problem("a\uD800b"), StringComparison.Ordinal);
         Assert.Contains("surrogate", Problem("\uDC00"), StringComparison.Ordinal);
-        new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "t", 0, 0, [], [GraphProperty.Text("p", "ok \U0001F600 \t\r\n")])] }.Validate();
+        new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "t", 0, 0, [], [GraphProperty.Text("p", "ok \U0001F600 \t\r\n")])] }.Validate();
     }
 
     [Fact]
@@ -625,16 +664,16 @@ public class GraphDocumentTests
         string Problem(GraphDocument graph) => Assert.Throws<ContentException>(graph.Validate).Message;
         GraphNode[] nodes = [.. Enumerable.Range(0, GraphDocument.MaxNodes + 1).Select(i => new GraphNode($"n{i}", "t"))];
 
-        Assert.Contains("more than the 4096 allowed", Problem(new GraphDocument { Kind = "k", Nodes = nodes }), StringComparison.Ordinal);
-        new GraphDocument { Kind = "k", Nodes = nodes[..GraphDocument.MaxNodes] }.Validate();
-        Assert.Contains("more than the 16384 allowed", Problem(new GraphDocument { Kind = "k", Links = [.. Enumerable.Repeat(new GraphLink("a", "o", "b", "i"), GraphDocument.MaxLinks + 1)] }), StringComparison.Ordinal);
-        Assert.Contains("comments", Problem(new GraphDocument { Kind = "k", Comments = [.. Enumerable.Repeat(new GraphComment(0, 0, 1, 1, ""), GraphDocument.MaxComments + 1)] }), StringComparison.Ordinal);
-        Assert.Contains("groups", Problem(new GraphDocument { Kind = "k", Groups = [.. Enumerable.Repeat(new GraphGroup("g", 0, 0, 1, 1), GraphDocument.MaxGroups + 1)] }), StringComparison.Ordinal);
+        Assert.Contains("more than the 4096 allowed", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = nodes }), StringComparison.Ordinal);
+        new GraphDocument { Format = AssetFormats.VisualShader, Nodes = nodes[..GraphDocument.MaxNodes] }.Validate();
+        Assert.Contains("more than the 16384 allowed", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Links = [.. Enumerable.Repeat(new GraphLink("a", "o", "b", "i"), GraphDocument.MaxLinks + 1)] }), StringComparison.Ordinal);
+        Assert.Contains("comments", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Comments = [.. Enumerable.Repeat(new GraphComment(0, 0, 1, 1, ""), GraphDocument.MaxComments + 1)] }), StringComparison.Ordinal);
+        Assert.Contains("groups", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Groups = [.. Enumerable.Repeat(new GraphGroup("g", 0, 0, 1, 1), GraphDocument.MaxGroups + 1)] }), StringComparison.Ordinal);
         GraphPin[] pins = [.. Enumerable.Range(0, GraphDocument.MaxPinsPerNode + 1).Select(i => new GraphPin($"p{i}", GraphPinDirection.In))];
-        Assert.Contains("pins", Problem(new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "t", 0, 0, pins, [])] }), StringComparison.Ordinal);
+        Assert.Contains("pins", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "t", 0, 0, pins, [])] }), StringComparison.Ordinal);
         GraphProperty[] properties = [.. Enumerable.Range(0, GraphDocument.MaxPropertiesPerNode + 1).Select(i => GraphProperty.Text($"p{i}", ""))];
-        Assert.Contains("properties", Problem(new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "t", 0, 0, [], properties)] }), StringComparison.Ordinal);
-        Assert.Contains("more than the 8192 allowed", Problem(new GraphDocument { Kind = "k", Nodes = [new GraphNode("a", "t", 0, 0, [], [GraphProperty.Text("p", new string('x', GraphDocument.MaxValueLength + 1))])] }), StringComparison.Ordinal);
+        Assert.Contains("properties", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "t", 0, 0, [], properties)] }), StringComparison.Ordinal);
+        Assert.Contains("more than the 8192 allowed", Problem(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("a", "t", 0, 0, [], [GraphProperty.Text("p", new string('x', GraphDocument.MaxValueLength + 1))])] }), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -651,7 +690,7 @@ public class GraphDocumentTests
     public void IsIdentifierIsTheRuleOfTheSchema(string text, bool expected)
     {
         Assert.Equal(expected, GraphDocument.IsIdentifier(text));
-        Assert.Equal(expected, Record.Exception(() => Parse(Doc(attributes: $"kind=\"{text}\""))) is null);
+        Assert.Equal(expected, Record.Exception(() => Parse(Doc($"<Node id=\"a\" type=\"{text}\"/>"))) is null);
     }
 
     [Theory]
@@ -672,7 +711,7 @@ public class GraphDocumentTests
 
     private static GraphDocument Chain(int count, params (int From, int To)[] links) => new()
     {
-        Kind = "k",
+        Format = AssetFormats.VisualShader,
         Nodes = [.. Enumerable.Range(0, count).Select(i => new GraphNode($"n{i}", "t", 0, 0, [new GraphPin("i", GraphPinDirection.In), new GraphPin("o", GraphPinDirection.Out)], []))],
         InputLinks = 8,
         Links = [.. links.Select(l => new GraphLink($"n{l.From}", "o", $"n{l.To}", "i"))],
@@ -712,7 +751,7 @@ public class GraphDocumentTests
     public void LinksToNodesThatDoNotExistAreLeftOutOfTheCycleCheck()
     {
         GraphDocument graph = Chain(2, (0, 1));
-        GraphDocument broken = new() { Kind = "k", Nodes = graph.Nodes, Links = [.. graph.Links, new GraphLink("n1", "o", "ghost", "i"), new GraphLink("ghost", "o", "n0", "i")] };
+        GraphDocument broken = new() { Format = AssetFormats.VisualShader, Nodes = graph.Nodes, Links = [.. graph.Links, new GraphLink("n1", "o", "ghost", "i"), new GraphLink("ghost", "o", "n0", "i")] };
 
         Assert.False(broken.HasCycle());
     }
@@ -736,19 +775,19 @@ public class GraphDocumentTests
         string text = Doc() + new string(' ', GraphDocument.MaxBytes);
 
         Assert.Contains("larger than", Refusal(text), StringComparison.Ordinal);
-        Assert.Contains("larger than", Assert.Throws<ContentException>(() => GraphDocument.Parse(Encoding.UTF8.GetBytes(text).AsSpan(), "g.wgph")).Message, StringComparison.Ordinal);
+        Assert.Contains("larger than", Assert.Throws<ContentException>(() => GraphDocument.Parse(Encoding.UTF8.GetBytes(text).AsSpan(), "g.vshd", AssetFormats.VisualShader)).Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public void LoadNeverReadsMoreThanTheLimit()
     {
         using var project = new Project();
-        project.Write("big.wgph", Doc() + new string('x', GraphDocument.MaxBytes));
-        project.Write("small.wgph", Doc(Node("a")));
+        project.Write("big.vshd", Doc() + new string('x', GraphDocument.MaxBytes));
+        project.Write("small.vshd", Doc(Node("a")));
 
-        Assert.Contains("larger than", Assert.Throws<ContentException>(() => GraphDocument.Load(project.Files, "res://big.wgph")).Message, StringComparison.Ordinal);
-        Assert.Single(GraphDocument.Load(project.Files, "res://small.wgph").Nodes);
-        Assert.Throws<FileNotFoundException>(() => GraphDocument.Load(project.Files, "res://missing.wgph"));
+        Assert.Contains("larger than", Assert.Throws<ContentException>(() => GraphDocument.Load(project.Files, "res://big.vshd")).Message, StringComparison.Ordinal);
+        Assert.Single(GraphDocument.Load(project.Files, "res://small.vshd").Nodes);
+        Assert.Throws<FileNotFoundException>(() => GraphDocument.Load(project.Files, "res://missing.vshd"));
     }
 
     [Fact]
@@ -808,7 +847,7 @@ public class GraphDocumentTests
             }
         }
 
-        var graph = new GraphDocument { Kind = "k", Nodes = nodes, Links = links };
+        var graph = new GraphDocument { Format = AssetFormats.VisualShader, Nodes = nodes, Links = links };
         Assert.Equal(GraphDocument.MaxLinks, links.Count);
         graph.Validate();
         string xml = graph.ToXml();
@@ -823,10 +862,10 @@ public class GraphDocumentTests
     [Fact]
     public void DeeplyNestedAndDoctypeDocumentsAreRefused()
     {
-        string deep = "<Graph kind=\"k\">" + string.Concat(Enumerable.Repeat("<A>", 500)) + string.Concat(Enumerable.Repeat("</A>", 500)) + "</Graph>";
+        string deep = "<VisualShader>" + string.Concat(Enumerable.Repeat("<A>", 500)) + string.Concat(Enumerable.Repeat("</A>", 500)) + "</VisualShader>";
 
         Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse(deep)));
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse("<!DOCTYPE Graph [<!ENTITY x \"1\">]><Graph kind=\"k\"><Node id=\"&x;\" type=\"t\"/></Graph>")));
+        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse("<!DOCTYPE VisualShader [<!ENTITY x \"1\">]><VisualShader><Node id=\"&x;\" type=\"t\"/></VisualShader>")));
     }
 
     [Fact]
@@ -834,9 +873,9 @@ public class GraphDocumentTests
     {
         byte[] cooked = XmlBinary.Write(XmlNode.Parse(s_example));
 
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => GraphDocument.Parse(cooked.AsSpan(0, cooked.Length - 3), "g.wgph")));
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => GraphDocument.Parse([0xFF, 0xFE, 0x00, 0x01], "g.wgph")));
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => GraphDocument.Parse([], "g.wgph")));
+        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => GraphDocument.Parse(cooked.AsSpan(0, cooked.Length - 3), "g.vshd", AssetFormats.VisualShader)));
+        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => GraphDocument.Parse([0xFF, 0xFE, 0x00, 0x01], "g.vshd", AssetFormats.VisualShader)));
+        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => GraphDocument.Parse([], "g.vshd", AssetFormats.VisualShader)));
     }
 
     [Fact]
@@ -855,7 +894,7 @@ public class GraphDocumentTests
                     damaged[random.Next(damaged.Length)] = (byte)random.Next(256);
                 }
 
-                Exception? error = Record.Exception(() => GraphDocument.Parse(damaged, "g.wgph"));
+                Exception? error = Record.Exception(() => GraphDocument.Parse(damaged, "g.vshd", AssetFormats.VisualShader));
                 Assert.True(error is null or ContentException, error?.ToString());
             }
         }
@@ -950,7 +989,7 @@ public class GraphDocumentTests
         return new GraphDocument
         {
             Uid = random.Next(2) == 0 ? AssetUid.None : AssetUid.Parse("uid://4k2m9x7q1w3ze"),
-            Kind = new[] { "material", "animation", "logic", "x.y-z" }[random.Next(4)],
+            Format = random.Next(2) == 0 ? AssetFormats.VisualShader : AssetFormats.AnimationGraph,
             InputLinks = inputLinks,
             Nodes = nodes,
             Links = links,
@@ -999,9 +1038,9 @@ public class GraphDocumentTests
             graph.Validate();
 
             string xml = graph.ToXml();
-            GraphDocument fromText = GraphDocument.Parse(xml, $"seed{seed}.wgph");
+            GraphDocument fromText = GraphDocument.Parse(xml, $"seed{seed}.vshd", graph.Format);
             Assert.True(xml == fromText.ToXml(), $"seed {seed}: the text changed when it was read and written");
-            GraphDocument fromCooked = GraphDocument.Parse(XmlBinary.Write(graph.ToNode()), $"seed{seed}.wgph");
+            GraphDocument fromCooked = GraphDocument.Parse(XmlBinary.Write(graph.ToNode()), $"seed{seed}.vshd", graph.Format);
             Assert.True(xml == fromCooked.ToXml(), $"seed {seed}: the cooked form changed the graph");
             Assert.Equal(graph.Nodes.Select(n => n.Id), fromText.Nodes.Select(n => n.Id));
             Assert.Equal(graph.Links, fromText.Links);
@@ -1037,7 +1076,7 @@ public class GraphDocumentTests
             bytes[random.Next(bytes.Length)] = (byte)random.Next(32, 127);
             Exception? error = Record.Exception(() =>
             {
-                GraphDocument graph = GraphDocument.Parse(bytes, "g.wgph");
+                GraphDocument graph = GraphDocument.Parse(bytes, "g.vshd", AssetFormats.VisualShader);
                 graph.Validate();
             });
             Assert.True(error is null or ContentException, $"seed {seed}: {error}");
@@ -1051,10 +1090,10 @@ public class GraphDocumentTests
         var project = new Project();
         project.Write("textures/rock.png", "rock");
         project.Write("textures/moss.png", "moss");
-        project.Write("graphs/lit.wgph", Doc(Node("a") + "<Node id=\"tex\" type=\"texture\"><Ref name=\"texture\" ref=\"res://textures/rock.png\"/><Property name=\"srgb\" value=\"true\"/></Node>", "version=\"1\" kind=\"material\"") + "\n");
+        project.Write("graphs/lit.vshd", Doc(Node("a") + "<Node id=\"tex\" type=\"texture\"><Ref name=\"texture\" ref=\"res://textures/rock.png\"/><Property name=\"srgb\" value=\"true\"/></Node>", "version=\"1\"") + "\n");
         project.Import();
-        AssetUid litUid = project.UidOf("graphs/lit.wgph");
-        project.Write("graphs/scene.wgph", Doc($"<Node id=\"sub\" type=\"subgraph\"><Ref name=\"graph\" ref=\"res://graphs/lit.wgph|{litUid}\"/><Ref name=\"moss\" ref=\"res://textures/moss.png\"/></Node>", "version=\"1\" kind=\"material\"") + "\n");
+        AssetUid litUid = project.UidOf("graphs/lit.vshd");
+        project.Write("graphs/scene.vshd", Doc($"<Node id=\"sub\" type=\"subgraph\"><Ref name=\"graph\" ref=\"res://graphs/lit.vshd|{litUid}\"/><Ref name=\"moss\" ref=\"res://textures/moss.png\"/></Node>", "version=\"1\"") + "\n");
         project.Import();
         return project;
     }
@@ -1064,40 +1103,40 @@ public class GraphDocumentTests
     {
         using Project project = WithGraphs();
 
-        AssetUid uid = project.UidOf("graphs/lit.wgph");
+        AssetUid uid = project.UidOf("graphs/lit.vshd");
 
         Assert.False(uid.IsNone);
-        Assert.Equal(uid, GraphDocument.Load(project.Files, "res://graphs/lit.wgph").Uid);
-        Assert.Equal(uid, project.Assets.UidOf("res://graphs/lit.wgph"));
-        Assert.StartsWith("<Graph version=\"1\"", project.Read("graphs/lit.wgph").ReplaceLineEndings("\n"), StringComparison.Ordinal);
-        Assert.Contains($"uid=\"{uid}\"", project.Read("graphs/lit.wgph"), StringComparison.Ordinal);
-        Assert.Equal("res://graphs/lit.wgph", project.Assets.Resolve(AssetRef.FromUid(uid)));
+        Assert.Equal(uid, GraphDocument.Load(project.Files, "res://graphs/lit.vshd").Uid);
+        Assert.Equal(uid, project.Assets.UidOf("res://graphs/lit.vshd"));
+        Assert.StartsWith("<VisualShader version=\"1\"", project.Read("graphs/lit.vshd").ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains($"uid=\"{uid}\"", project.Read("graphs/lit.vshd"), StringComparison.Ordinal);
+        Assert.Equal("res://graphs/lit.vshd", project.Assets.Resolve(AssetRef.FromUid(uid)));
     }
 
     [Fact]
     public void TheUidIsKeptWhenAnExistingOneIsInTheDocument()
     {
         using var project = new Project();
-        project.Write("g/a.wgph", s_example);
+        project.Write("g/a.vshd", s_example);
 
         project.Import();
 
-        Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), project.UidOf("g/a.wgph"));
-        Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), GraphDocument.Load(project.Files, "res://g/a.wgph").Uid);
+        Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), project.UidOf("g/a.vshd"));
+        Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), GraphDocument.Load(project.Files, "res://g/a.vshd").Uid);
     }
 
     [Fact]
     public void ASavedGraphKeepsItsUidAndAnEditorSavingAnUnchangedGraphChangesNothing()
     {
         using Project project = WithGraphs();
-        AssetUid uid = project.UidOf("graphs/lit.wgph");
-        string saved = GraphDocument.Load(project.Files, "res://graphs/lit.wgph").ToXml();
+        AssetUid uid = project.UidOf("graphs/lit.vshd");
+        string saved = GraphDocument.Load(project.Files, "res://graphs/lit.vshd").ToXml();
 
-        project.Write("graphs/lit.wgph", saved);
-        string again = GraphDocument.Load(project.Files, "res://graphs/lit.wgph").ToXml();
+        project.Write("graphs/lit.vshd", saved);
+        string again = GraphDocument.Load(project.Files, "res://graphs/lit.vshd").ToXml();
 
         Assert.Equal(saved, again);
-        Assert.Equal(uid, project.UidOf("graphs/lit.wgph"));
+        Assert.Equal(uid, project.UidOf("graphs/lit.vshd"));
     }
 
     [Fact]
@@ -1106,12 +1145,12 @@ public class GraphDocumentTests
         using Project project = WithGraphs();
 
         IReadOnlyList<AssetReferenceSite> textures = AssetReferences.Find(project.Assets, project.Assets.RefOf("res://textures/rock.png")).Where(s => s.Attribute != "uid").ToList();
-        IReadOnlyList<AssetReferenceSite> graphs = AssetReferences.Find(project.Assets, project.Assets.RefOf("res://graphs/lit.wgph")).Where(s => s.Attribute != "uid").ToList();
+        IReadOnlyList<AssetReferenceSite> graphs = AssetReferences.Find(project.Assets, project.Assets.RefOf("res://graphs/lit.vshd")).Where(s => s.Attribute != "uid").ToList();
 
         AssetReferenceSite texture = Assert.Single(textures);
-        Assert.Equal(("res://graphs/lit.wgph", "Ref", "ref"), (texture.Document, texture.Element, texture.Attribute));
+        Assert.Equal(("res://graphs/lit.vshd", "Ref", "ref"), (texture.Document, texture.Element, texture.Attribute));
         AssetReferenceSite subgraph = Assert.Single(graphs);
-        Assert.Equal(("res://graphs/scene.wgph", "Ref", "ref"), (subgraph.Document, subgraph.Element, subgraph.Attribute));
+        Assert.Equal(("res://graphs/scene.vshd", "Ref", "ref"), (subgraph.Document, subgraph.Element, subgraph.Attribute));
     }
 
     [Fact]
@@ -1119,14 +1158,14 @@ public class GraphDocumentTests
     {
         using Project project = WithGraphs();
         AssetUid rock = project.Assets.UidOf("res://textures/rock.png");
-        string before = project.Read("graphs/lit.wgph");
+        string before = project.Read("graphs/lit.vshd");
 
         MoveReport moved = project.Assets.Move("res://textures/rock.png", "res://textures/stone/rock.png");
 
         Assert.True(moved.Applied);
-        Assert.Equal(["res://graphs/lit.wgph"], moved.References.Documents);
-        Assert.Equal(before.Replace("res://textures/rock.png", "res://textures/stone/rock.png", StringComparison.Ordinal), project.Read("graphs/lit.wgph"));
-        GraphProperty texture = GraphDocument.Load(project.Files, "res://graphs/lit.wgph").FindNode("tex")!.FindProperty("texture")!;
+        Assert.Equal(["res://graphs/lit.vshd"], moved.References.Documents);
+        Assert.Equal(before.Replace("res://textures/rock.png", "res://textures/stone/rock.png", StringComparison.Ordinal), project.Read("graphs/lit.vshd"));
+        GraphProperty texture = GraphDocument.Load(project.Files, "res://graphs/lit.vshd").FindNode("tex")!.FindProperty("texture")!;
         Assert.True(texture.IsRef);
         Assert.Equal("res://textures/stone/rock.png", texture.Ref.Path);
         Assert.Equal("res://textures/stone/rock.png", project.Assets.Resolve(AssetRef.FromUid(rock)));
@@ -1136,31 +1175,31 @@ public class GraphDocumentTests
     public void MovingAGraphRewritesTheGraphsThatNameItAndKeepsItsUid()
     {
         using Project project = WithGraphs();
-        AssetUid uid = project.UidOf("graphs/lit.wgph");
+        AssetUid uid = project.UidOf("graphs/lit.vshd");
 
-        MoveReport moved = project.Assets.Move("res://graphs/lit.wgph", "res://graphs/shared/lit.wgph");
+        MoveReport moved = project.Assets.Move("res://graphs/lit.vshd", "res://graphs/shared/lit.vshd");
 
         Assert.True(moved.Applied);
-        Assert.Equal(uid, project.UidOf("graphs/shared/lit.wgph"));
-        Assert.Equal(["res://graphs/scene.wgph"], moved.References.Documents);
-        GraphProperty sub = GraphDocument.Load(project.Files, "res://graphs/scene.wgph").FindNode("sub")!.FindProperty("graph")!;
-        Assert.Equal(new AssetRef("res://graphs/shared/lit.wgph", uid), sub.Ref);
+        Assert.Equal(uid, project.UidOf("graphs/shared/lit.vshd"));
+        Assert.Equal(["res://graphs/scene.vshd"], moved.References.Documents);
+        GraphProperty sub = GraphDocument.Load(project.Files, "res://graphs/scene.vshd").FindNode("sub")!.FindProperty("graph")!;
+        Assert.Equal(new AssetRef("res://graphs/shared/lit.vshd", uid), sub.Ref);
         // The text of the rest of the document is left as it was.
-        Assert.Contains("<Ref name=\"moss\" ref=\"res://textures/moss.png\"/>", project.Read("graphs/scene.wgph"), StringComparison.Ordinal);
+        Assert.Contains("<Ref name=\"moss\" ref=\"res://textures/moss.png\"/>", project.Read("graphs/scene.vshd"), StringComparison.Ordinal);
     }
 
     [Fact]
     public void ARefMovedByHandIsFoundByItsUid()
     {
         using Project project = WithGraphs();
-        AssetUid uid = project.UidOf("graphs/lit.wgph");
+        AssetUid uid = project.UidOf("graphs/lit.vshd");
         Directory.CreateDirectory(Path.Combine(project.Root, "elsewhere"));
-        File.Move(Path.Combine(project.Root, "graphs", "lit.wgph"), Path.Combine(project.Root, "elsewhere", "other.wgph"));
+        File.Move(Path.Combine(project.Root, "graphs", "lit.vshd"), Path.Combine(project.Root, "elsewhere", "other.vshd"));
         project.Assets.Refresh();
 
-        AssetRef reference = GraphDocument.Load(project.Files, "res://graphs/scene.wgph").FindNode("sub")!.FindProperty("graph")!.Ref;
+        AssetRef reference = GraphDocument.Load(project.Files, "res://graphs/scene.vshd").FindNode("sub")!.FindProperty("graph")!.Ref;
 
-        Assert.Equal("res://elsewhere/other.wgph", project.Assets.Resolve(reference));
+        Assert.Equal("res://elsewhere/other.vshd", project.Assets.Resolve(reference));
         Assert.Equal(uid, reference.Uid);
     }
 
@@ -1176,16 +1215,16 @@ public class GraphDocumentTests
         using var pack = PackSource.Open(report.Parts[0]);
         var files = new VirtualFileSystem();
         files.Mount("res://", pack);
-        byte[] cooked = files.ReadAllBytes("res://graphs/scene.wgph");
+        byte[] cooked = files.ReadAllBytes("res://graphs/scene.vshd");
         Assert.True(XmlBinary.IsBinary(cooked));
         Assert.Equal(3, report.CookedDocuments); // the two graphs and the UID list
 
-        GraphDocument fromPack = GraphDocument.Load(files, "res://graphs/scene.wgph");
-        GraphDocument fromFolder = GraphDocument.Load(project.Files, "res://graphs/scene.wgph");
+        GraphDocument fromPack = GraphDocument.Load(files, "res://graphs/scene.vshd");
+        GraphDocument fromFolder = GraphDocument.Load(project.Files, "res://graphs/scene.vshd");
         Assert.Equal(fromFolder.ToXml(), fromPack.ToXml());
-        Assert.Equal(project.UidOf("graphs/scene.wgph"), fromPack.Uid);
+        Assert.Equal(project.UidOf("graphs/scene.vshd"), fromPack.Uid);
         Assert.Equal(fromPack.Uid, AuthoredAssets.ReadUid(cooked));
-        Assert.True(GraphDocument.Load(files, "res://graphs/lit.wgph").FindNode("tex")!.FindProperty("texture")!.IsRef);
+        Assert.True(GraphDocument.Load(files, "res://graphs/lit.vshd").FindNode("tex")!.FindProperty("texture")!.IsRef);
     }
 
     [Fact]
@@ -1193,7 +1232,7 @@ public class GraphDocumentTests
     {
         byte[] cooked = XmlBinary.Write(XmlNode.Parse(s_example));
 
-        GraphDocument fromCooked = GraphDocument.Parse(cooked, "g.wgph");
+        GraphDocument fromCooked = GraphDocument.Parse(cooked, "g.vshd", AssetFormats.VisualShader);
 
         Assert.True(XmlBinary.IsBinary(cooked));
         Assert.Equal(s_example, fromCooked.ToXml());

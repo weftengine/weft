@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Weft.Content.Assets;
 using Weft.Content.Graphs;
 
 namespace Weft.Content.Animation;
@@ -85,9 +86,9 @@ public static class AnimationGraphCompiler
         ArgumentNullException.ThrowIfNull(document);
         var diagnostics = new List<string>();
 
-        if (document.Kind != AnimationGraphRegistry.Kind)
+        if (document.Format != AssetFormats.AnimationGraph)
         {
-            diagnostics.Add($"Expected graph kind '{AnimationGraphRegistry.Kind}', got '{document.Kind}'.");
+            diagnostics.Add($"Expected an animation graph ({AssetFormats.AnimationGraph.Extension}), got {document.Format.Label.ToLowerInvariant()} ({document.Format.Extension}).");
             return new AnimationGraphCompileResult(null, diagnostics);
         }
 

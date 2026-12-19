@@ -73,7 +73,7 @@ public sealed class MaterialShaderArtifactTests : IDisposable
         return new GraphDocument
         {
             Uid = graph.Uid,
-            Kind = graph.Kind,
+            Format = graph.Format,
             Links = graph.Links,
             Nodes = [.. graph.Nodes.Select(n => n == node ? n with { Properties = [GraphProperty.Text("value", color)] } : n)],
         }.ToXml();
@@ -107,15 +107,15 @@ public sealed class MaterialShaderArtifactTests : IDisposable
     public void ImportingMakesTheCompiledCodeOfEveryPassForBothBackendsFromASlangFileAndFromAGraph()
     {
         Write("shaders/green.slang", Flat("0.0, 1.0, 0.0"));
-        Write("graphs/color.wgph", GraphText("0 1 0 1"));
-        Write("graphs/other.wgph", AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
+        Write("graphs/color.vshd", GraphText("0 1 0 1"));
+        Write("graphs/other.wagh", AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
         Write("shaders/library.slang", "float helper() { return 1.0; }\n");
 
         ImportReport report = Import();
 
         Assert.True(report.Success, string.Join("\n", report.Failed));
-        Assert.Equal(["graphs/color.wgph", "shaders/green.slang"], report.Imported.Order(StringComparer.Ordinal)); // no animation graph, no library module
-        foreach (string artifact in new[] { "res://imported/shaders/green.slang.wshd", "res://imported/graphs/color.wgph.wshd" })
+        Assert.Equal(["graphs/color.vshd", "shaders/green.slang"], report.Imported.Order(StringComparer.Ordinal)); // no animation graph, no library module
+        foreach (string artifact in new[] { "res://imported/shaders/green.slang.wshd", "res://imported/graphs/color.vshd.wshd" })
         {
             byte[] bundle = _files.ReadAllBytes(artifact);
             Assert.Equal(["forward", "depth", "shadow"], VariantsOf(bundle));
@@ -129,12 +129,12 @@ public sealed class MaterialShaderArtifactTests : IDisposable
 
         var importer = new AssetImporter(_files, [Importer()]);
         Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("shaders/green.slang"));
-        Assert.Equal(AssetStatus.NotImportable, importer.StatusOf("graphs/other.wgph"));
+        Assert.Equal(AssetStatus.NotImportable, importer.StatusOf("graphs/other.wagh"));
         Assert.Equal(AssetStatus.NotImportable, importer.StatusOf("shaders/library.slang"));
 
         // An authored graph keeps its UID in its file and gets no sidecar.
-        Assert.False(File.Exists(Path.Combine(_root, "graphs", "color.wgph.wimp")));
-        Assert.False(AuthoredAssets.ReadUid(File.ReadAllBytes(Path.Combine(_root, "graphs", "color.wgph"))).IsNone);
+        Assert.False(File.Exists(Path.Combine(_root, "graphs", "color.vshd.wimp")));
+        Assert.False(AuthoredAssets.ReadUid(File.ReadAllBytes(Path.Combine(_root, "graphs", "color.vshd"))).IsNone);
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class MaterialShaderArtifactTests : IDisposable
     public void AnEditToTheSourceToTheEngineShaderItIncludesOrToTheGraphImportsItAgainAndNothingElseDoes()
     {
         Write("shaders/green.slang", Flat("0.0, 1.0, 0.0"));
-        Write("graphs/color.wgph", GraphText("0 1 0 1"));
+        Write("graphs/color.vshd", GraphText("0 1 0 1"));
         Assert.Equal(2, Import().Imported.Count);
         Assert.Equal(2, Import().UpToDate.Count);
 
@@ -184,13 +184,13 @@ public sealed class MaterialShaderArtifactTests : IDisposable
         // common.slang is not what the pass is, but the pass includes it: the artifacts are made with it.
         File.AppendAllText(Path.Combine(_engine, "common.slang"), "\n// an edit\n");
         ImportReport included = Import();
-        Assert.Equal(["graphs/color.wgph", "shaders/green.slang"], included.Imported.Order(StringComparer.Ordinal));
+        Assert.Equal(["graphs/color.vshd", "shaders/green.slang"], included.Imported.Order(StringComparer.Ordinal));
         Assert.Empty(Import().Imported);
 
-        string before = Path.Combine(_root, "imported", "graphs", "color.wgph.wshd");
+        string before = Path.Combine(_root, "imported", "graphs", "color.vshd.wshd");
         byte[] artifact = File.ReadAllBytes(before);
-        Write("graphs/color.wgph", GraphText("1 0 0 1"));
-        Assert.Equal(["graphs/color.wgph"], Import().Imported);
+        Write("graphs/color.vshd", GraphText("1 0 0 1"));
+        Assert.Equal(["graphs/color.vshd"], Import().Imported);
         Assert.NotEqual(MaterialShaderArtifact.Keys(ShaderBundle.Read(artifact, "forward").ModuleName).Source, MaterialShaderArtifact.Keys(ShaderBundle.Read(File.ReadAllBytes(before), "forward").ModuleName).Source);
     }
 
@@ -299,9 +299,9 @@ public sealed class MaterialShaderArtifactTests : IDisposable
     {
         string source = Flat("0.0, 1.0, 0.0");
         Write("shaders/green.slang", source);
-        Write("graphs/color.wgph", GraphText("0 1 0 1"));
+        Write("graphs/color.vshd", GraphText("0 1 0 1"));
         Write("materials/slang.wmat", "<Material version=\"1\" shader=\"res://shaders/green.slang\"/>");
-        Write("materials/graph.wmat", "<Material version=\"1\" shader=\"res://graphs/color.wgph\"/>");
+        Write("materials/graph.wmat", "<Material version=\"1\" shader=\"res://graphs/color.vshd\"/>");
         Assert.True(Import().Success);
         string pack = Path.Combine(_engine, "game.wpak");
         GamePacker.Pack(new PackRequest { Folder = _root, Output = pack, Cooked = true });
@@ -311,8 +311,8 @@ public sealed class MaterialShaderArtifactTests : IDisposable
         game.Mount("res://", packed);
         Assert.False(game.FileExists("res://shaders/green.slang")); // replaced by its artifact
         Assert.True(game.FileExists("res://imported/shaders/green.slang.wshd"));
-        Assert.True(game.FileExists("res://graphs/color.wgph")); // an authored document is its own source: cooked, and still there
-        Assert.True(game.FileExists("res://imported/graphs/color.wgph.wshd"));
+        Assert.True(game.FileExists("res://graphs/color.vshd")); // an authored document is its own source: cooked, and still there
+        Assert.True(game.FileExists("res://imported/graphs/color.vshd.wshd"));
 
         // What the game resolves: the Slang file is only its artifact, the graph is compiled as ever and finds its artifact by what it compiles to.
         var content = new ContentLoader(game);

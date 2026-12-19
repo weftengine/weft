@@ -110,8 +110,14 @@ public static class AssetFormats
     /// <summary>A physics material (<c>.wphy</c>): friction, restitution, density and a surface name, and a parent it overrides.</summary>
     public static readonly AssetFormat PhysicsMaterial = Register(new(".wphy", AssetFormKind.Authored, "Physics material", "PhysicsMaterial", 1, "PhysicsMaterials/phys.xsd", AssetType: "physicsmaterial", Cook: CookRule.Xml));
 
-    /// <summary>A node graph (<c>.wgph</c>): nodes with pins and properties, links between pins, notes and frames, and a <c>kind</c> that says what the graph is for. The layout is generic; what a kind's nodes mean is up to the code that reads it.</summary>
-    public static readonly AssetFormat Graph = Register(new(".wgph", AssetFormKind.Authored, "Node graph", "Graph", 1, "Graphs/graph.xsd", AssetType: "graph", Cook: CookRule.Xml));
+    /// <summary>
+    /// A visual shader (<c>.vshd</c>): a node graph of material nodes (<see cref="Weft.Content.Materials.MaterialGraphRegistry"/>) that compiles to Slang and is a material's shader. It is the one extension of the table
+    /// without the <c>w</c> prefix: the name says what it is for to the people who write shaders. Its layout is the one of every node graph (<see cref="Weft.Content.Graphs.GraphDocument"/>).
+    /// </summary>
+    public static readonly AssetFormat VisualShader = Register(new(".vshd", AssetFormKind.Authored, "Visual shader", "VisualShader", 1, "Graphs/graph.xsd", AssetType: "visualshader", Cook: CookRule.Xml));
+
+    /// <summary>An animation graph (<c>.wagh</c>): a node graph of animation nodes (<see cref="Weft.Content.Animation.AnimationGraphRegistry"/>) that blends clips into a pose. Its layout is the one of every node graph (<see cref="Weft.Content.Graphs.GraphDocument"/>).</summary>
+    public static readonly AssetFormat AnimationGraph = Register(new(".wagh", AssetFormKind.Authored, "Animation graph", "AnimationGraph", 1, "Graphs/graph.xsd", AssetType: "animationgraph", Cook: CookRule.Xml));
 
     /// <summary>The import settings of a source file (<c>x.glb.wimp</c>).</summary>
     public static readonly AssetFormat Sidecar = Register(new(".wimp", AssetFormKind.Sidecar, "Import settings", "Import", 0, "Import/import.xsd"));

@@ -59,11 +59,11 @@ public static class MaterialInspectorView
         ui.EndDisabled();
     }
 
-    /// <summary>The picker of a material's shader: Slang files, and the node graphs that are material graphs (an animation graph is no shader).</summary>
+    /// <summary>The picker of a material's shader: Slang files and visual shaders (an animation graph is no shader).</summary>
     public static AssetPicker ShaderPicker(AssetCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        return catalog.PickerFor(["shader", "graph"], "material_shader", entry => entry.Type != "graph" || entry.GraphKind == MaterialGraphRegistry.Kind, "Shader");
+        return catalog.PickerFor(["shader", "visualshader"], "material_shader", label: "Shader");
     }
 
     private static void DrawDocumentSection(

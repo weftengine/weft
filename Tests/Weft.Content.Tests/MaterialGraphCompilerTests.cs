@@ -2,6 +2,7 @@ using Weft.Content.Graphs;
 using Weft.Content.Materials;
 using Weft.Core.Assets;
 using Xunit;
+using Weft.Content.Assets;
 
 namespace Weft.Content.Tests;
 
@@ -26,7 +27,7 @@ public class MaterialGraphCompilerTests
     {
         var graph = new GraphDocument
         {
-            Kind = MaterialGraphRegistry.Kind,
+            Format = AssetFormats.VisualShader,
             Nodes =
             [
                 MaterialGraphRegistry.CreateNode("uv", "input.uv"),
@@ -55,17 +56,17 @@ public class MaterialGraphCompilerTests
     }
 
     [Fact]
-    public void RejectsWrongKindMissingOutputAndCycles()
+    public void RejectsWrongFormatMissingOutputAndCycles()
     {
-        var wrongKind = new GraphDocument { Kind = "animation" };
-        Assert.False(MaterialGraphCompiler.Compile(wrongKind).Success);
+        var wrongFormat = new GraphDocument { Format = AssetFormats.AnimationGraph };
+        Assert.False(MaterialGraphCompiler.Compile(wrongFormat).Success);
 
-        var noOutput = new GraphDocument { Kind = MaterialGraphRegistry.Kind, Nodes = [MaterialGraphRegistry.CreateNode("c", "const.float")] };
+        var noOutput = new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [MaterialGraphRegistry.CreateNode("c", "const.float")] };
         Assert.False(MaterialGraphCompiler.Compile(noOutput).Success);
 
         var cycle = new GraphDocument
         {
-            Kind = MaterialGraphRegistry.Kind,
+            Format = AssetFormats.VisualShader,
             Nodes =
             [
                 MaterialGraphRegistry.CreateNode("a", "math.add"),

@@ -11,13 +11,13 @@ using Weft.Core.Assets;
 namespace Weft.Content.Graphs;
 
 /// <summary>
-/// A node graph document (<c>.wgph</c>) as it is written: the <see cref="Kind"/> of graph it is (material, animation, logic: a name that whoever reads the graph defines), its <see cref="Nodes"/> with their pins and
-/// properties, the <see cref="Links"/> from output pins to input pins, and the notes (<see cref="Comments"/>) and frames (<see cref="Groups"/>) of the editor. It is the generic layer that graph editors build on: it
-/// says which nodes are linked and where they are drawn, and nothing about what a node type does or whether two pin types fit. A consumer reads the nodes of its own kind and checks the rest.
+/// A node graph document as it is written: the <see cref="Format"/> it is in (a visual shader, <c>.vshd</c>, or an animation graph, <c>.wagh</c>: the extension says what the graph is for), its <see cref="Nodes"/> with
+/// their pins and properties, the <see cref="Links"/> from output pins to input pins, and the notes (<see cref="Comments"/>) and frames (<see cref="Groups"/>) of the editor. It is the generic layer that graph editors
+/// build on: it says which nodes are linked and where they are drawn, and nothing about what a node type does or whether two pin types fit. A consumer reads the nodes of its own format and checks the rest.
 /// <para>
-/// Read with <see cref="Parse(ReadOnlySpan{byte}, string)"/> or <see cref="Load"/>, which check the document against the embedded <c>Graphs/graph.xsd</c> and then <see cref="Validate"/>: node ids are unique, the pins of a
+/// Read with <see cref="Parse(ReadOnlySpan{byte}, string, AssetFormat)"/> or <see cref="Load"/>, which check the document against the embedded <c>Graphs/graph.xsd</c> and then <see cref="Validate"/>: node ids are unique, the pins of a
 /// node are unique by name and direction, every link goes from an existing output pin to an existing input pin, no link is written twice, and an input pin has no more links than it accepts (one unless the graph or the pin
-/// says more; an output pin accepts any number). A loop is <em>not</em> refused, since a logic graph may loop: <see cref="HasCycle"/> tells a consumer that wants none. Hostile input is refused: more than
+/// says more; an output pin accepts any number). A loop is <em>not</em> refused, since a state machine may loop: <see cref="HasCycle"/> tells a consumer that wants none. Hostile input is refused: more than
 /// <see cref="MaxBytes"/>, more nodes, links, pins, properties, notes or frames than the limits, names that are not identifiers, positions that are not finite.
 /// </para>
 /// <para>
@@ -69,9 +69,10 @@ public sealed class GraphDocument
     /// <summary>The number of links an input pin accepts when neither the graph nor the pin says.</summary>
     public const int DefaultInputLinks = 1;
 
+    // Every graph format has the same schema resource: one layout, one root element for each format.
     private static readonly Lazy<SchemaSet> s_schema = new(() =>
     {
-        using Stream stream = typeof(GraphDocument).Assembly.GetManifestResourceStream(AssetFormats.Graph.SchemaResource!) ?? throw new InvalidOperationException("The embedded schema of node graphs is missing.");
+        using Stream stream = typeof(GraphDocument).Assembly.GetManifestResourceStream(AssetFormats.VisualShader.SchemaResource!) ?? throw new InvalidOperationException("The embedded schema of node graphs is missing.");
         using var reader = new StreamReader(stream);
         var set = new SchemaSet();
         set.LoadText(reader.ReadToEnd(), "graph.xsd");
@@ -81,11 +82,14 @@ public sealed class GraphDocument
     /// <summary>The <c>uid</c> of the document, or <see cref="AssetUid.None"/> when it has none yet (the importer gives it one).</summary>
     public AssetUid Uid { get; init; }
 
-    /// <summary>The version of the format the document is written in, 1 when it does not say. This engine reads 1.</summary>
-    public int Version { get; init; } = AssetFormats.Graph.Version;
+    /// <summary>
+    /// The format the document is in: <see cref="AssetFormats.VisualShader"/> or <see cref="AssetFormats.AnimationGraph"/>. It decides the root element and what the graph is for; the file's extension says it, and
+    /// reading takes it from the caller (<see cref="Parse(ReadOnlySpan{byte}, string, AssetFormat)"/>) or from the path (<see cref="Load"/>).
+    /// </summary>
+    public required AssetFormat Format { get; init; }
 
-    /// <summary>What the graph is for (<c>material</c>, <c>animation</c>, <c>logic</c>…): an identifier that the code which reads the graph defines. This format only keeps it.</summary>
-    public string Kind { get; init; } = "";
+    /// <summary>The version of the format the document is written in, 1 when it does not say. This engine reads 1.</summary>
+    public int Version { get; init; } = 1;
 
     /// <summary>How many links an input pin accepts when the pin does not say, 1 to <see cref="MaxInputLinks"/>; <see cref="DefaultInputLinks"/> (one) by default. An output pin accepts any number.</summary>
     public int InputLinks { get; init; } = DefaultInputLinks;
@@ -119,11 +123,18 @@ public sealed class GraphDocument
     private static readonly System.Buffers.SearchValues<char> s_identifierCharacters = System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-");
 
     /// <summary>
-    /// Whether <paramref name="name"/> is an identifier as the format means it (a kind, a node type, a pin name or type, a property name): a letter or underscore, then letters, digits, underscores, dots and hyphens, up to
+    /// Whether <paramref name="name"/> is an identifier as the format means it (a node type, a pin name or type, a property name): a letter or underscore, then letters, digits, underscores, dots and hyphens, up to
     /// <see cref="MaxNameLength"/> characters. Letters are those of ASCII.
     /// </summary>
     public static bool IsIdentifier(string name) =>
         name.Length is > 0 and <= MaxNameLength && (IsLetter(name[0]) || name[0] == '_') && name.AsSpan(1).IndexOfAnyExcept(s_identifierCharacters) < 0;
+
+    /// <summary>Whether <paramref name="format"/> is one of the node graph formats (<see cref="AssetFormats.VisualShader"/>, <see cref="AssetFormats.AnimationGraph"/>).</summary>
+    public static bool IsGraphFormat(AssetFormat format)
+    {
+        ArgumentNullException.ThrowIfNull(format);
+        return format == AssetFormats.VisualShader || format == AssetFormats.AnimationGraph;
+    }
 
     /// <summary>Whether <paramref name="id"/> is a node id: like an identifier, but it may also start with a digit, so that an integer is one (<c>"7"</c>, <c>"n3"</c>, <c>"base_color"</c>).</summary>
     public static bool IsNodeId(string id) =>
@@ -135,13 +146,14 @@ public sealed class GraphDocument
 
     // ---- Reading ------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Reads the graph at <paramref name="path"/>, text or cooked, never reading more than <see cref="MaxBytes"/> of it.</summary>
-    /// <exception cref="ContentException">The file is too big, not a node graph, or breaks a rule of the format.</exception>
+    /// <summary>Reads the graph at <paramref name="path"/>, text or cooked, never reading more than <see cref="MaxBytes"/> of it. The format is the one of the path's extension.</summary>
+    /// <exception cref="ContentException">The path is not that of a node graph, the file is too big or not a node graph, or breaks a rule of the format.</exception>
     /// <exception cref="FileNotFoundException">No source has the file.</exception>
     public static GraphDocument Load(VirtualFileSystem files, string path)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(path);
+        AssetFormat format = FormatOf(path);
         using Stream stream = files.OpenRead(path);
         if (stream.CanSeek && stream.Length > MaxBytes)
         {
@@ -161,12 +173,23 @@ public sealed class GraphDocument
             copy.Write(chunk, 0, read);
         }
 
-        return Parse(copy.GetBuffer().AsSpan(0, (int)copy.Length), path);
+        return Parse(copy.GetBuffer().AsSpan(0, (int)copy.Length), path, format);
+    }
+
+    /// <summary>The node graph format of the file at <paramref name="path"/> by its extension.</summary>
+    /// <exception cref="ContentException">The extension is not that of a node graph.</exception>
+    public static AssetFormat FormatOf(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return AssetFormats.Find(path) is { } format && IsGraphFormat(format) ? format : throw new ContentException($"{path} is not a node graph: its extension is not {AssetFormats.VisualShader.Extension} or {AssetFormats.AnimationGraph.Extension}.");
     }
 
     /// <summary>Reads the graph in <paramref name="text"/>; <paramref name="origin"/> names it in errors.</summary>
-    /// <exception cref="ContentException">The text is too long, not a node graph, or breaks a rule of the format.</exception>
-    public static GraphDocument Parse(string text, string origin)
+    /// <param name="text">The document.</param>
+    /// <param name="origin">The path to name in errors.</param>
+    /// <param name="format">The format the document must be in: its root element is the one the format names.</param>
+    /// <exception cref="ContentException">The text is too long, not a node graph of <paramref name="format"/>, or breaks a rule of the format.</exception>
+    public static GraphDocument Parse(string text, string origin, AssetFormat format)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (text.Length > MaxBytes)
@@ -174,16 +197,24 @@ public sealed class GraphDocument
             throw TooBig(origin);
         }
 
-        return Parse(Encoding.UTF8.GetBytes(text), origin);
+        return Parse(Encoding.UTF8.GetBytes(text), origin, format);
     }
 
     /// <summary>Reads the graph in <paramref name="bytes"/>: UTF-8 text (with or without a byte order mark), or cooked XML as a shipped pack holds it.</summary>
     /// <param name="bytes">The file's bytes.</param>
     /// <param name="origin">The path to name in errors.</param>
-    /// <exception cref="ContentException">The bytes are too many, not well-formed or damaged, not a node graph, or break a rule of the format (the message says which and where).</exception>
-    public static GraphDocument Parse(ReadOnlySpan<byte> bytes, string origin)
+    /// <param name="format">The format the document must be in: <see cref="AssetFormats.VisualShader"/> or <see cref="AssetFormats.AnimationGraph"/>. Its root element is the one the document must have.</param>
+    /// <exception cref="ContentException">The bytes are too many, not well-formed or damaged, not a node graph of <paramref name="format"/>, or break a rule of the format (the message says which and where).</exception>
+    /// <exception cref="ArgumentException"><paramref name="format"/> is not a node graph format.</exception>
+    public static GraphDocument Parse(ReadOnlySpan<byte> bytes, string origin, AssetFormat format)
     {
         ArgumentNullException.ThrowIfNull(origin);
+        ArgumentNullException.ThrowIfNull(format);
+        if (!IsGraphFormat(format))
+        {
+            throw new ArgumentException($"{format.Label} is not a node graph format.", nameof(format));
+        }
+
         if (bytes.Length > MaxBytes)
         {
             throw TooBig(origin);
@@ -192,7 +223,7 @@ public sealed class GraphDocument
         AuthoredDocument document;
         try
         {
-            document = AuthoredDocument.Read(bytes, AssetFormats.Graph, origin, s_schema.Value);
+            document = AuthoredDocument.Read(bytes, format, origin, s_schema.Value);
         }
         catch (FormatException e)
         {
@@ -230,8 +261,8 @@ public sealed class GraphDocument
         var graph = new GraphDocument
         {
             Uid = document.Uid,
-            Version = document.Version == 0 ? AssetFormats.Graph.Version : document.Version,
-            Kind = root.Attribute("kind")!,
+            Format = format,
+            Version = document.Version == 0 ? format.Version : document.Version,
             InputLinks = root.HasAttribute("inputLinks") ? int.Parse(root.Attribute("inputLinks")!.Trim(), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture) : DefaultInputLinks,
             Nodes = nodes,
             Links = links,
@@ -301,9 +332,9 @@ public sealed class GraphDocument
         int NodeLine(int index) => nodeLines is not null && index < nodeLines.Count ? nodeLines[index] : 0;
         int LinkLine(int index) => linkLines is not null && index < linkLines.Count ? linkLines[index] : 0;
 
-        if (!IsIdentifier(Kind))
+        if (!IsGraphFormat(Format))
         {
-            throw new ContentException($"{origin}: the kind '{Kind}' is not an identifier (a letter or underscore, then letters, digits, _ . and -, at most {MaxNameLength} characters).");
+            throw new ContentException($"{origin}: {Format.Label} is not a node graph format.");
         }
 
         if (InputLinks is < 1 or > MaxInputLinks)
@@ -523,7 +554,7 @@ public sealed class GraphDocument
     // ---- Cycles -------------------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// Whether following the links from node to node can come back to a node it left, including a link from a node to itself. A material graph that must be evaluated in order has none; a logic graph or a state machine may
+    /// Whether following the links from node to node can come back to a node it left, including a link from a node to itself. A visual shader that must be evaluated in order has none; a state machine may
     /// have them, which is why reading a graph does not refuse one. Links that name a node that does not exist are ignored.
     /// </summary>
     public bool HasCycle()
@@ -584,14 +615,13 @@ public sealed class GraphDocument
     /// <summary>The document as XML elements, the form <see cref="ToXml"/> writes and <see cref="Parse(string, string)"/> reads back. Nothing is checked (see <see cref="Validate"/>).</summary>
     public XmlNode ToNode()
     {
-        var root = new XmlNode(AssetFormats.Graph.RootElement!);
+        var root = new XmlNode(Format.RootElement!);
         root.SetAttribute("version", Version.ToString(CultureInfo.InvariantCulture));
         if (!Uid.IsNone)
         {
             root.SetAttribute("uid", Uid.ToString());
         }
 
-        root.SetAttribute("kind", Kind);
         if (InputLinks != DefaultInputLinks)
         {
             root.SetAttribute("inputLinks", InputLinks.ToString(CultureInfo.InvariantCulture));
@@ -669,7 +699,7 @@ public sealed class GraphDocument
     }
 
     /// <summary>
-    /// The document as text, ready to be saved as a <c>.wgph</c> file. The same graph always gives the same text, and a graph that is read and written gives back the text it was written as, so saving does not
+    /// The document as text, ready to be saved as a file of its <see cref="Format"/>. The same graph always gives the same text, and a graph that is read and written gives back the text it was written as, so saving does not
     /// change a file that did not change.
     /// </summary>
     public string ToXml() => ToNode().ToXml();

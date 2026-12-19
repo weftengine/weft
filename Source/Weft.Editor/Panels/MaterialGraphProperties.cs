@@ -17,7 +17,7 @@ using ContentGraphNode = Weft.Content.Graphs.GraphNode;
 namespace Weft.Editor.Panels;
 
 /// <summary>
-/// The widgets of the properties of a node in the material graph editor. What a property is (a number, a colour, a choice, an asset) comes from the node type's <see cref="MaterialPropertyDef"/> in
+/// The widgets of the properties of a node in the visual shader editor. What a property is (a number, a colour, a choice, an asset) comes from the node type's <see cref="MaterialPropertyDef"/> in
 /// <see cref="MaterialGraphRegistry"/>; this class only draws the widget of each <see cref="MaterialPropertyKind"/> and writes the edit to the <see cref="GraphEditorModel"/>.
 /// </summary>
 internal static unsafe class MaterialGraphProperties

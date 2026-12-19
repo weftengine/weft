@@ -309,6 +309,45 @@ public sealed class AssetBrowserModelTests
     }
 
     [Fact]
+    public void ADoubleClickOpensAGraphInItsEditorAndATextSourceInTheSystemsApplication()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/lit.vshd", "<VisualShader/>");
+        rig.Write("game/walk.wagh", "<AnimationGraph/>");
+        rig.Write("game/main.luau", "print(1)");
+        rig.Write("game/lit.slang", "// shader");
+        rig.Write("game/data.xml", "<a/>");
+        rig.Write("game/ui.rml", "<rml/>");
+        rig.Write("game/ui.rcss", "body {}");
+        rig.Write("game/notes.txt", "n");
+        AssetBrowserModel browser = Browser(rig);
+        Assert.True(browser.Navigate("res://"));
+        var shaders = new List<string>();
+        var animations = new List<string>();
+        var external = new List<string>();
+        var handlers = new OpenHandlers(shaders.Add, animations.Add, external.Add);
+
+        Assert.Equal(OpenOutcome.OpenedVisualShader, browser.Open("res://lit.vshd", handlers));
+        Assert.Equal(OpenOutcome.OpenedAnimationGraph, browser.Open("res://walk.wagh", handlers));
+        foreach (string text in new[] { "main.luau", "lit.slang", "data.xml", "ui.rml", "ui.rcss" })
+        {
+            Assert.Equal(OpenOutcome.OpenedExternally, browser.Open("res://" + text, handlers));
+        }
+
+        Assert.Equal(OpenOutcome.Nothing, browser.Open("res://notes.txt", handlers));                  // no format knows it
+        Assert.Equal(["res://lit.vshd"], shaders);                                                       // the editors get the virtual path
+        Assert.Equal(["res://walk.wagh"], animations);
+        Assert.Equal(["main.luau", "lit.slang", "data.xml", "ui.rml", "ui.rcss"], external.Select(Path.GetFileName));   // the system gets the real one
+        Assert.All(external, p => Assert.True(File.Exists(p), p));
+        Assert.Equal(Path.Combine(rig.Root, "game", "main.luau"), Path.GetFullPath(external[0]));
+
+        // Without the hook a row needs, nothing happens.
+        Assert.Equal(OpenOutcome.Nothing, browser.Open("res://lit.vshd"));
+        Assert.Equal(OpenOutcome.Nothing, browser.Open("res://main.luau", new OpenHandlers(shaders.Add, animations.Add)));
+        Assert.Single(shaders);
+    }
+
+    [Fact]
     public void ImportStatusIsLookedAtWhenFilesChangeAndNotByTheClock()
     {
         NativeRequirements.Require(typeof(Stbi).Assembly, "stb_image");
@@ -473,15 +512,17 @@ public sealed class AssetBrowserModelTests
     }
 
     [Fact]
-    public void TheNewMenuOffersTheAuthoredFormatsTheEngineCanStart()
+    public void TheNewMenuOffersTheFilesTheEngineCanStart()
     {
-        string[] expected = ["scene", "prefab", "material", "data", "curve", "strings", "font", "physics_material", "graph"];
+        string[] expected = ["scene", "prefab", "script", "shader", "visual_shader", "material", "data", "curve", "strings", "font", "physics_material", "animation_graph"];
         Assert.Equal(expected, AssetTemplates.All.Select(t => t.Id));
-        // Each makes a format that the table calls authored, and each format once.
-        Assert.All(AssetTemplates.All, t => Assert.Equal(AssetFormKind.Authored, t.Format.Kind));
+        // Each makes a format the table knows (an authored document, or a text source), and each format once.
+        Assert.All(AssetTemplates.All, t => Assert.Same(t.Format, AssetFormats.FindExtension(t.Format.Extension)));
+        Assert.Equal([AssetFormats.Luau, AssetFormats.Slang], AssetTemplates.All.Where(t => t.Format.Kind != AssetFormKind.Authored).Select(t => t.Format));
         Assert.Equal(AssetTemplates.All.Count, AssetTemplates.All.Select(t => t.Format.Extension).Distinct().Count());
-        Assert.Equal([".wscn", ".wprf", ".wmat", ".wdat", ".wcur", ".wloc", ".wfnt", ".wphy", ".wgph"], AssetTemplates.All.Select(t => t.Format.Extension));
+        Assert.Equal([".wscn", ".wprf", ".luau", ".slang", ".vshd", ".wmat", ".wdat", ".wcur", ".wloc", ".wfnt", ".wphy", ".wagh"], AssetTemplates.All.Select(t => t.Format.Extension));
         Assert.Equal(AssetTemplates.All[0], AssetTemplates.Find("scene"));
         Assert.Null(AssetTemplates.Find("nothing"));
+        Assert.Equal(["Scene", "Prefab", "Script (Luau)", "Shader (Slang)", "Visual shader", "Material"], AssetTemplates.All.Take(6).Select(t => t.Label));
     }
 }

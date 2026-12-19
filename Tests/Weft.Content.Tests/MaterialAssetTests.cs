@@ -268,7 +268,7 @@ public class MaterialAssetTests
         Assert.Contains("'a' is used twice", Refusal(Doc(children: "<Float name=\"a\" value=\"1\"/><Int name=\"a\" value=\"2\"/>")), StringComparison.Ordinal);
         Assert.Contains("texture 'a' is used twice", Refusal(Doc(children: "<Texture name=\"a\" ref=\"res://a.png\"/><Texture name=\"a\" ref=\"res://b.png\"/>")), StringComparison.Ordinal);
         Assert.True(Parse("<Material/>").Shader.IsEmpty);
-        Assert.True(Parse("<Material shader=\"res://surface.wgph\"/>").Shader.HasPath);
+        Assert.True(Parse("<Material shader=\"res://surface.vshd\"/>").Shader.HasPath);
         Assert.Contains("not an asset reference", Refusal("<Material shader=\"res://a.slang|nonsense\"/>"), StringComparison.Ordinal);
         Assert.Contains("the shader", Refusal("<Material shader=\"res://a.png\"/>"), StringComparison.Ordinal);
         Assert.Contains("the parent", Refusal("<Material parent=\"res://a.png\"/>"), StringComparison.Ordinal);

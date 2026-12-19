@@ -139,7 +139,8 @@ public static class IconCatalog
         FileIcon(IconId.FileManifest, "manifest", "settings"),
         FileIcon(IconId.FilePack, "pack", "zip"),
         FileIcon(IconId.FileImported, "imported", "installation"),
-        FileIcon(IconId.FileGraph, "graph", "pipeline"),
+        FileIcon(IconId.FileVisualShader, "visual-shader", "pipeline"),
+        FileIcon(IconId.FileAnimationGraph, "animation-graph", "video"),
     ];
 
     /// <summary>The icon of each kind of file of the browser: the one table from kinds to file-type icons. A kind that is not here has no icon (a test checks that every kind is).</summary>
@@ -163,7 +164,8 @@ public static class IconCatalog
         (BrowserIcon.Manifest, IconId.FileManifest),
         (BrowserIcon.Pack, IconId.FilePack),
         (BrowserIcon.Imported, IconId.FileImported),
-        (BrowserIcon.Graph, IconId.FileGraph),
+        (BrowserIcon.VisualShader, IconId.FileVisualShader),
+        (BrowserIcon.AnimationGraph, IconId.FileAnimationGraph),
         (BrowserIcon.Other, IconId.FileDocument),
     ];
 

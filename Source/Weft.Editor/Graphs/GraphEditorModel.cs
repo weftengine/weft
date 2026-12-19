@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Weft.Content;
 using Weft.Content.Animation;
+using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
 using Weft.Content.Materials;
@@ -10,8 +11,8 @@ using Weft.Content.Materials;
 namespace Weft.Editor.Graphs;
 
 /// <summary>
-/// Reusable, undoable editing model for any <see cref="GraphDocument"/> (<c>.wgph</c>) asset.
-/// No ImGui dependency; drives <see cref="MaterialGraphCompiler"/> automatically for <c>material</c> graphs.
+/// Reusable, undoable editing model for any <see cref="GraphDocument"/> asset (a <c>.vshd</c> visual shader or a <c>.wagh</c> animation graph).
+/// No ImGui dependency; drives <see cref="MaterialGraphCompiler"/> automatically for visual shaders and <see cref="AnimationGraphCompiler"/> for animation graphs.
 /// </summary>
 public sealed class GraphEditorModel
 {
@@ -21,7 +22,7 @@ public sealed class GraphEditorModel
     private readonly Stack<GraphDocument> _redo = new();
     private int _nextId = 1;
 
-    /// <summary>Creates an editing model for the <c>.wgph</c> file at <paramref name="path"/>.</summary>
+    /// <summary>Creates an editing model for the graph file at <paramref name="path"/>: its extension says which format it is.</summary>
     public GraphEditorModel(
         VirtualFileSystem files,
         string path,
@@ -35,10 +36,11 @@ public sealed class GraphEditorModel
         _nodeFactory = nodeFactory ?? MaterialGraphRegistry.CreateNode;
         DisallowCycles = disallowCycles;
         ReadOnly = !Path.StartsWith("res://", StringComparison.OrdinalIgnoreCase);
+        Document = Empty(Path);
         Reload();
     }
 
-    /// <summary>Normalized virtual path of the <c>.wgph</c> document.</summary>
+    /// <summary>Normalized virtual path of the graph document.</summary>
     public string Path { get; }
 
     /// <summary>Whether links that introduce a cycle are rejected.</summary>
@@ -63,12 +65,12 @@ public sealed class GraphEditorModel
     public string? SaveProblem { get; private set; }
 
     /// <summary>The current graph document.</summary>
-    public GraphDocument Document { get; private set; } = new();
+    public GraphDocument Document { get; private set; }
 
-    /// <summary>The most recent compile result for <c>material</c> graphs.</summary>
+    /// <summary>The most recent compile result for a visual shader (null for another format).</summary>
     public MaterialGraphCompileResult? LastCompile { get; private set; }
 
-    /// <summary>The most recent compile result for <c>animation</c> graphs.</summary>
+    /// <summary>The most recent compile result for an animation graph (null for another format).</summary>
     public AnimationGraphCompileResult? LastAnimationCompile { get; private set; }
 
     /// <summary>Reloads the graph from disk and clears undo/redo history.</summary>
@@ -87,7 +89,7 @@ public sealed class GraphEditorModel
         }
         catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
         {
-            Document = new GraphDocument();
+            Document = Empty(Path);
             LoadProblem = e.Message;
             LastCompile = null;
         }
@@ -352,18 +354,18 @@ public sealed class GraphEditorModel
         return true;
     }
 
-    /// <summary>Compiles the current document when its kind is <c>material</c>.</summary>
+    /// <summary>Compiles the current document: a visual shader to Slang, an animation graph to its runtime form.</summary>
     public void Compile()
     {
-        LastCompile = Document.Kind == MaterialGraphRegistry.Kind
+        LastCompile = Document.Format == AssetFormats.VisualShader
             ? MaterialGraphCompiler.Compile(Document)
             : null;
-        LastAnimationCompile = Document.Kind == AnimationGraphRegistry.Kind
+        LastAnimationCompile = Document.Format == AssetFormats.AnimationGraph
             ? AnimationGraphCompiler.Compile(Document)
             : null;
     }
 
-    /// <summary>Writes the <c>.wgph</c> XML to disk and, for valid <c>material</c> graphs, writes the generated <c>.slang</c> beside it.</summary>
+    /// <summary>Writes the graph XML to disk and, for a visual shader that compiles, writes the generated <c>.slang</c> beside it.</summary>
     public bool Save()
     {
         if (ReadOnly)
@@ -392,6 +394,9 @@ public sealed class GraphEditorModel
             return false;
         }
     }
+
+    // No nodes, in the format of the file's extension (a visual shader when it has none a graph has): what the editor shows until the file is read, and when it cannot be.
+    private static GraphDocument Empty(string path) => new() { Format = AssetFormats.Find(path) is { } format && GraphDocument.IsGraphFormat(format) ? format : AssetFormats.VisualShader };
 
     // An id no node has; the counter only goes up, so the copies made in one step get different ones too.
     private string NewNodeId()
@@ -428,7 +433,7 @@ public sealed class GraphEditorModel
         {
             Uid = doc.Uid,
             Version = doc.Version,
-            Kind = doc.Kind,
+            Format = doc.Format,
             InputLinks = doc.InputLinks,
             Nodes = nodes ?? doc.Nodes,
             Links = links ?? doc.Links,

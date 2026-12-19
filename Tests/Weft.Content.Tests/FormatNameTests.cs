@@ -17,7 +17,10 @@ using Xunit;
 
 namespace Weft.Content.Tests;
 
-/// <summary>The names of the engine's files: the w-prefixed extensions and the four-letter magics, and that the names they replaced are nothing now.</summary>
+/// <summary>
+/// The names of the engine's files: the w-prefixed extensions and the four-letter magics, and that the names they replaced are nothing now. The one extension of an authored format without the prefix is the visual
+/// shader's, <c>.vshd</c>: a deliberate exception, since it is the name shader artists know (<see cref="TheVisualShaderIsTheOneExtensionWithoutTheWPrefix"/>).
+/// </summary>
 public class FormatNameTests
 {
     private static string Ascii(ReadOnlySpan<byte> bytes) => Encoding.ASCII.GetString(bytes[..4]);
@@ -36,11 +39,24 @@ public class FormatNameTests
     [Fact]
     public void TheNewExtensionsAreTheEnginesNames()
     {
-        Assert.Equal([".wscn", ".wprf", ".wmat", ".wdat", ".wcur", ".wloc", ".wfnt", ".wphy", ".wgph"], AuthoredAssets.Extensions);
+        Assert.Equal([".wscn", ".wprf", ".wmat", ".wdat", ".wcur", ".wloc", ".wfnt", ".wphy", ".vshd", ".wagh"], AuthoredAssets.Extensions);
         Assert.Equal(".wimp", ImportSidecar.Suffix);
         Assert.Equal("game.wgam", GameManifest.FileName);
         Assert.True(AuthoredAssets.IsAuthored("res://scenes/start.wscn"));
         Assert.True(AuthoredAssets.IsAuthored("res://prefabs/lamp.WPRF"));
+    }
+
+    [Fact]
+    public void TheVisualShaderIsTheOneExtensionWithoutTheWPrefix()
+    {
+        // The rule: every extension the engine owns (authored, sidecar, manifest, pack, imported) starts with ".w". The visual shader is the one exception, on purpose.
+        string[] withoutPrefix = [.. AssetFormats.All
+            .Where(f => f.Extension.Length > 0 && f.Kind is AssetFormKind.Authored or AssetFormKind.Sidecar or AssetFormKind.Manifest or AssetFormKind.Pack or AssetFormKind.Imported)
+            .Select(f => f.Extension)
+            .Where(e => !e.StartsWith(".w", StringComparison.Ordinal))];
+
+        Assert.Equal([".vshd"], withoutPrefix);
+        Assert.Equal(".vshd", AssetFormats.VisualShader.Extension);
     }
 
     [Fact]

@@ -48,7 +48,7 @@ public sealed record AuthoredDocument(XmlNode Root, int Version, AssetUid Uid)
         string label = format.Label.ToLowerInvariant();
         if (!format.RootVaries && root.Name != format.RootElement)
         {
-            throw new FormatException($"{origin ?? "the document"} is not a {label}: its root is <{root.Name}>, not <{format.RootElement}>");
+            throw new FormatException($"{origin ?? "the document"} is not {(label[0] is 'a' or 'e' or 'i' or 'o' or 'u' ? "an" : "a")} {label}: its root is <{root.Name}>, not <{format.RootElement}>");
         }
 
         string named = origin is null ? "" : " " + origin;

@@ -431,7 +431,7 @@ public sealed unsafe class AssetBrowserPanel
         {
             if (ImGui.IsMouseDoubleClickedNil(ImGuiMouseButton.Left))
             {
-                _ = model.Open(row.Path);
+                _ = model.Open(row.Path, ctx.OpenHandlers);
                 _lastClicked = null;
             }
             else

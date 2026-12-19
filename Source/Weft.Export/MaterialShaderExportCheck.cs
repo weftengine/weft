@@ -19,7 +19,7 @@ namespace Weft.Export;
 public sealed record MaterialShaderUse(string Material, string Shader, AssetStatus Status);
 
 /// <summary>
-/// The check an export makes of the materials that have a custom shader (a <c>.slang</c> file or a <c>.wgph</c> material graph, see <c>Docs/manual/graphics/custom-material-shaders.md</c>), before anything is written. A game
+/// The check an export makes of the materials that have a custom shader (a <c>.slang</c> file or a <c>.vshd</c> visual shader, see <c>Docs/manual/graphics/custom-material-shaders.md</c>), before anything is written. A game
 /// shipped without the shader compiler draws such a material only from the compiled artifact the import made (the shader importer of <c>Weft.Rendering</c>), so a shader that has none (or one that is out of date) is a material that
 /// would be drawn with the standard shading. A cooked export imports the game in a copy, which makes the artifact, but only where the compiler is: the check says where it is not. An export that is not cooked packs the
 /// project as it is, so its artifacts have to be there and current already. <see cref="GameExporter.Export"/> makes the check itself, before it writes anything, so that every way of exporting (the editor's Export window,
@@ -102,7 +102,7 @@ public static class MaterialShaderExportCheck
     {
         string state = status switch
         {
-            AssetStatus.NotImportable => "is not a shader the engine can compile ahead of time (a .slang file that defines evaluateMaterialGraph, or a material graph)",
+            AssetStatus.NotImportable => "is not a shader the engine can compile ahead of time (a .slang file that defines evaluateMaterialGraph, or a visual shader)",
             AssetStatus.Stale => "has a compiled artifact that is out of date",
             _ => "has no compiled artifact",
         };

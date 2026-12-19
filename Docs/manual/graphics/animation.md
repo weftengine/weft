@@ -21,9 +21,9 @@ Attach an `Animator` component alongside `ModelRenderer` to play clips on an ent
 - `animation:play(entity, clipName, loop, speed)` and `animation:cross_fade(entity, clipName, duration, loop, speed)` control playback from Luau.
 - `SceneRenderer` dispatches a GPU compute skinning pass (`skinning.slang`) into a per-frame vertex buffer before shadow, depth, and forward passes. Static meshes incur zero skinning overhead.
 
-## Animation Graphs (`.wgph`)
+## Animation Graphs (`.wagh`)
 
-For blend trees and state machines, author a `.wgph` graph with `Kind="animation"` (editable in the editor's **Animation graph** window):
+For blend trees and state machines, author a `.wagh` animation graph (root element `<AnimationGraph>`; made with **New > Animation graph** in the Asset Browser and edited in the editor's **Animation graph** window, which a double click on the file opens). It shares its layout with [visual shaders](../content/formats.md#vshd-and-wagh-node-graphs), but is its own format: a field that wants an animation graph offers only `.wagh` files.
 
 - **Nodes:** `clip.sample`, `blend.lerp`, `blend.1d`, `blend.additive` (with optional `maskJoint` subtree masking), `state.machine` (states, parameter-driven transitions, and `clip@time:eventName` events), and `output.pose`.
 - **Luau API:** `animation:set_graph(entity, "res://...")`, `animation:set_param(entity, name, value)`, `animation:get_param(entity, name)`, `animation:set_root_motion(entity, enabled)`, `animation:root_motion_delta(entity)`, and the `event_fired(entity, eventName)` signal.

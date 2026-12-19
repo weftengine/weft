@@ -5,6 +5,7 @@ using Weft.Content.Materials;
 using Weft.Graphics;
 using Weft.Graphics.Shaders;
 using Xunit;
+using Weft.Content.Assets;
 
 namespace Weft.Rendering.Tests;
 
@@ -18,7 +19,7 @@ public class MaterialGraphShaderTests
     {
         var graph = new GraphDocument
         {
-            Kind = MaterialGraphRegistry.Kind,
+            Format = AssetFormats.VisualShader,
             Nodes =
             [
                 MaterialGraphRegistry.CreateNode("uv", "input.uv"),

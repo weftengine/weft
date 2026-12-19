@@ -10,7 +10,6 @@ using Weft.Content.Curves;
 using Weft.Content.Data;
 using Weft.Content.FileSystem;
 using Weft.Content.Fonts;
-using Weft.Content.Graphs;
 using Weft.Content.Localization;
 using Weft.Content.Materials;
 using Weft.Content.PhysicsMaterials;
@@ -105,9 +104,10 @@ public sealed class TemplateContext(EditorProject project)
 }
 
 /// <summary>
-/// A kind of document the editor can make from nothing: what the <b>New</b> menu lists. Each template names the format it makes (<see cref="Format"/>, a row of <see cref="AssetFormats"/>) and writes a minimal
-/// document that its own reader accepts, through the writer of the document's class (<c>MaterialAsset.ToXml</c>, <c>World.SaveSceneFile</c>), never from a string typed here. A template that needs a choice (the
-/// shader of a material) lists <see cref="Options"/>; when there are none it is <see cref="Unavailable"/> and says what is missing.
+/// A kind of file the editor can make from nothing: what the <b>New</b> menu lists. Each template names the format it makes (<see cref="Format"/>, a row of <see cref="AssetFormats"/>) and writes a minimal
+/// file that the engine accepts. A document (a scene, a material, a visual shader) is written through the writer of its class (<c>MaterialAsset.ToXml</c>, <c>World.SaveSceneFile</c>), never from a string typed here, so
+/// that it is always what its reader accepts. A plain-text source (a Luau script, a Slang shader) has no document class: its text is the template, a short starter that a test runs or compiles. A template that
+/// needs a choice (the shader of a material) lists <see cref="Options"/>; when there are none it is <see cref="Unavailable"/> and says what is missing.
 /// </summary>
 /// <param name="Id">A stable name (<c>scene</c>, <c>material</c>).</param>
 /// <param name="Label">What the menu says (<c>Material</c>).</param>
@@ -131,21 +131,64 @@ public sealed record AssetTemplate(
     public bool NeedsOption => Options is not null;
 }
 
-/// <summary>The templates of the <b>New</b> menu (scene, prefab, material, data record, curve, string table, font family, physics material, node graph), and the one place that says which formats the editor can start from nothing.</summary>
+/// <summary>The templates of the <b>New</b> menu (scene, prefab, script, shader, visual shader, material, data record, curve, string table, font family, physics material, animation graph), and the one place that says which formats the editor can start from nothing.</summary>
 public static class AssetTemplates
 {
     /// <summary>What a document starts with, as <see cref="World.SaveScene()"/> writes it.</summary>
     public const string Declaration = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n";
 
-    // What a node graph is for. The format keeps any identifier; these are the kinds its documentation names, and what reads a kind owns its node types.
-    private static readonly string[] s_graphKinds = ["material", "animation", "logic"];
+    /// <summary>
+    /// The text of a new Luau script. Weft has no per-entity callbacks: a package runs the entry scripts its <c>mod.wmod</c> names, any other script is loaded with <c>require</c>, and a script works through the world
+    /// (components and systems) and the <c>task</c> library. A test runs it in a session.
+    /// </summary>
+    public const string ScriptText = """
+        --!strict
+        -- A Luau script. It runs when a package's mod.wmod names it (<Script path="..."/>), or when another script
+        -- loads it with require("./name"). Weft has no per-entity callbacks: a script defines components and systems
+        -- on the world (the `world` global), and the world runs each system every frame for the entities that have
+        -- the components it asks for. Waiting is done with the `task` library. See the manual, "Scripting".
 
-    // The kinds that start with nodes in them: the registry of each kind makes its starter graph. The others start empty.
-    private static readonly Dictionary<string, Func<AssetUid, GraphDocument>> s_graphStarters = new(StringComparer.Ordinal)
-    {
-        [MaterialGraphRegistry.Kind] = MaterialGraphRegistry.CreateDefaultGraph,
-        [AnimationGraphRegistry.Kind] = uid => AnimationGraphRegistry.CreateDefaultGraph(uid),
-    };
+        local Transform = world:component("Transform") -- built in: Position, Rotation and Scale
+        local Spin = world:component("Spin", { degrees_per_second = "f32" }) -- a component of this script
+
+        -- Turns every entity that has a Transform and a Spin about the up axis. "on_update" is the phase it runs in.
+        world:system("SpinSystem", { Transform, Spin }, function(_: any, transform: any, spin: any)
+        	local angle = math.rad(spin.degrees_per_second) * world.delta_time
+        	transform.Rotation = Quat.axisAngle(Vector3(0, 1, 0), angle) * transform.Rotation
+        end, "on_update")
+
+        local spinner = world:create_entity("spinner")
+        world:set(spinner, Transform, { Position = Vector3(0, 0, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+        world:set(spinner, Spin, { degrees_per_second = 90 })
+
+        task.delay(1, function()
+        	print("one second of game time has passed")
+        end)
+        """;
+
+    /// <summary>
+    /// The text of a new custom material shader: it defines <c>evaluateMaterialGraph</c> and has no entry point, which is what <see cref="MaterialShaderSyntax.IsMaterialShader"/> asks for. A test imports it.
+    /// </summary>
+    public const string ShaderText = """
+        // A material shader. A material (.wmat) can name this file as its shader: it says what the surface looks like at each
+        // pixel, and the engine shades the result with its own lights, shadows and exposure. It defines evaluateMaterialGraph
+        // and has no entry point ([shader("...")]): the engine adds the entry points of its passes. See the manual,
+        // "Custom material shaders".
+        #include "common.slang"
+
+        MaterialGraphOutput evaluateMaterialGraph(Material material, float3 worldPos, float3 worldNormal, float3 viewDir, float2 uv0, float2 uv1)
+        {
+            MaterialGraphOutput o;
+            o.baseColor = lerp(float3(0.8, 0.2, 0.1), float3(0.1, 0.3, 0.8), uv0.x); // linear color, across the first texture coordinate
+            o.alpha = 1.0;
+            o.metallic = 0.0;
+            o.roughness = 0.5;
+            o.normal = worldNormal; // in world space
+            o.occlusion = 1.0;
+            o.emissive = float3(0.0, 0.0, 0.0);
+            return o;
+        }
+        """;
 
     private static readonly string[] s_languages = ["en", "fr", "de", "es", "it", "pt-BR", "ja", "ko", "zh-Hans", "ru"];
 
@@ -154,13 +197,16 @@ public static class AssetTemplates
     [
         new("scene", "Scene", AssetFormats.Scene, "New Scene", null, null, null, WriteScene),
         new("prefab", "Prefab", AssetFormats.Prefab, "New Prefab", null, null, null, WritePrefab),
+        new("script", "Script (Luau)", AssetFormats.Luau, "New Script", null, null, null, WriteScript),
+        new("shader", "Shader (Slang)", AssetFormats.Slang, "New Shader", null, null, null, WriteShader),
+        new("visual_shader", "Visual shader", AssetFormats.VisualShader, "New Visual Shader", null, null, null, WriteVisualShader),
         new("material", "Material", AssetFormats.Material, "New Material", null, null, null, WriteMaterial),
         new("data", "Data record", AssetFormats.Data, "New Data", "Type", "No package declares a type of data record that can start empty.", DataTypeOptions, WriteData),
         new("curve", "Curve", AssetFormats.Curve, "New Curve", null, null, null, WriteCurve),
         new("strings", "String table", AssetFormats.Strings, "New Strings", "Language", null, LanguageOptions, WriteStrings),
         new("font", "Font family", AssetFormats.FontFamily, "New Font", "Font file", $"The project has no {AssetFormats.Ttf.Extension} or {AssetFormats.Otf.Extension} font: a font family needs one. Add a font file first.", FontOptions, WriteFont),
         new("physics_material", "Physics material", AssetFormats.PhysicsMaterial, "New Physics Material", null, null, null, WritePhysicsMaterial),
-        new("graph", "Node graph", AssetFormats.Graph, "New Graph", "Kind", null, KindOptions, WriteGraph),
+        new("animation_graph", "Animation graph", AssetFormats.AnimationGraph, "New Animation Graph", null, null, null, WriteAnimationGraph),
     ];
 
     /// <summary>The template with this id, or null.</summary>
@@ -170,9 +216,6 @@ public static class AssetTemplates
 
     private static IReadOnlyList<TemplateOption> FontOptions(TemplateContext c) =>
         [.. c.FindFiles(AssetFormats.Ttf, AssetFormats.Otf).Select(p => new TemplateOption(p, p))];
-
-    private static IReadOnlyList<TemplateOption> KindOptions(TemplateContext c) =>
-        [.. s_graphKinds.Select(k => new TemplateOption(k, k))];
 
     private static IReadOnlyList<TemplateOption> LanguageOptions(TemplateContext c) =>
         [.. s_languages.Where(StringTable.IsValidLanguage).Select(l => new TemplateOption(l, l))];
@@ -261,13 +304,17 @@ public static class AssetTemplates
             Density = PhysicsMaterialAsset.DefaultDensity,
         }.ToXml());
 
-    private static void WriteGraph(TemplateContext c, string path, TemplateOption? option)
-    {
-        string kind = Need(option).Value;
-        AssetUid uid = AssetUid.New();
-        GraphDocument doc = s_graphStarters.TryGetValue(kind, out Func<AssetUid, GraphDocument>? start) ? start(uid) : new GraphDocument { Uid = uid, Kind = kind };
-        c.WriteDocument(path, doc.ToXml());
-    }
+    // A visual shader and an animation graph start from the nodes their registry makes (a colour and a texture into the surface output; a clip into the pose output).
+    private static void WriteVisualShader(TemplateContext c, string path, TemplateOption? option) =>
+        c.WriteDocument(path, MaterialGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
+
+    private static void WriteAnimationGraph(TemplateContext c, string path, TemplateOption? option) =>
+        c.WriteDocument(path, AnimationGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
+
+    // The two plain-text sources: their text is the template.
+    private static void WriteScript(TemplateContext c, string path, TemplateOption? option) => c.Files.WriteAllText(path, ScriptText + "\n");
+
+    private static void WriteShader(TemplateContext c, string path, TemplateOption? option) => c.Files.WriteAllText(path, ShaderText + "\n");
 
     private static TemplateOption Need(TemplateOption? option) => option ?? throw new ArgumentException("This template needs its choice made first.");
 

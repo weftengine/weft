@@ -25,7 +25,7 @@ public enum KeyContext
     Assets,
 
     /// <summary>
-    /// A node graph window (the material graph editor) has the keyboard focus. It takes the keyboard: a <see cref="Global"/> action bound to the same chord as one of its own (Ctrl+Z, Ctrl+S) does not fire
+    /// A node graph window (the visual shader editor) has the keyboard focus. It takes the keyboard: a <see cref="Global"/> action bound to the same chord as one of its own (Ctrl+Z, Ctrl+S) does not fire
     /// while it is focused, so the graph's undo does not also undo the scene.
     /// </summary>
     Graph,

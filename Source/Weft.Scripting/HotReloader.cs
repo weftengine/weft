@@ -36,7 +36,7 @@ public sealed record ReloadReport(
 /// <see cref="VfsWatcher"/> has noticed and sorts them: a <c>.luau</c> file that a script has required is a module reload (<see cref="LuauVm.ReloadModule"/>: updated in place, the old one
 /// stays if the new one fails); a definition or schema in a package's content or schema folders makes the definitions be read again (<see cref="LuauVm.Defs"/> is replaced and
 /// <c>defs.on_change</c> listeners are called); an image or model is imported again (when the project has been imported: <c>imported/index.xml</c>) and <see cref="AssetsChanged"/> says
-/// which; a <c>.slang</c> file raises <see cref="ShadersChanged"/>, for the renderer to rebuild what uses it (<c>ScriptSession.WatchShaders</c> connects a renderer's shader library to it); an authored document an importer takes (a material graph) is imported again, then reported by <see cref="DocumentsChanged"/>. A change that cannot be applied to a
+/// which; a <c>.slang</c> file raises <see cref="ShadersChanged"/>, for the renderer to rebuild what uses it (<c>ScriptSession.WatchShaders</c> connects a renderer's shader library to it); an authored document an importer takes (a visual shader) is imported again, then reported by <see cref="DocumentsChanged"/>. A change that cannot be applied to a
 /// running game (a package's <c>mod.wmod</c>, a script that only runs once) is listed in <see cref="ReloadReport.NeedsRestart"/>.
 /// </summary>
 public sealed class HotReloader : IDisposable
@@ -176,7 +176,7 @@ public sealed class HotReloader : IDisposable
 
         if (documents.Count > 0)
         {
-            // A document an importer takes (a material graph: its compiled artifact is what an export packs) is imported again first, so that it is not left out of date by every save, and what is told to follow it reads the new artifact.
+            // A document an importer takes (a visual shader: its compiled artifact is what an export packs) is imported again first, so that it is not left out of date by every save, and what is told to follow it reads the new artifact.
             if (documents.Any(IsImported))
             {
                 ImportChanged([], failures);

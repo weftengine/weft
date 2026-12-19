@@ -30,7 +30,10 @@ public sealed class AssetKindsTests
         Assert.Equal([".wmat"], AssetKinds.ExtensionsOf("material"));
         Assert.Equal([".slang"], AssetKinds.ExtensionsOf("shader"));
         Assert.Equal([".wphy"], AssetKinds.ExtensionsOf("physicsmaterial"));
-        Assert.Equal([".wgph"], AssetKinds.ExtensionsOf("graph"));
+        Assert.Equal([".vshd"], AssetKinds.ExtensionsOf("visualshader"));
+        Assert.Equal([".wagh"], AssetKinds.ExtensionsOf("animationgraph"));
+        Assert.Equal("Visual shader", AssetKinds.LabelOf("visualshader"));
+        Assert.Equal("Animation graph", AssetKinds.LabelOf("animationgraph"));
         Assert.Empty(AssetKinds.ExtensionsOf("kindnobodyregistered"));
         Assert.Equal("Model", AssetKinds.LabelOf("model"));
         Assert.Equal("Material", AssetKinds.LabelOf("material"));
@@ -48,7 +51,8 @@ public sealed class AssetKindsTests
         Assert.Equal("material", AssetKinds.TypeOfPath("res://materials/car.wmat"));
         Assert.Equal("shader", AssetKinds.TypeOfPath("res://shaders/custom.slang"));
         Assert.Equal("physicsmaterial", AssetKinds.TypeOfPath("res://physics/ice.wphy"));
-        Assert.Equal("graph", AssetKinds.TypeOfPath("res://materials/car.wgph"));
+        Assert.Equal("visualshader", AssetKinds.TypeOfPath("res://materials/car.vshd"));
+        Assert.Equal("animationgraph", AssetKinds.TypeOfPath("res://animation/walk.wagh"));
         Assert.Null(AssetKinds.TypeOfPath("res://models/car.glb.wimp"));     // a sidecar is no asset
         Assert.Null(AssetKinds.TypeOfPath("res://models/car"));
         Assert.Null(AssetKinds.TypeOfPath("res://models/.glb"));                    // a name that only starts with a dot has no extension

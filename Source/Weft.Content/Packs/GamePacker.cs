@@ -274,7 +274,7 @@ public static class GamePacker
                 {
                     if (!AuthoredAssets.IsAuthored(entry.Source))
                     {
-                        replaced.Add(entry.Source); // an authored asset an importer takes (a material graph) is its own source: it stays, cooked, for what reads it as a document
+                        replaced.Add(entry.Source); // an authored asset an importer takes (a visual shader) is its own source: it stays, cooked, for what reads it as a document
                     }
 
                     replaced.Add(entry.Source + ImportSidecar.Suffix);

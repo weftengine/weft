@@ -54,7 +54,7 @@ public sealed record MaterialAsset
     /// <summary>The version of the format the document is written in, 1 when it does not say. This engine reads 1.</summary>
     public int Version { get; init; } = AssetFormats.Material.Version;
 
-    /// <summary>Optional shader template (<c>.slang</c> or <c>.wgph</c>). Empty uses the parent's shader or the built-in PBR BSDF.</summary>
+    /// <summary>Optional shader template (<c>.slang</c> or <c>.vshd</c>). Empty uses the parent's shader or the built-in PBR BSDF.</summary>
     public AssetRef Shader { get; init; }
 
     /// <summary>The material this one is an instance of, a <c>.wmat</c> asset, or the empty reference.</summary>
@@ -174,7 +174,7 @@ public sealed record MaterialAsset
             throw new ContentException($"{origin}: {parameters.Count} parameters, more than the {MaxParameters} allowed.");
         }
 
-        AssetRef shader = root.HasAttribute("shader") ? ParseRef(root.Attribute("shader")!, "the shader", origin, root.Line, IsShader, "a " + AssetFormats.Slang.Extension + " shader or " + AssetFormats.Graph.Extension + " graph") : default;
+        AssetRef shader = root.HasAttribute("shader") ? ParseRef(root.Attribute("shader")!, "the shader", origin, root.Line, IsShader, "a " + AssetFormats.Slang.Extension + " shader or " + AssetFormats.VisualShader.Extension + " visual shader") : default;
         AssetRef parent = root.HasAttribute("parent") ? ParseRef(root.Attribute("parent")!, "the parent", origin, root.Line, IsMaterial, "a " + AssetFormats.Material.Extension + " material") : default;
 
         return new MaterialAsset
@@ -240,7 +240,7 @@ public sealed record MaterialAsset
     private static bool Has(AssetRef reference, string extension) =>
         !reference.HasPath || reference.Path.EndsWith(extension, StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsShader(AssetRef reference) => Has(reference, AssetFormats.Slang.Extension) || Has(reference, AssetFormats.Graph.Extension);
+    private static bool IsShader(AssetRef reference) => Has(reference, AssetFormats.Slang.Extension) || Has(reference, AssetFormats.VisualShader.Extension);
 
     private static bool IsMaterial(AssetRef reference) => Has(reference, AssetFormats.Material.Extension);
 

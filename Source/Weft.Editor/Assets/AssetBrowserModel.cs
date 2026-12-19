@@ -724,10 +724,13 @@ public sealed partial class AssetBrowserModel(EditorProject project)
     // ---- Opening ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// What a double click does: a folder becomes the one shown, a scene is opened in the editor, and a prefab is opened in prefab mode. A scene or prefab that does not open leaves the open one as it was
-    /// and says why in <see cref="Notice"/>. Anything else does nothing yet.
+    /// What a double click does: a folder becomes the one shown, a scene is opened in the editor, a prefab is opened in prefab mode, a visual shader or an animation graph is opened in its graph editor, and a text
+    /// source (a script, a Slang shader, an XML, UI or style sheet file) is opened in the operating system's default application for it. A scene or prefab that does not open leaves the open one as it was and says why in
+    /// <see cref="Notice"/>, as does a text source that is not a file on disk (one in a pack). Anything else does nothing.
     /// </summary>
-    public OpenOutcome Open(string path)
+    /// <param name="path">The row's path.</param>
+    /// <param name="handlers">What the graph editors and the system are asked through; without the one a row needs, it does nothing.</param>
+    public OpenOutcome Open(string path, OpenHandlers? handlers = null)
     {
         ArgumentNullException.ThrowIfNull(path);
         BrowserEntry? entry = Entries.FirstOrDefault(e => e.Path == path);
@@ -739,6 +742,31 @@ public sealed partial class AssetBrowserModel(EditorProject project)
         if (entry.IsFolder)
         {
             return Navigate(path) ? OpenOutcome.EnteredFolder : OpenOutcome.Nothing;
+        }
+
+        if (entry.IsVisualShader && handlers?.OpenVisualShader is { } openShader)
+        {
+            openShader(path);
+            return OpenOutcome.OpenedVisualShader;
+        }
+
+        if (entry.IsAnimationGraph && handlers?.OpenAnimationGraph is { } openAnimation)
+        {
+            openAnimation(path);
+            return OpenOutcome.OpenedAnimationGraph;
+        }
+
+        if (entry.IsTextSource && handlers?.OpenExternally is { } openExternally)
+        {
+            if (Files?.TryGetPhysicalPath(path) is not { } physical)
+            {
+                Notice = $"{path} is not a file on disk, so the system cannot open it.";
+                return OpenOutcome.Failed;
+            }
+
+            Notice = "";
+            openExternally(physical);
+            return OpenOutcome.OpenedExternally;
         }
 
         if (entry.IsPrefab)
