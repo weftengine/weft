@@ -48,6 +48,8 @@ validation:
 
 markdown_extensions:
   - admonition
+  - attr_list      # ![Alt](image.png){ width="600" }
+  - md_in_html
   - tables
   - toc:
       permalink: true
