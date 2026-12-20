@@ -43,7 +43,7 @@ three loops, which differ only in where the frame goes (`RuntimeLoop`):
 - **A window** (the default): an SDL window with a Vulkan swapchain, set up as the [viewer sample](../../getting-started/samples/viewer.md) does it. ImGui gets the window's input, so the
   panels are live, and the dev overlay is on (F1 toggles it). Esc, closing the window, or `--frames` ends it. The time step is the real one, capped at a quarter second.
 - **`--headless --screenshot`**: no window, an offscreen image of `--size`, and a fixed 1/60 s step, so that frame n always looks the same. The last frame is
-  written as a PNG. The overlay is left out unless `--overlay`, because its timings change from run to run. CI renders the fixture game (`Tests/Fixtures/ShippedGame`) this way on lavapipe.
+  written as a PNG (the folder of `<file.png>` is created when it is not there). The overlay is left out unless `--overlay`, because its timings change from run to run. CI renders the fixture game (`Tests/Fixtures/ShippedGame`) this way on lavapipe.
 - **`--headless`**: no window and no GPU. The frames run and nothing is shown, but everything a script does with `imgui` runs. This is what CI runs on machines
   without Vulkan.
 

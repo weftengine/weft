@@ -423,7 +423,7 @@ internal static class Commands
         }
 
         byte[] ktx2 = Weft.Content.Textures.WtexFile.Read(bytes, name).ToKtx2();
-        File.WriteAllBytes(output, ktx2);
+        OutputFile.Write(output, ktx2);
         Console.WriteLine();
         Console.WriteLine($"wrote {output} ({ktx2.Length} bytes)");
         return 0;

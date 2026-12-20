@@ -67,7 +67,7 @@ internal sealed class RuntimeOptions
                                                run in a world, then as --run does (--user: the folder of the player's files, default: the platform's for the game's name)
           --watch                              with --game: reload what changes while it runs (scripts that were required, definitions, assets); res:// becomes writable for re-imports
           --headless                           with --run or --game: no window and no GPU, n frames (default 1) of the world and the scripts' gui functions
-          --screenshot <file.png>              with --headless (--run or --game): render the last frame, over the cleared background, to this image
+          --screenshot <file.png>              with --headless (--run or --game): render the last frame, over the cleared background, to this image (its folder is created)
           --size <w>x<h>                       the window or the image (default 1280x720)
           --overlay                            draw the dev overlay in --screenshot images (the window always has it; F1 toggles)
           --gpu <name>                         prefer the GPU whose name contains this (WEFT_GPU)

@@ -106,7 +106,7 @@ internal static class RuntimeLoop
 
         loop.WaitIdle();
         byte[] pixels = device.ReadImage(target, ImageState.TransferSource);
-        File.WriteAllBytes(options.Screenshot!, Png.Encode(options.Width, options.Height, pixels));
+        OutputFile.Write(options.Screenshot!, Png.Encode(options.Width, options.Height, pixels));
         Console.WriteLine($"Wrote {options.Screenshot}");
 
         return ValidationResult(device);
