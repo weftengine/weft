@@ -19,6 +19,7 @@ Everything is in `Docs/assets/brand/`. The SVGs are hand-written (`path` only, n
 | `weft-wordmark.svg` | the mark and the letters WEFT, `currentColor` | headers, the README banner, splash screens |
 | `png/weft-mark-<n>.png` | `weft-mark.svg` rendered at 16, 32, 48, 64, 128, 256, 512, 1024 px | window icons, installers, places that do not take SVG |
 | `png/weft-mark-dark-<n>.png`, `png/weft-mark-light-<n>.png` | the same sizes, transparent | |
+| `badges/` | the "Made with Weft" badges for games and sites, SVG and PNG | see [Made with Weft](../manual/export/made-with-weft.md) |
 
 The letters of the wordmark are drawn as paths, so the file has no font dependency.
 

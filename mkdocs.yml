@@ -121,7 +121,9 @@ nav:
           - Packages and mods: manual/packages/packages.md
           - Game manifest: manual/packages/game-manifest.md
           - Packs: manual/packages/packs.md
-      - Exporting a game: manual/export/index.md
+      - Exporting a game:
+          - Exporting a game: manual/export/index.md
+          - Made with Weft: manual/export/made-with-weft.md
   - Engine development:
       - Engine development: engine/index.md
       - Architecture: engine/architecture.md
