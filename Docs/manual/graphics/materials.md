@@ -21,6 +21,70 @@ Models carry their own embedded materials, and entities can override them with a
 - **Editor inspector:** Selecting a `.wmat` in the Asset Browser shows a live 256×256 preview sphere and edits its shader, parent, alpha mode, sidedness, BSDF parameters, and texture slots live. Clearing `Shader` reverts to the built-in PBR BSDF, new `.wmat` materials can be created from the Asset Browser **New** menu without needing a `.slang` shader, and an inline **Edit Visual Shader** button opens the Visual Shader Editor when `Shader` points to a `.vshd`.
 - **Visual shaders (`.vshd`):** Authoring a visual shader (`const.*`, `input.*`, `texture.sample`, `math.*` -> `output.surface`) in the ImNodes **Visual shader** editor compiles deterministic Slang (`evaluateMaterialGraph`) alongside the `.vshd` on save; the material that uses the visual shader is shaded by it ([Custom material shaders](custom-material-shaders.md)).
 
+## What the parameters look like
+
+A material is a handful of numbers; this is what they do to a sphere. The pictures are made with `.wmat` files and one `ModelRenderer.Material` each.
+
+```xml
+<!-- res://materials/copper_rough.wmat -->
+<Material version="1">
+  <Color name="baseColor" value="0.95 0.64 0.54 1"/>
+  <Float name="metallic" value="1"/>
+  <Float name="roughness" value="0.55"/>
+</Material>
+```
+
+```lua
+local sphere = world:create_entity("sphere")
+world:set(sphere, world:component("Transform"), { Position = Vector3(0, 1, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+world:set(sphere, world:component("ModelRenderer"), {
+	Model = models:load("res://models/sphere.glb"),
+	Material = materials:load("res://materials/copper_rough.wmat"),   -- replaces the model's own material
+})
+```
+
+### Metallic and roughness
+
+![A grid of 25 spheres with the same copper base color: metallic from 0 to 1 across, roughness from 0.05 to 1 down](../../assets/screenshots/graphics/materials-metallic-roughness.jpg){ width="720" }
+
+*Metallic from 0 (left) to 1 (right) in five steps, roughness 0.05, 0.25, 0.5, 0.75 and 1 (top to bottom), `baseColor` 0.95 0.64 0.54. The top row's bright dot is the sun; a rough surface spreads it, a metal tints it with the base color.*
+
+A non-metal reflects 4 % of the light at a straight look and shows its `baseColor` as diffuse color; a metal has no diffuse color and reflects with its `baseColor`. Values between 0 and 1 are for the transition (a dust on a metal), not for a material that is "a bit metallic".
+
+### Alpha, emissive and sidedness
+
+![An opaque red sphere, a blended blue sphere through which a red cube is seen, a masked panel of round leaves with a leaf-shaped shadow, and an orange emissive sphere](../../assets/screenshots/graphics/materials-alpha-emissive.jpg){ width="720" }
+
+*`alphaMode` opaque, blend, mask and an emissive material.*
+
+- `alphaMode="blend"` (here `baseColor` 0.2 0.5 1 0.4) draws the surface over what is behind it. A blended surface does not cast a shadow (see [Shadows](shadows.md)).
+- `alphaMode="mask"` with `<Texture name="baseColor" ref="res://textures/leaves.png"/>` draws only the pixels whose alpha is at least `alphaCutoff` (0.5): sharp edges, no sorting, and the shadow has the same holes. `doubleSided="true"` for a panel that is seen from both sides.
+- `<Vec3 name="emissive" value="80000 30000 3000"/>` adds light of its own, in cd/m² ([the units](tone-mapping.md#units-light-is-photometric)): a lit white surface in sunlight is about 25 000, so a glowing material needs tens of thousands. It does not light other surfaces by itself; put a light there too.
+
+### Normal maps
+
+![Two brick walls lit from the side, the left one with only a base color texture, the right one with a normal map as well: the mortar and the bricks have relief](../../assets/screenshots/graphics/materials-normal-map.jpg){ width="720" }
+
+*The same two textures (made for this page, not from a photograph): `<Texture name="baseColor" ref="res://textures/brick_color.png"/>`, and on the right also `<Texture name="normal" ref="res://textures/brick_normal.png"/>`.*
+
+A normal map changes the direction the light sees without changing the geometry, so it shows in the lighting only and is lit by every light; it needs the model to have texture coordinates (and tangents, which the importer makes for a model that has none).
+`normalScale` scales how strong it is.
+
+### The layers: clearcoat and sheen
+
+![Four spheres: a red one, the same with a clearcoat that adds a small sharp highlight, a dark purple one, and the same with a sheen that brightens its rim](../../assets/screenshots/graphics/materials-layers.jpg){ width="720" }
+
+*`clearcoat` 1 with `clearcoatRoughness` 0.03 on a rough red base, and `sheenColor` 0.9 0.8 1 with `sheenRoughness` 0.4 on a rough purple one.*
+
+These are the glTF layers described [below](#the-gltf-layers), set in a `.wmat` by the parameters of [the list above](#runtime-wmat-materials).
+
+### Try it
+
+1. Make `res://materials/copper_rough.wmat` and put it on the sphere of [A first scene](index.md#a-first-scene).
+2. Change `metallic` to 0, then `roughness` to 0.05: the surface goes from a metal to a glossy plastic.
+3. Add `alphaMode="blend"` to the `<Material>` and a fourth number to `baseColor` (`0.95 0.64 0.54 0.3`).
+4. Duplicate it as a child material (`parent="res://materials/copper_rough.wmat"`) that only changes `roughness`: the parent's other values stay.
+
 ## Conventions
 
 - Directions point **away from the surface**: `N` is the normal, `V` goes toward the viewer, `L` toward the light, and `H = normalize(L + V)`. `NoV`, `NoL`, `NoH` and `VoH` are their dot products.

@@ -67,6 +67,12 @@ var settings = new RenderSettings
 };
 ```
 
+The same scene (a sun of 100 000 lux on six colored spheres and four emissive ones of growing brightness) at an exposure compensation of 0.25, 1 and 4, which are -2, 0 and +2 stops, with a fixed EV100 of 14:
+
+![Six colored spheres and four emissive spheres at three exposures: dark and gray at -2 stops, well exposed at 0, and washed out to white at +2 stops](../../assets/screenshots/graphics/exposure-compensation.jpg){ width="720" }
+
+*`RenderSettings.ExposureMode = ExposureMode.Fixed`, `Ev100 = 14`, `Exposure` = 0.25, 1 and 4. Each stop doubles or halves what the sensor sees; the emissive spheres (300, 3 000, 30 000 and 300 000 cd/m², left to right on the near row) show how far up the range goes before the highlights clip.*
+
 ### Auto-exposure
 
 Two compute passes run after the forward pass, and nothing is read back to the CPU:
@@ -89,6 +95,19 @@ The forward pass of the **next** frame reads the exposure from that buffer, on t
 - The state belongs to the `SceneRenderer`: two views drawn by one renderer share an exposure. Give each its own renderer when they should adapt separately.
 
 `ExposureMath` is the CPU twin of all of this (EV100, the scale, a bin, the percentile average, the adaptation), and the tests run the shader passes against it.
+
+Why auto is the default: a scene lit in real units has no single right exposure.
+
+![Four pictures of the same scene: automatic exposure keeps a sun of 100 000 lux and one of 2 000 lux looking alike, while a fixed exposure makes the second one almost black](../../assets/screenshots/graphics/auto-exposure.jpg){ width="720" }
+
+*Top: `ExposureMode.Auto`, a sun of 100 000 and of 2 000 lux. Bottom: `ExposureMode.Fixed`, `Ev100 = 14`, the same two suns. The emissive spheres do not change with the sun, so with automatic exposure they look brighter under the dim sun: the camera opened up.*
+
+The same holds for a dark scene lit by lamps. The picture on the left has a fixed exposure of EV 5, which keeps the moonlit scene dark and lets the lamps show; the one on the right is the default automatic exposure, which opens up for the dark
+and overexposes the lamps' pools:
+
+![The night scene of the lights page with a fixed exposure of EV 5 (dark, with two pools of light) and with automatic exposure (brightened, the pools burnt out)](../../assets/screenshots/graphics/light-exposure.jpg){ width="720" }
+
+*The script of [Models, lights and cameras](models-lights-cameras.md#lights), exposed in two ways.*
 
 ## Tone mapping
 
@@ -119,6 +138,10 @@ clamps an HDR peak to the original's 250 to 10 000 cd/m². HDR output (the opera
 The Khronos PBR Neutral tone mapper, as before. It leaves colors below a compression point alone, so a base color texture shows as it was authored, which suits product views and flat-lit stylized scenes. Its input is the
 exposed value as it is.
 
+![The same scene with GT7 and with PBR Neutral: GT7 rolls the bright colors off towards white, PBR Neutral keeps the mid-tones closer to their base colors](../../assets/screenshots/graphics/tonemappers.jpg){ width="720" }
+
+*`Tonemapper.Gt7` and `Tonemapper.PbrNeutral` on the scene of the exposure picture, `Ev100 = 14` and `Exposure = 1.5`. The spheres' base colors are the same: look at how each handles the brightest ones.*
+
 ## Reading the settings together
 
 | I want | Use |
@@ -129,6 +152,15 @@ exposed value as it is.
 | The brightness of the previous renderer for unit-scale content | `Tonemapper.PbrNeutral`, `ExposureMode.Fixed`, and `Ev100 = -log2(1.2)` (an exposure of exactly 1) |
 
 The dev overlay's exposure slider is the compensation (`RenderSettings.Exposure`).
+
+## Try it
+
+The settings are `RenderSettings` (C#, see [Weft.Host and the session](../../engine/hosting/runtime.md)), and in the runtime the **dev overlay** (F1) has an *Exposure* slider (the compensation), a *View* menu and checkboxes for GTAO, TAA and Bloom: that is the way to
+play with them without code.
+
+1. Run any scene of this section, press F1 and move the exposure slider: that is `RenderSettings.Exposure`.
+2. Compare a sunlit scene (sun 100 000 lux) with one lit at 2 000 lux: with automatic exposure they look alike, as in the picture above.
+3. Put a very bright emissive material (`<Vec3 name="emissive" value="300000 100000 20000"/>`) in the scene: bloom spreads it and the tone mapper takes it to white.
 
 ## Tests
 

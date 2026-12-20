@@ -27,6 +27,10 @@ steam.overlay_activated:connect(function(open: boolean) paused = open end)
 `ScriptSession.Progress` calls `steam:update()` first in every frame. It uses Steam's *manual dispatch*: Steam's callbacks and the results of asynchronous calls are collected there, on the calling thread, and turn
 into signals. Nothing runs on a thread of Steam's. A script never waits: a call that needs Steam to answer returns at once, and a signal carries the answer.
 
+![Three frames side by side: in each steam:update runs first; in frame 1 a script calls find_leaderboard, which returns at once; in frame 3 steam:update raises leaderboard_found before the scripts run](../../assets/diagrams/steam-frame.svg){ width="760" }
+
+*A call and its answer. The call returns in the frame it was made; Steam works on it between frames; the next `steam:update` that finds the answer raises the signal, before the frame's scripts run.*
+
 | Signal | When |
 | --- | --- |
 | `overlay_activated(open)` | the overlay opened or closed: pause the game while it is open |

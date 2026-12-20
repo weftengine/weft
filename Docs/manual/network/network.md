@@ -51,6 +51,67 @@ could not be queued), `configure_lanes(count)`, `close(reason, linger = true)` a
   Here no signal comes (you asked for it). A connection that ended is `closed` and destroyed a frame later.
 - A connection that is not answered gives up after GNS's connect timeout (10 seconds) with a `disconnected`.
 
+## A connection, step by step
+
+![A sequence diagram between a server and a client: the client connects, the server's connection_requested handler may refuse it, both sides get connected, reliable and unreliable messages cross, and close ends it with disconnected on the other side](../../assets/diagrams/network-handshake.svg){ width="760" }
+
+*What each side sees, in order. The handler of `connection_requested` decides before the connection is accepted; a close with a reason ends it and the other side gets `disconnected` with that text and a code.*
+
+A whole conversation in one program (the game is its own server and client, over the loopback interface). Run it in a game folder with `--game` and it prints what each side saw:
+
+```lua
+-- One program that is both the server and the client, talking over the loopback interface.
+local port = net:listen(0)                                  -- 0: a free port; the port comes back
+print("listening on", port)
+
+net.connection_requested:connect(function(connection, address)
+	print("server: a connection is requested")
+end)
+net.connected:connect(function(connection)
+	if connection.is_incoming then
+		print("server: connected")
+		connection:send("welcome")                           -- reliable and in order, by default
+	else
+		print("client: connected")
+		connection:send("hello from the client")
+	end
+end)
+net.message:connect(function(connection, text, lane)
+	if connection.is_incoming then
+		print("server got:", text)
+	else
+		print("client got:", text)
+		task.delay(0.1, function() connection:close("done") end)
+	end
+end)
+net.disconnected:connect(function(connection, reason, code)
+	print(if connection.is_incoming then "server: disconnected" else "client: disconnected", reason, code)
+end)
+
+local client = net:connect("127.0.0.1:" .. port)
+print("is_active:", net.is_active, "state:", client.state)
+```
+
+```text
+listening on    54749
+is_active:      true    state:  connecting
+server: a connection is requested
+server: connected
+client: connected
+client got:     welcome
+server got:     hello from the client
+server: disconnected    done    1000
+```
+
+(The port is a free one and differs on every run.) The client's own `disconnected` does not fire: it asked for the close, and no signal comes for what you asked for.
+
+## Try it
+
+- Add `connection:refuse()` to the `connection_requested` handler: the client never gets `connected`, and its `disconnected` carries the code 1001.
+- Send a second message with `connection:send("position", false)`: unreliable messages may be lost on a real network, but on the loopback they arrive.
+- Call `connection:configure_lanes(3)` on both sides (in `connected`) and send on lane 2 with `connection:send(text, true, 2)`: the lane arrives as the last argument of `message`.
+- Run two programs: `net:listen(27020)` in one and `net:connect("127.0.0.1:27020")` in the other.
+
 ## With Steamworks
 
 GNS's interface is Steam's: `ISteamNetworkingSockets` in `libsteam_api` is the same class with the same functions, and the Steam Datagram Relay (connections by Steam id, through Valve's network, with no open port) is the

@@ -24,6 +24,158 @@ physics.contact_began:connect(function(a, b, point, normal) print("hit", a, b, p
 local hit, entity, point, normal, distance = physics:raycast(Vector3(0, 10, 0), Vector3(0, -1, 0), 50)
 ```
 
+## A worked example: a pyramid of crates
+
+A ground, fifteen crates and a heavy ball, in one script (`main.luau` of a [game](../packages/packages.md); the models are the example shapes from
+[`Docs/assets/examples/models`](https://github.com/weftengine/weft/tree/main/Docs/assets/examples/models), copied to the package's `models` folder). The ground and the crates are bodies; the models are only what you
+see, so a body and its picture are two components of the same entity.
+
+```lua
+local Transform = world:component("Transform")
+local ModelRenderer = world:component("ModelRenderer")
+local Light = world:component("Light")
+local SkyEnvironment = world:component("SkyEnvironment")
+local CameraComponent = world:component("CameraComponent")
+local MainCamera = world:component("MainCamera")
+
+local function place(name, position, scale, rotation)
+	local e = world:create_entity(name)
+	world:set(e, Transform, { Position = position, Rotation = rotation or Quat.identity, Scale = scale or Vector3(1, 1, 1) })
+	return e
+end
+local function body(entity, shape, motion, mass)
+	local desc = BodyDesc.new()
+	desc.shape = shape
+	desc.motion = motion
+	if mass then desc.mass = mass end
+	desc.restitution = 0.2
+	desc.friction = 0.6
+	physics:add_body(entity, desc)
+end
+
+-- The ground: a model to see and a static box to stand on (half extents: a box 18 m wide and 1 m thick).
+world:set(place("ground", Vector3(0, 0, 0), Vector3(1000, 1, 1000)), ModelRenderer, { Model = models:load("res://models/plane.glb") })
+body(place("ground body", Vector3(0, -0.5, 0)), PhysicsShape.box(Vector3(9, 0.5, 9)), "static")
+
+-- Fifteen crates in a pyramid. The entity's position is where the body starts; afterwards the body moves the entity.
+local cube, crate_shape = models:load("res://models/cube.glb"), PhysicsShape.box(Vector3(0.5, 0.5, 0.5))
+for row = 0, 4 do
+	for i = 0, 4 - row do
+		local crate = place("crate " .. row .. "," .. i, Vector3((i - (4 - row) / 2) * 1.05, 0.5 + row, 0))
+		world:set(crate, ModelRenderer, { Model = cube })
+		body(crate, crate_shape, "dynamic", 20)
+	end
+end
+
+-- A heavy ball, thrown at it.
+local ball = place("ball", Vector3(-9, 1.6, 0.1), Vector3(1.2, 1.2, 1.2))
+world:set(ball, ModelRenderer, { Model = models:load("res://models/sphere.glb") })
+body(ball, PhysicsShape.sphere(0.6), "dynamic", 800)
+physics:set_linear_velocity(ball, Vector3(24, 0, 0))
+
+world:set(place("sun", Vector3(0, 10, 0), nil, Quat.euler(Vector3(math.rad(-45), math.rad(25), 0))), Light, { Color = Vector3(1, 0.97, 0.9), Intensity = 100000, Kind = 0, CastsShadows = true })
+world:set(place("sky", Vector3(0, 0, 0)), SkyEnvironment, { Source = 0, GroundAlbedo = Vector3(0.3, 0.3, 0.3) })
+local eye = place("eye", Vector3(1, 3.5, 11), nil, Quat.lookAt((Vector3(-1, 2, 0) - Vector3(1, 3.5, 11)):normalized(), Vector3(0, 1, 0)))
+world:set(eye, CameraComponent, { FovDegrees = 55, Near = 0.1, ClusterFar = 100 })
+world:add(eye, MainCamera)
+```
+
+![Fifteen crates in a pyramid at the start, the ball hitting it 0.8 seconds in, and the crates scattered 1.8 seconds in](../../assets/screenshots/physics/pyramid.jpg){ width="720" }
+
+*The script above at the start, at 0.8 s and at 1.8 s (a headless run on a software Vulkan driver, with the simulation stepping at 60 Hz).*
+
+Turn on `physics.debug_draw = true` (add it to the end of the script) and the same scene shows what the simulation sees: each body's shape as a wireframe, a color of its own, the static ground in white.
+
+![The pyramid collapsing, each crate and the ball drawn as colored wireframes over the models](../../assets/screenshots/physics/debug-draw-shapes.jpg){ width="720" }
+
+*The pyramid with `physics.debug_draw = true`: the wireframes are the bodies, the shaded boxes are the models. A box is its twelve triangles, so each face has a diagonal.*
+
+## A worked example: a ray and a zone
+
+The first half of the script above (the `place` and `body` helpers, the ground, the sun, the sky and the camera) is the setup; this one replaces the crates with a target, a sensor zone with a ball in it, and a ray that is
+cast every frame and drawn with [`debug_draw`](../graphics/debug-drawing.md#from-a-script).
+
+```lua
+local Transform = world:component("Transform")
+local ModelRenderer = world:component("ModelRenderer")
+local Light = world:component("Light")
+local SkyEnvironment = world:component("SkyEnvironment")
+local CameraComponent = world:component("CameraComponent")
+local MainCamera = world:component("MainCamera")
+
+local function place(name, position, scale, rotation)
+	local e = world:create_entity(name)
+	world:set(e, Transform, { Position = position, Rotation = rotation or Quat.identity, Scale = scale or Vector3(1, 1, 1) })
+	return e
+end
+local function body(entity, shape, motion, mass)
+	local desc = BodyDesc.new()
+	desc.shape = shape
+	desc.motion = motion
+	if mass then desc.mass = mass end
+	desc.restitution = 0.2
+	desc.friction = 0.6
+	physics:add_body(entity, desc)
+end
+
+-- The ground: a model to see and a static box to stand on (half extents: a box 18 m wide and 1 m thick).
+world:set(place("ground", Vector3(0, 0, 0), Vector3(1000, 1, 1000)), ModelRenderer, { Model = models:load("res://models/plane.glb") })
+body(place("ground body", Vector3(0, -0.5, 0)), PhysicsShape.box(Vector3(9, 0.5, 9)), "static")
+
+
+-- A target to shoot at, and a zone (a sensor) with a ball in it.
+local cube = models:load("res://models/cube.glb")
+local target = place("target", Vector3(-3, 0.75, 0), Vector3(1.5, 1.5, 1.5), Quat.euler(Vector3(0, math.rad(20), 0)))
+world:set(target, ModelRenderer, { Model = cube })
+body(target, PhysicsShape.box(Vector3(0.75, 0.75, 0.75)), "static")
+
+local zone = place("zone", Vector3(3, 1, 0))
+local zone_desc = BodyDesc.new()
+zone_desc.shape = PhysicsShape.box(Vector3(1.5, 1, 1.5))
+zone_desc.motion = "static"
+zone_desc.is_sensor = true                                   -- it reports, it does not collide
+physics:add_body(zone, zone_desc)
+physics.sensor_entered:connect(function(sensor, other) print("entered", world:get_name(sensor), world:get_name(other)) end)
+
+local ball = place("ball", Vector3(3.2, 0.5, 0.3))
+world:set(ball, ModelRenderer, { Model = models:load("res://models/sphere.glb") })
+body(ball, PhysicsShape.sphere(0.5), "dynamic", 5)
+
+-- Every frame: shoot a ray at the target and draw what it found.
+task.spawn(function()
+	while true do
+		local origin = Vector3(-8, 1.2, 4)
+		local direction = (Vector3(-3, 0.9, 0) - origin):normalized()
+		local hit, entity, point, normal, distance = physics:raycast(origin, direction, 30)
+		if hit then
+			debug_draw.line(origin, point, Vector3(1, 0.9, 0.2))
+			debug_draw.sphere(point, 0.12, Vector3(1, 0.2, 0.2))
+			debug_draw.arrow(point, point + normal * 1.2, Vector3(0.2, 1, 0.3))
+		end
+		debug_draw.box(Vector3(3, 1, 0), Vector3(1.5, 1, 1.5), Vector3(0.3, 0.8, 1))
+		task.wait()
+	end
+end)
+
+world:set(place("sun", Vector3(0, 10, 0), nil, Quat.euler(Vector3(math.rad(-45), math.rad(25), 0))), Light, { Color = Vector3(1, 0.97, 0.9), Intensity = 100000, Kind = 0, CastsShadows = true })
+world:set(place("sky", Vector3(0, 0, 0)), SkyEnvironment, { Source = 0, GroundAlbedo = Vector3(0.3, 0.3, 0.3) })
+local eye = place("eye", Vector3(-1, 4.2, 10), nil, Quat.lookAt((Vector3(-1.5, 0.8, 1) - Vector3(-1, 4.2, 10)):normalized(), Vector3(0, 1, 0)))
+world:set(eye, CameraComponent, { FovDegrees = 60, Near = 0.1, ClusterFar = 100 })
+world:add(eye, MainCamera)
+```
+
+![A yellow line from the left ends at a red marker on a cube with a green arrow along the surface normal; on the right a blue box outlines the zone with a ball in it](../../assets/screenshots/physics/raycast-sensor.jpg){ width="720" }
+
+*The ray ends where `physics:raycast` says it hit (red), and the green arrow is the surface normal there. The blue box is the zone: the ball starts inside it, so the log line `entered zone ball` appears on the first frame.*
+
+The ray ignores the zone (a sensor is never hit); the ball is inside it only because it was made there, and `sensor_entered` fires for it all the same.
+
+## Try it
+
+- Change the ball's `mass` from 800 to 20 and run again: the pyramid stays up and the ball bounces off. Then give the ball `restitution = 1` for a ball that comes back faster.
+- In the ray example, move the target with `physics:teleport(target, Vector3(-3, 0.75, 2), Quat.identity)` from a task and watch the red marker follow it.
+- Change `physics:raycast` to `physics:cast_sphere(origin, direction, 0.3, 30)`: the sweep reports a shorter `distance`, because the sphere touches the cube before its center would.
+
 ## The world and its frame
 
 `PhysicsWorld(ecsWorld, options)` makes one simulation for an ECS world; a game session makes it for you. **Call `Update(deltaSeconds)` once a frame, before `World.Progress`**
@@ -39,7 +191,7 @@ local hit, entity, point, normal, distance = physics:raycast(Vector3(0, 10, 0), 
 
 ## Bodies
 
-A `BodyDesc` says what a body is: its `shape`, `motion`, `mass` (or a `density`, with the shape's volume), `friction`, `restitution`, damping, `gravity_factor`, `layers` and `mask`, whether it is a `sensor`,
+A `BodyDesc` says what a body is: its `shape`, `motion`, `mass` (or a `density`, with the shape's volume), `friction`, `restitution`, damping, `gravity_factor`, `layers` and `mask`, whether it is a sensor (`is_sensor`),
 whether it reports `events`, `allow_sleeping`, `bullet` (sweep the whole path, so a fast body cannot tunnel through a thin wall) and its starting velocities. One description can make any number of bodies.
 `physics:add_body(entity, desc)` puts the body where the entity's transform is now; the entity gets a `Transform` if it has none, and a `Body` component (`Id`, `Slot`, `Motion`). Removing the component
 (`physics:remove_body`) or destroying the entity removes the body.
@@ -101,7 +253,7 @@ Bodies that have `events` (and every sensor) report to the world's event queue (
 | `sensor_entered`, `sensor_exited` | the sensor's entity, then the other |
 | `body_woke`, `body_slept` | the entity |
 
-A **sensor** (`sensor = true`) does not collide and is not pushed; it reports the bodies inside it. Events a step produced beyond `EventCapacity` are dropped and counted (`dropped_events`).
+A **sensor** (`is_sensor = true`) does not collide and is not pushed; it reports the bodies inside it. Events a step produced beyond `EventCapacity` are dropped and counted (`dropped_events`).
 A signal handler runs while the world is not inside Jolt, so it may add or remove bodies.
 
 ## Queries

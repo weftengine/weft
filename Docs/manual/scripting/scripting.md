@@ -111,6 +111,95 @@ Field types are `bool`, `i8` … `u64`, `f32`, `f64`, `vec3`, `dvec3` (a world p
 `each` are applied when it ends. An error in `each` reaches its caller. A system that fails is logged with its traceback and skipped for the rest of that frame, and
 the other systems still run.
 
+### A stage for the examples
+
+The worked examples of this section and of [Tasks](tasks.md), [Tweens](tweens.md) and [Math](math.md) share one small module that puts a floor, a sun, a sky and a camera in the world, so there is something to look at. They
+assume a package like the one in [Packages](../packages/packages.md): a `main.luau`, this module as `stage.luau` next to it, the example shapes from
+[`Docs/assets/examples/models`](https://github.com/weftengine/weft/tree/main/Docs/assets/examples/models) in `models/`, and one material in `materials/orange.wmat`:
+
+```xml
+<Material version="1">
+  <Color name="baseColor" value="0.9 0.5 0.15 1"/>
+</Material>
+```
+
+```lua
+-- stage.luau: a floor, a sun, a sky and a camera, so that an example has something to show.
+local Transform = world:component("Transform")
+local ModelRenderer = world:component("ModelRenderer")
+local Light = world:component("Light")
+local SkyEnvironment = world:component("SkyEnvironment")
+local CameraComponent = world:component("CameraComponent")
+local MainCamera = world:component("MainCamera")
+
+local stage = {}
+
+-- An entity with a transform, and a model when it is given one (a name from models/, a name from materials/).
+function stage.place(name, position, scale, rotation, model, material)
+	local entity = world:create_entity(name)
+	world:set(entity, Transform, { Position = position, Rotation = rotation or Quat.identity, Scale = scale or Vector3(1, 1, 1) })
+	if model then
+		local renderer = { Model = models:load("res://models/" .. model .. ".glb") }
+		if material then renderer.Material = materials:load("res://materials/" .. material .. ".wmat") end
+		world:set(entity, ModelRenderer, renderer)
+	end
+	return entity
+end
+
+-- The floor, a sun (lux) with shadows and a sky, and a camera at `eye` looking at `target`.
+function stage.set(eye, target, fov, lux)
+	stage.place("floor", Vector3(0, 0, 0), Vector3(600, 1, 600), nil, "plane")
+	local sun = stage.place("sun", Vector3(0, 10, 0), nil, Quat.euler(Vector3(math.rad(-45), math.rad(30), 0)))
+	world:set(sun, Light, { Color = Vector3(1, 0.98, 0.94), Intensity = lux or 100000, Kind = 0, CastsShadows = true })
+	world:set(stage.place("sky", Vector3(0, 0, 0)), SkyEnvironment, { Source = 0, GroundAlbedo = Vector3(0.3, 0.3, 0.3) })
+	local camera = stage.place("camera", eye, nil, Quat.lookAt((target - eye):normalized(), Vector3(0, 1, 0)))
+	world:set(camera, CameraComponent, { FovDegrees = fov or 55, Near = 0.1, ClusterFar = 300 })
+	world:add(camera, MainCamera)
+	return sun, camera
+end
+
+return stage
+```
+
+Run the folder with `Weft.Runtime --game <folder>`; add `--headless --screenshot out.png --frames 120 --size 960x540` to get the picture of frame 120 without a window.
+
+### A worked example: twelve cubes on a ring
+
+A component of the script's own (`Orbit`, with three fields), twelve entities that have it, and one system that moves every entity that has an `Orbit` and a `Transform`.
+
+```lua
+local stage = require("./stage")
+local Transform = world:component("Transform")
+local ModelRenderer = world:component("ModelRenderer")
+local Orbit = world:component("Orbit", { radius = "f32", angle = "f32", speed = "f32" })   -- a component of our own
+
+stage.set(Vector3(0, 7, 7), Vector3(0, 0, 0))
+
+for i = 0, 11 do
+	local e = stage.place("orbiter " .. i, Vector3(0, 0.5, 0), Vector3(0.5, 0.5, 0.5), nil, "cube", "orange")
+	world:set(e, Orbit, { radius = 3, angle = i * math.pi / 6, speed = 0.5 + 0.1 * i })
+end
+
+-- A system runs for every entity that has all the components of its query, once a frame, with the entity and its components.
+world:system("Orbit", { Orbit, Transform }, function(entity, orbit, transform)
+	orbit.angle += orbit.speed * world.delta_time
+	transform.Position = Vector3(math.cos(orbit.angle) * orbit.radius, 0.5, math.sin(orbit.angle) * orbit.radius)
+end, "on_update")
+```
+
+![Twelve orange cubes in a ring on a gray floor at frame 3, and the same ring at frame 120 with the cubes spread out unevenly along it](../../assets/screenshots/scripting/system-orbit.jpg){ width="720" }
+
+*The script at frame 3 and at frame 120 (two seconds of game time). Every cube has its own `speed`, so the ring unravels: the system changes the data, never a particular cube.*
+
+A system gets the entity and the views of its components, in the order of its query; `orbit.angle += …` writes the component's memory in place, and `world.delta_time` is the frame's game time. The system runs once a frame in the
+phase `on_update`, which is after physics and before animation (the order is in [One frame](#one-frame)).
+
+## One frame
+
+![The steps of one frame in order: Steam and network, input, physics, world systems and behaviours, animation, tasks and tweens, audio, user interface, render, end of frame](../../assets/diagrams/frame-order.svg){ width="760" }
+
+*What `ScriptSession.Progress(dt)` does each frame, and then the render. Transforms written by physics are visible to the systems, and what a task or a tween writes is what audio, the UI and the render see.*
+
 ## Behaviours
 
 For the logic of one entity, write a [behaviour](behaviours.md): a module with `on_awake`, `on_start`, `on_update`, `on_fixed_update`, `on_late_update`, contact callbacks and properties the Inspector edits, which the engine calls for each entity
@@ -147,6 +236,13 @@ Things the definitions cannot say, found by running luau-lsp:
   missing keys. Use them from nonstrict scripts, or `--!nolint`; the arithmetic operators are fine.
 - **`type` aliases** in the file (`Entity`, the enums) are not visible to scripts, only to the declarations. Scripts name the class types (`World`, `Animal`).
 - **`world:lookup`** returns `0` for a missing entity, not nil, and `0` is truthy in Luau: compare with `== 0`.
+
+## Try it
+
+- In the ring example, use `radius = 3 + i * 0.2`: the ring becomes a spiral. Nothing else changes, because the system reads each entity's own `radius`.
+- Add one more entity after the loop with `stage.place("extra", Vector3(0, 0.5, 0), Vector3(0.5, 0.5, 0.5), nil, "cube", "orange")` and `world:set(extra, Orbit, { radius = 1.5, angle = 0, speed = 3 })`: it orbits at once, because it matches the query.
+- Take `Transform` out of the system's query (`{ Orbit }`) without touching the function: `transform` is nil, and the log says `The system Orbit failed and is skipped for the rest of this frame: …attempt to index nil with 'Position'`
+  every frame, while the cubes stand still and the rest of the game runs.
 
 ## Tests
 

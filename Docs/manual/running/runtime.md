@@ -49,6 +49,20 @@ three loops, which differ only in where the frame goes (`RuntimeLoop`):
 
 The scripts' `imgui` calls do nothing outside an ImGui frame, so the same script works in all three.
 
+### The dev overlay in an image
+
+`--overlay` puts the dev overlay in the picture, so a headless run can show what the overlay shows: the frame time and the GPU's passes, one row each, with the milliseconds they took.
+
+```sh
+Weft.Runtime --game <folder> --user /tmp/user --headless --screenshot overlay.png --frames 40 --size 1280x720 --overlay
+```
+
+![The dev overlay's Weft window: the GPU's name, a frame-time graph, a stacked graph of the GPU passes, and a table of passes (local shadows, depth prepass, GTAO, forward, TAA, luminance histogram, bloom) with their milliseconds](../../assets/screenshots/running/dev-overlay.png){ width="360" }
+
+*The Frame and GPU passes sections of the overlay, cropped from a 40-frame run at 1280x720 on a software Vulkan driver (llvmpipe), which is why the passes take milliseconds and the frame time is a fixed 16.00: a headless run steps by 1/60 s whatever the machine does. The passes are those of the [render graph](../graphics/index.md#what-a-frame-is-made-of).*
+
+What a frame does before the render is in [One frame](../scripting/scripting.md#one-frame): Steam and the network, input, physics, the world's systems and behaviours, animation, tasks and tweens, audio and the UI, then the picture.
+
 ## Luau tests
 
 `--luau-test` runs every `*.test.luau` under a folder, sorted, skipping folders that start with a dot. Each file gets a VM of its own, so one file's

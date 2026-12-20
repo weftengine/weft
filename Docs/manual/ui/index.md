@@ -17,6 +17,65 @@ note:append(note:create_text("Saved"))
 doc:append(note)                                           -- the document owns it now
 ```
 
+## A menu in three files
+
+The UI sample (`Samples/UI/game`, a small game made of documents and scripts) is the example for this page. Its main menu is a document, a stylesheet it shares with the other screens and a script, and the game starts it
+with one `ui:load_document` call.
+
+```html
+<rml>
+<head>
+  <title>Crate Runner</title>
+  <link type="text/rcss" href="theme.rcss"/>
+  <style>
+    body { display: flex; align-items: center; justify-content: center; background-color: var(--scrim); }
+  </style>
+  <script src="menu.luau"/>
+</head>
+<body>
+  <div class="card">
+    <h1>Crate Runner</h1>
+    <p class="muted center">Knock down the pyramid.</p>
+    <button id="start" class="primary" onclick="on_start()">Start</button>
+    <button id="options" onclick="on_options()">Options</button>
+    <button id="quit" onclick="on_quit()">Quit</button>
+  </div>
+</body>
+</rml>
+```
+
+```lua
+--!nonstrict
+-- The main menu's script: the functions its onclick attributes call. The game's logic is in lib/state.
+local state = require("../lib/state")
+
+function on_start()
+	state.start()
+end
+
+function on_options()
+	state.open_options("menu")
+end
+
+function on_quit()
+	game.quit()
+end
+```
+
+![A dark card in the middle of the screen with the title Crate Runner, the line Knock down the pyramid and three buttons, Start in blue, Options and Quit](../../assets/screenshots/ui/menu.png){ width="720" }
+
+*The sample's main menu: `body` is a flex box that centers the card over a scrim, and the card, the buttons and the colors come from `theme.rcss` (the `var(--scrim)` and the `primary` class). The picture behind it is the physics scene, drawn as debug wireframes: the sample ships no models.*
+
+The other screens are the same kind of document. The options screen is bound to a [data model](#data-models) (the volume bar's width and the theme's name come from it), and the pause screen is a card over the frozen game:
+
+![A card titled Options with a Theme button showing dark, a Volume row at 80 percent with minus and plus buttons around a blue bar, and a Back button](../../assets/screenshots/ui/options.png){ width="720" }
+
+*Options: the theme button's text is `{{theme}}` and the bar's width is `data-style-width="volume_width"`; the buttons call a function of the document's script.*
+
+![A card titled Paused with Resume, Options and Main menu buttons over the dimmed HUD and the wireframe scene](../../assets/screenshots/ui/pause.png){ width="720" }
+
+*Pause: the pause document is shown over the HUD, which the pause document's own scrim dims. (A game that must stop its simulation sets `physics.paused = true`.)*
+
 ## The pieces
 
 - **`UiSystem`** (`Source/Weft.UI/UiSystem.cs`) starts RmlUi with one context, the screen, and owns what RmlUi asks of its host: files (read through the virtual file system, so `res://`, `mod://<id>/` and `user://`
@@ -148,6 +207,34 @@ model = ui:open_data_model("game", game)
 - A model belongs to the script that opened it and is closed when its module reloads; `model:close()` closes it now (close its documents first). `ui:open_data_model` returns nil, with a message in the log, when the name is taken.
 - Integers show without a decimal point (`5`, not `5.0`).
 
+### A HUD
+
+The HUD is the same idea with a data model: the numbers in the corner are `{{speed}}`, `{{top_speed}}` and `{{fps}}` in the document, and `lib/hud.luau` opens the model and updates it from the game each frame. The `slot_hud_right` element is
+where another package (the sample's mod) puts its own panel.
+
+```html
+<body data-model="hud">
+  <div class="hud">
+    <div class="stats panel">
+      <div class="stat"><div class="label">Speed</div><div class="value">{{speed}}</div></div>
+      <div class="stat"><div class="label">Top speed</div><div class="value">{{top_speed}}</div></div>
+    </div>
+    <div class="fps">{{fps}} fps</div>
+    <div class="minimap">
+      <div class="pyramid"></div>
+      <div class="ball" data-style-left="ball_left" data-style-top="ball_top"></div>
+    </div>
+    <!-- Other packages put their panels here (lib/hud.luau, hud.add_panel). -->
+    <div id="slot_hud_right" class="slot"></div>
+  </div>
+</body>
+</rml>
+```
+
+![A game view with a panel of speed numbers in the top left, an fps counter in the top right, a minimap square in the bottom left and a Crate Panel from a mod with a Boost button](../../assets/screenshots/ui/hud.png){ width="720" }
+
+*The HUD over the sample's scene: the stats and the minimap are the base game's, the purple "Crate panel (mod)" card in the slot is the `crate_panel` mod's RML fragment.*
+
 ## The Lua manual, in the engine's names
 
 RmlUi's [Lua manual](https://mikke89.github.io/RmlUiDoc/pages/lua_manual.html) describes the plugin; the engine keeps the model and uses its own snake_case names, like every other script API.
@@ -194,6 +281,61 @@ RmlUi 6 asks the host for more than geometry, and `UiRenderer` records everythin
 | `box-shadow`, `mask-image` | **`SaveLayerAsTexture`**, **`SaveLayerAsMaskImage`** | the box shadow is drawn once into a layer, blurred, and kept as a texture RmlUi gives back to draw; a mask image is drawn into a layer whose alpha multiplies the element when it is composited. |
 | `decorator: linear-gradient()`, `radial-gradient()`, `conic-gradient()` (and `repeating-` forms) | **shaders** (`CompileShader`, `RenderShader`) | a branch of `uiFs`: the gradient's stops are in a per-frame storage buffer and the fragment computes its color from its position in the element. |
 
+#### The effects, one of each
+
+This document draws one swatch for each row of the table above, so the effects can be compared. It is an ordinary document: save it as `ui/effects.rml` in a package and load it from `main.luau`.
+
+```lua
+local doc = ui:load_document("mod://main/ui/effects.rml")
+doc:show()
+```
+
+```html
+<rml><head>
+<style>
+body { background-color: #1c2230; color: #e6e9f0; font-size: 15dp; padding: 24dp; }
+h1 { font-size: 22dp; margin: 0 0 14dp 0; }
+.grid { display: block; }
+.cell { display: inline-block; width: 200dp; height: 124dp; margin: 0 12dp 8dp 0; text-align: center; vertical-align: top; }
+.swatch { width: 120dp; height: 74dp; margin: 6dp auto 6dp auto; border-radius: 6dp; background-color: #4f8cff; }
+p { font-size: 13dp; margin: 0; color: #aab2c5; }
+</style></head>
+<body><h1>RCSS effects</h1><div class="grid">
+<div class="cell"><div class="swatch" style="border-radius: 24px; background-color: #4f8cff;"></div><p>border-radius: 24px</p></div>
+<div class="cell"><div class="swatch" style="background-color: #f4f4f8; box-shadow: #00000099 6px 10px 18px 2px; border-radius: 8px;"></div><p>box-shadow</p></div>
+<div class="cell"><div class="swatch" style="decorator: linear-gradient(to right, #ff5e62, #ff9966, #ffd86f);"></div><p>decorator: linear-gradient</p></div>
+<div class="cell"><div class="swatch" style="decorator: radial-gradient(circle farthest-corner at center, #ffffff, #3b82f6 60%, #1e1b4b);"></div><p>decorator: radial-gradient</p></div>
+<div class="cell"><div class="swatch" style="decorator: conic-gradient(from 0deg, #ff5e62, #ffd86f, #49d17f, #4f8cff, #ff5e62); border-radius: 60px;"></div><p>decorator: conic-gradient</p></div>
+<div class="cell"><div class="swatch" style="filter: blur(4dp); decorator: linear-gradient(135deg, #ff5e62, #4f8cff);"></div><p>filter: blur(4dp)</p></div>
+<div class="cell"><div class="swatch" style="filter: drop-shadow(#000000cc 8px 8px 6px); background-color: #ffd86f; border-radius: 30px;"></div><p>filter: drop-shadow</p></div>
+<div class="cell"><div class="swatch" style="filter: grayscale(1); decorator: linear-gradient(135deg, #ff5e62, #49d17f);"></div><p>filter: grayscale(1)</p></div>
+<div class="cell"><div class="swatch" style="filter: hue-rotate(120deg); decorator: linear-gradient(135deg, #ff5e62, #ffd86f);"></div><p>filter: hue-rotate(120deg)</p></div>
+<div class="cell"><div class="swatch" style="filter: invert(1); decorator: linear-gradient(135deg, #ff5e62, #4f8cff);"></div><p>filter: invert(1)</p></div>
+<div class="cell"><div class="swatch" style="transform: rotate(12deg); background-color: #49d17f;"></div><p>transform: rotate(12deg)</p></div>
+<div class="cell"><div class="swatch" style="background-color: #ffffff; mask-image: linear-gradient(to right, black, transparent);"></div><p>mask-image</p></div>
+</div>
+</body></rml>
+```
+
+![Twelve swatches on a dark background, each captioned with the RCSS that draws it: rounded corners, a box shadow, linear, radial and conic gradients, a blurred gradient, a drop shadow, a gray gradient, a hue-rotated one, an inverted one, a rotated rectangle and a fading mask](../../assets/screenshots/ui/rcss-effects.png){ width="720" }
+
+*The document above, rendered by the engine's UI pass (a headless run on a software Vulkan driver). Each swatch is 120 by 74 dp; the captions are the declarations that make it.*
+
+| Picture | Declaration | Drawn as |
+| --- | --- | --- |
+| Rounded blue box | `border-radius: 24px` | a clip mask when `overflow: hidden` needs one, else the geometry itself |
+| White box with a soft dark edge | `box-shadow: #00000099 6px 10px 18px 2px` | a blurred layer kept as a texture |
+| Red to yellow | `decorator: linear-gradient(to right, …)` | a gradient shader |
+| White center fading to blue and navy | `decorator: radial-gradient(circle farthest-corner at center, …)` | a gradient shader |
+| Color wheel | `decorator: conic-gradient(from 0deg, …)` | a gradient shader |
+| Soft-edged gradient | `filter: blur(4dp)` | a layer and a Gaussian pass |
+| Yellow with a shadow below right | `filter: drop-shadow(#000000cc 8px 8px 6px)` | a layer, a blur tinted and shifted under the source |
+| Gray gradient | `filter: grayscale(1)` | a color matrix |
+| Green and cyan | `filter: hue-rotate(120deg)` | a color matrix |
+| Teal and brown | `filter: invert(1)` | a color matrix |
+| Tilted green box | `transform: rotate(12deg)` | the vertex shader |
+| White fading to nothing | `mask-image: linear-gradient(to right, black, transparent)` | a layer whose alpha multiplies the element |
+
 The `opacity` property is not a layer: RmlUi folds it into the colors of each element, so overlapping children of a half-transparent element show through each other. `filter: opacity()` is the one that makes a group.
 Not supported: `backdrop-filter` (it would sample the frame under the UI, which is not an image the pass can read) and a filter on the root of the context. `UiRenderer.LastEffects` says how many masks, layers and composites the last
 frame had; the tests in `UiRenderingTests` read pixels back for each of the rows above.
@@ -202,6 +344,13 @@ frame had; the tests in `UiRenderingTests` read pixels back for each of the rows
 
 Animations and transitions run on the sum of the `Update` steps, so a paused game pauses its UI and a test is deterministic. RmlUi limits one step to a tenth of a second per animation (a long frame does not skip
 one). Tween names are RmlUi's (`linear-in`, `quadratic-out`, `cubic-in-out`); a transition starts counting at the first update after the change; `transition: width 1s linear-in` in a rule and a class change is the usual shape.
+
+## Try it
+
+- Run the sample (`Weft.Runtime --game Samples/UI/game --user /tmp/ui-user`), press Start, then Esc: the HUD, then the pause card. To land on another screen, write its name (`menu`, `options`, `playing` or `paused`) in
+  `/tmp/ui-user/autostart.txt` first.
+- Copy the effects document into a package of your own and change a number in a declaration: raise `blur(4dp)` to `blur(12dp)`, or the `box-shadow`'s second `18px` to `0px` for a hard edge.
+- Add `ui.debugger = true` to `main.luau` to see RmlUi's element inspector over the UI, and click an element to see the rules that apply to it.
 
 ## Tests
 

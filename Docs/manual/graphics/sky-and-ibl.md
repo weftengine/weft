@@ -48,6 +48,59 @@ Two things follow from the units:
 An environment map's values are read as cd/m². Many pictures are scaled so that 1 is some ordinary brightness; next to a sun in lux such a map needs `BrightnessStops` (13 stops is 8192 cd/m² for a value of 1).
 The [auto-exposure](tone-mapping.md#exposure) measures the sky's pixels along with the surfaces (a plain `SkyColor` background is not measured).
 
+## The sun through the day
+
+The atmosphere follows the sun: the sky's color, the color and strength of the light and the shadows all come from the sun's direction and lux, so a day is the sun's entity turning. This script builds a small scene and
+lets the sun set in two seconds with a [tween](../scripting/tweens.md):
+
+```lua
+local Transform = world:component("Transform")
+local Light = world:component("Light")
+local SkyEnvironment = world:component("SkyEnvironment")
+local ModelRenderer = world:component("ModelRenderer")
+local CameraComponent = world:component("CameraComponent")
+local MainCamera = world:component("MainCamera")
+
+local function place(name, position, scale, rotation)
+	local e = world:create_entity(name)
+	world:set(e, Transform, { Position = position, Rotation = rotation or Quat.identity, Scale = scale or Vector3(1, 1, 1) })
+	return e
+end
+local function show(name, path, position, scale)
+	world:set(place(name, position, scale), ModelRenderer, { Model = models:load(path) })
+end
+show("ground", "res://models/plane.glb", Vector3(0, 0, 0), Vector3(1000, 1, 1000))
+show("cube", "res://models/cube.glb", Vector3(-2.2, 0.75, -1), Vector3(1.5, 1.5, 1.5))
+show("cone", "res://models/cone.glb", Vector3(2.2, 0.9, -1), Vector3(1.4, 1.8, 1.4))
+local eye = place("eye", Vector3(0, 1.4, 5), nil, Quat.euler(Vector3(math.rad(8), 0, 0)))
+world:set(eye, CameraComponent, { FovDegrees = 70, Near = 0.1, ClusterFar = 100 })
+world:add(eye, MainCamera)
+
+-- The sky is an atmosphere around the sun; the sun is the entity that holds the directional light.
+world:set(place("sky", Vector3(0, 0, 0)), SkyEnvironment, { Source = 0, GroundAlbedo = Vector3(0.3, 0.3, 0.3) })
+local sun = place("sun", Vector3(0, 10, 0))
+world:set(sun, Light, { Color = Vector3(1, 0.98, 0.94), Intensity = 100000, Kind = 0, CastsShadows = true })
+
+-- The sun's height above the horizon, in degrees: the light shines down along the entity's -Z, so a sun at
+-- `height` degrees is an entity pitched by -height. Facing 150 degrees puts it ahead of the camera, to the right.
+local function set_sun_height(height)
+	world:set(sun, Transform, { Position = Vector3(0, 10, 0), Rotation = Quat.euler(Vector3(math.rad(-height), math.rad(150), 0)), Scale = Vector3(1, 1, 1) })
+end
+
+-- Sunset: the sun goes from 40 degrees to 2 below the horizon in 2 seconds (a real day would be 600).
+tween.value(40, -2, 2, set_sun_height, { ease = "sine_in_out" })
+```
+
+![Three moments of the script: the sun high with a blue sky and short shadows, the sun on the horizon with an orange sky and a long shadow, and the sky just after sunset](../../assets/screenshots/graphics/sky-sunset-sequence.jpg){ width="720" }
+
+*The script at 0.2, 1.5 and 2 seconds. The exposure is automatic, so the picture stays readable as the light falls by orders of magnitude.*
+
+The same atmosphere at four fixed heights of the sun, from noon to just after sunset:
+
+![Four views of the same scene with the sun 60, 25, 6 degrees above the horizon and 2 degrees below it: a blue sky and short shadows, long shadows and a bright sun, an orange horizon, and a purple dusk](../../assets/screenshots/graphics/sky-times-of-day.jpg){ width="720" }
+
+*`SkyEnvironment` atmosphere, the sun at 60, 25 and 6 degrees above the horizon and 2 below, with the chrome sphere showing the sky it reflects. Lux 120 000, 90 000, 40 000 and 3 000.*
+
 ## Environment maps
 
 A source file is a **Radiance `.hdr`** picture in the equirectangular layout, twice as wide as it is tall: the top row looks up (+Y), the bottom down, and the middle column looks along -Z with +X to its
@@ -60,6 +113,12 @@ The reader takes `32-bit_rle_rgbe` pictures, flat or run-length encoded by row, 
 **before** the picture is allocated.
 
 Memory is 8 bytes a texel on the GPU and as much in main memory (the library keeps the data): about 17 MB each for faces of 512 (a 2048 x 1024 picture), 67 MB for 1024.
+
+![The same scene lit by an environment map at BrightnessStops 11 and 13, and at 13 turned half a revolution](../../assets/screenshots/graphics/sky-environment-map.jpg){ width="720" }
+
+*An environment map (a small gradient `.hdr` made for this page) at `BrightnessStops` 11 and 13, then turned by `Rotation = math.pi`. The exposure is fixed (EV 13) so that the stops change the picture; with automatic exposure the camera would take them out again.*
+
+`BrightnessStops` is the knob that matches a map to a sun in lux; `Rotation` turns the map about +Y (the sun in the map goes round with it).
 
 ## The atmosphere
 
@@ -131,3 +190,9 @@ as the previous capture is done: the lighting is up to some 14 frames behind the
 `SkyTests` (GPU): a **white furnace** under an environment map (no surface reflects more than 1, a white metal reflects 1 at every roughness, the irradiance and every texel of every mip are 1), the GPU's
 irradiance and prefiltered mips against sums on the CPU, the transmittance table against `AtmosphereMath`, the sky's colours by the sun's height, the share of the sky in the light on the ground, the map's
 orientation and rotation, and that an amortised capture ends exactly as a fresh one. `EnvironmentImportTests` make their own `.hdr` files, damaged and oversized ones included.
+
+## Try it
+
+1. Run the sunset script (models as in [A first scene](index.md#a-first-scene)); change the 2 to 60 for a minute-long sunset and the `150` to another heading to move the sun around the horizon.
+2. Replace the sky with a map: save a `.hdr` as `res://skies/studio.hdr` and use the second form of the [`SkyEnvironment` example](#using-it); the sun's `Light` still casts the shadows.
+3. Lower `GroundAlbedo` to 0.05 (dark soil) and 0.9 (snow) and compare the light that comes up from the ground onto the undersides of the objects.

@@ -1,5 +1,9 @@
 # Graphics
 
+![The New Sponza hall at noon, lit by the sun and the sky, with ambient occlusion and anti-aliasing](../../assets/screenshots/graphics/sponza-noon.jpg){ width="720" }
+
+*The demo game at noon: a model, a sun with shadows, an atmosphere that lights the hall, and the post-processing of this section. "Sponza 2022", Intel, CC BY 4.0.*
+
 How a game's picture is made, from the point of view of the person making the game. How the renderer itself is built (the GPU API, the render graph, Forward+) is in [Engine development](../../engine/graphics/graphics.md).
 
 | To do this | Read |
@@ -15,3 +19,72 @@ How a game's picture is made, from the point of view of the person making the ga
 | Draw lines and shapes for debugging | [Debug drawing](debug-drawing.md) |
 
 The editor edits materials and node graphs in [its material inspector and visual shader editor](../editor/editor.md#materials-physics-materials-and-graphs).
+
+## A first scene
+
+A picture is made of entities: models placed by entities, lights, a sky, and one camera. This script, as a package's `main.luau`, makes everything on this page's list in about forty lines. It needs four models in `res://models/`
+(any `.glb`: here a plane, a cube, a sphere and a cone; the examples of this manual use the small ones in [`Docs/assets/examples/models`](https://github.com/weftengine/weft/tree/main/Docs/assets/examples/models), made for the documentation).
+
+```lua
+local Transform = world:component("Transform")
+local ModelRenderer = world:component("ModelRenderer")
+local Light = world:component("Light")
+local CameraComponent = world:component("CameraComponent")
+local MainCamera = world:component("MainCamera")
+local SkyEnvironment = world:component("SkyEnvironment")
+
+-- An entity with a position, rotation and scale.
+local function place(name, position, scale, rotation)
+	local e = world:create_entity(name)
+	world:set(e, Transform, { Position = position, Rotation = rotation or Quat.identity, Scale = scale or Vector3(1, 1, 1) })
+	return e
+end
+
+-- Models are loaded by path; each one is drawn wherever an entity with a ModelRenderer puts it.
+local function show(name, path, position, scale, rotation)
+	local e = place(name, position, scale, rotation)
+	world:set(e, ModelRenderer, { Model = models:load(path) })
+	return e
+end
+
+show("ground", "res://models/plane.glb", Vector3(0, 0, 0), Vector3(1000, 1, 1000))
+show("cube", "res://models/cube.glb", Vector3(-1.5, 0.5, 0))
+show("ball", "res://models/sphere.glb", Vector3(0, 0.5, 0))
+show("cone", "res://models/cone.glb", Vector3(1.5, 0.5, 0))
+
+-- The sun is a light of kind 0 that shines along its entity's -Z. 100 000 lux is a sunny day.
+local sun = place("sun", Vector3(0, 10, 0), nil, Quat.euler(Vector3(math.rad(-40), math.rad(35), 0)))
+world:set(sun, Light, { Color = Vector3(1, 0.97, 0.9), Intensity = 100000, Kind = 0, CastsShadows = true })
+
+-- The sky: the atmosphere around the sun, which also lights everything from every direction.
+local sky = place("sky", Vector3(0, 0, 0))
+world:set(sky, SkyEnvironment, { Source = 0, GroundAlbedo = Vector3(0.3, 0.3, 0.3) })
+
+-- The eye: a camera entity that also has the MainCamera tag.
+local eye = place("eye", Vector3(0, 2.2, 6), nil, Quat.euler(Vector3(math.rad(-15), 0, 0)))
+world:set(eye, CameraComponent, { FovDegrees = 50, Near = 0.1, ClusterFar = 100 })
+world:add(eye, MainCamera)
+```
+
+![A cube, a sphere and a cone on a plane under a low sun, with the shadows of the sun](../../assets/screenshots/graphics/first-scene.jpg){ width="720" }
+
+*What the script draws, in the runtime (`--game`). Without the `SkyEnvironment` the background would be the plain `SkyColor`, and the ambient light two flat colors.*
+
+The same scene can be built in the editor ([Scenes](../scenes/scenes.md)) and saved as a `.wscn`; the script is the shortest way to see every piece.
+
+## What a frame is made of
+
+The renderer draws a frame as a list of passes. The ones you control are the shadows, the ambient occlusion, the anti-aliasing and the bloom (the `graphics.*` [settings](../settings/index.md) and a scene's `PostProcess` component); the
+others follow from what the scene has.
+
+![The passes of a frame in order: skinning, shadow maps, depth prepass, light culling, ambient occlusion, forward, temporal anti-aliasing, exposure, bloom, debug draw and tone mapping](../../assets/diagrams/render-passes.svg){ width="900" }
+
+*The passes of a frame. The dev overlay (F1) lists them with their GPU time: see [Runtime](../running/runtime.md#the-dev-overlay-in-an-image).*
+
+## Try it
+
+1. Save the script above as `packages/main/main.luau` of a game folder (with a `mod.wmod` that lists it, see [Packages and mods](../packages/packages.md)), copy four `.glb` models into `models/`, and run `Weft.Runtime --game <folder>`.
+2. Change the sun's pitch (`-40`) to `-5` and the sky turns to a sunset: [Sky and image-based lighting](sky-and-ibl.md).
+3. Set `CastsShadows = false` on the sun: [Shadows](shadows.md).
+4. Add a `Light` of kind 1 or 2 at night: [Models, lights and cameras](models-lights-cameras.md).
+5. Run with `--headless --screenshot out.png --frames 30` to render the same picture without a window.

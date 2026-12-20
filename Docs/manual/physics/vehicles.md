@@ -6,16 +6,17 @@ to hitch things together. They are part of [Physics](physics.md) (`PhysicsWorld.
 ```lua
 local desc = VehicleDesc.new()
 desc.engine_max_torque = 2500
-desc.wheels = {}
+local wheels = {}                                        -- build the list, then assign it: reading desc.wheels gives a copy
 for _, axle in { { z = 2.2, r = 0.55, steer = 35, share = 0.513 }, { z = -0.2, r = 0.8, steer = 0, share = 1.579 } } do
     for _, x in { 0.95, -0.95 } do
         local wheel = WheelDesc.new()
         wheel.position = Vector3(x, axle.r, axle.z)      -- the wheel's center with its suspension fully extended
         wheel.radius, wheel.powered, wheel.max_steer_angle, wheel.torque_share = axle.r, true, axle.steer, axle.share
         wheel.entity = wheelEntity[x][axle.z]            -- optional: follows the wheel each frame
-        table.insert(desc.wheels, wheel)
+        table.insert(wheels, wheel)
     end
 end
+desc.wheels = wheels
 local truck = physics:create_vehicle(truckEntity, desc)   -- the entity has a dynamic body
 
 truck.stepping:connect(function(dt)                  -- before every fixed step: the game drives
@@ -23,6 +24,106 @@ truck.stepping:connect(function(dt)                  -- before every fixed step:
     truck.drive_ratio, truck.clutch = gearbox:ratio(), gearbox:clutch()
 end)
 ```
+
+## A worked example: a car that drives itself
+
+A box car on a flat ground, four powered wheels (the front pair steers), and a `stepping` handler that holds the throttle. The models are the example shapes from
+[`Docs/assets/examples/models`](https://github.com/weftengine/weft/tree/main/Docs/assets/examples/models) (`cube.glb`, `plane.glb`, `wheel.glb`), and the three materials are small `.wmat` files in `materials/`:
+
+```xml
+<Material version="1">
+  <Color name="baseColor" value="0.8 0.15 0.1 1"/>   <!-- paint.wmat; tire.wmat is 0.05 0.05 0.05 with roughness 0.8, floor.wmat 0.5 0.5 0.5 -->
+  <Float name="roughness" value="0.3"/>
+</Material>
+```
+
+```lua
+local Transform = world:component("Transform")
+local ModelRenderer = world:component("ModelRenderer")
+local Light = world:component("Light")
+local SkyEnvironment = world:component("SkyEnvironment")
+local CameraComponent = world:component("CameraComponent")
+local MainCamera = world:component("MainCamera")
+
+local function place(name, position, scale, rotation, parent, model, material)
+	local e = if parent then world:create_entity(name, parent) else world:create_entity(name)
+	world:set(e, Transform, { Position = position, Rotation = rotation or Quat.identity, Scale = scale or Vector3(1, 1, 1) })
+	if model then
+		world:set(e, ModelRenderer, { Model = models:load("res://models/" .. model .. ".glb"), Material = materials:load("res://materials/" .. material .. ".wmat") })
+	end
+	return e
+end
+
+-- The ground: a model, and a static box to drive on.
+place("ground", Vector3(0, 0, 0), Vector3(1000, 1, 1000), nil, nil, "plane", "floor")
+local ground_desc = BodyDesc.new()
+ground_desc.shape = PhysicsShape.box(Vector3(12, 0.5, 12))
+ground_desc.motion = "static"
+physics:add_body(place("ground body", Vector3(0, -0.5, 0)), ground_desc)
+
+-- The car: one entity with the body, and models as its children. The vehicle's +Z is forward, so a yaw of 90 degrees drives toward +X.
+local car = place("car", Vector3(-6, 0.9, 0), nil, Quat.euler(Vector3(0, math.rad(90), 0)))
+place("hull", Vector3(0, 0, 0), Vector3(1.9, 0.7, 4), nil, car, "cube", "paint")
+place("cab", Vector3(0, 0.6, -0.3), Vector3(1.4, 0.5, 1.8), nil, car, "cube", "paint")
+local body = BodyDesc.new()
+body.shape = PhysicsShape.box(Vector3(0.95, 0.35, 2))
+body.mass = 1200
+body.center_of_mass = Vector3(0, -0.3, 0)                     -- low: it does not roll over
+physics:add_body(car, body)
+
+-- Four wheels, all powered; the front two steer. Wheel models have their axle along X.
+local desc = VehicleDesc.new()
+desc.engine_max_torque = 600
+local wheels = {}                                             -- desc.wheels gives a copy: build the list, then assign it
+for _, axle in { { z = 1.3, steer = 30 }, { z = -1.3, steer = 0 } } do
+	for _, x in { 0.95, -0.95 } do
+		local w = WheelDesc.new()
+		w.position = Vector3(x, -0.1, axle.z)
+		w.radius = 0.4
+		w.powered = true
+		w.max_steer_angle = axle.steer
+		w.entity = place("wheel " .. #wheels, Vector3(0, 0, 0), Vector3(0.8, 0.8, 0.8), nil, car, "wheel", "tire")
+		table.insert(wheels, w)
+	end
+end
+desc.wheels = wheels
+local vehicle = physics:create_vehicle(car, desc)
+
+-- The game drives: before every fixed step it sets the controls.
+vehicle.stepping:connect(function(dt)
+	vehicle.forward = 1
+	vehicle.steering = 0
+	vehicle.drive_ratio = 6                                    -- the gearbox is ours: one gear, 6:1
+	vehicle.clutch = 1
+end)
+
+world:set(place("sun", Vector3(0, 10, 0), nil, Quat.euler(Vector3(math.rad(-40), math.rad(20), 0))), Light, { Color = Vector3(1, 0.97, 0.9), Intensity = 100000, Kind = 0, CastsShadows = true })
+world:set(place("sky", Vector3(0, 0, 0)), SkyEnvironment, { Source = 0, GroundAlbedo = Vector3(0.3, 0.3, 0.3) })
+local eye = place("eye", Vector3(2, 2.6, 8), nil, Quat.lookAt((Vector3(1.5, 0.5, 0) - Vector3(2, 2.6, 8)):normalized(), Vector3(0, 1, 0)))
+world:set(eye, CameraComponent, { FovDegrees = 55, Near = 0.1, ClusterFar = 100 })
+world:add(eye, MainCamera)
+```
+
+![A red box car with a smaller cab and four black wheels, driving toward the right over a gray plane](../../assets/screenshots/physics/vehicle-driving.jpg){ width="720" }
+
+*The car about two seconds in (130 frames at 60 Hz), driving along +X: the throttle is 1, the gearbox is one 6:1 gear and the clutch is engaged.*
+
+A few things the script shows. The body is one entity and the models are its **children**, made with `world:create_entity(name, parent)`; the car entity keeps scale 1, because a scaled parent would squash the
+wheels (give the visible hull a scaled child instead, as here). The body is `1200` kg with a low `center_of_mass`, so the car does not roll over in a turn. The engine's torque is the only number that makes it fast;
+`drive_ratio` is the whole gearbox (see [the game owns the gearbox](#the-vehicle)).
+
+Add `physics.debug_draw = true` to see what the simulation has: the body's box, and for each wheel its circle, its suspension and the contact frame.
+
+![The same car drawn as wireframes: the body's box in orange, four green wheel circles with colored axes at their centers, the ground's box in white](../../assets/screenshots/physics/vehicle-debug-draw.jpg){ width="720" }
+
+*The same run with `physics.debug_draw = true`. The orange box is the body (not the models), the green circles are the wheels' radius and the colored lines are the wheel frames.*
+
+## Try it
+
+- Set `vehicle.steering = 0.5` in the handler: the car now curves away from its straight line (in a test, two seconds in, it had drifted 2.7 m to the side). The front wheels turn by `max_steer_angle` times the input.
+- Change `desc.engine_max_torque` to 150: the same car reaches 14 km/h in two seconds where the 600 one is at 18 km/h after one. A top speed is the gear ratio and the torque together.
+- Brake after a second: set `vehicle.forward = 0` and `vehicle.brake = 1` in the handler once a flag your `task.delay(1, ...)` raises is set, and the speed falls from 18 km/h to about 5 km/h in the next second.
+- Print `vehicle.speed_kmh` from a `task.every(0.5, ...)` to see the readings.
 
 ## The vehicle
 

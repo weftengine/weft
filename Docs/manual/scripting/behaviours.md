@@ -79,6 +79,12 @@ Phase PostUpdate transforms are computed, then:           on_late_update
                  transforms are computed again if any on_late_update ran
 ```
 
+Where this sits among the other work of a frame:
+
+![The steps of one frame in order: Steam and network, input, physics, world systems and behaviours, animation, tasks and tweens, audio, user interface, render, end of frame](../../assets/diagrams/frame-order.svg){ width="760" }
+
+*A behaviour's callbacks are the "Physics" step (`on_fixed_update`, then contacts and sensors) and the "World systems" step (`on_awake`, `on_start`, `on_update`, transforms, `on_late_update`). Tasks and tweens run after them, so a tween sees what a behaviour wrote in the same frame.*
+
 Within each step the order is deterministic: by entity (the order they were created in), and for one entity by the order its behaviours were added. A behaviour made inside a callback (`add_behaviour` in an `on_update`)
 gets `on_awake` and `on_enable` at once and its `on_start` before its first update.
 

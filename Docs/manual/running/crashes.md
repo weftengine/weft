@@ -64,6 +64,32 @@ code, so nothing can write a report at that moment. The next start finds out ins
 So the report comes one start late, and says only what the log said; for the native stack, see below. A player who closes a frozen game from the task manager gets one of these reports too, which is
 accurate: the run did not end by itself.
 
+Here is a report of this kind, made by starting a headless run and ending it with `kill -9` (the paths and the game's name are shortened):
+
+```text
+Weft crash report: the previous run did not end cleanly (a native crash, or it was killed)
+Time (UTC): 2026-12-20 09:32:14Z
+Engine: 0.2.0-alpha+0b4ce57
+Game: Truck
+Game version: 1.0.0
+Previous run: 20261220-093207-162569.log, process 162569
+.NET: .NET 10.0.16 (JIT)
+OS: Arch Linux X64
+Process: X64, 28 processors, 64053 MiB of memory
+Thread: (unnamed) #1
+
+Last 6 log lines:
+Weft 0.2.0-alpha+0b4ce57, Truck, Arch Linux, pid 162569
+Command line: /home/player/Truck/Weft.Runtime.dll --game /home/player/Truck --user /home/player/.local/share/Acme/Truck --headless --frames 1000000
+10:32:07.216 INF [Packages] main 1.0.0 (base, res://packages/main)
+10:32:07.275 INF [RmlUi] Loaded font face 'Inter' [regular] from 'memory'.
+10:32:07.276 INF [RmlUi] Loaded font face 'Inter' [bold] from 'memory'.
+10:32:07.277 INF [RmlUi] Loaded font face 'Inter' [italic] from 'memory'.
+```
+
+The report has no exception and no stack, because nothing ran when the process ended: its value is the log's last lines (here, the run was at the start, loading its fonts) and the version of the build. A crash that
+the managed code sees (`unhandled`) has the same header and then the exception with its stack.
+
 ## Getting a native stack from the OS
 
 The operating system captures native crashes better than a program can from inside itself. To find the cause of a crash in native code:

@@ -1,0 +1,3 @@
+Small models that the manual's worked examples use (`res://models/plane.glb`, `cube.glb`, `sphere.glb`, `cone.glb`, `cylinder.glb`, `wave.glb`, `wheel.glb`). They were made for the documentation (a few lines of code each), have no license of their own
+beyond the repository's (Apache-2.0) and may be copied into a game to follow the examples. `plane.glb` is 1 m by 1 m in the XZ plane; `cube`, `sphere`, `cone` and `cylinder` are 1 m across (the sphere and the cone are 1 m in diameter);
+`wave.glb` is a 3 m skinned beam with three joints and one clip, `wave`; `wheel.glb` is a wheel of radius 0.5 and width 0.3 with its axle along X.

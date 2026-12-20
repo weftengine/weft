@@ -53,6 +53,55 @@ What the import measured is on the loaded sound (`AudioSound.Imported`, null for
 integrated loudness in LUFS and the peak. Playing does **not use them yet**: a looping voice still loops the whole sound, and nothing balances sounds by their loudness; the sound events that come next do. A
 file that lies about its length (a header that claims more frames than it holds) cannot make the loader decode more than the length the import measured.
 
+## The flow of a sound
+
+![A diagram: a sound or a .wsfx event is played as a voice, the voice goes to a bus and the buses to the master, then the output; the listener, the reverb zone and occlusion change how the voice is heard](../../assets/diagrams/audio-flow.svg){ width="760" }
+
+*What happens to a sound. Solid arrows carry the sound: a file is loaded as a sound, played as a voice on a bus, and the buses add up in the master. Dashed ones change how a voice is heard: the nearest listener places it in 3D, the reverb zone around the listener colors its wet signal, and a wall between listener and voice muffles it. The bus names in the picture (`music`, `vehicles`, `ui`) are the game's own: the engine defines none.*
+
+A worked example you can hear (or, headless, check by what it prints): a listener, a looping 440 Hz beep 20 m to the left on a bus of its own, and changes to the voice over a second and a half. The sound is a one-second mono WAV the script's package carries as `sounds/beep.wav`.
+
+```lua
+local Transform = world:component("Transform")
+local AudioListener = world:component("AudioListener")
+
+-- The ear: an entity with an AudioListener at the origin, looking along -Z.
+local ear = world:create_entity("ear")
+world:set(ear, Transform, { Position = Vector3(0, 0, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+world:add(ear, AudioListener)
+
+-- A source 20 m to the left, on its own bus.
+local lamp = world:create_entity("lamp")
+world:set(lamp, Transform, { Position = Vector3(-20, 0, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+
+local beep = audio:load_sound("res://sounds/beep.wav", false, true, true)   -- stream, is_3d, loop
+audio:get_bus("effects").volume = 0.5
+local voice = beep:play("effects", 0.8, 1.0, true, lamp)                      -- bus, volume, pitch, loop, entity
+print("active:", audio.is_active, "playing:", voice.is_playing)
+
+task.delay(0.5, function()
+	voice.pitch = 1.5
+	print("pitch:", voice.pitch, "position:", voice.position > 0.4)
+end)
+task.delay(1, function()
+	audio:get_bus("effects").muted = true
+	print("muted:", audio:get_bus("effects").muted)
+end)
+task.delay(1.5, function()
+	voice:stop()
+	print("stopped, playing:", voice.is_playing)
+end)
+```
+
+With a sound card the beep is in the left speaker and quiet (20 m away), a fifth higher at 0.5 s, silent at 1 s when the bus is muted, and stopped at 1.5 s.
+
+## Try it
+
+- Move `lamp` to `Vector3(0, 0, -5)` (in front of the listener): the beep is now in both speakers and louder. A sound is louder the nearer it is, down to `min_distance` (1 m).
+- Remove the `entity` argument from `play`: the voice is no longer positional and plays at its volume wherever the listener is.
+- Add a second `audio:get_bus("music")` with `volume = 0.2` and play a looping sound on it: its gain is the voice's volume times the bus's times the master's.
+- Run with `--headless`: nothing is played (the loopback device mixes and drops the samples) but `is_playing`, `position` and the signals behave as with a sound card.
+
 ## 3D, the listener and far from the origin
 
 An entity with the `AudioListener` component (`Index`, 0 by default) is the ear: it looks along its local -Z with +Y up, as a camera does. Up to eight listeners (split screen). **OpenAL's own listener stays at the origin.**

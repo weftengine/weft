@@ -5,6 +5,24 @@ Real-time shadows are rendered into reverse-Z `D32Sfloat` depth maps before the 
 - **Directional sun shadows:** 4 stabilized cascades in a `2DArray` depth texture.
 - **Local light shadows:** spot (1 tile) and point lights (6 cube-face tiles) packed into a shared `2D` atlas.
 
+## What shadows do
+
+A scene with a sun, a row of columns and three objects, drawn with shadows off and on:
+
+![The same scene without shadows (the objects float on the floor) and with them (each object has a shadow of the sun)](../../assets/screenshots/graphics/shadows-off-on.jpg){ width="720" }
+
+*`graphics.shadows` false and true. The scene is a sun at 32 degrees above the horizon, a plane, six cylinders and a cube, a sphere and a cone.*
+
+From a script, shadows are a player setting (see [Settings](../settings/index.md)); in a scene each light says whether it casts:
+
+```lua
+-- the first scene of the manual (index.md#a-first-scene), with its sun's CastsShadows = true
+settings:set("graphics.shadows", false)      -- all shadows off, for the player who needs the frames
+settings:set("graphics.shadows", true)
+```
+
+`CastsShadows = true` on the sun costs one depth render of the scene per cascade (4); on a point light six of its own (see below), so keep it for the lights the player sees the shadows of.
+
 ## Directional cascaded shadow maps
 
 The sun's view frustum is split into four cascades along the view depth using the Practical Split Scheme
@@ -24,6 +42,22 @@ Shadow-casting point and spot lights are sorted each frame by distance from the 
 
 Only opaque and alpha-masked geometry (`shadowVs` / `shadowMaskFs`) casts shadows; blended geometry is excluded. Both directional cascades and local atlas tiles perform CPU AABB caster culling before recording draws.
 
+### Cascades, in color
+
+The four cascades are split by distance from the eye, so that near objects get the most texels. The debug view paints each cascade (red nearest, then green, blue and yellow):
+
+![The scene of the previous picture with each of the four shadow cascades painted a different color, the nearest red](../../assets/screenshots/graphics/shadow-cascades.jpg){ width="720" }
+
+*`DebugView.ShadowCascades` (the dev overlay's "Shadow cascades"): red nearest, then green, blue and yellow.*
+
+### Resolution
+
+`ShadowMapSize` is the resolution of each cascade. A small one makes the edge of a shadow blocky and soft; the filter and the bias hide some of it.
+
+![A close view of a cube's shadow edge with a shadow map of 256 texels, soft and blocky, and of 2048, sharp](../../assets/screenshots/graphics/shadow-map-size.jpg){ width="720" }
+
+*The edge of the cube's shadow at `ShadowMapSize` 256 and 2048 (the default).*
+
 ## Component and settings controls
 
 Set `Light.CastsShadows` on a `Light` entity (enabled by default for `Light.Sun`, disabled by default for `Light.Point` and `Light.Spot`). On standalone `RenderScene` instances, `SunCastsShadows` and `LocalLightsCastShadows` default to `false`.
@@ -38,3 +72,15 @@ Set `Light.CastsShadows` on a `Light` entity (enabled by default for `Light.Sun`
 - `ShadowNormalBias` / `ShadowDepthBias`: normal-offset texel bias and reverse-Z depth bias (`1.5` / `0.0005`).
 
 Set `RenderSettings.Debug = DebugView.ShadowCascades` (or select **Shadow cascades** in the dev overlay) to visualize cascade boundaries (red, green, blue, yellow).
+
+## Spot and point light shadows
+
+![A night scene lit by a point light and a spot light, first without shadows and then with them: the shadows of the cube, the column and the cone appear](../../assets/screenshots/graphics/local-light-shadows.jpg){ width="720" }
+
+*The night scene of [Models, lights and cameras](models-lights-cameras.md#lights), with `CastsShadows` false and true on the point and the spot light.*
+
+## Try it
+
+1. Run [A first scene](index.md#a-first-scene) and press F1 for the dev overlay and choose *Shadow cascades* to see the splits.
+2. Set `CastsShadows = false` on the sun, then put it back and call `settings:set("graphics.shadows", false)` instead: the same picture by two routes (the setting is the master switch).
+3. Add a point light with `CastsShadows = true` next to the cone and see the cone's second shadow.

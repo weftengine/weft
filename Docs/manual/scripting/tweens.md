@@ -32,6 +32,30 @@ tween.field(world, lamp, Light, "Color", Vector3(1, 0.8, 0.2), 0.8, { repeats = 
 
 Each of the first three returns a `Tween`.
 
+## A worked example: a slide, a turn and a warm-up
+
+Three tweens started on the same frame, each with its own easing. The scene is the [stage module](scripting.md#a-stage-for-the-examples) with a dim sun, so the lamp is the light.
+
+```lua
+local stage = require("./stage")
+local Transform = world:component("Transform")
+local Light = world:component("Light")
+
+stage.set(Vector3(0, 3.2, 7.5), Vector3(0, 0.5, 0), 55, 0.5)           -- a dim sun: the lamp is the light
+local cube = stage.place("cube", Vector3(-3, 0.5, 0), nil, nil, "cube", "orange")
+local lamp = stage.place("lamp", Vector3(0, 3, 2))
+world:set(lamp, Light, { Color = Vector3(1, 0.75, 0.5), Intensity = 50, Range = 12, Kind = 1, CastsShadows = false })
+
+-- The cube slides 6 m in 1.5 s and overshoots a little before it settles; the lamp warms up while it goes.
+tween.field(world, cube, Transform, "Position", Vector3(3, 0.5, 0), 1.5, { ease = "back_out" })
+tween.field(world, cube, Transform, "Rotation", Quat.axisAngle(Vector3(0, 1, 0), math.pi), 1.5, { ease = "quad_in_out" })
+tween.field(world, lamp, Light, "Intensity", 1500, 1.5, { ease = "quad_out" })
+```
+
+![Four frames of an orange cube sliding right over a floor lit by a lamp: dark at 0 s, the cube far right and the floor lit at 0.5 s, the cube turning at 1 s, and still at 1.8 s](../../assets/screenshots/scripting/tween.jpg){ width="720" }
+
+*The script at 0, 0.5, 1 and 1.8 seconds. `back_out` is fast at first: a third of the way through, the cube has covered 96 percent of the slide, and at half time it is about half a meter past 3 m (`tween.ease("back_out", 0.5)` is 1.09) before it settles back. The lamp (`quad_out`) is at 56 percent of its intensity a third of the way through. The pictures use a fixed exposure, so the lamp's rise shows: the engine's default exposure adapts to the light and would hide it.*
+
 ## Options
 
 The last argument is an optional table:
@@ -83,7 +107,11 @@ time 0 and exactly 1 at time 1.
 | `elastic` | a decaying sine | Swings like a spring. Goes outside 0 to 1. |
 | `bounce` | a ball dropped | Bounces on the end (`out`) or off the start (`in`). |
 
-`tween.ease("quad_in", 0.5)` is `0.25`. The same curves are `Easing.Apply(Ease, t)` in C#.
+![Thirty-one small plots of the named easings against time: linear, and the in, out and in_out forms of quad, cubic, quart, quint, sine, expo, circ, back, elastic and bounce](../../assets/diagrams/easings.svg){ width="760" }
+
+*Every named easing, plotted from the engine (`tween.ease(name, t)` at 60 points). The dashed lines are 0 and 1; `back`, `elastic` and `bounce` leave that band.*
+
+`tween.ease("quad_in", 0.5)` is `0.25` (`back_out` gives `1.0876975` at the same time, past the end, and `bounce_out` `0.765625`). The same curves are `Easing.Apply(Ease, t)` in C#.
 
 ## A curve as the easing
 
@@ -112,6 +140,13 @@ fraction**, the number a named ease gives: the tween writes `from + (to - from) 
 
 `curve:evaluate(t)` is available to any script (the curve may be used for anything, such as a spawn rate by the minute), and a `Curve` has `start_time`, `end_time` and `key_count`. The maths of a curve is in
 [`.wcur`](../assets/formats.md#wcur-curve).
+
+## Try it
+
+- Replace `back_out` by `linear` for the slide and by `bounce_out` for another run: the cube moves at a constant speed, then ends on 3 m after bouncing against it.
+- Keep the handle of the slide (`local slide = tween.field(…)`) and add `task.spawn(function() if slide:wait() then print("arrived at", task.time()) end end)`: the log says `arrived at 1.5000000782310963`. Call `slide:cancel()` first, and `wait` returns false.
+- Print `tween.ease("quad_in", 0.5)`, `tween.ease("back_out", 0.5)` and `tween.ease("bounce_out", 0.5)`: `0.25`, `1.0876975`, `0.765625`.
+- Add `{ repeats = -1, reverses = true }` to the lamp's tween: it pulses for ever.
 
 ## Clocks
 

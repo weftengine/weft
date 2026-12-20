@@ -24,6 +24,58 @@ local throttle = input:get_strength("move_forward")           -- 0..1 (the mouse
 input.action_fired:connect(function(action) print(action) end)   -- "lights" when L is pressed
 ```
 
+## From a key to an action
+
+![A diagram: keyboard, mouse and gamepad feed InputDevices, which feeds the InputActionRouter; the router also reads input.map and input.contexts and gives action_fired, is_held and get_strength](../../assets/diagrams/input-pipeline.svg){ width="760" }
+
+*The path of an input. The devices turn SDL's events into key and button presses, the router keeps the actions of the active contexts and decides which of them a press, a hold or a double tap fires, and a script reads the result as signals and strengths.*
+
+The router can also be driven by hand, which is how to see the rules at work: a script makes its own `InputActionMap` and `InputActionRouter`, presses keys at times it chooses and asks what fired (a game's `input` is the same router, fed by SDL).
+This example was run in the runtime and prints what the comments say.
+
+```lua
+-- A router of our own, driven by hand (a game's `input` is the same thing fed by SDL).
+local map = InputActionMap.new()
+map:add_situation({ "world", "on_foot" })
+map:add_situation({ "world", "vehicle" })
+map:add_situation({ "menu" })
+map:add_action("move_forward", { "on_foot", "vehicle" }, { "W", "Joy LY-" }, true)
+map:add_action("lights", { "vehicle" }, { "L" }, false, "Toggle the headlights")
+map:add_action("lights_back", { "vehicle" }, { "Alt+L" })
+map:add_action("tab_left", { "menu" }, { "Q" })
+map:add_action("camera_left", { "world" }, { "Q" })
+
+local router = InputActionRouter.new()
+router.map = map
+router.contexts = { "world", "vehicle" }
+
+router:press("L", {}, 0)                                  -- L goes down at t = 0
+print("L:", table.concat(router:poll(0), ","))            -- lights
+router:release("L", 0.1)
+router:press("L", { "alt" }, 1)                           -- Alt+L: the most specific binding wins
+print("Alt+L:", table.concat(router:poll(1), ","))        -- lights_back
+router:release("L", 1.1)
+
+router:press("W", {}, 2)
+print("W strength:", router:get_strength("move_forward")) -- 1 (an analog action is read, it never fires)
+
+router:press("Q", {}, 3)
+print("Q in the world:", table.concat(router:poll(3), ","))   -- camera_left
+router:release("Q", 3.1)
+router.contexts = { "menu" }                              -- the same key, another context
+router:press("Q", {}, 4)
+print("Q in a menu:", table.concat(router:poll(4), ","))      -- tab_left
+print("W strength in a menu:", router:get_strength("move_forward"))  -- 0: out of context
+```
+
+Alt+L fires `lights_back` and not `lights`, because the binding with the most modifiers wins; `Q` is `camera_left` in the world and `tab_left` in the menu, and `W` has no strength in the menu because its action is not in that context.
+
+## Try it
+
+- Add `map:add_action("horn", vehicle, L)` before the router is made and call `map:get_all_conflicts()`: it lists the clash of `lights` and `horn` on `L`, as `action<TAB>other<TAB>binding`.
+- Change the context to `('world', 'on_foot')` and press `L`: nothing fires, because `lights` is only in `vehicle`.
+- Bind `lights` to `Hold L` with `map:set_bindings("lights", Hold L)`, press, and poll at 0.2 s and at 0.5 s: the hold fires only once the key has been down for 0.4 s.
+
 ## Contexts and situations
 
 A **context** is a name the game chooses. An action works in the contexts it lists, and the router fires only the actions of `input.contexts` (none: no input at all). The game sets

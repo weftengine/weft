@@ -30,6 +30,44 @@ task.delay(10, function() task.cancel(ticker) end)
 The values a task returns are dropped. An error in a task never reaches the code that started it: it is logged for the task's owner with a traceback (`Script:<owner>`), and
 `ScriptScheduler.TaskFailed` is raised. The task is over.
 
+## A worked example: a wave of balls
+
+A task that drops a ball, waits half a second, and does it again. It uses the [stage module](scripting.md#a-stage-for-the-examples) of the scripting page for the floor and the camera.
+
+```lua
+local stage = require("./stage")
+local ModelRenderer = world:component("ModelRenderer")
+
+stage.set(Vector3(0, 3, 7), Vector3(0, 0.4, 0))
+
+-- A task is a function that may wait: one ball every half second, six in all, then a line in the log.
+task.spawn(function()
+	for i = 0, 5 do
+		stage.place("ball " .. i, Vector3(-3.75 + i * 1.5, 0.5, 0), nil, nil, "sphere", "orange")
+		task.wait(0.5)
+	end
+	print("all six are out after", task.time(), "seconds")
+end)
+```
+
+![Two balls in a row on a gray floor after 0.7 seconds, and six after 3.3 seconds](../../assets/screenshots/scripting/task-wave.jpg){ width="720" }
+
+*After 0.7 s the loop has made two balls (at 0 s and 0.5 s) and the task is waiting for 1.0 s; after 3.3 s all six are out and the last line has been logged: `all six are out after 3.0000001564621925 seconds`.*
+
+The task does not block anything: the frames go on while it waits, and it picks up where it stopped, with its loop counter.
+
+![A timeline of frames 0 to 13: task.spawn runs the function at frame 0 until its first task.wait(0.5), a bar marks the waiting, and the task resumes on the first frame at or after 0.5 s of game time](../../assets/diagrams/task-wait.svg){ width="720" }
+
+*A task across frames (drawn at 20 frames to the half second for room: at 60 per second the half second is 30 frames). It is resumed on the first frame at or after its time, never early and at most one frame late.*
+
+The seconds are game seconds, so the sum is not exactly 3: the frames are 1/60 s, and the task resumes on the frame after each half second is up.
+
+## Try it
+
+- Change `task.wait(0.5)` to `task.wait(0.25)`: the six balls are out after 1.5 seconds.
+- Call `game.set_time_scale(2)` before the loop: the game clock runs twice as fast, so the balls come twice as often. The log line then reads `all six are out after 3.0000001564621925 game seconds, 1.5000000782310963 real seconds` when it also prints `task.real_time()`.
+- Add `local ticker = task.every(1, function() print("tick", task.time()) end)` and `task.delay(2.5, function() task.cancel(ticker) end)` before the loop: it ticks at 1 and 2 seconds and is then cancelled, while the balls go on.
+
 ## Which clock
 
 There are two clocks. **Game time** is what `game.set_time_scale(scale)` changes (see below): `task.wait`, `task.delay`, `task.every` and `task.time` follow it, and at a scale of 0 they stop.
