@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Weft.Core.Graphics;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Reflection;
@@ -321,5 +322,64 @@ public class TrackedVehicleTests : VehicleFixture
         AddGround();
         Entity entity = Chassis(new Double3(0, 0.3, 0), 8000, new Vector3(1.4f, 0.5f, 2.5f), 1.0f);
         Assert.Throws<ValueException>(() => Physics.CreateVehicle(entity, new VehicleDesc { Drive = DriveKind.Tracks, Wheels = [Wheel(1.2f, 0.5f, 0, true)] }));
+    }
+}
+
+/// <summary>The same driven vehicle, run twice, with and without the debug drawing collected every frame: where it ends up is the same, to the bit.</summary>
+public class VehicleDeterminismTests
+{
+    /// <summary>A world with a ground and a four-wheeled car that holds the throttle, as the manual's example does; <see cref="Trace"/> runs it.</summary>
+    private sealed class Driven : VehicleFixture
+    {
+        public (Double3 Position, Quaternion Rotation, Vector3 Velocity)[] Trace(int frames, bool debugDraw)
+        {
+            AddGround();
+            Entity entity = Chassis(new Double3(-6, 0.9, 0), 1200, new Vector3(0.95f, 0.35f, 2), 0, new Vector3(0, -0.3f, 0));
+            var wheels = new List<WheelDesc>();
+            foreach (float z in new[] { 1.3f, -1.3f })
+            {
+                foreach (float x in new[] { 0.95f, -0.95f })
+                {
+                    wheels.Add(Wheel(x, -0.1f, z, powered: true, steer: z > 0 ? 30 : 0, radius: 0.4f));
+                }
+            }
+
+            Vehicle vehicle = Physics.CreateVehicle(entity, new VehicleDesc { Wheels = [.. wheels], EngineMaxTorque = 600 });
+            (vehicle.DriveRatio, vehicle.Clutch, vehicle.Forward) = (6, 1, 1);
+            var draw = new DebugDraw();
+            var trace = new (Double3, Quaternion, Vector3)[frames];
+            for (int i = 0; i < frames; i++)
+            {
+                Physics.Update(Step);
+                Ecs.Progress(Step);
+                if (debugDraw)
+                {
+                    draw.Clear();
+                    Physics.DrawDebug(draw);
+                    Assert.False(draw.IsEmpty);
+                }
+
+                WorldTransform world = WorldOf(entity);
+                trace[i] = (world.Position, world.Rotation, Physics.GetLinearVelocity(entity));
+            }
+
+            Assert.True(vehicle.SpeedKmh > 5, $"{vehicle.SpeedKmh} km/h: the car drove");
+            return trace;
+        }
+    }
+
+    [Fact]
+    public void TheSameRunTwiceAndWithDebugDrawingGivesTheSameTrace()
+    {
+        using var first = new Driven();
+        using var second = new Driven();
+        using var drawn = new Driven();
+
+        var a = first.Trace(130, debugDraw: false);
+        var b = second.Trace(130, debugDraw: false);
+        var c = drawn.Trace(130, debugDraw: true);
+
+        Assert.Equal(a, b);
+        Assert.Equal(a, c); // collecting the debug picture reads the world and changes nothing of it
     }
 }

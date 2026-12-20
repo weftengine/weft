@@ -37,6 +37,20 @@ public class DebugDrawRenderingTests(GpuFixture gpu) : GpuTest(gpu)
 
         public RenderScene Scene { get; }
 
+        /// <summary>Renders <paramref name="frames"/> frames in a row with the settings (so that the history of TAA and the exposure settle) and reads the last one.</summary>
+        public byte[] Render(Camera camera, RenderSettings settings, int frames)
+        {
+            for (int i = 0; i < frames; i++)
+            {
+                Frame frame = _loop.BeginFrame()!;
+                Renderer.Render(frame, Scene, camera, RenderTarget.Offscreen(_target), settings);
+                _loop.EndFrame(frame);
+                _loop.WaitIdle();
+            }
+
+            return _device.ReadImage(_target, ImageState.TransferSource);
+        }
+
         public byte[] Render(Camera camera, DebugDraw? draw, float hiddenAlpha = 0.25f, float width = 1.5f)
         {
             Frame frame = _loop.BeginFrame()!;
@@ -201,5 +215,61 @@ public class DebugDrawRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         draw.Clear();
         rig.Render(camera, draw);
         Assert.DoesNotContain(rig.Renderer.LastPlan!.Passes, p => p.Name == "Debug draw");
+    }
+
+    [Fact]
+    public void DebugLinesDoNotChangeThePixelsAwayFromThemWithTaaAutoExposureAndBloomOn()
+    {
+        // A picture of a lit wall under the whole post chain, once with a debug line over it and once without: the lines are display-referred colors drawn after TAA, so the exposure,
+        // the TAA resolve and the bloom must come out the same and only the pixels of the line differ.
+        Camera camera = Looking(new Double3(0, 1, 6), new Double3(0, 1, 0));
+        RenderSettings Settings(DebugDraw? draw) => new()
+        {
+            Tonemapper = Tonemapper.Gt7,
+            ExposureMode = ExposureMode.Auto,
+            DeltaTime = 1f / 60f,
+            Taa = true,
+            Bloom = true,
+            BloomIntensity = 0.06f,
+            DebugDraw = draw,
+            DebugLineWidth = 3f,
+        };
+
+        var draw = new DebugDraw();
+        draw.Line(new Double3(-2, 1, 2), new Double3(2, 1, 2), s_red); // in front of the wall
+        byte[] plain;
+        byte[] drawn;
+        using (var rig = new Rig(Device, WallInFront()))
+        {
+            plain = rig.Render(camera, Settings(null), frames: 8);
+        }
+
+        using (var rig = new Rig(Device, WallInFront()))
+        {
+            drawn = rig.Render(camera, Settings(draw), frames: 8);
+        }
+
+        Assert.True(RedPixels(drawn) > 100, "the line was drawn");
+        Assert.Equal(0, RedPixels(plain));
+        int mid = (int)Height / 2;
+        int compared = 0;
+        int worst = 0;
+        for (int y = 0; y < Height; y++)
+        {
+            if (Math.Abs(y - mid) <= 6)
+            {
+                continue; // the line, and its anti-aliased edge
+            }
+
+            for (int x = 0; x < Width * 4; x++)
+            {
+                int i = (y * (int)Width * 4) + x;
+                worst = Math.Max(worst, Math.Abs(plain[i] - drawn[i]));
+                compared++;
+            }
+        }
+
+        Assert.True(compared > 0);
+        Assert.True(worst <= 1, $"pixels away from the line differ by up to {worst} levels with the debug pass");
     }
 }

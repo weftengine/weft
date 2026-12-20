@@ -36,6 +36,9 @@ public sealed record PhysicsDebugOptions
 
 public sealed unsafe partial class PhysicsWorld
 {
+    /// <summary>Jolt's debug renderer, and the collector the native library keeps for it, are one for the whole process: two worlds drawing at once (two threads, as tests do) must take turns.</summary>
+    private static readonly object s_debugGate = new();
+
     /// <summary>
     /// Draw the bodies, joints and characters over the world (wireframes, colored by what each body is): the host that renders the world calls <see cref="DrawDebug"/> when this is on. Scripts turn it on
     /// with <c>physics.debug_draw = true</c>; the dev overlay has a checkbox.
@@ -64,19 +67,22 @@ public sealed unsafe partial class PhysicsWorld
             ConstraintLimits = options.ConstraintLimits,
         };
 
-        JoltApi.DebugClear();
-        JoltApi.WorldDrawDebug(Native, &settings, new AjRVec3 { X = camera.X, Y = camera.Y, Z = camera.Z });
-        if (options.Characters)
+        lock (s_debugGate)
         {
-            foreach (CharacterController character in _characters)
+            JoltApi.DebugClear();
+            JoltApi.WorldDrawDebug(Native, &settings, new AjRVec3 { X = camera.X, Y = camera.Y, Z = camera.Z });
+            if (options.Characters)
             {
-                JoltApi.CharacterDrawDebug(character.Native, options.Wireframe);
+                foreach (CharacterController character in _characters)
+                {
+                    JoltApi.CharacterDrawDebug(character.Native, options.Wireframe);
+                }
             }
-        }
 
-        // Jolt's lines and triangles have the layout of DebugLine and DebugTriangle (a test pins it), so they are copied in as they are.
-        draw.AddLines(new ReadOnlySpan<DebugLine>(JoltApi.DebugLines(), (int)JoltApi.DebugLineCount()));
-        draw.AddTriangles(new ReadOnlySpan<DebugTriangle>(JoltApi.DebugTriangles(), (int)JoltApi.DebugTriangleCount()));
-        JoltApi.DebugClear();
+            // Jolt's lines and triangles have the layout of DebugLine and DebugTriangle (a test pins it), so they are copied in as they are.
+            draw.AddLines(new ReadOnlySpan<DebugLine>(JoltApi.DebugLines(), (int)JoltApi.DebugLineCount()));
+            draw.AddTriangles(new ReadOnlySpan<DebugTriangle>(JoltApi.DebugTriangles(), (int)JoltApi.DebugTriangleCount()));
+            JoltApi.DebugClear();
+        }
     }
 }
