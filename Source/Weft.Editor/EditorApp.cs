@@ -41,8 +41,6 @@ namespace Weft.Editor;
 /// </summary>
 public static unsafe class EditorApp
 {
-    private static readonly Vector4 Background = new(0.1f, 0.1f, 0.12f, 1f);
-
     /// <summary>The height of a line of the editor's text in points, before the interface scale of the preferences.</summary>
     internal const float FontSize = 15f;
 
@@ -124,6 +122,7 @@ public static unsafe class EditorApp
             ShaderLibrary shaders = ShaderLibrary.Standard(Path.Combine(UserFolders.LocalApplicationData, "Weft", "ShaderCache"));
             using var host = new ImGuiHost();
             host.UseFont(UiSystem.DefaultFontData(), FontSize); // Inter, the font of the game UI; the dev tools inside a game keep ImGui's own
+            EditorTheme.Select(preferences.BuildPalette());
             EditorTheme.Apply();
             host.EnableDocking();
             host.Attach(window);
@@ -553,6 +552,7 @@ public static unsafe class EditorApp
                 _host.BeginFrame(Math.Max(delta, 1e-4f));
                 Gui.HideNavCursorWhileMouseIsUsed();
                 ApplyUiScale();
+                EditorTheme.Sync(_prefs);
                 KeepPreferences(project);
                 Gizmo.BeginFrame();
                 DrawUi(project, frame, _window.PixelDensity, delta, now);
@@ -622,7 +622,7 @@ public static unsafe class EditorApp
 
             var graph = new RenderGraph(_device, _pool);
             ImageHandle output = graph.ImportBackbuffer(frame.Backbuffer!.Value);
-            graph.AddPass("Clear", PassType.Graphics, pass => pass.WriteColor(output, Background));
+            graph.AddPass("Clear", PassType.Graphics, pass => pass.WriteColor(output, EditorTheme.ClearColor));
             _imgui.AddPasses(graph, output, frame);
             graph.Execute(frame);
         }

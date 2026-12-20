@@ -75,6 +75,7 @@ nav:
       - Manual: manual/index.md
       - Editor:
           - The editor: manual/editor/editor.md
+          - Appearance: manual/editor/appearance.md
       - Scenes and prefabs:
           - Scenes: manual/scenes/scenes.md
           - Prefabs: manual/scenes/prefabs.md

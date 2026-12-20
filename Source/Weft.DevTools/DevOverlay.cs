@@ -61,6 +61,9 @@ public sealed class DevOverlay
     private int _gpuSamples;
     private bool _open = true;
 
+    /// <summary>The colour of the frame time plot. A host with a light interface sets one that shows on it (the editor takes it from its theme); the default is a light blue for a dark one.</summary>
+    public Vector4 FrameTimeColor { get; set; } = new(0.35f, 0.75f, 1f, 1f);
+
     /// <summary>Shows or hides the window (the game binds a key to it).</summary>
     public bool Visible { get; set; } = true;
 
@@ -256,7 +259,7 @@ public sealed class DevOverlay
             Plots.Axes(null, null, AplotAxisFlags.NoDecorations, AplotAxisFlags.NoLabel | AplotAxisFlags.NoGridLines);
             Plots.Limits(0, HistoryLength - 1, 0, MathF.Max(worst * 1.1f, 1f));
             Plots.AxisFormat(AplotAxis.Y1, "%.1f ms");
-            AplotSpec spec = Plots.Colored(new Vector4(0.35f, 0.75f, 1f, 1f));
+            AplotSpec spec = Plots.Colored(FrameTimeColor);
             // The history is oldest first and shorter than the window until it fills: it is drawn ending at the right edge.
             double start = HistoryLength - ordered.Length;
             Plots.Shaded("frame time", ordered, spec, 0, 1, start);

@@ -80,13 +80,13 @@ public sealed unsafe partial class AssetBrowserPanel
 
         if (current.Warning is { } warning)
         {
-            Ui.TextColored(new Vector4(1f, 0.82f, 0.4f, 1f), warning);
+            Ui.TextColored(EditorTheme.Warning.ToVector4(), warning);
         }
 
         string? problem = current.Problem;
         if (problem is not null)
         {
-            Ui.TextColored(new Vector4(1f, 0.45f, 0.4f, 1f), problem);
+            Ui.TextColored(EditorTheme.Error.ToVector4(), problem);
         }
 
         Gui.Disabled(problem is not null, () =>
@@ -137,7 +137,7 @@ public sealed unsafe partial class AssetBrowserPanel
             Ui.Text("This cannot be deleted:");
             foreach (DeleteRefusal refusal in plan.Refused)
             {
-                Ui.TextColored(new Vector4(1f, 0.55f, 0.45f, 1f), (refusal.Path.Length > 0 ? refusal.Path + ": " : "") + refusal.Reason);
+                Ui.TextColored(EditorTheme.ErrorSoft.ToVector4(), (refusal.Path.Length > 0 ? refusal.Path + ": " : "") + refusal.Reason);
             }
 
             if (Gui.Button("Close"))
@@ -179,11 +179,11 @@ public sealed unsafe partial class AssetBrowserPanel
 
         foreach (string warning in plan.Warnings)
         {
-            Ui.TextColored(new Vector4(1f, 0.82f, 0.4f, 1f), warning);
+            Ui.TextColored(EditorTheme.Warning.ToVector4(), warning);
         }
 
         DrawReferences(plan);
-        Ui.TextColored(new Vector4(1f, 0.82f, 0.4f, 1f), "This cannot be undone.");
+        Ui.TextColored(EditorTheme.Warning.ToVector4(), "This cannot be undone.");
         if (Gui.Button(plan.References.Count > 0 ? "Delete anyway" : "Delete"))
         {
             _ = model.ConfirmDelete();
@@ -210,7 +210,7 @@ public sealed unsafe partial class AssetBrowserPanel
 
         if (plan.References.Count > 0)
         {
-            Ui.TextColored(new Vector4(1f, 0.55f, 0.45f, 1f), $"{Plural.Of(plan.References.Count, "place")} {(plan.References.Count == 1 ? "refers" : "refer")} to them and will break:");
+            Ui.TextColored(EditorTheme.ErrorSoft.ToVector4(), $"{Plural.Of(plan.References.Count, "place")} {(plan.References.Count == 1 ? "refers" : "refer")} to them and will break:");
             if (Gui.BeginChild("##deleterefs", Gui.Scaled(560, 160)))
             {
                 foreach (DeleteReference reference in plan.References.Take(200))
@@ -236,7 +236,7 @@ public sealed unsafe partial class AssetBrowserPanel
 
         foreach (string note in plan.NotChecked.Take(6))
         {
-            Ui.TextColored(new Vector4(1f, 0.82f, 0.4f, 1f), note);
+            Ui.TextColored(EditorTheme.Warning.ToVector4(), note);
         }
     }
 
@@ -289,8 +289,8 @@ public sealed unsafe partial class AssetBrowserPanel
         }
 
         MovePreview preview = dialog.Preview;
-        var red = new Vector4(1f, 0.55f, 0.45f, 1f);
-        var yellow = new Vector4(1f, 0.82f, 0.4f, 1f);
+        var red = EditorTheme.ErrorSoft.ToVector4();
+        var yellow = EditorTheme.Warning.ToVector4();
         if (preview.Refused.Count > 0)
         {
             Ui.Text("This cannot be moved:");
@@ -436,7 +436,7 @@ public sealed unsafe partial class AssetBrowserPanel
     {
         if (!any)
         {
-            Ui.TextColored(new Vector4(0.6f, 0.6f, 0.6f, 1f), title);
+            Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), title);
             return;
         }
 

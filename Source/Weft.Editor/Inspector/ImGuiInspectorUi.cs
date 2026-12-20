@@ -213,7 +213,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
 
         if (view.Problem is { } problem)
         {
-            Ui.TextColored(new System.Numerics.Vector4(1f, 0.35f, 0.3f, 1f), problem);
+            Ui.TextColored(EditorTheme.Error.ToVector4(), problem);
         }
 
         Gui.PopId();
@@ -243,7 +243,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         ImGui.PushStyleColorVec4(ImGuiCol.Button, style->Colors[(int)ImGuiCol.FrameBg]);
         ImGui.PushStyleColorVec4(ImGuiCol.ButtonHovered, style->Colors[(int)ImGuiCol.FrameBgHovered]);
         ImGui.PushStyleColorVec4(ImGuiCol.ButtonActive, style->Colors[(int)ImGuiCol.FrameBgActive]);
-        ImGui.PushStyleColorVec4(ImGuiCol.Text, broken ? new ImVec4 { X = 1f, Y = 0.35f, Z = 0.3f, W = 1f } : empty ? EditorTheme.TextMutedVec : style->Colors[(int)ImGuiCol.Text]);
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, broken ? EditorTheme.Error.ToImVec4() : empty ? EditorTheme.TextMutedVec : style->Colors[(int)ImGuiCol.Text]);
         bool pressed = Gui.Button((pictured ? IconUi.Gap(points) : "") + fitted + "###ref", new System.Numerics.Vector2(width, 0));
         ImGui.PopStyleColor(4);
         ImGui.PopStyleVar(1);
@@ -401,7 +401,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     public void ErrorText(string text)
     {
         ImGui.PushTextWrapPos(0f);
-        Ui.TextColored(new System.Numerics.Vector4(1f, 0.35f, 0.3f, 1f), text);
+        Ui.TextColored(EditorTheme.Error.ToVector4(), text);
         ImGui.PopTextWrapPos();
     }
 
@@ -429,8 +429,8 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         System.Numerics.Vector2 cursor = Gui.CursorScreen;
         float height = ImGui.GetFrameHeight();
         ImDrawList* draw = ImGui.GetWindowDrawList();
-        ImGui.ImDrawListAddRectFilled(draw, Gui.V(new System.Numerics.Vector2(cursor.X - Gui.Scaled(4f), cursor.Y)), Gui.V(new System.Numerics.Vector2(cursor.X - Gui.Scaled(1f), cursor.Y + height)), 0xFFFFC278, 0f, ImDrawFlags.None);
-        ImGui.PushStyleColorVec4(ImGuiCol.Text, new ImVec4 { X = 0.47f, Y = 0.76f, Z = 1f, W = 1f });
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(new System.Numerics.Vector2(cursor.X - Gui.Scaled(4f), cursor.Y)), Gui.V(new System.Numerics.Vector2(cursor.X - Gui.Scaled(1f), cursor.Y + height)), EditorTheme.PrefabText.ToAbgr(), 0f, ImDrawFlags.None);
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, EditorTheme.PrefabText.ToImVec4());
     }
 
     /// <inheritdoc />

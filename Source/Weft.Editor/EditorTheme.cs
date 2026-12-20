@@ -1,21 +1,22 @@
 using System;
+using Weft.Editor.Themes;
 using Weft.Native.CImGui;
 
 namespace Weft.Editor;
 
 /// <summary>
-/// Cohesive dark studio theme for the editor: neutral charcoal surfaces, subtle borders, compact-pro spacing, and a single restrained accent colour.
+/// The look of the editor: the geometry and spacing of Dear ImGui, and the colours of the current <see cref="ThemePalette"/> (a <see cref="ThemePreset"/> and an accent colour, both kept in the preferences). The palette can
+/// change while the editor runs: <see cref="Sync"/> sets Dear ImGui's style colours again, and everything the panels draw themselves reads its colour from here each frame, so nothing needs a restart.
+/// <para>
+/// The colours that mean something (errors, warnings, the three axes) stay recognisable in every theme and are tuned for contrast; the viewport's overlays are drawn over the 3D scene and keep their own dark chips in every
+/// theme (see <c>Docs/manual/editor/appearance.md</c>).
+/// </para>
 /// </summary>
 public static unsafe class EditorTheme
 {
-    /// <summary>Primary accent colour for active toggles, selection highlights, and focused tab overlines.</summary>
-    public static readonly ImVec4 Accent = Rgba(0x4C, 0x8B, 0xF5, 1.00f);
-
-    /// <summary>Hover state of <see cref="Accent"/>.</summary>
-    public static readonly ImVec4 AccentHovered = Rgba(0x62, 0x9B, 0xF7, 1.00f);
-
-    /// <summary>Pressed state of <see cref="Accent"/>.</summary>
-    public static readonly ImVec4 AccentActive = Rgba(0x3B, 0x79, 0xE0, 1.00f);
+    private static ThemePalette s_palette = ThemePreset.Dark.Build(ThemePreset.DefaultAccent);
+    private static string? s_appliedTheme;
+    private static string? s_appliedAccent;
 
     /// <summary>The Play button while the game plays.</summary>
     public static readonly ImVec4 PlayingGreen = Rgba(0x2F, 0x9E, 0x5E, 1.00f);
@@ -23,32 +24,75 @@ public static unsafe class EditorTheme
     /// <summary>The Pause button while the game is paused.</summary>
     public static readonly ImVec4 PausedAmber = Rgba(0xD9, 0x95, 0x2B, 1.00f);
 
+    /// <summary>The palette in use.</summary>
+    public static ThemePalette Palette => s_palette;
+
+    /// <summary>Makes <paramref name="palette"/> the palette in use. Only the data changes: <see cref="ApplyColors"/> (or <see cref="Sync"/>) carries it into Dear ImGui's style.</summary>
+    public static void Select(ThemePalette palette)
+    {
+        ArgumentNullException.ThrowIfNull(palette);
+        s_palette = palette;
+    }
+
+    /// <summary>
+    /// Makes the theme and accent of the preferences the ones in use, and gives Dear ImGui's style its colours, when they differ from the ones applied last. Call it every frame: a frame in which nothing changed costs two comparisons.
+    /// </summary>
+    public static void Sync(EditorPreferences preferences)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        string theme = preferences.Theme;
+        string accent = preferences.AccentHex;
+        if (theme == s_appliedTheme && accent == s_appliedAccent)
+        {
+            return;
+        }
+
+        s_appliedTheme = theme;
+        s_appliedAccent = accent;
+        Select(preferences.BuildPalette());
+        ApplyColors();
+    }
+
+    // ---- The accent family --------------------------------------------------------------------------------------------------------
+
+    /// <summary>Primary accent colour for active toggles, selection highlights, and focused tab overlines.</summary>
+    public static ImVec4 Accent => V(ThemeSlot.Accent);
+
+    /// <summary>Hover state of <see cref="Accent"/>.</summary>
+    public static ImVec4 AccentHovered => V(ThemeSlot.AccentHovered);
+
+    /// <summary>Pressed state of <see cref="Accent"/>.</summary>
+    public static ImVec4 AccentActive => V(ThemeSlot.AccentActive);
+
+    /// <summary>The accent as <c>0xAABBGGRR</c>, for draw lists and the node editor.</summary>
+    public static uint AccentPacked => U(ThemeSlot.Accent);
+
     // ---- Rows: the selected, hovered and pressed states of a row (a tree node, a list entry) ----------------------------------------
     // One accent family: a hovered row is a light wash, a selected row is the accent, and a selected row under the pointer is a brighter accent, so that the selection is never lost to the hover.
 
     /// <summary>A selected row: the accent, see through, so that the text on it stays readable.</summary>
-    public static readonly ImVec4 RowSelected = Rgba(0x4C, 0x8B, 0xF5, 0.42f);
+    public static ImVec4 RowSelected => V(ThemeSlot.RowSelected);
 
     /// <summary>A selected row under the pointer.</summary>
-    public static readonly ImVec4 RowSelectedHovered = Rgba(0x62, 0x9B, 0xF7, 0.55f);
+    public static ImVec4 RowSelectedHovered => V(ThemeSlot.RowSelectedHovered);
 
     /// <summary>A selected row while the button is held on it.</summary>
-    public static readonly ImVec4 RowSelectedActive = Rgba(0x62, 0x9B, 0xF7, 0.68f);
+    public static ImVec4 RowSelectedActive => V(ThemeSlot.RowSelectedActive);
 
     /// <summary>A row under the pointer that is not selected.</summary>
-    public static readonly ImVec4 RowHovered = Rgba(0xFF, 0xFF, 0xFF, 0.09f);
+    public static ImVec4 RowHovered => V(ThemeSlot.RowHovered);
 
     /// <summary>A row that is not selected, while the button is held on it.</summary>
-    public static readonly ImVec4 RowActive = Rgba(0xFF, 0xFF, 0xFF, 0.15f);
+    public static ImVec4 RowActive => V(ThemeSlot.RowActive);
 
     /// <summary>The header of a component in the inspector (a framed node): a neutral bar, not the accent of a selection.</summary>
-    public static readonly ImVec4 PanelHeader = Rgba(0x27, 0x2A, 0x32, 1.00f);
+    public static ImVec4 PanelHeader => V(ThemeSlot.PanelHeader);
 
     /// <summary>The header of a component under the pointer.</summary>
-    public static readonly ImVec4 PanelHeaderHovered = Rgba(0x31, 0x35, 0x40, 1.00f);
+    public static ImVec4 PanelHeaderHovered => V(ThemeSlot.PanelHeaderHovered);
 
     /// <summary>The header of a component while the button is held on it.</summary>
-    public static readonly ImVec4 PanelHeaderActive = Rgba(0x3B, 0x40, 0x4E, 1.00f);
+    public static ImVec4 PanelHeaderActive => V(ThemeSlot.PanelHeaderActive);
 
     /// <summary>
     /// Sets the colours of the next row (a tree node, a selectable) for its state: <paramref name="selected"/> or not. Pushes three colours; <see cref="PopRow"/> takes them off, after the row has been drawn.
@@ -71,61 +115,140 @@ public static unsafe class EditorTheme
         ImGui.PushStyleColorVec4(ImGuiCol.HeaderActive, PanelHeaderActive);
     }
 
+    /// <summary>Fills the next button with the accent (a toggle that is on): the button, its hover and press, and a text that reads on it. Pushes four colours; <see cref="PopAccentButton"/> takes them off.</summary>
+    public static void PushAccentButton()
+    {
+        ImGui.PushStyleColorVec4(ImGuiCol.Button, Accent);
+        ImGui.PushStyleColorVec4(ImGuiCol.ButtonHovered, AccentHovered);
+        ImGui.PushStyleColorVec4(ImGuiCol.ButtonActive, AccentActive);
+        ImGui.PushStyleColorVec4(ImGuiCol.Text, V(ThemeSlot.OnAccent));
+    }
+
+    /// <summary>Takes off what <see cref="PushAccentButton"/> pushed.</summary>
+    public static void PopAccentButton() => ImGui.PopStyleColor(4);
+
     // ---- The asset browser ----------------------------------------------------------------------------------------------------------
     // Colours for what the panel draws itself with a draw list (so as 0xAABBGGRR, what the draw list takes).
 
-    /// <summary>A tile of the asset grid: a dark card a little lighter than the panel behind it.</summary>
-    public static readonly uint TileCard = Packed(0x21, 0x24, 0x2B, 1.00f);
+    /// <summary>A tile of the asset grid: a card a little apart from the panel behind it.</summary>
+    public static uint TileCard => U(ThemeSlot.TileCard);
 
     /// <summary>A tile under the pointer.</summary>
-    public static readonly uint TileCardHovered = Packed(0x2A, 0x2E, 0x38, 1.00f);
+    public static uint TileCardHovered => U(ThemeSlot.TileCardHovered);
 
     /// <summary>The border of a tile.</summary>
-    public static readonly uint TileBorder = Packed(0x2E, 0x31, 0x3A, 1.00f);
+    public static uint TileBorder => U(ThemeSlot.TileBorder);
 
     /// <summary>The border of a tile under the pointer.</summary>
-    public static readonly uint TileBorderHovered = Packed(0x4A, 0x50, 0x61, 1.00f);
+    public static uint TileBorderHovered => U(ThemeSlot.TileBorderHovered);
 
     /// <summary>The wash over a selected tile or row: the accent, see through.</summary>
-    public static readonly uint TileSelectedFill = Packed(0x4C, 0x8B, 0xF5, 0.20f);
+    public static uint TileSelectedFill => U(ThemeSlot.TileSelectedFill);
 
     /// <summary>The border of a selected tile.</summary>
-    public static readonly uint TileSelectedBorder = Packed(0x4C, 0x8B, 0xF5, 1.00f);
+    public static uint TileSelectedBorder => U(ThemeSlot.Accent);
 
-    /// <summary>The ground a picture of a file is drawn on, in the tile.</summary>
     /// <summary>The line that shows where a dragged entity would go between two rows of the hierarchy, and the outline of the row it would become a child of.</summary>
-    public static readonly uint DropMark = Packed(0x4C, 0x8B, 0xF5, 1.00f);
+    public static uint DropMark => U(ThemeSlot.Accent);
 
     /// <summary>The fill of the row a dragged entity would become a child of.</summary>
-    public static readonly uint DropFill = Packed(0x4C, 0x8B, 0xF5, 0.22f);
+    public static uint DropFill => U(ThemeSlot.DropFill);
 
-    public static readonly uint TileWell = Packed(0x17, 0x19, 0x1E, 1.00f);
+    /// <summary>The ground a picture of a file is drawn on, in the tile.</summary>
+    public static uint TileWell => U(ThemeSlot.TileWell);
 
     /// <summary>The text of a tile's type label and of the quiet parts of a row (the path separators, the dimmed path).</summary>
-    public static readonly uint TextMuted = Packed(0x85, 0x8A, 0x96, 1.00f);
+    public static uint TextMuted => U(ThemeSlot.TextMuted);
 
     /// <summary>The same as an <see cref="ImVec4"/>, for the widgets that take one.</summary>
-    public static readonly ImVec4 TextMutedVec = Rgba(0x85, 0x8A, 0x96, 1.00f);
+    public static ImVec4 TextMutedVec => V(ThemeSlot.TextMuted);
+
+    /// <summary>The same as a <see cref="ThemeColor"/>, for <c>Ui.TextColored</c> (<see cref="ThemeColor.ToVector4"/>).</summary>
+    public static ThemeColor TextMutedColor => C(ThemeSlot.TextMuted);
 
     /// <summary>The row of the current folder in the folder tree (the accent, see through): clearly visible against the panel.</summary>
-    public static readonly ImVec4 TreeSelected = RowSelected;
+    public static ImVec4 TreeSelected => RowSelected;
 
     /// <summary>The row of the folder tree under the pointer.</summary>
-    public static readonly ImVec4 TreeHovered = RowHovered;
+    public static ImVec4 TreeHovered => RowHovered;
 
     /// <summary>The ground of a file's name while it is being typed on its tile.</summary>
-    public static readonly uint RenameField = Packed(0x10, 0x11, 0x14, 1.00f);
+    public static uint RenameField => U(ThemeSlot.RenameField);
 
     /// <summary>The dot of a file that is imported and up to date.</summary>
-    public static readonly uint StatusImported = Packed(0x50, 0xC8, 0x78, 1.00f);
+    public static uint StatusImported => U(ThemeSlot.StatusImported);
 
     /// <summary>The dot of a file that changed since it was imported.</summary>
-    public static readonly uint StatusChanged = Packed(0xF0, 0xA0, 0x30, 1.00f);
+    public static uint StatusChanged => U(ThemeSlot.StatusChanged);
 
     /// <summary>The dot of a file that has not been imported.</summary>
-    public static readonly uint StatusNotImported = Packed(0x9A, 0x9A, 0x9A, 1.00f);
+    public static uint StatusNotImported => U(ThemeSlot.StatusNotImported);
 
-    /// <summary>Applies the editor's geometry, spacing, and colour palette to the active Dear ImGui context.</summary>
+    /// <summary>The page drawn for a file that has no picture: its body.</summary>
+    public static uint DocFill => U(ThemeSlot.DocFill);
+
+    /// <summary>The page drawn for a file that has no picture: its folded corner.</summary>
+    public static uint DocFold => U(ThemeSlot.DocFold);
+
+    /// <summary>The text on that page (the file's extension).</summary>
+    public static uint DocText => U(ThemeSlot.DocText);
+
+    /// <summary>The outline of that page, and of a picture that is shown in a tile.</summary>
+    public static uint DocOutline => U(ThemeSlot.DocOutline);
+
+    /// <summary>The plus or minus of a row that can be expanded.</summary>
+    public static uint DocMarker => U(ThemeSlot.DocMarker);
+
+    // ---- What the editor says ----------------------------------------------------------------------------------------------------
+
+    /// <summary>The colour of ordinary text.</summary>
+    public static ThemeColor Text => C(ThemeSlot.Text);
+
+    /// <summary>The text of an error: a problem, a log line, a missing prefab.</summary>
+    public static ThemeColor Error => C(ThemeSlot.Error);
+
+    /// <summary>A softer red, for the explanation under an error in a dialog.</summary>
+    public static ThemeColor ErrorSoft => C(ThemeSlot.ErrorSoft);
+
+    /// <summary>The text of a warning.</summary>
+    public static ThemeColor Warning => C(ThemeSlot.Warning);
+
+    /// <summary>The colour of what went well (a graph that compiles).</summary>
+    public static ThemeColor Good => C(ThemeSlot.Good);
+
+    /// <summary>The text that names a prefab and the marker beside the properties that come from one.</summary>
+    public static ThemeColor PrefabText => C(ThemeSlot.PrefabText);
+
+    /// <summary>The text of a member of a prefab instance.</summary>
+    public static ThemeColor PrefabMember => C(ThemeSlot.PrefabMember);
+
+    /// <summary>The bar over the hierarchy and the inspector that says a prefab is being edited.</summary>
+    public static ThemeColor PrefabBar => C(ThemeSlot.PrefabBar);
+
+    /// <summary>The ground that pictures, previews and waveforms are shown on.</summary>
+    public static uint PreviewWell => U(ThemeSlot.PreviewWell);
+
+    /// <summary>The darker squares of the checkerboard behind a picture with transparency.</summary>
+    public static uint CheckerDark => U(ThemeSlot.CheckerDark);
+
+    /// <summary>The lighter squares of that checkerboard.</summary>
+    public static uint CheckerLight => U(ThemeSlot.CheckerLight);
+
+    /// <summary>The waveform of a sound.</summary>
+    public static uint WaveLine => U(ThemeSlot.WaveLine);
+
+    /// <summary>The part of the waveform that a sound's loop or selection covers.</summary>
+    public static uint WaveSelection => U(ThemeSlot.WaveSelection);
+
+    /// <summary>The line through the middle of the waveform.</summary>
+    public static uint WaveMid => U(ThemeSlot.WaveMid);
+
+    /// <summary>The colour the window is cleared with, behind the docked panels.</summary>
+    public static System.Numerics.Vector4 ClearColor => C(ThemeSlot.ClearColor).ToVector4();
+
+    // ---- Applying the palette ----------------------------------------------------------------------------------------------------
+
+    /// <summary>Applies the editor's geometry and spacing, and the colours of the palette in use, to the active Dear ImGui context. Done once at the start; <see cref="Sync"/> keeps the colours up to date after that.</summary>
     public static void Apply()
     {
         ImGuiStyle* style = ImGui.GetStyle();
@@ -161,78 +284,109 @@ public static unsafe class EditorTheme
         style->SeparatorTextBorderSize = 1f;
         style->SeparatorTextPadding = new ImVec2 { X = 12f, Y = 3f };
 
-        // Palette
-        ref var colors = ref style->Colors;
-
-        colors[(int)ImGuiCol.Text] = Rgba(0xE4, 0xE6, 0xEB, 1.00f);
-        colors[(int)ImGuiCol.TextDisabled] = Rgba(0x85, 0x8A, 0x96, 1.00f);
-        colors[(int)ImGuiCol.TextSelectedBg] = Rgba(0x4C, 0x8B, 0xF5, 0.30f);
-
-        colors[(int)ImGuiCol.WindowBg] = Rgba(0x1E, 0x20, 0x25, 1.00f);
-        colors[(int)ImGuiCol.ChildBg] = Rgba(0x15, 0x17, 0x1B, 1.00f);
-        colors[(int)ImGuiCol.PopupBg] = Rgba(0x22, 0x24, 0x2A, 0.98f);
-
-        colors[(int)ImGuiCol.Border] = Rgba(0x2E, 0x31, 0x3A, 1.00f);
-        colors[(int)ImGuiCol.BorderShadow] = Rgba(0x00, 0x00, 0x00, 0.00f);
-
-        colors[(int)ImGuiCol.FrameBg] = Rgba(0x15, 0x17, 0x1B, 1.00f);
-        colors[(int)ImGuiCol.FrameBgHovered] = Rgba(0x24, 0x27, 0x2F, 1.00f);
-        colors[(int)ImGuiCol.FrameBgActive] = Rgba(0x2A, 0x2E, 0x38, 1.00f);
-
-        colors[(int)ImGuiCol.TitleBg] = Rgba(0x14, 0x15, 0x18, 1.00f);
-        colors[(int)ImGuiCol.TitleBgActive] = Rgba(0x1E, 0x20, 0x25, 1.00f);
-        colors[(int)ImGuiCol.TitleBgCollapsed] = Rgba(0x14, 0x15, 0x18, 0.85f);
-        colors[(int)ImGuiCol.MenuBarBg] = Rgba(0x18, 0x19, 0x1D, 1.00f);
-
-        colors[(int)ImGuiCol.ScrollbarBg] = Rgba(0x15, 0x17, 0x1B, 1.00f);
-        colors[(int)ImGuiCol.ScrollbarGrab] = Rgba(0x32, 0x36, 0x42, 1.00f);
-        colors[(int)ImGuiCol.ScrollbarGrabHovered] = Rgba(0x41, 0x46, 0x54, 1.00f);
-        colors[(int)ImGuiCol.ScrollbarGrabActive] = Rgba(0x52, 0x58, 0x69, 1.00f);
-
-        colors[(int)ImGuiCol.CheckMark] = Accent;
-        colors[(int)ImGuiCol.SliderGrab] = Accent;
-        colors[(int)ImGuiCol.SliderGrabActive] = AccentHovered;
-
-        colors[(int)ImGuiCol.Button] = Rgba(0x2B, 0x2E, 0x36, 1.00f);
-        colors[(int)ImGuiCol.ButtonHovered] = Rgba(0x36, 0x3A, 0x45, 1.00f);
-        colors[(int)ImGuiCol.ButtonActive] = Rgba(0x41, 0x46, 0x54, 1.00f);
-
-        // Header is what a selected row, a selected list entry and a hovered menu item are drawn with.
-        colors[(int)ImGuiCol.Header] = RowSelected;
-        colors[(int)ImGuiCol.HeaderHovered] = Rgba(0x36, 0x40, 0x56, 1.00f);
-        colors[(int)ImGuiCol.HeaderActive] = RowSelectedActive;
-
-        colors[(int)ImGuiCol.Separator] = Rgba(0x2E, 0x31, 0x3A, 1.00f);
-        colors[(int)ImGuiCol.SeparatorHovered] = Accent;
-        colors[(int)ImGuiCol.SeparatorActive] = AccentHovered;
-
-        colors[(int)ImGuiCol.ResizeGrip] = Rgba(0x32, 0x36, 0x42, 0.45f);
-        colors[(int)ImGuiCol.ResizeGripHovered] = Accent;
-        colors[(int)ImGuiCol.ResizeGripActive] = AccentActive;
-
-        colors[(int)ImGuiCol.Tab] = Rgba(0x18, 0x19, 0x1D, 1.00f);
-        colors[(int)ImGuiCol.TabHovered] = Rgba(0x2D, 0x31, 0x3B, 1.00f);
-        colors[(int)ImGuiCol.TabSelected] = Rgba(0x25, 0x28, 0x30, 1.00f);
-        colors[(int)ImGuiCol.TabSelectedOverline] = Accent;
-        colors[(int)ImGuiCol.TabDimmed] = Rgba(0x14, 0x15, 0x18, 1.00f);
-        colors[(int)ImGuiCol.TabDimmedSelected] = Rgba(0x1E, 0x20, 0x25, 1.00f);
-        colors[(int)ImGuiCol.TabDimmedSelectedOverline] = Rgba(0x3E, 0x43, 0x52, 1.00f);
-
-        colors[(int)ImGuiCol.DockingPreview] = Rgba(0x4C, 0x8B, 0xF5, 0.45f);
-        colors[(int)ImGuiCol.DockingEmptyBg] = Rgba(0x14, 0x15, 0x18, 1.00f);
-
-        colors[(int)ImGuiCol.TableHeaderBg] = Rgba(0x22, 0x24, 0x2A, 1.00f);
-        colors[(int)ImGuiCol.TableBorderStrong] = Rgba(0x2E, 0x31, 0x3A, 1.00f);
-        colors[(int)ImGuiCol.TableBorderLight] = Rgba(0x26, 0x29, 0x31, 1.00f);
-        colors[(int)ImGuiCol.TableRowBg] = Rgba(0x00, 0x00, 0x00, 0.00f);
-        colors[(int)ImGuiCol.TableRowBgAlt] = Rgba(0xFF, 0xFF, 0xFF, 0.02f);
-
-        colors[(int)ImGuiCol.DragDropTarget] = Accent;
-        colors[(int)ImGuiCol.NavCursor] = AccentHovered;
+        ApplyColors();
     }
 
-    private static uint Packed(byte r, byte g, byte b, float a) =>
-        ((uint)Math.Round(a * 255f) << 24) | ((uint)b << 16) | ((uint)g << 8) | r;
+    /// <summary>Gives Dear ImGui's style the colours of the palette in use (not the geometry: that is done once, and the interface scale is a font scale).</summary>
+    public static void ApplyColors()
+    {
+        ImGuiStyle* style = ImGui.GetStyle();
+        ref var colors = ref style->Colors;
+        ThemePalette p = s_palette;
+
+        Set(ref colors, ImGuiCol.Text, p, ThemeSlot.Text);
+        Set(ref colors, ImGuiCol.TextDisabled, p, ThemeSlot.TextDisabled);
+        Set(ref colors, ImGuiCol.TextSelectedBg, p, ThemeSlot.TextSelectedBg);
+
+        Set(ref colors, ImGuiCol.WindowBg, p, ThemeSlot.WindowBg);
+        Set(ref colors, ImGuiCol.ChildBg, p, ThemeSlot.ChildBg);
+        Set(ref colors, ImGuiCol.PopupBg, p, ThemeSlot.PopupBg);
+
+        Set(ref colors, ImGuiCol.Border, p, ThemeSlot.Border);
+        colors[(int)ImGuiCol.BorderShadow] = Rgba(0x00, 0x00, 0x00, 0.00f);
+
+        Set(ref colors, ImGuiCol.FrameBg, p, ThemeSlot.FrameBg);
+        Set(ref colors, ImGuiCol.FrameBgHovered, p, ThemeSlot.FrameBgHovered);
+        Set(ref colors, ImGuiCol.FrameBgActive, p, ThemeSlot.FrameBgActive);
+
+        Set(ref colors, ImGuiCol.TitleBg, p, ThemeSlot.TitleBg);
+        Set(ref colors, ImGuiCol.TitleBgActive, p, ThemeSlot.TitleBgActive);
+        Set(ref colors, ImGuiCol.TitleBgCollapsed, p, ThemeSlot.TitleBgCollapsed);
+        Set(ref colors, ImGuiCol.MenuBarBg, p, ThemeSlot.MenuBarBg);
+
+        Set(ref colors, ImGuiCol.ScrollbarBg, p, ThemeSlot.ScrollbarBg);
+        Set(ref colors, ImGuiCol.ScrollbarGrab, p, ThemeSlot.ScrollbarGrab);
+        Set(ref colors, ImGuiCol.ScrollbarGrabHovered, p, ThemeSlot.ScrollbarGrabHovered);
+        Set(ref colors, ImGuiCol.ScrollbarGrabActive, p, ThemeSlot.ScrollbarGrabActive);
+
+        Set(ref colors, ImGuiCol.CheckMark, p, ThemeSlot.Accent);
+        Set(ref colors, ImGuiCol.CheckboxSelectedBg, p, ThemeSlot.CheckboxSelectedBg);
+        Set(ref colors, ImGuiCol.SliderGrab, p, ThemeSlot.Accent);
+        Set(ref colors, ImGuiCol.SliderGrabActive, p, ThemeSlot.AccentHovered);
+
+        Set(ref colors, ImGuiCol.Button, p, ThemeSlot.Button);
+        Set(ref colors, ImGuiCol.ButtonHovered, p, ThemeSlot.ButtonHovered);
+        Set(ref colors, ImGuiCol.ButtonActive, p, ThemeSlot.ButtonActive);
+
+        // Header is what a selected row, a selected list entry and a hovered menu item are drawn with.
+        Set(ref colors, ImGuiCol.Header, p, ThemeSlot.RowSelected);
+        Set(ref colors, ImGuiCol.HeaderHovered, p, ThemeSlot.HeaderHovered);
+        Set(ref colors, ImGuiCol.HeaderActive, p, ThemeSlot.RowSelectedActive);
+
+        Set(ref colors, ImGuiCol.Separator, p, ThemeSlot.Separator);
+        Set(ref colors, ImGuiCol.SeparatorHovered, p, ThemeSlot.Accent);
+        Set(ref colors, ImGuiCol.SeparatorActive, p, ThemeSlot.AccentHovered);
+
+        Set(ref colors, ImGuiCol.ResizeGrip, p, ThemeSlot.ResizeGrip);
+        Set(ref colors, ImGuiCol.ResizeGripHovered, p, ThemeSlot.Accent);
+        Set(ref colors, ImGuiCol.ResizeGripActive, p, ThemeSlot.AccentActive);
+
+        Set(ref colors, ImGuiCol.InputTextCursor, p, ThemeSlot.Text);
+
+        Set(ref colors, ImGuiCol.Tab, p, ThemeSlot.Tab);
+        Set(ref colors, ImGuiCol.TabHovered, p, ThemeSlot.TabHovered);
+        Set(ref colors, ImGuiCol.TabSelected, p, ThemeSlot.TabSelected);
+        Set(ref colors, ImGuiCol.TabSelectedOverline, p, ThemeSlot.Accent);
+        Set(ref colors, ImGuiCol.TabDimmed, p, ThemeSlot.TabDimmed);
+        Set(ref colors, ImGuiCol.TabDimmedSelected, p, ThemeSlot.TabDimmedSelected);
+        Set(ref colors, ImGuiCol.TabDimmedSelectedOverline, p, ThemeSlot.TabDimmedSelectedOverline);
+
+        Set(ref colors, ImGuiCol.DockingPreview, p, ThemeSlot.DockingPreview);
+        Set(ref colors, ImGuiCol.DockingEmptyBg, p, ThemeSlot.DockingEmptyBg);
+
+        Set(ref colors, ImGuiCol.PlotLines, p, ThemeSlot.PlotLines);
+        Set(ref colors, ImGuiCol.PlotLinesHovered, p, ThemeSlot.PlotLinesHovered);
+        Set(ref colors, ImGuiCol.PlotHistogram, p, ThemeSlot.PlotHistogram);
+        Set(ref colors, ImGuiCol.PlotHistogramHovered, p, ThemeSlot.PlotHistogramHovered);
+
+        Set(ref colors, ImGuiCol.TableHeaderBg, p, ThemeSlot.TableHeaderBg);
+        Set(ref colors, ImGuiCol.TableBorderStrong, p, ThemeSlot.TableBorderStrong);
+        Set(ref colors, ImGuiCol.TableBorderLight, p, ThemeSlot.TableBorderLight);
+        colors[(int)ImGuiCol.TableRowBg] = Rgba(0x00, 0x00, 0x00, 0.00f);
+        Set(ref colors, ImGuiCol.TableRowBgAlt, p, ThemeSlot.TableRowBgAlt);
+
+        Set(ref colors, ImGuiCol.TextLink, p, ThemeSlot.AccentHovered);
+        Set(ref colors, ImGuiCol.TreeLines, p, ThemeSlot.Border);
+        Set(ref colors, ImGuiCol.DragDropTarget, p, ThemeSlot.Accent);
+        colors[(int)ImGuiCol.DragDropTargetBg] = Rgba(0x00, 0x00, 0x00, 0.00f);
+        Set(ref colors, ImGuiCol.UnsavedMarker, p, ThemeSlot.Text);
+        Set(ref colors, ImGuiCol.NavCursor, p, ThemeSlot.AccentHovered);
+        Set(ref colors, ImGuiCol.NavWindowingHighlight, p, ThemeSlot.NavWindowingHighlight);
+        Set(ref colors, ImGuiCol.NavWindowingDimBg, p, ThemeSlot.NavWindowingDimBg);
+        Set(ref colors, ImGuiCol.ModalWindowDimBg, p, ThemeSlot.ModalWindowDimBg);
+    }
+
+    private static void Set(ref InlineArray63_ImVec4 colors, ImGuiCol color, ThemePalette palette, ThemeSlot slot) =>
+        colors[(int)color] = palette[slot].ToImVec4();
+
+    /// <summary>A slot of the palette in use as <c>0xAABBGGRR</c>, for the panels that draw with a draw list or the node editor.</summary>
+    internal static uint Slot(ThemeSlot slot) => U(slot);
+
+    private static ThemeColor C(ThemeSlot slot) => s_palette[slot];
+
+    private static ImVec4 V(ThemeSlot slot) => s_palette[slot].ToImVec4();
+
+    private static uint U(ThemeSlot slot) => s_palette[slot].ToAbgr();
 
     private static ImVec4 Rgba(byte r, byte g, byte b, float a) =>
         new() { X = r / 255f, Y = g / 255f, Z = b / 255f, W = a };

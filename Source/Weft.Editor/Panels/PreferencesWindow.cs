@@ -10,13 +10,13 @@ using Weft.Native.CImGui;
 namespace Weft.Editor.Panels;
 
 /// <summary>
-/// <b>Edit &gt; Preferences</b>: a floating window with two tabs. <i>General</i> edits the values that are kept in <c>preferences.xml</c> (camera speed, gizmo space and snap steps, the interface scale), <i>Keys</i> lists
+/// <b>Edit &gt; Preferences</b>: a floating window with two tabs. <i>General</i> edits the values that are kept in <c>preferences.xml</c> (camera speed, gizmo space and snap steps, the interface scale, the theme and the accent), <i>Keys</i> lists
 /// every action with its chord and rebinds it (<see cref="KeyBindingEditor"/> does the work; this class only draws it). It works with or without an open project.
 /// </summary>
-public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keymap keymap, GizmoSettings gizmo, IKeyState keys)
+public sealed unsafe partial class PreferencesWindow(EditorPreferences preferences, Keymap keymap, GizmoSettings gizmo, IKeyState keys)
 {
-    private static readonly Vector4 Red = new(1f, 0.4f, 0.35f, 1f);
-    private static readonly Vector4 Grey = new(0.6f, 0.6f, 0.6f, 1f);
+    private static Vector4 Red => EditorTheme.Error.ToVector4();
+    private static Vector4 Grey => EditorTheme.TextMutedColor.ToVector4();
 
     private readonly KeyBindingEditor _editor = new(keymap);
     private bool _open;
@@ -155,6 +155,8 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
             preferences.UiScale = uiScale;
         }
 
+        DrawAppearance();
+
         Ui.Spacing();
         if (IconUi.Button(Icons, IconId.Undo, "Reset to defaults"))
         {
@@ -199,7 +201,7 @@ public sealed unsafe class PreferencesWindow(EditorPreferences preferences, Keym
             Ui.Text(row.Action.Label);
             ImGui.TableNextColumn();
             bool waits = _editor.Capturing == row.Action.Id;
-            Ui.TextColored(waits ? Grey : row.Conflicts.Count > 0 ? Red : new Vector4(1f, 1f, 1f, 1f), waits ? "press a key..." : row.Chords);
+            Ui.TextColored(waits ? Grey : row.Conflicts.Count > 0 ? Red : EditorTheme.Text.ToVector4(), waits ? "press a key..." : row.Chords);
             foreach (string conflict in row.Conflicts)
             {
                 Ui.TextColored(Red, conflict);

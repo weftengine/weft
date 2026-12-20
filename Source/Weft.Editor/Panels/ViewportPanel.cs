@@ -297,15 +297,13 @@ public sealed unsafe class ViewportPanel
     {
         if (on)
         {
-            ImGui.PushStyleColorVec4(ImGuiCol.Button, EditorTheme.Accent);
-            ImGui.PushStyleColorVec4(ImGuiCol.ButtonHovered, EditorTheme.AccentHovered);
-            ImGui.PushStyleColorVec4(ImGuiCol.ButtonActive, EditorTheme.AccentActive);
+            EditorTheme.PushAccentButton();
         }
 
         bool pressed = IconUi.IconButton(ctx.Icons, icon, id, name, shortcut);
         if (on)
         {
-            ImGui.PopStyleColor(3);
+            EditorTheme.PopAccentButton();
         }
 
         return pressed;

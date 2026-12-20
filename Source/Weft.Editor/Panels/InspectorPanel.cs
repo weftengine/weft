@@ -147,7 +147,7 @@ public sealed unsafe class InspectorPanel
         Gui.Tooltip($"Entity {entity.Id & 0xFFFFFFFF}");
         if (locked)
         {
-            Ui.TextColored(new System.Numerics.Vector4(0.52f, 0.54f, 0.59f, 1f), "Playing: the values are the game's, stop to edit.");
+            Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), "Playing: the values are the game's, stop to edit.");
         }
 
 
@@ -286,11 +286,11 @@ public sealed unsafe class InspectorPanel
 
     private bool DrawPrefabBanner(EditorContext ctx, EditorProject project, PrefabEntityInfo prefab, bool locked)
     {
-        uint tint = prefab.IsMissing ? 0xFF5555FF : 0xFFFFC278;
+        uint tint = prefab.IsMissing ? EditorTheme.Error.ToAbgr() : EditorTheme.PrefabText.ToAbgr();
         IconUi.Inline(ctx.Icons, IconId.Prefab, tint: tint);
         if (prefab.IsMissing)
         {
-            Ui.TextColored(new System.Numerics.Vector4(1f, 0.35f, 0.3f, 1f), prefab.DisplayName + " (missing)");
+            Ui.TextColored(EditorTheme.Error.ToVector4(), prefab.DisplayName + " (missing)");
         }
         else
         {

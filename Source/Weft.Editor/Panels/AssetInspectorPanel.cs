@@ -232,12 +232,12 @@ public sealed unsafe class AssetInspectorPanel
     private static void DrawChecker(ImDrawList* draw, Vector2 at, Vector2 size)
     {
         const float Cell = 8f;
-        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + size), 0xFF3A3A3A, 0f, ImDrawFlags.None);
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + size), EditorTheme.CheckerDark, 0f, ImDrawFlags.None);
         for (float y = 0; y < size.Y; y += Cell)
         {
             for (float x = (((int)(y / Cell)) & 1) == 0 ? 0 : Cell; x < size.X; x += Cell * 2)
             {
-                ImGui.ImDrawListAddRectFilled(draw, Gui.V(at + new Vector2(x, y)), Gui.V(at + new Vector2(Math.Min(x + Cell, size.X), Math.Min(y + Cell, size.Y))), 0xFF4A4A4A, 0f, ImDrawFlags.None);
+                ImGui.ImDrawListAddRectFilled(draw, Gui.V(at + new Vector2(x, y)), Gui.V(at + new Vector2(Math.Min(x + Cell, size.X), Math.Min(y + Cell, size.Y))), EditorTheme.CheckerLight, 0f, ImDrawFlags.None);
             }
         }
     }
@@ -249,7 +249,7 @@ public sealed unsafe class AssetInspectorPanel
         Vector2 at = Gui.CursorScreen;
         ImGui.Dummy(Gui.V(new Vector2(side, side)));
         ImDrawList* draw = ImGui.GetWindowDrawList();
-        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + new Vector2(side, side)), 0xFF262626, 4f, ImDrawFlags.None);
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + new Vector2(side, side)), EditorTheme.PreviewWell, 4f, ImDrawFlags.None);
         if (!picture.IsPlaceholder)
         {
             ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = picture.Texture }, Gui.V(at), Gui.V(at + new Vector2(side, side)), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);
@@ -270,7 +270,7 @@ public sealed unsafe class AssetInspectorPanel
         Vector2 at = Gui.CursorScreen;
         ImGui.Dummy(Gui.V(new Vector2(side, side)));
         ImDrawList* draw = ImGui.GetWindowDrawList();
-        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + new Vector2(side, side)), 0xFF262626, 4f, ImDrawFlags.None);
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + new Vector2(side, side)), EditorTheme.PreviewWell, 4f, ImDrawFlags.None);
         if (!picture.IsPlaceholder)
         {
             ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = picture.Texture }, Gui.V(at), Gui.V(at + new Vector2(side, side)), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);
@@ -302,12 +302,12 @@ public sealed unsafe class AssetInspectorPanel
         Vector2 at = Gui.CursorScreen;
         ImGui.Dummy(Gui.V(size));
         ImDrawList* draw = ImGui.GetWindowDrawList();
-        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + size), 0xFF262626, 4f, ImDrawFlags.None);
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + size), EditorTheme.PreviewWell, 4f, ImDrawFlags.None);
         if (info.HasLoop)
         {
             float from = at.X + (size.X * info.LoopStart / info.Frames);
             float to = at.X + (size.X * info.LoopEnd / info.Frames);
-            ImGui.ImDrawListAddRectFilled(draw, Gui.V(new Vector2(from, at.Y)), Gui.V(new Vector2(Math.Max(to, from + 1f), at.Y + size.Y)), 0x60A0A040, 0f, ImDrawFlags.None);
+            ImGui.ImDrawListAddRectFilled(draw, Gui.V(new Vector2(from, at.Y)), Gui.V(new Vector2(Math.Max(to, from + 1f), at.Y + size.Y)), EditorTheme.WaveSelection, 0f, ImDrawFlags.None);
         }
 
         float middle = at.Y + (size.Y * 0.5f);
@@ -317,12 +317,12 @@ public sealed unsafe class AssetInspectorPanel
             for (int c = 0; c < columns; c++)
             {
                 float x = at.X + (size.X * (c + 0.5f) / columns);
-                ImGui.ImDrawListAddLine(draw, Gui.V(new Vector2(x, middle - (peaks[(c * 2) + 1] * size.Y * 0.5f))), Gui.V(new Vector2(x, middle - (peaks[c * 2] * size.Y * 0.5f) + 1f)), 0xFF60C0E0, 1f, ImDrawFlags.None);
+                ImGui.ImDrawListAddLine(draw, Gui.V(new Vector2(x, middle - (peaks[(c * 2) + 1] * size.Y * 0.5f))), Gui.V(new Vector2(x, middle - (peaks[c * 2] * size.Y * 0.5f) + 1f)), EditorTheme.WaveLine, 1f, ImDrawFlags.None);
             }
         }
         else
         {
-            ImGui.ImDrawListAddLine(draw, Gui.V(new Vector2(at.X, middle)), Gui.V(new Vector2(at.X + size.X, middle)), 0xFF808080, 1f, ImDrawFlags.None);
+            ImGui.ImDrawListAddLine(draw, Gui.V(new Vector2(at.X, middle)), Gui.V(new Vector2(at.X + size.X, middle)), EditorTheme.WaveMid, 1f, ImDrawFlags.None);
         }
 
         Ui.Text($"{PreviewKinds.Duration(info.Seconds)}, {info.SampleRate} Hz, {(info.Channels == 1 ? "mono" : "stereo")}, {Plural.Of(info.Frames, "frame")}; "

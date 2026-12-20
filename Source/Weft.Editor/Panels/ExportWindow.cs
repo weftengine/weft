@@ -28,9 +28,9 @@ namespace Weft.Editor.Panels;
 public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs dialogs, IClipboard clipboard)
 {
     private const int KeyBufferSize = 128;
-    private static readonly Vector4 Red = new(1f, 0.4f, 0.35f, 1f);
-    private static readonly Vector4 Yellow = new(1f, 0.85f, 0.3f, 1f);
-    private static readonly Vector4 Grey = new(0.6f, 0.6f, 0.6f, 1f);
+    private static Vector4 Red => EditorTheme.Error.ToVector4();
+    private static Vector4 Yellow => EditorTheme.Warning.ToVector4();
+    private static Vector4 Grey => EditorTheme.TextMutedColor.ToVector4();
 
     private readonly byte[] _keyBuffer = new byte[KeyBufferSize];
     private string? _keyProblem;

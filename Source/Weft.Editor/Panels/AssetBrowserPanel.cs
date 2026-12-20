@@ -618,7 +618,7 @@ public sealed unsafe partial class AssetBrowserPanel
         if (model.Notice.Length > 0)
         {
             Gui.SameLine(Gui.Scaled(16f));
-            Ui.TextColored(new Vector4(1f, 0.82f, 0.4f, 1f), model.Notice);
+            Ui.TextColored(EditorTheme.Warning.ToVector4(), model.Notice);
         }
     }
 }

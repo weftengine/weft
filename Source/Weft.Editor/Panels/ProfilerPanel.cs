@@ -14,6 +14,7 @@ public static class ProfilerPanel
                 Ui.Text(ctx.ProfilerData.GpuName);
             }
 
+            ctx.Profiler.FrameTimeColor = EditorTheme.Palette.IsLight ? EditorTheme.Palette.Accent.ToVector4() : new System.Numerics.Vector4(0.35f, 0.75f, 1f, 1f);
             ctx.Profiler.DrawProfiler(ctx.ProfilerData);
         }
 

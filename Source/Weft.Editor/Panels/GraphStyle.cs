@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using Weft.Editor.Icons;
+using Weft.Editor.Themes;
 using Weft.Native.ImNodes;
 
 namespace Weft.Editor.Panels;
@@ -17,7 +19,7 @@ internal readonly record struct GraphCategoryStyle(uint Title, uint Hovered, uin
 internal static class GraphStyle
 {
     // The colours the node editor itself draws, pushed around the whole canvas. The grid it draws is made invisible: the canvas draws its own (two levels of dots and lines).
-    private const int EditorColorCount = 10;
+    private const int EditorColorCount = 12;
 
     /// <summary>How much of the canvas the minimap takes (a fraction of its width and height): small, so that it hides little of the graph.</summary>
     public const float MinimapSize = 0.12f;
@@ -26,13 +28,13 @@ internal static class GraphStyle
     public const AnodesMiniMapLocation MinimapLocation = AnodesMiniMapLocation.BottomLeft;
 
     /// <summary>The canvas's background.</summary>
-    public static readonly uint Background = Abgr(0x14, 0x15, 0x18);
+    public static uint Background => EditorTheme.Slot(ThemeSlot.GraphBackground);
 
     /// <summary>The small dots of the grid, one at each crossing.</summary>
-    public static readonly uint GridDot = Abgr(0x35, 0x38, 0x42);
+    public static uint GridDot => EditorTheme.Slot(ThemeSlot.GridDot);
 
     /// <summary>The lines of the grid that come every <see cref="GridMajorEvery"/> crossings.</summary>
-    public static readonly uint GridMajor = Abgr(0x22, 0x24, 0x2B);
+    public static uint GridMajor => EditorTheme.Slot(ThemeSlot.GridMajor);
 
     /// <summary>The distance between two crossings of the grid, in points.</summary>
     public const float GridSpacing = 24f;
@@ -41,25 +43,25 @@ internal static class GraphStyle
     public const int GridMajorEvery = 5;
 
     /// <summary>The body of a node (below its header): darker than the header and than the window.</summary>
-    public static readonly uint NodeBody = Abgr(0x1A, 0x1C, 0x21);
+    public static uint NodeBody => EditorTheme.Slot(ThemeSlot.NodeBody);
 
     /// <summary>The body of a node while the pointer is over it.</summary>
-    public static readonly uint NodeBodyHovered = Abgr(0x1F, 0x21, 0x28);
+    public static uint NodeBodyHovered => EditorTheme.Slot(ThemeSlot.NodeBodyHovered);
 
     /// <summary>The body of a selected node.</summary>
-    public static readonly uint NodeBodySelected = Abgr(0x21, 0x24, 0x2C);
+    public static uint NodeBodySelected => EditorTheme.Slot(ThemeSlot.NodeBodySelected);
 
     /// <summary>The outline of a node.</summary>
-    public static readonly uint NodeOutline = Abgr(0x3A, 0x3E, 0x4A);
+    public static uint NodeOutline => EditorTheme.Slot(ThemeSlot.NodeOutline);
 
     /// <summary>The outline of a selected node: the editor's accent colour.</summary>
-    public static readonly uint Selection = Abgr(0x4C, 0x8B, 0xF5);
+    public static uint Selection => EditorTheme.Slot(ThemeSlot.Accent);
 
     /// <summary>The text of a header: white.</summary>
     public const uint HeaderText = 0xFFFFFFFF;
 
     /// <summary>The text of a label of a pin.</summary>
-    public static readonly uint PinText = Abgr(0xC9, 0xCD, 0xD6);
+    public static uint PinText => EditorTheme.Slot(ThemeSlot.PinText);
 
     /// <summary>The corner rounding of a node, in points.</summary>
     public const float NodeRounding = 7f;
@@ -80,13 +82,13 @@ internal static class GraphStyle
     public const float SelectedBorder = 2f;
 
     /// <summary>The fill of a frame (a group), over the grid and under the nodes.</summary>
-    public static readonly uint FrameFill = Abgr(0x4C, 0x8B, 0xF5, 0x16);
+    public static uint FrameFill => EditorTheme.Slot(ThemeSlot.FrameFill);
 
     /// <summary>The fill of the title band of a frame.</summary>
-    public static readonly uint FrameTitleFill = Abgr(0x4C, 0x8B, 0xF5, 0x40);
+    public static uint FrameTitleFill => EditorTheme.Slot(ThemeSlot.FrameTitleFill);
 
     /// <summary>The outline of a frame.</summary>
-    public static readonly uint FrameOutline = Abgr(0x4C, 0x8B, 0xF5, 0x90);
+    public static uint FrameOutline => EditorTheme.Slot(ThemeSlot.FrameOutline);
 
     /// <summary>The height of the title band of a frame, in points.</summary>
     public const float FrameTitleHeight = 24f;
@@ -95,13 +97,13 @@ internal static class GraphStyle
     public const float FrameRounding = 8f;
 
     /// <summary>The colour of the status that says the graph compiles.</summary>
-    public static readonly uint Good = Abgr(0x5F, 0xCF, 0x80);
+    public static uint Good => EditorTheme.Slot(ThemeSlot.Good);
 
     /// <summary>The colour of the status that says the graph does not compile.</summary>
-    public static readonly uint Bad = Abgr(0xF0, 0x62, 0x62);
+    public static uint Bad => EditorTheme.Slot(ThemeSlot.Error);
 
     /// <summary>The border of the image of the material preview.</summary>
-    public static readonly uint PreviewBackground = Abgr(0x26, 0x26, 0x26);
+    public static uint PreviewBackground => EditorTheme.Slot(ThemeSlot.PreviewWell);
 
     /// <summary>Pushes the colours of the canvas, its nodes and its links.</summary>
     public static void PushEditorColors()
@@ -113,9 +115,11 @@ internal static class GraphStyle
         Nodes.PushColorStyle((int)AnodesColor.NodeBackgroundHovered, NodeBodyHovered);
         Nodes.PushColorStyle((int)AnodesColor.NodeBackgroundSelected, NodeBodySelected);
         Nodes.PushColorStyle((int)AnodesColor.NodeOutline, NodeOutline);
-        Nodes.PushColorStyle((int)AnodesColor.Link, Abgr(0x6C, 0x9E, 0xF8));
-        Nodes.PushColorStyle((int)AnodesColor.LinkHovered, Abgr(0x8A, 0xB4, 0xFA));
-        Nodes.PushColorStyle((int)AnodesColor.LinkSelected, 0xFFFFFFFF);
+        Nodes.PushColorStyle((int)AnodesColor.Link, EditorTheme.Slot(ThemeSlot.Link));
+        Nodes.PushColorStyle((int)AnodesColor.LinkHovered, EditorTheme.Slot(ThemeSlot.LinkHovered));
+        Nodes.PushColorStyle((int)AnodesColor.LinkSelected, EditorTheme.Slot(ThemeSlot.LinkSelected));
+        Nodes.PushColorStyle((int)AnodesColor.BoxSelector, EditorTheme.Slot(ThemeSlot.TextSelectedBg));
+        Nodes.PushColorStyle((int)AnodesColor.BoxSelectorOutline, EditorTheme.Slot(ThemeSlot.Accent));
         Nodes.PushStyleVarFloat((int)AnodesStyleVar.PinCircleRadius, PinRadius);
         Nodes.PushStyleVarFloat((int)AnodesStyleVar.PinHoverRadius, 14f);
         Nodes.PushStyleVarFloat((int)AnodesStyleVar.LinkThickness, LinkThickness);
@@ -145,8 +149,38 @@ internal static class GraphStyle
         _ => new(Abgr(0x36, 0x3B, 0x46), Abgr(0x42, 0x48, 0x56), Abgr(0x4E, 0x55, 0x65), IconId.Component),
     };
 
-    /// <summary>The pin colours (normal, hovered) of a pin that carries <paramref name="type"/> (the pin's type as the graph file writes it); the link that starts at it has the normal colour.</summary>
-    public static (uint Pin, uint Hovered) PinColor(string type) => type switch
+    /// <summary>
+    /// The pin colours (normal, hovered) of a pin that carries <paramref name="type"/> (the pin's type as the graph file writes it); the link that starts at it has the normal colour. The colours are the same in every theme
+    /// except that a pin is made darker, on a light theme, until it shows against the body of a node.
+    /// </summary>
+    public static (uint Pin, uint Hovered) PinColor(string type)
+    {
+        ThemePalette palette = EditorTheme.Palette;
+        if (!ReferenceEquals(s_pinPalette, palette))
+        {
+            s_pinPalette = palette;
+            s_pins.Clear();
+        }
+
+        if (!s_pins.TryGetValue(type, out (uint, uint) found))
+        {
+            (uint pin, uint hovered) = PinBase(type);
+            ThemeColor body = FromAbgr(EditorTheme.Slot(ThemeSlot.NodeBody));
+            found = (Fit(pin, body), Fit(hovered, body));
+            s_pins[type] = found;
+        }
+
+        return found;
+    }
+
+    private static ThemePalette? s_pinPalette;
+    private static readonly Dictionary<string, (uint, uint)> s_pins = [];
+
+    private static ThemeColor FromAbgr(uint abgr) => new((abgr & 0xFF) / 255f, ((abgr >> 8) & 0xFF) / 255f, ((abgr >> 16) & 0xFF) / 255f);
+
+    private static uint Fit(uint abgr, ThemeColor body) => FromAbgr(abgr).EnsureContrast(body, 3.0).ToAbgr();
+
+    private static (uint Pin, uint Hovered) PinBase(string type) => type switch
     {
         "float" => (Abgr(0x9B, 0xB1, 0xC9), Abgr(0xBD, 0xCF, 0xE3)),
         "vec2" => (Abgr(0x52, 0xB7, 0x88), Abgr(0x74, 0xD1, 0xA6)),

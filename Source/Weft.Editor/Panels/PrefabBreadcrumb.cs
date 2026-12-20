@@ -12,8 +12,8 @@ namespace Weft.Editor.Panels;
 /// </summary>
 internal static unsafe class PrefabBreadcrumb
 {
-    internal static readonly ImVec4 PrefabColor = new() { X = 0.47f, Y = 0.76f, Z = 1f, W = 1f };
-    internal static readonly ImVec4 MemberColor = new() { X = 0.62f, Y = 0.80f, Z = 0.96f, W = 1f };
+    internal static ImVec4 PrefabColor => EditorTheme.PrefabText.ToImVec4();
+    internal static ImVec4 MemberColor => EditorTheme.PrefabMember.ToImVec4();
 
     public static void Draw(EditorContext ctx, string id)
     {
@@ -24,7 +24,7 @@ internal static unsafe class PrefabBreadcrumb
         }
 
         Gui.PushId(id);
-        ImGui.PushStyleColorVec4(ImGuiCol.ChildBg, new ImVec4 { X = 0.13f, Y = 0.18f, Z = 0.26f, W = 1f });
+        ImGui.PushStyleColorVec4(ImGuiCol.ChildBg, EditorTheme.PrefabBar.ToImVec4());
         float height = ImGui.GetFrameHeight() + (ImGui.GetStyle()->WindowPadding.Y * 0.5f);
         bool open;
         fixed (byte* childId = Utf8.ToZeroTerminated("##crumb"))
@@ -72,7 +72,7 @@ internal static unsafe class PrefabBreadcrumb
                 Gui.SameLine(10f);
                 if (!active.CanSave)
                 {
-                    Ui.TextColored(new System.Numerics.Vector4(0.62f, 0.65f, 0.70f, 1f), "(read-only)");
+                    Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), "(read-only)");
                 }
                 else
                 {

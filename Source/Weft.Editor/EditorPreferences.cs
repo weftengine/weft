@@ -9,6 +9,7 @@ using Weft.Content.Xml;
 using Weft.Core.Logging;
 using Weft.Editor.Editing;
 using Weft.Editor.Input;
+using Weft.Editor.Themes;
 using Weft.Host;
 using Weft.Native.ImGuizmo;
 using Weft.Reflection;
@@ -85,6 +86,12 @@ public sealed class EditorPreferences
 
     /// <summary>The scale of the interface, 1 being normal.</summary>
     public const string UiScaleKey = "editor.ui.scale";
+
+    /// <summary>The name of the editor's theme (<c>Dark</c>, <c>Slate</c> or <c>Light</c>); a name the editor does not know is Dark.</summary>
+    public const string ThemeKey = "editor.theme";
+
+    /// <summary>The accent colour of the theme, as <c>#RRGGBB</c>; text the editor cannot read as a colour is the default accent.</summary>
+    public const string AccentKey = "editor.accent";
 
     private static readonly string[] Modes = ["move", "rotate", "scale"];
     private static readonly string[] Pivots = ["center", "active", "individual"];
@@ -236,6 +243,8 @@ public sealed class EditorPreferences
         _store.Define(SettingDef.OfBool(GameCameraKey, true));
         _store.Define(SettingDef.OfBool(GraphMinimapKey, false, help: "Draws a minimap in the node graph editors."));
         _store.Define(SettingDef.OfNumber(UiScaleKey, 1, min: 0.5, max: 3, help: "The scale of the interface."));
+        _store.Define(SettingDef.OfString(ThemeKey, ThemePreset.Dark.Name, help: "The editor's colours: Dark, Slate or Light."));
+        _store.Define(SettingDef.OfString(AccentKey, ThemePreset.DefaultAccent.ToHex(), help: "The accent colour, as #RRGGBB."));
         for (int i = 0; i < MaxRecent; i++)
         {
             _store.Define(SettingDef.OfString(RecentKey(i), ""));
@@ -264,6 +273,29 @@ public sealed class EditorPreferences
         get => _store.GetNumber(UiScaleKey);
         set => _store.Set(UiScaleKey, Value.Float(value));
     }
+
+    /// <summary>The name of the theme in use: <c>Dark</c>, <c>Slate</c> or <c>Light</c>. A name in the file that is none of them reads as <c>Dark</c>; setting one that is not known sets <c>Dark</c>.</summary>
+    public string Theme
+    {
+        get => ThemePreset.Find(_store.GetString(ThemeKey)).Name;
+        set => _store.Set(ThemeKey, Value.String(ThemePreset.Find(value).Name));
+    }
+
+    /// <summary>The accent colour as <c>#RRGGBB</c> (the default one when the file holds something that is not a colour).</summary>
+    public string AccentHex => Accent.ToHex();
+
+    /// <summary>The accent colour the person chose (see <see cref="ThemePalette.Accent"/> for what is used on a theme where it would not show). Setting it keeps the colour, opaque, with each channel clamped to 0 to 1.</summary>
+    public ThemeColor Accent
+    {
+        get => ThemeColor.TryParse(_store.GetString(AccentKey), out ThemeColor color) ? color : ThemePreset.DefaultAccent;
+        set => _store.Set(AccentKey, Value.String(ThemeColor.Clamped(value.R, value.G, value.B).ToHex()));
+    }
+
+    /// <summary>Puts the accent back to the editor's blue.</summary>
+    public void ResetAccent() => _store.Reset(AccentKey);
+
+    /// <summary>The palette of the theme and accent in the preferences.</summary>
+    public ThemePalette BuildPalette() => ThemePreset.Find(Theme).Build(Accent);
 
     /// <summary>Gives the gizmo settings the values that were saved (at the start).</summary>
     public void ApplyTo(GizmoSettings gizmo)

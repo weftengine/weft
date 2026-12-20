@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Weft.DevTools;
+using Weft.Native.CImGui;
 using Weft.Native.ImNodes;
 using Weft.Rendering.Graph;
 
@@ -92,13 +93,23 @@ public sealed class RenderGraphPanel
             ctx.Preferences.GraphMinimap = minimap;
         }
 
+        // The colours of the other graph editors, and the node editor's own grid (this view draws no grid of its own); the title bars keep the blue they always had, with white text in every theme.
+        GraphStyle.PushEditorColors();
+        Nodes.PushColorStyle((int)AnodesColor.GridLine, GraphStyle.GridMajor);
+        Nodes.PushColorStyle((int)AnodesColor.GridLinePrimary, GraphStyle.GridDot);
+        Nodes.PushColorStyle((int)AnodesColor.TitleBar, GraphStyle.Abgr(0x29, 0x4A, 0x7A));
+        Nodes.PushColorStyle((int)AnodesColor.TitleBarHovered, GraphStyle.Abgr(0x34, 0x61, 0x99));
+        Nodes.PushColorStyle((int)AnodesColor.TitleBarSelected, GraphStyle.Abgr(0x3A, 0x66, 0xA8));
         Nodes.BeginNodeEditor();
         foreach (GraphNode node in nodes)
         {
             Nodes.BeginNode(node.Id);
             Nodes.BeginNodeTitleBar();
+            ImGui.PushStyleColorU32(ImGuiCol.Text, GraphStyle.HeaderText);
             Ui.Text(node.Name);
+            ImGui.PopStyleColor(1);
             Nodes.EndNodeTitleBar();
+            ImGui.PushStyleColorU32(ImGuiCol.Text, GraphStyle.PinText);
             foreach (GraphPin pin in node.Inputs)
             {
                 Nodes.BeginInputAttribute(pin.Id, (int)AnodesPinShape.CircleFilled);
@@ -113,6 +124,7 @@ public sealed class RenderGraphPanel
                 Nodes.EndOutputAttribute();
             }
 
+            ImGui.PopStyleColor(1);
             Nodes.EndNode();
             if (place)
             {
@@ -131,6 +143,12 @@ public sealed class RenderGraphPanel
         }
 
         Nodes.EndNodeEditor();
+        for (int i = 0; i < 5; i++)
+        {
+            Nodes.PopColorStyle();
+        }
+
+        GraphStyle.PopEditorColors();
         Ui.End();
     }
 }

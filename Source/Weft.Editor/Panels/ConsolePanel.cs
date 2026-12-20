@@ -54,10 +54,10 @@ public sealed class ConsolePanel
             {
                 Vector4 color = entry.Level switch
                 {
-                    LogLevel.Error => new Vector4(1f, 0.45f, 0.4f, 1f),
-                    LogLevel.Warning => new Vector4(1f, 0.85f, 0.4f, 1f),
-                    LogLevel.Debug or LogLevel.Trace => new Vector4(0.6f, 0.6f, 0.6f, 1f),
-                    _ => new Vector4(0.9f, 0.9f, 0.9f, 1f),
+                    LogLevel.Error => EditorTheme.Error.ToVector4(),
+                    LogLevel.Warning => EditorTheme.Warning.ToVector4(),
+                    LogLevel.Debug or LogLevel.Trace => EditorTheme.TextMutedColor.ToVector4(),
+                    _ => EditorTheme.Text.ToVector4(),
                 };
                 DrawLevel(ctx.Icons, entry.Level, color);
                 Ui.TextColored(color, $"{entry.Time:HH:mm:ss} [{entry.Category}] {entry.Message}");

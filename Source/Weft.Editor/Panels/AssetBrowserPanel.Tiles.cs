@@ -179,7 +179,7 @@ public sealed unsafe partial class AssetBrowserPanel
         bool problem = prompt.FileName != unchanged && prompt.Problem is not null;
         if (problem)
         {
-            ImGui.PushStyleColorVec4(ImGuiCol.Border, new ImVec4 { X = 1f, Y = 0.45f, Z = 0.4f, W = 1f });
+            ImGui.PushStyleColorVec4(ImGuiCol.Border, EditorTheme.Error.ToImVec4());
         }
 
         string text = prompt.Text;
@@ -190,7 +190,7 @@ public sealed unsafe partial class AssetBrowserPanel
             ImGui.PopStyleColor(1);
             if (ImGui.IsItemActive() && prompt.Problem is { } why && ImGui.BeginTooltip())
             {
-                Ui.TextColored(new Vector4(1f, 0.55f, 0.45f, 1f), why);
+                Ui.TextColored(EditorTheme.ErrorSoft.ToVector4(), why);
                 ImGui.EndTooltip();
             }
         }
@@ -525,7 +525,7 @@ public sealed unsafe partial class AssetBrowserPanel
             IconUi.Draw(draw, new IconPicture(picture.Texture, picture.Width), min + ((size - new Vector2(side, side)) * 0.5f), side, IconUi.WhiteTint);
             if (row.IsSubAsset)
             {
-                ImGui.ImDrawListAddRect(draw, Gui.V(min), Gui.V(min + size), 0xFFCCCCCC, 4f, 1f, ImDrawFlags.None);
+                ImGui.ImDrawListAddRect(draw, Gui.V(min), Gui.V(min + size), EditorTheme.DocOutline, 4f, 1f, ImDrawFlags.None);
             }
 
             return;
@@ -538,7 +538,7 @@ public sealed unsafe partial class AssetBrowserPanel
         ImGui.ImDrawListAddImage(draw, new ImTextureRef { TexID = picture.Texture }, Gui.V(at), Gui.V(at + shown), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 }, 0xFFFFFFFF);
         if (row.IsSubAsset)
         {
-            ImGui.ImDrawListAddRect(draw, Gui.V(min), Gui.V(min + size), 0xFFCCCCCC, 4f, 1f, ImDrawFlags.None);
+            ImGui.ImDrawListAddRect(draw, Gui.V(min), Gui.V(min + size), EditorTheme.DocOutline, 4f, 1f, ImDrawFlags.None);
         }
     }
 
@@ -548,21 +548,21 @@ public sealed unsafe partial class AssetBrowserPanel
         Vector2 max = min + size;
         if (row.IsFolder)
         {
-            ImGui.ImDrawListAddRectFilled(draw, Gui.V(min + new Vector2(0, size.Y * 0.2f)), Gui.V(max - new Vector2(0, size.Y * 0.1f)), 0xFF8A8A8A, 4f, ImDrawFlags.None);
+            ImGui.ImDrawListAddRectFilled(draw, Gui.V(min + new Vector2(0, size.Y * 0.2f)), Gui.V(max - new Vector2(0, size.Y * 0.1f)), EditorTheme.DocFold, 4f, ImDrawFlags.None);
             return;
         }
 
-        ImGui.ImDrawListAddRectFilled(draw, Gui.V(min + new Vector2(size.X * 0.14f, 0)), Gui.V(max - new Vector2(size.X * 0.14f, 0)), 0xFF3A3A3A, 4f, ImDrawFlags.None);
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(min + new Vector2(size.X * 0.14f, 0)), Gui.V(max - new Vector2(size.X * 0.14f, 0)), EditorTheme.DocFill, 4f, ImDrawFlags.None);
         string extension = ExtensionText(row);
         if (extension.Length > 0)
         {
             Vector2 text = TextSize(extension);
-            DrawText(draw, min + new Vector2((size.X - text.X) * 0.5f, (size.Y - text.Y) * 0.5f), 0xFFE6E6E6, extension);
+            DrawText(draw, min + new Vector2((size.X - text.X) * 0.5f, (size.Y - text.Y) * 0.5f), EditorTheme.DocText, extension);
         }
 
         if (row.IsSubAsset)
         {
-            ImGui.ImDrawListAddRect(draw, Gui.V(min + new Vector2(size.X * 0.14f, 0)), Gui.V(max - new Vector2(size.X * 0.14f, 0)), 0xFFCCCCCC, 4f, 1f, ImDrawFlags.None);
+            ImGui.ImDrawListAddRect(draw, Gui.V(min + new Vector2(size.X * 0.14f, 0)), Gui.V(max - new Vector2(size.X * 0.14f, 0)), EditorTheme.DocOutline, 4f, 1f, ImDrawFlags.None);
         }
     }
 
@@ -592,7 +592,7 @@ public sealed unsafe partial class AssetBrowserPanel
 
         if (!row.IsFolder && model.HasSubAssets(row.Path))
         {
-            DrawText(draw, marker, 0xFFDDDDDD, model.IsExpanded(row.Path) ? "-" : "+");
+            DrawText(draw, marker, EditorTheme.DocMarker, model.IsExpanded(row.Path) ? "-" : "+");
         }
 
         return over;

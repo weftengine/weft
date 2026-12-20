@@ -33,8 +33,8 @@ platform; a driver that has no window icons shows none.
 the size it has on the screen (the window's pixel density and the *interface scale* of the [preferences](#preferences) included), so text stays sharp on a high-density display and at any scale. Only the editor does
 this: the [dev tools](../../engine/devtools.md) inside a running game keep Dear ImGui's built-in font.
 
-**The theme.** `EditorTheme.Apply()` (called once when the editor starts) gives Dear ImGui the editor's look: a dark charcoal palette (`#1E2025` windows, `#15171B` for fields and child areas, `#2E313A` borders), compact
-spacing, lightly rounded corners (3 pixels for fields and buttons, 4 for popups, none for windows), and **one** accent colour, a blue (`EditorTheme.Accent`, `#4C8BF5`, with a hovered and an active shade). The accent marks
+**The theme.** The editor has three looks, **Dark** (the one it started with), **Slate** (a cooler, bluer dark) and **Light**, and an accent colour you choose: see [Appearance: themes and the accent](appearance.md). `EditorTheme.Apply()` (called once when the editor starts) gives Dear ImGui the editor's geometry and the colours of the theme in the [preferences](#preferences); a change in Preferences applies at once. This page describes the Dark look: a charcoal palette (`#1E2025` windows, `#15171B` for fields and child areas, `#2E313A` borders), compact
+spacing, lightly rounded corners (3 pixels for fields and buttons, 4 for popups, none for windows), and **one** accent colour, a blue (`EditorTheme.Accent`, `#4C8BF5` by default, with a hovered and an active shade). The accent marks
 what is on or chosen: check marks and slider grabs, the overline of the focused tab, a docking target, a toggle button that is on, a selected row, the keyboard navigation cursor. Everything else is a grey of the same family, so a panel never has a second
 colour competing with it. **Rows** (a node of the hierarchy, a folder of the tree, an entry of a list) have three states in that one family (`EditorTheme.PushRow`): under the pointer, a light wash; selected, the accent at 42 percent, so the text on it stays readable;
 selected and under the pointer, a brighter accent, so the hover never hides the selection. The framed headers of the inspector's components stay neutral grey (`PushPanelHeader`). The visual shader editor draws its canvas, nodes and links in the same greys (`GraphStyle`), with a colour for each category of node and each pin type that is its own (below).
@@ -764,6 +764,7 @@ mods, is replaced when Play starts, and every mod can read it. The file is the e
 | `editor.helpers`, `editor.game_camera` | the viewport's helpers, and the game camera while playing |
 | `editor.colliders` | which collider outlines the viewport draws: `off`, `selected` (the default) or `all` |
 | `editor.ui.scale` | the interface scale (1; 0.5 to 3) |
+| `editor.theme`, `editor.accent` | the theme (`Dark`, `Slate` or `Light`; any other name is `Dark`) and the accent colour as `#RRGGBB` (`#4C8BF5`; text that is not a colour is the default): see [Appearance](appearance.md) |
 | `recent.0` to `recent.9` | the recent projects as full paths, the latest first |
 | `project.<16 hex digits>.wscn` | the scene that was open last in a project (the first 16 hex digits of the SHA-256 of the project's full path), reopened the next time the project opens if it is still there |
 | `keys.<action id>` | a key binding that differs from the default |
@@ -771,7 +772,7 @@ mods, is replaced when Play starts, and every mod can read it. The file is the e
 The gizmo's state is kept as you work (the toolbar and the window edit the same values), the scene is noted when it changes, and the file is written within a second of a change and when the editor quits (a slider that is
 dragged writes once a second, not once a frame).
 
-**Edit > Preferences...** (also on the start screen) opens a window with two tabs. *General* edits the values above (*Reset to defaults* puts them back; it does not touch the recent projects or the keys). *Keys* lists every
+**Edit > Preferences...** (also on the start screen) opens a window with two tabs. *General* edits the values above, the theme and the accent included (*Reset to defaults* puts them back; it does not touch the recent projects or the keys). *Keys* lists every
 action with its shortcut and where it applies. *Rebind* waits for the next key you press and binds the action to it with the modifiers held (Ctrl+Shift+K); Escape alone gives up (to bind Escape itself, hold a modifier,
 or use *Reset* on an action whose default it is); a modifier alone is not a chord. *Clear* unbinds the action, *Reset* puts its defaults back (it is greyed when it is on them), *Reset all* does it for every action. While a key is
 awaited no shortcut fires, so the key you choose does not also do what it is bound to. A chord that another action already has (where both could be active) is **accepted and shown in red** with the name of the other

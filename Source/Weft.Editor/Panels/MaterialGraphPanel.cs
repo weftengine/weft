@@ -124,7 +124,7 @@ public sealed unsafe class MaterialGraphPanel() : GraphPanelBase("Visual shader"
             bool active = (int)_preview.Shape == i;
             if (active)
             {
-                ImGui.PushStyleColorVec4(ImGuiCol.Button, EditorTheme.Accent);
+                EditorTheme.PushAccentButton();
             }
 
             if (Gui.SmallButton($"{shapes[i]}##shape{i}") && !active)
@@ -135,7 +135,7 @@ public sealed unsafe class MaterialGraphPanel() : GraphPanelBase("Visual shader"
 
             if (active)
             {
-                ImGui.PopStyleColor(1);
+                EditorTheme.PopAccentButton();
             }
         }
 
