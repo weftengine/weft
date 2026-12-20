@@ -39,8 +39,8 @@ public sealed class EngineObjectsTests
         Assert.False(rig.Project.Dirty);
         Vector3 original = rig.Project.Session.Physics.Gravity;
 
-        ui.ToggleTo["paused"] = true;
-        ui.DragTo["gravity"] = [0, -3, 0];
+        ui.ToggleTo["Paused"] = true;
+        ui.DragTo["Gravity"] = [0, -3, 0];
         Assert.True(model.Draw(ui));
         Assert.True(rig.Project.Session.Physics.Paused);
         Assert.Equal(new Vector3(0, -3, 0), rig.Project.Session.Physics.Gravity);
@@ -70,7 +70,7 @@ public sealed class EngineObjectsTests
 
         // The audio system holds the physics world it plays the sounds of: a node to open, whatever that holds.
         Assert.Contains(ui.Drawn, w => w.Kind == "node" && w.Label == "physics");
-        Assert.Contains(ui.Drawn, w => w.Kind == "drag" && w.Label == "volume");
+        Assert.Contains(ui.Drawn, w => w.Kind == "drag" && w.Label == "Volume");
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class EngineObjectsTests
         using var rig = new ProjectRig();
         var model = new EngineObjectsModel(rig.Project) { SelectedName = "Physics" };
         var ui = new FakeInspectorUi();
-        ui.ToggleTo["interpolate"] = true;
+        ui.ToggleTo["Interpolate"] = true;
         model.Draw(ui);
         Assert.True(model.History.CanUndo);
 
@@ -89,7 +89,7 @@ public sealed class EngineObjectsTests
         Assert.Same(rig.Project.Session.Physics, model.Selected);
         Assert.False(model.History.CanUndo);
         Assert.False(model.Undo());
-        ui.ToggleTo["paused"] = true;
+        ui.ToggleTo["Paused"] = true;
         Assert.True(model.Draw(ui));                       // allowed while the game plays
         Assert.True(rig.Project.Session.Physics.Paused);
         Assert.True(model.History.CanUndo);

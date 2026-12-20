@@ -221,7 +221,7 @@ public sealed class InspectorTests
         rig.DrawKeeping(a);
 
         Assert.Equal(["Light", "Spot cone", "Shadows"], rig.Ui.Headings);                 // grouped by category, in the order they first appear
-        Assert.Equal(["Color", "Intensity", "Range", "Kind", "InnerCone", "OuterCone", "CastsShadows"], rig.Ui.Drawn.Select(w => w.Label));
+        Assert.Equal(["Color", "Intensity", "Range", "Kind", "Inner cone", "Outer cone", "Casts shadows"], rig.Ui.Drawn.Select(w => w.Label));
 
         DrawnWidget intensity = rig.Ui.Single("drag", "Intensity");
         Assert.Equal([80.0], intensity.Numbers);
@@ -232,7 +232,7 @@ public sealed class InspectorTests
         Assert.False(intensity.Mixed);
         Assert.False(intensity.Disabled);
 
-        DrawnWidget cone = rig.Ui.Single("drag", "InnerCone");
+        DrawnWidget cone = rig.Ui.Single("drag", "Inner cone");
         Assert.Equal((0.01, 0.0, 1.5707964), (cone.Speed, cone.Min, cone.Max));
     }
 
@@ -280,8 +280,8 @@ public sealed class InspectorTests
 
         rig.DrawKeeping(a);
         DrawnWidget combo = rig.Ui.Single("combo", "Kind");
-        Assert.Equal(("point", 1), (combo.Text, combo.Selected));
-        Assert.Equal(["directional", "point", "spot"], combo.Items);
+        Assert.Equal(("Point", 1), (combo.Text, combo.Selected));
+        Assert.Equal(["Directional", "Point", "Spot"], combo.Items);
 
         // Picking a member writes its value.
         rig.Ui.NextFrame();
@@ -319,16 +319,16 @@ public sealed class InspectorTests
 
         rig.DrawKeeping(e, info: info, id: id);
         Assert.Equal("Parts: 129", rig.Ui.Single("node", "Parts").Text);                    // a value that is not a combination of members shows its number
-        Assert.Equal(["head", "arm", "leg"], rig.Ui.Drawn.Where(w => w.Kind == "toggle").Select(w => w.Label));   // none has no bit
-        Assert.Equal([1.0], rig.Ui.Single("toggle", "head").Numbers);
-        Assert.Equal([0.0], rig.Ui.Single("toggle", "arm").Numbers);
+        Assert.Equal(["Head", "Arm", "Leg"], rig.Ui.Drawn.Where(w => w.Kind == "toggle").Select(w => w.Label));   // none has no bit
+        Assert.Equal([1.0], rig.Ui.Single("toggle", "Head").Numbers);
+        Assert.Equal([0.0], rig.Ui.Single("toggle", "Arm").Numbers);
 
         rig.Ui.NextFrame();
-        rig.Ui.ToggleTo["arm"] = true;
+        rig.Ui.ToggleTo["Arm"] = true;
         rig.Draw(e, info: info, id: id);
         Assert.Equal(0x83u, BitConverter.ToUInt32(rig.Peek(e, id, info.Size)));             // arm set, the unknown bit kept
 
-        rig.Ui.ToggleTo["head"] = false;
+        rig.Ui.ToggleTo["Head"] = false;
         rig.Draw(e, info: info, id: id);
         Assert.Equal(0x82u, BitConverter.ToUInt32(rig.Peek(e, id, info.Size)));
 
@@ -505,7 +505,7 @@ public sealed class InspectorTests
         Assert.False(rig.Ui.Single("color", "Color").Mixed);
 
         // The kind is the same on both, then not.
-        Assert.Equal("point", rig.Ui.Single("combo", "Kind").Text);
+        Assert.Equal("Point", rig.Ui.Single("combo", "Kind").Text);
         rig.Ui.NextFrame();
         Entity c = rig.MakeLight("c", 10, 5, kind: 2);
         rig.Select([a, c], a);
@@ -754,5 +754,17 @@ public sealed class InspectorTests
 
         rig.Select([a]);
         Assert.DoesNotContain("Light", rig.Editor.AddCandidates(rig.Targets, "").Select(c => c.Name));      // a has it, and is the only one
+    }
+
+    [Fact]
+    public void TheAddListIsFilteredByTheRealNameAndByTheNameAsWords()
+    {
+        using var rig = new InspectorRig();
+        Entity e = rig.World.CreateEntity("e");
+        rig.Select([e]);
+
+        Assert.Contains("ModelRenderer", rig.Editor.AddCandidates(rig.Targets, "modelren").Select(c => c.Name));
+        Assert.Contains("ModelRenderer", rig.Editor.AddCandidates(rig.Targets, "model renderer").Select(c => c.Name));
+        Assert.DoesNotContain("ModelRenderer", rig.Editor.AddCandidates(rig.Targets, "model  renderer").Select(c => c.Name));
     }
 }

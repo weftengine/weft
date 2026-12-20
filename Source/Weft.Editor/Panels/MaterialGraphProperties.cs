@@ -9,6 +9,7 @@ using Weft.Content.Materials;
 using Weft.Core.Assets;
 using Weft.DevTools;
 using Weft.Editor.Graphs;
+using Weft.Editor.Inspector;
 using Weft.Host.Editing;
 using Weft.Interop;
 using Weft.Native.CImGui;
@@ -41,7 +42,7 @@ internal static unsafe class MaterialGraphProperties
             MaterialPropertyDef? propDef = def?.Properties.FirstOrDefault(p => p.Name == prop.Name);
             if (!compact)
             {
-                Ui.Text(prop.Name);
+                Ui.Text(FieldLabels.Humanize(prop.Name));
             }
 
             DrawValue(model, node, prop, propDef ?? MaterialPropertyDef.Text(prop.Name, ""), compact, width);
@@ -56,7 +57,7 @@ internal static unsafe class MaterialGraphProperties
         {
             if (!compact)
             {
-                Ui.Text(propDef.Name);
+                Ui.Text(FieldLabels.Humanize(propDef.Name));
             }
 
             DrawAsset(ctx, model, node, propDef, pickAsset, compact ? width : Gui.Scaled(220f));

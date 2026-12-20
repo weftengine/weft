@@ -345,6 +345,8 @@ multi-select (a click, a range, the box, Escape) into `SelectionRequest`s, which
 The top of the inspector is the entity: its picture and its name in one field (Enter renames it; there is no *Name* label), and its number after it in grey (hover it for the full text). Under it come the components, each under a header that opens and closes.
 **WorldTransform**, the position the entity has once its parents are applied, is computed and read-only, and says the same as *Transform*: its header starts closed (a click opens it, and it stays open), so the inspector is not doubled.
 
+The inspector shows the names of components, fields and enum values as words: `max_speed` shows as *Max speed*, `CastsShadows` as *Casts shadows*, `BaseGameNewScript` as *Base game new script*. Only the display changes: a component header's tooltip has its real name, and scenes, scripts and the *Add component* filter (which matches either spelling) keep using the real one.
+
 A field is drawn by a **drawer**, picked from a table in this order: a drawer registered for the whole component, one for the field, one for the field's asset type, then the defaults, which look at what the registry says about the field
 (an enum, a colour) and then at its kind (an asset field with a type gets the picker whatever its type). The defaults are:
 
@@ -368,8 +370,8 @@ Changing the name still renames the active entity only.
 
 ### Behaviours
 
-A [behaviour](../scripting/behaviours.md) is a component named after its script, and the inspector draws it like any other: its heading is the script's name (hover it for the file), and its fields are the module's `properties`, each with the control for its type
-(a number, a checkbox, a vector, a colour, an entity button, an asset picker), under the `category` headings the module gave; a hidden one is left out and a `read_only` one is greyed. The first field, *enabled*, switches the behaviour off without removing it.
+A [behaviour](../scripting/behaviours.md) is a component named after its script, and the inspector draws it like any other: its heading is the script's name as words (hover it for the real name and the file), and its fields are the module's `properties`, each with the control for its type
+(a number, a checkbox, a vector, a colour, an entity button, an asset picker), under the `category` headings the module gave; a hidden one is left out and a `read_only` one is greyed. The first field, *Enabled*, switches the behaviour off without removing it.
 A property type the inspector does not know is drawn read-only.
 
 Add one with *Add component > Behaviour*, which lists the scripts of the game's packages (a filter box above it narrows the list), or drag a `.luau` file from the Assets panel onto an entity in the Hierarchy or anywhere in the Inspector; with several entities selected

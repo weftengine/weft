@@ -279,7 +279,7 @@ public sealed class ObjectInspector
             }
             catch (Exception ex)
             {
-                ui.Text($"{property.ScriptName}: (cannot be read: {Describe(ex)})");
+                ui.Text($"{FieldLabels.Humanize(property.ScriptName)}: (cannot be read: {Describe(ex)})");
                 return;
             }
 
@@ -291,11 +291,11 @@ public sealed class ObjectInspector
             ui.BeginDisabled(!editable);
             try
             {
-                changed = DrawValue(ui, property.ScriptName, property.Type, in current, editable, property.Meta, path, edit.Depth, edit.Locked, multiline, ref gesture, out edited);
+                changed = DrawValue(ui, FieldLabels.Humanize(property.ScriptName), property.Type, in current, editable, property.Meta, path, edit.Depth, edit.Locked, multiline, ref gesture, out edited);
             }
             catch (Exception ex)
             {
-                ui.Text($"{property.ScriptName}: (cannot be shown: {Describe(ex)})");
+                ui.Text($"{FieldLabels.Humanize(property.ScriptName)}: (cannot be shown: {Describe(ex)})");
                 changed = false;
                 edited = default;
             }
@@ -476,7 +476,7 @@ public sealed class ObjectInspector
 
         if (info.IsFlags)
         {
-            if (!ui.BeginNode(path, $"{label}: {info.GetName(raw)}"))
+            if (!ui.BeginNode(path, $"{label}: {FieldLabels.HumanizeEnum(info.GetName(raw))}"))
             {
                 return false;
             }
@@ -492,7 +492,7 @@ public sealed class ObjectInspector
                     }
 
                     bool on = (raw & member.Value) == member.Value;
-                    if (ui.Toggle(member.Name, ref on, false))
+                    if (ui.Toggle(FieldLabels.Humanize(member.Name), ref on, false))
                     {
                         raw = on ? raw | member.Value : raw & ~member.Value;
                         changedFlags = true;
@@ -510,7 +510,7 @@ public sealed class ObjectInspector
             return changedFlags;
         }
 
-        IReadOnlyList<string> names = [.. info.Members.Select(m => m.Name)];
+        IReadOnlyList<string> names = [.. info.Members.Select(m => FieldLabels.Humanize(m.Name))];
         int selected = -1;
         for (int i = 0; i < info.Members.Count; i++)
         {
@@ -521,7 +521,7 @@ public sealed class ObjectInspector
             }
         }
 
-        int picked = ui.Combo(label, info.GetName(raw), names, selected);
+        int picked = ui.Combo(label, FieldLabels.HumanizeEnum(info.GetName(raw)), names, selected);
         gesture.Note(ui);
         if (picked < 0 || picked >= info.Members.Count || picked == selected)
         {

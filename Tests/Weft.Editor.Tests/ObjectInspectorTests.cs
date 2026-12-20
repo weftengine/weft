@@ -70,31 +70,31 @@ public sealed class ObjectInspectorTests
 
         // What each property is drawn with.
         rig.Frame(probe);
-        Assert.Equal([0, 10, 2], [rig.Widget("drag", "count").Min, rig.Widget("drag", "count").Max, rig.Widget("drag", "count").Speed]);
-        Assert.Equal("%.0f", rig.Widget("drag", "count").Format);
-        Assert.Equal([0, 1], [rig.Widget("drag", "level").Min, rig.Widget("drag", "level").Max]);
-        Assert.Equal("probe", rig.Widget("text", "name").Text);
-        Assert.Equal("line", rig.Widget("text", "name").Format);
-        Assert.True(rig.Has("toggle", "flag"));
-        Assert.True(rig.Has("drag", "position"));
-        Assert.True(rig.Has("color", "tint"));
-        Assert.Equal("%.1f deg", rig.Widget("drag", "turn").Format);
-        Assert.Equal(["idle", "walk", "run"], rig.Widget("combo", "gait").Items);
-        Assert.Equal("idle", rig.Widget("combo", "gait").Text);
-        Assert.Equal("parts: head", rig.Widget("node", "parts").Text);
-        Assert.Equal("None", rig.Widget("entity", "target").Text);
+        Assert.Equal([0, 10, 2], [rig.Widget("drag", "Count").Min, rig.Widget("drag", "Count").Max, rig.Widget("drag", "Count").Speed]);
+        Assert.Equal("%.0f", rig.Widget("drag", "Count").Format);
+        Assert.Equal([0, 1], [rig.Widget("drag", "Level").Min, rig.Widget("drag", "Level").Max]);
+        Assert.Equal("probe", rig.Widget("text", "Name").Text);
+        Assert.Equal("line", rig.Widget("text", "Name").Format);
+        Assert.True(rig.Has("toggle", "Flag"));
+        Assert.True(rig.Has("drag", "Position"));
+        Assert.True(rig.Has("color", "Tint"));
+        Assert.Equal("%.1f deg", rig.Widget("drag", "Turn").Format);
+        Assert.Equal(["Idle", "Walk", "Run"], rig.Widget("combo", "Gait").Items);
+        Assert.Equal("Idle", rig.Widget("combo", "Gait").Text);
+        Assert.Equal("Parts: Head", rig.Widget("node", "parts").Text);
+        Assert.Equal("None", rig.Widget("entity", "Target").Text);
 
         // Each is changed the way a person would, and lands in the property through its setter.
-        rig.Ui.ToggleTo["flag"] = true;
-        rig.Ui.DragTo["count"] = [8];
-        rig.Ui.DragTo["level"] = [0.25];
-        rig.Ui.TextTo["name"] = "renamed";
-        rig.Ui.DragTo["position"] = [1, 2, 3];
-        rig.Ui.ColorTo["tint"] = [2f, 0.5f, 0.25f];
-        rig.Ui.DragTo["turn"] = [0, 90, 0];
-        rig.Ui.PickIndex["gait"] = 2;
-        rig.Ui.ToggleTo["arm"] = true;
-        rig.Ui.EntityTo["target"] = 0x100000005;
+        rig.Ui.ToggleTo["Flag"] = true;
+        rig.Ui.DragTo["Count"] = [8];
+        rig.Ui.DragTo["Level"] = [0.25];
+        rig.Ui.TextTo["Name"] = "renamed";
+        rig.Ui.DragTo["Position"] = [1, 2, 3];
+        rig.Ui.ColorTo["Tint"] = [2f, 0.5f, 0.25f];
+        rig.Ui.DragTo["Turn"] = [0, 90, 0];
+        rig.Ui.PickIndex["Gait"] = 2;
+        rig.Ui.ToggleTo["Arm"] = true;
+        rig.Ui.EntityTo["Target"] = 0x100000005;
         Assert.True(rig.Frame(probe));
 
         Assert.True(probe.Flag);
@@ -110,9 +110,9 @@ public sealed class ObjectInspectorTests
 
         // The next frame shows what was written, and the entity by name.
         rig.Frame(probe);
-        Assert.Equal("Hero", rig.Widget("entity", "target").Text);
-        Assert.Equal("run", rig.Widget("combo", "gait").Text);
-        Assert.Equal("renamed", rig.Widget("text", "name").Text);
+        Assert.Equal("Hero", rig.Widget("entity", "Target").Text);
+        Assert.Equal("Run", rig.Widget("combo", "Gait").Text);
+        Assert.Equal("renamed", rig.Widget("text", "Name").Text);
 
         // Each property was one step, named after it; undoing them all puts everything back.
         Assert.Equal(10, rig.History!.Steps.Count);
@@ -134,23 +134,23 @@ public sealed class ObjectInspectorTests
     {
         var rig = new ObjectRig();
         var probe = new InspectProbe();
-        rig.Ui.DragTo["id"] = [99];
-        rig.Ui.DragTo["locked"] = [99];
+        rig.Ui.DragTo["Id"] = [99];
+        rig.Ui.DragTo["Locked"] = [99];
         rig.Frame(probe);
 
         // Shown, greyed out, and the script's try to change them is ignored (no setter; a read-only hint).
-        Assert.True(rig.Widget("drag", "id").Disabled);
-        Assert.True(rig.Widget("drag", "locked").Disabled);
-        Assert.False(rig.Widget("drag", "count").Disabled);
+        Assert.True(rig.Widget("drag", "Id").Disabled);
+        Assert.True(rig.Widget("drag", "Locked").Disabled);
+        Assert.False(rig.Widget("drag", "Count").Disabled);
         Assert.Equal(7, probe.Id);
         Assert.Equal(2f, probe.Locked);
         Assert.False(rig.History!.CanUndo);
 
         // A hidden property is not shown at all.
-        Assert.False(rig.Has("drag", "secret"));
+        Assert.False(rig.Has("drag", "Secret"));
 
         // A whole inspector can be read-only too (the window of a game that is not to be touched).
-        rig.Ui.DragTo["count"] = [9];
+        rig.Ui.DragTo["Count"] = [9];
         Assert.False(rig.Frame(probe, locked: true));
         Assert.Equal(3, probe.Count);
         Assert.False(rig.History.CanUndo);
@@ -175,7 +175,7 @@ public sealed class ObjectInspectorTests
         alone.Next = alone;
         rig.Frame(alone);
         Assert.Equal(0, rig.Count("node"));
-        Assert.Contains(rig.Texts, t => t.StartsWith("next: InspectProbeChild (shown above", StringComparison.Ordinal));
+        Assert.Contains(rig.Texts, t => t.StartsWith("Next: InspectProbeChild (shown above", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -199,7 +199,7 @@ public sealed class ObjectInspectorTests
         Assert.Contains(rig.Texts, t => t.Contains("not opened", StringComparison.Ordinal));
 
         // Every level that is open writes to its own object; the one that is not open is untouched.
-        rig.Ui.DragTo["amount"] = [5];
+        rig.Ui.DragTo["Amount"] = [5];
         rig.Frame(probe);
         Assert.Equal([5, 5, 5, 5, 0], chain.Take(5).Select(c => c.Amount));
     }
@@ -212,11 +212,11 @@ public sealed class ObjectInspectorTests
         rig.Frame(probe);
 
         List<string> order = [.. rig.Seen.Select(w => w.Label)];
-        Assert.True(order.IndexOf("shared") < order.IndexOf("flag"));           // the base class's first
+        Assert.True(order.IndexOf("Shared") < order.IndexOf("Flag"));           // the base class's first
         Assert.Equal(["Identity"], rig.Headings);
-        Assert.True(order.IndexOf("title") > order.IndexOf("ticking"));         // categorised ones follow the rest, together
-        Assert.Equal(order.IndexOf("title") + 1, order.IndexOf("title2"));
-        Assert.Equal("base title", rig.Widget("text", "title").Text);
+        Assert.True(order.IndexOf("Title") > order.IndexOf("Ticking"));         // categorised ones follow the rest, together
+        Assert.Equal(order.IndexOf("Title") + 1, order.IndexOf("Title2"));
+        Assert.Equal("base title", rig.Widget("text", "Title").Text);
     }
 
     [Fact]
@@ -225,28 +225,28 @@ public sealed class ObjectInspectorTests
         var rig = new ObjectRig();
         var probe = new InspectProbe();
         rig.Frame(probe);
-        Assert.Equal("line", rig.Widget("text", "notes").Format);
+        Assert.Equal("line", rig.Widget("text", "Notes").Format);
 
         rig.Table.RegisterMultiline("InspectProbe", "notes");
         rig.Frame(probe);
-        Assert.Equal("multiline", rig.Widget("text", "notes").Format);
-        Assert.Equal("line", rig.Widget("text", "name").Format);
+        Assert.Equal("multiline", rig.Widget("text", "Notes").Format);
+        Assert.Equal("line", rig.Widget("text", "Name").Format);
 
         // A base class's registration reaches its subclasses.
         rig.Table.RegisterMultiline("InspectProbeBase", "title");
         rig.Frame(probe);
-        Assert.Equal("multiline", rig.Widget("text", "title").Format);
+        Assert.Equal("multiline", rig.Widget("text", "Title").Format);
 
         // Text that already has several lines, or is long, gets the box; it stays a box when it is cut short while it is typed in.
         probe.Name = "one\ntwo";
         rig.Frame(probe);
-        Assert.Equal("multiline", rig.Widget("text", "name").Format);
+        Assert.Equal("multiline", rig.Widget("text", "Name").Format);
         probe.Name = "short";
         rig.Frame(probe);
-        Assert.Equal("multiline", rig.Widget("text", "name").Format);
+        Assert.Equal("multiline", rig.Widget("text", "Name").Format);
         probe.Title2 = new string('x', 300);
         rig.Frame(probe);
-        Assert.Equal("multiline", rig.Widget("text", "title2").Format);
+        Assert.Equal("multiline", rig.Widget("text", "Title2").Format);
     }
 
     [Fact]
@@ -254,10 +254,10 @@ public sealed class ObjectInspectorTests
     {
         var rig = new ObjectRig();
         var probe = new InspectProbe { Notes = new string('z', ObjectInspector.MaxEditableText + 1) };
-        rig.Ui.TextTo["notes"] = "changed";
+        rig.Ui.TextTo["Notes"] = "changed";
         rig.Frame(probe);
-        Assert.False(rig.Has("text", "notes"));
-        Assert.Contains(rig.Texts, t => t.StartsWith("notes: (", StringComparison.Ordinal) && t.Contains("too long to edit", StringComparison.Ordinal) && t.Length < 200);
+        Assert.False(rig.Has("text", "Notes"));
+        Assert.Contains(rig.Texts, t => t.StartsWith("Notes: (", StringComparison.Ordinal) && t.Contains("too long to edit", StringComparison.Ordinal) && t.Length < 200);
         Assert.Equal(ObjectInspector.MaxEditableText + 1, probe.Notes.Length);
     }
 
@@ -267,15 +267,15 @@ public sealed class ObjectInspectorTests
         var rig = new ObjectRig();
         var probe = new InspectProbe { Gait = (ProbeGait)9, Parts = ProbeParts.Head | ProbeParts.Leg };
         rig.Frame(probe);
-        DrawnWidget combo = rig.Widget("combo", "gait");
+        DrawnWidget combo = rig.Widget("combo", "Gait");
         Assert.Equal("9", combo.Text);
         Assert.Equal(-1, combo.Selected);
-        Assert.Equal("parts: head|leg", rig.Widget("node", "parts").Text);
+        Assert.Equal("Parts: Head, Leg", rig.Widget("node", "parts").Text);
 
         // Picking the member it already is does nothing; a flag checkbox turned off clears its bit only.
         probe.Gait = ProbeGait.Walk;
-        rig.Ui.PickIndex["gait"] = 1;
-        rig.Ui.ToggleTo["head"] = false;
+        rig.Ui.PickIndex["Gait"] = 1;
+        rig.Ui.ToggleTo["Head"] = false;
         rig.Frame(probe);
         Assert.Equal(ProbeGait.Walk, probe.Gait);
         Assert.Equal(ProbeParts.Leg, probe.Parts);
@@ -288,7 +288,7 @@ public sealed class ObjectInspectorTests
         var rig = new ObjectRig();
         var holder = new InspectProbeHolder { Words = ["a", "b", "c"] };
         rig.Frame(holder);
-        Assert.Equal("words [3]", rig.Widget("node", "words").Text);
+        Assert.Equal("Words [3]", rig.Widget("node", "words").Text);
         Assert.Equal(["a", "b", "c"], Enumerable.Range(0, 3).Select(i => rig.Widget("text", $"[{i}]").Text));
         Assert.True(rig.Widget("button", "words/0/Up").Disabled);
         Assert.True(rig.Widget("button", "words/2/Down").Disabled);
@@ -347,7 +347,7 @@ public sealed class ObjectInspectorTests
         var rig = new ObjectRig();
         var probe = new InspectProbe { Numbers = [.. Enumerable.Range(0, 1000)] };
         rig.Frame(probe);
-        Assert.Equal("numbers [1000]", rig.Widget("node", "numbers").Text);
+        Assert.Equal("Numbers [1000]", rig.Widget("node", "numbers").Text);
         Assert.Equal(ObjectInspector.PageSize, rig.Seen.Count(w => w.Kind == "drag" && w.Label.StartsWith('[')));
         Assert.True(rig.Has("drag", "[199]"));
         Assert.False(rig.Has("drag", "[200]"));
@@ -398,12 +398,12 @@ public sealed class ObjectInspectorTests
         rig.Frame(holder);
         Assert.Equal("[0]: InspectProbeChild", rig.Widget("node", "items/0").Text);
         Assert.Equal("[1]: InspectProbeChild", rig.Widget("node", "items/1").Text);
-        Assert.True(rig.Has("text", "label"));
+        Assert.True(rig.Has("text", "Label"));
         Assert.False(rig.Has("button", "items/Add"));         // objects cannot be made here
         Assert.True(rig.Has("button", "items/1/Remove"));
 
         // An item's own property is written to that item.
-        rig.Ui.TextTo["label"] = "renamed";
+        rig.Ui.TextTo["Label"] = "renamed";
         rig.Frame(holder);
         Assert.Equal("renamed", first.Label);
         Assert.Equal("renamed", second.Label);
@@ -424,9 +424,9 @@ public sealed class ObjectInspectorTests
         var rig = new ObjectRig();
         var probe = new InspectProbe();
         rig.Frame(probe);
-        Assert.Contains(rig.Texts, t => t == "broken: (cannot be read: the getter blew up)");
-        Assert.True(rig.Has("toggle", "flag"));
-        Assert.True(rig.Has("drag", "ticking"));
+        Assert.Contains(rig.Texts, t => t == "Broken: (cannot be read: the getter blew up)");
+        Assert.True(rig.Has("toggle", "Flag"));
+        Assert.True(rig.Has("drag", "Ticking"));
     }
 
     [Fact]
@@ -434,7 +434,7 @@ public sealed class ObjectInspectorTests
     {
         var rig = new ObjectRig();
         var probe = new InspectProbe();
-        rig.Ui.DragTo["limited"] = [9];
+        rig.Ui.DragTo["Limited"] = [9];
         Assert.False(rig.Frame(probe));
         Assert.Equal(0, probe.Limited);
         Assert.False(rig.History!.CanUndo);                        // nothing was recorded
@@ -444,7 +444,7 @@ public sealed class ObjectInspectorTests
         // The message stays under the property until it is written successfully.
         rig.Frame(probe);
         Assert.Equal(["too big: at most 5"], rig.Errors);
-        rig.Ui.DragTo["limited"] = [4];
+        rig.Ui.DragTo["Limited"] = [4];
         Assert.True(rig.Frame(probe));
         Assert.Equal(4, probe.Limited);
         Assert.Empty(rig.Errors);
@@ -452,14 +452,14 @@ public sealed class ObjectInspectorTests
         Assert.Equal(["Set InspectProbe.limited"], rig.History.Steps);
 
         // A refused value in the middle of a drag keeps the part of the drag that was accepted as one step.
-        rig.Ui.DragTo["limited"] = [3];
-        rig.Ui.HeldOn.Add("limited");
+        rig.Ui.DragTo["Limited"] = [3];
+        rig.Ui.HeldOn.Add("Limited");
         rig.Frame(probe);
-        rig.Ui.DragTo["limited"] = [8];
-        rig.Ui.HeldOn.Add("limited");
+        rig.Ui.DragTo["Limited"] = [8];
+        rig.Ui.HeldOn.Add("Limited");
         rig.Frame(probe);
-        rig.Ui.DragTo["limited"] = [2];
-        rig.Ui.ReleasedOn.Add("limited");
+        rig.Ui.DragTo["Limited"] = [2];
+        rig.Ui.ReleasedOn.Add("Limited");
         rig.Frame(probe);
         Assert.Equal(2, probe.Limited);
         Assert.Equal(2, rig.History.Steps.Count);
@@ -472,8 +472,8 @@ public sealed class ObjectInspectorTests
     {
         var rig = new ObjectRig(withHistory: false);
         var probe = new InspectProbe();
-        rig.Ui.DragTo["count"] = [6];
-        rig.Ui.DragTo["limited"] = [9];
+        rig.Ui.DragTo["Count"] = [6];
+        rig.Ui.DragTo["Limited"] = [9];
         Assert.True(rig.Frame(probe));
         Assert.Equal(6, probe.Count);
         Assert.Equal(0, probe.Limited);
@@ -486,7 +486,7 @@ public sealed class ObjectInspectorTests
     {
         var rig = new ObjectRig();
         var probe = new InspectProbe();
-        rig.Ui.DragTo["count"] = [6];
+        rig.Ui.DragTo["Count"] = [6];
         rig.Frame(probe);
         Assert.Equal(6, probe.Count);
 
@@ -514,14 +514,14 @@ public sealed class ObjectInspectorTests
         for (int i = 0; i < 4; i++)
         {
             Assert.False(rig.Frame(probe));
-            shown.Add(rig.Widget("drag", "ticking").Numbers[0]);
+            shown.Add(rig.Widget("drag", "Ticking").Numbers[0]);
         }
 
         Assert.Equal(4, shown.Distinct().Count());                  // it is read every frame
         Assert.False(rig.History!.CanUndo);                        // and nothing was written because of it
 
         // An edit of something else in between is still a clean step.
-        rig.Ui.DragTo["count"] = [6];
+        rig.Ui.DragTo["Count"] = [6];
         Assert.True(rig.Frame(probe));
         Assert.Equal(["Set InspectProbe.count"], rig.History.Steps);
     }
@@ -533,20 +533,20 @@ public sealed class ObjectInspectorTests
         var probe = new InspectProbe();
         foreach (double value in DragFrames)
         {
-            rig.Ui.DragTo["count"] = [value];
-            rig.Ui.HeldOn.Add("count");
+            rig.Ui.DragTo["Count"] = [value];
+            rig.Ui.HeldOn.Add("Count");
             rig.Frame(probe);
         }
 
-        rig.Ui.DragTo["count"] = [8];
-        rig.Ui.ReleasedOn.Add("count");
+        rig.Ui.DragTo["Count"] = [8];
+        rig.Ui.ReleasedOn.Add("Count");
         rig.Frame(probe);
         Assert.Equal(8, probe.Count);
         Assert.Single(rig.History!.Steps);
 
         // The next drag is a step of its own.
-        rig.Ui.DragTo["count"] = [2];
-        rig.Ui.ReleasedOn.Add("count");
+        rig.Ui.DragTo["Count"] = [2];
+        rig.Ui.ReleasedOn.Add("Count");
         rig.Frame(probe);
         Assert.Equal(2, rig.History.Steps.Count);
 
@@ -562,8 +562,8 @@ public sealed class ObjectInspectorTests
         var rig = new ObjectRig();
         var probe = new InspectProbe();
         rig.Frame(probe);
-        Assert.Contains(rig.Texts, t => t == "maybe: none");
-        Assert.Contains(rig.Texts, t => t == "missing: none");
+        Assert.Contains(rig.Texts, t => t == "Maybe: none");
+        Assert.Contains(rig.Texts, t => t == "Missing: none");
         Assert.True(rig.Has("button", "maybe/Set"));
         Assert.False(rig.Has("button", "missing/Set"));       // an object cannot be made here
 
@@ -571,7 +571,7 @@ public sealed class ObjectInspectorTests
         rig.Frame(probe);
         Assert.Equal(0, probe.Maybe);
         rig.Frame(probe);
-        Assert.True(rig.Has("drag", "maybe"));
+        Assert.True(rig.Has("drag", "Maybe"));
     }
 
     [Fact]
@@ -585,13 +585,13 @@ public sealed class ObjectInspectorTests
         });
         var child = new InspectProbeChild();
         var probe = new InspectProbe { Child = child };
-        rig.Ui.DragTo["count"] = [6];
+        rig.Ui.DragTo["Count"] = [6];
         Assert.True(rig.Frame(probe));
 
         // The drawer of the base class is used for a subclass, and DrawProperties keeps the rest.
         Assert.Contains("custom InspectProbe at ''", rig.Texts);
         Assert.Equal(6, probe.Count);
-        Assert.True(rig.Has("toggle", "flag"));
+        Assert.True(rig.Has("toggle", "Flag"));
 
         // A drawer of the class itself wins over a base class's, and a drawer that draws nothing of the properties hides them.
         rig.Table.RegisterClass("InspectProbeChild", (in ObjectEdit edit) =>
@@ -601,13 +601,13 @@ public sealed class ObjectInspectorTests
         });
         rig.Frame(probe);
         Assert.Contains("child drawer depth 1 at 'child'", rig.Texts);
-        Assert.False(rig.Has("text", "label"));
+        Assert.False(rig.Has("text", "Label"));
 
         // A drawer that throws is reported where it stands, and the rest of the inspector goes on.
         rig.Table.RegisterClass("InspectProbeChild", (in ObjectEdit edit) => throw new InvalidOperationException("drawer failed"));
         rig.Frame(probe);
         Assert.Contains(rig.Errors, e => e.Contains("drawer failed", StringComparison.Ordinal));
-        Assert.True(rig.Has("toggle", "flag"));
+        Assert.True(rig.Has("toggle", "Flag"));
     }
 
     [Fact]

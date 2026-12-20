@@ -49,7 +49,7 @@ public sealed class InspectorView(EditorProject project, DrawerTable? drawers = 
             if (meta?.Category is { } fieldCategory && fieldCategory != category)
             {
                 category = fieldCategory;
-                ui.Heading(fieldCategory);
+                ui.Heading(FieldLabels.Humanize(fieldCategory));
             }
 
             if (!_editor.Read(active, targets, component, info, out byte[] bytes, out bool[] mixed))
@@ -67,7 +67,7 @@ public sealed class InspectorView(EditorProject project, DrawerTable? drawers = 
             ui.PushId(field.Name);
             ui.BeginOverridden(overridden);
             ui.BeginDisabled(!editable);
-            bool changed = choice.Field!(new FieldEdit(info, field, bytes.AsSpan(field.Offset, size), mixed[index], project, ui, field.Name, active));
+            bool changed = choice.Field!(new FieldEdit(info, field, bytes.AsSpan(field.Offset, size), mixed[index], project, ui, FieldLabels.Humanize(field.Name), active));
             bool done = ui.ItemDeactivatedAfterEdit || (changed && !ui.ItemActive);
             ui.EndDisabled();
             ui.EndOverridden(overridden);

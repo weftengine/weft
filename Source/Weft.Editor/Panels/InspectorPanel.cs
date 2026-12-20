@@ -175,7 +175,7 @@ public sealed unsafe class InspectorPanel
             // The computed world transform is read-only and says the same as Transform with the parents applied: it starts closed, so the inspector is not doubled (a click opens it, and it stays open).
             ImGuiTreeNodeFlags headerFlags = ImGuiTreeNodeFlags.Framed | ImGuiTreeNodeFlags.SpanAvailWidth | (info.Name == nameof(WorldTransform) ? ImGuiTreeNodeFlags.None : ImGuiTreeNodeFlags.DefaultOpen);
             EditorTheme.PushPanelHeader();
-            bool open = IconUi.TreeNode(ctx.Icons, IconCatalog.ForComponent(info.Name), info.Name, headerFlags);
+            bool open = IconUi.TreeNode(ctx.Icons, IconCatalog.ForComponent(info.Name), FieldLabels.Humanize(info.Name) + "##" + info.Name, headerFlags);
             EditorTheme.PopRow();
             if (compOverridden)
             {
@@ -184,7 +184,11 @@ public sealed unsafe class InspectorPanel
 
             if (info.IsBehaviour)
             {
-                Gui.Tooltip($"The behaviour of {Weft.Scripting.BehaviourModules.PathOf(world, info)}");
+                Gui.Tooltip($"{info.Name}: the behaviour of {Weft.Scripting.BehaviourModules.PathOf(world, info)}");
+            }
+            else if (FieldLabels.Humanize(info.Name) != info.Name)
+            {
+                Gui.Tooltip(info.Name);
             }
 
             if (!locked && Gui.BeginContextMenu())
@@ -603,7 +607,7 @@ public sealed unsafe class InspectorPanel
         Gui.InputText("##filter", ref _filter);
         foreach (ComponentInfo info in editor.AddCandidates(targets, _filter))
         {
-            if (IconUi.MenuItem(icons, IconCatalog.ForComponent(info.Name), info.Name))
+            if (IconUi.MenuItem(icons, IconCatalog.ForComponent(info.Name), FieldLabels.Humanize(info.Name) + "##" + info.Name))
             {
                 editor.AddComponent(targets, info);
                 Gui.ClosePopup();

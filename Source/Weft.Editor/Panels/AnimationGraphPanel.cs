@@ -6,6 +6,7 @@ using Weft.Content.Graphs;
 using Weft.DevTools;
 using Weft.Editor.Graphs;
 using Weft.Editor.Icons;
+using Weft.Editor.Inspector;
 using Weft.Native.CImGui;
 using ContentGraphNode = Weft.Content.Graphs.GraphNode;
 using ContentGraphPin = Weft.Content.Graphs.GraphPin;
@@ -34,7 +35,7 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
 
         ImGui.Dummy(Gui.V(new Vector2(0f, 2f)));
         ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
-        Ui.Text($"{summary.Name}: {summary.Value}");
+        Ui.Text($"{FieldLabels.Humanize(summary.Name)}: {summary.Value}");
         ImGui.PopStyleColor(1);
     }
 
@@ -56,7 +57,7 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
             foreach (GraphProperty prop in node.Properties.Where(p => !p.IsRef))
             {
                 any = true;
-                Ui.Text(prop.Name);
+                Ui.Text(FieldLabels.Humanize(prop.Name));
                 string value = prop.Value;
                 ImGui.SetNextItemWidth(-1f);
                 if (Gui.InputText($"##{node.Id}_{prop.Name}", ref value, capacity: 4096))

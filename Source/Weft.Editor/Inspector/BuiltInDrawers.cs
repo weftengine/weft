@@ -100,7 +100,7 @@ public static class BuiltInDrawers
         long value = ReadInteger(edit.Bytes, kind);
         if (info.IsFlags)
         {
-            string caption = edit.Mixed ? "---" : info.GetName(value);
+            string caption = edit.Mixed ? "---" : FieldLabels.HumanizeEnum(info.GetName(value));
             if (!edit.Ui.BeginNode(edit.Field.Name, $"{edit.Label}: {caption}"))
             {
                 return false;
@@ -115,7 +115,7 @@ public static class BuiltInDrawers
                 }
 
                 bool on = (value & member.Value) == member.Value;
-                if (edit.Ui.Toggle(member.Name, ref on, edit.Mixed))
+                if (edit.Ui.Toggle(FieldLabels.Humanize(member.Name), ref on, edit.Mixed))
                 {
                     value = on ? value | member.Value : value & ~member.Value;
                     changedFlags = true;
@@ -131,7 +131,7 @@ public static class BuiltInDrawers
             return changedFlags;
         }
 
-        IReadOnlyList<string> names = [.. info.Members.Select(m => m.Name)];
+        IReadOnlyList<string> names = [.. info.Members.Select(m => FieldLabels.Humanize(m.Name))];
         int selected = -1;
         for (int i = 0; i < info.Members.Count && !edit.Mixed; i++)
         {
@@ -142,7 +142,7 @@ public static class BuiltInDrawers
             }
         }
 
-        int picked = edit.Ui.Combo(edit.Label, edit.Mixed ? "---" : info.GetName(value), names, selected);
+        int picked = edit.Ui.Combo(edit.Label, edit.Mixed ? "---" : FieldLabels.HumanizeEnum(info.GetName(value)), names, selected);
         if (picked < 0 || picked >= info.Members.Count || (picked == selected && !edit.Mixed))
         {
             return false;

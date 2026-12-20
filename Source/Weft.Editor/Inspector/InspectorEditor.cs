@@ -136,7 +136,7 @@ public sealed unsafe class InspectorEditor(EditorProject project)
         var candidates = new SortedDictionary<string, ComponentInfo>(StringComparer.Ordinal);
         foreach (ComponentInfo info in TypeRegistry.Components.Concat(world.Components))
         {
-            if (everyoneHas?.Contains(info.Name) != true && !info.IsBehaviour && info.Name is not (nameof(WorldTransform) or nameof(EditorOnly) or nameof(PrefabInstance) or nameof(PrefabMember) or nameof(SiblingOrder)) && info.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            if (everyoneHas?.Contains(info.Name) != true && !info.IsBehaviour && info.Name is not (nameof(WorldTransform) or nameof(EditorOnly) or nameof(PrefabInstance) or nameof(PrefabMember) or nameof(SiblingOrder)) && (info.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) || FieldLabels.Humanize(info.Name).Contains(filter, StringComparison.OrdinalIgnoreCase)))
             {
                 candidates[info.Name] = info;
             }
