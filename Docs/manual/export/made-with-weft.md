@@ -12,17 +12,17 @@ All of them are in [`Docs/assets/brand/badges/`](https://github.com/weftengine/w
 </tr>
 <tr>
 <td><code>made-with-weft-badge.svg</code></td>
-<td><img src="../../assets/brand/badges/made-with-weft-badge.svg" alt="The Made with Weft badge" width="208"></td>
+<td><img src="../../../assets/brand/badges/made-with-weft-badge.svg" alt="The Made with Weft badge" width="208"></td>
 <td>A button with its own dark background: works on any page or image. 208 × 80, PNG at 1×, 2× and 4×.</td>
 </tr>
 <tr>
 <td><code>made-with-weft-inline-white.svg</code><br><code>made-with-weft-inline-black.svg</code></td>
-<td style="background:#202226"><img src="../../assets/brand/badges/made-with-weft-inline-white.svg" alt="Made with Weft, on one line, white" width="260"></td>
+<td style="background:#202226"><img src="../../../assets/brand/badges/made-with-weft-inline-white.svg" alt="Made with Weft, on one line, white" width="260"></td>
 <td>The mark and the words on one line, 684 × 256. White for dark backgrounds, black for light ones. Credits, footers, a loading screen.</td>
 </tr>
 <tr>
 <td><code>made-with-weft-stacked-white.svg</code><br><code>made-with-weft-stacked-black.svg</code></td>
-<td style="background:#202226"><img src="../../assets/brand/badges/made-with-weft-stacked-white.svg" alt="Made with Weft, stacked, white" width="130"></td>
+<td style="background:#202226"><img src="../../../assets/brand/badges/made-with-weft-stacked-white.svg" alt="Made with Weft, stacked, white" width="130"></td>
 <td>The mark above the words, 360 × 420: a splash screen, a poster, a square space.</td>
 </tr>
 <tr>
