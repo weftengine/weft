@@ -15,6 +15,8 @@ public static class EditorHelpers
 {
     private static readonly uint GridColor = DebugColor.Rgba(90, 90, 100, 120);
     private static readonly uint SelectionColor = DebugColor.Rgba(200, 120, 30);
+    /// <summary>The colour of the outline of the mesh under a dragged material.</summary>
+    public static readonly uint DropColor = DebugColor.Rgba(90, 200, 255);
     private static readonly uint ActiveColor = DebugColor.Rgba(255, 200, 70);
 
     /// <summary>Draws the helpers: every selected entity gets its bounds, the active one in a brighter colour.</summary>
@@ -53,6 +55,28 @@ public static class EditorHelpers
             if (selected.Contains(entity))
             {
                 DrawSelection(world, models, debug, entity, placement, active == entity ? ActiveColor : SelectionColor);
+            }
+        }
+    }
+
+    /// <summary>Outlines the box of one mesh of a model placed at <paramref name="placement"/>: the mesh a dropped material would go on.</summary>
+    public static void DrawPart(DebugDraw debug, in Trs placement, in ModelPart part, uint color)
+    {
+        Span<Double3> corners = stackalloc Double3[8];
+        for (int i = 0; i < 8; i++)
+        {
+            var local = new Vector3((i & 1) == 0 ? part.Min.X : part.Max.X, (i & 2) == 0 ? part.Min.Y : part.Max.Y, (i & 4) == 0 ? part.Min.Z : part.Max.Z);
+            corners[i] = placement.TransformPoint(Vector3.Transform(local, part.World));
+        }
+
+        for (int i = 0; i < 8; i++)
+        {
+            for (int bit = 1; bit < 8; bit <<= 1)
+            {
+                if ((i & bit) == 0)
+                {
+                    debug.Line(corners[i], corners[i | bit], color);
+                }
             }
         }
     }

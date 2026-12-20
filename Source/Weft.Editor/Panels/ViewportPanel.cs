@@ -303,12 +303,17 @@ public sealed unsafe class ViewportPanel
 
     private static void HandleDrop(EditorContext ctx, ViewportRenderer renderer, Vector2 min, Vector2 size)
     {
+        ctx.DropHighlight = null;
         if (ctx.Project.IsPlaying || !Gui.BeginDropTarget())
         {
             return;
         }
 
-        if (Gui.AcceptText("ASSET") is { } path)
+        if (Gui.PeekPayload("ASSET", out bool dropped) is { } bytes && System.Text.Encoding.UTF8.GetString(bytes) is { } material && MaterialDrop.IsMaterial(material))
+        {
+            DropMaterial(ctx, renderer, min, size, material, dropped);
+        }
+        else if (Gui.AcceptText("ASSET") is { } path)
         {
             if (AssetFormats.Find(path) is { AssetType: "model" })
             {
@@ -324,6 +329,72 @@ public sealed unsafe class ViewportPanel
         }
 
         Gui.EndDropTarget();
+    }
+
+    /// <summary>
+    /// A material dragged over the viewport: says in a tooltip which mesh of which entity it would go on (or why it cannot), outlines that mesh, and puts it there when it is let go. Shift makes it the
+    /// material of every slot of the model.
+    /// </summary>
+    private static void DropMaterial(EditorContext ctx, ViewportRenderer renderer, Vector2 min, Vector2 size, string path, bool dropped)
+    {
+        EditorProject project = ctx.Project;
+        ModelLibrary models = project.Session.Models;
+        PickRay ray = Picking.RayThrough(renderer.Camera, Gui.Mouse - min, size);
+        MaterialDropPlan plan = MaterialDrop.Plan(project, Picking.PickPart(project.World, ray, models.PartsOf), Gui.Shift);
+        if (plan.Part is { } part && !plan.Refused && project.World.TryGet(plan.Entity, out WorldTransform placed))
+        {
+            ctx.DropHighlight = (placed.ToTrs(), part);
+        }
+
+        if (dropped)
+        {
+            if (!MaterialDrop.Apply(project, plan, path, out string? error) && error is not null)
+            {
+                ctx.Message = error;
+            }
+
+            return;
+        }
+
+        DrawDropHint(min, size, plan);
+    }
+
+    /// <summary>
+    /// What the drop would do, in a box under the pointer (below the name of the file that the drag itself shows, which ImGui draws beside the pointer), clamped into the viewport: the hint, and under it
+    /// in grey how to do the other thing. A refused drop is red.
+    /// </summary>
+    private static void DrawDropHint(Vector2 min, Vector2 size, MaterialDropPlan plan)
+    {
+        float pad = Gui.Scaled(6f);
+        float line = ImGui.GetTextLineHeight();
+        float width = Icons.IconUi.TextWidth(plan.Hint);
+        if (plan.Detail is { } detail)
+        {
+            width = MathF.Max(width, Icons.IconUi.TextWidth(detail));
+        }
+
+        var box = new Vector2(width + (2f * pad), ((plan.Detail is null ? 1 : 2) * line) + (2f * pad));
+        Vector2 at = Gui.Mouse + new Vector2(Gui.Scaled(16f), Gui.Scaled(40f));
+        at = Vector2.Max(min, Vector2.Min(at, min + size - box));
+        ImDrawList* draw = ImGui.GetWindowDrawList();
+        ImGui.ImDrawListPushClipRect(draw, Gui.V(min), Gui.V(min + size), true);
+        ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + box), 0xE6201C18, Gui.Scaled(4f), ImDrawFlags.None);
+        ImGui.ImDrawListAddRect(draw, Gui.V(at), Gui.V(at + box), plan.Refused ? 0xFF5050E0 : 0xFFFFC85A, Gui.Scaled(4f), 1f, ImDrawFlags.None);
+        DrawLine(draw, at + new Vector2(pad), plan.Refused ? 0xFF8C8CFF : 0xFFF0F0F0, plan.Hint);
+        if (plan.Detail is { } more)
+        {
+            DrawLine(draw, at + new Vector2(pad, pad + line), 0xFFA8A29A, more);
+        }
+
+        ImGui.ImDrawListPopClipRect(draw);
+    }
+
+    private static void DrawLine(ImDrawList* draw, Vector2 at, uint color, string text)
+    {
+        fixed (byte* bytes = Weft.Interop.Utf8.ToZeroTerminated(text))
+        {
+            ImGui.ImDrawListAddTextVec2(draw, Gui.V(at), color, bytes, null);
+        }
     }
 
     /// <summary>While playing, the game sees the pointer over the viewport: position, buttons and the wheel (keys go through the input actions).</summary>

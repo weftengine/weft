@@ -75,10 +75,10 @@ public sealed unsafe class InspectorEditor(EditorProject project)
         return true;
     }
 
-    /// <summary>Writes <paramref name="value"/> as the bytes of <paramref name="field"/> on every target, as one step (the next edit of the same field, before <see cref="Seal"/>, joins it). False when nothing changed.</summary>
-    public bool WriteField(IReadOnlyList<Entity> targets, Entity component, ComponentInfo info, FieldDef field, ReadOnlySpan<byte> value)
+    /// <summary>Writes <paramref name="value"/> as the bytes of <paramref name="field"/> on every target, as one step (the next edit of the same field, before <see cref="Seal"/>, joins it). False when nothing changed. <paramref name="stepName"/> is what the history calls the step (null: <c>Edit Component.Field</c>).</summary>
+    public bool WriteField(IReadOnlyList<Entity> targets, Entity component, ComponentInfo info, FieldDef field, ReadOnlySpan<byte> value, string? stepName = null)
     {
-        string name = $"Edit {info.Name}.{field.Name}";
+        string name = stepName ?? $"Edit {info.Name}.{field.Name}";
         IEditCommand? set = FieldEditCommands.SetBytes(project.WorldRef, targets, component, field.Offset, value, name);
         if (field.Kind != FieldKind.AssetRef)
         {

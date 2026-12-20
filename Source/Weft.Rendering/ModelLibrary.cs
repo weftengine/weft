@@ -40,6 +40,9 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         /// <summary>The model's box, measured from the file when it is first asked for (a picking ray needs it with no GPU).</summary>
         public (System.Numerics.Vector3 Min, System.Numerics.Vector3 Max)? Bounds { get; set; }
 
+        /// <summary>The boxes of the model's mesh instances, read from the file when they are first asked for (picking needs them with no GPU).</summary>
+        public IReadOnlyList<ModelPart>? Parts { get; set; }
+
         /// <summary>The names of the model's materials, read from the file when they are first asked for (the inspector needs them with no GPU).</summary>
         public IReadOnlyList<string>? MaterialNames { get; set; }
 
@@ -221,6 +224,41 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         return entry.MaterialNames;
     }
 
+    /// <summary>
+    /// The mesh instances of model <paramref name="id"/>, each with its box and the material slot it is drawn with, for finding what is under a pointer; null for an id the library does not know or a
+    /// file that does not load. From the model on the GPU when it is there, otherwise read from the file once (nothing is put on the GPU).
+    /// </summary>
+    public IReadOnlyList<ModelPart>? PartsOf(uint id)
+    {
+        if (!_models.TryGetValue(id, out Entry? entry))
+        {
+            return null;
+        }
+
+        if (entry.Model is { } onGpu)
+        {
+            return onGpu.Parts;
+        }
+
+        if (entry.Parts is null && !entry.Failed && entry.Path is not null)
+        {
+            try
+            {
+                ModelData data = _content.LoadModel(entry.Path, _options);
+                entry.Parts = ModelPart.Of(data);
+                entry.Bounds ??= (data.BoundsMin, data.BoundsMax);
+                entry.MaterialNames ??= [.. data.Materials.Select(m => m.Name)];
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                entry.Failed = true;
+                Log.Error("Models", $"{entry.Path} does not load: {exception.Message}");
+            }
+        }
+
+        return entry.Parts;
+    }
+
     /// <summary>How many material slots model <paramref name="id"/> has (the materials its meshes use, which a <see cref="MaterialSlots"/> can replace); 0 for a model that is not known or does not load.</summary>
     [Method]
     public int SlotCount(uint model) => MaterialNamesOf(model)?.Count ?? 0;
@@ -343,6 +381,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         entry.Failed = false;
         entry.Animation = null;
         entry.Bounds = null;
+        entry.Parts = null;
         entry.MaterialNames = null;
         if (entry.Model is null || _renderer is not { } renderer)
         {

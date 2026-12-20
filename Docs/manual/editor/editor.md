@@ -96,6 +96,14 @@ The **view cube** in the corner shows the camera's orientation; click a face to 
 
 ![The view cube](../../assets/screenshots/editor/view-cube.png){ width="120" }
 
+**Dropping a material on a mesh.** Drag a `.wmat` from the Assets panel over a model in the Viewport: the mesh under the pointer gets a blue outline, and a tooltip says which entity and which material slot the material would replace (`Floor > Wood`). 
+
+![A material dragged over the toy car's cloth: its box is outlined in light blue and a box under the pointer reads ToyCar > Fabric, with Shift: all materials under it](../../assets/screenshots/editor/viewport-material-drop.png){ width="640" }
+
+*The cloth is the mesh under the pointer, so the drop would replace the slot `Fabric` of `ToyCar`.*
+
+Let go and that slot of the entity's [Material slots](../graphics/materials.md#one-material-for-each-part-of-a-model) takes the material (the component is added when the entity has none), as one step of **Edit > Undo**, and the entity is selected. **Hold Shift** while you drag and let go (the tooltip reads `Floor > all materials`) to replace every material of the model instead: that sets the *Material* of its *Model renderer*. On an instance of a [prefab](../scenes/prefabs.md) it is an override of the instance, like any change in the Inspector. A drop on an entity that has no model (a light, a camera), on empty space, or on a slot beyond the first sixteen, changes nothing and the tooltip says why.
+
 **Try it: look from the top**
 
 1. Click the car in the Viewport to select it, then press **F**: the camera flies to it.
@@ -181,7 +189,7 @@ A node for every pass of the last frame of the viewport, and a link from the pas
   letting go selects every entity whose bounds touch it (its model's bounds, projected; an entity without a model counts by its origin) and that is in front of the camera: with Ctrl the box toggles them, with Shift
   it adds them, otherwise it replaces the selection. Escape clears the selection (while a box is being dragged it cancels the box instead). **ImGuizmo** moves, rotates and scales the whole selection
   (W, E and R choose; local or world axes; optional snapping; the *Pivot* box chooses where a group turns, see [Group transforms](#group-transforms)); a drag is one undo step. The view cube in the corner turns the camera, and clicking one of its faces looks along that axis. The helpers drawn as debug lines (a ground grid, the bounds of every selected entity,
-  the active one brighter) and the [icons](#viewport-views-snapping-and-icons) over lights, the sun, cameras and sound can be turned off with *Helpers* (they are not drawn while the game plays). Dropping a `.glb` or `.gltf` from the assets panel makes an entity at the point of the ground under the pointer; dropping model files **from the system** copies them into the game, imports them and does the same (see [Bringing files in](#bringing-files-in)).
+  the active one brighter) and the [icons](#viewport-views-snapping-and-icons) over lights, the sun, cameras and sound can be turned off with *Helpers* (they are not drawn while the game plays). Dropping a `.glb` or `.gltf` from the assets panel makes an entity at the point of the ground under the pointer; dropping a `.wmat` on a model puts the material on the mesh under the pointer (a ray against the boxes of the model's mesh instances, `Picking.PickPart`; Shift: on the whole model; see `MaterialDrop`); dropping model files **from the system** copies them into the game, imports them and does the same (see [Bringing files in](#bringing-files-in)).
 - **Project settings** (*Project > Settings...*). A floating window that edits the game's `game.wgam`: see [Project settings](#project-settings).
 - **Hierarchy.** The scene as a tree: click to select, **Ctrl-click to toggle, Shift-click to select a range** (in the order the tree shows, so entities inside a collapsed branch are skipped), **drag on the empty space to
   select with a box**, Ctrl+A for all and Escape for none. Double click or F2 renames the active entity, Ctrl+X, Ctrl+C, Ctrl+V and Ctrl+D cut, copy, paste and duplicate the selection (see [Copy and paste](#copy-and-paste)), **Delete removes every selected entity as one undo step** ("Delete 3 entities"), right click

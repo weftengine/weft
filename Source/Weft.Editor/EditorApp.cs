@@ -601,6 +601,11 @@ public static unsafe class EditorApp
                     EditorHelpers.Draw(project.World, project.Session.Models, project.Session.DebugDraw, project.Selected, ctx.Camera.Target);
                 }
 
+                if (ctx.DropHighlight is { } drop)
+                {
+                    EditorHelpers.DrawPart(project.Session.DebugDraw, drop.Placement, drop.Part, EditorHelpers.DropColor);
+                }
+
                 if (project.IsPlaying && project.Session.Physics.DebugDraw)
                 {
                     // The camera position only chooses how finely shapes are drawn; an orthographic view is taken from kilometres away.

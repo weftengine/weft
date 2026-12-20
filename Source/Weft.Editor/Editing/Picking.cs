@@ -11,6 +11,12 @@ namespace Weft.Editor.Editing;
 /// <summary>A ray in the world: the origin is a position (double), the direction a unit vector.</summary>
 public readonly record struct PickRay(Double3 Origin, Vector3 Direction);
 
+/// <summary>
+/// What a ray meets first (<see cref="Picking.PickPart"/>): the <paramref name="Entity"/>, the <paramref name="Part"/> of its model that was hit (null for an entity that has no model to hit: it was its marker),
+/// and the <paramref name="Distance"/> along the ray.
+/// </summary>
+public readonly record struct PartHit(Entity Entity, ModelPart? Part, double Distance);
+
 /// <summary>What is under a point of the viewport: a ray through the pixel, tested against the entities' bounds on the CPU.</summary>
 public static class Picking
 {
@@ -160,6 +166,93 @@ public static class Picking
             {
                 best = entity;
                 bestDistance = distance;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// The distance along the ray at which it enters the box of one mesh instance of a model (<paramref name="part"/>) when the model is placed in the world by <paramref name="placement"/>, or null when it
+    /// misses. The box is oriented as the instance is, so a mesh turned inside its model is not wider than it is. A flat mesh has a thin box (a few thousandths of its size) so that a ray can hit it.
+    /// </summary>
+    public static double? HitPart(PickRay ray, in Trs placement, in ModelPart part)
+    {
+        if (!Matrix4x4.Invert(part.World, out Matrix4x4 inverse))
+        {
+            return null;
+        }
+
+        // The ray in the model's space and then in the mesh's: both maps are affine, so the distance along the ray is the same in all three.
+        Vector3 origin = Vector3.Transform(placement.InverseTransformPoint(ray.Origin), inverse);
+        Vector3 toLocal = Vector3.Transform(ray.Direction, Quaternion.Inverse(placement.Rotation)) / placement.Scale;
+        Vector3 direction = Vector3.TransformNormal(toLocal, inverse);
+        Vector3 pad = Vector3.Max(part.Max - part.Min, Vector3.Zero) * 0.005f + new Vector3(1e-5f);
+
+        double near = 0;
+        double far = double.MaxValue;
+        for (int i = 0; i < 3; i++)
+        {
+            double o = Component(origin, i);
+            double d = Component(direction, i);
+            double lo = Component(part.Min - pad, i);
+            double hi = Component(part.Max + pad, i);
+            if (Math.Abs(d) < 1e-9)
+            {
+                if (o < lo || o > hi)
+                {
+                    return null;
+                }
+
+                continue;
+            }
+
+            double t1 = (lo - o) / d;
+            double t2 = (hi - o) / d;
+            if (t1 > t2)
+            {
+                (t1, t2) = (t2, t1);
+            }
+
+            near = Math.Max(near, t1);
+            far = Math.Min(far, t2);
+            if (near > far)
+            {
+                return null;
+            }
+        }
+
+        return near;
+    }
+
+    /// <summary>
+    /// What a ray meets first among the user entities, down to the mesh instance of a model: for an entity with a <see cref="ModelRenderer"/> the nearest box of the model's parts (from
+    /// <paramref name="partsOf"/>, which says null for a model it cannot read), every other entity (and a model with no parts) a small sphere as <see cref="Pick"/> has. Null when nothing is hit.
+    /// </summary>
+    public static PartHit? PickPart(World world, PickRay ray, Func<uint, IReadOnlyList<ModelPart>?> partsOf, IEnumerable<Entity>? candidates = null)
+    {
+        PartHit? best = null;
+        foreach (Entity entity in candidates ?? world.UserEntities())
+        {
+            if (!world.TryGet(entity, out WorldTransform placed))
+            {
+                continue;
+            }
+
+            Trs placement = placed.ToTrs();
+            if (world.TryGet(entity, out ModelRenderer renderer) && partsOf(renderer.Model) is { Count: > 0 } parts)
+            {
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    if (HitPart(ray, placement, parts[i]) is { } distance && (best is null || distance < best.Value.Distance))
+                    {
+                        best = new PartHit(entity, parts[i], distance);
+                    }
+                }
+            }
+            else if (HitSphere(ray, placement.Position, MarkerRadius) is { } distance && (best is null || distance < best.Value.Distance))
+            {
+                best = new PartHit(entity, null, distance);
             }
         }
 

@@ -152,6 +152,10 @@ Select an entity that has a *Model renderer* and use **Add component > Material 
 
 An empty row is grey and says which material the model has there; drag a `.wmat` from the Assets panel onto a row or press it to pick one, and the small cross puts the slot back. Every change is one step of **Edit > Undo**. A model with two materials of one name (or of none) gets rows named `0: Material`, `1: Material` (or `Slot 1`). The component has room for 16 slots; a model with more keeps its own materials for the rest, and the Inspector says so.
 
+**Drop a material on the model.** The quickest way: drag a `.wmat` from the Assets panel over the model in the Viewport (the [picture in the editor chapter](../editor/editor.md#the-viewport) shows it). The mesh under the pointer is outlined, and a tooltip says where the material would go, such as `ToyCar > Glass`. Let go and the slot of that mesh gets the material (the *Material slots* component is added if the entity has none); the entity is selected, and it is one step of **Edit > Undo**. **Hold Shift** while you let go (`ToyCar > all materials`) to replace every material of the model with it, which sets the *Material* of the *Model renderer* and leaves the slots alone. Other meshes that use the same material are drawn with it too, since a slot is a material, not a mesh. A drop on an entity without a model, on empty space, or on a slot beyond the first 16 changes nothing, and the tooltip says why. On a [prefab](../scenes/prefabs.md) instance the change is an override of that instance, like an edit in the Inspector.
+
+The mesh under the pointer is found with a ray against the box of each mesh of the model, so a thin part is hit where its box is, a little outside a curved or tilted shape.
+
 ### From Luau
 
 The component's fields are `Slot0` to `Slot15`; scripts can set them as any other field (`world:set(entity, MaterialSlots, { Slot2 = material })` changes only that field). A slot is easier to find by its name, so `models` can look it up and set it:

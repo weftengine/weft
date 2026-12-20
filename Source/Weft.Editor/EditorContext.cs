@@ -78,6 +78,9 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     /// <summary>Set by the viewport panel: it is hovered or focused, so the game (while playing) gets the keyboard and the pointer.</summary>
     public bool ViewportHovered { get; set; }
 
+    /// <summary>The mesh a material being dragged over the viewport would go on (where its model is placed, and the mesh), outlined in the viewport; null when there is none. Set by the viewport panel each frame.</summary>
+    public (Weft.Core.Numerics.Trs Placement, Weft.Rendering.ModelPart Part)? DropHighlight { get; set; }
+
     public bool ViewportFocused { get; set; }
 
     /// <summary>Set by the visual shader window each frame: it has the keyboard focus, so the shortcuts it shares with the editor (undo, save) are its own (<see cref="KeyContext.Graph"/>).</summary>
