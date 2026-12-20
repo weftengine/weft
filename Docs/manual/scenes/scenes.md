@@ -108,7 +108,7 @@ or a component of the file (the engine keeps it in a component, `SiblingOrder`, 
 parent becomes the last child of it.
 
 In the editor, drag rows or press Alt+Up and Alt+Down in the Hierarchy ([see there](../editor/editor.md#the-panels)); from a script, `world:children(entity)` lists children in order, `world:get_sibling_index(entity)` says
-where one is and `world:set_sibling_index(entity, index)` moves it (0 is the first; an index past the end makes it the last, and the others keep their order).
+where one is and `world:set_sibling_index(entity, index)` moves it (0 is the first; an index past the end makes it the last, and the others keep their order). `world:set_parent(entity, parent)` moves an entity under another parent (as the last child) and `world:get_parent(entity)` returns the parent, or nil for a root; see [Building a hierarchy](../scripting/scripting.md#building-a-hierarchy).
 
 For the instances of [prefabs](prefabs.md): the entities that come from the prefab keep the order of the prefab file, and the entities added to the instance come after them, in the order of their `<Entity>` elements. The editor therefore only
 reorders what was added to an instance, and the instances and plain entities around it; reordering the parts of the instance itself means editing the prefab. (A script can move anything at run time, since the world of a run is not saved.)

@@ -290,33 +290,7 @@ public sealed class ReparentCommand(WorldRef worldRef, Entity entity, Entity new
     /// Whether <paramref name="entity"/> may go under <paramref name="parent"/>: not under itself or one of its own descendants, the parent has to be a user entity (or none), and the entity is not a
     /// member of a prefab instance (<see cref="World.IsPrefabMember"/>: an entity of an instance is named by its place there, so it stays where its prefab puts it; the instance itself can move).
     /// </summary>
-    public static bool IsAllowed(World world, Entity entity, Entity parent)
-    {
-        if (world.IsPrefabMember(entity))
-        {
-            return false;
-        }
-
-        if (parent.IsNull)
-        {
-            return true;
-        }
-
-        if (!world.IsUserEntity(parent))
-        {
-            return false;
-        }
-
-        for (Entity current = parent; !current.IsNull; current = world.GetParent(current))
-        {
-            if (current == entity)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    public static bool IsAllowed(World world, Entity entity, Entity parent) => !world.IsPrefabMember(entity) && world.ReparentProblem(entity, parent) is null;
 
     public unsafe void Apply()
     {

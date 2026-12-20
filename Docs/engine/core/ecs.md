@@ -93,7 +93,7 @@ not the entities of registered components and the reflection data under them, no
   On loading, a component or a field the world does not have is logged and skipped, a name that is taken gets a free one (`name 2`), and text that is not a scene is a `FormatException`.
   `WorldTransform` is derived and never saved; `IgnoreInScenes(name)` leaves others out (the host does it for physics `Body`), and `RegisterAssetType` (see [asset fields](#asset-fields)) is how a field that holds
   a handle is saved as the asset it names: `ModelRenderer.Model`, a number in this run's model library, is saved as the model's path and UID. The format, the schema and how to patch a scene are in [Scenes](../../manual/scenes/scenes.md).
-- **From scripts:** `world:save_scene()` returns the text, `world:load_scene(text, parent?)` the list of entities it made, `world:roots()` and `world:children(entity)` the hierarchy. A script reads and writes the file
+- **From scripts:** `world:save_scene()` returns the text, `world:load_scene(text, parent?)` the list of entities it made, `world:roots()` and `world:children(entity)` the hierarchy, and `get_parent`, `set_parent`, `create_unique_entity` and `find_child` to build it (see [Building a hierarchy](../../manual/scripting/scripting.md#building-a-hierarchy); in C#, `Reparent` is what `set_parent` calls, and it checks cycles and dead entities where `SetParent` checks nothing). A script reads and writes the file
   itself with `fs.read_text` and `fs.write_text`, which keeps the confinement of a mod's files.
 
 ### Transforms

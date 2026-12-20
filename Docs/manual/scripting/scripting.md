@@ -111,6 +111,41 @@ Field types are `bool`, `i8` … `u64`, `f32`, `f64`, `vec3`, `dvec3` (a world p
 `each` are applied when it ends. An error in `each` reaches its caller. A system that fails is logged with its traceback and skipped for the rest of that frame, and
 the other systems still run.
 
+### Building a hierarchy
+
+Entities are numbers, and a hierarchy is made with the calls of `world`:
+
+| Call | What it does |
+|---|---|
+| `world:create_entity(name?, parent?)` | The entity of that name under that parent, **made when there is none**; a nil or missing parent makes a top-level one. |
+| `world:create_unique_entity(name?, parent?)` | **Always a new entity.** When a sibling has the name, it takes a free one: `lamp`, `lamp 2`, `lamp 3`… (`world:get_name` tells which). |
+| `world:find_child(parent, name)` | The child of `parent` (nil: a top-level entity) with that name, or nil. It makes nothing and does not read a path (`world:lookup("a.b")` does). |
+| `world:get_parent(entity)` | The parent, or **nil** for a root. |
+| `world:set_parent(entity, parent?, keep_world_transform?)` | Moves the entity under `parent`, or makes it a root when `parent` is nil. |
+| `world:children(entity)`, `world:roots()` | The children, and the top-level entities, in [their order](../scenes/scenes.md#the-order-of-entities). |
+
+`create_entity` with a name is **get-or-create**: a name is unique among the children of one parent, so asking twice for `"lamp"` under the same parent gives the same entity back and makes nothing new. It is what you want
+for "the entity called `ear`, whether or not it is there yet". When every call has to make an entity (a bullet, a particle, a row of a list), use `create_unique_entity`, or leave the name out.
+
+```lua
+local squad = world:create_entity("squad")
+for i = 1, 3 do
+	local soldier = world:create_unique_entity("soldier", squad)     -- soldier, soldier 2, soldier 3
+	world:set(soldier, Transform, { Position = Vector3(i * 2, 0, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+end
+
+local reserve = world:create_entity("reserve")
+for _, soldier in world:children(squad) do
+	world:set_parent(soldier, reserve, true)          -- stays where it is in the world
+end
+assert(world:get_parent(squad) == nil)                -- a root
+```
+
+`set_parent` makes the entity the **last** of its new siblings, and gives it a free name (`lamp 2`) when a child of the new parent already has its name. By default the entity's `Transform` (which is relative to its
+parent) is left as it is, so the entity moves in the world with its new parent; with `keep_world_transform` set to `true` the `Transform` is recomputed so that it stays where it is (the editor's drag does this).
+An entity that has no `Transform` is not given one. Asking for a parent that would make a cycle (the entity itself, or one of its own descendants), or an entity or a parent that is not alive, is an error:
+`pcall(world.set_parent, world, a, a)` returns `false` and the message. Moving a member of a [prefab](../scenes/prefabs.md) instance is allowed from a script (the editor does not allow it).
+
 ### A stage for the examples
 
 The worked examples of this section and of [Tasks](tasks.md), [Tweens](tweens.md) and [Math](math.md) share one small module that puts a floor, a sun, a sky and a camera in the world, so there is something to look at. They

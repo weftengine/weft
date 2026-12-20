@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using Weft.Core.Numerics;
 using Weft.Interop;
 using Weft.Native.Flecs;
 using Weft.Reflection;
@@ -109,18 +110,67 @@ public sealed unsafe partial class World : EngineObject, IDisposable
 
     // ---- Entities ------------------------------------------------------------------------------------------------------
 
-    /// <summary>A new entity; with a name, the entity of that name (created when it does not exist). A parent makes the name relative to it.</summary>
+    /// <summary>
+    /// A new entity; with a name, the entity of that name under <paramref name="parent"/> when there is one already (get-or-create: calling it twice with one name and parent gives the same entity back
+    /// and makes nothing new), and a new one when there is not. A parent (none or null: a top-level entity) makes the name relative to it. For an entity that is always new, with a free name when a sibling has the
+    /// one asked for, see <see cref="CreateUniqueEntity"/>; for a lookup that never makes one, <see cref="FindChild"/>.
+    /// </summary>
+    /// <param name="name">The name, or null for an entity with none.</param>
+    /// <param name="parent">The parent, or null (nil in a script) for a top-level entity. It has to be alive.</param>
     [Method]
-    public Entity CreateEntity(string? name = null, Entity parent = default)
+    public Entity CreateEntity(string? name = null, Entity? parent = null)
     {
         NativeWorld* world = Native;
-        Entity made = name is null && parent.IsNull ? new Entity(Flecs.New(world)) : CreateNamedEntity(name, parent);
+        Entity under = RequireParent(parent);
+        Entity made = name is null && under.IsNull ? new Entity(Flecs.New(world)) : CreateNamedEntity(name, under);
         if (!Has<SiblingOrder>(made))
         {
             StampOrder(made);
         }
 
         return made;
+    }
+
+    /// <summary>
+    /// A new entity, always: where <see cref="CreateEntity"/> gives back the child of that name when there is one, this one takes a free name (<c>Lamp</c>, <c>Lamp 2</c>, <c>Lamp 3</c>…, as <see cref="SetName"/> does)
+    /// when a sibling has the one asked for. <see cref="GetName"/> tells what it got. It is the last of its siblings.
+    /// </summary>
+    /// <param name="name">The name wanted, or null (or empty) for an entity with none.</param>
+    /// <param name="parent">The parent, or null (nil in a script) for a top-level entity. It has to be alive.</param>
+    [Method]
+    public Entity CreateUniqueEntity(string? name = null, Entity? parent = null)
+    {
+        Entity made = CreateEntity(null, parent);
+        if (!string.IsNullOrEmpty(name))
+        {
+            SetName(made, name);
+        }
+
+        return made;
+    }
+
+    /// <summary>The child of <paramref name="parent"/> (a top-level entity when it is null) that has this name, or null when there is none. It makes nothing, and does not read a path (<see cref="Lookup"/> does).</summary>
+    /// <param name="parent">The parent, or null (nil in a script) to look among the top-level entities, where the engine's own entities (components, systems) are not found.</param>
+    /// <param name="name">The name, as written ("Lamp" and "lamp" are two names).</param>
+    [Method]
+    public Entity? FindChild(Entity? parent, string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        Entity under = parent ?? default;
+        if (!under.IsNull && !IsAlive(under))
+        {
+            return null;
+        }
+
+        Entity found = FindChildNamed(under, name);
+        return IsUserEntity(found) ? found : null;
+    }
+
+    // The parent given to CreateEntity: none for null or the null entity, or an alive entity. A dead one would be a crash in Flecs.
+    private Entity RequireParent(Entity? parent)
+    {
+        Entity under = parent ?? default;
+        return under.IsNull || IsAlive(under) ? under : throw new InvalidOperationException($"{under.Id} is not a live entity: it cannot be a parent.");
     }
 
     private Entity CreateNamedEntity(string? name, Entity parent = default)
@@ -179,8 +229,86 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         }
     }
 
-    [Method]
+    /// <summary>The parent of the entity, or the null entity (<see cref="Entity.IsNull"/>) when it has none.</summary>
     public Entity GetParent(Entity entity) => new(Flecs.GetParent(Native, entity.Id));
+
+    /// <summary>The parent of the entity; nil when it is a root (it has none) or is not alive. The id 0 means nothing in a script, where every number is true: this is why it is nil.</summary>
+    [Method(Name = "get_parent")]
+    public Entity? GetParentOrNull(Entity entity)
+    {
+        if (!IsAlive(entity))
+        {
+            return null;
+        }
+
+        Entity parent = GetParent(entity);
+        return parent.IsNull ? null : parent;
+    }
+
+    /// <summary>
+    /// Why <paramref name="entity"/> may not go under <paramref name="parent"/> (none: a root), or null when it may: both have to be user entities, and not under itself or one of its own descendants. What
+    /// <see cref="Reparent"/> checks. The editor's move also keeps the members of a prefab instance where their prefab puts them (<see cref="IsPrefabMember"/>); a script may move one, and a scene that is
+    /// saved afterwards holds it as removed from the instance and added where it went. <see cref="SetParent"/> checks nothing.
+    /// </summary>
+    public string? ReparentProblem(Entity entity, Entity parent)
+    {
+        if (!IsUserEntity(entity))
+        {
+            return $"{entity.Id} is not a live entity of the world's: it cannot be moved.";
+        }
+
+        if (parent.IsNull)
+        {
+            return null;
+        }
+
+        if (!IsUserEntity(parent))
+        {
+            return $"{parent.Id} is not a live entity of the world's: it cannot be a parent.";
+        }
+
+        for (Entity current = parent; !current.IsNull; current = GetParent(current))
+        {
+            if (current == entity)
+            {
+                return "An entity cannot become a child of itself or of one of its descendants (that would be a cycle).";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Makes <paramref name="parent"/> the parent of <paramref name="entity"/> (nil or null: a root; the entity becomes the last of the new siblings, and gets a free name, "name 2"…, when a child of the
+    /// parent has its name). Throws when it may not (see <see cref="ReparentProblem"/>: a cycle, or an entity that is not alive). The <see cref="Transform"/> is the entity's local one, so by default
+    /// it stays as it is and the entity moves in the world with its new parent; <paramref name="keepWorldTransform"/> changes the Transform so that the entity stays where it is in the world.
+    /// </summary>
+    /// <param name="entity">The entity to move.</param>
+    /// <param name="parent">The new parent, or null (nil in a script) for none.</param>
+    /// <param name="keepWorldTransform">Recompute the local <see cref="Transform"/> (if the entity has one) so that its world placement does not change. False by default.</param>
+    [Method(Name = "set_parent")]
+    public void Reparent(Entity entity, Entity? parent = null, bool keepWorldTransform = false)
+    {
+        Entity under = parent ?? default;
+        if (ReparentProblem(entity, under) is { } problem)
+        {
+            throw new InvalidOperationException(problem);
+        }
+
+        Transform? local = null;
+        if (keepWorldTransform && GetParent(entity) != under && TryGet(entity, out Transform _))
+        {
+            Trs placed = ComputeWorldTransform(entity);
+            Trs inParent = under.IsNull ? Trs.Identity : ComputeWorldTransform(under);
+            local = Transform.From(placed.InLocalOf(inParent));
+        }
+
+        SetParent(entity, under);
+        if (local is { } value)
+        {
+            Set(entity, value);
+        }
+    }
 
     /// <summary>
     /// Makes <paramref name="parent"/> the parent of <paramref name="entity"/> (its <see cref="Transform"/> becomes local to it), or with no parent (0) a root. It does not change the transform: set it
