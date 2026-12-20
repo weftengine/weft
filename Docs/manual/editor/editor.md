@@ -97,7 +97,7 @@ The **view cube** in the corner shows the camera's orientation; click a face to 
 
 ![The view cube](../../assets/screenshots/editor/view-cube.png){ width="120" }
 
-**Dropping a material on a mesh.** Drag a `.wmat` from the Assets panel over a model in the Viewport: the mesh under the pointer gets a blue outline, and a tooltip says which entity and which material slot the material would replace (`Floor > Wood`). 
+**Dropping a material on a mesh.** Drag a `.wmat` from the Assets panel over a model in the Viewport: the mesh under the pointer gets a blue outline, and a tooltip says which entity and which material slot the material would replace (`Floor > Wood`).
 
 ![A material dragged over the toy car's cloth: its box is outlined in light blue and a box under the pointer reads ToyCar > Fabric, with Shift: all materials under it](../../assets/screenshots/editor/viewport-material-drop.png){ width="640" }
 
