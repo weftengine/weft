@@ -351,4 +351,38 @@ text edits (`ImportSidecar.SetAttributes`: replaced in place, added after the la
 the text it would write is read by `ImportSettings.Parse` first, so it never writes a file the importer refuses. The form is drawn from one table of settings that a test holds to `import.xsd`: a new attribute in the schema needs a row in
 `Source/Weft.Editor/Assets/ImportSettingTable.cs` or that test fails. It does not edit the lists inside a `.wimp` (variants, remaps, sockets, clips, levels of detail, collision), which are changed in the file's text.
 
+![The Inspector for a model: preview, Import settings (Max size, Optimize meshes), Re-import and Revert, and the information about the import](../../assets/screenshots/assets/import-model.png){ width="345" }
+*Select a file in the Assets panel: this is Lantern.glb. The settings are the attributes of its `.wimp`.*
+
+A setting you change is not written until you apply it. *Reset* puts one setting back to its default, *Apply and re-import* writes the `.wimp` and imports the asset again, and *Revert* throws the change away:
+
+![Max size set to 256: Reset beside it, Apply and re-import and Revert below](../../assets/screenshots/assets/import-pending.png){ width="345" }
+
+![The Max size list: none, 32, 64, 128, 256, 512, 1024, 2048 and more](../../assets/screenshots/assets/import-maxsize.png){ width="345" }
+
+An image shows its channels and mip levels over the preview, and every setting of the table above. A file that has never been imported has no `.wimp`, says so, and writes one when you apply a change:
+
+![The Inspector for weft-mark.png: "No .wimp file yet: these are the defaults", then sRGB colour, Normal map, Compression, Max size, Mip chain, Group, Mip bias, Channels, Keep alpha coverage and Alpha cutoff](../../assets/screenshots/assets/import-texture.png){ width="345" }
+
+**The dot on a card** says where the file stands, as `AssetImporter.StatusOf` reports it: green is up to date, a different colour means it changed or was never imported, and hovering it says what to do.
+
+![The tooltip of a card: Lantern.glb, its type, size, date and path, and "Imported: the imported copy is up to date."](../../assets/screenshots/assets/status-tooltip.png){ width="760" }
+
+![A texture that was never imported has a grey dot on its card](../../assets/screenshots/assets/status-dot-not-imported.png){ width="330" }
+
+**Try it: cap a model's textures at 256 pixels.**
+
+1. Select `models/Lantern.glb` in the Assets panel.
+2. Set *Max size* to `256` and press *Apply and re-import*.
+3. Look at `models/Lantern.glb.wimp` (it is next to the model; the Assets panel hides it, and the *.wimp as text* line of the form shows it). The setting is now an attribute of `<Import>`, beside the UID the importer gave the model and the list of its sub-assets, which the editor leaves as they were:
+
+   ```xml
+   <Import uid="uid://861je1bq0gemm" version="2" maxSize="256" sourceHash="a79458c4…">
+     <SubAsset name="texture/image0" uid="uid://11wp8vtyd4s29"/>
+     <!-- … -->
+   </Import>
+   ```
+4. In the *Information* below the form, the textures of the model (`texture/image0`, `texture/image1`) are now at most 256 on a side, and `imported/models/Lantern.glb.wmdl` is smaller.
+5. Put the setting back to *none* (or press *Reset*) and apply again to get the full size.
+
 The cooked form of a texture is covered by `TextureCookerTests` (the form of each kind of texture and what stays, determinism, the cache name, the packed levels of every format: offsets, alignment, tail layout, a file with compressed blocks; a GPU form the device cannot sample, a damaged level, a truncated file and a fuzz of a cooked file), `CookedTexturePackTests` (the pack and its cache) and `CookedTexturesAreGpuFormTests` (on a device).

@@ -28,6 +28,60 @@ them as text. Because a scene is XML like the rest of the game's data, a mod can
 </Scene>
 ```
 
+## In the editor
+
+A scene is made in the [editor](../editor/editor.md): *File > New scene* starts an empty one, the *Create* button of the Hierarchy (or the *Entity* menu) adds a sun, a camera, a light or an empty entity, and a model dragged from the Assets panel into the Viewport becomes an entity at the point of the ground under the pointer.
+
+![The Hierarchy of a scene: a Sun, a Camera and three models, one of them under a parent](../../assets/screenshots/editor/hierarchy-tree.png){ width="312" }
+
+![The Entity menu: Empty, Point light, Sun and Camera](../../assets/screenshots/editor/entity-menu.png){ width="330" }
+
+*File > Save* (Ctrl+S) writes the scene. A scene that has no file yet asks for one: the system's dialog or, where there is none, the editor's own, with a path of the game (`res://scenes/main`; the `.wscn` is added). Only a file inside the game folder can be opened or saved.
+
+![The editor's Save scene as dialog, with res://scenes/main in its path field](../../assets/screenshots/getting-started/first-game-save-scene.png){ width="300" }
+
+*File > Open scene...* shows the scenes of the game; double clicking a `.wscn` in the Assets panel opens it too.
+
+![The editor's Open scene dialog: the game's scenes and Cancel](../../assets/screenshots/scenes/open-scene-fallback.png){ width="200" }
+
+**Try it: a scene of three models**
+
+1. Open a game folder that has a few `.glb` models and press *Create > Sun* and *Create > Camera*.
+2. Drag a model from the Assets panel into the Viewport, twice, and move the second with the gizmo.
+3. Select the camera, set its position to `0 1.6 5.5` and its rotation X to `-10` degrees in the Inspector.
+4. Press Ctrl+S and name the scene `res://scenes/main`.
+5. Open the file in a text editor, or read the example below.
+
+**A scene the editor wrote.** This is the scene of [Your first game](../../getting-started/first-game.md), as the editor saved it (the `uid` and the `Components` block are written by the editor; a script's `MygameSpin` component is described there so that the scene can be read without the script):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<Scene version="1" uid="uid://cfbxkyd6trf1j">
+  <Components>
+    <Component name="MygameSpin" module="mod://mygame/Spin.luau">
+      <Field name="enabled" kind="Bool"/>
+      <Field name="speed" kind="Float32"/>
+    </Component>
+  </Components>
+  <Entity id="1" name="Sun">
+    <Light Color="1 1 1" Intensity="3" Range="0" InnerCone="0" OuterCone="0" Kind="0" CastsShadows="true"/>
+    <Transform Position="0 10 0" Rotation="-0.41553843 0.26610032 0.12854111 0.86023" Scale="1 1 1"/>
+  </Entity>
+  <Entity id="2" name="Camera">
+    <CameraComponent FovDegrees="60" Near="0.1" ClusterFar="200"/>
+    <MainCamera/>
+    <Transform Position="0 1.6 5.5" Rotation="-0.0871557 0 0 0.9961947" Scale="1 1 1"/>
+  </Entity>
+  <Entity id="3" name="ToyCar">
+    <ModelRenderer Model="res://models/ToyCar.glb|uid://ecmvxwatswhj8"/>
+    <MygameSpin enabled="true" speed="90"/>
+    <Transform Position="-0.2 0 -1" Rotation="0 0 0 1" Scale="15 15 15"/>
+  </Entity>
+</Scene>
+```
+
+A rotation is a quaternion (`x y z w`) in the file, and degrees in the Inspector: the camera's `-0.0871557 0 0 0.9961947` is the 10 degrees of pitch you typed. The sun's `Kind="0"` is the directional kind of light.
+
 ## The format
 
 - **`<Scene version="1">`** is the root. `version` is the format's version; a scene from a newer engine (a larger number) is refused. It is 1, and 2 for a scene that holds a

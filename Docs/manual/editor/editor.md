@@ -12,6 +12,17 @@ dotnet run --project Source/Weft.Editor -- [game folder] [--user <folder>]
 
 With no game folder the editor shows its [start screen](#the-start-screen-and-opening-a-project).
 
+![The editor with a scene open: menu bar, play controls, Hierarchy, Viewport and its toolbar, Inspector and the bottom dock, each marked with a number](../../assets/screenshots/editor/overview.png){ width="1000" }
+*The editor on a game with a few models. The numbers are explained below.*
+
+1. **Menu bar.** *File* (scenes, projects), *Edit* (undo, clipboard, Preferences), *Entity* (make entities), *Project* (Settings and Export) and *Debug* (engine objects). Its right end shows the open scene, with a `*` when it has unsaved changes.
+2. **Play controls.** Play, Pause, Step and Stop: the scene runs in the Viewport. See [Play](#play).
+3. **Hierarchy.** The scene as a tree of entities. *Create* makes one; drag a row to reparent or reorder.
+4. **Viewport.** The world as the editor's camera sees it, with the gizmo on the selection, the view cube in the corner and a ground grid.
+5. **Viewport toolbar.** The tool, axes, pivot, snapping, helpers, projection and camera speed (see [The viewport](#the-viewport)).
+6. **Inspector.** The components of the selected entity, or the import settings and preview of the selected file.
+7. **The bottom dock.** Tabs for the **Assets** panel, the **Console**, the **Profiler** and the **Render graph**. Graph editors open as tabs next to the Viewport.
+
 The layout (a dock space: hierarchy on the left, inspector on the right, the viewport in the middle, tabs of assets, console, profiler and render graph below) is saved to `imgui.ini` in
 `~/.local/share/Weft/Editor` (the platform's local application data folder); the first run, with no file, builds the default one, with the Assets tab selected in the bottom dock. Quitting with unsaved changes asks first.
 
@@ -36,6 +47,131 @@ Every form goes through `Gui.Field` (or `Gui.FieldCheckbox`), which draws the la
 **The keyboard cursor.** The rectangle ImGui draws on the widget the keyboard would act on is hidden whenever the mouse is in use (a click, a drag, a move of the pointer, the wheel) and stays hidden until a key that moves through the widgets goes down (Tab, the arrows,
 Enter, Space): a mouse user never sees it, a keyboard user does (`Gui.HideNavCursorWhileMouseIsUsed`, once a frame).
 
+## A tour of the panels
+
+This tour goes through the editor panel by panel, with pictures. The sections after it ([The panels](#the-panels) and the ones that follow) are the reference: every behaviour, in detail.
+
+### The Hierarchy
+
+![The Hierarchy: a Props entity with a child, under four entities of the scene](../../assets/screenshots/editor/hierarchy-tree.png){ width="312" }
+
+The scene as a tree. Each row has the icon of what the entity is (a sun, a camera, a model, an empty entity), and a triangle opens a parent. **Create** (the button above the tree) makes an *Empty* entity, a *Point light*, a *Sun* or a *Camera*; the same entries are in the *Entity* menu and in a right click on the empty space.
+
+![The Entity menu: Empty, Point light, Sun and Camera](../../assets/screenshots/editor/entity-menu.png){ width="330" }
+
+**Dragging a row** reorders and reparents. While you drag, the Hierarchy shows where the row will land: a thin blue line between two rows puts it there (in the upper or lower quarter of a row), a blue outline round a whole row makes it that row's child.
+
+![A row being dragged: a blue line between ToyCar and Props shows where it will go](../../assets/screenshots/editor/hierarchy-drag.png){ width="320" }
+*Dragging Lantern onto the upper edge of Props: the line says "before Props, as a sibling"; the middle of the row would make it a child.*
+
+**Alt+Up** and **Alt+Down** move the selection one place up or down among its siblings, and every move is one undo step. A right click on a row opens the menu:
+
+![The right click menu of a row: Rename, Cut, Copy, Paste, Paste as child, Duplicate, Delete, Create prefab and Create child](../../assets/screenshots/editor/hierarchy-context-menu.png){ width="310" }
+
+**Try it: a parent that holds two models**
+
+1. *Create > Empty*, press **F2** and name it `Props`.
+2. Drag **WaterBottle** onto the middle of the `Props` row: it becomes a child (the row gets a triangle).
+3. Drag **Lantern** onto the same row too. Ctrl+Z undoes a move, one step at a time.
+4. Select `Props` and move it: its children follow, because a child's position is relative to its parent.
+
+### The viewport
+
+The world drawn by the editor's own camera. **Right mouse button** looks around and, with **W A S D Q E**, flies (Shift is faster); the **middle button** pans and the **wheel** zooms. A click selects the entity under the pointer, a drag on empty space draws a selection box, and **F** frames the selection.
+
+![The toolbar of the Viewport, with eight numbers](../../assets/screenshots/editor/viewport-toolbar.png){ width="700" }
+
+1. **Tool**: Move, Rotate or Scale (the keys **W**, **E**, **R** with the pointer over the Viewport).
+2. **Axes**: the gizmo works in the world's axes or in the entity's own.
+3. **Pivot**: what a group of several selected entities turns around (*Center*, *Active* or *Individual*, see [Group transforms](#group-transforms)).
+4. **Snap**: on or off.
+5. **The snap step** (0.5 m here; each tool has its own: drag the field, or double click it to type).
+6. **Helpers**: icons for lights and cameras, and the outlines of the selected entities.
+7. **Perspective or orthographic**: the same as the **5** key.
+8. **Camera speed**, in metres per second.
+
+The **gizmo** appears on the selection: drag an arrow to move along an axis, a square to move in a plane, a ring to rotate. A drag is one undo step.
+
+The **view cube** in the corner shows the camera's orientation; click a face to look along that axis, or drag it to turn the camera.
+
+![The view cube](../../assets/screenshots/editor/view-cube.png){ width="120" }
+
+**Try it: look from the top**
+
+1. Click the car in the Viewport to select it, then press **F**: the camera flies to it.
+2. Click the *top* face of the view cube (or press **7**): the view is from above. Press **5** for an orthographic view, **1** for the front.
+3. Click the **Snap** button, set the step to 1 m, and move the car with the gizmo: it jumps from metre to metre.
+
+### The Inspector
+
+![The Inspector for the ToyCar: Transform, Model renderer and a behaviour](../../assets/screenshots/getting-started/first-game-behaviour.png){ width="345" }
+
+The selected entity's name and number, then its components under headers you can open and close. A field is a number (drag it to change it, or **double click**, or Ctrl+click, to type), a checkbox, a colour, a list, or a file: the model of a *Model renderer* is a button that takes a file dragged from the Assets panel. **Add component** at the bottom lists the components and, under *Behaviour*, the scripts of your packages.
+
+![The Add component menu, with a search field and Behaviour at the bottom](../../assets/screenshots/editor/add-component-menu.png){ width="260" }
+
+A component's header has a right click menu (*Reset to default*, *Remove component*), and a field has *Reset to default* too. See [The inspector](#the-inspector) and [Behaviours](../scripting/behaviours.md).
+
+### The Assets panel
+
+![The Assets panel as cards: folders, a project file and a material](../../assets/screenshots/getting-started/first-game-assets.png){ width="760" }
+
+Files as **cards** or as a **list** (the button at the right of the search field), a folder tree on the left, **Back** and **Forward** like a browser, a path you can click, and **+** to make things.
+
+![The Assets panel as a list, with date, import status and size](../../assets/screenshots/editor/assets-list.png){ width="760" }
+
+![The view options: sort by, reverse order, grid or list, and the size of a card](../../assets/screenshots/editor/assets-view-options.png){ width="275" }
+
+The **+** menu makes a folder and every kind of file the engine can start from nothing:
+
+![The + menu of the Assets panel: Folder, Scene, Prefab, Script, Shader, Visual shader, Material, Data record, Curve, String table, Font family, Physics material, Animation graph](../../assets/screenshots/editor/assets-new-menu.png){ width="560" }
+
+The file appears at once, with its name open for editing:
+
+![A new animation graph in the Assets panel, its name being edited](../../assets/screenshots/assets/new-asset-rename.png){ width="300" }
+
+**Try it: find and import a file**
+
+1. Open `models` (double click). The cards of the models have a green dot: imported, up to date.
+2. Type `Toy` in the search field: only files of the folder shown whose name matches stay. Press the cross to clear it.
+3. Click **List** in the view options to see the *Status* column, then click the **Back** arrow to return to the folder you came from.
+4. Click `ToyCar.glb`: the Inspector shows its preview and [import settings](#import-settings).
+
+### The Console
+
+![The Console: log lines with the time, the source in brackets and a level filter](../../assets/screenshots/editor/console.png){ width="760" }
+
+The log, filtered by level (the list at the left; *Clear* empties it). A line has its time, its source in brackets (`[Editor]`, `[Import]`, `[Prefab]`) and the message; a warning is yellow with a triangle. While an import runs, its header shows the progress and a *Cancel import* button.
+
+### The Profiler
+
+![The Profiler: the graphics adapter, the frame rate and the frame time plotted](../../assets/screenshots/editor/profiler.png){ width="760" }
+*Taken on a software renderer (llvmpipe), which is why the frame time is long.*
+
+The adapter, the frame rate and a plot of the frame times, then the GPU time of every render pass stacked over the last 240 frames, with a table (scroll down).
+
+### The Render graph
+
+![The Render graph: a node for every pass of the last frame, with links for the resources they pass on](../../assets/screenshots/editor/render-graph.png){ width="760" }
+
+A node for every pass of the last frame of the viewport, and a link from the pass that last wrote a resource to the passes that read it. It is read-only, and is what to look at when a shadow or an effect is missing: a pass that did not run has no node. A sun with shadows adds its cascade passes:
+
+![The Render graph with the shadow cascade passes of a sun](../../assets/screenshots/editor/render-graph-sun.png){ width="760" }
+
+### Play
+
+![The four buttons at the top: Play, Pause, Step and Stop](../../assets/screenshots/editor/play-controls.png){ width="200" }
+
+**Play** (F5) runs the scene in the Viewport, through its main camera; **Pause** holds it, **Step** runs one frame and stops again, and **Stop** brings the scene back as it was: nothing a game does while it plays is kept. See [Play](#play) below for what the editor changes while a game runs.
+
+### Engine objects
+
+![The Engine objects window: an object chosen in a list, its undo and redo, and its properties](../../assets/screenshots/editor/engine-objects.png){ width="482" }
+
+![The Debug menu: Physics shapes and RmlUi debugger (greyed) and Engine objects](../../assets/screenshots/editor/debug-menu.png){ width="330" }
+
+*Debug > Engine objects* opens a window on the session's objects (the world, the UI, physics, audio, assets, input, network and the settings). *Physics shapes* and *RmlUi debugger* in the same menu are greyed until a game plays. See [Engine objects](#engine-objects).
+
 ## The panels
 
 - **Viewport.** The world drawn into an image that ImGui shows as a texture (`RenderTarget.Texture`; one image per frame in flight, so the GPU never samples what the frame is writing). The editor's camera is not an
@@ -53,7 +189,6 @@ Enter, Space): a mouse user never sees it, a keyboard user does (`Gui.HideNavCur
   **Order of siblings.** Dragging also puts an entity **between** two rows: a thin blue line shows where it will go (in the upper or lower quarter of a row), a blue outline on the whole row means it will become a child of it. It works across parents too: the entity becomes a child of the row's parent at that place, and an entity dropped on the lower edge of an expanded row becomes that row's first child. Several selected entities keep the order the tree shows them in. **Alt+Up** and **Alt+Down** (Option on macOS) move the selection one place up or down among its siblings. Every move is one undo step (undo puts the entity back in the parent and the place it had), the order is what the scene file holds, and a script that goes through `world:children` sees it. See [the order of entities](../scenes/scenes.md#the-order-of-entities).
   *Prefab instances.* The parts an instance gets from its prefab keep the order the prefab gives them, and stay before whatever was added to the instance: the hierarchy refuses (a tooltip says why) a drop that would move a part, or put an added entity ahead of one. What was added to an instance can be put in any order among itself, and the instance itself can go anywhere among its siblings.
   A right click on a row has *Rename*, *Cut*, *Copy*, *Paste*, *Paste as child*, *Duplicate*, *Delete*, *Create prefab...* and *Create child* (with their shortcuts); a right click on the empty space has *Paste* and the entities that can be made, the same as the *Create* button.
-  The world has no order among siblings (they come in the order they were made), so there is no dropping between two rows to put one before the other.
   An entity keeps its place in the world when it changes parent, and a name a sibling already has is made unique, also between the entities that move together.
 - **Inspector.** The components of the selected entities, drawn from the registry's descriptions: see [The inspector](#the-inspector). With several entities selected it shows the active entity's components
   that all of them have, and an edit changes every one. It follows the selection that changed last: click a file in the Assets panel and it shows that file's [import settings](#import-settings) and a preview instead; click an entity and the components are back.
@@ -119,7 +254,7 @@ the editor), has its UID in its root, and is checked by the reader of its format
 | Script | a `.luau` that is a [behaviour](../scripting/behaviours.md): every callback written out as a comment and a working `on_update` that turns the entity by a `speed` property. Drop it on an entity to try it; to write a package's entry script instead (it runs once, and sets up systems), delete the behaviour and write plain statements | |
 | Shader | a `.slang` custom material shader that defines `evaluateMaterialGraph` (see [Custom material shaders](../graphics/custom-material-shaders.md)) | |
 | Visual shader | a `.vshd` that starts with a colour, a texture sample and the surface output | |
-| Material | a `.wmat` with the shader you pick | a `.slang` shader in the project or a package (the menu lists them; with none it is greyed and says so) |
+| Material | a `.wmat` with no shader (it uses the built-in PBR one; pick a custom shader in its inspector) | |
 | Data record | a `.wdat` of the type you pick | the types the packages' schemas declare that can start empty (a type with a required field is not offered) |
 | Curve | a `.wcur`, a line from 0 to 1 | |
 | String table | a `.wloc` with no entries, in the language you pick | |
@@ -276,6 +411,28 @@ says its size up front), so a small file that claims a picture of gigabytes is r
 Select a file in the Assets panel and the inspector shows, instead of components, what the editor knows about that file: its **preview**, the **import settings** of the importer that takes it, and read-only **information**.
 The inspector follows the selection that changed last (`InspectorFocus`): selecting an entity, or clearing the selection of files, brings the components back. A file no importer takes (a scene, a script, a text file) has the preview or the icon of its
 kind and its information, and says that it has no import settings; a folder says that it is a folder; a file that an import made beside another (a model's texture) says which asset it belongs to and shows its preview.
+
+![The Inspector for Lantern.glb: a preview, Import settings (Max size, Optimize meshes) and the information of the import](../../assets/screenshots/assets/import-model.png){ width="345" }
+*A model: its preview drawn from the three-quarter view, two settings, and what the importer made (the UID, the settings file, the artifact and the sub-assets).*
+
+A setting that is changed but not applied shows *Reset* beside it, and the buttons become *Apply and re-import* and *Revert*:
+
+![Max size set to 256: Reset, Apply and re-import, and Revert have appeared](../../assets/screenshots/assets/import-pending.png){ width="345" }
+
+*Max size* is a list of the sizes a texture can be capped at:
+
+![The Max size list: none, 32, 64, 128, 256, 512, 1024, 2048](../../assets/screenshots/assets/import-maxsize.png){ width="345" }
+
+An image has more settings. A file that was never imported has no `.wimp` yet: the form says so, shows the defaults and writes the file when you apply a change.
+
+![The Inspector for weft-mark.png: a preview with its channels and mip level, then the settings sRGB colour, Normal map, Compression, Max size, Mip chain, Group, Mip bias, Channels, Keep alpha coverage and Alpha cutoff](../../assets/screenshots/assets/import-texture.png){ width="345" }
+
+**Try it: cap the size of a texture**
+
+1. Select `Lantern.glb` in the Assets panel: the Inspector shows its import settings.
+2. Set *Max size* to 256. *Apply and re-import* appears.
+3. Press it. The card's dot is grey while the model is imported again, then green. The Console says `Importing res://models/Lantern.glb`, and the textures of the model are now at most 256 pixels on a side (the *Information* lists their sizes).
+4. Press *Revert* instead of applying to throw a change away; *Reset* puts one setting back to its default.
 
 **The form.** Each setting of the importer is a widget of its kind (a checkbox, a list of words, a number with its limits, a frame count), with its help as the tooltip, a *Reset* beside a setting that is not at its
 default, and the problem under one that is wrong. The settings are the attributes of the file's `<Import>` element ([Asset import](../assets/import.md#settings)):
@@ -561,6 +718,13 @@ The editor remembers its preferences, the recent projects and the key bindings i
 mods, is replaced when Play starts, and every mod can read it. The file is the engine's [settings store](../settings/index.md) over a file system of the editor's folder alone, so it has the same shape (`<settings version="1">` with
 `<value key="...">` lines), only what differs from the default is written, writes are atomic (a temporary file moved over the old one), and a key this editor does not know is kept. The dock layout stays in `imgui.ini`.
 
+![The Edit menu: Undo, Redo, Cut, Copy, Paste, Paste as child, Duplicate, Delete and Preferences...](../../assets/screenshots/editor/edit-menu.png){ width="330" }
+
+![The Preferences window, General: the camera's fly speed, the gizmo's space, pivot and snapping steps, the viewport's helpers and game camera, and the interface scale](../../assets/screenshots/editor/preferences-general.png){ width="650" }
+
+![The Preferences window, Keys: every action with its shortcut](../../assets/screenshots/editor/preferences-keys.png){ width="650" }
+*Open them with Edit > Preferences. The window says where `preferences.xml` was saved. The Keys page lists every shortcut: see [Shortcuts](#shortcuts).*
+
 ```xml
 <settings version="1">
   <value key="editor.camera.speed">12</value>
@@ -616,6 +780,9 @@ or a number or colour you are dragging is let go of (and when Enter ends a typed
 
 ### The material inspector
 
+![The material inspector: a preview sphere, then Shader, Parent, Alpha mode, Double sided, the Surface values and the texture slots](../../assets/screenshots/graphics/material-inspector-full.png){ width="345" }
+*A material with its base colour, metallic and roughness changed: the sphere follows every edit.*
+
 A `.wmat` shows a preview sphere and, below it, the material's shader, parent, alpha mode (and cutoff), double-sidedness, the surface values (base colour, alpha, metallic, roughness, normal scale, occlusion strength, emissive, unlit), the five texture slots and the
 advanced layers (clearcoat, sheen, specular and IOR, anisotropy). On a material with a **parent**, a value this material sets itself is drawn highlighted and has *Reset to inherited* in its right-click menu; the rest shows the parent's value. A new material has no shader: it
 uses its parent's or the built-in PBR one. The **Shader** field lists the `.slang` files of the game and its `.vshd` visual shaders; an animation graph is not offered, because it is no shader (the extension says which is which: no file is opened to find out). When the shader is a visual shader the inspector has an *Edit Visual Shader* button that opens it in the visual shader editor.
@@ -630,6 +797,10 @@ refused with a message and the file is left as it was, and an empty surface name
 
 The **Visual shader** window edits a `.vshd`: double click it in the Assets panel, or select it and press *Open in Visual Shader Editor*, or press *Edit Visual Shader* in the inspector of a material that uses it. It opens **as a tab next to the Viewport**, in the middle of the layout, and takes the focus; its tab says *Visual shader - Rock.vshd* (with a `*` while there are unsaved changes), and a graph you open next replaces the one in the tab. Graphs of packages and mods open read-only.
 The **Animation graph** window (a `.wagh`) works the same way and shares everything below that is not about shaders.
+
+![The visual shader editor, a tab next to the Viewport: a canvas with Color, Sample Texture and Surface Output nodes, a preview sphere and the status "Compiles"](../../assets/screenshots/graphics/vshd-new.png){ width="900" }
+*A new visual shader: a colour, a texture sample and the surface output.*
+
 
 - **The toolbar** has icon buttons, each with a tooltip that names its shortcut: *Save*, *Undo*, *Redo*, *Add node* (Space), *Frame the selected nodes*, *Duplicate*, the *Minimap* checkbox and, in the visual shader, *View the generated code*.
 - **The status strip** under the canvas says whether the graph compiles (a check and *Compiles*, or an error icon and the first error, with *(+N more)* when there are others; hover for the full list), and how many nodes and links it has. When an error names a node, **click it to select that node**.
@@ -665,6 +836,13 @@ history's `Limit`) the oldest are forgotten, and if the saved state was among th
 
 ## Prefabs and prefab mode
 
+![An instance of the Props prefab selected: its name in blue, Open, Overrides (0) and Unpack](../../assets/screenshots/scenes/prefab-inspector-banner.png){ width="340" }
+
+![The Hierarchy with Props and its child in blue: the entities of a prefab instance](../../assets/screenshots/scenes/prefab-hierarchy.png){ width="312" }
+
+![Prefab mode: the breadcrumb Scene > Props.wprf with a Save button, over the Hierarchy and the Viewport](../../assets/screenshots/scenes/prefab-mode.png){ width="620" }
+*In prefab mode the Hierarchy and the Viewport show only the prefab, and the breadcrumb leads back to the scene.* See [Prefabs](../scenes/prefabs.md) for a worked example with overrides.
+
 Prefabs (`.wprf`, see [prefabs](../scenes/prefabs.md)) are edited directly inside the scene as instances and in isolation in **prefab mode**.
 
 - **Instantiating.** Drag a `.wprf` file from the Assets panel onto the viewport (placed on the ground under the pointer) or onto the hierarchy (as a child or at the top level).
@@ -690,6 +868,10 @@ written in another Unicode form than the folder's are reported as outside the ga
 
 On Linux SDL asks the desktop's file chooser through `xdg-desktop-portal`, or runs `zenity`. A machine with neither has no system dialog: the editor then falls back to its own entries (a list of the game's scenes for *Open
 scene*, a path field for *Save as* and for *Open project*), so everything stays reachable.
+
+![The editor's own Save scene as dialog: a path field with res://scenes/main and Save and Cancel](../../assets/screenshots/getting-started/first-game-save-scene.png){ width="300" }
+![The editor's own Open scene dialog: the game's scenes as a list, and Cancel](../../assets/screenshots/scenes/open-scene-fallback.png){ width="200" }
+*The editor's own dialogs, which stand in for the system's where there is none. The path field of Save as takes a path of the game (`res://scenes/main`); the `.wscn` is added.*
 
 ## The start screen and opening a project
 
@@ -753,6 +935,11 @@ Dropping from a file manager into a sandboxed editor (Flatpak or Snap) may give 
 | Window | width, height, fullscreen, resizable |
 | Import defaults | texture max size (`none`, or the longest side textures keep when they are imported) |
 
+![The Project settings window: Game (name, organization, version, description), Engine, Names of an export, Steam, and Start and icon with the entry scene](../../assets/screenshots/packages/project-settings.png){ width="635" }
+
+![The lower part of the window: the entry scene, the icon, the window's size and flags, the texture max size, and Apply, Revert and Reload](../../assets/screenshots/packages/project-settings-bottom.png){ width="635" }
+*The window is taller than the screen on a small one: scroll over it. A game with no `game.wgam` shows *Create* where this one has *Apply*.*
+
 **Values the engine refuses are never written.** Each field is checked by putting its value in a small, valid manifest and reading that with the engine's own manifest reader (`GameManifest.TryParse`: the schema `game.xsd` and the checks
 that the runtime and the exporter make), and its message is the field's problem, in the reader's words, under the field. The whole file as it would be written is read the same way before anything is written, and the values it
 gives back are compared with the form's. *Apply* is disabled while any field has a problem, and says which. The editor adds its own checks for the files the manifest names: the entry scene and the icon must be there
@@ -796,6 +983,11 @@ Not on the scene's undo history: the file is written when *Apply* is pressed. An
 **Project > Export...** makes a game that runs on its own (see [Exporting a game](../export/index.md), which describes what an export is). The window has the platform (`linux-x64`, `win-x64`, `osx-arm64`, `osx-x64`), the output folder (typed, or chosen with the
 system's folder dialog; remembered for each project), *Cooked* (on by default), the runtime folder (found, or chosen), the state of the pack key, and the list of checks.
 
+![The Export dialog: Platform, output folder, Cooked, the runtime folder, the state of the pack key and Export](../../assets/screenshots/export/export-dialog.png){ width="520" }
+
+![The Export dialog once the export is done: Exported mygame for linux-x64, 41 files, 74.0 MiB, in 1.4 s, with Open folder, Copy log, Export again and Close, and the log](../../assets/screenshots/export/export-dialog-done.png){ width="520" }
+*An export of the first game: the summary, the warning that no pack key is set, and the exporter's log.*
+
 **The runtime.** An export is made from the NativeAOT runtime published for the target. The window looks for the one `./build.sh aot` makes (`Bin/publish/runtime`) and checks, from its header, that it is for the platform chosen. When there is none it says
 exactly what to do (build it with `./build.sh aot` on the operating system of the target, or choose the folder of a published runtime, such as the CI artifact `weft-<rid>`) and the export is refused: the editor never exports the CoreCLR development build.
 
@@ -829,6 +1021,9 @@ session again and puts the world back as it was *under the same entity ids*, so 
 stays in editing. Only one session exists at a time (the UI library and others hold process-wide state), which is why Play and Stop replace it. *Debug* toggles the physics shapes and RmlUi's debugger while playing, and opens the [Engine objects](#engine-objects) window, which works in both modes.
 
 Editing is off while playing: the panels show the game's world, read-only.
+
+![The editor while a game plays: the Viewport shows the game through its camera and the Inspector shows live values that cannot be edited](../../assets/screenshots/getting-started/first-game-play.png){ width="900" }
+*While the game plays: the car turns, and the Inspector shows its live rotation.*
 
 ## What is not here
 

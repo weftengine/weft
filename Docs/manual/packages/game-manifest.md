@@ -64,6 +64,24 @@ attribute order and layout; the write is atomic and refuses a file that changed 
 last comparison and the replace cannot be detected portably, so its change would be lost), and a `game.wgam` that is a symbolic link is written through: the file it points to is replaced and the link stays. The paths of `<EntryScene>` and `<Icon>` are not rewritten when you move the files (they are paths, not
 [asset references](../assets/assets.md)): the editor offers the new path in that window after the move.
 
+**Try it: make a `game.wgam` from the editor.**
+
+1. Open the game folder and choose **Project > Settings...**. A folder with no `game.wgam` has a *Create* button where an existing one has *Apply*.
+2. Give the game a *Name* and an *Organization* (both are required: the form says so under an empty field) and keep the version `0.1.0`. The lines in grey under *Executable*, *Identifier* and *User folder* show what they will be when left empty, and where the player's files will go.
+3. Set the *Entry scene*: click the field for a picker, or drag a `.wscn` from the Assets panel onto it.
+4. Press *Create* (it becomes *Apply* afterwards). The file is written next to the `packages` folder:
+
+```xml
+<Game name="mygame" organization="Lanternworks" version="0.1.0">
+  <EntryScene path="scenes/main.wscn"/>
+</Game>
+```
+
+![The upper part of the Project settings window: Game (name, organization, version, description, copyright), Engine, Names of an export with their defaults, Steam and Start and icon with the entry scene main.wscn](../../assets/screenshots/packages/project-settings.png){ width="635" }
+
+![The lower part: the entry scene and icon fields, the window's width, height, fullscreen and resizable, the texture max size, and the Apply, Revert and Reload buttons](../../assets/screenshots/packages/project-settings-bottom.png){ width="635" }
+*The window is taller than a small screen: scroll over it. Reload reads `game.wgam` again, Revert throws away what is not applied.*
+
 ## How the runtime finds it
 
 A runtime started with no command looks for `game.wgam` in the folder of its executable, then in `../Resources` (the `Contents/Resources` of a macOS app whose executable is in `Contents/MacOS`), and

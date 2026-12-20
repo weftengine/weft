@@ -1,8 +1,12 @@
 # Dev tools
 
-The tools a game has while it is being made: the dev overlay (frame time, GPU time of each pass, the render graph and the lighting settings, shown with F1 in a window) and Dear ImGui panels that a game's scripts draw with the `imgui` library. A shipped game has no overlay, and every `imgui` call then does nothing. The C# side (the input and renderer backends, docking, ImPlot, ImGuizmo and imnodes) is in [Dev tools](../../engine/devtools.md).
+The tools a game has while it is being made: the dev overlay (frame time, GPU time of each pass, the render graph and the lighting settings, in a window that is open from the start and that **F1** hides and shows) and Dear ImGui panels that a game's scripts draw with the `imgui` library. The window of a game that runs with `Weft.Runtime --game` has the overlay, and so does a game exported from the editor as it is: press F1 to hide it. A run with no window (`--run`, a headless one) has no overlay, and every `imgui` call then does nothing. The C# side (the input and renderer backends, docking, ImPlot, ImGuizmo and imnodes) is in [Dev tools](../../engine/devtools.md).
 
 ## The overlay window
+
+![A game window with the Weft overlay open at its left: the graphics adapter, the frame rate and a frame time plot, the GPU passes with a stacked plot and a table of the passes, and the headings Render graph and Lighting](../../assets/screenshots/running/dev-overlay-game-window.png){ width="900" }
+*The overlay over a running game (a software renderer, so the frames are slow). Drag its title to move it, click a heading to open or close a section, and press F1 to hide it.*
+
 
 `DevOverlay.Draw` shows one window with four sections, and above them, in red, the **shader errors** (`DevOverlayData.ShaderErrors`, fill it with `ShaderLibrary.Errors`) while a shader that was edited does not
 compile: the renderers keep using the shader as it was, and the message, with the file and line, stays until an edit that compiles:
@@ -38,7 +42,7 @@ devtools.on_gui(function()                                 -- called every frame
 end)
 ```
 
-With **no frame open** (a headless run, a shipped game that has no overlay) every `imgui` call does nothing and returns what it was given, so tool code can stay in the game.
+With **no frame open** (a headless run) every `imgui` call does nothing and returns what it was given, so tool code can stay in the game.
 `devtools.frame_open()` says which it is. `devtools.on_gui(fn)` registers a drawing function and returns an id for `devtools.remove_gui(id)`; the host calls `ScriptGui.RunGui()` once a
 frame between `ImGuiHost.BeginFrame` and `EndFrame`, and a function that raises is logged and removed. `devtools.watch(name, value)` adds a row to the debug window.
 The runtime's `--run` does this every frame, headless. The surface is: windows, text, widgets, layout, ids, trees, tables, menus, tabs, popups, tooltips, style,

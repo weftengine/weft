@@ -28,3 +28,17 @@ four-letter magic: the extension in capitals, and `WXMB` for cooked XML. [File f
 
 A file that still has one of the names these formats had before is not read as any of them: it is a file like any other, and nothing converts it (a scene or a prefab is plain XML, so renaming it is enough;
 import and pack again for the rest).
+
+## In the editor
+
+The Assets panel shows the virtual file system: `Game` is `res://`, and each package of the game is mounted as `<id> (package)`, which is its `mod://<id>/` path. Hovering a card shows its **path** (`res://models/Lantern.glb`), so a path to type into a scene or a script can always be read off the editor.
+
+![The Assets panel: a folder tree with Game and mygame (package), the path Game / models above, and the cards of three models](../../assets/screenshots/getting-started/first-game-assets.png){ width="760" }
+
+![A card's tooltip: name, type, size, modified, path res://models/Lantern.glb and the import status](../../assets/screenshots/assets/status-tooltip.png){ width="760" }
+
+The **Status** column of the list view and the dot on a card say whether a file has been imported (see [Asset import](import.md#editing-from-the-editor)); the `.wimp` file of an asset follows it when you move or rename it, and is not shown on its own.
+
+![The list view: Name, Modified, Status and Size](../../assets/screenshots/editor/assets-list.png){ width="760" }
+
+**Try it:** open `models`, hover a card and read its path; select the file and press **F2** to rename it (its `.wimp` goes with it).

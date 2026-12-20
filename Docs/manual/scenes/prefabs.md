@@ -27,6 +27,66 @@ scene saves the changes as *overrides* of the prefab.
 </Prefab>
 ```
 
+## In the editor
+
+The [editor](../editor/editor.md) makes and edits prefabs without a line of code. This is a short walk through, with a prop made of two entities.
+
+**Making a prefab.** Select an entity with its children (here `Props`, an empty entity that has the water bottle under it), right click its row in the Hierarchy and choose *Create prefab...*. A small window asks where to save it, with the entity's name as the file's (`res://prefabs/Props.wprf`):
+
+![The right click menu of the Hierarchy, with Create prefab... above Create child](../../assets/screenshots/editor/hierarchy-context-menu.png){ width="310" }
+
+![The Create prefab window: Save the entity and its children as a prefab asset, a path field with res://prefabs/Props.wprf, Create and Cancel](../../assets/screenshots/scenes/create-prefab-dialog.png){ width="310" }
+
+The entity is now an **instance** of the new prefab: its row and the rows of its parts are blue in the Hierarchy, and the Inspector has a header with the prefab's name, *Open*, *Overrides (0)* and *Unpack*.
+
+![The Hierarchy after Create prefab: Props and WaterBottle are blue](../../assets/screenshots/scenes/prefab-hierarchy.png){ width="312" }
+
+![The Inspector's prefab header: Props.wprf, Open, Overrides (0) and Unpack](../../assets/screenshots/scenes/prefab-inspector-banner.png){ width="340" }
+
+**Placing more instances.** Drag `Props.wprf` from the Assets panel into the Viewport (it lands on the ground under the pointer) or onto a row of the Hierarchy (it becomes that entity's child).
+
+**Overrides.** Change a part of an instance, here the bottle's position, and the change is kept in the scene as an *override*: the field is marked with a blue bar and blue text, the header says *Overrides (1)*, and the prefab and the other instances are not touched.
+
+![The WaterBottle, a part of the instance, with its Position marked blue and the header saying Overrides (1)](../../assets/screenshots/scenes/prefab-override.png){ width="345" }
+
+Press *Overrides (1)* to see them all:
+
+![The overrides list: WaterBottle: Transform.Position with Revert and Apply, and below it Revert all and Apply all](../../assets/screenshots/scenes/prefab-overrides-popup.png){ width="345" }
+
+- **Revert** (or *Revert all*) gives the prefab's value back to the instance.
+- **Apply** (or *Apply all*) writes the change into the `.wprf` file: every instance of the prefab now has it (the Console says `1 instance(s) brought up to date with res://prefabs/Props.wprf`), and the instance has no override any more. The other instances keep the overrides they have of their own.
+- A right click on a field, a name or a component's header offers *Revert to prefab* and *Apply to prefab* for that one thing.
+
+After *Apply*, the prefab file holds the bottle where you put it:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<Prefab version="1" uid="uid://53ewb8xegj57y" nextId="3">
+  <Entity id="1" name="Props">
+    <Transform Position="0 0 0" Rotation="0 0 0 1" Scale="1 1 1"/>
+    <Entity id="2" name="WaterBottle">
+      <ModelRenderer Model="res://models/WaterBottle.glb|uid://9x21fpfbpdhey" Material="res://Lacquer.wmat|uid://azqkqbnjn81t6"/>
+      <Transform Position="2.5 0 0.4000000059604645" Rotation="0 0 0 1" Scale="1 1 1"/>
+    </Entity>
+  </Entity>
+</Prefab>
+```
+
+**Prefab mode.** *Open* in the header (or a double click on the `.wprf` in the Assets panel) opens the prefab by itself: the Hierarchy and the Viewport show only its entities, and a bar at the top says `Scene > Props.wprf` with a *Save* button. Click `Scene` to go back. In prefab mode you edit the prefab itself, not an instance of it.
+
+![Prefab mode: the Hierarchy and the Viewport show Props and its WaterBottle, and the bar says Scene > Props.wprf with Save](../../assets/screenshots/scenes/prefab-mode.png){ width="620" }
+
+**Unpack** cuts an instance loose from its prefab: its entities stay in the scene as plain ones.
+
+**Try it: a prop with an override**
+
+1. Make an empty entity `Props`, put a model under it (drag its row onto `Props`), and move the model.
+2. Right click `Props`, choose *Create prefab...* and press *Create*.
+3. Drag `Props.wprf` into the Viewport twice: you have three instances.
+4. In one instance, select the model and change its position: *Overrides (1)* appears on that instance only.
+5. Open the prefab, move the model there, press *Save*: the two other instances follow, and the one with the override keeps its position.
+6. Press *Overrides (1)* and *Revert all*: the instance goes back to the prefab's.
+
 ## The format
 
 A prefab file is a scene with one root and stable ids. Everything inside `<Entity>` (components as elements, a field per attribute, child entities, field text, tags) is exactly the

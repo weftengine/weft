@@ -95,6 +95,53 @@ the shadows all discard the same pixels. In the shadow passes the `viewDir` you 
 toward the camera there too (by which side of the surface the camera is on: `dot(normal, viewDir)`, since `SV_IsFrontFace` in a shadow map is the light's), so that a double-sided masked material whose alpha reads the normal cuts the same holes
 in the shadow as on the screen; for a vertex normal that disagrees with the winding this is only as exact as the interpolated normal.
 
+## In the editor: the visual shader editor
+
+*+ > Visual shader* in the Assets panel makes a `.vshd`; select it and press *Open in Visual Shader Editor* (or double click it). The editor opens as a tab next to the Viewport.
+
+![The Inspector for a visual shader: its name and path, and the button Open in Visual Shader Editor](../../assets/screenshots/graphics/vshd-inspector.png){ width="345" }
+
+A new graph is a **Color**, a **Sample Texture** and the **Surface Output**, with the colour linked to the output's base colour:
+
+![A new visual shader: the Color node linked to Surface Output, a Sample Texture node, the preview sphere and the status Compiles, 3 nodes, 1 link](../../assets/screenshots/graphics/vshd-new.png){ width="900" }
+
+- The **canvas** (left) holds the nodes. Drag the background to pan. A pin is a circle coloured by its type and **filled when it has a link**.
+- The **preview** (right) draws the material on a sphere, a cube or a plane. It follows the graph a moment after each edit, and you can turn the object by dragging on it.
+- The **status line** under the canvas says *Compiles* or shows the first error; click the error to select the node it names.
+- The **toolbar** has Save, Undo, Redo, Add node (Space), Frame the selected nodes, Duplicate (Ctrl+D), Minimap and, at the right, **View the generated code**.
+
+**Adding a node.** Right click the canvas, or press Space or Tab over it: a search lists the nodes by category, and typing filters them. The quickest way is to **drag a link off a pin and let go on the empty canvas**: the search then lists only the nodes that fit that pin, and the one you pick is placed there and linked.
+
+![Dragging a link off the rgb pin of Sample Texture and letting go: "Add a node for rgb", with mul typed and Multiply found under Math](../../assets/screenshots/graphics/vshd-link-drop.png){ width="300" }
+
+**Try it: tint a texture.**
+
+1. Open a new visual shader. Drag a link from the `rgb` pin of *Sample Texture* onto the empty canvas, type `mul` and press Enter: a **Multiply** node appears, with the texture on its `a` input.
+2. Drag from the `rgb` pin of *Color* to the `b` input of the Multiply.
+3. Drag from the Multiply's `result` to the `baseColor` input of *Surface Output*: the old link is replaced.
+4. Click the white swatch of the *Color* node, choose a tint, and watch the sphere. The *Sample Texture* node reads the material's *Base color map* slot (its list says `baseColor`), so what the sphere shows of the texture depends on the material that uses the shader.
+5. Press Ctrl+S (or the Save button). The status line says *Saved*, and every material that uses the graph is reloaded.
+
+![The graph after the steps: Color and Sample Texture both feed Multiply, whose result goes to Surface Output's baseColor](../../assets/screenshots/graphics/vshd-editor-graph.png){ width="900" }
+
+**Frames.** Select some nodes (drag a box on the empty canvas) and press *Frame the selected nodes*: a titled frame is drawn round them. Drag its title to move it with the nodes inside, drag its corner to resize it, and right click it to rename or delete it. It is only a note for the reader: it changes nothing in the compiled shader.
+
+![Color and Sample Texture inside a frame titled Frame](../../assets/screenshots/graphics/vshd-frame.png){ width="900" }
+
+**The generated code.** *View the generated code* opens a read-only window with the Slang that the graph compiles to, the same text the importer compiles into `imported/<path>.wshd`. The graph above reads:
+
+![The Generated code window: the Slang function evaluateMaterialGraph, with n_tex_rgb multiplied by n_color_rgb and written to output.baseColor](../../assets/screenshots/graphics/vshd-generated-code.png){ width="762" }
+
+```slang
+float3 n_n4_result = (n_tex_rgb) * (n_color_rgb);
+MaterialGraphOutput output;
+output.baseColor = n_n4_result;
+```
+
+The window has a *Copy* button. The file the graph is saved in is plain XML (`<VisualShader>`, one `<Node>` for each node and one `<Link>` for each link: see [File formats](../assets/formats.md)), so a diff of two versions can be read.
+
+**Using it.** Make a material (*+ > Material*), and drop the `.vshd` on its **Shader** field, or pick it from the field's list. A material that uses a visual shader has an *Edit Visual Shader* button in its inspector.
+
 ## How it is built
 
 `MaterialShader.Resolve(files, assets, material)` (in `Weft.Content`) is the one place that reads a material's shader. It returns the shader's file, its Slang source, its default textures and every file all that was made from (the shader,

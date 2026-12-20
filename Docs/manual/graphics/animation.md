@@ -66,6 +66,50 @@ For blend trees and state machines, author a `.wagh` animation graph (root eleme
 - **Nodes:** `clip.sample`, `blend.lerp`, `blend.1d`, `blend.additive` (with optional `maskJoint` subtree masking), `state.machine` (states, parameter-driven transitions, and `clip@time:eventName` events), and `output.pose`.
 - **Luau API:** `animation:set_graph(entity, "res://...")`, `animation:set_param(entity, name, value)`, `animation:get_param(entity, name)`, `animation:set_root_motion(entity, enabled)`, `animation:root_motion_delta(entity)`, and the `event_fired(entity, eventName)` signal.
 
+### In the editor
+
+**+ > Animation graph** in the Assets panel makes a `.wagh`; select it and press *Open in Animation Graph Editor* (or double click it). It opens as a tab next to the Viewport, and works like the [visual shader editor](custom-material-shaders.md#in-the-editor-the-visual-shader-editor): the same canvas, toolbar, node search and undo, with a side panel for the selected node's properties instead of a material preview. A new graph is a **Sample Clip** linked to the **Pose Output**.
+
+A **right click** on the empty canvas (or Space or Tab) opens the node search, grouped by *Clips* (Sample Clip), *Blending* (Blend, Blend 1D, Layer Blend) and *Flow* (State Machine), with *Comment frame here* at the bottom:
+
+![The node search of the animation graph editor: Clips, Blending and Flow, and a Comment frame here button](../../assets/screenshots/graphics/anim-add-node.png){ width="300" }
+
+Pins carry poses (cyan). Select a node to edit its properties on the right: a *Sample Clip* has a **Clip** name, **Loop** and **Speed**, and a *Blend* a **Weight** (or the name of a parameter that drives it).
+
+![The animation graph editor: two Sample Clip nodes feed the a and b inputs of a Blend node, whose out goes to Pose Output; the status says Valid, 4 nodes, 3 links](../../assets/screenshots/graphics/anim-graph-editor.png){ width="900" }
+
+**Try it: blend two clips.**
+
+1. Make an animation graph and open it.
+2. Right click the empty canvas and add a **Blend**; add a second **Sample Clip** the same way.
+3. Select each *Sample Clip* and type the name of a clip of your model in *Clip*.
+4. Link the clips to the Blend's `a` and `b`, and its `out` to the *Pose Output*, replacing the old link. The status line says *Valid* when the graph can run.
+5. Set the Blend's *Weight* (or a *Param* that a script sets with `animation:set_param`). Save with Ctrl+S, then give the graph to an entity with `animation:set_graph`.
+
+The saved file is plain XML. This graph (the second clip is not named yet) is:
+
+```xml
+<AnimationGraph version="1" uid="uid://9pk3ftqtpx5b7">
+  <Node id="n1" type="clip.sample" x="100" y="100">
+    <Pin name="out" direction="out" type="pose"/>
+    <Property name="clip" value="Idle"/>
+    <Property name="loop" value="true"/>
+    <Property name="speed" value="1"/>
+  </Node>
+  <!-- n2 is output.pose, n4 a second clip.sample, n3 the blend: -->
+  <Node id="n3" type="blend.lerp" x="291" y="312">
+    <Pin name="a" direction="in" type="pose"/>
+    <Pin name="b" direction="in" type="pose"/>
+    <Pin name="out" direction="out" type="pose"/>
+    <Property name="param" value=""/>
+    <Property name="weight" value="0.5"/>
+  </Node>
+  <Link from="n3" fromPin="out" to="n2" toPin="in"/>
+  <Link from="n1" fromPin="out" to="n3" toPin="a"/>
+  <Link from="n4" fromPin="out" to="n3" toPin="b"/>
+</AnimationGraph>
+```
+
 ## Inverse Kinematics (IK)
 
 `IkSolver` provides analytical two-bone IK (`IkSolver.SolveTwoBone`) and constrained look-at IK (`IkSolver.SolveLookAt`) on `AnimationPose`:

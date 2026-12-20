@@ -85,6 +85,35 @@ These are the glTF layers described [below](#the-gltf-layers), set in a `.wmat` 
 3. Add `alphaMode="blend"` to the `<Material>` and a fourth number to `baseColor` (`0.95 0.64 0.54 0.3`).
 4. Duplicate it as a child material (`parent="res://materials/copper_rough.wmat"`) that only changes `roughness`: the parent's other values stay.
 
+## Making a material in the editor
+
+In the Assets panel, **+ > Material** makes a `.wmat` in the folder shown, with its name open for editing. Select it: the Inspector shows a preview sphere, the shader and parent, the alpha mode, and the surface values.
+
+![The new material's inspector: a lit red sphere, then Shader (None), Parent (None), Alpha mode, Double sided and the Surface values Base color, Alpha, Metallic, Roughness, Normal scale, Occlusion strength, Emissive, Unlit, and the texture slots](../../assets/screenshots/graphics/material-inspector-full.png){ width="345" }
+
+A material with no shader uses the built-in PBR one. A value is a slider or a number (drag it, or double click to type), a colour has a swatch, and a texture slot is a file field that takes a texture dragged from the Assets panel. The file is written when an edit is finished (a drag is written when you let go), and the sphere follows every change.
+
+To use it, drag the `.wmat` onto the **Material** field of an entity's *Model renderer* (the field says *None* until then; the small cross clears it):
+
+![The Model renderer of the WaterBottle: Model is WaterBottle.glb and Material is Lacquer.wmat](../../assets/screenshots/getting-started/first-game-material-assigned.png){ width="345" }
+
+**Try it: a red lacquer bottle.**
+
+1. In `Assets`, **+ > Material**, type `Lacquer` and press Enter.
+2. Select it and set *Base color* to `0.85 0.12 0.10`, *Metallic* to `0.02` and *Roughness* to `0.28`.
+3. Select an entity that has a model and drag `Lacquer.wmat` onto its *Material* field. The model, every part of it, is drawn with the material.
+4. Make a second material with *Parent* set to `Lacquer` and a different *Base color*: it inherits everything else, and a value it sets itself is highlighted.
+
+The file the editor wrote for step 2 is small, because it lists only what differs from the defaults:
+
+```xml
+<Material version="1" uid="uid://azqkqbnjn81t6">
+  <Color name="baseColor" value="0.85 0.12 0.1 1"/>
+  <Float name="metallic" value="0.024"/>
+  <Float name="roughness" value="0.276"/>
+</Material>
+```
+
 ## Conventions
 
 - Directions point **away from the surface**: `N` is the normal, `V` goes toward the viewer, `L` toward the light, and `H = normalize(L + V)`. `NoV`, `NoL`, `NoH` and `VoH` are their dot products.

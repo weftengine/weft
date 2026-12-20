@@ -142,6 +142,48 @@ A behaviour is a component named after the file in capitals (`door_opener.luau` 
   So the rule is: **the top level of a behaviour module only defines the table** (and `require`s other modules, which follow the same rule). Anything that uses `world` or another engine object, such as `world:component("Transform")` or `saves:save(...)`, belongs in a callback (`on_awake` for what must be done once). A module that does otherwise fails to read, with this message in the editor: *the top-level code of a behaviour module runs in the editor without a world: move it into on_awake*.
 - **Edits to the script** reload while the editor is open: properties added or removed show in the Inspector, and in Play the new functions are used at once (see [Hot reload](#hot-reload)).
 
+**A script has to be in a package.** Scripts load from the folders of the game's packages (a folder under `packages/` with a `mod.wmod`, or a mod): a `.luau` in the game's root folder, or in a folder that is not a package, is refused as a behaviour with a message that says it is outside the folders scripts may load from. Make the package by hand (the editor has no command for it), and **restart the editor**, which reads the packages when it opens the project:
+
+```sh
+mkdir -p mygame/packages/mygame
+echo '<Mod id="mygame" name="My Game" version="0.1.0" author="You"/>' > mygame/packages/mygame/mod.wmod
+```
+
+The package then shows in the Assets panel's tree as `mygame (package)`, its files are `mod://mygame/...`, and **+ > Script** inside it makes a behaviour.
+
+**Add component > Behaviour** lists the scripts of the packages by their path:
+
+![The Add component menu of the Inspector with Behaviour at its end; its submenu lists mod://mygame/Spin.luau and mod://mygame/Turret.luau](../../assets/screenshots/scripting/add-behaviour-menu.png){ width="460" }
+
+A behaviour that has been added is a component in the Inspector, with *Enabled* and one control for each property, under the headings of their `category`. This script has a property of each kind (the `Turret` of the examples below, its numbers are the defaults of the module):
+
+```lua
+Turret.properties = {
+	speed = { type = "number", default = 45, min = 0, max = 360, category = "Aim" },
+	loop = { type = "bool", default = true, category = "Aim" },
+	offset = { type = "vector", default = Vector3(0, 1.5, 0), category = "Aim" },
+	damage = { type = "int", default = 10, min = 0, max = 100, step = 5, category = "Combat" },
+	tint = { type = "color", default = Vector3(1, 0.8, 0.2), category = "Combat" },
+	target = { type = "entity", category = "Combat" },
+	mesh = { type = "asset", asset = "model", category = "Combat" },
+	debug = { type = "bool", default = false, hidden = true },
+}
+```
+
+![The Inspector of the Turret behaviour: Enabled, then Combat (Damage, Mesh, Target, Tint) and Aim (Loop, Offset, Speed); the hidden debug property is not shown](../../assets/screenshots/scripting/behaviour-properties.png){ width="345" }
+*Damage is a slider with a step of 5, Mesh and Target take a dragged file and a dragged entity, Tint is a colour with a swatch, and `debug`, which is `hidden`, is not shown. The headings are the `category` values.*
+
+The first behaviour, from the template, as it shows once it is on an entity:
+
+![The Inspector of the ToyCar with its Transform, Model renderer and the Mygame spin component: Enabled and Speed 90](../../assets/screenshots/getting-started/first-game-behaviour.png){ width="345" }
+
+**Try it: a spinning car.**
+
+1. In a package folder, **+ > Script**, name it `Spin`.
+2. Drag it onto an entity of the Hierarchy: a *... spin* component appears with *Speed* 90.
+3. Press Play (F5). The entity turns about the vertical axis; select it while playing and watch its *Rotation* change (the Inspector is read-only while a game plays).
+4. Press Stop: the entity is back as it was. Set *Speed* to 360 and play again: it turns four times as fast. Another entity that has the behaviour keeps its own *Speed*.
+
 ## Errors
 
 A callback that raises an error is logged **once**, with the entity, the file and the callback, and **that behaviour on that entity** is switched off until its module is reloaded. Other behaviours, and the same module on other entities, go on.

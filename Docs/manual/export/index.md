@@ -290,6 +290,8 @@ This is the test that runs an export on each operating system: the unit tests bu
 
 **Project > Export...** opens a window that makes the same export as `--export`, on a worker thread, so that the editor stays responsive. The page [The editor](../editor/editor.md#exporting-a-game) describes it; in short:
 
+![The Export dialog: the platform, the output folder, Cooked, the runtime folder, the pack key line and the Export button](../../assets/screenshots/export/export-dialog.png){ width="520" }
+
 - **Platform, output folder, cooked** (on by default) and, for a Windows target, whether to keep the console. The choices are remembered for the project in the editor's preferences (`project.<hash>.export.*`), never the key.
 - **Runtime.** The folder of the published NativeAOT runtime: the one `./build.sh aot` made in `Bin/publish/runtime` (found by `RuntimeFolder.Find`), or one chosen with *Browse...* (the CI artifact `weft-<rid>`). When there is none for the
   target the window says what to build (`./build.sh aot`, on the operating system of the target) and does not export. The CoreCLR development build (a program with its `Weft.Runtime.dll` beside it) is never used: a game made from it would need .NET installed.
@@ -302,6 +304,28 @@ This is the test that runs an export on each operating system: the unit tests bu
   except for the cache of [cooked textures](#cooked-textures) in `imported/.cooked/`. *Cancel* stops the export between its steps (before the runtime is copied, between the files of a copy, before and after packing, before the platform's step): a step that
   has begun runs to its end, and what was written stays in the output folder, with a record that says it is unfinished, so that the next export replaces exactly that. The window shows the phase, the exporter's log lines and its warnings, and at the end the
   folder, the number of files and the size, with *Open folder* and *Copy log*; a failure shows the exporter's own message.
+
+**Try it: export the first game.**
+
+1. Build the runtime once: `./build.sh aot`. The dialog finds `Bin/publish/runtime` by itself.
+2. Open your game in the editor, save the scene, and set its entry scene in **Project > Settings...**.
+3. **Project > Export...**, choose the platform of the machine you are on, an empty output folder, and keep *Cooked* on. Press *Export*.
+4. When it ends, the dialog says what was made, with *Open folder* and *Copy log*:
+
+   ![The Export dialog after an export: "Exported mygame for linux-x64: 41 files, 74.0 MiB, in 1.4 s", a warning that WEFT_PACK_KEY is not set, the buttons Open folder, Copy log, Export again and Close, and the log](../../assets/screenshots/export/export-dialog-done.png){ width="520" }
+
+5. Run the executable in the folder (`mygame`, or `mygame.exe`): the window opens on the entry scene, with no editor. The folder is the game: copy it to another computer of the same platform and it runs. (It draws the [dev overlay](../running/devtools.md) over the window until you press F1.)
+
+The log is what the exporter did, in order: it copied the runtime's files, imported what had changed, packed the files into `data/game.wpak`, cooked the textures for the platform, and wrote the platform's launcher file (here the `.desktop` file of a Linux game):
+
+```text
+Exporting mygame 0.1.0 for linux-x64 into /tmp/demo/builds
+Copied 38 runtime files
+Imported 0, up to date 3, removed 0
+Packed 30 files (54.6 MiB) into 1 part(s), 14.8 MiB, 8 cooked
+Cooked 16 textures for linux-x64: 16 transcoded, 0 from the cache
+Wrote com.lanternworks.mygame.desktop
+```
 
 ## The output folder
 

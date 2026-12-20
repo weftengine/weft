@@ -65,6 +65,7 @@ nav:
   - Getting started:
       - Getting started: getting-started/index.md
       - Building: getting-started/building.md
+      - Your first game: getting-started/first-game.md
       - Samples:
           - Viewer: getting-started/samples/viewer.md
           - Scripting: getting-started/samples/scripting.md
