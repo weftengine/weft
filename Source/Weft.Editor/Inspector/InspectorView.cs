@@ -41,7 +41,7 @@ public sealed class InspectorView(EditorProject project, DrawerTable? drawers = 
         foreach (FieldDef field in info.Fields.OrderBy(f => CategoryOrder(info, f)))
         {
             InspectorMeta? meta = field.Meta;
-            if (meta?.Hidden == true)
+            if (meta?.Hidden == true || !_drawers.IsVisible(info, field, project, active))
             {
                 continue;
             }

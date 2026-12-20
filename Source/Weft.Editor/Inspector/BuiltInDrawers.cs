@@ -254,6 +254,7 @@ public static class BuiltInDrawers
 
     private static AssetFieldView ViewOf(in FieldEdit edit, string type, uint handle, AssetCatalog catalog, World world, string key)
     {
+        string? placeholder = edit.Placeholder;
         string? problem = catalog.NoticeFor(key);
         if (edit.Mixed)
         {
@@ -268,7 +269,7 @@ public static class BuiltInDrawers
                 return new AssetFieldView(kept, $"{kept}\nThis could not be loaded, so the field is empty. The scene keeps the text and loads it again when the file is back; choose another file or Clear to replace it.", true, false, false, problem);
             }
 
-            return new AssetFieldView("None", null, false, false, false, problem);
+            return new AssetFieldView("None", null, false, false, false, problem, placeholder);
         }
 
         if (world.AssetRefOf(type, handle) is not { } reference)

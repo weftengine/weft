@@ -22,6 +22,99 @@ public struct ModelRenderer
 }
 
 /// <summary>
+/// Replaces single materials of the model that the entity's <see cref="ModelRenderer"/> draws, one <c>.wmat</c> for each of the model's material slots (<see cref="GpuModel.MaterialNames"/>: slot
+/// <c>i</c> is the <c>i</c>th material of the model, and every mesh that uses it). A slot that is 0 is not overridden: it is drawn with <see cref="ModelRenderer.Material"/> when that is set (the one
+/// that replaces every slot), and with the model's own material otherwise. A slot a model does not have is ignored. A component is a fixed block of numbers, so there are <see cref="Capacity"/> slots:
+/// a model with more keeps the rest of its own materials. A scene saves it as <c>&lt;MaterialSlots Slot2="res://materials/glass.wmat"/&gt;</c>, and scripts set a slot by name with
+/// <c>models:set_material_slot</c>.
+/// </summary>
+[Component]
+public struct MaterialSlots
+{
+    /// <summary>How many slots there are: <c>Slot0</c> to <c>Slot15</c>.</summary>
+    public const int Capacity = 16;
+
+    /// <summary>The <c>.wmat</c> material id for slot 0; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot0;
+
+    /// <summary>The <c>.wmat</c> material id for slot 1; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot1;
+
+    /// <summary>The <c>.wmat</c> material id for slot 2; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot2;
+
+    /// <summary>The <c>.wmat</c> material id for slot 3; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot3;
+
+    /// <summary>The <c>.wmat</c> material id for slot 4; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot4;
+
+    /// <summary>The <c>.wmat</c> material id for slot 5; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot5;
+
+    /// <summary>The <c>.wmat</c> material id for slot 6; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot6;
+
+    /// <summary>The <c>.wmat</c> material id for slot 7; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot7;
+
+    /// <summary>The <c>.wmat</c> material id for slot 8; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot8;
+
+    /// <summary>The <c>.wmat</c> material id for slot 9; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot9;
+
+    /// <summary>The <c>.wmat</c> material id for slot 10; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot10;
+
+    /// <summary>The <c>.wmat</c> material id for slot 11; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot11;
+
+    /// <summary>The <c>.wmat</c> material id for slot 12; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot12;
+
+    /// <summary>The <c>.wmat</c> material id for slot 13; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot13;
+
+    /// <summary>The <c>.wmat</c> material id for slot 14; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot14;
+
+    /// <summary>The <c>.wmat</c> material id for slot 15; 0 leaves the slot to <see cref="ModelRenderer.Material"/>, or to the model's own material.</summary>
+    [Property(Asset = "material")]
+    public uint Slot15;
+
+    /// <summary>The material id of slot <paramref name="slot"/>, or 0 when the slot is not overridden or out of range.</summary>
+    public readonly uint Get(int slot) => (uint)slot < Capacity ? System.Runtime.CompilerServices.Unsafe.Add(ref System.Runtime.CompilerServices.Unsafe.AsRef(in Slot0), slot) : 0;
+
+    /// <summary>Sets the material id of slot <paramref name="slot"/> (0 clears it). False, and nothing changed, when the slot is out of range.</summary>
+    public bool Set(int slot, uint material)
+    {
+        if ((uint)slot >= Capacity)
+        {
+            return false;
+        }
+
+        System.Runtime.CompilerServices.Unsafe.Add(ref Slot0, slot) = material;
+        return true;
+    }
+}
+
+/// <summary>
 /// Plays skeletal animations on an entity that also has a <see cref="ModelRenderer"/>.
 /// <see cref="AnimationSystem"/> advances <see cref="Time"/> each frame, evaluates the active clip, and uploads skinning matrices to the GPU.
 /// </summary>

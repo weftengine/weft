@@ -52,6 +52,7 @@ public sealed unsafe class GpuModel : IDisposable
     {
         _device = device;
         Name = model.Name;
+        MaterialNames = [.. model.Materials.Select(m => m.Name)];
         BoundsMin = model.BoundsMin;
         BoundsMax = model.BoundsMax;
         Skins = model.Skins;
@@ -70,6 +71,9 @@ public sealed unsafe class GpuModel : IDisposable
     }
 
     public string Name { get; }
+
+    /// <summary>The names of the model's materials, in slot order: slot <c>i</c> is the material every mesh instance with that index uses, and what <see cref="MaterialSlots"/> can replace.</summary>
+    public IReadOnlyList<string> MaterialNames { get; }
 
     /// <summary>The box around the model, in its own space.</summary>
     public Vector3 BoundsMin { get; }

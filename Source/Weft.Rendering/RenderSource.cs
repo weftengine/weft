@@ -9,16 +9,36 @@ namespace Weft.Rendering;
 /// <summary>One mesh instance, ready to draw: which instance record to read, which indices of its model to draw, and where it is (an offset from the camera, to sort blended draws). <c>Custom</c> is the pipelines of its material's custom shader, when it has one that is built: each pass picks its own from them.</summary>
 internal readonly record struct Draw(uint Instance, uint FirstIndex, uint IndexCount, DrawClass Class, bool DoubleSided, Vector3 Center, Vector3 Extents, GpuModel Model, Weft.Graphics.GpuBuffer MaterialsBuffer, ulong VerticesAddress, bool IsSkinned = false, CustomPipelines? Custom = null);
 
-/// <summary>One placement of a model in the world: where it is, in double precision, and how it is turned and scaled.</summary>
-internal readonly record struct Placement(GpuModel Model, Double3 Position, Quaternion Rotation, Vector3 Scale, GpuMaterialResource? MaterialOverride = null, ReadOnlyMemory<Matrix4x4> JointMatrices = default)
+/// <summary>
+/// One placement of a model in the world: where it is, in double precision, and how it is turned and scaled. <c>MaterialOverride</c> replaces every material of the model; the <c>SlotCount</c>
+/// entries of <see cref="SceneGather.SlotOverrides"/> from <c>SlotStart</c> replace single ones (entry <c>i</c> is for the model's material <c>i</c>, null for none) and win over it.
+/// </summary>
+internal readonly record struct Placement(GpuModel Model, Double3 Position, Quaternion Rotation, Vector3 Scale, GpuMaterialResource? MaterialOverride = null, ReadOnlyMemory<Matrix4x4> JointMatrices = default, int SlotStart = 0, int SlotCount = 0)
 {
     public bool IsUpright => Rotation == Quaternion.Identity && Scale == Vector3.One;
+
+    /// <summary>The material to draw a mesh instance that uses the model's material <paramref name="slot"/> with, or null for the model's own: the slot's override, else the one for every slot.</summary>
+    public GpuMaterialResource? MaterialFor(uint slot, List<GpuMaterialResource?> slotOverrides) => SlotOverrides.Pick(slot, SlotStart, SlotCount, slotOverrides, MaterialOverride);
+}
+
+/// <summary>Which material a mesh instance is drawn with when there are overrides.</summary>
+internal static class SlotOverrides
+{
+    /// <summary>
+    /// The override for <paramref name="slot"/>: entry <c>start + slot</c> of <paramref name="slots"/> when the placement has <paramref name="count"/> entries, it is in them and it is not null;
+    /// otherwise <paramref name="all"/> (the override of every slot, null for none).
+    /// </summary>
+    public static T? Pick<T>(uint slot, int start, int count, IReadOnlyList<T?> slots, T? all)
+        where T : class => slot < (uint)count && slots[start + (int)slot] is { } own ? own : all;
 }
 
 /// <summary>What a source of renderable things hands the renderer for one frame. Lights are already offsets from the camera. The lists are reused between frames.</summary>
 internal sealed class SceneGather
 {
     public List<Placement> Placements { get; } = [];
+
+    /// <summary>The per-slot material overrides of the placements (<see cref="Placement.SlotStart"/>): a placement's run is one entry for each material slot it overrides, null where it does not.</summary>
+    public List<GpuMaterialResource?> SlotOverrides { get; } = [];
 
     public List<GpuLight> Lights { get; } = [];
 
@@ -45,6 +65,7 @@ internal sealed class SceneGather
     public void Clear()
     {
         Placements.Clear();
+        SlotOverrides.Clear();
         Lights.Clear();
         LightCastsShadows.Clear();
         SunCastsShadows = false;

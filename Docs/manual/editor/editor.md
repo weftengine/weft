@@ -517,6 +517,9 @@ A field is drawn by a **drawer**, picked from a table in this order: a drawer re
 
 Fields are grouped under their `Category`, `Hidden` ones are left out, `ReadOnly` ones greyed, and a field's `///` summary is its tooltip.
 
+A field can also be shown or hidden **for each entity**: `DrawerTable.RegisterVisibility(component, field, (project, entity) => …)` leaves a field out (no row, no tooltip) where the rule says false. *Material slots* uses it with a drawer for each of its fields,
+to show one picker for each material of the entity's model, named after the material (`ModelLibrary.MaterialNamesOf`), with the model's own material as the grey text of an empty row (`FieldEdit.Placeholder`): see [one material for each part of a model](../graphics/materials.md#one-material-for-each-part-of-a-model).
+
 **Defaults.** *Add component* starts a component from `ComponentDefaults` (in `Weft.Host.Editing`): a table from the component's name to its bytes, seeded by `RegisterEngine()` with the identity `Transform`, `CameraComponent.Default` and a white
 point `Light`. A component nobody registered, such as one a script defines, starts as zeros. Right click a component's heading and choose *Reset to default* to put the whole value back, or right click a field for *Reset to default* on that field alone.
 Each is one undo step. A game or an editor extension adds its own with `ComponentDefaults.Register(name, bytes)`.

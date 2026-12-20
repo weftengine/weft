@@ -160,7 +160,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         AssetFieldResult result = default;
         float width = ReferenceWidth(label);
         IconId icon = view.FilePath is { } file ? IconCatalog.ForPath(file) : view.Broken ? IconId.Warning : IconId.FileDocument;
-        bool open = ReferenceButton(icon, view.Text, view.Empty || view.Mixed, view.Broken, width);
+        bool open = ReferenceButton(icon, view.ShownText, view.Empty || view.Mixed, view.Broken, width);
         if (view.Detail is { } detail)
         {
             Gui.Tooltip(detail);

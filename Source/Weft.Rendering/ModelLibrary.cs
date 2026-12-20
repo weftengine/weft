@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Core.Logging;
+using Weft.Ecs;
 using Weft.Reflection;
 
 namespace Weft.Rendering;
@@ -37,6 +39,9 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
 
         /// <summary>The model's box, measured from the file when it is first asked for (a picking ray needs it with no GPU).</summary>
         public (System.Numerics.Vector3 Min, System.Numerics.Vector3 Max)? Bounds { get; set; }
+
+        /// <summary>The names of the model's materials, read from the file when they are first asked for (the inspector needs them with no GPU).</summary>
+        public IReadOnlyList<string>? MaterialNames { get; set; }
 
         /// <summary>Cached skins and animation clips for headless evaluation before a GPU is attached.</summary>
         public (IReadOnlyList<SkinData> Skins, IReadOnlyList<AnimationClipData> Animations)? Animation { get; set; }
@@ -119,6 +124,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         {
             Model = renderer.CreateModel(model),
             Animation = (model.Skins, model.Animations),
+            MaterialNames = [.. model.Materials.Select(m => m.Name)],
         };
         return id;
     }
@@ -169,6 +175,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
             {
                 ModelData data = _content.LoadModel(entry.Path, _options);
                 entry.Bounds = (data.BoundsMin, data.BoundsMax);
+                entry.MaterialNames ??= [.. data.Materials.Select(m => m.Name)];
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
@@ -178,6 +185,94 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         }
 
         return entry.Bounds;
+    }
+
+    /// <summary>
+    /// The names of the materials of model <paramref name="id"/>, in slot order (what <see cref="MaterialSlots"/> overrides one by one), or null for an id the library does not know or a file that does not
+    /// load. From the model on the GPU when it is there, otherwise read from the file once (nothing is put on the GPU).
+    /// </summary>
+    public IReadOnlyList<string>? MaterialNamesOf(uint id)
+    {
+        if (!_models.TryGetValue(id, out Entry? entry))
+        {
+            return null;
+        }
+
+        if (entry.Model is { } onGpu)
+        {
+            return onGpu.MaterialNames;
+        }
+
+        if (entry.MaterialNames is null && !entry.Failed && entry.Path is not null)
+        {
+            try
+            {
+                ModelData data = _content.LoadModel(entry.Path, _options);
+                entry.Bounds ??= (data.BoundsMin, data.BoundsMax);
+                entry.MaterialNames = [.. data.Materials.Select(m => m.Name)];
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                entry.Failed = true;
+                Log.Error("Models", $"{entry.Path} does not load: {exception.Message}");
+            }
+        }
+
+        return entry.MaterialNames;
+    }
+
+    /// <summary>How many material slots model <paramref name="id"/> has (the materials its meshes use, which a <see cref="MaterialSlots"/> can replace); 0 for a model that is not known or does not load.</summary>
+    [Method]
+    public int SlotCount(uint model) => MaterialNamesOf(model)?.Count ?? 0;
+
+    /// <summary>The name of slot <paramref name="index"/> (counted from 0) of model <paramref name="model"/>: the name of its material in the file; an empty string for a slot it does not have.</summary>
+    [Method]
+    public string SlotName(uint model, int index) => MaterialNamesOf(model) is { } names && (uint)index < (uint)names.Count ? names[index] : "";
+
+    /// <summary>The index (counted from 0) of the first slot of model <paramref name="model"/> that is called <paramref name="name"/>, or -1 when it has none.</summary>
+    [Method]
+    public int SlotIndex(uint model, string name)
+    {
+        if (MaterialNamesOf(model) is not { } names)
+        {
+            return -1;
+        }
+
+        for (int i = 0; i < names.Count; i++)
+        {
+            if (string.Equals(names[i], name, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// Makes the material <paramref name="material"/> (an id from <c>materials:load</c>; 0 puts the slot back) the one that slot <paramref name="slot"/> of the model of <paramref name="entity"/> is drawn with:
+    /// adds the entity's <see cref="MaterialSlots"/> when it has none. <paramref name="slot"/> is a slot's name (the first slot that has it) or its index counted from 0. Returns false, and changes nothing,
+    /// when the entity has no <see cref="ModelRenderer"/>, or the model has no such slot (or it is beyond the <see cref="MaterialSlots.Capacity"/> that can be overridden).
+    /// </summary>
+    [Method]
+    public bool SetMaterialSlot(World world, Entity entity, Value slot, uint material)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if (!world.IsAlive(entity) || !world.TryGet(entity, out ModelRenderer renderer))
+        {
+            return false;
+        }
+
+        int index = slot.Kind == ValueKind.String ? SlotIndex(renderer.Model, slot.ToStringValue()) : slot.ToInt32();
+        if (index < 0 || index >= MaterialSlots.Capacity || index >= SlotCount(renderer.Model))
+        {
+            return false;
+        }
+
+        ref MaterialSlots slots = ref world.Ensure<MaterialSlots>(entity);
+        slots.Set(index, material);
+        world.Modified<MaterialSlots>(entity);
+        return true;
     }
 
     /// <summary>
@@ -202,6 +297,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
             {
                 ModelData data = _content.LoadModel(entry.Path, _options);
                 entry.Bounds ??= (data.BoundsMin, data.BoundsMax);
+                entry.MaterialNames ??= [.. data.Materials.Select(m => m.Name)];
                 entry.Animation = (data.Skins, data.Animations);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -247,6 +343,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         entry.Failed = false;
         entry.Animation = null;
         entry.Bounds = null;
+        entry.MaterialNames = null;
         if (entry.Model is null || _renderer is not { } renderer)
         {
             return true; // not on the GPU: the next draw reads the new file

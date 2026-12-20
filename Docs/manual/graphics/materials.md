@@ -101,7 +101,7 @@ To use it, drag the `.wmat` onto the **Material** field of an entity's *Model re
 
 1. In `Assets`, **+ > Material**, type `Lacquer` and press Enter.
 2. Select it and set *Base color* to `0.85 0.12 0.10`, *Metallic* to `0.02` and *Roughness* to `0.28`.
-3. Select an entity that has a model and drag `Lacquer.wmat` onto its *Material* field. The model, every part of it, is drawn with the material.
+3. Select an entity that has a model and drag `Lacquer.wmat` onto its *Material* field. The model, every part of it, is drawn with the material ([a part at a time](#one-material-for-each-part-of-a-model) needs *Material slots*).
 4. Make a second material with *Parent* set to `Lacquer` and a different *Base color*: it inherits everything else, and a value it sets itself is highlighted.
 
 The file the editor wrote for step 2 is small, because it lists only what differs from the defaults:
@@ -113,6 +113,70 @@ The file the editor wrote for step 2 is small, because it lists only what differ
   <Float name="roughness" value="0.276"/>
 </Material>
 ```
+
+## One material for each part of a model
+
+`ModelRenderer.Material` replaces **every** material of the model. A model with several materials (the toy car has `ToyCar`, `Fabric` and `Glass`) can be restyled part by part with the **`MaterialSlots`** component instead. A model's *slots* are its materials, in the order of the file; each is named by its material and numbered from 0, and every mesh that uses a material is drawn with the slot's `.wmat` when the slot has one.
+
+![The toy car with its own materials, a dark green car with flames, and the same car after two slots were replaced: a glossy blue body and tinted glass, the red cloth as it was](../../assets/screenshots/graphics/material-slots-before-after.jpg){ width="720" }
+
+*Left: the model's own materials. Right: `MaterialSlots` with `Candy.wmat` in the slot `ToyCar` (a blue clearcoat) and `Smoke.wmat` in `Glass` (a blended dark blue); `Fabric` is not overridden.*
+
+**Which material a mesh gets**, in this order:
+
+1. the slot's own material, when the entity's `MaterialSlots` has one for it;
+2. else `ModelRenderer.Material`, the one that replaces every slot, when it is set;
+3. else the model's own material.
+
+A slot that is 0 (empty) is not overridden. A slot the model does not have is ignored, so one `MaterialSlots` can stay on an entity when its model is swapped for another. Blending, alpha cutoff, double-sidedness, a [custom shader](custom-material-shaders.md) and the shadow of the mesh all follow the material the mesh is drawn with, as they do for `ModelRenderer.Material`.
+
+### In a scene
+
+`MaterialSlots` is a component like any other: a scene writes only the slots that are set, as `Slot0` to `Slot15`, each a [material reference](../assets/assets.md) (`path|uid`).
+
+```xml
+<Entity id="3" name="ToyCar">
+  <ModelRenderer Model="res://models/ToyCar.glb|uid://ecmvxwatswhj8"/>
+  <MaterialSlots Slot0="res://materials/Candy.wmat|uid://azqkqbnjn81t6" Slot2="res://materials/Smoke.wmat"/>   <!-- slot 1, Fabric, keeps its own -->
+  <Transform Position="0 0 0" Rotation="0 0 0 1" Scale="30 30 30"/>
+</Entity>
+```
+
+A scene from before the component loads unchanged: an entity without `MaterialSlots` is drawn as it was. In a [prefab](../scenes/prefabs.md) the component is saved with the rest, and an instance that sets one slot keeps only that slot as an override (`<MaterialSlots Slot1="..."/>` in the instance's element), so the other slots keep following the prefab.
+
+### In the editor
+
+Select an entity that has a *Model renderer* and use **Add component > Material slots**. The component lists **one row for each material of the model**, named as the model names its material, and nothing for the slots the model does not have:
+
+![The Inspector: the Model renderer with ToyCar.glb, and Material slots with the rows ToyCar (Candy.wmat), Fabric (Fabric (model's own), grey) and Glass (Smoke.wmat)](../../assets/screenshots/graphics/material-slots-inspector.png){ width="345" }
+
+An empty row is grey and says which material the model has there; drag a `.wmat` from the Assets panel onto a row or press it to pick one, and the small cross puts the slot back. Every change is one step of **Edit > Undo**. A model with two materials of one name (or of none) gets rows named `0: Material`, `1: Material` (or `Slot 1`). The component has room for 16 slots; a model with more keeps its own materials for the rest, and the Inspector says so.
+
+### From Luau
+
+The component's fields are `Slot0` to `Slot15`; scripts can set them as any other field (`world:set(entity, MaterialSlots, { Slot2 = material })` changes only that field). A slot is easier to find by its name, so `models` can look it up and set it:
+
+```lua
+local car = models:load("res://models/ToyCar.glb")
+local Transform, ModelRenderer = world:component("Transform"), world:component("ModelRenderer")
+local entity = world:create_entity("car")
+world:set(entity, ModelRenderer, { Model = car })
+
+print(models:slot_count(car))              --> 3
+print(models:slot_name(car, 2))            --> Glass
+print(models:slot_index(car, "Glass"))     --> 2, or -1 for a name the model does not have
+
+local candy = materials:load("res://materials/Candy.wmat")
+models:set_material_slot(world, entity, "ToyCar", candy)   -- by name: the first slot with that name
+models:set_material_slot(world, entity, 2, materials:load("res://materials/Smoke.wmat"))   -- by index, counted from 0
+models:set_material_slot(world, entity, "Glass", 0)        -- 0 puts the slot back
+```
+
+`set_material_slot` adds the `MaterialSlots` component when the entity has none and returns `true`; it returns `false`, and changes nothing, when the entity has no `ModelRenderer`, the model has no such slot (or it is beyond the 16 that can be replaced). `world:get(entity, MaterialSlots).Slot2` reads a slot back (a material id, 0 for none).
+
+### Why a component of numbered fields
+
+A component is a block of numbers of a fixed size, so a list of any length cannot be one field. `MaterialSlots` is a second component with sixteen asset fields rather than a list for these reasons: it needs no new kind of field, every part of the engine that handles components (the scene files, [prefab](../scenes/prefabs.md) overrides, undo, the Inspector, scripts) handles it unchanged, `ModelRenderer` and the scenes made before keep their meaning, and 16 materials are more than a game model has in practice. The C# side is `MaterialSlots.Get(slot)` and `Set(slot, id)`, and `ModelLibrary.MaterialNamesOf(model)` is the names.
 
 ## Conventions
 

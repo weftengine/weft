@@ -11,7 +11,7 @@ namespace Weft.Editor.Inspector;
 /// </summary>
 public readonly ref struct FieldEdit
 {
-    public FieldEdit(ComponentInfo component, FieldDef field, Span<byte> bytes, bool mixed, EditorProject project, IInspectorUi ui, string label, Entity entity = default)
+    public FieldEdit(ComponentInfo component, FieldDef field, Span<byte> bytes, bool mixed, EditorProject project, IInspectorUi ui, string label, Entity entity = default, string? placeholder = null)
     {
         Component = component;
         Field = field;
@@ -21,6 +21,7 @@ public readonly ref struct FieldEdit
         Ui = ui;
         Label = label;
         Entity = entity;
+        Placeholder = placeholder;
     }
 
     /// <summary>The entity whose value <see cref="Bytes"/> holds (the active one when several are selected); the default entity when the caller does not say.</summary>
@@ -46,6 +47,9 @@ public readonly ref struct FieldEdit
 
     /// <summary>The text to label the widget with: the field's name.</summary>
     public string Label { get; }
+
+    /// <summary>What an asset field that holds nothing says in place of <i>None</i> (<see cref="AssetFieldView.Placeholder"/>), or null.</summary>
+    public string? Placeholder { get; }
 }
 
 /// <summary>What a drawer of a whole component is given: the component's bytes (a copy), and for each field of <see cref="Component"/> whether the selected entities disagree on it.</summary>
@@ -161,12 +165,31 @@ public sealed class DrawerTable
     private readonly Dictionary<string, FieldDrawer> _assetTypes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ObjectDrawer> _classes = new(StringComparer.Ordinal);
     private readonly HashSet<(string Class, string Property)> _multiline = [];
+    private readonly Dictionary<(string Component, string Field), Func<EditorProject, Entity, bool>> _visibility = [];
 
     /// <summary>A table with the built-in drawers: numbers for every kind, entity references, enum combos and flag checkboxes, colours, and a picker for every asset field.</summary>
     public static DrawerTable CreateDefault()
     {
-        return new DrawerTable();
+        var table = new DrawerTable();
+        MaterialSlotRows.RegisterIn(table);
+        return table;
     }
+
+    /// <summary>
+    /// Shows the field <paramref name="fieldName"/> of the component <paramref name="componentName"/> only where <paramref name="visible"/> says so, given the project and the active entity: a field it
+    /// rejects is not drawn at all (no row, no tooltip, and no heading when it is the category's only one shown). It is for fields whose number depends on the entity, such as the slots of a model.
+    /// </summary>
+    public void RegisterVisibility(string componentName, string fieldName, Func<EditorProject, Entity, bool> visible)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(componentName);
+        ArgumentException.ThrowIfNullOrEmpty(fieldName);
+        ArgumentNullException.ThrowIfNull(visible);
+        _visibility[(componentName, fieldName)] = visible;
+    }
+
+    /// <summary>False when <see cref="RegisterVisibility"/> hides <paramref name="field"/> of <paramref name="component"/> for <paramref name="entity"/>; true for every field that has no rule.</summary>
+    public bool IsVisible(ComponentInfo component, FieldDef field, EditorProject project, Entity entity) =>
+        !_visibility.TryGetValue((component.Name, field.Name), out Func<EditorProject, Entity, bool>? rule) || rule(project, entity);
 
     /// <summary>Draws the whole component called <paramref name="componentName"/> with <paramref name="drawer"/> instead of one drawer for each field.</summary>
     public void RegisterComponent(string componentName, ComponentDrawer drawer)

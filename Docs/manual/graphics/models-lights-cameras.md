@@ -8,7 +8,8 @@ A `RenderScene` is one model with its own lights. A game draws *entities*: any n
   Ids exist before there is a GPU, because a game's scripts run before the renderer is made: the model is read and uploaded the first time a frame needs it (`Attach(renderer, caps)` says where), a file that does not
   load is logged once and draws nothing, and `Reload(path)` swaps a changed file in under the same id (the runtime does it for the `--watch` run, after the importer). `Detach()` frees the GPU side before the device goes.
   Scripts see the library as the global `models`: `models:load("res://packages/car/car.glb")` (or `models:load("uid://…")`, see [asset identity](../assets/assets.md#from-luau)). It reads any mounted path, as `audio` does: the engine's classes do not know which mod called them.
-- **Components** (`Components.cs`, all visible to scripts and, later, the editor): `ModelRenderer { Model }` draws the model at the entity's `WorldTransform` (position, rotation and scale place every mesh);
+- **Components** (`Components.cs`, all visible to scripts and, later, the editor): `ModelRenderer { Model, Material }` draws the model at the entity's `WorldTransform` (position, rotation and scale place every mesh; `Material` replaces all of the model's materials);
+  `MaterialSlots { Slot0 … Slot15 }` replaces them one at a time, see [one material for each part of a model](materials.md#one-material-for-each-part-of-a-model);
   `Light { Color, Intensity, Range, InnerCone, OuterCone, Kind }` is a point, spot or (kind 0) directional light shining along the entity's -Z, and the first directional one is the sun;
   `SkyEnvironment` is the [sky and its light](sky-and-ibl.md) (the first one found; its maps come from an `EnvironmentLibrary`);
   `CameraComponent { FovDegrees, Near, ClusterFar }` is a lens, and the entity that also has the `MainCamera` tag is the eye. The lights a model came with move with its entity.
@@ -19,6 +20,10 @@ A `RenderScene` is one model with its own lights. A game draws *entities*: any n
 Both kinds of scene go through one renderer core. It gathers *placements* (a model, a double-precision position, a rotation, a scale) and lights, writes one `GpuInstance` per mesh instance with the placement's rotation and scale
 composed in (normals take `S^-1 * R`, so non-uniform scale lights correctly) and its translation relative to the camera, builds the boxes from the same numbers, culls, and draws by pass. A draw binds its model's index buffer when
 the model changes and pushes the model's vertex and material addresses, so many models share one frame without sharing buffers.
+
+A placement can carry material overrides: one for every material (`ModelRenderer.Material`) and one for each slot (`MaterialSlots`, which `RenderWorld` resolves to loaded materials when it gathers; the entries go into one list that is reused from frame to frame, so a frame allocates nothing for them).
+A mesh instance takes the override of its material's slot, else the one for every slot, else the model's own: the choice is made where its draw is made, so the material's draw class, sidedness, custom shader and its shadow all follow it, and the draws of
+one model with different materials sort and batch like draws of different models.
 
 **In the runtime.** `--game` and `--run` draw the world through its main camera when it has one, with the ImGui frame over it; the scene renderer is not even made (and its shaders not compiled) until then, so a script that
 only has panels keeps drawing them over the plain background, exactly as before. Without a GPU (`--headless` without `--screenshot`) ids and entities exist and nothing is drawn.

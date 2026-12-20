@@ -52,6 +52,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         _cameras = world.Query<CameraComponent, WorldTransform>();
         _gatherModel = GatherModel;
         _gatherLight = GatherLight;
+        _ = world.Component<MaterialSlots>(); // registered now: the first lookup while a frame gathers would register it in the middle of a query
     }
 
     public World World => _world;
@@ -214,7 +215,33 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         SceneGather into = _into!;
         GpuMaterialResource? materialOverride = renderer.Material != 0 ? _materials?.Find(renderer.Material) : null;
         ReadOnlyMemory<Matrix4x4> jointMatrices = _animations?.GetSkinMatrices(entity) ?? ReadOnlyMemory<Matrix4x4>.Empty;
-        into.Placements.Add(new Placement(model, placement.Position, placement.Rotation, placement.Scale, materialOverride, jointMatrices));
+
+        // The slots of MaterialSlots that name a loaded material: one entry for each of the model's materials (up to the component's capacity), null for the ones that stay as they are.
+        int slotStart = into.SlotOverrides.Count;
+        int slotCount = 0;
+        if (_materials is not null && _world.TryGet(entity, out MaterialSlots slots))
+        {
+            int count = Math.Min(model.MaterialNames.Count, MaterialSlots.Capacity);
+            bool any = false;
+            for (int i = 0; i < count; i++)
+            {
+                uint id = slots.Get(i);
+                GpuMaterialResource? resource = id != 0 ? _materials.Find(id) : null;
+                any |= resource is not null;
+                into.SlotOverrides.Add(resource);
+            }
+
+            if (any)
+            {
+                slotCount = count;
+            }
+            else
+            {
+                into.SlotOverrides.RemoveRange(slotStart, count);
+            }
+        }
+
+        into.Placements.Add(new Placement(model, placement.Position, placement.Rotation, placement.Scale, materialOverride, jointMatrices, slotStart, slotCount));
 
         // The lights the model came with move with it.
         if (model.Lights.Count > 0)

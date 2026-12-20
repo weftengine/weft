@@ -755,9 +755,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 jointAddress = jointAlloc.Address;
             }
 
-            GpuMaterialResource? materialOverride = placement.MaterialOverride;
+            List<GpuMaterialResource?> slotOverrides = _gather.SlotOverrides;
             foreach (ModelNode node in placement.Model.Nodes)
             {
+                // A slot's own material wins over the one for every slot, which wins over the model's.
+                GpuMaterialResource? materialOverride = placement.MaterialFor(node.Material, slotOverrides);
                 int index = all.Count;
                 GpuInstance instance = default;
                 bool isSkinnedNode = jointAddress != 0 && node.SkinIndex >= 0 && node.VertexCount > 0;
