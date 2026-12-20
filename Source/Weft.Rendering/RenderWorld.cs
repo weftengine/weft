@@ -128,7 +128,53 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         settings.BloomIntensity = post.BloomIntensity;
         settings.BloomThreshold = post.BloomThreshold;
         settings.BloomSoftKnee = post.BloomSoftKnee;
+
+        // The exposure: a field that is 0 where 0 would be nonsense (the camera, the range and the speeds) is the engine's default. The mode and the tone mapper are numbers a scene file may hold anything in.
+        var defaults = new RenderSettings();
+        settings.ExposureMode = Enum.IsDefined((ExposureMode)post.ExposureMode) ? (ExposureMode)post.ExposureMode : defaults.ExposureMode;
+        settings.Tonemapper = Enum.IsDefined((Tonemapper)post.Tonemapper) ? (Tonemapper)post.Tonemapper : defaults.Tonemapper;
+        settings.Exposure = float.IsFinite(post.ExposureCompensation) ? MathF.Pow(2f, Math.Clamp(post.ExposureCompensation, -16f, 16f)) : 1f;
+        settings.Ev100 = settings.ExposureMode == ExposureMode.Fixed && float.IsFinite(post.Ev100) ? Math.Clamp(post.Ev100, -MaxEvMagnitude, MaxEvMagnitude) : defaults.Ev100;
+        settings.Aperture = PositiveOr(post.Aperture, defaults.Aperture);
+        settings.ShutterSeconds = PositiveOr(post.ShutterSeconds, defaults.ShutterSeconds);
+        settings.Iso = PositiveOr(post.Iso, defaults.Iso);
+        settings.MinEv100 = post.MinEv100 != 0f && float.IsFinite(post.MinEv100) ? Math.Clamp(post.MinEv100, -MaxEvMagnitude, MaxEvMagnitude) : defaults.MinEv100;
+        settings.MaxEv100 = post.MaxEv100 != 0f && float.IsFinite(post.MaxEv100) ? Math.Clamp(post.MaxEv100, -MaxEvMagnitude, MaxEvMagnitude) : defaults.MaxEv100;
+        settings.AdaptationSpeedBright = PositiveOr(post.AdaptationSpeedBright, defaults.AdaptationSpeedBright);
+        settings.AdaptationSpeedDark = PositiveOr(post.AdaptationSpeedDark, defaults.AdaptationSpeedDark);
         return true;
+    }
+
+    /// <summary>A scene's exposure values are held to this many stops either side of 0 (EV100 -6 is moonlight and 16 is bright sun): a number far beyond it only overflows the exposure.</summary>
+    private const float MaxEvMagnitude = 40f;
+
+    private static float PositiveOr(float value, float fallback) => float.IsFinite(value) && value > 0f ? value : fallback;
+
+    /// <summary>
+    /// Puts back what <see cref="ApplyPostProcess"/> sets on <paramref name="settings"/> once the world has no <see cref="PostProcess"/> any more (a scene change): the effects' numbers, the exposure and the tone mapper
+    /// are the renderer's defaults again. The effects' switches are the player's settings, not the scene's, and are left to <c>EngineSettings.ApplyGraphics</c>.
+    /// </summary>
+    public static void ResetPostProcess(RenderSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var defaults = new RenderSettings();
+        settings.GtaoRadius = defaults.GtaoRadius;
+        settings.GtaoStrength = defaults.GtaoStrength;
+        settings.TaaBlendFactor = defaults.TaaBlendFactor;
+        settings.BloomIntensity = defaults.BloomIntensity;
+        settings.BloomThreshold = defaults.BloomThreshold;
+        settings.BloomSoftKnee = defaults.BloomSoftKnee;
+        settings.ExposureMode = defaults.ExposureMode;
+        settings.Tonemapper = defaults.Tonemapper;
+        settings.Exposure = defaults.Exposure;
+        settings.Ev100 = defaults.Ev100;
+        settings.Aperture = defaults.Aperture;
+        settings.ShutterSeconds = defaults.ShutterSeconds;
+        settings.Iso = defaults.Iso;
+        settings.MinEv100 = defaults.MinEv100;
+        settings.MaxEv100 = defaults.MaxEv100;
+        settings.AdaptationSpeedBright = defaults.AdaptationSpeedBright;
+        settings.AdaptationSpeedDark = defaults.AdaptationSpeedDark;
     }
 
     void IRenderSource.Gather(SceneGather into, Double3 camera)

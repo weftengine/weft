@@ -52,8 +52,8 @@ The final mip 0 bloom image is added into the HDR color multiplied by `RenderSet
 The core `SceneRenderer` defaults (`new RenderSettings()`) keep `Gtao`, `Taa`, and `Bloom` off for standalone low-level rendering passes and reproducible rendering tests. Games, the runtime, the editor, and the viewer enable and control them in three layers:
 
 1. **Player settings ([`settings`](../settings/index.md)):** `graphics.gtao`, `graphics.taa`, `graphics.bloom`, and `graphics.shadows` all default to `true` in `EngineSettings`, driving both the runtime (`WorldView`) and the editor viewport (`ViewportRenderer`) and persisting in `user://settings.xml`. `Samples/Viewer` also enables all three by default.
-2. **Per-scene `PostProcess` component:** Add a `PostProcess` component to any entity in a `.wscn` scene (or from C#/Luau) to customize `Gtao`, `GtaoRadius`, `GtaoStrength`, `Taa`, `TaaBlendFactor`, `Bloom`, `BloomIntensity`, `BloomThreshold`, and `BloomSoftKnee`. Player toggles (`graphics.*`) act as upper bounds so players can still disable any effect in options.
-3. **Dev overlay (`F1`):** Press `F1` in the runtime or viewer (or inspect the Lighting section) to toggle `GTAO`, `TAA`, `Bloom`, and `DebugView.AmbientOcclusion` live at runtime.
+2. **Per-scene `PostProcess` component:** Add a `PostProcess` component to any entity in a `.wscn` scene (or from C#/Luau) to customize `Gtao`, `GtaoRadius`, `GtaoStrength`, `Taa`, `TaaBlendFactor`, `Bloom`, `BloomIntensity`, `BloomThreshold`, and `BloomSoftKnee`; the same component sets the camera's **exposure** and the **tone mapper** (`ExposureMode`, `ExposureCompensation`, `Ev100`, `Aperture`, `ShutterSeconds`, `Iso`, `MinEv100`, `MaxEv100`, `AdaptationSpeedBright`, `AdaptationSpeedDark`, `Tonemapper`: see [Exposure and tone mapping](tone-mapping.md#exposure-and-tone-mapping-in-a-scene)). Player toggles (`graphics.*`) act as upper bounds so players can still disable any effect in options; they do not gate the exposure or the tone mapper, which belong to the scene.
+3. **Dev overlay (`F1`):** Press `F1` in the runtime or viewer (or inspect the Lighting section) to toggle `GTAO`, `TAA`, `Bloom`, and `DebugView.AmbientOcclusion` live at runtime. (In a scene that has a `PostProcess` component, the scene sets the three switches again every frame; the exposure slider is separate and does work.)
 
 ### A scene's PostProcess component, from a script
 
@@ -68,6 +68,7 @@ world:set(post, world:component("PostProcess"), {
 	Bloom = true, BloomIntensity = 0.3, BloomThreshold = 0.5, BloomSoftKnee = 0.5,
 })
 -- all off: Gtao = false, Taa = false, Bloom = false
+-- the exposure and tone mapper are fields of the same component: ExposureMode = 0 (auto), ExposureCompensation = 1 (stops), Tonemapper = 0 (GT7); left out, they are these values
 ```
 
 ![The same scene twice: with the PostProcess component set to all off, and with it set to the strong values of the script](../../assets/screenshots/graphics/post-process-component.jpg){ width="720" }
@@ -83,6 +84,8 @@ On raw `RenderSettings` (`new RenderSettings()`):
 - `Bloom` (`false`), `BloomIntensity` (`0.04`), `BloomThreshold` (`1.0`), `BloomSoftKnee` (`0.5`).
 
 On `PostProcess.Default` (scene component / editor inspector defaults) and `EngineSettings`, `Gtao`, `Taa`, and `Bloom` all default to `true` with the same numeric defaults above.
+
+The exposure fields of `PostProcess` are all 0 by default, which means automatic exposure, no compensation, the GT7 tone mapper and the renderer's own numbers (see the table in [Exposure and tone mapping](tone-mapping.md#exposure-and-tone-mapping-in-a-scene)); a scene file written before they existed loads with those. On raw `RenderSettings`: `ExposureMode` (`Auto`), `Exposure` (`1`, a factor), `Ev100` (`12`), `MinEv100` (`-6`), `MaxEv100` (`20`), `AdaptationSpeedBright` (`3`), `AdaptationSpeedDark` (`1`), `AutoDarkSceneBias` (`0.5`) and `Tonemapper` (`Gt7`).
 
 ## Try it
 

@@ -402,7 +402,8 @@ public struct GpuExposurePush
 
     /// <summary>1 to measure the pixels where nothing was drawn too: the sky of a <see cref="SkyEnvironment"/> is light, not a clear colour.</summary>
     public uint MeterSky;
-    public float Unused1;
+    /// <summary>The stops the auto-exposure darkens a scene by per stop it is below <see cref="ExposureMath.DarkSceneKnee"/>.</summary>
+    public float DarkSceneBias;
 }
 
 [StructLayout(LayoutKind.Sequential)]

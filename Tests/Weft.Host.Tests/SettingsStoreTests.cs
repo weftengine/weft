@@ -628,6 +628,15 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.True(settings.Bloom);
         Assert.False(store.NeedsRestart);
 
+        // The exposure and the tone mapper are the scene's, not the player's: no graphics setting gates them.
+        settings.ExposureMode = Weft.Rendering.ExposureMode.Fixed;
+        settings.Tonemapper = Weft.Rendering.Tonemapper.PbrNeutral;
+        settings.Exposure = 2f;
+        EngineSettings.ApplyGraphics(store, settings, hasScenePostProcess: true);
+        Assert.Equal(Weft.Rendering.ExposureMode.Fixed, settings.ExposureMode);
+        Assert.Equal(Weft.Rendering.Tonemapper.PbrNeutral, settings.Tonemapper);
+        Assert.Equal(2f, settings.Exposure);
+
         // Persists across reload.
         Assert.True(store.Save());
         SettingsStore reloaded = Open();

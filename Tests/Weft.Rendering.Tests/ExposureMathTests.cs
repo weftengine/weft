@@ -107,10 +107,10 @@ public class ExposureMathTests
     [Fact]
     public void TheTargetIsClampedToTheAllowedRange()
     {
-        Assert.Equal(ExposureMath.Ev100FromLuminance(100f), ExposureMath.TargetEv100(MathF.Log2(100f), -6f, 20f), 1e-4f);
-        Assert.Equal(-6f, ExposureMath.TargetEv100(-10f, -6f, 20f));
-        Assert.Equal(20f, ExposureMath.TargetEv100(18f, -6f, 20f));
-        Assert.Equal(12f, ExposureMath.TargetEv100(18f, -6f, 12f));
+        Assert.Equal(ExposureMath.Ev100FromLuminance(100f), ExposureMath.TargetEv100(MathF.Log2(100f), -6f, 20f, 0.5f), 1e-4f);
+        Assert.Equal(-6f, ExposureMath.TargetEv100(-10f, -6f, 20f, 0f));
+        Assert.Equal(20f, ExposureMath.TargetEv100(18f, -6f, 20f, 0.5f));
+        Assert.Equal(12f, ExposureMath.TargetEv100(18f, -6f, 12f, 0.5f));
     }
 
     [Fact]
@@ -129,5 +129,73 @@ public class ExposureMathTests
 
         Assert.Equal(ExposureMath.Adapt(0f, 10f, 1f, 3f, 1f), stepped, 1e-3f);
         Assert.Equal(7f, ExposureMath.Adapt(7f, 7f, 0.5f, 3f, 1f));
+    }
+
+    // ---- A dim scene should look dim ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The histogram of a night seen from a street: 88 percent of the pixels are moonlit ground (0.3 lux on an albedo of 0.5 is 0.048 cd/m2), 8 percent the lit ground and walls around
+    /// the lamps (2 cd/m2) and 4 percent the bulbs and their glare (500 cd/m2).
+    /// </summary>
+    private static uint[] NightWithLamps()
+    {
+        const float min = ExposureMath.DefaultMinLog2Luminance, max = ExposureMath.DefaultMaxLog2Luminance;
+        uint[] bins = new uint[ExposureMath.HistogramBins];
+        bins[ExposureMath.HistogramBin(0.048f, min, max)] += 8800;
+        bins[ExposureMath.HistogramBin(2f, min, max)] += 800;
+        bins[ExposureMath.HistogramBin(500f, min, max)] += 400;
+        return bins;
+    }
+
+    /// <summary>The value the average of the scene is exposed as at the auto-exposure's target (what a gray of the scene's average luminance looks like to the tone mapper: 1 is the sensor's saturation).</summary>
+    private static float ExposedAverage(float averageLog2, float darkSceneBias) =>
+        MathF.Pow(2f, averageLog2) * ExposureMath.Scale(ExposureMath.TargetEv100(averageLog2, -6f, 20f, darkSceneBias));
+
+    [Fact]
+    public void AMeterExposesAnyAverageAsTheSameMidGrayWhichTurnsANightIntoADay()
+    {
+        // The reproduction: the meter alone (no bias, what the auto-exposure did) picks the EV100 that exposes the moonlit ground, the bulk of the pixels, as the mid-gray it exposes a lit street or noon with:
+        // the exposed value is the same 0.104 (12.5 / 120) for 0.05 cd/m2 as for 5 000 cd/m2.
+        const float min = ExposureMath.DefaultMinLog2Luminance, max = ExposureMath.DefaultMaxLog2Luminance;
+        float night = ExposureMath.AverageLog2Luminance(NightWithLamps(), min, max);
+        Assert.Equal(0.048f, MathF.Pow(2f, night), 0.048f * 0.1f);           // the lamps (12 percent) fall outside the window, the ground sets the exposure
+        Assert.Equal(-1.3f, ExposureMath.TargetEv100(night, -6f, 20f, 0f), 0.15f);
+        Assert.Equal(12.5f / 120f, ExposedAverage(night, 0f), 0.005f);
+        Assert.Equal(ExposedAverage(night, 0f), ExposedAverage(MathF.Log2(5000f), 0f), 0.001f);
+    }
+
+    [Fact]
+    public void ADarkSceneIsLeftDarkerThanAMidGrayAndALitSceneIsNot()
+    {
+        const float min = ExposureMath.DefaultMinLog2Luminance, max = ExposureMath.DefaultMaxLog2Luminance;
+        float night = ExposureMath.AverageLog2Luminance(NightWithLamps(), min, max);
+        float bias = ExposureMath.DefaultDarkSceneBias;
+        float knee = MathF.Log2(ExposureMath.DarkSceneKnee);
+        Assert.Equal(3.321928f, knee, 1e-5f);                                  // the literal of exposure.slang
+
+        // The moonlit ground, 7.7 stops under the knee at 10 cd/m2, is darkened by half of that: 3.9 stops, so it is exposed as about 0.007 and not as a mid-gray of 0.104 (a very dark gray, not a gray).
+        Assert.Equal(0.5f * MathF.Log2(10f / 0.048f), ExposureMath.DarkSceneStops(night, bias), 0.1f);
+        Assert.InRange(ExposedAverage(night, bias), 0.005f, 0.01f);
+        Assert.True(ExposedAverage(night, bias) < ExposedAverage(night, 0f) / 8f);
+
+        // The lamps, now at 500 cd/m2 over the exposure of the ground, are far over the sensor's saturation: they glare, as lamps do.
+        Assert.True(500f * ExposureMath.Scale(ExposureMath.TargetEv100(night, -6f, 20f, bias)) > 5f);
+
+        // A hall lit by lamps (2.5 cd/m2 on average: the demo's night) is a stop under a mid-gray and a stop and a half under at 1 cd/m2.
+        Assert.Equal(1f, ExposureMath.DarkSceneStops(MathF.Log2(2.5f), bias), 0.02f);
+        Assert.Equal(1.66f, ExposureMath.DarkSceneStops(MathF.Log2(1f), bias), 0.01f);
+
+        // From the knee up nothing changes: a lit room, an overcast day, daylight.
+        foreach (float luminance in new[] { 10f, 40f, 400f, 25_000f })
+        {
+            Assert.Equal(0f, ExposureMath.DarkSceneStops(MathF.Log2(luminance), bias));
+            Assert.Equal(ExposureMath.Ev100FromLuminance(luminance), ExposureMath.TargetEv100(MathF.Log2(luminance), -6f, 20f, bias), 1e-4f);
+        }
+
+        // It is continuous at the knee and grows with the darkness, and a bias of 0 (or less) is the plain meter.
+        Assert.Equal(0.25f, ExposureMath.DarkSceneStops(knee - 0.5f, 0.5f), 1e-5f);
+        Assert.Equal(1.5f, ExposureMath.DarkSceneStops(knee - 3f, 0.5f), 1e-5f);
+        Assert.Equal(0f, ExposureMath.DarkSceneStops(-5f, 0f));
+        Assert.Equal(0f, ExposureMath.DarkSceneStops(-5f, -1f));
     }
 }

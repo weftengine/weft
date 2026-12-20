@@ -1,7 +1,7 @@
 # Exposure and tone mapping
 
 The renderer lights the scene in physical units, exposes it like a camera, and then tone maps the exposed image to the screen. This page describes the three steps, the settings that control
-them, and the units the lights are in. The code is in `Source/Weft.Rendering` (`ExposureMath.cs`, `Gt7ToneMapping.cs` and the shaders `forward.slang`, `exposure.slang` and `tonemap.slang`).
+them (a scene sets them on its [`PostProcess` component](#exposure-and-tone-mapping-in-a-scene)), and the units the lights are in. The code is in `Source/Weft.Rendering` (`ExposureMath.cs`, `Gt7ToneMapping.cs` and the shaders `forward.slang`, `exposure.slang` and `tonemap.slang`).
 
 ```
 lights (lux, candela)  →  forward pass: luminance in cd/m²  →  × exposure  →  HDR image (exposed values)
@@ -48,13 +48,13 @@ The forward pass multiplies the luminance by `1 / (1.2 · 2^EV100)` (the saturat
 draw) works on numbers around 0 to 1. A half float tops out at 65 504, and a very bright highlight at a low EV100 can still reach it (at EV100 −6 the exposure is 53), so the forward pass clamps its result to
 65 504 instead of letting it become an infinity, which would turn into NaN in later passes; the tone mapper also takes an infinity as 65 504.
 
-`RenderSettings.ExposureMode` chooses the EV100:
+`RenderSettings.ExposureMode` (`PostProcess.ExposureMode` in a scene) chooses the EV100:
 
 | Mode | EV100 | Settings |
 |---|---|---|
 | `Fixed` | the value you set | `Ev100` |
 | `Camera` | from the physical camera | `Aperture`, `ShutterSeconds`, `Iso` |
-| `Auto` (default) | measured from the scene every frame, adapted over time | `Ev100` (first frame), `MinEv100`, `MaxEv100`, `AdaptationSpeedBright`, `AdaptationSpeedDark`, `AutoLowPercentile`, `AutoHighPercentile` |
+| `Auto` (default) | measured from the scene every frame, adapted over time | `Ev100` (first frame), `MinEv100`, `MaxEv100`, `AdaptationSpeedBright`, `AdaptationSpeedDark`, `AutoLowPercentile`, `AutoHighPercentile`, `AutoDarkSceneBias` |
 
 `RenderSettings.Exposure` is an **exposure compensation** as a factor (2 is one stop brighter) on top of any mode.
 
@@ -66,6 +66,58 @@ var settings = new RenderSettings
     Exposure = 1.5f,                                          // and a little brighter
 };
 ```
+
+### Exposure and tone mapping in a scene
+
+A game sets its exposure and tone mapper where it sets its other post-processing: on the `PostProcess` component of any entity of the scene (the first one found counts; see [Post-processing](post-processing.md)). The editor shows the fields in the
+Inspector under *Exposure* and *Tone mapping*, with the mode and the tone mapper as drop-down lists, a script sets them with `world:set`, and a scene file holds them as attributes.
+
+| Field | What | Default (also what an older scene without the field gets) |
+|---|---|---|
+| `ExposureMode` | `0` auto, `1` fixed, `2` camera (`ExposureMode` in C#) | `0`: automatic exposure |
+| `ExposureCompensation` | stops brighter (+) or darker (-) on top of any mode | `0` |
+| `Ev100` | the EV100 of the `fixed` mode (15 sunny, 12 overcast, 5 to 8 indoors) | `0` is EV100 0: set it when you choose `fixed` |
+| `Aperture`, `ShutterSeconds`, `Iso` | the `camera` mode | `0` means f/8, 1/125 s and ISO 100 |
+| `MinEv100`, `MaxEv100` | the range of `auto` | `0` means -6 and 20 |
+| `AdaptationSpeedBright`, `AdaptationSpeedDark` | how fast `auto` follows a brighter or darker scene, per second | `0` means 3 and 1 |
+| `Tonemapper` | `0` GT7, `1` PBR Neutral (`Tonemapper` in C#) | `0`: GT7 |
+
+![The exposure and tone mapping fields of the PostProcess component in the editor's Inspector: a drop-down for the exposure mode and one for the tone mapper, and number fields](../../assets/screenshots/graphics/exposure-inspector.png){ width="345" }
+
+*The Exposure and Tone mapping groups of a new `PostProcess` in the Inspector (the cut-off labels are `Exposure compensation` and the two adaptation speeds; hover for the explanation).*
+
+A field a scene file leaves out is 0, which is why 0 is always the usual choice: an old scene, and an entity the editor adds a `PostProcess` to, get automatic exposure, no compensation and GT7. `Ev100` is the one field where 0 is a real
+value, so it only counts in the `fixed` mode (the `auto` mode starts its first frame at EV100 12 whatever it says). The compensation is in **stops** here (`ExposureCompensation = 1` is twice the light), and a factor in C#
+(`RenderSettings.Exposure`).
+
+Exposure and the tone mapper are the scene's own: the player's graphics settings (`graphics.gtao`, `graphics.taa`, `graphics.bloom`) switch effects off but do not touch them. When the scene has no `PostProcess` (a scene change that drops it, for example)
+the renderer's defaults come back.
+
+```xml
+<!-- A scene file: a sunny afternoon, exposed like a camera set to f/8, 1/125 s, ISO 100, and the PBR Neutral tone mapper. -->
+<Entity id="3" name="post">
+  <PostProcess Gtao="true" GtaoRadius="0.75" GtaoStrength="1" Taa="true" TaaBlendFactor="0.1" Bloom="true" BloomIntensity="0.04" BloomThreshold="1" BloomSoftKnee="0.5"
+               ExposureMode="2" Aperture="8" ShutterSeconds="0.008" Iso="100" ExposureCompensation="0.5" Tonemapper="1"/>
+</Entity>
+```
+
+```lua
+-- From a script: a night that is a little brighter than the default, and a lower limit so that the dark corners never get brighter than a dim room.
+world:set(world:create_entity("post"), world:component("PostProcess"), {
+	Gtao = true, GtaoRadius = 0.75, GtaoStrength = 1, Taa = true, TaaBlendFactor = 0.1,
+	Bloom = true, BloomIntensity = 0.04, BloomThreshold = 1, BloomSoftKnee = 0.5,
+	ExposureMode = 0,            -- 0 auto, 1 fixed, 2 camera
+	ExposureCompensation = 1,    -- one stop brighter than the auto-exposure chooses
+	MinEv100 = -2,
+})
+-- A fixed exposure for a scene that must not adapt: ExposureMode = 1, Ev100 = 14.
+```
+
+The night scene of [Models, lights and cameras](models-lights-cameras.md#lights) with `ExposureCompensation` of -1, 0 and +1 (automatic exposure):
+
+![The night scene of the lights page three times: darker, as the automatic exposure chooses, and brighter](../../assets/screenshots/graphics/exposure-postprocess.jpg){ width="720" }
+
+*`PostProcess.ExposureCompensation` = -1, 0 and 1. The automatic exposure measures the picture without the compensation, so each stop is exactly a stop.*
 
 The same scene (a sun of 100 000 lux on six colored spheres and four emissive ones of growing brightness) at an exposure compensation of 0.25, 1 and 4, which are -2, 0 and +2 stops, with a fixed EV100 of 14:
 
@@ -83,7 +135,7 @@ Two compute passes run after the forward pass, and nothing is read back to the C
    with alpha 0 (an unlit color divided by the exposure would read as a luminance that moves with the exposure, and push it further every frame). A blended unlit surface mixes with what is behind it and is measured
    with it. The group counts in shared memory and adds its counts to the global histogram.
 2. **Resolve exposure** (`resolveExposure`). One thread averages the histogram without its darkest 10 % and brightest 10 % of pixels (a few lamps should not darken the image, a dark corner should not brighten it),
-   gets the EV100 `log2(L · 100 / 12.5)` that exposes that luminance as a mid-gray (12.5 is the reflected-light meter's calibration constant), clamps it to `MinEv100` and `MaxEv100`, and moves the exposure towards it:
+   gets the EV100 `log2(L · 100 / 12.5)` that exposes that luminance as a mid-gray (12.5 is the reflected-light meter's calibration constant), adds the stops a **dark scene** is left darker by (see below), clamps it to `MinEv100` and `MaxEv100`, and moves the exposure towards it:
    `ev += (target − ev) · (1 − e^(−speed · dt))`, with `AdaptationSpeedBright` (default 3 per second) when the scene got brighter and `AdaptationSpeedDark` (1) when it got darker, as an eye does. It writes the
    exposure into a small persistent buffer and clears the histogram for the next frame.
 
@@ -102,12 +154,21 @@ Why auto is the default: a scene lit in real units has no single right exposure.
 
 *Top: `ExposureMode.Auto`, a sun of 100 000 and of 2 000 lux. Bottom: `ExposureMode.Fixed`, `Ev100 = 14`, the same two suns. The emissive spheres do not change with the sun, so with automatic exposure they look brighter under the dim sun: the camera opened up.*
 
-The same holds for a dark scene lit by lamps. The picture on the left has a fixed exposure of EV 5, which keeps the moonlit scene dark and lets the lamps show; the one on the right is the default automatic exposure, which opens up for the dark
-and overexposes the lamps' pools:
+#### A dark scene stays dark
 
-![The night scene of the lights page with a fixed exposure of EV 5 (dark, with two pools of light) and with automatic exposure (brightened, the pools burnt out)](../../assets/screenshots/graphics/light-exposure.jpg){ width="720" }
+A light meter always exposes what it sees as a mid-gray, which is right for a photograph of a room and wrong for a game: a moonlit night would come out as bright as noon. So the auto-exposure only does that down to a
+brightness of **10 cd/m²** on average (the walls of a room lit in the evening, EV100 6.3). Below it, a scene is left darker than a mid-gray by `AutoDarkSceneBias` (0.5 by default) stops for every stop the scene is below that
+brightness. Numbers: moonlit ground (0.05 cd/m²) is exposed 3.9 stops under a mid-gray and so shows as a very dark gray, a hall lit by a few lamps (2.5 cd/m²) one stop under, a candle-lit room (0.5 cd/m²) two. The lamps themselves
+are far brighter than the average and are over the sensor's saturation: they glare, as they do to an eye. Scenes at 10 cd/m² and above, which is everything lit in the daytime, are not changed.
 
-*The script of [Models, lights and cameras](models-lights-cameras.md#lights), exposed in two ways.*
+`RenderSettings.AutoDarkSceneBias` is the strength: 0 gives the plain light meter (every scene a mid-gray), 1 keeps the exposure of a scene at the knee for every darker one. It is a renderer setting, not a scene field: a scene that wants a
+brighter night uses `ExposureCompensation`. The compensation is applied after the measurement, and the measurement divides it out, so the two do not fight.
+
+The night scene of the lights page with a fixed exposure of EV 5, and with the default automatic exposure:
+
+![The night scene of the lights page with a fixed exposure of EV 5 and with automatic exposure: both dark, with a warm pool and a blue pool of light](../../assets/screenshots/graphics/light-exposure.jpg){ width="720" }
+
+*The script of [Models, lights and cameras](models-lights-cameras.md#lights), exposed in two ways. The automatic exposure measures 0.58 cd/m² and settles at EV 4.3, a little brighter than the fixed one. Without the dark-scene bias it would settle at EV 2.2 and burn the lamps' pools out to white.*
 
 ## Tone mapping
 
@@ -146,19 +207,20 @@ exposed value as it is.
 
 | I want | Use |
 |---|---|
-| A scene lit in real units that adapts like an eye | `ExposureMode.Auto` (the default), with `MinEv100`/`MaxEv100` to keep it in a plausible range |
+| A scene lit in real units that adapts like an eye | `ExposureMode.Auto` (the default), with `MinEv100`/`MaxEv100` to keep it in a plausible range; a night stays dark by itself |
+| A brighter or darker look in a scene | `ExposureCompensation` (stops) on its `PostProcess` |
 | A scene that stays the same brightness whatever the camera sees | `ExposureMode.Fixed` and an `Ev100` (about 15 for sun, 12 overcast, 6 to 8 indoors) |
 | Photographic control | `ExposureMode.Camera` with aperture, shutter and ISO |
 | The brightness of the previous renderer for unit-scale content | `Tonemapper.PbrNeutral`, `ExposureMode.Fixed`, and `Ev100 = -log2(1.2)` (an exposure of exactly 1) |
 
-The dev overlay's exposure slider is the compensation (`RenderSettings.Exposure`).
+In a scene these are the fields of its `PostProcess` component (see above); in C#, `RenderSettings`. The dev overlay's exposure slider is a second compensation (`RenderSettings.DevExposure`) on top of the scene's, so it works in a scene that sets its own.
 
 ## Try it
 
 The settings are `RenderSettings` (C#, see [Weft.Host and the session](../../engine/hosting/runtime.md)), and in the runtime the **dev overlay** (F1) has an *Exposure* slider (the compensation), a *View* menu and checkboxes for GTAO, TAA and Bloom: that is the way to
 play with them without code.
 
-1. Run any scene of this section, press F1 and move the exposure slider: that is `RenderSettings.Exposure`.
+1. Run any scene of this section, press F1 and move the exposure slider: that is `RenderSettings.DevExposure`, on top of what the scene chose.
 2. Compare a sunlit scene (sun 100 000 lux) with one lit at 2 000 lux: with automatic exposure they look alike, as in the picture above.
 3. Put a very bright emissive material (`<Vec3 name="emissive" value="300000 100000 20000"/>`) in the scene: bloom spreads it and the tone mapper takes it to white.
 
@@ -167,8 +229,9 @@ play with them without code.
 - `Gt7ToneMappingTests`: the curve (toe, linear section, continuity, monotonic, the shoulder's asymptote), PQ against its known values, ICtCp round trips, the gamut matrices against the Rec.709 and Rec.2020
   primaries they are derived from, infinities, the shader's literal constants, and the original's outputs for its test inputs.
 - `ToneMappingGpuTests`: an image of gradients (gray and colors, 0.002 to 30, the last column infinite) goes through `tonemap.slang` and every pixel is compared with the CPU twin, for GT7 and for Neutral.
-- `ExposureMathTests`: EV100, the scale, the bins, the percentile average and the adaptation.
+- `ExposureMathTests`: EV100, the scale, the bins, the percentile average and the adaptation; the reproduction of the overexposure (the meter alone exposes a moonlit street with a few lamps as a mid-gray, histogram and all) and the dark-scene stops: none from the knee up, growing below it.
 - `ExposureTests`: the histogram pass against the CPU's bins on an image whose size is not a multiple of the group; the exposure pass against `ExposureMath` (first frame, brighter, darker, clamped, cleared); an unlit
   quad covering most of the view not moving the exposure; an emitter of
   known luminance at several EV100s; the physical camera against the same EV100 set by hand; a lux and a candela giving the same picture with the luminance the BRDF predicts; and auto-exposure following a scene
-  four stops darker with the adaptation's rate and restarting after another mode.
+  four stops darker with the adaptation's rate and restarting after another mode; and a moonlit scene that the plain meter would show as a mid-gray staying dark under the default bias.
+- `RenderWorldTests`: a `PostProcess` of each exposure mode reaching `RenderSettings`, a scene without the exposure fields (what an older file holds) getting automatic exposure and the defaults, the fields round-tripping through the scene XML, and a leaving scene putting the defaults back. `ComponentHintTests`: the mode and the tone mapper as enum drop-downs. `Tests/Luau/postprocess.test.luau`: the fields from a script.

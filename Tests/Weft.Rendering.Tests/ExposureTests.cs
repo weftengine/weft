@@ -130,21 +130,23 @@ public unsafe class ExposureTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Theory]
-    [InlineData(true, 0.1f, 0.9f, 3f, 1f, 0.5f, 6f, 20f)]       // the first frame: the exposure starts at the target
-    [InlineData(false, 0.1f, 0.9f, 3f, 1f, 0.5f, 6f, 20f)]      // the scene needs a higher EV100 than the state has (it got brighter): fast
-    [InlineData(false, 0.1f, 0.9f, 3f, 1f, 0.5f, 16f, 20f)]     // a lower one (it got darker): slow
-    [InlineData(false, 0f, 1f, 2f, 0.5f, 0.1f, 6f, 20f)]        // all pixels, other speeds
-    [InlineData(false, 0.1f, 0.9f, 3f, 1f, 50f, 6f, 8f)]        // the target is clamped to the allowed range
-    public void TheExposurePassAveragesAdaptsClampsAndClearsLikeTheCpuTwin(bool reset, float low, float high, float speedBright, float speedDark, float deltaTime, float previousEv, float maxEv)
+    [InlineData(true, 0.1f, 0.9f, 3f, 1f, 0.5f, 6f, 20f, 0f, 0)]       // the first frame: the exposure starts at the target
+    [InlineData(false, 0.1f, 0.9f, 3f, 1f, 0.5f, 6f, 20f, 0f, 0)]      // the scene needs a higher EV100 than the state has (it got brighter): fast
+    [InlineData(false, 0.1f, 0.9f, 3f, 1f, 0.5f, 16f, 20f, 0f, 0)]     // a lower one (it got darker): slow
+    [InlineData(false, 0f, 1f, 2f, 0.5f, 0.1f, 6f, 20f, 0f, 0)]        // all pixels, other speeds
+    [InlineData(false, 0.1f, 0.9f, 3f, 1f, 50f, 6f, 8f, 0f, 0)]        // the target is clamped to the allowed range
+    [InlineData(true, 0.1f, 0.9f, 3f, 1f, 0.5f, 6f, 20f, 0.5f, 100)]    // a night (about 0.07 cd/m2 on average) with the dark-scene bias: left darker than a mid-gray
+    [InlineData(false, 0.1f, 0.9f, 3f, 1f, 1f, 6f, 20f, 1f, 100)]       // the same, and a stronger bias, adapting
+    public void TheExposurePassAveragesAdaptsClampsAndClearsLikeTheCpuTwin(bool reset, float low, float high, float speedBright, float speedDark, float deltaTime, float previousEv, float maxEv, float darkSceneBias, int darker)
     {
-        // A scene: a dark corner, most of it around 400 cd/m2, a few lamps.
+        // A scene: a dark corner, most of it around 400 cd/m2, a few lamps. (darker moves it down by that many bins, a ninth of a stop each: a night.)
         uint[] bins = new uint[ExposureMath.HistogramBins];
         bins[0] = 900;
-        bins[60] = 300;
-        bins[156] = 5000;
-        bins[157] = 2500;
-        bins[200] = 200;
-        bins[250] = 40;
+        bins[Math.Max(1, 60 - darker)] += 300;
+        bins[Math.Max(1, 156 - darker)] += 5000;
+        bins[Math.Max(1, 157 - darker)] += 2500;
+        bins[Math.Max(1, 200 - darker)] += 200;
+        bins[Math.Max(1, 250 - darker)] += 40;
 
         using GpuBuffer histogram = Device.CreateBuffer(MemoryMarshal.AsBytes(bins.AsSpan()), BufferUsage.Storage, "histogram");
         using GpuBuffer state = Device.CreateBuffer(MemoryMarshal.AsBytes(new[] { ExposureMath.Scale(previousEv), previousEv, 1f, 0f }.AsSpan()), BufferUsage.Storage, "state");
@@ -167,6 +169,7 @@ public unsafe class ExposureTests(GpuFixture gpu) : GpuTest(gpu)
             SpeedBright = speedBright,
             SpeedDark = speedDark,
             DeltaTime = deltaTime,
+            DarkSceneBias = darkSceneBias,
         };
         Device.Immediate.Submit(recorder =>
         {
@@ -177,7 +180,7 @@ public unsafe class ExposureTests(GpuFixture gpu) : GpuTest(gpu)
         });
 
         float averageLog2 = ExposureMath.AverageLog2Luminance(bins, MinLog2, MaxLog2, low, high);
-        float target = ExposureMath.TargetEv100(averageLog2, minEv, maxEv);
+        float target = ExposureMath.TargetEv100(averageLog2, minEv, maxEv, darkSceneBias);
         float ev = reset ? target : ExposureMath.Adapt(previousEv, target, deltaTime, speedBright, speedDark);
 
         float[] actual = new float[4];
@@ -185,6 +188,7 @@ public unsafe class ExposureTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Equal(ev, actual[1], 1e-3f);
         Assert.Equal(ExposureMath.Scale(ev), actual[0], ExposureMath.Scale(ev) * 1e-3f);
         Assert.Equal(MathF.Pow(2f, averageLog2), actual[2], MathF.Pow(2f, averageLog2) * 1e-3f);
+        Assert.Equal(darker > 0 && darkSceneBias > 0f, ExposureMath.DarkSceneStops(averageLog2, darkSceneBias) > 0f);
 
         // The pass leaves the histogram empty for the next frame.
         Assert.All(Counts(Device.ReadBuffer(histogram, 0, ExposureMath.HistogramBins * 4)), count => Assert.Equal(0u, count));
@@ -424,5 +428,34 @@ public unsafe class ExposureTests(GpuFixture gpu) : GpuTest(gpu)
         // The unlit color is shown as it is authored (0.8 through the tone mapper, whatever the exposure), the lit patch as exposed.
         int at = ((18 * (int)Width) + 8) * 4;
         Assert.Equal(Gt7Byte(0.8f), last[at], 2.5f);
+    }
+
+    [Fact]
+    public void ADarkSceneStaysDarkUnderAutoExposureAndTheOldMeterMadeItAMidGray()
+    {
+        // Moonlit ground, 0.05 cd/m2 over the whole view (0.3 lux on an albedo of 0.5), no light but that.
+        using var rig = new Rig(Device);
+        using RenderScene night = rig.Renderer.CreateScene(Emitter(0.05f));
+        night.AmbientSky = night.AmbientGround = Vector3.Zero;
+
+        // The meter alone, as the auto-exposure was: the ground is exposed as a mid-gray (0.104), a night that looks like a day.
+        var meter = new RenderSettings { Tonemapper = Tonemapper.Gt7, ExposureMode = ExposureMode.Auto, DeltaTime = 10f, AutoDarkSceneBias = 0f };
+        rig.Render(night, meter);
+        Vector3 asMeter = Center(rig.Render(night, meter));
+        Assert.True(MathF.Abs(Gt7Byte(12.5f / 120f) - asMeter.X) <= 3f, $"the meter alone: expected {Gt7Byte(12.5f / 120f)}, got {asMeter}");
+
+        // The default: the same scene is exposed 3.9 stops under that and reads as dark.
+        var automatic = new RenderSettings { Tonemapper = Tonemapper.Gt7, ExposureMode = ExposureMode.Auto, DeltaTime = 10f };
+        Assert.Equal(ExposureMath.DefaultDarkSceneBias, automatic.AutoDarkSceneBias);
+        rig.Render(night, automatic);
+        Vector3 dark = Center(rig.Render(night, automatic));
+        (float scale, float ev, float average) = rig.Renderer.ReadExposureState();
+        Assert.Equal(0.05f, average, 0.05f * 0.1f);
+        float stops = ExposureMath.DarkSceneStops(MathF.Log2(average), automatic.AutoDarkSceneBias);
+        Assert.InRange(stops, 3.7f, 4f);
+        Assert.Equal(ExposureMath.Ev100FromLuminance(average) + stops, ev, 0.05f);
+        float expected = Gt7Byte(average * scale);
+        Assert.True(MathF.Abs(expected - dark.X) <= 3f, $"expected {expected}, got {dark}");
+        Assert.True(dark.X < asMeter.X * 0.7f && dark.X < 60f, $"the dark scene is {dark}, the meter alone made it {asMeter}");
     }
 }

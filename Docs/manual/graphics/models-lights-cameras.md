@@ -97,7 +97,7 @@ world:add(eye, MainCamera)
 
 ![A cube, a sphere and a cone at night: the cube is lit by a warm point light, the cone by a blue spot light, and both cast shadows on the floor and the wall](../../assets/screenshots/graphics/light-kinds.jpg){ width="720" }
 
-*The warm light on the left is the point light, the blue pool on the right is the spot light's cone. The picture is taken with a fixed exposure of EV 5 (a renderer setting, see [Exposure](tone-mapping.md#exposure)): with the default automatic exposure the same scene is brightened, see the comparison there.*
+*The warm light on the left is the point light, the blue pool on the right is the spot light's cone. The picture is taken with a fixed exposure of EV 5 (a renderer setting, see [Exposure](tone-mapping.md#exposure)): with the default automatic exposure the same scene looks much the same, a little brighter: a dark scene is left dark, see the comparison there.*
 
 ### Range and the spot cone
 

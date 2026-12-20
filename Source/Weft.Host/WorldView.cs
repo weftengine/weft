@@ -83,13 +83,7 @@ public sealed class WorldView : IDisposable
         else if (_hadScenePostProcess)
         {
             _hadScenePostProcess = false;
-            var defaults = new RenderSettings();
-            Settings.GtaoRadius = defaults.GtaoRadius;
-            Settings.GtaoStrength = defaults.GtaoStrength;
-            Settings.TaaBlendFactor = defaults.TaaBlendFactor;
-            Settings.BloomIntensity = defaults.BloomIntensity;
-            Settings.BloomThreshold = defaults.BloomThreshold;
-            Settings.BloomSoftKnee = defaults.BloomSoftKnee;
+            RenderWorld.ResetPostProcess(Settings);
             EngineSettings.ApplyGraphics(_session.Settings, Settings);
         }
 

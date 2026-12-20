@@ -364,10 +364,11 @@ public sealed class DevOverlay
 
         if (data.Settings is { } settings)
         {
-            float exposure = settings.Exposure;
+            // On top of the scene's own compensation (a PostProcess sets Exposure every frame, and would undo this one).
+            float exposure = settings.DevExposure;
             if (Ui.SliderFloat("Exposure", ref exposure, 0.05f, 8f))
             {
-                settings.Exposure = exposure;
+                settings.DevExposure = exposure;
             }
 
             int view = (int)settings.Debug;

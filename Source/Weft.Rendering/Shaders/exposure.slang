@@ -23,13 +23,14 @@ struct ExposurePush
     float speedDark;          // per second, when it got darker
     float deltaTime;
     uint meterSky;            // 1: the pixels where nothing was drawn are the sky, which is light (a SkyEnvironment), and are measured
-    float unused1;
+    float darkSceneBias;      // the stops of darkening per stop the scene is below the knee (ExposureMath.DarkSceneStops)
 };
 [[vk::push_constant]] ConstantBuffer<ExposurePush> push PUSH_SLOT;
 
 static const uint HISTOGRAM_BINS = 256;
 static const float SATURATION_FACTOR = 1.2;       // ExposureMath.SaturationFactor
 static const float METER_CALIBRATION = 12.5;      // ExposureMath.MeterCalibration
+static const float DARK_SCENE_KNEE_LOG2 = 3.321928;    // log2(ExposureMath.DarkSceneKnee), 10 cd/m2
 
 // The bin of a luminance: 0 for black, NaN, infinite or below the range, else 1 to 254 along the range, and 255 for what is at or above its top (ExposureMath.HistogramBin).
 uint histogramBin(float luminance)
@@ -127,8 +128,9 @@ void resolveExposure(uint index : SV_GroupIndex)
         averageLog2 = sum / weight;
     }
 
-    // ExposureMath.TargetEv100 and Adapt.
-    float target = clamp(log2(exp2(averageLog2) * 100.0 / METER_CALIBRATION), push.minEv100, push.maxEv100);
+    // ExposureMath.TargetEv100 (with DarkSceneStops: a scene darker than the knee is left darker than a mid-gray) and Adapt.
+    float darkStops = max(push.darkSceneBias, 0.0) * max(0.0, DARK_SCENE_KNEE_LOG2 - averageLog2);
+    float target = clamp(log2(exp2(averageLog2) * 100.0 / METER_CALIBRATION) + darkStops, push.minEv100, push.maxEv100);
     float4 state = push.frame->exposureState[0];
     float ev = target;
     if (push.reset == 0)

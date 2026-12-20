@@ -704,7 +704,7 @@ public class SkyTests(GpuFixture gpu) : GpuTest(gpu)
 
         (_, float ev, float luminance) = rig.Renderer.ReadExposureState();
         Assert.InRange(luminance, 3500f, 4500f);
-        Assert.Equal(ExposureMath.TargetEv100(MathF.Log2(luminance), settings.MinEv100, settings.MaxEv100), ev, 0.2f);
+        Assert.Equal(ExposureMath.TargetEv100(MathF.Log2(luminance), settings.MinEv100, settings.MaxEv100, settings.AutoDarkSceneBias), ev, 0.2f);
     }
 
     [Fact]

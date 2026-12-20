@@ -169,8 +169,10 @@ public struct CameraComponent
 public struct MainCamera;
 
 /// <summary>
-/// Scene post-processing overrides (GTAO, TAA, and Bloom). When present in a world, the first entity found supplies the frame's
-/// post-processing settings; player settings (<c>graphics.gtao</c>, <c>graphics.taa</c>, <c>graphics.bloom</c>) still gate each effect off when disabled.
+/// Scene post-processing and camera settings: exposure, tone mapping, GTAO, TAA and Bloom. When present in a world, the first entity found supplies the frame's
+/// settings; player settings (<c>graphics.gtao</c>, <c>graphics.taa</c>, <c>graphics.bloom</c>) still gate each effect off when disabled. The exposure and the tone mapper are the scene's own and no player
+/// setting gates them. A field a scene file leaves out is 0, so for the exposure fields 0 is what a scene that says nothing gets: automatic exposure, no compensation, the GT7 tone mapper, and (for the
+/// numbers where 0 makes no sense) the engine's default. See <c>Docs/manual/graphics/tone-mapping.md</c>.
 /// </summary>
 [Component]
 public struct PostProcess
@@ -211,7 +213,54 @@ public struct PostProcess
     [Property(Min = 0, Max = 1, Step = 0.05, Category = "Bloom")]
     public float BloomSoftKnee;
 
-    /// <summary>Recommended default post-processing settings (GTAO, TAA, and Bloom all enabled).</summary>
+    /// <summary>
+    /// How the exposure is chosen, an <see cref="Weft.Rendering.ExposureMode"/>: 0 <c>auto</c> (measured from the scene and adapted over time, the default), 1 <c>fixed</c> (<see cref="Ev100"/>) or 2 <c>camera</c>
+    /// (<see cref="Aperture"/>, <see cref="ShutterSeconds"/> and <see cref="Iso"/>).
+    /// </summary>
+    [Property(Min = 0, Max = 2, Category = "Exposure", Enum = typeof(Weft.Rendering.ExposureMode))]
+    public byte ExposureMode;
+
+    /// <summary>The exposure compensation in stops, on top of every mode: 1 is one stop brighter, -1 one stop darker, 0 leaves the exposure as it was chosen.</summary>
+    [Property(Min = -8, Max = 8, Step = 0.1, Category = "Exposure")]
+    public float ExposureCompensation;
+
+    /// <summary>The exposure value at ISO 100 of the <c>fixed</c> mode (15 is a sunny day, 12 overcast, 5 to 8 indoors). The other modes ignore it.</summary>
+    [Property(Min = -6, Max = 20, Step = 0.1, Category = "Exposure")]
+    public float Ev100;
+
+    /// <summary>The f-number of the <c>camera</c> mode. 0 is the default, 8.</summary>
+    [Property(Min = 0, Max = 32, Step = 0.1, Category = "Exposure")]
+    public float Aperture;
+
+    /// <summary>How long the shutter of the <c>camera</c> mode is open, in seconds. 0 is the default, 1/125.</summary>
+    [Property(Min = 0, Max = 30, Step = 0.001, Category = "Exposure")]
+    public float ShutterSeconds;
+
+    /// <summary>The sensitivity of the <c>camera</c> mode. 0 is the default, 100.</summary>
+    [Property(Min = 0, Max = 25600, Step = 50, Category = "Exposure")]
+    public float Iso;
+
+    /// <summary>The lowest EV100 the <c>auto</c> mode goes to: a dark scene is not brightened beyond it. 0 is the default, -6.</summary>
+    [Property(Min = -10, Max = 20, Step = 0.1, Category = "Exposure")]
+    public float MinEv100;
+
+    /// <summary>The highest EV100 the <c>auto</c> mode goes to. 0 is the default, 20.</summary>
+    [Property(Min = -10, Max = 24, Step = 0.1, Category = "Exposure")]
+    public float MaxEv100;
+
+    /// <summary>How fast the <c>auto</c> mode follows a scene that got brighter, per second. 0 is the default, 3.</summary>
+    [Property(Min = 0, Max = 20, Step = 0.1, Category = "Exposure")]
+    public float AdaptationSpeedBright;
+
+    /// <summary>How fast the <c>auto</c> mode follows a scene that got darker, per second. 0 is the default, 1.</summary>
+    [Property(Min = 0, Max = 20, Step = 0.1, Category = "Exposure")]
+    public float AdaptationSpeedDark;
+
+    /// <summary>The tone mapper, a <see cref="Weft.Rendering.Tonemapper"/>: 0 <c>gt7</c> (the default) or 1 <c>pbr_neutral</c>.</summary>
+    [Property(Min = 0, Max = 1, Category = "Tone mapping", Enum = typeof(Weft.Rendering.Tonemapper))]
+    public byte Tonemapper;
+
+    /// <summary>Recommended default post-processing settings (GTAO, TAA, and Bloom all enabled, automatic exposure and the GT7 tone mapper).</summary>
     public static PostProcess Default => new()
     {
         Gtao = true,

@@ -489,4 +489,153 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.True(restoredView.TryGetPostProcess(out PostProcess roundTripped));
         Assert.Equal(read, roundTripped);
     }
+
+    [Theory]
+    [InlineData((byte)ExposureMode.Auto)]
+    [InlineData((byte)ExposureMode.Fixed)]
+    [InlineData((byte)ExposureMode.Camera)]
+    public void PostProcessExposureAndToneMapperReachRenderSettingsInEveryMode(byte mode)
+    {
+        using var rig = new Rig(Device);
+        Entity root = rig.Ecs.CreateEntity("post");
+        rig.Ecs.Set(root, new PostProcess
+        {
+            ExposureMode = mode,
+            ExposureCompensation = 1.5f,
+            Ev100 = 4.5f,
+            Aperture = 2f,
+            ShutterSeconds = 0.02f,
+            Iso = 400f,
+            MinEv100 = -3f,
+            MaxEv100 = 9f,
+            AdaptationSpeedBright = 5f,
+            AdaptationSpeedDark = 0.25f,
+            Tonemapper = (byte)Tonemapper.PbrNeutral,
+        });
+
+        var settings = new RenderSettings();
+        Assert.True(rig.View.ApplyPostProcess(settings));
+        Assert.Equal((ExposureMode)mode, settings.ExposureMode);
+        Assert.Equal(Tonemapper.PbrNeutral, settings.Tonemapper);
+        Assert.Equal(MathF.Pow(2f, 1.5f), settings.Exposure, 1e-5f);                       // stops in the scene, a factor in the renderer
+        Assert.Equal(mode == (byte)ExposureMode.Fixed ? 4.5f : new RenderSettings().Ev100, settings.Ev100);   // only the fixed mode has an EV100 of its own
+        Assert.Equal(2f, settings.Aperture);
+        Assert.Equal(0.02f, settings.ShutterSeconds);
+        Assert.Equal(400f, settings.Iso);
+        Assert.Equal(-3f, settings.MinEv100);
+        Assert.Equal(9f, settings.MaxEv100);
+        Assert.Equal(5f, settings.AdaptationSpeedBright);
+        Assert.Equal(0.25f, settings.AdaptationSpeedDark);
+        Assert.Equal(ExposureMath.Ev100(2f, 0.02f, 400f), mode == (byte)ExposureMode.Camera ? settings.ManualEv100 : ExposureMath.Ev100(2f, 0.02f, 400f), 1e-5f);
+
+        // The dev overlay's own compensation is not the scene's: applying the scene does not touch it.
+        settings.DevExposure = 3f;
+        Assert.True(rig.View.ApplyPostProcess(settings));
+        Assert.Equal(3f, settings.DevExposure);
+    }
+
+    [Fact]
+    public void ASceneWithoutTheExposureFieldsGetsAutomaticExposureAndTheEnginesDefaults()
+    {
+        using var rig = new Rig(Device);
+        // A PostProcess as the scenes written before the exposure fields hold it: a field the element does not name is 0.
+        const string xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <Scene version="1">
+              <Entity id="1" name="post">
+                <PostProcess Gtao="true" GtaoRadius="1" GtaoStrength="1" Taa="false" TaaBlendFactor="0.1" Bloom="true" BloomIntensity="0.04" BloomThreshold="1" BloomSoftKnee="0.5"/>
+              </Entity>
+            </Scene>
+            """;
+        using var world = new World();
+        world.LoadScene(xml);
+        using var view = new RenderWorld(world, rig.Models);
+        var settings = new RenderSettings { ExposureMode = ExposureMode.Fixed, Tonemapper = Tonemapper.PbrNeutral, Exposure = 4f, Ev100 = 1f, MinEv100 = 3f };
+        Assert.True(view.ApplyPostProcess(settings));
+
+        var defaults = new RenderSettings();
+        Assert.Equal(ExposureMode.Auto, settings.ExposureMode);
+        Assert.Equal(Tonemapper.Gt7, settings.Tonemapper);
+        Assert.Equal(1f, settings.Exposure);
+        Assert.Equal(defaults.Ev100, settings.Ev100);
+        Assert.Equal(defaults.Aperture, settings.Aperture);
+        Assert.Equal(defaults.ShutterSeconds, settings.ShutterSeconds);
+        Assert.Equal(defaults.Iso, settings.Iso);
+        Assert.Equal(-6f, settings.MinEv100);
+        Assert.Equal(20f, settings.MaxEv100);
+        Assert.Equal(defaults.AdaptationSpeedBright, settings.AdaptationSpeedBright);
+        Assert.Equal(defaults.AdaptationSpeedDark, settings.AdaptationSpeedDark);
+    }
+
+    [Fact]
+    public void ExposureFieldsRoundTripInTheSceneXmlByName()
+    {
+        using var rig = new Rig(Device);
+        using var world = new World();
+        Entity root = world.CreateEntity("post");
+        world.Set(root, new PostProcess { ExposureMode = (byte)ExposureMode.Fixed, Ev100 = 3.5f, ExposureCompensation = -1f, Tonemapper = (byte)Tonemapper.PbrNeutral, MinEv100 = -2f });
+        string xml = world.SaveScene();
+        Assert.Contains("ExposureMode=\"1\"", xml, StringComparison.Ordinal);
+        Assert.Contains("Ev100=\"3.5\"", xml, StringComparison.Ordinal);
+        Assert.Contains("ExposureCompensation=\"-1\"", xml, StringComparison.Ordinal);
+        Assert.Contains("Tonemapper=\"1\"", xml, StringComparison.Ordinal);
+        Assert.Contains("Aperture=\"0\"", xml, StringComparison.Ordinal);       // 0 is written as it is: for the camera it means the engine's default
+
+        using var restored = new World();
+        restored.LoadScene(xml);
+        using var view = new RenderWorld(restored, rig.Models);
+        Assert.True(view.TryGetPostProcess(out PostProcess read));
+        Assert.Equal((byte)ExposureMode.Fixed, read.ExposureMode);
+        Assert.Equal(3.5f, read.Ev100);
+        Assert.Equal(-1f, read.ExposureCompensation);
+        Assert.Equal((byte)Tonemapper.PbrNeutral, read.Tonemapper);
+        Assert.Equal(-2f, read.MinEv100);
+        Assert.Equal(0f, read.Aperture);
+    }
+
+    [Fact]
+    public void ABadExposureModeOrNumberFallsBackToTheDefaultAndALeftScenePutsTheDefaultsBack()
+    {
+        using var rig = new Rig(Device);
+        using var world = new World();
+        Entity root = world.CreateEntity("post");
+        world.Set(root, new PostProcess { ExposureMode = 9, Tonemapper = 7, ExposureCompensation = float.NaN, Aperture = -3f, MaxEv100 = float.PositiveInfinity });
+        using var view = new RenderWorld(world, rig.Models);
+        var settings = new RenderSettings();
+        Assert.True(view.ApplyPostProcess(settings));
+        Assert.Equal(ExposureMode.Auto, settings.ExposureMode);
+        Assert.Equal(Tonemapper.Gt7, settings.Tonemapper);
+        Assert.Equal(1f, settings.Exposure);
+        Assert.Equal(8f, settings.Aperture);
+        Assert.Equal(20f, settings.MaxEv100);
+
+        // The scene is gone: the renderer's defaults come back, and what a tool put on top stays.
+        settings.ExposureMode = ExposureMode.Camera;
+        settings.Tonemapper = Tonemapper.PbrNeutral;
+        settings.Exposure = 8f;
+        settings.MinEv100 = 1f;
+        settings.DevExposure = 2f;
+        RenderWorld.ResetPostProcess(settings);
+        var defaults = new RenderSettings();
+        Assert.Equal(defaults.ExposureMode, settings.ExposureMode);
+        Assert.Equal(defaults.Tonemapper, settings.Tonemapper);
+        Assert.Equal(1f, settings.Exposure);
+        Assert.Equal(defaults.MinEv100, settings.MinEv100);
+        Assert.Equal(2f, settings.DevExposure);
+    }
+
+    [Fact]
+    public void AnExtremeExposureValueInASceneIsHeldToAFewStops()
+    {
+        using var rig = new Rig(Device);
+        using var world = new World();
+        Entity root = world.CreateEntity("post");
+        world.Set(root, new PostProcess { ExposureMode = (byte)ExposureMode.Fixed, Ev100 = 1e30f, MinEv100 = -1e30f, MaxEv100 = 1e30f });
+        using var view = new RenderWorld(world, rig.Models);
+        var settings = new RenderSettings();
+        Assert.True(view.ApplyPostProcess(settings));
+        Assert.Equal(40f, settings.Ev100);
+        Assert.Equal(-40f, settings.MinEv100);
+        Assert.Equal(40f, settings.MaxEv100);
+    }
 }

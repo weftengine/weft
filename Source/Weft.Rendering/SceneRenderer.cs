@@ -32,7 +32,7 @@ public enum DebugView
 }
 
 /// <summary>The tone mapper that turns the exposed HDR image into the display's range. See <c>Docs/manual/graphics/tone-mapping.md</c>.</summary>
-public enum Tonemapper
+public enum Tonemapper : byte
 {
     /// <summary>Gran Turismo 7's operator (Polyphony Digital, MIT): a curve with a convergent shoulder on each channel, with the chroma kept in ICtCp and faded out towards the peak, so bright colors go to white and keep their hue. SDR output, with the display's white at 250 cd/m2.</summary>
     Gt7 = 0,
@@ -41,17 +41,17 @@ public enum Tonemapper
     PbrNeutral = 1,
 }
 
-/// <summary>How the camera's exposure is chosen.</summary>
-public enum ExposureMode
+/// <summary>How the camera's exposure is chosen. A byte, which is what <c>PostProcess.ExposureMode</c> (a one-byte component field) holds; <see cref="Auto"/> is 0, so a scene that says nothing gets it.</summary>
+public enum ExposureMode : byte
 {
+    /// <summary>The GPU measures the scene's luminance in a histogram every frame and adapts the exposure to it over time, like an eye. The first frame uses <see cref="RenderSettings.Ev100"/>.</summary>
+    Auto = 0,
+
     /// <summary>The exposure value you set, <see cref="RenderSettings.Ev100"/>.</summary>
-    Fixed = 0,
+    Fixed = 1,
 
     /// <summary>The exposure value of a physical camera: <see cref="RenderSettings.Aperture"/>, <see cref="RenderSettings.ShutterSeconds"/> and <see cref="RenderSettings.Iso"/>.</summary>
-    Camera = 1,
-
-    /// <summary>The GPU measures the scene's luminance in a histogram every frame and adapts the exposure to it over time, like an eye. The first frame uses <see cref="RenderSettings.Ev100"/>.</summary>
-    Auto = 2,
+    Camera = 2,
 }
 
 public sealed class RenderSettings
@@ -80,6 +80,12 @@ public sealed class RenderSettings
     /// </summary>
     public float Exposure { get; set; } = 1f;
 
+    /// <summary>
+    /// A second compensation, on top of <see cref="Exposure"/>, for a tool: the dev overlay's slider sets it. A scene's <c>PostProcess</c> sets <see cref="Exposure"/> every frame and leaves this one alone,
+    /// so moving the slider while a scene plays does not fight the scene.
+    /// </summary>
+    public float DevExposure { get; set; } = 1f;
+
     /// <summary>The auto-exposure never goes below this EV100 (a dark scene is not brightened beyond it).</summary>
     public float MinEv100 { get; set; } = -6f;
 
@@ -91,6 +97,13 @@ public sealed class RenderSettings
 
     /// <summary>How fast the auto-exposure follows a scene that got darker, per second. The eye adapts to dark slower than to light.</summary>
     public float AdaptationSpeedDark { get; set; } = 1f;
+
+    /// <summary>
+    /// How much darker than a mid-gray the auto-exposure leaves a scene whose average luminance is below <see cref="ExposureMath.DarkSceneKnee"/> (10 cd/m2): the stops of darkening it adds per stop the scene is
+    /// below it. 0 exposes every scene as a mid-gray like a light meter (a moonlit night looks like a day); the default, <see cref="ExposureMath.DefaultDarkSceneBias"/>, lets a dark scene look dark.
+    /// Daylight and lit rooms are above the knee and not changed.
+    /// </summary>
+    public float AutoDarkSceneBias { get; set; } = ExposureMath.DefaultDarkSceneBias;
 
     /// <summary>The share of the darkest measured pixels the auto-exposure leaves out of the average (0 to 1).</summary>
     public float AutoLowPercentile { get; set; } = 0.1f;
@@ -826,7 +839,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         bool autoExposure = settings.ExposureMode == ExposureMode.Auto;
         bool useAdapted = autoExposure && _exposureValid;
         bool resetAdaptation = autoExposure && !_exposureValid;
-        float compensation = MathF.Max(settings.Exposure, 1e-4f);
+        float compensation = MathF.Max(settings.Exposure, 1e-4f) * MathF.Max(settings.DevExposure, 1e-4f);
         float deltaTime = settings.DeltaTime ?? MeasureDeltaTime(autoExposure);
         _exposureValid = autoExposure;
 
@@ -1394,6 +1407,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 SpeedDark = settings.AdaptationSpeedDark,
                 DeltaTime = deltaTime,
                 MeterSky = lighting is null ? 0u : 1u,
+                DarkSceneBias = settings.AutoDarkSceneBias,
             };
 
             graph.AddPass("Luminance histogram", PassType.Compute, pass =>

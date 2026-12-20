@@ -108,9 +108,32 @@ public static class ExposureMath
         return weight > 0f ? sum / weight : AverageLog2Luminance(bins, minLog2, maxLog2, 0f, 1f);
     }
 
-    /// <summary>The EV100 the auto-exposure aims for in a scene of average log2 luminance <paramref name="averageLog2"/>, kept between <paramref name="minEv100"/> and <paramref name="maxEv100"/>.</summary>
-    public static float TargetEv100(float averageLog2, float minEv100, float maxEv100) =>
-        Math.Clamp(Ev100FromLuminance(MathF.Pow(2f, averageLog2)), minEv100, maxEv100);
+    /// <summary>
+    /// The average luminance (cd/m2) below which the auto-exposure stops brightening a scene to a mid-gray: 10 cd/m2 is the walls of a room lit in the evening (EV100 6.3), about where an eye stops seeing
+    /// colour as it does by day. A hall lit by a few lamps is 1 to 5, a candle-lit room 0.1 to 1, moonlit ground around 0.05. A bright room, an overcast day and the sun are well above it.
+    /// </summary>
+    public const float DarkSceneKnee = 10f;
+
+    /// <summary>
+    /// How much of the darkness of a scene below <see cref="DarkSceneKnee"/> the auto-exposure keeps, as the share of a stop it darkens the picture by per stop the scene is below the knee
+    /// (<see cref="RenderSettings.AutoDarkSceneBias"/> starts here). 0 would make every scene a mid-gray, as a light meter does; 1 would not brighten a dark scene at all (the exposure stays at the knee's). 0.5 lets a
+    /// hall lit by lamps read as dim and moonlight as dark, and a scene above the knee, daylight or a lit room, is not changed.
+    /// </summary>
+    public const float DefaultDarkSceneBias = 0.5f;
+
+    /// <summary>
+    /// The stops the auto-exposure darkens the picture by, from the mid-gray a light meter would pick, in a scene of average log2 luminance <paramref name="averageLog2"/>: nothing at or above
+    /// <see cref="DarkSceneKnee"/>, and <paramref name="darkSceneBias"/> of a stop for each stop the scene is below it. A camera on automatic would turn a night into a day; an eye does not.
+    /// </summary>
+    public static float DarkSceneStops(float averageLog2, float darkSceneBias) =>
+        MathF.Max(darkSceneBias, 0f) * MathF.Max(0f, MathF.Log2(DarkSceneKnee) - averageLog2);
+
+    /// <summary>
+    /// The EV100 the auto-exposure aims for in a scene of average log2 luminance <paramref name="averageLog2"/>: the one that exposes it as a mid-gray, raised by <see cref="DarkSceneStops"/> (a darker scene
+    /// is left darker), kept between <paramref name="minEv100"/> and <paramref name="maxEv100"/>.
+    /// </summary>
+    public static float TargetEv100(float averageLog2, float minEv100, float maxEv100, float darkSceneBias) =>
+        Math.Clamp(Ev100FromLuminance(MathF.Pow(2f, averageLog2)) + DarkSceneStops(averageLog2, darkSceneBias), minEv100, maxEv100);
 
     /// <summary>
     /// Moves <paramref name="current"/> towards <paramref name="target"/> over <paramref name="deltaSeconds"/>: exponentially, so a frame rate does not change how fast the eye adapts.

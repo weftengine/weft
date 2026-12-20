@@ -235,5 +235,13 @@ public sealed class ComponentDefaultsTests
         Assert.Equal(Vector3.One, point.Color);
         Assert.Equal(80f, point.Intensity);
         Assert.Equal((byte)Weft.Content.LightKind.Point, point.Kind);
+
+        // A new PostProcess starts with the effects on, automatic exposure, no compensation and the GT7 tone mapper (a zero for the numbers whose default the renderer picks).
+        Assert.True(ComponentDefaults.TryGet(nameof(Weft.Rendering.PostProcess), out ReadOnlySpan<byte> post));
+        Weft.Rendering.PostProcess made = System.Runtime.InteropServices.MemoryMarshal.Read<Weft.Rendering.PostProcess>(post);
+        Assert.True(made.Gtao && made.Taa && made.Bloom);
+        Assert.Equal((byte)Weft.Rendering.ExposureMode.Auto, made.ExposureMode);
+        Assert.Equal(0f, made.ExposureCompensation);
+        Assert.Equal((byte)Weft.Rendering.Tonemapper.Gt7, made.Tonemapper);
     }
 }
