@@ -87,6 +87,16 @@ The shape is made from everything the model draws, in the model's own space, wit
 decompose into hulls that miss its thin parts; a model with no volume (a flat plane) cannot be a convex hull or decomposed: the import fails with the reason, and `box` or `mesh` are the shapes for it. The older spelling of the
 attribute, `shape="none|box|convex|mesh"`, is still read (`convex` is `convex_hull`).
 
+### Choosing a shape in the editor
+
+Select a model in the Assets panel: its import settings have a **Collision** section with the kind as a list (*none*, *box*, *convex_hull*, *decomposed*, *mesh*) and, for the kinds that use them, *Max hulls*, *Resolution* and *Max vertices per hull*
+as numbers with their limits. A number that is left at its default is not written in the file, and *none* takes the `<Collision/>` element out. Under the section the form says what is stored in the imported model now (*Baked in the model file: 12 hulls, 99 points*, or *no collision shape*), which
+is what a [collider](../physics/rigidbody-and-colliders.md#in-the-editor) of shape *Model* will get. *Apply and re-import* writes the element and imports the model again, with the other settings.
+
+![The Collision section of a model's import settings: decomposed, 12 hulls, a resolution of 200000, and what the model file holds](../../assets/screenshots/assets/import-collision.png){ width="345" }
+
+*A cup imported as `decomposed`: the settings are the attributes of `<Collision/>`, and the last line is what the import made.*
+
 ## GPU texture compression
 
 An image is imported into a `.wtex` ([wtex](formats.md#wtex-texture)) holding **Basis Universal UASTC**: one file for every platform, which `TextureLoader` transcodes when it loads to what the GPU samples (BC7 on desktop,
@@ -382,7 +392,7 @@ imports just that asset again, leaving the rest of the index as it is. The [edit
 The [editor](../editor/editor.md#import-settings) edits these settings in a form when a file is selected in its Assets panel, and re-imports just that asset on a worker thread when you apply them. It writes only the attributes you changed, as
 text edits (`ImportSidecar.SetAttributes`: replaced in place, added after the last attribute, or taken out when a setting is put back to its default), so the comments, layout, UID, sub-asset list and the elements the form does not edit stay as they were;
 the text it would write is read by `ImportSettings.Parse` first, so it never writes a file the importer refuses. The form is drawn from one table of settings that a test holds to `import.xsd`: a new attribute in the schema needs a row in
-`Source/Weft.Editor/Assets/ImportSettingTable.cs` or that test fails. It does not edit the lists inside a `.wimp` (variants, remaps, sockets, clips, levels of detail, collision), which are changed in the file's text.
+`Source/Weft.Editor/Assets/ImportSettingTable.cs` or that test fails. The `<Collision/>` element is edited as a [form of its own](#choosing-a-shape-in-the-editor). It does not edit the lists inside a `.wimp` (variants, remaps, sockets, clips and levels of detail), which are changed in the file's text.
 
 ![The Inspector for a model: preview, Import settings (Max size, Optimize meshes), Re-import and Revert, and the information about the import](../../assets/screenshots/assets/import-model.png){ width="345" }
 *Select a file in the Assets panel: this is Lantern.glb. The settings are the attributes of its `.wimp`.*

@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Weft.Ecs;
+using Weft.Editor.Editing;
 using Weft.Host.Editing;
+using Weft.Physics;
 using Weft.Reflection;
 using Weft.Rendering;
 
@@ -155,6 +157,69 @@ public sealed unsafe class InspectorEditor(EditorProject project)
         byte[]? initial = ComponentDefaults.ValueFor(info);
         List<IEditCommand> parts = [.. targets.Where(t => !world.Has(t, id)).Select(t => (IEditCommand)new AddComponentCommand(project.WorldRef, t, id, initial))];
         return Finish(parts, $"Add {info.Name}");
+    }
+
+    /// <summary>One entry of the <i>Physics</i> menu of Add Component: what it is called, whether it would add anything, and what it does.</summary>
+    /// <param name="Label">The text of the menu item.</param>
+    /// <param name="Enabled">Some target still lacks what it adds.</param>
+    /// <param name="Add">Adds it to every target that lacks it, as one step; false when nothing was added.</param>
+    public sealed record PhysicsEntry(string Label, bool Enabled, Func<bool> Add);
+
+    /// <summary>The components the <i>Physics</i> menu adds by itself, so that the flat list of every component does not show them twice (it still does when the person searches).</summary>
+    public static bool IsPhysicsComponent(string name) => name is nameof(Rigidbody) or nameof(Collider);
+
+    /// <summary>
+    /// The entries of the <i>Physics</i> menu of Add Component for <paramref name="targets"/>: <i>Rigidbody</i>, <i>Collider</i>, and <i>Rigidbody and box collider</i>, which also fits the box to the model on the entity (so that its
+    /// size is numbers to tune, as <i>Fit to model bounds</i> writes them).
+    /// </summary>
+    public IReadOnlyList<PhysicsEntry> PhysicsMenu(IReadOnlyList<Entity> targets)
+    {
+        World world = project.World;
+        bool Lacks<T>()
+            where T : unmanaged =>
+            targets.Any(t => world.IsAlive(t) && !world.Has<T>(t));
+
+        return
+        [
+            new("Rigidbody", Lacks<Rigidbody>(), () => AddComponent(targets, TypeRegistry.GetComponent<Rigidbody>())),
+            new("Collider", Lacks<Collider>(), () => AddComponent(targets, TypeRegistry.GetComponent<Collider>())),
+            new("Rigidbody and box collider", Lacks<Rigidbody>() || Lacks<Collider>(), () => AddBody(targets)),
+        ];
+    }
+
+    /// <summary>
+    /// Gives every target that lacks them a <see cref="Rigidbody"/> (its default: dynamic, the usual damping) and a box <see cref="Collider"/> fitted to the model the entity draws (the collider's size and center are written
+    /// from the model's bounds; with no model the box is 1 by 1 by 1), as one step. False when every target had both.
+    /// </summary>
+    public bool AddBody(IReadOnlyList<Entity> targets)
+    {
+        World world = project.World;
+        ComponentInfo bodyInfo = TypeRegistry.GetComponent<Rigidbody>();
+        ComponentInfo colliderInfo = TypeRegistry.GetComponent<Collider>();
+        Entity body = world.RegisterComponent(bodyInfo);
+        Entity collider = world.RegisterComponent(colliderInfo);
+        byte[]? bodyBytes = ComponentDefaults.ValueFor(bodyInfo);
+        var parts = new List<IEditCommand>();
+        foreach (Entity target in targets.Where(world.IsAlive))
+        {
+            if (!world.Has(target, body))
+            {
+                parts.Add(new AddComponentCommand(project.WorldRef, target, body, bodyBytes));
+            }
+
+            if (!world.Has(target, collider))
+            {
+                Collider box = default;
+                if (ColliderFit.TryGetBounds(project, target, out System.Numerics.Vector3 min, out System.Numerics.Vector3 max))
+                {
+                    box = ColliderFit.Fitted(in box, min, max);
+                }
+
+                parts.Add(new AddComponentCommand(project.WorldRef, target, collider, System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<Collider>(in box)).ToArray()));
+            }
+        }
+
+        return Finish(parts, "Add Rigidbody and Collider");
     }
 
     /// <summary>

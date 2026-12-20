@@ -172,6 +172,7 @@ public sealed class DrawerTable
     {
         var table = new DrawerTable();
         MaterialSlotRows.RegisterIn(table);
+        PhysicsRows.RegisterIn(table);
         return table;
     }
 

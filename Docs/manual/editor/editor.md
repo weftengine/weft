@@ -55,7 +55,7 @@ This tour goes through the editor panel by panel, with pictures. The sections af
 
 ![The Hierarchy: a Props entity with a child, under four entities of the scene](../../assets/screenshots/editor/hierarchy-tree.png){ width="312" }
 
-The scene as a tree. Each row has the icon of what the entity is (a sun, a camera, a model, an empty entity), and a triangle opens a parent. **Create** (the button above the tree) makes an *Empty* entity, a *Point light*, a *Sun* or a *Camera*; the same entries are in the *Entity* menu and in a right click on the empty space.
+The scene as a tree. Each row has the icon of what the entity is (a sun, a camera, a model, an empty entity), and a triangle opens a parent. **Create** (the button above the tree) makes an *Empty* entity, a *Point light*, a *Sun* or a *Camera*, or an entity with [physics](../physics/rigidbody-and-colliders.md#in-the-editor) under **Physics** (*Static box*, *Box body*, *Sphere body*, *Capsule body*, *Trigger zone*); the same entries are in the *Entity* menu and in a right click on the empty space.
 
 ![The Entity menu: Empty, Point light, Sun and Camera](../../assets/screenshots/editor/entity-menu.png){ width="330" }
 
@@ -79,7 +79,7 @@ The scene as a tree. Each row has the icon of what the entity is (a sun, a camer
 
 The world drawn by the editor's own camera. **Right mouse button** looks around and, with **W A S D Q E**, flies (Shift is faster); the **middle button** pans and the **wheel** zooms. A click selects the entity under the pointer, a drag on empty space draws a selection box, and **F** frames the selection.
 
-![The toolbar of the Viewport, with eight numbers](../../assets/screenshots/editor/viewport-toolbar.png){ width="700" }
+![The toolbar of the Viewport, with nine numbers](../../assets/screenshots/editor/viewport-toolbar.png){ width="760" }
 
 1. **Tool**: Move, Rotate or Scale (the keys **W**, **E**, **R** with the pointer over the Viewport).
 2. **Axes**: the gizmo works in the world's axes or in the entity's own.
@@ -87,8 +87,9 @@ The world drawn by the editor's own camera. **Right mouse button** looks around 
 4. **Snap**: on or off.
 5. **The snap step** (0.5 m here; each tool has its own: drag the field, or double click it to type).
 6. **Helpers**: icons for lights and cameras, and the outlines of the selected entities.
-7. **Perspective or orthographic**: the same as the **5** key.
-8. **Camera speed**, in metres per second.
+7. **Colliders**: which [collider outlines](../physics/rigidbody-and-colliders.md#in-the-editor) to draw: *Off*, *Selected* (the default) or *All*.
+8. **Perspective or orthographic**: the same as the **5** key.
+9. **Camera speed**, in metres per second.
 
 The **gizmo** appears on the selection: drag an arrow to move along an axis, a square to move in a plane, a ring to rotate. A drag is one undo step.
 
@@ -114,7 +115,7 @@ Let go and that slot of the entity's [Material slots](../graphics/materials.md#o
 
 ![The Inspector for the ToyCar: Transform, Model renderer and a behaviour](../../assets/screenshots/getting-started/first-game-behaviour.png){ width="345" }
 
-The selected entity's name and number, then its components under headers you can open and close. A field is a number (drag it to change it, or **double click**, or Ctrl+click, to type), a checkbox, a colour, a list, or a file: the model of a *Model renderer* is a button that takes a file dragged from the Assets panel. **Add component** at the bottom lists the components and, under *Behaviour*, the scripts of your packages.
+The selected entity's name and number, then its components under headers you can open and close. A field is a number (drag it to change it, or **double click**, or Ctrl+click, to type), a checkbox, a colour, a list, or a file: the model of a *Model renderer* is a button that takes a file dragged from the Assets panel. **Add component** at the bottom lists the components and, under *Behaviour*, the scripts of your packages; **Physics** has *Rigidbody*, *Collider* and both at once, and the forms of the two are described in [Rigidbodies and colliders](../physics/rigidbody-and-colliders.md#in-the-editor).
 
 ![The Add component menu, with a search field and Behaviour at the bottom](../../assets/screenshots/editor/add-component-menu.png){ width="260" }
 
@@ -449,11 +450,11 @@ default, and the problem under one that is wrong. The settings are the attribute
 | Importer | Settings |
 | --- | --- |
 | image (`.png`, `.jpg`, `.ktx2`…) | `srgb`, `normalMap`, `compression` (`uastc` or `none`), `maxSize` (`none`, or the longest side to keep: 32 to 16384, a power of two; not for a `.ktx2`), `mips`, `group`, `lodBias` (-8 to 8), `channels`, `alphaCoverage`, `alphaCutoff` (0 to 1) |
-| model (`.glb`, `.gltf`) | `optimize`, `maxSize` (for each of its textures) |
+| model (`.glb`, `.gltf`) | `optimize`, `maxSize` (for each of its textures), and the `<Collision/>` element: `kind` (`none`, `box`, `convex_hull`, `decomposed`, `mesh`), `maxHulls`, `resolution`, `maxVerticesPerHull` ([Choosing a shape in the editor](../assets/import.md#choosing-a-shape-in-the-editor)) |
 | sound (`.wav`, `.ogg`, `.flac`, `.mp3`) | `preload` (`source` or `pcm`), `stream`, `loopStart`, `loopEnd` (frames; empty is not set) |
 | shader (`.slang`) | none: the `<Variant>` list is shown and is changed in the file's text |
 
-What a model's file also holds that the form does not edit (`<MaterialRemap>`, `<Socket>`, `<Clip>`, `<Lod>`, `<Collision>`, a shader's `<Variant>`s, the importer's own `<SubAsset>` list) is counted under the form ("Also in the file, not edited here")
+What a model's file also holds that the form does not edit (`<MaterialRemap>`, `<Socket>`, `<Clip>`, `<Lod>`, a shader's `<Variant>`s, the importer's own `<SubAsset>` list) is counted under the form ("Also in the file, not edited here")
 and the whole file is shown below it as read-only text; it is changed in a text editor and stays exactly as it is when the form writes.
 
 **One description of the settings.** The form is drawn and checked from one table, `ImportSettingTable` (the name of each setting, its kind, its limits, its default, its label and its help). `Tests/Weft.Editor.Tests` read `import.xsd`
@@ -537,6 +538,12 @@ in a checkbox, "---" in a combo). An edit writes the bytes of **that field only*
 entity, which merges with the next change to the same entities until the widget is let go of). *Add component* adds a component to every selected entity that lacks it, *Remove component* removes it from all, and *Reset to default* resets all.
 Changing the name still renames the active entity only.
 
+### Physics components
+
+`Collider` and `Rigidbody` have drawers of their own (`PhysicsRows`, registered by the default `DrawerTable`) on top of the defaults above: the fields of a shape that the chosen shape does not use are left out with `RegisterVisibility`, the layer is a list, the mask a list of check
+boxes (all checked is stored as 0), the model line comes from `ModelCollisionCache` (a summary of the baked shape, cached until the assets change), the lock flags are rows of check boxes and the warnings are `ErrorText` rows. **Fit to model bounds** is `ColliderFit.Fit`, one `CompositeCommand` for all the
+selected entities. The user-facing description is in [Rigidbodies and colliders](../physics/rigidbody-and-colliders.md#in-the-editor).
+
 ### Behaviours
 
 A [behaviour](../scripting/behaviours.md) is a component named after its script, and the inspector draws it like any other: its heading is the script's name as words (hover it for the real name and the file), and its fields are the module's `properties`, each with the control for its type
@@ -608,6 +615,9 @@ which is what Play and Stop do (they replace the session), its history is droppe
   surface's normal, touches it). A surface is a face of a model's bounds, as picking sees them, or the ground when nothing is under the pointer; the selection itself is never a surface. Nothing turns, every member keeps its
   offset from the others, and the point under the pointer is the group's pivot (see *Pivot* below). The whole drag is one undo step ("Place Cube on a surface"), and positions far from the origin keep their precision: the
   maths is done in double precision. A Ctrl+Shift click without a drag toggles the entity under it as before.
+- **Collider outlines.** The *Colliders* list of the toolbar draws the shapes of `Collider` components over the picture: nothing, those of the selection, or all of them (selected ones bright green, the others dim; a trigger is yellow). It does not need the
+  game to play and does not depend on *Helpers*. The lines are made by `ColliderGizmos` from `ColliderGeometry`, the same code that sizes the shapes of the physics world, so the outline is the shape the body will have (a model shape shows
+  the edges of its hulls, found again from the baked points by `ConvexHullEdges`, or the box of a triangle mesh). See [Rigidbodies and colliders](../physics/rigidbody-and-colliders.md#in-the-editor).
 - **Icons.** Lights, the sun (a directional light), cameras (the main camera has its own icon), audio listeners and reverb zones show a picture over their origin, on a dark disc (a light's picture is tinted with its colour).
   Clicking one selects it (with Ctrl and Shift as for any pick); a selected one is ringed in orange. They come from the editor's [icon set](#icons).
 
@@ -752,6 +762,7 @@ mods, is replaced when Play starts, and every mod can read it. The file is the e
 | `editor.gizmo.mode`, `.world`, `.pivot`, `.snap` | the tool (`move`, `rotate`, `scale`), world or local space, the pivot of a group (`center`, `active`, `individual`) and whether it snaps |
 | `editor.gizmo.snap_move`, `.snap_rotate`, `.snap_scale` | the snap steps (0.5 m, 15 degrees, 0.1) |
 | `editor.helpers`, `editor.game_camera` | the viewport's helpers, and the game camera while playing |
+| `editor.colliders` | which collider outlines the viewport draws: `off`, `selected` (the default) or `all` |
 | `editor.ui.scale` | the interface scale (1; 0.5 to 3) |
 | `recent.0` to `recent.9` | the recent projects as full paths, the latest first |
 | `project.<16 hex digits>.wscn` | the scene that was open last in a project (the first 16 hex digits of the SHA-256 of the project's full path), reopened the next time the project opens if it is still there |

@@ -8,10 +8,15 @@
 | What | Where | Why there |
 |---|---|---|
 | `Rigidbody`, `Collider`, `RigidbodyMotion`, `ColliderShape`, `AxisLock` | `Weft.Physics` | components are data; the physics library needs no content to read them |
+| `ColliderGeometry` | `Weft.Physics` | the one place that turns a `Collider` and the model's bounds into a shape's kind, size, center and turn (a size of 0 fits the bounds); `PhysicsSync` makes the Jolt shape from it and the editor draws the outline from it, so the two cannot differ |
 | `PhysicsSync` (internal) | `Weft.Physics`, owned by `PhysicsWorld` | it makes the bodies; any host that has a `PhysicsWorld` gets authored bodies, including a bare one in a test |
 | `IPhysicsAssets`, `PhysicsWorld.Assets` | `Weft.Physics` | what a collider names by handle (a model, a `.wphy`) is answered by the host |
 | `SessionPhysicsAssets` (internal) | `Weft.Host` | the implementation over `ModelLibrary` and `AssetLibrary`: a model's collision shape, its bounds, a physics material by handle |
 | The `physicsmaterial` asset type | `AssetLibrary.RegisterPhysicsMaterialType` | `Collider.Material` is a number in this run and a path with a UID in a scene, like `ModelRenderer.Model` |
+
+The editor side is in `Weft.Editor`: `PhysicsRows` (the Inspector forms), `ColliderGizmos` and `ConvexHullEdges` (the outlines; Jolt cannot return the faces of a hull, so the edges are found again from the baked hull points: the faces of their convex hull, kept where
+neighbouring faces are not coplanar), `ColliderFit` (*Fit to model bounds*, one history step), `ModelCollisionCache` (the summary of a model's baked shape, by `AssetsVersion`) and `ImportCollisionField` (the `<Collision/>` form, written
+with `ImportSidecar.SetCollision`, a text edit). See [In the editor](../../manual/physics/rigidbody-and-colliders.md#in-the-editor).
 
 The library keeps `Weft.Content` out: a model's `COLL` shape comes through `AssetLibrary.LoadPhysicsShape`, which the session's `IPhysicsAssets` calls. Without an `Assets` object a collider can still be a box, sphere, capsule
 or cylinder with a size of its own; a size fitted to a model, a model shape and a material need the host.
@@ -64,4 +69,4 @@ only asleep the first time (`_started`), so a rebuild does not put it back to sl
 
 `Tests/Weft.Physics.Tests/AuthoredBodyTests.cs` (bodies appear, fall and rest, compounds, nested rigidbodies, kinematic carrying, locks, gravity, triggers, removal, rebuild keeping velocity, a script's body winning, layers, fitted sizes through a fake
 `IPhysicsAssets`, materials, scene round trip and omitted fields), `Tests/Weft.Host.Tests/AuthoredPhysicsSessionTests.cs` (a game with a scene, a prefab instance with an override, a decomposed and a mesh model, a `.wphy`, what the scene saves) and
-`Tests/Luau/physicscomponents.test.luau`.
+`Tests/Luau/physicscomponents.test.luau`. The editor's side: `Tests/Weft.Editor.Tests/PhysicsInspectorTests.cs`, `ColliderGizmoTests.cs` and `ImportCollisionFormTests.cs`, and `Tests/Weft.Physics.Tests/ColliderGeometryTests.cs`.

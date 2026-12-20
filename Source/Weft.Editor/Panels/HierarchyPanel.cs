@@ -401,6 +401,19 @@ public sealed unsafe class HierarchyPanel
         {
             project.CreateCamera(parent);
         }
+
+        if (IconUi.BeginMenu(icons, IconId.Body, "Physics"))
+        {
+            foreach (PhysicsPreset preset in Enum.GetValues<PhysicsPreset>())
+            {
+                if (IconUi.MenuItem(icons, IconId.Body, PhysicsPresets.LabelOf(preset)))
+                {
+                    project.CreatePhysics(preset, parent);
+                }
+            }
+
+            Gui.EndMenu();
+        }
     }
 
     private void DrawNode(EditorContext ctx, Entity entity, bool locked)

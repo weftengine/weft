@@ -134,6 +134,78 @@ public static class ImportSidecar
         return sidecarText.Length == 0 && edits.All(e => e.Value is null) ? "" : text;
     }
 
+    /// <summary>The name of the element that holds a model's collision shape.</summary>
+    public const string CollisionName = "Collision";
+
+    /// <summary>The text of the <c>&lt;Collision/&gt;</c> element of the sidecar (as it is written, up to its end), or null when there is none or the text cannot be read as text. It never throws.</summary>
+    public static string? ReadCollision(string sidecarText)
+    {
+        ArgumentNullException.ThrowIfNull(sidecarText);
+        if (!RootChildren.TryScan(sidecarText, out RootChildren.Layout? layout))
+        {
+            return null;
+        }
+
+        RootChildren.Child? found = layout.Children.FirstOrDefault(c => c.Name == CollisionName);
+        return found is null ? null : sidecarText[found.Start..found.End];
+    }
+
+    /// <summary>
+    /// The sidecar's text with its <c>&lt;Collision/&gt;</c> element replaced by <paramref name="element"/> (an element as text, <c>&lt;Collision kind="decomposed" maxHulls="32"/&gt;</c>) in place, added as the last element
+    /// when there is none, or taken out when <paramref name="element"/> is null; every other character stays as it was, like <see cref="SetAttributes"/>. A second <c>&lt;Collision/&gt;</c> (the schema allows one) is taken out.
+    /// From the empty text it makes <c>&lt;Import&gt;</c> with the element in it.
+    /// </summary>
+    /// <exception cref="ContentException">The text is not an <c>&lt;Import&gt;</c> document the edit can be made in, or the edited text did not read back as it should.</exception>
+    /// <exception cref="ArgumentException"><paramref name="element"/> is not one <c>&lt;Collision/&gt;</c> element.</exception>
+    public static string SetCollision(string sidecarText, string? element)
+    {
+        ArgumentNullException.ThrowIfNull(sidecarText);
+        if (element is not null && (!element.StartsWith($"<{CollisionName}", StringComparison.Ordinal) || element.Contains('\n', StringComparison.Ordinal) || element.Length > 512))
+        {
+            throw new ArgumentException($"'{element}' is not a <{CollisionName}/> element on one line.", nameof(element));
+        }
+
+        string text = sidecarText.Length == 0 ? $"<{RootName}/>\n" : sidecarText;
+        if (!RootChildren.TryScan(text, out RootChildren.Layout? layout) || layout.Tag.Name != RootName)
+        {
+            throw new ContentException($"The import settings are not an <{RootName}> document that can be edited as text: cannot change {CollisionName}.");
+        }
+
+        List<RootChildren.Child> existing = [.. layout.Children.Where(c => c.Name == CollisionName)];
+        if (existing.Count == 0)
+        {
+            if (element is not null)
+            {
+                text = RootChildren.Append(text, layout, element);
+            }
+        }
+        else
+        {
+            for (int i = existing.Count - 1; i >= 1; i--)
+            {
+                text = RootChildren.Remove(text, existing[i]);
+            }
+
+            text = element is null ? RootChildren.Remove(text, existing[0]) : string.Concat(text.AsSpan(0, existing[0].Start), element, text.AsSpan(existing[0].End));
+        }
+
+        try
+        {
+            XmlNode root = XmlNode.Parse(text.TrimStart('\uFEFF'), "the import settings");
+            XmlNode? now = root.Children.FirstOrDefault(c => c.Name == CollisionName);
+            if (element is null ? now is not null : now is null)
+            {
+                throw new ContentException("Changing the collision shape in the import settings did not work.");
+            }
+        }
+        catch (XmlParseException e)
+        {
+            throw new ContentException($"Cannot change the import settings: {e.Message}", e);
+        }
+
+        return sidecarText.Length == 0 && element is null ? "" : text;
+    }
+
     /// <summary>
     /// The sidecar's text after an import, as version 2: <c>version</c> and <c>sourceHash</c> set on the root (replaced in place or added after the last attribute) and a <c>&lt;SubAsset&gt;</c> element added for each of
     /// <paramref name="newSubAssets"/> (the ones this import minted; the ones already there stay as they are). Nothing else changes: comments, layout, other attributes, and the elements this engine does not use yet

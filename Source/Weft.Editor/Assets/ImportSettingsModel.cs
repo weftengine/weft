@@ -135,6 +135,7 @@ public sealed class ImportSettingsModel
     private readonly List<ImportField> _fields = [];
     private readonly List<string> _problems = [];
     private readonly List<string> _elements = [];
+    private ImportCollisionField? _collision;
     private byte[] _disk = [];
     private string _text = "";
     private int _seenVersion = -1;
@@ -142,7 +143,7 @@ public sealed class ImportSettingsModel
     private AppliedSettings? _applied;
 
     /// <summary>What <see cref="Apply"/> wrote, to put back: the file as it was, as it was written, and how to undo each attribute the person changed.</summary>
-    private sealed record AppliedSettings(bool ExistedBefore, byte[] Before, byte[] Written, IReadOnlyList<KeyValuePair<string, string?>> Undo);
+    private sealed record AppliedSettings(bool ExistedBefore, byte[] Before, byte[] Written, IReadOnlyList<KeyValuePair<string, string?>> Undo, bool CollisionChanged, string? CollisionBefore);
 
     /// <summary>For a test: runs after Apply has checked the file and before it replaces it, with the importer's gate held, where another writer would have to be to be lost.</summary>
     internal Action? BeforeReplaceHook { get; set; }
@@ -176,6 +177,18 @@ public sealed class ImportSettingsModel
     /// <summary>Elements of the file that the form lists and does not edit (<c>3 sockets</c>), with what they are for; the file's text is where they change.</summary>
     public IReadOnlyList<string> Elements => _elements;
 
+    /// <summary>
+    /// The collision shape of a model (its <c>&lt;Collision/&gt;</c> element: kind, and for a decomposed one the number of hulls, the resolution and the points of a hull), which the form edits beside the settings; null for
+    /// an asset that is not a model.
+    /// </summary>
+    public ImportCollisionField? Collision => _collision;
+
+    /// <summary>
+    /// What the model's last import baked for its collision shape (<c>12 hulls, 1,204 points</c>), read from its model file; null for an asset that is not a model or is not imported yet.
+    /// <see cref="ModelCollisionSummary.Problem"/> says why a model file could not be read.
+    /// </summary>
+    public ModelCollisionSummary? BakedCollision => _collision is not null && Info.Artifact is not null ? _project.ModelCollisions.SummaryOf(Path) : null;
+
     /// <summary>The file has a <c>.wimp</c>.</summary>
     public bool SidecarExists { get; private set; }
 
@@ -198,10 +211,10 @@ public sealed class ImportSettingsModel
     public string? ApplyProblem { get; private set; }
 
     /// <summary>Every setting is valid and the text that would be written is one the importer reads.</summary>
-    public bool IsValid => LoadProblem is null && _problems.Count == 0 && _fields.All(f => f.Problem is null);
+    public bool IsValid => LoadProblem is null && _problems.Count == 0 && _fields.All(f => f.Problem is null) && _collision?.Problem is null;
 
     /// <summary>The person changed a setting that has not been written.</summary>
-    public bool Dirty => _fields.Any(f => f.Changed);
+    public bool Dirty => _fields.Any(f => f.Changed) || _collision?.Changed == true;
 
     /// <summary>
     /// The <c>.wimp</c> changed on disk, in its settings, while the person had edits: <see cref="Apply"/> is refused until <see cref="Revert"/> reads it again. (A change that is only what the importer writes, the UID, the
@@ -285,6 +298,7 @@ public sealed class ImportSettingsModel
             _fields.Add(new ImportField(def, original, written is not null));
         }
 
+        _collision = ImporterName == "model" ? new ImportCollisionField(settings?.Collision, root?.Children.Any(c => c.Name == ImportSidecar.CollisionName) == true) : null;
         if (settings is not null)
         {
             ListElements(settings);
@@ -314,10 +328,6 @@ public sealed class ImportSettingsModel
         Add(settings.Sockets.Count, "socket", "sockets");
         Add(settings.Clips.Count, "animation clip", "animation clips");
         Add(settings.Lods.Count, "level of detail", "levels of detail");
-        if (settings.Collision is { } collision)
-        {
-            _elements.Add($"collision: {collision.Kind switch { Weft.Content.Models.CollisionKind.ConvexHull => "convex hull", var kind => kind.ToString().ToLowerInvariant() }}");
-        }
     }
 
     /// <summary>
@@ -392,6 +402,63 @@ public sealed class ImportSettingsModel
         return true;
     }
 
+    /// <summary>Chooses the collision shape of a model (<c>none</c>, <c>box</c>, <c>convex_hull</c>, <c>decomposed</c>, <c>mesh</c>). False when the asset is not a model or the form cannot be edited; a word that is none of them is kept as a problem.</summary>
+    public bool SetCollisionKind(string kind)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        if (_collision is not { } collision || LoadProblem is not null || ReadOnly)
+        {
+            return false;
+        }
+
+        collision.Kind = kind.Trim();
+        ApplyProblem = null;
+        Validate();
+        return true;
+    }
+
+    /// <summary>Sets one of the numbers of a decomposed or convex hull shape: <c>maxHulls</c>, <c>resolution</c> or <c>maxVerticesPerHull</c>. A number out of its range is kept as a problem. False for another name, an asset that is not a model, or a form that cannot be edited.</summary>
+    public bool SetCollisionNumber(string name, int value)
+    {
+        if (_collision is not { } collision || LoadProblem is not null || ReadOnly)
+        {
+            return false;
+        }
+
+        switch (name)
+        {
+            case "maxHulls":
+                collision.MaxHulls = value;
+                break;
+            case "resolution":
+                collision.Resolution = value;
+                break;
+            case "maxVerticesPerHull":
+                collision.MaxVerticesPerHull = value;
+                break;
+            default:
+                return false;
+        }
+
+        ApplyProblem = null;
+        Validate();
+        return true;
+    }
+
+    /// <summary>Puts the collision shape back to none: the element is taken out of the file when the settings are applied.</summary>
+    public bool ResetCollision()
+    {
+        if (_collision is not { } collision || LoadProblem is not null || ReadOnly)
+        {
+            return false;
+        }
+
+        collision.Reset();
+        ApplyProblem = null;
+        Validate();
+        return true;
+    }
+
     /// <summary>Puts a setting back to its default: the attribute is taken out of the file when the settings are applied.</summary>
     public bool Reset(string name) => Field(name) is { } field && Set(name, field.Def.CanonicalDefault);
 
@@ -404,7 +471,8 @@ public sealed class ImportSettingsModel
             field.Problem = field.Def.Check(field.Text, out _);
         }
 
-        if (LoadProblem is not null || _fields.Any(f => f.Problem is not null))
+        _collision?.Validate();
+        if (LoadProblem is not null || _fields.Any(f => f.Problem is not null) || _collision?.Problem is not null)
         {
             return;
         }
@@ -468,7 +536,8 @@ public sealed class ImportSettingsModel
             edits.Add(new KeyValuePair<string, string?>(field.Def.Name, field.IsDefault ? null : canonical));
         }
 
-        return edits.Count == 0 ? _text : ImportSidecar.SetAttributes(_text, edits);
+        string text = edits.Count == 0 ? _text : ImportSidecar.SetAttributes(_text, edits);
+        return _collision is { Changed: true } collision ? ImportSidecar.SetCollision(text, collision.ElementText()) : text;
     }
 
     // ---- Applying ----------------------------------------------------------------------------------------------------------------------
@@ -514,6 +583,11 @@ public sealed class ImportSettingsModel
             if (_fields.FirstOrDefault(f => f.Problem is not null) is { } bad)
             {
                 return bad.Problem;
+            }
+
+            if (_collision?.Problem is { } collisionProblem)
+            {
+                return collisionProblem;
             }
 
             return _problems.Count > 0 ? _problems[0] : null;
@@ -586,6 +660,8 @@ public sealed class ImportSettingsModel
 
         string candidate;
         IReadOnlyList<KeyValuePair<string, string?>> undo;
+        bool collisionChanged = _collision?.Changed == true;
+        string? collisionBefore = collisionChanged ? ImportSidecar.ReadCollision(_text) : null;
         try
         {
             candidate = Candidate();
@@ -619,7 +695,7 @@ public sealed class ImportSettingsModel
             }
 
             _wroteNow = true;
-            _applied = new AppliedSettings(SidecarExists, _disk, bytes, undo);
+            _applied = new AppliedSettings(SidecarExists, _disk, bytes, undo, collisionChanged, collisionBefore);
         }
 
         Reload();
@@ -714,7 +790,8 @@ public sealed class ImportSettingsModel
                     return $"{SidecarPath} was changed since the settings were applied: nothing was put back. Revert to read it again.";
                 }
 
-                restored = new UTF8Encoding(false).GetBytes(ImportSidecar.SetAttributes(current, applied.Undo));
+                string back = ImportSidecar.SetAttributes(current, applied.Undo);
+                restored = new UTF8Encoding(false).GetBytes(applied.CollisionChanged ? ImportSidecar.SetCollision(back, applied.CollisionBefore) : back);
             }
 
             files.WriteAllBytes(SidecarPath, restored);

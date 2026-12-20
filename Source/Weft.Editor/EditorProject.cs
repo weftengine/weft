@@ -89,6 +89,11 @@ public sealed class EditorProject : IDisposable
         return GameSettings.OfferMoves(moved);
     }
 
+    private ModelCollisionCache? _modelCollisions;
+
+    /// <summary>The collision shapes the game's models were imported with, for the inspector of a <c>Collider</c>, the viewport's collider outlines and the import settings (see <see cref="ModelCollisionCache"/>).</summary>
+    public ModelCollisionCache ModelCollisions => _modelCollisions ??= new ModelCollisionCache(this);
+
     private AssetBrowserModel? _browser;
 
     /// <summary>
@@ -993,6 +998,20 @@ public sealed class EditorProject : IDisposable
         {
             World.Set(e, CameraComponent.Default);
             World.Add<MainCamera>(e);
+        });
+
+    /// <summary>
+    /// An entity with the physics components of <paramref name="preset"/> (a <see cref="Weft.Physics.Collider"/>, and a <see cref="Weft.Physics.Rigidbody"/> for the ones that move), at <paramref name="at"/>, selected, as
+    /// one step. A body that moves has no model to see: it is outlined in the viewport while it is selected.
+    /// </summary>
+    public Entity CreatePhysics(PhysicsPreset preset, Entity parent = default, Double3 at = default) =>
+        Create("Create " + PhysicsPresets.LabelOf(preset), PhysicsPresets.LabelOf(preset), parent, at, e =>
+        {
+            World.Set(e, PhysicsPresets.ColliderOf(preset));
+            if (PhysicsPresets.HasRigidbody(preset))
+            {
+                World.Set(e, Weft.Physics.Rigidbody.Default);
+            }
         });
 
     /// <summary>An entity that draws the model file at <paramref name="path"/> (a virtual path), at <paramref name="at"/>.</summary>

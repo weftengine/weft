@@ -54,7 +54,10 @@ public interface IInspectorUi
     /// <summary>A node that opens to show widgets (the checkboxes of a flags field), with <paramref name="text"/> as its caption and <paramref name="id"/> to tell it apart; call <see cref="EndNode"/> only when it returns true.</summary>
     bool BeginNode(string id, string text);
 
-    /// <summary>Ends a node that <see cref="BeginNode"/> opened.</summary>
+    /// <summary>Like <see cref="BeginNode(string, string)"/>, and with <paramref name="defaultOpen"/> the node starts open (the person can still close it): for a few checkboxes that are what the field is.</summary>
+    bool BeginNode(string id, string text, bool defaultOpen) => BeginNode(id, text);
+
+    /// <summary>Ends a node that <see cref="BeginNode(string, string)"/> opened.</summary>
     void EndNode();
 
     /// <summary>A colour picker over three linear floats: values above one are allowed (a light can be brighter than white) and kept.</summary>

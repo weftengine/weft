@@ -36,7 +36,7 @@ physics world has for each of them (a headless run on a software Vulkan driver).
 | `Material` | A [`.wphy` physics material](../assets/formats.md#wphy-physics-material): friction, restitution, density and a surface name. 0 is none (friction 0.5, no bounce, 1000 kg/m³). |
 
 **Every field is made so that 0 is the usual value.** A scene file that leaves a field out gets 0, so `<Collider/>` on an entity that draws a model is a box as big as the model, and `<Rigidbody/>` is a dynamic body with gravity.
-The editor adds a new collider with a box of 1 by 1 by 1, and a new rigidbody with the usual damping.
+The editor adds a new collider with a box of 1 by 1 by 1 (or as big as the model, see [In the editor](#in-the-editor)), and a new rigidbody with the usual damping.
 
 The enums are numbers in a scene file and in a script (`Shape="1"` is a sphere); the editor shows their names.
 
@@ -174,6 +174,47 @@ that asks for a decomposition of the cup, a crate prefab and a scene. No script 
 
 To see the shapes as in the picture, a one-line script in the package (`main.luau`) turns the debug drawing on: `physics.debug_draw = true`. The crates, which were made with a gap, settle into a stack; the cup lands on its base, and
 the ball falls into its hollow instead of resting on top, because the cup is several convex hulls and not one.
+
+## In the editor
+
+The Inspector has a form for both components, and the viewport outlines the shapes, so a physics scene can be made without writing the XML above.
+
+![The Inspector of a crate with a box Collider and a dynamic Rigidbody](../../assets/screenshots/physics/inspector-collider-rigidbody.png){ width="345" }
+
+*A crate with a box `Collider` and a dynamic `Rigidbody`: the shape and its fit, the layer and mask, the material and the body.*
+
+**Adding the components.** Select an entity, press *Add component* and open **Physics**: *Rigidbody*, *Collider*, and *Rigidbody and box collider* (both at once, one step to undo: if the entity draws a model, the box is fitted to the
+model's bounds). They are left out of the flat list of components until you type in its filter, so that the list has what a scene is made of first. *Create > Physics* in the Hierarchy makes a whole entity: a static box (ground, a wall), and a box,
+a sphere or a capsule that falls, and a trigger zone. They have no model, so they are outlined in the viewport (below) and are made visible by adding a Model renderer.
+
+**The Collider form.** Only the fields of the shape you chose are shown: a box has *Size*, a sphere *Radius*, a capsule and a cylinder *Radius* and *Height*, and a *Model* shape has the model and a line that says what it has (*Model collision: 12 hulls, 99 points*;
+a model with no shape says to set *Collision* in its [import settings](../assets/import.md#collision-shapes), and a triangle mesh on a dynamic body is marked as an error). A size of 0 is fitted to the model, and the form says so.
+**Fit to model bounds** (next to *Shape*) writes the size, or the radius and height, and the center that match the bounds of the model on the entity, so that you can tune them; it is one step to undo and works on every selected entity.
+*Layer* is a list (*Default*, *Layer 1* to *Layer 13*), and *Mask* opens a list of check boxes, one per layer; **all of them checked is stored as 0**, which means every layer, and the last layer cannot be unchecked (a mask of nothing is not
+what 0 means). *Material* is a picker for a [`.wphy` material](../assets/formats.md#wphy-physics-material) and says *default* when it has none.
+
+![The Inspector of a cup with a model Collider that has 12 hulls](../../assets/screenshots/physics/inspector-model-collider.png){ width="345" }
+
+*A model collider: the shape comes from the model's import settings, and the line under *Model* says what it holds.*
+
+**The Rigidbody form.** *Motion* is *Dynamic*, *Kinematic* or *Static*; a kinematic or static body has nothing else to set, and the form says what it does, so the dynamic fields (mass, damping, gravity, the locks, sleeping, the starting velocity)
+only show for a dynamic one. *Mass* says what 0 means. *Gravity scale* shows 1 where the file has 0 (0 means 1), and *No gravity* hides it. *Lock position* and *Lock rotation* are a row of check boxes each (X, Y, Z) with a caption
+that names the locked axes. Warnings are written in red where the problem is: a rigidbody with no collider on it or its children (no body is made), a model collider whose model has no collision shape, and a triangle mesh on a dynamic body.
+
+![The constraints, sleeping and starting velocity of a Rigidbody in the Inspector](../../assets/screenshots/physics/inspector-rigidbody-settings.png){ width="345" }
+
+*The rest of the Rigidbody form.*
+
+**Seeing the shapes.** The viewport toolbar has a **Colliders** list: *Off*, *Selected* (the default: the colliders of the selected entities in bright green, and for a selected rigidbody those of its children that make up its body) and *All* (the others dimmed).
+A trigger is yellow instead of green. The outline is made from the same size, center, rotation and scale as the physics world uses, and a model shape shows its hulls (or its bounding box, for a triangle mesh), so what you see
+is what the body will be; no physics world is needed, and it is not the game's `physics.debug_draw`. The choice is kept in the editor's [preferences](../editor/editor.md#preferences) and is not a setting of the game.
+
+![The viewport with the colliders of a crate, a ball, a cup and the ground drawn as green outlines](../../assets/screenshots/physics/collider-gizmos.jpg){ width="720" }
+
+*Colliders: All. The crate is selected (bright); the cup shows the 12 hulls of its decomposition.*
+
+**Playing.** Press **Play** and the bodies are made from the components: the crate above falls on the static box of the ground. The selection, the outlines and the Inspector (read only while the game runs) keep working. **Stop** puts every entity
+back where the scene has it.
 
 ## From a script
 

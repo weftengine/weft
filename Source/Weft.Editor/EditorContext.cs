@@ -184,5 +184,8 @@ public sealed class GizmoSettings
 
     public bool ShowHelpers { get; set; } = true;
 
+    /// <summary>Which colliders the viewport outlines (see <see cref="Editing.ColliderGizmoMode"/>).</summary>
+    public Editing.ColliderGizmoMode Colliders { get; set; } = Editing.ColliderGizmoMode.Selected;
+
     public bool PreferGameCamera { get; set; } = true;
 }

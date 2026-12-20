@@ -530,61 +530,29 @@ internal sealed class PhysicsSync
             hasBounds = Assets.TryGetBounds(model, out boundsMin, out boundsMax);
         }
 
-        Vector3 boundsCenter = hasBounds ? (boundsMin + boundsMax) / 2 : Vector3.Zero;
-        Vector3 boundsSize = hasBounds ? boundsMax - boundsMin : Vector3.Zero;
-        Vector3 center = collider.Center;
+        ColliderGeometry.Resolved size = ColliderGeometry.Resolve(in collider, hasBounds, boundsMin, boundsMax);
+        Vector3 center = size.Center;
         PhysicsShape? shape;
         try
         {
             switch (collider.Shape)
             {
                 case ColliderShape.Box:
-                {
-                    float x = Axis(collider.Size.X, boundsSize.X, 1, hasBounds, ref center.X, boundsCenter.X);
-                    float y = Axis(collider.Size.Y, boundsSize.Y, 1, hasBounds, ref center.Y, boundsCenter.Y);
-                    float z = Axis(collider.Size.Z, boundsSize.Z, 1, hasBounds, ref center.Z, boundsCenter.Z);
-                    shape = Track(PhysicsShape.Box(new Vector3(x, y, z) / 2), temporaries);
+                    shape = Track(PhysicsShape.Box(size.Size / 2), temporaries);
                     break;
-                }
 
                 case ColliderShape.Sphere:
-                {
-                    float radius = collider.Radius;
-                    if (radius <= 0)
-                    {
-                        radius = hasBounds ? Math.Max(boundsSize.X, Math.Max(boundsSize.Y, boundsSize.Z)) / 2 : 0.5f;
-                        center += boundsCenter;
-                    }
-
-                    shape = Track(PhysicsShape.Sphere(Math.Max(radius, MinimumSize)), temporaries);
+                    shape = Track(PhysicsShape.Sphere(size.Radius), temporaries);
                     break;
-                }
 
                 case ColliderShape.Capsule:
                 case ColliderShape.Cylinder:
-                {
-                    bool capsule = collider.Shape == ColliderShape.Capsule;
-                    float radius = collider.Radius;
-                    if (radius <= 0)
-                    {
-                        radius = hasBounds ? Math.Max(boundsSize.X, boundsSize.Z) / 2 : 0.5f;
-                        center.X += boundsCenter.X;
-                        center.Z += boundsCenter.Z;
-                    }
-
-                    float height = collider.Height;
-                    if (height <= 0)
-                    {
-                        height = hasBounds ? boundsSize.Y : capsule ? 2 : 1;
-                        center.Y += boundsCenter.Y;
-                    }
-
-                    radius = Math.Max(radius, MinimumSize);
                     shape = Track(
-                        capsule ? PhysicsShape.Capsule(Math.Max((height - (2 * radius)) / 2, MinimumSize / 5), radius) : PhysicsShape.Cylinder(Math.Max(height, MinimumSize) / 2, radius),
+                        collider.Shape == ColliderShape.Capsule
+                            ? PhysicsShape.Capsule(Math.Max((size.Height - (2 * size.Radius)) / 2, MinimumSize / 5), size.Radius)
+                            : PhysicsShape.Cylinder(size.Height / 2, size.Radius),
                         temporaries);
                     break;
-                }
 
                 default:
                 {
@@ -605,7 +573,7 @@ internal sealed class PhysicsSync
                 }
             }
 
-            Quaternion turn = collider.Rotation == Vector3.Zero ? Quaternion.Identity : EulerDegrees(collider.Rotation);
+            Quaternion turn = ColliderGeometry.TurnOf(in collider);
             if (center != Vector3.Zero || turn != Quaternion.Identity)
             {
                 shape = Track(PhysicsShape.Offset(shape, center, turn), temporaries);
@@ -639,32 +607,9 @@ internal sealed class PhysicsSync
         }
     }
 
-    // One side of a box: what the component says, else the model's bounds (the box is then centered on them), else 1.
-    private static float Axis(float size, float bounds, float fallback, bool hasBounds, ref float center, float boundsCenter)
-    {
-        if (size != 0)
-        {
-            return Math.Max(Math.Abs(size), MinimumSize);
-        }
-
-        if (!hasBounds)
-        {
-            return fallback;
-        }
-
-        center += boundsCenter;
-        return Math.Max(bounds, MinimumSize);
-    }
-
     private static PhysicsShape Track(PhysicsShape shape, List<PhysicsShape> temporaries)
     {
         temporaries.Add(shape);
         return shape;
-    }
-
-    private static Quaternion EulerDegrees(Vector3 degrees)
-    {
-        const float ToRadians = MathF.PI / 180;
-        return Quaternion.CreateFromYawPitchRoll(degrees.Y * ToRadians, degrees.X * ToRadians, degrees.Z * ToRadians);
     }
 }

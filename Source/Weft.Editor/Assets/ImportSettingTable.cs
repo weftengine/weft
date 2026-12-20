@@ -254,7 +254,7 @@ public static class ImportSettingTable
         new("model", "Socket", "A named attachment point (a hand, a muzzle) on a node of the model, at a position and rotation relative to it."),
         new("model", "Clip", "A named part of the source's animation (kept for animation import, which does not read it yet)."),
         new("model", "Lod", "A level of detail (kept for model levels of detail, which are not made yet)."),
-        new("model", "Collision", "The collision shape of the model (kept for collision shapes made at import, which are not yet)."),
+        new("model", "Collision", "The collision shape made from the model when it is imported (none, box, convex_hull, decomposed, mesh), with the number of hulls, the resolution and the points of a hull for the ones that have them. The Collision section of the form edits it."),
     ];
 
     /// <summary>The settings of the importer called <paramref name="importer"/>, in the order the panel draws them; none for an importer with no settings (a shader) or an unknown one.</summary>

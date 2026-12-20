@@ -48,7 +48,13 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     public void Heading(string text) => Gui.SeparatorText(text);
 
     /// <inheritdoc />
-    public void Text(string text) => Ui.Text(text);
+    public void Text(string text)
+    {
+        // A long note wraps at the edge of the panel instead of running out of it.
+        ImGui.PushTextWrapPos(0f);
+        Ui.Text(text);
+        ImGui.PopTextWrapPos();
+    }
 
     /// <inheritdoc />
     public void Tooltip(string text) => Gui.Tooltip(text);
@@ -101,6 +107,9 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
 
     /// <inheritdoc />
     public bool BeginNode(string id, string text) => Gui.TreeNode($"{text}##{id}", ImGuiTreeNodeFlags.None);
+
+    /// <inheritdoc />
+    public bool BeginNode(string id, string text, bool defaultOpen) => Gui.TreeNode($"{text}##{id}", defaultOpen ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None);
 
     /// <inheritdoc />
     public void EndNode() => Gui.TreePop();
@@ -389,7 +398,12 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     }
 
     /// <inheritdoc />
-    public void ErrorText(string text) => Ui.TextColored(new System.Numerics.Vector4(1f, 0.35f, 0.3f, 1f), text);
+    public void ErrorText(string text)
+    {
+        ImGui.PushTextWrapPos(0f);
+        Ui.TextColored(new System.Numerics.Vector4(1f, 0.35f, 0.3f, 1f), text);
+        ImGui.PopTextWrapPos();
+    }
 
     /// <inheritdoc />
     public bool ContextMenuItem(string label)

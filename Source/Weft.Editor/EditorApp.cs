@@ -601,6 +601,11 @@ public static unsafe class EditorApp
                     EditorHelpers.Draw(project.World, project.Session.Models, project.Session.DebugDraw, project.Selected, ctx.Camera.Target);
                 }
 
+                if (ctx.Gizmo.Colliders != Editing.ColliderGizmoMode.Off)
+                {
+                    Editing.ColliderGizmos.Draw(project.Session.DebugDraw, project.World, new Editing.ProjectColliderSource(project), ctx.Gizmo.Colliders, project.Selected.Items);
+                }
+
                 if (ctx.DropHighlight is { } drop)
                 {
                     EditorHelpers.DrawPart(project.Session.DebugDraw, drop.Placement, drop.Part, EditorHelpers.DropColor);

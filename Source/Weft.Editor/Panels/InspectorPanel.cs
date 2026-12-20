@@ -605,13 +605,28 @@ public sealed unsafe class InspectorPanel
 
         EditorIcons? icons = ctx.Icons;
         Gui.InputText("##filter", ref _filter);
-        foreach (ComponentInfo info in editor.AddCandidates(targets, _filter))
+        foreach (ComponentInfo info in editor.AddCandidates(targets, _filter).Where(info => _filter.Length > 0 || !InspectorEditor.IsPhysicsComponent(info.Name)))
         {
             if (IconUi.MenuItem(icons, IconCatalog.ForComponent(info.Name), FieldLabels.Humanize(info.Name) + "##" + info.Name))
             {
                 editor.AddComponent(targets, info);
                 Gui.ClosePopup();
             }
+        }
+
+        // The physics components, with a shortcut for the usual body.
+        if (_filter.Length == 0 && IconUi.BeginMenu(icons, IconId.Body, "Physics"))
+        {
+            foreach (InspectorEditor.PhysicsEntry entry in editor.PhysicsMenu(targets))
+            {
+                if (IconUi.MenuItem(icons, IconId.Body, entry.Label, null, entry.Enabled))
+                {
+                    _ = entry.Add();
+                    Gui.ClosePopup();
+                }
+            }
+
+            Gui.EndMenu();
         }
 
         // The scripts of the game: each is a behaviour (the module's own callbacks and properties) the entity gets.

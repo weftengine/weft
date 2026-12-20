@@ -251,6 +251,16 @@ public sealed unsafe class ViewportPanel
         }
 
         Gui.SameLine();
+        int colliders = (int)g.Colliders;
+        ImGui.SetNextItemWidth(IconUi.TextWidth("Colliders: Selected") + (ImGui.GetStyle()->FramePadding.X * 2f) + ImGui.GetFrameHeight());
+        if (Ui.Combo("##colliders", ref colliders, "Colliders: Off", "Colliders: Selected", "Colliders: All"))
+        {
+            g.Colliders = (ColliderGizmoMode)colliders;
+        }
+
+        Gui.Tooltip("Which colliders the viewport outlines: none, those of the selected entities (bright green; triggers yellow), or every collider of the scene (the others dim).");
+
+        Gui.SameLine();
         bool ortho = ctx.Camera.Orthographic;
         if (ToggleButton(ctx, IconId.Ortho, "view.ortho", ortho ? "Orthographic view (click for perspective)" : "Perspective view (click for orthographic)", ctx.Shortcut("view.ortho"), ortho))
         {

@@ -54,8 +54,13 @@ public static class ImportSettingsView
             DrawField(ui, model, field);
         }
 
+        if (model.Collision is not null)
+        {
+            DrawCollision(ui, model);
+        }
+
         ui.EndDisabled();
-        if (model.Fields.Count == 0)
+        if (model.Fields.Count == 0 && model.Collision is null)
         {
             ui.Text("This importer has no settings to change here.");
         }
@@ -78,6 +83,77 @@ public static class ImportSettingsView
         DrawButtons(ui, model);
         DrawState(ui, model);
         DrawText(ui, model);
+    }
+
+    private const string CollisionHelp = "The collision shape made from the model when it is imported and stored in the model file: none (no collision), box (its bounding box), convex_hull (the smallest convex shape around it), decomposed (several convex hulls that follow a concave model: the shape a dynamic body of it has) or mesh (its triangles: static and kinematic bodies only).";
+
+    // The collision shape of a model: its kind, the numbers of the kinds that have them, a reset, what is wrong, and what the last import baked.
+    private static void DrawCollision(IInspectorUi ui, ImportSettingsModel model)
+    {
+        ImportCollisionField collision = model.Collision!;
+        ui.Heading("Collision");
+        ui.PushId("collision");
+        int selected = ImportCollisionField.Kinds.ToList().IndexOf(collision.Kind);
+        int picked = ui.Combo("Collision", collision.Kind, ImportCollisionField.Kinds, selected);
+        ui.Tooltip(CollisionHelp);
+        if (picked >= 0 && picked != selected)
+        {
+            _ = model.SetCollisionKind(ImportCollisionField.Kinds[picked]);
+        }
+
+        if (collision.UsesHulls)
+        {
+            DrawCollisionNumber(ui, model, "maxHulls", "Max hulls", collision.MaxHulls, ImportCollisionField.HullsRange, 1, "The most convex hulls to make (1 to 1024). More hulls follow the model closer and cost more in the physics world.");
+        }
+
+        if (collision.UsesResolution)
+        {
+            DrawCollisionNumber(ui, model, "resolution", "Resolution", collision.Resolution, ImportCollisionField.ResolutionRange, 1000, "The number of voxels the model is rasterized into before it is split (10000 to 64000000). More follows thin parts and small details and takes longer to import.");
+        }
+
+        if (collision.UsesVertices)
+        {
+            DrawCollisionNumber(ui, model, "maxVerticesPerHull", "Max vertices per hull", collision.MaxVerticesPerHull, ImportCollisionField.VerticesRange, 1, "The most points of a hull (4 to 1024).");
+        }
+
+        if (collision.Kind == "mesh")
+        {
+            ui.Text("A triangle mesh can only be on static and kinematic bodies.");
+        }
+
+        if (!collision.IsDefault)
+        {
+            ui.SameLine();
+            if (ui.Button("Reset", IconId.Undo))
+            {
+                _ = model.ResetCollision();
+            }
+
+            ui.Tooltip("Take the collision shape out of the settings file (none).");
+        }
+
+        if (collision.Problem is { } problem)
+        {
+            ui.ErrorText(problem);
+        }
+
+        if (model.BakedCollision is { } baked)
+        {
+            ui.Text(baked.Problem is null ? $"Baked in the model file: {baked.Describe()}" : "Baked in the model file: nothing yet (not imported, or the file could not be read).");
+        }
+
+        ui.PopId();
+    }
+
+    private static void DrawCollisionNumber(IInspectorUi ui, ImportSettingsModel model, string name, string label, int current, (int Min, int Max) range, double speed, string help)
+    {
+        double[] value = [current];
+        if (ui.Drag(label, value, speed, range.Min, range.Max, "%.0f", mixed: false))
+        {
+            _ = model.SetCollisionNumber(name, (int)Math.Round(value[0]));
+        }
+
+        ui.Tooltip(help);
     }
 
     private static void DrawField(IInspectorUi ui, ImportSettingsModel model, ImportField field)
