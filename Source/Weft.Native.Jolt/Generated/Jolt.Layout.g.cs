@@ -17,7 +17,7 @@ public static class JoltLayout
         (typeof(AjDebugTriangle), 80),
         (typeof(AjDifferentialDesc), 16),
         (typeof(AjDrawbarDesc), 120),
-        (typeof(AjEvent), 72),
+        (typeof(AjEvent), 80),
         (typeof(AjQuat), 16),
         (typeof(AjRVec3), 24),
         (typeof(AjRayHit), 20),

@@ -39,6 +39,9 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     private readonly Dictionary<uint, BodyRecord> _byBodyId = [];
     private readonly Dictionary<ulong, BodyRecord> _byEntity = [];
     private readonly AjEvent[] _eventBuffer = new AjEvent[EventBatch];
+    private readonly List<QueuedEvent> _stepEvents = [];
+    private readonly List<QueuedEvent> _queue = [];
+    private readonly Dictionary<(ulong, ulong), Touching> _touching = [];
     private HashSet<uint> _lastActive = [];
     private uint[] _activeIds = new uint[64];
     private double _accumulator;
@@ -46,6 +49,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     private bool _disposed;
     private long _steps;
     private uint _dropped;
+    private bool _warnedDropped;
 
     /// <summary>Makes the physics world of <paramref name="ecs"/>. Dispose it before the ECS world.</summary>
     public PhysicsWorld(World ecs, PhysicsOptions? options = null)
@@ -142,6 +146,13 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     [Signal]
     public Signal<Entity, Entity, Double3, Vector3> ContactBegan { get; } = new();
 
+    /// <summary>
+    /// The same as <see cref="ContactBegan"/> with more about the contact (<see cref="ContactInfo"/>: how fast the bodies came together, the surface of each). The behaviours' <c>on_collision_enter</c> is made from this one.
+    /// It is emitted first, then <see cref="ContactBegan"/>.
+    /// </summary>
+    public Signal<Entity, Entity, ContactInfo> Collided { get; } = new();
+
+    /// <summary>Two bodies that were touching (<see cref="ContactBegan"/>) stopped: the two entities. One of them may be gone: its body was removed or its entity destroyed, and this is then the last that is heard of the pair.</summary>
     [Signal]
     public Signal<Entity, Entity> ContactEnded { get; } = new();
 
@@ -149,6 +160,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     [Signal]
     public Signal<Entity, Entity> SensorEntered { get; } = new();
 
+    /// <summary>A body that was in a sensor (<see cref="SensorEntered"/>) left it, or was removed: the sensor's entity, then the other.</summary>
     [Signal]
     public Signal<Entity, Entity> SensorExited { get; } = new();
 
@@ -261,6 +273,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
                 Mask = desc.Mask,
                 Sensor = desc.IsSensor,
                 Events = desc.Events,
+                Authored = authored,
                 AllowSleeping = desc.AllowSleeping,
                 Bullet = desc.Bullet,
                 LockedAxes = (uint)desc.LockPosition | ((uint)desc.LockRotation << 3),
@@ -303,6 +316,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             Motion = settings.Motion,
             Sensor = settings.Sensor,
             Events = settings.Events,
+            Authored = settings.Authored,
             Settings = settings,
             CurrentPosition = pose.Position,
             CurrentRotation = pose.Rotation,
@@ -380,6 +394,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         }
 
         _sync.BodyRemoved(entity);
+        EndContactsOf(entity);
 
         // What holds the body (a hitch, a vehicle's constraint) goes before the body does, while the world still knows the body.
         foreach (Hitch hitch in _hitches.ToArray())
@@ -497,6 +512,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         _sync.Apply();
         if (Paused)
         {
+            DispatchEvents(); // the ends of contacts of bodies that were removed
             return;
         }
 
@@ -544,6 +560,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         }
 
         WriteBack(steps > 0, (float)(_accumulator / _step));
+        DispatchEvents();
     }
 
     // Kinematic bodies go to where their entity is by the end of the steps this frame covers.
@@ -838,89 +855,6 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         local.Rotation = Quaternion.Concatenate(rotation, Quaternion.Inverse(parentWorld.Rotation));
     }
 
-    // ---- Events -----------------------------------------------------------------------------------------------------------------
-
-    private void DrainEvents()
-    {
-        _dropped += JoltApi.EventsDropped(_native);
-        uint count;
-        fixed (AjEvent* buffer = _eventBuffer)
-        {
-            do
-            {
-                count = JoltApi.EventsTake(_native, buffer, EventBatch);
-                for (int i = 0; i < count; i++)
-                {
-                    Dispatch(in buffer[i]);
-                }
-            }
-            while (count == EventBatch);
-        }
-    }
-
-    private void Dispatch(in AjEvent e)
-    {
-        switch ((AjEventKind)e.Kind)
-        {
-            case AjEventKind.ContactAdded:
-                if (_byBodyId.TryGetValue(e.Body1, out BodyRecord? a) && _byBodyId.TryGetValue(e.Body2, out BodyRecord? b))
-                {
-                    if (a.Sensor || b.Sensor)
-                    {
-                        if (a.Sensor)
-                        {
-                            SensorEntered.Emit(a.Entity, b.Entity);
-                        }
-                        else
-                        {
-                            SensorEntered.Emit(b.Entity, a.Entity);
-                        }
-                    }
-                    else
-                    {
-                        ContactBegan.Emit(a.Entity, b.Entity, new Double3(e.Position.X, e.Position.Y, e.Position.Z), new Vector3(e.Normal.X, e.Normal.Y, e.Normal.Z));
-                    }
-                }
-
-                break;
-            case AjEventKind.ContactRemoved:
-                if (_byBodyId.TryGetValue(e.Body1, out BodyRecord? c) && _byBodyId.TryGetValue(e.Body2, out BodyRecord? d))
-                {
-                    if (c.Sensor || d.Sensor)
-                    {
-                        if (c.Sensor)
-                        {
-                            SensorExited.Emit(c.Entity, d.Entity);
-                        }
-                        else
-                        {
-                            SensorExited.Emit(d.Entity, c.Entity);
-                        }
-                    }
-                    else
-                    {
-                        ContactEnded.Emit(c.Entity, d.Entity);
-                    }
-                }
-
-                break;
-            case AjEventKind.BodyActivated:
-                if (_byBodyId.TryGetValue(e.Body1, out BodyRecord? woke))
-                {
-                    BodyWoke.Emit(woke.Entity);
-                }
-
-                break;
-            case AjEventKind.BodyDeactivated:
-                if (_byBodyId.TryGetValue(e.Body1, out BodyRecord? slept))
-                {
-                    BodySlept.Emit(slept.Entity);
-                }
-
-                break;
-        }
-    }
-
     // ---- Lifetime ---------------------------------------------------------------------------------------------------------------
 
     public void Dispose() => Destroy();
@@ -963,5 +897,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         JoltApi.WorldDestroy(_native); // takes the bodies and the constraints with it
         _byEntity.Clear();
         _byBodyId.Clear();
+        _queue.Clear();
+        _touching.Clear();
     }
 }

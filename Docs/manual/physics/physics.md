@@ -310,14 +310,18 @@ Two more bits are the world's own and sort bodies into three broad-phase trees (
 
 ## Events
 
-Bodies that have `events` (and every sensor) report to the world's event queue (`weft_jolt`), which is drained after each step on the main thread:
+Bodies that have `events` (and every sensor) report to the world's event queue (`weft_jolt`), which is drained after each step and delivered on the main thread once the frame's steps are done:
 
 | Signal | Arguments |
 | --- | --- |
 | `contact_began` | the two entities, the contact point (a position) and the normal |
-| `contact_ended` | the two entities (also when one of them goes to sleep: Jolt ends the contacts of a sleeping body) |
+| `contact_ended` | the two entities (a body that falls asleep does not end its contacts) |
 | `sensor_entered`, `sensor_exited` | the sensor's entity, then the other |
 | `body_woke`, `body_slept` | the entity |
+
+The signals are for scripts that make bodies themselves. For bodies made from `Rigidbody` and `Collider` components, and for any entity, the usual way to hear these events is a behaviour:
+`on_collision_enter(self, other, contact)` (with how hard and what surface), `on_collision_exit`, `on_trigger_enter` and `on_trigger_exit`; see [Rigidbodies and colliders](rigidbody-and-colliders.md#collision-and-trigger-events)
+and [Behaviours](../scripting/behaviours.md#physics-events). The signals come after the step too, in the same order, and a body that goes ends its pairs (the signals are told with the entity that is gone).
 
 A **sensor** (`is_sensor = true`) does not collide and is not pushed; it reports the bodies inside it. Events a step produced beyond `EventCapacity` are dropped and counted (`dropped_events`).
 A signal handler runs while the world is not inside Jolt, so it may add or remove bodies.

@@ -41,6 +41,7 @@ internal sealed class BodySettings
     public uint Mask;
     public bool Sensor;
     public bool Events;
+    public bool Authored;
     public bool AllowSleeping;
     public bool Bullet;
     public uint LockedAxes;
@@ -58,6 +59,7 @@ internal sealed class BodyRecord
     public MotionKind Motion;
     public bool Sensor;
     public bool Events;
+    public bool Authored;
 
     /// <summary>The pose after the last step and before it, in world space (for interpolation).</summary>
     public Double3 CurrentPosition;

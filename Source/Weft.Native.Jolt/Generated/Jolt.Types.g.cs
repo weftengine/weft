@@ -143,6 +143,7 @@ public unsafe partial struct AjEvent
     public uint Flags;
     public AjVec3 Normal;
     public float Depth;
+    public float Speed;
     public AjRVec3 Position;
     public ulong UserData1;
     public ulong UserData2;

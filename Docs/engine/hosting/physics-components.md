@@ -59,14 +59,34 @@ A body that a script removes (its `Body` component goes) marks its entity dirty 
 **What is not tracked:** the scale of an entity after the body was made (a scale change, as opposed to a reparent), and an edit to a `.wphy` or a model's collision setting. Setting a component again rebuilds the group. A body that was made asleep (`StartAsleep`) is
 only asleep the first time (`_started`), so a rebuild does not put it back to sleep.
 
+## Events: from Jolt to behaviours
+
+Jolt calls the contact and activation listeners on its worker threads, inside `aj_world_update`, so the native side only appends to a queue (`AjWorld::events`, bounded by `PhysicsOptions.EventCapacity` a step, the rest counted by `aj_events_dropped`).
+Managed code never runs there. The path to a callback:
+
+1. **Native filter.** A contact is queued when one of the bodies is a sensor or has the events bit in its user data (`AjBodyDesc.events`, changed later by `aj_body_set_events`). The event carries the point, the normal, the depth and `speed`: the closing speed along the normal at the first contact point,
+   from the two bodies' point velocities. Contacts are counted **per pair of bodies** (`AjWorld::touching`): a compound body that lands on several sub-shapes queues one start, and one end when the last sub-shape pair goes.
+2. **Drain.** `PhysicsWorld.DrainEvents` (after each step of `Update`) takes the batch, turns body ids into entities (a body that is no longer known is dropped), puts the batch in order by the two entities' ids (smaller first) and then the order Jolt reported them in (so that the order does not
+   depend on the worker threads), and appends it to `_queue`. The contact end that Jolt reports when a dynamic body falls asleep is dropped here (`IsAsleep`): the pair is still in `_touching`, and the start that follows the wake-up finds it there and is dropped too. A warning is logged the first time
+   events were lost (`DroppedEvents` counts them all).
+3. **Dispatch.** `PhysicsWorld.DispatchEvents` runs at the end of `Update`, after `WriteBack`, so callbacks see the written transforms and may remove bodies or destroy entities. It walks the queue in order (a callback that removes a body appends the ends of its pairs, which the walk reaches):
+   a start is delivered only when both entities are alive and have bodies and the pair is not in `_touching`; an end only when the pair is in `_touching` (a forced one, from a body that went, always). Delivering emits the signals (`Collided` with `ContactInfo`, then `ContactBegan`; `ContactEnded`; `SensorEntered`; `SensorExited`; `BodyWoke`; `BodySlept`).
+4. **A body goes.** `OnBodyRemoved` calls `EndContactsOf`: each pair in `_touching` that involves the entity is removed and queued as a forced end, so what counts the bodies in a zone is right. A queued start whose body is gone fails the check in step 3, and the end Jolt will report for it is dropped in step 2 (its body id is unknown).
+5. **Behaviours.** `ScriptSession.StartBehaviours` connects `Collided`, `ContactEnded`, `SensorEntered` and `SensorExited` to `BehaviourHost.ContactBegan`, `ContactEnded`, `SensorEntered` and `SensorExited`, which call both the older callback (`on_contact_began`...) and the new one (`on_collision_enter`...) on the
+   behaviours of each entity, `on_collision_enter` with a table (`point`, `normal`, `speed`, `surface`) made only when a behaviour has the callback. Nothing is allocated for an entity that has none.
+6. **Who reports.** `PhysicsWorld.EventInterest` (`Func<Entity, bool>`; the session sets `BehaviourHost.WantsContactEvents`) is asked by `PhysicsSync` when it builds the body of a Rigidbody or Collider (`BodyDesc.Events`, never for a trigger, which always reports).
+   The host raises `ContactInterestChanged` when a behaviour that has a collision callback is made, removed or reloaded, and the session calls `PhysicsWorld.RefreshEvents`, which sets the flag on the live body. A script's body (`AddBody`) is not touched.
+
+The signals pass the entities as they were reported; after a body went, one of them may be dead (`ContactEnded` and `SensorExited` only). The queue is bounded by the steps of one `Update` (`MaxSubsteps` times the capacity) and is emptied by every `Update`, paused or not.
+
 ## C API additions
 
 `AjBodyDesc` gained `lockedAxes` (bits 1, 2, 4 lock the movement along X, Y, Z of the world and 8, 16, 32 the turning around them; they become Jolt's `mAllowedDOFs`) and `startAsleep` (the body is added without activating it).
-`aj_body_set_mass` keeps the allowed degrees of freedom. A dynamic body with all six locked is made kinematic in managed code, since Jolt refuses a body with no freedom. The bindings in `Weft.Native.Jolt/Generated` were regenerated with
+`aj_body_set_mass` keeps the allowed degrees of freedom. `AjEvent` gained `speed`, and `aj_body_set_events` turns the reporting of a live body on or off. A dynamic body with all six locked is made kinematic in managed code, since Jolt refuses a body with no freedom. The bindings in `Weft.Native.Jolt/Generated` were regenerated with
 `./build.sh bindings jolt`, and the shared library has to be rebuilt (`./build.sh native`) to match.
 
 ## Tests
 
 `Tests/Weft.Physics.Tests/AuthoredBodyTests.cs` (bodies appear, fall and rest, compounds, nested rigidbodies, kinematic carrying, locks, gravity, triggers, removal, rebuild keeping velocity, a script's body winning, layers, fitted sizes through a fake
 `IPhysicsAssets`, materials, scene round trip and omitted fields), `Tests/Weft.Host.Tests/AuthoredPhysicsSessionTests.cs` (a game with a scene, a prefab instance with an override, a decomposed and a mesh model, a `.wphy`, what the scene saves) and
-`Tests/Luau/physicscomponents.test.luau`. The editor's side: `Tests/Weft.Editor.Tests/PhysicsInspectorTests.cs`, `ColliderGizmoTests.cs` and `ImportCollisionFormTests.cs`, and `Tests/Weft.Physics.Tests/ColliderGeometryTests.cs`.
+`Tests/Luau/physicscomponents.test.luau`. The events: `Tests/Weft.Physics.Tests/CollisionEventTests.cs` (who reports, order across threads, compound bodies, triggers, destroyed entities and removed bodies, the overflow counter), `Tests/Weft.Host.Tests/BehaviourSessionTests.cs` and `Tests/Weft.Scripting.Tests/BehaviourTests.cs` (the callbacks and what a behaviour wants). The editor's side: `Tests/Weft.Editor.Tests/PhysicsInspectorTests.cs`, `ColliderGizmoTests.cs` and `ImportCollisionFormTests.cs`, and `Tests/Weft.Physics.Tests/ColliderGeometryTests.cs`.

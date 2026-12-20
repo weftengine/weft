@@ -486,6 +486,60 @@ public class BehaviourTests
     }
 
     [Fact]
+    public void CollisionAndTriggerCallbacksGetTheOtherEntityAndAContactTable()
+    {
+        using var rig = new BehaviourRig();
+        string path = rig.Module("hit", """
+            local M = {}
+            function M.on_collision_enter(self, other, contact)
+                print("enter " .. world:get_name(self.entity) .. " " .. world:get_name(other) .. " " .. contact.normal.y .. " " .. contact.point.z .. " " .. contact.speed .. " [" .. contact.surface .. "]")
+            end
+            function M.on_collision_exit(self, other) print("exit " .. world:get_name(self.entity) .. " " .. world:get_name(other)) end
+            function M.on_trigger_enter(self, other) print("trigger in " .. world:get_name(self.entity) .. " " .. world:get_name(other)) end
+            function M.on_trigger_exit(self, other) print("trigger out " .. world:get_name(self.entity) .. " " .. world:get_name(other)) end
+            return M
+            """);
+        rig.Run($"world:add_behaviour(world:create_entity('a'), '{path}') world:add_behaviour(world:create_entity('b'), '{path}')");
+        Entity a = rig.World.Lookup("a");
+        Entity b = rig.World.Lookup("b");
+
+        rig.Host.ContactBegan(a, b, new Weft.Core.Numerics.Double3(1, 2, 3), new Vector3(0, 1, 0), 4.5f, "wood", "stone");
+        rig.Host.ContactEnded(a, b);
+        rig.Host.SensorEntered(a, b);
+        rig.Host.SensorExited(a, b);
+
+        // Each side sees the normal from itself toward the other, and the other's surface.
+        Assert.Equal(
+            ["enter a b 1 3 4.5 [stone]", "enter b a -1 3 4.5 [wood]", "exit a b", "exit b a", "trigger in a b", "trigger in b a", "trigger out a b", "trigger out b a"],
+            rig.Log);
+    }
+
+    [Fact]
+    public void AnEntityWantsContactEventsOnlyWhileABehaviourOnItListensToCollisions()
+    {
+        using var rig = new BehaviourRig();
+        string listens = rig.Module("listens", "local M = {} function M.on_collision_enter(self, other, contact) end return M");
+        string older = rig.Module("older", "local M = {} function M.on_contact_ended(self, other) end return M");
+        string triggers = rig.Module("triggers", "local M = {} function M.on_trigger_enter(self, other) end function M.on_update(self, dt) end return M");
+        var changed = new System.Collections.Generic.List<Entity>();
+        rig.Host.ContactInterestChanged += changed.Add;
+        rig.Run($"world:add_behaviour(world:create_entity('a'), '{listens}') world:add_behaviour(world:create_entity('b'), '{older}') world:add_behaviour(world:create_entity('c'), '{triggers}') world:create_entity('d')");
+        Entity a = rig.World.Lookup("a");
+        Entity b = rig.World.Lookup("b");
+        Entity c = rig.World.Lookup("c");
+
+        Assert.True(rig.Host.WantsContactEvents(a));
+        Assert.True(rig.Host.WantsContactEvents(b));
+        Assert.False(rig.Host.WantsContactEvents(c)); // a trigger is always reported: nothing to switch on
+        Assert.False(rig.Host.WantsContactEvents(rig.World.Lookup("d")));
+        Assert.Equal([a, b], changed); // c's behaviour has no collision callback: nobody needs to hear of it
+
+        rig.Run($"world:remove_behaviour(world:lookup('a'), '{listens}')");
+        Assert.False(rig.Host.WantsContactEvents(a));
+        Assert.Equal([a, b, a], changed);
+    }
+
+    [Fact]
     public void ABehaviourThatRemovesItselfInAContactCallbackDoesNotSkipTheNextOneOnTheEntity()
     {
         using var rig = new BehaviourRig();

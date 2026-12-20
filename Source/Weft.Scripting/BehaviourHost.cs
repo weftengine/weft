@@ -122,6 +122,38 @@ public sealed unsafe class BehaviourHost : IDisposable
     /// <summary>How many instances are alive (enabled or not, failed or not).</summary>
     public int InstanceCount => _instances.Count;
 
+    /// <summary>
+    /// Raised with an entity whose behaviours changed in a way that matters to who reports collisions: one was made or removed, or its module was reloaded. The session connects it to
+    /// <c>PhysicsWorld.RefreshEvents</c>, which switches the reporting of the entity's contacts on or off to match <see cref="WantsContactEvents"/>.
+    /// </summary>
+    public event Action<Entity>? ContactInterestChanged;
+
+    /// <summary>
+    /// Whether a live behaviour on the entity has a callback for collisions (<c>on_collision_enter</c>, <c>on_collision_exit</c>, <c>on_contact_began</c> or <c>on_contact_ended</c>), so that the physics reports the
+    /// contacts of its body. The trigger callbacks need none of this: a trigger always reports.
+    /// </summary>
+    public bool WantsContactEvents(Entity entity)
+    {
+        if (_closed || !_byEntity.TryGetValue(entity.Id, out List<Instance>? list))
+        {
+            return false;
+        }
+
+        foreach (Instance instance in list)
+        {
+            if (!instance.Dead && HasCollisionCallback(instance.Module))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasCollisionCallback(BehaviourModule module)
+        => module.Has(BehaviourCallback.CollisionEnter) || module.Has(BehaviourCallback.CollisionExit)
+        || module.Has(BehaviourCallback.ContactBegan) || module.Has(BehaviourCallback.ContactEnded);
+
     /// <summary>How many instances an <c>on_update</c> call is made for each frame (alive, enabled, not failed).</summary>
     public int UpdateCount
     {
@@ -307,6 +339,14 @@ public sealed unsafe class BehaviourHost : IDisposable
             }
         }
 
+        foreach (Instance instance in new List<Instance>(_instances.Values))
+        {
+            if (instance.Module == module)
+            {
+                ContactInterestChanged?.Invoke(instance.Entity); // the new version may have collision callbacks the old one had not, or none any more
+            }
+        }
+
         _dirty = true;
         Log.Info("Behaviours", $"{module.Path}: reloaded; its behaviours use the new functions");
     }
@@ -468,6 +508,10 @@ public sealed unsafe class BehaviourHost : IDisposable
         _all.Add(instance);
         _unstarted.Add(instance);
         _dirty = true;
+        if (HasCollisionCallback(module))
+        {
+            ContactInterestChanged?.Invoke(entity);
+        }
 
         Refresh(instance, data, creating: true);
         instance.Awoken = true;
@@ -508,6 +552,11 @@ public sealed unsafe class BehaviourHost : IDisposable
 
         instance.Dead = true;
         _dirty = true;
+        if (HasCollisionCallback(instance.Module))
+        {
+            ContactInterestChanged?.Invoke(instance.Entity);
+        }
+
         if (instance.SelfRef != BehaviourModule.NoRef)
         {
             _ = Lua.Unref(_vm.Main, instance.SelfRef);
@@ -725,8 +774,8 @@ public sealed unsafe class BehaviourHost : IDisposable
         Invoke(instance, callback, 0, 0, 0, default, default);
     }
 
-    // mode: 0 = self only, 1 = self and dt, 2 = self and other, 3 = self, other, point and normal.
-    private bool Invoke(Instance instance, BehaviourCallback callback, int mode, float dt, ulong other, Vector3 point, Vector3 normal)
+    // mode: 0 = self only, 1 = self and dt, 2 = self and other, 3 = self, other, point and normal, 4 = self, other and a contact table (point, normal, speed, surface).
+    private bool Invoke(Instance instance, BehaviourCallback callback, int mode, float dt, ulong other, Vector3 point, Vector3 normal, float speed = 0, string? surface = null)
     {
         State* L = instance.Thread;
         int top = Lua.Gettop(L);
@@ -755,6 +804,19 @@ public sealed unsafe class BehaviourHost : IDisposable
                     Lua.Pushvector(L, point.X, point.Y, point.Z);
                     Lua.Pushvector(L, normal.X, normal.Y, normal.Z);
                     arguments = 4;
+                    break;
+                case 4:
+                    Lua.Pushnumber(L, other);
+                    Lua.Createtable(L, 0, 4);
+                    Lua.Pushvector(L, point.X, point.Y, point.Z);
+                    RawSetField(L, "point");
+                    Lua.Pushvector(L, normal.X, normal.Y, normal.Z);
+                    RawSetField(L, "normal");
+                    Lua.Pushnumber(L, speed);
+                    RawSetField(L, "speed");
+                    Stack.PushString(L, surface ?? "");
+                    RawSetField(L, "surface");
+                    arguments = 3;
                     break;
                 default:
                     break;
@@ -918,36 +980,40 @@ public sealed unsafe class BehaviourHost : IDisposable
 
     // ---- Physics events ------------------------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Two bodies started touching: <c>on_contact_began(self, other, point, normal)</c> on the behaviours of each entity (the normal points from <c>self</c> toward <c>other</c>).</summary>
-    public void ContactBegan(Entity first, Entity second, Double3 point, Vector3 normal)
+    /// <summary>
+    /// Two bodies started touching: <c>on_contact_began(self, other, point, normal)</c> and <c>on_collision_enter(self, other, contact)</c> on the behaviours of each entity (the normal points from <c>self</c> toward
+    /// <c>other</c>). <paramref name="speed"/> is how fast they came together, and each surface is the other's material's surface name.
+    /// </summary>
+    public void ContactBegan(Entity first, Entity second, Double3 point, Vector3 normal, float speed = 0, string firstSurface = "", string secondSurface = "")
     {
         Vector3 at = (Vector3)point;
-        Dispatch(first, second, BehaviourCallback.ContactBegan, 3, at, normal);
-        Dispatch(second, first, BehaviourCallback.ContactBegan, 3, at, -normal);
+        Dispatch(first, second, BehaviourCallback.ContactBegan, 3, BehaviourCallback.CollisionEnter, 4, at, normal, speed, secondSurface);
+        Dispatch(second, first, BehaviourCallback.ContactBegan, 3, BehaviourCallback.CollisionEnter, 4, at, -normal, speed, firstSurface);
     }
 
-    /// <summary>Two bodies stopped touching: <c>on_contact_ended(self, other)</c> on the behaviours of each entity.</summary>
+    /// <summary>Two bodies stopped touching: <c>on_contact_ended(self, other)</c> and <c>on_collision_exit(self, other)</c> on the behaviours of each entity.</summary>
     public void ContactEnded(Entity first, Entity second)
     {
-        Dispatch(first, second, BehaviourCallback.ContactEnded, 2, default, default);
-        Dispatch(second, first, BehaviourCallback.ContactEnded, 2, default, default);
+        Dispatch(first, second, BehaviourCallback.ContactEnded, 2, BehaviourCallback.CollisionExit, 2, default, default, 0, null);
+        Dispatch(second, first, BehaviourCallback.ContactEnded, 2, BehaviourCallback.CollisionExit, 2, default, default, 0, null);
     }
 
-    /// <summary>A body came into a sensor: <c>on_sensor_entered(self, other)</c> on the behaviours of the sensor's entity and of the body's.</summary>
+    /// <summary>A body came into a sensor: <c>on_sensor_entered(self, other)</c> and <c>on_trigger_enter(self, other)</c> on the behaviours of the sensor's entity and of the body's.</summary>
     public void SensorEntered(Entity sensor, Entity other)
     {
-        Dispatch(sensor, other, BehaviourCallback.SensorEntered, 2, default, default);
-        Dispatch(other, sensor, BehaviourCallback.SensorEntered, 2, default, default);
+        Dispatch(sensor, other, BehaviourCallback.SensorEntered, 2, BehaviourCallback.TriggerEnter, 2, default, default, 0, null);
+        Dispatch(other, sensor, BehaviourCallback.SensorEntered, 2, BehaviourCallback.TriggerEnter, 2, default, default, 0, null);
     }
 
-    /// <summary>A body left a sensor: <c>on_sensor_exited(self, other)</c> on the behaviours of the sensor's entity and of the body's.</summary>
+    /// <summary>A body left a sensor: <c>on_sensor_exited(self, other)</c> and <c>on_trigger_exit(self, other)</c> on the behaviours of the sensor's entity and of the body's.</summary>
     public void SensorExited(Entity sensor, Entity other)
     {
-        Dispatch(sensor, other, BehaviourCallback.SensorExited, 2, default, default);
-        Dispatch(other, sensor, BehaviourCallback.SensorExited, 2, default, default);
+        Dispatch(sensor, other, BehaviourCallback.SensorExited, 2, BehaviourCallback.TriggerExit, 2, default, default, 0, null);
+        Dispatch(other, sensor, BehaviourCallback.SensorExited, 2, BehaviourCallback.TriggerExit, 2, default, default, 0, null);
     }
 
-    private void Dispatch(Entity self, Entity other, BehaviourCallback callback, int mode, Vector3 point, Vector3 normal)
+    // Calls the two callbacks (the older name, and the one with the contact table) of each behaviour of `self` that has them.
+    private void Dispatch(Entity self, Entity other, BehaviourCallback first, int firstMode, BehaviourCallback second, int secondMode, Vector3 point, Vector3 normal, float speed, string? surface)
     {
         if (_closed)
         {
@@ -969,12 +1035,17 @@ public sealed unsafe class BehaviourHost : IDisposable
             for (int i = 0; i < count; i++)
             {
                 Instance instance = snapshot[i];
-                if (Runs(instance) && instance.Module.Has(callback))
+                if (Runs(instance) && (instance.Module.Has(first) || instance.Module.Has(second)))
                 {
                     EnsureStarted(instance);
-                    if (Runs(instance))
+                    if (Runs(instance) && instance.Module.Has(first))
                     {
-                        _ = Invoke(instance, callback, mode, 0, other.Id, point, normal);
+                        _ = Invoke(instance, first, firstMode, 0, other.Id, point, normal, speed, surface);
+                    }
+
+                    if (Runs(instance) && instance.Module.Has(second))
+                    {
+                        _ = Invoke(instance, second, secondMode, 0, other.Id, point, normal, speed, surface);
                     }
                 }
             }

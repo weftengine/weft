@@ -50,6 +50,18 @@ public enum BehaviourCallback
 
     /// <summary><c>on_sensor_exited(self, other)</c>.</summary>
     SensorExited,
+
+    /// <summary><c>on_collision_enter(self, other, contact)</c>: <c>contact</c> is a table with <c>point</c>, <c>normal</c>, <c>speed</c> and <c>surface</c>.</summary>
+    CollisionEnter,
+
+    /// <summary><c>on_collision_exit(self, other)</c>.</summary>
+    CollisionExit,
+
+    /// <summary><c>on_trigger_enter(self, other)</c>.</summary>
+    TriggerEnter,
+
+    /// <summary><c>on_trigger_exit(self, other)</c>.</summary>
+    TriggerExit,
 }
 
 /// <summary>One property of a behaviour module: what <c>Module.properties</c> declares.</summary>
@@ -177,12 +189,13 @@ public sealed unsafe class BehaviourModules
     /// <summary>The component field that says whether the behaviour is enabled.</summary>
     public const string EnabledField = "enabled";
 
-    internal const int CallbackCount = 12;
+    internal const int CallbackCount = 16;
 
     private static readonly string[] s_names =
     [
         "on_awake", "on_enable", "on_disable", "on_start", "on_fixed_update", "on_update", "on_late_update", "on_destroy",
         "on_contact_began", "on_contact_ended", "on_sensor_entered", "on_sensor_exited",
+        "on_collision_enter", "on_collision_exit", "on_trigger_enter", "on_trigger_exit",
     ];
 
     private static readonly HashSet<string> s_reserved = new(StringComparer.Ordinal) { EnabledField, "entity", "world" };

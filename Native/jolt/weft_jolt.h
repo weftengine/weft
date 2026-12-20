@@ -115,6 +115,8 @@ typedef struct AjEvent
     uint32_t flags;
     AjVec3 normal;
     float depth;
+    /** How fast the two bodies approach each other along the normal at the first contact point, in metres per second (negative when they were moving apart). Zero for the other kinds. */
+    float speed;
     /** The first contact point on body 1. */
     AjRVec3 position;
     uint64_t userData1;
@@ -223,6 +225,8 @@ WEFT_JOLT_API AjShape* aj_body_get_shape(const AjWorld* world, AjBodyId body);
 WEFT_JOLT_API void aj_body_set_shape(AjWorld* world, AjBodyId body, AjShape* shape, bool updateMass);
 /** The shape changed in place (a mutable compound): `previousCenterOfMass` is where its center of mass was. */
 WEFT_JOLT_API void aj_body_notify_shape_changed(AjWorld* world, AjBodyId body, AjVec3 previousCenterOfMass);
+/** Turns the reporting of the body's contacts and activations on or off (what AjBodyDesc.events set); contacts that began before are still reported when they end. Between updates only. */
+WEFT_JOLT_API void aj_body_set_events(AjWorld* world, AjBodyId body, bool events);
 /** A dynamic body's mass in kilograms (0 for the others). */
 WEFT_JOLT_API float aj_body_get_mass(const AjWorld* world, AjBodyId body);
 /** Sets the mass; the inertia is the body's shape's, scaled to it. */

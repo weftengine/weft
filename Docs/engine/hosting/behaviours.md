@@ -20,7 +20,7 @@ makes a new component, moves every entity's common fields to it (new fields star
 var host = new BehaviourHost(vm, world);       // one per world; dispose it before the world
 host.Flush();                                  // instances made since the last call get on_awake / on_enable
 host.FixedUpdate(1f / 60);                     // on_fixed_update of every enabled instance
-host.ContactBegan(a, b, point, normal);        // physics signals; ScriptSession connects them
+host.ContactBegan(a, b, point, normal, speed, "wood", "stone");   // physics signals; ScriptSession connects them (on_contact_began and on_collision_enter)
 world.Progress(dt);                            // the frame: Flush, on_update (Phase.OnUpdate), on_late_update (Phase.PostUpdate)
 host.Shutdown();                               // on_disable and on_destroy of what is left: the end of the game
 ```
@@ -29,6 +29,7 @@ host.Shutdown();                               // on_disable and on_destroy of w
 - **Per-phase lists.** The instances with `on_fixed_update`, `on_update` or `on_late_update` are kept in three lists, sorted by (entity, order added) and rebuilt lazily after a change; a frame walks them and allocates nothing. A module that does not define a callback is not in its list.
 - **Phases.** `on_update` is a task in `Phase.OnUpdate` and `on_late_update` one in `Phase.PostUpdate`, declared after the transform system; when any late callback ran the transform system is run once more (`World.PropagateTransforms`) so that what a camera wrote is composed in the same frame. `on_fixed_update` is called from `PhysicsWorld.Stepping`.
   Tasks are `World.AddTask(name, phase, Action<float>)`: a system with no query that runs once a frame; the host runs the script's changes immediately rather than deferred.
+- **Collision callbacks.** `ContactBegan`, `ContactEnded`, `SensorEntered` and `SensorExited` call each entity's behaviours with the older callback and the newer one (`on_collision_enter`, `on_collision_exit`, `on_trigger_enter`, `on_trigger_exit`). `WantsContactEvents(entity)` says whether a live behaviour on it listens to collisions, and `ContactInterestChanged` is raised when that may have changed; the session connects both to the physics world (see [Physics components from C\#](physics-components.md#events-from-jolt-to-behaviours)).
 - **Owners.** Callbacks run on `vm.CallThread(module.Owner)`, protected, with the owner's time budget and memory category.
 - **Errors.** A `ScriptException` in a callback is logged once to `Script:<owner>` with the file, the entity's name and the callback, and the instance is marked failed (skipped). `BehaviourModules.Changed` (a module reloaded: `LuauVm.ModuleReloaded`) clears the mark, redefines the component and rebuilds the lists.
 

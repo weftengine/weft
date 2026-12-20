@@ -332,10 +332,14 @@ public sealed class ScriptSession : IDisposable
     {
         var host = new BehaviourHost(vm, world);
         _ = physics.Stepping.Connect(host.FixedUpdate);
-        _ = physics.ContactBegan.Connect(host.ContactBegan);
+        _ = physics.Collided.Connect((first, second, contact) => host.ContactBegan(first, second, contact.Point, contact.Normal, contact.Speed, contact.FirstSurface, contact.SecondSurface));
         _ = physics.ContactEnded.Connect(host.ContactEnded);
         _ = physics.SensorEntered.Connect(host.SensorEntered);
         _ = physics.SensorExited.Connect(host.SensorExited);
+
+        // Bodies of Rigidbody and Collider components report their contacts only when a behaviour listens (a trigger always reports).
+        physics.EventInterest = host.WantsContactEvents;
+        host.ContactInterestChanged += physics.RefreshEvents;
         return host;
     }
 

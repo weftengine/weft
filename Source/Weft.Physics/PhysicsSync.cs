@@ -335,6 +335,7 @@ internal sealed class PhysicsSync
 
                 desc.StartAsleep = rigidbody.StartAsleep && !_started.Contains(entity.Id);
                 desc.IsSensor = sensor;
+                desc.Events = !sensor && _physics.WantsEvents(entity); // only for what a behaviour listens to; a trigger always reports
                 if (TryAddBody(entity, desc))
                 {
                     group.Bodies.Add(entity);

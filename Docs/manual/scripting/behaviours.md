@@ -61,18 +61,29 @@ All of them are optional. A module that has no `on_update` is never called every
 | `on_late_update(self, dt)` | Once per frame, after every `on_update` and after the transforms have been computed. | `dt` seconds |
 | `on_disable(self)` | When the behaviour is switched off, and before `on_destroy`. | |
 | `on_destroy(self)` | When the behaviour is removed, its entity is destroyed, or the game ends. | |
-| `on_contact_began(self, other, point, normal)` | A body of the entity started touching another (physics bodies with `events = true`). `normal` points from this entity toward `other`. | `other` entity, `point` and `normal` vectors |
-| `on_contact_ended(self, other)` | They stopped touching. | `other` entity |
-| `on_sensor_entered(self, other)` | A body entered this entity's **sensor** (a body with `is_sensor = true`), or this entity's body entered a sensor. | `other` entity |
-| `on_sensor_exited(self, other)` | It left. | `other` entity |
+| `on_collision_enter(self, other, contact)` | The entity's body started touching another solid body. `contact` is a table with `point`, `normal` (from `self` toward `other`), `speed` (how fast they came together, m/s) and `surface` (the other's surface name). | `other` entity, `contact` table |
+| `on_collision_exit(self, other)` | They stopped touching. | `other` entity |
+| `on_trigger_enter(self, other)` | A body came into this entity's **trigger** (a `Collider` with `IsTrigger`, or a body with `is_sensor = true`), or this entity's body came into a trigger. | `other` entity |
+| `on_trigger_exit(self, other)` | It left. | `other` entity |
+| `on_contact_began(self, other, point, normal)` | The older form of `on_collision_enter`: `point` and `normal` as arguments, no `speed` or `surface`. Both are called when a module has both. | `other` entity, `point` and `normal` vectors |
+| `on_contact_ended(self, other)` | The older form of `on_collision_exit`. | `other` entity |
+| `on_sensor_entered(self, other)`, `on_sensor_exited(self, other)` | The older forms of `on_trigger_enter` and `on_trigger_exit`. | `other` entity |
 
-Contact and sensor callbacks go to both entities' behaviours: when `a` hits `b`, `a`'s behaviours are called with `other = b` and `b`'s with `other = a`.
+### Physics events
+
+The collision and trigger callbacks go to both entities: when `a` hits `b`, `a`'s behaviours are called with `other = b` and `b`'s with `other = a` (and the normal turned around). They are called after the physics step, in an order that is the same on
+every run (by the entities' ids), and an entity that was destroyed is not called. Which bodies report, what happens when a body goes, and the worked example (a pickup zone and a crate that thuds) are in
+[Rigidbodies and colliders](../physics/rigidbody-and-colliders.md#collision-and-trigger-events).
+
+The rule that matters: **a collision is reported only when a behaviour listens to it** on one of the two entities (a body of a `Rigidbody` or `Collider` component; a body that a script made reports when it has `events = true`), and a trigger always reports. Put the behaviour on the entity that has the body.
+There is no `on_collision_stay`.
 
 ### One frame
 
 ```
 frame start      behaviours made since the last frame:   on_awake, on_enable
-physics          for each physics step (0..n):            on_fixed_update, then contacts and sensors of that step
+physics          for each physics step (0..n):            on_fixed_update
+                 after the last step, the bodies are written back, then the collisions and triggers of the steps:  on_collision_*, on_trigger_*
 Phase OnUpdate   first update of new behaviours:          on_start
                  every enabled behaviour:                 on_update
 Phase PostUpdate transforms are computed, then:           on_late_update
@@ -83,7 +94,7 @@ Where this sits among the other work of a frame:
 
 ![The steps of one frame in order: Steam and network, input, physics, world systems and behaviours, animation, tasks and tweens, audio, user interface, render, end of frame](../../assets/diagrams/frame-order.svg){ width="760" }
 
-*A behaviour's callbacks are the "Physics" step (`on_fixed_update`, then contacts and sensors) and the "World systems" step (`on_awake`, `on_start`, `on_update`, transforms, `on_late_update`). Tasks and tweens run after them, so a tween sees what a behaviour wrote in the same frame.*
+*A behaviour's callbacks are the "Physics" step (`on_fixed_update` before each step, then the collisions and triggers of the frame) and the "World systems" step (`on_awake`, `on_start`, `on_update`, transforms, `on_late_update`). Tasks and tweens run after them, so a tween sees what a behaviour wrote in the same frame.*
 
 Within each step the order is deterministic: by entity (the order they were created in), and for one entity by the order its behaviours were added. A behaviour made inside a callback (`add_behaviour` in an `on_update`)
 gets `on_awake` and `on_enable` at once and its `on_start` before its first update.
@@ -225,7 +236,7 @@ case in a release build before choosing; the rule of thumb is a behaviour for te
 
 ### A door that opens when something enters its sensor
 
-The entity has a body with `is_sensor = true` around the doorway, and the door panel is a child. `open` is a property so each door can be set in the Inspector.
+The entity has a trigger (a `Collider` with `IsTrigger`, or a body with `is_sensor = true`) around the doorway, and the door panel is a child. `open` is a property so each door can be set in the Inspector.
 
 ```lua
 local Door = {}
@@ -241,11 +252,11 @@ function Door.on_start(self)
 	self.closed_y = world:get(self.panel, world:component("Transform")).Position.y
 end
 
-function Door.on_sensor_entered(self, other)
+function Door.on_trigger_enter(self, other)
 	self.inside += 1
 end
 
-function Door.on_sensor_exited(self, other)
+function Door.on_trigger_exit(self, other)
 	self.inside -= 1
 end
 
@@ -321,7 +332,7 @@ local Pickup = {}
 
 Pickup.properties = { value = { type = "int", default = 1 } }
 
-function Pickup.on_contact_began(self, other, point, normal)
+function Pickup.on_collision_enter(self, other, contact)
 	if world:has(other, world:component("Player")) then
 		print(`picked up {self.value}`)
 		world:destroy(self.entity)   -- on_disable and on_destroy run as it goes
@@ -366,8 +377,8 @@ If you know a game engine with per-object scripts, this table maps what you used
 | `LateUpdate` | `on_late_update(self, dt)` |
 | `OnDisable` | `on_disable(self)` |
 | `OnDestroy` | `on_destroy(self)` |
-| `OnCollisionEnter`, `OnCollisionExit` | `on_contact_began(self, other, point, normal)`, `on_contact_ended(self, other)` |
-| `OnTriggerEnter`, `OnTriggerExit` | `on_sensor_entered(self, other)`, `on_sensor_exited(self, other)` |
+| `OnCollisionEnter`, `OnCollisionExit` | `on_collision_enter(self, other, contact)`, `on_collision_exit(self, other)` |
+| `OnTriggerEnter`, `OnTriggerExit` | `on_trigger_enter(self, other)`, `on_trigger_exit(self, other)` |
 | A public field on the script, shown in the editor | An entry of `properties` |
 | `GetComponent` | `world:get_behaviour(entity, module)` for a script; `world:get(entity, Component)` for data |
 | `AddComponent` of a script | `world:add_behaviour(entity, module, properties?)` |

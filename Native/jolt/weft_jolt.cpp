@@ -8,6 +8,7 @@
 #include <deque>
 #include <mutex>
 #include <shared_mutex>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -196,7 +197,8 @@ struct AjWorld final : public ContactListener, public BodyActivationListener
 
     std::mutex eventsMutex; // the listeners run on Jolt's worker threads
     std::deque<AjEvent> events;
-    std::unordered_set<uint64> reported; // the pairs whose start was reported, so that their end is too
+    std::unordered_set<uint64> reported; // the pairs of shapes whose start was counted, so that their end is too
+    std::unordered_map<uint64, uint32> touching; // for each pair of bodies, how many of those: one start event when it becomes 1, one end event when it is back to 0 (a compound body touches in several places)
     uint32 dropped = 0;
     std::shared_mutex ignoredMutex;
     std::unordered_set<uint64> ignored;
@@ -283,12 +285,21 @@ struct AjWorld final : public ContactListener, public BodyActivationListener
         event.depth = manifold.mPenetrationDepth;
         if (manifold.mRelativeContactPointsOn1.size() > 0)
         {
-            event.position = FromJolt(manifold.GetWorldSpaceContactPointOn1(0));
+            RVec3 point = manifold.GetWorldSpaceContactPointOn1(0);
+            event.position = FromJolt(point);
+            event.speed = (body1.GetPointVelocity(point) - body2.GetPointVelocity(point)).Dot(manifold.mWorldSpaceNormal);
         }
 
         std::lock_guard<std::mutex> lock(eventsMutex);
-        reported.insert(PairKey(SubShapeIDPair(body1.GetID(), manifold.mSubShapeID1, body2.GetID(), manifold.mSubShapeID2)));
-        Push(event);
+        if (!reported.insert(PairKey(SubShapeIDPair(body1.GetID(), manifold.mSubShapeID1, body2.GetID(), manifold.mSubShapeID2))).second)
+        {
+            return;
+        }
+
+        if (++touching[PairKey(event.body1, event.body2)] == 1)
+        {
+            Push(event);
+        }
     }
 
     void OnContactRemoved(const SubShapeIDPair& pair) override
@@ -304,7 +315,12 @@ struct AjWorld final : public ContactListener, public BodyActivationListener
         event.kind = AJ_EVENT_CONTACT_REMOVED;
         event.body1 = pair.GetBody1ID().GetIndexAndSequenceNumber();
         event.body2 = pair.GetBody2ID().GetIndexAndSequenceNumber();
-        Push(event);
+        auto found = touching.find(PairKey(event.body1, event.body2));
+        if (found != touching.end() && --found->second == 0)
+        {
+            touching.erase(found);
+            Push(event);
+        }
     }
 
     void Activation(int32 kind, const BodyID& id, uint64 userData)
@@ -705,6 +721,18 @@ extern "C"
         MassProperties properties = lock.GetBody().GetShape()->GetMassProperties();
         properties.ScaleToMass(std::max(mass, 0.001f));
         lock.GetBody().GetMotionProperties()->SetMassProperties(lock.GetBody().GetMotionProperties()->GetAllowedDOFs(), properties);
+    }
+
+    WEFT_JOLT_API void aj_body_set_events(AjWorld* world, AjBodyId body, bool events)
+    {
+        BodyLockWrite lock(world->system.GetBodyLockInterface(), Id(body));
+        if (!lock.Succeeded())
+        {
+            return;
+        }
+
+        uint64 user = lock.GetBody().GetUserData() & ~cEventsBit;
+        lock.GetBody().SetUserData(user | (events ? cEventsBit : 0));
     }
 
     // ---- Queries ---------------------------------------------------------------------------------------------------------------

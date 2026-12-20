@@ -63,6 +63,10 @@ public static unsafe partial class Jolt
     [DllImport(LibraryName, EntryPoint = "aj_body_set_angular_velocity", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void BodySetAngularVelocity(AjWorld* world, uint body, AjVec3 velocity);
 
+    /// <summary>Turns the reporting of the body's contacts and activations on or off (what AjBodyDesc.events set); contacts that began before are still reported when they end. Between updates only.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_body_set_events", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void BodySetEvents(AjWorld* world, uint body, CBool events);
+
     [DllImport(LibraryName, EntryPoint = "aj_body_set_linear_velocity", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void BodySetLinearVelocity(AjWorld* world, uint body, AjVec3 velocity);
 

@@ -103,15 +103,98 @@ and the child has none); a static or kinematic body under a kinematic one is fin
 
 ## Triggers
 
-A collider with `IsTrigger` does not block anything; it reports the bodies that are inside it, with the same signals a script's sensor has (`physics.sensor_entered` and `sensor_exited`, with the zone's entity and the other
-body's). A trigger with no rigidbody is a static zone; a rigidbody whose colliders are all triggers is a moving one. A trigger on a **child** of a body that also has solid colliders becomes a sensor of its own that follows
+A collider with `IsTrigger` does not block anything; it reports the bodies that are inside it. A trigger with no rigidbody is a static zone; a rigidbody whose colliders are all triggers is a moving one. A trigger on a **child** of a body that also has solid colliders becomes a sensor of its own that follows
 the body (an aura, a pickup range). A trigger on the same entity as the rigidbody, when the body also has solid colliders on its children, blocks like the others (the log says so): a body cannot be both.
+
+A trigger always reports. The way to hear it is a [behaviour](../scripting/behaviours.md) on the trigger's entity (`on_trigger_enter`, `on_trigger_exit`); the other body's entity hears it too. A script that has no behaviour can use the signals
+(`physics.sensor_entered` and `sensor_exited`, with the zone's entity and the other body's):
 
 ```lua
 physics.sensor_entered:connect(function(zone, other)
 	print(world:get_name(other) .. " entered " .. world:get_name(zone))
 end)
 ```
+
+## Collision and trigger events
+
+Bodies made from components tell the behaviours of their entity when they hit something and when they leave it:
+
+| Callback | When | Arguments |
+| --- | --- | --- |
+| `on_collision_enter(self, other, contact)` | The body started touching another solid body. | `other` entity; `contact` is a table: `point` (where, a vector), `normal` (from `self` toward `other`), `speed` (how fast they came together along the normal, in m/s) and `surface` (the surface name of **the other's** material: `""` when it has none) |
+| `on_collision_exit(self, other)` | They stopped touching. | `other` entity |
+| `on_trigger_enter(self, other)` | A body came into this entity's trigger, or this entity's body came into a trigger. | `other` entity |
+| `on_trigger_exit(self, other)` | It left. | `other` entity |
+
+Both entities hear the same event, each with the other as `other` (and the normal turned around). The callbacks are in [Behaviours](../scripting/behaviours.md#physics-events); this is what the physics does for them:
+
+- **Only the bodies that are listened to report.** A collision is reported when a behaviour on one of the two bodies' entities has `on_collision_enter` or `on_collision_exit` (or the older `on_contact_began` and `on_contact_ended`); a world full of crates that nobody listens
+  to pays nothing for events. A behaviour added while the game runs (or removed, or whose file is reloaded) switches the reporting of its body on or off. Triggers always report. A body that a script made with `physics:add_body` reports when its `events` is `true`.
+- **The behaviour goes on the entity that has the body**: the one with the `Rigidbody`, or the `Collider` of a static body or of a trigger. The colliders on its children are parts of that body and do not hear anything of their own.
+- **One start, one end per pair of bodies.** A body of several colliders that lands on the ground with all of them reports one `on_collision_enter`, and one `on_collision_exit` when the last part leaves. There is no `on_collision_stay`: a body at rest costs nothing, and what must be known every frame
+  can be asked (`physics:get_linear_velocity`, a counter in the enter and exit callbacks).
+- **A body that falls asleep keeps its contacts.** A crate that comes to rest on the ground has not left it: it hears no exit, and none when it wakes up again.
+- **The order is the same on every run**: the events of one step are sorted by the two entities (the one made first, then the other), whatever the number of threads, and the callbacks are called after the step (and after the entities' transforms were written back), so they may change anything.
+- **A body that goes ends its pairs.** When a body is removed (its components were removed or changed, or its entity was destroyed), each pair it was in that had been reported ends: the entity that is left hears `on_collision_exit` or `on_trigger_exit` with the `other` that is gone (`world:is_alive(other)` says whether it still exists),
+  and an entity that is destroyed hears nothing more. That keeps a count of what is in a zone right. A start that was queued for an entity that was destroyed before it was told is not told at all.
+- **A step that makes more events than the queue holds** (`PhysicsOptions.EventCapacity`, 4096 a step) loses the rest: the log says so once and `physics.dropped_events` counts them.
+
+### A worked example: a pickup zone and a crate that thuds
+
+A coin is a trigger zone: whoever has the `Player` component and walks into it gets it. A crate logs how hard it landed, and what it landed on. Both are scene data and one short behaviour each; no script makes a body.
+
+```xml
+<!-- scenes/yard.wscn, the parts that matter: the editor also writes a Components block that says which scripts YardPickup and YardThud are -->
+<Entity id="1" name="Ground">
+  <Transform Position="0 -1 0" Rotation="0 0 0 1" Scale="1 1 1"/>
+  <Collider Size="60 2 60" Material="mod://yard/physics/gravel.wphy"/>
+</Entity>
+<Entity id="2" name="Coin">
+  <Transform Position="3 1 0" Rotation="0 0 0 1" Scale="1 1 1"/>
+  <Collider Shape="1" Radius="1" IsTrigger="true"/>
+  <YardPickup enabled="true" value="5"/>
+</Entity>
+<Entity id="3" name="Crate">
+  <Transform Position="0 4 0" Rotation="0 0 0 1" Scale="1 1 1"/>
+  <Collider Size="1 1 1"/>
+  <Rigidbody Mass="20"/>
+  <YardThud enabled="true"/>
+</Entity>
+```
+
+(A behaviour is a component named after its script: *Add component > Behaviour* in the editor adds `YardPickup` and the rest of its block; see [Scenes](../scenes/scenes.md).)
+
+```lua
+-- packages/yard/pickup.luau: on the coin
+local Pickup = {}
+Pickup.properties = { value = { type = "int", default = 1 } }
+
+function Pickup.on_trigger_enter(self, other)
+	local Player = world:component("Player")
+	if world:has(other, Player) then
+		print(`picked up {self.value}`)
+		world:destroy(self.entity)
+	end
+end
+
+return Pickup
+```
+
+```lua
+-- packages/yard/thud.luau: on the crate
+local Thud = {}
+
+function Thud.on_collision_enter(self, other, contact)
+	if contact.speed > 2 then
+		print(`thud on {contact.surface} at {string.format("%.1f", contact.speed)} m/s, at {contact.point}`)
+	end
+end
+
+return Thud
+```
+
+The crate falls 4 m and logs one line when it lands (about 8 m/s), `thud on gravel at ...` when the ground's material `gravel.wphy` has `surface="gravel"`, and nothing when it settles or sleeps. The coin hears nothing from the crate falling through it:
+the crate has no `Player`, so `on_trigger_enter` ignores it.
 
 ## A worked example: crates and a cup
 

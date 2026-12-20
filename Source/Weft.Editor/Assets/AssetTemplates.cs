@@ -165,10 +165,10 @@ public static class AssetTemplates
         -- function Behaviour.on_late_update(self, dt) end   -- every frame, after every on_update (cameras follow here)
         -- function Behaviour.on_disable(self) end           -- it was switched off, or is going
         -- function Behaviour.on_destroy(self) end           -- it, or its entity, was removed
-        -- function Behaviour.on_contact_began(self, other, point, normal) end
-        -- function Behaviour.on_contact_ended(self, other) end
-        -- function Behaviour.on_sensor_entered(self, other) end
-        -- function Behaviour.on_sensor_exited(self, other) end
+        -- function Behaviour.on_collision_enter(self, other, contact) end  -- contact.point, .normal, .speed, .surface
+        -- function Behaviour.on_collision_exit(self, other) end
+        -- function Behaviour.on_trigger_enter(self, other) end
+        -- function Behaviour.on_trigger_exit(self, other) end
 
         -- Every frame: turns the entity about the up axis. `self.entity` is the entity, `self.speed` the property,
         -- `world` the world; anything else put on `self` is kept between calls.
