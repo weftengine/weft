@@ -14,6 +14,7 @@ using Weft.Content.PhysicsMaterials;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
 using Weft.Core.Numerics;
+using Weft.Ecs;
 using Weft.Physics;
 using Weft.Reflection;
 using Weft.Scripting;
@@ -238,6 +239,37 @@ public sealed partial class AssetLibrary : EngineObject, ICurveSource
 
     /// <summary>The shapes <see cref="LoadPhysicsShape"/> made, by the path of their model.</summary>
     private readonly Dictionary<string, PhysicsShape> _shapes = new(StringComparer.Ordinal);
+
+    /// <summary>The paths of the physics materials that colliders named in this run: a collider's material number is the place of its path here, plus one.</summary>
+    private readonly List<string> _physicsMaterialPaths = [];
+
+    /// <summary>The file of the physics material that the number <paramref name="handle"/> names (<c>Collider.Material</c>), or null for 0 and a number nobody was given.</summary>
+    internal string? PhysicsMaterialPath(uint handle) => handle != 0 && handle <= _physicsMaterialPaths.Count ? _physicsMaterialPaths[(int)handle - 1] : null;
+
+    /// <summary>The number of the physics material at <paramref name="path"/> in this run, giving it one the first time.</summary>
+    internal uint PhysicsMaterialHandle(string path)
+    {
+        int index = _physicsMaterialPaths.IndexOf(path);
+        if (index < 0)
+        {
+            _physicsMaterialPaths.Add(path);
+            index = _physicsMaterialPaths.Count - 1;
+        }
+
+        return (uint)index + 1;
+    }
+
+    /// <summary>
+    /// Makes <paramref name="world"/> save and load the <c>physicsmaterial</c> fields of its components (<c>Collider.Material</c>) as the path and UID of a <c>.wphy</c> file, which is what a scene holds; a number
+    /// is only this run's. Every world that shows or edits a scene of this session needs it, so that one number means one file in all of them.
+    /// </summary>
+    internal void RegisterPhysicsMaterialType(World world)
+    {
+        world.RegisterAssetType(
+            "physicsmaterial",
+            handle => PhysicsMaterialPath(handle) is { } path ? _assets.RefOf(path) : null,
+            reference => _assets.Resolve(reference) is { } path && AssetFormats.PhysicsMaterial.Matches(path) ? PhysicsMaterialHandle(path) : 0);
+    }
 
     protected override void OnDestroyed()
     {

@@ -98,6 +98,18 @@ public sealed partial class BodyDesc : EngineObject
     [Property]
     public Vector3? CenterOfMass { get; set; }
 
+    /// <summary>The axes of the world along which the body cannot move (a platformer's body locked in Z). Locking all three and all three rotations leaves a body that cannot move at all: it becomes kinematic.</summary>
+    [Property]
+    public AxisLock LockPosition { get; set; }
+
+    /// <summary>The axes of the world the body cannot turn around (a character that must not tip over locks X and Z).</summary>
+    [Property]
+    public AxisLock LockRotation { get; set; }
+
+    /// <summary>Make the body asleep: it stays where it is until something touches it or <see cref="PhysicsWorld.Wake"/> wakes it. Ignored for a body that does not move by itself.</summary>
+    [Property]
+    public bool StartAsleep { get; set; }
+
     [Property]
     public Vector3 LinearVelocity { get; set; }
 

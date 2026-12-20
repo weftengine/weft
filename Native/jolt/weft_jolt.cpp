@@ -610,6 +610,7 @@ extern "C"
         settings.mMotionQuality = desc->bullet ? EMotionQuality::LinearCast : EMotionQuality::Discrete;
         settings.mLinearVelocity = ToJolt(desc->linearVelocity);
         settings.mAngularVelocity = ToJolt(desc->angularVelocity);
+        settings.mAllowedDOFs = static_cast<EAllowedDOFs>(static_cast<uint8>(~desc->lockedAxes) & static_cast<uint8>(EAllowedDOFs::All));
         if (desc->motion == AJ_MOTION_DYNAMIC && desc->mass > 0)
         {
             // Otherwise Jolt takes the mass from the shape's volume and its density (1000 kg/m^3 for ours).
@@ -617,7 +618,7 @@ extern "C"
             settings.mMassPropertiesOverride.mMass = std::max(desc->mass, 0.001f);
         }
 
-        BodyID id = Bodies(world).CreateAndAddBody(settings, desc->motion == AJ_MOTION_STATIC ? EActivation::DontActivate : EActivation::Activate);
+        BodyID id = Bodies(world).CreateAndAddBody(settings, desc->motion == AJ_MOTION_STATIC || desc->startAsleep ? EActivation::DontActivate : EActivation::Activate);
         return id.IsInvalid() ? AJ_INVALID_BODY : id.GetIndexAndSequenceNumber();
     }
 
@@ -703,7 +704,7 @@ extern "C"
 
         MassProperties properties = lock.GetBody().GetShape()->GetMassProperties();
         properties.ScaleToMass(std::max(mass, 0.001f));
-        lock.GetBody().GetMotionProperties()->SetMassProperties(EAllowedDOFs::All, properties);
+        lock.GetBody().GetMotionProperties()->SetMassProperties(lock.GetBody().GetMotionProperties()->GetAllowedDOFs(), properties);
     }
 
     // ---- Queries ---------------------------------------------------------------------------------------------------------------

@@ -3,6 +3,14 @@
 `Weft.Physics` is Jolt Physics for the ECS: entities get **bodies**, the simulation steps at a fixed rate, and the entities' transforms follow. The raw library is in
 [Native libraries](../../engine/native/native-libraries.md#jolt-physics-weftnativejolt); this is what the engine makes of it. In a game, scripts see the world as the global `physics`.
 
+There are two ways to give an entity a body, and they work side by side:
+
+- **Authored**: put a `Collider` (and a `Rigidbody`, to make it move) on the entity in the scene, with no script. This is how most games build levels and props, and it is what the Inspector edits:
+  see [Rigidbodies and colliders](rigidbody-and-colliders.md).
+- **Scripted**: describe a body with a `BodyDesc` and call `physics:add_body(entity, desc)`, as on this page. This is for bodies a script decides on at run time, and for everything the components cannot say.
+
+The queries, events, forces and vehicles below work on both.
+
 ```lua
 local Transform = world:component("Transform")
 local ground = world:create_entity("ground")
@@ -192,7 +200,8 @@ The ray ignores the zone (a sensor is never hit); the ball is inside it only bec
 ## Bodies
 
 A `BodyDesc` says what a body is: its `shape`, `motion`, `mass` (or a `density`, with the shape's volume), `friction`, `restitution`, damping, `gravity_factor`, `layers` and `mask`, whether it is a sensor (`is_sensor`),
-whether it reports `events`, `allow_sleeping`, `bullet` (sweep the whole path, so a fast body cannot tunnel through a thin wall) and its starting velocities. One description can make any number of bodies.
+whether it reports `events`, `allow_sleeping`, `bullet` (sweep the whole path, so a fast body cannot tunnel through a thin wall), `lock_position` and `lock_rotation` (the axes it cannot move along or turn around: a list such as
+`{ "x", "z" }`), `start_asleep` and its starting velocities. One description can make any number of bodies.
 `physics:add_body(entity, desc)` puts the body where the entity's transform is now; the entity gets a `Transform` if it has none, and a `Body` component (`Id`, `Slot`, `Motion`). Removing the component
 (`physics:remove_body`) or destroying the entity removes the body.
 
@@ -364,4 +373,4 @@ is made. The Jolt library has all of them in its C API (`Weft.Native.Jolt`).
 ## Tests
 
 `Tests/Weft.Physics.Tests` covers falling and resting, double precision 10 000 km out, parent spaces, kinematic carrying, scale, teleport, impulses and mass, the fixed step and interpolation, queries, events, sensors,
-layers, every shape (and a shape of convex hulls, in a cup and as a body that falls), the character, debug drawing (the layout of its structs, a box's lines at their place 1 000 km out, solid and wireframe, bounding boxes, the character's capsule), and that the result is the same with 1 and 4 threads. `Tests/Luau/physics.test.luau` runs the script surface in the NativeAOT binary too. `Tests/Weft.Host.Tests/ModelPhysicsShapeTests` covers `assets:load_physics_shape` over a model imported with each kind. `PhysicsMaterialTests` covers the materials of bodies (the values a body is made with, an explicit value winning, the surface, and a bounce and a slide that follow the material).
+layers, every shape (and a shape of convex hulls, in a cup and as a body that falls), the character, debug drawing (the layout of its structs, a box's lines at their place 1 000 km out, solid and wireframe, bounding boxes, the character's capsule), and that the result is the same with 1 and 4 threads. `Tests/Luau/physics.test.luau` runs the script surface in the NativeAOT binary too. `AuthoredBodyTests` covers the [Rigidbody and Collider components](rigidbody-and-colliders.md) (the bodies they make, compounds, triggers, the locks, removal, a scene round trip), `Tests/Weft.Host.Tests/AuthoredPhysicsSessionTests` the same in a running game (a scene, a prefab instance, a model and a material), and `Tests/Luau/physicscomponents.test.luau` the script surface. `Tests/Weft.Host.Tests/ModelPhysicsShapeTests` covers `assets:load_physics_shape` over a model imported with each kind. `PhysicsMaterialTests` covers the materials of bodies (the values a body is made with, an explicit value winning, the surface, and a bounce and a slide that follow the material).

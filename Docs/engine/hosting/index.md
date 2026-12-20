@@ -6,6 +6,7 @@ The [Manual](../../manual/index.md) shows each feature from Luau and the editor,
 | --- | --- |
 | [Weft.Host and the session](runtime.md) | what runs a game: `ScriptSession`, `WorldView`, the undo history, and how the session steps each system |
 | [Scenes and prefabs](scenes-and-prefabs.md) | `SaveScene`, `LoadScene`, `Instantiate`, `SavePrefabFile` and the prefab library |
+| [Physics components](physics-components.md) | `Rigidbody` and `Collider`, `PhysicsSync`, `IPhysicsAssets` and how a body is made from them |
 | [The asset database](assets.md) | `AssetDatabase`, `AssetRef` and resolving paths and UIDs |
 | [Tasks and tweens](scheduler.md) | driving the Luau scheduler from a host: `AdvanceTime`, `RunDeferred`, curves |
 | [Input actions](input.md) | `InputActionMap`, `InputActionRouter` and `InputDevices` |

@@ -193,6 +193,10 @@ typedef struct AjBodyDesc
     bool bullet;
     AjVec3 linearVelocity;
     AjVec3 angularVelocity;
+    /** The degrees of freedom the body does not have, a bit each: 1, 2, 4 lock the movement along X, Y, Z of the world, 8, 16, 32 the turning around them. 0 locks nothing. */
+    uint32_t lockedAxes;
+    /** A dynamic body made asleep: it stays where it is until something touches it or wakes it. */
+    bool startAsleep;
 } AjBodyDesc;
 
 /** Makes the body and adds it (awake, unless static). Returns AJ_INVALID_BODY if the world is full. */

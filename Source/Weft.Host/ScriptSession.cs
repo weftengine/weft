@@ -85,6 +85,7 @@ public sealed class ScriptSession : IDisposable
         try
         {
             RegisterSceneSupport(editing, World.Files!, Models, Materials, Environments, World.Assets!);
+            Assets.RegisterPhysicsMaterialType(editing);
             editing.Prefabs = World.Prefabs;
         }
         catch
@@ -95,6 +96,13 @@ public sealed class ScriptSession : IDisposable
 
         _editingWorlds.Add(editing);
         return editing;
+    }
+
+    /// <summary>Lets the physics world see the models and physics materials that <c>Collider</c> components name, and the scene read and write the materials as files.</summary>
+    private static void InstallPhysicsAssets(World world, PhysicsWorld physics, ModelLibrary models, AssetLibrary assets)
+    {
+        assets.RegisterPhysicsMaterialType(world);
+        physics.Assets = new SessionPhysicsAssets(world, models, assets);
     }
 
     /// <summary>Makes the <c>assets</c> global (the engine owns it). The packages that load (in load order, after <c>res://</c>) are where a UID is looked for.</summary>
@@ -547,6 +555,7 @@ public sealed class ScriptSession : IDisposable
             ui = InstallUi(vm, nothing, nothingContent);
             RegisterSceneSupport(world, nothing, models, materials, environments, nothingContent.Assets);
             AssetLibrary assets = InstallAssets(vm, nothingContent);
+            InstallPhysicsAssets(world, physics, models, assets);
             LocalizationLibrary localization = InstallLocalization(vm, new StringTables());
             SaveSystem saves = InstallSaves(vm, nothing, world);
             settings = InstallSettings(vm, new SettingsStore(), input, audio, new EngineSettingDefaults()); // a single script keeps no settings between runs
@@ -748,6 +757,7 @@ public sealed class ScriptSession : IDisposable
             uiSystem = InstallUi(vm, files, content);
             RegisterSceneSupport(world, files, models, materials, environments, content.Assets);
             assets = InstallAssets(vm, content, packages);
+            InstallPhysicsAssets(world, physics, models, assets);
             localization = InstallLocalization(vm, StringTables.Load(files, packages));
             saves = InstallSaves(vm, files, world, [.. packages.LoadOrder.Select(p => p.Id)]);
 

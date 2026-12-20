@@ -60,7 +60,7 @@ public sealed class ModelPhysicsShapeTests : IDisposable
     private void Write(string relative, string text) => Write(relative, Encoding.UTF8.GetBytes(text));
 
     /// <summary>An L, 2 by 2 by 1 with a 1 by 1 corner cut away (a volume of 3), as a glTF file.</summary>
-    private static byte[] LGlb()
+    internal static byte[] LGlb()
     {
         (float X, float Y)[] profile = [(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)];
         int n = profile.Length;

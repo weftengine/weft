@@ -350,7 +350,12 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         {
             SetName(entity, name);
         }
+
+        ParentChanged?.Invoke(entity, current, parent);
     }
+
+    /// <summary>Raised after <see cref="SetParent"/> (and so <see cref="Reparent"/>) moved an entity to another parent: the entity, its old parent and its new one (null for none). Not raised for an entity made under a parent.</summary>
+    public event Action<Entity, Entity, Entity>? ParentChanged;
 
     /// <summary>The id that says "<paramref name="first"/> with <paramref name="second"/>": a relationship such as <c>(ChildOf, parent)</c>.</summary>
     public static Entity Pair(Entity first, Entity second) => new(Flecs.MakePair(first.Id, second.Id));

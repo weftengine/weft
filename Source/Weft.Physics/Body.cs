@@ -43,6 +43,8 @@ internal sealed class BodySettings
     public bool Events;
     public bool AllowSleeping;
     public bool Bullet;
+    public uint LockedAxes;
+    public bool StartAsleep;
     public string Surface = "";
 }
 

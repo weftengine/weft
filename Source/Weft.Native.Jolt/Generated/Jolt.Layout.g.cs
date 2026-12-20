@@ -9,7 +9,7 @@ public static class JoltLayout
     /// <summary>Struct types and their size in bytes in C on a 64-bit target.</summary>
     public static readonly (global::System.Type Type, int Size)[] Sizes =
     [
-        (typeof(AjBodyDesc), 128),
+        (typeof(AjBodyDesc), 136),
         (typeof(AjCastHit), 48),
         (typeof(AjCharacterDesc), 72),
         (typeof(AjDebugLine), 56),

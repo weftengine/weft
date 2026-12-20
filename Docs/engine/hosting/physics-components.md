@@ -1,0 +1,67 @@
+# Physics components from C\#
+
+`Rigidbody` and `Collider` are components in `Weft.Physics`: data that a scene holds and the Inspector edits, which the physics world turns into bodies. A game maker's view of them, with the field tables, is
+[Rigidbodies and colliders](../../manual/physics/rigidbody-and-colliders.md); this page is how the engine does it.
+
+## Where things are
+
+| What | Where | Why there |
+|---|---|---|
+| `Rigidbody`, `Collider`, `RigidbodyMotion`, `ColliderShape`, `AxisLock` | `Weft.Physics` | components are data; the physics library needs no content to read them |
+| `PhysicsSync` (internal) | `Weft.Physics`, owned by `PhysicsWorld` | it makes the bodies; any host that has a `PhysicsWorld` gets authored bodies, including a bare one in a test |
+| `IPhysicsAssets`, `PhysicsWorld.Assets` | `Weft.Physics` | what a collider names by handle (a model, a `.wphy`) is answered by the host |
+| `SessionPhysicsAssets` (internal) | `Weft.Host` | the implementation over `ModelLibrary` and `AssetLibrary`: a model's collision shape, its bounds, a physics material by handle |
+| The `physicsmaterial` asset type | `AssetLibrary.RegisterPhysicsMaterialType` | `Collider.Material` is a number in this run and a path with a UID in a scene, like `ModelRenderer.Model` |
+
+The library keeps `Weft.Content` out: a model's `COLL` shape comes through `AssetLibrary.LoadPhysicsShape`, which the session's `IPhysicsAssets` calls. Without an `Assets` object a collider can still be a box, sphere, capsule
+or cylinder with a size of its own; a size fitted to a model, a model shape and a material need the host.
+
+## The zero rule
+
+A scene loader sets any field that a file leaves out to 0, so every field is designed so that 0 is the normal value (the same rule as `PostProcess`): `Rigidbody.Motion` 0 is dynamic (`RigidbodyMotion` is not
+`MotionKind`, whose 0 is static), `GravityScale` 0 means 1 (and `NoGravity` turns gravity off), `Mass` 0 takes the density, damping fields are literal (0 is none; `Rigidbody.Default` and the editor's
+`ComponentDefaults` use 0.05, the `BodyDesc` default), the locks and `NeverSleep` are "off" at 0, and for `Collider` a size, radius or height of 0 is fitted to the model's bounds (a default without one), `Mask` 0 is every layer, `Layer`
+0 is the default layer (bit 0), `Model` and `Material` 0 are none or the entity's own model. Enum fields are numbers in files and scripts (`FieldText` writes the integer), and names in the Inspector.
+
+## How `PhysicsSync` works
+
+The constructor adds observers on both components (added, set, removed) that only record the entity in a dirty set; nothing is built inside an observer, because a scene's entities arrive component by component and
+before their parents are in place. It also records what the world already holds when the physics world is made late (a script that makes `PhysicsWorld.create(world)` after loading a scene).
+
+`PhysicsWorld.Update` calls `PhysicsSync.Apply` first (and `SyncComponents` does so on demand). For each changed entity `Apply` finds the **groups** it touches: the group of an entity is its nearest ancestor-or-self with a
+`Rigidbody`, else the entity itself when it has a `Collider`. It looks at the group the entity was in (`_groupOf`), the one it is in now, and, when the entity has or had a `Rigidbody`, the groups of the colliders below it, since a
+rigidbody that came or went moves them from one body to another. Every group found is torn down (its bodies removed, the velocity of the main body kept) and then built again from the current components, so adding, changing and removing are one path.
+
+Building a group:
+
+1. The colliders are the entity's own and its descendants', not going into a child that has its own `Rigidbody`. A group of a lone collider is a static body.
+2. Triggers and solids are split. A group whose colliders are all triggers is one sensor body. Otherwise the solids make the body, and each trigger on another entity becomes a **kinematic sensor of its own** (`FollowKinematics` moves it with its entity,
+   which moves with the body); a trigger on the body's own entity is made solid, with a warning.
+3. Each collider's shape is made in the space of its entity: the primitive (or the model's shape from `IPhysicsAssets`, shared and not ours to destroy), sized from the component or fitted to `TryGetBounds` (a fitted side is
+   centered on the bounds), then `PhysicsShape.Offset` for `Center` and `Rotation` (Euler degrees), then `PhysicsShape.Scaled` by the entity's **world** scale. A scale the shape cannot take is replaced by the mean of its sides, with a warning; a mesh on a dynamic body is skipped.
+4. The shapes are put into the body's frame: the pose of each collider relative to the body entity (position in meters from the world positions, so the body's own scale does not multiply it again). One shape at the origin is the shape itself;
+   one elsewhere an `Offset`; several a `Compound`. The temporary `PhysicsShape` wrappers are destroyed at the end: Jolt's shapes are reference counted and the body holds its own.
+5. `BodyDesc` is filled from the rigidbody and the colliders (the first material named, the layers and masks merged by OR) and `PhysicsWorld.AddBodyCore(entity, desc, authored: true)` makes the body. `authored` skips the entity-scale step (the shape is in
+   world scale already) and lets a kinematic body be under a dynamic one (a trigger of a moving body).
+6. A body that has a `Body` already (a script made it) is left alone with a warning; a failure to make a shape or body is a warning naming the entity, never an exception: the rest of the scene runs.
+
+After that nothing is special: a dynamic body is written back by `PhysicsWorld.WriteBack` (local to its parent), a kinematic body follows its entity in `FollowKinematics`, and the `Body` observer removes the Jolt body when the component or the entity goes. The editor
+does not call `PhysicsWorld.Update` while editing, so no body exists until Play, which makes a new session from the scene's text.
+
+A body that a script removes (its `Body` component goes) marks its entity dirty unless this system made it, so components that were skipped for the script's body are used then; `PhysicsSync` knows its own bodies (`_owned`) and ignores their removal. `World.ParentChanged`
+(raised by `SetParent` and `Reparent`) marks the moved entity, and `Apply` regroups the colliders below it, so a reparent rebuilds the old and the new group. `CenterOfMassOffset` is multiplied by the body entity's world scale, per axis.
+
+**What is not tracked:** the scale of an entity after the body was made (a scale change, as opposed to a reparent), and an edit to a `.wphy` or a model's collision setting. Setting a component again rebuilds the group. A body that was made asleep (`StartAsleep`) is
+only asleep the first time (`_started`), so a rebuild does not put it back to sleep.
+
+## C API additions
+
+`AjBodyDesc` gained `lockedAxes` (bits 1, 2, 4 lock the movement along X, Y, Z of the world and 8, 16, 32 the turning around them; they become Jolt's `mAllowedDOFs`) and `startAsleep` (the body is added without activating it).
+`aj_body_set_mass` keeps the allowed degrees of freedom. A dynamic body with all six locked is made kinematic in managed code, since Jolt refuses a body with no freedom. The bindings in `Weft.Native.Jolt/Generated` were regenerated with
+`./build.sh bindings jolt`, and the shared library has to be rebuilt (`./build.sh native`) to match.
+
+## Tests
+
+`Tests/Weft.Physics.Tests/AuthoredBodyTests.cs` (bodies appear, fall and rest, compounds, nested rigidbodies, kinematic carrying, locks, gravity, triggers, removal, rebuild keeping velocity, a script's body winning, layers, fitted sizes through a fake
+`IPhysicsAssets`, materials, scene round trip and omitted fields), `Tests/Weft.Host.Tests/AuthoredPhysicsSessionTests.cs` (a game with a scene, a prefab instance with an override, a decomposed and a mesh model, a `.wphy`, what the scene saves) and
+`Tests/Luau/physicscomponents.test.luau`.

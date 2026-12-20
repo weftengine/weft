@@ -110,6 +110,7 @@ nav:
           - Debug drawing: manual/graphics/debug-drawing.md
       - Physics:
           - Physics: manual/physics/physics.md
+          - Rigidbodies and colliders: manual/physics/rigidbody-and-colliders.md
           - Vehicles and hitches: manual/physics/vehicles.md
       - Audio:
           - Audio: manual/audio/index.md
@@ -152,6 +153,7 @@ nav:
           - Overview: engine/hosting/index.md
           - Weft.Host and the session: engine/hosting/runtime.md
           - Scenes and prefabs: engine/hosting/scenes-and-prefabs.md
+          - Physics components: engine/hosting/physics-components.md
           - The asset database: engine/hosting/assets.md
           - Tasks and tweens: engine/hosting/scheduler.md
           - Behaviours: engine/hosting/behaviours.md

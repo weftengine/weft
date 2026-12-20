@@ -44,6 +44,8 @@ public unsafe partial struct AjBodyDesc
     public CBool Bullet;
     public AjVec3 LinearVelocity;
     public AjVec3 AngularVelocity;
+    public uint LockedAxes;
+    public CBool StartAsleep;
 }
 
 [StructLayout(LayoutKind.Sequential)]

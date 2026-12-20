@@ -28,6 +28,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     private readonly float _step;
     private readonly AjWorld* _native;
     private readonly Entity _removeObserver;
+    private readonly PhysicsSync _sync;
     private readonly List<CharacterController> _characters = [];
     private readonly List<Vehicle> _vehicles = [];
     private readonly List<Hitch> _hitches = [];
@@ -76,6 +77,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
         _ecs.Component<Body>();
         _removeObserver = _ecs.AddObserver<Body>("PhysicsBodyRemoved", ObserverEvent.OnRemove, (Entity entity, ref Body body) => OnBodyRemoved(entity, body));
+        _sync = new PhysicsSync(this, _ecs);
     }
 
     /// <summary>Makes the physics of an ECS world from a script (a game's own is the global <c>physics</c>). Destroy it, or let the script drop it, before the ECS world goes.</summary>
@@ -85,6 +87,16 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     /// <summary>The ECS world this one simulates.</summary>
     public World Ecs => _ecs;
 
+    /// <summary>
+    /// What <see cref="Collider"/> components that name a model or a physics material need to know about them (a game session sets it). Without one a collider is a box, sphere, capsule or cylinder, whose size
+    /// is its own, and its material and model are not used.
+    /// </summary>
+    public IPhysicsAssets? Assets
+    {
+        get => _sync.Assets;
+        set => _sync.Assets = value;
+    }
+
     /// <summary>Seconds per step (<see cref="PhysicsOptions.StepRate"/>).</summary>
     [Property]
     public float StepSeconds => _step;
@@ -92,6 +104,10 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     /// <summary>The number of steps taken so far.</summary>
     [Property]
     public long Steps => _steps;
+
+    /// <summary>How many of the bodies come from <see cref="Rigidbody"/> and <see cref="Collider"/> components rather than from a script (<see cref="AddBody"/>).</summary>
+    [Property]
+    public int AuthoredBodyCount => _sync.BodyCount;
 
     /// <summary>How many bodies the world has.</summary>
     [Property]
@@ -167,7 +183,11 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     /// Gives <paramref name="entity"/> a body made as <paramref name="desc"/> describes, where its transform puts it now (its scale scales the shape). The entity gets a <see cref="Transform"/> if it has none.
     /// </summary>
     [Method]
-    public void AddBody(Entity entity, BodyDesc desc)
+    public void AddBody(Entity entity, BodyDesc desc) => AddBodyCore(entity, desc, authored: false);
+
+    // authored: the body of a Rigidbody or Collider component (PhysicsSync): its shape is made in the world's scale already, so the entity's scale is not applied again, and a kinematic body (a trigger of a moving
+    // body) may be under a dynamic one, which follows.
+    internal void AddBodyCore(Entity entity, BodyDesc desc, bool authored)
     {
         ThrowIfDisposed();
         if (!_ecs.IsAlive(entity))
@@ -196,7 +216,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             _ecs.Set(entity, Transform.Identity);
         }
 
-        for (Entity ancestor = _ecs.GetParent(entity); ancestor.Id != 0; ancestor = _ecs.GetParent(ancestor))
+        for (Entity ancestor = _ecs.GetParent(entity); ancestor.Id != 0 && !(authored && desc.Motion != MotionKind.Dynamic); ancestor = _ecs.GetParent(ancestor))
         {
             if (_byEntity.TryGetValue(ancestor.Id, out BodyRecord? parentBody) && parentBody.Motion == MotionKind.Dynamic)
             {
@@ -210,7 +230,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         AjShape* centered = null;
         try
         {
-            if (pose.Scale != Vector3.One)
+            if (!authored && pose.Scale != Vector3.One)
             {
                 if (!shape.IsValidScale(pose.Scale))
                 {
@@ -243,8 +263,16 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
                 Events = desc.Events,
                 AllowSleeping = desc.AllowSleeping,
                 Bullet = desc.Bullet,
+                LockedAxes = (uint)desc.LockPosition | ((uint)desc.LockRotation << 3),
+                StartAsleep = desc.StartAsleep,
                 Surface = desc.Material?.Surface ?? "",
             };
+            if (settings.LockedAxes == 0x3F && settings.Motion == MotionKind.Dynamic)
+            {
+                settings.Motion = MotionKind.Kinematic; // a body with no degree of freedom is not a simulated one (Jolt refuses it)
+                settings.LockedAxes = 0;
+            }
+
             if (settings.Mass <= 0 && desc.Density != 1000)
             {
                 settings.Mass = desc.Density * JoltApi.ShapeVolume(native); // the engine's default density is Jolt's; another one gives a mass
@@ -303,6 +331,8 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             Bullet = settings.Bullet,
             LinearVelocity = Convert.ToJolt(linearVelocity),
             AngularVelocity = Convert.ToJolt(angularVelocity),
+            LockedAxes = settings.LockedAxes,
+            StartAsleep = settings.StartAsleep,
         };
         uint id = JoltApi.BodyCreate(_native, &desc);
         if (id == unchecked((uint)JoltApi.InvalidBody))
@@ -317,6 +347,17 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         _byEntity[entity.Id] = record;
         _ecs.Set(entity, new Body { Id = record.BodyId, Slot = (uint)slot, Motion = (byte)settings.Motion });
         return record;
+    }
+
+    /// <summary>
+    /// Makes the bodies of the <see cref="Rigidbody"/> and <see cref="Collider"/> components that were added, changed or removed since the last time, now instead of at the next <see cref="Update"/>: a script that sets
+    /// a collider and wants to push the body straight away calls it. Bodies of components are otherwise made, rebuilt and removed by <see cref="Update"/>.
+    /// </summary>
+    [Method]
+    public void SyncComponents()
+    {
+        ThrowIfDisposed();
+        _sync.Apply();
     }
 
     /// <summary>Takes the body off <paramref name="entity"/> (the entity stays, where the body left it).</summary>
@@ -337,6 +378,8 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         {
             return;
         }
+
+        _sync.BodyRemoved(entity);
 
         // What holds the body (a hitch, a vehicle's constraint) goes before the body does, while the world still knows the body.
         foreach (Hitch hitch in _hitches.ToArray())
@@ -451,6 +494,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     public void Update(float deltaSeconds)
     {
         ThrowIfDisposed();
+        _sync.Apply();
         if (Paused)
         {
             return;
@@ -894,6 +938,11 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         if (!_ecs.IsDestroyed && _ecs.IsAlive(_removeObserver))
         {
             _ecs.Destroy(_removeObserver);
+        }
+
+        if (!_ecs.IsDestroyed)
+        {
+            _sync.Destroy();
         }
 
         foreach (CharacterController character in _characters.ToArray())
