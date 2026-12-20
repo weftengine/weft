@@ -53,7 +53,39 @@ A model's textures and materials are emitted as sub-assets in the folder `import
 - **A cooked pack holds them** with the model (`--pack --cooked` packs everything under `imported/`), and leaves out the glTF, its buffers and the images the import read, as before.
 
 The sidecar's `<MaterialRemap/>` and `<Socket/>` elements are written into the model file (a remap as an asset reference, the path and the file's UID when it exists), where the material and animation work that follows
-reads them; `<Lod/>`, `<Clip/>` and `<Collision/>` are kept in the sidecar for later.
+reads them; `<Lod/>` and `<Clip/>` are kept in the sidecar for later. `<Collision/>` is [made at import](#collision-shapes) and stored in the model file.
+
+## Collision shapes
+
+A model can be imported with a **collision shape** that physics uses: `<Collision/>` in the model's sidecar asks for one, the importer makes it from the model's triangles and stores it in the imported model, and a script gets
+it with `assets:load_physics_shape` ([Physics](../physics/physics.md#shapes-from-models)). Nothing is computed when the game runs. A model has none unless its sidecar says so.
+
+```xml
+<!-- models/crate.glb.wimp -->
+<Import>
+  <Collision kind="decomposed" maxHulls="16" resolution="100000" maxVerticesPerHull="64"/>
+</Import>
+```
+
+| `kind` | What the importer stores | Use it for |
+|---|---|---|
+| `none` (the default) | nothing | a model that does not collide |
+| `box` | the box around the model | crates, pickups, anything roughly a box; the cheapest |
+| `convex_hull` | the smallest convex shape around the model (at most `maxVerticesPerHull` points) | rocks, props with no hollows; moves, and is cheap |
+| `decomposed` | several convex hulls that follow a concave model, in one shape | a chair, a cup, a vehicle body: concave things that must move (dynamic bodies) |
+| `mesh` | the model's triangles | buildings and terrain: exact, but for static and kinematic bodies only |
+
+The three numbers are for `decomposed` (and `maxVerticesPerHull` for `convex_hull` too); every one is optional:
+
+- `maxHulls` (1 to 1024, default 16): the most hulls to make. More follow the model more closely and cost more in the physics world.
+- `resolution` (10000 to 64000000, default 100000): the number of voxels the model is rasterized into before it is split. More follows thin parts and small features and takes longer to import (a few seconds at the default
+  for an ordinary model, much longer at several million).
+- `maxVerticesPerHull` (4 to 1024, default 64): the most points a hull keeps.
+
+The shape is made from everything the model draws, in the model's own space, with each node's transform applied. It is made by [V-HACD](../../engine/native/native-libraries.md#v-hacd-weftnativevhacd), which is deterministic here
+(one thread), so importing the same model with the same settings gives the same hulls. Changing the `<Collision/>` element imports the model again, like any other setting. A model that is not closed (holes, loose faces) can
+decompose into hulls that miss its thin parts; a model with no volume (a flat plane) cannot be a convex hull or decomposed: the import fails with the reason, and `box` or `mesh` are the shapes for it. The older spelling of the
+attribute, `shape="none|box|convex|mesh"`, is still read (`convex` is `convex_hull`).
 
 ## GPU texture compression
 
@@ -144,8 +176,9 @@ These are written into the model file by the model importer (nothing applies the
   import the model again when a `.wmat` that it names is created. A slot the model does not have is a warning in the log, not an error: the material may have been deleted from the model.
 - `<Socket name node position rotation/>` is a named attachment point: `node` is the model's node it hangs on (empty for the root), `position` is `x y z`, `rotation` is a quaternion `x y z w`; they default to the origin
   and no rotation. They are kept in the model file by name (the node names are the sidecar's text; the model's own nodes are flattened and have none yet).
-- `<Clip name loop start end/>` (a named part of the source's animation, `start` and `end` in seconds), `<Lod screenSize reduction/>` and `<Collision shape="none|box|convex|mesh"/>` are kept for animation, levels of
-  detail and collision shapes. They are validated by the schema and left untouched.
+- `<Clip name loop start end/>` (a named part of the source's animation, `start` and `end` in seconds) and `<Lod screenSize reduction/>` are kept for animation and levels of
+  detail. They are validated by the schema and left untouched.
+- `<Collision kind="…"/>` makes a [collision shape](#collision-shapes) from the model when it is imported.
 
 A sidecar is refused, with its file and the line, when it is larger than `ImportSettings.MaxLength` (1 Mi characters), has more than 4096 sub-assets (1024 remaps, sockets or clips, 16 lods), a UID that is not a UID,
 the same UID twice (or the asset's own UID in a sub-asset), the same name twice in sub-assets, material slots, sockets or clips, a name with a control character or spaces at its ends, a rotation that is not four numbers

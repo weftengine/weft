@@ -35,6 +35,25 @@ source version of the algorithm, plainly marked as such in the file; there is no
 
 A game that ships the engine's source or a modified copy of `MikkTSpace.cs` keeps that notice; one that ships only the compiled engine needs none (an acknowledgment in its credits is appreciated, not required).
 
+## V-HACD
+
+A model's collision shape can be a convex decomposition, which is made by V-HACD (`ThirdParty/vhacd/LICENSE`: BSD-3-Clause, "Copyright (c) 2011, Khaled Mamou"), compiled into the `vhacd` shared library that the engine's importer calls (a game
+that ships only imported models does not need it, but the engine's runtime carries it). The BSD-3-Clause text requires the copyright notice, the conditions and the disclaimer to be reproduced in the documentation that comes with a binary:
+
+> BSD 3-Clause License
+>
+> Copyright (c) 2011, Khaled Mamou (kmamou at gmail dot com). All rights reserved.
+>
+> Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+>
+> 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+> 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+> 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The convex hull code in the header is credited in it to Julio Jerez; the header carries the one notice above, which covers the whole file.
+
 ## OpenAL Soft
 
 The audio system plays through OpenAL Soft (`ThirdParty/openal-soft/COPYING`: GNU Library General Public License, version 2, "or any later version"; its modified PFFFT carries a BSD-style license, `ThirdParty/openal-soft/LICENSE-pffft`).

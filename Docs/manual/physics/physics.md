@@ -230,6 +230,63 @@ it is. Dimensions are checked: a zero radius or a mesh index past the vertices i
 
 **Scale.** The entity's world scale is applied to the shape when the body is made (a scale a shape cannot take, such as a stretched sphere, is an error). Changing the scale later does not change the body: make it again.
 
+### Shapes from models
+
+A model carries the collision shape it was [imported with](../assets/import.md#collision-shapes) (a `<Collision kind="…"/>` in its `.wimp` sidecar), and `assets:load_physics_shape` gives it as a `PhysicsShape` in the model's own
+space, so the body lines up with the model drawn at the same transform:
+
+```lua
+local shape = assets:load_physics_shape("res://packages/core/models/chair.glb")   -- a path, a uid:// or a reference
+local desc = BodyDesc.new()
+desc.shape = shape
+physics:add_body(chair, desc)       -- a dynamic body: the chair's hulls, the same shape for every chair
+```
+
+The same model gives the same shape object every time (a hundred crates share one), and a model imported again shows after the game reloads. A model with no collision setting is an error that says how to give it one
+(`has no collision shape: add <Collision kind="box"/> … to chair.glb.wimp and import it again`); so is a model that was never imported. Which `kind` to choose:
+
+| `kind` | Shape | Cost | Dynamic body | Use it for |
+|---|---|---|---|---|
+| `box` | a box (`box`, offset to the model's bounds) | the lowest | yes | crates, pickups, triggers, anything near a box |
+| `convex_hull` | one convex hull (`convex_hull`) | low | yes | rocks, barrels, props with no hollows |
+| `decomposed` | several convex hulls in one shape (`compound`) | medium: each hull is a part to test (16 by default) | yes | concave things that move: a chair, a cup, a car body |
+| `mesh` | the triangles (`mesh`) | the highest to build, and exact | **no**: static and kinematic only | buildings, terrain, level geometry |
+
+A worked example: a cup that moves, and a ball that stays in it. `cup.glb` ([example models](https://github.com/weftengine/weft/tree/main/Docs/assets/examples/models)) is a hollow cup; its sidecar asks for a decomposition:
+
+```xml
+<!-- models/cup.glb.wimp -->
+<Import>
+  <Collision kind="decomposed" maxHulls="12" resolution="200000"/>
+</Import>
+```
+
+```lua
+local Transform, ModelRenderer = world:component("Transform"), world:component("ModelRenderer")
+local cup = world:create_entity("cup")
+world:set(cup, Transform, { Position = Vector3(0, 0.6, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+world:set(cup, ModelRenderer, { Model = models:load("mod://core/models/cup.glb") })
+local desc = BodyDesc.new()
+desc.shape = assets:load_physics_shape("mod://core/models/cup.glb")   -- twelve convex hulls in one shape
+physics:add_body(cup, desc)                                            -- a dynamic body: it falls and lands on its base
+
+local ball = world:create_entity("ball")
+world:set(ball, Transform, { Position = Vector3(0.05, 1.8, 0.05), Rotation = Quat.identity, Scale = Vector3(0.4, 0.4, 0.4) })
+world:set(ball, ModelRenderer, { Model = models:load("mod://core/models/sphere.glb") })
+local ball_desc = BodyDesc.new()
+ball_desc.shape = PhysicsShape.sphere(0.2)
+physics:add_body(ball, ball_desc)                                      -- dropped from above, it ends up in the cup
+physics.debug_draw = true
+```
+
+![A hollow cup drawn with its twelve collision hulls as orange wireframes, and a ball lying inside it](../../assets/screenshots/physics/decomposed-cup.jpg){ width="720" }
+
+*The cup after it has landed, with `physics.debug_draw = true`: the wireframes are the hulls the import made, and the ball is in the hollow (a headless run on a software Vulkan driver). As one `convex_hull` the cup would be a solid block and the ball would rest on top.*
+
+A concave shape cannot be one convex hull: a dynamic cup made as `convex_hull` is a solid lump, and a ball dropped on it rests on top. `decomposed` splits it into convex parts, which keeps its hollow. `mesh` is exact but a dynamic body
+cannot have one (`add_body` says so), so a thing that moves and is concave is `decomposed`. The shape is made when the model is imported, not when the game runs. In C#, `ContentLoader.LoadModelCollision(path)` gives the
+`ModelCollision`, `ModelPhysics.CreateShape(collision)` makes the shape, and `PhysicsShape.FromHulls(hulls)` makes one from convex hulls you have.
+
 ### How a body fits the entity tree
 
 `Transform` is local to the parent and `WorldTransform` is computed top-down (see [Math](../../engine/core/math.md)). A body takes its **world** pose from `World.ComputeWorldTransform(entity)` when it is made, and a dynamic body
@@ -307,4 +364,4 @@ is made. The Jolt library has all of them in its C API (`Weft.Native.Jolt`).
 ## Tests
 
 `Tests/Weft.Physics.Tests` covers falling and resting, double precision 10 000 km out, parent spaces, kinematic carrying, scale, teleport, impulses and mass, the fixed step and interpolation, queries, events, sensors,
-layers, every shape, the character, debug drawing (the layout of its structs, a box's lines at their place 1 000 km out, solid and wireframe, bounding boxes, the character's capsule), and that the result is the same with 1 and 4 threads. `Tests/Luau/physics.test.luau` runs the script surface in the NativeAOT binary too. `PhysicsMaterialTests` covers the materials of bodies (the values a body is made with, an explicit value winning, the surface, and a bounce and a slide that follow the material).
+layers, every shape (and a shape of convex hulls, in a cup and as a body that falls), the character, debug drawing (the layout of its structs, a box's lines at their place 1 000 km out, solid and wireframe, bounding boxes, the character's capsule), and that the result is the same with 1 and 4 threads. `Tests/Luau/physics.test.luau` runs the script surface in the NativeAOT binary too. `Tests/Weft.Host.Tests/ModelPhysicsShapeTests` covers `assets:load_physics_shape` over a model imported with each kind. `PhysicsMaterialTests` covers the materials of bodies (the values a body is made with, an explicit value winning, the surface, and a bounce and a slide that follow the material).

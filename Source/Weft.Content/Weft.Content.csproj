@@ -6,6 +6,8 @@
     <ProjectReference Include="../Weft.Native.Stb/Weft.Native.Stb.csproj" />
     <ProjectReference Include="../Weft.Native.Ktx/Weft.Native.Ktx.csproj" />
     <ProjectReference Include="../Weft.Native.Meshopt/Weft.Native.Meshopt.csproj" />
+    <!-- Convex hulls and decomposition of a model's collision shape, made when the model is imported. -->
+    <ProjectReference Include="../Weft.Native.Vhacd/Weft.Native.Vhacd.csproj" />
     <ProjectReference Include="../Weft.Native.Zstd/Weft.Native.Zstd.csproj" />
     <!-- The audio importer decodes a sound to measure it, with the decoders the audio library plays with. -->
     <ProjectReference Include="../Weft.Native.AudioDecode/Weft.Native.AudioDecode.csproj" />

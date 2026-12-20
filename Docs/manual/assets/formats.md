@@ -24,7 +24,7 @@ design: the layout may still change when the format is built, and nothing in the
 | [`.wgam`](#wgam-game-manifest) | a game's manifest (`game.wgam`) | XML | none | implemented |
 | [`.wmod`](#wmod-package-manifest) | a package's or mod's manifest (`mod.wmod`) | XML | none | implemented |
 | [`.wpak`](#wpak-pack) | a pack: a game's files, compressed and optionally encrypted | binary, own layout | `WPAK`, or a hash of the key | implemented |
-| [`.wmdl`](#wmdl-model) | an imported model: its parts, materials and geometry; its textures are `.wtex` files beside it | binary, common container | `WMDL` | implemented (version 3) |
+| [`.wmdl`](#wmdl-model) | an imported model: its parts, materials and geometry; its textures are `.wtex` files beside it | binary, common container | `WMDL` | implemented (version 4) |
 | [`.wshd`](#wshd-shader) | a compiled shader module | binary, own layout | `WSHD` | implemented (version 1); on the common container planned |
 | [cooked XML](#cooked-xml-wxmb) | any XML document of a cooked pack, as a tree | binary, own layout | `WXMB` | implemented |
 | [`.ktx2`](#ktx2-textures) | a texture made by other tools (a standard KTX 2 file): a source that is imported into a `.wtex` | binary, Khronos format | the KTX 2 identifier (`«KTX 20»`) | implemented, as a source |
@@ -492,7 +492,7 @@ sixteen fallbacks, a name the rules above refuse (also in a cooked document), a 
 | `<Socket name node position rotation/>` | models | a named attachment point on a node of the model (empty `node` is the root); `position` is `x y z` (default `0 0 0`), `rotation` a quaternion `x y z w` (default `0 0 0 1`) | written into the model's `META` |
 | `<Clip name loop start end/>` | animation | a named part of the source's animation, `start`/`end` in seconds | kept, not read by anything |
 | `<Lod screenSize reduction/>` | models | a level of detail: from this share of the screen's height, this share of the triangles taken away | kept, not read by anything |
-| `<Collision shape/>` | models | `none`, `box`, `convex` or `mesh` | kept, not read by anything |
+| `<Collision kind [maxHulls] [resolution] [maxVerticesPerHull]/>` | models | the collision shape made at import: `kind` is `none`, `box`, `convex_hull`, `decomposed` or `mesh` (the older `shape="convex"` spelling is read too); `maxHulls` 1 to 1024 (default 16), `resolution` 10000 to 64000000 (default 100000) and `maxVerticesPerHull` 4 to 1024 (default 64) shape a hull and a decomposition ([Collision shapes](import.md#collision-shapes)) | yes: the model importer bakes it into the model's `COLL` block |
 
 ```xml
 <Import version="2" uid="uid://4k2m9x7q1w3ze" sourceHash="9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" srgb="false">
@@ -500,7 +500,7 @@ sixteen fallbacks, a name the rules above refuse (also in a cooked document), a 
   <MaterialRemap slot="paint" ref="materials/paint.wmat"/>
   <Socket name="hand" node="arm.R" position="0 0.1 0" rotation="0 0 0 1"/>
   <Clip name="walk" loop="true" start="0" end="1.5"/>
-  <Collision shape="convex"/>
+  <Collision kind="decomposed" maxHulls="8"/>
 </Import>
 ```
 
@@ -518,7 +518,7 @@ importer changes what it writes, that number goes up and every artifact is made 
 **Limits.** A sidecar over 1 Mi characters, with more than 4096 sub-assets, a repeated UID or name, a UID that is not one, or an unknown element or attribute is refused with a message that names the file.
 
 **Status.** Implemented (version 2): `uid`, `sourceHash`, `<SubAsset>`, `<Variant>`, the settings, `<MaterialRemap>` and `<Socket>` are written or read by the engine (the last two go into the model file; applying a remap is the material
-asset's step); `<Clip>`, `<Lod>` and `<Collision>` are validated and preserved and have no reader yet. Owning page: [Asset import](import.md#settings); the UID: [Asset identity](assets.md#where-a-uid-lives).
+asset's step); `<Collision>` is baked into the model file; `<Clip>` and `<Lod>` are validated and preserved and have no reader yet. Owning page: [Asset import](import.md#settings); the UID: [Asset identity](assets.md#where-a-uid-lives).
 
 ### wgam: game manifest
 
@@ -610,18 +610,19 @@ of a part is `HKDF-SHA256(pack key, salt)`. A later part overrides an earlier on
 ### wmdl: model
 
 **Purpose.** A glTF model after import (`ModelData`): ready to load without a glTF parser or any image decoding. Everything small is in one `META` block (the name, the bounds, the textures by UID, the materials with
-their parameters, the meshes, the nodes, the lights and the sockets); the vertices and the indices of each mesh are blocks of their own, compressed with meshoptimizer's lossless codecs (the geometry comes back
-bit for bit); and the pixels are **not in the file**: each texture is a [`.wtex`](#wtex-texture) sub-asset beside it. It is made by `--import` as `imported/<path>.wmdl` ([Asset import](import.md#what-it-makes));
+their parameters, the meshes, the nodes, the lights, the sockets and the kind of the collision shape); the vertices and the indices of each mesh are blocks of their own, compressed with meshoptimizer's lossless codecs (the geometry comes back
+bit for bit); a collision shape made of points (hulls or triangles) is one more block, `COLL`; and the pixels are **not in the file**: each texture is a [`.wtex`](#wtex-texture) sub-asset beside it. It is made by `--import` as `imported/<path>.wmdl` ([Asset import](import.md#what-it-makes));
 `ContentLoader` loads it, and its textures, in place of the glTF.
 
-**Layout (format version 3).** `WmdlFile` in `Weft.Content`, on the [common container](#the-common-binary-container): magic `WMDL`, format version 3. The header's UID is the model's (the sidecar's), and its import hash the
-import key's. The blocks are `META`, then for each mesh in order a block of vertices and a block of indices, **exactly** these:
+**Layout (format version 4).** `WmdlFile` in `Weft.Content`, on the [common container](#the-common-binary-container): magic `WMDL`, format version 4 (version 3, which has no collision shape, is read too: as a model with none). The header's UID is the model's (the sidecar's), and its import hash the
+import key's. The blocks are `META`, then for each mesh in order a block of vertices and a block of indices, then `COLL` when the collision shape needs one, **exactly** these:
 
 | Block | Holds | Codec | Alignment |
 | --- | --- | --- | --- |
 | `META` | everything below | none | 8 bytes |
 | `V000`, `V001`… | the vertices of mesh 0, 1…: `Vertex` of 56 bytes (position, normal, tangent with the handedness in `w`, two sets of texture coordinates) | meshoptimizer vertex codec, stride 56; none when the mesh has no vertices | 16 bytes |
 | `I000`, `I001`… | the indices of the mesh as `u32` | meshoptimizer index codec, stride 4, when the mesh is a triangle list (a count that is a multiple of 3 and not 0); none otherwise (a strip, a fan, an empty mesh) | 16 bytes |
+| `COLL` | only for a collision shape of `convex_hull`, `decomposed` or `mesh`: the points of the hulls one after another (`Vector3` of three `f32`), or the mesh's vertices (`Vector3`) and then its indices (`u32`); the counts are in `META` | zstd (none when zstd would not make it smaller) | 16 bytes |
 
 The kind of a geometry block is a letter and the number of the mesh in three hexadecimal digits (`V0FF`: mesh 255), since a kind has room for four characters. A model has **at most 2047 meshes**: each takes two blocks and a
 container has at most 4096 with `META`; a model with more fails its own import (the run goes on with the other assets) with a message that says to merge its primitives. Geometry blocks are aligned to 16 bytes, not 4096: they are compressed and decoded whole,
@@ -640,12 +641,16 @@ triangle, the same winding), so the indices a reader gets are what the codec's d
 | Nodes | count; per node: mesh index (`i32`), world matrix |
 | Lights | count; per light: name, kind (`u8`), colour (`Vector3`), intensity, range, inner cone, outer cone (`f32`), position, direction (`Vector3`) |
 | Sockets | count (at most 1024); per socket: name, node name (the sidecar's: empty is the root), position (`Vector3`), rotation (quaternion: four `f32`, x y z w) |
+| Collision (version 4) | kind (`u8`: 0 none, 1 box, 2 convex hull, 3 decomposed, 4 mesh); then for a box its center and half extents (two `Vector3`); for a convex hull (one) or a decomposed shape (1 to 1024) the number of hulls (`u32`) and the number of points of each (`u32`, 4 to 1024), which the `COLL` block holds; for a mesh its vertex count and index count (two `u32`, a multiple of 3 indices), which `COLL` holds |
 
 **Decisions.**
 
+- **The collision shape is in the model's space, made at import.** `ModelCollision.Bake` takes every mesh of the model once for each node that places it, applies the node's matrix (turning the triangles round for a node that mirrors),
+  merges identical positions and drops degenerate triangles; a box is the bounds of that, a convex hull is V-HACD's QuickHull of its points, a decomposition is V-HACD's, and a mesh is the welded triangles. `COLL`'s counts are in `META` so that a reader allocates nothing
+  before the block's size matches them, and the block follows the same expansion limit as geometry. The numbers must be finite, the hulls convex-hull sized (4 to 1024 points), the indices inside the vertices. A version 3 file has no collision field.
 - **A mesh has one submesh.** A glTF primitive is a mesh of its own with one material, as `ModelData` has always held it; "submeshes" sharing a vertex buffer would be a change of `ModelData` and of the renderer, not of this file.
 - **Nodes are the meshes as the scene places them.** The glTF node hierarchy is flattened by the importer into one world matrix for each mesh instance, and names of nodes are not kept: a socket names the node it
-  hangs on by the sidecar's text, which nothing resolves yet. The sidecar's `<Lod>`, `<Clip>` and `<Collision>` elements are not in the file (nothing reads them), so there is no table of levels of detail.
+  hangs on by the sidecar's text, which nothing resolves yet. The sidecar's `<Lod>` and `<Clip>` elements are not in the file (nothing reads them), so there is no table of levels of detail.
 - **A material slot is its parameters and a pointer.** The parameters are the glTF material as the renderer reads it today. The slot's UID is the sidecar's `material/<name>` sub-asset, which the `.wmat` extraction that
   follows will fill; the remap is the sidecar's `<MaterialRemap slot ref/>` for the glTF material of that name (or of that index when it has no name), resolved at import to a path and the UID the file at that path has then.
   Applying a remap, taking the `.wmat` instead of the parameters, is the material asset's step: a loader gives the parameters either way. A slot name the model does not have is a warning in the log.

@@ -155,6 +155,16 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
   re-reads both): double precision, cross-platform determinism, 32-bit object layers, SSE 4.2 (`-DWEFT_JOLT_AVX2=ON` for AVX2), no exceptions, no RTTI, strict floating point. See `Docs/engine/native/native-libraries.md`.
 - Bound by: `Tools/Weft.Build/Bindings/Configs/jolt.json` into `Source/Weft.Native.Jolt` (class `Jolt`), generated from `weft_jolt.h`.
 
+## vhacd (V-HACD)
+
+- Upstream: https://github.com/kmammou/v-hacd
+- Version: 4.1.0 (`v4.1.0`, 22ec20a7f8ea221ab600df869369b9c6a258cb10, 2022-10-24; tarball `v4.1.0.tar.gz` sha256 9fe895cd10ec995d2171b11bde97aaaa221b418a3aaed0f5d9a068ae057d626b)
+- License: BSD-3-Clause (`vhacd/LICENSE`, "Copyright (c) 2011, Khaled Mamou"; the notice has to travel with games in their documentation, see `Legal/THIRD_PARTY_NOTICES.md`). The header credits its convex hull generator to Julio Jerez and carries the one notice for the whole file.
+- Vendored, unchanged: `include/VHACD.h` (the single-header library) and `LICENSE` from the release tarball. Not vendored: the test application and its meshes, the documents.
+- Built: `./build.sh native` (`Native/vhacd/CMakeLists.txt`) as one shared library, `vhacd`, with our C API over it, `Native/vhacd/weft_vhacd.{h,cpp}` (the one file that has `ENABLE_VHACD_IMPLEMENTATION`). Strict floating point, one thread. See `Docs/engine/native/native-libraries.md`.
+- Bound by: `Tools/Weft.Build/Bindings/Configs/vhacd.json` into `Source/Weft.Native.Vhacd` (class `Vhacd`), generated from `weft_vhacd.h`.
+- Updating: replace `include/VHACD.h` from the new tag, `./build.sh native`, and run `Tests/Weft.Native.Tests` (the hulls of the L-shaped solid) and `Tests/Weft.Content.Tests` (`ModelCollisionTests`).
+
 ## rmlui
 
 - Upstream: https://github.com/mikke89/RmlUi

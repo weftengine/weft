@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Weft.Native.Jolt;
 using Weft.Reflection;
@@ -183,6 +184,42 @@ public sealed unsafe partial class PhysicsShape : EngineObject
         fixed (float* data = heights)
         {
             return Own(JoltApi.ShapeHeightField(data, (uint)size, Convert.ToJolt(offset), Convert.ToJolt(scale)), "height_field");
+        }
+    }
+
+    /// <summary>
+    /// A shape made of convex hulls: one hull is a <see cref="ConvexHull"/>, several are a <see cref="Compound"/> of them, which a dynamic body can have (a concave model split into convex parts, see the model's collision
+    /// setting). Each hull needs at least four points, not in one plane. C# only.
+    /// </summary>
+    public static PhysicsShape FromHulls(IReadOnlyList<Vector3[]> hulls)
+    {
+        ArgumentNullException.ThrowIfNull(hulls);
+        if (hulls.Count == 0)
+        {
+            throw new ValueException("a shape of hulls needs at least one hull");
+        }
+
+        if (hulls.Count == 1)
+        {
+            return ConvexHull(hulls[0]);
+        }
+
+        var children = new PhysicsShape[hulls.Count];
+        try
+        {
+            for (int i = 0; i < children.Length; i++)
+            {
+                children[i] = ConvexHull(hulls[i]);
+            }
+
+            return Compound(children, new Vector3[children.Length], []); // the hulls are in the model's space: the compound puts each at the origin
+        }
+        finally
+        {
+            foreach (PhysicsShape child in children)
+            {
+                child?.Destroy(); // the compound holds its own reference to each
+            }
         }
     }
 

@@ -7,7 +7,9 @@ using Weft.Content;
 using Weft.Content.Assets;
 using Weft.Content.Curves;
 using Weft.Content.Data;
+using Weft.Content.Import;
 using Weft.Content.Localization;
+using Weft.Content.Models;
 using Weft.Content.PhysicsMaterials;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
@@ -191,6 +193,60 @@ public sealed partial class AssetLibrary : EngineObject, ICurveSource
         {
             throw new ValueException(e.Message);
         }
+    }
+
+    /// <summary>
+    /// The physics shape of a model, for <c>assets:load_physics_shape(reference)</c>: the collision shape the model was imported with (its <c>&lt;Collision kind="…"/&gt;</c> setting in its <c>.wimp</c> file) as a
+    /// <c>PhysicsShape</c> to give to a <c>BodyDesc</c>. <c>box</c> and <c>convex_hull</c> are one convex shape, <c>decomposed</c> is several convex hulls in one shape (the one for a dynamic body of a concave model), and
+    /// <c>mesh</c> is the triangles themselves, for static and kinematic bodies only (<c>physics:add_body</c> refuses it for a dynamic one). The shape is in the model's own space, so it lines up with the model drawn at the same
+    /// transform. The same model gives the same shape object every time: a hundred crates share one. A model imported again shows after the game reloads. Raises an error when the model does not exist, was not imported, or
+    /// was imported without a collision setting (the message says how to give it one); wrap the call in <c>pcall</c> to handle it.
+    /// </summary>
+    /// <param name="reference">A path, a <c>uid://</c> or a reference (<c>path|uid://…</c>) to a model (<c>.glb</c>, <c>.gltf</c>).</param>
+    [Method]
+    public PhysicsShape LoadPhysicsShape(string reference)
+    {
+        if (!AssetRef.TryParse(reference, out AssetRef parsed) || parsed.IsEmpty)
+        {
+            throw new ValueException($"'{reference}' is not an asset reference: expected a path, a uid:// or path|uid://");
+        }
+
+        string path = _assets.Resolve(parsed) ?? throw new ValueException($"the model {reference} does not exist");
+        if (_shapes.TryGetValue(path, out PhysicsShape? cached) && !cached.IsDestroyed)
+        {
+            return cached;
+        }
+
+        try
+        {
+            ModelCollision collision = new ContentLoader(_assets.Files).LoadModelCollision(path);
+            if (collision.Kind == CollisionKind.None)
+            {
+                throw new ValueException($"the model {path} has no collision shape: add <Collision kind=\"box\"/> (or \"convex_hull\", \"decomposed\", \"mesh\") to {path}.wimp and import it again");
+            }
+
+            PhysicsShape shape = ModelPhysics.CreateShape(collision);
+            shape.Adopt(); // the library keeps it for the next crate: a script letting go of it must not destroy it
+            _shapes[path] = shape;
+            return shape;
+        }
+        catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException)
+        {
+            throw new ValueException(e.Message);
+        }
+    }
+
+    /// <summary>The shapes <see cref="LoadPhysicsShape"/> made, by the path of their model.</summary>
+    private readonly Dictionary<string, PhysicsShape> _shapes = new(StringComparer.Ordinal);
+
+    protected override void OnDestroyed()
+    {
+        foreach (PhysicsShape shape in _shapes.Values)
+        {
+            shape.Destroy();
+        }
+
+        _shapes.Clear();
     }
 
     private static ScriptRecord Table(DefRecord record)

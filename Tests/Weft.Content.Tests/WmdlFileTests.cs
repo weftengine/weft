@@ -109,7 +109,7 @@ public class WmdlFileTests
         AssertSame(model, back);
         Assert.Equal(2, back.Instances.Count);
         Assert.Same(model.Textures[0], back.Textures[0]); // the pixels are not in the file: the caller's own
-        Assert.Equal((s_modelUid, 3), (read.Uid, read.Container.FormatVersion));
+        Assert.Equal((s_modelUid, 4), (read.Uid, read.Container.FormatVersion));
         Assert.Equal(SampleOptions().ImportHash.Span[..16].ToArray(), read.ImportHash.ToArray());
     }
 
@@ -677,7 +677,8 @@ public class WmdlFileTests
         string text = output.ToString();
 
         Assert.Contains("WMDL", text, StringComparison.Ordinal);
-        Assert.Contains("version 3", text, StringComparison.Ordinal);
+        Assert.Contains("version 4", text, StringComparison.Ordinal);
+        Assert.Contains("collision = none", text, StringComparison.Ordinal);
         Assert.Contains(s_modelUid.ToString(), text, StringComparison.Ordinal);
         Assert.Contains("V000", text, StringComparison.Ordinal);
         Assert.Contains("I000", text, StringComparison.Ordinal);

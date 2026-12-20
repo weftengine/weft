@@ -22,6 +22,7 @@
     <ProjectReference Include="../../Source/Weft.Native.Net/Weft.Native.Net.csproj" />
     <ProjectReference Include="../../Source/Weft.Native.Ktx/Weft.Native.Ktx.csproj" />
     <ProjectReference Include="../../Source/Weft.Native.Jolt/Weft.Native.Jolt.csproj" />
+    <ProjectReference Include="../../Source/Weft.Native.Vhacd/Weft.Native.Vhacd.csproj" />
     <ProjectReference Include="../../Source/Weft.Native.RmlUi/Weft.Native.RmlUi.csproj" />
     <ProjectReference Include="../../Source/Weft.Native.ImGuizmo/Weft.Native.ImGuizmo.csproj" />
     <ProjectReference Include="../../Source/Weft.Native.ImPlot/Weft.Native.ImPlot.csproj" />

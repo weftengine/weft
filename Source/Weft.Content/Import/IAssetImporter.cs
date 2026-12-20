@@ -201,7 +201,7 @@ public sealed class ImportContext
 
 /// <summary>
 /// glTF models into <see cref="WmdlFile"/>s (<c>imported/&lt;source&gt;.wmdl</c>), each of their textures into a <see cref="WtexFile"/> sub-asset (<c>imported/&lt;source&gt;/&lt;n&gt;.wtex</c>, the portable form: GPU-compressed unless the
-/// settings say otherwise), and each of their materials into a <see cref="Weft.Content.Materials.MaterialAsset"/> sub-asset (<c>imported/&lt;source&gt;/m&lt;n&gt;.wmat</c>). A texture is written once however many materials use it, with the UID the sidecar keeps for it. The sidecar's <c>&lt;MaterialRemap/&gt;</c> and <c>&lt;Socket/&gt;</c> elements go into the model file.
+/// settings say otherwise), and each of their materials into a <see cref="Weft.Content.Materials.MaterialAsset"/> sub-asset (<c>imported/&lt;source&gt;/m&lt;n&gt;.wmat</c>). A texture is written once however many materials use it, with the UID the sidecar keeps for it. The sidecar's <c>&lt;MaterialRemap/&gt;</c> and <c>&lt;Socket/&gt;</c> elements go into the model file, and so does the collision shape its <c>&lt;Collision/&gt;</c> asks for (<see cref="ModelCollision"/>).
 /// </summary>
 public sealed class ModelImporter : IAssetImporter
 {
@@ -409,10 +409,13 @@ public sealed class ModelImporter : IAssetImporter
             Log.Warn("Content", $"{context.SourcePath}: the sidecar remaps the material slot '{remap.Slot}', which the model does not have.");
         }
 
+        // The collision shape the sidecar asks for, made from the geometry now so that a game never has to.
+        ModelCollision? collision = context.Settings.Collision is { Kind: not CollisionKind.None } collisionSettings ? ModelCollision.Bake(model, collisionSettings) : null;
+
         byte[] bytes;
         try
         {
-            bytes = WmdlFile.Write(model, new WmdlWriteOptions { TextureUids = textureUids, MaterialSlots = slots, Sockets = context.Settings.Sockets });
+            bytes = WmdlFile.Write(model, new WmdlWriteOptions { TextureUids = textureUids, MaterialSlots = slots, Sockets = context.Settings.Sockets, Collision = collision });
         }
         catch (ArgumentException e)
         {

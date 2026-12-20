@@ -134,15 +134,55 @@
           </xs:complexType>
         </xs:element>
         <xs:element name="Collision" minOccurs="0" maxOccurs="1">
-          <xs:annotation><xs:documentation>Kept for collision shapes made at import, which are not yet: what shape the model's collision takes.</xs:documentation></xs:annotation>
+          <xs:annotation><xs:documentation>Models: the collision shape to make from the model when it is imported, and store in the model file. none (the default: the model has no collision), box (its bounding box), convex_hull (the smallest convex shape around it), decomposed (several convex hulls that follow a concave model; the shape a dynamic body of that model has) or mesh (its triangles: static and kinematic bodies only).</xs:documentation></xs:annotation>
           <xs:complexType>
-            <xs:attribute name="shape" use="required">
+            <xs:attribute name="kind">
+              <xs:annotation><xs:documentation>Which shape. Required (the older spelling of this attribute, shape, is read too, with convex for convex_hull).</xs:documentation></xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:string">
+                  <xs:enumeration value="none"/>
+                  <xs:enumeration value="box"/>
+                  <xs:enumeration value="convex_hull"/>
+                  <xs:enumeration value="decomposed"/>
+                  <xs:enumeration value="mesh"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="shape">
+              <xs:annotation><xs:documentation>The older spelling of kind (none, box, convex or mesh).</xs:documentation></xs:annotation>
               <xs:simpleType>
                 <xs:restriction base="xs:string">
                   <xs:enumeration value="none"/>
                   <xs:enumeration value="box"/>
                   <xs:enumeration value="convex"/>
                   <xs:enumeration value="mesh"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="maxHulls" default="16">
+              <xs:annotation><xs:documentation>decomposed: the most convex hulls to make (1 to 1024). More hulls follow the model closer and cost more in the physics world.</xs:documentation></xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:integer">
+                  <xs:minInclusive value="1"/>
+                  <xs:maxInclusive value="1024"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="resolution" default="100000">
+              <xs:annotation><xs:documentation>decomposed: the number of voxels the model is rasterized into before it is split (10000 to 64000000). More follows thin parts and small details and takes longer to import.</xs:documentation></xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:integer">
+                  <xs:minInclusive value="10000"/>
+                  <xs:maxInclusive value="64000000"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="maxVerticesPerHull" default="64">
+              <xs:annotation><xs:documentation>convex_hull and decomposed: the most points of a hull (4 to 1024).</xs:documentation></xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:integer">
+                  <xs:minInclusive value="4"/>
+                  <xs:maxInclusive value="1024"/>
                 </xs:restriction>
               </xs:simpleType>
             </xs:attribute>

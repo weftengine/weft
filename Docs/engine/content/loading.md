@@ -95,6 +95,28 @@ whose UVs have none, has no tangent space of its own and takes the neighbouring 
 (the port's angles are computed in software, not by the C library). The port differs from the original in being for triangles only, in not recursing (a fan of 200,000 triangles around a vertex is fine), in taking every group of more than 256 triangles around one vertex as one tangent
 space (the original compares them two by two, which takes as long as the square of their number), in refusing more than 16,777,216 triangles (`MikkTSpace.MaxTriangles`; the loader says which mesh) so that every size in it is far from the limit of an integer, in normalising vectors by their largest component (a normal of length 1e30 or 1e-30 is still a direction), and in that fallback; 300,000 triangles take a second or two.
 
+### Collision shapes
+
+A model can be imported with a collision shape (the sidecar's `<Collision kind="…"/>`, [Asset import](../../manual/assets/import.md#collision-shapes)). `ModelCollision.Bake(model, settings)` makes it from the loaded `ModelData` and
+`ModelImporter` writes it into the `.wmdl` ([layout](../../manual/assets/formats.md#wmdl-model): a kind in `META`, and a `COLL` block for hulls and triangles); `ContentLoader.LoadModelCollision(path)` reads it back without loading the model's
+textures, and `WmdlFile.ReadCollision()` does the same for a file you have.
+
+```csharp
+ModelCollision shape = new ContentLoader(files).LoadModelCollision("res://models/crate.glb");
+PhysicsShape physics = ModelPhysics.CreateShape(shape);   // Weft.Host: a box, a hull, a compound of hulls or a mesh
+```
+
+- **The geometry** is every mesh once for each node that places it, in the model's space, with the node's matrix applied (a mirroring node has its triangles turned round), identical positions merged and degenerate triangles dropped.
+- **Box** is the bounds of that geometry. **Mesh** is the merged triangles (at most 16 777 216 vertices and as many triangles). **Convex hull** and **decomposed** run in the `vhacd` native library
+  ([V-HACD](../native/native-libraries.md#v-hacd-weftnativevhacd)); without it next to the program, importing a model that asks for them fails with a message that says so, and a box or a mesh still works.
+- **It is stored as numbers, not as a Jolt shape**: the file does not depend on Jolt's version, and a game that never loads the shape never starts Jolt. `Weft.Physics` knows nothing of `.wmdl`; `ModelPhysics` in `Weft.Host` joins the two,
+  and `PhysicsShape.FromHulls` takes plain arrays of points.
+- **Reading** is checked like the rest of the file: the kind is known, a hull has 4 to 1024 points, the `COLL` block is exactly the size `META`'s counts imply (and is not more than 32 times its stored size), every number is finite and
+  every index is inside the vertices. A damaged shape is a `ContentException`, not a crash in the physics world.
+- **Versions.** Collision came with format version 4; a version 3 file is read as a model with no shape, and every model is imported again anyway because the model importer's fingerprint carries the format version.
+- **Caching.** The shape is part of the import key through the sidecar's text, like any setting. `AssetLibrary.LoadPhysicsShape` makes one `PhysicsShape` for each model path and keeps it for the session (adopted, so a script
+  that lets go of it does not destroy it); a model imported again shows after the game reloads.
+
 ## Textures
 
 PNG, JPEG, BMP and TGA go through stb_image to RGBA8 with a full mip chain, built with a box filter; sRGB images are averaged in linear light, as

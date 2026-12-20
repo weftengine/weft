@@ -8,6 +8,7 @@ using System.Text;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Content.Models;
 using Weft.Core.Assets;
 using Xunit;
 
@@ -99,9 +100,31 @@ public class ImportSidecarTests
         Assert.Equal([new ImportSocket("hand", "arm.R", new Vector3(0, 0.1f, -2), Quaternion.Identity)], settings.Sockets);
         Assert.Equal([new ImportClip("walk", true, 0, 1.5f)], settings.Clips);
         Assert.Equal([new ImportLod(0.25f, 0.5f)], settings.Lods);
-        Assert.Equal(CollisionShape.Convex, settings.Collision);
+        Assert.Equal(new ImportCollision(CollisionKind.ConvexHull), settings.Collision); // the older spelling, shape="convex"
         Assert.False(settings.Srgb);
         Assert.Single(settings.Variants);
+    }
+
+    [Theory]
+    [InlineData("<Collision kind=\"none\"/>", CollisionKind.None)]
+    [InlineData("<Collision kind=\"box\"/>", CollisionKind.Box)]
+    [InlineData("<Collision kind=\"convex_hull\"/>", CollisionKind.ConvexHull)]
+    [InlineData("<Collision kind=\"decomposed\"/>", CollisionKind.Decomposed)]
+    [InlineData("<Collision kind=\"mesh\"/>", CollisionKind.Mesh)]
+    [InlineData("<Collision shape=\"convex\"/>", CollisionKind.ConvexHull)]
+    public void ACollisionKindIsReadWithTheDefaultsOfTheDecomposition(string element, CollisionKind kind)
+    {
+        ImportSettings settings = ImportSettings.Parse($"<Import>{element}</Import>", "x.wimp");
+
+        Assert.Equal(new ImportCollision(kind, 16, 100000, 64), settings.Collision);
+    }
+
+    [Fact]
+    public void TheNumbersOfADecomposedCollisionAreRead()
+    {
+        ImportSettings settings = ImportSettings.Parse("<Import><Collision kind=\"decomposed\" maxHulls=\"4\" resolution=\"250000\" maxVerticesPerHull=\"32\"/></Import>", "x.wimp");
+
+        Assert.Equal(new ImportCollision(CollisionKind.Decomposed, 4, 250000, 32), settings.Collision);
     }
 
     [Fact]
@@ -163,7 +186,7 @@ public class ImportSidecarTests
         ImportSettings settings = project.Sidecar("a.sub");
         Assert.Equal(3, settings.SubAssets.Count);
         Assert.Equal([new ImportClip("walk", true, null, null)], settings.Clips);
-        Assert.Equal(CollisionShape.Mesh, settings.Collision);
+        Assert.Equal(new ImportCollision(CollisionKind.Mesh), settings.Collision);
         Assert.Equal(ImportSettings.KeyText(first), ImportSettings.KeyText(second));
     }
 
@@ -398,6 +421,13 @@ public class ImportSidecarTests
     [InlineData("<Import version=\"0\"/>", "minimum")]
     [InlineData("<Import version=\"two\"/>", "not a whole number")]
     [InlineData("<Import><Collision shape=\"sphere\"/></Import>", "is not one of")]
+    [InlineData("<Import><Collision kind=\"sphere\"/></Import>", "is not one of")]
+    [InlineData("<Import><Collision/></Import>", "needs a kind")]
+    [InlineData("<Import><Collision kind=\"decomposed\" maxHulls=\"0\"/></Import>", "minimum")]
+    [InlineData("<Import><Collision kind=\"decomposed\" maxHulls=\"2000\"/></Import>", "maximum")]
+    [InlineData("<Import><Collision kind=\"decomposed\" resolution=\"100\"/></Import>", "minimum")]
+    [InlineData("<Import><Collision kind=\"decomposed\" maxVerticesPerHull=\"3\"/></Import>", "minimum")]
+    [InlineData("<Import><Collision kind=\"decomposed\" maxHulls=\"many\"/></Import>", "not a whole number")]
     [InlineData("<Import><Lod screenSize=\"2\" reduction=\"0.5\"/></Import>", "maximum")]
     [InlineData("<Import><Socket name=\"s\" rotation=\"0 0 1\"/></Import>", "items")]
     [InlineData("<Import><Socket name=\"s\" rotation=\"0 0 0 0\"/></Import>", "not one")]

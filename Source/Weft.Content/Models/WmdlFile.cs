@@ -45,12 +45,15 @@ public sealed record WmdlWriteOptions
 
     /// <summary>The model's attachment points (the sidecar's <c>&lt;Socket/&gt;</c> elements).</summary>
     public IReadOnlyList<ImportSocket> Sockets { get; init; } = [];
+
+    /// <summary>The model's collision shape (<see cref="ModelCollision.Bake"/>); null for none.</summary>
+    public ModelCollision? Collision { get; init; }
 }
 
 /// <summary>
-/// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 3: a <c>META</c> block with everything small (the name, the bounds, the textures
-/// by sub-asset UID, the materials with their parameters and their <c>.wmat</c> remaps, the meshes, the nodes, the lights and the sockets) and, for each mesh, a block of vertices (<c>V</c> and the mesh's number as
-/// three hexadecimal digits) and one of indices (<c>I…</c>), compressed with meshoptimizer's lossless codecs. The pixels of the textures are not in the file: each is a <c>.wtex</c> sub-asset beside it
+/// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 4: a <c>META</c> block with everything small (the name, the bounds, the textures
+/// by sub-asset UID, the materials with their parameters and their <c>.wmat</c> remaps, the meshes, the nodes, the lights, the sockets and the kind of the collision shape with its numbers) and, for each mesh, a block of vertices (<c>V</c> and the mesh's number as
+/// three hexadecimal digits) and one of indices (<c>I…</c>), compressed with meshoptimizer's lossless codecs; then, when the model has a collision shape made of points (hulls or triangles), one block <c>COLL</c> (zstd) with them. The pixels of the textures are not in the file: each is a <c>.wtex</c> sub-asset beside it
 /// (<c>imported/&lt;model path&gt;/&lt;n&gt;.wtex</c>), which <see cref="ContentLoader.LoadModel"/> loads. The layout and its limits are in <c>Docs/manual/assets/formats.md</c>.
 /// </summary>
 /// <remarks>
@@ -63,8 +66,14 @@ public sealed class WmdlFile
     /// <summary>The magic of the format, <c>WMDL</c>.</summary>
     public static readonly uint Magic = BinaryAsset.Fourcc("WMDL");
 
-    /// <summary>The version of the format that is written and read. Version 3 added the materials' glTF layers (clearcoat, sheen, specular, index of refraction, anisotropy) and the second set of texture coordinates of the vertex; there is no reader for version 2: it is imported again.</summary>
-    public const int FormatVersion = 3;
+    /// <summary>The version of the format that is written. Version 4 added the collision shape (a kind in <c>META</c> and the <c>COLL</c> block). Version 3 added the materials' glTF layers (clearcoat, sheen, specular, index of refraction, anisotropy) and the second set of texture coordinates of the vertex.</summary>
+    public const int FormatVersion = 4;
+
+    /// <summary>The oldest version that is read: version 3 is read as a model with no collision shape. There is no reader for version 2: it is imported again.</summary>
+    public const int OldestReadVersion = 3;
+
+    /// <summary>The kind of the block that holds the points of the collision shape: <c>COLL</c>.</summary>
+    public static readonly uint CollisionKindId = BinaryAsset.Fourcc("COLL");
 
     /// <summary>The most meshes a model has: each takes two blocks, and a file has at most <see cref="BinaryAsset.MaxBlocks"/> (with <c>META</c>).</summary>
     public const int MaxMeshes = (BinaryAsset.MaxBlocks - 1) / 2;
@@ -101,8 +110,25 @@ public sealed class WmdlFile
 
     private readonly record struct Mesh(string Name, int Material, Vector3 BoundsMin, Vector3 BoundsMax, int VertexCount, int IndexCount);
 
-    private WmdlFile(BinaryAsset asset, string name, Vector3 boundsMin, Vector3 boundsMax, WmdlTexture[] textures, WmdlMaterialSlot[] slots, MaterialData[] materials, Mesh[] meshes, MeshInstance[] instances, LightData[] lights, ImportSocket[] sockets)
+    /// <summary>What <c>META</c> says of the collision shape: its kind and, for a box, its numbers; for hulls and a mesh, how many points and indices the <c>COLL</c> block holds.</summary>
+    private readonly record struct CollisionInfo(CollisionKind Kind, Vector3 Center, Vector3 HalfExtents, int[] HullPoints, int MeshVertices, int MeshIndices)
     {
+        public static readonly CollisionInfo None = new(CollisionKind.None, default, default, [], 0, 0);
+
+        /// <summary>The bytes of the <c>COLL</c> block when decoded; 0 when the shape has none.</summary>
+        public long BlockBytes => Kind switch
+        {
+            CollisionKind.ConvexHull or CollisionKind.Decomposed => HullPoints.Sum(p => (long)p) * 12,
+            CollisionKind.Mesh => ((long)MeshVertices * 12) + ((long)MeshIndices * sizeof(uint)),
+            _ => 0,
+        };
+    }
+
+    private readonly CollisionInfo _collision;
+
+    private WmdlFile(BinaryAsset asset, string name, Vector3 boundsMin, Vector3 boundsMax, WmdlTexture[] textures, WmdlMaterialSlot[] slots, MaterialData[] materials, Mesh[] meshes, MeshInstance[] instances, LightData[] lights, ImportSocket[] sockets, CollisionInfo collision)
+    {
+        _collision = collision;
         _asset = asset;
         ModelName = name;
         BoundsMin = boundsMin;
@@ -151,6 +177,9 @@ public sealed class WmdlFile
     /// <summary>The model's attachment points.</summary>
     public IReadOnlyList<ImportSocket> Sockets { get; }
 
+    /// <summary>Which collision shape the file holds (<see cref="CollisionKind.None"/> for a model imported without one, and for every version 3 file).</summary>
+    public CollisionKind CollisionKind => _collision.Kind;
+
     /// <summary>What the file is called in messages.</summary>
     public string Name => _asset.Name;
 
@@ -198,10 +227,10 @@ public sealed class WmdlFile
             throw Wrong(name, $"is a '{asset.MagicName}' file, not a 'WMDL' one");
         }
 
-        if (asset.FormatVersion != FormatVersion)
+        if (asset.FormatVersion is < OldestReadVersion or > FormatVersion)
         {
             throw Wrong(name, asset.FormatVersion > FormatVersion
-                ? $"is model version {asset.FormatVersion}; this engine reads version {FormatVersion}. Update the engine, or import it again with this one"
+                ? $"is model version {asset.FormatVersion}; this engine reads versions {OldestReadVersion} to {FormatVersion}. Update the engine, or import it again with this one"
                 : $"is model version {asset.FormatVersion}, which is not one this engine reads. Import it again");
         }
 
@@ -297,6 +326,7 @@ public sealed class WmdlFile
             sockets[i] = new ImportSocket(meta.String(), meta.String(), meta.V3(), new Quaternion(meta.F32(), meta.F32(), meta.F32(), meta.F32()));
         }
 
+        CollisionInfo collision = asset.FormatVersion >= 4 ? ReadCollisionInfo(meta, name) : CollisionInfo.None;
         meta.End();
 
         // Every number of the file is finite: a NaN or an infinity in a position, a matrix or a colour spreads through culling, shading and the tone mapper.
@@ -337,8 +367,72 @@ public sealed class WmdlFile
             }
         }
 
-        CheckBlocks(asset, meshes);
-        return new WmdlFile(asset, modelName, boundsMin, boundsMax, textures, slots, materials, meshes, instances, lights, sockets);
+        CheckBlocks(asset, meshes, collision);
+        return new WmdlFile(asset, modelName, boundsMin, boundsMax, textures, slots, materials, meshes, instances, lights, sockets, collision);
+    }
+
+    private static CollisionInfo ReadCollisionInfo(MetaReader meta, string name)
+    {
+        byte kindByte = meta.U8();
+        if (!Enum.IsDefined((CollisionKind)kindByte))
+        {
+            throw Wrong(name, $"has a collision shape of the kind {kindByte}, which this engine does not know");
+        }
+
+        var kind = (CollisionKind)kindByte;
+        switch (kind)
+        {
+            case CollisionKind.None:
+                return CollisionInfo.None;
+
+            case CollisionKind.Box:
+            {
+                Vector3 center = meta.V3();
+                Vector3 half = meta.V3();
+                if (!IsFinite(center) || !IsFinite(half) || half.X < 0 || half.Y < 0 || half.Z < 0)
+                {
+                    throw Wrong(name, "has a collision box that is not made of numbers, or has a negative size");
+                }
+
+                return new CollisionInfo(kind, center, half, [], 0, 0);
+            }
+
+            case CollisionKind.ConvexHull:
+            case CollisionKind.Decomposed:
+            {
+                int hulls = meta.Count(kind == CollisionKind.ConvexHull ? 1 : ModelCollision.MaxHulls, 4, "collision hulls");
+                if (hulls == 0 || (kind == CollisionKind.ConvexHull && hulls != 1))
+                {
+                    throw Wrong(name, kind == CollisionKind.ConvexHull ? $"has a convex hull of {hulls} hulls; it has one" : "has a decomposed collision shape with no hulls");
+                }
+
+                var points = new int[hulls];
+                for (int i = 0; i < points.Length; i++)
+                {
+                    uint count = meta.U32();
+                    if (count is < 4 or > ModelCollision.MaxHullPoints)
+                    {
+                        throw Wrong(name, $"has a collision hull of {count} points; a hull has 4 to {ModelCollision.MaxHullPoints}");
+                    }
+
+                    points[i] = (int)count;
+                }
+
+                return new CollisionInfo(kind, default, default, points, 0, 0);
+            }
+
+            default: // Mesh
+            {
+                uint vertices = meta.U32();
+                uint indices = meta.U32();
+                if (vertices is 0 or > ModelCollision.MaxMeshVertices || indices is 0 or > ModelCollision.MaxMeshIndices || indices % 3 != 0)
+                {
+                    throw Wrong(name, $"has a collision mesh of {vertices} vertices and {indices} indices; it has 1 to {ModelCollision.MaxMeshVertices} vertices and a multiple of 3 indices (3 to {ModelCollision.MaxMeshIndices})");
+                }
+
+                return new CollisionInfo(kind, default, default, [], (int)vertices, (int)indices);
+            }
+        }
     }
 
     private static MaterialData ReadMaterial(MetaReader meta, int textureCount) => new()
@@ -525,13 +619,14 @@ public sealed class WmdlFile
         return new TextureRef(texture, texCoord, meta.V2(), meta.V2(), meta.F32());
     }
 
-    /// <summary>The blocks are <c>META</c>, then a vertex block and an index block for each mesh in the order of the meshes: no more and no fewer, with the codecs and the sizes the counts imply.</summary>
-    private static void CheckBlocks(BinaryAsset asset, Mesh[] meshes)
+    /// <summary>The blocks are <c>META</c>, then a vertex block and an index block for each mesh in the order of the meshes, then <c>COLL</c> when the collision shape is hulls or triangles: no more and no fewer, with the codecs and the sizes the counts imply.</summary>
+    private static void CheckBlocks(BinaryAsset asset, Mesh[] meshes, CollisionInfo collision)
     {
         string name = asset.Name;
-        if (asset.Blocks.Count != 1 + (2 * meshes.Length))
+        int expected = 1 + (2 * meshes.Length) + (collision.BlockBytes > 0 ? 1 : 0);
+        if (asset.Blocks.Count != expected)
         {
-            throw Wrong(name, $"has {asset.Blocks.Count} blocks; a model of {meshes.Length} meshes has {1 + (2 * meshes.Length)}");
+            throw Wrong(name, $"has {asset.Blocks.Count} blocks; a model of {meshes.Length} meshes{(collision.BlockBytes > 0 ? " and a collision shape" : "")} has {expected}");
         }
 
         long geometry = 0;
@@ -576,6 +671,77 @@ public sealed class WmdlFile
             {
                 throw Wrong(name, $"has more than {MaxGeometryBytes} bytes of geometry (at mesh {i})");
             }
+        }
+
+        if (collision.BlockBytes > 0)
+        {
+            BinaryBlock block = asset.Blocks[^1];
+            if (block.Kind != CollisionKindId)
+            {
+                throw Wrong(name, $"has the block '{block.KindName}' where 'COLL' belongs");
+            }
+
+            if (block.RawSize != collision.BlockBytes || block.Codec is not (BlockCodec.None or BlockCodec.Zstd) || block.Stride != 0 || block.Flags != 0)
+            {
+                throw Wrong(name, $"has a block 'COLL' that is not the {collision.BlockBytes} bytes of its collision shape, stored as they are or in zstd");
+            }
+
+            if (block.RawSize > ExpansionFloorBytes && block.RawSize / MaxExpansion > block.StoredSize)
+            {
+                throw Wrong(name, $"has block 'COLL' of {block.StoredSize} bytes that decodes to {block.RawSize}: more than {MaxExpansion} times its size, which no collision shape does");
+            }
+
+            geometry += block.RawSize;
+            if (geometry > MaxGeometryBytes)
+            {
+                throw Wrong(name, $"has more than {MaxGeometryBytes} bytes of geometry with its collision shape");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The collision shape of the model, in its space: the box, the hulls or the triangles <see cref="ModelCollision"/> describes, <see cref="ModelCollision.None"/> for a model without one. The points are decoded here, their checksum is verified,
+    /// and every number must be finite and every index point to a vertex.
+    /// </summary>
+    /// <exception cref="ContentException">The block does not decode, its checksum fails, or a number or an index is not valid.</exception>
+    public ModelCollision ReadCollision()
+    {
+        switch (_collision.Kind)
+        {
+            case CollisionKind.None:
+                return ModelCollision.None;
+
+            case CollisionKind.Box:
+                return ModelCollision.FromBox(_collision.Center, _collision.HalfExtents);
+        }
+
+        ReadOnlyMemory<byte> raw = _asset.ReadBlock(CollisionKindId);
+        ReadOnlySpan<byte> bytes = raw.Span;
+        try
+        {
+            if (_collision.Kind == CollisionKind.Mesh)
+            {
+                var vertices = new Vector3[_collision.MeshVertices];
+                MemoryMarshal.Cast<byte, Vector3>(bytes[..(vertices.Length * 12)]).CopyTo(vertices);
+                var indices = new uint[_collision.MeshIndices];
+                MemoryMarshal.Cast<byte, uint>(bytes[(vertices.Length * 12)..]).CopyTo(indices);
+                return ModelCollision.FromMesh(vertices, indices);
+            }
+
+            var hulls = new Vector3[_collision.HullPoints.Length][];
+            int offset = 0;
+            for (int i = 0; i < hulls.Length; i++)
+            {
+                hulls[i] = new Vector3[_collision.HullPoints[i]];
+                MemoryMarshal.Cast<byte, Vector3>(bytes.Slice(offset, hulls[i].Length * 12)).CopyTo(hulls[i]);
+                offset += hulls[i].Length * 12;
+            }
+
+            return ModelCollision.FromHulls(_collision.Kind, hulls);
+        }
+        catch (ArgumentException e)
+        {
+            throw Wrong(Name, "has a collision shape that is not valid: " + e.Message);
         }
     }
 
@@ -668,10 +834,16 @@ public sealed class WmdlFile
             writer.AddBlock(IndexKind(i), indices, triangles ? BlockCodec.MeshoptIndex : BlockCodec.None, GeometryAlignmentLog2, triangles ? sizeof(uint) : 0);
         }
 
+        CollisionInfo collision = InfoOf(options.Collision);
+        if (collision.BlockBytes > 0)
+        {
+            AddCollisionBlock(writer, options.Collision!, BlockCodec.Zstd);
+        }
+
         byte[] file = writer.ToArray();
         try
         {
-            CheckBlocks(BinaryAsset.Read(file, model.Name), [.. model.Meshes.Select(m => new Mesh(m.Name, m.MaterialIndex, m.BoundsMin, m.BoundsMax, m.Vertices.Length, m.Indices.Length))]);
+            CheckBlocks(BinaryAsset.Read(file, model.Name), [.. model.Meshes.Select(m => new Mesh(m.Name, m.MaterialIndex, m.BoundsMin, m.BoundsMax, m.Vertices.Length, m.Indices.Length))], collision);
         }
         catch (ContentException e)
         {
@@ -679,6 +851,50 @@ public sealed class WmdlFile
         }
 
         return file;
+    }
+
+    private static CollisionInfo InfoOf(ModelCollision? collision) => collision is null ? CollisionInfo.None : collision.Kind switch
+    {
+        CollisionKind.None => CollisionInfo.None,
+        CollisionKind.Box => new CollisionInfo(CollisionKind.Box, collision.BoxCenter, collision.BoxHalfExtents, [], 0, 0),
+        CollisionKind.Mesh => new CollisionInfo(CollisionKind.Mesh, default, default, [], collision.MeshVertices.Length, collision.MeshIndices.Length),
+        _ => new CollisionInfo(collision.Kind, default, default, [.. collision.Hulls.Select(h => h.Length)], 0, 0),
+    };
+
+    /// <summary>The <c>COLL</c> block: the points of the hulls one after another, or the vertices and then the indices of the mesh, as little-endian 32-bit numbers.</summary>
+    private static void AddCollisionBlock(BinaryAssetWriter writer, ModelCollision collision, BlockCodec codec)
+    {
+        byte[] bytes;
+        if (collision.Kind == CollisionKind.Mesh)
+        {
+            bytes = new byte[(collision.MeshVertices.Length * 12) + (collision.MeshIndices.Length * sizeof(uint))];
+            MemoryMarshal.AsBytes(collision.MeshVertices.AsSpan()).CopyTo(bytes);
+            MemoryMarshal.AsBytes(collision.MeshIndices.AsSpan()).CopyTo(bytes.AsSpan(collision.MeshVertices.Length * 12));
+        }
+        else
+        {
+            bytes = new byte[collision.Hulls.Sum(h => h.Length) * 12];
+            int offset = 0;
+            foreach (Vector3[] hull in collision.Hulls)
+            {
+                MemoryMarshal.AsBytes(hull.AsSpan()).CopyTo(bytes.AsSpan(offset));
+                offset += hull.Length * 12;
+            }
+        }
+
+        if (!BitConverter.IsLittleEndian)
+        {
+            throw new PlatformNotSupportedException("The model format is little-endian and this engine runs on little-endian machines.");
+        }
+
+        try
+        {
+            writer.AddBlock(CollisionKindId, bytes, codec, GeometryAlignmentLog2);
+        }
+        catch (ArgumentException) when (codec == BlockCodec.Zstd)
+        {
+            writer.AddBlock(CollisionKindId, bytes, BlockCodec.None, GeometryAlignmentLog2); // zstd made it larger than it was (random points): keep them as they are
+        }
     }
 
     private static void CheckModel(ModelData model, WmdlWriteOptions options)
@@ -848,6 +1064,28 @@ public sealed class WmdlFile
             meta.F32(socket.Rotation.W);
         }
 
+        ModelCollision? collision = options.Collision;
+        meta.U8((byte)(collision?.Kind ?? CollisionKind.None));
+        switch (collision?.Kind)
+        {
+            case CollisionKind.Box:
+                meta.V3(collision.BoxCenter);
+                meta.V3(collision.BoxHalfExtents);
+                break;
+            case CollisionKind.ConvexHull or CollisionKind.Decomposed:
+                meta.U32((uint)collision.Hulls.Count);
+                foreach (Vector3[] hull in collision.Hulls)
+                {
+                    meta.U32((uint)hull.Length);
+                }
+
+                break;
+            case CollisionKind.Mesh:
+                meta.U32((uint)collision.MeshVertices.Length);
+                meta.U32((uint)collision.MeshIndices.Length);
+                break;
+        }
+
         return meta.ToArray();
     }
 
@@ -995,6 +1233,21 @@ public sealed class WmdlFile
         foreach (ImportSocket socket in file.Sockets)
         {
             output.WriteLine($"socket = {Clean(socket.Name)}, node '{Clean(socket.Node)}', position {V(socket.Position)}, rotation {F(socket.Rotation.X)} {F(socket.Rotation.Y)} {F(socket.Rotation.Z)} {F(socket.Rotation.W)}");
+        }
+
+        CollisionInfo collision = file._collision;
+        output.WriteLine($"collision = {collision.Kind switch { CollisionKind.None => "none", CollisionKind.Box => "box", CollisionKind.ConvexHull => "convex_hull", CollisionKind.Decomposed => "decomposed", _ => "mesh" }}");
+        switch (collision.Kind)
+        {
+            case CollisionKind.Box:
+                output.WriteLine($"collision box = center {V(collision.Center)}, half extents {V(collision.HalfExtents)}");
+                break;
+            case CollisionKind.ConvexHull or CollisionKind.Decomposed:
+                output.WriteLine($"collision hulls = {I(collision.HullPoints.Length)}, points {string.Join(' ', collision.HullPoints.Select(p => I(p)))} in {BinaryAsset.FourccText(CollisionKindId)}");
+                break;
+            case CollisionKind.Mesh:
+                output.WriteLine($"collision mesh = {I(collision.MeshVertices)} vertices, {I(collision.MeshIndices / 3)} triangles in {BinaryAsset.FourccText(CollisionKindId)}");
+                break;
         }
     }
 

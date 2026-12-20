@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using Weft.Content.Assets;
+using Weft.Content.Models;
 using Weft.Content.Textures;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
@@ -42,20 +43,21 @@ public sealed record ImportClip(string Name, bool Loop, float? Start, float? End
 /// <param name="Reduction">The share of the triangles this level takes away (0 to 1).</param>
 public sealed record ImportLod(float ScreenSize, float Reduction);
 
-/// <summary>The collision shape a model asks for, <c>&lt;Collision shape="convex"/&gt;</c>. Read and kept; nothing uses it yet.</summary>
-public enum CollisionShape
+/// <summary>The collision shape a model is imported with, <c>&lt;Collision kind="decomposed" maxHulls="16" resolution="100000" maxVerticesPerHull="64"/&gt;</c>. It is computed from the model's geometry when the model is imported and stored in the <c>.wmdl</c> (<see cref="ModelCollision"/>).</summary>
+/// <param name="Kind">Which shape: none, a box, the convex hull, several convex hulls (decomposed) or the triangles themselves.</param>
+/// <param name="MaxHulls">Decomposed: the most hulls to make.</param>
+/// <param name="Resolution">Decomposed: the voxel resolution the model is rasterized at; more follows the model closer and takes longer.</param>
+/// <param name="MaxVerticesPerHull">Convex hull and decomposed: the most points of a hull.</param>
+public sealed record ImportCollision(CollisionKind Kind, int MaxHulls = ImportCollision.DefaultMaxHulls, int Resolution = ImportCollision.DefaultResolution, int MaxVerticesPerHull = ImportCollision.DefaultMaxVerticesPerHull)
 {
-    /// <summary>No collision.</summary>
-    None,
+    /// <summary>The default of <see cref="MaxHulls"/>.</summary>
+    public const int DefaultMaxHulls = 16;
 
-    /// <summary>The bounding box.</summary>
-    Box,
+    /// <summary>The default of <see cref="Resolution"/>.</summary>
+    public const int DefaultResolution = 100000;
 
-    /// <summary>The convex hull.</summary>
-    Convex,
-
-    /// <summary>The triangles themselves.</summary>
-    Mesh,
+    /// <summary>The default of <see cref="MaxVerticesPerHull"/>.</summary>
+    public const int DefaultMaxVerticesPerHull = 64;
 }
 
 /// <summary>What an imported sound holds (the <c>preload</c> attribute of a sound's <c>.wimp</c>).</summary>
@@ -110,8 +112,8 @@ public sealed record ImportSettings
     /// <summary>Levels of detail, read and kept; nothing uses them yet.</summary>
     public IReadOnlyList<ImportLod> Lods { get; init; } = [];
 
-    /// <summary>The collision shape, read and kept; nothing uses it yet. Null when the sidecar does not say.</summary>
-    public CollisionShape? Collision { get; init; }
+    /// <summary>Models: the collision shape to bake into the model file (the <c>&lt;Collision/&gt;</c> element). Null when the sidecar does not say, which is no collision.</summary>
+    public ImportCollision? Collision { get; init; }
 
     /// <summary>Textures: the colors are sRGB.</summary>
     public bool Srgb { get; init; } = true;
@@ -305,7 +307,7 @@ public sealed record ImportSettings
             Sockets = Keep(sockets),
             Clips = Keep(clips),
             Lods = Keep(lods),
-            Collision = record["Collision"] is DefRecord collision && Enum.TryParse(Text(collision, "shape"), ignoreCase: true, out CollisionShape shape) ? shape : null,
+            Collision = record["Collision"] is DefRecord collision ? ReadCollision(collision, origin) : null,
             Variants = variants.Count > 0 ? (IReadOnlyList<ShaderVariant>)variants : [],
             Srgb = (record["srgb"] as DefBool)?.Value ?? true,
             MaxSize = node.Attribute("maxSize") is { Length: > 0 } maxSize ? ParseMaxSize(maxSize) : null, // the schema fills the default in: only the text says whether it was written
@@ -324,6 +326,32 @@ public sealed record ImportSettings
             LoopStart = Count(record["loopStart"]),
             LoopEnd = Count(record["loopEnd"]),
         };
+    }
+
+    /// <summary>The <c>&lt;Collision/&gt;</c> element: its <c>kind</c> (or the older <c>shape</c>, where <c>convex</c> is the convex hull) and, for the decomposition, its three numbers.</summary>
+    private static ImportCollision ReadCollision(DefRecord collision, string origin)
+    {
+        string kind = Text(collision, "kind");
+        if (kind.Length == 0)
+        {
+            kind = Text(collision, "shape") == "convex" ? "convex_hull" : Text(collision, "shape");
+        }
+
+        CollisionKind parsed = kind switch
+        {
+            "none" => CollisionKind.None,
+            "box" => CollisionKind.Box,
+            "convex_hull" => CollisionKind.ConvexHull,
+            "decomposed" => CollisionKind.Decomposed,
+            "mesh" => CollisionKind.Mesh,
+            _ => throw new ContentException($"{origin}: <Collision> needs a kind: none, box, convex_hull, decomposed or mesh."),
+        };
+
+        return new ImportCollision(
+            parsed,
+            (int)((collision["maxHulls"] as DefNumber)?.Value ?? ImportCollision.DefaultMaxHulls),
+            (int)((collision["resolution"] as DefNumber)?.Value ?? ImportCollision.DefaultResolution),
+            (int)((collision["maxVerticesPerHull"] as DefNumber)?.Value ?? ImportCollision.DefaultMaxVerticesPerHull));
     }
 
     /// <summary>The number of a <c>maxSize</c> value the schema accepted (<c>none</c>, or a power of two from 256 to 16384): 0 for <c>none</c>.</summary>

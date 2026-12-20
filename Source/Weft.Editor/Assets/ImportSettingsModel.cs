@@ -314,9 +314,9 @@ public sealed class ImportSettingsModel
         Add(settings.Sockets.Count, "socket", "sockets");
         Add(settings.Clips.Count, "animation clip", "animation clips");
         Add(settings.Lods.Count, "level of detail", "levels of detail");
-        if (settings.Collision is { } shape)
+        if (settings.Collision is { } collision)
         {
-            _elements.Add($"collision: {shape.ToString().ToLowerInvariant()}");
+            _elements.Add($"collision: {collision.Kind switch { Weft.Content.Models.CollisionKind.ConvexHull => "convex hull", var kind => kind.ToString().ToLowerInvariant() }}");
         }
     }
 

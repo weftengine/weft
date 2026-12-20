@@ -243,6 +243,34 @@ fixed capacity: what does not fit is counted, `EventsDropped`), and `EventsTake`
 
 A step that needs more working memory than `TempBufferBytes` allocates from the heap instead of failing.
 
+## V-HACD (`Weft.Native.Vhacd`)
+
+Approximate convex decomposition: a triangle mesh in, a few convex hulls out, which is how a concave model gets a collision shape a dynamic body can have (Jolt has no decomposition, and its triangle mesh shape is static only).
+V-HACD 4.1 is one header, built into a small shared library of its own, `vhacd`, behind a C API of ours (`Native/vhacd/weft_vhacd.h`, class `Vhacd`). It is separate from `jolt` because its only user is the model importer, which
+should not need physics to be loaded, and a game never calls it.
+
+| Function | Does |
+|---|---|
+| `DefaultSettings()` | the engine's defaults: 16 hulls, resolution 100000, 64 points a hull, 1 percent volume error, depth 10, shrink wrap, flood fill, edge length 2 |
+| `Decompose(vertices, vertexCount, indices, triangleCount, &settings)` | the hulls of a mesh (floats `x y z`, three indices a triangle); null for input that is not a mesh (fewer than 4 vertices, an index past them, a number that is not finite, a setting out of range) or a mesh with no volume |
+| `ConvexHull(vertices, vertexCount, maxVertices)` | the one convex hull of some points (V-HACD's QuickHull), keeping at most `maxVertices` of them |
+| `ResultHullCount`, `HullVertexCount`, `HullVertices`, `HullVolume`, `ResultFree` | read a result (the points are owned by it) and give it back |
+
+```csharp
+VhSettings settings = Vhacd.DefaultSettings();
+settings.MaxHulls = 8;
+VhResult* result = Vhacd.Decompose(points, vertexCount, indices, triangleCount, &settings);
+for (uint h = 0; h < Vhacd.ResultHullCount(result); h++)
+{
+    float* hull = Vhacd.HullVertices(result, h);          // HullVertexCount(result, h) points of three floats
+}
+Vhacd.ResultFree(result);
+```
+
+The decomposition runs on one thread (V-HACD's own worker pool is off) and the library is built with strict floating point (no fused multiply-add), so the same mesh and settings give the same hulls on a machine and between
+runs; the importer relies on this for stable artifacts. Nothing throws across the boundary (an out-of-memory is a null result). `Weft.Content` calls it from `ModelCollision.Bake`
+([Content](../content/loading.md#collision-shapes)); `Tests/Weft.Native.Tests/VhacdSmokeTests` decomposes an L-shaped solid (at least two hulls, together within a few percent of its volume), checks the hull's volume and the refusals.
+
 ## RmlUi (`Weft.Native.RmlUi`)
 
 RmlUi 6.3 (HTML and CSS style game UI), behind **our own C API**, `Native/rmlui/weft_rmlui.h` (85 functions), in one shared library, `rmlui`. RmlUi's own API is C++ with inheritance, templates and ownership by `unique_ptr`,
