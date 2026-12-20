@@ -144,6 +144,8 @@ public sealed unsafe class VulkanBindlessHeap : BindlessHeap
 
     public override int SampledImageCount { get { lock (_lock) { return _sampledImages.Used; } } }
 
+    public override int StorageImageCount { get { lock (_lock) { return _storageImages.Used; } } }
+
     private void WriteSampledImage(uint index, VkImageView view) => WriteImage(0, index, VkDescriptorType.SampledImage, default, view, VkImageLayout.ShaderReadOnlyOptimal);
 
     private void WriteSampler(uint index, VkSampler sampler) => WriteImage(1, index, VkDescriptorType.Sampler, sampler, default, VkImageLayout.Undefined);

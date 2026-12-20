@@ -132,6 +132,8 @@ public sealed unsafe class MetalBindlessHeap : BindlessHeap
 
     public override int SampledImageCount { get { lock (_lock) { return _sampledImages.Used; } } }
 
+    public override int StorageImageCount { get { lock (_lock) { return _storageImages.Used; } } }
+
     private void WriteImage(uint index, MetalImage image) => WriteSampled(index, image.ResourceId);
 
     private void WriteImage(uint index, MetalImageView view) => WriteSampled(index, Weft.Native.Metal.Mtl.TextureResourceId(view.Handle));

@@ -117,8 +117,8 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
 
 - Upstream: https://github.com/Nelarius/imnodes, `master` at 2d0c280b07b2f62b120034811cc6e41251673961 (2026-10-17; the last release, v0.5, is from 2022); tarball sha256 f885736a…399f
 - License: MIT (`imnodes/LICENSE.md`)
-- Vendored: `imnodes.h`, `imnodes_internal.h`, `imnodes.cpp`, unchanged. It compiles against the vendored ImGui 1.93.0 docking as is (it does not touch ImGui's font or texture API).
-- Updating: replace the three files from a newer commit, rebuild, run `ImGuiExtensionTests`.
+- Vendored: `imnodes.h`, `imnodes_internal.h`, `imnodes.cpp`, with one change: `DrawNode` no longer calls `ImGui::SetCursorPos` (its comment says why: ImGui reports it as an error when a node sits beyond the window's content; nothing after it uses the cursor). It compiles against the vendored ImGui 1.93.0 docking as is (it does not touch ImGui's font or texture API).
+- Updating: replace the three files from a newer commit, make the `DrawNode` change again (or see that it is no longer needed), rebuild, run `ImGuiExtensionTests` and `RenderGraphPanelTests`.
 - Built: into `cimgui`, with our shim `Native/imgui/weft_imnodes.{h,cpp}`: contexts, editors, begin and end editor, nodes with title bars, input, output and static attributes, links, the minimap, positions in
   the three spaces, hover, selection, and the link-created and link-destroyed questions. There is no cimnodes.
 - Bound by: `Tools/Weft.Build/Bindings/Configs/imnodes.json` into `Source/Weft.Native.ImNodes` (class `Nodes`), on the library `cimgui`.

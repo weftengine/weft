@@ -93,6 +93,16 @@ public sealed class RenderGraphPanel
             ctx.Preferences.GraphMinimap = minimap;
         }
 
+        DrawGraph(nodes, links, place, ctx.Preferences.GraphMinimap);
+        Ui.End();
+    }
+
+    /// <summary>
+    /// Draws the passes as nodes and their resources as links in an imnodes editor, in the editor window that is current. <paramref name="place"/> puts the nodes at the places their columns and rows give
+    /// (when the graph is not the one drawn before; after that the person's own arrangement stays).
+    /// </summary>
+    public static void DrawGraph(IReadOnlyList<GraphNode> nodes, IReadOnlyList<GraphLink> links, bool place, bool minimap)
+    {
         // The colours of the other graph editors, and the node editor's own grid (this view draws no grid of its own); the title bars keep the blue they always had, with white text in every theme.
         GraphStyle.PushEditorColors();
         Nodes.PushColorStyle((int)AnodesColor.GridLine, GraphStyle.GridMajor);
@@ -124,6 +134,12 @@ public sealed class RenderGraphPanel
                 Nodes.EndOutputAttribute();
             }
 
+            if (node.Inputs.Count == 0 && node.Outputs.Count == 0)
+            {
+                // A pass that reads and writes nothing is only its title bar: the node's content starts at a cursor position nothing is drawn at, which ImGui reports as an error unless an item follows.
+                ImGui.Dummy(default);
+            }
+
             ImGui.PopStyleColor(1);
             Nodes.EndNode();
             if (place)
@@ -137,7 +153,7 @@ public sealed class RenderGraphPanel
             Nodes.Link(link.Id, link.FromPin, link.ToPin);
         }
 
-        if (ctx.Preferences.GraphMinimap)
+        if (minimap)
         {
             Nodes.Minimap(GraphStyle.MinimapSize, (int)GraphStyle.MinimapLocation);
         }
@@ -149,6 +165,5 @@ public sealed class RenderGraphPanel
         }
 
         GraphStyle.PopEditorColors();
-        Ui.End();
     }
 }

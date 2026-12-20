@@ -563,6 +563,59 @@ public unsafe class GraphExecutionTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void ResizingTheTargetAgainAndAgainKeepsTheBindlessEntriesBounded()
+    {
+        // A viewport dragged to a new size every frame: each size needs its own set of transients (some read by index, some written by index), and the sizes left behind must not pile up
+        // until the heap (256 storage images) is full.
+        using var pool = new TransientPool(Device);
+        using var loop = Device.CreateFrameLoop();
+        using GpuImage target = Device.CreateImage(ColorTarget(), "target");
+        const int perFrame = 20;
+        int sampledBaseline = Device.Bindless.SampledImageCount;
+        int storageBaseline = Device.Bindless.StorageImageCount;
+        int sampledPeak = 0;
+        int storagePeak = 0;
+
+        for (uint i = 0; i < 200; i++)
+        {
+            uint size = 8 + i;
+            bool first = i == 0;
+            RunFrame(Device, loop, frame =>
+            {
+                var graph = new RenderGraph(Device, pool);
+                ImageHandle output = graph.ImportImage("Output", target, first ? ImageState.Undefined : ImageState.TransferSource, ImageState.TransferSource, output: true);
+                var images = new ImageHandle[perFrame];
+                for (int n = 0; n < perFrame; n++)
+                {
+                    ImageHandle image = images[n] = graph.CreateImage("Scratch " + n, new ImageDescription(PixelFormat.R8G8B8A8Unorm, size, size, ImageUsage.Storage | ImageUsage.Sampled));
+                    graph.AddPass("Make " + n, PassType.Compute, pass => pass.WriteStorage(image));
+                }
+
+                graph.AddPass("Use", PassType.Graphics, pass =>
+                {
+                    foreach (ImageHandle image in images)
+                    {
+                        pass.ReadSampled(image);
+                    }
+
+                    pass.WriteColor(output, Vector4.Zero);
+                });
+                graph.Execute(frame);
+            });
+            sampledPeak = Math.Max(sampledPeak, Device.Bindless.SampledImageCount);
+            storagePeak = Math.Max(storagePeak, Device.Bindless.StorageImageCount);
+        }
+
+        // Only what the last few frames can still be using stays: far below the 256 entries, and not growing with the number of sizes seen.
+        Assert.True(storagePeak - storageBaseline <= perFrame * 4, $"{storagePeak - storageBaseline} storage entries held at the most");
+        Assert.True(sampledPeak - sampledBaseline <= perFrame * 4, $"{sampledPeak - sampledBaseline} sampled entries held at the most");
+
+        pool.Dispose();
+        Assert.Equal(sampledBaseline, Device.Bindless.SampledImageCount);
+        Assert.Equal(storageBaseline, Device.Bindless.StorageImageCount);
+    }
+
+    [Fact]
     public void PassesAreTimedByName()
     {
         if (!Device.SupportsTimestamps)

@@ -7,8 +7,10 @@ namespace Weft.Rendering.Graph;
 
 /// <summary>
 /// The images and buffers graphs allocate, kept between frames so that a steady-state frame allocates nothing. There is one set per frame in
-/// flight (a resource is only reused by the frame slot that used it before, once the GPU has finished with it), and one that goes unused for a
-/// while is freed.
+/// flight (a resource is only reused by the frame slot that used it before, once the GPU has finished with it). One that goes unused for a
+/// while is freed, and so is every one left unused by a frame that had to make a new resource: a graph that changed (a viewport resized every
+/// frame while a splitter is dragged) leaves the images of its old sizes behind, and their bindless entries (only 256 storage images exist)
+/// would pile up until the old sizes aged out.
 /// </summary>
 public sealed class TransientPool : IDisposable
 {
@@ -18,6 +20,7 @@ public sealed class TransientPool : IDisposable
     private readonly List<PooledImage>[] _images;
     private readonly List<PooledBuffer>[] _buffers;
     private readonly int[] _executions;
+    private readonly bool[] _created;
     private readonly List<(GpuImage Image, ViewEntry View)>[] _temporaryViews;
 
     public TransientPool(GraphicsDevice device, int framesInFlight = 2)
@@ -26,6 +29,7 @@ public sealed class TransientPool : IDisposable
         _images = Create(framesInFlight, () => new List<PooledImage>());
         _buffers = Create(framesInFlight, () => new List<PooledBuffer>());
         _executions = new int[framesInFlight];
+        _created = new bool[framesInFlight];
         _temporaryViews = Create(framesInFlight, () => new List<(GpuImage, ViewEntry)>());
     }
 
@@ -96,6 +100,7 @@ public sealed class TransientPool : IDisposable
 
         var created = new PooledImage(_device, description) { InUse = true, LastUsed = _executions[slot] };
         _images[slot].Add(created);
+        _created[slot] = true;
         return created;
     }
 
@@ -113,18 +118,25 @@ public sealed class TransientPool : IDisposable
 
         var created = new PooledBuffer(_device.CreateBuffer(size, usage, MemoryKind.DeviceLocal, "Graph buffer"), size, usage) { InUse = true, LastUsed = _executions[slot] };
         _buffers[slot].Add(created);
+        _created[slot] = true;
         return created.Buffer;
     }
 
-    /// <summary>Marks everything of this slot free for the next graph, and frees what has not been used for a while.</summary>
+    /// <summary>
+    /// Marks everything of this slot free for the next graph, and frees what has not been used for a while, or at all by this graph when it made something new (the
+    /// graph changed, so what it left unused is most likely of the sizes before).
+    /// </summary>
     internal void EndExecution(int slot)
     {
         _executions[slot]++;
+        bool changed = _created[slot];
+        _created[slot] = false;
         for (int i = _images[slot].Count - 1; i >= 0; i--)
         {
             PooledImage pooled = _images[slot][i];
+            bool wasUsed = pooled.InUse;
             pooled.InUse = false;
-            if (_executions[slot] - pooled.LastUsed > KeepFrames)
+            if ((changed && !wasUsed) || _executions[slot] - pooled.LastUsed > KeepFrames)
             {
                 pooled.Dispose();
                 _images[slot].RemoveAt(i);
@@ -134,8 +146,9 @@ public sealed class TransientPool : IDisposable
         for (int i = _buffers[slot].Count - 1; i >= 0; i--)
         {
             PooledBuffer pooled = _buffers[slot][i];
+            bool wasUsed = pooled.InUse;
             pooled.InUse = false;
-            if (_executions[slot] - pooled.LastUsed > KeepFrames)
+            if ((changed && !wasUsed) || _executions[slot] - pooled.LastUsed > KeepFrames)
             {
                 pooled.Buffer.Dispose();
                 _buffers[slot].RemoveAt(i);

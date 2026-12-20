@@ -8,6 +8,7 @@ using Weft.Core.Assets;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Editor.Editing;
+using Weft.Editor.Panels;
 using Weft.Host.Editing;
 using Weft.Native.Tests;
 using Weft.Reflection;
@@ -134,6 +135,41 @@ public sealed class ProjectTests
         project.History.Undo();
         Assert.True(rig.World.IsAlive(child));
         Assert.Equal(a, rig.World.GetParent(child));
+    }
+
+    [Fact]
+    public void AProjectStartsOnItsLastSceneThenItsEntrySceneThenAnEmptySceneThatSaysSo()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        const string Scene = "<?xml version=\"1.0\"?><Scene version=\"1\"><Entity id=\"1\" name=\"Thing\"/></Scene>";
+
+        // No manifest, no scenes: nothing to open, and the viewport says what to do.
+        Assert.Null(project.EntryScenePath());
+        Assert.Null(project.StartScenePath(null));
+        Assert.Null(project.StartScenePath("res://scenes/gone.wscn"));
+        Assert.NotNull(ViewportPanel.EmptyHint(project));
+
+        // A manifest that names a scene that is not there is the same.
+        rig.Write("game/game.wgam", "<Game name=\"T\" organization=\"o\" version=\"1.0.0\" executable=\"T\" identifier=\"o.t\"><EntryScene path=\"scenes/main.wscn\"/></Game>");
+        Assert.Null(project.EntryScenePath());
+
+        rig.Write("game/scenes/main.wscn", Scene);
+        rig.Write("game/scenes/other.wscn", Scene);
+        Assert.Equal("res://scenes/main.wscn", project.EntryScenePath());
+        Assert.Equal("res://scenes/main.wscn", project.StartScenePath(null));                              // none remembered: the entry scene
+        Assert.Equal("res://scenes/main.wscn", project.StartScenePath("res://scenes/gone.wscn"));          // the remembered one is gone: the entry scene
+        Assert.Equal("res://scenes/other.wscn", project.StartScenePath("res://scenes/other.wscn"));        // the remembered one wins
+
+        project.OpenScene(project.StartScenePath(null)!);
+        Assert.Equal("res://scenes/main.wscn", project.ScenePath);
+        Assert.Null(ViewportPanel.EmptyHint(project));
+
+        // A new scene with nothing in it is empty again; with something in it there is nothing to say.
+        project.NewScene();
+        Assert.NotNull(ViewportPanel.EmptyHint(project));
+        project.CreateEmpty();
+        Assert.Null(ViewportPanel.EmptyHint(project));
     }
 
     [Fact]

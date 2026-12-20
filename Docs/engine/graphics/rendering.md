@@ -80,7 +80,8 @@ write it by; `ctx.Image(h, range)` gives the same for a part of the image: a vie
 `Sampled` / `Storage` usage, and a storage view is a 2D view, which `RWTexture2D` in `common.slang` reads: see [the bindless heap](graphics.md#the-bindless-heap)). `ctx.Buffer(h)` gives the `GpuBuffer` (use `.Address` in push constants).
 
 **Transients** come from `TransientPool`, one set per frame in flight, so a steady-state frame allocates nothing; resources unused for eight
-frames are freed. A transient image with `Sampled` or `Storage` usage keeps its bindless slot for as long as it lives, and so do the
+frames are freed, and so are all the ones a graph leaves unused in a frame in which it had to make a new one (a viewport dragged to a new size every frame would otherwise keep the images of every size it passed through
+for eight frames, and their bindless entries: there are only 256 storage images). A transient image with `Sampled` or `Storage` usage keeps its bindless slot for as long as it lives, and so do the
 views of its parts that passes asked for (made the first time and kept with the image). The views of a part of an *imported* image are made per frame and destroyed when the same frame slot next starts a graph, after the GPU
 has finished with them. Limits: transients have no multisampling, a storage view of a cube or array is read as `RWTexture2D` (one face or layer at a time), and everything runs on the one queue.
 

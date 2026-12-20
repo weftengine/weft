@@ -54,7 +54,7 @@ Paths are plain relative paths inside the game folder: no `..`, no drive or sche
 - **The engine version.** `engine` is checked at `--game`, at a launch of an exported game and at export (against the engine that runs, which is the one whose runtime is exported): a game made for `>=0.3` does not start on 0.2.0, and the message names the range and the engine. Without it the game runs on any engine.
 - **The Steam app id.** `steamAppId` is the app id that `StartGame` hands to Steam (see [Steam](../network/steam.md#starting-a-game-under-steam)). A game that has none in its `game.wgam` but a
   `steam_appid.txt` in its folder still works, with a warning in the log that the file is deprecated.
-- **The entry scene**, when the game starts without a scene of its own (the editor's Play starts from the scene being edited).
+- **The entry scene**, when the game starts without a scene of its own (the editor's Play starts from the scene being edited). The editor opens it when the project is opened and no scene that was open last is there to return to.
 
 ## Editing it in the editor
 

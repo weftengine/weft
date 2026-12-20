@@ -490,6 +490,32 @@ public sealed class EditorProject : IDisposable
         Log.Info("Editor", $"Opened {path}");
     }
 
+    /// <summary>The scene file <c>game.wgam</c> names as the game's entry scene (<c>res://scenes/level.wscn</c>), when the manifest names one and the file is there; otherwise null.</summary>
+    public string? EntryScenePath()
+    {
+        if (GameManifest.Load(GameFolder, out _)?.EntryScene is not { } entry)
+        {
+            return null;
+        }
+
+        string path = "res://" + entry;
+        return Session.Files is { } files && files.FileExists(path) ? path : null;
+    }
+
+    /// <summary>
+    /// The scene to open when the project is opened: <paramref name="lastScene"/> (the one open when the project was last closed) when it is still there, otherwise the game's entry scene
+    /// (<see cref="EntryScenePath"/>), otherwise null (an empty scene).
+    /// </summary>
+    public string? StartScenePath(string? lastScene)
+    {
+        if (lastScene is not null && Session.Files is { } files && files.FileExists(SceneWorld.Assets?.ResolvePath(lastScene) ?? lastScene))
+        {
+            return lastScene;
+        }
+
+        return EntryScenePath();
+    }
+
     /// <summary>The scene file moved (an asset move renamed it) while the scene stays open as it is: <see cref="ScenePath"/> follows it. Nothing happens for a scene that has no file.</summary>
     public void FollowScene(string path)
     {

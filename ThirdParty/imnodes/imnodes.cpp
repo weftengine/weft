@@ -1498,7 +1498,9 @@ void DrawPin(ImNodesEditorContext& editor, const int pin_idx)
 void DrawNode(ImNodesEditorContext& editor, const int node_idx)
 {
     const ImNodeData& node = editor.Nodes.Pool[node_idx];
-    ImGui::SetCursorPos(node.Origin + editor.Panning);
+
+    // (Weft) There was an ImGui::SetCursorPos(node.Origin + editor.Panning) here. Nothing below uses the cursor, and the position is where the node is now, which can be
+    // beyond everything the window has had an item at (a node placed or dragged further out): ImGui 1.92 and later report that as an error at the end of the window.
 
     const bool node_hovered =
         GImNodes->HoveredNodeIdx == node_idx &&

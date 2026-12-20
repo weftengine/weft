@@ -428,9 +428,12 @@ public sealed class GraphEditorModel
         return Document.Groups.Count - 1;
     }
 
-    /// <summary>Adds a frame around the nodes <paramref name="nodeIds"/> (one undo step), <see cref="FramePadding"/> wider than the nodes' positions on each side and with room for the nodes' own size.</summary>
+    /// <summary>
+    /// Adds a frame around the nodes <paramref name="nodeIds"/> (one undo step), <see cref="FramePadding"/> wider than the nodes on each side. A node is as large as <paramref name="sizeOf"/> says (the size it was drawn
+    /// with: a node with a preview picture or a long body is taller than a plain one), or <paramref name="nodeWidth"/> by <paramref name="nodeHeight"/> where it says nothing.
+    /// </summary>
     /// <returns>The index of the frame, or -1 when no node is named or the graph is read-only.</returns>
-    public int FrameNodes(IReadOnlyCollection<string> nodeIds, string title, float nodeWidth = 220f, float nodeHeight = 120f)
+    public int FrameNodes(IReadOnlyCollection<string> nodeIds, string title, float nodeWidth = 220f, float nodeHeight = 120f, Func<string, (float Width, float Height)?>? sizeOf = null)
     {
         ArgumentNullException.ThrowIfNull(nodeIds);
         float minX = float.MaxValue;
@@ -443,8 +446,9 @@ public sealed class GraphEditorModel
             {
                 minX = MathF.Min(minX, node.X);
                 minY = MathF.Min(minY, node.Y);
-                maxX = MathF.Max(maxX, node.X + nodeWidth);
-                maxY = MathF.Max(maxY, node.Y + nodeHeight);
+                (float width, float height) = sizeOf?.Invoke(id) ?? (nodeWidth, nodeHeight);
+                maxX = MathF.Max(maxX, node.X + width);
+                maxY = MathF.Max(maxY, node.Y + height);
             }
         }
 

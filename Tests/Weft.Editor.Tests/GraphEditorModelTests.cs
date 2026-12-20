@@ -407,4 +407,32 @@ public sealed class GraphEditorModelTests : IDisposable
         var reloaded = new GraphEditorModel(files, model.Path);
         Assert.Equal(group, reloaded.Document.Groups.Single());
     }
+
+    [Fact]
+    public void AFrameCoversEachNodeAtTheSizeItWasDrawnWith()
+    {
+        GraphEditorModel model = OpenDefault(addMore: false);
+        GraphNode color = model.Document.FindNode("color")!;
+        GraphNode tex = model.Document.FindNode("tex")!;
+
+        // The Sample Texture node is drawn with a preview picture: 150 units wide and 410 tall, far more than the 220 by 120 a node is guessed to be.
+        (float, float)? Measure(string id) => id == "tex" ? (150f, 410f) : id == "color" ? (180f, 90f) : null;
+        int tallIndex = model.FrameNodes(["color", "tex"], "Both", sizeOf: Measure);
+        GraphGroup tall = model.Document.Groups[tallIndex];
+
+        Assert.True(tall.Y + tall.Height >= tex.Y + 410f + GraphEditorModel.FramePadding, $"the frame ends at {tall.Y + tall.Height}, the node at {tex.Y + 410f}");
+        Assert.True(tall.X + tall.Width >= Math.Max(color.X + 180f, tex.X + 150f) + GraphEditorModel.FramePadding);
+        Assert.True(tall.X <= Math.Min(color.X, tex.X) - GraphEditorModel.FramePadding);
+        Assert.Equal(["color", "tex"], model.NodesInside(tall));
+
+        // A node the canvas has no size for (not drawn yet) is given the guess; with no measure at all the guess is used for every node.
+        int guessedIndex = model.FrameNodes(["tex"], "Guess", sizeOf: _ => null);
+        GraphGroup guessed = model.Document.Groups[guessedIndex];
+        Assert.Equal(220f + (2 * GraphEditorModel.FramePadding), guessed.Width, 0.01f);
+        Assert.Equal(120f + (GraphEditorModel.FramePadding * 2.5f), guessed.Height, 0.01f);
+
+        int plainIndex = model.FrameNodes(["tex"], "Plain");
+        GraphGroup plain = model.Document.Groups[plainIndex];
+        Assert.Equal(guessed, plain with { Title = "Guess" });
+    }
 }

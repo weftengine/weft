@@ -826,7 +826,7 @@ The **Animation graph** window (a `.wagh`) works the same way and shares everyth
 *A new visual shader: a colour, a texture sample and the surface output.*
 
 
-- **The toolbar** has icon buttons, each with a tooltip that names its shortcut: *Save*, *Undo*, *Redo*, *Add node* (Space), *Frame the selected nodes*, *Duplicate*, the *Minimap* checkbox and, in the visual shader, *View the generated code*.
+- **The toolbar** has icon buttons, each with a tooltip that names its shortcut: *Save*, *Undo*, *Redo*, *Add node* (Space), *Frame the selected nodes* (a frame drawn around them, as large as the nodes were drawn, a Sample Texture with its preview included), *Duplicate*, the *Minimap* checkbox and, in the visual shader, *View the generated code*.
 - **The status strip** under the canvas says whether the graph compiles (a check and *Compiles*, or an error icon and the first error, with *(+N more)* when there are others; hover for the full list), and how many nodes and links it has. When an error names a node, **click it to select that node**.
 - **The canvas** is an ImNodes editor: drag the background to pan, there is no zoom. A **minimap** is off by default, because it is drawn over the nodes under it: the *Minimap* checkbox in the toolbar shows a small one (12% of the canvas) in the bottom-left corner, away from the side panel, and the editor remembers the choice (`editor.graph.minimap` in the preferences) for every graph editor and the render graph view. Clicking it moves the view, as it does in any ImNodes editor. The background is a two-level dotted grid. Each node is a rounded box with a header band coloured by its category (output red, constants teal, inputs green, textures orange, math blue, clips violet) with the category's icon and the title in white; the selected nodes have an accent outline.
 - **Pins** are in two columns, inputs on the left and outputs on the right, sharing the rows. A pin is a circle coloured by the type it carries (float grey-blue, vec2 green, vec3 yellow, vec4 violet, pose cyan): **filled when it has a link, hollow when it has none**. A link takes the colour of its source pin. Drag from an output pin to an input pin to link them (a pin that takes one link has it replaced; a link that would make a cycle is refused); drag a link off its pin, or select it and press Delete, to remove it.
@@ -853,6 +853,10 @@ The editing model, `GraphEditorModel`, has no ImGui: its `DuplicateNodes`, `Remo
 *File* creates, opens and saves scenes (`.wscn` XML, see [scenes](../scenes/scenes.md)); *Open scene...* and *Save as...* use the system's [file dialogs](#file-dialogs). Every edit is a command on an `EditHistory`
 (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z): component values (a drag is one step), adding and removing components, creating, duplicating and deleting entities (a deleted branch comes back under the same ids; deleting or
 moving several at once is one step), renaming and reparenting. Opening or creating a scene clears the history.
+
+**Which scene a project opens with.** The scene that was open when the project was last closed, when it is still there; otherwise the game's **entry scene** (the one `game.wgam` names, see
+[the game manifest](../packages/game-manifest.md)); otherwise an empty scene, and the Viewport says so (*No scene is open*, with how to open one). The menu bar's right end shows the open scene, and while a
+file dialog is waiting for an answer or an import runs it says so there too (*Waiting for the file dialog...*, *Importing 2/5: ...*).
 
 The history remembers the state the scene was saved in (its **save point**): the scene is *modified* (the `*` after its name, and the question when quitting) only when it differs from the file. Undo back to the saved
 state and the mark goes away; undo past it, or make a new edit after undoing from it, and it comes back. A drag that is still going (its steps merge) is not the saved state either. With more than 500 steps (the

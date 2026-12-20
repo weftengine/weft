@@ -104,6 +104,7 @@ public sealed unsafe class ViewportPanel
         Wanted = true;
         ImGui.Image(new ImTextureRef { TexID = index }, Gui.V(size), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 });
         bool hovered = ImGui.IsItemHovered(ImGuiHoveredFlags.None);
+        DrawEmptyHint(ctx.Project, min, size);
         ctx.ViewportHovered = hovered;
         ctx.ViewportFocused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
         HandleDrop(ctx, renderer, min, size);
@@ -593,6 +594,43 @@ public sealed unsafe class ViewportPanel
     }
 
     /// <summary>In the corner of an orthographic view or one along an axis: what it is.</summary>
+    /// <summary>What the viewport says when no scene file is open and the scene has nothing in it (a game with no entry scene, or a new scene): where to get one.</summary>
+    internal static string? EmptyHint(EditorProject project) =>
+        project.IsPlaying || project.InPrefabMode || project.ScenePath is not null || project.SceneWorld.Roots().Count > 0
+            ? null
+            : "No scene is open.\nOpen one with File > Open scene, or double-click a scene in the Assets panel.";
+
+    private static void DrawEmptyHint(EditorProject project, Vector2 min, Vector2 size)
+    {
+        if (EmptyHint(project) is not { } hint)
+        {
+            return;
+        }
+
+        string[] lines = hint.Split('\n');
+        float lineHeight = ImGui.GetTextLineHeightWithSpacing();
+        float y = min.Y + ((size.Y - (lineHeight * lines.Length)) * 0.5f);
+
+        // On a plate, so that the grid behind does not cut the words.
+        float widest = lines.Max(IconUi.TextWidth);
+        float pad = Gui.Scaled(12f);
+        Vector2 plateMin = new(min.X + ((size.X - widest) * 0.5f) - pad, y - pad);
+        Vector2 plateMax = new(min.X + ((size.X + widest) * 0.5f) + pad, y + (lineHeight * lines.Length) + pad - (lineHeight - ImGui.GetTextLineHeight()));
+        ImGui.ImDrawListAddRectFilled(ImGui.GetWindowDrawList(), Gui.V(plateMin), Gui.V(plateMax), 0xB0201A18, Gui.Scaled(6f), ImDrawFlags.None);
+        foreach (string line in lines)
+        {
+            float width = IconUi.TextWidth(line);
+            Vector2 at = new(min.X + ((size.X - width) * 0.5f), y);
+            fixed (byte* text = Weft.Interop.Utf8.ToZeroTerminated(line))
+            {
+                ImGui.ImDrawListAddTextVec2(ImGui.GetWindowDrawList(), Gui.V(at + Vector2.One), 0xC0000000, text, null);
+                ImGui.ImDrawListAddTextVec2(ImGui.GetWindowDrawList(), Gui.V(at), 0xFFF0F0F0, text, null);
+            }
+
+            y += lineHeight;
+        }
+    }
+
     private static void DrawViewName(EditorContext ctx, Vector2 min)
     {
         AxisView? axis = ctx.Camera.Axis;

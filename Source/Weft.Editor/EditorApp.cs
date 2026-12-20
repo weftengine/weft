@@ -413,30 +413,37 @@ public static unsafe class EditorApp
             Log.Info("Editor", $"Opened the project {folder}");
         }
 
-        /// <summary>Opens the scene that was open when this project was last closed, when it is still there; a scene that is gone or does not open leaves the game's own start scene (the console says why).</summary>
+        /// <summary>
+        /// Opens the scene that was open when this project was last closed, when it is still there; with none (or one that is gone) the game's entry scene (<c>game.wgam</c>), and with none of those the project starts with an empty
+        /// scene (the viewport says so). A scene that does not open leaves the empty scene (the console says why).
+        /// </summary>
         private void ReopenLastScene(EditorProject project, string folder)
         {
             _recordedScene = (folder, null);
-            if (_prefs.LastScene(folder) is not { } scene)
+            string? last = _prefs.LastScene(folder);
+            string? scene = project.StartScenePath(last);
+            if (last is not null && scene != last)
+            {
+                Log.Info("Editor", $"The last scene of this project ({last}) is gone.");
+                _prefs.SetLastScene(folder, null);
+            }
+
+            if (scene is null)
             {
                 return;
             }
 
-            if (project.Session.Files is { } files && files.FileExists(project.World.Assets?.ResolvePath(scene) ?? scene))
+            if (project.TryOpenScene(scene, out string? error))
             {
-                if (project.TryOpenScene(scene, out string? error))
+                _recordedScene = (folder, scene);
+                if (scene != last)
                 {
-                    _recordedScene = (folder, scene);
-                }
-                else
-                {
-                    Log.Warn("Editor", $"The last scene of this project did not open: {error}");
+                    Log.Info("Editor", $"Opened the entry scene of the game, {scene}.");
                 }
             }
             else
             {
-                Log.Info("Editor", $"The last scene of this project ({scene}) is gone.");
-                _prefs.SetLastScene(folder, null);
+                Log.Warn("Editor", $"The scene {scene} did not open: {error}");
             }
         }
 
@@ -1161,9 +1168,13 @@ public static unsafe class EditorApp
                 status += "  >  " + string.Join(" > ", project.PrefabStages.Select(s => s.DisplayName + (s.Dirty ? " *" : "")));
             }
 
-            if (_drops.Status is { } importing)
+            if ((_drops.Status ?? project.AutoImport.Status) is { } importing)
             {
                 status = importing + "    " + status;
+            }
+            else if (_dialogFlow.Busy)
+            {
+                status = "Waiting for the file dialog...    " + status;   // the system's dialog is its own window: it may be behind this one, or slow to appear
             }
 
             // The scene's name at the right edge, out of the way of the controls in the middle.

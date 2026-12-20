@@ -255,10 +255,28 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
     /// <summary>Puts a frame around the selected nodes (one undo step).</summary>
     public void FrameSelection(GraphEditorModel model)
     {
-        if (model.FrameNodes(_selected, "Frame") >= 0)
+        // The frame goes around the nodes as they are drawn: a Sample Texture node with its preview is far taller than a plain one.
+        AnodesEditor* previous = Enter();
+        int index = model.FrameNodes(_selected, "Frame", sizeOf: DrawnSize);
+        Nodes.EditorSet(previous);
+        if (index >= 0)
         {
             _contextFrame = model.Document.Groups.Count - 1;
         }
+    }
+
+    /// <summary>The size the node was drawn with last frame, in graph units, or null for a node that has not been drawn (yet).</summary>
+    private (float Width, float Height)? DrawnSize(string id)
+    {
+        if (!_nodeIds.TryGetValue(id, out int nid) || !_placed.Contains(id))
+        {
+            return null;
+        }
+
+        float width = 0;
+        float height = 0;
+        Nodes.GetNodeDimensions(nid, &width, &height);
+        return width > 0 && height > 0 ? (width, height) : null;
     }
 
     // ---- The grid and the frames --------------------------------------------------------------------------------------------------------
