@@ -1,5 +1,13 @@
 using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using Weft.Content.Assets;
 using Weft.Content.Audio;
+using Weft.Content.FileSystem;
+using Weft.Content.Import;
+using Weft.Content.Xml;
+using Weft.Core.Assets;
 using Xunit;
 
 namespace Weft.Content.Tests;
@@ -68,5 +76,115 @@ public class SoundEventAssetTests
         Assert.Throws<ContentException>(() => SoundEventAsset.Parse("<SoundEvent volumeMin=\"1.5\" volumeMax=\"1.0\" />", "bad.wsfx"));
         Assert.Throws<ContentException>(() => SoundEventAsset.Parse("<SoundEvent pitchMin=\"0\" />", "bad.wsfx"));
         Assert.Throws<ContentException>(() => SoundEventAsset.Parse("<SoundEvent><Clip /></SoundEvent>", "bad.wsfx"));
+    }
+
+    private static SchemaSet Schema()
+    {
+        using Stream stream = typeof(AssetFormats).Assembly.GetManifestResourceStream(AssetFormats.SoundEvent.SchemaResource!) ?? throw new InvalidOperationException("The schema is not embedded.");
+        using var reader = new StreamReader(stream);
+        var set = new SchemaSet();
+        set.LoadText(reader.ReadToEnd(), "sfx.xsd");
+        return set;
+    }
+
+    [Fact]
+    public void TheFormatIsARegisteredAuthoredOneWithASchemaAndAnAssetType()
+    {
+        AssetFormat format = AssetFormats.SoundEvent;
+        Assert.Same(format, AssetFormats.FindExtension(SoundEventAsset.Extension));
+        Assert.Same(format, AssetFormats.Find("res://sounds/step.WSFX"));
+        Assert.Equal(AssetFormKind.Authored, format.Kind);
+        Assert.Equal("SoundEvent", format.RootElement);
+        Assert.Equal("soundevent", format.AssetType);
+        Assert.Equal(CookRule.Xml, format.Cook);
+        Assert.True(AuthoredAssets.IsAuthored("res://sounds/step.wsfx"));
+        Assert.NotNull(typeof(AssetFormats).Assembly.GetManifestResourceStream(format.SchemaResource!));
+    }
+
+    [Fact]
+    public void WhatTheEngineWritesMatchesTheSchemaAndKeepsItsUid()
+    {
+        AssetUid uid = AssetUid.New();
+        var original = new SoundEventAsset
+        {
+            Uid = uid,
+            Bus = "ui",
+            Loop = true,
+            VolumeMin = 0.5f,
+            Cooldown = 0.1f,
+            MaxVoices = 2,
+            Clips = [new("res://a.wav", 3f), new("res://b.ogg")],
+        };
+        string xml = original.ToXml();
+
+        AuthoredDocument document = AuthoredDocument.Read(Encoding.UTF8.GetBytes(xml), AssetFormats.SoundEvent, "step.wsfx", Schema());
+        Assert.Equal(uid, document.Uid);
+        Assert.Equal(AssetFormats.SoundEvent.Version, document.Version);
+        Assert.Equal(uid, SoundEventAsset.Parse(xml, "step.wsfx").Uid);
+        Assert.Equal(uid, AuthoredAssets.ReadUid(Encoding.UTF8.GetBytes(xml)));
+
+        // No UID yet: the attribute is left out and the document still matches.
+        string bare = new SoundEventAsset().ToXml();
+        Assert.DoesNotContain("uid=", bare, StringComparison.Ordinal);
+        Assert.Equal(AssetUid.None, SoundEventAsset.Parse(bare, "bare.wsfx").Uid);
+        _ = AuthoredDocument.Read(Encoding.UTF8.GetBytes(bare), AssetFormats.SoundEvent, "bare.wsfx", Schema());
+    }
+
+    [Fact]
+    public void ADocumentWrittenBeforeTheFormatHadARowStillLoads()
+    {
+        // No version, no uid, attributes only some of which are there: what files made by hand look like.
+        SoundEventAsset parsed = SoundEventAsset.Parse("<SoundEvent bus=\"music\" loop=\"true\"><Clip path=\"res://m.ogg\"/></SoundEvent>", "old.wsfx");
+        Assert.Equal("music", parsed.Bus);
+        Assert.True(parsed.Loop);
+        Assert.Equal(AssetUid.None, parsed.Uid);
+        Assert.Equal("res://m.ogg", Assert.Single(parsed.Clips).Path);
+    }
+
+    [Fact]
+    public void ALoadReadsTextWithAByteOrderMarkAndCookedXml()
+    {
+        var original = new SoundEventAsset { Uid = AssetUid.New(), Clips = [new("res://a.wav", 2f)] };
+        string xml = original.ToXml();
+
+        using var folder = new TempFolder();
+        File.WriteAllBytes(Path.Combine(folder.Root, "text.wsfx"), [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(xml)]);
+        File.WriteAllBytes(Path.Combine(folder.Root, "cooked.wsfx"), XmlBinary.Write(XmlNode.Parse(xml)));
+        var files = new VirtualFileSystem();
+        files.Mount("res://", new DirectorySource(folder.Root));
+
+        foreach (string name in new[] { "text", "cooked" })
+        {
+            SoundEventAsset loaded = SoundEventAsset.Load(files, $"res://{name}.wsfx");
+            Assert.Equal(original.Uid, loaded.Uid);
+            Assert.Equal("res://a.wav", Assert.Single(loaded.Clips).Path);
+            Assert.Equal(2f, loaded.Clips[0].Weight);
+        }
+    }
+
+    [Fact]
+    public void ABigOrDamagedFileIsAContentException()
+    {
+        byte[] cooked = XmlBinary.Write(XmlNode.Parse(new SoundEventAsset().ToXml()));
+        Assert.Throws<ContentException>(() => SoundEventAsset.Parse(cooked.AsSpan(0, 9), "damaged.wsfx"));
+        Assert.Throws<ContentException>(() => SoundEventAsset.Parse(new byte[SoundEventAsset.MaxBytes + 1], "big.wsfx"));
+        Assert.ThrowsAny<ContentException>(() => SoundEventAsset.Parse("not xml {"u8, "text.wsfx"));
+    }
+
+    [Fact]
+    public void TheImportGivesAFileWithoutAUidItsOwn()
+    {
+        using var folder = new TempFolder();
+        folder.Write("sounds/step.wsfx", "<SoundEvent bus=\"sfx\"><Clip path=\"res://a.wav\"/></SoundEvent>");
+        var files = new VirtualFileSystem();
+        files.Mount("res://", new DirectorySource(folder.Root, writable: true));
+
+        _ = new AssetImporter(files, []).Run();
+
+        string written = File.ReadAllText(Path.Combine(folder.Root, "sounds", "step.wsfx"));
+        AssetUid uid = AuthoredAssets.ReadUid(Encoding.UTF8.GetBytes(written));
+        Assert.False(uid.IsNone);
+        Assert.Equal(uid, SoundEventAsset.Load(files, "res://sounds/step.wsfx").Uid);
+        Assert.Equal("res://a.wav", Assert.Single(SoundEventAsset.Load(files, "res://sounds/step.wsfx").Clips).Path);
     }
 }

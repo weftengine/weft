@@ -55,6 +55,8 @@ file that lies about its length (a header that claims more frames than it holds)
 
 ## The flow of a sound
 
+A game that wants a footstep to sound a little different each time does not call `play` on a file: it makes a [sound event](sound-events.md) (**+ > Sound event** in the editor's Assets panel) and plays that.
+
 ![A diagram: a sound or a .wsfx event is played as a voice, the voice goes to a bus and the buses to the master, then the output; the listener, the reverb zone and occlusion change how the voice is heard](../../assets/diagrams/audio-flow.svg){ width="760" }
 
 *What happens to a sound. Solid arrows carry the sound: a file is loaded as a sound, played as a voice on a bus, and the buses add up in the master. Dashed ones change how a voice is heard: the nearest listener places it in 3D, the reverb zone around the listener colors its wet signal, and a wall between listener and voice muffles it. The bus names in the picture (`music`, `vehicles`, `ui`) are the game's own: the engine defines none.*

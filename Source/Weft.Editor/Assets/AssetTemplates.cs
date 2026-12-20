@@ -6,6 +6,7 @@ using System.Text;
 using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Content.Assets;
+using Weft.Content.Audio;
 using Weft.Content.Curves;
 using Weft.Content.Data;
 using Weft.Content.FileSystem;
@@ -131,7 +132,7 @@ public sealed record AssetTemplate(
     public bool NeedsOption => Options is not null;
 }
 
-/// <summary>The templates of the <b>New</b> menu (scene, prefab, script, shader, visual shader, material, data record, curve, string table, font family, physics material, animation graph), and the one place that says which formats the editor can start from nothing.</summary>
+/// <summary>The templates of the <b>New</b> menu (scene, prefab, script, shader, visual shader, material, data record, curve, string table, font family, physics material, animation graph, sound event), and the one place that says which formats the editor can start from nothing.</summary>
 public static class AssetTemplates
 {
     /// <summary>What a document starts with, as <see cref="World.SaveScene()"/> writes it.</summary>
@@ -222,6 +223,7 @@ public static class AssetTemplates
         new("font", "Font family", AssetFormats.FontFamily, "New Font", "Font file", $"The project has no {AssetFormats.Ttf.Extension} or {AssetFormats.Otf.Extension} font: a font family needs one. Add a font file first.", FontOptions, WriteFont),
         new("physics_material", "Physics material", AssetFormats.PhysicsMaterial, "New Physics Material", null, null, null, WritePhysicsMaterial),
         new("animation_graph", "Animation graph", AssetFormats.AnimationGraph, "New Animation Graph", null, null, null, WriteAnimationGraph),
+        new("sound_event", "Sound event", AssetFormats.SoundEvent, "New Sound Event", null, null, null, WriteSoundEvent),
     ];
 
     /// <summary>The template with this id, or null.</summary>
@@ -318,6 +320,10 @@ public static class AssetTemplates
             Restitution = PhysicsMaterialAsset.DefaultRestitution,
             Density = PhysicsMaterialAsset.DefaultDensity,
         }.ToXml());
+
+    // A sound event with no clip: the defaults of the format, which the document says out loud so that the file shows what can be changed. It loads (an event with no clip plays nothing) until clips are added.
+    private static void WriteSoundEvent(TemplateContext c, string path, TemplateOption? option) =>
+        c.WriteDocument(path, new SoundEventAsset { Uid = AssetUid.New() }.ToXml());
 
     // A visual shader and an animation graph start from the nodes their registry makes (a colour and a texture into the surface output; a clip into the pose output).
     private static void WriteVisualShader(TemplateContext c, string path, TemplateOption? option) =>

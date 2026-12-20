@@ -4,7 +4,10 @@ using System.Globalization;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using Weft.Content.Assets;
 using Weft.Content.FileSystem;
+using Weft.Content.Xml;
+using Weft.Core.Assets;
 
 namespace Weft.Content.Audio;
 
@@ -15,12 +18,16 @@ public sealed record SoundClipEntry(string Path, float Weight = 1f);
 
 /// <summary>
 /// Authored sound event (<c>.wsfx</c> XML) describing randomized clip selection, volume/pitch variation,
-/// cooldown, voice limit, 3D attenuation, and occlusion.
+/// cooldown, voice limit, 3D attenuation, and occlusion. Its format is the row <see cref="AssetFormats.SoundEvent"/>; the <c>uid</c> in its root is its identity, and a cooked pack holds it as cooked XML,
+/// which <see cref="Load"/> and <see cref="Parse(ReadOnlySpan{byte}, string)"/> read as they read text.
 /// </summary>
 public sealed class SoundEventAsset
 {
     /// <summary>File extension for sound event assets.</summary>
     public const string Extension = ".wsfx";
+
+    /// <summary>The <c>uid</c> of the document, or <see cref="AssetUid.None"/> when it has none yet (the importer gives it one).</summary>
+    public AssetUid Uid { get; init; }
 
     /// <summary>Maximum document size in bytes.</summary>
     public const int MaxBytes = 256 * 1024;
@@ -171,6 +178,7 @@ public sealed class SoundEventAsset
         float minDist = ParseFloat(root.Attribute("minDistance"), 1f, origin);
         float maxDist = ParseFloat(root.Attribute("maxDistance"), 0f, origin);
         bool occlusion = ParseBool(root.Attribute("occlusion"), false, origin);
+        AssetUid uid = AssetUid.TryParse((string?)root.Attribute("uid") ?? "", out AssetUid parsedUid) ? parsedUid : AssetUid.None;
 
         if (volMin < 0f || volMin > volMax)
         {
@@ -212,6 +220,7 @@ public sealed class SoundEventAsset
 
         return new SoundEventAsset
         {
+            Uid = uid,
             Bus = bus,
             Is3D = is3d,
             Loop = loop,
@@ -228,12 +237,25 @@ public sealed class SoundEventAsset
         };
     }
 
-    /// <summary>Loads a <see cref="SoundEventAsset"/> from <paramref name="files"/> at <paramref name="path"/>.</summary>
+    /// <summary>Parses and validates a <see cref="SoundEventAsset"/> from the bytes of a file: UTF-8 text (with or without a byte order mark), or cooked XML as a shipped pack holds it.</summary>
+    /// <exception cref="ContentException">The bytes are too many, damaged, or not a valid sound event.</exception>
+    public static SoundEventAsset Parse(ReadOnlySpan<byte> bytes, string origin)
+    {
+        ArgumentNullException.ThrowIfNull(origin);
+        if (bytes.Length > MaxBytes)
+        {
+            throw new ContentException($"'{origin}': sound event exceeds {MaxBytes} bytes.");
+        }
+
+        return Parse(XmlFile.Read(bytes, origin).ToXml(), origin);
+    }
+
+    /// <summary>Loads a <see cref="SoundEventAsset"/> from <paramref name="files"/> at <paramref name="path"/>, text or cooked.</summary>
     public static SoundEventAsset Load(VirtualFileSystem files, string path)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(path);
-        return Parse(files.ReadAllText(path), path);
+        return Parse(files.ReadAllBytes(path), path);
     }
 
     /// <summary>Serializes this sound event to deterministic XML.</summary>
@@ -241,6 +263,13 @@ public sealed class SoundEventAsset
     {
         var root = new XElement(
             "SoundEvent",
+            new XAttribute("version", AssetFormats.SoundEvent.Version.ToString(CultureInfo.InvariantCulture)));
+        if (!Uid.IsNone)
+        {
+            root.Add(new XAttribute("uid", Uid.ToString()));
+        }
+
+        root.Add(
             new XAttribute("bus", Bus),
             new XAttribute("is3d", Is3D ? "true" : "false"),
             new XAttribute("loop", Loop ? "true" : "false"),

@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A .wsfx file: a sound event, the clips a game plays for one thing that happens and how they are played. Version 1. Every attribute is optional; an event with no clip plays nothing. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="AssetUid">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="uid://[0-9a-hjkmnp-tv-z]{13}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Flag">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="true"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:element name="SoundEvent">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Clip" minOccurs="0" maxOccurs="64">
+          <xs:annotation><xs:documentation>One sound the event can play. Each time the event plays, one clip is picked at random by weight, and not the one that played last when there is another.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="path" type="xs:string" use="required">
+              <xs:annotation><xs:documentation>The sound file (res://sounds/step1.wav), a path in the game or in a package.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="weight" type="xs:float">
+              <xs:annotation><xs:documentation>How likely the clip is picked compared to the others: above 0. 1 by default.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:positiveInteger">
+        <xs:annotation><xs:documentation>The version of this format. 1.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="uid" type="AssetUid">
+        <xs:annotation><xs:documentation>The event's identity: the engine writes it, and it stays when the file moves.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="bus" type="xs:string">
+        <xs:annotation><xs:documentation>The audio bus the voices play on. sfx by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="is3d" type="Flag">
+        <xs:annotation><xs:documentation>Whether the sound is placed in the world (heard from where its entity is). true by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="loop" type="Flag">
+        <xs:annotation><xs:documentation>Whether the sound starts again when it ends. false by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="volumeMin" type="xs:float">
+        <xs:annotation><xs:documentation>The quietest volume (a multiplier, 0 or more) a play picks. 1 by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="volumeMax" type="xs:float">
+        <xs:annotation><xs:documentation>The loudest volume a play picks: not below volumeMin. 1 by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="pitchMin" type="xs:float">
+        <xs:annotation><xs:documentation>The lowest pitch (a multiplier, above 0) a play picks. 1 by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="pitchMax" type="xs:float">
+        <xs:annotation><xs:documentation>The highest pitch a play picks: not below pitchMin. 1 by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="cooldown" type="xs:float">
+        <xs:annotation><xs:documentation>The seconds that must pass before the event plays again: a play sooner is dropped. 0 (no wait) by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="maxVoices" type="xs:int">
+        <xs:annotation><xs:documentation>How many voices of this event may sound at once (0 or more); a play over the limit is dropped. 0 (no limit) by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="minDistance" type="xs:float">
+        <xs:annotation><xs:documentation>For a 3D sound, the distance in meters up to which it is at full volume. 1 by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="maxDistance" type="xs:float">
+        <xs:annotation><xs:documentation>For a 3D sound, the distance in meters beyond which it is not heard (0 or more). 0 (the engine's default) by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="occlusion" type="Flag">
+        <xs:annotation><xs:documentation>Whether things in the way muffle the sound (a ray from the listener to the voice). false by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using Weft.Content;
 using Weft.Content.Assets;
+using Weft.Content.Audio;
 using Weft.Content.Curves;
 using Weft.Content.Data;
 using Weft.Content.Fonts;
@@ -69,10 +70,11 @@ public sealed class AssetTemplateTests
         string physics = Make(rig, "physics_material");
         string graph = Make(rig, "visual_shader");
         string animationGraph = Make(rig, "animation_graph");
+        string soundEvent = Make(rig, "sound_event");
 
-        Assert.Equal(["res://New Scene.wscn", "res://New Prefab.wprf", "res://New Material.wmat", "res://New Data.wdat", "res://New Curve.wcur", "res://New Strings.wloc", "res://New Font.wfnt", "res://New Physics Material.wphy", "res://New Visual Shader.vshd", "res://New Animation Graph.wagh"],
-            new[] { scene, prefab, material, data, curve, strings, font, physics, graph, animationGraph });
-        foreach (string path in new[] { scene, prefab, material, data, curve, strings, font, physics, graph, animationGraph })
+        Assert.Equal(["res://New Scene.wscn", "res://New Prefab.wprf", "res://New Material.wmat", "res://New Data.wdat", "res://New Curve.wcur", "res://New Strings.wloc", "res://New Font.wfnt", "res://New Physics Material.wphy", "res://New Visual Shader.vshd", "res://New Animation Graph.wagh", "res://New Sound Event.wsfx"],
+            new[] { scene, prefab, material, data, curve, strings, font, physics, graph, animationGraph, soundEvent });
+        foreach (string path in new[] { scene, prefab, material, data, curve, strings, font, physics, graph, animationGraph, soundEvent })
         {
             Assert.StartsWith("<?xml", File.ReadAllText(Path.Combine(rig.Root, "game", path["res://".Length..])), StringComparison.Ordinal);
             AssetUid uid = AuthoredAssets.ReadUid(files.ReadAllBytes(path));
@@ -100,9 +102,36 @@ public sealed class AssetTemplateTests
         Assert.Equal("res://fonts/body.ttf", Assert.Single(family.Faces).File.Path);
         PhysicsMaterialAsset surface = PhysicsMaterialAsset.Parse(files.ReadAllText(physics), physics);
         Assert.Equal((float?)PhysicsMaterialAsset.DefaultFriction, surface.Friction);
+        SoundEventAsset sound = SoundEventAsset.Load(files, soundEvent);
+        Assert.False(sound.Uid.IsNone);
+        Assert.Empty(sound.Clips);
+        Assert.Equal("sfx", sound.Bus);
         GraphDocument document = GraphDocument.Load(files, graph);
         Assert.Equal(AssetFormats.VisualShader, document.Format);
         Assert.Contains(document.Nodes, n => n.Type == "output.surface");
+    }
+
+    [Fact]
+    public void ASoundEventTemplateMatchesTheFormatsSchemaAndTheMenuOffersIt()
+    {
+        using var rig = new ProjectRig(schema: s_schema);
+        rig.Project.Browser.Navigate("res://");
+        var files = rig.Project.Session.Files!;
+
+        Assert.Contains(AssetTemplates.All, t => t.Id == "sound_event" && t.Label == "Sound event" && t.Format == AssetFormats.SoundEvent && !t.NeedsOption);
+        string path = Make(rig, "sound_event");
+        Assert.Equal("res://New Sound Event.wsfx", path);
+        Assert.Contains(rig.Project.Browser.Entries, e => e.Path == path && e.Format == AssetFormats.SoundEvent && e.Icon == BrowserIcon.SoundEvent && e.IsAuthored);
+        Assert.Equal("soundevent", AssetKinds.TypeOfPath(path));
+
+        // The document is what the format's schema accepts, read as text or as the cooked XML a pack holds.
+        using System.IO.Stream stream = typeof(AssetFormats).Assembly.GetManifestResourceStream(AssetFormats.SoundEvent.SchemaResource!)!;
+        using var reader = new StreamReader(stream);
+        var schema = new Weft.Content.Xml.SchemaSet();
+        schema.LoadText(reader.ReadToEnd(), "sfx.xsd");
+        byte[] bytes = files.ReadAllBytes(path);
+        Assert.Equal(AssetFormats.SoundEvent.Version, AuthoredDocument.Read(bytes, AssetFormats.SoundEvent, path, schema).Version);
+        Assert.Equal(SoundEventAsset.Load(files, path).Uid, AuthoredDocument.Read(Weft.Content.Xml.XmlBinary.Write(Weft.Content.Xml.XmlFile.Read(bytes, path)), AssetFormats.SoundEvent, path, schema).Uid);
     }
 
     [Fact]

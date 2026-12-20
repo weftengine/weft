@@ -124,7 +124,7 @@ Files as **cards** or as a **list** (the button at the right of the search field
 
 The **+** menu makes a folder and every kind of file the engine can start from nothing:
 
-![The + menu of the Assets panel: Folder, Scene, Prefab, Script, Shader, Visual shader, Material, Data record, Curve, String table, Font family, Physics material, Animation graph](../../assets/screenshots/editor/assets-new-menu.png){ width="560" }
+![The + menu of the Assets panel: Folder, Scene, Prefab, Script, Shader, Visual shader, Material, Data record, Curve, String table, Font family, Physics material, Animation graph, Sound event](../../assets/screenshots/editor/assets-new-menu.png){ width="560" }
 
 The file appears at once, with its name open for editing:
 
@@ -261,6 +261,7 @@ the editor), has its UID in its root, and is checked by the reader of its format
 | Font family | a `.wfnt` with one regular face, the font you pick | a `.ttf` or `.otf` font in the project or a package |
 | Physics material | a `.wphy` with the default friction, restitution and density | |
 | Animation graph | a `.wagh` that starts with a clip sample and the pose output | |
+| Sound event | a `.wsfx` with no clip yet and the format's defaults written out (bus `sfx`, 3D, no loop, no cooldown); add `<Clip path="res://..."/>` lines, see [Sound events](../audio/sound-events.md) | |
 
 The file is made **at once**, in the folder shown, with a default name nothing there has (`New Material.wmat`, `New Material 2.wmat`...), and is selected, scrolled to, and its name is open for editing on its card: type
 a name and press Enter (or click elsewhere) to rename it, or press Escape to keep the default one. A name that is empty, has a slash, starts with a dot, has a character that is not allowed on every system or is already there is
@@ -541,7 +542,7 @@ An asset field is a number in memory (a handle that only means something in this
 
 - **The button** shows the picture of the kind of file and its name, cut with an ellipsis when it is long; hover it for the full path and the `uid://` (a file that has not been imported yet has none, and the tooltip says so: it gets one at its first import). An empty field says *None*, and several selected
   entities that differ say `---`. Click it to open the picker.
-- **The picker** is a popup with a filter box (focused when it opens) and the game's files of that kind: a model field lists `.glb` and `.gltf`, a texture field images, a scene field `.wscn`. The filter matches the file name first and then the rest of the path, whatever the case.
+- **The picker** is a popup with a filter box (focused when it opens) and the game's files of that kind: a model field lists `.glb` and `.gltf`, a texture field images, a scene field `.wscn`, a prefab field `.wprf`, a sound event field `.wsfx`. The filter matches the file name first and then the rest of the path, whatever the case.
   The list is drawn a screen at a time, so a project with fifty thousand files opens as fast as one with fifty. Files of `res://` come first, then those of each package (`mod://id/…`), each in path order. The list leaves out the import cache (`imported/`), names
   that start with a dot and `.wimp` files; a package that sits under `res://packages/` and is also mounted as `mod://id/` is listed once, as `mod://`. The listing is made on another thread (the popup says so for the very first one), is repeated at most every two
   seconds while a picker is in use and at once when the hot reloader reports changed files, and stops at 200,000 files, 100,000 folders or 24 levels (the popup says the list is cut short).

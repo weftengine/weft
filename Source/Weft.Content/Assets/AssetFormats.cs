@@ -88,7 +88,7 @@ public static class AssetFormats
     public static readonly AssetFormat Scene = Register(new(".wscn", AssetFormKind.Authored, "Scene", "Scene", 2, "Scene/scene.xsd", AssetType: "scene", Cook: CookRule.Xml));
 
     /// <summary>A prefab (<c>.wprf</c>).</summary>
-    public static readonly AssetFormat Prefab = Register(new(".wprf", AssetFormKind.Authored, "Prefab", "Prefab", 1, "Scene/prefab.xsd", Cook: CookRule.Xml));
+    public static readonly AssetFormat Prefab = Register(new(".wprf", AssetFormKind.Authored, "Prefab", "Prefab", 1, "Scene/prefab.xsd", AssetType: "prefab", Cook: CookRule.Xml));
 
     /// <summary>A material, or an instance of one (<c>.wmat</c>): the shader, its parameters and textures, and a parent it overrides.</summary>
     public static readonly AssetFormat Material = Register(new(".wmat", AssetFormKind.Authored, "Material", "Material", 1, "Materials/material.xsd", AssetType: "material", Cook: CookRule.Xml));
@@ -118,6 +118,9 @@ public static class AssetFormats
 
     /// <summary>An animation graph (<c>.wagh</c>): a node graph of animation nodes (<see cref="Weft.Content.Animation.AnimationGraphRegistry"/>) that blends clips into a pose. Its layout is the one of every node graph (<see cref="Weft.Content.Graphs.GraphDocument"/>).</summary>
     public static readonly AssetFormat AnimationGraph = Register(new(".wagh", AssetFormKind.Authored, "Animation graph", "AnimationGraph", 1, "Graphs/graph.xsd", AssetType: "animationgraph", Cook: CookRule.Xml));
+
+    /// <summary>A sound event (<c>.wsfx</c>): the clips a game plays for one thing that happens (with their weights), how loud and how high they play, the bus, the 3D range, a cooldown and a limit of voices (<see cref="Weft.Content.Audio.SoundEventAsset"/>).</summary>
+    public static readonly AssetFormat SoundEvent = Register(new(".wsfx", AssetFormKind.Authored, "Sound event", "SoundEvent", 1, "Audio/sfx.xsd", AssetType: "soundevent", Cook: CookRule.Xml));
 
     /// <summary>The import settings of a source file (<c>x.glb.wimp</c>).</summary>
     public static readonly AssetFormat Sidecar = Register(new(".wimp", AssetFormKind.Sidecar, "Import settings", "Import", 0, "Import/import.xsd"));

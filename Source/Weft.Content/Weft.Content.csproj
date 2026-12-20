@@ -27,6 +27,8 @@
     <EmbeddedResource Include="Fonts/font.xsd" LogicalName="Fonts/font.xsd" />
     <!-- The schema of the .wphy physics material documents. -->
     <EmbeddedResource Include="PhysicsMaterials/phys.xsd" LogicalName="PhysicsMaterials/phys.xsd" />
+    <!-- The schema of the .wsfx sound event documents. -->
+    <EmbeddedResource Include="Audio/sfx.xsd" LogicalName="Audio/sfx.xsd" />
     <!-- The schema of the .vshd visual shaders and .wagh animation graphs (one layout, two root elements). -->
     <EmbeddedResource Include="Graphs/graph.xsd" LogicalName="Graphs/graph.xsd" />
   </ItemGroup>

@@ -377,4 +377,27 @@ public sealed class AssetCatalogTests : IDisposable
         Assert.Same(picker, MaterialInspectorView.ShaderPicker(catalog));
         Assert.Equal(["res://graphs/walk.wagh"], catalog.PickerFor("animationgraph").Results.Select(e => e.Path));   // a field for an animation graph offers that one
     }
+
+    [Fact]
+    public void APrefabAndASoundEventAreAssetsOfTheirOwnTypeAndNoPickerOffersThemForAnotherType()
+    {
+        Write(_folder, "prefabs/lamp.wprf", "<Prefab version=\"1\" uid=\"uid://0000000000abe\"/>");
+        Write(_folder, "scenes/level.wscn", "<Scene version=\"1\" uid=\"uid://0000000000abc\"/>");
+        Write(_folder, "sounds/step.wsfx", "<SoundEvent version=\"1\" uid=\"uid://0000000000abf\"/>");
+        Write(_folder, "sounds/step.wav");
+        using AssetCatalog catalog = Catalog();
+        catalog.Refresh();
+
+        CatalogEntry prefab = Assert.Single(catalog.Entries("prefab"));
+        Assert.Equal("res://prefabs/lamp.wprf", prefab.Path);
+        Assert.Equal("uid://0000000000abe", prefab.Ref.Uid.ToString());       // an authored asset carries its own uid
+        Assert.Equal("prefab", catalog.Find("res://prefabs/lamp.wprf")!.Type);
+        Assert.Equal(["res://prefabs/lamp.wprf"], catalog.PickerFor("prefab").Results.Select(e => e.Path));
+        Assert.Equal("Prefab", catalog.PickerFor("prefab").Label);
+        Assert.Equal(["res://scenes/level.wscn"], catalog.PickerFor("scene").Results.Select(e => e.Path));
+
+        Assert.Equal(["res://sounds/step.wsfx"], catalog.PickerFor("soundevent").Results.Select(e => e.Path));
+        Assert.Equal(["res://sounds/step.wav"], catalog.PickerFor("sound").Results.Select(e => e.Path));
+        Assert.Equal("Sound event", catalog.PickerFor("soundevent").Label);
+    }
 }

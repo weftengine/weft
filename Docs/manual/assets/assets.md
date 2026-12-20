@@ -24,11 +24,11 @@ writes the new path).
 | Asset | UID in | Example |
 | --- | --- | --- |
 | An imported file (`.glb`, `.png`, `.slang`…) | the `uid` attribute of its [`<asset>.wimp`](import.md#settings) | `<Import uid="uid://4k2m9x7q1w3ze" srgb="false"/>` |
-| An authored file (`.wscn`, `.wprf`, `.wmat`, `.wdat`, `.wcur`, `.wloc`, `.wfnt`, `.wphy`, `.vshd`, `.wagh`) | the `uid` attribute of the document's root | `<Scene version="1" uid="uid://…">`, `<Prefab version="1" uid="uid://…" nextId="4">`, `<Material version="1" uid="uid://…" shader="…">` |
+| An authored file (`.wscn`, `.wprf`, `.wmat`, `.wdat`, `.wcur`, `.wloc`, `.wfnt`, `.wphy`, `.vshd`, `.wagh`, `.wsfx`) | the `uid` attribute of the document's root | `<Scene version="1" uid="uid://…">`, `<Prefab version="1" uid="uid://…" nextId="4">`, `<Material version="1" uid="uid://…" shader="…">` |
 | A file an import makes beside an artifact (a model's texture, `imported/models/car.glb/0.wtex`) | the `UID` field in the header of the [common container](formats.md#the-common-binary-container), copied from the `<SubAsset>` of the source's sidecar | `<SubAsset name="texture/albedo" uid="uid://…"/>` in `car.glb.wimp` |
 | The whole project | `imported/assets.xml`, a list written by the import | `<Asset uid="uid://…" path="res://models/car.glb"/>` |
 
-`AuthoredAssets.Extensions` lists the authored kinds: [scenes](../scenes/scenes.md), [prefabs](../scenes/prefabs.md), [materials](formats.md#wmat-material), [data records](formats.md#wdat-data-record), [curves](formats.md#wcur-curve), [string tables](formats.md#wloc-string-table), [font families](formats.md#wfnt-font-family), [physics materials](formats.md#wphy-physics-material), [visual shaders and animation graphs](formats.md#vshd-and-wagh-node-graphs). The sidecar and the document are the truth; `assets.xml` is a copy that makes lookups fast. It is rewritten by every import (only when its text changes),
+`AuthoredAssets.Extensions` lists the authored kinds: [scenes](../scenes/scenes.md), [prefabs](../scenes/prefabs.md), [materials](formats.md#wmat-material), [data records](formats.md#wdat-data-record), [curves](formats.md#wcur-curve), [string tables](formats.md#wloc-string-table), [font families](formats.md#wfnt-font-family), [physics materials](formats.md#wphy-physics-material), [visual shaders and animation graphs](formats.md#vshd-and-wagh-node-graphs), [sound events](formats.md#wsfx-sound-events). The sidecar and the document are the truth; `assets.xml` is a copy that makes lookups fast. It is rewritten by every import (only when its text changes),
 sorted by path, and a pack carries it, so a shipped game finds a UID without scanning. The paths in it are written as the folder looked when it was imported (`res://…`); a package that was imported on its
 own and is mounted at `mod://id/` is read with its paths under `mod://id/`. In a `--pack --cooked` pack the list is [cooked XML](import.md#cooked-xml) and is the only record of the imported assets' UIDs
 (their sidecars and sources are left out), so `AssetDatabase` believes a cooked list without looking for the files.
@@ -44,7 +44,7 @@ Which extension is which kind of file is written once, in the table `AssetFormat
 
 | Kind | What it is | Rows today |
 | --- | --- | --- |
-| `Authored` | XML written by people and tools, its own source: the UID is in its root, no sidecar; cooked to binary XML in a cooked pack | `.wscn`, `.wprf`, `.wmat`, `.wdat`, `.wcur`, `.wloc`, `.wfnt`, `.wphy`, `.vshd`, `.wagh` |
+| `Authored` | XML written by people and tools, its own source: the UID is in its root, no sidecar; cooked to binary XML in a cooked pack | `.wscn`, `.wprf`, `.wmat`, `.wdat`, `.wcur`, `.wloc`, `.wfnt`, `.wphy`, `.vshd`, `.wagh`, `.wsfx` |
 | `Manifest` | read from where it is, by name; not an asset | `.wgam`, `.wmod` |
 | `Sidecar` | the import settings and the UID of the source beside it | `.wimp` |
 | `Source` | made by other tools; an importer makes an artifact of it | `.glb`, `.gltf` (and `.bin`, which a `.gltf` reads), `.png`, `.jpg`, `.jpeg`, `.ktx2`, `.hdr` (an [environment map](../graphics/sky-and-ibl.md#environment-maps)), `.slang` |
@@ -268,7 +268,7 @@ The editor's asset browser renames and moves assets through `AssetDatabase.Move`
 The editor's inspector shows an asset field by the file it names and lets you pick another from a list of the game's files of that kind, or drop one on it: see [Asset fields](../editor/editor.md#asset-fields). What that depends on here:
 
 - A field is saved as the reference of the file the picker chose, `path|uid`, with the UID the file has at that moment (none for a file that has not been imported: the path alone is saved, and the next import gives the file its UID).
-- The list is made from the files of `AssetDatabase.Roots` (`res://` first, then the packages in load order), by extension (`AssetKinds`, in `Weft.Host.Editing`: `model`, `texture`, `scene`, and what a package registers), leaving out `imported/`, hidden names and sidecars.
+- The list is made from the files of `AssetDatabase.Roots` (`res://` first, then the packages in load order), by extension (`AssetKinds`, in `Weft.Host.Editing`: `model`, `texture`, `scene`, `prefab`, `soundevent`, and what a package registers), leaving out `imported/`, hidden names and sidecars.
 - A reference is **found** when its path has a file, **moved** when only its UID leads to one (the editor says where, and a save writes the new path), and **missing** when neither does: such a field is drawn in red with the text it was written as.
 - A scene that named a file that did not load keeps that text (`World.UnresolvedAssetOf`) and writes it back on save, so that the reference works again when the file does. An editor that replaces the field drops the text with `World.SetUnresolvedAsset(entity, component, field, null)`.
 

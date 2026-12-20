@@ -37,7 +37,7 @@ curl -sSfL -o folder.svg https://raw.githubusercontent.com/Templarian/MaterialDe
 ```
 
 **What each SVG was checked for.** It must be a plain `svg` of shapes (`path`, `rect`, `circle`, `line`, `polyline` and `g`): no `script`, no `style`, no `use`, no `image` (nothing embedded as a raster), no `foreignObject`, no event attribute, no
-`href`, no external URL, no `DOCTYPE` or entity. All 93 chosen files are only `svg`, `path`, `rect`, `circle`, `line` and `polyline` elements. An icon that was anything else would have been left out.
+`href`, no external URL, no `DOCTYPE` or entity. All 94 chosen files are only `svg`, `path`, `rect`, `circle`, `line` and `polyline` elements. An icon that was anything else would have been left out.
 
 **The licence of each icon.** Material Icon Theme has one licence for all of its icons. Lucide's `LICENSE` is ISC for everything and lists, by name, the icons derived from Feather, which are MIT (Cole Bemis). Lucide has
 renamed many icons since that list was written, and keeps the old name as an alias in the icon's metadata file; so for each chosen icon the name and every alias were looked up in that list: an icon whose name or alias
@@ -84,7 +84,7 @@ for pair in new=plus new-file=file-plus new-folder=folder-plus delete=trash rena
 done
 
 # File-type icons (Material Icon Theme), in their colours
-for pair in scene=tree prefab=template material=palette data=database curve=tune strings=i18n font=font physics-material=architecture model=3d texture=image sound=audio shader=shader script=luau xml=xml document=document manifest=settings pack=zip imported=installation visual-shader=pipeline animation-graph=video; do
+for pair in scene=tree prefab=template material=palette data=database curve=tune strings=i18n font=font physics-material=architecture model=3d texture=image sound=audio sound-event=lilypond shader=shader script=luau xml=xml document=document manifest=settings pack=zip imported=installation visual-shader=pipeline animation-graph=video; do
   for n in 16 24 32 48 64 128 256; do
     rsvg-convert -w $n -h $n source/material-icon-theme/${pair#*=}.svg -o png/file-${pair%%=*}-$n.png
   done
@@ -98,7 +98,7 @@ for name in folder folder-open; do
 done
 ```
 
-That is 71 icons at 5 sizes and 22 at 7: 509 files, about 375 KB in all. The pairs are the table below, which is also `IconCatalog` in code; a test checks that every picture the table names is embedded and
+That is 71 icons at 5 sizes and 23 at 7: 516 files, about 380 KB in all. The pairs are the table below, which is also `IconCatalog` in code; a test checks that every picture the table names is embedded and
 decodes as a square of its size, and that nothing else is embedded.
 
 ## Adding or changing an icon
@@ -197,6 +197,7 @@ decodes as a square of its size, and that nothing else is embedded.
 | `FileModel` | `file-model-<size>.png` | `3d` | Material Icon Theme | MIT |
 | `FileTexture` | `file-texture-<size>.png` | `image` | Material Icon Theme | MIT |
 | `FileSound` | `file-sound-<size>.png` | `audio` | Material Icon Theme | MIT |
+| `FileSoundEvent` | `file-sound-event-<size>.png` | `lilypond` | Material Icon Theme | MIT |
 | `FileShader` | `file-shader-<size>.png` | `shader` | Material Icon Theme | MIT |
 | `FileScript` | `file-script-<size>.png` | `luau` | Material Icon Theme | MIT |
 | `FileXml` | `file-xml-<size>.png` | `xml` | Material Icon Theme | MIT |

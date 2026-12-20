@@ -36,7 +36,7 @@ design: the layout may still change when the format is built, and nothing in the
 | [`.wloc`](#wloc-string-table) | the strings of one language: ids, texts, plural forms and notes | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wfnt`](#wfnt-font-family) | a font family: a name, faces by weight and style, and the fallbacks for missing characters | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wphy`](#wphy-physics-material) | a physics material: friction, restitution, density and a surface name | XML; cooked XML in packs | `WXMB` when cooked | implemented |
-| [`.wsfx`](#wsfx-sound-events) | sound events (and, later, mixer snapshots) | XML | none | planned |
+| [`.wsfx`](#wsfx-sound-events) | a sound event: weighted clips, volume and pitch ranges, a bus, a 3D range, a cooldown and a voice limit | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.vshd`](#vshd-and-wagh-node-graphs) | a visual shader: a node graph of material nodes that compiles to Slang (the one extension without the `w` prefix) | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wagh`](#vshd-and-wagh-node-graphs) | an animation graph: a node graph of animation nodes (clips, blends, state machines) that gives a pose | XML; cooked XML in packs | `WXMB` when cooked | implemented |
 | [`.wcol`](#wcol-collision-shapes) | cooked collision shapes of a model | binary, common container | `WCOL` | planned |
@@ -1080,11 +1080,42 @@ a changed [document](../running/hot-reload.md) for the host; a script that wants
 
 ### wsfx: sound events
 
-**Purpose.** A bank of named sound events: each with clips and their weights, volume and pitch ranges, a bus, a 3D range and a cooldown. Later a second kind of root would hold mixer snapshots (bus levels).
+**Purpose.** One thing that happens in the game that makes a sound (a footstep, a door, a shot): the clips it may play, picked at random by weight (never the one that played last when there is another), how loud and how high each play is,
+the bus it goes to, its 3D range, a cooldown and a limit of voices. A script plays it with `audio:play_event(path, entity)` ([Sound events](../audio/sound-events.md)). The document is `SoundEventAsset` in `Weft.Content` (`Audio/`).
+A `.wsfx` file is one event; a bank of several events, and a second kind of root for mixer snapshots (bus levels), are not part of the format yet.
 
-**Layout.** XML.
+**Layout.** The root is `<SoundEvent>`, with the settings as attributes (all optional) and one `<Clip>` child for each sound. The schema is `sfx.xsd` (embedded in `Weft.Content`).
 
-**Status.** Planned. Related page today: [Audio](../audio/index.md).
+| Part | Meaning |
+| --- | --- |
+| `<SoundEvent version uid>` | `version` is 1 (a missing one is accepted). `uid` is the file's identity: the import adds it, and it stays when the file moves. |
+| `bus` | the audio bus the voices play on; `sfx` by default. |
+| `is3d`, `loop`, `occlusion` | `true` or `false`: placed in the world (default `true`), starts again when it ends (`false`), muffled by what is in the way (`false`). |
+| `volumeMin`, `volumeMax` | the range of the volume multiplier a play picks, `volumeMin` 0 or more and not above `volumeMax`; 1 and 1 by default. |
+| `pitchMin`, `pitchMax` | the same for the pitch multiplier, above 0; 1 and 1 by default. |
+| `cooldown` | seconds that must pass before the event plays again; a play sooner is dropped. 0 by default. |
+| `maxVoices` | how many voices of the event may sound at once; a play over the limit is dropped. 0 (no limit) by default. |
+| `minDistance`, `maxDistance` | for a 3D sound, the distance in meters up to which it is at full volume (1 by default) and the one beyond which it is not heard (0, the engine's default). |
+| `<Clip path weight>` | a sound file (`res://sounds/step1.wav`) and its weight, above 0 (1 by default). At most 64 clips; an event with none plays nothing. |
+
+```xml
+<SoundEvent version="1" uid="uid://4k2m9x7q1w3ze" bus="sfx" volumeMin="0.8" volumeMax="1" pitchMin="0.9" pitchMax="1.1" cooldown="0.15" maxVoices="4" maxDistance="40">
+  <Clip path="res://sounds/step1.wav" weight="2"/>
+  <Clip path="res://sounds/step2.wav"/>
+</SoundEvent>
+```
+
+**Making one.** In the editor, *+ > Sound event* in the Assets panel writes a `.wsfx` with no clip and the defaults above written out (see [New](../editor/editor.md#new)); add the clips by editing the file. The asset type of the format is
+`soundevent`, so an asset field of that type offers the game's `.wsfx` files.
+
+**Moving files.** A moved `.wsfx` keeps its UID. The `path` of a `<Clip>` is plain text, not an [asset reference](assets.md): moving a sound file does not rewrite it.
+
+**Limits.** A document is at most 256 KiB and has at most 64 clips. The reader refuses a root that is not `<SoundEvent>`, a volume or pitch range that is empty or out of range, a negative cooldown, voice limit or distance, a clip
+with no `path` or a weight that is not above 0, and damaged cooked bytes (`ContentException`). Attributes it does not know are ignored.
+
+**In a pack.** Stored as [cooked XML](#cooked-xml-wxmb) at the same path by `--pack --cooked`; `SoundEventAsset.Load` and `Parse` read both forms.
+
+**Status.** Implemented (version 1). Related page: [Sound events](../audio/sound-events.md).
 
 ### vshd and wagh: node graphs
 

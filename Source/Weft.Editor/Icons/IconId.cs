@@ -268,6 +268,9 @@ public enum IconId
     /// <summary>A sound: a note.</summary>
     FileSound,
 
+    /// <summary>A sound event: two notes.</summary>
+    FileSoundEvent,
+
     /// <summary>A shader.</summary>
     FileShader,
 

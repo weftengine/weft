@@ -56,6 +56,9 @@ public enum BrowserIcon
     /// <summary>A sound.</summary>
     Sound,
 
+    /// <summary>A sound event.</summary>
+    SoundEvent,
+
     /// <summary>A shader source.</summary>
     Shader,
 
@@ -180,6 +183,7 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
         (AssetFormats.Ttf, BrowserIcon.Font),
         (AssetFormats.Otf, BrowserIcon.Font),
         (AssetFormats.PhysicsMaterial, BrowserIcon.PhysicsMaterial),
+        (AssetFormats.SoundEvent, BrowserIcon.SoundEvent),
         (AssetFormats.Glb, BrowserIcon.Model),
         (AssetFormats.Gltf, BrowserIcon.Model),
         (AssetFormats.Png, BrowserIcon.Texture),
