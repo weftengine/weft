@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using Weft.Graphics;
 
 namespace Weft.Rendering;
@@ -83,9 +84,24 @@ internal sealed class DrawRanges
         TotalCommands = next;
     }
 
-    /// <summary>The size of the commands' buffer, in bytes.</summary>
-    public ulong CommandBytes => (ulong)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(MinimumCommands, TotalCommands)) * DrawIndexedIndirectCommand.Size;
+    /// <summary>
+    /// The most commands, of all the views together, that local lights' views may take: 2 Mi, which is 40 MiB. A frame with many instances has few local lights' views then (<see cref="LocalViewBudget"/>);
+    /// the camera and the cascades always get theirs.
+    /// </summary>
+    public const uint MaxCommands = 1u << 21;
 
-    /// <summary>The size of the counters' buffer, in bytes: a counter for every range.</summary>
-    public ulong CounterBytes => (ulong)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(16, _ranges.Count)) * sizeof(uint);
+    /// <summary>How many more views than the <paramref name="mandatory"/> ones (the camera's and the cascades') fit in <see cref="MaxCommands"/>, for the same ranges (0 when they do not even).</summary>
+    public int LocalViewBudget(int mandatory)
+    {
+        uint perView = Math.Max(1u, TotalCommands);
+        return Math.Max(0, (int)(MaxCommands / perView) - mandatory);
+    }
+
+    /// <summary>The size of the commands' buffer for <paramref name="views"/> views, in bytes: each view has the commands of every range (<see cref="TotalCommands"/>), and the whole is rounded up to a power of two.</summary>
+    public ulong CommandBytes(int views) =>
+        BitOperations.RoundUpToPowerOf2(Math.Max(MinimumCommands, (ulong)views * TotalCommands)) * DrawIndexedIndirectCommand.Size;
+
+    /// <summary>The size of the counters' buffer for <paramref name="views"/> views, in bytes: a counter for every range of every view.</summary>
+    public ulong CounterBytes(int views) =>
+        BitOperations.RoundUpToPowerOf2(Math.Max(16UL, (ulong)views * (ulong)_ranges.Count)) * sizeof(uint);
 }

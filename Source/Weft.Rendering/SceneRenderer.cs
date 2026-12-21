@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Weft.Content;
 using Weft.Content.Materials;
 using Weft.Core.Numerics;
@@ -236,6 +237,11 @@ public interface IRenderOverlay
     void AddPasses(RenderGraph graph, ImageHandle output, Frame frame);
 }
 
+/// <summary>
+/// What a frame drew. <c>Draws</c> counts draw calls of the opaque, masked and blended draws that were seen (a surviving opaque or masked instance twice: depth prepass and forward pass); <c>Culled</c> the instances left out;
+/// <c>ShadowDraws</c> the draws made into shadow maps: every instance that survived a cascade's culling counts once for the cascade, and once for each of the shadow tiles of a local light whose sphere it touches (a point light has six).
+/// <c>Draws</c>, <c>Culled</c> and <c>ShadowDraws</c> come from the GPU's culling and are those of an earlier frame (<see cref="SceneRenderer.LastStats"/>).
+/// </summary>
 public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0);
 
 /// <summary>
@@ -250,8 +256,6 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private readonly SceneGather _gather = new();
     private readonly List<Draw> _allDraws = [];
     private readonly List<Draw> _blendDraws = [];
-    private readonly List<Draw> _shadowOpaqueDraws = [];
-    private readonly List<Draw> _shadowMaskDraws = [];
     private readonly TransientPool _pool;
     private readonly ShaderLibrary _shaders;
     private readonly ReloadablePipelines<ClusterPipelines> _clusters;
@@ -285,7 +289,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private readonly DrawRanges _ranges = new();
     private readonly GpuBuffer?[] _drawCountReadback;
     private readonly FrameCounts[] _pendingCounts;
-    private (int Draws, int Culled) _publishedCounts;
+    private readonly int[]?[] _viewWeights;
+    private readonly List<GpuCullView> _cullViews = [];
+    private readonly List<int> _viewOfTile = [];
+    private DrawCounts _publishedCounts;
     private FrameCounts _lastCounts;
     private int _lastSlot = -1;
     private readonly GpuBuffer?[] _skinnedVertices;
@@ -312,12 +319,19 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
     private sealed record CullPipelines(Pipeline Cull);
 
+    /// <summary>What the GPU's counters of a frame come to (<see cref="RenderStats.Draws"/>, <see cref="RenderStats.Culled"/> and <see cref="RenderStats.ShadowDraws"/>).</summary>
+    private readonly record struct DrawCounts(int Draws, int Culled, int ShadowDraws);
+
     /// <summary>What a frame counted on the CPU, which its readback of the GPU's counts completes into <see cref="RenderStats"/> once the frame is done.</summary>
     private struct FrameCounts
     {
-        /// <summary>The frame's cull ranges (the counters its readback holds), and the instances in them: what the GPU culled or kept.</summary>
+        /// <summary>The frame's cull ranges and views (the counters its readback holds: a counter for each range in each view), and the instances in the ranges: what the GPU culled or kept.</summary>
         public int Ranges;
+        public int Views;
         public int Ranged;
+
+        /// <summary>By view: how many draws into shadow maps a command of the view stands for (the camera's view 0: none; a cascade's: one; a local light's: one for each of its tiles, which all draw what the light's view lists).</summary>
+        public int[]? ViewWeights;
 
         /// <summary>The blended draws the CPU drew, and left out.</summary>
         public int BlendDrawn;
@@ -402,6 +416,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _skinnedVertices = new GpuBuffer?[framesInFlight];
         _drawCountReadback = new GpuBuffer?[framesInFlight];
         _pendingCounts = new FrameCounts[framesInFlight];
+        _viewWeights = new int[framesInFlight][];
         UseDrawIndirectCount = device.SupportsDrawIndirectCount;
 
         _cull = new ReloadablePipelines<CullPipelines>(shaders, "Cull pipelines", ["shaders://cull.slang"], scope =>
@@ -549,7 +564,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     public GraphPlan? LastPlan { get; private set; }
 
     /// <summary>
-    /// The statistics of a recent frame. The numbers the GPU decides (<see cref="RenderStats.Draws"/> and <see cref="RenderStats.Culled"/> of the opaque and masked draws, which it culls) are read back
+    /// The statistics of a recent frame. The numbers the GPU decides (<see cref="RenderStats.Draws"/> and <see cref="RenderStats.Culled"/> of the opaque and masked draws, which it culls, and <see cref="RenderStats.ShadowDraws"/>) are read back
     /// without waiting, so they are those of the newest frame the GPU has finished (the frame before the one in flight: frames in flight frames ago, and 0 until the first has finished); the rest are this
     /// frame's. <see cref="ReadExactStats"/> waits for the GPU and gives all of the last frame.
     /// </summary>
@@ -571,8 +586,34 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
         _device.WaitIdle();
         FrameCounts counts = _lastCounts;
-        (int draws, int culled) = CompleteDrawCounts(_lastSlot, counts);
-        return LastStats! with { Draws = draws, Culled = culled };
+        DrawCounts exact = CompleteDrawCounts(_lastSlot, counts);
+        return LastStats! with { Draws = exact.Draws, Culled = exact.Culled, ShadowDraws = exact.ShadowDraws };
+    }
+
+    /// <summary>
+    /// The views the cull pass of the frame rendered last tested against (the camera's first, then the sun's cascades, then each shadow-casting light's), and for each how many instances it listed (waits for the GPU, like
+    /// <see cref="ReadExactStats"/>); empty before a frame with opaque or masked instances. For tests.
+    /// </summary>
+    internal (GpuCullView[] Views, int[] Survivors) ReadExactViewCounts()
+    {
+        if (_lastSlot < 0 || _lastCounts.Ranges == 0)
+        {
+            return ([], []);
+        }
+
+        _device.WaitIdle();
+        FrameCounts counts = _lastCounts;
+        byte[] bytes = _drawCountReadback[_lastSlot]!.Read(0, counts.Views * counts.Ranges * sizeof(uint));
+        var survivors = new int[counts.Views];
+        for (int view = 0; view < counts.Views; view++)
+        {
+            for (int i = 0; i < counts.Ranges; i++)
+            {
+                survivors[view] += (int)BitConverter.ToUInt32(bytes, ((view * counts.Ranges) + i) * sizeof(uint));
+            }
+        }
+
+        return (_cullViews.ToArray(), survivors);
     }
 
     /// <summary>The cluster light lists the GPU wrote for a frame slot: per cluster the light count, then the light indices. For tests and the dev overlay's statistics.</summary>
@@ -1010,7 +1051,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         if (settings.Shadows && lightCount > 0)
         {
             Span<int> baseTiles = stackalloc int[lightCount];
-            localTiles = ShadowMath.AllocateLocalShadowTiles(_gather.Lights, _gather.LightCastsShadows, lightCount, localAtlasSize, localTileSize, baseTiles);
+
+            // Every light that has tiles has a view of commands in the cull pass: the frame's instances make the commands of a view many, so the closest lights get theirs and the others no shadow (DrawRanges.MaxCommands).
+            int maxShadowLights = _ranges.LocalViewBudget(1 + (hasSunShadows ? ShadowMath.CascadeCount : 0));
+            localTiles = ShadowMath.AllocateLocalShadowTiles(_gather.Lights, _gather.LightCastsShadows, lightCount, localAtlasSize, localTileSize, baseTiles, maxShadowLights);
             for (int i = 0; i < lightCount; i++)
             {
                 gpuLights[i].Spot.Z = baseTiles[i] >= 0 ? baseTiles[i] : -1f;
@@ -1168,7 +1212,64 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
 
         int draws = 0;
-        int shadowDraws = 0;
+
+        // The cull pass: one thread per instance and view tests the instance's box against the view and appends the draw of a survivor to its range of commands in that view's copy of them (cull.slang). The views are
+        // the main camera's frustum, each cascade's box and each shadow-casting light's sphere (the six tiles of a point light draw what one sphere lists). The counters are zeroed first (and, without draws that take
+        // their count from the GPU, the commands: an unused one has an instance count of 0); a copy of them goes to this slot's readback buffer for the statistics. It comes before every pass that draws.
+        BufferHandle drawCommands = default;
+        BufferHandle drawCounts = default;
+        int cascadeFirstView = 1;
+        int[] viewWeights = [];
+        if (_ranges.Count > 0)
+        {
+            List<GpuCullView> views = _cullViews;
+            views.Clear();
+            _viewOfTile.Clear();
+            views.Add(new GpuCullView { Kind = CullViewKind.Frustum, Data0 = frustum.Left, Data1 = frustum.Right, Data2 = frustum.Bottom, Data3 = frustum.Top, Data4 = frustum.Near });
+            if (hasSunShadows)
+            {
+                foreach (CascadeData cascade in cascades)
+                {
+                    Matrix4x4 toLight = cascade.LightView;
+                    views.Add(new GpuCullView
+                    {
+                        Kind = CullViewKind.Ortho,
+                        Data0 = new Vector4(toLight.M11, toLight.M21, toLight.M31, 0f),
+                        Data1 = new Vector4(toLight.M12, toLight.M22, toLight.M32, 0f),
+                        Data2 = new Vector4(toLight.M13, toLight.M23, toLight.M33, 0f),
+                        Data3 = new Vector4(cascade.Left, cascade.Right, cascade.Bottom, cascade.Top),
+                        Data4 = new Vector4(cascade.ZMin, cascade.ZMax, 0f, 0f),
+                    });
+                }
+            }
+
+            // The tiles of one light follow each other and share its sphere.
+            for (int t = 0; t < localTiles.Count; t++)
+            {
+                if (t == 0 || localTiles[t].LightIndex != localTiles[t - 1].LightIndex)
+                {
+                    views.Add(new GpuCullView { Kind = CullViewKind.Sphere, Data0 = new Vector4(localTiles[t].Position, localTiles[t].Radius) });
+                }
+
+                _viewOfTile.Add(views.Count - 1);
+            }
+
+            viewWeights = _viewWeights[slot] is { } kept && kept.Length >= views.Count ? kept : (_viewWeights[slot] = new int[Math.Max(views.Count, 8)]);
+            Array.Clear(viewWeights);
+            for (int c = 0; hasSunShadows && c < ShadowMath.CascadeCount; c++)
+            {
+                viewWeights[cascadeFirstView + c] = 1;
+            }
+
+            foreach (int tileView in _viewOfTile)
+            {
+                viewWeights[tileView]++;
+            }
+
+            (drawCommands, drawCounts) = AddCullPasses(graph, frame, slot, frameAddress, CollectionsMarshal.AsSpan(views), settings.CullDraws, all.Count);
+        }
+
+        bool shadowsDrawn = _ranges.Count > 0;
 
         ImageHandle sunShadowMap = default;
         if (hasSunShadows)
@@ -1179,7 +1280,6 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             for (int c = 0; c < ShadowMath.CascadeCount; c++)
             {
                 int cascadeIndex = c;
-                CascadeData cascade = cascades[cascadeIndex];
                 ulong vpAddress = cascadeAddress + (ulong)(cascadeIndex * sizeof(GpuShadowCascade));
                 graph.AddPass($"Shadow cascade {cascadeIndex}", PassType.Graphics, pass =>
                 {
@@ -1188,31 +1288,19 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                     {
                         pass.Read(skinnedVertices);
                     }
+
+                    if (shadowsDrawn)
+                    {
+                        pass.ReadIndirect(drawCommands);
+                        pass.ReadIndirect(drawCounts);
+                    }
+
                     pass.Execute(context =>
                     {
-                        List<Draw> shadowOpaque = _shadowOpaqueDraws;
-                        List<Draw> shadowMask = _shadowMaskDraws;
-                        shadowOpaque.Clear();
-                        shadowMask.Clear();
-                        for (int i = 0; i < all.Count; i++)
+                        if (shadowsDrawn)
                         {
-                            Draw draw = all[i];
-                            if (draw.Class == DrawClass.Blend)
-                            {
-                                continue;
-                            }
-
-                            if (!draw.IsSkinned && !ShadowMath.IntersectsOrtho(draw.Center, draw.Extents, cascade))
-                            {
-                                continue;
-                            }
-
-                            (draw.Class == DrawClass.Mask ? shadowMask : shadowOpaque).Add(draw);
+                            DrawIndirect(context.Recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), cascadeFirstView + cascadeIndex, vpAddress, _shadow.Current.Opaque, _shadow.Current.Mask, null, static custom => custom.Shadow?.Mask);
                         }
-
-                        CommandRecorder recorder = context.Recorder;
-                        shadowDraws += DrawShadows(recorder, _shadow.Current.Opaque, shadowOpaque, frameAddress, vpAddress);
-                        shadowDraws += DrawShadows(recorder, _shadow.Current.Mask, shadowMask, frameAddress, vpAddress, static custom => custom.Shadow?.Mask);
                     });
                 });
             }
@@ -1231,53 +1319,32 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 {
                     pass.Read(skinnedVertices);
                 }
+
+                if (shadowsDrawn)
+                {
+                    pass.ReadIndirect(drawCommands);
+                    pass.ReadIndirect(drawCounts);
+                }
+
                 pass.Execute(context =>
                 {
+                    if (!shadowsDrawn)
+                    {
+                        return;
+                    }
+
                     CommandRecorder recorder = context.Recorder;
-                    List<Draw> shadowOpaque = _shadowOpaqueDraws;
-                    List<Draw> shadowMask = _shadowMaskDraws;
+                    GpuBuffer commands = context.Buffer(drawCommands);
+                    GpuBuffer counts = context.Buffer(drawCounts);
                     for (int t = 0; t < localTiles.Count; t++)
                     {
                         LocalShadowTile tile = localTiles[t];
-                        shadowOpaque.Clear();
-                        shadowMask.Clear();
-                        for (int i = 0; i < all.Count; i++)
-                        {
-                            Draw draw = all[i];
-                            if (draw.Class == DrawClass.Blend)
-                            {
-                                continue;
-                            }
-
-                            if (!draw.IsSkinned && !ShadowMath.IntersectsSphere(draw.Center, draw.Extents, tile.Position, tile.Radius))
-                            {
-                                continue;
-                            }
-
-                            (draw.Class == DrawClass.Mask ? shadowMask : shadowOpaque).Add(draw);
-                        }
-
-                        if (shadowOpaque.Count == 0 && shadowMask.Count == 0)
-                        {
-                            continue;
-                        }
-
                         ulong vpAddress = localShadowAddress + (ulong)(t * sizeof(GpuLocalShadow));
                         recorder.SetViewport(tile.TileX, tile.TileY, (uint)localTileSize, (uint)localTileSize);
-                        shadowDraws += DrawShadows(recorder, _shadow.Current.Opaque, shadowOpaque, frameAddress, vpAddress);
-                        shadowDraws += DrawShadows(recorder, _shadow.Current.Mask, shadowMask, frameAddress, vpAddress, static custom => custom.Shadow?.Mask);
+                        DrawIndirect(recorder, frameAddress, commands, counts, _viewOfTile[t], vpAddress, _shadow.Current.Opaque, _shadow.Current.Mask, null, static custom => custom.Shadow?.Mask);
                     }
                 });
             });
-        }
-
-        // The cull pass: one thread per instance tests its box against the main camera's frustum and appends the draw of a survivor to its range of commands (cull.slang). The counters are zeroed
-        // first (and, without draws that take their count from the GPU, the commands: an unused one has an instance count of 0); a copy of them goes to this slot's readback buffer for the statistics.
-        BufferHandle drawCommands = default;
-        BufferHandle drawCounts = default;
-        if (_ranges.Count > 0)
-        {
-            (drawCommands, drawCounts) = AddCullPasses(graph, frame, slot, frameAddress, frustum, settings.CullDraws, all.Count);
         }
 
         graph.AddPass("Depth prepass", PassType.Graphics, pass =>
@@ -1298,7 +1365,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             {
                 if (_ranges.Count > 0)
                 {
-                    DrawIndirect(context.Recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), _depth.Current.Opaque, _depth.Current.Mask, null, static custom => custom.Depth?.Mask);
+                    DrawIndirect(context.Recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), 0, 0, _depth.Current.Opaque, _depth.Current.Mask, null, static custom => custom.Depth?.Mask);
                 }
             });
         });
@@ -1453,7 +1520,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 CommandRecorder recorder = context.Recorder;
                 if (_ranges.Count > 0)
                 {
-                    DrawIndirect(recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), _forward.Current.Opaque, _forward.Current.Opaque, static custom => custom.Forward.Opaque, static custom => custom.Forward.Opaque);
+                    DrawIndirect(recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), 0, 0, _forward.Current.Opaque, _forward.Current.Opaque, static custom => custom.Forward.Opaque, static custom => custom.Forward.Opaque);
                 }
 
                 if (lighting is not null)
@@ -1772,11 +1839,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         LastPlan = graph.Plan;
 
         // The GPU's counts of this frame are read back when the slot is next used; what is known now (and what the CPU culled and drew) waits with them.
-        var counts = new FrameCounts { Ranges = _ranges.Count, Ranged = _ranges.Instances, BlendDrawn = draws, BlendCulled = blendCulled, Valid = true };
+        var counts = new FrameCounts { Ranges = _ranges.Count, Views = viewWeights.Length > 0 ? _cullViews.Count : 0, ViewWeights = viewWeights, Ranged = _ranges.Instances, BlendDrawn = draws, BlendCulled = blendCulled, Valid = true };
         _pendingCounts[slot] = counts;
         _lastCounts = counts;
         _lastSlot = slot;
-        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, shadowDraws);
+        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws);
         Profiler.Plot(s_drawsPlot, _publishedCounts.Draws);
         Profiler.Plot(s_culledPlot, _publishedCounts.Culled);
         Profiler.Plot(s_lightsPlot, lightCount);
@@ -1794,8 +1861,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     /// <summary>1 / <paramref name="scale"/>, kept finite for a scale of zero (a flattened object has no meaningful normal anyway).</summary>
     private static float SafeInverse(float scale) => 1f / (MathF.Abs(scale) < 1e-6f ? (scale < 0f ? -1e-6f : 1e-6f) : scale);
 
-    /// <summary>Adds the passes that clear the draw counts, cull the instances into the commands and read the counts back; returns the commands and counts the draw passes read.</summary>
-    private (BufferHandle Commands, BufferHandle Counts) AddCullPasses(RenderGraph graph, Frame frame, int slot, ulong frameAddress, Frustum frustum, bool cullEnabled, int instanceCount)
+    /// <summary>
+    /// Adds the passes that clear the draw counts, cull the instances against every one of <paramref name="views"/> into the commands and read the counts back; returns the commands and counts the draw passes read.
+    /// View v's commands are those of the layout (<see cref="DrawRanges"/>) shifted by v times the commands of all the ranges, and its counters those of the ranges shifted by v times their number.
+    /// </summary>
+    private (BufferHandle Commands, BufferHandle Counts) AddCullPasses(RenderGraph graph, Frame frame, int slot, ulong frameAddress, ReadOnlySpan<GpuCullView> views, bool cullEnabled, int instanceCount)
     {
         bool countFromGpu = UseDrawIndirectCount;
         ReadOnlySpan<DrawRanges.Range> ranges = _ranges.Ranges;
@@ -1811,25 +1881,28 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 gpuRanges[i] = new GpuCullRange { FirstCommand = ranges[i].FirstCommand, Capacity = ranges[i].Capacity };
             }
 
+            FrameAllocation viewMemory = frame.Allocate(views.Length * sizeof(GpuCullView), 16);
+            views.CopyTo(new Span<GpuCullView>(viewMemory.Memory, views.Length));
+
             cullData = frame.Allocate(sizeof(GpuCullData), 16);
             *(GpuCullData*)cullData.Memory = new GpuCullData
             {
-                Left = frustum.Left,
-                Right = frustum.Right,
-                Bottom = frustum.Bottom,
-                Top = frustum.Top,
-                Near = frustum.Near,
+                Views = viewMemory.Address,
                 Ranges = table.Address,
                 InstanceCount = (uint)instanceCount,
+                ViewCount = (uint)views.Length,
+                RangeCount = (uint)ranges.Length,
+                TotalCommands = _ranges.TotalCommands,
                 CullEnabled = cullEnabled ? 1u : 0u,
             };
         }
 
-        GpuBuffer readback = DrawCountReadback(frame, slot, ranges.Length);
-        BufferHandle commands = graph.CreateBuffer("Draw commands", _ranges.CommandBytes, BufferUsage.Storage | BufferUsage.Indirect);
-        BufferHandle counts = graph.CreateBuffer("Draw counts", _ranges.CounterBytes, BufferUsage.Storage | BufferUsage.Indirect);
+        int viewCount = views.Length;
+        GpuBuffer readback = DrawCountReadback(frame, slot, viewCount * ranges.Length);
+        BufferHandle commands = graph.CreateBuffer("Draw commands", _ranges.CommandBytes(viewCount), BufferUsage.Storage | BufferUsage.Indirect);
+        BufferHandle counts = graph.CreateBuffer("Draw counts", _ranges.CounterBytes(viewCount), BufferUsage.Storage | BufferUsage.Indirect);
         BufferHandle counted = graph.ImportBuffer("Draw counts readback", readback, BufferState.TransferDestination, BufferState.TransferDestination, output: true);
-        int rangeCount = ranges.Length;
+        int counterCount = viewCount * ranges.Length;
 
         graph.AddPass("Clear draw counts", PassType.Transfer, pass =>
         {
@@ -1868,7 +1941,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 data->Counters = context.Buffer(counts).Address;
                 context.Recorder.BindPipeline(_cull.Current.Cull);
                 context.Recorder.PushConstants(new GpuCullPush { Frame = frameAddress, Data = cullData.Address });
-                context.Recorder.Dispatch(((uint)instanceCount + 63) / 64);
+                context.Recorder.Dispatch(((uint)instanceCount + 63) / 64, (uint)viewCount);
             });
         });
 
@@ -1876,7 +1949,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         {
             pass.CopyFrom(counts);
             pass.CopyTo(counted);
-            pass.Execute(context => context.Recorder.CopyBuffer(context.Buffer(counts), readback, (ulong)rangeCount * sizeof(uint)));
+            pass.Execute(context => context.Recorder.CopyBuffer(context.Buffer(counts), readback, (ulong)counterCount * sizeof(uint)));
         });
 
         return (commands, counts);
@@ -1901,34 +1974,53 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     }
 
     /// <summary>
-    /// What a finished frame's draw statistics were: the commands the cull pass wrote are the opaque and masked draws that were seen (each is drawn in the depth prepass and in the forward pass, so counts twice, as a draw
-    /// of those passes always did), the rest of its instances were culled; the blended draws the CPU culled and drew come with the frame. The slot's readback buffer must hold the frame's counts.
+    /// What a finished frame's draw statistics were: the commands the camera's view wrote are the opaque and masked draws that were seen (each is drawn in the depth prepass and in the forward pass, so counts twice, as a draw
+    /// of those passes always did), the rest of its instances were culled; the commands of the shadow views are the draws into shadow maps (a local light's, once for each of its tiles); the blended draws the CPU culled and
+    /// drew come with the frame. The slot's readback buffer must hold the frame's counts.
     /// </summary>
-    private (int Draws, int Culled) CompleteDrawCounts(int slot, in FrameCounts counts)
+    private DrawCounts CompleteDrawCounts(int slot, in FrameCounts counts)
     {
         int survivors = 0;
+        int shadowDraws = 0;
         if (counts.Ranges > 0)
         {
-            byte[] bytes = _drawCountReadback[slot]!.Read(0, counts.Ranges * sizeof(uint));
-            for (int i = 0; i < counts.Ranges; i++)
+            byte[] bytes = _drawCountReadback[slot]!.Read(0, counts.Views * counts.Ranges * sizeof(uint));
+            for (int view = 0; view < counts.Views; view++)
             {
-                survivors += (int)BitConverter.ToUInt32(bytes, i * sizeof(uint));
+                int sum = 0;
+                for (int i = 0; i < counts.Ranges; i++)
+                {
+                    sum += (int)BitConverter.ToUInt32(bytes, ((view * counts.Ranges) + i) * sizeof(uint));
+                }
+
+                if (view == 0)
+                {
+                    survivors = sum;
+                }
+                else
+                {
+                    shadowDraws += sum * counts.ViewWeights![view];
+                }
             }
         }
 
-        return ((2 * survivors) + counts.BlendDrawn, counts.Ranged - survivors + counts.BlendCulled);
+        return new DrawCounts((2 * survivors) + counts.BlendDrawn, counts.Ranged - survivors + counts.BlendCulled, shadowDraws);
     }
 
     /// <summary>
-    /// Draws what the cull pass listed: for each range of commands (the instances of one bucket, with their indices in one block of the geometry pool), the pipeline the pass has for the bucket, the block's index buffer, and
-    /// one indirect draw, of as many commands as the cull pass wrote (or, when the count does not come from the GPU, of the range's capacity: the commands it did not write are zeroed, so draw nothing).
-    /// <paramref name="standardOpaque"/> and <paramref name="standardMask"/> are the pass's pipelines by cull mode, <paramref name="customOpaque"/> and <paramref name="customMask"/> pick a custom shader's.
+    /// Draws what the cull pass listed for one view: for each range of commands (the instances of one bucket, with their indices in one block of the geometry pool), the pipeline the pass has for the bucket, the block's index
+    /// buffer, and one indirect draw, of as many commands as the cull pass wrote (or, when the count does not come from the GPU, of the range's capacity: the commands it did not write are zeroed, so draw nothing).
+    /// <paramref name="view"/> is the view's number in the cull pass (0 for the camera); a nonzero <paramref name="viewProjAddress"/> is the address of the view-projection a shadow pass draws with (its push constants are
+    /// <see cref="GpuShadowPush"/>, else <see cref="GpuDrawPush"/>). <paramref name="standardOpaque"/> and <paramref name="standardMask"/> are the pass's pipelines by cull mode, <paramref name="customOpaque"/> and
+    /// <paramref name="customMask"/> pick a custom shader's.
     /// </summary>
     private void DrawIndirect(
         CommandRecorder recorder,
         ulong frameAddress,
         GpuBuffer commands,
         GpuBuffer counts,
+        int view,
+        ulong viewProjAddress,
         Pipeline[] standardOpaque,
         Pipeline[] standardMask,
         Func<CustomPipelines, Pipeline[]?>? customOpaque,
@@ -1938,16 +2030,31 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         GpuBuffer? indices = null;
         bool countFromGpu = UseDrawIndirectCount;
         ReadOnlySpan<DrawRanges.Range> ranges = _ranges.Ranges;
+        ulong commandBase = (ulong)view * _ranges.TotalCommands;
+        ulong counterBase = (ulong)view * (ulong)ranges.Length;
         for (int i = 0; i < ranges.Length; i++)
         {
             ref readonly DrawRanges.Range range = ref ranges[i];
+            if (range.Capacity == 0)
+            {
+                continue;
+            }
+
             bool isMask = DrawBuckets.ClassOf(range.Bucket) == DrawClass.Mask;
             uint shader = DrawBuckets.CustomShaderOf(range.Bucket);
             Pipeline pipeline = PipelineOf(shader == 0 ? null : _customByNumber[(int)shader - 1], DrawBuckets.IsDoubleSided(range.Bucket), isMask ? standardMask : standardOpaque, isMask ? customMask : customOpaque);
             if (!ReferenceEquals(pipeline, bound))
             {
                 recorder.BindPipeline(pipeline);
-                recorder.PushConstants(new GpuDrawPush { Frame = frameAddress });
+                if (viewProjAddress != 0)
+                {
+                    recorder.PushConstants(new GpuShadowPush { Frame = frameAddress, ViewProj = viewProjAddress });
+                }
+                else
+                {
+                    recorder.PushConstants(new GpuDrawPush { Frame = frameAddress });
+                }
+
                 bound = pipeline;
             }
 
@@ -1957,10 +2064,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 recorder.BindIndexBuffer(indices);
             }
 
-            ulong offset = (ulong)range.FirstCommand * DrawIndexedIndirectCommand.Size;
+            ulong offset = (commandBase + range.FirstCommand) * DrawIndexedIndirectCommand.Size;
             if (countFromGpu)
             {
-                recorder.DrawIndexedIndirectCount(commands, offset, counts, (ulong)i * sizeof(uint), range.Capacity);
+                recorder.DrawIndexedIndirectCount(commands, offset, counts, (counterBase + (ulong)i) * sizeof(uint), range.Capacity);
             }
             else
             {
@@ -1992,32 +2099,6 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             }
 
             // The first instance is the draw's instance record (the vertex shader reads it).
-            recorder.DrawIndexed(draw.IndexCount, 1, draw.FirstIndex, 0, draw.Instance);
-        }
-
-        return draws.Count;
-    }
-
-    private static int DrawShadows(CommandRecorder recorder, Pipeline[] standard, List<Draw> draws, ulong frameAddress, ulong viewProjAddress, Func<CustomPipelines, Pipeline[]?>? custom = null)
-    {
-        Pipeline? bound = null;
-        GpuBuffer? indices = null;
-        foreach (Draw draw in draws)
-        {
-            Pipeline pipeline = PipelineOf(draw.Custom, draw.DoubleSided, standard, custom);
-            if (!ReferenceEquals(pipeline, bound))
-            {
-                recorder.BindPipeline(pipeline);
-                recorder.PushConstants(new GpuShadowPush { Frame = frameAddress, ViewProj = viewProjAddress });
-                bound = pipeline;
-            }
-
-            if (!ReferenceEquals(draw.Indices, indices))
-            {
-                indices = draw.Indices;
-                recorder.BindIndexBuffer(indices);
-            }
-
             recorder.DrawIndexed(draw.IndexCount, 1, draw.FirstIndex, 0, draw.Instance);
         }
 

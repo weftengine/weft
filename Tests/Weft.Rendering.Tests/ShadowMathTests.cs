@@ -155,6 +155,26 @@ public class ShadowMathTests
     }
 
     [Fact]
+    public void LocalAtlasGivesTilesToNoMoreLightsThanItIsAskedFor()
+    {
+        var lights = new List<GpuLight>();
+        for (int i = 0; i < 5; i++)
+        {
+            lights.Add(SceneRenderer.ToGpu(Content.LightKind.Spot, new Vector3(0, 0, 1 + i), -Vector3.UnitZ, Vector3.One, 50f, 10f, 0.2f, 0.5f));
+        }
+
+        bool[] casts = [true, true, true, true, true];
+        Span<int> baseTile = stackalloc int[lights.Count];
+
+        List<LocalShadowTile> tiles = ShadowMath.AllocateLocalShadowTiles(lights, casts, lights.Count, atlasSize: 1024, tileSize: 256, baseTile, maxLights: 3);
+
+        // The closest three have tiles, the others none.
+        Assert.Equal(3, tiles.Count);
+        Assert.Equal([0, 1, 2, -1, -1], baseTile.ToArray());
+        Assert.Empty(ShadowMath.AllocateLocalShadowTiles(lights, casts, lights.Count, atlasSize: 1024, tileSize: 256, baseTile, maxLights: 0));
+    }
+
+    [Fact]
     public void DirectionalCascadeUsesNearestHalfTexelSnapAndProvidesHeadroomAboveSceneMaxLightZ()
     {
         var camera = new Camera { Position = new Double3(1.23, 2.0, 4.56), Yaw = 0.2f, Pitch = -0.3f };

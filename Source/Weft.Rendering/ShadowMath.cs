@@ -239,7 +239,8 @@ public static class ShadowMath
 
     /// <summary>
     /// Selects the closest shadow-casting local lights and packs their shadow tiles (1 per spot, 6 per point) into the atlas grid.
-    /// Returns the packed tiles; <paramref name="lightBaseTile"/> maps each light index to its base entry index in the returned list (or <c>-1</c> if unshadowed).
+    /// Returns the packed tiles; <paramref name="lightBaseTile"/> maps each light index to its base entry index in the returned list (or <c>-1</c> if unshadowed). At most <paramref name="maxLights"/> lights get tiles
+    /// (the closest ones: the cull pass has a view of commands for each, see <c>DrawRanges.LocalViewBudget</c>).
     /// </summary>
     public static List<LocalShadowTile> AllocateLocalShadowTiles(
         IReadOnlyList<GpuLight> lights,
@@ -247,9 +248,11 @@ public static class ShadowMath
         int lightCount,
         int atlasSize,
         int tileSize,
-        Span<int> lightBaseTile)
+        Span<int> lightBaseTile,
+        int maxLights = int.MaxValue)
     {
         lightBaseTile.Fill(-1);
+        int lightsWithTiles = 0;
         var tiles = new List<LocalShadowTile>();
         if (atlasSize <= 0 || tileSize <= 0 || atlasSize < tileSize)
         {
@@ -286,7 +289,7 @@ public static class ShadowMath
 
         foreach ((int index, _) in candidates)
         {
-            if (nextTile >= maxTiles)
+            if (nextTile >= maxTiles || lightsWithTiles >= maxLights)
             {
                 break;
             }
@@ -303,6 +306,7 @@ public static class ShadowMath
             Vector3 position = new(light.PositionRadius.X, light.PositionRadius.Y, light.PositionRadius.Z);
             float radius = light.PositionRadius.W;
             lightBaseTile[index] = tiles.Count;
+            lightsWithTiles++;
 
             if (isSpot)
             {

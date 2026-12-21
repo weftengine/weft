@@ -417,8 +417,8 @@ public class GpuCullingTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Equal([0u, 3u, 4u], ranges.Ranges.ToArray().Select(r => r.FirstCommand).ToArray());
         Assert.Equal([3u, 1u, 1u], ranges.Ranges.ToArray().Select(r => r.Capacity).ToArray());
         Assert.Equal(5u, ranges.TotalCommands);
-        Assert.Equal(64UL * DrawIndexedIndirectCommand.Size, ranges.CommandBytes);      // never fewer than 64 commands
-        Assert.Equal(16UL * sizeof(uint), ranges.CounterBytes);
+        Assert.Equal(64UL * DrawIndexedIndirectCommand.Size, ranges.CommandBytes(1));      // never fewer than 64 commands
+        Assert.Equal(16UL * sizeof(uint), ranges.CounterBytes(1));
 
         for (int i = 0; i < 100; i++)
         {
@@ -427,7 +427,7 @@ public class GpuCullingTests(GpuFixture gpu) : GpuTest(gpu)
 
         ranges.Layout();
         Assert.Equal(105u, ranges.TotalCommands);
-        Assert.Equal(128UL * DrawIndexedIndirectCommand.Size, ranges.CommandBytes);
+        Assert.Equal(128UL * DrawIndexedIndirectCommand.Size, ranges.CommandBytes(1));
 
         ranges.Clear();
         Assert.Equal(0, ranges.Count);

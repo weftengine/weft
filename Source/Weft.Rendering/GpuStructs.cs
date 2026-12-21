@@ -264,30 +264,64 @@ public struct GpuCullRange
     public uint Capacity;
 }
 
-/// <summary>What the cull pass reads (<c>CullData</c> in <c>cull.slang</c>), 112 bytes.</summary>
+/// <summary>What kind of volume a <see cref="GpuCullView"/> tests the instances' boxes against (<c>VIEW_*</c> in <c>cull.slang</c>).</summary>
+internal enum CullViewKind : uint
+{
+    /// <summary>The main camera's view volume: five planes.</summary>
+    Frustum = 0,
+
+    /// <summary>A directional shadow cascade's orthographic box, in the light's space.</summary>
+    Ortho = 1,
+
+    /// <summary>A local light's sphere.</summary>
+    Sphere = 2,
+}
+
+/// <summary>One view the cull pass tests the instances against (<c>CullView</c> in <c>cull.slang</c>), 96 bytes: a kind and what that kind needs in five vectors.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuCullView
+{
+    public CullViewKind Kind;
+    public uint Pad0;
+    public uint Pad1;
+    public uint Pad2;
+
+    /// <summary>By kind: the five planes of <see cref="CullViewKind.Frustum"/> (left, right, bottom, top, near); the three columns of the light's rotation, then (left, right, bottom, top) and (zMin, zMax) of <see cref="CullViewKind.Ortho"/>; the center and radius of <see cref="CullViewKind.Sphere"/>.</summary>
+    public Vector4 Data0;
+    public Vector4 Data1;
+    public Vector4 Data2;
+    public Vector4 Data3;
+    public Vector4 Data4;
+}
+
+/// <summary>What the cull pass reads (<c>CullData</c> in <c>cull.slang</c>), 64 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuCullData
 {
-    /// <summary>The five planes of the main camera's unjittered view volume, as <c>Weft.Core.Numerics.Frustum</c> has them: left, right, bottom, top, near.</summary>
-    public Vector4 Left;
-    public Vector4 Right;
-    public Vector4 Bottom;
-    public Vector4 Top;
-    public Vector4 Near;
+    /// <summary>Pointer to the <see cref="GpuCullView"/>s.</summary>
+    public ulong Views;
 
     /// <summary>Pointer to the <see cref="GpuCullRange"/>s, by <see cref="GpuInstance.Range"/>.</summary>
     public ulong Ranges;
 
-    /// <summary>Pointer to the commands.</summary>
+    /// <summary>Pointer to the commands: view v's start at v * <see cref="TotalCommands"/>.</summary>
     public ulong Commands;
 
-    /// <summary>Pointer to the per-range counts of the commands written (zero when the pass starts).</summary>
+    /// <summary>Pointer to the counts of the commands written (zero when the pass starts): range r of view v is at v * <see cref="RangeCount"/> + r.</summary>
     public ulong Counters;
 
     public uint InstanceCount;
+    public uint ViewCount;
+    public uint RangeCount;
 
-    /// <summary>0 keeps every instance.</summary>
+    /// <summary>The commands of all the ranges: what each view takes.</summary>
+    public uint TotalCommands;
+
+    /// <summary>0 keeps every instance in every view.</summary>
     public uint CullEnabled;
+    public uint Pad0;
+    public uint Pad1;
+    public uint Pad2;
 }
 
 /// <summary>Push constants of the cull pass.</summary>

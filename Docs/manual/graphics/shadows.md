@@ -40,7 +40,9 @@ Shadow-casting point and spot lights are sorted each frame by distance from the 
 - **Point lights** allocate 6 tiles (`+X, -X, +Y, -Y, +Z, -Z`) with a slight guard-band FOV so PCF samples cleanly across face boundaries without bleeding into neighboring atlas tiles.
 - If a point light's 6 tiles do not fit in the remaining atlas budget, remaining spot lights can still claim single tiles.
 
-Only opaque and alpha-masked geometry (`shadowVs` / `shadowMaskFs`) casts shadows; blended geometry is excluded. Both directional cascades and local atlas tiles perform CPU AABB caster culling before recording draws.
+Only opaque and alpha-masked geometry (`shadowVs` / `shadowMaskFs`) casts shadows; blended geometry is excluded. The GPU culls the casters of every cascade and of every light against its volume, so only what a shadow map can see is drawn into it.
+
+A scene with very many mesh instances (hundreds of thousands) leaves room for fewer shadow-casting local lights: the closest ones keep their shadows and the rest are lit without. (The room is a fixed budget of draw commands, about 40 MiB; 50 000 instances leave room for 36 lights, which is more than the atlas holds at its default size.)
 
 ### Cascades, in color
 

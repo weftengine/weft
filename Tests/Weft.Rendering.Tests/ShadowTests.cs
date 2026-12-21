@@ -155,7 +155,7 @@ public class ShadowTests(GpuFixture gpu) : GpuTest(gpu)
         scene.SunCastsShadows = true;
         byte[] shadowed = rig.Render(scene, camera);
         Assert.Contains("Shadow cascade 0", rig.Renderer.LastPlan!.Passes.Where(p => !p.Culled).Select(p => p.Name));
-        Assert.True(rig.Renderer.LastStats!.ShadowDraws > 0);
+        Assert.True(rig.Renderer.ReadExactStats()!.ShadowDraws > 0);
 
         // Box extends y=[0.5, 2.5], x=[-1,1], z=[-1,1]; with toSun=(0.7, 1, 0.3) center top casts shadow near (-1.4, 0, -0.6).
         (int X, int Y) inShadowPixel = ProjectPixel(camera, new Double3(-1.4, 0.0, -0.6));
@@ -359,7 +359,7 @@ public class ShadowTests(GpuFixture gpu) : GpuTest(gpu)
         disabledSettings.Shadows = false;
         byte[] disabled = rig.Render(renderWorld, camera, disabledSettings);
         Assert.DoesNotContain(rig.Renderer.LastPlan!.Passes, p => p.Name.StartsWith("Shadow cascade", StringComparison.Ordinal));
-        Assert.Equal(0, rig.Renderer.LastStats!.ShadowDraws);
+        Assert.Equal(0, rig.Renderer.ReadExactStats()!.ShadowDraws);
 
         (int X, int Y) castPixel = ProjectPixel(camera, new Double3(0, 0, -1.8));
         float shadowLuma = MeanLumaAt(enabled, castPixel);
