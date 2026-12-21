@@ -102,7 +102,7 @@ internal static class RuntimeLoop
         using var renderer = new ImGuiRenderer(device, shaders);
         using var overlays = new FrameOverlay(device, shaders, session, renderer);
         using GpuImage target = device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, (uint)options.Width, (uint)options.Height, ImageUsage.ColorAttachment), "Runtime target");
-        using var view = new WorldView(device, shaders, session, overlays);
+        using var view = new WorldView(device, shaders, session, overlays) { TextureStreaming = options.Overlay }; // a picture to keep has every texture in full; with the overlay on, the streaming is what is looked at
         session.Ui.SetSize(options.Width, options.Height);
         var overlay = new DevOverlay();
         OverlayToggle[] toggles = Toggles(session);

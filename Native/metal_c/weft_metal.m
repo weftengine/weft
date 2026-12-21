@@ -769,6 +769,21 @@ void weft_mtl_blit_encoder_copy_buffer_to_texture(
                                           destinationOrigin:MTLOriginMake(0, 0, 0)];
 }
 
+void weft_mtl_blit_encoder_copy_texture_to_texture(
+    WeftMtlBlitEncoder* encoder, WeftMtlTexture* source, uint32_t source_level, uint32_t source_slice, WeftMtlTexture* destination, uint32_t destination_level,
+    uint32_t destination_slice, uint32_t width, uint32_t height, uint32_t depth)
+{
+    [GET(id<MTLBlitCommandEncoder>, encoder) copyFromTexture:GET(id<MTLTexture>, source)
+                                                 sourceSlice:source_slice
+                                                 sourceLevel:source_level
+                                                sourceOrigin:MTLOriginMake(0, 0, 0)
+                                                  sourceSize:MTLSizeMake(width, height, depth)
+                                                   toTexture:GET(id<MTLTexture>, destination)
+                                            destinationSlice:destination_slice
+                                            destinationLevel:destination_level
+                                           destinationOrigin:MTLOriginMake(0, 0, 0)];
+}
+
 void weft_mtl_blit_encoder_copy_texture_to_buffer(
     WeftMtlBlitEncoder* encoder, WeftMtlTexture* texture, uint32_t level, uint32_t slice, uint32_t width, uint32_t height, uint32_t depth,
     WeftMtlBuffer* destination, uint64_t destination_offset, uint32_t bytes_per_row, uint32_t bytes_per_image)

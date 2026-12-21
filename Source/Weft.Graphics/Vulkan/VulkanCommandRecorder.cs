@@ -106,6 +106,27 @@ public sealed unsafe class VulkanCommandRecorder : CommandRecorder
         }
     }
 
+    public override void CopyImage(GpuImage source, GpuImage destination, ReadOnlySpan<ImageCopy> regions)
+    {
+        var copies = new VkImageCopy[regions.Length];
+        VkImageAspectFlagBits aspect = VulkanConvert.SampledAspect(source.Format);
+        for (int i = 0; i < regions.Length; i++)
+        {
+            ImageCopy r = regions[i];
+            copies[i] = new VkImageCopy
+            {
+                SrcSubresource = new VkImageSubresourceLayers { AspectMask = aspect, MipLevel = r.SourceMip, BaseArrayLayer = r.SourceLayer, LayerCount = 1 },
+                DstSubresource = new VkImageSubresourceLayers { AspectMask = aspect, MipLevel = r.DestinationMip, BaseArrayLayer = r.DestinationLayer, LayerCount = 1 },
+                Extent = new VkExtent3D { Width = r.Width, Height = r.Height, Depth = 1 },
+            };
+        }
+
+        fixed (VkImageCopy* data = copies)
+        {
+            Commands.CmdCopyImage(Handle, ((VulkanImage)source).Handle, VkImageLayout.TransferSrcOptimal, ((VulkanImage)destination).Handle, VkImageLayout.TransferDstOptimal, (uint)copies.Length, data);
+        }
+    }
+
     public override void CopyImageToBuffer(GpuImage source, GpuBuffer destination, ReadOnlySpan<ImageRegion> regions)
     {
         VkBufferImageCopy[] copies = ToCopies(source, regions);

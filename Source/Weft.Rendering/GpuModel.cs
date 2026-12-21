@@ -48,8 +48,9 @@ public sealed unsafe class GpuModel : IDisposable
     private readonly List<GpuSampler> _samplers = [];
     private readonly List<uint> _imageSlots = [];
     private readonly List<uint> _samplerSlots = [];
+    private readonly List<StreamedTexture> _streamed = [];
 
-    internal GpuModel(GraphicsDevice device, GeometryPool pool, ModelData model, TextureQuality quality = TextureQuality.High)
+    internal GpuModel(GraphicsDevice device, GeometryPool pool, ModelData model, TextureQuality quality = TextureQuality.High, TextureStreamer? streamer = null)
     {
         _device = device;
         _pool = pool;
@@ -68,9 +69,11 @@ public sealed unsafe class GpuModel : IDisposable
             SunColor = sun.Color * sun.Intensity;
         }
 
-        (uint[] imageIndex, uint[] samplerIndex) = UploadTextures(model, quality);
+        (uint[] imageIndex, uint[] samplerIndex, StreamedTexture?[] streamed) = UploadTextures(model, quality, streamer);
         Materials = CreateMaterials(model, imageIndex, samplerIndex);
+        MaterialUses = StreamedUse.Register(model.Materials, streamed, Materials);
         (Vertices, SkinVertices, IndexRange, Nodes) = UploadGeometry(model);
+        NodeUvDensity = streamer is not null ? UvDensity.OfNodes(model) : [];
     }
 
     public string Name { get; }
@@ -117,18 +120,37 @@ public sealed unsafe class GpuModel : IDisposable
 
     internal ModelNode[] Nodes { get; }
 
-    private (uint[] Images, uint[] Samplers) UploadTextures(ModelData model, TextureQuality quality)
+    /// <summary>For each material, the streamed textures it samples (empty when none is streamed), for the demand the renderer asks of the texture streamer.</summary>
+    internal StreamedUse[][] MaterialUses { get; }
+
+    /// <summary>For each mesh instance (parallel to <see cref="Nodes"/>), how many units of each texture coordinate set cover a unit of the model's space; empty when the model was made without a texture streamer.</summary>
+    internal Vector2[] NodeUvDensity { get; }
+
+    /// <summary>Whether some texture of the model is streamed (its levels come and go).</summary>
+    internal bool HasStreamedTextures => _streamed.Count > 0;
+
+    private (uint[] Images, uint[] Samplers, StreamedTexture?[] Streamed) UploadTextures(ModelData model, TextureQuality quality, TextureStreamer? streamer)
     {
         uint[] imageIndex = new uint[model.Textures.Count];
         uint[] samplerIndex = new uint[model.Textures.Count];
+        var streamedTextures = new StreamedTexture?[model.Textures.Count];
         var samplerBySettings = new Dictionary<SamplerData, uint>();
         for (int i = 0; i < model.Textures.Count; i++)
         {
             TextureData texture = model.Textures[i];
-            GpuImage image = GpuTextureUpload.Upload(_device, texture, quality);
-            _images.Add(image);
-            imageIndex[i] = _device.Bindless.AddSampledImage(image);
-            _imageSlots.Add(imageIndex[i]);
+            if (streamer?.TryCreate(texture, quality) is { } streamedTexture)
+            {
+                streamedTextures[i] = streamedTexture;
+                _streamed.Add(streamedTexture);
+                imageIndex[i] = streamedTexture.Slot;
+            }
+            else
+            {
+                GpuImage image = GpuTextureUpload.Upload(_device, texture, quality);
+                _images.Add(image);
+                imageIndex[i] = _device.Bindless.AddSampledImage(image);
+                _imageSlots.Add(imageIndex[i]);
+            }
 
             if (!samplerBySettings.TryGetValue(texture.Sampler, out uint slot))
             {
@@ -142,7 +164,7 @@ public sealed unsafe class GpuModel : IDisposable
             samplerIndex[i] = slot;
         }
 
-        return (imageIndex, samplerIndex);
+        return (imageIndex, samplerIndex, streamedTextures);
     }
 
     internal static GpuSampler CreateSampler(GraphicsDevice device, SamplerData sampler)
@@ -194,16 +216,15 @@ public sealed unsafe class GpuModel : IDisposable
         flags |= source.HasClearcoat && source.ClearcoatNormalTexture is not null ? 512u : 0;
 
         // Slot 0 of the bindless arrays is a white texel and a default sampler, which leaves a factor unchanged.
+        TextureRef?[] slots = SlotRefs(source);
         uint Image(TextureRef? r) => r is { } t ? imageIndex[t.Texture] : 0;
         uint Sampler(TextureRef? r) => r is { } t ? samplerIndex[t.Texture] : 0;
-
-        // A layer's textures are left out (the white texel) when the layer is off: the shader does not read them, and the material does not keep them alive.
-        TextureRef? coat = source.HasClearcoat ? source.ClearcoatTexture : null;
-        TextureRef? coatRoughness = source.HasClearcoat ? source.ClearcoatRoughnessTexture : null;
-        TextureRef? coatNormal = source.HasClearcoat ? source.ClearcoatNormalTexture : null;
-        TextureRef? sheenColor = source.HasSheen ? source.SheenColorTexture : null;
-        TextureRef? sheenRoughness = source.HasSheen ? source.SheenRoughnessTexture : null;
-        TextureRef? anisotropy = source.HasAnisotropy ? source.AnisotropyTexture : null;
+        TextureRef? coat = slots[5];
+        TextureRef? coatRoughness = slots[6];
+        TextureRef? coatNormal = slots[7];
+        TextureRef? sheenColor = slots[8];
+        TextureRef? sheenRoughness = slots[9];
+        TextureRef? anisotropy = slots[12];
 
         var gpu = new GpuMaterial
         {
@@ -225,12 +246,6 @@ public sealed unsafe class GpuModel : IDisposable
         gpu.Samplers2 = new UInt4(Sampler(coat), Sampler(coatRoughness), Sampler(coatNormal), Sampler(sheenColor));
         gpu.Samplers3 = new UInt4(Sampler(sheenRoughness), Sampler(source.SpecularTexture), Sampler(source.SpecularColorTexture), Sampler(anisotropy));
 
-        // The slots, in the order of SLOT_* in common.slang.
-        TextureRef?[] slots =
-        [
-            source.BaseColorTexture, source.MetallicRoughnessTexture, source.NormalTexture, source.OcclusionTexture, source.EmissiveTexture,
-            coat, coatRoughness, coatNormal, sheenColor, sheenRoughness, source.SpecularTexture, source.SpecularColorTexture, anisotropy,
-        ];
         uint uvSets = 0;
         for (int s = 0; s < slots.Length; s++)
         {
@@ -243,6 +258,45 @@ public sealed unsafe class GpuModel : IDisposable
         gpu.Textures1.Z = uvSets;
 
         return gpu;
+    }
+
+    /// <summary>The number of texture slots of a material (<c>SLOT_*</c> in <c>common.slang</c>).</summary>
+    internal const int TextureSlotCount = 13;
+
+    /// <summary>
+    /// The texture of each slot of a material, in the order of <c>SLOT_*</c> in <c>common.slang</c>, as the shader reads it: a layer's textures are left out (null, the white texel) when the layer is off: the shader does not
+    /// read them, and the material does not keep them alive.
+    /// </summary>
+    internal static TextureRef?[] SlotRefs(MaterialData source) =>
+    [
+        source.BaseColorTexture, source.MetallicRoughnessTexture, source.NormalTexture, source.OcclusionTexture, source.EmissiveTexture,
+        source.HasClearcoat ? source.ClearcoatTexture : null,
+        source.HasClearcoat ? source.ClearcoatRoughnessTexture : null,
+        source.HasClearcoat ? source.ClearcoatNormalTexture : null,
+        source.HasSheen ? source.SheenColorTexture : null,
+        source.HasSheen ? source.SheenRoughnessTexture : null,
+        source.SpecularTexture, source.SpecularColorTexture,
+        source.HasAnisotropy ? source.AnisotropyTexture : null,
+    ];
+
+    /// <summary>The byte offset in a <see cref="GpuMaterial"/> of the bindless index of each texture slot (<see cref="SlotRefs"/>).</summary>
+    internal static readonly int[] SlotOffsets = ComputeSlotOffsets();
+
+    private static int[] ComputeSlotOffsets()
+    {
+        GpuMaterial material = default;
+        byte* start = (byte*)&material;
+        int T0 = (int)((byte*)&material.Textures0 - start);
+        int T1 = (int)((byte*)&material.Textures1 - start);
+        int T2 = (int)((byte*)&material.Textures2 - start);
+        int T3 = (int)((byte*)&material.Textures3 - start);
+        const int word = sizeof(uint);
+        return
+        [
+            T0, T0 + word, T0 + (2 * word), T0 + (3 * word), T1,
+            T2, T2 + word, T2 + (2 * word), T2 + (3 * word),
+            T3, T3 + word, T3 + (2 * word), T3 + (3 * word),
+        ];
     }
 
     private (GpuBuffer Vertices, GpuBuffer? SkinVertices, IndexRange Indices, ModelNode[] Nodes) UploadGeometry(ModelData model)
@@ -334,6 +388,11 @@ public sealed unsafe class GpuModel : IDisposable
         foreach (uint slot in _samplerSlots)
         {
             _device.Bindless.RemoveSampler(slot);
+        }
+
+        foreach (StreamedTexture texture in _streamed)
+        {
+            texture.Owner.Release(texture);
         }
 
         _images.ForEach(i => i.Dispose());

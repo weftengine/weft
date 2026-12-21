@@ -17,6 +17,7 @@ How a game's picture is made, from the point of view of the person making the ga
 | Control exposure and the final look | [Exposure and tone mapping](tone-mapping.md) |
 | Add ambient occlusion, temporal anti-aliasing and bloom | [Post-processing](post-processing.md) |
 | Draw lines and shapes for debugging | [Debug drawing](debug-drawing.md) |
+| Keep large textures within the video memory | [Texture streaming](texture-streaming.md) |
 
 The editor edits materials and node graphs in [the material inspector and visual shader editor](../editor/graphs.md).
 

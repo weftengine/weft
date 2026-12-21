@@ -170,7 +170,7 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
         ArgumentNullException.ThrowIfNull(model);
         ThrowIfUnusable();
         FreeFinished();
-        SceneRenderer renderer = _renderer ??= new SceneRenderer(_device, _shaders, framesInFlight: _loop.FramesInFlight);
+        SceneRenderer renderer = _renderer ??= new SceneRenderer(_device, _shaders, framesInFlight: _loop.FramesInFlight) { TextureStreaming = false }; // drawn once and kept: every texture in full
         GpuImage image = _device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, (uint)Size, (uint)Size, ImageUsage.ColorAttachment | ImageUsage.Sampled), "Thumbnail");
         uint index = 0;
         RenderScene? scene = null;

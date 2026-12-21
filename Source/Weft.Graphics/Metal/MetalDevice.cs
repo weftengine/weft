@@ -74,6 +74,9 @@ public sealed unsafe partial class MetalDevice : GraphicsDevice
 
     public override bool SupportsAstc => _info.SupportsAppleFamily != 0;
 
+    /// <summary>The recommended working set of the GPU (Metal does not give the size of a heap).</summary>
+    public override ulong DeviceLocalBytes => _info.RecommendedWorkingSetSize;
+
     public override bool SupportsAnisotropy => true;
 
     public override bool SupportsDrawIndirectCount => false;

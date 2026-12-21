@@ -23,6 +23,9 @@ public readonly record struct BufferBarrier(GpuBuffer Buffer, BufferState Before
 /// <summary>Where in a staging buffer the bytes of one image subresource are.</summary>
 public readonly record struct ImageRegion(ulong BufferOffset, uint MipLevel, uint ArrayLayer, uint Width, uint Height, uint Depth = 1);
 
+/// <summary>One mip level of an image copied whole into a mip level of another image of the same format: the size is the level's size in texels (as it is in the source), which a compressed format needs to be a whole level.</summary>
+public readonly record struct ImageCopy(uint SourceMip, uint DestinationMip, uint Width, uint Height, uint SourceLayer = 0, uint DestinationLayer = 0);
+
 /// <summary>The arguments of one indirect dispatch, as <see cref="CommandRecorder.DispatchIndirect"/> reads them from a buffer (a compute shader can write them). Twelve bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public readonly record struct DispatchIndirectCommand(uint GroupsX, uint GroupsY, uint GroupsZ)
@@ -61,6 +64,12 @@ public abstract unsafe class CommandRecorder
 
     /// <summary>Copies tightly packed texels from a buffer into subresources of an image that is in <see cref="ImageState.TransferDestination"/>.</summary>
     public abstract void CopyBufferToImage(GpuBuffer source, GpuImage destination, ReadOnlySpan<ImageRegion> regions);
+
+    /// <summary>
+    /// Copies whole mip levels of an image in <see cref="ImageState.TransferSource"/> into levels of another image of the same format that is in <see cref="ImageState.TransferDestination"/> (not inside a rendering
+    /// pass; the two must be different images): how a texture streamer keeps the levels it has when it makes an image with more or fewer.
+    /// </summary>
+    public abstract void CopyImage(GpuImage source, GpuImage destination, ReadOnlySpan<ImageCopy> regions);
 
     /// <summary>Copies subresources of an image in <see cref="ImageState.TransferSource"/> into a buffer, tightly packed.</summary>
     public abstract void CopyImageToBuffer(GpuImage source, GpuBuffer destination, ReadOnlySpan<ImageRegion> regions);

@@ -355,11 +355,17 @@ public sealed class DevOverlay
         }
     }
 
+    /// <summary>The texture streamer on one line: what is resident of the budget, how many textures lack detail, what the last frame sent and what waits.</summary>
+    internal static string TextureLine(TextureStreamStats textures) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"textures: {textures.ResidentBytes / 1048576.0:0.#} / {textures.BudgetBytes / 1048576.0:0} MB{(textures.OverBudget ? " (over)" : "")}, {textures.BelowTarget} of {textures.Textures} below target, +{textures.UploadedLastFrame / 1024.0:0} KB, {textures.QueuedLevels} queued");
+
     private static void DrawLighting(DevOverlayData data)
     {
         if (data.Stats is { } stats)
         {
             Ui.Text(string.Create(CultureInfo.InvariantCulture, $"{stats.Draws} draws ({stats.Culled} culled, {stats.Occluded} occluded), {stats.Lights} lights"));
+            Ui.Text(TextureLine(stats.Textures));
             Ui.Text(stats.ClustersBuilt > 0
                 ? string.Create(CultureInfo.InvariantCulture, $"clusters rebuilt this frame ({stats.ClustersBuilt})")
                 : $"clusters: {ClusterGrid.CountX} x {ClusterGrid.CountY} x {ClusterGrid.CountZ}, up to {ClusterGrid.MaxLightsPerCluster} lights each");

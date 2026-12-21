@@ -281,6 +281,20 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void TheTextureBudgetIsInMegabytesAndZeroMeansTheRenderersDefault()
+    {
+        SettingsStore store = Open();
+        EngineSettings.Register(store, new EngineSettingDefaults());
+
+        Assert.Equal(0, store.GetInt(EngineSettings.GraphicsTextureBudget));
+        Assert.Equal(0UL, EngineSettings.GetTextureBudgetBytes(store));
+
+        store.Set(EngineSettings.GraphicsTextureBudget, Value.Int(512));
+        Assert.False(store.NeedsRestart);
+        Assert.Equal(512UL * 1024 * 1024, EngineSettings.GetTextureBudgetBytes(store));
+    }
+
+    [Fact]
     public void SavingIsDebouncedAndFlushedOnDispose()
     {
         var clock = new FakeClock();

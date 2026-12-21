@@ -122,6 +122,8 @@ partially bound and update-after-bind) that shaders index with integers, plus 12
 the index to read it with, `RemoveSampledImage` frees it for reuse; `AddStorageImage(view)` does the same for a view a shader writes (any
 mip or layer: make the view with `GpuImage.CreateView`). Slot 0 of the images and samplers is a white texel and a linear repeat
 sampler, so an unset index still reads something sane; slot 0 of the storage images is never handed out, so 0 means "none".
+An entry that a frame in flight may read is not written again (the descriptors are update-after-bind, which allows a write only to an entry no pending command buffer uses): something that replaces an image takes a
+new slot and frees the old one when the frame is done (`Frame.Defer`), as the [texture streamer](texture-streaming.md) does. `CommandRecorder.CopyImage` copies whole mip levels between images of one format, and `GraphicsDevice.DeviceLocalBytes` says how much memory the GPU has for them.
 
 `common.slang` declares the arrays a shader can use. The sampled images are one binding whatever their dimension, so the shader declares **one array per type, all on that binding**, and a texture is read through
 the array of its own type at the index the heap gave it:

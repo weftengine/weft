@@ -185,6 +185,16 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
         }
     }
 
+    public override void CopyImage(GpuImage source, GpuImage destination, ReadOnlySpan<ImageCopy> regions)
+    {
+        var from = (MetalImage)source;
+        var to = (MetalImage)destination;
+        foreach (ImageCopy r in regions)
+        {
+            Mtl.BlitEncoderCopyTextureToTexture(Blit(), from.Handle, r.SourceMip, r.SourceLayer, to.Handle, r.DestinationMip, r.DestinationLayer, r.Width, r.Height, 1);
+        }
+    }
+
     public override void CopyImageToBuffer(GpuImage source, GpuBuffer destination, ReadOnlySpan<ImageRegion> regions)
     {
         var image = (MetalImage)source;

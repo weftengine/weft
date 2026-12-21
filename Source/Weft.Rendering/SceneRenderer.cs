@@ -247,9 +247,9 @@ public interface IRenderOverlay
 /// What a frame drew. <c>Draws</c> counts draw calls of the opaque, masked and blended draws that were seen (a surviving opaque or masked instance twice: depth prepass and forward pass); <c>Culled</c> the instances left out;
 /// <c>ShadowDraws</c> the draws made into shadow maps: every instance that survived a cascade's culling counts once for the cascade, and once for each of the shadow tiles of a local light whose sphere it touches (a point light has six).
 /// <c>Draws</c>, <c>Culled</c>, <c>ShadowDraws</c> and <c>Occluded</c> come from the GPU's culling and are those of an earlier frame (<see cref="SceneRenderer.LastStats"/>).
-/// <c>Occluded</c> is the opaque and masked instances inside the view that the depth hid and no draw was made for (<c>Culled</c> counts those outside it).
+/// <c>Occluded</c> is the opaque and masked instances inside the view that the depth hid and no draw was made for (<c>Culled</c> counts those outside it). <c>Textures</c> is the texture streamer's state (see <see cref="SceneRenderer.TextureStats"/>).
 /// </summary>
-public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0, int Occluded = 0);
+public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0, int Occluded = 0, TextureStreamStats Textures = default);
 
 /// <summary>
 /// The Forward+ renderer. Every frame it builds a render graph: a GPU culling pass that lists the opaque and masked draws (frustum and, from the second frame, occlusion by a depth pyramid)
@@ -292,6 +292,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private readonly Vector4[] _clusterKeys;
     private readonly GpuBuffer?[] _instanceBuffers;
     private readonly GeometryPoolLease _geometry;
+    private readonly TextureStreamerLease _textures;
     private readonly Dictionary<CustomPipelines, uint> _customBuckets = new(ReferenceEqualityComparer.Instance);
     private readonly List<CustomPipelines> _customByNumber = [];
     private readonly DrawRanges _ranges = new();
@@ -482,6 +483,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _dfg = DfgLut.Acquire(device, shaders);
 
         _geometry = GeometryPoolLease.Acquire(device);
+        _textures = TextureStreamerLease.Acquire(device);
         _pool = new TransientPool(device, framesInFlight);
         _clusterBounds = new GpuBuffer?[framesInFlight];
         _clusterLights = new GpuBuffer?[framesInFlight];
@@ -748,10 +750,40 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     internal GraphicsDevice Device => _device;
 
     /// <summary>Puts a model on the GPU, with its origin at <paramref name="at"/> in the world (the world's origin by default). The scene owns the model.</summary>
-    public RenderScene CreateScene(ModelData model, Double3 at = default) => new(new GpuModel(_device, _geometry.Pool, model, TextureQuality), at);
+    public RenderScene CreateScene(ModelData model, Double3 at = default) => new(new GpuModel(_device, _geometry.Pool, model, TextureQuality, StreamerForNewTextures), at);
 
     /// <summary>Puts a model on the GPU to place it many times (see <see cref="ModelLibrary"/>, which does it for models by path).</summary>
-    public GpuModel CreateModel(ModelData model) => new(_device, _geometry.Pool, model, TextureQuality);
+    public GpuModel CreateModel(ModelData model) => new(_device, _geometry.Pool, model, TextureQuality, StreamerForNewTextures);
+
+    /// <summary>
+    /// Whether the textures of models and materials made from now on are streamed (see <see cref="TextureStreamer"/>): they start as their small mip levels and gain detail as the camera needs it, within
+    /// <see cref="TextureBudgetBytes"/>. On by default; a dev switch like <see cref="RenderSettings.CullDraws"/>: off, every texture is uploaded whole when it is made, as before. A renderer that draws on
+    /// a second frame loop of the device (the editor's thumbnails) turns it off; the renderers of one loop share the device's streamer.
+    /// </summary>
+    public bool TextureStreaming { get; set; } = true;
+
+    private TextureStreamer? StreamerForNewTextures => TextureStreaming ? _textures.Streamer : null;
+
+    /// <summary>The texture streamer of the device: shared by every renderer on it.</summary>
+    internal TextureStreamer Textures => _textures.Streamer;
+
+    /// <summary>
+    /// What the streamed textures of the device may take on the GPU, in bytes; 0 (the default) is half the GPU's memory. The setting <c>graphics.texture_budget_mb</c> sets it. Shared by every renderer on the device.
+    /// </summary>
+    public ulong TextureBudgetBytes
+    {
+        get => _textures.Streamer.BudgetBytes;
+        set => _textures.Streamer.BudgetBytes = value;
+    }
+
+    /// <summary>What the texture streamer holds and is doing.</summary>
+    public TextureStreamStats TextureStats => _textures.Streamer.Stats;
+
+    /// <summary>
+    /// Loads every streamed texture to the full detail its quality and the budget allow, and waits for it: for what is drawn once (a thumbnail, a screenshot) and for tests that compare images. Call it between frames,
+    /// after the models are made: it waits for the GPU.
+    /// </summary>
+    public void FlushTextures() => _textures.Streamer.FlushAll();
 
     /// <summary>How the last frame's opaque and masked instances were laid out in the cull pass's commands, for tests.</summary>
     internal DrawRanges DrawRangeLayout => _ranges;
@@ -783,7 +815,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         CustomShader? custom = shader is { Source: not null } or { Precompiled: true } ? _customShaders.Acquire(new MaterialShaderSource(shader.Path, shader.Source), material.AlphaMode == AlphaMode.Mask) : null;
         try
         {
-            var resource = new GpuMaterialResource(_device, material, textures, TextureQuality, custom);
+            var resource = new GpuMaterialResource(_device, material, textures, TextureQuality, custom, StreamerForNewTextures);
             if (waitForShader)
             {
                 custom?.WaitUntilBuilt();
@@ -929,6 +961,14 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         source.Gather(_gather, camera.Position);
         gatherZone.Dispose();
         List<Placement> placements = _gather.Placements;
+
+        // What the placements can show of the streamed textures, and the levels that were read for them: recorded now, before any pass uses the textures.
+        if (TextureStreaming)
+        {
+            TextureStreamer textureStreamer = _textures.Streamer;
+            TextureDemand.Request(textureStreamer, placements, _gather.SlotOverrides, camera, width, height);
+            textureStreamer.Pump(frame);
+        }
 
         // One instance per mesh instance of every placement, written with its translation relative to the camera (the difference of the double positions is taken first, so a model
         // 10 000 km from the world's origin is as precise as one at it). Their boxes, in the same camera-relative space, are what culling tests.
@@ -2029,7 +2069,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _pendingCounts[slot] = counts;
         _lastCounts = counts;
         _lastSlot = slot;
-        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded);
+        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Streamer.Stats);
         Profiler.Plot(s_drawsPlot, _publishedCounts.Draws);
         Profiler.Plot(s_culledPlot, _publishedCounts.Culled);
         Profiler.Plot(s_lightsPlot, lightCount);
@@ -2499,6 +2539,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     {
         _device.WaitIdle();
         _pool.Dispose();
+        _textures.Dispose();
         _geometry.Dispose();
         _clusters.Dispose();
         _cull.Dispose();

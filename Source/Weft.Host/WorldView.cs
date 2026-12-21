@@ -37,11 +37,22 @@ public sealed class WorldView : IDisposable
     /// <summary>The renderer settings applied each frame (driven by <see cref="EngineSettings"/> and any <see cref="PostProcess"/> component in the world).</summary>
     public RenderSettings Settings { get; } = new();
 
+    /// <summary>
+    /// Whether the renderer streams the world textures (see <see cref="SceneRenderer.TextureStreaming"/>); read when the renderer is made, at the first frame that needs it. A view that draws one image to keep (a screenshot)
+    /// turns it off so that the image has every texture at full detail.
+    /// </summary>
+    public bool TextureStreaming { get; set; } = true;
+
     /// <summary>The renderer of the scene, once there has been a frame that needed it.</summary>
     public SceneRenderer? Renderer => _renderer;
 
     private void OnSettingChanged(string key)
     {
+        if (key == EngineSettings.GraphicsTextureBudget && _renderer is not null)
+        {
+            _renderer.TextureBudgetBytes = EngineSettings.GetTextureBudgetBytes(_session.Settings);
+        }
+
         if (key.StartsWith("graphics.", StringComparison.Ordinal))
         {
             EngineSettings.ApplyGraphics(_session.Settings, Settings, hasScenePostProcess: _hadScenePostProcess);
@@ -63,7 +74,9 @@ public sealed class WorldView : IDisposable
             _renderer = new SceneRenderer(_device, _shaders)
             {
                 TextureQuality = EngineSettings.GetTextureQuality(_session.Settings),
+                TextureStreaming = TextureStreaming,
             };
+            _renderer.TextureBudgetBytes = EngineSettings.GetTextureBudgetBytes(_session.Settings);
             var caps = new TextureCaps(_device.SupportsBc, _device.SupportsAstc);
             _session.Models.Attach(_renderer, caps);
             _session.Materials.Attach(_renderer, caps);

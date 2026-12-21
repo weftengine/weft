@@ -1,6 +1,6 @@
 # Rendering
 
-The renderer is built on [Graphics](graphics.md): a render graph, the Forward+ lighting pipeline and the dev overlay.
+The renderer is built on [Graphics](graphics.md): a render graph, the Forward+ lighting pipeline and the dev overlay. The textures of models and materials are streamed: [Texture streaming](texture-streaming.md).
 
 ## The render graph
 

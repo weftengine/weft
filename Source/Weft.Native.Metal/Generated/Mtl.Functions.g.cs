@@ -22,6 +22,10 @@ public static unsafe partial class Mtl
     [DllImport(LibraryName, EntryPoint = "weft_mtl_blit_encoder_copy_texture_to_buffer", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void BlitEncoderCopyTextureToBuffer(BlitEncoder* encoder, Texture* texture, uint level, uint slice, uint width, uint height, uint depth, Buffer* destination, ulong destination_offset, uint bytes_per_row, uint bytes_per_image);
 
+    /// <summary>Copies a region of one level and slice of a texture into a level and slice of another (the same format; the region starts at the origin of both).</summary>
+    [DllImport(LibraryName, EntryPoint = "weft_mtl_blit_encoder_copy_texture_to_texture", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void BlitEncoderCopyTextureToTexture(BlitEncoder* encoder, Texture* source, uint source_level, uint source_slice, Texture* destination, uint destination_level, uint destination_slice, uint width, uint height, uint depth);
+
     /// <summary>Ends encoding and gives back the encoder's handle.</summary>
     [DllImport(LibraryName, EntryPoint = "weft_mtl_blit_encoder_end", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void BlitEncoderEnd(BlitEncoder* encoder);

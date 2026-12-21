@@ -83,6 +83,68 @@ public unsafe class ResourceTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void CopyingLevelsOfAnImageKeepsTheirTexelsAndMovesThemToAnotherLevel()
+    {
+        var full = new ImageDescription(PixelFormat.R8G8B8A8Unorm, 8, 8, ImageUsage.Sampled, MipLevels: ImageDescription.FullMipCount(8, 8));
+        using GpuImage source = Device.CreateImage(full, "copy source");
+        byte[][] levels = [Pattern(256, 1), Pattern(64, 2), Pattern(16, 3), Pattern(4, 4)];
+        Device.UploadImage(source, [.. levels[0], .. levels[1], .. levels[2], .. levels[3]],
+            [new ImageRegion(0, 0, 0, 8, 8), new ImageRegion(256, 1, 0, 4, 4), new ImageRegion(320, 2, 0, 2, 2), new ImageRegion(336, 3, 0, 1, 1)], ImageState.ShaderRead);
+
+        // A smaller image that keeps the levels from 1 down: its level 0 is the source's level 1.
+        using GpuImage smaller = Device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, 4, 4, ImageUsage.Sampled, MipLevels: 3), "copy destination");
+        Device.Immediate.Submit(recorder =>
+        {
+            recorder.Barrier(ImageBarrier.For(source, ImageState.ShaderRead, ImageState.TransferSource));
+            recorder.Barrier(ImageBarrier.For(smaller, ImageState.Undefined, ImageState.TransferDestination));
+            recorder.CopyImage(source, smaller, [new ImageCopy(1, 0, 4, 4), new ImageCopy(2, 1, 2, 2), new ImageCopy(3, 2, 1, 1)]);
+            recorder.Barrier(ImageBarrier.For(smaller, ImageState.TransferDestination, ImageState.ShaderRead));
+            recorder.Barrier(ImageBarrier.For(source, ImageState.TransferSource, ImageState.ShaderRead));
+        });
+
+        Assert.Equal(levels[1], Device.ReadImage(smaller, ImageState.ShaderRead, 0));
+        Assert.Equal(levels[2], Device.ReadImage(smaller, ImageState.ShaderRead, 1));
+        Assert.Equal(levels[3], Device.ReadImage(smaller, ImageState.ShaderRead, 2));
+        Assert.Equal(levels[0], Device.ReadImage(source, ImageState.ShaderRead, 0));
+    }
+
+    [Fact]
+    public void ABlockCompressedImageKeepsItsBlocksWhenItsLevelsAreCopied()
+    {
+        if (!Device.SupportsBc)
+        {
+            Assert.Skip("This GPU does not sample BC textures.");
+        }
+
+        using GpuImage source = Device.CreateImage(new ImageDescription(PixelFormat.Bc7UnormBlock, 8, 8, ImageUsage.Sampled, MipLevels: 4), "bc7 source");
+        byte[] top = Pattern(64, 5);
+        byte[] second = Pattern(16, 6);
+        byte[] third = Pattern(16, 7);
+        byte[] last = Pattern(16, 8);
+        Device.UploadImage(source, [.. top, .. second, .. third, .. last], [new ImageRegion(0, 0, 0, 8, 8), new ImageRegion(64, 1, 0, 4, 4), new ImageRegion(80, 2, 0, 2, 2), new ImageRegion(96, 3, 0, 1, 1)], ImageState.ShaderRead);
+
+        // The 2x2 and 1x1 levels are smaller than a block: a whole-level copy is allowed because it reaches the edge of the level.
+        using GpuImage smaller = Device.CreateImage(new ImageDescription(PixelFormat.Bc7UnormBlock, 4, 4, ImageUsage.Sampled, MipLevels: 3), "bc7 destination");
+        Device.Immediate.Submit(recorder =>
+        {
+            recorder.Barrier(ImageBarrier.For(source, ImageState.ShaderRead, ImageState.TransferSource));
+            recorder.Barrier(ImageBarrier.For(smaller, ImageState.Undefined, ImageState.TransferDestination));
+            recorder.CopyImage(source, smaller, [new ImageCopy(1, 0, 4, 4), new ImageCopy(2, 1, 2, 2), new ImageCopy(3, 2, 1, 1)]);
+            recorder.Barrier(ImageBarrier.For(smaller, ImageState.TransferDestination, ImageState.ShaderRead));
+        });
+
+        Assert.Equal(second, Device.ReadImage(smaller, ImageState.ShaderRead, 0));
+        Assert.Equal(third, Device.ReadImage(smaller, ImageState.ShaderRead, 1));
+        Assert.Equal(last, Device.ReadImage(smaller, ImageState.ShaderRead, 2));
+    }
+
+    [Fact]
+    public void TheDeviceSaysHowMuchMemoryItHasOnTheGpu()
+    {
+        Assert.True(Device.DeviceLocalBytes >= 16UL * 1024 * 1024, $"{Device.DeviceLocalBytes} bytes");
+    }
+
+    [Fact]
     public void ABlockCompressedImageKeepsItsBlocks()
     {
         if (!Device.SupportsBc)

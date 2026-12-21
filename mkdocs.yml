@@ -114,6 +114,7 @@ nav:
           - Exposure and tone mapping: manual/graphics/tone-mapping.md
           - Post-processing: manual/graphics/post-processing.md
           - Debug drawing: manual/graphics/debug-drawing.md
+          - Texture streaming: manual/graphics/texture-streaming.md
       - Physics:
           - Physics: manual/physics/physics.md
           - Rigidbodies and colliders: manual/physics/rigidbody-and-colliders.md
@@ -156,6 +157,7 @@ nav:
       - Graphics:
           - Graphics API: engine/graphics/graphics.md
           - Rendering: engine/graphics/rendering.md
+          - Texture streaming: engine/graphics/texture-streaming.md
           - BSDF: engine/graphics/bsdf.md
           - Metal: engine/graphics/metal.md
       - Dev tools: engine/devtools.md

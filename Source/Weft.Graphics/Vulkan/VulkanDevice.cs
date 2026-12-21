@@ -107,6 +107,27 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
 
     public override bool SupportsAnisotropy => _supportsAnisotropy;
 
+    /// <summary>The sum of the sizes of the heaps the driver marks device-local.</summary>
+    public override ulong DeviceLocalBytes
+    {
+        get
+        {
+            VkPhysicalDeviceMemoryProperties* properties;
+            VmaApi.GetMemoryProperties(_allocator, &properties);
+            ulong total = 0;
+            for (int i = 0; i < (int)properties->MemoryHeapCount && i < 16; i++)
+            {
+                VkMemoryHeap heap = properties->MemoryHeaps[i];
+                if ((heap.Flags & VkMemoryHeapFlagBits.DeviceLocal) != 0)
+                {
+                    total += heap.Size;
+                }
+            }
+
+            return total;
+        }
+    }
+
     public override bool SupportsDrawIndirectCount => _supportsDrawIndirectCount;
 
     public override bool SupportsSamplerFilterMinMax => _supportsSamplerFilterMinMax;

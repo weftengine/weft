@@ -88,6 +88,12 @@ public abstract unsafe class GraphicsDevice : IDisposable
     public abstract bool SupportsAnisotropy { get; }
 
     /// <summary>
+    /// How much memory the GPU keeps its own resources in, in bytes: the size of the device-local heaps of a Vulkan GPU, the recommended working set of a Metal one (which is shared with the system when the memory is unified).
+    /// A budget for textures is a share of it. 0 when the API does not say.
+    /// </summary>
+    public abstract ulong DeviceLocalBytes { get; }
+
+    /// <summary>
     /// <see cref="CommandRecorder.DrawIndexedIndirectCount"/> works: the GPU decides how many draws to make (Vulkan's optional <c>drawIndirectCount</c>). Metal has no such draw; use
     /// <see cref="CommandRecorder.DrawIndexedIndirect"/> with a maximum count instead.
     /// </summary>
