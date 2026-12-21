@@ -217,19 +217,3 @@ a graph from the asset browser keeps its row in `imported/assets.xml`.
 
 The thumbnail and the preview of a material in the editor draw the sphere with the material's shader. The thumbnail's cache key includes the contents of the shader file and the files of the textures its graph names (the stamp of each file),
 so editing either makes the thumbnail again.
-
-## Where the code is
-
-| What | Where |
-|---|---|
-| The graph's compiler and its texture bindings | `Source/Weft.Content/Materials/MaterialGraphCompiler.cs` (`MaterialGraphTexture`, `SampledSlots`) |
-| The resolver | `Source/Weft.Content/Materials/MaterialShader.cs`; the color space of the slots, `MaterialMapper.IsSrgb` |
-| `MaterialGraphOutput` and `Material` | `Source/Weft.Rendering/Shaders/common.slang` |
-| The passes' use of the shader | `USE_MATERIAL_GRAPH` in `forward.slang`, `depth.slang`, `shadow.slang` |
-| Putting them together, the pipelines and their lifetime | `Source/Weft.Rendering/MaterialShaders.cs` (`MaterialShaderCompiler`, `CustomShader`, `CustomShaderCache`), `ShaderLibrary.CompileSource`, `ReloadablePipelines` |
-| The artifact: made, read, checked | `ShaderImporter` (`ImportMaterialShader`), `MaterialShaderArtifact`, `ShaderLibrary.LoadMaterialArtifact`, `MaterialShaderCompiler.Compile` |
-| The syntax of a material shader | `Source/Weft.Content/Materials/MaterialShaderSyntax.cs` |
-| The export check | `Source/Weft.Export/MaterialShaderExportCheck.cs` (called by `GameExporter.Export`), `Source/Weft.Editor/Exporting/ImportScan.cs` (the early look) |
-| The materials that load a shader | `MaterialLibrary` (`BuildResource`, `Reload`) |
-| Thumbnails | `Source/Weft.Editor/Thumbnails/ProjectThumbnailContent.cs`, `ThumbnailGpu.cs` |
-| Tests | `Tests/Weft.Content.Tests/MaterialShaderTests.cs` (the resolver and the compiler's bindings), `Tests/Weft.Rendering.Tests/CustomMaterialShaderTests.cs` (composition, drawing, the prepass and the shadows, the tangent frame, the pipelines' lifetime, reloading), `Tests/Weft.Rendering.Tests/MaterialShaderArtifactTests.cs` (import, invalidation, no compiler, a cooked pack), `Tests/Weft.Export.Tests/MaterialShaderExportCheckTests.cs` and `ExporterShaderCheckTests.cs`, `Tests/Weft.Editor.Tests/ExportRealTests.cs`, `ExportShaderCheckTests.cs`, `MaterialShaderReloadTests.cs` and `MaterialGraphImportTests.cs`, `Tests/Weft.Editor.Tests/ThumbnailContentTests.cs` and `ThumbnailGpuTests.cs` |

@@ -115,7 +115,7 @@ time 0 and exactly 1 at time 1.
 
 ## A curve as the easing
 
-The `ease` option may be a `Curve` instead of a name: a [curve asset](../assets/formats.md#wcur-curve) (`.wcur`) that a script loads with `assets:load_curve`. It is how a game makes an easing of its own (an anticipation,
+The `ease` option may be a `Curve` instead of a name: a [curve asset](../assets/formats.md#implemented-formats) (`.wcur`) that a script loads with `assets:load_curve`. It is how a game makes an easing of its own (an anticipation,
 a bounce with its own heights, a pulse) and shares it between tweens as a file.
 
 ```lua
@@ -139,7 +139,7 @@ fraction**, the number a named ease gives: the tween writes `from + (to - from) 
 - An `ease` that is neither a name nor a `Curve` is a script error at the call, like an unknown name.
 
 `curve:evaluate(t)` is available to any script (the curve may be used for anything, such as a spawn rate by the minute), and a `Curve` has `start_time`, `end_time` and `key_count`. The maths of a curve is in
-[`.wcur`](../assets/formats.md#wcur-curve).
+[`.wcur`](../assets/formats.md#implemented-formats).
 
 ## Try it
 

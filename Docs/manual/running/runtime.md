@@ -26,7 +26,7 @@ layer reported errors.
 
 With no command, the runtime is a game: it looks for a `game.wgam` in the folder of its own executable (and, for a macOS app, in `../Resources`, where `Name.app/Contents/MacOS/<exe>` keeps it
 beside `data/`) and runs that game. The game is its packs: only `data/*.wpak` are mounted as `res://`, so loose files next to the executable are not part of it and scripts cannot read them
-(`--game <folder>`, the development run, still mounts the folder). The window, its title and its size come from `game.wgam` (`--size` wins), and the packs' key from the executable, where an [export](../export/index.md#the-pack-key) wrote it, else from the environment (`WEFT_PACK_KEY`).
+(`--game <folder>`, the development run, still mounts the folder). The window, its title and its size come from `game.wgam` (`--size` wins), and the packs' key from the executable, where an [export](../export/index.md#export-from-the-cli) wrote it, else from the environment (`WEFT_PACK_KEY`).
 `--user`, `--headless`, `--frames`, `--size`, `--gpu`, `--screenshot` and `--overlay` work as they do for `--game`; `--watch` does not (there are no loose files to watch).
 See [The game manifest](../packages/game-manifest.md#how-the-runtime-finds-it).
 
@@ -117,14 +117,14 @@ modules, so that luau-lsp can resolve `require("@engine/test")`. A project's `.l
 
 `--dump <file>` writes a binary file as text on the standard output, to see what an import made or why a file is refused. It needs no window, no GPU and no game folder.
 
-- A file on the [common container](../assets/formats.md#the-common-binary-container) is written as its header (the magic and version, the flags, the asset's UID, the import hash), its block table (kind, codec,
+- A file on the [common container](../../engine/content/binary-formats.md#common-binary-container) is written as its header (the magic and version, the flags, the asset's UID, the import hash), its block table (kind, codec,
   alignment, offset, stored and raw size, CRC-32C, and whether the CRC holds: `ok`, or `BAD` with the reason, so that one damaged block does not hide the rest), and then its `META` as `name = value` lines
   by the dumper that the format registered (`AssetDumpers.Register`). A format that has none shows the size of its `META`.
-- A `.wtex` texture's `META` is its shape, payload, flags, group, channels and sampler, with one line for where each mip level is (the [wtex](../assets/formats.md#wtex-texture) dumper). `--dump x.wtex --ktx2 out.ktx2` also writes
+- A `.wtex` texture's `META` is its shape, payload, flags, group, channels and sampler, with one line for where each mip level is (the [wtex](../../engine/content/binary-formats.md#wtex-texture-v1) dumper). `--dump x.wtex --ktx2 out.ktx2` also writes
   the texture as a KTX 2 file, the same level bytes without supercompression, to open it in a KTX tool or in libktx; it is refused (exit 1) for a file that is not a `.wtex` and when `out.ktx2` is the file that is dumped,
   and `--ktx2` without `--dump` is a command line error.
 - A `.wmdl` model's `META` is its name and bounds, its textures with their UIDs, its materials (UID, parameters, remap), its meshes with the blocks that hold their vertices and indices, its nodes, lights and sockets
-  (the [wmdl](../assets/formats.md#wmdl-model) dumper); the block table before it shows the `V000`, `I000`… geometry blocks and whether their checksums hold.
+  (the [wmdl](../../engine/content/binary-formats.md#wmdl-model-v4) dumper); the block table before it shows the `V000`, `I000`… geometry blocks and whether their checksums hold.
 - A block with a codec whose raw size is over 64 MiB is listed as `not checked`: a dump does not decode what a hostile file could make it decode.
 - A dumper that fails on a `META` that makes no sense to it is reported on a line and the dump ends there.
 - Cooked XML (`WXMB`) is written as the XML it holds, as at most 16 million characters (a cooked file shares its strings, so a small one can expand a great deal), with every control character as a

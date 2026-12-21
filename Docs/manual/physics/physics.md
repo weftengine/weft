@@ -213,7 +213,7 @@ whether it reports `events`, `allow_sleeping`, `bullet` (sweep the whole path, s
 
 ### Physics materials
 
-A **physics material** is a [`.wphy` document](../assets/formats.md#wphy-physics-material): friction, restitution, density and a `surface` name, with an optional `parent` it overrides. In a script:
+A **physics material** is a [`.wphy` document](../assets/formats.md#implemented-formats): friction, restitution, density and a `surface` name, with an optional `parent` it overrides. In a script:
 
 ```lua
 local ice = assets:load_physics_material("res://packages/core/physics/ice.wphy")
@@ -241,7 +241,7 @@ it is. Dimensions are checked: a zero radius or a mesh index past the vertices i
 
 ### Shapes from models
 
-A model carries the collision shape it was [imported with](../assets/import.md#collision-shapes) (a `<Collision kind="…"/>` in its `.wimp` sidecar), and `assets:load_physics_shape` gives it as a `PhysicsShape` in the model's own
+A model carries the collision shape it was [imported with](../assets/import.md#model-settings) (a `<Collision kind="…"/>` in its `.wimp` sidecar), and `assets:load_physics_shape` gives it as a `PhysicsShape` in the model's own
 space, so the body lines up with the model drawn at the same transform:
 
 ```lua
@@ -373,8 +373,3 @@ A character is not a body, so `aj_character_draw_debug` draws its capsule separa
 
 Constraints (joints beyond the [hitches](vehicles.md)), soft bodies, ragdolls, and changing a body's shape or scale after it
 is made. The Jolt library has all of them in its C API (`Weft.Native.Jolt`).
-
-## Tests
-
-`Tests/Weft.Physics.Tests` covers falling and resting, double precision 10 000 km out, parent spaces, kinematic carrying, scale, teleport, impulses and mass, the fixed step and interpolation, queries, events, sensors,
-layers, every shape (and a shape of convex hulls, in a cup and as a body that falls), the character, debug drawing (the layout of its structs, a box's lines at their place 1 000 km out, solid and wireframe, bounding boxes, the character's capsule), and that the result is the same with 1 and 4 threads. `Tests/Luau/physics.test.luau` runs the script surface in the NativeAOT binary too. `AuthoredBodyTests` covers the [Rigidbody and Collider components](rigidbody-and-colliders.md) (the bodies they make, compounds, triggers, the locks, removal, a scene round trip), `Tests/Weft.Host.Tests/AuthoredPhysicsSessionTests` the same in a running game (a scene, a prefab instance, a model and a material), and `Tests/Luau/physicscomponents.test.luau` the script surface. `Tests/Weft.Host.Tests/ModelPhysicsShapeTests` covers `assets:load_physics_shape` over a model imported with each kind. `PhysicsMaterialTests` covers the materials of bodies (the values a body is made with, an explicit value winning, the surface, and a bounce and a slide that follow the material).

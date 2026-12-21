@@ -19,7 +19,7 @@ four-letter magic: the extension in capitals, and `WXMB` for cooked XML. [File f
 | --- | --- | --- | --- |
 | `.wscn` | a [scene](../scenes/scenes.md) | XML; binary XML when cooked | `WXMB` when cooked |
 | `.wprf` | a [prefab](../scenes/prefabs.md) | XML; binary XML when cooked | `WXMB` when cooked |
-| `.wimp` | the [import settings](import.md#settings) of the file it sits beside (`car.glb.wimp`) and its UID | XML | none |
+| `.wimp` | the [import settings](import.md#sidecars-wimp) of the file it sits beside (`car.glb.wimp`) and its UID | XML | none |
 | `.wgam` | a game's [manifest](../packages/game-manifest.md) (`game.wgam`, at the root of the game folder) | XML | none |
 | `.wmod` | a [package's or mod's manifest](../packages/packages.md) (`mod.wmod`, at the root of the package, also inside a zip or a Workshop folder) | XML | none |
 | `.wpak` | a [pack](../packages/packs.md) (`game.wpak`; a bigger one goes on in `game_001.wpak`…) | binary | `WPAK`, or four bytes of a hash of the key when encrypted |
@@ -37,7 +37,7 @@ The Assets panel shows the virtual file system: `Game` is `res://`, and each pac
 
 ![A card's tooltip: name, type, size, modified, path res://models/Lantern.glb and the import status](../../assets/screenshots/assets/status-tooltip.png){ width="760" }
 
-The **Status** column of the list view and the dot on a card say whether a file has been imported (see [Asset import](import.md#editing-from-the-editor)); the `.wimp` file of an asset follows it when you move or rename it, and is not shown on its own.
+The **Status** column of the list view and the dot on a card say whether a file has been imported (see [Asset import](import.md#importing)); the `.wimp` file of an asset follows it when you move or rename it, and is not shown on its own.
 
 ![The list view: Name, Modified, Status and Size](../../assets/screenshots/editor/assets-list.png){ width="760" }
 

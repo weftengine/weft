@@ -9,7 +9,7 @@ A `RenderScene` is one model with its own lights. A game draws *entities*: any n
   load is logged once and draws nothing, and `Reload(path)` swaps a changed file in under the same id (the runtime does it for the `--watch` run, after the importer). `Detach()` frees the GPU side before the device goes.
   Scripts see the library as the global `models`: `models:load("res://packages/car/car.glb")` (or `models:load("uid://…")`, see [asset identity](../assets/assets.md#from-luau)). It reads any mounted path, as `audio` does: the engine's classes do not know which mod called them.
 - **Components** (`Components.cs`, all visible to scripts and, later, the editor): `ModelRenderer { Model, Material }` draws the model at the entity's `WorldTransform` (position, rotation and scale place every mesh; `Material` replaces all of the model's materials);
-  `MaterialSlots { Slot0 … Slot15 }` replaces them one at a time, see [one material for each part of a model](materials.md#one-material-for-each-part-of-a-model);
+  `MaterialSlots { Slot0 … Slot15 }` replaces them one at a time, see [one material for each part of a model](materials.md#creating-and-assigning-a-material);
   `Light { Color, Intensity, Range, InnerCone, OuterCone, Kind }` is a point, spot or (kind 0) directional light shining along the entity's -Z, and the first directional one is the sun;
   `SkyEnvironment` is the [sky and its light](sky-and-ibl.md) (the first one found; its maps come from an `EnvironmentLibrary`);
   `CameraComponent { FovDegrees, Near, ClusterFar }` is a lens, and the entity that also has the `MainCamera` tag is the eye. The lights a model came with move with its entity.

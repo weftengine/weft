@@ -33,7 +33,7 @@ physics world has for each of them (a headless run on a software Vulkan driver).
 | `IsTrigger` | Does not block: it reports what is inside it instead ([triggers](#triggers)). |
 | `Layer` | The collision layer it is in, 0 to 13 (0 is the default layer). |
 | `Mask` | The layers it collides with, a bit each (bit 0 is layer 0). 0 is all of them. |
-| `Material` | A [`.wphy` physics material](../assets/formats.md#wphy-physics-material): friction, restitution, density and a surface name. 0 is none (friction 0.5, no bounce, 1000 kg/m³). |
+| `Material` | A [`.wphy` physics material](../assets/formats.md#implemented-formats): friction, restitution, density and a surface name. 0 is none (friction 0.5, no bounce, 1000 kg/m³). |
 
 **Every field is made so that 0 is the usual value.** A scene file that leaves a field out gets 0, so `<Collider/>` on an entity that draws a model is a box as big as the model, and `<Rigidbody/>` is a dynamic body with gravity.
 The editor adds a new collider with a box of 1 by 1 by 1 (or as big as the model, see [In the editor](#in-the-editor)), and a new rigidbody with the usual damping.
@@ -51,7 +51,7 @@ To make a collider that collides with nothing, give it a mask of a layer that no
 
 ### Which collider for a model
 
-A collider of shape `4` uses the collision shape the model was [imported with](../assets/import.md#collision-shapes) (`<Collision kind="…"/>` in its `.wimp`), the same shape `assets:load_physics_shape` returns; a model with
+A collider of shape `4` uses the collision shape the model was [imported with](../assets/import.md#model-settings) (`<Collision kind="…"/>` in its `.wimp`), the same shape `assets:load_physics_shape` returns; a model with
 none is an error in the log and no body. The table in [Shapes from models](physics.md#shapes-from-models) says which kind to choose: `box` and `convex_hull` for things that are nearly convex, `decomposed` for a concave thing
 that moves, and `mesh` for static geometry. **A `mesh` shape can only be on a static or kinematic rigidbody, or on none**; on a dynamic one the collider is skipped and the log says to import it as `decomposed` or `convex_hull`.
 For a plain crate you do not need an imported shape at all: a box collider with no size fits the model's bounds.
@@ -271,10 +271,10 @@ model's bounds). They are left out of the flat list of components until you type
 a sphere or a capsule that falls, and a trigger zone. They have no model, so they are outlined in the viewport (below) and are made visible by adding a Model renderer.
 
 **The Collider form.** Only the fields of the shape you chose are shown: a box has *Size*, a sphere *Radius*, a capsule and a cylinder *Radius* and *Height*, and a *Model* shape has the model and a line that says what it has (*Model collision: 12 hulls, 99 points*;
-a model with no shape says to set *Collision* in its [import settings](../assets/import.md#collision-shapes), and a triangle mesh on a dynamic body is marked as an error). A size of 0 is fitted to the model, and the form says so.
+a model with no shape says to set *Collision* in its [import settings](../assets/import.md#model-settings), and a triangle mesh on a dynamic body is marked as an error). A size of 0 is fitted to the model, and the form says so.
 **Fit to model bounds** (next to *Shape*) writes the size, or the radius and height, and the center that match the bounds of the model on the entity, so that you can tune them; it is one step to undo and works on every selected entity.
 *Layer* is a list (*Default*, *Layer 1* to *Layer 13*), and *Mask* opens a list of check boxes, one per layer; **all of them checked is stored as 0**, which means every layer, and the last layer cannot be unchecked (a mask of nothing is not
-what 0 means). *Material* is a picker for a [`.wphy` material](../assets/formats.md#wphy-physics-material) and says *default* when it has none.
+what 0 means). *Material* is a picker for a [`.wphy` material](../assets/formats.md#implemented-formats) and says *default* when it has none.
 
 ![The Inspector of a cup with a model Collider that has 12 hulls](../../assets/screenshots/physics/inspector-model-collider.png){ width="345" }
 
@@ -290,7 +290,7 @@ that names the locked axes. Warnings are written in red where the problem is: a 
 
 **Seeing the shapes.** The viewport toolbar has a **Colliders** list: *Off*, *Selected* (the default: the colliders of the selected entities in bright green, and for a selected rigidbody those of its children that make up its body) and *All* (the others dimmed).
 A trigger is yellow instead of green. The outline is made from the same size, center, rotation and scale as the physics world uses, and a model shape shows its hulls (or its bounding box, for a triangle mesh), so what you see
-is what the body will be; no physics world is needed, and it is not the game's `physics.debug_draw`. The choice is kept in the editor's [preferences](../editor/editor.md#preferences) and is not a setting of the game.
+is what the body will be; no physics world is needed, and it is not the game's `physics.debug_draw`. The choice is kept in the editor's [preferences](../editor/index.md#preferences) and is not a setting of the game.
 
 ![The viewport with the colliders of a crate, a ball, a cup and the ground drawn as green outlines](../../assets/screenshots/physics/collider-gizmos.jpg){ width="720" }
 

@@ -96,7 +96,7 @@ form controls and scrollbars, tables, and a `body` as big as the screen with the
 
 ## Fonts
 
-`ui:load_font(path, family, bold, italic, fallback)` loads one font file as one face of a family. A **font family document** ([`.wfnt`](../assets/formats.md#wfnt-font-family)) says it all in a file that is an
+`ui:load_font(path, family, bold, italic, fallback)` loads one font file as one face of a family. A **font family document** ([`.wfnt`](../assets/formats.md#implemented-formats)) says it all in a file that is an
 asset: the name, a font file for each weight and style, and the fallbacks.
 
 ```xml
@@ -141,7 +141,7 @@ goes on: nothing may unwind through RmlUi's native frames. Listeners go when the
 
 The host gives the UI the player's input: `UiInput` turns SDL's events into the UI's (buttons: SDL's left, middle, right are RmlUi's 0, 2, 1; the wheel's y is flipped; keys by USB scancode; typed text; modifiers) and starts
 SDL's text input when a text field has the focus. Every call says whether the UI used the input, and `ui.wants_mouse` (the pointer is over an element) and `ui.wants_keyboard` (a text field is focused) tell the game to leave
-it alone: the runtime's [input actions](../input/index.md) are not fed while they are true. A host that shows the UI inside something else (the [editor](../editor/editor.md) shows the game in a panel) sets `UiInput.PointerEnabled = false` when it feeds the pointer itself, and `UiInput.KeyboardEnabled` to a function that says whether keys and text may go to the UI now.
+it alone: the runtime's [input actions](../input/index.md) are not fed while they are true. A host that shows the UI inside something else (the [editor](../editor/index.md) shows the game in a panel) sets `UiInput.PointerEnabled = false` when it feeds the pointer itself, and `UiInput.KeyboardEnabled` to a function that says whether keys and text may go to the UI now.
 
 ## Scripts in documents
 
@@ -351,11 +351,3 @@ one). Tween names are RmlUi's (`linear-in`, `quadratic-out`, `cubic-in-out`); a 
   `/tmp/ui-user/autostart.txt` first.
 - Copy the effects document into a package of your own and change a number in a declaration: raise `blur(4dp)` to `blur(12dp)`, or the `box-shadow`'s second `18px` to `0px` for a hard edge.
 - Add `ui.debugger = true` to `main.luau` to see RmlUi's element inspector over the UI, and click an element to see the rules that apply to it.
-
-## Tests
-
-`Tests/Weft.UI.Tests` runs RmlUi through the whole engine: the base stylesheet under a document's own rules, the default font and its bold face, making and moving and destroying elements from the script surface (and what a
-handle to a destroyed one does), attributes, inline styles and pseudo-classes, listeners (bubbling, capture, stopping, a handler that throws, pruning), typing into a text field, documents and their stylesheets read through
-the file system, resizing and density, transitions and the step limit, the debugger, the SDL key and button tables; and on a GPU, pixels read back from the render graph: a box at its place in its color, premultiplied blending
-over black and white, `overflow: hidden` clipping, CSS transforms (a translation and a rotation), text from the default font, an image with straight alpha from the file system, the geometry cache across frames, edits
-showing on the next frame, resizing. `RuntimeTests` runs a game folder with a document through `--headless --screenshot` and clicks an element from a Luau system, whose handler writes a file.

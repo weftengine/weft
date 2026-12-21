@@ -146,8 +146,3 @@ road_lights =
 ## Not done
 
 Gamepad rumble, touch, gamepad hot-plug events for scripts, per-device bindings and chords of several keys (modifiers are the only combination). Steam Input's own action sets are not used (a Steam controller configuration arrives as an SDL gamepad).
-
-## Tests
-
-`Tests/Weft.Input.Tests` covers parsing, key names, the map (clashes, saving), the router (modifiers, hold, double tap, axes, listening) and the SDL devices on the dummy video driver with pushed events.
-`Tests/Luau/input.test.luau` runs the same checks, with a catalog of about 45 actions, from a script, in the NativeAOT binary too.

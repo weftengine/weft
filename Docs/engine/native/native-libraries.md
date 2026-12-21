@@ -160,7 +160,7 @@ decoding. There is no file API: read the bytes through the engine's file system 
 ## libktx (`Weft.Native.Ktx`)
 
 Reads KTX 1 and KTX 2 textures, and writes KTX 2 with the Basis Universal encoder. Basis Universal data (ETC1S/BasisLZ and UASTC) is transcoded to whatever the GPU supports. The asset importer
-encodes UASTC with `ktxTexture2_CompressBasisEx` and supercompresses it with `ktxTexture2_DeflateZstd` (`BasisEncoder`, [Asset import](../../manual/assets/import.md#gpu-texture-compression)); the game only loads, but the encoder is
+encodes UASTC with `ktxTexture2_CompressBasisEx` and supercompresses it with `ktxTexture2_DeflateZstd` (`BasisEncoder`, [Asset import](../../manual/assets/import.md#texture-settings)); the game only loads, but the encoder is
 in the same library (libktx is 2.1 MB on Linux with it; a shipped game never calls the encoder). Not built: the ASTC encoder (UASTC is transcoded to ASTC instead), and the OpenGL/Vulkan upload (the renderer uploads the bytes itself).
 
 ```csharp

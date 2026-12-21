@@ -74,7 +74,12 @@ nav:
   - Manual:
       - Manual: manual/index.md
       - Editor:
-          - The editor: manual/editor/editor.md
+          - Overview: manual/editor/index.md
+          - Viewport: manual/editor/viewport.md
+          - Hierarchy and Inspector: manual/editor/hierarchy-and-inspector.md
+          - Assets panel: manual/editor/assets-panel.md
+          - Materials and graphs: manual/editor/graphs.md
+          - Play, diagnostics, and project: manual/editor/play-and-project.md
           - Appearance: manual/editor/appearance.md
       - Scenes and prefabs:
           - Scenes: manual/scenes/scenes.md
@@ -147,9 +152,11 @@ nav:
       - Platform: engine/platform.md
       - Content loading: engine/content/loading.md
       - Import pipeline: engine/content/import-pipeline.md
+      - Binary formats: engine/content/binary-formats.md
       - Graphics:
           - Graphics API: engine/graphics/graphics.md
           - Rendering: engine/graphics/rendering.md
+          - BSDF: engine/graphics/bsdf.md
           - Metal: engine/graphics/metal.md
       - Dev tools: engine/devtools.md
       - Using the engine from C#:

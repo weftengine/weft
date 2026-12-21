@@ -102,9 +102,3 @@ your own). A watched game (`--watch`) never asks for a relaunch. `--workshop-upl
 
 Steam Input is not wrapped: SDL sees Steam's virtual gamepad, so a player's Steam controller configuration works with the [input actions](../input/index.md) as it is. Steam's networking and matchmaking are bound
 ([Native libraries](../../engine/native/native-libraries.md#steamworks-weftnativesteam)) but have no engine layer yet.
-
-## Tests
-
-- `Tests/Weft.Steam.Tests`: the inactive system (every call), the Workshop source, `workshop://` through the package finder, and the cloud's fallback folder. They need no Steam.
-- **Against a real client** (off by default): `WEFT_STEAM_TESTS=1 ./build.sh test` with the Steam client running and signed in. They use *Spacewar* (480) and change that account's Spacewar stats and cloud files.
-- `Tests/Luau/steam.test.luau`: the same inactive behavior as scripts see it, in the runtime's Luau tests.

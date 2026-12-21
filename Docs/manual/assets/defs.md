@@ -101,7 +101,7 @@ attributes as text, children by name (a repeated name is a list), text as `value
 ## Data assets
 
 A definition is a row of a merged table. When a record is **one asset** (an enemy's stats that a scene or another asset points to, with a UID that follows it when it moves), it is a typed data file, `.wdat`: its root
-element is the type's name, a global element of the same schemas, and it is read by `DataAsset` and, from a script, `assets:load_data(ref)`. The type needs no `id`, and nothing merges or patches it. See [`.wdat`](formats.md#wdat-data-record).
+element is the type's name, a global element of the same schemas, and it is read by `DataAsset` and, from a script, `assets:load_data(ref)`. The type needs no `id`, and nothing merges or patches it. See [`.wdat`](formats.md#implemented-formats).
 
 ## From Luau
 
@@ -122,14 +122,14 @@ local file, err = xml.load("mod://core/data/crates.xml")         -- the same tab
 ```
 
 `xml.load(path)` reads a file as `xml.decode` reads text, with the same table and the same lines, and the path rules of `fs` (a mod sees what `fs.read_text` lets it see). It takes a text file and a
-[cooked](import.md#cooked-xml) one alike, which `fs.read_text` and `xml.decode` do not: a shipped pack holds its definitions as binary, at the same paths (below), and reading one as text gives bytes. A file that
+[cooked](import.md#cooking) one alike, which `fs.read_text` and `xml.decode` do not: a shipped pack holds its definitions as binary, at the same paths (below), and reading one as text gives bytes. A file that
 is missing, not allowed, not well-formed or a damaged cooked file gives `nil` and a message that names the path (and the line); `xml.decode` raises an error instead, since it has no file to name.
 Use `defs` for definitions, and `xml.load` for XML you read yourself.
 
 ## Cooked definitions
 
 `./build.sh pack … --cooked` ([Packs](../packages/packs.md)) writes the definition files of the base packages (the `.xml` files in the `Content` folders of each `packages/<id>/mod.wmod`) in the binary form of
-[cooked XML](import.md#cooked-xml), at the paths they have in the folder, so a shipped game parses no text for them. `DefDatabase` reads every file with `XmlFile.Read`, so cooked and text definitions load,
+[cooked XML](import.md#cooking), at the paths they have in the folder, so a shipped game parses no text for them. `DefDatabase` reads every file with `XmlFile.Read`, so cooked and text definitions load,
 merge, patch and report problems alike (a cooked file keeps the lines of its source, so a problem still points at the line you wrote). The folder in development is unchanged and a mod's files are never cooked, so
 a mod can patch a cooked definition of the base game as it patches a text one. The manifests `mod.wmod` and schemas `.xsd` stay text.
 
@@ -137,10 +137,3 @@ A definition's table is made the first time it is asked for and is **read-only a
 cannot change each other's view of the game; copy what you need to change. Setting `LuauVm.Defs` again (a reload) makes later calls see the new definitions, and tables that scripts
 already hold stay as they were. Without a database the library is there and finds nothing. `xml.encode` writes attributes in the order of `order` and then the rest sorted by name,
 so the text is the same every time; elements nest at most 128 deep, both ways.
-
-## Tests
-
-`Tests/Weft.Content.Tests`: the XML reader and writer (lines, entities, a DTD refused), each schema feature with the exact problem messages, the merge rules including place counting
-and removal, and the database (load order, replace, patch, remove, sources, problems with file and line, kinds without a schema). `Tests/Weft.Scripting.Tests` runs `xml` and `defs` from scripts
-(read-only tables, identity, sources and problems, reloads, `xml.load` of a text and a cooked file), and `Tests/Luau/xml.test.luau` runs them in the NativeAOT binary. Typed data assets (`.wdat`) are checked against the same schemas: `DataAssetTests`, `DataAssetScriptTests` and `Tests/Luau/data.test.luau`. Cooked definitions load and merge like
-text ones (`CookedDefsLoadAndMergeLikeText`), `GamePackerTests` checks which files a cooked pack cooks, and `Tests/Weft.Runtime.Tests` packs the shipped-game fixture `--cooked` and encrypted and runs it from the pack.

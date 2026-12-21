@@ -223,15 +223,3 @@ play with them without code.
 1. Run any scene of this section, press F1 and move the exposure slider: that is `RenderSettings.DevExposure`, on top of what the scene chose.
 2. Compare a sunlit scene (sun 100 000 lux) with one lit at 2 000 lux: with automatic exposure they look alike, as in the picture above.
 3. Put a very bright emissive material (`<Vec3 name="emissive" value="300000 100000 20000"/>`) in the scene: bloom spreads it and the tone mapper takes it to white.
-
-## Tests
-
-- `Gt7ToneMappingTests`: the curve (toe, linear section, continuity, monotonic, the shoulder's asymptote), PQ against its known values, ICtCp round trips, the gamut matrices against the Rec.709 and Rec.2020
-  primaries they are derived from, infinities, the shader's literal constants, and the original's outputs for its test inputs.
-- `ToneMappingGpuTests`: an image of gradients (gray and colors, 0.002 to 30, the last column infinite) goes through `tonemap.slang` and every pixel is compared with the CPU twin, for GT7 and for Neutral.
-- `ExposureMathTests`: EV100, the scale, the bins, the percentile average and the adaptation; the reproduction of the overexposure (the meter alone exposes a moonlit street with a few lamps as a mid-gray, histogram and all) and the dark-scene stops: none from the knee up, growing below it.
-- `ExposureTests`: the histogram pass against the CPU's bins on an image whose size is not a multiple of the group; the exposure pass against `ExposureMath` (first frame, brighter, darker, clamped, cleared); an unlit
-  quad covering most of the view not moving the exposure; an emitter of
-  known luminance at several EV100s; the physical camera against the same EV100 set by hand; a lux and a candela giving the same picture with the luminance the BRDF predicts; and auto-exposure following a scene
-  four stops darker with the adaptation's rate and restarting after another mode; and a moonlit scene that the plain meter would show as a mid-gray staying dark under the default bias.
-- `RenderWorldTests`: a `PostProcess` of each exposure mode reaching `RenderSettings`, a scene without the exposure fields (what an older file holds) getting automatic exposure and the defaults, the fields round-tripping through the scene XML, and a leaving scene putting the defaults back. `ComponentHintTests`: the mode and the tone mapper as enum drop-downs. `Tests/Luau/postprocess.test.luau`: the fields from a script.

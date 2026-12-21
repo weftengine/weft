@@ -128,10 +128,3 @@ GNS is C++ with a flat C API that takes C++ references and structs packed differ
 
 Peer-to-peer connections and signaling, Steam's relay (above), the datagram-only `ISteamNetworkingMessages`, NAT punch-through, a server browser or lobby, and replication (entities, snapshots, prediction): the game builds those on
 messages. Messages in scripts are text only.
-
-## Tests
-
-`Tests/Weft.Network.Tests` runs two network systems in one process over the loopback interface: a client connects and messages go both ways (reliable and unreliable, with non-ASCII text), 300 reliable messages arrive in order,
-bytes are not changed, a 200 kB message is split and put back together, a close is announced after the messages that came before it, a handler can refuse a connection (the other side sees code 1001), a connection to a port nobody listens
-on stays pending without blocking, lanes carry their number, addresses are parsed and names resolved, and an inactive system does nothing. `Tests/Luau/net.test.luau` runs the same through the script surface. They skip
-where the library is not installed; `Tests/Weft.Native.Tests` checks the shim's entry points and struct sizes.

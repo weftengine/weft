@@ -2,7 +2,7 @@
 
 A prefab is a piece of a scene that can be made again and again: one entity with everything below it, saved as an XML document, a `.wprf` file. A lamp with its model and its bulb, a crate with its
 lid. A script or a tool instantiates it where it is needed, and every instance starts out the same. Like a [scene](scenes.md) it is XML, so a person can read it, a diff of two versions makes sense, and
-it has a [UID](../assets/assets.md#where-a-uid-lives) in its root that survives renaming and moving the file.
+it has a [UID](../assets/assets.md#where-uids-live) in its root that survives renaming and moving the file.
 
 This page is the format of a prefab file, the numbers its entities keep, how to make instances and save a prefab from C# and Luau, and how a [scene](scenes.md#prefab-instances) or another prefab
 holds an instance: as one element that names the prefab and says only what it changes. An instance is a set of ordinary entities that came from the file: changing them does not change the file, and a
@@ -29,7 +29,7 @@ scene saves the changes as *overrides* of the prefab.
 
 ## In the editor
 
-The [editor](../editor/editor.md) makes and edits prefabs without a line of code. This is a short walk through, with a prop made of two entities.
+The [editor](../editor/hierarchy-and-inspector.md#prefabs) makes and edits prefabs without a line of code. This is a short walk through, with a prop made of two entities.
 
 **Making a prefab.** Select an entity with its children (here `Props`, an empty entity that has the water bottle under it), right click its row in the Hierarchy and choose *Create prefab...*. A small window asks where to save it, with the entity's name as the file's (`res://prefabs/Props.wprf`):
 
@@ -465,7 +465,7 @@ those of an outer prefab), a failing or damaged write, a cycle, a read-only pref
 
 ## Cooked builds
 
-A shipped game holds its prefabs in its [packs](../packages/packs.md). `--pack --cooked` (after `--import`, which gives a prefab without a `uid` one) stores each `.wprf` as [cooked XML](../assets/import.md#cooked-xml) in place
+A shipped game holds its prefabs in its [packs](../packages/packs.md). `--pack --cooked` (after `--import`, which gives a prefab without a `uid` one) stores each `.wprf` as [cooked XML](../assets/import.md#cooking) in place
 of the text, at the same path, and a script or the game reads it exactly as it reads the file: `world:instantiate("mod://core/prefabs/crate.wprf")`, a scene that holds an instance, and a prefab that
 holds another all take the text and the cooked form alike, with the same limits ([Limits](#limits)). The format has no parts that only exist in text: the tree of the document is what is stored, so
 what an instance makes does not depend on how the file was written down. Nothing in a game needs the sources: the pack of the fixture game of the tests is run with its folder deleted.
@@ -482,11 +482,6 @@ An instance names its prefab by a path and a UID (`res://prefabs/lamp.wprf|uid:/
   alike; the UID in each stays. A preview (`dryRun`) lists what would change. `AssetReferences.Find` lists the places that name a prefab (an instance is an `Entity` element, with a `prefab` attribute) before
   that.
 - **By hand** (a file manager, a version control checkout): nothing is rewritten and nothing breaks. The path in the references is out of date, so they find the file by its UID, as for any asset
-  ([where a UID lives](../assets/assets.md#where-a-uid-lives)); the next time the scene is saved, it writes the path the prefab has now.
+  ([where a UID lives](../assets/assets.md#where-uids-live)); the next time the scene is saved, it writes the path the prefab has now.
 
 A reference with a path and no UID follows only a rename that goes through `Move`. The `PrefabRenameTests` of `Tests/Weft.Ecs.Tests` cover both.
-
-## Files
-
-`.wprf` is an [authored asset](../assets/assets.md#where-a-uid-lives) (`AuthoredAssets.Extensions`): `--import` gives a file without a `uid` one by adding the attribute to its root, the asset database finds a
-prefab by its UID, `--pack` stores it (`--cooked` as [cooked XML](../assets/import.md#cooked-xml), at the same path), and renaming or moving it keeps its UID (and what refers to it by `path|uid` still finds it).

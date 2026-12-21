@@ -278,9 +278,3 @@ Things the definitions cannot say, found by running luau-lsp:
 - Add one more entity after the loop with `stage.place("extra", Vector3(0, 0.5, 0), Vector3(0.5, 0.5, 0.5), nil, "cube", "orange")` and `world:set(extra, Orbit, { radius = 1.5, angle = 0, speed = 3 })`: it orbits at once, because it matches the query.
 - Take `Transform` out of the system's query (`{ Orbit }`) without touching the function: `transform` is nil, and the log says `The system Orbit failed and is skipped for the rest of this frame: …attempt to index nil with 'Position'`
   every frame, while the cubes stand still and the rest of the game runs.
-
-## Tests
-
-`Tests/Weft.Scripting.Tests` (needs the `luau` native library): values, the sandbox, errors with tracebacks, time and memory limits per owner including
-coroutines, native code, `require` with real files, the bridge (properties, methods, enums, lists, identity, lifetimes, signals, libraries, mods), the ECS from scripts, and the
-definitions (an exact expected block). The runtime's smoke test runs the bridge and the ECS from a script under NativeAOT, which CI runs.

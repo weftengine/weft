@@ -11,7 +11,7 @@ my_mod/
   schemas/*.xsd    schemas for the definitions it adds
 ```
 
-In the [editor](../editor/editor.md#packages), **File > New package...** makes the folder and a `mod.wmod` with an id, a name and a version, and loads the package without a restart.
+In the [editor](../editor/assets-panel.md#creating-assets-and-packages), **File > New package...** makes the folder and a `mod.wmod` with an id, a name and a version, and loads the package without a restart.
 
 ## mod.wmod
 
@@ -70,7 +70,7 @@ DefDatabase defs = packages.LoadDefs();    // the packages' schemas and content 
 foreach (var (package, path) in packages.Scripts) { /* run the scripts */ }
 ```
 
-The load order is also the order of **overriding**: files that several packages may supply and that merge: the definitions of `data/` ([Definitions](../assets/defs.md)) and the [string tables](../assets/formats.md#wloc-string-table) (`StringTables.Load(files, packages)`),
+The load order is also the order of **overriding**: files that several packages may supply and that merge: the definitions of `data/` ([Definitions](../assets/defs.md)) and the [string tables](../assets/formats.md#implemented-formats) (`StringTables.Load(files, packages)`),
 take what a later package says over what an earlier one says (a definition is patched, a string is replaced) and report what they changed.
 
 Trouble with the search itself (a `mod.wmod` that does not parse, an id that is not its folder's name, a zip that is not a zip, a schema that is wrong) is in `packages.Problems`, not an
@@ -134,10 +134,3 @@ Weft.Runtime --game Samples/Mods [--user <folder>] [--headless --frames 60 | --h
 The folder is `res://` (its `packages/` hold the game's packages), `user://` is `--user` or the platform's folder for the game's name (the player's mods are in `user://mods`). The runtime
 logs every package and why one does not load, loads the definitions and their problems, runs the scripts, and then runs the frame loop of `--run`. A mod that fails is logged and left out; a
 base package that fails is an error of the game (exit code 2).
-
-## Tests
-
-`Tests/Weft.Content.Tests`: versions and ranges, the manifest (every field, every kind of problem), the solver (each reason to disable, cascade, cycles, order independent of discovery
-order, duplicate ids) and `PackageSet` over real folders and a zip (places, mounting, switched-off mods, problems, definitions built from the packages, disposal). `Tests/Weft.Scripting.Tests` runs
-`PackageLoader` over real folders (order, owners and limits, aliases, `require` and `fs` confinement including that no real path leaks, failures that stay inside their package, a runaway mod
-stopped by its budget, definitions seen by scripts), and `Tests/Weft.Runtime.Tests` runs `--game` end to end.

@@ -1,6 +1,6 @@
 # Editor extensions
 
-The editor is a CoreCLR program that a C# extension can add to. Games define their components in Luau and get the editor's default widgets for them; the one place a custom drawer can live is the editor itself. The editor from a user's side is in [The editor](../../manual/editor/editor.md).
+The editor is a CoreCLR program that a C# extension can add to. Games define their components in Luau and get the editor's default widgets for them; the one place a custom drawer can live is the editor itself. The editor from a user's side is in [The editor](../../manual/editor/index.md).
 
 ## Custom inspectors
 
@@ -30,7 +30,7 @@ InspectorDrawers.RegisterComponent("Health", (in ComponentEdit edit) => false); 
 (`BuiltInDrawers.Numbers`, `EntityReference`, `AssetReference`, `Enum`, `Color`) are public, to call for part of a field. `FieldEdit.Entity` is the active entity, for a drawer that looks something up in the world. A package or an extension that adds a kind of asset registers it with `AssetKinds.Register("prefab", [".wprf"], "Prefab")` (in `Weft.Host.Editing`): its files are then listed
 for every field of that asset type, which gets the picker unless a drawer is registered for it. A component drawer gets the whole value and a mixed flag for each field; only the fields whose bytes it changed are written to the selected entities.
 
-A class of objects (see [Engine objects](../../manual/editor/editor.md#engine-objects)) has its own hook, `RegisterClass`. The drawer gets the object, its class, the widgets and the inspector that is drawing it; `edit.DrawProperties()` draws the default look, so a
+A class of objects (see [Engine objects](../../manual/editor/play-and-project.md#engine-objects)) has its own hook, `RegisterClass`. The drawer gets the object, its class, the widgets and the inspector that is drawing it; `edit.DrawProperties()` draws the default look, so a
 drawer can add its own widgets before or after it, or draw something else altogether. A drawer registered for a class also draws its subclasses, unless they have one of their own:
 
 ```csharp

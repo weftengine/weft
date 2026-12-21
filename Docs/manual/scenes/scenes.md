@@ -30,7 +30,7 @@ them as text. Because a scene is XML like the rest of the game's data, a mod can
 
 ## In the editor
 
-A scene is made in the [editor](../editor/editor.md): *File > New scene* starts an empty one, the *Create* button of the Hierarchy (or the *Entity* menu) adds a sun, a camera, a light or an empty entity, and a model dragged from the Assets panel into the Viewport becomes an entity at the point of the ground under the pointer.
+A scene is made in the [editor](../editor/index.md): *File > New scene* starts an empty one, the *Create* button of the Hierarchy (or the *Entity* menu) adds a sun, a camera, a light or an empty entity, and a model dragged from the Assets panel into the Viewport becomes an entity at the point of the ground under the pointer.
 
 ![The Hierarchy of a scene: a Sun, a Camera and three models, one of them under a parent](../../assets/screenshots/editor/hierarchy-tree.png){ width="312" }
 
@@ -86,7 +86,7 @@ A rotation is a quaternion (`x y z w`) in the file, and degrees in the Inspector
 
 - **`<Scene version="1">`** is the root. `version` is the format's version; a scene from a newer engine (a larger number) is refused. It is 1, and 2 for a scene that holds a
   [prefab instance](#prefab-instances) (so that an engine that does not know instances refuses the file instead of loading them empty); the engine reads both. A scene file may also carry a `uid`
-  attribute, its [identity](../assets/assets.md#where-a-uid-lives); text made by `SaveScene` has none, because a copy must not carry one.
+  attribute, its [identity](../assets/assets.md#where-uids-live); text made by `SaveScene` has none, because a copy must not carry one.
 - **`<Entity id="…" name="…">`** is an entity. `name` is optional. Its children are its components, as elements, and its child entities, as more `<Entity>` elements; a child entity is under its parent,
   so there is no `parent` attribute. `Entity` is therefore not a name a component can have (`RegisterComponent` and `DefineComponent` refuse it, and `Override`, which [prefab](prefabs.md) instances use).
 - **`id`** is the entity's number in the file, not its id in a world. Entity-typed fields refer to it, and a [patch](#patching-a-scene) matches on it. It is a whole number from 1 up: an entity
@@ -107,7 +107,7 @@ one after the other as the document lists them, so a scene that was never reorde
 or a component of the file (the engine keeps it in a component, `SiblingOrder`, that a scene never writes): to change it, move the `<Entity>` element. An entity made after loading (by a script, or *Create* in the editor) is the last of its siblings, and an entity moved under another
 parent becomes the last child of it.
 
-In the editor, drag rows or press Alt+Up and Alt+Down in the Hierarchy ([see there](../editor/editor.md#the-panels)); from a script, `world:children(entity)` lists children in order, `world:get_sibling_index(entity)` says
+In the editor, drag rows or press Alt+Up and Alt+Down in the Hierarchy ([see there](../editor/hierarchy-and-inspector.md#hierarchy)); from a script, `world:children(entity)` lists children in order, `world:get_sibling_index(entity)` says
 where one is and `world:set_sibling_index(entity, index)` moves it (0 is the first; an index past the end makes it the last, and the others keep their order). `world:set_parent(entity, parent)` moves an entity under another parent (as the last child) and `world:get_parent(entity)` returns the parent, or nil for a root; see [Building a hierarchy](../scripting/scripting.md#building-a-hierarchy).
 
 For the instances of [prefabs](prefabs.md): the entities that come from the prefab keep the order of the prefab file, and the entities added to the instance come after them, in the order of their `<Entity>` elements. The editor therefore only
@@ -188,7 +188,7 @@ and `name`, and the form of a `uid`. It cannot describe the components, because 
 
 ## Scene files and their UID
 
-A scene kept as a file has an identity, a [UID](../assets/assets.md#where-a-uid-lives) in the `uid` attribute of its root, that survives renaming and moving the file. The world reads and writes files through
+A scene kept as a file has an identity, a [UID](../assets/assets.md#where-uids-live) in the `uid` attribute of its root, that survives renaming and moving the file. The world reads and writes files through
 `World.Files` and `World.Assets`, which the host sets (a game's session and the editor do; a bare `new World()` has neither and cannot load a file).
 
 ```csharp
@@ -200,7 +200,7 @@ world.LoadSceneFile("uid://4k2m9x7q1w3ze");                    // the file that 
 
 - **`SaveSceneFile`** keeps the UID of the file it overwrites: the old file's `uid` is read and written again, so a reference to the scene keeps meaning the same asset after every save. A new file gets a
   new UID. `SaveScene()` makes text with no `uid`, because a copy must not carry the identity of a file.
-- **`LoadSceneFile`** takes a path or `uid://…`. It reads the file with `XmlFile.Read` ([cooked XML](../assets/import.md#cooked-xml)), so a scene cooked into a pack (`--pack --cooked` keeps its path) loads the same as the text one. A `uid://` that no
+- **`LoadSceneFile`** takes a path or `uid://…`. It reads the file with `XmlFile.Read` ([cooked XML](../assets/import.md#cooking)), so a scene cooked into a pack (`--pack --cooked` keeps its path) loads the same as the text one. A `uid://` that no
   file has is a `ContentException`, a missing file a `FileNotFoundException` and a file that is not a scene a `FormatException`.
 - A scene that is renamed or moved keeps its UID, so `LoadSceneFile` and `SaveSceneFile` find it by `uid://…`; the [asset database](../assets/assets.md) is read again with `Refresh()` after files move on disk (an import does it).
 
@@ -224,7 +224,7 @@ keeps the confinement of a mod's files (and a file written that way has no UID u
 
 ## Cooked scenes
 
-`--pack --cooked` stores each `.wscn` as [cooked XML](../assets/import.md#cooked-xml) at the path of its source: the same tree (names, attributes, text, the lines of the source) in a binary encoding, which is not tied to the
+`--pack --cooked` stores each `.wscn` as [cooked XML](../assets/import.md#cooking) at the path of its source: the same tree (names, attributes, text, the lines of the source) in a binary encoding, which is not tied to the
 components the engine had when it was cooked, and keeps the `uid` of the root. `LoadSceneFile` and `world:load_scene_file` read both forms, and so does the asset database that finds a scene by `uid://…`, so a game
 needs no change to ship its scenes cooked. The fixture game of the tests (`Tests/Fixtures/ShippedGame`) loads `mod://core/scenes/start.wscn` this way from an encrypted cooked pack. A scene in a mod is never
 cooked (mods are Luau and data, shipped as folders and zips), and `LoadScene(text)`, which takes text, is for text.

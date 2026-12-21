@@ -39,7 +39,7 @@ Children, each at most once:
 | `<EntryScene path="…"/>` | a scene that is loaded before the packages' scripts run, as a path inside the game folder (`scenes/main.wscn`). The scripts then find its entities. A file that is not there is an error of the game. |
 | `<Icon path="…"/>` | a square PNG inside the game folder, 256 pixels or more (1024 for macOS). An export makes the icons of each platform from it. |
 | `<Window width height fullscreen resizable/>` | the window the game opens with: 16 to 16384 pixels wide and high, defaults 1280 x 720, windowed, resizable. |
-| `<ImportDefaults maxSize="…" rdo="…"/>` | the settings the game's assets are imported with when their own `.wimp` does not say: `maxSize` is the longest side in pixels that a texture keeps (`none`, the default, or 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384); a bigger image, and a bigger texture of a model, is made smaller when it is imported ([Asset import: maximum texture size](../assets/import.md#maximum-texture-size)). `rdo` (`false`, the default, or `true`) makes the textures slightly smaller and their import several times slower ([Asset import: RDO](../assets/import.md#rdo)). |
+| `<ImportDefaults maxSize="…" rdo="…"/>` | the settings the game's assets are imported with when their own `.wimp` does not say: `maxSize` is the longest side in pixels that a texture keeps (`none`, the default, or 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384); a bigger image, and a bigger texture of a model, is made smaller when it is imported ([Asset import: maximum texture size](../assets/import.md#texture-settings)). `rdo` (`false`, the default, or `true`) makes the textures slightly smaller and their import several times slower ([Asset import: RDO](../assets/import.md#texture-settings)). |
 
 Paths are plain relative paths inside the game folder: no `..`, no drive or scheme, and the icon is a `.png`. The file is checked against the engine's schema (`game.xsd`, embedded in the
 `Weft.Content` library) and then for what a schema cannot say; every problem comes with the file and line, and **a `game.wgam` with problems is an error of the game**: it does not start (exit code 2).
@@ -58,7 +58,7 @@ Paths are plain relative paths inside the game folder: no `..`, no drive or sche
 
 ## Editing it in the editor
 
-**Project > Settings** in [the editor](../editor/editor.md#project-settings) edits every field above with a form: each value is checked by this page's own reader (`GameManifest.TryParse`), so the editor never writes a
+**Project > Settings** in [the editor](../editor/play-and-project.md#project-settings) edits every field above with a form: each value is checked by this page's own reader (`GameManifest.TryParse`), so the editor never writes a
 `game.wgam` the engine refuses, the `engine` range shows whether the running engine satisfies it, and a missing file can be created from it. An existing file is changed as text, so a hand-written one keeps its comments,
 attribute order and layout; the write is atomic and refuses a file that changed since it was read (it compares the bytes before it writes and once more just before it replaces the file; a program that writes in the milliseconds between that
 last comparison and the replace cannot be detected portably, so its change would be lost), and a `game.wgam` that is a symbolic link is written through: the file it points to is replaced and the link stays. The paths of `<EntryScene>` and `<Icon>` are not rewritten when you move the files (they are paths, not

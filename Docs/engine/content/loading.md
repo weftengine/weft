@@ -39,7 +39,7 @@ names break the rules are skipped (with a warning), so no entry can name a place
 mount a folder that you do not trust to be free of links.
 
 `CanWrite(path)` says whether a write would be accepted, and `Move(from, to)` moves a file to a path that has nothing yet (inside one folder source it is a single rename that
-refuses to replace anything; between two sources it is a copy and a delete). Tools use them to rename an asset (see [renaming and moving assets](../../manual/assets/assets.md#renaming-and-moving-assets-for-tools)).
+refuses to replace anything; between two sources it is a copy and a delete). Tools use them to rename an asset (see [renaming and moving assets](../../manual/assets/assets.md)).
 
 `VfsPath` has the helpers: `Parse` (strict), and lenient `Normalize`, `Combine`, `DirectoryOf` for resolving what a file refers to, where `..` climbs but stops at the root of the scheme.
 `TryGetPhysicalPath` gives the real path of a file that a folder holds (to watch it, or for a library that only takes paths).
@@ -50,7 +50,7 @@ refuses to replace anything; between two sources it is a copy and a delete). Too
   work on virtual paths, and chunk names, errors and `OwnerOfModule` see them (`res://main.luau:12`).
 - **Models:** `ContentOptions.ReadFile = vfs.ReadAllBytes` and `GltfLoader.Load("res://models/car.gltf", options)`. The textures and the external `.bin` buffers a model refers to are
   read through it too (cgltf is given our allocator and file reader), relative to the model, so a model in a pack or a zip loads like one on disk.
-- **Textures:** `ImageDecoder`, `Ktx2Loader` and `TextureLoader` (an imported `.wtex`, or a KTX 2 file) take bytes: pass them `vfs.ReadAllBytes(path)`. `ImageDecoder.Decode(…, maxSize)` and `ContentOptions.MaxTextureSize` make an image whose longest side is over the limit smaller as it is decoded, before its mips are built (`ImageDecoder.Downscale`, an area filter that averages sRGB colours in linear light; the importer's `maxSize` setting is what sets them, see [Asset import](../../manual/assets/import.md#maximum-texture-size)); 0, the default, keeps every size.
+- **Textures:** `ImageDecoder`, `Ktx2Loader` and `TextureLoader` (an imported `.wtex`, or a KTX 2 file) take bytes: pass them `vfs.ReadAllBytes(path)`. `ImageDecoder.Decode(…, maxSize)` and `ContentOptions.MaxTextureSize` make an image whose longest side is over the limit smaller as it is decoded, before its mips are built (`ImageDecoder.Downscale`, an area filter that averages sRGB colours in linear light; the importer's `maxSize` setting is what sets them, see [Asset import](../../manual/assets/import.md#model-settings)); 0, the default, keeps every size.
 - Not yet: shaders. Slang compiles from real files and finds its imports itself, so the engine's shaders stay next to the program.
 
 The names of the engine's own file formats (`.wscn`, `.wprf`, `.wmdl`...) are in [Paths and file names](../../manual/assets/paths-and-files.md#file-names).
@@ -71,7 +71,7 @@ ModelData model = GltfLoader.Load("Models/Sponza/Sponza.gltf", new ContentOption
 - `Instances` — each mesh placed in the world with its node hierarchy's world matrix (`System.Numerics` row-vector convention).
 - `Materials` — glTF's metallic-roughness model: factors and `TextureRef`s (texture index, UV set, `KHR_texture_transform`), emissive already
   multiplied by `KHR_materials_emissive_strength`, alpha mode and cutoff, double-sided, `KHR_materials_unlit`, and the layers of `KHR_materials_clearcoat`,
-  `KHR_materials_sheen`, `KHR_materials_specular`, `KHR_materials_ior` and `KHR_materials_anisotropy` (what they mean is in [Materials](../../manual/graphics/materials.md#the-gltf-layers)). A value outside the range its
+  `KHR_materials_sheen`, `KHR_materials_specular`, `KHR_materials_ior` and `KHR_materials_anisotropy` (what they mean is in [Materials](../../engine/graphics/bsdf.md#lobes-and-layering)). A value outside the range its
   extension gives is kept in it, with one warning for each kind in the log; a layer that does nothing (a clearcoat of 0, a sheen of black) is not kept, nor are its textures. Other `KHR_materials_*` extensions
   (transmission, volume, iridescence…) that the file only *uses* are ignored with one note in the log for the file, listing them; an extension the file *requires* and the loader does not read is an error (a `ContentException` naming it: glTF says such a file must not be shown), one it reads is not.
 - `Textures` — decoded and ready to upload (below). The same image used as a base color (sRGB) and as a normal map (linear) is two entries.
@@ -97,8 +97,8 @@ space (the original compares them two by two, which takes as long as the square 
 
 ### Collision shapes
 
-A model can be imported with a collision shape (the sidecar's `<Collision kind="…"/>`, [Asset import](../../manual/assets/import.md#collision-shapes)). `ModelCollision.Bake(model, settings)` makes it from the loaded `ModelData` and
-`ModelImporter` writes it into the `.wmdl` ([layout](../../manual/assets/formats.md#wmdl-model): a kind in `META`, and a `COLL` block for hulls and triangles); `ContentLoader.LoadModelCollision(path)` reads it back without loading the model's
+A model can be imported with a collision shape (the sidecar's `<Collision kind="…"/>`, [Asset import](../../manual/assets/import.md#model-settings)). `ModelCollision.Bake(model, settings)` makes it from the loaded `ModelData` and
+`ModelImporter` writes it into the `.wmdl` ([layout](../../engine/content/binary-formats.md#wmdl-model-v4): a kind in `META`, and a `COLL` block for hulls and triangles); `ContentLoader.LoadModelCollision(path)` reads it back without loading the model's
 textures, and `WmdlFile.ReadCollision()` does the same for a file you have.
 
 ```csharp

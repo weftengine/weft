@@ -147,7 +147,7 @@ with the transmittance of the ray that sees it; it is not in the lighting cube m
 ## Image-based lighting
 
 The surfaces are lit by the **split sum** (Brian Karis, 2013): the environment prefiltered by roughness, times the response of the surface from the
-[DFG table](materials.md#the-dfg-table) that the point and sun lights use for their energy compensation.
+[DFG table](../../engine/graphics/bsdf.md#energy-conservation-and-dfg-lut) that the point and sun lights use for their energy compensation.
 
 **Specular.** A cube map whose mips are rougher and smaller: faces from 64 to 256 texels (128 for the atmosphere), mips down to 8, mip `i` of `n` holding perceptual roughness `i / (n - 1)`; a lookup reads
 mip `roughness · (n - 1)`. A compute shader (`ibl.slang`) makes each texel by GGX importance sampling around its direction (the view taken along the normal), each sample read from the source mip that covers
@@ -183,16 +183,3 @@ as the previous capture is done: the lighting is up to some 14 frames behind the
 - **A map with a very small, very bright sun** can give grainy rough reflections, and next to a `Light` for the same sun the world is lit by it twice: keep the sun in the `Light` and out of the map.
 - A map is prefiltered in the frame that first shows it: a short hitch for a large one.
 - Checked on a **software rasterizer** (Mesa's lavapipe). The shaders compile for Metal and have not been run on it.
-
-## Tests
-
-`SkyMathTests` (CPU): the spherical harmonics against environments with known irradiance, the mips' roughness mapping, the transmittance against the closed form straight up, and the tables' mappings.
-`SkyTests` (GPU): a **white furnace** under an environment map (no surface reflects more than 1, a white metal reflects 1 at every roughness, the irradiance and every texel of every mip are 1), the GPU's
-irradiance and prefiltered mips against sums on the CPU, the transmittance table against `AtmosphereMath`, the sky's colours by the sun's height, the share of the sky in the light on the ground, the map's
-orientation and rotation, and that an amortised capture ends exactly as a fresh one. `EnvironmentImportTests` make their own `.hdr` files, damaged and oversized ones included.
-
-## Try it
-
-1. Run the sunset script (models as in [A first scene](index.md#a-first-scene)); change the 2 to 60 for a minute-long sunset and the `150` to another heading to move the sun around the horizon.
-2. Replace the sky with a map: save a `.hdr` as `res://skies/studio.hdr` and use the second form of the [`SkyEnvironment` example](#using-it); the sun's `Light` still casts the shadows.
-3. Lower `GroundAlbedo` to 0.05 (dark soil) and 0.9 (snow) and compare the light that comes up from the ground onto the undersides of the objects.

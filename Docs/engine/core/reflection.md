@@ -126,7 +126,7 @@ and the property keeps its value.
 
 ### Properties of classes in the inspector
 
-The hints above (`Min`, `Max`, `Step`, `Category`, `Hidden`, `ReadOnly`, `Color`) are read the same way from a class's properties, and the editor's object inspector (*Debug > Engine objects*, see [the editor](../../manual/editor/editor.md#engine-objects))
+The hints above (`Min`, `Max`, `Step`, `Category`, `Hidden`, `ReadOnly`, `Color`) are read the same way from a class's properties, and the editor's object inspector (*Debug > Engine objects*, see [the editor](../../manual/editor/play-and-project.md#engine-objects))
 draws a `[WeftClass]` object from them: the properties of its base classes first, each by its `TypeRef` (a bool, a number, a string, a vector, a rotation, an enum from its `EnumInfo`, an entity, an object that opens in place, a list of any of
 those), through `PropertyDef.Getter` and `PropertyDef.Setter` over `Value`, which are the delegates scripts use. A property with no setter is shown and not edited. A setter that throws a `ValueException` (or anything else) is how a class
 refuses a value: the inspector shows the message and leaves the property alone, so a setter has to leave the object as it was when it throws. A getter should not throw, and an object that a property returns may be destroyed at any time (`IsDestroyed`): the inspector copes with both, but it

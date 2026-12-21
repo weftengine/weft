@@ -1,7 +1,7 @@
 # The editor's icons
 
 The editor's icons are not drawn for Weft: they come from three open icon sets, are rendered to PNG files once, and are embedded in the editor. This page says which icon is which, where each one comes from, under which
-licence, and the commands that made the PNGs, so that anyone can make them again or add one. How the editor draws them is in [the editor's manual](../manual/editor/editor.md#icons).
+licence, and the commands that made the PNGs, so that anyone can make them again or add one. How the editor draws them is in [the editor's manual](../manual/editor/assets-panel.md).
 
 | Set | For | Licence | Notices |
 |---|---|---|---|

@@ -18,7 +18,7 @@ How a game's picture is made, from the point of view of the person making the ga
 | Add ambient occlusion, temporal anti-aliasing and bloom | [Post-processing](post-processing.md) |
 | Draw lines and shapes for debugging | [Debug drawing](debug-drawing.md) |
 
-The editor edits materials and node graphs in [its material inspector and visual shader editor](../editor/editor.md#materials-physics-materials-and-graphs).
+The editor edits materials and node graphs in [the material inspector and visual shader editor](../editor/graphs.md).
 
 ## A first scene
 

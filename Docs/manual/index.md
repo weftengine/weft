@@ -1,12 +1,12 @@
 # Manual
 
-For making a game with Weft. You work in the [editor](editor/editor.md), write scripts and mods in Luau and data files (XML), and [export](export/index.md) the game as a folder that runs on its own. The engine itself is C#: how it is built, and how to use its libraries from C#, is in [Engine development](../engine/index.md).
+For making a game with Weft. You work in the [editor](editor/index.md), write scripts and mods in Luau and data files (XML), and [export](export/index.md) the game as a folder that runs on its own. The engine itself is C#: how it is built, and how to use its libraries from C#, is in [Engine development](../engine/index.md).
 
 New here? Start with [Getting started](../getting-started/index.md).
 
 ## The editor
 
-- [The editor](editor/editor.md): panels, the inspector, the viewport, materials and graphs, play-in-editor, project settings.
+- [The editor](editor/index.md): overview, [viewport](editor/viewport.md), [hierarchy and inspector](editor/hierarchy-and-inspector.md), [assets](editor/assets-panel.md), [materials and graphs](editor/graphs.md), [play and project settings](editor/play-and-project.md).
 
 ## Scenes and prefabs
 

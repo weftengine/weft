@@ -54,7 +54,7 @@ hinted and anti-aliased by FreeType instead of ImGui's built-in stb_truetype (wh
 `ImFontConfig.FontLoaderFlags`.
 
 A context starts with Dear ImGui's built-in font, which is what the dev overlay of a running game uses. `ImGuiHost.UseFont(bytes, size)` gives a context another TrueType or OpenType font (the bytes are copied):
-[the editor](../manual/editor/editor.md) passes the engine's Inter (`UiSystem.DefaultFontData()`). Glyphs are rasterized as they are drawn, at the window's pixel density and the style's scale.
+[the editor](../manual/editor/index.md) passes the engine's Inter (`UiSystem.DefaultFontData()`). Glyphs are rasterized as they are drawn, at the window's pixel density and the style's scale.
 
 ## The Vulkan renderer backend
 

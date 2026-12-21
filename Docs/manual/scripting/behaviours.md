@@ -153,7 +153,7 @@ A behaviour is a component named after the file in capitals (`door_opener.luau` 
   So the rule is: **the top level of a behaviour module only defines the table** (and `require`s other modules, which follow the same rule). Anything that uses `world` or another engine object, such as `world:component("Transform")` or `saves:save(...)`, belongs in a callback (`on_awake` for what must be done once). A module that does otherwise fails to read, with this message in the editor: *the top-level code of a behaviour module runs in the editor without a world: move it into on_awake*.
 - **Edits to the script** reload while the editor is open: properties added or removed show in the Inspector, and in Play the new functions are used at once (see [Hot reload](#hot-reload)).
 
-**A script has to be in a package.** Scripts load from the folders of the game's packages (a folder under `packages/` with a `mod.wmod`, or a mod): a `.luau` in the game's root folder, or in a folder that is not a package, is refused as a behaviour with a message that says it is outside the folders scripts may load from. So **+ > Script** in a folder that is not in a package does not make the file yet: it asks *Which package?*, lists the game's packages and has a *New package...* button. Pick one and the script is made in it; or make a package first with **File > New package...** (or **+ > Package...**), which needs no restart: see [Packages in the editor](../editor/editor.md#packages).
+**A script has to be in a package.** Scripts load from the folders of the game's packages (a folder under `packages/` with a `mod.wmod`, or a mod): a `.luau` in the game's root folder, or in a folder that is not a package, is refused as a behaviour with a message that says it is outside the folders scripts may load from. So **+ > Script** in a folder that is not in a package does not make the file yet: it asks *Which package?*, lists the game's packages and has a *New package...* button. Pick one and the script is made in it; or make a package first with **File > New package...** (or **+ > Package...**), which needs no restart: see [Packages in the editor](../editor/assets-panel.md#creating-assets-and-packages).
 
 ![The question Which package?: a script is made in the Assets panel's root folder, and the list shows the package mygame with the buttons New package and Cancel](../../assets/screenshots/editor/script-which-package.png){ width="466" }
 
@@ -394,9 +394,3 @@ If you know a game engine with per-object scripts, this table maps what you used
 
 What is different: `self` is a table, not an object of a class; properties are declared in a table, not as fields of a class; an entity is a number and a behaviour is data on it, so a prefab can override a behaviour's property like any other field; and the same
 entity can have several behaviours, called in the order they were added.
-
-## Tests
-
-`Tests/Weft.Scripting.Tests/BehaviourTests.cs` (the callbacks and their order, properties, add, remove and enable inside callbacks, errors, hot reload, owners' budgets, late update, scene round trip), `Tests/Weft.Host.Tests/BehaviourSessionTests.cs`
-(fixed updates, contacts and sensors from a real physics world, editing against running), `Tests/Weft.Ecs.Tests/BehaviourComponentTests.cs` (prefab overrides, layout changes) and `Tests/Weft.Editor.Tests/BehaviourEditorTests.cs` (adding from the editor).
-The C# side is in [Behaviours from C#](../../engine/hosting/behaviours.md).

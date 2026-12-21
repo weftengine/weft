@@ -27,8 +27,3 @@ numbers: nothing else changes.
 - `--watch`, then change `weight` in `dev_mods/bigger_crates/data/crates.xml`, or a line in `lib/util.luau`: the panel changes without a restart.
 - Misspell an attribute in `crates.xml`: the schema reports it (`defs.problems()`, and the log) with the file and line, and the crate is still there.
 - Make `needs_ghost` load by adding a `ghost_mod` package next to it; make `bigger_crates` stop loading with `<Dependency id="base_game" version=">=2.0"/>`.
-
-## Tests
-
-- `Samples/Mods/tests/util.test.luau`: the module's functions, with `--luau-test` (run by hand).
-- Nothing in CI runs this sample. What it shows is tested on a fixture game of its own: `Tests/Fixtures/ShippedGame` (a package, a mod, a UI document with a script and a data model, and an ImGui panel) runs headless, from a pack and rendered on lavapipe in CI, and `Tests/Weft.Runtime.Tests` and `Tests/Weft.Mods.Tests` cover the loading, patching, dependency and failure rules.
