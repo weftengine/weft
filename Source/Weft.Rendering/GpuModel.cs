@@ -37,20 +37,22 @@ internal readonly record struct ModelNode(
     bool DoubleSided);
 
 /// <summary>
-/// A <see cref="ModelData"/> on the GPU: its vertices, indices, materials and textures in buffers and in the bindless heap. It is placed in the world any number of times (by a
+/// A <see cref="ModelData"/> on the GPU: its vertices and materials in buffers, its indices in the device's <see cref="GeometryPool"/>, its textures in the bindless heap. It is placed in the world any number of times (by a
 /// <see cref="RenderScene"/>, or by entities with a <see cref="ModelRenderer"/>); each placement costs one instance record per mesh instance, never another copy of the data.
 /// </summary>
 public sealed unsafe class GpuModel : IDisposable
 {
     private readonly GraphicsDevice _device;
+    private readonly GeometryPool _pool;
     private readonly List<GpuImage> _images = [];
     private readonly List<GpuSampler> _samplers = [];
     private readonly List<uint> _imageSlots = [];
     private readonly List<uint> _samplerSlots = [];
 
-    internal GpuModel(GraphicsDevice device, ModelData model, TextureQuality quality = TextureQuality.High)
+    internal GpuModel(GraphicsDevice device, GeometryPool pool, ModelData model, TextureQuality quality = TextureQuality.High)
     {
         _device = device;
+        _pool = pool;
         Name = model.Name;
         MaterialNames = [.. model.Materials.Select(m => m.Name)];
         Parts = ModelPart.Of(model);
@@ -68,7 +70,7 @@ public sealed unsafe class GpuModel : IDisposable
 
         (uint[] imageIndex, uint[] samplerIndex) = UploadTextures(model, quality);
         Materials = CreateMaterials(model, imageIndex, samplerIndex);
-        (Vertices, SkinVertices, Indices, Nodes) = UploadGeometry(model);
+        (Vertices, SkinVertices, IndexRange, Nodes) = UploadGeometry(model);
     }
 
     public string Name { get; }
@@ -108,7 +110,8 @@ public sealed unsafe class GpuModel : IDisposable
 
     internal GpuBuffer? SkinVertices { get; }
 
-    internal GpuBuffer Indices { get; }
+    /// <summary>Where the model's indices are in the geometry pool: every mesh's draw starts at its <see cref="ModelNode.FirstIndex"/>, counted from the start of the range's buffer.</summary>
+    internal IndexRange IndexRange { get; }
 
     internal GpuBuffer Materials { get; }
 
@@ -242,7 +245,7 @@ public sealed unsafe class GpuModel : IDisposable
         return gpu;
     }
 
-    private (GpuBuffer Vertices, GpuBuffer? SkinVertices, GpuBuffer Indices, ModelNode[] Nodes) UploadGeometry(ModelData model)
+    private (GpuBuffer Vertices, GpuBuffer? SkinVertices, IndexRange Indices, ModelNode[] Nodes) UploadGeometry(ModelData model)
     {
         int vertexCount = model.Meshes.Sum(m => m.Vertices.Length);
         int indexCount = model.Meshes.Sum(m => m.Indices.Length);
@@ -250,6 +253,7 @@ public sealed unsafe class GpuModel : IDisposable
         var vertices = new Vertex[Math.Max(1, vertexCount)];
         SkinVertex[]? skinVertices = hasAnySkin ? new SkinVertex[Math.Max(1, vertexCount)] : null;
         var indices = new uint[Math.Max(1, indexCount)];
+        IndexRange range = _pool.Allocate((uint)indices.Length);
         var vertexOffsets = new uint[model.Meshes.Count];
         var firstIndices = new uint[model.Meshes.Count];
         int vertexCursor = 0;
@@ -297,17 +301,16 @@ public sealed unsafe class GpuModel : IDisposable
                 (uint)materialIndex,
                 center,
                 RenderScene.WorldExtents((mesh.BoundsMax - mesh.BoundsMin) * 0.5f, instance.World),
-                firstIndices[instance.Mesh],
+                range.First + firstIndices[instance.Mesh],
                 (uint)mesh.Indices.Length,
                 material.AlphaMode switch { AlphaMode.Mask => DrawClass.Mask, AlphaMode.Blend => DrawClass.Blend, _ => DrawClass.Opaque },
                 material.DoubleSided);
         }
 
-        return (
-            _device.CreateBuffer(MemoryMarshal.AsBytes<Vertex>(vertices), BufferUsage.Storage, "Model vertices"),
-            skinVertices is not null ? _device.CreateBuffer(MemoryMarshal.AsBytes<SkinVertex>(skinVertices), BufferUsage.Storage, "Model skin vertices") : null,
-            _device.CreateBuffer(MemoryMarshal.AsBytes<uint>(indices), BufferUsage.Index, "Model indices"),
-            nodes);
+        GpuBuffer vertexBuffer = _device.CreateBuffer(MemoryMarshal.AsBytes<Vertex>(vertices), BufferUsage.Storage, "Model vertices");
+        GpuBuffer? skinBuffer = skinVertices is not null ? _device.CreateBuffer(MemoryMarshal.AsBytes<SkinVertex>(skinVertices), BufferUsage.Storage, "Model skin vertices") : null;
+        _pool.Upload(range, indices);
+        return (vertexBuffer, skinBuffer, range, nodes);
     }
 
     /// <summary>Waits for the GPU to finish with the model, then frees it. Draw frames that use a model before disposing it.</summary>
@@ -337,7 +340,7 @@ public sealed unsafe class GpuModel : IDisposable
         _samplers.ForEach(s => s.Dispose());
         Vertices.Dispose();
         SkinVertices?.Dispose();
-        Indices.Dispose();
+        _pool.Free(IndexRange);
         Materials.Dispose();
     }
 }

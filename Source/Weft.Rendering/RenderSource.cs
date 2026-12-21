@@ -6,8 +6,11 @@ using Weft.Core.Numerics;
 
 namespace Weft.Rendering;
 
-/// <summary>One mesh instance, ready to draw: which instance record to read, which indices of its model to draw, and where it is (an offset from the camera, to sort blended draws). <c>Custom</c> is the pipelines of its material's custom shader, when it has one that is built: each pass picks its own from them.</summary>
-internal readonly record struct Draw(uint Instance, uint FirstIndex, uint IndexCount, DrawClass Class, bool DoubleSided, Vector3 Center, Vector3 Extents, GpuModel Model, Weft.Graphics.GpuBuffer MaterialsBuffer, ulong VerticesAddress, bool IsSkinned = false, CustomPipelines? Custom = null);
+/// <summary>
+/// One mesh instance, ready to draw: which instance record to read (it has the vertices, the materials and the indices to draw), the index buffer those indices are in, and where it is (an offset from
+/// the camera, to sort blended draws). <c>Custom</c> is the pipelines of its material's custom shader, when it has one that is built: each pass picks its own from them.
+/// </summary>
+internal readonly record struct Draw(uint Instance, uint FirstIndex, uint IndexCount, DrawClass Class, bool DoubleSided, Vector3 Center, Vector3 Extents, Weft.Graphics.GpuBuffer Indices, bool IsSkinned = false, CustomPipelines? Custom = null);
 
 /// <summary>
 /// One placement of a model in the world: where it is, in double precision, and how it is turned and scaled. <c>MaterialOverride</c> replaces every material of the model; the <c>SlotCount</c>

@@ -22,6 +22,26 @@ public struct TextureTransforms
     private Vector4 _element;
 }
 
+/// <summary>The bits of <see cref="GpuInstance.Flags"/> (<c>INSTANCE_*</c> in <c>common.slang</c>). The class of the draw is in the two lowest: none set is opaque.</summary>
+public static class GpuInstanceFlags
+{
+    /// <summary>Alpha-masked: the fragment shader discards by the material's cutoff.</summary>
+    public const uint Mask = 1;
+
+    /// <summary>Alpha-blended: drawn far to near after the opaque and masked ones.</summary>
+    public const uint Blend = 2;
+
+    /// <summary>Drawn without culling back faces.</summary>
+    public const uint DoubleSided = 4;
+
+    /// <summary>The vertices are the skinned ones of this frame (they are already in world orientation, and the CPU does not cull the draw).</summary>
+    public const uint Skinned = 8;
+}
+
+/// <summary>
+/// One mesh instance of the frame, everything a draw (and, later, the GPU's own culling) reads: where it is, the box around it, where its vertices, indices and materials are, and how it is drawn.
+/// The renderer writes the whole buffer every frame. 208 bytes, a multiple of 16, the same layout as <c>Instance</c> in <c>common.slang</c>.
+/// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuInstance
 {
@@ -29,8 +49,35 @@ public struct GpuInstance
 
     /// <summary>transpose(inverse(World)): the matrix that carries normals along, for row vectors.</summary>
     public Matrix4x4 NormalMatrix;
+
+    /// <summary>xyz: the center of the box around the mesh instance, relative to the camera (as <see cref="World"/>'s translation is) and oriented like the world; w: unused.</summary>
+    public Vector4 BoxCenter;
+
+    /// <summary>xyz: the half sizes of that box along the world's axes; w: unused.</summary>
+    public Vector4 BoxExtents;
+
+    /// <summary>The device address of the vertices <see cref="VertexOffset"/> is in: the model's, or for a skinned mesh instance this frame's skinned vertices.</summary>
+    public ulong Vertices;
+
+    /// <summary>The device address of the materials <see cref="Material"/> is in: the model's, or the override's.</summary>
+    public ulong Materials;
+
+    /// <summary>Added to a vertex's number (<c>SV_VertexID</c>, which is the index) to find it in <see cref="Vertices"/>.</summary>
     public uint VertexOffset;
+
+    /// <summary>The material in <see cref="Materials"/>.</summary>
     public uint Material;
+
+    /// <summary>The first of the draw's indices in the geometry pool's index buffer (the block the model is in).</summary>
+    public uint FirstIndex;
+
+    public uint IndexCount;
+
+    /// <summary><see cref="GpuInstanceFlags"/>.</summary>
+    public uint Flags;
+
+    /// <summary>The pipeline state the draw needs (class, cull mode and custom shader), see <c>DrawBuckets</c>: draws with the same bucket can share one indirect draw list.</summary>
+    public uint Bucket;
     public uint Pad0;
     public uint Pad1;
 }
@@ -122,12 +169,6 @@ public struct GpuShadowPush
     /// <summary>Device address of <see cref="GpuFrameData"/>.</summary>
     public ulong Frame;
 
-    /// <summary>Device address of the model's vertex buffer.</summary>
-    public ulong Vertices;
-
-    /// <summary>Device address of the model's material buffer.</summary>
-    public ulong Materials;
-
     /// <summary>Pointer to the cascade or local tile's view-projection matrix.</summary>
     public ulong ViewProj;
 
@@ -154,7 +195,7 @@ public struct GpuFrameData
     public Vector4 AmbientGround;
     public Vector4 ProjScale;
     public ulong Instances;
-    public ulong Reserved2;   // the vertices and materials are per model, in GpuDrawPush
+    public ulong Reserved2;   // the vertices and materials are per mesh instance, in GpuInstance
     public ulong Reserved3;
     public ulong Lights;
     public ulong ClusterBounds;
@@ -208,11 +249,7 @@ public struct GpuDrawPush
 {
     public ulong Frame;
 
-    /// <summary>The vertices and materials of the model the draw belongs to: a draw's instance names its mesh's first vertex and its material in these.</summary>
-    public ulong Vertices;
-    public ulong Materials;
-
-    /// <summary>The index of the instance in the frame's instance buffer.</summary>
+    /// <summary>The index of the instance in the frame's instance buffer: the record has the vertices, the materials and the rest.</summary>
     public uint Instance;
     public uint Unused;
 }

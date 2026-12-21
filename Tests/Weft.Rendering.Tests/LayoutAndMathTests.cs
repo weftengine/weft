@@ -14,17 +14,17 @@ public class LayoutAndMathTests
     public void TheStructsHaveTheSizesTheShadersExpect()
     {
         Assert.Equal(56, Unsafe.SizeOf<Vertex>());
-        Assert.Equal(144, Unsafe.SizeOf<GpuInstance>());      // two matrices and four uints
+        Assert.Equal(208, Unsafe.SizeOf<GpuInstance>());      // two matrices, two boxes, two addresses and eight uints
         Assert.Equal(656, Unsafe.SizeOf<GpuMaterial>());      // 41 16-byte rows: three of factors, four of indices, four of layer factors, four more of indices, 26 of texture transforms
         Assert.Equal(64, Unsafe.SizeOf<GpuLight>());
         Assert.Equal(80, Unsafe.SizeOf<GpuShadowCascade>());
         Assert.Equal(96, Unsafe.SizeOf<GpuLocalShadow>());
-        Assert.Equal(40, Unsafe.SizeOf<GpuShadowPush>());
+        Assert.Equal(24, Unsafe.SizeOf<GpuShadowPush>());
         Assert.Equal(560, Unsafe.SizeOf<GpuFrameData>());
         Assert.Equal(64, Unsafe.SizeOf<GpuAtmospherePush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuIblPush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuSkyPush>());
-        Assert.Equal(32, Unsafe.SizeOf<GpuDrawPush>());
+        Assert.Equal(16, Unsafe.SizeOf<GpuDrawPush>());
         Assert.Equal(32, Unsafe.SizeOf<GpuTonemapPush>());
         Assert.Equal(80, Unsafe.SizeOf<GpuExposurePush>());
         Assert.Equal(40, Unsafe.SizeOf<GpuGtaoPush>());
@@ -56,10 +56,53 @@ public class LayoutAndMathTests
         Assert.Equal(528, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Jitter)));
         Assert.Equal(544, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.PostMaps)));
         Assert.Equal(16, Unsafe.SizeOf<GpuDfgPush>());
-        Assert.Equal(128, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.VertexOffset)));
+        // common.slang's Instance: two matrices, two float4 boxes, two pointers, then eight uints.
+        Assert.Equal(128, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.BoxCenter)));
+        Assert.Equal(144, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.BoxExtents)));
+        Assert.Equal(160, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Vertices)));
+        Assert.Equal(168, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Materials)));
+        Assert.Equal(176, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.VertexOffset)));
+        Assert.Equal(184, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.FirstIndex)));
+        Assert.Equal(192, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Flags)));
+        Assert.Equal(196, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Bucket)));
+        // GpuShadowPush: the frame, the view-projection, the instance. GpuDrawPush: the frame, the instance.
+        Assert.Equal(8, (int)Marshal.OffsetOf<GpuShadowPush>(nameof(GpuShadowPush.ViewProj)));
+        Assert.Equal(16, (int)Marshal.OffsetOf<GpuShadowPush>(nameof(GpuShadowPush.Instance)));
+        Assert.Equal(8, (int)Marshal.OffsetOf<GpuDrawPush>(nameof(GpuDrawPush.Instance)));
         Assert.Equal(240, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Transforms)));
         Assert.Equal(112, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Clearcoat)));
         Assert.Equal(176, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Textures2)));
+    }
+
+    [Fact]
+    public void ABucketNamesTheClassTheCullModeAndTheCustomShaderOfADraw()
+    {
+        var seen = new System.Collections.Generic.HashSet<uint>();
+        foreach (uint shader in new uint[] { 0, 1, 2, 7 })
+        {
+            foreach (DrawClass drawClass in Enum.GetValues<DrawClass>())
+            {
+                foreach (bool doubleSided in new[] { false, true })
+                {
+                    uint bucket = DrawBuckets.BucketOf(drawClass, doubleSided, shader);
+                    Assert.True(seen.Add(bucket), $"bucket {bucket} is given twice");
+                    Assert.Equal(drawClass, DrawBuckets.ClassOf(bucket));
+                    Assert.Equal(doubleSided, DrawBuckets.IsDoubleSided(bucket));
+                    Assert.Equal(shader, DrawBuckets.CustomShaderOf(bucket));
+                }
+            }
+        }
+
+        Assert.Equal(0u, DrawBuckets.BucketOf(DrawClass.Opaque, false, 0));      // the engine's plain opaque draws are bucket 0
+        Assert.Equal(DrawBuckets.PerShader, DrawBuckets.BucketOf(DrawClass.Opaque, false, 1));
+    }
+
+    [Fact]
+    public void TheInstanceFlagsCarryTheClassTheCullModeAndSkinning()
+    {
+        Assert.Equal(0u, DrawBuckets.FlagsOf(DrawClass.Opaque, false, false));
+        Assert.Equal(GpuInstanceFlags.Mask | GpuInstanceFlags.DoubleSided, DrawBuckets.FlagsOf(DrawClass.Mask, true, false));
+        Assert.Equal(GpuInstanceFlags.Blend | GpuInstanceFlags.Skinned, DrawBuckets.FlagsOf(DrawClass.Blend, false, true));
     }
 
     [Fact]

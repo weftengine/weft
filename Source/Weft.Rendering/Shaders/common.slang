@@ -111,12 +111,27 @@ struct Vertex
     float u1; float v1;       // the second set of texture coordinates
 };
 
+// The instance flags (GpuInstanceFlags): the class of the draw (none set: opaque), and what its pipeline depends on.
+static const uint INSTANCE_MASK = 1;              // alpha-masked
+static const uint INSTANCE_BLEND = 2;             // alpha-blended
+static const uint INSTANCE_DOUBLE_SIDED = 4;      // drawn without culling back faces
+static const uint INSTANCE_SKINNED = 8;           // vertices are this frame's skinned ones
+
+// One mesh instance of the frame (GpuInstance mirrors it, 208 bytes): where it is, its box, and everything a draw reads: its vertices, indices and materials, and the pipeline state it needs.
 struct Instance
 {
     float4x4 world;
     float4x4 normalMatrix;    // transpose(inverse(world)), for row vectors
-    uint vertexOffset;
-    uint material;
+    float4 boxCenter;         // xyz: the box around the mesh instance, relative to the camera and oriented like the world; w: unused
+    float4 boxExtents;        // xyz: its half sizes along the world's axes
+    Vertex* vertices;         // the model's, or this frame's skinned ones
+    Material* materials;      // the model's, or the override's
+    uint vertexOffset;        // added to SV_VertexID to find the vertex in `vertices`
+    uint material;            // index in `materials`
+    uint firstIndex;          // of the draw, in the geometry pool's index buffer
+    uint indexCount;
+    uint flags;               // INSTANCE_*
+    uint bucket;              // class x cull mode x custom shader (DrawBuckets.BucketOf)
     uint pad0;
     uint pad1;
 };
@@ -178,10 +193,8 @@ struct LocalShadow
 struct ShadowPush
 {
     FrameData* frame;
-    Vertex* vertices;
-    Material* materials;
     float4x4* viewProj;
-    uint instance;
+    uint instance;            // index in the frame's instances
     uint unused;
 };
 
@@ -200,7 +213,7 @@ struct FrameData
     float4 ambientGround;
     float4 projScale;         // proj[0][0], proj[1][1]
     Instance* instances;
-    uint2 reserved2;          // the vertices and materials are per model, in DrawPush
+    uint2 reserved2;          // the vertices and materials are per mesh instance, in Instance
     uint2 reserved3;
     Light* lights;
     float4* clusterBounds;    // per cluster: view-space AABB min, max
@@ -224,11 +237,17 @@ struct FrameData
 struct DrawPush
 {
     FrameData* frame;
-    Vertex* vertices;         // of the model this draw belongs to
-    Material* materials;
-    uint instance;            // index in the frame's instances
+    uint instance;            // index in the frame's instances: the record has the vertices, the materials and the rest
     uint unused;
 };
+
+// The material of an instance. The fragment shaders of the passes read it through the instance's index (an interpolant that does not vary), not through a pointer they are handed: a pointer would take two
+// more interpolants and the fragment shader has the frame (a push constant) to find the record with anyway.
+Material loadMaterial(FrameData* frame, uint instanceIndex)
+{
+    Instance instance = frame->instances[instanceIndex];
+    return instance.materials[instance.material];
+}
 
 float2 transformUv(float4 row0, float4 row1, float2 uv)
 {

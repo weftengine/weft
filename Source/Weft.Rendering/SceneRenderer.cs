@@ -280,6 +280,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private readonly GpuBuffer?[] _clusterLights;
     private readonly Vector4[] _clusterKeys;
     private readonly GpuBuffer?[] _instanceBuffers;
+    private readonly GeometryPoolLease _geometry;
+    private readonly Dictionary<CustomPipelines, uint> _customBuckets = new(ReferenceEqualityComparer.Instance);
     private readonly GpuBuffer?[] _skinnedVertices;
     private readonly List<SkinDispatch> _skinDispatches = [];
     private readonly TaaHistoryBuffer?[] _taaHistory = new TaaHistoryBuffer?[2];
@@ -370,6 +372,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         // cannot be made (a lost device, a shader that does not compile) nothing else has been created yet.
         _dfg = DfgLut.Acquire(device, shaders);
 
+        _geometry = GeometryPoolLease.Acquire(device);
         _pool = new TransientPool(device, framesInFlight);
         _clusterBounds = new GpuBuffer?[framesInFlight];
         _clusterLights = new GpuBuffer?[framesInFlight];
@@ -540,10 +543,13 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     internal GraphicsDevice Device => _device;
 
     /// <summary>Puts a model on the GPU, with its origin at <paramref name="at"/> in the world (the world's origin by default). The scene owns the model.</summary>
-    public RenderScene CreateScene(ModelData model, Double3 at = default) => new(new GpuModel(_device, model, TextureQuality), at);
+    public RenderScene CreateScene(ModelData model, Double3 at = default) => new(new GpuModel(_device, _geometry.Pool, model, TextureQuality), at);
 
     /// <summary>Puts a model on the GPU to place it many times (see <see cref="ModelLibrary"/>, which does it for models by path).</summary>
-    public GpuModel CreateModel(ModelData model) => new(_device, model, TextureQuality);
+    public GpuModel CreateModel(ModelData model) => new(_device, _geometry.Pool, model, TextureQuality);
+
+    /// <summary>The device's pool of model indices (shared with its other renderers).</summary>
+    internal GeometryPool Geometry => _geometry.Pool;
 
     /// <summary>
     /// Why this renderer cannot draw with the custom shader, or null when it can (<see cref="CreateMaterial"/> would build it): a game shipped with no shader compiler needs the compiled artifact of the import
@@ -724,6 +730,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         var destination = (GpuInstance*)instances.Mapped;
         List<Draw> all = _allDraws;
         all.Clear();
+        _customBuckets.Clear();
         _skinDispatches.Clear();
         uint skinnedVertexCursor = 0;
         foreach (Placement placement in placements)
@@ -829,14 +836,23 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 }
 
                 instance.Material = materialOverride is not null ? 0u : node.Material;
-                destination[index] = instance;
-
-                Vector3 center = (Vector3)fromCamera + boxCenter;
-                _boxes.Set(index, center, boxExtents);
                 DrawClass drawClass = materialOverride?.Class ?? node.Class;
                 bool doubleSided = materialOverride?.DoubleSided ?? node.DoubleSided;
+                CustomPipelines? custom = materialOverride?.Shader?.Current;
                 GpuBuffer materialsBuffer = materialOverride?.Buffer ?? placement.Model.Materials;
-                all.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model, materialsBuffer, verticesAddress, isSkinnedNode, materialOverride?.Shader?.Current));
+                Vector3 center = (Vector3)fromCamera + boxCenter;
+                instance.BoxCenter = new Vector4(center, 0f);
+                instance.BoxExtents = new Vector4(boxExtents, 0f);
+                instance.Vertices = verticesAddress;
+                instance.Materials = materialsBuffer.Address;
+                instance.FirstIndex = node.FirstIndex;
+                instance.IndexCount = node.IndexCount;
+                instance.Flags = DrawBuckets.FlagsOf(drawClass, doubleSided, isSkinnedNode);
+                instance.Bucket = DrawBuckets.BucketOf(drawClass, doubleSided, CustomShaderNumber(custom));
+                destination[index] = instance;
+
+                _boxes.Set(index, center, boxExtents);
+                all.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model.IndexRange.Buffer, isSkinnedNode, custom));
             }
         }
 
@@ -1670,7 +1686,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private static int DrawAll(CommandRecorder recorder, Pipeline[] standard, List<Draw> draws, ulong frameAddress, Func<CustomPipelines, Pipeline[]?>? custom = null)
     {
         Pipeline? bound = null;
-        GpuModel? model = null;
+        GpuBuffer? indices = null;
         foreach (Draw draw in draws)
         {
             Pipeline pipeline = PipelineOf(draw, standard, custom);
@@ -1680,13 +1696,14 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 bound = pipeline;
             }
 
-            if (!ReferenceEquals(draw.Model, model))
+            // The indices of every model are in the geometry pool: one bind, again only when a draw is in another block of it.
+            if (!ReferenceEquals(draw.Indices, indices))
             {
-                model = draw.Model;
-                recorder.BindIndexBuffer(model.Indices);
+                indices = draw.Indices;
+                recorder.BindIndexBuffer(indices);
             }
 
-            recorder.PushConstants(new GpuDrawPush { Frame = frameAddress, Vertices = draw.VerticesAddress, Materials = draw.MaterialsBuffer.Address, Instance = draw.Instance });
+            recorder.PushConstants(new GpuDrawPush { Frame = frameAddress, Instance = draw.Instance });
             recorder.DrawIndexed(draw.IndexCount, 1, draw.FirstIndex);
         }
 
@@ -1696,7 +1713,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private static int DrawShadows(CommandRecorder recorder, Pipeline[] standard, List<Draw> draws, ulong frameAddress, ulong viewProjAddress, Func<CustomPipelines, Pipeline[]?>? custom = null)
     {
         Pipeline? bound = null;
-        GpuModel? model = null;
+        GpuBuffer? indices = null;
         foreach (Draw draw in draws)
         {
             Pipeline pipeline = PipelineOf(draw, standard, custom);
@@ -1706,17 +1723,34 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 bound = pipeline;
             }
 
-            if (!ReferenceEquals(draw.Model, model))
+            if (!ReferenceEquals(draw.Indices, indices))
             {
-                model = draw.Model;
-                recorder.BindIndexBuffer(model.Indices);
+                indices = draw.Indices;
+                recorder.BindIndexBuffer(indices);
             }
 
-            recorder.PushConstants(new GpuShadowPush { Frame = frameAddress, Vertices = draw.VerticesAddress, Materials = draw.MaterialsBuffer.Address, ViewProj = viewProjAddress, Instance = draw.Instance });
+            recorder.PushConstants(new GpuShadowPush { Frame = frameAddress, ViewProj = viewProjAddress, Instance = draw.Instance });
             recorder.DrawIndexed(draw.IndexCount, 1, draw.FirstIndex);
         }
 
         return draws.Count;
+    }
+
+    /// <summary>The number of a custom shader's pipelines among those the frame uses (<see cref="DrawBuckets.BucketOf"/>): 0 for a draw without one, then 1, 2, ... in the order the frame meets them.</summary>
+    private uint CustomShaderNumber(CustomPipelines? custom)
+    {
+        if (custom is null)
+        {
+            return 0;
+        }
+
+        if (!_customBuckets.TryGetValue(custom, out uint number))
+        {
+            number = (uint)_customBuckets.Count + 1;
+            _customBuckets[custom] = number;
+        }
+
+        return number;
     }
 
     private static Pipeline PipelineOf(Draw draw, Pipeline[] standard, Func<CustomPipelines, Pipeline[]?>? custom) =>
@@ -1770,6 +1804,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     {
         _device.WaitIdle();
         _pool.Dispose();
+        _geometry.Dispose();
         _clusters.Dispose();
         _depth.Dispose();
         _shadow.Dispose();

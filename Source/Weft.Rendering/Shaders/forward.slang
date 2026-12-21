@@ -15,7 +15,7 @@ struct ForwardInput
     float3 normal : TEXCOORD1;
     float4 tangent : TEXCOORD2;
     float2 uv : TEXCOORD3;
-    nointerpolation uint material : TEXCOORD4;
+    nointerpolation uint instance : TEXCOORD4;
     float2 uv1 : TEXCOORD5;
 };
 
@@ -24,7 +24,7 @@ ForwardInput forwardVs(uint vertexId : SV_VertexID)
 {
     FrameData* frame = push.frame;
     Instance instance = frame->instances[push.instance];
-    Vertex v = push.vertices[instance.vertexOffset + vertexId];
+    Vertex v = instance.vertices[instance.vertexOffset + vertexId];
 
     float4 world = mul(float4(v.px, v.py, v.pz, 1.0), instance.world);
     ForwardInput output;
@@ -34,7 +34,7 @@ ForwardInput forwardVs(uint vertexId : SV_VertexID)
     output.tangent = float4(mul(float4(v.tx, v.ty, v.tz, 0.0), instance.world).xyz, v.tw);
     output.uv = float2(v.u, v.v);
     output.uv1 = float2(v.u1, v.v1);
-    output.material = instance.material;
+    output.instance = push.instance;
     return output;
 }
 
@@ -130,7 +130,7 @@ void geometricFrame(ForwardInput input, uint flags, bool frontFacing, out float3
 float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Target
 {
     FrameData* frame = push.frame;
-    Material material = push.materials[input.material];
+    Material material = loadMaterial(push.frame, input.instance);
     uint flags = material.textures1.y;
 
 #ifdef USE_MATERIAL_GRAPH

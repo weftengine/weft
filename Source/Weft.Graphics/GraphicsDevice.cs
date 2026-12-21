@@ -205,8 +205,11 @@ public abstract unsafe class GraphicsDevice : IDisposable
         return buffer;
     }
 
-    /// <summary>Copies <paramref name="data"/> into a buffer (through a staging buffer when the buffer is on the GPU) and waits for it. For loading, not for every frame.</summary>
-    public void UploadBuffer(GpuBuffer destination, ReadOnlySpan<byte> data, ulong offset = 0)
+    /// <summary>
+    /// Copies <paramref name="data"/> into a buffer (through a staging buffer when the buffer is on the GPU) and waits for it. For loading, not for every frame. A buffer on the GPU is left in
+    /// <paramref name="finalState"/> (<see cref="BufferState.ShaderRead"/> unless it is read another way, such as an index buffer: <see cref="BufferState.VertexIndexRead"/>).
+    /// </summary>
+    public void UploadBuffer(GpuBuffer destination, ReadOnlySpan<byte> data, ulong offset = 0, BufferState finalState = BufferState.ShaderRead)
     {
         if (data.IsEmpty)
         {
@@ -225,7 +228,7 @@ public abstract unsafe class GraphicsDevice : IDisposable
         Immediate.Submit(recorder =>
         {
             recorder.CopyBuffer(staging, destination, size, 0, offset);
-            recorder.Barriers([], [new BufferBarrier(destination, BufferState.TransferDestination, BufferState.ShaderRead)]);
+            recorder.Barriers([], [new BufferBarrier(destination, BufferState.TransferDestination, finalState)]);
         });
     }
 

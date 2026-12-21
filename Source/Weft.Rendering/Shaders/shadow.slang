@@ -9,7 +9,7 @@ struct ShadowOutput
 {
     float4 position : SV_Position;
     float2 uv : TEXCOORD0;
-    nointerpolation uint material : TEXCOORD1;
+    nointerpolation uint instance : TEXCOORD1;
     float2 uv1 : TEXCOORD2;
 #ifdef USE_MATERIAL_GRAPH
     float3 worldPosition : TEXCOORD3;
@@ -22,14 +22,14 @@ ShadowOutput shadowVs(uint vertexId : SV_VertexID)
 {
     FrameData* frame = push.frame;
     Instance instance = frame->instances[push.instance];
-    Vertex v = push.vertices[instance.vertexOffset + vertexId];
+    Vertex v = instance.vertices[instance.vertexOffset + vertexId];
 
     float4 world = mul(float4(v.px, v.py, v.pz, 1.0), instance.world);
     ShadowOutput output;
     output.position = clipPosition(mul(world, *push.viewProj));
     output.uv = float2(v.u, v.v);
     output.uv1 = float2(v.u1, v.v1);
-    output.material = instance.material;
+    output.instance = push.instance;
 #ifdef USE_MATERIAL_GRAPH
     output.worldPosition = world.xyz;
     output.normal = mul(float4(v.nx, v.ny, v.nz, 0.0), instance.normalMatrix).xyz;
@@ -40,7 +40,7 @@ ShadowOutput shadowVs(uint vertexId : SV_VertexID)
 [shader("fragment")]
 void shadowMaskFs(ShadowOutput input)
 {
-    Material material = push.materials[input.material];
+    Material material = loadMaterial(push.frame, input.instance);
 #ifdef USE_MATERIAL_GRAPH
     // The shader is given what the forward pass gives it: the normal turned toward the viewer (the camera, not the light: SV_IsFrontFace here is the light's), and the camera's view direction. The forward pass turns
     // the normal over for a back face; here the face is told apart by which side of the surface the camera is on, so that a shader that reads the normal cuts the same holes in the shadow as on the screen.

@@ -166,11 +166,42 @@ puts a model 5 000 km out, and the model's own coordinates (instances, lights, b
 `ForwardPlusTests.TheSceneLooksTheSameFarFromTheWorldsOrigin` renders the golden scene at the origin, at 100 km and at 10 000 km and requires the same picture.
 
 **Data for the shaders.** One `GpuFrameData` per frame (in the frame's upload arena) holds the matrices, the screen, the sun, and the
-addresses of the instance (rewritten every frame), light and cluster buffers; a draw pushes the frame's address, the instance number and the addresses of the vertices and materials of its model (a model has buffers of its own). `Shaders/common.slang`
-is the Slang side of `GpuStructs.cs`; the structs use only 16-byte aligned members (and the vertex is twelve explicit floats) so that every
-layout rule agrees, and tests pin the sizes and offsets.
+addresses of the instance (rewritten every frame), light and cluster buffers. `Shaders/common.slang` is the Slang side of `GpuStructs.cs`; the structs use only 16-byte aligned members (and the vertex is twelve explicit
+floats) so that every layout rule agrees, and tests pin the sizes and offsets.
 
-**Tests.** The planner and the math run without a GPU. On a GPU: a GPU-vs-CPU comparison of the light lists of all 3456 clusters (every
+**The instance record.** A draw is one `GpuInstance` (208 bytes, `Instance` in `common.slang`), written every frame for each mesh instance; it carries all the draw needs, so that a pass pushes only its number and a compute shader can read the same records.
+
+| Offset | Field | Meaning |
+|---|---|---|
+| 0, 64 | `World`, `NormalMatrix` | the placement's matrices, camera-relative translation; `transpose(inverse(World))` for normals |
+| 128 | `BoxCenter` (xyz) | the mesh instance's box, relative to the camera, oriented like the world: what culling tests |
+| 144 | `BoxExtents` (xyz) | the box's half sizes along the world's axes |
+| 160 | `Vertices` | device address of the vertices: the model's, or for a skinned mesh instance this frame's skinned buffer |
+| 168 | `Materials` | device address of the materials: the model's, or the override's |
+| 176 | `VertexOffset` | added to `SV_VertexID` (the index) to find the vertex |
+| 180 | `Material` | index in `Materials` |
+| 184, 188 | `FirstIndex`, `IndexCount` | the draw's indices in the geometry pool's index buffer (counted from the start of its block) |
+| 192 | `Flags` | `GpuInstanceFlags`: `Mask`, `Blend`, `DoubleSided`, `Skinned` (none of the first two: opaque) |
+| 196 | `Bucket` | the pipeline state as one number, see below |
+| 200 | two pads | |
+
+`DrawBuckets.BucketOf(class, doubleSided, customShader)` is the only place that numbers the pipeline states: `(customShader * 6) + (class * 2) + doubleSided`, with class opaque, mask, blend and `customShader` 0 for the engine's own
+shaders, else 1 plus the shader's order among the custom shaders the frame meets. The CPU still picks the pipelines and sorts (`Draw` keeps the class, the cull mode and the custom pipelines); the bucket is what a GPU pass will group by.
+A pass's push constants are the frame's address and the instance number (`GpuDrawPush`, 16 bytes; the shadow passes add the address of their view-projection matrix, `GpuShadowPush`, 24 bytes). The vertex shader reads the record,
+and passes its number to the fragment shader as a constant (`nointerpolation`) interpolant: `loadMaterial(frame, instance)` reads the material through it. That is one interpolant, where the material's address would take two and its index a
+second load anyway; custom material shaders see no change (they are handed a `Material`).
+
+**The geometry pool.** The indices of every model are in `GeometryPool`'s device buffers, not in one buffer per model: a model takes a range when it is made (`IndexRange`: a buffer, a first index, a count) and gives it back in
+`GpuModel.Dispose`, and `ModelNode.FirstIndex` is counted from the start of the buffer, so a draw is `DrawIndexed(indexCount, 1, firstIndex)` and a pass binds the index buffer once (again only when a draw is in another block).
+The pool is one per device, shared by its renderers (`GeometryPoolLease`; a model made by one renderer can be drawn by another), destroyed with the last. Each buffer (a *block*) has a `RangeAllocator`: first fit over a free
+list sorted by position, merging a freed range with its neighbours (freeing twice or outside the block is an error). Vertices stay per model, addressed from the record.
+
+*Growth.* A block is never resized or replaced: a buffer that was bound by a command buffer (one being recorded, or one in flight) must stay valid whatever is loaded meanwhile, and replacing it would need a wait for the GPU and a copy, at a moment
+(a model loading in the middle of a frame) when neither is safe. So when no block has room the pool *chains* another: the first is 4 Mi indices (16 MiB), each next one twice the last up to 16 Mi (64 MiB), and a model
+that is bigger than that gets a block of exactly its size. A game of ordinary size has one block; with several, a pass rebinds when its next draw is in another one. A block that becomes entirely free is kept, since a model
+loaded again takes the same range. `UploadBuffer` leaves the range in `BufferState.VertexIndexRead`.
+
+**Tests.** The planner, the math, the structs' layout, the bucket numbering and the pool's allocator run without a GPU (`LayoutAndMathTests`, `RangeAllocatorTests`). On a GPU: the pool's blocks, and a frame of two models in different ranges with one disposed and its range reused (`GeometryPoolTests`), a GPU-vs-CPU comparison of the light lists of all 3456 clusters (every
 light that is inside by a margin must be listed, every listed light inside by a margin), the sky tone-mapped exactly like the CPU twin,
 lights brighten what they should and nothing beyond their radius, spot cones, the sun, alpha mask and blend, double-sided surfaces, the
 heatmap, the 64-light cap, 600 lights, the BSDF (a white furnace, the DFG table against its CPU twin, the renderer against the BSDF's twin: see [Materials](../../manual/graphics/materials.md)), and a golden image rendered by the software rasterizer (`Golden/forward_plus.png`;

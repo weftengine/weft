@@ -8,7 +8,7 @@ struct DepthOutput
 {
     float4 position : SV_Position;
     float2 uv : TEXCOORD0;
-    nointerpolation uint material : TEXCOORD1;
+    nointerpolation uint instance : TEXCOORD1;
     float2 uv1 : TEXCOORD2;
 #ifdef USE_MATERIAL_GRAPH
     float3 worldPosition : TEXCOORD3;
@@ -21,14 +21,14 @@ DepthOutput depthVs(uint vertexId : SV_VertexID)
 {
     FrameData* frame = push.frame;
     Instance instance = frame->instances[push.instance];
-    Vertex v = push.vertices[instance.vertexOffset + vertexId];
+    Vertex v = instance.vertices[instance.vertexOffset + vertexId];
 
     float4 world = mul(float4(v.px, v.py, v.pz, 1.0), instance.world);
     DepthOutput output;
     output.position = clipPosition(mul(world, frame->viewProj));
     output.uv = float2(v.u, v.v);
     output.uv1 = float2(v.u1, v.v1);
-    output.material = instance.material;
+    output.instance = push.instance;
 #ifdef USE_MATERIAL_GRAPH
     output.worldPosition = world.xyz;
     output.normal = mul(float4(v.nx, v.ny, v.nz, 0.0), instance.normalMatrix).xyz;
@@ -39,7 +39,7 @@ DepthOutput depthVs(uint vertexId : SV_VertexID)
 [shader("fragment")]
 void depthMaskFs(DepthOutput input, bool frontFacing : SV_IsFrontFace)
 {
-    Material material = push.materials[input.material];
+    Material material = loadMaterial(push.frame, input.instance);
 #ifdef USE_MATERIAL_GRAPH
     float3 N = normalize(input.normal);
     if (!frontFacing)

@@ -18,8 +18,7 @@ A `RenderScene` is one model with its own lights. A game draws *entities*: any n
   `DefaultSunDirection`, `DefaultSunColor` and the ambient colours are what a world without a directional light uses.
 
 Both kinds of scene go through one renderer core. It gathers *placements* (a model, a double-precision position, a rotation, a scale) and lights, writes one `GpuInstance` per mesh instance with the placement's rotation and scale
-composed in (normals take `S^-1 * R`, so non-uniform scale lights correctly) and its translation relative to the camera, builds the boxes from the same numbers, culls, and draws by pass. A draw binds its model's index buffer when
-the model changes and pushes the model's vertex and material addresses, so many models share one frame without sharing buffers.
+composed in (normals take `S^-1 * R`, so non-uniform scale lights correctly) and its translation relative to the camera, builds the boxes from the same numbers, culls, and draws by pass. The record holds the addresses of the model's vertices and materials and the place of its indices, so many models share one frame without sharing buffers.
 
 A placement can carry material overrides: one for every material (`ModelRenderer.Material`) and one for each slot (`MaterialSlots`, which `RenderWorld` resolves to loaded materials when it gathers; the entries go into one list that is reused from frame to frame, so a frame allocates nothing for them).
 A mesh instance takes the override of its material's slot, else the one for every slot, else the model's own: the choice is made where its draw is made, so the material's draw class, sidedness, custom shader and its shadow all follow it, and the draws of
