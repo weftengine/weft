@@ -122,6 +122,10 @@ Measured in a Release build (Core i7-14700K, .NET 10) with the library present a
 
 Connected, a zone costs what Tracy documents (a few tens of nanoseconds, and a record sent to the viewer); the numbers above are the cost of *having* the profiler, which is what a development build always pays.
 
+### Machines without an invariant TSC
+
+Tracy reads the CPU's time-stamp counter, and by default it aborts the program when that counter is not invariant, as on some virtual machines (the macOS x64 CI runner is one). The library is built with `TRACY_NO_INVARIANT_CHECK`, so the program starts anyway; on such a machine the times in the viewer are less exact.
+
 ## Where it is
 
 - `Native/tracy/weft_tracy.{h,cpp}` is the C API (`tr_*`), built with the vendored client from `ThirdParty/tracy` ([ThirdParty](https://github.com/weftengine/weft/blob/main/ThirdParty/README.md) says which tag and how it is built). Function names and the struct `TrZone` are generated into `Weft.Native.Tracy` ([Native libraries](../native/native-libraries.md#tracy-weftnativetracy)).
