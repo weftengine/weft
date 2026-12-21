@@ -124,7 +124,7 @@ Connected, a zone costs what Tracy documents (a few tens of nanoseconds, and a r
 
 ### Machines without an invariant TSC
 
-Tracy reads the CPU's time-stamp counter, and by default it aborts the program when that counter is not invariant, as on some virtual machines (the macOS x64 CI runner is one). The library is built with `TRACY_NO_INVARIANT_CHECK`, so the program starts anyway; on such a machine the times in the viewer are less exact.
+Tracy reads the CPU's time-stamp counter (TSC), and by default it aborts the program when that counter is not invariant, as on some virtual machines (the macOS x64 CI runner is one). The library is built with `TRACY_TIMER_FALLBACK`: a CPU without the invariant counter gets a slower operating-system clock, and every other CPU still reads the counter, so the zones keep their cost. (`TRACY_NO_INVARIANT_CHECK` would also start the program, but Tracy reads it from the environment, not from the build.)
 
 ## Where it is
 

@@ -22,7 +22,7 @@ if(WEFT_TRACY)
     TRACY_DELAYED_INIT
     TRACY_ON_DEMAND         # nothing is collected until a viewer connects: an idle program pays a check per call
     TRACY_ONLY_LOCALHOST    # the viewer has to run on this machine (a program that listens on the network is not what a dev build should be)
-    TRACY_NO_INVARIANT_CHECK  # a virtual machine or an old CPU may lack an invariant TSC: Tracy would abort the program, and its timings are then only less exact
+    TRACY_TIMER_FALLBACK    # a CPU without an invariant TSC (a virtual machine, the macOS x64 CI runner) gets a slower clock instead of Tracy aborting the program; the others still read the TSC
     TRACY_NO_CALLSTACK      # no call stacks and no sampling: the zones are the data (managed frames could not be named by the client anyway)
     TRACY_NO_SAMPLING
     TRACY_NO_CODE_TRANSFER
