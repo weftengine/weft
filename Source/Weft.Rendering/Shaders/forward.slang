@@ -45,7 +45,6 @@ static const float MAX_ANISOTROPY = 8.0;
 // Which pixels record the texture feedback this frame, and where.
 struct Feedback
 {
-    uint* values;       // the buffer: the finest level each streamed texture was sampled at, a uint for each stream id (cleared to 0xFFFFFFFF each frame)
     bool enabled;       // the same for every pixel of the frame: derivatives are taken only when it is set
     bool sampled;       // this pixel is one of the sparse subset that records, which varies with the frame so that every pixel has its turn
 };
@@ -53,7 +52,6 @@ struct Feedback
 Feedback makeFeedback(FrameData* frame, float2 pixel)
 {
     Feedback feedback;
-    feedback.values = frame->feedback;
     feedback.enabled = frame->counts.w != 0;
     uint2 p = uint2(pixel);
     uint h = (p.x * 0x9E3779B1u) ^ (p.y * 0x85EBCA77u) ^ (frame->counts.z * 0xC2B2AE3Du);
@@ -94,7 +92,7 @@ void recordFeedback(Feedback feedback, uint id, uint packedSize, float2 dx, floa
         return;
 
     uint level = lod <= 0.0 ? 0u : uint(min(lod, 30.0));
-    InterlockedMin(feedback.values[id], level);
+    InterlockedMin(push.frame->feedback[id], level);   // the buffer: the finest level each streamed texture was sampled at, a uint for each stream id (cleared to 0xFFFFFFFF each frame)
 }
 
 // A texture of the material, at the texture coordinates of the set that its texCoord names (the second when its bit is set in the mask, the first otherwise), transformed by its KHR_texture_transform. A
