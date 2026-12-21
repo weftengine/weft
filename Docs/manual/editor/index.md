@@ -31,21 +31,59 @@ The default dock layout places the **Hierarchy** on the left, **Viewport** in th
 
 ## Shortcuts
 
-Shortcuts can be customized in **Edit > Preferences > Keys**.
+Every shortcut is a row of one table, the keymap, and can be changed in **Edit > Preferences > Keys**. The menus show the shortcut from the same table, so a label never disagrees with the key. On macOS the primary modifier is Cmd (`Cmd+Z`); everywhere else it is Ctrl.
 
-| Action | Default | Scope |
+<!-- keymap:begin (checked against Keymap.Defaults by KeymapTests) -->
+| Action | Shortcut | Where |
 | --- | --- | --- |
-| Save scene | `Ctrl+S` | Global |
-| Undo / Redo | `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`) | Global |
-| Cut / Copy / Paste | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` | Hierarchy / Viewport |
-| Duplicate / Delete | `Ctrl+D` / `Delete` | Hierarchy / Viewport |
-| Rename entity | `F2` | Hierarchy |
-| Reorder sibling up / down | `Alt+Up` / `Alt+Down` | Hierarchy |
-| Play / Stop | `F5` | Global |
-| Move / Rotate / Scale | `W` / `E` / `R` | Viewport |
-| Frame selection | `F` | Viewport |
-| Perspective / Orthographic | `5` | Viewport |
-| Front / Right / Top view | `1` / `3` / `7` | Viewport |
+| Undo | Ctrl+Z | Anywhere |
+| Redo | Ctrl+Y or Ctrl+Shift+Z | Anywhere |
+| Save | Ctrl+S | Anywhere |
+| Save as | Ctrl+Shift+S | Anywhere |
+| Play or stop | F5 | Anywhere |
+| Cut | Ctrl+X | Anywhere |
+| Copy | Ctrl+C | Anywhere |
+| Paste | Ctrl+V | Anywhere |
+| Paste as child | Ctrl+Shift+V | Anywhere |
+| Duplicate | Ctrl+D | Anywhere |
+| Delete | Delete | Hierarchy focused |
+| Rename | F2 | Hierarchy focused |
+| Move the selection up among its siblings | Alt+Up | Hierarchy focused |
+| Move the selection down among its siblings | Alt+Down | Hierarchy focused |
+| Rename the selected asset | F2 | Assets focused |
+| Delete the selected assets | Delete | Assets focused |
+| Back to the previous folder | Alt+Left | Assets focused |
+| Forward to the next folder | Alt+Right | Assets focused |
+| Undo in the graph editor | Ctrl+Z | Graph editor focused |
+| Redo in the graph editor | Ctrl+Y or Ctrl+Shift+Z | Graph editor focused |
+| Save the graph | Ctrl+S | Graph editor focused |
+| Duplicate the selected nodes | Ctrl+D | Graph editor focused |
+| Delete the selected nodes and links | Delete or Backspace | Graph editor focused |
+| Clear the selection | Escape | Viewport focused |
+| Frame the selection | F | Viewport focused |
+| Orthographic or perspective view | Numpad5 or 5 | Viewport focused |
+| Front view | Numpad1 or 1 | Viewport focused |
+| Back view | Ctrl+Numpad1 or Ctrl+1 | Viewport focused |
+| Right view | Numpad3 or 3 | Viewport focused |
+| Left view | Ctrl+Numpad3 or Ctrl+3 | Viewport focused |
+| Top view | Numpad7 or 7 | Viewport focused |
+| Bottom view | Ctrl+Numpad7 or Ctrl+7 | Viewport focused |
+| Move tool | W | Viewport focused |
+| Rotate tool | E | Viewport focused |
+| Scale tool | R | Viewport focused |
+| Fly forward | W | Viewport, right mouse button held |
+| Fly back | S | Viewport, right mouse button held |
+| Fly left | A | Viewport, right mouse button held |
+| Fly right | D | Viewport, right mouse button held |
+| Fly up | E | Viewport, right mouse button held |
+| Fly down | Q | Viewport, right mouse button held |
+<!-- keymap:end -->
+
+- **Contexts.** *Anywhere* shortcuts work whichever panel has the keyboard; the others only while that panel is focused. While the right mouse button is held in the viewport the camera flies and the viewport's own keys (W, E, R, F, Escape) are off, so W flies instead of choosing the Move tool.
+- **The graph editor takes the keyboard.** While a visual shader or animation graph window is focused, its own shortcuts win over the *Anywhere* ones they share a chord with: Ctrl+Z undoes the graph and not the scene.
+- **Exact modifiers.** A shortcut fires only with exactly its modifiers: Ctrl+Shift+V pastes as a child and does not also paste.
+- **Typing.** While a text field is active, no shortcut fires.
+- **ImGui's own keys.** Ctrl+A (select all), Shift-click ranges, Ctrl-click and Escape in the hierarchy are multi-select, not keymap rows.
 
 ## Preferences
 

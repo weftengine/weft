@@ -257,11 +257,11 @@ public sealed class KeymapTests
         }
 
         Assert.NotNull(folder);
-        string page = File.ReadAllText(Path.Combine(folder, "Docs", "manual", "editor", "editor.md")).Replace("\r\n", "\n");
+        string page = File.ReadAllText(Path.Combine(folder, "Docs", "manual", "editor", "index.md")).Replace("\r\n", "\n");
         const string Begin = "<!-- keymap:begin (checked against Keymap.Defaults by KeymapTests) -->\n";
         const string End = "<!-- keymap:end -->";
         int start = page.IndexOf(Begin, StringComparison.Ordinal);
-        Assert.True(start >= 0, "editor.md has no keymap table markers");
+        Assert.True(start >= 0, "editor/index.md has no keymap table markers");
         start += Begin.Length;
         int end = page.IndexOf(End, start, StringComparison.Ordinal);
         Assert.True(end > start);
