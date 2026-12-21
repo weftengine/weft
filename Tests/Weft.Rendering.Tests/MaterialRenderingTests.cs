@@ -152,7 +152,7 @@ public class MaterialRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         using (var models = new ModelLibrary(project.Files, project.Content))
         using (var materials = new MaterialLibrary(project.Files, project.Content))
         using (var world = new World())
-        using (var renderWorld = new RenderWorld(world, models, materials: materials))
+        using (var renderWorld = new RenderWorld(world, models, materials: materials) { WaitForModels = true })
         {
             var caps = new TextureCaps(Device.SupportsBc, Device.SupportsAstc);
             models.Attach(renderer, caps);

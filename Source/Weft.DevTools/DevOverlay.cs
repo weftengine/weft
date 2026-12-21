@@ -360,12 +360,22 @@ public sealed class DevOverlay
         CultureInfo.InvariantCulture,
         $"textures: {textures.ResidentBytes / 1048576.0:0.#} / {textures.BudgetBytes / 1048576.0:0} MB{(textures.OverBudget ? " (over)" : "")}, {textures.BelowTarget} of {textures.Textures} below target, +{textures.UploadedLastFrame / 1024.0:0} KB, {textures.QueuedLevels} queued");
 
+    /// <summary>The model library on one line: the models on the GPU and what they take of the budget, and how many are being read, were given back, or did not load.</summary>
+    internal static string ModelLine(ModelLibraryStats models) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"models: {models.Ready} ready ({models.GpuBytes / 1048576.0:0.#} / {models.BudgetBytes / 1048576.0:0} MB{(models.OverBudget ? ", over" : "")}), {models.Loading + models.Decoded} loading, {models.Evicted} evicted, {models.Failed} failed");
+
     private static void DrawLighting(DevOverlayData data)
     {
         if (data.Stats is { } stats)
         {
             Ui.Text(string.Create(CultureInfo.InvariantCulture, $"{stats.Draws} draws ({stats.Culled} culled, {stats.Occluded} occluded), {stats.Lights} lights"));
             Ui.Text(TextureLine(stats.Textures));
+            if (stats.Models.BudgetBytes > 0)
+            {
+                Ui.Text(ModelLine(stats.Models));
+            }
+
             Ui.Text(stats.ClustersBuilt > 0
                 ? string.Create(CultureInfo.InvariantCulture, $"clusters rebuilt this frame ({stats.ClustersBuilt})")
                 : $"clusters: {ClusterGrid.CountX} x {ClusterGrid.CountY} x {ClusterGrid.CountZ}, up to {ClusterGrid.MaxLightsPerCluster} lights each");

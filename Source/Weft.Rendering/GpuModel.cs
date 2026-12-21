@@ -49,6 +49,7 @@ public sealed unsafe class GpuModel : IDisposable
     private readonly List<uint> _imageSlots = [];
     private readonly List<uint> _samplerSlots = [];
     private readonly List<StreamedTexture> _streamed = [];
+    private bool _freed;
 
     internal GpuModel(GraphicsDevice device, GeometryPool pool, ModelData model, TextureQuality quality = TextureQuality.High, TextureStreamer? streamer = null)
     {
@@ -74,7 +75,14 @@ public sealed unsafe class GpuModel : IDisposable
         MaterialUses = StreamedUse.Register(model.Materials, streamed, Materials);
         (Vertices, SkinVertices, IndexRange, Nodes) = UploadGeometry(model);
         NodeUvDensity = streamer is not null ? UvDensity.OfNodes(model) : [];
+        GpuBytes = Vertices.Size + (SkinVertices?.Size ?? 0) + ((ulong)IndexRange.Count * sizeof(uint)) + Materials.Size;
     }
+
+    /// <summary>
+    /// What the model takes on the GPU besides its textures: its vertex, skin vertex and material buffers and its range of the geometry pool. (The textures are the <see cref="TextureStreamer"/>'s: their levels come and go.)
+    /// What <see cref="ModelLibrary"/> counts against its budget.
+    /// </summary>
+    public ulong GpuBytes { get; }
 
     public string Name { get; }
 
@@ -404,6 +412,41 @@ public sealed unsafe class GpuModel : IDisposable
     /// </summary>
     public void DisposeAfterWaitIdle()
     {
+        if (_freed)
+        {
+            return;
+        }
+
+        foreach (StreamedTexture texture in _streamed)
+        {
+            texture.Owner.Release(texture);
+        }
+
+        FreeResources();
+    }
+
+    /// <summary>
+    /// Gives the model up without stopping the frame loop: it is not placed in any frame from now on, and what a frame in flight may still read (its buffers, its range of the pool, its image slots and images)
+    /// is passed to <paramref name="retire"/>, which frees it once those frames have finished (<see cref="Frame.Defer"/>). The streamer stops managing the textures at once.
+    /// </summary>
+    internal void Retire(Action<IDisposable> retire)
+    {
+        if (_freed)
+        {
+            return;
+        }
+
+        foreach (StreamedTexture texture in _streamed)
+        {
+            texture.Owner.Release(texture, retire);
+        }
+
+        retire(new Deferred(FreeResources));
+    }
+
+    private void FreeResources()
+    {
+        _freed = true;
         foreach (uint slot in _imageSlots)
         {
             _device.Bindless.RemoveSampledImage(slot);
@@ -414,16 +457,16 @@ public sealed unsafe class GpuModel : IDisposable
             _device.Bindless.RemoveSampler(slot);
         }
 
-        foreach (StreamedTexture texture in _streamed)
-        {
-            texture.Owner.Release(texture);
-        }
-
         _images.ForEach(i => i.Dispose());
         _samplers.ForEach(s => s.Dispose());
         Vertices.Dispose();
         SkinVertices?.Dispose();
         _pool.Free(IndexRange);
         Materials.Dispose();
+    }
+
+    private sealed class Deferred(Action free) : IDisposable
+    {
+        public void Dispose() => free();
     }
 }

@@ -180,7 +180,7 @@ The profiler plots `Streamed textures (MB)` and `Texture upload (KB)`, and the p
 ## What is not done
 
 - **Virtual textures** (a page table and a physical cache of tiles) are not part of this: they pay off for terrain and huge unique textures, and wait for the terrain work.
-- Meshes are not streamed (their indices are in the geometry pool, their vertices in a buffer a model owns).
+- Meshes are streamed whole, not in parts: see [Model streaming](model-streaming.md).
 - **Sparse residency** is not used: it is not portable to Metal, and a new image of the levels that are resident is simple and costs one GPU copy of what the texture already has.
 - No texture is read from disk or a pack lazily yet (above).
 - The 8 MiB cap counts texels; one level that is bigger goes alone.

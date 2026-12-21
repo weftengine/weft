@@ -247,9 +247,9 @@ public interface IRenderOverlay
 /// What a frame drew. <c>Draws</c> counts draw calls of the opaque, masked and blended draws that were seen (a surviving opaque or masked instance twice: depth prepass and forward pass); <c>Culled</c> the instances left out;
 /// <c>ShadowDraws</c> the draws made into shadow maps: every instance that survived a cascade's culling counts once for the cascade, and once for each of the shadow tiles of a local light whose sphere it touches (a point light has six).
 /// <c>Draws</c>, <c>Culled</c>, <c>ShadowDraws</c> and <c>Occluded</c> come from the GPU's culling and are those of an earlier frame (<see cref="SceneRenderer.LastStats"/>).
-/// <c>Occluded</c> is the opaque and masked instances inside the view that the depth hid and no draw was made for (<c>Culled</c> counts those outside it). <c>Textures</c> is the texture streamer's state (see <see cref="SceneRenderer.TextureStats"/>).
+/// <c>Occluded</c> is the opaque and masked instances inside the view that the depth hid and no draw was made for (<c>Culled</c> counts those outside it). <c>Textures</c> is the texture streamer's state (see <see cref="SceneRenderer.TextureStats"/>) and <c>Models</c> the model library's, when the frame was drawn from a <see cref="RenderWorld"/> (see <see cref="ModelLibrary.Stats"/>).
 /// </summary>
-public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0, int Occluded = 0, TextureStreamStats Textures = default);
+public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0, int Occluded = 0, TextureStreamStats Textures = default, ModelLibraryStats Models = default);
 
 /// <summary>
 /// The Forward+ renderer. Every frame it builds a render graph: a GPU culling pass that lists the opaque and masked draws (frustum and, from the second frame, occlusion by a depth pyramid)
@@ -1003,6 +1003,12 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _gather.Clear();
         source.Gather(_gather, camera.Position);
         gatherZone.Dispose();
+        foreach (IDisposable retired in _gather.Retired)
+        {
+            frame.Defer(retired); // a model the library gave back: the frames in flight that may draw it have finished when this one has
+        }
+
+        _gather.Retired.Clear();
         List<Placement> placements = _gather.Placements;
 
         // What the placements can show of the streamed textures, and the levels that were read for them: recorded now, before any pass uses the textures.
@@ -2152,7 +2158,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _pendingCounts[slot] = counts;
         _lastCounts = counts;
         _lastSlot = slot;
-        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Streamer.Stats);
+        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Streamer.Stats, _gather.Models);
         Profiler.Plot(s_drawsPlot, _publishedCounts.Draws);
         Profiler.Plot(s_culledPlot, _publishedCounts.Culled);
         Profiler.Plot(s_lightsPlot, lightCount);

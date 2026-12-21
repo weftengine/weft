@@ -33,6 +33,9 @@ public static class EngineSettings
     /// <summary>How much GPU memory the streamed world textures may take, in megabytes; 0 is half of what the GPU has.</summary>
     public const string GraphicsTextureBudget = "graphics.texture_budget_mb";
 
+    /// <summary>The GPU memory models may take besides their textures, in megabytes; 0 is a quarter of the GPU's memory.</summary>
+    public const string GraphicsModelBudget = "graphics.model_budget_mb";
+
     /// <summary>Whether real-time directional and local shadow maps render.</summary>
     public const string GraphicsShadows = "graphics.shadows";
 
@@ -62,6 +65,7 @@ public static class EngineSettings
         store.Define(SettingDef.OfBool(GraphicsVSync, defaults.VSync, restart: true, help: "Wait for the display before showing a frame. Applies at the next start."));
         store.Define(SettingDef.OfChoice(GraphicsTextureQuality, "high", ["low", "medium", "high"], restart: true, help: "World texture resolution: high (full), medium (half), low (quarter). Applies at the next start."));
         store.Define(SettingDef.OfInt(GraphicsTextureBudget, 0, min: 0, help: "How much GPU memory the world textures may take, in megabytes (0: half of the GPU's memory). Textures stream in as the camera needs them and lose detail when the budget is full."));
+        store.Define(SettingDef.OfInt(GraphicsModelBudget, 0, min: 0, help: "How much GPU memory the models' meshes may take, in megabytes (0: a quarter of the GPU's memory). Models are read in the background when they are first drawn, and a model nobody has drawn for a while is given back when the budget is full."));
         store.Define(SettingDef.OfBool(GraphicsShadows, true, help: "Render directional and local light shadow maps."));
         store.Define(SettingDef.OfBool(GraphicsGtao, true, help: "Ground-Truth Ambient Occlusion from the depth buffer."));
         store.Define(SettingDef.OfBool(GraphicsTaa, true, help: "Temporal Anti-Aliasing."));
@@ -100,6 +104,13 @@ public static class EngineSettings
     {
         ArgumentNullException.ThrowIfNull(store);
         return (ulong)Math.Max(0, store.GetInt(GraphicsTextureBudget)) * 1024UL * 1024UL;
+    }
+
+    /// <summary>Reads <see cref="GraphicsModelBudget"/> from <paramref name="store"/> in bytes (0 for the model library's default).</summary>
+    public static ulong GetModelBudgetBytes(SettingsStore store)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        return (ulong)Math.Max(0, store.GetInt(GraphicsModelBudget)) * 1024UL * 1024UL;
     }
 
     /// <summary>Reads <see cref="GraphicsTextureQuality"/> from <paramref name="store"/> as a <see cref="TextureQuality"/>.</summary>

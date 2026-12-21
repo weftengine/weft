@@ -20,4 +20,20 @@ public class DevOverlayTextureLineTests
 
         Assert.Equal("textures: 10 / 1 MB (over), 2 of 2 below target, +0 KB, 0 queued", DevOverlay.TextureLine(stats));
     }
+
+    [Fact]
+    public void TheOverlaySaysWhatTheModelLibraryHoldsOnOneLine()
+    {
+        var stats = new ModelLibraryStats(Unloaded: 1, Loading: 1, Decoded: 1, Ready: 12, Failed: 1, Evicted: 2, GpuBytes: 39845888, BudgetBytes: 2147483648, LoadsInFlight: 2, Evictions: 5, OverBudget: false);
+
+        Assert.Equal("models: 12 ready (38 / 2048 MB), 2 loading, 2 evicted, 1 failed", DevOverlay.ModelLine(stats));
+    }
+
+    [Fact]
+    public void AnOverBudgetModelLibrarySaysSo()
+    {
+        var stats = new ModelLibraryStats(0, 0, 0, 3, 0, 0, GpuBytes: 10485760, BudgetBytes: 1048576, LoadsInFlight: 0, Evictions: 0, OverBudget: true);
+
+        Assert.Equal("models: 3 ready (10 / 1 MB, over), 0 loading, 0 evicted, 0 failed", DevOverlay.ModelLine(stats));
+    }
 }

@@ -57,6 +57,12 @@ public sealed class RenderWorld : IRenderSource, IDisposable
 
     public World World => _world;
 
+    /// <summary>
+    /// Whether a model that is not on the GPU yet is waited for (<see cref="ModelLibrary.FindBlocking"/>) instead of left out of the frame until a worker has read it (<see cref="ModelLibrary.Find"/>, the default: the frame never
+    /// stalls, and an entity whose model is still loading is not drawn). For a view that draws one image to keep, or a test that compares images.
+    /// </summary>
+    public bool WaitForModels { get; set; }
+
     /// <summary>The direction toward the sun and its color times illuminance when no directional <see cref="Light"/> is in the world. Zero color: no sun.</summary>
     public Vector3 DefaultSunDirection { get; set; } = Vector3.Normalize(new Vector3(0.4f, 1f, 0.3f));
 
@@ -188,9 +194,11 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         into.SunCastsShadows = DefaultSunCastsShadows;
         into.AmbientSky = AmbientSky;
         into.AmbientGround = AmbientGround;
+        _models.BeginFrame(into.Retired);
         _renderers.Each(_gatherModel);
         _lights.Each(_gatherLight);
         _skies.Each(_gatherSky);
+        into.Models = _models.Stats;
         _into = null;
     }
 
@@ -206,7 +214,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
 
     private void GatherModel(Entity entity, ref ModelRenderer renderer, ref WorldTransform placement)
     {
-        GpuModel? model = _models.Find(renderer.Model);
+        GpuModel? model = WaitForModels ? _models.FindBlocking(renderer.Model) : _models.Find(renderer.Model);
         if (model is null)
         {
             return;

@@ -55,7 +55,7 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
             Models = new ModelLibrary(Files, new ContentLoader(Files));
             Models.Attach(Renderer, new TextureCaps(device.SupportsBc, device.SupportsAstc));
             Ecs = new World();
-            View = new RenderWorld(Ecs, Models);
+            View = new RenderWorld(Ecs, Models) { WaitForModels = true };
             _target = device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, Width, Height, ImageUsage.ColorAttachment), "RenderWorld target");
             _loop = device.CreateFrameLoop();
         }
@@ -176,7 +176,7 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
         int white = model.AddMaterial(new MaterialData());
         model.AddBox(Vector3.Zero, new Vector3(1, 1, 1), white).AddBox(new Vector3(0, 1, 0), new Vector3(0.5f), white);
         uint id = rig.Models.Add(model.ToModel());
-        Assert.Equal(2, rig.Models.Find(id)!.MeshCount);
+        Assert.Equal(2, rig.Models.FindBlocking(id)!.MeshCount);
 
         for (int i = 0; i < 5; i++)
         {
@@ -267,7 +267,7 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
 
         Assert.True(rig.Models.Remove(id));
         Assert.False(rig.Models.Remove(id));
-        Assert.Null(rig.Models.Find(id));
+        Assert.Null(rig.Models.FindBlocking(id));
         rig.Render(camera);
         Assert.Equal(0, rig.Renderer.ReadExactStats()!.Draws);
     }
@@ -343,7 +343,7 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
             Assert.Equal(id, rig.Models.Load("res://thing.glb"));
             Assert.Equal(id, rig.Models.IdOf("res://./thing.glb"));
             Assert.Equal(1, rig.Models.Count);
-            int meshes = rig.Models.Find(id)!.MeshCount;
+            int meshes = rig.Models.FindBlocking(id)!.MeshCount;
             Assert.True(meshes >= 1);
 
             Entity entity = rig.SpawnModel(id, Transform.Identity);
@@ -354,16 +354,17 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
             File.WriteAllText(Path.Combine(folder, "thing.gltf"), Triangle());
             Assert.Throws<System.IO.FileNotFoundException>(() => rig.Models.Load("res://thing.gltf2")); // a path with no file has no id
             uint other = rig.Models.Load("res://thing.gltf");
-            Assert.Equal(1, rig.Models.Find(other)!.MeshCount);
+            Assert.Equal(1, rig.Models.FindBlocking(other)!.MeshCount);
             File.WriteAllText(Path.Combine(folder, "thing.gltf"), Triangle().Replace("\"nodes\":[{\"mesh\":0}]", "\"nodes\":[{\"mesh\":0},{\"mesh\":0}]").Replace("\"nodes\":[0]", "\"nodes\":[0,1]"));
             Assert.True(rig.Models.Reload("res://thing.gltf"));
-            Assert.Equal(2, rig.Models.Find(other)!.MeshCount); // the same id, the new content
+            Assert.Equal(2, rig.Models.FindBlocking(other)!.MeshCount); // the same id, the new content
             Assert.Equal(id, rig.Ecs.Get<ModelRenderer>(entity).Model);
 
             // A file that no longer loads keeps the model that works.
             File.WriteAllText(Path.Combine(folder, "thing.gltf"), "not a gltf");
-            Assert.ThrowsAny<Exception>(() => rig.Models.Reload("res://thing.gltf"));
-            Assert.Equal(2, rig.Models.Find(other)!.MeshCount);
+            Assert.True(rig.Models.Reload("res://thing.gltf")); // read in the background: the error is logged, and nothing changes
+            Assert.Equal(2, rig.Models.FindBlocking(other)!.MeshCount);
+            Assert.Equal(ModelState.Ready, rig.Models.StateOf(other));
         }
         finally
         {
@@ -386,7 +387,7 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
             var caps = new TextureCaps(Device.SupportsBc, Device.SupportsAstc);
             library.Attach(rig.Renderer, caps);
             uint id = library.Load("res://thing.glb");
-            GpuModel fromSource = library.Find(id)!;
+            GpuModel fromSource = library.FindBlocking(id)!;
             int meshes = fromSource.MeshCount;
             ModelData source = content.LoadModel("res://thing.glb", new ContentOptions { TextureCaps = caps });
 
@@ -396,8 +397,8 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
             Assert.True(library.Reload("res://thing.glb")); // the model is its artifact now: the same id, the textures from their files
             ModelData imported = content.LoadModel("res://thing.glb", new ContentOptions { TextureCaps = caps });
 
-            Assert.NotSame(fromSource, library.Find(id));
-            Assert.Equal(meshes, library.Find(id)!.MeshCount);
+            Assert.NotSame(fromSource, library.FindBlocking(id));
+            Assert.Equal(meshes, library.FindBlocking(id)!.MeshCount);
             Assert.Equal(source.Textures.Count, imported.Textures.Count);
             for (int i = 0; i < source.Textures.Count; i++)
             {
@@ -432,20 +433,20 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
         uint id = library.Load("res://NormalTangentTest.glb");
         Assert.NotEqual(0u, id);
         Assert.Throws<FileNotFoundException>(() => library.Load("res://nothing.glb"));
-        Assert.Null(library.Find(id));
+        Assert.Null(library.FindBlocking(id));
         Assert.Throws<InvalidOperationException>(() => library.Add(GoldenScene.Build()));
 
         using var rig = new Rig(Device);
         library.Attach(rig.Renderer, new TextureCaps(Device.SupportsBc, Device.SupportsAstc));
-        GpuModel model = library.Find(id)!;
+        GpuModel model = library.FindBlocking(id)!;
         Assert.True(model.MeshCount > 0);
-        Assert.Same(model, library.Find(id));
+        Assert.Same(model, library.FindBlocking(id));
 
         // The device going away frees the models; the ids survive and the models come back.
         library.Detach();
-        Assert.Null(library.Find(id));
+        Assert.Null(library.FindBlocking(id));
         library.Attach(rig.Renderer, new TextureCaps(Device.SupportsBc, Device.SupportsAstc));
-        Assert.NotNull(library.Find(id));
+        Assert.NotNull(library.FindBlocking(id));
     }
 
     [Fact]
@@ -485,7 +486,7 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
         string xml = rig.Ecs.SaveScene();
         using var restored = new World();
         restored.LoadScene(xml);
-        using var restoredView = new RenderWorld(restored, rig.Models);
+        using var restoredView = new RenderWorld(restored, rig.Models) { WaitForModels = true };
         Assert.True(restoredView.TryGetPostProcess(out PostProcess roundTripped));
         Assert.Equal(read, roundTripped);
     }
@@ -549,7 +550,7 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
             """;
         using var world = new World();
         world.LoadScene(xml);
-        using var view = new RenderWorld(world, rig.Models);
+        using var view = new RenderWorld(world, rig.Models) { WaitForModels = true };
         var settings = new RenderSettings { ExposureMode = ExposureMode.Fixed, Tonemapper = Tonemapper.PbrNeutral, Exposure = 4f, Ev100 = 1f, MinEv100 = 3f };
         Assert.True(view.ApplyPostProcess(settings));
 
@@ -583,7 +584,7 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
 
         using var restored = new World();
         restored.LoadScene(xml);
-        using var view = new RenderWorld(restored, rig.Models);
+        using var view = new RenderWorld(restored, rig.Models) { WaitForModels = true };
         Assert.True(view.TryGetPostProcess(out PostProcess read));
         Assert.Equal((byte)ExposureMode.Fixed, read.ExposureMode);
         Assert.Equal(3.5f, read.Ev100);
@@ -600,7 +601,7 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
         using var world = new World();
         Entity root = world.CreateEntity("post");
         world.Set(root, new PostProcess { ExposureMode = 9, Tonemapper = 7, ExposureCompensation = float.NaN, Aperture = -3f, MaxEv100 = float.PositiveInfinity });
-        using var view = new RenderWorld(world, rig.Models);
+        using var view = new RenderWorld(world, rig.Models) { WaitForModels = true };
         var settings = new RenderSettings();
         Assert.True(view.ApplyPostProcess(settings));
         Assert.Equal(ExposureMode.Auto, settings.ExposureMode);
@@ -631,7 +632,7 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
         using var world = new World();
         Entity root = world.CreateEntity("post");
         world.Set(root, new PostProcess { ExposureMode = (byte)ExposureMode.Fixed, Ev100 = 1e30f, MinEv100 = -1e30f, MaxEv100 = 1e30f });
-        using var view = new RenderWorld(world, rig.Models);
+        using var view = new RenderWorld(world, rig.Models) { WaitForModels = true };
         var settings = new RenderSettings();
         Assert.True(view.ApplyPostProcess(settings));
         Assert.Equal(40f, settings.Ev100);

@@ -128,7 +128,7 @@ public class SkinningTests(GpuFixture gpu) : GpuTest(gpu)
 
         using var world = new World();
         using var anim = new AnimationSystem(world, models);
-        using var renderWorld = new RenderWorld(world, models, animations: anim);
+        using var renderWorld = new RenderWorld(world, models, animations: anim) { WaitForModels = true };
 
         Entity entity = world.CreateEntity("SkinnedActor");
         world.Set(entity, Transform.Identity);

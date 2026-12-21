@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using Weft.Content.Assets;
 using Weft.Content.Audio;
 using Weft.Content.Environments;
@@ -1055,6 +1056,7 @@ internal sealed class ImportIndex
 /// </summary>
 public sealed class ContentLoader(VirtualFileSystem files)
 {
+    private readonly Lock _indexLock = new(); // models are loaded on worker threads while the host asks for paths: the indexes are read and refreshed under it
     private readonly Dictionary<string, ImportIndex> _indexes = new(StringComparer.Ordinal);
 
     private readonly Lazy<AssetDatabase> _assets = new(() => new AssetDatabase(files));
@@ -1068,7 +1070,11 @@ public sealed class ContentLoader(VirtualFileSystem files)
     /// <summary>Reads the indexes (and the UIDs) again (after an import).</summary>
     public void Refresh()
     {
-        _indexes.Clear();
+        lock (_indexLock)
+        {
+            _indexes.Clear();
+        }
+
         if (_assets.IsValueCreated)
         {
             _assets.Value.Refresh();
@@ -1092,9 +1098,13 @@ public sealed class ContentLoader(VirtualFileSystem files)
             return null;
         }
 
-        if (!_indexes.TryGetValue(root, out ImportIndex? index))
+        ImportIndex? index;
+        lock (_indexLock)
         {
-            _indexes[root] = index = ImportIndex.Load(files, root);
+            if (!_indexes.TryGetValue(root, out index))
+            {
+                _indexes[root] = index = ImportIndex.Load(files, root);
+            }
         }
 
         ImportEntry? entry = index.Find(path[root.Length..]);

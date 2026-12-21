@@ -30,6 +30,7 @@ public sealed class WorldView : IDisposable
         _session = session;
         _overlay = overlay;
         _world = new RenderWorld(session.World, session.Models, session.Environments, session.Materials, session.Animation);
+        session.Models.GeometryBudgetBytes = EngineSettings.GetModelBudgetBytes(session.Settings);
         EngineSettings.ApplyGraphics(_session.Settings, Settings);
         _settingsChanged = _session.Settings.Changed.Connect(OnSettingChanged);
     }
@@ -43,6 +44,16 @@ public sealed class WorldView : IDisposable
     /// </summary>
     public bool TextureStreaming { get; set; } = true;
 
+    /// <summary>
+    /// Whether a frame waits for the models its entities show instead of leaving out the ones a worker has not read yet (see <see cref="RenderWorld.WaitForModels"/>). A view that draws one image to keep (a screenshot) sets it
+    /// so that the image has every model.
+    /// </summary>
+    public bool WaitForModels
+    {
+        get => _world.WaitForModels;
+        set => _world.WaitForModels = value;
+    }
+
     /// <summary>The renderer of the scene, once there has been a frame that needed it.</summary>
     public SceneRenderer? Renderer => _renderer;
 
@@ -51,6 +62,11 @@ public sealed class WorldView : IDisposable
         if (key == EngineSettings.GraphicsTextureBudget && _renderer is not null)
         {
             _renderer.TextureBudgetBytes = EngineSettings.GetTextureBudgetBytes(_session.Settings);
+        }
+
+        if (key == EngineSettings.GraphicsModelBudget)
+        {
+            _session.Models.GeometryBudgetBytes = EngineSettings.GetModelBudgetBytes(_session.Settings);
         }
 
         if (key.StartsWith("graphics.", StringComparison.Ordinal))

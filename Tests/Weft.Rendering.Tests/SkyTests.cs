@@ -734,8 +734,8 @@ public class SkyTests(GpuFixture gpu) : GpuTest(gpu)
         using var models = new ModelLibrary(files, content);
         using var environments = new EnvironmentLibrary(files, content);
         using var world = new World();
-        using var view = new RenderWorld(world, models, environments);
-        using var without = new RenderWorld(world, models);
+        using var view = new RenderWorld(world, models, environments) { WaitForModels = true };
+        using var without = new RenderWorld(world, models) { WaitForModels = true };
         using GpuImage target = Device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, 16, 16, ImageUsage.ColorAttachment), "sky world target");
         using FrameLoop loop = Device.CreateFrameLoop();
         uint map = environments.Add(EnvironmentData.FromRadiance(16, _ => new Vector3(0f, 0.7f, 0f)));

@@ -65,8 +65,18 @@ internal sealed class SceneGather
 
     public EnvironmentData? SkyMap { get; set; }
 
+    /// <summary>
+    /// What a source gave up while gathering that a frame in flight may still use (a model the library gave back): the renderer frees it when the frame it is gathering for has finished (<see cref="Weft.Graphics.Frame.Defer"/>)
+    /// and empties the list.
+    /// </summary>
+    public List<IDisposable> Retired { get; } = [];
+
+    /// <summary>The state of the model library the source drew from, for the overlay (<see cref="RenderStats.Models"/>).</summary>
+    public ModelLibraryStats Models { get; set; }
+
     public void Clear()
     {
+        Models = default;
         Placements.Clear();
         SlotOverrides.Clear();
         Lights.Clear();

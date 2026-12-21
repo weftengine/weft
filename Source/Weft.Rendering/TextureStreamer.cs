@@ -415,7 +415,13 @@ internal sealed unsafe class TextureStreamer : IDisposable
     }
 
     /// <summary>Frees the texture's image and slot at once: the GPU must be done with them (the model that owns the texture waits for the device before it frees it).</summary>
-    public void Release(StreamedTexture texture)
+    public void Release(StreamedTexture texture) => Release(texture, null);
+
+    /// <summary>
+    /// Stops managing the texture at once (its levels leave the budget, its stream id is quarantined, nothing more is read or sent for it) and frees its image and slot through <paramref name="retire"/>, which does it when the
+    /// frames in flight have finished (<see cref="Frame.Defer"/>); with null they are freed now, as in <see cref="Release(StreamedTexture)"/>.
+    /// </summary>
+    public void Release(StreamedTexture texture, Action<IDisposable>? retire)
     {
         ArgumentNullException.ThrowIfNull(texture);
         if (texture.Released)
@@ -440,8 +446,16 @@ internal sealed unsafe class TextureStreamer : IDisposable
             _dirty = true;
         }
 
-        _device.Bindless.RemoveSampledImage(texture.Slot);
-        texture.Image.Dispose();
+        if (retire is null)
+        {
+            _device.Bindless.RemoveSampledImage(texture.Slot);
+            texture.Image.Dispose();
+        }
+        else
+        {
+            retire(new Retired(_device, texture.Image, texture.Slot));
+        }
+
         Array.Clear(texture.Loaded);
     }
 

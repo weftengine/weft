@@ -110,7 +110,7 @@ public class MaterialSlotRenderingTests(GpuFixture gpu) : GpuTest(gpu)
             Models.Attach(Renderer, caps);
             Materials.Attach(Renderer, caps);
             World = new World();
-            View = new RenderWorld(World, Models, materials: Materials);
+            View = new RenderWorld(World, Models, materials: Materials) { WaitForModels = true };
             Entity = World.CreateEntity("Model");
             World.Set(Entity, Transform.Identity);
         }

@@ -250,7 +250,7 @@ public class GeometryPoolTests(GpuFixture gpu) : GpuTest(gpu)
             Models = new ModelLibrary(files, new ContentLoader(files));
             Models.Attach(Renderer, new TextureCaps(device.SupportsBc, device.SupportsAstc));
             World = new World();
-            View = new RenderWorld(World, Models);
+            View = new RenderWorld(World, Models) { WaitForModels = true };
         }
 
         public GraphicsDevice Device { get; }
@@ -330,14 +330,14 @@ public class GeometryPoolTests(GpuFixture gpu) : GpuTest(gpu)
         rig.Spawn(green, new Double3(-0.7, 0, 0));
         rig.Spawn(yellow, new Double3(0.7, 0, 0));
 
-        IndexRange greenRange = rig.Models.Find(green)!.IndexRange;
-        IndexRange yellowRange = rig.Models.Find(yellow)!.IndexRange;
+        IndexRange greenRange = rig.Models.FindBlocking(green)!.IndexRange;
+        IndexRange yellowRange = rig.Models.FindBlocking(yellow)!.IndexRange;
         Assert.Same(greenRange.Buffer, yellowRange.Buffer);
         Assert.True(greenRange.First + greenRange.Count <= yellowRange.First || yellowRange.First + yellowRange.Count <= greenRange.First, "the two models share indices");
         Assert.Equal(before + greenRange.Count + yellowRange.Count, pool.UsedIndices);
-        Assert.Equal(2, rig.Models.Find(green)!.Nodes.Length + rig.Models.Find(yellow)!.Nodes.Length);
-        Assert.Equal(greenRange.First, rig.Models.Find(green)!.Nodes[0].FirstIndex);      // pool-absolute: counted from the start of the buffer
-        Assert.Equal(yellowRange.First, rig.Models.Find(yellow)!.Nodes[0].FirstIndex);
+        Assert.Equal(2, rig.Models.FindBlocking(green)!.Nodes.Length + rig.Models.FindBlocking(yellow)!.Nodes.Length);
+        Assert.Equal(greenRange.First, rig.Models.FindBlocking(green)!.Nodes[0].FirstIndex);      // pool-absolute: counted from the start of the buffer
+        Assert.Equal(yellowRange.First, rig.Models.FindBlocking(yellow)!.Nodes[0].FirstIndex);
 
         (var left, var right) = rig.Render();
         AssertColor(left, "the green quad", false, true, false);
@@ -348,7 +348,7 @@ public class GeometryPoolTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Equal(before + yellowRange.Count, pool.UsedIndices);
         uint blue = rig.Models.Add(Quad("blue", Vector3.Zero, new Vector4(0f, 0f, 1f, 1f)));
         rig.Spawn(blue, new Double3(-0.7, 0, 0));
-        IndexRange blueRange = rig.Models.Find(blue)!.IndexRange;
+        IndexRange blueRange = rig.Models.FindBlocking(blue)!.IndexRange;
         Assert.Equal(greenRange.First, blueRange.First);
         Assert.Same(greenRange.Buffer, blueRange.Buffer);
 

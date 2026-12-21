@@ -295,6 +295,20 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void TheModelBudgetIsInMegabytesAndZeroMeansAQuarterOfTheGpuMemory()
+    {
+        SettingsStore store = Open();
+        EngineSettings.Register(store, new EngineSettingDefaults());
+
+        Assert.Equal(0, store.GetInt(EngineSettings.GraphicsModelBudget));
+        Assert.Equal(0UL, EngineSettings.GetModelBudgetBytes(store));
+
+        store.Set(EngineSettings.GraphicsModelBudget, Value.Int(256));
+        Assert.False(store.NeedsRestart);
+        Assert.Equal(256UL * 1024 * 1024, EngineSettings.GetModelBudgetBytes(store));
+    }
+
+    [Fact]
     public void SavingIsDebouncedAndFlushedOnDispose()
     {
         var clock = new FakeClock();

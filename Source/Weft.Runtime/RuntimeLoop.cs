@@ -102,7 +102,7 @@ internal static class RuntimeLoop
         using var renderer = new ImGuiRenderer(device, shaders);
         using var overlays = new FrameOverlay(device, shaders, session, renderer);
         using GpuImage target = device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, (uint)options.Width, (uint)options.Height, ImageUsage.ColorAttachment), "Runtime target");
-        using var view = new WorldView(device, shaders, session, overlays) { TextureStreaming = options.Overlay }; // a picture to keep has every texture in full; with the overlay on, the streaming is what is looked at
+        using var view = new WorldView(device, shaders, session, overlays) { TextureStreaming = options.Overlay, WaitForModels = !options.Overlay }; // a picture to keep has every texture in full and every model; with the overlay on, the streaming is what is looked at
         session.Ui.SetSize(options.Width, options.Height);
         var overlay = new DevOverlay();
         OverlayToggle[] toggles = Toggles(session);
@@ -137,6 +137,12 @@ internal static class RuntimeLoop
 
             host.EndFrame();
             guiZone.Dispose();
+
+            if (options.Overlay && i == frames - 1)
+            {
+                // The last frame is the picture: the models the earlier frames asked for are on their way, and this frame finds them.
+                _ = session.Models.WaitForLoads(TimeSpan.FromMinutes(5));
+            }
 
             using (Profiler.Zone(s_renderZone))
             {

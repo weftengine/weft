@@ -333,7 +333,7 @@ public class ShadowTests(GpuFixture gpu) : GpuTest(gpu)
         using var world = new World();
         using var models = new ModelLibrary(files, new ContentLoader(files));
         models.Attach(rig.Renderer, new TextureCaps(Device.SupportsBc, Device.SupportsAstc));
-        using var renderWorld = new RenderWorld(world, models);
+        using var renderWorld = new RenderWorld(world, models) { WaitForModels = true };
 
         var model = new TestScene();
         int mat = GrayMaterial(model);

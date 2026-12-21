@@ -79,6 +79,7 @@ A key is two or more words of `a-z`, `0-9` and `_` joined by dots: `audio.volume
 | `graphics.vsync` | bool, `restart` | `true` | Frames wait for the display. Read when the window is made: the change shows at the next start, and `settings.needs_restart` says so. |
 | `graphics.texture_quality` | choice (`low`, `medium`, `high`), `restart` | `high` | World texture resolution (`high` = full, `medium` = half, `low` = quarter). Skips top mip levels on upload (and combines with per-texture LOD bias); `ui` textures keep full resolution. Applies at the next start. |
 | `graphics.texture_budget_mb` | int, at least 0 | `0` | How much GPU memory the world textures may take, in megabytes; `0` is half of what the GPU has. Takes effect at once: textures lose their top mip levels when it is lower than what they take. See [Texture streaming](../graphics/texture-streaming.md). |
+| `graphics.model_budget_mb` | int, at least 0 | `0` | How much GPU memory the models' meshes may take, in megabytes; `0` is a quarter of what the GPU has. Takes effect at once. See [Model streaming](../graphics/model-streaming.md). |
 | `graphics.shadows` | bool | `true` | Directional and local shadow maps. Takes effect at once. |
 | `graphics.gtao` | bool | `true` | Ground-Truth Ambient Occlusion. Takes effect at once (and gates any scene `PostProcess` component). |
 | `graphics.taa` | bool | `true` | Temporal Anti-Aliasing. Takes effect at once (and gates any scene `PostProcess` component). |

@@ -282,7 +282,7 @@ public sealed partial class CustomMaterialShaderTests : GpuTest, IDisposable
             Models.Attach(Rig.Renderer, caps);
             Materials.Attach(Rig.Renderer, caps);
             Ecs = new World();
-            View = new RenderWorld(Ecs, Models, materials: Materials);
+            View = new RenderWorld(Ecs, Models, materials: Materials) { WaitForModels = true };
         }
 
         public VirtualFileSystem Files { get; }
