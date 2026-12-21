@@ -70,7 +70,7 @@ public sealed unsafe class GpuModel : IDisposable
         }
 
         (uint[] imageIndex, uint[] samplerIndex, StreamedTexture?[] streamed) = UploadTextures(model, quality, streamer);
-        Materials = CreateMaterials(model, imageIndex, samplerIndex);
+        Materials = CreateMaterials(model, imageIndex, samplerIndex, streamed);
         MaterialUses = StreamedUse.Register(model.Materials, streamed, Materials);
         (Vertices, SkinVertices, IndexRange, Nodes) = UploadGeometry(model);
         NodeUvDensity = streamer is not null ? UvDensity.OfNodes(model) : [];
@@ -138,7 +138,7 @@ public sealed unsafe class GpuModel : IDisposable
         for (int i = 0; i < model.Textures.Count; i++)
         {
             TextureData texture = model.Textures[i];
-            if (streamer?.TryCreate(texture, quality) is { } streamedTexture)
+            if (streamer?.TryCreate(texture, quality, instrumented: true) is { } streamedTexture)
             {
                 streamedTextures[i] = streamedTexture;
                 _streamed.Add(streamedTexture);
@@ -181,16 +181,16 @@ public sealed unsafe class GpuModel : IDisposable
                 sampler.Filter == TextureFilter.Nearest ? Filter.Nearest : Filter.Linear,
                 sampler.Mipmaps && sampler.Filter == TextureFilter.Linear ? MipmapMode.Linear : MipmapMode.Nearest,
                 Wrap(sampler.WrapU),
-                sampler.Filter == TextureFilter.Linear ? 8f : 1f),
+                sampler.Filter == TextureFilter.Linear ? TextureStreamPolicy.MaxAnisotropy : 1f),
             "Material sampler");
     }
 
-    private GpuBuffer CreateMaterials(ModelData model, uint[] imageIndex, uint[] samplerIndex)
+    private GpuBuffer CreateMaterials(ModelData model, uint[] imageIndex, uint[] samplerIndex, IReadOnlyList<StreamedTexture?> streamed)
     {
         var materials = new GpuMaterial[Math.Max(1, model.Materials.Count)];
         for (int m = 0; m < model.Materials.Count; m++)
         {
-            materials[m] = MakeMaterial(model.Materials[m], imageIndex, samplerIndex);
+            materials[m] = MakeMaterial(model.Materials[m], imageIndex, samplerIndex, streamed);
         }
 
         return _device.CreateBuffer(MemoryMarshal.AsBytes<GpuMaterial>(materials), BufferUsage.Storage, "Materials");
@@ -199,9 +199,10 @@ public sealed unsafe class GpuModel : IDisposable
     /// <summary>
     /// The material as the shader reads it: <paramref name="imageIndex"/> and <paramref name="samplerIndex"/> are the bindless indices of the model's textures. A layer's flag is set only when the
     /// layer does something (a clearcoat with a weight, a sheen with a colour, an anisotropy with a strength, a specular colour, weight or index of refraction that is not the default), so that the
-    /// shader skips the others: a material of the plain metallic-roughness model is shaded as it always was.
+    /// shader skips the others: a material of the plain metallic-roughness model is shaded as it always was. A texture of <paramref name="streamed"/> (indexed like the images) that the GPU's feedback watches gives its
+    /// stream id and the size of its level 0 to the slots that read it.
     /// </summary>
-    internal static GpuMaterial MakeMaterial(MaterialData source, uint[] imageIndex, uint[] samplerIndex)
+    internal static GpuMaterial MakeMaterial(MaterialData source, uint[] imageIndex, uint[] samplerIndex, IReadOnlyList<StreamedTexture?>? streamed = null)
     {
         uint flags = 0;
         flags |= source.AlphaMode == AlphaMode.Mask ? 1u : 0;
@@ -256,6 +257,29 @@ public sealed unsafe class GpuModel : IDisposable
         }
 
         gpu.Textures1.Z = uvSets;
+
+        if (streamed is not null)
+        {
+            Span<uint> ids = stackalloc uint[16];
+            Span<uint> sizes = stackalloc uint[16];
+            for (int s = 0; s < slots.Length; s++)
+            {
+                if (slots[s] is { } reference && reference.Texture >= 0 && reference.Texture < streamed.Count && streamed[reference.Texture] is { StreamId: not 0 } texture)
+                {
+                    ids[s] = texture.StreamId;
+                    sizes[s] = (uint)Math.Min(texture.Width, 0xFFFF) | ((uint)Math.Min(texture.Height, 0xFFFF) << 16);
+                }
+            }
+
+            gpu.StreamIds0 = new UInt4(ids[0], ids[1], ids[2], ids[3]);
+            gpu.StreamIds1 = new UInt4(ids[4], ids[5], ids[6], ids[7]);
+            gpu.StreamIds2 = new UInt4(ids[8], ids[9], ids[10], ids[11]);
+            gpu.StreamIds3 = new UInt4(ids[12], ids[13], ids[14], ids[15]);
+            gpu.StreamSizes0 = new UInt4(sizes[0], sizes[1], sizes[2], sizes[3]);
+            gpu.StreamSizes1 = new UInt4(sizes[4], sizes[5], sizes[6], sizes[7]);
+            gpu.StreamSizes2 = new UInt4(sizes[8], sizes[9], sizes[10], sizes[11]);
+            gpu.StreamSizes3 = new UInt4(sizes[12], sizes[13], sizes[14], sizes[15]);
+        }
 
         return gpu;
     }

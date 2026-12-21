@@ -157,6 +157,8 @@ struct Material
     uint4 samplers2;
     uint4 samplers3;
     float4 transforms[26];    // per texture (SLOT_*), two rows (m00 m01 m02 _) and (m10 m11 m12 _)
+    uint4 streamIds[4];       // per texture (SLOT_*, four to a vector): its id in the texture feedback buffer, 0 when it is not streamed or not watched
+    uint4 streamSizes[4];     // per texture: the size of its level 0 (width in the low 16 bits, height in the high 16), for the absolute level the feedback records
 };
 
 // What a custom material shader (a .vshd visual shader or a .slang file, see Docs/manual/graphics/custom-material-shaders.md) gives for a pixel: it replaces the material's textures and factors in the
@@ -207,7 +209,7 @@ struct FrameData
     float4 cameraPosition;    // w: time in seconds
     float4 screen;            // width, height, 1 / width, 1 / height
     float4 clusterParams;     // near, far, 1 / log(far / near), unused
-    uint4 counts;             // light count, debug mode, unused
+    uint4 counts;             // light count, debug mode, the frame's number (varies the pixels the texture feedback samples), the number of stream ids in the feedback buffer
     float4 sunDirection;      // xyz: toward the sun
     float4 sunColor;          // rgb: color * illuminance
     float4 ambientSky;
@@ -215,7 +217,7 @@ struct FrameData
     float4 projScale;         // proj[0][0], proj[1][1]
     Instance* instances;
     uint2 reserved2;          // the vertices and materials are per mesh instance, in Instance
-    uint2 reserved3;
+    uint* feedback;           // the texture feedback buffer (forward.slang): the finest level each streamed texture was sampled at, one uint per stream id (0 when off)
     Light* lights;
     float4* clusterBounds;    // per cluster: view-space AABB min, max
     uint* clusterLights;      // per cluster: CLUSTER_STRIDE uints
@@ -232,7 +234,7 @@ struct FrameData
     uint4 shadowMaps;         // x: directional CSM array bindless index, y: local shadow atlas bindless index, z: unused, w: cascade count (0 or 4)
     float4 shadowParams;      // x: inv directional map size, y: fade start distance, z: shadow max distance, w: inv local atlas size
     float4 jitter;            // xy: current frame NDC jitter, zw: unused
-    uint4 postMaps;           // x: denoised GTAO texture bindless index (0 when disabled)
+    uint4 postMaps;           // x: denoised GTAO texture bindless index (0 when disabled), y: the mask of the texture feedback's pixel hash (a pixel is sampled when its hash has none of the bits)
 };
 
 // The vertex shaders find their instance record by the draw's first instance (SV_VulkanInstanceID: exactly the first instance of an instance count of 1, on SPIR-V and, through Slang, on Metal, where

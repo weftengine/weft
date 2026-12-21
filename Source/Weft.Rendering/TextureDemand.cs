@@ -97,15 +97,15 @@ internal static class UvDensity
     private static double Cross(Vector2 a, Vector2 b) => ((double)a.X * b.Y) - ((double)a.Y * b.X);
 }
 
-/// <summary>The CPU's estimate of what a frame needs of the streamed textures: from where the placements are, how big they look and how densely their textures cover them. The GPU's feedback will replace it.</summary>
+/// <summary>The CPU's estimate of what a frame needs of the streamed textures: from where the placements are, how big they look and how densely their textures cover them. For the textures the GPU's feedback watches it is a prefetch only; for the others (those only a custom material shader samples) it is the demand.</summary>
 internal static class TextureDemand
 {
     /// <summary>How much wider than the view a part may be and still count as seen: the camera turns and the texture should be there.</summary>
     public const float FrustumMargin = 1.5f;
 
     /// <summary>
-    /// Asks the streamer for the finest level each streamed texture of the placed models could be sampled at: for each mesh instance in front of the camera (with a margin), the distance to its box gives how many pixels
-    /// a unit of the model covers, and the density of its texture coordinates how many texels (<see cref="TextureStreamPolicy.WantedTop"/>).
+    /// Tells the streamer the finest level each streamed texture of the placed models could be sampled at (<see cref="TextureStreamer.Estimate"/>): for each mesh instance in front of the camera (with a margin), the distance to
+    /// its box gives how many pixels a unit of the model covers, and the density of its texture coordinates how many texels (<see cref="TextureStreamPolicy.WantedTop"/>).
     /// </summary>
     public static void Request(TextureStreamer streamer, List<Placement> placements, List<GpuMaterialResource?> slotOverrides, Camera camera, uint width, uint height)
     {
@@ -161,7 +161,7 @@ internal static class TextureDemand
                 {
                     StreamedTexture texture = use.Texture;
                     float texelsPerUnit = (use.UvSet == 1 ? density.Y : density.X) * use.Scale * Math.Max(texture.Width, texture.Height);
-                    streamer.Request(texture, TextureStreamPolicy.WantedTop(texelsPerUnit, distance, height, camera.VerticalFov, texture.Cap, texture.Tail));
+                    streamer.Estimate(texture, TextureStreamPolicy.WantedTop(texelsPerUnit, distance, height, camera.VerticalFov, texture.Cap, texture.Tail));
                 }
             }
         }

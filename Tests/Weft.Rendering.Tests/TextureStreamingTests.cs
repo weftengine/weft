@@ -21,7 +21,7 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     private static readonly TimeSpan s_patience = TimeSpan.FromMinutes(2);
 
     // A square texture whose every level is other noise (the bytes come from the level and the seed), RGBA8 with the full chain.
-    private static TextureData NoiseTexture(string name, int size, int seed, int firstLevel = 0)
+    internal static TextureData NoiseTexture(string name, int size, int seed, int firstLevel = 0)
     {
         int levels = (32 - int.LeadingZeroCount(size)) - firstLevel;
         var mips = new List<byte[]>();
@@ -98,6 +98,22 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
 
     private static StreamedTexture Only(SceneRenderer renderer) => Assert.Single(renderer.Textures.Textures);
 
+    // Draws until the GPU's feedback has made the streamer load what the camera sees and the frame after has sent it (the feedback of a frame reaches the streamer when the frame loop reuses the slot, and the levels are read
+    // by the workers in between); returns the bytes the frames sent and the last image.
+    private (byte[] Image, ulong Uploaded) DrawUntilStreamed(SceneRenderer renderer, RenderScene scene, FrameLoop loop, Camera camera, int frames = 6)
+    {
+        byte[] image = [];
+        ulong uploaded = 0;
+        for (int i = 0; i < frames; i++)
+        {
+            image = Draw(renderer, scene, loop, camera);
+            uploaded += renderer.TextureStats.UploadedLastFrame;
+            Assert.True(renderer.Textures.WaitForWorkers(s_patience));
+        }
+
+        return (image, uploaded);
+    }
+
     [Fact]
     public void AStreamedTextureStartsAsItsTailAndEndsAsTheWholeTexture()
     {
@@ -117,18 +133,18 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
         byte[] tail = Draw(reference, tailScene, loop, Facing());
         Assert.NotEqual(whole, tail); // the test texture shows its levels
 
-        // The first frame draws the tail, and asks for more: the level of the wall is finer than the tail's.
+        // The first frame draws the tail: nothing has seen the wall yet, and the estimate only prefetches (two levels coarser than it thinks: the tail).
         byte[] first = Draw(renderer, streamed, loop, Facing());
         Assert.Equal(tail, first);
-        Assert.Equal(0, texture.TargetTop);
+        Assert.Equal(2, texture.TargetTop);
 
-        // The levels are read, and the next frame sends them before its passes draw.
-        Assert.True(renderer.Textures.WaitForWorkers(s_patience));
-        byte[] second = Draw(renderer, streamed, loop, Facing());
-        Assert.Equal(whole, second);
+        // The GPU saw the wall at level 1 (two texels a pixel), and the target is the level one finer; the levels are read, and the next frame sends them before its passes draw.
+        (byte[] last, ulong uploaded) = DrawUntilStreamed(renderer, streamed, loop, Facing());
+        Assert.Equal(whole, last);
+        Assert.Equal(0, texture.TargetTop);
         Assert.Equal(0, texture.ResidentTop);
         Assert.Equal(texture.ResidentBytes, renderer.TextureStats.ResidentBytes);
-        Assert.Equal(texture.LevelBytes[0] + texture.LevelBytes[1], renderer.TextureStats.UploadedLastFrame);
+        Assert.Equal(texture.LevelBytes[0] + texture.LevelBytes[1], uploaded);
         Assert.Empty(Device.TakeValidationErrors());
     }
 
@@ -300,8 +316,10 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
         Draw(renderer, scene, loop, Facing(60));
         Draw(renderer, scene, loop, Facing(60));
         int withTail = Device.Bindless.SampledImageCount;
+        renderer.Textures.Request(texture, 0);
         Draw(renderer, scene, loop, Facing());
         Assert.True(renderer.Textures.WaitForWorkers(s_patience));
+        renderer.Textures.Request(texture, 0);
         Draw(renderer, scene, loop, Facing());
         Assert.Equal(0, texture.ResidentTop);
         Assert.NotEqual(tailSlot, texture.Slot); // a new image has a new slot: a frame in flight keeps reading the old one
@@ -335,6 +353,7 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
 
         using GpuImage targetA = Target();
         using GpuImage targetB = Target();
+        renderer.Textures.Request(Only(renderer), 0);
         Frame a = loop.BeginFrame()!;
         renderer.Render(a, scene, Facing(), RenderTarget.Offscreen(targetA), Settings());
         loop.EndFrame(a);   // submitted, and not waited for
@@ -357,17 +376,18 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
         using RenderScene scene = renderer.CreateScene(Wall(NoiseTexture("noise", 512, seed: 50)));
         StreamedTexture texture = Only(renderer);
         renderer.Textures.DropDelayFrames = 3;
+        renderer.Textures.FeedbackGraceFrames = 2;
 
         Draw(renderer, scene, loop, Facing(40)); // far: the tail is all that is wanted
         Assert.Equal(texture.Tail, texture.TargetTop);
 
-        Draw(renderer, scene, loop, Facing()); // the wall fills the view: level 0 (the wall shows 2 texels per pixel: level 1, and the bias asks one finer)
+        DrawUntilStreamed(renderer, scene, loop, Facing()); // the wall fills the view: the GPU saw it at level 1 (two texels a pixel), and the target is one finer: 0
         Assert.Equal(0, texture.TargetTop);
 
-        // Away again: the target does not drop at once.
+        // Away again: the target does not drop at once (the feedback of the frames before still arrives, and the delay holds the target).
         Draw(renderer, scene, loop, Facing(40));
         Assert.Equal(0, texture.TargetTop);
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 10; i++)
         {
             Draw(renderer, scene, loop, Facing(40));
         }

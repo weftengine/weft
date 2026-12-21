@@ -15,7 +15,7 @@ public class LayoutAndMathTests
     {
         Assert.Equal(56, Unsafe.SizeOf<Vertex>());
         Assert.Equal(208, Unsafe.SizeOf<GpuInstance>());      // two matrices, two boxes, two addresses and eight uints
-        Assert.Equal(656, Unsafe.SizeOf<GpuMaterial>());      // 41 16-byte rows: three of factors, four of indices, four of layer factors, four more of indices, 26 of texture transforms
+        Assert.Equal(784, Unsafe.SizeOf<GpuMaterial>());      // 49 16-byte rows: three of factors, four of indices, four of layer factors, four more of indices, 26 of texture transforms, eight of stream ids and sizes
         Assert.Equal(64, Unsafe.SizeOf<GpuLight>());
         Assert.Equal(80, Unsafe.SizeOf<GpuShadowCascade>());
         Assert.Equal(96, Unsafe.SizeOf<GpuLocalShadow>());
@@ -44,6 +44,7 @@ public class LayoutAndMathTests
         Assert.Equal(240, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Counts)));
         Assert.Equal(320, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.ProjScale)));
         Assert.Equal(336, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Instances)));
+        Assert.Equal(352, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Feedback)));
         Assert.Equal(376, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.ClusterLights)));
         Assert.Equal(400, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Exposure)));
         Assert.Equal(416, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.ExposureState)));
@@ -91,6 +92,9 @@ public class LayoutAndMathTests
         Assert.Equal(16, (int)Marshal.OffsetOf<GpuCullView>(nameof(GpuCullView.Data0)));
         Assert.Equal(80, (int)Marshal.OffsetOf<GpuCullView>(nameof(GpuCullView.Data4)));
         Assert.Equal(240, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Transforms)));
+        Assert.Equal(656, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.StreamIds0)));
+        Assert.Equal(720, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.StreamSizes0)));
+        Assert.Equal(0, Unsafe.SizeOf<GpuMaterial>() % 16);
         Assert.Equal(112, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Clearcoat)));
         Assert.Equal(176, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Textures2)));
     }

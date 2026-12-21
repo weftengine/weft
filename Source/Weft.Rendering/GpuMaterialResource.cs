@@ -47,7 +47,7 @@ public sealed unsafe class GpuMaterialResource : IDisposable
         for (int i = 0; i < count; i++)
         {
             TextureData texture = textures![i];
-            if (streamer?.TryCreate(texture, quality) is { } streamedTexture)
+            if (streamer?.TryCreate(texture, quality, instrumented: shader is null) is { } streamedTexture)
             {
                 streamedTextures[i] = streamedTexture;
                 _streamed.Add(streamedTexture);
@@ -73,7 +73,7 @@ public sealed unsafe class GpuMaterialResource : IDisposable
             samplerIndex[i] = slot;
         }
 
-        GpuMaterial gpuMaterial = GpuModel.MakeMaterial(material, imageIndex, samplerIndex);
+        GpuMaterial gpuMaterial = GpuModel.MakeMaterial(material, imageIndex, samplerIndex, streamedTextures);
         Buffer = device.CreateBuffer(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref gpuMaterial, 1)), BufferUsage.Storage, $"Material {material.Name}");
         Uses = StreamedUse.Register(material, streamedTextures, Buffer, 0);
     }

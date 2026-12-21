@@ -87,6 +87,127 @@ internal static class TextureStreamPolicy
         }
     }
 
+    /// <summary>The widest anisotropic filtering the materials' samplers allow: <c>MAX_ANISOTROPY</c> in <c>forward.slang</c> and the sampler's maximum (<see cref="GpuModel.CreateSampler"/>).</summary>
+    public const float MaxAnisotropy = 8f;
+
+    /// <summary>What the feedback buffer holds for a stream id nothing sampled in the frame.</summary>
+    public const uint NoFeedback = 0xFFFFFFFFu;
+
+    /// <summary>"No request" for the functions below: a level that is coarser than any.</summary>
+    public const int None = int.MaxValue;
+
+    /// <summary>
+    /// The level of detail the sampler uses for a footprint of <paramref name="dx"/> and <paramref name="dy"/> (how far the texture coordinates move over a pixel along the screen's x and y), in texels of the texture's
+    /// full size <paramref name="width"/> by <paramref name="height"/>: what <c>footprintLevel</c> in <c>forward.slang</c> computes. It is absolute: the same whatever levels the texture's image has resident.
+    /// The footprint is the ellipse of the two vectors; its longer axis is the isotropic footprint, and the anisotropic filtering takes as many samples along it as the ratio of the longer to the shorter axis, at most
+    /// <see cref="MaxAnisotropy"/>, each seen at the footprint of the longer axis over their number: so the level is that of the SHORTER axis, unless the ratio is over the limit, where it is the longer axis over the
+    /// limit. A surface seen at a slant is thereby sampled at a finer level than its longer axis suggests. (The GPUs round the number of samples in ways that differ; this is the finest of them, the safe one to load for.)
+    /// Returns <see cref="float.NaN"/> for a footprint without width (the texture coordinates do not vary: nothing asks for detail).
+    /// </summary>
+    public static float FootprintLevel(System.Numerics.Vector2 dx, System.Numerics.Vector2 dy, int width, int height)
+    {
+        var size = new System.Numerics.Vector2(width, height);
+        System.Numerics.Vector2 tx = dx * size;
+        System.Numerics.Vector2 ty = dy * size;
+        float lx = tx.LengthSquared();
+        float ly = ty.LengthSquared();
+        float major = MathF.Sqrt(MathF.Max(lx, ly));
+        float minor = MathF.Sqrt(MathF.Min(lx, ly));
+        if (!(major > 1e-10f) || major > 1e10f)
+        {
+            return float.NaN;
+        }
+
+        return MathF.Log2(MathF.Max(minor, major / MaxAnisotropy));
+    }
+
+    /// <summary>The whole level a footprint is sampled at that the feedback records: <see cref="FootprintLevel"/> rounded down, and never below 0 (what the shader writes); <see cref="NoFeedback"/> for a footprint without width.</summary>
+    public static uint FeedbackValue(float footprintLevel) => float.IsNaN(footprintLevel) ? NoFeedback : footprintLevel <= 0f ? 0u : (uint)MathF.Min(footprintLevel, 30f);
+
+    /// <summary>
+    /// The finest level a texture should have for a value of the feedback buffer: the level it was sampled at, one finer (a margin: the camera moves, and the load takes frames), between <paramref name="cap"/> and
+    /// <paramref name="tail"/>; <see cref="None"/> when nothing sampled the texture.
+    /// </summary>
+    public static int WantedFromFeedback(uint value, int cap, int tail) =>
+        value == NoFeedback ? None : Math.Clamp((int)Math.Min(value, 1000u) - 1, cap, Math.Max(cap, tail));
+
+    /// <summary>What the GPU's feedback and the CPU's estimate have told about one texture, and when (see <see cref="Demand"/>).</summary>
+    internal struct FeedbackState
+    {
+        /// <summary>A tick that is long ago.</summary>
+        public const long Never = long.MinValue / 4;
+
+        /// <summary>The last tick the feedback saw the texture.</summary>
+        public long LastObserved;
+
+        /// <summary>The finest level the feedback has asked for lately: a coarser one replaces it only when no finer one was seen for the grace period.</summary>
+        public int Held;
+
+        /// <summary>The last tick the feedback asked for <see cref="Held"/> or finer.</summary>
+        public long HeldTick;
+
+        /// <summary>The last tick the estimate had the texture in view (with the margin).</summary>
+        public long LastCandidate;
+
+        /// <summary>The tick the texture came in view (the first of a run of ticks the estimate had it).</summary>
+        public long CandidateSince;
+
+        /// <summary>A state for a texture nobody has told anything about.</summary>
+        public static FeedbackState New => new() { LastObserved = Never, Held = None, HeldTick = Never, LastCandidate = Never, CandidateSince = Never };
+    }
+
+    /// <summary>
+    /// What a texture that the GPU's feedback watches asks for this tick, as the finest level wanted, or <see cref="None"/> when it asks for nothing (it wants only its tail, and the memory it takes beyond is the
+    /// first to go). The feedback is the authority: a texture seen by it in the last <paramref name="graceFrames"/> ticks wants the finest level it was seen at in that time (the feedback is sparse, and a texture that few pixels show
+    /// is missed by some frames; the grace period is also how long an occluded or off-screen texture takes to give its detail up). A texture it has not seen lately is asked for only as a prefetch: while the estimate has
+    /// it in view (a box in front of the camera, with a margin, which does not know occlusion) for the first <paramref name="prefetchFrames"/> ticks of a run, so that a turn of the camera finds the textures that come
+    /// into view already loaded, <paramref name="prefetchSlack"/> levels coarser than the estimate, so that a wall behind another does not get full detail. After the prefetch period the texture has to be seen.
+    /// </summary>
+    /// <param name="state">What was told before; updated.</param>
+    /// <param name="tick">This tick.</param>
+    /// <param name="feedbackTop">The finest level the feedback wants this tick (<see cref="WantedFromFeedback"/>), or <see cref="None"/> when it did not see the texture.</param>
+    /// <param name="estimateTop">The finest level the estimate wants this tick, or <see cref="None"/> when the texture is not in view.</param>
+    /// <param name="cap">The finest level the texture may reach.</param>
+    /// <param name="tail">The coarsest level wanted.</param>
+    /// <param name="graceFrames">For how many ticks the feedback's word stands after the last time it saw the texture.</param>
+    /// <param name="prefetchFrames">For how many ticks after it came in view the estimate may ask for a texture the feedback has not seen.</param>
+    /// <param name="prefetchSlack">How many levels coarser than the estimate the prefetch asks.</param>
+    public static int Demand(ref FeedbackState state, long tick, int feedbackTop, int estimateTop, int cap, int tail, int graceFrames, int prefetchFrames, int prefetchSlack = 2)
+    {
+        if (feedbackTop != None)
+        {
+            // Sightings are sparse (a pixel in 16) and come from several renderers a frame or two apart: the finest level of the grace period stands, so that the request does not follow the noise.
+            state.LastObserved = tick;
+            if (feedbackTop <= state.Held || tick - state.HeldTick >= graceFrames)
+            {
+                state.Held = feedbackTop;
+                state.HeldTick = tick;
+            }
+        }
+
+        if (estimateTop != None)
+        {
+            if (tick - state.LastCandidate > 1)
+            {
+                state.CandidateSince = tick;
+            }
+
+            state.LastCandidate = tick;
+        }
+
+        if (tick - state.LastObserved <= graceFrames)
+        {
+            return state.Held;
+        }
+
+        if (estimateTop != None && tick - state.CandidateSince < prefetchFrames)
+        {
+            return Math.Clamp(estimateTop + prefetchSlack, cap, Math.Max(cap, tail));
+        }
+
+        return None;
+    }
+
     /// <summary>One texture as the budget sees it.</summary>
     internal struct BudgetEntry
     {

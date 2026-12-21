@@ -38,11 +38,80 @@ ForwardInput forwardVs(uint vertexId : SV_VertexID, uint instanceIndex : SV_Vulk
     return output;
 }
 
-// A texture of the material, at the texture coordinates of the set that its texCoord names (the second when its bit is set in the mask, the first otherwise), transformed by its KHR_texture_transform.
-float4 sampleTexture(Material material, uint slot, uint texture, uint sampler, float2 uv0, float2 uv1)
+// The widest anisotropic filtering the materials' samplers allow (GpuModel.MaxAnisotropy): the hardware samples a sharper level than the pixel's footprint is wide when the footprint is long and thin, by
+// up to this ratio, and the feedback below has to ask for the level it samples.
+static const float MAX_ANISOTROPY = 8.0;
+
+// Which pixels record the texture feedback this frame, and where.
+struct Feedback
+{
+    uint* values;       // the buffer: the finest level each streamed texture was sampled at, a uint for each stream id (cleared to 0xFFFFFFFF each frame)
+    bool enabled;       // the same for every pixel of the frame: derivatives are taken only when it is set
+    bool sampled;       // this pixel is one of the sparse subset that records, which varies with the frame so that every pixel has its turn
+};
+
+Feedback makeFeedback(FrameData* frame, float2 pixel)
+{
+    Feedback feedback;
+    feedback.values = frame->feedback;
+    feedback.enabled = frame->counts.w != 0;
+    uint2 p = uint2(pixel);
+    uint h = (p.x * 0x9E3779B1u) ^ (p.y * 0x85EBCA77u) ^ (frame->counts.z * 0xC2B2AE3Du);
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    feedback.sampled = feedback.enabled && (h & frame->postMaps.y) == 0;
+    return feedback;
+}
+
+// The level of detail the sampler uses for a footprint of `dx` and `dy` (the derivatives of the texture coordinates over a pixel), taken in texels of the texture's FULL size (`size`, level 0), so that it
+// is the same whatever the levels the image has resident. The footprint is the ellipse of the two vectors: its longer axis is the isotropic footprint, and the anisotropic filtering takes as many samples along
+// it as the ratio of the longer to the shorter axis, at most MAX_ANISOTROPY, each seen at the footprint of the longer axis over their number: the level of the SHORTER axis, unless the ratio is over the limit,
+// where it is the longer axis over the limit. (The hardware rounds the number of samples in ways that differ from one GPU to another; this is the finest of them, which is the safe one to load for.)
+// Returns false for a footprint without width (the coordinates do not vary).
+bool footprintLevel(float2 dx, float2 dy, float2 size, out float lod)
+{
+    float2 tx = dx * size;
+    float2 ty = dy * size;
+    float lx = dot(tx, tx);
+    float ly = dot(ty, ty);
+    float major = sqrt(max(lx, ly));
+    float minor = sqrt(min(lx, ly));
+    lod = 0.0;
+    if (!(major > 1e-10) || major > 1e10)
+        return false;
+
+    lod = log2(max(minor, major / MAX_ANISOTROPY));
+    return true;
+}
+
+// Records that a streamed texture (its stream id) was sampled at the level `lod`: the buffer keeps the finest of the frame. The derivatives were taken by the caller, in control flow every pixel of the
+// quad reaches.
+void recordFeedback(Feedback feedback, uint id, uint packedSize, float2 dx, float2 dy)
+{
+    float lod;
+    if (!footprintLevel(dx, dy, float2(packedSize & 0xFFFFu, packedSize >> 16), lod))
+        return;
+
+    uint level = lod <= 0.0 ? 0u : uint(min(lod, 30.0));
+    InterlockedMin(feedback.values[id], level);
+}
+
+// A texture of the material, at the texture coordinates of the set that its texCoord names (the second when its bit is set in the mask, the first otherwise), transformed by its KHR_texture_transform. A
+// streamed texture's level is recorded for some of the frame's pixels (Feedback): the derivatives are taken for all of them first, and only the pixels that record go on.
+float4 sampleTexture(Material material, uint slot, uint texture, uint sampler, float2 uv0, float2 uv1, Feedback feedback)
 {
     float2 uv = ((material.textures1.z >> slot) & 1u) != 0 ? uv1 : uv0;
     float2 transformed = transformUv(material.transforms[slot * 2], material.transforms[slot * 2 + 1], uv);
+    if (feedback.enabled)
+    {
+        float2 dx = ddx(transformed);
+        float2 dy = ddy(transformed);
+        uint id = material.streamIds[slot >> 2][slot & 3];
+        if (feedback.sampled && id != 0)
+            recordFeedback(feedback, id, material.streamSizes[slot >> 2][slot & 3], dx, dy);
+    }
+
     return gTextures[texture].Sample(gSamplers[sampler], transformed);
 }
 
@@ -132,6 +201,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     FrameData* frame = push.frame;
     Material material = loadMaterial(push.frame, input.instance);
     uint flags = material.textures1.y;
+    Feedback feedback = makeFeedback(frame, input.position.xy);
 
 #ifdef USE_MATERIAL_GRAPH
     // A custom material shader (a graph or a .slang file that defines evaluateMaterialGraph, put in front of this file by the engine) gives the base color, alpha, metallic, roughness, normal, occlusion and
@@ -160,7 +230,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     float normalLengthSquared = dot(surfaceOutput.normal, surfaceOutput.normal);
     N = normalLengthSquared >= 1e-12 ? surfaceOutput.normal * rsqrt(normalLengthSquared) : geometricNormal;
 #else
-    float4 baseColor = material.baseColor * sampleTexture(material, SLOT_BASE_COLOR, material.textures0.x, material.samplers0.x, input.uv, input.uv1);
+    float4 baseColor = material.baseColor * sampleTexture(material, SLOT_BASE_COLOR, material.textures0.x, material.samplers0.x, input.uv, input.uv1, feedback);
     if ((flags & FLAG_ALPHA_MASK) != 0 && baseColor.a < material.shading.w)
         discard;
 
@@ -170,14 +240,14 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     if ((flags & FLAG_UNLIT) != 0)
         return float4(baseColor.rgb, (flags & FLAG_ALPHA_BLEND) != 0 ? alpha : 0.0);
 
-    float4 metallicRoughness = sampleTexture(material, SLOT_METALLIC_ROUGHNESS, material.textures0.y, material.samplers0.y, input.uv, input.uv1);
+    float4 metallicRoughness = sampleTexture(material, SLOT_METALLIC_ROUGHNESS, material.textures0.y, material.samplers0.y, input.uv, input.uv1, feedback);
     float metallic = saturate(material.emissiveMetallic.a * metallicRoughness.b);
     float roughness = clamp(material.shading.x * metallicRoughness.g, 0.045, 1.0);
     // glTF keeps the occlusion strength between 0 and 1; a file that does not would make this negative, and the power in the specular occlusion NaN.
-    float occlusion = saturate(1.0 + material.shading.z * (sampleTexture(material, SLOT_OCCLUSION, material.textures0.w, material.samplers0.w, input.uv, input.uv1).r - 1.0));
+    float occlusion = saturate(1.0 + material.shading.z * (sampleTexture(material, SLOT_OCCLUSION, material.textures0.w, material.samplers0.w, input.uv, input.uv1, feedback).r - 1.0));
     float gtao = ((flags & FLAG_ALPHA_BLEND) == 0 && frame->postMaps.x != 0) ? gTextures[frame->postMaps.x].Load(int3(int2(input.position.xy), 0)).r : 1.0;
     occlusion *= gtao;
-    float3 emissive = material.emissiveMetallic.rgb * sampleTexture(material, SLOT_EMISSIVE, material.textures1.x, material.samplers1.x, input.uv, input.uv1).rgb;
+    float3 emissive = material.emissiveMetallic.rgb * sampleTexture(material, SLOT_EMISSIVE, material.textures1.x, material.samplers1.x, input.uv, input.uv1, feedback).rgb;
 
     float3 N;
     float3 T;
@@ -187,7 +257,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
 
     if ((flags & FLAG_NORMAL_MAP) != 0)
     {
-        float3 tangentNormal = decodeTangentNormal(sampleTexture(material, SLOT_NORMAL, material.textures0.z, material.samplers0.z, input.uv, input.uv1).xy, material.shading.y);
+        float3 tangentNormal = decodeTangentNormal(sampleTexture(material, SLOT_NORMAL, material.textures0.z, material.samplers0.z, input.uv, input.uv1, feedback).xy, material.shading.y);
         N = normalize(T * tangentNormal.x + B * tangentNormal.y + N * tangentNormal.z);
     }
 
@@ -197,8 +267,8 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     if ((flags & FLAG_SPECULAR) != 0)
     {
         // KHR_materials_specular: the colour (a texture's rgb, in sRGB) and the weight (a texture's alpha) of the dielectric's reflection, and KHR_materials_ior's index of refraction.
-        float3 specularColor = material.specular.rgb * sampleTexture(material, SLOT_SPECULAR_COLOR, material.textures3.z, material.samplers3.z, input.uv, input.uv1).rgb;
-        float specularWeight = saturate(material.specular.a * sampleTexture(material, SLOT_SPECULAR, material.textures3.y, material.samplers3.y, input.uv, input.uv1).a);
+        float3 specularColor = material.specular.rgb * sampleTexture(material, SLOT_SPECULAR_COLOR, material.textures3.z, material.samplers3.z, input.uv, input.uv1, feedback).rgb;
+        float specularWeight = saturate(material.specular.a * sampleTexture(material, SLOT_SPECULAR, material.textures3.y, material.samplers3.y, input.uv, input.uv1, feedback).a);
         surface = makeBsdfSurface(baseColor.rgb, metallic, roughness, material.layers.x, specularColor, specularWeight);
     }
     else
@@ -214,7 +284,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
         float strength = material.layers.y;
         if (material.textures3.w != 0)
         {
-            float4 map = sampleTexture(material, SLOT_ANISOTROPY, material.textures3.w, material.samplers3.w, input.uv, input.uv1);
+            float4 map = sampleTexture(material, SLOT_ANISOTROPY, material.textures3.w, material.samplers3.w, input.uv, input.uv1, feedback);
             float2 mapped = map.xy * 2.0 - 1.0;
             if (dot(mapped, mapped) > 1e-8)
             {
@@ -236,8 +306,8 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     float3 Nc = N;
     if ((flags & FLAG_CLEARCOAT) != 0)
     {
-        float clearcoat = saturate(material.clearcoat.x * sampleTexture(material, SLOT_CLEARCOAT, material.textures2.x, material.samplers2.x, input.uv, input.uv1).r);
-        float clearcoatRoughness = clamp(material.clearcoat.y * sampleTexture(material, SLOT_CLEARCOAT_ROUGHNESS, material.textures2.y, material.samplers2.y, input.uv, input.uv1).g, 0.045, 1.0);
+        float clearcoat = saturate(material.clearcoat.x * sampleTexture(material, SLOT_CLEARCOAT, material.textures2.x, material.samplers2.x, input.uv, input.uv1, feedback).r);
+        float clearcoatRoughness = clamp(material.clearcoat.y * sampleTexture(material, SLOT_CLEARCOAT_ROUGHNESS, material.textures2.y, material.samplers2.y, input.uv, input.uv1, feedback).g, 0.045, 1.0);
         if (clearcoat > 0.0)
         {
             bsdfSetClearcoat(surface, clearcoat, clearcoatRoughness);
@@ -245,7 +315,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
             Nc = geometricNormal;
             if ((flags & FLAG_CLEARCOAT_NORMAL_MAP) != 0)
             {
-                float3 coatNormal = decodeTangentNormal(sampleTexture(material, SLOT_CLEARCOAT_NORMAL, material.textures2.z, material.samplers2.z, input.uv, input.uv1).xy, material.clearcoat.z);
+                float3 coatNormal = decodeTangentNormal(sampleTexture(material, SLOT_CLEARCOAT_NORMAL, material.textures2.z, material.samplers2.z, input.uv, input.uv1, feedback).xy, material.clearcoat.z);
                 Nc = normalize(T * coatNormal.x + B * coatNormal.y + geometricNormal * coatNormal.z);
             }
         }
@@ -253,8 +323,8 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
 
     if ((flags & FLAG_SHEEN) != 0)
     {
-        float3 sheenColor = material.sheen.rgb * sampleTexture(material, SLOT_SHEEN_COLOR, material.textures2.w, material.samplers2.w, input.uv, input.uv1).rgb;
-        float sheenRoughness = saturate(material.sheen.a * sampleTexture(material, SLOT_SHEEN_ROUGHNESS, material.textures3.x, material.samplers3.x, input.uv, input.uv1).a);
+        float3 sheenColor = material.sheen.rgb * sampleTexture(material, SLOT_SHEEN_COLOR, material.textures2.w, material.samplers2.w, input.uv, input.uv1, feedback).rgb;
+        float sheenRoughness = saturate(material.sheen.a * sampleTexture(material, SLOT_SHEEN_ROUGHNESS, material.textures3.x, material.samplers3.x, input.uv, input.uv1, feedback).a);
         bsdfSetSheen(surface, sheenColor, sheenRoughness);
     }
 

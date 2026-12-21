@@ -298,6 +298,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private readonly DrawRanges _ranges = new();
     private readonly GpuBuffer?[] _drawCountReadback;
     private readonly FrameCounts[] _pendingCounts;
+    private readonly GpuBuffer?[] _feedbackReadback;
+    private readonly int[] _feedbackPending;
+    private int _lastFeedbackSlot = -1;
+    private int _lastFeedbackCount;
+    private uint _feedbackFrame;
     private readonly int[]?[] _viewWeights;
     private readonly List<GpuCullView> _cullViews = [];
     private readonly List<int> _viewOfTile = [];
@@ -492,6 +497,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _skinnedVertices = new GpuBuffer?[framesInFlight];
         _drawCountReadback = new GpuBuffer?[framesInFlight];
         _pendingCounts = new FrameCounts[framesInFlight];
+        _feedbackReadback = new GpuBuffer?[framesInFlight];
+        _feedbackPending = new int[framesInFlight];
         _viewWeights = new int[framesInFlight][];
         UseDrawIndirectCount = device.SupportsDrawIndirectCount;
 
@@ -662,6 +669,30 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     /// have an instance count of 0 (the cull pass's clearing makes them so). On when the device supports it; a test turns it off to run the fallback Metal uses.
     /// </summary>
     internal bool UseDrawIndirectCount { get; set; }
+
+    /// <summary>
+    /// Which pixels record the texture feedback (see <c>forward.slang</c>): a pixel does when its hash (of its position and the frame's number) has none of these bits set, so 15 is one pixel in 16, and 0 is every pixel
+    /// (what the tests use to compare with a reference).
+    /// </summary>
+    internal uint FeedbackPixelMask { get; set; } = 15;
+
+    /// <summary>
+    /// What the feedback buffer of the frame rendered last held (a level for each stream id, <see cref="TextureStreamPolicy.NoFeedback"/> for a texture nothing sampled); waits for the GPU to finish it, like
+    /// <see cref="ReadExactStats"/>. Null when that frame gathered no feedback. For tests.
+    /// </summary>
+    internal uint[]? ReadExactFeedback()
+    {
+        if (_lastFeedbackSlot < 0 || _lastFeedbackCount == 0)
+        {
+            return null;
+        }
+
+        _device.WaitIdle();
+        byte[] bytes = _feedbackReadback[_lastFeedbackSlot]!.Read(0, _lastFeedbackCount * sizeof(uint));
+        var values = new uint[_lastFeedbackCount];
+        Buffer.BlockCopy(bytes, 0, values, 0, bytes.Length);
+        return values;
+    }
 
     /// <summary>The statistics of the frame rendered last, all of them exact: waits for the GPU to finish it (a stall: for tests and tools, not for a frame loop). Null before the first frame.</summary>
     internal RenderStats? ReadExactStats()
@@ -917,6 +948,18 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         {
             _publishedCounts = CompleteDrawCounts(slot, _pendingCounts[slot]);
             _pendingCounts[slot].Valid = false;
+        }
+
+        // The frame that used this slot before has finished: what its forward pass saw of the streamed textures is in the slot's feedback readback buffer, and goes to the streamer before it pumps.
+        if (_feedbackPending[slot] > 0)
+        {
+            int count = _feedbackPending[slot];
+            _feedbackPending[slot] = 0;
+            if (TextureStreaming)
+            {
+                byte[] bytes = _feedbackReadback[slot]!.Read(0, count * sizeof(uint));
+                _textures.Streamer.ApplyFeedback(MemoryMarshal.Cast<byte, uint>(bytes));
+            }
         }
 
         // The renderer works relative to the camera: the view has no translation, and the instances and lights below are offsets from it.
@@ -1231,6 +1274,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
         bool hasLocalShadows = localTiles.Count > 0;
 
+        // The forward pass records the finest level each streamed texture is sampled at, one uint for each stream id of the streamer (none when no texture is watched).
+        int feedbackIds = TextureStreaming && _textures.Streamer.IdCapacity > 1 ? _textures.Streamer.IdCapacity : 0;
+
         FrameAllocation dataMemory = frame.Allocate(sizeof(GpuFrameData), 16);
         *(GpuFrameData*)dataMemory.Memory = new GpuFrameData
         {
@@ -1240,7 +1286,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             CameraPosition = Vector4.Zero, // everything is camera-relative
             Screen = new Vector4(width, height, 1f / width, 1f / height),
             ClusterParams = new Vector4(near, far, 1f / MathF.Log(far / near), 0f),
-            Counts = new UInt4((uint)lightCount, (uint)settings.Debug, 0, 0),
+            Counts = new UInt4((uint)lightCount, (uint)settings.Debug, _feedbackFrame++, (uint)feedbackIds),
             SunDirection = new Vector4(toSun, 0f),
             SunColor = new Vector4(sunColor, 0f),
             AmbientSky = new Vector4(_gather.AmbientSky, 0f),
@@ -1263,7 +1309,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             ShadowMaps = new UInt4(0, 0, 0, hasSunShadows ? (uint)ShadowMath.CascadeCount : 0u),
             ShadowParams = new Vector4(1f / csmSize, shadowDistance * 0.9f, shadowDistance, 1f / localAtlasSize),
             Jitter = new Vector4(jitterNdc.X, jitterNdc.Y, 0f, 0f),
-            PostMaps = default,
+            PostMaps = new UInt4(0, FeedbackPixelMask, 0, 0),
         };
         ulong frameAddress = dataMemory.Address;
 
@@ -1673,11 +1719,27 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             });
         }
 
+        BufferHandle feedback = default;
+        if (feedbackIds > 0)
+        {
+            feedback = graph.CreateBuffer("Texture feedback", (ulong)feedbackIds * sizeof(uint), BufferUsage.Storage);
+            graph.AddPass("Clear texture feedback", PassType.Transfer, pass =>
+            {
+                pass.CopyTo(feedback);
+                pass.Execute(context => context.Recorder.FillBuffer(context.Buffer(feedback), TextureStreamPolicy.NoFeedback));
+            });
+        }
+
         graph.AddPass("Forward", PassType.Graphics, pass =>
         {
             pass.ReadDepth(depth);
             pass.WriteColor(hdr, new Vector4(settings.SkyColor, 1f));
             pass.Read(clusterLists);
+            if (feedbackIds > 0)
+            {
+                pass.ReadWrite(feedback);
+            }
+
             if (_skinDispatches.Count > 0)
             {
                 pass.Read(skinnedVertices);
@@ -1731,6 +1793,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                     frameData->PostMaps.X = context.Image(gtao).SampledIndex;
                 }
 
+                if (feedbackIds > 0)
+                {
+                    frameData->Feedback = context.Buffer(feedback).Address;
+                }
+
                 CommandRecorder recorder = context.Recorder;
                 if (_ranges.Count > 0)
                 {
@@ -1749,6 +1816,22 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 draws += DrawAll(recorder, _forward.Current.Blend, blend, frameAddress, static custom => custom.Forward.Blend);
             });
         });
+
+        if (feedbackIds > 0)
+        {
+            GpuBuffer feedbackReadback = FeedbackReadback(frame, slot, feedbackIds);
+            BufferHandle feedbackCopy = graph.ImportBuffer("Texture feedback readback", feedbackReadback, BufferState.TransferDestination, BufferState.TransferDestination, output: true);
+            graph.AddPass("Read texture feedback", PassType.Transfer, pass =>
+            {
+                pass.CopyFrom(feedback);
+                pass.CopyTo(feedbackCopy);
+                pass.Execute(context => context.Recorder.CopyBuffer(context.Buffer(feedback), feedbackReadback, (ulong)feedbackIds * sizeof(uint)));
+            });
+
+            _feedbackPending[slot] = feedbackIds;
+            _lastFeedbackSlot = slot;
+            _lastFeedbackCount = feedbackIds;
+        }
 
         bool hasDebugDraw = settings.DebugDraw is { IsEmpty: false };
         ImageHandle hdrForPost = hdr;
@@ -2311,6 +2394,24 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
     }
 
+    /// <summary>This slot's host-visible buffer the texture feedback is copied to, big enough for <paramref name="ids"/> entries (the streamer's ids only grow). A frame that used the one it replaces has finished and been read.</summary>
+    private GpuBuffer FeedbackReadback(Frame frame, int slot, int ids)
+    {
+        ulong needed = Math.Max(16UL, BitOperations.RoundUpToPowerOf2((uint)ids)) * sizeof(uint);
+        GpuBuffer? buffer = _feedbackReadback[slot];
+        if (buffer is null || buffer.Size < needed)
+        {
+            if (buffer is not null)
+            {
+                frame.Defer(buffer);
+            }
+
+            buffer = _feedbackReadback[slot] = _device.CreateBuffer(needed, BufferUsage.TransferDestination, MemoryKind.Readback, $"Texture feedback {slot}");
+        }
+
+        return buffer;
+    }
+
     /// <summary>This slot's buffer the counts of the cull pass are copied to, big enough for <paramref name="ranges"/> of them. A frame that used the one it replaces has finished and been read.</summary>
     private GpuBuffer DrawCountReadback(Frame frame, int slot, int ranges)
     {
@@ -2573,7 +2674,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _device.Bindless.RemoveSampler(_linearClampSamplerIndex);
         _linearClampSampler.Dispose();
         _dfg.Dispose();
-        foreach (GpuBuffer? buffer in _clusterBounds.Concat(_clusterLights).Concat(_instanceBuffers).Concat(_skinnedVertices).Concat(_drawCountReadback))
+        foreach (GpuBuffer? buffer in _clusterBounds.Concat(_clusterLights).Concat(_instanceBuffers).Concat(_skinnedVertices).Concat(_drawCountReadback).Concat(_feedbackReadback))
         {
             buffer?.Dispose();
         }

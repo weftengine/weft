@@ -13,6 +13,15 @@ You do nothing to turn it on: it is on in the editor and in a running game.
 - A texture that is all small (128 pixels or less), a texture of the user interface, and a texture with nearest filtering or no mip maps are not streamed: they are loaded whole.
 - [Texture quality](../settings/index.md) (`graphics.texture_quality`) still sets the sharpest level a texture can ever reach: `medium` never loads the biggest level, `low` the two biggest.
 
+## What gets loaded
+
+The engine asks the graphics card which levels of each texture the picture really used: while the game draws, a sample of the pixels notes the sharpest level each texture was read at (a surface seen at a slant is read sharper than a surface facing
+the camera, as the card's filtering does), and the engine loads exactly that, one level sharper to be safe. So a wall behind another wall, or a model behind the camera, stops costing memory about half a second (at 60 frames a second) after it stops being seen, and
+a texture that fills the screen gets its full size. When the camera turns, the textures that are about to come into view are loaded a little before they show (at a coarser level), so that a turn does not reveal blurry textures for long.
+
+The exception is a material with a custom shader (a `.vshd` or `.slang` file, see [Custom material shaders](custom-material-shaders.md)): its textures are read by your shader code, which the engine does not look inside, so the engine guesses
+for them from where the model is and how large it looks (it does not know that something hides it). They are streamed the same way otherwise.
+
 ## The memory for textures
 
 `graphics.texture_budget_mb` is how much video memory the world textures may take, in megabytes; `0`, the default, is half of the memory the graphics card has. It takes effect at once: lower it and the textures that nothing needs

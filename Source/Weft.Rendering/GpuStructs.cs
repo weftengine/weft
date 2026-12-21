@@ -124,6 +124,30 @@ public struct GpuMaterial
     public UInt4 Samplers2;
     public UInt4 Samplers3;
     public TextureTransforms Transforms;
+
+    /// <summary>The stream ids (see <c>TextureStreamer</c>) of the textures of slots 0 to 3; 0 is a texture that is not streamed, or one the feedback does not watch.</summary>
+    public UInt4 StreamIds0;
+
+    /// <summary>The stream ids of slots 4 to 7.</summary>
+    public UInt4 StreamIds1;
+
+    /// <summary>The stream ids of slots 8 to 11.</summary>
+    public UInt4 StreamIds2;
+
+    /// <summary>The stream id of slot 12; the others are unused.</summary>
+    public UInt4 StreamIds3;
+
+    /// <summary>The size of level 0 of the streamed texture of slots 0 to 3, each as width in the low 16 bits and height in the high 16 (what the texture's own image may not have: its top levels may not be resident).</summary>
+    public UInt4 StreamSizes0;
+
+    /// <summary>The same for slots 4 to 7.</summary>
+    public UInt4 StreamSizes1;
+
+    /// <summary>The same for slots 8 to 11.</summary>
+    public UInt4 StreamSizes2;
+
+    /// <summary>The same for slot 12; the others are unused.</summary>
+    public UInt4 StreamSizes3;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -187,6 +211,8 @@ public struct GpuFrameData
     public Vector4 CameraPosition;
     public Vector4 Screen;
     public Vector4 ClusterParams;
+
+    /// <summary>x: the light count; y: the debug view; z: the frame's number (varies the pixels the texture feedback samples); w: the number of stream ids in the feedback buffer, 0 when no feedback is gathered.</summary>
     public UInt4 Counts;
     public Vector4 SunDirection;
     public Vector4 SunColor;
@@ -195,7 +221,12 @@ public struct GpuFrameData
     public Vector4 ProjScale;
     public ulong Instances;
     public ulong Reserved2;   // the vertices and materials are per mesh instance, in GpuInstance
-    public ulong Reserved3;
+
+    /// <summary>
+    /// The device address of the texture feedback buffer the forward pass writes (a <c>uint</c> for each stream id, see <c>TextureStreamer</c>); 0 when no feedback is gathered. <see cref="Counts"/> <c>z</c> is the frame's
+    /// number (it varies which pixels are sampled) and <c>w</c> the number of ids; <see cref="PostMaps"/> <c>y</c> is the mask of the pixel hash: a pixel is sampled when its hash has no bit of it set.
+    /// </summary>
+    public ulong Feedback;
     public ulong Lights;
     public ulong ClusterBounds;
     public ulong ClusterLights;
@@ -239,7 +270,7 @@ public struct GpuFrameData
     /// <summary>xy: current frame sub-pixel NDC jitter; zw: unused.</summary>
     public Vector4 Jitter;
 
-    /// <summary>x: denoised GTAO bindless texture index (0 when disabled); y, z, w: unused.</summary>
+    /// <summary>x: denoised GTAO bindless texture index (0 when disabled); y: the mask of the texture feedback's pixel hash; z, w: unused.</summary>
     public UInt4 PostMaps;
 }
 
