@@ -252,7 +252,8 @@ public interface IRenderOverlay
 public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0, int Occluded = 0);
 
 /// <summary>
-/// The Forward+ renderer. Every frame it builds a render graph: a depth prepass, a light-culling compute pass over the 16 x 9 x 24 cluster grid,
+/// The Forward+ renderer. Every frame it builds a render graph: a GPU culling pass that lists the opaque and masked draws (frustum and, from the second frame, occlusion by a depth pyramid)
+/// for the camera and the shadow views, the shadow passes, a depth prepass, a light-culling compute pass over the 16 x 9 x 24 cluster grid,
 /// the PBR forward pass (opaque and alpha-masked, the sky of a <see cref="SkyEnvironment"/>, then blended draws far to near), and a tone-mapping pass into the target.
 /// </summary>
 public sealed unsafe partial class SceneRenderer : IDisposable
