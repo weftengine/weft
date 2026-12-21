@@ -20,7 +20,7 @@ public class LayoutAndMathTests
         Assert.Equal(80, Unsafe.SizeOf<GpuShadowCascade>());
         Assert.Equal(96, Unsafe.SizeOf<GpuLocalShadow>());
         Assert.Equal(16, Unsafe.SizeOf<GpuShadowPush>());
-        Assert.Equal(64, Unsafe.SizeOf<GpuCullData>());
+        Assert.Equal(192, Unsafe.SizeOf<GpuCullData>());
         Assert.Equal(96, Unsafe.SizeOf<GpuCullView>());
         Assert.Equal(8, Unsafe.SizeOf<GpuCullRange>());
         Assert.Equal(16, Unsafe.SizeOf<GpuCullPush>());
@@ -79,6 +79,15 @@ public class LayoutAndMathTests
         Assert.Equal(32, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.InstanceCount)));
         Assert.Equal(44, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.TotalCommands)));
         Assert.Equal(48, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.CullEnabled)));
+        Assert.Equal(52, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.Occlusion)));
+        Assert.Equal(60, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.OccludedCounter)));
+        Assert.Equal(64, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.Marks)));
+        Assert.Equal(72, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.Pyramid)));
+        Assert.Equal(88, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.DepthWidth)));
+        Assert.Equal(96, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.Params)));
+        Assert.Equal(112, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.ViewProj)));
+        Assert.Equal(176, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.CameraDelta)));
+        Assert.Equal(32, Unsafe.SizeOf<GpuHizPush>());
         Assert.Equal(16, (int)Marshal.OffsetOf<GpuCullView>(nameof(GpuCullView.Data0)));
         Assert.Equal(80, (int)Marshal.OffsetOf<GpuCullView>(nameof(GpuCullView.Data4)));
         Assert.Equal(240, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Transforms)));

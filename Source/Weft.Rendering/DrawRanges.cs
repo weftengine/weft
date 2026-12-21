@@ -101,7 +101,7 @@ internal sealed class DrawRanges
     public ulong CommandBytes(int views) =>
         BitOperations.RoundUpToPowerOf2(Math.Max(MinimumCommands, (ulong)views * TotalCommands)) * DrawIndexedIndirectCommand.Size;
 
-    /// <summary>The size of the counters' buffer for <paramref name="views"/> views, in bytes: a counter for every range of every view.</summary>
+    /// <summary>The size of the counters' buffer for <paramref name="views"/> views, in bytes: a counter for every range of every view, and one more at the end (the instances occlusion culling found hidden).</summary>
     public ulong CounterBytes(int views) =>
-        BitOperations.RoundUpToPowerOf2(Math.Max(16UL, (ulong)views * (ulong)_ranges.Count)) * sizeof(uint);
+        BitOperations.RoundUpToPowerOf2(Math.Max(16UL, ((ulong)views * (ulong)_ranges.Count) + 1)) * sizeof(uint);
 }

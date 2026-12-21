@@ -139,6 +139,12 @@ public sealed class RenderSettings
     /// <summary>Leave out the draws whose bounds are outside the camera's view (opaque and masked ones on the GPU, blended ones on the CPU with SIMD). Turn it off to compare, in tools and tests.</summary>
     public bool CullDraws { get; set; } = true;
 
+    /// <summary>
+    /// Leave out the opaque and masked draws that the depth of the frame before already hides (a hierarchical depth pyramid, two phases: the draws it hides are tested again against this frame's depth, so nothing visible is
+    /// lost). A dev switch like <see cref="CullDraws"/>, to compare and to measure: on by default, and off whenever <see cref="CullDraws"/> is.
+    /// </summary>
+    public bool OcclusionCulling { get; set; } = true;
+
     /// <summary>Whether shadow-casting lights render shadow maps.</summary>
     public bool Shadows { get; set; } = true;
 
@@ -240,9 +246,10 @@ public interface IRenderOverlay
 /// <summary>
 /// What a frame drew. <c>Draws</c> counts draw calls of the opaque, masked and blended draws that were seen (a surviving opaque or masked instance twice: depth prepass and forward pass); <c>Culled</c> the instances left out;
 /// <c>ShadowDraws</c> the draws made into shadow maps: every instance that survived a cascade's culling counts once for the cascade, and once for each of the shadow tiles of a local light whose sphere it touches (a point light has six).
-/// <c>Draws</c>, <c>Culled</c> and <c>ShadowDraws</c> come from the GPU's culling and are those of an earlier frame (<see cref="SceneRenderer.LastStats"/>).
+/// <c>Draws</c>, <c>Culled</c>, <c>ShadowDraws</c> and <c>Occluded</c> come from the GPU's culling and are those of an earlier frame (<see cref="SceneRenderer.LastStats"/>).
+/// <c>Occluded</c> is the opaque and masked instances inside the view that the depth hid and no draw was made for (<c>Culled</c> counts those outside it).
 /// </summary>
-public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0);
+public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0, int Occluded = 0);
 
 /// <summary>
 /// The Forward+ renderer. Every frame it builds a render graph: a depth prepass, a light-culling compute pass over the 16 x 9 x 24 cluster grid,
@@ -306,6 +313,13 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private Double3 _prevCameraPosition;
     private Matrix4x4 _prevUnjitteredViewProj = Matrix4x4.Identity;
 
+    // The depth pyramid of the last frame that culled with occlusion, and the camera it was seen from: what the next frame's first phase tests against (valid while the image keeps its size and every frame builds it).
+    private DepthPyramid? _pyramid;
+    private bool _pyramidValid;
+    private Double3 _pyramidCameraPosition;
+    private Matrix4x4 _pyramidViewProj = Matrix4x4.Identity;
+    private readonly ReloadablePipelines<HizPipelines> _hiz;
+
     // The auto-exposure's state lives on the GPU between frames: the adapted exposure (read by the next frame's forward pass) and the luminance histogram (cleared by the pass that reads it).
     private readonly GpuBuffer _exposureState;
     private readonly GpuBuffer _histogram;
@@ -317,14 +331,73 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     // Each group is the pipelines of one shader module (the clusters of two), so a change to a shader rebuilds only the pipelines that use it. [Indexed by double sided: 0 culls back faces, 1 does not.]
     private sealed record ClusterPipelines(Pipeline Build, Pipeline Cull);
 
-    private sealed record CullPipelines(Pipeline Cull);
+    private sealed record CullPipelines(Pipeline Cull, Pipeline Occluded);
+
+    private sealed record HizPipelines(Pipeline FromDepth, Pipeline Downsample);
+
+    /// <summary>The depth pyramid (<c>hiz.slang</c>): an image with a mip chain down to one texel, kept from one frame to the next. Its state is where the last frame left it.</summary>
+    private sealed class DepthPyramid : IDisposable
+    {
+        private readonly GraphicsDevice _device;
+
+        public DepthPyramid(GraphicsDevice device, uint depthWidth, uint depthHeight)
+        {
+            _device = device;
+            DepthWidth = depthWidth;
+            DepthHeight = depthHeight;
+            (Width, Height) = OcclusionMath.FirstLevelSize(depthWidth, depthHeight);
+            Image = device.CreateImage(new ImageDescription(PixelFormat.R32Sfloat, Width, Height, ImageUsage.Sampled | ImageUsage.Storage, MipLevels: OcclusionMath.LevelCount(Width, Height)), "Depth pyramid");
+            SampledIndex = device.Bindless.AddSampledImage(Image);
+
+            // A view of all the levels cannot be written; a pyramid of one level is its own view.
+            StorageIndex = Levels == 1 ? device.Bindless.AddStorageImage(Image.View) : 0;
+        }
+
+        public GpuImage Image { get; }
+
+        public uint SampledIndex { get; }
+
+        public uint StorageIndex { get; }
+
+        /// <summary>The size of the depth image it is made from.</summary>
+        public uint DepthWidth { get; }
+        public uint DepthHeight { get; }
+
+        /// <summary>The size of its first level.</summary>
+        public uint Width { get; }
+        public uint Height { get; }
+
+        public uint Levels => Image.Description.MipLevels;
+
+        public ImageState State { get; set; } = ImageState.Undefined;
+
+        public void Dispose()
+        {
+            if (StorageIndex != 0)
+            {
+                _device.Bindless.RemoveStorageImage(StorageIndex);
+            }
+
+            _device.Bindless.RemoveSampledImage(SampledIndex);
+            Image.Dispose();
+        }
+    }
+
+    /// <summary>The buffers the cull passes made and the draw passes read, and what a later pass needs of the first.</summary>
+    private readonly record struct CullHandles(BufferHandle Commands, BufferHandle Counts, BufferHandle Marks, ulong RangeTable, GpuBuffer Readback, int CounterCount, int Views, int Instances);
+
+    /// <summary>What a frame does about occlusion culling (<see cref="RenderSettings.OcclusionCulling"/>).</summary>
+    private readonly record struct OcclusionPlan(DepthPyramid? Pyramid, bool TwoPhases, Matrix4x4 PreviousViewProj, Vector3 CameraDelta, Matrix4x4 ViewProj, float Near);
 
     /// <summary>What the GPU's counters of a frame come to (<see cref="RenderStats.Draws"/>, <see cref="RenderStats.Culled"/> and <see cref="RenderStats.ShadowDraws"/>).</summary>
-    private readonly record struct DrawCounts(int Draws, int Culled, int ShadowDraws);
+    private readonly record struct DrawCounts(int Draws, int Culled, int ShadowDraws, int Occluded);
 
     /// <summary>What a frame counted on the CPU, which its readback of the GPU's counts completes into <see cref="RenderStats"/> once the frame is done.</summary>
     private struct FrameCounts
     {
+        /// <summary>Whether the frame had a second phase of occlusion culling: its view (the one after the others) and the count of what stayed hidden are in the readback.</summary>
+        public bool TwoPhases;
+
         /// <summary>The frame's cull ranges and views (the counters its readback holds: a counter for each range in each view), and the instances in the ranges: what the GPU culled or kept.</summary>
         public int Ranges;
         public int Views;
@@ -422,7 +495,17 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _cull = new ReloadablePipelines<CullPipelines>(shaders, "Cull pipelines", ["shaders://cull.slang"], scope =>
         {
             CompiledShader cull = shaders.Load("shaders://cull.slang", backend: device.ShaderBackend);
-            return new CullPipelines(scope.Add(device.CreateComputePipeline(cull.Code("cullInstances"), "Cull instances")));
+            return new CullPipelines(
+                scope.Add(device.CreateComputePipeline(cull.Code("cullInstances"), "Cull instances")),
+                scope.Add(device.CreateComputePipeline(cull.Code("cullOccluded"), "Cull occluded instances")));
+        });
+
+        _hiz = new ReloadablePipelines<HizPipelines>(shaders, "Depth pyramid pipelines", ["shaders://hiz.slang"], scope =>
+        {
+            CompiledShader hiz = shaders.Load("shaders://hiz.slang", backend: device.ShaderBackend);
+            return new HizPipelines(
+                scope.Add(device.CreateComputePipeline(hiz.Code("hizFromDepth"), "Depth pyramid from depth")),
+                scope.Add(device.CreateComputePipeline(hiz.Code("hizDownsample"), "Depth pyramid downsample")));
         });
 
         _clusters = new ReloadablePipelines<ClusterPipelines>(shaders, "Cluster pipelines", ["shaders://cluster_build.slang", "shaders://light_cull.slang"], scope =>
@@ -546,6 +629,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     {
         _clusters.WaitForPending();
         _cull.WaitForPending();
+        _hiz.WaitForPending();
         _depth.WaitForPending();
         _shadow.WaitForPending();
         _forward.WaitForPending();
@@ -587,7 +671,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _device.WaitIdle();
         FrameCounts counts = _lastCounts;
         DrawCounts exact = CompleteDrawCounts(_lastSlot, counts);
-        return LastStats! with { Draws = exact.Draws, Culled = exact.Culled, ShadowDraws = exact.ShadowDraws };
+        return LastStats! with { Draws = exact.Draws, Culled = exact.Culled, ShadowDraws = exact.ShadowDraws, Occluded = exact.Occluded };
     }
 
     /// <summary>
@@ -614,6 +698,29 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
 
         return (_cullViews.ToArray(), survivors);
+    }
+
+    /// <summary>
+    /// The depth pyramid the last frame left (waits for the GPU, like <see cref="ReadExactStats"/>), its levels from the first one down, and the size of the first; null when no frame made one (occlusion culling was off,
+    /// or nothing was drawn). For tests.
+    /// </summary>
+    internal (float[][] Levels, uint Width, uint Height)? ReadDepthPyramid()
+    {
+        if (_pyramid is not { } pyramid || !_pyramidValid)
+        {
+            return null;
+        }
+
+        _device.WaitIdle();
+        var levels = new float[pyramid.Levels][];
+        for (uint level = 0; level < pyramid.Levels; level++)
+        {
+            byte[] bytes = _device.ReadImage(pyramid.Image, ImageState.ShaderRead, level);
+            levels[level] = new float[bytes.Length / sizeof(float)];
+            Buffer.BlockCopy(bytes, 0, levels[level], 0, bytes.Length);
+        }
+
+        return (levels, pyramid.Width, pyramid.Height);
     }
 
     /// <summary>The cluster light lists the GPU wrote for a frame slot: per cluster the light count, then the light indices. For tests and the dev overlay's statistics.</summary>
@@ -753,6 +860,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         // Pipelines rebuilt since the last frame (a shader changed) replace the old ones here, never in the middle of a frame.
         _clusters.Apply(frame);
         _cull.Apply(frame);
+        _hiz.Apply(frame);
         _depth.Apply(frame);
         _shadow.Apply(frame);
         _forward.Apply(frame);
@@ -1220,6 +1328,38 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         BufferHandle drawCounts = default;
         int cascadeFirstView = 1;
         int[] viewWeights = [];
+
+        // Occlusion culling: the camera's view is also tested against the pyramid of the frame before when there is one (it was made at this size, and by the frame right before), and what it hides is tested again
+        // after the depth prepass. The pyramid is made from every frame's final depth, whatever the first phase did.
+        DepthPyramid? pyramid = null;
+        bool twoPhases = false;
+        if (settings.OcclusionCulling && settings.CullDraws && _ranges.Count > 0 && width >= 1 && height >= 1)
+        {
+            if (_pyramid is null || _pyramid.DepthWidth != width || _pyramid.DepthHeight != height)
+            {
+                if (_pyramid is not null)
+                {
+                    frame.Defer(_pyramid);
+                }
+
+                _pyramid = new DepthPyramid(_device, width, height);
+                _pyramidValid = false;
+            }
+
+            pyramid = _pyramid;
+            twoPhases = _pyramidValid;
+        }
+        else
+        {
+            _pyramidValid = false;
+        }
+
+        Matrix4x4 viewProjUnjittered = view * unjitteredProjection;
+        var occlusion = new OcclusionPlan(pyramid, twoPhases, _pyramidViewProj, twoPhases ? (Vector3)(camera.Position - _pyramidCameraPosition) : Vector3.Zero, viewProjUnjittered, near);
+        ImageHandle pyramidHandle = pyramid is null
+            ? default
+            : graph.ImportImage("Depth pyramid", pyramid.Image, pyramid.State, ImageState.ShaderRead, output: true, sampledIndex: pyramid.SampledIndex, storageIndex: pyramid.StorageIndex);
+        CullHandles cull = default;
         if (_ranges.Count > 0)
         {
             List<GpuCullView> views = _cullViews;
@@ -1266,8 +1406,15 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 viewWeights[tileView]++;
             }
 
-            (drawCommands, drawCounts) = AddCullPasses(graph, frame, slot, frameAddress, CollectionsMarshal.AsSpan(views), settings.CullDraws, all.Count);
+            cull = AddCullPasses(graph, frame, slot, frameAddress, CollectionsMarshal.AsSpan(views), settings.CullDraws, all.Count, occlusion, pyramidHandle);
+            (drawCommands, drawCounts) = (cull.Commands, cull.Counts);
+            if (!twoPhases)
+            {
+                AddReadCounts(graph, cull);
+            }
         }
+
+        int occludedView = _cullViews.Count;
 
         bool shadowsDrawn = _ranges.Count > 0;
 
@@ -1369,6 +1516,32 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 }
             });
         });
+
+        // The second phase: the pyramid of the depth the first phase drew, the instances it marked tested against it, and a second depth prepass that adds what they leave to the same depth.
+        if (twoPhases)
+        {
+            AddPyramidPasses(graph, depth, pyramidHandle, pyramid!, "Depth pyramid");
+            AddCullOccluded(graph, frame, frameAddress, cull, occlusion, pyramidHandle, occludedView);
+            AddReadCounts(graph, cull);
+            graph.AddPass("Depth prepass 2", PassType.Graphics, pass =>
+            {
+                pass.WriteDepth(depth, clear: null);
+                if (_skinDispatches.Count > 0)
+                {
+                    pass.Read(skinnedVertices);
+                }
+
+                pass.ReadIndirect(drawCommands);
+                pass.ReadIndirect(drawCounts);
+                pass.Execute(context => DrawIndirect(context.Recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), occludedView, 0, _depth.Current.Opaque, _depth.Current.Mask, null, static custom => custom.Depth?.Mask));
+            });
+        }
+
+        // The pyramid of the final depth is the next frame's.
+        if (pyramid is not null)
+        {
+            AddPyramidPasses(graph, depth, pyramidHandle, pyramid, "Final depth pyramid");
+        }
 
         if (rebuild)
         {
@@ -1521,6 +1694,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 if (_ranges.Count > 0)
                 {
                     DrawIndirect(recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), 0, 0, _forward.Current.Opaque, _forward.Current.Opaque, static custom => custom.Forward.Opaque, static custom => custom.Forward.Opaque);
+                    if (twoPhases)
+                    {
+                        DrawIndirect(recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), occludedView, 0, _forward.Current.Opaque, _forward.Current.Opaque, static custom => custom.Forward.Opaque, static custom => custom.Forward.Opaque);
+                    }
                 }
 
                 if (lighting is not null)
@@ -1826,11 +2003,19 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
         overlay?.AddPasses(graph, output, frame);
         graph.Execute(frame);
+        if (pyramid is not null)
+        {
+            pyramid.State = ImageState.ShaderRead;
+            _pyramidValid = true;
+            _pyramidCameraPosition = camera.Position;
+            _pyramidViewProj = viewProjUnjittered;
+        }
+
         if (historyWriteBuffer is not null)
         {
             historyWriteBuffer.State = ImageState.ShaderRead;
             _prevCameraPosition = camera.Position;
-            _prevUnjitteredViewProj = view * unjitteredProjection;
+            _prevUnjitteredViewProj = viewProjUnjittered;
             _taaWriteIndex = 1 - _taaWriteIndex;
             _taaHistoryValid = true;
             _taaFrameIndex++;
@@ -1839,11 +2024,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         LastPlan = graph.Plan;
 
         // The GPU's counts of this frame are read back when the slot is next used; what is known now (and what the CPU culled and drew) waits with them.
-        var counts = new FrameCounts { Ranges = _ranges.Count, Views = viewWeights.Length > 0 ? _cullViews.Count : 0, ViewWeights = viewWeights, Ranged = _ranges.Instances, BlendDrawn = draws, BlendCulled = blendCulled, Valid = true };
+        var counts = new FrameCounts { TwoPhases = twoPhases, Ranges = _ranges.Count, Views = viewWeights.Length > 0 ? _cullViews.Count : 0, ViewWeights = viewWeights, Ranged = _ranges.Instances, BlendDrawn = draws, BlendCulled = blendCulled, Valid = true };
         _pendingCounts[slot] = counts;
         _lastCounts = counts;
         _lastSlot = slot;
-        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws);
+        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded);
         Profiler.Plot(s_drawsPlot, _publishedCounts.Draws);
         Profiler.Plot(s_culledPlot, _publishedCounts.Culled);
         Profiler.Plot(s_lightsPlot, lightCount);
@@ -1862,19 +2047,25 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private static float SafeInverse(float scale) => 1f / (MathF.Abs(scale) < 1e-6f ? (scale < 0f ? -1e-6f : 1e-6f) : scale);
 
     /// <summary>
-    /// Adds the passes that clear the draw counts, cull the instances against every one of <paramref name="views"/> into the commands and read the counts back; returns the commands and counts the draw passes read.
-    /// View v's commands are those of the layout (<see cref="DrawRanges"/>) shifted by v times the commands of all the ranges, and its counters those of the ranges shifted by v times their number.
+    /// Adds the passes that clear the draw counts and cull the instances against every one of <paramref name="views"/> into the commands; returns what the draw passes read.
+    /// View v's commands are those of the layout (<see cref="DrawRanges"/>) shifted by v times the commands of all the ranges, and its counters those of the ranges shifted by v times their number. With
+    /// <paramref name="occlusion"/> in two phases the commands and counters have one more view, after the others (the second phase's), and the counters one more number, after those (what the second phase found
+    /// hidden); the camera's view then tests against the pyramid and marks what it hides in a buffer with a number for every instance.
     /// </summary>
-    private (BufferHandle Commands, BufferHandle Counts) AddCullPasses(RenderGraph graph, Frame frame, int slot, ulong frameAddress, ReadOnlySpan<GpuCullView> views, bool cullEnabled, int instanceCount)
+    private CullHandles AddCullPasses(RenderGraph graph, Frame frame, int slot, ulong frameAddress, ReadOnlySpan<GpuCullView> views, bool cullEnabled, int instanceCount, in OcclusionPlan occlusion, ImageHandle pyramid)
     {
         bool countFromGpu = UseDrawIndirectCount;
+        bool twoPhases = occlusion.TwoPhases;
         ReadOnlySpan<DrawRanges.Range> ranges = _ranges.Ranges;
+        int cameraAndShadowViews = views.Length;
+        int viewCount = cameraAndShadowViews + (twoPhases ? 1 : 0);
 
         FrameAllocation cullData;
+        FrameAllocation table;
         using (Profiler.Zone(s_layoutZone))
         {
             // What the GPU needs of a range: where its commands start and how many instances it was given.
-            FrameAllocation table = frame.Allocate(ranges.Length * sizeof(GpuCullRange), 16);
+            table = frame.Allocate(ranges.Length * sizeof(GpuCullRange), 16);
             var gpuRanges = (GpuCullRange*)table.Memory;
             for (int i = 0; i < ranges.Length; i++)
             {
@@ -1885,7 +2076,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             views.CopyTo(new Span<GpuCullView>(viewMemory.Memory, views.Length));
 
             cullData = frame.Allocate(sizeof(GpuCullData), 16);
-            *(GpuCullData*)cullData.Memory = new GpuCullData
+            *(GpuCullData*)cullData.Memory = OcclusionData(new GpuCullData
             {
                 Views = viewMemory.Address,
                 Ranges = table.Address,
@@ -1894,15 +2085,15 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 RangeCount = (uint)ranges.Length,
                 TotalCommands = _ranges.TotalCommands,
                 CullEnabled = cullEnabled ? 1u : 0u,
-            };
+                Occlusion = twoPhases ? 1u : 0u,
+            }, occlusion);
         }
 
-        int viewCount = views.Length;
-        GpuBuffer readback = DrawCountReadback(frame, slot, viewCount * ranges.Length);
+        int counterCount = (viewCount * ranges.Length) + 1;
+        GpuBuffer readback = DrawCountReadback(frame, slot, counterCount);
         BufferHandle commands = graph.CreateBuffer("Draw commands", _ranges.CommandBytes(viewCount), BufferUsage.Storage | BufferUsage.Indirect);
         BufferHandle counts = graph.CreateBuffer("Draw counts", _ranges.CounterBytes(viewCount), BufferUsage.Storage | BufferUsage.Indirect);
-        BufferHandle counted = graph.ImportBuffer("Draw counts readback", readback, BufferState.TransferDestination, BufferState.TransferDestination, output: true);
-        int counterCount = viewCount * ranges.Length;
+        BufferHandle marks = twoPhases ? graph.CreateBuffer("Occlusion marks", BitOperations.RoundUpToPowerOf2((uint)Math.Max(instanceCount, 16)) * sizeof(uint), BufferUsage.Storage) : default;
 
         graph.AddPass("Clear draw counts", PassType.Transfer, pass =>
         {
@@ -1934,25 +2125,149 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 pass.ReadWrite(commands);
             }
 
+            if (twoPhases)
+            {
+                pass.Write(marks);
+                pass.ReadSampled(pyramid);
+            }
+
             pass.Execute(context =>
             {
                 var data = (GpuCullData*)cullData.Memory;
                 data->Commands = context.Buffer(commands).Address;
                 data->Counters = context.Buffer(counts).Address;
+                if (twoPhases)
+                {
+                    data->Marks = context.Buffer(marks).Address;
+                    data->Pyramid = context.Image(pyramid).SampledIndex;
+                }
+
                 context.Recorder.BindPipeline(_cull.Current.Cull);
                 context.Recorder.PushConstants(new GpuCullPush { Frame = frameAddress, Data = cullData.Address });
-                context.Recorder.Dispatch(((uint)instanceCount + 63) / 64, (uint)viewCount);
+                context.Recorder.Dispatch(((uint)instanceCount + 63) / 64, (uint)cameraAndShadowViews);
             });
         });
 
+        return new CullHandles(commands, counts, marks, table.Address, readback, counterCount, cameraAndShadowViews, instanceCount);
+    }
+
+    /// <summary>Fills in what the cull pass needs to test the camera's view against the depth pyramid (and the second phase to test the instances again).</summary>
+    private static GpuCullData OcclusionData(GpuCullData data, in OcclusionPlan occlusion)
+    {
+        if (occlusion.Pyramid is not { } pyramid || !occlusion.TwoPhases)
+        {
+            return data;
+        }
+
+        data.PyramidMips = pyramid.Levels;
+        data.PyramidWidth = pyramid.Width;
+        data.PyramidHeight = pyramid.Height;
+        data.DepthWidth = pyramid.DepthWidth;
+        data.DepthHeight = pyramid.DepthHeight;
+        data.Params = new Vector4(occlusion.Near, OcclusionMath.Epsilon, 0f, 0f);
+        data.ViewProj = occlusion.PreviousViewProj;
+        data.CameraDelta = new Vector4(occlusion.CameraDelta, 0f);
+        return data;
+    }
+
+    /// <summary>
+    /// The cull pass's second phase: tests the instances the first marked as hidden against the pyramid of the depth the first phase drew, seen from this frame's camera, and lists those that are not hidden in
+    /// <paramref name="targetView"/>; the instances that stay hidden are counted.
+    /// </summary>
+    private void AddCullOccluded(RenderGraph graph, Frame frame, ulong frameAddress, in CullHandles cull, in OcclusionPlan occlusion, ImageHandle pyramid, int targetView)
+    {
+        FrameAllocation cullData = frame.Allocate(sizeof(GpuCullData), 16);
+        *(GpuCullData*)cullData.Memory = OcclusionData(new GpuCullData
+        {
+            Ranges = cull.RangeTable,
+            InstanceCount = (uint)cull.Instances,
+            ViewCount = (uint)(cull.Views + 1),
+            RangeCount = (uint)_ranges.Count,
+            TotalCommands = _ranges.TotalCommands,
+            CullEnabled = 1,
+            Occlusion = 1,
+            TargetView = (uint)targetView,
+            OccludedCounter = (uint)((cull.Views + 1) * _ranges.Count),
+        }, occlusion with { PreviousViewProj = occlusion.ViewProj, CameraDelta = Vector3.Zero });
+
+        BufferHandle commands = cull.Commands;
+        BufferHandle counts = cull.Counts;
+        BufferHandle marks = cull.Marks;
+        int instances = cull.Instances;
+        graph.AddPass("Cull occluded", PassType.Compute, pass =>
+        {
+            pass.Read(marks);
+            pass.ReadWrite(counts);
+            pass.ReadWrite(commands);
+            pass.ReadSampled(pyramid);
+            pass.Execute(context =>
+            {
+                var data = (GpuCullData*)cullData.Memory;
+                data->Commands = context.Buffer(commands).Address;
+                data->Counters = context.Buffer(counts).Address;
+                data->Marks = context.Buffer(marks).Address;
+                data->Pyramid = context.Image(pyramid).SampledIndex;
+                context.Recorder.BindPipeline(_cull.Current.Occluded);
+                context.Recorder.PushConstants(new GpuCullPush { Frame = frameAddress, Data = cullData.Address });
+                context.Recorder.Dispatch(((uint)instances + 63) / 64);
+            });
+        });
+    }
+
+    /// <summary>The counters of all the views, copied to the slot's host-visible buffer for the statistics (after every pass that counts).</summary>
+    private static void AddReadCounts(RenderGraph graph, in CullHandles cull)
+    {
+        BufferHandle counts = cull.Counts;
+        GpuBuffer readback = cull.Readback;
+        int counterCount = cull.CounterCount;
+        BufferHandle counted = graph.ImportBuffer("Draw counts readback", readback, BufferState.TransferDestination, BufferState.TransferDestination, output: true);
         graph.AddPass("Read draw counts", PassType.Transfer, pass =>
         {
             pass.CopyFrom(counts);
             pass.CopyTo(counted);
             pass.Execute(context => context.Recorder.CopyBuffer(context.Buffer(counts), readback, (ulong)counterCount * sizeof(uint)));
         });
+    }
 
-        return (commands, counts);
+    /// <summary>
+    /// Adds the passes that make the depth pyramid from <paramref name="depth"/>, a level each (<c>hiz.slang</c>): the first reads every depth pixel its texel covers, the others the 2 x 2 texels above. Each level
+    /// is a view of the one image, which the graph transitions on its own.
+    /// </summary>
+    private void AddPyramidPasses(RenderGraph graph, ImageHandle depth, ImageHandle pyramid, DepthPyramid pyramidImage, string name)
+    {
+        for (uint level = 0; level < pyramidImage.Levels; level++)
+        {
+            uint mip = level;
+            graph.AddPass($"{name} {mip}", PassType.Compute, pass =>
+            {
+                if (mip == 0)
+                {
+                    pass.ReadSampled(depth);
+                }
+                else
+                {
+                    pass.ReadSampled(pyramid, SubresourceRange.Mip(mip - 1));
+                }
+
+                pass.WriteStorage(pyramid, SubresourceRange.Mip(mip));
+                pass.Execute(context =>
+                {
+                    ResolvedImage source = mip == 0 ? context.Image(depth) : context.Image(pyramid, SubresourceRange.Mip(mip - 1));
+                    ResolvedImage output = context.Image(pyramid, SubresourceRange.Mip(mip));
+                    context.Recorder.BindPipeline(mip == 0 ? _hiz.Current.FromDepth : _hiz.Current.Downsample);
+                    context.Recorder.PushConstants(new GpuHizPush
+                    {
+                        Source = source.SampledIndex,
+                        Output = output.StorageIndex,
+                        SourceWidth = source.Width,
+                        SourceHeight = source.Height,
+                        Width = output.Width,
+                        Height = output.Height,
+                    });
+                    context.Recorder.Dispatch((output.Width + 7) / 8, (output.Height + 7) / 8);
+                });
+            });
+        }
     }
 
     /// <summary>This slot's buffer the counts of the cull pass are copied to, big enough for <paramref name="ranges"/> of them. A frame that used the one it replaces has finished and been read.</summary>
@@ -1982,10 +2297,13 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     {
         int survivors = 0;
         int shadowDraws = 0;
+        int rescued = 0;
+        int occluded = 0;
         if (counts.Ranges > 0)
         {
-            byte[] bytes = _drawCountReadback[slot]!.Read(0, counts.Views * counts.Ranges * sizeof(uint));
-            for (int view = 0; view < counts.Views; view++)
+            int views = counts.Views + (counts.TwoPhases ? 1 : 0);
+            byte[] bytes = _drawCountReadback[slot]!.Read(0, ((views * counts.Ranges) + 1) * sizeof(uint));
+            for (int view = 0; view < views; view++)
             {
                 int sum = 0;
                 for (int i = 0; i < counts.Ranges; i++)
@@ -1997,14 +2315,20 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 {
                     survivors = sum;
                 }
+                else if (view == counts.Views)
+                {
+                    rescued = sum;
+                }
                 else
                 {
                     shadowDraws += sum * counts.ViewWeights![view];
                 }
             }
+
+            occluded = (int)BitConverter.ToUInt32(bytes, views * counts.Ranges * sizeof(uint));
         }
 
-        return new DrawCounts((2 * survivors) + counts.BlendDrawn, counts.Ranged - survivors + counts.BlendCulled, shadowDraws);
+        return new DrawCounts((2 * (survivors + rescued)) + counts.BlendDrawn, counts.Ranged - survivors - rescued - occluded + counts.BlendCulled, shadowDraws, occluded);
     }
 
     /// <summary>
@@ -2177,6 +2501,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _geometry.Dispose();
         _clusters.Dispose();
         _cull.Dispose();
+        _hiz.Dispose();
+        _pyramid?.Dispose();
+        _pyramid = null;
         _depth.Dispose();
         _shadow.Dispose();
         _forward.Dispose();

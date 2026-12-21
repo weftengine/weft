@@ -124,7 +124,10 @@ public class ForwardPlusTests(GpuFixture gpu) : GpuTest(gpu)
         model.AddGround(10, GrayMaterial(model));
         using RenderScene scene = rig.Renderer.CreateScene(model.ToModel());
 
-        rig.Render(scene, DefaultCamera());
+        // The passes of occlusion culling (the depth pyramid and the second phase) are not what this is about: GpuOcclusionCullingTests lists them.
+        RenderSettings settings = Legacy.Settings();
+        settings.OcclusionCulling = false;
+        rig.Render(scene, DefaultCamera(), settings);
         Assert.Equal(["Clear draw counts", "Cull", "Read draw counts", "Depth prepass", "Build clusters", "Cull lights", "Forward", "Tonemap"], rig.Renderer.LastPlan!.Passes.Where(p => !p.Culled).Select(p => p.Name));
         Assert.Equal(ClusterGrid.Total, rig.Renderer.LastStats!.ClustersBuilt);
         Assert.Equal(8, rig.Renderer.LastStats.PassesRun);
@@ -133,7 +136,7 @@ public class ForwardPlusTests(GpuFixture gpu) : GpuTest(gpu)
         var passes = new List<int>();
         for (int i = 0; i < 4; i++)
         {
-            rig.Render(scene, DefaultCamera());
+            rig.Render(scene, DefaultCamera(), settings);
             built.Add(rig.Renderer.LastStats!.ClustersBuilt);
             passes.Add(rig.Renderer.LastStats.PassesRun);
         }
@@ -144,7 +147,7 @@ public class ForwardPlusTests(GpuFixture gpu) : GpuTest(gpu)
 
         Camera wider = DefaultCamera();
         wider.VerticalFov = 90f * MathF.PI / 180f;
-        rig.Render(scene, wider);
+        rig.Render(scene, wider, settings);
         Assert.Equal(ClusterGrid.Total, rig.Renderer.LastStats!.ClustersBuilt);
         Assert.Equal(8, rig.Renderer.LastStats.PassesRun);
     }

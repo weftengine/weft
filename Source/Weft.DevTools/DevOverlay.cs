@@ -359,7 +359,7 @@ public sealed class DevOverlay
     {
         if (data.Stats is { } stats)
         {
-            Ui.Text(string.Create(CultureInfo.InvariantCulture, $"{stats.Draws} draws ({stats.Culled} culled), {stats.Lights} lights"));
+            Ui.Text(string.Create(CultureInfo.InvariantCulture, $"{stats.Draws} draws ({stats.Culled} culled, {stats.Occluded} occluded), {stats.Lights} lights"));
             Ui.Text(stats.ClustersBuilt > 0
                 ? string.Create(CultureInfo.InvariantCulture, $"clusters rebuilt this frame ({stats.ClustersBuilt})")
                 : $"clusters: {ClusterGrid.CountX} x {ClusterGrid.CountY} x {ClusterGrid.CountZ}, up to {ClusterGrid.MaxLightsPerCluster} lights each");

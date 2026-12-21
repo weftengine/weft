@@ -294,7 +294,7 @@ internal struct GpuCullView
     public Vector4 Data4;
 }
 
-/// <summary>What the cull pass reads (<c>CullData</c> in <c>cull.slang</c>), 64 bytes.</summary>
+/// <summary>What the cull pass reads (<c>CullData</c> in <c>cull.slang</c>), 192 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuCullData
 {
@@ -319,9 +319,40 @@ public struct GpuCullData
 
     /// <summary>0 keeps every instance in every view.</summary>
     public uint CullEnabled;
-    public uint Pad0;
-    public uint Pad1;
-    public uint Pad2;
+
+    /// <summary>1 for the first phase of the occlusion culling: the camera's view (0) also tests what survives its frustum against the depth pyramid and marks what that hides. 0 leaves occlusion out.</summary>
+    public uint Occlusion;
+
+    /// <summary>The second phase's view: where the commands of what it keeps go.</summary>
+    public uint TargetView;
+
+    /// <summary>The index in the counters of the number of instances the second phase found hidden.</summary>
+    public uint OccludedCounter;
+
+    /// <summary>Pointer to a uint for each instance: 1 for one that the first phase found hidden by the previous frame's pyramid, which the second phase tests again.</summary>
+    public ulong Marks;
+
+    /// <summary>The bindless index of the depth pyramid (all of its mip levels).</summary>
+    public uint Pyramid;
+
+    public uint PyramidMips;
+
+    /// <summary>The size of the pyramid's first level.</summary>
+    public uint PyramidWidth;
+    public uint PyramidHeight;
+
+    /// <summary>The size of the depth image the pyramid was made from.</summary>
+    public uint DepthWidth;
+    public uint DepthHeight;
+
+    /// <summary>x: the camera's near distance; y: how much nearer than the pyramid's depth a box has to be before it is hidden (relative: <c>OcclusionMath.Epsilon</c>).</summary>
+    public Vector4 Params;
+
+    /// <summary>The unjittered view-projection that the pyramid was seen with: the previous frame's in the first phase, this frame's in the second.</summary>
+    public Matrix4x4 ViewProj;
+
+    /// <summary>xyz: what to add to a camera-relative position of this frame to be relative to the camera the pyramid was seen from (0 in the second phase).</summary>
+    public Vector4 CameraDelta;
 }
 
 /// <summary>Push constants of the cull pass.</summary>
@@ -401,6 +432,26 @@ public struct GpuGtaoPush
 
     /// <summary>Contrast exponent applied to the resolved AO value.</summary>
     public float Strength;
+}
+
+/// <summary>Push constants of the passes that build the depth pyramid (<c>hiz.slang</c>).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuHizPush
+{
+    /// <summary>Bindless sampled index of what is reduced: the depth image for the first level, else the level above.</summary>
+    public uint Source;
+
+    /// <summary>Bindless storage index of the level written.</summary>
+    public uint Output;
+
+    public uint SourceWidth;
+    public uint SourceHeight;
+
+    /// <summary>The size of the level written.</summary>
+    public uint Width;
+    public uint Height;
+    public uint Pad0;
+    public uint Pad1;
 }
 
 /// <summary>Push constants for Temporal Anti-Aliasing (<c>taa.slang</c>).</summary>

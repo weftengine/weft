@@ -81,6 +81,8 @@ others follow from what the scene has.
 
 *The passes of a frame. The dev overlay (F1) lists them with their GPU time: see [Runtime](../running/runtime.md#the-dev-overlay-in-an-image).*
 
+The renderer leaves out what cannot be seen: the models outside the camera's view, and, since the frame before left a picture of its depth, those hidden behind the opaque things in front of them (occlusion culling). Both are automatic and change nothing in the picture; there is nothing to set, and the dev overlay's *draws* line says how many it left out (*culled* for those out of view, *occluded* for those hidden). How it works, for those who build on the engine: [Rendering](../../engine/graphics/rendering.md).
+
 ## Try it
 
 1. Save the script above as `packages/main/main.luau` of a game folder (with a `mod.wmod` that lists it, see [Packages and mods](../packages/packages.md)), copy four `.glb` models into `models/`, and run `Weft.Runtime --game <folder>`.

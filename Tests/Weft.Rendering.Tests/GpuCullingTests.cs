@@ -214,7 +214,9 @@ public class GpuCullingTests(GpuFixture gpu) : GpuTest(gpu)
         RenderStats plainStats = rig.Renderer.ReadExactStats()!;
 
         Assert.Equal(withCount, withoutCount);
-        Assert.Equal(countStats.Draws, plainStats.Draws);
+        // The first frame has no depth of an earlier frame to cull with; the second does, and leaves out what it hides (two draws each: depth prepass and forward). The rest is the same.
+        Assert.Equal(0, countStats.Occluded);
+        Assert.Equal(countStats.Draws, plainStats.Draws + (2 * plainStats.Occluded));
         Assert.Equal(countStats.Culled, plainStats.Culled);
         Assert.True(countStats.Draws > 0 && countStats.Culled > 0);
     }

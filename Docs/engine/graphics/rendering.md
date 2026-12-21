@@ -125,7 +125,8 @@ renderer.Render(frame, scene, camera, RenderTarget.Window(frame.Backbuffer!.Valu
 loop.EndFrame(frame);
 ```
 
-**The frame.** *Clear draw counts*, *Cull* and *Read draw counts* (see below) → *Shadow cascade 0–3* and *Local shadows* (when shadow-casting lights are active) → *Depth prepass* (opaque and alpha-masked geometry into a reverse-Z D32 image) → *Build clusters* (only when the projection changed)
+**The frame.** *Clear draw counts*, *Cull* and *Read draw counts* (see below) → *Shadow cascade 0–3* and *Local shadows* (when shadow-casting lights are active) → *Depth prepass* (opaque and alpha-masked geometry into a reverse-Z D32 image) → with
+occlusion culling (below): *Depth pyramid 0–N*, *Cull occluded*, *Read draw counts* and *Depth prepass 2* (which adds to the same depth) when the frame before left a pyramid, then *Final depth pyramid 0–N* → *Build clusters* (only when the projection changed)
 → *Cull lights* → *GTAO* and *GTAO denoise* (when `RenderSettings.Gtao` is enabled) → *Forward* (PBR into an RGBA16F image, opaque and masked, then blended surfaces far to near, depth-tested against the
 prepass; the camera's exposure is applied here) → *TAA* (when `RenderSettings.Taa` is enabled) → *Luminance histogram* and *Resolve exposure* (auto-exposure only) → *Bloom downsample/upsample* (when `RenderSettings.Bloom` is enabled) → *Tonemap* (the GT7 or the Khronos PBR Neutral tone mapper, and the sRGB transfer function,
 into the target). See [Shadows](../../manual/graphics/shadows.md) for the cascaded directional and local shadow atlas passes, [Post-processing](../../manual/graphics/post-processing.md) for GTAO, TAA and bloom, and [Exposure and tone mapping](../../manual/graphics/tone-mapping.md) for light units and exposure. A world's `PostProcess` component sets the effects, the exposure and the tone mapper on the `RenderSettings` each frame (`RenderWorld.ApplyPostProcess`; `RenderWorld.ResetPostProcess` puts the defaults back when the component is gone). `renderer.LastPlan` is
@@ -155,7 +156,7 @@ front faces are counter-clockwise, as in glTF. Matrices are row-major and used w
    each with room for exactly its instances (so the GPU cannot overflow it), and writes a table of them (`GpuCullRange`: first command, capacity) and the cull parameters (`GpuCullData`) into the frame's upload arena. A record's `Range`
    is its range's number; blended draws and draws without indices have `GpuInstance.NoRange`. The ranges are laid out once, not once per view: every view has its own copy of the same layout. View *v*'s commands start at
    *v* x (the commands of all the ranges) and its counters at *v* x (the number of ranges), so range *r* of view *v* is at commands `v * total + firstCommand(r)` and counter `v * rangeCount + r`. The commands' buffer is
-   `DrawIndexedIndirectCommand.Size` (20) bytes times views x total commands, and the counters' buffer 4 bytes per range and view, both transient graph buffers rounded up to a power of two (at least 64 commands and 16 counters)
+   `DrawIndexedIndirectCommand.Size` (20) bytes times views x total commands, and the counters' buffer 4 bytes per range and view (and one more counter at the end: see *Occlusion culling*), both transient graph buffers rounded up to a power of two (at least 64 commands and 16 counters)
    so that a frame slot reuses the same ones from frame to frame. The views are written to the upload arena as `GpuCullView` (96 bytes: a kind and five vectors) next to the range table.
 2. *Clear draw counts.* A transfer pass zeroes the counters, and, when the device cannot take a draw count from a buffer, the commands too.
 3. *Cull* (`cull.slang`, a dispatch of instances / 64 groups by the number of views: a thread tests one instance against one view). It skips instances without a range, and tests the record's box (camera-relative, so the planes have no
@@ -171,8 +172,8 @@ front faces are counter-clockwise, as in glTF. Matrices are row-major and used w
    A skinned instance is never culled by any view (its box is the mesh's at rest), and a blended one has no range, so no view lists it (blended draws cast no shadow). A survivor takes the next slot of its range with an atomic add
    on the range's counter in the view and writes `DrawIndexedIndirectCommand(IndexCount, 1, FirstIndex, 0, FirstInstance = its instance number)` into the view's commands. The order inside a range is the order the threads reached the
    counter, which is not specified: the depth prepass (and the depth test of a shadow map) makes the picture independent of it. `RenderSettings.CullDraws = false` keeps every instance in every view (a dev switch for comparing:
-   `CullingTests`, `GpuCullingTests` and `GpuShadowCullingTests` require the same picture either way).
-4. *Read draw counts.* The counters of all the views are copied to a host-visible buffer of the frame slot, for the statistics.
+   `CullingTests`, `GpuCullingTests` and `GpuShadowCullingTests` require the same picture either way; it also turns occlusion culling off).
+4. *Read draw counts.* The counters of all the views are copied to a host-visible buffer of the frame slot, for the statistics (after the second phase of occlusion culling, below, when the frame has one).
 5. *Shadow cascade N*, *Local shadows*, *Depth prepass* and *Forward.* The cull pass comes before every pass that draws: the render graph runs the passes in the order they are added and checks that the commands and counters are
    written before a pass reads them (`ReadIndirect`). The camera's view is drawn by the depth prepass and the forward pass, a cascade's view 1 + N by *Shadow cascade N*, and a light's view by *Local shadows*, which sets each tile's
    viewport (as it always did) and draws the view of the tile's light. For each range, in the order of the layout: the pipeline of its bucket (the same choice as for any draw: the engine's, or the custom shader's pipelines of the
@@ -198,7 +199,7 @@ They cast no shadow. `ShadowMath.IntersectsOrtho` and `IntersectsSphere` remain 
 
 *Statistics.* Reading the counters at once would stall the CPU until the GPU had finished the frame. Each frame slot has a readback buffer, and `Render` reads the one of the frame that used the slot before (it has finished: `BeginFrame` waited for
 it) at its start; `LastStats.Draws`, `LastStats.Culled` and `LastStats.ShadowDraws` are therefore those of the newest finished frame, **frames in flight frames old** (0 until the first has finished), and the other numbers are the frame's own. A draw
-counts once in each pass it is drawn in (a surviving opaque or masked instance twice: depth and forward; a blended one once), `Culled` counts instances left out by the GPU and the CPU. `ShadowDraws` counts the draws made into shadow maps: the instances each cascade's view kept, plus for each local light the instances its view kept times
+counts once in each pass it is drawn in (a surviving opaque or masked instance twice: depth and forward; a blended one once), `Culled` counts instances left out by the GPU and the CPU. `Occluded` counts the instances inside the view that occlusion culling (below) left out, which `Culled` does not (it counts those outside it), and `Draws` leaves out their draws. `ShadowDraws` counts the draws made into shadow maps: the instances each cascade's view kept, plus for each local light the instances its view kept times
 its tiles (one for a spot light, six for a point light, each tile drawing the light's list); it was a CPU count of the same draws before the shadow views. Tools and tests that want the numbers of the
 frame they just recorded call `SceneRenderer.ReadExactStats()`, which waits for the GPU (an internal method: a stall). The plots `Draws` and `Culled draws` in Tracy are the published (earlier) numbers.
 
@@ -206,6 +207,41 @@ frame they just recorded call `SceneRenderer.ReadExactStats()`, which waits for 
 SIMD test) and 6.8 ms after (median of 40 frames on lavapipe, `SceneRenderer.Render` alone: the instance records, the layout, the blended draws' culling and the recording of the passes). The instance records are still written by the CPU every frame; keeping them on the GPU is later work. With shadows on (the sun's four cascades, two point lights and three spot lights)
 the same scene took 80.5 ms of CPU with the CPU shadow lists (a loop over every instance per cascade and per tile, then one `DrawIndexed` each) and 6.2 ms with the shadow views (median of 40 frames on lavapipe; the
 75 000 shadow draws were the same count before and after).
+
+**Occlusion culling.** An opaque or masked instance that the depth of the frame already hides is not drawn: not in the depth prepass, not in the forward pass. `RenderSettings.OcclusionCulling` (on by default; a dev switch like `CullDraws`, which turns it off as well) decides; game makers
+have nothing to set (see [Graphics](../../manual/graphics/index.md#what-a-frame-is-made-of)). There are two phases, and no per-object history of what was visible: the only thing kept from a frame is its depth, as a pyramid. The result is correct by construction: an instance is left out only when a depth
+pyramid made in *this* frame hides it, whatever the old pyramid held, and the shadow passes are not touched (they cull by frustum and sphere only).
+
+1. *Phase 1* is the camera's view of the *Cull* pass. An instance that survives the frustum is also tested against **the previous frame's pyramid**, seen from the previous camera (`GpuCullData.ViewProj` is the previous frame's unjittered view-projection, and `CameraDelta` the
+   camera's movement taken in `double`, as TAA does: the instance's box is camera-relative, so adding the delta puts it in the previous camera's space). An instance the pyramid hides is not listed; it is **marked** in a transient buffer of one `uint` for each instance (every thread of view 0 writes its mark, 0 or 1, so
+   nothing is cleared). The rest are listed in view 0, and the *Depth prepass* draws them.
+2. *Depth pyramid 0..N* (`hiz.slang`) is made from that depth.
+3. *Cull occluded* (`cullOccluded`) is one thread per instance; those marked are tested again against **this** pyramid, seen from **this** camera. A survivor is listed in one more view, after the others (its commands and counters are at that view's offsets, as for the shadow views); an instance that is hidden is counted, in the counter after the last view's.
+   *Depth prepass 2* draws that view into the same depth (`WriteDepth(depth, clear: null)` loads it), and the *Forward* pass draws views 0 and the second view's ranges.
+4. *Final depth pyramid 0..N* is made from the depth after both prepasses; it is what the next frame's phase 1 tests against, and the only pyramid the renderer keeps.
+
+A false pass is only drawn. A false rejection in phase 1 (a wall that moved since, a camera that turned, a model that is another scene) is put right by phase 2, which sees the real depth of this frame; so nothing needs invalidating for correctness: a resize makes a new pyramid (and the frame has no phase 2: it has no old
+pyramid to test with), as does the first frame, a frame that did not cull with occlusion (`OcclusionCulling` or `CullDraws` off, or nothing to cull) and the renderer's disposal. A camera cut costs a phase 2 that finds a lot to put back, not a wrong picture. The second phase is as conservative as any: it must not hide what is visible,
+so its test is the one that is argued below, and the tests compare the picture frame for frame with the one without occlusion culling.
+
+**The pyramid** is an `R32Sfloat` image owned by the renderer (not the transient pool: it lives to the next frame; `DepthPyramid`), with a mip chain down to one texel; the graph imports it and tracks each level's state. The depth is reverse-Z, so the farthest depth of a block of pixels is
+the **smallest** value, and a texel holds the smallest depth of the pixels it covers. 32 bits keep every depth the depth image has, exactly (16 bits could hide a box behind a surface that is nearer than it by less than the rounding). The first level's sides are the largest power of two **not more than** the
+depth image's (1920 x 1080 gives 1024 x 1024; 192 x 108, 128 x 64), so each level is exactly half the one before and a texel's footprint is known exactly at every level, with no odd sizes to round. Level 0 reads every depth pixel that *intersects* its texel's part of the image (a footprint of at most three
+pixels a side, since a texel is between 1 and 2 pixels), so a texel never misses a pixel it covers; a texel is a bit coarser than a pixel, which only leaves out less. One dispatch makes each level (`hizFromDepth`, then `hizDownsample`, the smallest of 2 x 2); a single-pass downsample
+would need the same arithmetic and group-shared memory, and is left until a measurement asks for it. `OcclusionMath` is the CPU twin (`FirstLevelSize`, `Build`, `IsOccluded`), and the tests compare the GPU's levels with it.
+
+**The test** (`hiddenByPyramid` in `cull.slang`, `OcclusionMath.IsOccluded`): the box's eight corners are moved by `CameraDelta`, projected with the pyramid's view-projection, and give a rectangle in the image and the nearest depth any of the box can have (the largest `z / w`: the depth is `near / w`, which is
+largest at the smallest `w`, and a box has its extremes at its corners). A corner nearer than the near plane (`w < near`) makes the box *not hidden*: the projection is not the box's, and so does a rectangle that does not touch the image. The rectangle is widened by one pixel of the depth image on each side,
+which covers the sub-pixel jitter of TAA (the pyramid is made of a depth drawn with the jittered matrix, and the test uses the unjittered one: they differ by half a pixel at most), clamped to the image, and the level is the one at which the rectangle is at most about two texels wide
+(`ceil(log2(size in level-0 texels))`), so it covers at most 2 x 2 of them; the farthest depth of those texels (the smallest) is compared with the box's nearest. The box is **hidden** when `nearest * (1 + 0.002) < farthest`: even its nearest point is farther than the farthest surface anywhere in its
+footprint, by a margin of 0.2% of the distance for the rounding of the two projections. Every pixel the box can cover is in the rectangle, so each of its fragments would fail the depth test. A box that crosses the near plane, a skinned instance (its box is the mesh at rest) and an instance without a range are never tested.
+
+*Cost and numbers.* The pyramid takes 4/3 of the first level's size in memory (5.3 MiB at 1080p). Phase 1 adds a test of eight projected corners and a few loads to the instances that survive the frustum, and the second phase one thread per instance, which returns at once for those not marked; the pyramid is made twice a frame
+(a dispatch per level, 11 at 1080p, each with its barrier) and once on a frame without a phase 2. Counts, from `GpuOcclusionCullingTests`: 3 000 boxes behind a wall leave 3 000 occluded and 2 draws, the same 3 000 boxes with the wall far behind them are all drawn
+(6 002 draws). On lavapipe the GPU time says nothing about a real GPU; none is claimed.
+
+*Metal* has not been run. The shaders compile to MSL (`MetalShaderTests` compiles every shader): the pyramid is read with `Load(x, y, level)` of the same bindless textures as the depth is, and written through `gStorage`, a float4 of which `r32float` keeps the first component, like the other storage images (a format
+attribute on Vulkan only). The y of the image is the same on both, because the vertex shaders flip y on Metal, not the sampling.
 
 **A double-precision world, rendered camera-relative.** `Camera.Position` and `RenderScene.Origin` are `Double3` (see [Math](../core/math.md)): `renderer.CreateScene(model, at: new Double3(5_000_000, 0, 2_000_000))`
 puts a model 5 000 km out, and the model's own coordinates (instances, lights, bounds) stay relative to that origin. Nothing on the GPU is in world coordinates. Each frame:
@@ -259,6 +295,6 @@ loaded again takes the same range. `UploadBuffer` leaves the range in `BufferSta
 light that is inside by a margin must be listed, every listed light inside by a margin), the sky tone-mapped exactly like the CPU twin,
 lights brighten what they should and nothing beyond their radius, spot cones, the sun, alpha mask and blend, double-sided surfaces, the
 heatmap, the 64-light cap, 600 lights, the BSDF (a white furnace, the DFG table against its CPU twin, the renderer against the BSDF's twin: see [Materials](../../manual/graphics/materials.md)), and a golden image rendered by the software rasterizer (`Golden/forward_plus.png`;
-`WEFT_UPDATE_GOLDEN=1` rewrites it). The discrete GPU matches it to a mean of 0.02 out of 255.
+`WEFT_UPDATE_GOLDEN=1` rewrites it). The discrete GPU matches it to a mean of 0.02 out of 255. Occlusion culling (`GpuOcclusionCullingTests`, `OcclusionMathTests`): the CPU twin of the pyramid against a brute-force reading of the pixels, a box it hides behind every pixel of its footprint on random depth images, the GPU's pyramid against the twin, and, on the GPU, the picture of every frame of camera paths (sideways past a wall, jumps from where a box is hidden to where it is seen, random scenes with cuts, a resize, TAA with GTAO, the fallback without indirect count, masked, skinned and custom-shader draws) equal to the same frame with occlusion culling off.
 
 A game draws entities: models, lights and a camera. That is [Models, lights and cameras](../../manual/graphics/models-lights-cameras.md); [Debug drawing](../../manual/graphics/debug-drawing.md) draws lines and shapes over the picture.

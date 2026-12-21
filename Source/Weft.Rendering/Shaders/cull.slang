@@ -7,6 +7,11 @@
 // The frustum's planes are the Frustum of Weft.Core (the normals are not unit length; the distance of the box's farthest corner along a normal is what is tested, in the order the CPU adds it, so the two agree to
 // the bit unless the GPU fuses a multiply and an add), the cascade's and the sphere's tests are ShadowMath.IntersectsOrtho and ShadowMath.IntersectsSphere. A skinned instance is never culled by any view: its box
 // is the mesh's at rest. Blended instances have no range, so no view lists them.
+//
+// Occlusion (the camera's view only, Docs/engine/graphics/rendering.md, "Occlusion culling"): in the first phase (cullInstances) an instance that survives the frustum is also tested against the depth pyramid of the
+// previous frame (hiz.slang), seen from the previous camera; one it hides is not listed but marked. After the depth prepass drew what the first phase kept and the pyramid was rebuilt from that depth, the second
+// phase (cullOccluded) tests the marked instances again against the new pyramid, seen from this frame's camera, and lists the survivors in another view. So an instance the old pyramid wrongly hid is drawn after all:
+// nothing a view can see is lost, whatever the old pyramid held.
 #include "common.slang"
 
 static const uint FRUSTUM_PLANES = 5;
@@ -46,9 +51,19 @@ struct CullData
     uint rangeCount;
     uint totalCommands;              // the commands of all the ranges: what one view takes
     uint cullEnabled;                // 0 keeps every instance (RenderSettings.CullDraws)
-    uint pad0;
-    uint pad1;
-    uint pad2;
+    uint occlusion;                  // 1: view 0 also tests against the pyramid (cullInstances); the second phase is cullOccluded
+    uint targetView;                 // cullOccluded: the view its commands go to
+    uint occludedCounter;            // cullOccluded: the index in the counters of the number of instances found hidden
+    uint* marks;                     // an instance for each: 1 when the first phase found it hidden (zeroed by it)
+    uint pyramid;                    // the pyramid's bindless index (every level), and how many
+    uint pyramidMips;
+    uint pyramidWidth;               // the first level's size, and the depth image's it was made from
+    uint pyramidHeight;
+    uint depthWidth;
+    uint depthHeight;
+    float4 params;                   // x: near, y: the relative margin of the depth test
+    float4x4 viewProj;               // the unjittered view-projection the pyramid was seen with
+    float4 cameraDelta;              // xyz: added to a camera-relative position to be relative to that camera
 };
 
 struct CullPush
@@ -96,32 +111,54 @@ bool insideSphere(CullView* view, float3 center, float3 extents)
     return dot(delta, delta) <= sphere.w * sphere.w;
 }
 
-[shader("compute")] [numthreads(64, 1, 1)]
-void cullInstances(uint3 id : SV_DispatchThreadID)
+// Whether the box (camera-relative, as the record has it) is hidden by the pyramid: the nearest depth it can have is farther than the farthest depth the pyramid holds over the box's footprint (reverse-Z: the
+// smallest). Mirrors OcclusionMath.IsOccluded, which says why each step is safe; false when in doubt.
+bool hiddenByPyramid(CullData* data, float3 center, float3 extents)
 {
-    CullData* data = push.data;
-    uint index = id.x;
-    uint viewIndex = id.y;
-    if (index >= data->instanceCount || viewIndex >= data->viewCount)
-        return;
-
-    Instance* instance = push.frame->instances + index;
-    uint range = instance->range;
-    if (range == NO_RANGE)
-        return;
-
-    if (data->cullEnabled != 0 && (instance->flags & INSTANCE_SKINNED) == 0)
+    float2 uvMin = float2(3.0e38);
+    float2 uvMax = float2(-3.0e38);
+    float nearest = 0.0;
+    for (uint corner = 0; corner < 8; corner++)
     {
-        CullView* view = data->views + viewIndex;
-        float3 center = instance->boxCenter.xyz;
-        float3 extents = instance->boxExtents.xyz;
-        bool inside = view->kind == VIEW_FRUSTUM ? insideFrustum(view, center, extents)
-                    : view->kind == VIEW_ORTHO ? insideOrtho(view, center, extents)
-                    : insideSphere(view, center, extents);
-        if (!inside)
-            return;
+        float3 sideOf = float3((corner & 1) != 0 ? 1.0 : -1.0, (corner & 2) != 0 ? 1.0 : -1.0, (corner & 4) != 0 ? 1.0 : -1.0);
+        float3 position = center + (sideOf * extents) + data->cameraDelta.xyz;
+        float4 clip = mul(float4(position, 1.0), data->viewProj);
+        if (clip.w < data->params.x)
+            return false;
+        float2 uv = (clip.xy / clip.w) * 0.5 + 0.5;
+        uvMin = min(uvMin, uv);
+        uvMax = max(uvMax, uv);
+        nearest = max(nearest, clip.z / clip.w);
     }
 
+    float2 pad = 1.0 / float2(data->depthWidth, data->depthHeight);
+    uvMin -= pad;
+    uvMax += pad;
+    if (uvMax.x < 0.0 || uvMax.y < 0.0 || uvMin.x > 1.0 || uvMin.y > 1.0)
+        return false;
+
+    uvMin = max(uvMin, float2(0.0));
+    uvMax = min(uvMax, float2(1.0));
+    float2 size = (uvMax - uvMin) * float2(data->pyramidWidth, data->pyramidHeight);
+    uint level = min(uint(ceil(log2(max(max(size.x, size.y), 1.0)))), data->pyramidMips - 1);
+    uint levelWidth = max(data->pyramidWidth >> level, 1u);
+    uint levelHeight = max(data->pyramidHeight >> level, 1u);
+    int2 first = int2(min(uint(floor(uvMin.x * levelWidth)), levelWidth - 1), min(uint(floor(uvMin.y * levelHeight)), levelHeight - 1));
+    int2 last = int2(min(uint(floor(uvMax.x * levelWidth)), levelWidth - 1), min(uint(floor(uvMax.y * levelHeight)), levelHeight - 1));
+    float farthest = 3.0e38;
+    for (int y = first.y; y <= last.y; y++)
+    {
+        for (int x = first.x; x <= last.x; x++)
+            farthest = min(farthest, gTextures[data->pyramid].Load(int3(x, y, int(level))).x);
+    }
+
+    return nearest * (1.0 + data->params.y) < farthest;
+}
+
+// Appends the draw of an instance to its range in a view's commands.
+void listInstance(CullData* data, Instance* instance, uint index, uint viewIndex)
+{
+    uint range = instance->range;
     uint slot;
     InterlockedAdd(data->counters[(viewIndex * data->rangeCount) + range], 1u, slot);
     CullRange commandRange = data->ranges[range];
@@ -134,4 +171,61 @@ void cullInstances(uint3 id : SV_DispatchThreadID)
     command[2] = instance->firstIndex;
     command[3] = 0;
     command[4] = index;
+}
+
+[shader("compute")] [numthreads(64, 1, 1)]
+void cullInstances(uint3 id : SV_DispatchThreadID)
+{
+    CullData* data = push.data;
+    uint index = id.x;
+    uint viewIndex = id.y;
+    if (index >= data->instanceCount || viewIndex >= data->viewCount)
+        return;
+
+    bool testsOcclusion = data->occlusion != 0 && viewIndex == 0;
+    if (testsOcclusion)
+        data->marks[index] = 0;
+
+    Instance* instance = push.frame->instances + index;
+    if (instance->range == NO_RANGE)
+        return;
+
+    if (data->cullEnabled != 0 && (instance->flags & INSTANCE_SKINNED) == 0)
+    {
+        CullView* view = data->views + viewIndex;
+        float3 center = instance->boxCenter.xyz;
+        float3 extents = instance->boxExtents.xyz;
+        bool inside = view->kind == VIEW_FRUSTUM ? insideFrustum(view, center, extents)
+                    : view->kind == VIEW_ORTHO ? insideOrtho(view, center, extents)
+                    : insideSphere(view, center, extents);
+        if (!inside)
+            return;
+
+        if (testsOcclusion && hiddenByPyramid(data, center, extents))
+        {
+            data->marks[index] = 1;
+            return;
+        }
+    }
+
+    listInstance(data, instance, index, viewIndex);
+}
+
+// The second phase: the instances the first one marked, against the pyramid of this frame's depth prepass.
+[shader("compute")] [numthreads(64, 1, 1)]
+void cullOccluded(uint3 id : SV_DispatchThreadID)
+{
+    CullData* data = push.data;
+    uint index = id.x;
+    if (index >= data->instanceCount || data->marks[index] == 0)
+        return;
+
+    Instance* instance = push.frame->instances + index;
+    if (hiddenByPyramid(data, instance->boxCenter.xyz, instance->boxExtents.xyz))
+    {
+        InterlockedAdd(data->counters[data->occludedCounter], 1u);
+        return;
+    }
+
+    listInstance(data, instance, index, data->targetView);
 }
