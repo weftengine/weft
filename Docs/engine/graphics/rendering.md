@@ -125,11 +125,11 @@ renderer.Render(frame, scene, camera, RenderTarget.Window(frame.Backbuffer!.Valu
 loop.EndFrame(frame);
 ```
 
-**The frame.** *Shadow cascade 0–3* and *Local shadows* (when shadow-casting lights are active) → *Depth prepass* (opaque and alpha-masked geometry into a reverse-Z D32 image) → *Build clusters* (only when the projection changed)
+**The frame.** *Shadow cascade 0–3* and *Local shadows* (when shadow-casting lights are active) → *Clear draw counts*, *Cull* and *Read draw counts* (see below) → *Depth prepass* (opaque and alpha-masked geometry into a reverse-Z D32 image) → *Build clusters* (only when the projection changed)
 → *Cull lights* → *GTAO* and *GTAO denoise* (when `RenderSettings.Gtao` is enabled) → *Forward* (PBR into an RGBA16F image, opaque and masked, then blended surfaces far to near, depth-tested against the
 prepass; the camera's exposure is applied here) → *TAA* (when `RenderSettings.Taa` is enabled) → *Luminance histogram* and *Resolve exposure* (auto-exposure only) → *Bloom downsample/upsample* (when `RenderSettings.Bloom` is enabled) → *Tonemap* (the GT7 or the Khronos PBR Neutral tone mapper, and the sRGB transfer function,
 into the target). See [Shadows](../../manual/graphics/shadows.md) for the cascaded directional and local shadow atlas passes, [Post-processing](../../manual/graphics/post-processing.md) for GTAO, TAA and bloom, and [Exposure and tone mapping](../../manual/graphics/tone-mapping.md) for light units and exposure. A world's `PostProcess` component sets the effects, the exposure and the tone mapper on the `RenderSettings` each frame (`RenderWorld.ApplyPostProcess`; `RenderWorld.ResetPostProcess` puts the defaults back when the component is gone). `renderer.LastPlan` is
-the graph and `LastStats` the draw, shadow draw, light and cluster counts.
+the graph and `LastStats` the draw, shadow draw, light and cluster counts (the draw and culled counts are the GPU's, of an earlier frame: see *The cull pass*).
 
 **Clusters.** The view is cut into 16 x 9 cells over the screen and 24 slices in depth, spaced exponentially between the camera's `Near` and
 `ClusterFar` (a slice is thin close to the camera and long far away, so every cell holds a similar amount of space as seen from the eye).
@@ -149,11 +149,40 @@ zero exactly at the light's radius, which is its glTF `range` or where it fades 
 at infinity, compare greater-or-equal. The projection flips y (Vulkan's normalized y points down), which keeps the image and so the winding:
 front faces are counter-clockwise, as in glTF. Matrices are row-major and used with row vectors, as in `System.Numerics`.
 
-**Culling.** Before the passes are recorded, every draw's bounds (the mesh's box carried to the camera's axes, written each frame into six float arrays together with the instance) are tested against the camera's view volume
-(`Frustum`: left, right, bottom, top and the near plane; the far plane is at infinity) with SIMD, and only the draws inside go into the depth and forward passes. It is exact for the planes, so
-it never drops a draw that touches the view and may keep one near a corner that is not visible. `LastStats.Culled` counts what was left out, `RenderSettings.CullDraws = false` turns it off to compare
-(`CullingTests` requires the same picture either way, and that a camera turned away culls everything). The measurements and the instruction set shipped games are built for are in [Profiling and SIMD](../core/profiling.md).
-The per-pass lists of draws are reused from frame to frame instead of allocated.
+**The cull pass.** The opaque and masked draws of the depth prepass and the forward pass are culled and listed by the GPU; the CPU does not look at them one by one. Per frame:
+
+1. *Layout (CPU).* While it writes the instance records the CPU counts the instances of every *range*: one (bucket, block of the geometry pool) pair that has an instance (`DrawRanges`). It puts the ranges one after the other,
+   each with room for exactly its instances (so the GPU cannot overflow it), and writes a table of them (`GpuCullRange`: first command, capacity) and the cull parameters (`GpuCullData`) into the frame's upload arena. A record's `Range`
+   is its range's number; blended draws and draws without indices have `GpuInstance.NoRange`. The commands' buffer is `DrawIndexedIndirectCommand.Size` (20) bytes times the commands, and the counters' buffer 4 bytes per range, both
+   transient graph buffers rounded up to a power of two (at least 64 commands and 16 ranges) so that a frame slot reuses the same ones from frame to frame.
+2. *Clear draw counts.* A transfer pass zeroes the counters, and, when the device cannot take a draw count from a buffer, the commands too.
+3. *Cull* (`cull.slang`, one thread per instance, 64 to a group). It skips instances without a range, and tests the record's box (camera-relative, so the planes have no offset) against the five planes of the camera's *unjittered*
+   view volume (`Frustum`: left, right, bottom, top, near; the far plane is at infinity), which the CPU writes into `GpuCullData` (TAA's jitter would make the pictures of two frames cull differently). The arithmetic is the order of
+   `Frustum.Intersects`, so it agrees with the CPU to the bit unless the GPU fuses a multiply and an add, and the test is exact for the planes: it never drops a draw that touches the view and may keep one near a corner that is not
+   visible. A skinned instance is never culled (its box is the mesh's at rest). A survivor takes the next slot of its range with an atomic add on the range's counter and writes
+   `DrawIndexedIndirectCommand(IndexCount, 1, FirstIndex, 0, FirstInstance = its instance number)`. The order inside a range is the order the threads reached the counter, which is not specified: the depth prepass makes the
+   picture independent of it. `RenderSettings.CullDraws = false` keeps every instance (a dev switch for comparing: `CullingTests` and `GpuCullingTests` require the same picture either way).
+4. *Read draw counts.* The counters are copied to a host-visible buffer of the frame slot, for the statistics.
+5. *Depth prepass* and *Forward.* For each range, in the order of the layout: the pipeline of its bucket (the same choice as for any draw: the engine's, or the custom shader's depth or forward pipelines, by class and cull mode), the
+   index buffer of its block (a pass rebinds only when the next range is in another block), the push constants, and `DrawIndexedIndirectCount(commands, rangeStart, counters, rangeCounter, capacity)`. Without
+   `GraphicsDevice.SupportsDrawIndirectCount` (Metal) it is `DrawIndexedIndirect` of the whole capacity, whose unused commands the clearing zeroed (an instance count of 0 draws nothing). The Metal path has not been run: Vulkan's
+   fallback is covered by `GpuCullingTests` (`SceneRenderer.UseDrawIndirectCount = false`). The commands and counters are read in state `BufferState.IndirectRead`.
+
+*Which instance a draw is.* The vertex shaders (`depth.slang`, `forward.slang`, `shadow.slang`, and so the custom shaders made with them) find their record by `SV_VulkanInstanceID`, which is the draw's first instance exactly (an instance
+count of 1): `InstanceIndex` in SPIR-V, which includes the base instance, and in Metal `[[instance_id]]`, which includes it as well (Slang's `SV_InstanceID` subtracts the base on both, which is not what is wanted here: it is
+`SV_VulkanInstanceID` in the shader and not a push constant, so that the cull pass can put the instance number in a command). A direct draw (blended and shadow draws) passes the instance as the first instance of `DrawIndexed`;
+`GpuDrawPush` is the frame's address alone, and `GpuShadowPush` the frame's and the view-projection's. `drawIndirectFirstInstance` (a Vulkan feature every desktop GPU has) is required by the device for the same reason.
+
+*Blended draws* are not listed by the GPU: they are drawn far to near, so the CPU culls them with SIMD (`FrustumCulling`, see [Profiling and SIMD](../core/profiling.md)), sorts them and draws them, in the forward pass only, after the sky.
+The shadow passes still cull on the CPU, per cascade and per light tile, with the same instance records.
+
+*Statistics.* Reading the counters at once would stall the CPU until the GPU had finished the frame. Each frame slot has a readback buffer, and `Render` reads the one of the frame that used the slot before (it has finished: `BeginFrame` waited for
+it) at its start; `LastStats.Draws` and `LastStats.Culled` are therefore those of the newest finished frame, **frames in flight frames old** (0 until the first has finished), and the other numbers are the frame's own. A draw
+counts once in each pass it is drawn in (a surviving opaque or masked instance twice: depth and forward; a blended one once), `Culled` counts instances left out by the GPU and the CPU. Tools and tests that want the numbers of the
+frame they just recorded call `SceneRenderer.ReadExactStats()`, which waits for the GPU (an internal method: a stall). The plots `Draws` and `Culled draws` in Tracy are the published (earlier) numbers.
+
+*Cost.* A scene of 50 000 mesh instances in one bucket, 37 000 of them in view, took 118 ms of CPU to record before the cull pass (one `DrawIndexed` and push constants each, in the depth prepass and in the forward pass, and the
+SIMD test) and 6.8 ms after (median of 40 frames on lavapipe, `SceneRenderer.Render` alone: the instance records, the layout, the blended draws' culling and the recording of the passes). The instance records are still written by the CPU every frame; keeping them on the GPU is later work.
 
 **A double-precision world, rendered camera-relative.** `Camera.Position` and `RenderScene.Origin` are `Double3` (see [Math](../core/math.md)): `renderer.CreateScene(model, at: new Double3(5_000_000, 0, 2_000_000))`
 puts a model 5 000 km out, and the model's own coordinates (instances, lights, bounds) stay relative to that origin. Nothing on the GPU is in world coordinates. Each frame:
@@ -183,16 +212,18 @@ floats) so that every layout rule agrees, and tests pin the sizes and offsets.
 | 184, 188 | `FirstIndex`, `IndexCount` | the draw's indices in the geometry pool's index buffer (counted from the start of its block) |
 | 192 | `Flags` | `GpuInstanceFlags`: `Mask`, `Blend`, `DoubleSided`, `Skinned` (none of the first two: opaque) |
 | 196 | `Bucket` | the pipeline state as one number, see below |
-| 200 | two pads | |
+| 200 | `Range` | the draw's range of commands in the cull pass (`GpuInstance.NoRange` for none) |
+| 204 | a pad | |
 
 `DrawBuckets.BucketOf(class, doubleSided, customShader)` is the only place that numbers the pipeline states: `(customShader * 6) + (class * 2) + doubleSided`, with class opaque, mask, blend and `customShader` 0 for the engine's own
-shaders, else 1 plus the shader's order among the custom shaders the frame meets. The CPU still picks the pipelines and sorts (`Draw` keeps the class, the cull mode and the custom pipelines); the bucket is what a GPU pass will group by.
-A pass's push constants are the frame's address and the instance number (`GpuDrawPush`, 16 bytes; the shadow passes add the address of their view-projection matrix, `GpuShadowPush`, 24 bytes). The vertex shader reads the record,
-and passes its number to the fragment shader as a constant (`nointerpolation`) interpolant: `loadMaterial(frame, instance)` reads the material through it. That is one interpolant, where the material's address would take two and its index a
-second load anyway; custom material shaders see no change (they are handed a `Material`).
+shaders, else 1 plus the shader's order among the custom shaders the frame meets. The bucket is what the cull pass's ranges are made by, and so what picks the pipeline of an indirect draw; the CPU still picks the pipelines of the
+blended and shadow draws (`Draw` keeps the class, the cull mode and the custom pipelines).
+A pass's push constants are the frame's address (`GpuDrawPush`, 8 bytes; the shadow passes add the address of their view-projection matrix, `GpuShadowPush`, 16 bytes), and the instance is the draw's first instance (see *Which instance a draw is*).
+The vertex shader reads the record, and passes its number to the fragment shader as a constant (`nointerpolation`) interpolant: `loadMaterial(frame, instance)` reads the material through it. That is one interpolant, where the
+material's address would take two and its index a second load anyway; custom material shaders see no change (they are handed a `Material`).
 
 **The geometry pool.** The indices of every model are in `GeometryPool`'s device buffers, not in one buffer per model: a model takes a range when it is made (`IndexRange`: a buffer, a first index, a count) and gives it back in
-`GpuModel.Dispose`, and `ModelNode.FirstIndex` is counted from the start of the buffer, so a draw is `DrawIndexed(indexCount, 1, firstIndex)` and a pass binds the index buffer once (again only when a draw is in another block).
+`GpuModel.Dispose`, and `ModelNode.FirstIndex` is counted from the start of the buffer, so a draw is `DrawIndexed(indexCount, 1, firstIndex)` (or an indirect command with the same numbers) and a pass binds the index buffer once (again only when a draw is in another block: the cull pass makes a range of commands for each block).
 The pool is one per device, shared by its renderers (`GeometryPoolLease`; a model made by one renderer can be drawn by another), destroyed with the last. Each buffer (a *block*) has a `RangeAllocator`: first fit over a free
 list sorted by position, merging a freed range with its neighbours (freeing twice or outside the block is an error). Vertices stay per model, addressed from the record.
 

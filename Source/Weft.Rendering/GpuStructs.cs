@@ -34,12 +34,12 @@ public static class GpuInstanceFlags
     /// <summary>Drawn without culling back faces.</summary>
     public const uint DoubleSided = 4;
 
-    /// <summary>The vertices are the skinned ones of this frame (they are already in world orientation, and the CPU does not cull the draw).</summary>
+    /// <summary>The vertices are the skinned ones of this frame (they are already in world orientation, and no pass culls the draw).</summary>
     public const uint Skinned = 8;
 }
 
 /// <summary>
-/// One mesh instance of the frame, everything a draw (and, later, the GPU's own culling) reads: where it is, the box around it, where its vertices, indices and materials are, and how it is drawn.
+/// One mesh instance of the frame, everything a draw and the GPU's culling read: where it is, the box around it, where its vertices, indices and materials are, and how it is drawn.
 /// The renderer writes the whole buffer every frame. 208 bytes, a multiple of 16, the same layout as <c>Instance</c> in <c>common.slang</c>.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
@@ -78,8 +78,13 @@ public struct GpuInstance
 
     /// <summary>The pipeline state the draw needs (class, cull mode and custom shader), see <c>DrawBuckets</c>: draws with the same bucket can share one indirect draw list.</summary>
     public uint Bucket;
-    public uint Pad0;
+
+    /// <summary>The draw's entry in the cull pass's table of command ranges (<see cref="GpuCullRange"/>), or <see cref="NoRange"/> for a draw the GPU does not cull and list (a blended one, or one without indices).</summary>
+    public uint Range;
     public uint Pad1;
+
+    /// <summary><see cref="Range"/> of a draw that is not in a range (<c>NO_RANGE</c> in <c>common.slang</c>).</summary>
+    public const uint NoRange = 0xFFFFFFFF;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -162,7 +167,7 @@ public struct GpuLocalShadow
     public Vector4 Params;
 }
 
-/// <summary>Push constants for rendering into a directional cascade or local shadow atlas tile.</summary>
+/// <summary>Push constants for rendering into a directional cascade or local shadow atlas tile. The instance is the draw's first instance (see <see cref="GpuDrawPush"/>).</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuShadowPush
 {
@@ -171,12 +176,6 @@ public struct GpuShadowPush
 
     /// <summary>Pointer to the cascade or local tile's view-projection matrix.</summary>
     public ulong ViewProj;
-
-    /// <summary>Index in the frame's instance buffer.</summary>
-    public uint Instance;
-
-    /// <summary>Reserved padding for 8-byte alignment.</summary>
-    public uint Unused;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -244,14 +243,59 @@ public struct GpuFrameData
     public UInt4 PostMaps;
 }
 
+/// <summary>
+/// Push constants of the depth and forward passes. Which instance a draw is for is its first instance (the vertex shader reads it as <c>SV_VulkanInstanceID</c>): an index in the frame's instance buffer,
+/// whose record has the vertices, the materials and the rest. A direct draw passes it to <c>DrawIndexed</c>; the cull pass writes it into the commands of the indirect ones.
+/// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuDrawPush
 {
     public ulong Frame;
+}
 
-    /// <summary>The index of the instance in the frame's instance buffer: the record has the vertices, the materials and the rest.</summary>
-    public uint Instance;
-    public uint Unused;
+/// <summary>A run of the cull pass's commands (<c>CullRange</c> in <c>cull.slang</c>): the instances of one bucket whose indices are in one block of the geometry pool.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuCullRange
+{
+    /// <summary>The number of the run's first command (a command is <see cref="Weft.Graphics.DrawIndexedIndirectCommand.Size"/> bytes).</summary>
+    public uint FirstCommand;
+
+    /// <summary>How many instances were put in the run: the most commands it can hold.</summary>
+    public uint Capacity;
+}
+
+/// <summary>What the cull pass reads (<c>CullData</c> in <c>cull.slang</c>), 112 bytes.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuCullData
+{
+    /// <summary>The five planes of the main camera's unjittered view volume, as <c>Weft.Core.Numerics.Frustum</c> has them: left, right, bottom, top, near.</summary>
+    public Vector4 Left;
+    public Vector4 Right;
+    public Vector4 Bottom;
+    public Vector4 Top;
+    public Vector4 Near;
+
+    /// <summary>Pointer to the <see cref="GpuCullRange"/>s, by <see cref="GpuInstance.Range"/>.</summary>
+    public ulong Ranges;
+
+    /// <summary>Pointer to the commands.</summary>
+    public ulong Commands;
+
+    /// <summary>Pointer to the per-range counts of the commands written (zero when the pass starts).</summary>
+    public ulong Counters;
+
+    public uint InstanceCount;
+
+    /// <summary>0 keeps every instance.</summary>
+    public uint CullEnabled;
+}
+
+/// <summary>Push constants of the cull pass.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuCullPush
+{
+    public ulong Frame;
+    public ulong Data;
 }
 
 [StructLayout(LayoutKind.Sequential)]

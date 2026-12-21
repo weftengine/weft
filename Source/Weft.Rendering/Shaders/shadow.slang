@@ -18,10 +18,10 @@ struct ShadowOutput
 };
 
 [shader("vertex")]
-ShadowOutput shadowVs(uint vertexId : SV_VertexID)
+ShadowOutput shadowVs(uint vertexId : SV_VertexID, uint instanceIndex : SV_VulkanInstanceID)
 {
     FrameData* frame = push.frame;
-    Instance instance = frame->instances[push.instance];
+    Instance instance = frame->instances[instanceIndex];
     Vertex v = instance.vertices[instance.vertexOffset + vertexId];
 
     float4 world = mul(float4(v.px, v.py, v.pz, 1.0), instance.world);
@@ -29,7 +29,7 @@ ShadowOutput shadowVs(uint vertexId : SV_VertexID)
     output.position = clipPosition(mul(world, *push.viewProj));
     output.uv = float2(v.u, v.v);
     output.uv1 = float2(v.u1, v.v1);
-    output.instance = push.instance;
+    output.instance = instanceIndex;
 #ifdef USE_MATERIAL_GRAPH
     output.worldPosition = world.xyz;
     output.normal = mul(float4(v.nx, v.ny, v.nz, 0.0), instance.normalMatrix).xyz;

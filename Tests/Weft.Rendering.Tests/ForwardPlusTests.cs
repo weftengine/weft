@@ -125,9 +125,9 @@ public class ForwardPlusTests(GpuFixture gpu) : GpuTest(gpu)
         using RenderScene scene = rig.Renderer.CreateScene(model.ToModel());
 
         rig.Render(scene, DefaultCamera());
-        Assert.Equal(["Depth prepass", "Build clusters", "Cull lights", "Forward", "Tonemap"], rig.Renderer.LastPlan!.Passes.Where(p => !p.Culled).Select(p => p.Name));
+        Assert.Equal(["Clear draw counts", "Cull", "Read draw counts", "Depth prepass", "Build clusters", "Cull lights", "Forward", "Tonemap"], rig.Renderer.LastPlan!.Passes.Where(p => !p.Culled).Select(p => p.Name));
         Assert.Equal(ClusterGrid.Total, rig.Renderer.LastStats!.ClustersBuilt);
-        Assert.Equal(5, rig.Renderer.LastStats.PassesRun);
+        Assert.Equal(8, rig.Renderer.LastStats.PassesRun);
 
         var built = new List<int>();
         var passes = new List<int>();
@@ -140,13 +140,13 @@ public class ForwardPlusTests(GpuFixture gpu) : GpuTest(gpu)
 
         // Two frame slots each build once; after that the bounds are reused until the projection changes.
         Assert.Equal([ClusterGrid.Total, 0, 0, 0], built);
-        Assert.Equal([5, 4, 4, 4], passes);
+        Assert.Equal([8, 7, 7, 7], passes);
 
         Camera wider = DefaultCamera();
         wider.VerticalFov = 90f * MathF.PI / 180f;
         rig.Render(scene, wider);
         Assert.Equal(ClusterGrid.Total, rig.Renderer.LastStats!.ClustersBuilt);
-        Assert.Equal(5, rig.Renderer.LastStats.PassesRun);
+        Assert.Equal(8, rig.Renderer.LastStats.PassesRun);
     }
 
     [Fact]

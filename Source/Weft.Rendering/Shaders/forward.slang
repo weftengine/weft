@@ -20,10 +20,10 @@ struct ForwardInput
 };
 
 [shader("vertex")]
-ForwardInput forwardVs(uint vertexId : SV_VertexID)
+ForwardInput forwardVs(uint vertexId : SV_VertexID, uint instanceIndex : SV_VulkanInstanceID)
 {
     FrameData* frame = push.frame;
-    Instance instance = frame->instances[push.instance];
+    Instance instance = frame->instances[instanceIndex];
     Vertex v = instance.vertices[instance.vertexOffset + vertexId];
 
     float4 world = mul(float4(v.px, v.py, v.pz, 1.0), instance.world);
@@ -34,7 +34,7 @@ ForwardInput forwardVs(uint vertexId : SV_VertexID)
     output.tangent = float4(mul(float4(v.tx, v.ty, v.tz, 0.0), instance.world).xyz, v.tw);
     output.uv = float2(v.u, v.v);
     output.uv1 = float2(v.u1, v.v1);
-    output.instance = push.instance;
+    output.instance = instanceIndex;
     return output;
 }
 

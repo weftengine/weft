@@ -117,6 +117,9 @@ static const uint INSTANCE_BLEND = 2;             // alpha-blended
 static const uint INSTANCE_DOUBLE_SIDED = 4;      // drawn without culling back faces
 static const uint INSTANCE_SKINNED = 8;           // vertices are this frame's skinned ones
 
+// Instance::range of a draw that is not culled and listed by the GPU (a blended one, or one without indices).
+static const uint NO_RANGE = 0xFFFFFFFF;
+
 // One mesh instance of the frame (GpuInstance mirrors it, 208 bytes): where it is, its box, and everything a draw reads: its vertices, indices and materials, and the pipeline state it needs.
 struct Instance
 {
@@ -132,7 +135,7 @@ struct Instance
     uint indexCount;
     uint flags;               // INSTANCE_*
     uint bucket;              // class x cull mode x custom shader (DrawBuckets.BucketOf)
-    uint pad0;
+    uint range;               // the draw's entry in the cull pass's table of command ranges (cull.slang), NO_RANGE for a draw the GPU does not cull and list (blended, or without indices)
     uint pad1;
 };
 
@@ -194,8 +197,6 @@ struct ShadowPush
 {
     FrameData* frame;
     float4x4* viewProj;
-    uint instance;            // index in the frame's instances
-    uint unused;
 };
 
 struct FrameData
@@ -234,11 +235,11 @@ struct FrameData
     uint4 postMaps;           // x: denoised GTAO texture bindless index (0 when disabled)
 };
 
+// The vertex shaders find their instance record by the draw's first instance (SV_VulkanInstanceID: exactly the first instance of an instance count of 1, on SPIR-V and, through Slang, on Metal, where
+// [[instance_id]] includes the base instance; SV_InstanceID would subtract it again), so that a direct draw and an indirect one, whose commands the cull pass wrote, are the same shader.
 struct DrawPush
 {
     FrameData* frame;
-    uint instance;            // index in the frame's instances: the record has the vertices, the materials and the rest
-    uint unused;
 };
 
 // The material of an instance. The fragment shaders of the passes read it through the instance's index (an interpolant that does not vary), not through a pointer they are handed: a pointer would take two

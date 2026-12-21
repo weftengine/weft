@@ -42,7 +42,7 @@ The CoreCLR editor and development runs use the JIT and so *do* get AVX2 on a CP
 
 Only where it was measured to pay, and with a scalar twin that the tests compare it with.
 
-**Frustum culling** (`Weft.Core.Numerics.FrustumCulling`, used by `SceneRenderer`): the bounds of every draw are kept as six arrays (centers and half extents, structure of arrays, padded to a multiple of eight),
+**Frustum culling** (`Weft.Core.Numerics.FrustumCulling`, used by `SceneRenderer` for the blended draws, which are sorted on the CPU; the opaque and masked ones are culled on the GPU, see [Rendering](../graphics/rendering.md)): the bounds of every draw are kept as six arrays (centers and half extents, structure of arrays, padded to a multiple of eight),
 and each frame the five planes of the camera's view volume are tested against all of them, four or eight boxes per instruction, producing a bit per draw. The three kernels (`CullScalar`, `CullVector128`,
 `CullVector256`) do the same arithmetic in the same order, so they set the same bits, which `FrustumCullingTests` checks on random boxes and frusta; `Cull` picks the widest that is hardware accelerated.
 Because the scene's boxes are relative to its origin, the frustum is moved to them with `Frustum.Offset` (the plane constants absorb the offset) and the arrays never change.

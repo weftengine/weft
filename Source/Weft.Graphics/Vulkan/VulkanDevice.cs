@@ -292,6 +292,7 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
         Require(vulkan12.ShaderSampledImageArrayNonUniformIndexing, "shaderSampledImageArrayNonUniformIndexing");
         Require(vulkan12.ScalarBlockLayout, "scalarBlockLayout");
         Require(vulkan12.HostQueryReset, "hostQueryReset");
+        Require(features.Features.DrawIndirectFirstInstance, "drawIndirectFirstInstance"); // the cull pass's commands say which instance a draw is for by their first instance
         return missing;
     }
 

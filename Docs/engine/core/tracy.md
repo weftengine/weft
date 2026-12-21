@@ -83,11 +83,11 @@ About thirty zones per frame, deliberately coarse (a zone costs a few nanosecond
 | ECS | `ECS Progress`, one zone for each system (`System <name>`) and task (`Task <name>`) |
 | Physics | `Physics update`, `apply changes`, `step`, `drain events`, `write back poses`, `dispatch events` |
 | Scripts | `Behaviours on_fixed_update`, `Script tasks and tweens`, `Script deferred tasks`, `Script object cleanup`, `Script devtools gui`, `Hot reload` (when something changed) |
-| Rendering | `Render scene`, `Gather render world`, `Build instances`, `Culling`, `Render graph compile`, `Render graph record`, one zone for each render graph pass |
+| Rendering | `Render scene`, `Gather render world`, `Build instances`, `Lay out draw commands`, `Cull blended draws`, `Render graph compile`, `Render graph record`, one zone for each render graph pass |
 | Graphics | `Begin frame (wait for the GPU)`, `Submit frame`, `Present` |
 | Jobs and import | a `Job` zone on each worker thread of the job system (and the workers are named), `Import asset` (with the file as its text) |
 
-Plots: `CPU frame time (ms)`, `Entities`, `Draws`, `Culled draws`, `Lights`, `Bindless sampled images` and `GPU memory allocated (MB)` (from the allocator's budgets; read only while a viewer is connected).
+Plots: `CPU frame time (ms)`, `Entities`, `Draws` and `Culled draws` (the GPU's counts are those of an earlier frame, see [Rendering](../graphics/rendering.md)), `Lights`, `Bindless sampled images` and `GPU memory allocated (MB)` (from the allocator's budgets; read only while a viewer is connected).
 
 ### GPU zones
 

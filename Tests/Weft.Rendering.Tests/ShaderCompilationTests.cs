@@ -22,6 +22,7 @@ public class ShaderCompilationTests
     [InlineData("shadow.slang", new[] { "shadowVs", "shadowMaskFs" })]
     [InlineData("cluster_build.slang", new[] { "buildClusters" })]
     [InlineData("light_cull.slang", new[] { "cullLights" })]
+    [InlineData("cull.slang", new[] { "cullInstances" })]
     [InlineData("forward.slang", new[] { "forwardVs", "forwardFs" })]
     [InlineData("tonemap.slang", new[] { "fullscreenVs", "tonemapFs" })]
     [InlineData("exposure.slang", new[] { "buildHistogram", "resolveExposure" })]

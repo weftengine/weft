@@ -19,12 +19,15 @@ public class LayoutAndMathTests
         Assert.Equal(64, Unsafe.SizeOf<GpuLight>());
         Assert.Equal(80, Unsafe.SizeOf<GpuShadowCascade>());
         Assert.Equal(96, Unsafe.SizeOf<GpuLocalShadow>());
-        Assert.Equal(24, Unsafe.SizeOf<GpuShadowPush>());
+        Assert.Equal(16, Unsafe.SizeOf<GpuShadowPush>());
+        Assert.Equal(112, Unsafe.SizeOf<GpuCullData>());
+        Assert.Equal(8, Unsafe.SizeOf<GpuCullRange>());
+        Assert.Equal(16, Unsafe.SizeOf<GpuCullPush>());
         Assert.Equal(560, Unsafe.SizeOf<GpuFrameData>());
         Assert.Equal(64, Unsafe.SizeOf<GpuAtmospherePush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuIblPush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuSkyPush>());
-        Assert.Equal(16, Unsafe.SizeOf<GpuDrawPush>());
+        Assert.Equal(8, Unsafe.SizeOf<GpuDrawPush>());
         Assert.Equal(32, Unsafe.SizeOf<GpuTonemapPush>());
         Assert.Equal(80, Unsafe.SizeOf<GpuExposurePush>());
         Assert.Equal(40, Unsafe.SizeOf<GpuGtaoPush>());
@@ -65,10 +68,15 @@ public class LayoutAndMathTests
         Assert.Equal(184, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.FirstIndex)));
         Assert.Equal(192, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Flags)));
         Assert.Equal(196, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Bucket)));
-        // GpuShadowPush: the frame, the view-projection, the instance. GpuDrawPush: the frame, the instance.
+        Assert.Equal(200, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Range)));
+        // GpuShadowPush: the frame, the view-projection. GpuDrawPush: the frame. The instance of a draw is its first instance.
         Assert.Equal(8, (int)Marshal.OffsetOf<GpuShadowPush>(nameof(GpuShadowPush.ViewProj)));
-        Assert.Equal(16, (int)Marshal.OffsetOf<GpuShadowPush>(nameof(GpuShadowPush.Instance)));
-        Assert.Equal(8, (int)Marshal.OffsetOf<GpuDrawPush>(nameof(GpuDrawPush.Instance)));
+        // cull.slang's CullData: five planes, then the pointers to the ranges, the commands and the counters, then the instance count and the switch.
+        Assert.Equal(80, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.Ranges)));
+        Assert.Equal(88, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.Commands)));
+        Assert.Equal(96, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.Counters)));
+        Assert.Equal(104, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.InstanceCount)));
+        Assert.Equal(108, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.CullEnabled)));
         Assert.Equal(240, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Transforms)));
         Assert.Equal(112, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Clearcoat)));
         Assert.Equal(176, (int)Marshal.OffsetOf<GpuMaterial>(nameof(GpuMaterial.Textures2)));

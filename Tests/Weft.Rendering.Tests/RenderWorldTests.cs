@@ -187,7 +187,7 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
         camera.LookAt(new Double3(0, 0.5, 0));
         rig.Render(camera, new RenderSettings { Tonemapper = Tonemapper.PbrNeutral, ExposureMode = ExposureMode.Fixed, Ev100 = Legacy.Ev100, CullDraws = false });
 
-        Assert.Equal(5 * 2 * 2, rig.Renderer.LastStats!.Draws); // two passes (depth and forward) of ten meshes
+        Assert.Equal(5 * 2 * 2, rig.Renderer.ReadExactStats()!.Draws); // two passes (depth and forward) of ten meshes
         Assert.Equal(1, rig.Models.Count);
     }
 
@@ -263,13 +263,13 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
         camera.LookAt(Double3.Zero);
 
         rig.Render(camera);
-        Assert.Equal(2, rig.Renderer.LastStats!.Draws); // the box, in two passes
+        Assert.Equal(2, rig.Renderer.ReadExactStats()!.Draws); // the box, in two passes
 
         Assert.True(rig.Models.Remove(id));
         Assert.False(rig.Models.Remove(id));
         Assert.Null(rig.Models.Find(id));
         rig.Render(camera);
-        Assert.Equal(0, rig.Renderer.LastStats.Draws);
+        Assert.Equal(0, rig.Renderer.ReadExactStats()!.Draws);
     }
 
     [Fact]

@@ -98,7 +98,7 @@ public class CullingTests(GpuFixture gpu) : GpuTest(gpu)
         renderer.Render(frame, scene, camera, RenderTarget.Offscreen(target), new RenderSettings { Tonemapper = Tonemapper.PbrNeutral, ExposureMode = ExposureMode.Fixed, Ev100 = Legacy.Ev100, CullDraws = cull });
         loop.EndFrame(frame);
         loop.WaitIdle();
-        stats = renderer.LastStats!;
+        stats = renderer.ReadExactStats()!; // the GPU's counts of this frame, which LastStats has a frame later
         return Device.ReadImage(target, ImageState.TransferSource);
     }
 
