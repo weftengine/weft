@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
+using Weft.Core.Graphics;
 using Weft.Core.Logging;
 using Weft.Interop;
 using CgltfApi = Weft.Native.Cgltf.Cgltf;
@@ -124,6 +125,7 @@ public static class GltfLoader
         private readonly List<MaterialData> _materials = [];
         private readonly Dictionary<nint, int> _materialByPointer = [];
         private readonly List<TextureData> _textures = [];
+        private readonly List<DeferredTexture> _deferred = [];
         private readonly Dictionary<(nint Image, nint Sampler, bool Srgb), int> _textureByKey = [];
         private readonly List<MeshInstance> _instances = [];
         private readonly List<LightData> _lights = [];
@@ -855,7 +857,7 @@ public static class GltfLoader
             var key = ((nint)image, (nint)texture->Sampler, srgb);
             if (!_textureByKey.TryGetValue(key, out int index))
             {
-                _textures.Add(DecodeTexture(texture, image, srgb));
+                _textures.Add(_options.DeferTextures ? DeferTexture(texture, image, srgb) : DecodeTexture(texture, image, srgb));
                 index = _textures.Count - 1;
                 _textureByKey[key] = index;
             }
@@ -885,9 +887,45 @@ public static class GltfLoader
             return new TextureRef(index, texCoord, offset, scale, rotation);
         }
 
+        private string ImageName(Gltf.Image* image) =>
+            Utf8.FromPointer(image->Name) is { Length: > 0 } n ? n : Utf8.FromPointer(image->Uri) is { Length: > 0 } uri && !uri.StartsWith("data:", StringComparison.Ordinal) ? Uri.UnescapeDataString(uri) : $"image{image - _data->Images}";
+
+        /// <summary>A texture with no pixels, and the image kept to be read later (<see cref="ContentOptions.DeferTextures"/>): a file is read when it is asked for, and an image inside the glTF is copied now (the glTF's memory is gone by then).</summary>
+        private TextureData DeferTexture(Gltf.Texture* texture, Gltf.Image* image, bool srgb)
+        {
+            string name = ImageName(image);
+            SamplerData sampler = SamplerFor(texture->Sampler);
+            Func<byte[]> read;
+            if (image->BufferView != null || (Utf8.FromPointer(image->Uri) ?? "").StartsWith("data:", StringComparison.Ordinal))
+            {
+                byte[] file = ImageBytes(name, image);
+                read = () => file;
+            }
+            else
+            {
+                string uri = Utf8.FromPointer(image->Uri) ?? throw new ContentException($"'{_name}': image '{name}' has neither a URI nor a buffer view.");
+                string path = Resolve(Uri.UnescapeDataString(uri));
+                Func<string, byte[]> reader = _options.ReadFile ?? File.ReadAllBytes;
+                read = () =>
+                {
+                    try
+                    {
+                        return reader(path);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        throw new ContentException($"'{_name}': cannot read image '{path}': {e.Message}", e);
+                    }
+                };
+            }
+
+            _deferred.Add(new DeferredTexture(name, srgb, sampler, read));
+            return new TextureData(name, srgb ? PixelFormat.R8G8B8A8Srgb : PixelFormat.R8G8B8A8Unorm, 0, 0, [], srgb, sampler);
+        }
+
         private TextureData DecodeTexture(Gltf.Texture* texture, Gltf.Image* image, bool srgb)
         {
-            string name = Utf8.FromPointer(image->Name) is { Length: > 0 } n ? n : Utf8.FromPointer(image->Uri) is { Length: > 0 } uri && !uri.StartsWith("data:", StringComparison.Ordinal) ? Uri.UnescapeDataString(uri) : $"image{image - _data->Images}";
+            string name = ImageName(image);
             SamplerData sampler = SamplerFor(texture->Sampler);
             byte[] file = ImageBytes(name, image);
             if (_options.MaxImagePixels != long.MaxValue && Textures.TextureLoader.TryReadSize(file, out int width, out int height) && (long)width * height > _options.MaxImagePixels)
@@ -978,6 +1016,7 @@ public static class GltfLoader
                 Instances = _instances,
                 Materials = _materials,
                 Textures = _textures,
+                DeferredTextures = _deferred,
                 Lights = _lights,
                 BoundsMin = min,
                 BoundsMax = max,

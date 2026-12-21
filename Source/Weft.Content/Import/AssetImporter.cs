@@ -87,6 +87,12 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
 
     private readonly IReadOnlyList<IAssetImporter> _importers = importers ?? Defaults;
 
+    /// <summary>
+    /// Where an import says how far it is (<c>texture 12/72: floor.png</c>, from any thread): a model with many textures takes minutes, and the editor shows this beside the asset's name. It names the part, not the asset, so a
+    /// listener adds the asset itself. Null (the default) for no listener.
+    /// </summary>
+    public Action<string>? Progress { get; set; }
+
     /// <summary>The importers of the content library: models, then images, then sounds, then environment maps.</summary>
     public static IReadOnlyList<IAssetImporter> Defaults { get; } = [new ModelImporter(), new ImageImporter(), new AudioImporter(), new EnvironmentImporter()];
 
@@ -370,7 +376,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
                 return;
             }
 
-            var context = new ImportContext(files, source, sourceBytes, settings, recovered);
+            var context = new ImportContext(files, source, sourceBytes, settings, recovered) { ProgressSink = Progress };
             if (importer.Import(context) is not { } result)
             {
                 return;
@@ -386,7 +392,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             // have changed its shape around it (a root that had no content has some now).
             string sidecarBefore = !authored && files.FileExists(settingsPath) ? ReadText(settingsPath) : "";
             string sidecar = authored ? "" : SidecarText(source, sidecarBefore, sourceBytes, uids, context.NewSubAssets, context.RequestedSubAssets);
-            string key = KeyOf(importer, source, WithoutByteOrderMark(sidecar), sourceBytes, dependencies);
+            string key = KeyOf(importer, source, WithoutByteOrderMark(sidecar), sourceBytes, dependencies, context.ReadHashes);
             if (result.StampHeaders)
             {
                 StampHeaders(result, ImportSidecar.ReadUid(sidecar), Convert.FromHexString(key));
@@ -891,7 +897,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
     }
 
     /// <summary>The hash of everything the result depends on.</summary>
-    private string KeyOf(IAssetImporter importer, string source, string settingsText, byte[] sourceBytes, IReadOnlyList<string> dependencies)
+    private string KeyOf(IAssetImporter importer, string source, string settingsText, byte[] sourceBytes, IReadOnlyList<string> dependencies, IReadOnlyDictionary<string, byte[]>? hashed = null)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         void Add(ReadOnlySpan<byte> bytes) => hash.AppendData(bytes);
@@ -910,7 +916,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         foreach (string dependency in dependencies)
         {
             AddText(dependency);
-            Add(files.FileExists("res://" + dependency) ? SHA256.HashData(files.ReadAllBytes("res://" + dependency)) : []);
+            Add(hashed is not null && hashed.TryGetValue(dependency, out byte[]? known) ? known : files.FileExists("res://" + dependency) ? SHA256.HashData(files.ReadAllBytes("res://" + dependency)) : []);
         }
 
         return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();

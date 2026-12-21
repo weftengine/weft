@@ -31,6 +31,12 @@ public static unsafe class BasisEncoder
 
     private const int ZstdLevel = 18;
 
+    /// <summary>
+    /// The fewest threads the encoder is given. Its output depends on the number of threads when it is under four (the rate-distortion pass splits the blocks between them: one, two and three threads each make another file, measured with
+    /// libktx 4.4.2) and does not from four up (4, 8 and 28 make the same bytes), so a texture is the same bytes on every machine and with any number of textures encoded at once.
+    /// </summary>
+    public const int MinimumThreads = 4;
+
     /// <summary>The smallest side a texture is compressed at: UASTC works in 4x4 blocks, and a smaller texture would only grow.</summary>
     public const int MinimumSize = 4;
 
@@ -53,46 +59,62 @@ public static unsafe class BasisEncoder
             }
         }
 
+        using PixelPyramid pyramid = PixelPyramid.From(mips, texture.Width, texture.Height);
+        return Encode(texture.Name, pyramid, texture.Format, normalMap, normalMapRg, Environment.ProcessorCount);
+    }
+
+    /// <summary>
+    /// Encodes the levels of <paramref name="pyramid"/>, which the encoder may change (a two-channel normal map has its G copied to A in place, so that no second copy of the chain is made).
+    /// </summary>
+    /// <param name="name">What the texture is called in messages.</param>
+    /// <param name="pyramid">The levels, RGBA8.</param>
+    /// <param name="format">The sRGB or the unorm RGBA8 format: what the colors mean.</param>
+    /// <param name="normalMap">Whether it is a normal map (the settings that keep normals accurate).</param>
+    /// <param name="normalMapRg">Whether it is a two-channel normal map (G is copied to A).</param>
+    /// <param name="threads">How many threads the encoder may use for this texture; fewer than <see cref="MinimumThreads"/> are not used. The bytes are the same whatever it is.</param>
+    internal static byte[] Encode(string name, PixelPyramid pyramid, PixelFormat format, bool normalMap, bool normalMapRg, int threads)
+    {
         var info = new TextureCreateInfo
         {
-            VkFormat = (uint)texture.Format,
-            BaseWidth = (uint)texture.Width,
-            BaseHeight = (uint)texture.Height,
+            VkFormat = (uint)format,
+            BaseWidth = (uint)pyramid.Width,
+            BaseHeight = (uint)pyramid.Height,
             BaseDepth = 1,
             NumDimensions = 2,
-            NumLevels = (uint)mips.Count,
+            NumLevels = (uint)pyramid.LevelCount,
             NumLayers = 1,
             NumFaces = 1,
         };
         Texture2* ktx;
-        Check(texture, "create the texture", KtxApi.Texture2Create(&info, TextureCreateStorageEnum.AllocStorage, &ktx));
+        Check(name, "create the texture", KtxApi.Texture2Create(&info, TextureCreateStorageEnum.AllocStorage, &ktx));
         try
         {
-            for (int level = 0; level < mips.Count; level++)
+            for (int level = 0; level < pyramid.LevelCount; level++)
             {
-                byte[] sourceLevel = normalMapRg ? CopyGreenToAlpha(mips[level]) : mips[level];
-                fixed (byte* pixels = sourceLevel)
+                if (normalMapRg)
                 {
-                    Check(texture, $"set level {level}", ktx->Vtbl->SetImageFromMemory((Texture*)ktx, (uint)level, 0, 0, pixels, (nuint)sourceLevel.Length));
+                    CopyGreenToAlpha(pyramid.Level(level));
                 }
+
+                Check(name, $"set level {level}", ktx->Vtbl->SetImageFromMemory((Texture*)ktx, (uint)level, 0, 0, pyramid.LevelPointer(level), (nuint)pyramid.Level(level).Length));
             }
 
             var parameters = new BasisParams
             {
                 StructSize = (uint)sizeof(BasisParams),
                 Uastc = true,
-                ThreadCount = (uint)Math.Max(1, Environment.ProcessorCount),
+                ThreadCount = (uint)Math.Max(MinimumThreads, threads),
                 UastcFlags = normalMap ? (uint)UastcLevel.Slower : (uint)UastcLevel.Default,
                 UastcRDO = !normalMap,
                 UastcRDOQualityScalar = 1f,
                 UastcRDONoMultithreading = true, // the same bytes whatever the number of cores
             };
-            Check(texture, "encode it", KtxApi.Texture2CompressBasisEx(ktx, &parameters));
-            Check(texture, "compress it with zstd", KtxApi.Texture2DeflateZstd(ktx, ZstdLevel));
+            Check(name, "encode it", KtxApi.Texture2CompressBasisEx(ktx, &parameters));
+            Check(name, "compress it with zstd", KtxApi.Texture2DeflateZstd(ktx, ZstdLevel));
 
             byte* bytes;
             nuint size;
-            Check(texture, "write it", KtxApi.Texture2WriteToMemory(ktx, &bytes, &size));
+            Check(name, "write it", KtxApi.Texture2WriteToMemory(ktx, &bytes, &size));
             try
             {
                 return new ReadOnlySpan<byte>(bytes, checked((int)size)).ToArray();
@@ -115,24 +137,21 @@ public static unsafe class BasisEncoder
         Slower = 3,
     }
 
-    private static void Check(TextureData texture, string what, Result result)
+    private static void Check(string name, string what, Result result)
     {
         if (result != Result.Success)
         {
-            throw new ContentException($"Texture '{texture.Name}': could not {what}: {result}.");
+            throw new ContentException($"Texture '{name}': could not {what}: {result}.");
         }
     }
 
     /// <summary>libktx's cTFBC5_RG reads UASTC channels 0 (R) and 3 (A), so two-channel normal maps mirror G into A before encoding.</summary>
-    private static byte[] CopyGreenToAlpha(byte[] rgba)
+    private static void CopyGreenToAlpha(Span<byte> rgba)
     {
-        byte[] copy = (byte[])rgba.Clone();
-        for (int i = 0; i + 3 < copy.Length; i += 4)
+        for (int i = 0; i + 3 < rgba.Length; i += 4)
         {
-            copy[i + 3] = copy[i + 1];
+            rgba[i + 3] = rgba[i + 1];
         }
-
-        return copy;
     }
 
     /// <summary>libktx allocated the file with malloc.</summary>

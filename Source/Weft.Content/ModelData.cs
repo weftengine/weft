@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -237,7 +238,20 @@ public sealed class ModelData
 
     /// <summary>Animation clips in the model.</summary>
     public IReadOnlyList<AnimationClipData> Animations { get; init; } = [];
+
+    /// <summary>
+    /// The images of the textures when the model was read with <see cref="ContentOptions.DeferTextures"/>, one for each entry of <see cref="Textures"/> (which are then only names, colour spaces and samplers, with no pixels):
+    /// the importer decodes and encodes them a few at a time, so that a model with dozens of 4K images is never in memory all at once. Empty otherwise.
+    /// </summary>
+    public IReadOnlyList<DeferredTexture> DeferredTextures { get; init; } = [];
 }
+
+/// <summary>An image of a glTF that has not been decoded: what <see cref="ContentOptions.DeferTextures"/> leaves for the importer.</summary>
+/// <param name="Name">The name of the image (what the texture is called).</param>
+/// <param name="Srgb">Whether the colours are sRGB.</param>
+/// <param name="Sampler">How the texture is sampled.</param>
+/// <param name="Read">Reads the file of the image (a PNG, a JPEG or a KTX 2 file). It may be called from any thread, once or more.</param>
+public sealed record DeferredTexture(string Name, bool Srgb, SamplerData Sampler, Func<byte[]> Read);
 
 public sealed class ContentOptions
 {
@@ -249,6 +263,12 @@ public sealed class ContentOptions
 
     /// <summary>The longest side a PNG or JPEG texture of the model may keep, in pixels: a bigger one is made smaller (<see cref="ImageDecoder.Downscale"/>) as it is decoded, before its mips are built. 0, the default, keeps every texture at the size it has.</summary>
     public int MaxTextureSize { get; set; }
+
+    /// <summary>
+    /// Leaves the images of the textures undecoded (<see cref="ModelData.DeferredTextures"/>): <see cref="ModelData.Textures"/> then has an empty texture for each, with its name, colour space and sampler. What a model import uses, which
+    /// decodes them itself. <see cref="MaxImagePixels"/> is not checked then, and <see cref="TextureCaps"/>, <see cref="GenerateMips"/> and <see cref="MaxTextureSize"/> are the decoder's to apply.
+    /// </summary>
+    public bool DeferTextures { get; set; }
 
     /// <summary>Removes duplicate vertices and reorders for the GPU's vertex cache (meshoptimizer).</summary>
     public bool OptimizeMeshes { get; set; } = true;

@@ -355,7 +355,8 @@ internal static class Commands
         files.Mount("res://", new DirectorySource(folder, writable: true));
         try
         {
-            ImportReport report = new AssetImporter(files, ScriptSession.Importers).Run(options.Force);
+            var importer = new AssetImporter(files, ScriptSession.Importers) { Progress = detail => Console.WriteLine("  " + detail) }; // a model with dozens of textures takes a while: say which one is done
+            ImportReport report = importer.Run(options.Force);
             Console.WriteLine($"Imported {report.Imported.Count}, up to date {report.UpToDate.Count}, removed {report.Removed.Count}, failed {report.Failed.Count}.");
             foreach ((string source, string message) in report.Failed)
             {

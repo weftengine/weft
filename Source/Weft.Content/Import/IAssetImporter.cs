@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Weft.Content.Assets;
 using Weft.Content.Environments;
 using Weft.Content.FileSystem;
 using Weft.Content.Models;
 using Weft.Content.Textures;
 using Weft.Core.Assets;
+using Weft.Core.Graphics;
 using Weft.Core.Logging;
 
 namespace Weft.Content.Import;
@@ -116,6 +118,28 @@ public sealed class ImportContext
 
     internal List<string> Read { get; } = [];
 
+    private readonly object _readLock = new();
+    private readonly Dictionary<string, byte[]> _readHashes = new(StringComparer.Ordinal);
+
+    /// <summary>The SHA-256 of each file <see cref="ReadFile"/> read, by path relative to <c>res://</c>: the key of the import uses them instead of reading the files again.</summary>
+    internal IReadOnlyDictionary<string, byte[]> ReadHashes
+    {
+        get
+        {
+            lock (_readLock)
+            {
+                return new Dictionary<string, byte[]>(_readHashes, StringComparer.Ordinal);
+            }
+        }
+    }
+
+    /// <summary>Where the importer says what it is doing (a model's texture jobs say which texture is done): the editor shows it with the asset's name. Null when nobody listens.</summary>
+    internal Action<string>? ProgressSink { get; init; }
+
+    /// <summary>Says how far the import is (<c>texture 12/72: floor.png</c>). May be called from any thread; it does nothing when nobody listens.</summary>
+    /// <param name="message">A short line, without the asset's name.</param>
+    public void Report(string message) => ProgressSink?.Invoke(message);
+
     /// <summary>The sub-assets this import asked for that its <c>.wimp</c> did not list yet: the importer writes them there after the import.</summary>
     internal List<ImportSubAsset> NewSubAssets { get; } = [];
 
@@ -160,12 +184,22 @@ public sealed class ImportContext
             : new AssetRef(path, new AssetDatabase(_files).UidOf(path));
     }
 
-    /// <summary>Reads a file of the project (or of a mounted package); one under <c>res://</c> other than the asset becomes a dependency.</summary>
+    /// <summary>Reads a file of the project (or of a mounted package); one under <c>res://</c> other than the asset becomes a dependency. Any thread may call it.</summary>
     public byte[] ReadFile(string path)
     {
         string normalized = VfsPath.Normalize(path);
         byte[] bytes = _files.ReadAllBytes(normalized);
         Depend(normalized);
+        if (normalized != SourcePath && normalized.StartsWith("res://", StringComparison.Ordinal))
+        {
+            // Hashed here, by the thread that read it (a model's texture jobs run at once), so that the key of the import does not read the file a second time: and it is the hash of what was read, not of what is there later.
+            byte[] hash = System.Security.Cryptography.SHA256.HashData(bytes);
+            lock (_readLock)
+            {
+                _readHashes[normalized["res://".Length..]] = hash;
+            }
+        }
+
         return bytes;
     }
 
@@ -175,7 +209,10 @@ public sealed class ImportContext
         string normalized = VfsPath.Normalize(path);
         if (normalized != SourcePath && normalized.StartsWith("res://", StringComparison.Ordinal))
         {
-            Read.Add(normalized["res://".Length..]);
+            lock (_readLock)
+            {
+                Read.Add(normalized["res://".Length..]);
+            }
         }
     }
 
@@ -203,8 +240,11 @@ public sealed class ImportContext
 /// glTF models into <see cref="WmdlFile"/>s (<c>imported/&lt;source&gt;.wmdl</c>), each of their textures into a <see cref="WtexFile"/> sub-asset (<c>imported/&lt;source&gt;/&lt;n&gt;.wtex</c>, the portable form: GPU-compressed unless the
 /// settings say otherwise), and each of their materials into a <see cref="Weft.Content.Materials.MaterialAsset"/> sub-asset (<c>imported/&lt;source&gt;/m&lt;n&gt;.wmat</c>). A texture is written once however many materials use it, with the UID the sidecar keeps for it. The sidecar's <c>&lt;MaterialRemap/&gt;</c> and <c>&lt;Socket/&gt;</c> elements go into the model file, and so does the collision shape its <c>&lt;Collision/&gt;</c> asks for (<see cref="ModelCollision"/>).
 /// </summary>
-public sealed class ModelImporter : IAssetImporter
+/// <param name="parallelism">How many textures are imported at once and how much memory they may hold together; null for <see cref="ImportParallelism.Default"/>. The files are the same bytes whatever it is.</param>
+public sealed class ModelImporter(ImportParallelism? parallelism = null) : IAssetImporter
 {
+    private readonly ImportParallelism _parallelism = parallelism ?? ImportParallelism.Default;
+
     public string Name => "model";
 
     public IReadOnlyList<string> Extensions { get; } = AssetFormats.ExtensionsOfType("model");
@@ -296,6 +336,7 @@ public sealed class ModelImporter : IAssetImporter
             OptimizeMeshes = context.Settings.Optimize,
             MaxTextureSize = context.Settings.MaxTextureSize,
             ReadFile = context.ReadFile,
+            DeferTextures = true,
         });
 
         // The UIDs of the model's materials and textures are minted now and kept in its .wimp, so that they are the same in every import.
@@ -365,17 +406,19 @@ public sealed class ModelImporter : IAssetImporter
 
         twoChannelNormals.ExceptWith(multiChannel);
 
-        // A texture is a file of its own, written once: the model's textures are already one for each image, sampler and colour space that a material uses.
+        // A texture is a file of its own, written once: the model's textures are already one for each image, sampler and colour space that a material uses. They are decoded and encoded a few at a time (the encoder is
+        // slow and a 4K image is 64 MB), each by a job that holds what it says it needs; the files are the same bytes whatever the number of jobs, and are put in the order of the model.
         var subAssets = new List<ImportSubFile>(model.Textures.Count + model.Materials.Count);
         var textureUids = new List<AssetUid>(model.Textures.Count);
         for (int i = 0; i < model.Textures.Count; i++)
         {
-            TextureData texture = model.Textures[i];
-            AssetUid uid = uids[model.Materials.Count + i];
-            textureUids.Add(uid);
-            var settings = new WtexSettings { Flags = twoChannelNormals.Contains(i) ? WtexTraits.NormalMapRG : WtexTraits.None };
-            byte[] file = TextureEncoder.Encode(texture.Name, texture, normalMaps.Contains(i), context.Settings.Compression, settings, new WtexWriteOptions { Uid = uid });
-            subAssets.Add(new ImportSubFile(names[model.Materials.Count + i], i.ToString(CultureInfo.InvariantCulture) + AssetFormats.Texture.Extension, file, uid));
+            textureUids.Add(uids[model.Materials.Count + i]);
+        }
+
+        byte[][] textureFiles = EncodeTextures(context, model, textureUids, normalMaps, twoChannelNormals);
+        for (int i = 0; i < model.Textures.Count; i++)
+        {
+            subAssets.Add(new ImportSubFile(names[model.Materials.Count + i], i.ToString(CultureInfo.InvariantCulture) + AssetFormats.Texture.Extension, textureFiles[i], textureUids[i]));
         }
 
         // Each glTF material becomes a .wmat sub-asset referencing the imported textures and carrying the sidecar's material UID.
@@ -424,6 +467,31 @@ public sealed class ModelImporter : IAssetImporter
 
         return new ImportResult(bytes, AssetFormats.Model.Extension) { SubAssets = subAssets, StampHeaders = true };
     }
+
+    private byte[][] EncodeTextures(ImportContext context, ModelData model, List<AssetUid> textureUids, HashSet<int> normalMaps, HashSet<int> twoChannelNormals)
+    {
+        int count = model.Textures.Count;
+        var files = new byte[count][];
+        int done = 0;
+        int threads = Math.Max(BasisEncoder.MinimumThreads, Environment.ProcessorCount / _parallelism.Parallelism); // the processors are shared by the textures in flight
+        var jobs = new ImportJobs(_parallelism);
+        jobs.Run(
+            count,
+            i =>
+            {
+                // What the job needs while it decodes: the file, the picture the decoder makes and the chain it is kept as. It says less once the picture is gone.
+                TextureJob.Input input = TextureJob.Plan(model.DeferredTextures[i].Read(), context.Settings.MaxTextureSize);
+                return (input, input.DecodeBytes);
+            },
+            (i, input, lease) =>
+            {
+                DeferredTexture texture = model.DeferredTextures[i];
+                var wtex = new WtexSettings { Flags = twoChannelNormals.Contains(i) ? WtexTraits.NormalMapRG : WtexTraits.None };
+                files[i] = TextureJob.Run(texture, input, lease, context.Settings, normalMaps.Contains(i), wtex, new WtexWriteOptions { Uid = textureUids[i] }, threads);
+                context.Report($"texture {Interlocked.Increment(ref done)}/{count}: {texture.Name}");
+            });
+        return files;
+    }
 }
 
 /// <summary>
@@ -466,9 +534,10 @@ public sealed class ImageImporter : IAssetImporter
             return new ImportResult(WtexFile.FromKtx2(context.Source, context.Bytes, wtex), AssetFormats.Texture.Extension);
         }
 
-        TextureData texture = ImageDecoder.Decode(context.Source, context.Bytes, settings.Srgb && !settings.NormalMap && !mask, SamplerData.Default, settings.Mips, settings.MaxTextureSize);
+        bool srgb = settings.Srgb && !settings.NormalMap && !mask;
         WtexSettings encoded = settings.NormalMap ? wtex with { Flags = wtex.Flags | WtexTraits.NormalMapRG } : wtex;
-        return new ImportResult(TextureEncoder.Encode(context.Source, texture, settings.NormalMap, settings.Compression, encoded), AssetFormats.Texture.Extension);
+        using PixelPyramid pyramid = ImageDecoder.DecodePyramid(context.Source, context.Bytes, srgb, settings.Mips, settings.MaxTextureSize);
+        return new ImportResult(TextureEncoder.Encode(context.Source, pyramid, srgb, SamplerData.Default, settings.NormalMap, settings.Compression, encoded, null, Environment.ProcessorCount), AssetFormats.Texture.Extension);
     }
 }
 
@@ -503,32 +572,35 @@ public sealed class EnvironmentImporter : IAssetImporter
 internal static class TextureEncoder
 {
     /// <param name="name">What the texture is called in messages.</param>
-    /// <param name="texture">The texture, RGBA8 with its mip chain.</param>
+    /// <param name="pyramid">The texture, RGBA8 with its mip chain; a two-channel normal map's chain is changed (G is copied to A).</param>
+    /// <param name="srgb">Whether the colors are sRGB.</param>
+    /// <param name="sampler">How the texture is sampled.</param>
     /// <param name="normalMap">Whether it is a normal map (encoded with the settings that keep normals accurate).</param>
     /// <param name="compression">How it is stored.</param>
     /// <param name="wtex">The engine's own fields of the file (the sampler is the texture's).</param>
     /// <param name="options">The UID and the import hash of the file, or null.</param>
+    /// <param name="threads">How many threads the encoder may use; the bytes are the same whatever it is.</param>
     /// <exception cref="ContentException">The texture cannot be a file or cannot be encoded.</exception>
-    public static byte[] Encode(string name, TextureData texture, bool normalMap, TextureCompression compression, WtexSettings wtex, WtexWriteOptions? options = null)
+    public static byte[] Encode(string name, PixelPyramid pyramid, bool srgb, SamplerData sampler, bool normalMap, TextureCompression compression, WtexSettings wtex, WtexWriteOptions? options, int threads)
     {
-        wtex = wtex with { Sampler = texture.Sampler };
-        bool compress = compression == TextureCompression.Uastc && Math.Min(texture.Width, texture.Height) >= BasisEncoder.MinimumSize;
+        wtex = wtex with { Sampler = sampler };
+        bool compress = compression == TextureCompression.Uastc && Math.Min(pyramid.Width, pyramid.Height) >= BasisEncoder.MinimumSize;
         if (compress)
         {
-            return WtexFile.FromKtx2(name, BasisEncoder.Encode(texture, normalMap, (wtex.Flags & WtexTraits.NormalMapRG) != 0), wtex, options);
+            return WtexFile.FromKtx2(name, BasisEncoder.Encode(name, pyramid, srgb ? PixelFormat.R8G8B8A8Srgb : PixelFormat.R8G8B8A8Unorm, normalMap, (wtex.Flags & WtexTraits.NormalMapRG) != 0, threads), wtex, options);
         }
 
         WtexInfo info = new()
         {
-            Width = texture.Width,
-            Height = texture.Height,
-            MipCount = texture.Mips.Count,
+            Width = pyramid.Width,
+            Height = pyramid.Height,
+            MipCount = pyramid.LevelCount,
             Payload = WtexPayload.Rgba8,
-            Flags = wtex.Flags | WtexTraits.Portable | (texture.Srgb ? WtexTraits.Srgb : WtexTraits.None),
+            Flags = wtex.Flags | WtexTraits.Portable | (srgb ? WtexTraits.Srgb : WtexTraits.None),
             Group = wtex.Group,
             LodBias = wtex.LodBias,
             AlphaCutoff = wtex.AlphaCutoff,
-            Sampler = texture.Sampler,
+            Sampler = sampler,
             Channels = wtex.Channels,
         };
         if (info.Check() is { } problem)
@@ -536,6 +608,6 @@ internal static class TextureEncoder
             throw new ContentException($"'{name}' is a texture that " + problem + ".");
         }
 
-        return WtexFile.Write(info, [.. texture.Mips.Select(m => (ReadOnlyMemory<byte>)m)], options);
+        return WtexFile.Write(info, [.. pyramid.ToArrays().Select(m => (ReadOnlyMemory<byte>)m)], options);
     }
 }

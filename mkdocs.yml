@@ -145,6 +145,7 @@ nav:
           - Native libraries: engine/native/native-libraries.md
       - Platform: engine/platform.md
       - Content loading: engine/content/loading.md
+      - Import pipeline: engine/content/import-pipeline.md
       - Graphics:
           - Graphics API: engine/graphics/graphics.md
           - Rendering: engine/graphics/rendering.md

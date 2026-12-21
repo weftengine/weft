@@ -450,6 +450,8 @@ public sealed class ImportJob
             }
 
             Step($"Importing {target}");
+            string asset = target;
+            importer.Progress = detail => Volatile.Write(ref _current, $"Importing {asset} ({detail})"); // "texture 12/72: floor.png", for the status line only: the log has the step above
             try
             {
                 ImportReport report = importer.Reimport(target["res://".Length..]);

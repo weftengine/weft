@@ -36,6 +36,16 @@ public static unsafe class ImageDecoder
     /// </summary>
     public static TextureData Decode(string name, ReadOnlySpan<byte> file, bool srgb, SamplerData sampler, bool generateMips = true, int maxSize = 0)
     {
+        using PixelPyramid pyramid = DecodePyramid(name, file, srgb, generateMips, maxSize);
+        return new TextureData(name, srgb ? PixelFormat.R8G8B8A8Srgb : PixelFormat.R8G8B8A8Unorm, pyramid.Width, pyramid.Height, pyramid.ToArrays(), srgb, sampler);
+    }
+
+    /// <summary>
+    /// <see cref="Decode"/> with the levels in one block of native memory (<see cref="PixelPyramid"/>), the form the importer encodes from: what is decoded is made smaller and its mips are built straight into the block, and
+    /// the decoder's own copy of the image is freed before this returns, so a 4K picture is in memory only for as long as it takes to make the size it is kept at.
+    /// </summary>
+    internal static PixelPyramid DecodePyramid(string name, ReadOnlySpan<byte> file, bool srgb, bool generateMips, int maxSize)
+    {
         int width;
         int height;
         int channels;
@@ -50,24 +60,36 @@ public static unsafe class ImageDecoder
             throw new ContentException($"Texture '{name}' could not be decoded: {Utf8.FromPointer(Stbi.FailureReason())}");
         }
 
+        PixelPyramid pyramid;
         try
         {
-            byte[] level0 = new ReadOnlySpan<byte>(pixels, checked(width * height * 4)).ToArray();
+            var source = new ReadOnlySpan<byte>(pixels, checked(width * height * 4));
             (int fitWidth, int fitHeight) = FitSize(width, height, maxSize);
-            if (fitWidth != width || fitHeight != height)
+            pyramid = new PixelPyramid(fitWidth, fitHeight, generateMips ? PixelPyramid.FullChain(fitWidth, fitHeight) : 1);
+            try
             {
-                level0 = Downscale(level0, width, height, fitWidth, fitHeight, srgb);
-                width = fitWidth;
-                height = fitHeight;
+                if (fitWidth != width || fitHeight != height)
+                {
+                    Downscale(source, width, height, pyramid.Level(0), fitWidth, fitHeight, srgb);
+                }
+                else
+                {
+                    source.CopyTo(pyramid.Level(0));
+                }
             }
-
-            IReadOnlyList<byte[]> mips = generateMips ? BuildMipChain(level0, width, height, srgb) : [level0];
-            return new TextureData(name, srgb ? PixelFormat.R8G8B8A8Srgb : PixelFormat.R8G8B8A8Unorm, width, height, mips, srgb, sampler);
+            catch
+            {
+                pyramid.Dispose();
+                throw;
+            }
         }
         finally
         {
             Stbi.ImageFree(pixels);
         }
+
+        BuildMipChain(pyramid, srgb);
+        return pyramid;
     }
 
     /// <summary>The size of the image in <paramref name="file"/> from its header alone: nothing is decoded and no pixel is allocated, so that a file that claims a huge picture can be refused first.</summary>
@@ -107,6 +129,13 @@ public static unsafe class ImageDecoder
         }
 
         byte[] result = new byte[checked(newWidth * newHeight * 4)];
+        Downscale(rgba, width, height, result, newWidth, newHeight, srgb);
+        return result;
+    }
+
+    /// <summary><see cref="Downscale(byte[], int, int, int, int, bool)"/> into <paramref name="result"/>, which holds <paramref name="newWidth"/> x <paramref name="newHeight"/> pixels. The sizes are the caller's to have checked.</summary>
+    internal static void Downscale(ReadOnlySpan<byte> rgba, int width, int height, Span<byte> result, int newWidth, int newHeight, bool srgb)
+    {
         double stepX = (double)width / newWidth;
         double stepY = (double)height / newHeight;
         float[] row = new float[newWidth * 4];
@@ -176,7 +205,6 @@ public static unsafe class ImageDecoder
             }
         }
 
-        return result;
     }
 
     private static float Sample(byte value, bool encoded) => encoded ? s_srgbToLinear[value] : value / 255f;
@@ -193,25 +221,7 @@ public static unsafe class ImageDecoder
             int destinationWidth = Math.Max(1, sourceWidth / 2);
             int destinationHeight = Math.Max(1, sourceHeight / 2);
             byte[] destination = new byte[destinationWidth * destinationHeight * 4];
-            for (int y = 0; y < destinationHeight; y++)
-            {
-                for (int x = 0; x < destinationWidth; x++)
-                {
-                    int x0 = Math.Min(x * 2, sourceWidth - 1);
-                    int x1 = Math.Min(x * 2 + 1, sourceWidth - 1);
-                    int y0 = Math.Min(y * 2, sourceHeight - 1);
-                    int y1 = Math.Min(y * 2 + 1, sourceHeight - 1);
-                    for (int c = 0; c < 4; c++)
-                    {
-                        // Alpha is never gamma encoded.
-                        bool encoded = srgb && c < 3;
-                        float sum = Sample(source, sourceWidth, x0, y0, c, encoded) + Sample(source, sourceWidth, x1, y0, c, encoded)
-                            + Sample(source, sourceWidth, x0, y1, c, encoded) + Sample(source, sourceWidth, x1, y1, c, encoded);
-                        destination[(y * destinationWidth + x) * 4 + c] = Store(sum * 0.25f, encoded);
-                    }
-                }
-            }
-
+            Halve(source, sourceWidth, sourceHeight, destination, destinationWidth, destinationHeight, srgb);
             mips.Add(destination);
             source = destination;
             sourceWidth = destinationWidth;
@@ -221,7 +231,44 @@ public static unsafe class ImageDecoder
         return mips;
     }
 
-    private static float Sample(byte[] pixels, int width, int x, int y, int channel, bool encoded)
+    /// <summary>Fills the levels after the first of <paramref name="pyramid"/> from level 0, the same as <see cref="BuildMipChain(byte[], int, int, bool)"/> does.</summary>
+    internal static void BuildMipChain(PixelPyramid pyramid, bool srgb)
+    {
+        int sourceWidth = pyramid.Width;
+        int sourceHeight = pyramid.Height;
+        for (int level = 1; level < pyramid.LevelCount; level++)
+        {
+            int destinationWidth = Math.Max(1, sourceWidth / 2);
+            int destinationHeight = Math.Max(1, sourceHeight / 2);
+            Halve(pyramid.Level(level - 1), sourceWidth, sourceHeight, pyramid.Level(level), destinationWidth, destinationHeight, srgb);
+            sourceWidth = destinationWidth;
+            sourceHeight = destinationHeight;
+        }
+    }
+
+    private static void Halve(ReadOnlySpan<byte> source, int sourceWidth, int sourceHeight, Span<byte> destination, int destinationWidth, int destinationHeight, bool srgb)
+    {
+        for (int y = 0; y < destinationHeight; y++)
+        {
+            for (int x = 0; x < destinationWidth; x++)
+            {
+                int x0 = Math.Min(x * 2, sourceWidth - 1);
+                int x1 = Math.Min(x * 2 + 1, sourceWidth - 1);
+                int y0 = Math.Min(y * 2, sourceHeight - 1);
+                int y1 = Math.Min(y * 2 + 1, sourceHeight - 1);
+                for (int c = 0; c < 4; c++)
+                {
+                    // Alpha is never gamma encoded.
+                    bool encoded = srgb && c < 3;
+                    float sum = Sample(source, sourceWidth, x0, y0, c, encoded) + Sample(source, sourceWidth, x1, y0, c, encoded)
+                        + Sample(source, sourceWidth, x0, y1, c, encoded) + Sample(source, sourceWidth, x1, y1, c, encoded);
+                    destination[(y * destinationWidth + x) * 4 + c] = Store(sum * 0.25f, encoded);
+                }
+            }
+        }
+    }
+
+    private static float Sample(ReadOnlySpan<byte> pixels, int width, int x, int y, int channel, bool encoded)
     {
         byte value = pixels[(y * width + x) * 4 + channel];
         return encoded ? s_srgbToLinear[value] : value / 255f;
