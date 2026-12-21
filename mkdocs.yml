@@ -139,6 +139,7 @@ nav:
           - Reflection: engine/core/reflection.md
           - ECS: engine/core/ecs.md
           - Profiling and SIMD: engine/core/profiling.md
+          - Profiling with Tracy: engine/core/tracy.md
           - Versions: engine/core/versions.md
       - Native code:
           - Native bindings: engine/native/bindings.md

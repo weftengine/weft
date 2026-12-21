@@ -271,6 +271,23 @@ The decomposition runs on one thread (V-HACD's own worker pool is off) and the l
 runs; the importer relies on this for stable artifacts. Nothing throws across the boundary (an out-of-memory is a null result). `Weft.Content` calls it from `ModelCollision.Bake`
 ([Content](../content/loading.md#collision-shapes)); `Tests/Weft.Native.Tests/VhacdSmokeTests` decomposes an L-shaped solid (at least two hulls, together within a few percent of its volume), checks the hull's volume and the refusals.
 
+## Tracy (`Weft.Native.Tracy`)
+
+The client of the Tracy frame profiler ([Profiling with Tracy](../core/tracy.md)). Tracy's client is C++ source that is compiled into the program that is profiled, so it is built from the vendored source (`ThirdParty/tracy`, version 0.15.1) into a small
+shared library of its own, `weft_tracy`, behind a C API of ours (`Native/tracy/weft_tracy.h`, class `Tracy`, the `tr_` prefix stripped). It is built with Tracy's on-demand mode (nothing is recorded or sent until a viewer connects), on
+localhost only, with no call stacks, sampling, code transfer or frame images, and with manual lifetime and delayed initialization (the client starts on a thread of its own, so loading the library costs well under a millisecond).
+
+| Function | Does |
+|---|---|
+| `Enabled()`, `Connected()`, `ClientVersion()` | whether the library is a profiling build (0 when built with `-DWEFT_TRACY=OFF`, which keeps every entry point as a no-op) and starts the client; whether a viewer is connected; the client's version (1501 is 0.15.1) |
+| `Site(name, nameLength, file, line, function, color)`, `Name(name, nameLength)` | register a place for zones, or a name for plots and frame sets, once: the handles are never freed |
+| `ZoneBegin(site)`, `ZoneEnd(zone)`, `ZoneText`, `ZoneValue` | a zone, as a small `TrZone` struct passed by value |
+| `FrameMark()`, `FrameMarkNamed(name)`, `Plot(name, value)`, `PlotConfig`, `Message`, `AppInfo`, `ThreadName` | frames, plots, timeline events and names |
+| `GpuContext(gpuTime, period, name)`, `GpuZoneBegin(context, site, query, ticks)`, `GpuZoneEnd(context, query, ticks)` | a GPU timeline from timestamps the caller read back (a custom context); begin and end are separate calls, in the order the stamps were taken, so zones nest |
+
+`Weft.Core.Diagnostics.Profiler` wraps these for the engine; nothing else calls them. A missing library is the normal case of a shipped game (the exporter leaves it out), so the wrapper treats a library that does not load as "profiling off".
+`Tests/Weft.Native.Tests/TracySmokeTests` checks the build mode, the version, and that every call is safe with nobody connected.
+
 ## RmlUi (`Weft.Native.RmlUi`)
 
 RmlUi 6.3 (HTML and CSS style game UI), behind **our own C API**, `Native/rmlui/weft_rmlui.h` (85 functions), in one shared library, `rmlui`. RmlUi's own API is C++ with inheritance, templates and ownership by `unique_ptr`,

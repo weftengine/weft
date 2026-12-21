@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using Weft.Core.Diagnostics;
 using Weft.Core.Numerics;
 using Weft.Interop;
 using Weft.Native.Flecs;
@@ -387,6 +388,10 @@ public sealed unsafe partial class World : EngineObject, IDisposable
 
     // ---- Components, typed -------------------------------------------------------------------------------------------------------------
 
+    /// <summary>How many entities have the component <typeparamref name="T"/> (<c>Count&lt;WorldTransform&gt;()</c> is how many things are placed in the scene).</summary>
+    public int Count<T>()
+        where T : unmanaged => Flecs.CountId(Native, Component<T>().Id);
+
     /// <summary>The id of the component <typeparamref name="T"/>, registering it (and its fields, for Flecs' reflection) on first use.</summary>
     public Entity Component<T>()
         where T : unmanaged
@@ -682,12 +687,18 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     /// Runs the systems of one frame in their phases. A system or observer that throws does not stop the others: the exceptions are
     /// collected and thrown together when the frame is done (a single one as itself, several as an <see cref="AggregateException"/>).
     /// </summary>
+    private static readonly ProfilerSite s_progressZone = Profiler.Site("ECS Progress");
+
     [Method]
     public void Progress(float deltaTime)
     {
         DeltaTime = deltaTime;
         Frame++;
-        Flecs.Progress(Native, deltaTime);
+        using (Profiler.Zone(s_progressZone))
+        {
+            Flecs.Progress(Native, deltaTime);
+        }
+
         ThrowFailures();
     }
 

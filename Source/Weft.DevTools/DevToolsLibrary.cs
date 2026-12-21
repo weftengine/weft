@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Weft.Core.Diagnostics;
 using Weft.Core.Logging;
 using Weft.Reflection;
 
@@ -40,6 +41,7 @@ public static class ScriptGui
     /// <summary>Calls the scripts' drawing functions. One that fails is logged and removed: it would only fail again every frame.</summary>
     public static void RunGui()
     {
+        using ProfilerZone zone = Profiler.Zone("Script devtools gui");
         foreach ((int id, ScriptFunction callback) in s_callbacks.ToArray())
         {
             try

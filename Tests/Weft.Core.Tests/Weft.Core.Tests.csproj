@@ -10,4 +10,6 @@
   <ItemGroup>
     <ProjectReference Include="../../Source/Weft.Core/Weft.Core.csproj" />
   </ItemGroup>
+  <!-- The profiler tests use the native Tracy library when it is built (./build.sh native) and the missing-library path otherwise. -->
+  <Import Project="../../ThirdParty/NativeLibraries.props" />
 </Project>

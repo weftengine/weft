@@ -33,6 +33,35 @@ internal static class RuntimeLoop
     private static OverlayToggle[] Toggles(ScriptSession session) =>
         [new OverlayToggle("Physics shapes", () => session.Physics.DebugDraw, value => session.Physics.DebugDraw = value)];
 
+    private static readonly ProfilerSite s_eventsZone = Profiler.Site("Events and input");
+    private static readonly ProfilerSite s_updateZone = Profiler.Site("Update");
+    private static readonly ProfilerSite s_guiZone = Profiler.Site("ImGui frame");
+    private static readonly ProfilerSite s_renderZone = Profiler.Site("Render frame");
+    private static readonly ProfilerPlot s_frameTimePlot = Profiler.PlotName("CPU frame time (ms)");
+    private static readonly ProfilerPlot s_entitiesPlot = Profiler.PlotName("Entities");
+
+    /// <summary>The end of a frame that was shown: its mark for the profiler, and the plots that have one value a frame.</summary>
+    private static void FrameDone(ScriptSession session, double cpuMilliseconds)
+    {
+        if (!Profiler.Enabled)
+        {
+            return;
+        }
+
+        Profiler.FrameMark();
+        if (!Profiler.Connected)
+        {
+            return;
+        }
+
+        if (cpuMilliseconds > 0)
+        {
+            Profiler.Plot(s_frameTimePlot, cpuMilliseconds);
+        }
+
+        Profiler.Plot(s_entitiesPlot, session.World.Count<Weft.Ecs.WorldTransform>());
+    }
+
     /// <summary>Where compiled shaders are kept; null (no cache) when the system has no folder for the user's files.</summary>
     private static string? ShaderCache => UserFolders.TryGetLocalApplicationData(out string data) ? Path.Combine(data, "Weft", "ShaderCache") : null;
 
@@ -42,12 +71,21 @@ internal static class RuntimeLoop
         frames = options.Frames ?? 1;
         for (int frame = 0; frame < frames && !GameLibrary.QuitRequested; frame++)
         {
-            session.Reload();
-            session.Progress(1f / 60);
-            host.BeginFrame(options.Width, options.Height, 1f, 1f / 60);
-            ScriptGui.RunGui();
-            host.EndFrame();
+            using (Profiler.Zone(s_updateZone))
+            {
+                session.Reload();
+                session.Progress(1f / 60);
+            }
+
+            using (Profiler.Zone(s_guiZone))
+            {
+                host.BeginFrame(options.Width, options.Height, 1f, 1f / 60);
+                ScriptGui.RunGui();
+                host.EndFrame();
+            }
+
             session.EndFrame();
+            FrameDone(session, 0);
         }
 
         return 0;
@@ -73,8 +111,13 @@ internal static class RuntimeLoop
         Log.Info("Runtime", $"{frames} frame(s) at {options.Width}x{options.Height} on {device.Name}");
         for (int i = 0; i < frames && !GameLibrary.QuitRequested; i++)
         {
-            session.Reload();
-            session.Progress(1f / 60);
+            using (Profiler.Zone(s_updateZone))
+            {
+                session.Reload();
+                session.Progress(1f / 60);
+            }
+
+            ProfilerZone guiZone = Profiler.Zone(s_guiZone);
             host.BeginFrame(options.Width, options.Height, 1f, 1f / 60);
             ScriptGui.RunGui();
             if (options.Overlay)
@@ -93,15 +136,21 @@ internal static class RuntimeLoop
             }
 
             host.EndFrame();
+            guiZone.Dispose();
 
-            Frame frame = loop.BeginFrame()!;
-            if (!view.TryDraw(frame, RenderTarget.Offscreen(target)))
+            using (Profiler.Zone(s_renderZone))
             {
-                Draw(device, pool, overlays, frame, graph => graph.ImportImage("Output", target, ImageState.Undefined, ImageState.TransferSource, output: true));
+                Frame frame = loop.BeginFrame()!;
+                if (!view.TryDraw(frame, RenderTarget.Offscreen(target)))
+                {
+                    Draw(device, pool, overlays, frame, graph => graph.ImportImage("Output", target, ImageState.Undefined, ImageState.TransferSource, output: true));
+                }
+
+                loop.EndFrame(frame);
             }
 
-            loop.EndFrame(frame);
             session.EndFrame();
+            FrameDone(session, 0);
         }
 
         loop.WaitIdle();
@@ -176,6 +225,7 @@ internal static class RuntimeLoop
                 previous = now;
                 long cpuStart = Stopwatch.GetTimestamp();
 
+                ProfilerZone eventsZone = Profiler.Zone(s_eventsZone);
                 PlatformHost.PumpEvents();
                 windowSettings.Update(); // a size the player gave the window is kept for the next start
                 PixelSize pixels = window.PixelSize;
@@ -185,6 +235,7 @@ internal static class RuntimeLoop
                 }
 
                 uiInput.Update(window, applyCursor: !host.WantsMouse);
+                eventsZone.Dispose();
                 if (keys.Pressed(Sdl.Scancode.Escape) && GameLibrary.EscapeQuits && !host.WantsKeyboard && !session.Ui.WantsKeyboard)
                 {
                     break;
@@ -195,8 +246,13 @@ internal static class RuntimeLoop
                     overlay.Visible = !overlay.Visible;
                 }
 
-                session.Reload();
-                session.Progress(delta);
+                using (Profiler.Zone(s_updateZone))
+                {
+                    session.Reload();
+                    session.Progress(delta);
+                }
+
+                ProfilerZone guiZone = Profiler.Zone(s_guiZone);
                 host.BeginFrame(Math.Max(delta, 1e-4f));
                 ScriptGui.RunGui();
                 overlay.Draw(new DevOverlayData
@@ -211,21 +267,26 @@ internal static class RuntimeLoop
                     Toggles = toggles,
                 });
                 host.EndFrame();
+                guiZone.Dispose();
 
-                Frame? frame = loop.BeginFrame();
-                if (frame is not null)
+                using (Profiler.Zone(s_renderZone))
                 {
-                    if (!view.TryDraw(frame, RenderTarget.Window(frame.Backbuffer!.Value)))
+                    Frame? frame = loop.BeginFrame();
+                    if (frame is not null)
                     {
-                        Draw(device, pool, overlays, frame, graph => graph.ImportBackbuffer(frame.Backbuffer!.Value));
-                    }
+                        if (!view.TryDraw(frame, RenderTarget.Window(frame.Backbuffer!.Value)))
+                        {
+                            Draw(device, pool, overlays, frame, graph => graph.ImportBackbuffer(frame.Backbuffer!.Value));
+                        }
 
-                    loop.EndFrame(frame);
-                    frames++;
+                        loop.EndFrame(frame);
+                        frames++;
+                    }
                 }
 
                 session.EndFrame();
                 cpuMilliseconds = (Stopwatch.GetTimestamp() - cpuStart) * 1000.0 / Stopwatch.Frequency;
+                FrameDone(session, cpuMilliseconds);
             }
 
             loop.WaitIdle();

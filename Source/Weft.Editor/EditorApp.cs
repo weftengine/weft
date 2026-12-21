@@ -61,6 +61,7 @@ public static unsafe class EditorApp
 
     public static int Run(string[] args)
     {
+        Profiler.Announce("Weft.Editor");
         string? folder = null;
         string? user = null;
         for (int i = 0; i < args.Length; i++)
@@ -217,6 +218,7 @@ public static unsafe class EditorApp
         private readonly IFileDialogs _dialogs;
         private ExportWindow? _export;
         private bool _openQuitExport;
+        private bool _openTracyHelp;
         private bool _quitWhenExportEnds;
         private bool _layoutBuilt;
         private int _selectAssetsFrames;     // frames to wait before the Assets tab is selected: the windows are docked a frame or two after the layout is built
@@ -512,6 +514,12 @@ public static unsafe class EditorApp
             }
         }
 
+        private static readonly ProfilerSite s_eventsZone = Profiler.Site("Events and file dialogs");
+        private static readonly ProfilerSite s_updateZone = Profiler.Site("Project update");
+        private static readonly ProfilerSite s_uiZone = Profiler.Site("Editor UI");
+        private static readonly ProfilerSite s_recordZone = Profiler.Site("Record and submit frame");
+        private static readonly ProfilerPlot s_frameTimePlot = Profiler.PlotName("CPU frame time (ms)");
+
         public void Loop()
         {
             var clock = Stopwatch.StartNew();
@@ -524,6 +532,7 @@ public static unsafe class EditorApp
                 previous = now;
                 long cpuStart = Stopwatch.GetTimestamp();
 
+                ProfilerZone eventsZone = Profiler.Zone(s_eventsZone);
                 PlatformHost.PumpEvents(); // also runs the continuations of file dialogs that ended: a chosen scene opens or saves here, a chosen project is only noted for the switch below, all before the frame's UI
                 if (_switchTo is { } folder)
                 {
@@ -531,6 +540,7 @@ public static unsafe class EditorApp
                     SwitchProject(folder);
                 }
 
+                eventsZone.Dispose();
                 EditorProject? project = _projects.Current;
                 if (_window.CloseRequested)
                 {
@@ -565,12 +575,14 @@ public static unsafe class EditorApp
 
                 if (project is not null)
                 {
+                    using ProfilerZone updateZone = Profiler.Zone(s_updateZone);
                     ctx.Viewport?.UpdateInput(_window);
                     project.Update(delta);
                     _drops.Update(); // reports an import that has ended and places the models of a drop on the viewport
                 }
 
                 Frame? frame = _loop.BeginFrame();
+                ProfilerZone uiZone = Profiler.Zone(s_uiZone);
                 _host.BeginFrame(Math.Max(delta, 1e-4f));
                 Gui.HideNavCursorWhileMouseIsUsed();
                 ApplyUiScale();
@@ -585,9 +597,11 @@ public static unsafe class EditorApp
                 }
 
                 _host.EndFrame();
+                uiZone.Dispose();
 
                 if (frame is not null)
                 {
+                    using ProfilerZone recordZone = Profiler.Zone(s_recordZone);
                     // Before the frame is recorded: what the thumbnails draw is submitted first, on the same queue, and what they free waits for this frame.
                     UpdateThumbnails(project, frame, now);
                     Record(project, frame);
@@ -596,6 +610,11 @@ public static unsafe class EditorApp
 
                 project?.Session.EndFrame();
                 cpuMilliseconds = (Stopwatch.GetTimestamp() - cpuStart) * 1000.0 / Stopwatch.Frequency;
+                if (Profiler.Enabled)
+                {
+                    Profiler.FrameMark();
+                    Profiler.Plot(s_frameTimePlot, cpuMilliseconds);
+                }
             }
         }
 
@@ -1180,6 +1199,11 @@ public static unsafe class EditorApp
                     _engineObjects.Toggle();
                 }
 
+                if (Gui.MenuItem("Profiling with Tracy..."))
+                {
+                    _openTracyHelp = true;
+                }
+
                 Gui.EndMenu();
             }
 
@@ -1325,6 +1349,12 @@ public static unsafe class EditorApp
                 Gui.OpenPopup("Export running");
             }
 
+            if (_openTracyHelp)
+            {
+                _openTracyHelp = false;
+                Gui.OpenPopup("Profiling with Tracy");
+            }
+
             if (_openConfirmSwitch)
             {
                 _openConfirmSwitch = false;
@@ -1454,6 +1484,23 @@ public static unsafe class EditorApp
 
                 Gui.SameLine();
                 if (Gui.Button("Cancel"))
+                {
+                    Gui.ClosePopup();
+                }
+
+                Gui.EndPopup();
+            }
+
+            if (Modal("Profiling with Tracy"))
+            {
+                foreach (string line in ProfilerPanel.TracyHelp)
+                {
+                    Ui.Text(line);
+                }
+
+                Ui.Text(Profiler.Enabled ? $"This build's client: Tracy {Profiler.ClientVersion / 10000}.{Profiler.ClientVersion / 100 % 100}.{Profiler.ClientVersion % 100}." : "This build has no Tracy client.");
+                Ui.Text(ProfilerPanel.TracyStatus);
+                if (Gui.Button("Close"))
                 {
                     Gui.ClosePopup();
                 }

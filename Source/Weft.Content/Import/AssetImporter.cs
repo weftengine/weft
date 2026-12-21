@@ -13,6 +13,7 @@ using Weft.Content.Formats;
 using Weft.Content.Models;
 using Weft.Content.Packages;
 using Weft.Content.Textures;
+using Weft.Core.Diagnostics;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
 using Weft.Core.Logging;
@@ -342,6 +343,8 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
 
     private void Import(IAssetImporter importer, string source, ImportIndex index, bool force, List<string> imported, List<string> upToDate, List<(string, string)> failed, Dictionary<string, ImportEntry> kept, HashSet<string> consumed, UidRun uids)
     {
+        using ProfilerZone zone = Profiler.Zone("Import asset");
+        zone.Text(source);
         try
         {
             // An authored asset an importer takes (a node graph) keeps its UID in the file and has no settings and no sidecar: the import makes its artifact and nothing else.

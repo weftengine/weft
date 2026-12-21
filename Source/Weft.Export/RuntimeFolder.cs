@@ -118,7 +118,7 @@ public static class RuntimeFolder
 
     /// <summary>
     /// Whether a file of the runtime folder goes into an export. Left out: debug files (<c>*.pdb</c>, <c>*.dbg</c>, <c>*.dSYM</c>), import libraries (<c>*.lib</c>, <c>*.exp</c>), the Slang compiler's
-    /// libraries (a shipped game loads compiled shaders and never the compiler) and the shader sources (<c>Shaders/*.slang</c>; <c>Shaders/imported</c> stays), and what only a development
+    /// libraries (a shipped game loads compiled shaders and never the compiler), the profiler's library (<c>weft_tracy</c>: a shipped game has no profiler, and the engine reads a missing library as "profiling off"), and the shader sources (<c>Shaders/*.slang</c>; <c>Shaders/imported</c> stays), and what only a development
     /// folder has: <c>steam_appid.txt</c> (the dev switch of Steam), <c>game.wgam</c> and <c>data/</c> (the export writes its own).
     /// </summary>
     /// <param name="relativePath">The path in the runtime folder, with <c>/</c> or <c>\</c> as separators.</param>
@@ -152,6 +152,11 @@ public static class RuntimeFolder
         }
 
         if (segments.Length == 1 && file.Contains("slang", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (segments.Length == 1 && file.Contains("weft_tracy", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }

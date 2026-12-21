@@ -24,6 +24,10 @@ Weft.Runtime --export <game folder> <out folder> --target <rid> [--cooked] [--ru
 
 Exit codes: 0 fine, 1 bad arguments (an unknown target, a bad `WEFT_PACK_KEY`), 2 the export failed (the message says why). Warnings are printed to stderr, for example that no key is set.
 
+## What is left out
+
+An export never contains the profiler: `weft_tracy`, the Tracy client that development builds load ([Profiling with Tracy](../../engine/core/tracy.md)), is not copied, so a player's game opens no port and the profiling calls in its scripts do nothing.
+
 ## Where the runtime for a platform comes from
 
 The runtime is a NativeAOT program, so it can only be built on its own operating system (`./build.sh aot`), and the folder that command publishes already holds every native library of that platform. An

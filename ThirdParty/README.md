@@ -165,6 +165,19 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
 - Bound by: `Tools/Weft.Build/Bindings/Configs/vhacd.json` into `Source/Weft.Native.Vhacd` (class `Vhacd`), generated from `weft_vhacd.h`.
 - Updating: replace `include/VHACD.h` from the new tag, `./build.sh native`, and run `Tests/Weft.Native.Tests` (the hulls of the L-shaped solid) and `Tests/Weft.Content.Tests` (`ModelCollisionTests`).
 
+## tracy (Tracy Profiler, the client)
+
+- Upstream: https://github.com/wolfpld/tracy
+- Version: 0.15.1 (`v0.15.1`, 460c346d4ffae20469ce628e102ba13aace947e7). The viewer that reads what the client sends has to be the same major and minor version (0.15): see `Docs/engine/core/tracy.md`.
+- License: BSD-3-Clause (`tracy/LICENSE`, "Copyright (c) 2017-2026, Bartosz Taudul"; the notice has to travel with games that ship the library, see `Legal/THIRD_PARTY_NOTICES.md`).
+- Vendored, unchanged: the `public/` folder of the release without `libbacktrace/` and `TracyClient.F90` (the call-stack support is not built): `TracyClient.cpp`, `client/`, `common/` and `tracy/` (the headers), and `LICENSE`. Not vendored: the viewer (`profiler/`), the command-line tools (`capture/`, `update/`, `csvexport/`, `import/`),
+  the server, the manual and the language bindings. The source came from the tag's tarball (sha256 `a76f40ad734dcbf1f0fcb9b010b20be7aa61799ccd1f0cfd9204d741055625a4`).
+- Built: `./build.sh native` (`Native/tracy/`) from source, as one shared library, `weft_tracy`, with our C API over it, `Native/tracy/weft_tracy.{h,cpp}`. Tracy runs on demand (`TRACY_ON_DEMAND`: nothing is collected until a viewer connects), listens on this machine only
+  (`TRACY_ONLY_LOCALHOST`), has no call stacks and no sampling (`TRACY_NO_CALLSTACK`, `TRACY_NO_SAMPLING`), and is started by the library itself on a thread of its own (`TRACY_MANUAL_LIFETIME`, `TRACY_DELAYED_INIT`: its timer calibration takes 200 ms).
+  `cmake -DWEFT_TRACY=OFF` builds the same API with every function doing nothing. The runtime folder has the library; an export leaves it out (`RuntimeFolder.Ships`).
+- Bound by: `Tools/Weft.Build/Bindings/Configs/tracy.json` into `Source/Weft.Native.Tracy` (class `Tracy`), generated from `weft_tracy.h`; the engine's code uses `Weft.Core.Diagnostics.Profiler`.
+- Updating: replace `TracyClient.cpp`, `client/`, `common/` and `tracy/` from the new tag, `./build.sh native`, change the version here, in `Docs/engine/core/tracy.md` and in `TracySmokeTests`, and run `Tests/Weft.Native.Tests` and `Tests/Weft.Core.Tests`.
+
 ## rmlui
 
 - Upstream: https://github.com/mikke89/RmlUi

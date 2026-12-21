@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Diagnostics;
+using Weft.Core.Diagnostics;
 using Weft.Core.Logging;
 using Weft.Native.Vulkan;
 
@@ -12,6 +14,12 @@ namespace Weft.Graphics.Vulkan;
 public sealed unsafe class VulkanFrameLoop : FrameLoop
 {
     private const int MaxTimestamps = 128;
+
+    private static readonly ProfilerSite s_beginZone = Profiler.Site("Begin frame (wait for the GPU)");
+    private static readonly ProfilerSite s_submitZone = Profiler.Site("Submit frame");
+    private static readonly ProfilerSite s_presentZone = Profiler.Site("Present");
+    private static readonly ProfilerPlot s_bindlessPlot = Profiler.PlotName("Bindless sampled images");
+    private static readonly ProfilerPlot s_gpuMemoryPlot = Profiler.PlotName("GPU memory allocated (MB)");
 
     private readonly VulkanDevice _device;
     private readonly Slot[] _slots;
@@ -44,6 +52,18 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
     public override ulong FrameNumber => _frameNumber;
 
     private IReadOnlyList<GpuTiming> _timings = [];
+    private ProfilerGpuContext? _gpuContext;
+    private readonly Dictionary<string, ProfilerSite> _gpuSites = new(StringComparer.Ordinal);
+
+    private ProfilerSite GpuSite(string name)
+    {
+        if (!_gpuSites.TryGetValue(name, out ProfilerSite site))
+        {
+            site = _gpuSites[name] = Profiler.Site(name);
+        }
+
+        return site;
+    }
 
     /// <summary>The GPU timings of the most recent frame the GPU finished (one or two frames behind), in the order the sections began.</summary>
     public override IReadOnlyList<GpuTiming> Timings => _timings;
@@ -59,6 +79,7 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
             throw new InvalidOperationException("The previous frame was not ended.");
         }
 
+        using ProfilerZone beginZone = Profiler.Zone(s_beginZone);
         Slot slot = _slots[_frameNumber % (ulong)_slots.Length];
         WaitFor(slot.SubmittedValue);
         _timings = slot.Complete(this) ?? _timings;
@@ -106,6 +127,7 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
         }
 
         _frameOpen = false;
+        using ProfilerZone submitZone = Profiler.Zone(s_submitZone);
         Slot slot = _slots[frame.SlotIndex];
         slot.End();
 
@@ -135,15 +157,41 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
             SignalSemaphoreInfoCount = signalCount,
             PSignalSemaphoreInfos = signals,
         };
+        slot.SubmittedAt = Stopwatch.GetTimestamp();
         lock (_device.QueueLock)
         {
             VulkanException.Check(commands.QueueSubmit2(_device.Queue, 1, &submit, default), "vkQueueSubmit2");
         }
 
-        if (slot.WaitsForAcquire && !((VulkanSwapchain)Swapchain!).Present(frame.ImageIndex))
+        if (slot.WaitsForAcquire)
         {
-            Swapchain!.Recreate();
+            using ProfilerZone presentZone = Profiler.Zone(s_presentZone);
+            if (!((VulkanSwapchain)Swapchain!).Present(frame.ImageIndex))
+            {
+                Swapchain!.Recreate();
+            }
         }
+
+        if (Profiler.Connected)
+        {
+            PlotDeviceState();
+        }
+    }
+
+    // What the viewer plots once a frame about the device: how many images the bindless heap holds, and how much memory the allocator has handed out.
+    private void PlotDeviceState()
+    {
+        Profiler.Plot(s_bindlessPlot, _device.Bindless.SampledImageCount);
+        var budgets = stackalloc Weft.Native.Vma.Budget[16]; // VK_MAX_MEMORY_HEAPS
+        new Span<Weft.Native.Vma.Budget>(budgets, 16).Clear();
+        Weft.Native.Vma.Vma.GetHeapBudgets(_device.Allocator, budgets);
+        double bytes = 0;
+        for (int i = 0; i < 16; i++)
+        {
+            bytes += budgets[i].Statistics.AllocationBytes;
+        }
+
+        Profiler.Plot(s_gpuMemoryPlot, bytes / (1024.0 * 1024.0));
     }
 
     public override void WaitIdle() => WaitFor(_submitted);
@@ -225,6 +273,9 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
 
         /// <summary>The timeline value that says the GPU finished the frame this slot last recorded.</summary>
         public ulong SubmittedValue { get; set; }
+
+        /// <summary>The CPU's clock (<see cref="Stopwatch.GetTimestamp"/>) when the slot's frame was submitted: the profiler places the GPU's timestamps by it.</summary>
+        public long SubmittedAt { get; set; }
 
         public List<IDisposable> Deferred { get; } = [];
 
@@ -310,8 +361,53 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
                 }
             }
 
+            if (Profiler.Enabled)
+            {
+                SendGpuZones(loop, ticks);
+            }
+
             timings.Sort((a, b) => a.Start.CompareTo(b.Start));
             return timings.ConvertAll(t => t.Timing);
+        }
+
+        // The sections of the frame the GPU just finished, as GPU zones of the profiler, in the order the timestamps were written (zones nest). The GPU clock has no calibrated reading to tie it to the CPU's, so the
+        // first frame's first timestamp is taken to be when that frame was submitted: the zones are placed to within the time the frame waited in the queue.
+        private void SendGpuZones(FrameLoop loop, ulong[] ticks)
+        {
+            var frameLoop = (VulkanFrameLoop)loop;
+            if (frameLoop._gpuContext is not { IsValid: true })
+            {
+                double sinceSubmit = (Stopwatch.GetTimestamp() - SubmittedAt) / (double)Stopwatch.Frequency * 1e9;
+                long now = (long)ticks[0] + (long)(sinceSubmit / _device.TimestampPeriod);
+                frameLoop._gpuContext = Profiler.GpuContext("GPU", now, _device.TimestampPeriod);
+            }
+
+            if (!Profiler.Connected)
+            {
+                return;
+            }
+
+            // A frame that ran out of timestamps can have a begin whose end was not written (or the other way round): the zones stay balanced.
+            ProfilerGpuContext context = frameLoop._gpuContext;
+            int open = 0;
+            for (int i = 0; i < _stamps.Count; i++)
+            {
+                if (_stamps[i].Begin)
+                {
+                    context.Begin(frameLoop.GpuSite(_stamps[i].Name), (long)ticks[i]);
+                    open++;
+                }
+                else if (open > 0)
+                {
+                    context.End((long)ticks[i]);
+                    open--;
+                }
+            }
+
+            for (; open > 0; open--)
+            {
+                context.End((long)ticks[_stamps.Count - 1]);
+            }
         }
 
         public void Dispose()

@@ -1,3 +1,5 @@
+using System.Numerics;
+using Weft.Core.Diagnostics;
 using Weft.DevTools;
 
 namespace Weft.Editor.Panels;
@@ -5,10 +7,30 @@ namespace Weft.Editor.Panels;
 /// <summary>Frame times and the GPU time of every pass, as ImPlot plots (the same drawing as the dev overlay's).</summary>
 public static class ProfilerPanel
 {
+    /// <summary>What the "Profiling with Tracy" window says, a line each (the page <c>engine/core/tracy.md</c> has the rest).</summary>
+    public static readonly string[] TracyHelp =
+    [
+        "Tracy is the frame profiler of the engine: zones for what the CPU does, the GPU passes, plots and frame marks.",
+        "",
+        "1. Download the Tracy viewer of the same version as the engine's client (0.15, see below) from the project's releases page:",
+        "    https://github.com/wolfpld/tracy/releases",
+        "2. Run it on this machine and press Connect: it finds this editor (nothing is recorded, and nothing slows the editor, until it connects).",
+        "3. A game run from the editor (Play) and the runtime's development builds (--game) show up the same way.",
+        "",
+        "The viewer and the client must have the same major and minor version. A shipped game has no profiler.",
+        "Scripts add their own zones with the profiler table: profiler.zone(name, f), profiler.begin, profiler.end, profiler.plot.",
+    ];
+
+    /// <summary>The line at the top of the panel: whether the Tracy library is there, and whether a viewer is connected.</summary>
+    public static string TracyStatus => !Profiler.Enabled ? "Tracy: not built in (the weft_tracy library is missing or was built without profiling)"
+        : Profiler.Connected ? "Tracy: connected" : "Tracy: not connected (Debug > Profiling with Tracy... says how)";
+
     public static void Draw(EditorContext ctx)
     {
         if (Ui.Begin("Profiler"))
         {
+            Ui.TextColored(Profiler.Connected ? new Vector4(0.45f, 0.85f, 0.45f, 1f) : new Vector4(0.62f, 0.62f, 0.62f, 1f), TracyStatus);
+
             if (ctx.ProfilerData.GpuName.Length > 0)
             {
                 Ui.Text(ctx.ProfilerData.GpuName);

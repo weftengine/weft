@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Weft.Core.Diagnostics;
 using Weft.Interop;
 using Weft.Native.Flecs;
 using Weft.Reflection;
@@ -36,11 +37,14 @@ public enum ObserverEvent
 public sealed unsafe partial class World
 {
     /// <summary>What a system or observer callback needs, kept alive by a GCHandle that Flecs frees with the system.</summary>
-    private sealed class CallbackData(World world, TableAction action)
+    private sealed class CallbackData(World world, TableAction action, ProfilerSite site = default)
     {
         public World World { get; } = world;
 
         public TableAction Action { get; } = action;
+
+        /// <summary>The profiler zone of a system's run (empty for an observer, which fires per change and would be a zone per entity).</summary>
+        public ProfilerSite Site { get; } = site;
     }
 
     internal static void FillTerms(ref QueryDesc desc, ReadOnlySpan<QueryTerm> terms)
@@ -70,7 +74,7 @@ public sealed unsafe partial class World
     public Entity AddSystem(string name, ReadOnlySpan<QueryTerm> terms, Phase phase, TableAction action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        GCHandle handle = GCHandle.Alloc(new CallbackData(this, action));
+        GCHandle handle = GCHandle.Alloc(new CallbackData(this, action, Profiler.Site("System " + name)));
         var desc = new SystemDesc
         {
             Phase = PhaseId(phase),
@@ -98,7 +102,7 @@ public sealed unsafe partial class World
     public Entity AddTask(string name, Phase phase, Action<float> action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        GCHandle handle = GCHandle.Alloc(new TaskData(this, action));
+        GCHandle handle = GCHandle.Alloc(new TaskData(this, action, Profiler.Site("Task " + name)));
         var desc = new SystemDesc
         {
             Phase = PhaseId(phase),
@@ -118,11 +122,13 @@ public sealed unsafe partial class World
         return entity;
     }
 
-    private sealed class TaskData(World world, Action<float> action)
+    private sealed class TaskData(World world, Action<float> action, ProfilerSite site)
     {
         public World World { get; } = world;
 
         public Action<float> Action { get; } = action;
+
+        public ProfilerSite Site { get; } = site;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -140,6 +146,7 @@ public sealed unsafe partial class World
 
         try
         {
+            using ProfilerZone zone = Profiler.Zone(data.Site);
             data.Action(it->DeltaTime);
         }
 #pragma warning disable CA1031 // Nothing may unwind through Flecs: the failure is held on the world and thrown by Progress.
@@ -274,6 +281,7 @@ public sealed unsafe partial class World
         var data = (CallbackData)GCHandle.FromIntPtr((IntPtr)it->Ctx).Target!;
         try
         {
+            using ProfilerZone zone = Profiler.Zone(data.Site);
             var view = new TableView(it);
             data.Action(in view);
         }

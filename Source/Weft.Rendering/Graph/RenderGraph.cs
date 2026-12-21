@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using Weft.Core.Diagnostics;
 using Weft.Graphics;
 
 namespace Weft.Rendering.Graph;
@@ -156,7 +157,19 @@ public sealed class RenderGraph
     }
 
     /// <summary>Works out which passes run, what is allocated and where the barriers go. Throws <see cref="RenderGraphException"/> for an inconsistent graph.</summary>
-    public GraphPlan Compile() => _plan ??= Planner.Plan(_resources, _passes);
+    public GraphPlan Compile()
+    {
+        if (_plan is not null)
+        {
+            return _plan;
+        }
+
+        using ProfilerZone zone = Profiler.Zone(s_compileZone);
+        return _plan = Planner.Plan(_resources, _passes);
+    }
+
+    private static readonly ProfilerSite s_compileZone = Profiler.Site("Render graph compile");
+    private static readonly ProfilerSite s_executeZone = Profiler.Site("Render graph record");
 
     /// <summary>Records the graph into the frame's command buffer.</summary>
     public void Execute(Frame frame)
@@ -167,12 +180,14 @@ public sealed class RenderGraph
         }
 
         GraphPlan plan = Compile();
+        using ProfilerZone record = Profiler.Zone(s_executeZone);
         ResolveResources(plan, frame.SlotIndex);
         CommandRecorder recorder = frame.Recorder;
         var context = new PassContext(this, frame);
 
         foreach (PassNode pass in plan.LivePasses)
         {
+            using ProfilerZone passZone = Profiler.Zone(pass.Name); // the CPU time of recording the pass, named as the pass is (its GPU time is in the GPU zones with the same name)
             using (frame.Scope(pass.Name))
             {
                 (List<PlannedImageBarrier> images, List<PlannedBufferBarrier> buffers) = plan.Barriers[pass.Index];

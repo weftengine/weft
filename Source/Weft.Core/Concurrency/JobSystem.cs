@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Threading;
+using Weft.Core.Diagnostics;
 
 namespace Weft.Core.Concurrency;
 
@@ -54,11 +55,13 @@ public sealed class JobSystem : IDisposable
 
     private void Work()
     {
+        Profiler.ThreadName(Thread.CurrentThread.Name ?? "Weft job worker");
         foreach ((Action job, JobGroup group) in _queue.GetConsumingEnumerable())
         {
             Exception? failure = null;
             try
             {
+                using ProfilerZone zone = Profiler.Zone("Job");
                 job();
             }
             catch (Exception e)

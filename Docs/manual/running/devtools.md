@@ -47,3 +47,33 @@ With **no frame open** (a headless run) every `imgui` call does nothing and retu
 frame between `ImGuiHost.BeginFrame` and `EndFrame`, and a function that raises is logged and removed. `devtools.watch(name, value)` adds a row to the debug window.
 The runtime's `--run` does this every frame, headless. The surface is: windows, text, widgets, layout, ids, trees, tables, menus, tabs, popups, tooltips, style,
 `show_demo_window`); ImPlot, ImGuizmo and imnodes are not in the Luau library yet: they are for the dev overlay and the editor, in C#.
+
+## Profiling a script
+
+The engine records what each frame does (systems, physics, scripts, every render pass and the GPU time of each) for the **Tracy** profiler; the page [Profiling with Tracy](../../engine/core/tracy.md) says how to connect its viewer
+to the editor or to a game run with `Weft.Runtime --game`. A script adds its own spans of time to the same picture with the global table `profiler`:
+
+```lua
+profiler.zone("Spawn wave", function()      -- a zone around a function
+    spawn_enemies(wave)
+end)
+
+profiler.begin("Pathfinding")               -- or begin and end, which nest
+find_paths()
+profiler.finish()                           -- the end of the zone (profiler["end"]() is the same: end is a Luau keyword)
+
+profiler.plot("Enemies", #enemies)          -- a number a frame, drawn as a line
+profiler.message("Wave " .. wave .. " starts")   -- an event on the timeline
+
+if profiler.enabled() then
+    -- something that costs more than a call, only for a build that can be profiled
+end
+```
+
+- `profiler.zone(name, f)` runs `f` inside the zone, and ends it when `f` ends, with or without an error.
+- `profiler.begin(name)` and `profiler.finish()` nest like brackets. A zone a script leaves open at the end of the frame is ended by the engine, with a warning in the log (once), so that the next frame does not
+  nest inside it; ending when none is open is an error.
+- `profiler.plot(name, value)` is one point; call it once a frame at most. `profiler.message(text)` shows up on the timeline.
+- `profiler.enabled()` is false in an exported game (which has no profiler) and in a build without the Tracy library; every other call then returns at once, so scripts do not need to check it.
+
+When no viewer is connected every call costs a few nanoseconds and records nothing. Names are for people: keep them the same from frame to frame (`"Spawn wave"`, not `"Spawn wave 12"`), and put the changing number in a plot.

@@ -7,6 +7,7 @@ using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Content.Packages;
+using Weft.Core.Diagnostics;
 using Weft.Core.Logging;
 
 namespace Weft.Scripting;
@@ -82,10 +83,13 @@ public sealed class HotReloader : IDisposable
     /// </summary>
     public Func<IReadOnlyList<string>, Action, bool>? DeferImport { get; set; }
 
+    private static readonly ProfilerSite s_reloadZone = Profiler.Site("Hot reload");
+
     /// <summary>Reloads what changed since the last call (and has been quiet for the debounce time).</summary>
     public ReloadReport Poll()
     {
         List<string> changes = [.. _watcher.TakeChanges().Where(p => !VfsPath.IsUnder(p, "res://" + AssetImporter.CacheFolder))];
+        using ProfilerZone zone = changes.Count > 0 ? Profiler.Zone(s_reloadZone) : default; // a frame that has nothing to reload does not make a zone
         var modules = new List<string>();
         var assets = new List<string>();
         var shaders = new List<string>();

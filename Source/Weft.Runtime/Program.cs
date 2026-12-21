@@ -6,6 +6,7 @@ using Weft.Core.Logging;
 using Weft.Runtime;
 
 Log.AddSink(new ConsoleSink());
+Profiler.Announce("Weft.Runtime");
 
 // An exception that nothing catches is written to a report from here on. A game moves the reports to its own folder when it starts (RunDiagnostics).
 var recent = new RecentLogSink();

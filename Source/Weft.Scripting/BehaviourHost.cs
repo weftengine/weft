@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Numerics;
+using Weft.Core.Diagnostics;
 using Weft.Core.Logging;
 using Weft.Core.Numerics;
 using Weft.Ecs;
@@ -908,6 +909,7 @@ public sealed unsafe class BehaviourHost : IDisposable
             return;
         }
 
+        using ProfilerZone zone = Profiler.Zone(s_fixedUpdateZone);
         Flush();
         Rebuild();
         for (int i = 0; i < _fixed.Count; i++)
@@ -923,6 +925,8 @@ public sealed unsafe class BehaviourHost : IDisposable
             }
         }
     }
+
+    private static readonly ProfilerSite s_fixedUpdateZone = Profiler.Site("Behaviours on_fixed_update");
 
     private void RunUpdate(float dt)
     {

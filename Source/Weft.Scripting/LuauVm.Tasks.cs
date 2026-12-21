@@ -1,9 +1,13 @@
+using Weft.Core.Diagnostics;
 using Weft.Native.Luau;
 
 namespace Weft.Scripting;
 
 public sealed unsafe partial class LuauVm
 {
+    private static readonly ProfilerSite s_advanceZone = Profiler.Site("Script tasks and tweens");
+    private static readonly ProfilerSite s_deferredZone = Profiler.Site("Script deferred tasks");
+
     /// <summary>The tasks scripts started with the <c>task</c> library (sleeping, deferred and running) and the tweens of the <c>tween</c> library.</summary>
     public ScriptScheduler Scheduler { get; }
 
@@ -14,6 +18,7 @@ public sealed unsafe partial class LuauVm
     public void AdvanceTime(double gameSeconds, double realSeconds)
     {
         ThrowIfDisposed();
+        using ProfilerZone zone = Profiler.Zone(s_advanceZone);
         Scheduler.Advance(gameSeconds, realSeconds);
     }
 
@@ -21,6 +26,7 @@ public sealed unsafe partial class LuauVm
     public void RunDeferred()
     {
         ThrowIfDisposed();
+        using ProfilerZone zone = Profiler.Zone(s_deferredZone);
         Scheduler.Drain();
     }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Weft.Core.Diagnostics;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Native.Jolt;
@@ -509,7 +510,12 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     public void Update(float deltaSeconds)
     {
         ThrowIfDisposed();
-        _sync.Apply();
+        using ProfilerZone update = Profiler.Zone(s_updateZone);
+        using (Profiler.Zone(s_applyZone))
+        {
+            _sync.Apply();
+        }
+
         if (Paused)
         {
             DispatchEvents(); // the ends of contacts of bodies that were removed
@@ -548,20 +554,42 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
                     character.Step(_step, gravity);
                 }
 
-                uint error = JoltApi.WorldUpdate(_native, _step);
+                uint error;
+                using (Profiler.Zone(s_stepZone))
+                {
+                    error = JoltApi.WorldUpdate(_native, _step);
+                }
+
                 if (error != 0)
                 {
                     Weft.Core.Logging.Log.Warn("Physics", $"Jolt step {_steps}: error {error} (raise PhysicsOptions.MaxBodyPairs or MaxContactConstraints)");
                 }
 
                 _steps++;
-                DrainEvents();
+                using (Profiler.Zone(s_drainZone))
+                {
+                    DrainEvents();
+                }
             }
         }
 
-        WriteBack(steps > 0, (float)(_accumulator / _step));
-        DispatchEvents();
+        using (Profiler.Zone(s_writeBackZone))
+        {
+            WriteBack(steps > 0, (float)(_accumulator / _step));
+        }
+
+        using (Profiler.Zone(s_dispatchZone))
+        {
+            DispatchEvents();
+        }
     }
+
+    private static readonly ProfilerSite s_updateZone = Profiler.Site("Physics update");
+    private static readonly ProfilerSite s_applyZone = Profiler.Site("Physics apply changes");
+    private static readonly ProfilerSite s_stepZone = Profiler.Site("Physics step");
+    private static readonly ProfilerSite s_drainZone = Profiler.Site("Physics drain events");
+    private static readonly ProfilerSite s_writeBackZone = Profiler.Site("Physics write back poses");
+    private static readonly ProfilerSite s_dispatchZone = Profiler.Site("Physics dispatch events");
 
     // Kinematic bodies go to where their entity is by the end of the steps this frame covers.
     private void FollowKinematics(float time)

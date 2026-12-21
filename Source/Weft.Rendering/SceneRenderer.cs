@@ -1,3 +1,4 @@
+using Weft.Core.Diagnostics;
 using Weft.Core.Graphics;
 using System;
 using System.Collections.Generic;
@@ -628,8 +629,17 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         return buffer;
     }
 
+    private static readonly ProfilerSite s_renderZone = Profiler.Site("Render scene");
+    private static readonly ProfilerSite s_gatherZone = Profiler.Site("Gather render world");
+    private static readonly ProfilerSite s_instancesZone = Profiler.Site("Build instances");
+    private static readonly ProfilerSite s_cullZone = Profiler.Site("Culling");
+    private static readonly ProfilerPlot s_drawsPlot = Profiler.PlotName("Draws");
+    private static readonly ProfilerPlot s_culledPlot = Profiler.PlotName("Culled draws");
+    private static readonly ProfilerPlot s_lightsPlot = Profiler.PlotName("Lights");
+
     private void RenderSource(Frame frame, IRenderSource source, Camera camera, in RenderTarget target, RenderSettings? settings, IRenderOverlay? overlay)
     {
+        using ProfilerZone renderZone = Profiler.Zone(s_renderZone);
         settings ??= new RenderSettings();
 
         // Pipelines rebuilt since the last frame (a shader changed) replace the old ones here, never in the middle of a frame.
@@ -689,8 +699,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             _taaHistoryValid = false;
         }
 
+        ProfilerZone gatherZone = Profiler.Zone(s_gatherZone);
         _gather.Clear();
         source.Gather(_gather, camera.Position);
+        gatherZone.Dispose();
         List<Placement> placements = _gather.Placements;
 
         // One instance per mesh instance of every placement, written with its translation relative to the camera (the difference of the double positions is taken first, so a model
@@ -701,6 +713,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             instanceCount += placement.Model.Nodes.Length;
         }
 
+        ProfilerZone instancesZone = Profiler.Zone(s_instancesZone);
         GpuBuffer instances = InstanceBuffer(frame, slot, instanceCount);
         if (_boxes is null || _boxes.Count < instanceCount)
         {
@@ -826,6 +839,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 all.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model, materialsBuffer, verticesAddress, isSkinnedNode, materialOverride?.Shader?.Current));
             }
         }
+
+        instancesZone.Dispose();
 
         // Lights: uploaded every frame so they can move.
         int lightCount = Math.Min(_gather.Lights.Count, MaxLights);
@@ -985,7 +1000,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             var basisUp = new Vector3(view.M12, view.M22, view.M32);
             var basisForward = new Vector3(-view.M13, -view.M23, -view.M33);
             Frustum frustum = Frustum.FromCamera(basisRight, basisUp, basisForward, MathF.Tan(camera.VerticalFov * 0.5f), width / (float)height, near);
-            FrustumCulling.Cull(frustum, _boxes, _visible);
+            using (Profiler.Zone(s_cullZone))
+            {
+                FrustumCulling.Cull(frustum, _boxes, _visible);
+            }
+
             visible = _visible;
         }
 
@@ -1630,6 +1649,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
         LastPlan = graph.Plan;
         LastStats = new RenderStats(draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, culled, shadowDraws);
+        Profiler.Plot(s_drawsPlot, draws);
+        Profiler.Plot(s_culledPlot, culled);
+        Profiler.Plot(s_lightsPlot, lightCount);
     }
 
     /// <summary>The seconds since the previous frame that adapted the exposure (0.25 at most, so a stall does not make the exposure jump), for the adaptation of auto-exposure.</summary>

@@ -5,8 +5,10 @@ look, what the shipped programs are compiled for, and where hand-written vector 
 
 ## Where to look
 
+- **Tracy** ([Profiling with Tracy](tracy.md)): zones for what every thread does (systems, physics, scripts, render passes, jobs, imports), the GPU time of each pass, plots and frame marks, in a viewer
+  that connects to a running editor or development runtime. It costs nothing until a viewer connects, and it is where to start when the question is *what is slow, and why*.
 - **The dev overlay** ([Dev tools](../devtools.md)): the CPU frame time history, the **GPU time of each pass** (`FrameLoop.Timings`, from timestamp queries, per frame in flight), the render graph and the
-  draw, culled and light counts. Start here: it says whether a frame is CPU- or GPU-bound.
+  draw, culled and light counts. It says at a glance whether a frame is CPU- or GPU-bound, with nothing to install.
 - **RenderDoc** shows the same pass names (`frame.Scope(name)` and `recorder.Label(name)` are debug labels).
 - **CoreCLR (the editor and `dotnet run`)**: `dotnet-trace collect -- <program>` and `dotnet-counters monitor` (install them with `dotnet tool install -g dotnet-trace dotnet-counters`).
 - **NativeAOT (a shipped build)**: a native program, so the platform's profiler reads it: `perf record -g` on Linux, Instruments on macOS, Windows Performance Analyzer or Visual Studio on Windows.

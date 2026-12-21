@@ -3,6 +3,11 @@
     <InternalsVisibleTo Include="Weft.Core.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The Tracy profiler's C API (Profiler): a missing library is "profiling off", never an error. -->
+    <ProjectReference Include="../Weft.Native.Tracy/Weft.Native.Tracy.csproj" />
+  </ItemGroup>
+
   <!--
     EngineVersion.g.cs: the engine's version (Engine.props) and the commit, as constants and no reflection, so that the program says the same under CoreCLR and NativeAOT. The file is written into obj and only when
     its text changes (WriteOnlyWhenDifferent keeps its time stamp, so the compiler has nothing to redo until Engine.props or the commit changes); the commit is a property, not a constant, so that a new commit

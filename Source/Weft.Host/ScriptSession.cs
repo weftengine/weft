@@ -10,6 +10,7 @@ using Weft.Content;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Core;
+using Weft.Core.Diagnostics;
 using Weft.Core.Graphics;
 using Weft.Content.Import;
 using Weft.Content.Localization;
@@ -997,20 +998,45 @@ public sealed class ScriptSession : IDisposable
     public void Progress(float deltaSeconds)
     {
         float scaled = deltaSeconds * (float)GameLibrary.TimeScale(); // game time: what game.set_time_scale changes. Audio, the UI and input go by real time
-        Steam.Update();                 // Steam's callbacks become signals before the scripts run
-        Net.Update();                   // so do the network's: connections made, messages arrived
-        Input.Update(InputDevices.Now); // holds that came due and taps that timed out fire before the systems and scripts read the actions
+        using ProfilerZone progress = Profiler.Zone(s_progressZone);
+        using (Profiler.Zone(s_platformZone))
+        {
+            Steam.Update();                 // Steam's callbacks become signals before the scripts run
+            Net.Update();                   // so do the network's: connections made, messages arrived
+            Input.Update(InputDevices.Now); // holds that came due and taps that timed out fire before the systems and scripts read the actions
+        }
+
         Physics.Update(scaled);         // before the world, so that its systems see the poses it wrote and the transform system composes them
         World.Progress(scaled);
-        Animation.Update(scaled);
+        using (Profiler.Zone(s_animationZone))
+        {
+            Animation.Update(scaled);
+        }
+
         _vm.AdvanceTime(scaled, deltaSeconds); // tasks after the world: they see this frame's physics and transforms, and what they change is heard and laid out below
-        Audio.Update(deltaSeconds);     // after the world: it reads the entities' world transforms
-        Ui.Update(deltaSeconds);        // after the world and the scripts: it lays out what they changed
+        using (Profiler.Zone(s_audioZone))
+        {
+            Audio.Update(deltaSeconds);     // after the world: it reads the entities' world transforms
+        }
+
+        using (Profiler.Zone(s_uiZone))
+        {
+            Ui.Update(deltaSeconds);        // after the world and the scripts: it lays out what they changed
+        }
     }
+
+    private static readonly ProfilerSite s_progressZone = Profiler.Site("Session progress");
+    private static readonly ProfilerSite s_platformZone = Profiler.Site("Steam, network and input");
+    private static readonly ProfilerSite s_animationZone = Profiler.Site("Animation update");
+    private static readonly ProfilerSite s_audioZone = Profiler.Site("Audio update");
+    private static readonly ProfilerSite s_uiZone = Profiler.Site("UI update");
+    private static readonly ProfilerSite s_endFrameZone = Profiler.Site("Session end of frame");
 
     /// <summary>Runs what scripts deferred until the end of the frame.</summary>
     public void EndFrame()
     {
+        using ProfilerZone zone = Profiler.Zone(s_endFrameZone);
+        ProfilerLibrary.EndFrame(); // a zone a script began and did not end is ended here
         DebugDraw.Clear();
         Input.EndFrame(); // the mouse's motion of the frame has been read
         _vm.RunDeferred(); // what GUI functions, UI handlers and signals deferred after the step

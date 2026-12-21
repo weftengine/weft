@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Weft.Core.Collections;
+using Weft.Core.Diagnostics;
 using Weft.Core.Logging;
 using Weft.Interop;
 using Weft.Native.Luau;
@@ -321,10 +322,13 @@ public sealed unsafe partial class LuauVm
         Lua.Setsafeenv(_main, Lua.Globalsindex, 1);
     }
 
+    private static readonly ProfilerSite s_pendingZone = Profiler.Site("Script object cleanup");
+
     /// <summary>Destroys the objects scripts made and let go of, and releases function references that were dropped. Called after every <see cref="Execute"/>; a game loop can call it too.</summary>
     public void ProcessPending()
     {
         ThrowIfDisposed();
+        using ProfilerZone zone = Profiler.Zone(s_pendingZone);
         while (_orphans.TryDequeue(out SlotHandle handle))
         {
             if (EngineObject.TryGet(handle, out EngineObject? obj) && !obj.IsAdopted)
