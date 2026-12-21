@@ -397,12 +397,17 @@ public sealed unsafe partial class AssetBrowserPanel
         return pressed;
     }
 
-    /// <summary>The things New makes: a folder, then one entry for each kind of document the engine can start from nothing, in the order of <see cref="AssetTemplates.All"/>; a kind that needs something to point at and has none is greyed with the reason. Making one is at once: the file gets a default name that is edited on its tile.</summary>
+    /// <summary>The things New makes: a folder, a package (which asks for its name), then one entry for each kind of document the engine can start from nothing, in the order of <see cref="AssetTemplates.All"/>; a kind that needs something to point at and has none is greyed with the reason. Making one is at once: the file gets a default name that is edited on its tile.</summary>
     private static void DrawNewItems(AssetBrowserModel model, EditorIcons? icons)
     {
         if (IconUi.MenuItem(icons, IconId.NewFolder, "Folder"))
         {
             _ = model.CreateFolder();
+        }
+
+        if (IconUi.MenuItem(icons, IconId.NewFolder, "Package..."))
+        {
+            _ = model.BeginNewPackage();
         }
 
         Ui.Separator();

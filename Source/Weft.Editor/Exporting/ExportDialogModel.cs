@@ -181,6 +181,9 @@ public sealed class ExportDialogModel : IDisposable
     /// <summary>The output folder holds an earlier export that an export would empty first: it needs <see cref="ConfirmOverwrite"/>.</summary>
     public bool NeedsConfirmation => _outputState == OutputState.EarlierExport;
 
+    /// <summary>The project's folder: what the window writes as <c>&lt;project&gt;</c> (see <see cref="Editing.DisplayPath"/>).</summary>
+    public string GameFolder => _host.GameFolder;
+
     /// <summary>The runtime folder the export would use (found or chosen and checked), or null when there is none.</summary>
     public string? ResolvedRuntime => _runtimeFolder;
 

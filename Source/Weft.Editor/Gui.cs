@@ -102,7 +102,8 @@ public static unsafe class Gui
             changed = hint is null ? ImGui.InputText(text, data, (nuint)capacity, flags, null, null) : ImGui.InputTextWithHint(text, hintText, data, (nuint)capacity, flags, null, null);
         }
 
-        if (changed)
+        // With EnterReturnsTrue the result is "Enter was pressed", but the text is edited all the same: the value follows what is typed, so that a dialog that shows a problem with it, or whose button takes it, sees it before Enter.
+        if (changed || ((flags & ImGuiInputTextFlags.EnterReturnsTrue) != 0 && ImGui.IsItemActive()))
         {
             int length = Array.IndexOf(buffer, (byte)0);
             value = Encoding.UTF8.GetString(buffer, 0, length < 0 ? capacity : length);

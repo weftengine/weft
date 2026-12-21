@@ -118,6 +118,7 @@ public sealed class TemplateContext(EditorProject project)
 /// <param name="MissingOption">What to tell the user when the choice has no candidates (<c>The project has no .ttf or .otf font: a font family needs one. Add a font file first.</c>).</param>
 /// <param name="Options">Lists the candidates for the choice; null when the template needs none.</param>
 /// <param name="Write">Writes the document at the path (which does not exist) with the option chosen (null when the template has none).</param>
+/// <param name="InPackage">The file is only of use in a package (a behaviour is a module of one: scripts load only from packages), so making it in a folder that is not in a package asks which package first.</param>
 public sealed record AssetTemplate(
     string Id,
     string Label,
@@ -126,7 +127,8 @@ public sealed record AssetTemplate(
     string? OptionTitle,
     string? MissingOption,
     Func<TemplateContext, IReadOnlyList<TemplateOption>>? Options,
-    Action<TemplateContext, string, TemplateOption?> Write)
+    Action<TemplateContext, string, TemplateOption?> Write,
+    bool InPackage = false)
 {
     /// <summary>The template asks for a choice (<see cref="OptionTitle"/>) before it writes.</summary>
     public bool NeedsOption => Options is not null;
@@ -213,7 +215,7 @@ public static class AssetTemplates
     [
         new("scene", "Scene", AssetFormats.Scene, "New Scene", null, null, null, WriteScene),
         new("prefab", "Prefab", AssetFormats.Prefab, "New Prefab", null, null, null, WritePrefab),
-        new("script", "Script", AssetFormats.Luau, "New Script", null, null, null, WriteScript),
+        new("script", "Script", AssetFormats.Luau, "New Script", null, null, null, WriteScript, InPackage: true),
         new("shader", "Shader", AssetFormats.Slang, "New Shader", null, null, null, WriteShader),
         new("visual_shader", "Visual shader", AssetFormats.VisualShader, "New Visual Shader", null, null, null, WriteVisualShader),
         new("material", "Material", AssetFormats.Material, "New Material", null, null, null, WriteMaterial),

@@ -164,11 +164,12 @@ public sealed class AssetTemplateTests
         using var rig = new ProjectRig(schema: s_schema);
         rig.Project.Browser.Navigate("res://");
 
-        string script = Make(rig, "script");
         string shader = Make(rig, "shader");
+        rig.Project.Browser.Navigate("mod://scene");   // a script is made in a package: in the game's root it asks which
+        string script = Make(rig, "script");
 
-        Assert.Equal(["res://New Script.luau", "res://New Shader.slang"], [script, shader]);
-        Assert.Equal(AssetTemplates.ScriptText.ReplaceLineEndings("\n") + "\n", File.ReadAllText(Path.Combine(rig.Root, "game", "New Script.luau")));   // LF, even from a CRLF checkout
+        Assert.Equal(["mod://scene/New Script.luau", "res://New Shader.slang"], [script, shader]);
+        Assert.Equal(AssetTemplates.ScriptText.ReplaceLineEndings("\n") + "\n", File.ReadAllText(Path.Combine(rig.Root, "game", "packages", "scene", "New Script.luau")));   // LF, even from a CRLF checkout
         Assert.Equal(AssetTemplates.ShaderText.ReplaceLineEndings("\n") + "\n", File.ReadAllText(Path.Combine(rig.Root, "game", "New Shader.slang")));
     }
 
@@ -179,8 +180,9 @@ public sealed class AssetTemplateTests
         string text;
         using (var rig = new ProjectRig(schema: s_schema))
         {
-            rig.Project.Browser.Navigate("res://");
-            text = File.ReadAllText(Path.Combine(rig.Root, "game", Make(rig, "script")["res://".Length..]));
+            rig.Project.Browser.Navigate("mod://scene");
+            Make(rig, "script");
+            text = File.ReadAllText(Path.Combine(rig.Root, "game", "packages", "scene", "New Script.luau"));
         }
 
         string dir = Directory.CreateTempSubdirectory("weft-script-template").FullName;

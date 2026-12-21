@@ -11,6 +11,8 @@ my_mod/
   schemas/*.xsd    schemas for the definitions it adds
 ```
 
+In the [editor](../editor/editor.md#packages), **File > New package...** makes the folder and a `mod.wmod` with an id, a name and a version, and loads the package without a restart.
+
 ## mod.wmod
 
 ```xml

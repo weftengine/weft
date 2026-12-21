@@ -153,7 +153,11 @@ A behaviour is a component named after the file in capitals (`door_opener.luau` 
   So the rule is: **the top level of a behaviour module only defines the table** (and `require`s other modules, which follow the same rule). Anything that uses `world` or another engine object, such as `world:component("Transform")` or `saves:save(...)`, belongs in a callback (`on_awake` for what must be done once). A module that does otherwise fails to read, with this message in the editor: *the top-level code of a behaviour module runs in the editor without a world: move it into on_awake*.
 - **Edits to the script** reload while the editor is open: properties added or removed show in the Inspector, and in Play the new functions are used at once (see [Hot reload](#hot-reload)).
 
-**A script has to be in a package.** Scripts load from the folders of the game's packages (a folder under `packages/` with a `mod.wmod`, or a mod): a `.luau` in the game's root folder, or in a folder that is not a package, is refused as a behaviour with a message that says it is outside the folders scripts may load from. Make the package by hand (the editor has no command for it), and **restart the editor**, which reads the packages when it opens the project:
+**A script has to be in a package.** Scripts load from the folders of the game's packages (a folder under `packages/` with a `mod.wmod`, or a mod): a `.luau` in the game's root folder, or in a folder that is not a package, is refused as a behaviour with a message that says it is outside the folders scripts may load from. So **+ > Script** in a folder that is not in a package does not make the file yet: it asks *Which package?*, lists the game's packages and has a *New package...* button. Pick one and the script is made in it; or make a package first with **File > New package...** (or **+ > Package...**), which needs no restart: see [Packages in the editor](../editor/editor.md#packages).
+
+![The question Which package?: a script is made in the Assets panel's root folder, and the list shows the package mygame with the buttons New package and Cancel](../../assets/screenshots/editor/script-which-package.png){ width="466" }
+
+By hand it is a folder with a `mod.wmod` under `packages/`. The editor reads the packages when a session starts, so a package made outside the editor while it is open shows after the next Play and Stop, or when the project is opened again:
 
 ```sh
 mkdir -p mygame/packages/mygame

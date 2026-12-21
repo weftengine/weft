@@ -46,6 +46,19 @@ public static unsafe class EditorApp
 
     public const string Usage = "Usage: Weft.Editor [game folder] [--user <folder>] [--version]";
 
+    /// <summary>The size the window opens at: <paramref name="width"/> by <paramref name="height"/>, or less on a screen that has no room for that (95% of the usable area of the main display), so that the menu bar and the panels are on the screen.</summary>
+    private static (int Width, int Height) StartSize(int width, int height)
+    {
+        Weft.Native.Sdl.Rect usable = default;
+        uint display = Weft.Native.Sdl.SDL.GetPrimaryDisplay();
+        if (display != 0 && Weft.Native.Sdl.SDL.GetDisplayUsableBounds(display, &usable) && usable.W > 0 && usable.H > 0)
+        {
+            return (Math.Min(width, usable.W * 95 / 100), Math.Min(height, usable.H * 95 / 100));
+        }
+
+        return (width, height);
+    }
+
     public static int Run(string[] args)
     {
         string? folder = null;
@@ -112,7 +125,8 @@ public static unsafe class EditorApp
         nint ini = Marshal.StringToCoTaskMemUTF8(Path.Combine(EditorFolder, "imgui.ini"));
         try
         {
-            using var window = new Window(WindowTitle(gameFolder), 1600, 900, WindowOptions.Resizable | WindowOptions.HighPixelDensity | GraphicsDevice.RequiredWindowOptions());
+            (int startWidth, int startHeight) = StartSize(1600, 900);
+            using var window = new Window(WindowTitle(gameFolder), startWidth, startHeight, WindowOptions.Resizable | WindowOptions.HighPixelDensity | GraphicsDevice.RequiredWindowOptions());
             _ = EngineIcon.Apply(window); // the Weft mark; a driver without window icons only returns false
             using var device = GraphicsDevice.Create(new GraphicsDeviceOptions { ApplicationName = "Weft editor", Window = window });
             CrashHandler.SetContext("GPU", device.Name);
@@ -198,6 +212,7 @@ public static unsafe class EditorApp
         private InspectorPanel _inspector = new();
         private AssetBrowserPanel _assets = new();
         private ProjectSettingsWindow _settings = new();
+        private readonly PackageDialogs _packageDialogs = new();
         private readonly ExportKey _exportKey = new();   // the pack key of this run of the editor: the environment's, or one typed into the Export dialog; never saved
         private readonly IFileDialogs _dialogs;
         private ExportWindow? _export;
@@ -661,6 +676,8 @@ public static unsafe class EditorApp
             ctx.Defer = frame is null ? null : frame.Defer;
             DrawMenu(project);
 
+            // Before the panels: making a package reads the packages again, which makes a new session, and the viewport panel then sizes the new viewport's target in this same frame (as it does after Play and Stop).
+            _packageDialogs.Draw(project.Browser);
             _hierarchy.Draw(ctx);
             _inspector.Draw(ctx);
             _viewport.Draw(ctx, frame, density, delta);
@@ -1033,6 +1050,12 @@ public static unsafe class EditorApp
                 if (IconUi.MenuItem(_icons, IconId.SaveAs, "Save as...", ctx.Shortcut("file.save_as"), !project.InPrefabMode && dialogFree))
                 {
                     _dialogFlow.SaveSceneAs();
+                }
+
+                Ui.Separator();
+                if (IconUi.MenuItem(_icons, IconId.NewFolder, "New package...", null, !project.IsPlaying))
+                {
+                    _ = project.Browser.BeginNewPackage();
                 }
 
                 Ui.Separator();

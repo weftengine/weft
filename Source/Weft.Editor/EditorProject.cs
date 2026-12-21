@@ -835,6 +835,58 @@ public sealed class EditorProject : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// Reads the game's packages again, so that a package that was just made (or whose <c>mod.wmod</c> changed) is mounted, its scripts are behaviours and its folder is in the Assets panel, without leaving the editor. The packages are
+    /// found when a session starts, so this makes the editing session again, as Stop does: the open scene is put back as it was (entities keep their ids, the selection and the undo history stay) and an open prefab stage is
+    /// closed. Returns false, with the reason, while the game runs, an import runs, or a prefab stage has unsaved changes.
+    /// </summary>
+    public bool TryReloadPackages(out string? error)
+    {
+        if (IsPlaying)
+        {
+            error = "Stop the game first: its packages are loaded while it runs.";
+            return false;
+        }
+
+        if (ImportBusy)
+        {
+            error = "Files are being imported. Try again when the import has ended.";
+            return false;
+        }
+
+        if (HasUnsavedPrefabs)
+        {
+            error = "Save or discard prefab changes first: the packages are read again, which closes the prefab.";
+            return false;
+        }
+
+        ExitPrefabMode();
+        WorldSnapshot snapshot = SceneWorld.Snapshot();
+        (List<Entity> Items, Entity? Active) selected = ([.. Selected.Items], Selected.Active);
+        SessionReplacing?.Invoke();
+        Session.Dispose();
+        try
+        {
+            Session = Start(runScripts: false, scene: null, realAudio: false);
+        }
+        catch (Exception e) when (e is ScriptException or ContentException or IOException)
+        {
+            Log.Error("Editor", $"The packages could not be read again: {e.Message}");
+            error = e.Message;
+            Session = Start(runScripts: false, scene: null, realAudio: false);
+            Session.World.Restore(snapshot);
+            SessionReplaced?.Invoke();
+            return false;
+        }
+
+        Session.World.Restore(snapshot);
+        Selected.Set(selected.Items, selected.Active);
+        Log.Info("Editor", "The packages were read again");
+        SessionReplaced?.Invoke();
+        error = null;
+        return true;
+    }
+
     /// <summary>Ends the run: the editing session is made again and the world is put back as it was when Play was pressed.</summary>
     public void Stop()
     {

@@ -76,7 +76,7 @@ public sealed unsafe partial class PreferencesWindow(EditorPreferences preferenc
 
             Ui.Spacing();
             ImGui.PushTextWrapPos(0f);
-            Ui.Text(preferences.FilePath is null ? "These preferences are not saved." : preferences.Persistent ? "Saved in " + preferences.FilePath : "Not saved in this run: " + preferences.FilePath + " could not be read.");
+            Ui.Text(preferences.FilePath is null ? "These preferences are not saved." : preferences.Persistent ? "Saved in " + DisplayPath.Of(preferences.FilePath) : "Not saved in this run: " + DisplayPath.Of(preferences.FilePath) + " could not be read.");
             ImGui.PopTextWrapPos();
         }
 

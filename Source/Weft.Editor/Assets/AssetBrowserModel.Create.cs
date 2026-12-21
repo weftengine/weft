@@ -149,7 +149,7 @@ public sealed partial class AssetBrowserModel
         return true;
     }
 
-    /// <summary>Asks for the name of a new document made from <paramref name="template"/> (with <paramref name="option"/> when the template needs a choice) in <see cref="Folder"/>; false (with <see cref="Notice"/>) when none can be made there or the choice is missing.</summary>
+    /// <summary>Asks for the name of a new document made from <paramref name="template"/> (with <paramref name="option"/> when the template needs a choice) in <see cref="Folder"/>; false (with <see cref="Notice"/>) when none can be made there or the choice is missing, and false when the template has to be in a package and the folder is not in one (<see cref="PackageQuestion"/> then asks which).</summary>
     public bool BeginNew(AssetTemplate template, TemplateOption? option = null)
     {
         ArgumentNullException.ThrowIfNull(template);
@@ -162,6 +162,12 @@ public sealed partial class AssetBrowserModel
         if (template.NeedsOption && option is null)
         {
             Notice = UnavailableReason(template) ?? $"Choose the {template.OptionTitle?.ToLowerInvariant()} first.";
+            return false;
+        }
+
+        if (NeedsPackage(template))
+        {
+            _ = AskPackage(template);
             return false;
         }
 

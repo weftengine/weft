@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics;
 using Weft.DevTools;
 using Weft.Editor.Inspector;
@@ -12,9 +13,25 @@ namespace Weft.Editor.Panels;
 /// by another program is said before it can be overwritten. Not on the scene's undo history: the file is written when <i>Apply</i> is pressed. Everything it decides is in the form and the view, which the tests drive without a window;
 /// this class is only the ImGui window.
 /// </summary>
-public sealed class ProjectSettingsWindow
+public sealed unsafe class ProjectSettingsWindow
 {
     private const double CheckEverySeconds = 1.0;
+    private const float DefaultWidth = 640f;
+    private const float DefaultHeight = 640f;
+    private const float MinWidth = 420f;
+    private const float MinHeight = 260f;
+    private const string BodyId = "##project_settings_body";
+    private const string FooterId = "##project_settings_footer";
+
+    /// <summary>The most the window may measure in a viewport of this size (points): 90% of its width and 80% of its height.</summary>
+    public static (float Width, float Height) Limits(float viewportWidth, float viewportHeight) => (viewportWidth * 0.9f, viewportHeight * 0.8f);
+
+    /// <summary>The size the window opens at in a viewport of this size (points): 640 by 640, or what <see cref="Limits"/> allows when that is less.</summary>
+    public static (float Width, float Height) DefaultSize(float viewportWidth, float viewportHeight)
+    {
+        var (maxWidth, maxHeight) = Limits(viewportWidth, viewportHeight);
+        return (Math.Min(DefaultWidth, maxWidth), Math.Min(DefaultHeight, maxHeight));
+    }
 
     private readonly ImGuiInspectorUi _ui = new();
     private readonly GameSettingsView _view = new();
@@ -53,7 +70,14 @@ public sealed class ProjectSettingsWindow
             return;
         }
 
-        ImGui.SetNextWindowSize(new ImVec2 { X = 640, Y = 720 }, ImGuiCond.FirstUseEver);
+        // A size of its own that fits the editor's window: 640 by 640 points at most 90% of its width and 80% of its height (a saved layout that is larger is brought down to this too). The window keeps its size while
+        // its fields change; what does not fit scrolls inside it, and the buttons stay at the bottom.
+        ImGuiViewport* main = ImGui.GetMainViewport();
+        var (maxWidth, maxHeight) = Limits(main->Size.X, main->Size.Y);
+        ImGui.SetNextWindowSizeConstraints(new ImVec2 { X = Math.Min(MinWidth, maxWidth), Y = Math.Min(MinHeight, maxHeight) }, new ImVec2 { X = maxWidth, Y = maxHeight }, null, null);
+        var (width, height) = DefaultSize(main->Size.X, main->Size.Y);
+        ImGui.SetNextWindowSize(new ImVec2 { X = width, Y = height }, ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowPos(new ImVec2 { X = main->Pos.X + (main->Size.X / 2f), Y = main->Pos.Y + (main->Size.Y / 2f) }, ImGuiCond.FirstUseEver, new ImVec2 { X = 0.5f, Y = 0.5f });
         if (Ui.Begin("Project settings", ref _open, ImGuiWindowFlags.NoDocking))
         {
             double now = _clock.Elapsed.TotalSeconds;
@@ -64,8 +88,26 @@ public sealed class ProjectSettingsWindow
             }
 
             _ui.Icons = ctx.Icons;
+            bool footer = GameSettingsView.HasFooter(form);
+            float footerHeight = footer ? ImGui.GetFrameHeightWithSpacing() + (ImGui.GetTextLineHeightWithSpacing() * GameSettingsView.FooterTextLines) + ImGui.GetStyle()->ItemSpacing.Y : 0f;
             ImGui.PushTextWrapPos(0f);   // the explanations and the paths wrap at the window's edge
-            _view.Draw(_ui, form, ctx.Project.Catalog, ctx.Project.AssetsVersion);
+            if (Gui.BeginChild(BodyId, new System.Numerics.Vector2(0f, -footerHeight)))
+            {
+                _view.DrawBody(_ui, form, ctx.Project.Catalog, ctx.Project.AssetsVersion);
+            }
+
+            ImGui.EndChild();
+            if (footer)
+            {
+                ImGui.Separator();
+                if (Gui.BeginChild(FooterId, default))
+                {
+                    GameSettingsView.DrawFooter(_ui, form);
+                }
+
+                ImGui.EndChild();
+            }
+
             ImGui.PopTextWrapPos();
         }
 

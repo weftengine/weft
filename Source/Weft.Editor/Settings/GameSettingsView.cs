@@ -4,6 +4,7 @@ using System.Linq;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Editor.Assets;
+using Weft.Editor.Editing;
 using Weft.Editor.Icons;
 using Weft.Editor.Inspector;
 
@@ -19,12 +20,36 @@ public sealed class GameSettingsView
     private readonly Dictionary<string, string> _notices = new(StringComparer.Ordinal);
     private int _seenAssets = -1;
 
-    /// <summary>Draws the form for one frame.</summary>
+    /// <summary>The lines of text under the buttons that the window reserves, so that a message appearing there does not move the fields: <see cref="DrawFooter"/> draws the buttons and at most this many.</summary>
+    public const int FooterTextLines = 2;
+
+    /// <summary>Draws the form for one frame: the fields and then the buttons (see <see cref="DrawBody"/> and <see cref="DrawFooter"/>, which a window with a scrolling body and pinned buttons draws apart).</summary>
     /// <param name="ui">The widgets.</param>
     /// <param name="form">The form to draw and change.</param>
     /// <param name="catalog">The game's assets, for the pickers of the entry scene and the icon.</param>
     /// <param name="assetsVersion">Counts the times the game's files changed (<see cref="EditorProject.AssetsVersion"/>): the files the manifest names are looked at again when it differs from the last frame.</param>
     public void Draw(IInspectorUi ui, GameSettingsForm form, AssetCatalog catalog, int assetsVersion)
+    {
+        DrawBody(ui, form, catalog, assetsVersion);
+        if (HasFooter(form))
+        {
+            DrawFooter(ui, form);
+        }
+    }
+
+    /// <summary>Whether the form has fields and buttons to draw (the file is there or can be made); otherwise <see cref="DrawBody"/> only says why, with a <i>Reload</i> button, and there is no footer.</summary>
+    public static bool HasFooter(GameSettingsForm form)
+    {
+        ArgumentNullException.ThrowIfNull(form);
+        return form.State is GameFileState.Present or GameFileState.Missing;
+    }
+
+    /// <summary>Draws what the form says and its fields: the banners, then each field under the heading of its section. Every field takes the same height whatever it has to say (see <see cref="DrawField"/>), so that nothing moves while it is edited.</summary>
+    /// <param name="ui">The widgets.</param>
+    /// <param name="form">The form to draw and change.</param>
+    /// <param name="catalog">The game's assets, for the pickers of the entry scene and the icon.</param>
+    /// <param name="assetsVersion">Counts the times the game's files changed: the files the manifest names are looked at again when it differs from the last frame.</param>
+    public void DrawBody(IInspectorUi ui, GameSettingsForm form, AssetCatalog catalog, int assetsVersion)
     {
         ArgumentNullException.ThrowIfNull(ui);
         ArgumentNullException.ThrowIfNull(form);
@@ -36,7 +61,7 @@ public sealed class GameSettingsView
         }
 
         DrawBanners(ui, form);
-        if (form.State is GameFileState.Present or GameFileState.Missing)
+        if (HasFooter(form))
         {
             string section = "";
             foreach (GameField field in form.Fields)
@@ -51,15 +76,10 @@ public sealed class GameSettingsView
                 DrawField(ui, form, field, catalog);
                 ui.PopId();
             }
-
-            DrawFooter(ui, form);
         }
-        else
+        else if (ui.Button("Reload", IconId.Refresh))
         {
-            if (ui.Button("Reload", IconId.Refresh))
-            {
-                form.Reload();
-            }
+            form.Reload();
         }
     }
 
@@ -146,35 +166,54 @@ public sealed class GameSettingsView
         }
 
         ui.Tooltip(field.Help);
-        if (field.Problem is { } problem)
-        {
-            ui.ErrorText(problem);
-        }
-        else if (field.Warning is { } warning)
-        {
-            ui.Text("Warning: " + warning);
-        }
 
-        if (field.Kind is not (GameFieldKind.Toggle or GameFieldKind.Scene or GameFieldKind.Image) && field.Value.Length == 0 && field.Placeholder.Length > 0)
+        // One line under every field that has something to say, whether or not it has: a problem, else a warning, else what an empty field means. A message that comes and goes does not move the fields below it.
+        if (field.Kind != GameFieldKind.Toggle)
         {
-            ui.Text($"  default: {field.Placeholder}");
+            if (field.Problem is { } problem)
+            {
+                ui.ErrorText(problem);
+            }
+            else if (field.Warning is { } warning)
+            {
+                ui.Text("Warning: " + warning);
+            }
+            else if (field.Kind is not (GameFieldKind.Scene or GameFieldKind.Image) && field.Value.Length == 0 && field.Placeholder.Length > 0)
+            {
+                ui.Text($"  default: {field.Placeholder}");
+            }
+            else if (field.Kind != GameFieldKind.Multiline && field.Id != "copyright")   // free text: nothing to say unless it is wrong
+            {
+                ui.Text(" ");
+            }
+        }
+        else if (field.Problem is { } toggleProblem)
+        {
+            ui.ErrorText(toggleProblem);
         }
 
         switch (field.Id)
         {
-            case "engine" when form.Engine is { } engine:
-                if (engine.Holds)
+            case "engine":
+                if (form.Engine is { } engine)
                 {
-                    ui.Text(engine.Message);
+                    if (engine.Holds)
+                    {
+                        ui.Text(engine.Message);
+                    }
+                    else
+                    {
+                        ui.ErrorText(engine.Message);
+                    }
                 }
                 else
                 {
-                    ui.ErrorText(engine.Message);
+                    ui.Text(" ");
                 }
 
                 break;
-            case "userFolder" when form.PlayerFolder is { } folder:
-                ui.Text($"  the player's files go in {folder}");
+            case "userFolder":
+                ui.Text(form.PlayerFolder is { } folder ? $"  the player's files go in {DisplayPath.Of(folder, form.GameFolder)}" : " ");
                 break;
         }
     }
@@ -217,8 +256,11 @@ public sealed class GameSettingsView
         }
     }
 
-    private static void DrawFooter(IInspectorUi ui, GameSettingsForm form)
+    /// <summary>Draws <i>Apply</i> (<i>Create</i> for a file that is not there yet), <i>Revert</i> and <i>Reload</i>, and what the last apply said or why it is not possible: at most <see cref="FooterTextLines"/> lines under them.</summary>
+    public static void DrawFooter(IInspectorUi ui, GameSettingsForm form)
     {
+        ArgumentNullException.ThrowIfNull(ui);
+        ArgumentNullException.ThrowIfNull(form);
         bool creating = form.State == GameFileState.Missing;
         ui.BeginDisabled(!form.CanApply);
         if (ui.Button(creating ? "Create" : "Apply", creating ? IconId.NewFile : IconId.Check))

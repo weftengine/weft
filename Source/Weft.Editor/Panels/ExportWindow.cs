@@ -179,7 +179,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
 
     private void DrawRuntime()
     {
-        Ui.Text("Runtime: " + (model.ResolvedRuntime ?? "none found"));
+        Ui.Text("Runtime: " + (model.ResolvedRuntime is { } runtime ? Shown(runtime) : "none found"));
         if (Gui.InputText(Gui.Field("Runtime folder", ButtonRoom("Browse...##runtime", IconId.FolderOpen)), ref _runtime))
         {
             model.RuntimeOverride = _runtime;
@@ -258,7 +258,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
                 _ => IconId.Info,
             };
             IconUi.Inline(Icons, icon, tint: ImGui.GetColorU32Vec4(Vector(colour)));
-            Wrapped((check.Level == ExportCheckLevel.Error ? "Cannot export: " : check.Level == ExportCheckLevel.Warning ? "Note: " : "") + check.Text, colour);
+            Wrapped((check.Level == ExportCheckLevel.Error ? "Cannot export: " : check.Level == ExportCheckLevel.Warning ? "Note: " : "") + Shown(check.Text), colour);
             if (check.Action == ExportCheckAction.SaveScene)
             {
                 Gui.PushId(check.Text);
@@ -294,7 +294,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         {
             Ui.Text($"Exporting for {model.Target.Rid}: {Describe(job.Phase)}");
             Ui.ProgressBar(job.Fraction, Gui.Scaled(420, 0), job.Phase.ToString());
-            Wrapped(job.Current, Grey);
+            Wrapped(Shown(job.Current), Grey);
             if (IconUi.Button(Icons, IconId.Close, "Cancel"))
             {
                 model.Cancel();
@@ -306,10 +306,10 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         else
         {
             ExportJobReport report = job.Report;
-            Wrapped(model.Summary ?? "", report.Success ? Grey : report.Cancelled ? Yellow : Red);
+            Wrapped(Shown(model.Summary ?? ""), report.Success ? Grey : report.Cancelled ? Yellow : Red);
             foreach (string warning in report.Warnings)
             {
-                Wrapped("Warning: " + warning, Yellow);
+                Wrapped("Warning: " + Shown(warning), Yellow);
             }
 
             if (IconUi.Button(Icons, IconId.OpenExternal, "Open folder"))
@@ -343,7 +343,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
             int count = job.LogCount;
             foreach (string line in job.LogFrom(Math.Max(0, count - 200)))
             {
-                Ui.Text(line);
+                Ui.Text(Shown(line));
             }
 
             if (job.IsRunning)
@@ -363,6 +363,9 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         ExportPhase.Finishing => "writing the key, the icon and the manifest",
         _ => "done",
     };
+
+    // What the window writes of a folder of this machine: the project's as <project>, the home folder as ~ (see DisplayPath), so that a picture of it is the same on every machine.
+    private string Shown(string text) => DisplayPath.Of(text, model.GameFolder);
 
     private static ImVec4 Vector(Vector4 colour) => new() { X = colour.X, Y = colour.Y, Z = colour.Z, W = colour.W };
 

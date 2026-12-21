@@ -89,7 +89,7 @@ Now give it to the bottle. Select **WaterBottle** and drag `Lacquer.wmat` from t
 
 A *behaviour* is a Luau script that one entity runs. The editor writes a working one for you.
 
-**Scripts live in a package**, the `packages/mygame` folder with a `mod.wmod` that you made in step 1 (the game's own scripts go in a package too). It is the `mygame (package)` entry of the folder tree in the Assets panel; `mod://mygame/` is its path.
+**Scripts live in a package**, the `packages/mygame` folder with a `mod.wmod` that you made in step 1 (the game's own scripts go in a package too). It is the `mygame (package)` entry of the folder tree in the Assets panel; `mod://mygame/` is its path. (A package can also be made without leaving the editor: **File > New package...**, see [Packages in the editor](../manual/editor/editor.md#packages).)
 
 Open `packages/mygame` (in the tree under *Game*, then `packages`), press **+** and choose **Script**, and name it `Spin`. The file is a behaviour with a `speed` property and an `on_update` that turns the entity about the vertical axis.
 
