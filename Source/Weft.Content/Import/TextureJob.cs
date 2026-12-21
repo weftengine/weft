@@ -73,7 +73,7 @@ internal static class TextureJob
         lease?.Shrink(input.EncodeBytes);
         using (pyramid)
         {
-            return TextureEncoder.Encode(texture.Name, pyramid, texture.Srgb, texture.Sampler, normalMap, settings.Compression, wtex, options, threads);
+            return TextureEncoder.Encode(texture.Name, pyramid, texture.Srgb, texture.Sampler, normalMap, settings.Compression, wtex, options, settings.RdoEnabled, threads);
         }
     }
 }

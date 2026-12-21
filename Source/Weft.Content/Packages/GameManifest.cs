@@ -92,6 +92,12 @@ public sealed class GameManifest
     /// </summary>
     public int ImportMaxSize { get; private set; }
 
+    /// <summary>
+    /// Whether the game's textures go through RDO when they are imported (<c>&lt;ImportDefaults rdo="true"/&gt;</c>): a texture of the game that neither its own <c>.wimp</c> nor (for a model's textures) the model's says <c>rdo</c> for.
+    /// Off by default: it makes the files a few percent smaller and the import more than twice as slow.
+    /// </summary>
+    public bool ImportRdo { get; private set; }
+
     private static SchemaSet LoadSchema()
     {
         using Stream stream = typeof(GameManifest).Assembly.GetManifestResourceStream(Assets.AssetFormats.Game.SchemaResource!) ?? throw new InvalidOperationException("The embedded schema of game.wgam is missing.");
@@ -211,6 +217,11 @@ public sealed class GameManifest
             built.ImportMaxSize = maxSize;
         }
 
+        if (record["ImportDefaults"] is DefRecord rdoDefaults)
+        {
+            built.ImportRdo = (rdoDefaults["rdo"] as DefBool)?.Value ?? false;
+        }
+
         if (errors.Count > 0)
         {
             return false;
@@ -316,10 +327,19 @@ public sealed class GameManifest
             xml.WriteAttributeString("fullscreen", Window.Fullscreen ? "true" : "false");
             xml.WriteAttributeString("resizable", Window.Resizable ? "true" : "false");
             xml.WriteEndElement();
-            if (ImportMaxSize > 0)
+            if (ImportMaxSize > 0 || ImportRdo)
             {
                 xml.WriteStartElement("ImportDefaults");
-                xml.WriteAttributeString("maxSize", ImportMaxSize.ToString(CultureInfo.InvariantCulture));
+                if (ImportMaxSize > 0)
+                {
+                    xml.WriteAttributeString("maxSize", ImportMaxSize.ToString(CultureInfo.InvariantCulture));
+                }
+
+                if (ImportRdo)
+                {
+                    xml.WriteAttributeString("rdo", "true");
+                }
+
                 xml.WriteEndElement();
             }
 

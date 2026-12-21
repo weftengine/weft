@@ -212,7 +212,7 @@
         <xs:annotation><xs:documentation>Textures: the colors are sRGB (color maps) or linear (normal maps, roughness, masks).</xs:documentation></xs:annotation>
       </xs:attribute>
       <xs:attribute name="normalMap" type="xs:boolean" default="false">
-        <xs:annotation><xs:documentation>Textures: the image is a normal map. It is linear whatever srgb says, and is compressed without RDO so that normals stay accurate.</xs:documentation></xs:annotation>
+        <xs:annotation><xs:documentation>Textures: the image is a normal map. It is linear whatever srgb says, and is compressed with the slower, more accurate encoder level and never with RDO, so that normals stay accurate.</xs:documentation></xs:annotation>
       </xs:attribute>
       <xs:attribute name="compression" default="uastc">
         <xs:annotation><xs:documentation>Textures: uastc stores GPU-compressed blocks (Basis Universal UASTC in a .wtex, transcoded to BC7 or ASTC when loaded, RGBA8 where the GPU has neither); none stores RGBA8. A .ktx2 source keeps the payload it has.</xs:documentation></xs:annotation>
@@ -240,6 +240,9 @@
             <xs:enumeration value="16384"/>
           </xs:restriction>
         </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="rdo" type="xs:boolean" default="false">
+        <xs:annotation><xs:documentation>Textures: with uastc compression, optimize the blocks for the rate (RDO). The file is a few percent smaller after zstd, and the import takes more than twice as long. Off unless the asset or the game's ImportDefaults says true; writing false also keeps it off against the game's default. A normal map never uses it.</xs:documentation></xs:annotation>
       </xs:attribute>
       <xs:attribute name="mips" type="xs:boolean" default="true">
         <xs:annotation><xs:documentation>Textures: build the mip chain.</xs:documentation></xs:annotation>

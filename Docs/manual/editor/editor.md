@@ -473,8 +473,8 @@ default, and the problem under one that is wrong. The settings are the attribute
 
 | Importer | Settings |
 | --- | --- |
-| image (`.png`, `.jpg`, `.ktx2`…) | `srgb`, `normalMap`, `compression` (`uastc` or `none`), `maxSize` (`none`, or the longest side to keep: 32 to 16384, a power of two; not for a `.ktx2`), `mips`, `group`, `lodBias` (-8 to 8), `channels`, `alphaCoverage`, `alphaCutoff` (0 to 1) |
-| model (`.glb`, `.gltf`) | `optimize`, `maxSize` (for each of its textures), and the `<Collision/>` element: `kind` (`none`, `box`, `convex_hull`, `decomposed`, `mesh`), `maxHulls`, `resolution`, `maxVerticesPerHull` ([Choosing a shape in the editor](../assets/import.md#choosing-a-shape-in-the-editor)) |
+| image (`.png`, `.jpg`, `.ktx2`…) | `srgb`, `normalMap`, `compression` (`uastc` or `none`), `maxSize` (`none`, or the longest side to keep: 32 to 16384, a power of two; not for a `.ktx2`), `rdo` (off by default), `mips`, `group`, `lodBias` (-8 to 8), `channels`, `alphaCoverage`, `alphaCutoff` (0 to 1) |
+| model (`.glb`, `.gltf`) | `optimize`, `maxSize` and `rdo` (for each of its textures), and the `<Collision/>` element: `kind` (`none`, `box`, `convex_hull`, `decomposed`, `mesh`), `maxHulls`, `resolution`, `maxVerticesPerHull` ([Choosing a shape in the editor](../assets/import.md#choosing-a-shape-in-the-editor)) |
 | sound (`.wav`, `.ogg`, `.flac`, `.mp3`) | `preload` (`source` or `pcm`), `stream`, `loopStart`, `loopEnd` (frames; empty is not set) |
 | shader (`.slang`) | none: the `<Variant>` list is shown and is changed in the file's text |
 
@@ -985,7 +985,7 @@ Dropping from a file manager into a sandboxed editor (Flatpak or Snap) may give 
 | Steam | the Steam app id |
 | Start and icon | the entry scene and the icon: asset fields (a picker, a drop from the Assets panel, *Clear*, *Show in assets*) |
 | Window | width, height, fullscreen, resizable |
-| Import defaults | texture max size (`none`, or the longest side textures keep when they are imported) |
+| Import defaults | texture max size (`none`, or the longest side textures keep when they are imported), texture RDO (off by default) |
 
 ![The Project settings window: Game (name, organization, version, description), Engine, Names of an export, Steam, and Start and icon with the entry scene](../../assets/screenshots/packages/project-settings.png){ width="635" }
 

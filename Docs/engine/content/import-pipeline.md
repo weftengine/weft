@@ -38,8 +38,10 @@ glibc's allocator keeps freed blocks of the sizes involved (4 to 64 MB, from a d
 The files are the same bytes with one job and with sixteen, with a big budget and a tiny one, on any machine. What makes it so:
 
 - A job's result goes to the place of its texture (`files[i]`), and the sub-asset list is built in the order of the model afterwards. Nothing is appended in the order jobs finish.
-- The encoder is given **at least four threads** (`BasisEncoder.MinimumThreads`). Measured with libktx 4.4.2, a UASTC texture with RDO has other bytes when the encoder runs on one, two or three threads, and the same bytes on four, eight, sixteen and 28 (its
-  rate-distortion pass splits the blocks between the threads). The importer therefore gives each job `max(4, processors / jobs)`, and the bytes match what the engine made when it ran one texture at a time on 28 threads.
+- **Without RDO the encoder's bytes do not depend on the number of threads.** Measured with libktx 4.4.2 on a 512 x 256 and a 2048 x 2048 colour texture, 1, 2, 3, 4, 8 and 16 threads all make the same file, so a job is given
+  `max(1, processors / jobs)` threads (`BasisEncoder.MinimumThreadsFor`). With RDO (`rdo="true"`) the rate-distortion pass splits the blocks between the threads: a UASTC texture then had other bytes when the encoder ran on one, two or
+  three threads, and the same bytes on four, eight, sixteen and 28. The importer therefore gives each RDO job `max(4, processors / jobs)` (`BasisEncoder.MinimumThreads`), and the bytes match what the engine made when it ran one texture at a
+  time on 28 threads. A normal map never uses RDO, so it takes the one-thread minimum.
 - The import key is made from the hashes of the files the jobs read: `ImportContext.ReadFile` hashes what it returns (any thread, under a lock for the list) and the key uses those hashes instead of reading every file again, so it is
   the hash of what was encoded, not of what is on disk a minute later, and a 2 GB model is not read twice.
 - `ImportContext.Depend` and `ReadFile` are safe to call from any thread; an importer that runs jobs may use them from its jobs.
@@ -62,12 +64,26 @@ Sponza (72 textures of 4096 x 4096, `maxSize="2048"`), Release, Linux, 28 thread
 | Make it fit 2048 (area filter) | 10.4 | 13.5 |
 | Mip chain | 1.8 | 2.6 |
 | Hand the levels to libktx | 0.3 | 0.3 |
-| UASTC encode (level 2, RDO) | 510.6 | 992.4 (5 to 6 jobs, 4 threads each) |
+| UASTC encode (level 2, with RDO, as it was made then) | 510.6 | 992.4 (5 to 6 jobs, 4 threads each) |
 | zstd 18 over the levels | 56.3 | 45.9 |
 | Import key (hash of 2 GB of PNGs) | 1.1 | 0 (done by the jobs) |
 | Write the files | 0.5 | 0.5 |
 | **Wall time** | **608** | **219** |
 | **Peak resident memory** | **4527 MB** | **1612 MB** |
 
-RDO is most of the encoder's time (measured on one 2048 x 2048 colour texture, 4 threads: 8.1 s with RDO, 2.1 s without) and saves about 0.6% of the file after zstd on it. The setting is the engine's and is unchanged (`BasisEncoder.Settings`); it is
-the first place to look for a faster import if a maintainer decides the size is not worth the time.
+### RDO is off by default
+
+The table was measured with RDO, which was on for every colour texture then. It is most of the encoder's time (measured on one 2048 x 2048 colour texture, 4 threads: 8.1 s with RDO, 2.1 s without), and the files it makes are only a little smaller, so
+`rdo` is a setting of the asset and of the game's `<ImportDefaults>` and is off unless it says `true` (`ImportSettings.Rdo`, `GameManifest.ImportRdo`; the key of an asset that takes the game's default has a `game rdo` line when the game turns it on, like `game maxSize`).
+Sponza again, the same files with `maxSize="2048"` (Release build, 28 threads, a machine busy with other work: the load average was 8 to 40, so the wall times mean little and the CPU time is the number to read), imported once with the default and once with `<ImportDefaults rdo="true"/>`:
+
+| | RDO off (default) | RDO on |
+| --- | --- | --- |
+| CPU time (user + system) | 1956 s | 4677 s |
+| Wall time (noisy) | 415 s | 354 s |
+| Peak resident memory | 1607 MB | 1616 MB |
+| The 74 `.wtex` files | 361.5 MB | 349.9 MB (3.2% smaller) |
+
+Four colour textures of Sponza, decoded back from the files and compared with the 2048 x 2048 picture they were made from (RGB, mip 0): with RDO off the PSNR is 47.4, 48.2, 50.1 and 58.0 dB, with RDO on 46.9, 45.8, 48.1 and 49.2 dB, and the files of the RDO ones are
+1.1% to 12% smaller. Both are far above what is visible; RDO trades a little of the quality for the size, and without it the encoder gives the quality of its level. `BasisEncoder.Settings` and the importers' fingerprints changed with this, so the textures
+imported before it (all with RDO) are imported again once.

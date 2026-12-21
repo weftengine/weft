@@ -85,6 +85,11 @@
                 <xs:documentation>The longest side, in pixels, that a texture of the game (an image, and a texture of a model) keeps; a bigger one is made smaller when it is imported. none keeps every size.</xs:documentation>
               </xs:annotation>
             </xs:attribute>
+            <xs:attribute name="rdo" type="xs:boolean" default="false">
+              <xs:annotation>
+                <xs:documentation>Whether the game's textures (an image, and a texture of a model) are compressed with RDO: a few percent smaller files, and an import more than twice as slow. A texture's own import settings, and a model's for its textures, say otherwise.</xs:documentation>
+              </xs:annotation>
+            </xs:attribute>
           </xs:complexType>
         </xs:element>
       </xs:all>

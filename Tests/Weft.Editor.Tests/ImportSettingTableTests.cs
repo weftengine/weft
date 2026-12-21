@@ -116,6 +116,7 @@ public sealed class ImportSettingTableTests
         ["normalMap"] = s => Bool(s.NormalMap),
         ["compression"] = s => s.Compression == TextureCompression.None ? "none" : "uastc",
         ["maxSize"] = s => s.MaxTextureSize == 0 ? "none" : s.MaxTextureSize.ToString(CultureInfo.InvariantCulture),
+        ["rdo"] = s => Bool(s.RdoEnabled),
         ["mips"] = s => Bool(s.Mips),
         ["group"] = s => s.Group.ToString().ToLowerInvariant(),
         ["lodBias"] = s => s.LodBias.ToString(CultureInfo.InvariantCulture),

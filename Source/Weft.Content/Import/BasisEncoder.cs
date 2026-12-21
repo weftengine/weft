@@ -17,14 +17,15 @@ public enum TextureCompression
 }
 
 /// <summary>
-/// Encodes an RGBA8 texture and its mip chain as UASTC in a KTX 2 file, with libktx's Basis Universal encoder: the blocks go through RDO (rate-distortion optimization, which makes them compress better) and the levels
-/// are supercompressed with zstd. A color or data texture and a normal map get different settings: normal maps skip RDO and take a slower, more accurate encoder level, because errors in a normal are visible as lighting
-/// noise. Two-channel normal maps (<c>normalMapRg</c>) mirror G into A so libktx's BC5 transcoder extracts (R, G), while non-BC fallbacks still read (R, G). The encoder is slow, which is what the import cache is for; it is deterministic.
+/// Encodes an RGBA8 texture and its mip chain as UASTC in a KTX 2 file, with libktx's Basis Universal encoder, and supercompresses the levels with zstd. The blocks go through RDO (rate-distortion optimization, which makes them
+/// compress better) only when it is asked for (<c>rdo="true"</c> in the import settings): it takes about three quarters of the encoder's time for a file 1% to 12% smaller after zstd. A color or data texture and a normal map
+/// get different settings: normal maps never use RDO and take a slower, more accurate encoder level, because errors in a normal are visible as lighting noise. Two-channel normal maps (<c>normalMapRg</c>) mirror G into A so
+/// libktx's BC5 transcoder extracts (R, G), while non-BC fallbacks still read (R, G). The encoder is slow, which is what the import cache is for; it is deterministic.
 /// </summary>
 public static unsafe class BasisEncoder
 {
     /// <summary>What the encoder does, for the import key: change it and the textures are imported again.</summary>
-    public const string Settings = "uastc color level 2 rdo 1.0 / normal level 3 no rdo / zstd 18 / ktx " + KtxVersion;
+    public const string Settings = "uastc color level 2 / rdo (quality 1.0) only when asked for, never on normal maps / normal level 3 / zstd 18 / ktx " + KtxVersion;
 
     /// <summary>The version of libktx (and the Basis Universal encoder and transcoder in it) that is vendored.</summary>
     public const string KtxVersion = "4.4.2";
@@ -32,17 +33,31 @@ public static unsafe class BasisEncoder
     private const int ZstdLevel = 18;
 
     /// <summary>
-    /// The fewest threads the encoder is given. Its output depends on the number of threads when it is under four (the rate-distortion pass splits the blocks between them: one, two and three threads each make another file, measured with
-    /// libktx 4.4.2) and does not from four up (4, 8 and 28 make the same bytes), so a texture is the same bytes on every machine and with any number of textures encoded at once.
+    /// The fewest threads the encoder is given when the texture goes through RDO. Its output depends on the number of threads when it is under four (the rate-distortion pass splits the blocks between them: one, two and three
+    /// threads each make another file, measured with libktx 4.4.2) and does not from four up (4, 8 and 28 make the same bytes), so a texture is the same bytes on every machine and with any number of textures encoded at once.
+    /// Without RDO the bytes are the same on any number of threads (<see cref="MinimumThreadsWithoutRdo"/>).
     /// </summary>
     public const int MinimumThreads = 4;
+
+    /// <summary>The fewest threads the encoder is given when the texture does not go through RDO: one, because the bytes do not depend on the number of threads.</summary>
+    public const int MinimumThreadsWithoutRdo = 1;
+
+    /// <summary>Whether a texture goes through RDO: when it is asked for, and it is not a normal map (their errors show as lighting noise).</summary>
+    /// <param name="rdo">Whether the import settings ask for RDO.</param>
+    /// <param name="normalMap">Whether the texture is a normal map.</param>
+    public static bool UsesRdo(bool rdo, bool normalMap) => rdo && !normalMap;
+
+    /// <summary>The fewest threads the encoder is given for a texture (<see cref="MinimumThreads"/> with RDO, <see cref="MinimumThreadsWithoutRdo"/> without), whatever else the machine has to offer.</summary>
+    /// <param name="rdo">Whether the import settings ask for RDO.</param>
+    /// <param name="normalMap">Whether the texture is a normal map.</param>
+    public static int MinimumThreadsFor(bool rdo, bool normalMap = false) => UsesRdo(rdo, normalMap) ? MinimumThreads : MinimumThreadsWithoutRdo;
 
     /// <summary>The smallest side a texture is compressed at: UASTC works in 4x4 blocks, and a smaller texture would only grow.</summary>
     public const int MinimumSize = 4;
 
-    /// <summary>Encodes <paramref name="texture"/> to UASTC KTX 2; when <paramref name="normalMapRg"/> is true, copies G to A so libktx's BC5 transcoder extracts (R, G).</summary>
+    /// <summary>Encodes <paramref name="texture"/> to UASTC KTX 2; when <paramref name="normalMapRg"/> is true, copies G to A so libktx's BC5 transcoder extracts (R, G). With <paramref name="rdo"/> the blocks go through RDO (a normal map never does).</summary>
     /// <exception cref="ContentException">The texture is not RGBA8 or its levels are not the sizes of a mip chain, or the encoder failed.</exception>
-    public static byte[] Encode(TextureData texture, bool normalMap, bool normalMapRg = false)
+    public static byte[] Encode(TextureData texture, bool normalMap, bool normalMapRg = false, bool rdo = false)
     {
         if (texture.Format != PixelFormat.R8G8B8A8Srgb && texture.Format != PixelFormat.R8G8B8A8Unorm)
         {
@@ -60,7 +75,7 @@ public static unsafe class BasisEncoder
         }
 
         using PixelPyramid pyramid = PixelPyramid.From(mips, texture.Width, texture.Height);
-        return Encode(texture.Name, pyramid, texture.Format, normalMap, normalMapRg, Environment.ProcessorCount);
+        return Encode(texture.Name, pyramid, texture.Format, normalMap, normalMapRg, rdo, Environment.ProcessorCount);
     }
 
     /// <summary>
@@ -71,8 +86,9 @@ public static unsafe class BasisEncoder
     /// <param name="format">The sRGB or the unorm RGBA8 format: what the colors mean.</param>
     /// <param name="normalMap">Whether it is a normal map (the settings that keep normals accurate).</param>
     /// <param name="normalMapRg">Whether it is a two-channel normal map (G is copied to A).</param>
-    /// <param name="threads">How many threads the encoder may use for this texture; fewer than <see cref="MinimumThreads"/> are not used. The bytes are the same whatever it is.</param>
-    internal static byte[] Encode(string name, PixelPyramid pyramid, PixelFormat format, bool normalMap, bool normalMapRg, int threads)
+    /// <param name="rdo">Whether the blocks go through RDO (ignored for a normal map).</param>
+    /// <param name="threads">How many threads the encoder may use for this texture; fewer than <see cref="MinimumThreadsFor"/> are not used. The bytes are the same whatever it is.</param>
+    internal static byte[] Encode(string name, PixelPyramid pyramid, PixelFormat format, bool normalMap, bool normalMapRg, bool rdo, int threads)
     {
         var info = new TextureCreateInfo
         {
@@ -103,9 +119,9 @@ public static unsafe class BasisEncoder
             {
                 StructSize = (uint)sizeof(BasisParams),
                 Uastc = true,
-                ThreadCount = (uint)Math.Max(MinimumThreads, threads),
+                ThreadCount = (uint)Math.Max(MinimumThreadsFor(rdo, normalMap), threads),
                 UastcFlags = normalMap ? (uint)UastcLevel.Slower : (uint)UastcLevel.Default,
-                UastcRDO = !normalMap,
+                UastcRDO = UsesRdo(rdo, normalMap),
                 UastcRDOQualityScalar = 1f,
                 UastcRDONoMultithreading = true, // the same bytes whatever the number of cores
             };

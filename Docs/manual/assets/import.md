@@ -59,8 +59,8 @@ reads them; `<Lod/>` and `<Clip/>` are kept in the sidecar for later. `<Collisio
 
 The first import of a model with many large textures is the longest wait in a project: the encoder is slow, and it is the textures that take the time, not the geometry. A model of 72 textures of 4096 x 4096 pixels
 (Intel's New Sponza, with `maxSize="2048"`) took **about ten minutes and 4.5 GB of memory** when its textures were imported one after the other; now they are imported **a few at a time** and it takes **about four minutes
-and 1.6 GB on the same machine** (28 threads, shared with other work), and the same files come out, byte for byte. Where the time goes, in CPU time: about nine tenths is UASTC encoding (its rate-distortion pass runs on
-one thread, so one texture alone cannot use all the cores), 4% is zstd, and decoding the PNG, making it smaller and building its mips are about 3% together.
+and 1.6 GB on the same machine** (28 threads, shared with other work), and the same files come out, byte for byte. Where the time goes, in CPU time: about nine tenths is UASTC encoding, 4% is zstd, and decoding the PNG, making it smaller and
+building its mips are about 3% together. That was with RDO, which is now off unless you ask for it ([RDO](#rdo)): without it the same import takes **less than half the CPU time** (about 33 minutes of CPU instead of 78), and the textures are 3% bigger.
 
 - **Textures run in parallel**, one thread fewer than there are processors, each one a job that decodes the image, makes it fit `maxSize`, builds the mips and encodes it. The files do not depend on the number of jobs or on which finishes first.
 - **Memory is capped**: the jobs in flight hold at most 1 GiB together (the file of an image, the picture the decoder makes of it, its mips and the encoder's working memory are what a job holds, and the picture is freed as soon as it has been made smaller), so a model with
@@ -121,12 +121,12 @@ is, without libktx. The encoder is the one in libktx (KTX-Software 4.4.2, [Nativ
 (`WtexFile.FromKtx2`: the same blocks, no second encoding). A model's textures are encoded the same way and are `.wtex` files too ([above](#a-models-textures)). The portable form is what a development run and a mod load; a game that is cooked turns it into the form
 the GPU samples directly ([below](#cooked-textures)).
 
-- **Colour and data maps**: UASTC level 2 (the default speed/quality trade-off) with RDO at quality 1.0, which shapes the blocks so that zstd squeezes them further, then zstd level 18 over the levels.
-- **Normal maps** (a material's base/clearcoat normal texture inside a model unless shared with a multi-channel slot, or an image whose settings say `normalMap="true"`): encoded as UASTC level 3 with no RDO (and linear whatever `srgb` says) and flagged `NormalMapRG`, so `TextureLoader` and `--pack --cooked` transcode them to two-channel BC5 (`decodeTangentNormal` in `forward.slang` reconstructs the Z component from X and Y). Anisotropy maps use the same accurate UASTC encoding without `NormalMapRG` so they transcode to BC7 and keep their blue strength channel.
+- **Colour and data maps**: UASTC level 2 (the default speed/quality trade-off), then zstd level 18 over the levels. RDO (rate-distortion optimization, at quality 1.0), which shapes the blocks so that zstd squeezes them further, is off unless `rdo="true"` ([below](#rdo)).
+- **Normal maps** (a material's base/clearcoat normal texture inside a model unless shared with a multi-channel slot, or an image whose settings say `normalMap="true"`): encoded as UASTC level 3 and never with RDO (and linear whatever `srgb` says) and flagged `NormalMapRG`, so `TextureLoader` and `--pack --cooked` transcode them to two-channel BC5 (`decodeTangentNormal` in `forward.slang` reconstructs the Z component from X and Y). Anisotropy maps use the same accurate UASTC encoding without `NormalMapRG` so they transcode to BC7 and keep their blue strength channel.
 - **sRGB or linear** is written in the file (the `Srgb` flag of the `.wtex`); `ContentLoader` reads it from there, so a caller cannot get it wrong. The mip chain is the one the importer built (sRGB averaged in linear light).
 - A texture with a side under 4 pixels stays RGBA8 (a block would be bigger than the texture). `compression="none"` in the settings keeps RGBA8 for anything, such as a UI image that must not show block artifacts. Both are flagged `Portable`. (A game that is cooked keeps RGBA8 as it is.)
-- The encoder is deterministic (the same bytes on any machine, whatever number of cores it has and however many textures are encoded at once; it is never given fewer than four threads, because the rate-distortion pass splits its work by the number of threads below that) and **slow**, which is what the import cache is for: nothing is encoded again until the image, its settings or the encoder settings (part of the importer's
-  fingerprint) change.
+- The encoder is deterministic (the same bytes on any machine, whatever number of cores it has and however many textures are encoded at once) and **slow**, which is what the import cache is for: nothing is encoded again until the image, its settings or the encoder settings (part of the importer's
+  fingerprint) change. Without RDO the bytes are the same on any number of threads; with RDO the encoder is never given fewer than four threads, because the rate-distortion pass splits its work by the number of threads below that.
 
 ### Cooked textures
 
@@ -218,7 +218,7 @@ An `<asset>.wimp` next to an asset (checked against the engine's schema) changes
 <Import srgb="false" mips="false" optimize="false"/>
 ```
 
-`srgb` (default true) is for images: colour maps are sRGB, normal maps, roughness and masks are linear. `maxSize` (default `none`) limits how big a texture is kept ([below](#maximum-texture-size)). `mips` (default true) builds the mip chain. `compression` is `uastc` (the default) or `none`, for images
+`srgb` (default true) is for images: colour maps are sRGB, normal maps, roughness and masks are linear. `maxSize` (default `none`) limits how big a texture is kept ([below](#maximum-texture-size)). `rdo` (default false) trades import time for slightly smaller files ([below](#rdo)). `mips` (default true) builds the mip chain. `compression` is `uastc` (the default) or `none`, for images
 and for the textures of a model; `normalMap` (default false) says that an image is a normal map (linear, encoded for accuracy). `optimize` (default true) is for models: merge duplicate vertices and reorder for the GPU's
 vertex cache. A model's textures take their sRGB or linear setting, and whether they are normal maps, from how its materials use them (the base colour, emissive, sheen colour and specular colour maps are sRGB; the clearcoat normal map is a normal map like the base layer's; everything else is data).
 Tangents (MikkTSpace) and the second set of texture coordinates are in the vertices of the `.wmdl` ([Content](../../engine/content/loading.md#tangents)); a model imported by an earlier version of the engine (its tangents were computed another way) is imported again, as is any `.wmdl` of version 2 (before the materials' layers): the model importer's fingerprint changed.
@@ -267,6 +267,21 @@ For a big scene, for example a glTF with 135 textures of 4096 x 4096 (2.8 GB of 
 and `sponza.glb.wimp` can say `<Import maxSize="2048"/>` when the model's textures should be bigger than the rest of the game's. Importing again after the change is automatic: the setting (or, for an asset that does not write
 one, the game's default) is part of the asset's import key, so only the textures and models that take it are imported again, and nothing else is (an asset with its own `maxSize`, a sound or a `.ktx2` stays as it is when the
 game's default changes). The model's textures are made smaller as they are decoded, so a scene of this size does not need the memory of the big images either.
+
+### RDO
+
+`rdo` (a boolean, default `false`) asks the UASTC encoder to optimize the blocks of an image, and of each texture of a model, for the rate (rate-distortion optimization): the blocks are chosen so that zstd, which compresses the file afterwards, squeezes them a little further. Measured
+on colour textures it makes the `.wtex` between 0.6% and 12% smaller (3.2% over the 72 textures of Sponza) and the import of Sponza takes 2.4 times the CPU time, with a slightly lower quality that you cannot see (PSNR 46 to 49 dB against 47 to 58 dB without it). That is not worth the wait for most games, so it is **off**; turn it on when the last bytes of a shipped game matter more than the time of an import.
+
+```xml
+<!-- textures/ground.png.wimp, or models/car.glb.wimp for all of the model's textures -->
+<Import rdo="true"/>
+```
+
+It is set where `maxSize` is: the asset's own `.wimp`, then (for a model's textures) the model's, then the game's default, `<ImportDefaults rdo="true"/>` in the [`game.wgam`](../packages/game-manifest.md) (**Project > Settings > Import defaults**), then `false`; an asset that writes `rdo="false"`
+stays off against a game that turns it on. A normal map never uses RDO, whatever the setting says, because errors in a normal show as noise in the lighting. Changing the setting, or the game's default for an asset that does not write its own, imports the textures and models that take it again, and nothing else.
+
+Textures imported before RDO became opt-in were made with it: they are imported again once, without it, the first time the project is opened or imported by this version of the engine (the encoder's settings are part of the importer's fingerprint). Nothing else about them changes.
 
 For a **shader**, `<Variant>` children each list the preprocessor defines of one more version to compile (the version with no defines is always compiled); the shader is loaded in a variant by passing the same defines to `ShaderLibrary.Load`:
 

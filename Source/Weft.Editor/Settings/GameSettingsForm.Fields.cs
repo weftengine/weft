@@ -43,6 +43,7 @@ public sealed partial class GameSettingsForm
         yield return new GameField("window.resizable", "Resizable", windowSection, "Whether the player can resize the window.", GameFieldKind.Toggle, "Window", "resizable", defaultText: Bool(window.Resizable));
 
         yield return new GameField("importDefaults.maxSize", "Texture max size", importSection, "The longest side in pixels that the game's textures keep when they are imported (an image, and each texture of a model): none, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192 or 16384. A texture's own import settings, and a model's for its textures, say otherwise.", GameFieldKind.Text, "ImportDefaults", "maxSize", defaultText: "none");
+        yield return new GameField("importDefaults.rdo", "Texture RDO", importSection, "Whether the game's textures are compressed with RDO (rate-distortion optimization) when they are imported: the files are a few percent smaller and the import takes more than twice as long. Off by default. A texture's own import settings, and a model's for its textures, say otherwise. A normal map never uses it.", GameFieldKind.Toggle, "ImportDefaults", "rdo", defaultText: "false");
     }
 
     private static string Number(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);

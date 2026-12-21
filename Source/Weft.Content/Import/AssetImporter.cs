@@ -318,16 +318,21 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
     }
 
     /// <summary>The longest side a texture keeps by default (<c>&lt;ImportDefaults maxSize/&gt;</c> of the game's <c>game.wgam</c>), 0 for none, and for a game with no manifest or one the engine refuses (that is reported where the manifest is read).</summary>
-    private int GameMaxSize()
+    private int GameMaxSize() => GameManifestOrNull()?.ImportMaxSize ?? 0;
+
+    /// <summary>Whether the game's textures go through RDO by default (<c>&lt;ImportDefaults rdo="true"/&gt;</c>), false for a game with no manifest or one the engine refuses.</summary>
+    private bool GameRdo() => GameManifestOrNull()?.ImportRdo ?? false;
+
+    private GameManifest? GameManifestOrNull()
     {
         string path = "res://" + GameManifest.FileName;
         try
         {
-            return files.FileExists(path) && GameManifest.TryParse(files.ReadAllText(path).TrimStart('\uFEFF'), path, out GameManifest? manifest, out _) ? manifest!.ImportMaxSize : 0;
+            return files.FileExists(path) && GameManifest.TryParse(files.ReadAllText(path).TrimStart('\uFEFF'), path, out GameManifest? manifest, out _) ? manifest : null;
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {
-            return 0;
+            return null;
         }
     }
 
@@ -355,6 +360,11 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             if (settings.MaxSize is null && importer.UsesMaxSize(source) && GameMaxSize() is > 0 and int gameMax)
             {
                 settings = settings with { MaxSize = gameMax }; // the asset does not say: the game's default
+            }
+
+            if (settings.Rdo is null && importer.UsesRdo(source) && GameRdo())
+            {
+                settings = settings with { Rdo = true };
             }
 
             byte[] sourceBytes = files.ReadAllBytes("res://" + source);
@@ -913,6 +923,11 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         if (importer.UsesMaxSize(source) && !ImportSettings.SaysMaxSize(settingsText) && GameMaxSize() is > 0 and int gameMax)
         {
             AddText("game maxSize " + gameMax.ToString(System.Globalization.CultureInfo.InvariantCulture)); // the game's default applies to this asset, so it is what it is made from; no default, no line: the keys are the ones they were
+        }
+
+        if (importer.UsesRdo(source) && !ImportSettings.SaysRdo(settingsText) && GameRdo())
+        {
+            AddText("game rdo"); // likewise: only a game that turns it on has this line
         }
 
         Add(SHA256.HashData(AuthoredAssets.IsAuthored(source) ? AuthoredAssets.WithoutUid(sourceBytes) : sourceBytes)); // an authored file's UID is written by the import: not part of what it is made from

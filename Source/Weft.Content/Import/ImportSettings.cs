@@ -136,6 +136,15 @@ public sealed record ImportSettings
     /// <summary>The longest side a texture keeps in pixels, 0 for no limit: <see cref="MaxSize"/> when it is set, and no limit when it is not (the importer puts the game's default in <see cref="MaxSize"/> before it imports).</summary>
     public int MaxTextureSize => MaxSize ?? 0;
 
+    /// <summary>
+    /// Textures, and the textures of a model: whether the GPU-compressed blocks go through RDO (rate-distortion optimization: the <c>rdo</c> attribute), which makes the file a few percent smaller after zstd and the encoder about four times slower (the import of a whole model more than twice).
+    /// Off by default. Null when the sidecar does not say, which is when the game's default applies (<see cref="RdoEnabled"/>); a normal map never goes through RDO.
+    /// </summary>
+    public bool? Rdo { get; init; }
+
+    /// <summary>Whether the texture is encoded with RDO: <see cref="Rdo"/> when it is set (the importer puts the game's default in it before it imports), and no when it is not.</summary>
+    public bool RdoEnabled => Rdo ?? false;
+
     /// <summary>Textures: the group of the texture (the <c>group</c> attribute); kept in the texture file.</summary>
     public WtexGroup Group { get; init; } = WtexGroup.World;
 
@@ -232,6 +241,19 @@ public sealed record ImportSettings
         }
     }
 
+    /// <summary>Whether the text of a sidecar writes <c>rdo</c> (even as <c>false</c>): the game's default does not apply to such an asset. False for text that is not XML.</summary>
+    public static bool SaysRdo(string sidecarText)
+    {
+        try
+        {
+            return sidecarText.Length > 0 && sidecarText.Length <= MaxLength && XmlNode.Parse(sidecarText.TrimStart('\uFEFF'), "").Attribute("rdo") is { Length: > 0 };
+        }
+        catch (XmlParseException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Reads settings from the text of a sidecar file; <paramref name="origin"/> names it in errors.</summary>
     /// <exception cref="ContentException">The file is not valid: too long, not what the schema says, written by a newer engine, or it names one thing twice (two sub-assets with the same name or UID, two sockets with the same name…).</exception>
     public static ImportSettings Parse(string text, string origin)
@@ -311,6 +333,7 @@ public sealed record ImportSettings
             Variants = variants.Count > 0 ? (IReadOnlyList<ShaderVariant>)variants : [],
             Srgb = (record["srgb"] as DefBool)?.Value ?? true,
             MaxSize = node.Attribute("maxSize") is { Length: > 0 } maxSize ? ParseMaxSize(maxSize) : null, // the schema fills the default in: only the text says whether it was written
+            Rdo = node.Attribute("rdo") is { Length: > 0 } ? (record["rdo"] as DefBool)?.Value ?? false : null, // the schema fills the default in: only the text says whether it was written
             Mips = (record["mips"] as DefBool)?.Value ?? true,
             Optimize = (record["optimize"] as DefBool)?.Value ?? true,
             Compression = (record["compression"] as DefText)?.Value == "none" ? TextureCompression.None : TextureCompression.Uastc,

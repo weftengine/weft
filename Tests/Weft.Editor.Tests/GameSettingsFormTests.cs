@@ -134,7 +134,7 @@ public sealed class GameSettingsFormTests
         Assert.Empty(form.Problems);
 
         // Every attribute and element of the schema has a field: nothing is left to edit by hand.
-        string[] expected = ["name", "organization", "version", "engine", "executable", "identifier", "userFolder", "steamAppId", "description", "copyright", "entryScene", "icon", "window.width", "window.height", "window.fullscreen", "window.resizable", "importDefaults.maxSize"];
+        string[] expected = ["name", "organization", "version", "engine", "executable", "identifier", "userFolder", "steamAppId", "description", "copyright", "entryScene", "icon", "window.width", "window.height", "window.fullscreen", "window.resizable", "importDefaults.maxSize", "importDefaults.rdo"];
         Assert.Equal(expected.Order(StringComparer.Ordinal), form.Fields.Select(f => f.Id).Order(StringComparer.Ordinal));
     }
 
@@ -180,6 +180,26 @@ public sealed class GameSettingsFormTests
         Assert.True(again.Set("importDefaults.maxSize", "none"));
         Assert.True(again.Apply().Success);
         Assert.Equal(0, GameManifest.Load(folder.Root, out _)!.ImportMaxSize);
+    }
+
+    [Fact]
+    public void TheRdoDefaultIsAToggleOfTheImportDefaultsThatIsOffUntilItIsSet()
+    {
+        using ManifestFolder folder = WithHandWritten();
+        GameSettingsForm form = folder.Open();
+        Assert.Equal("false", form.Field("importDefaults.rdo").Value);
+        Assert.False(form.IsDirty);
+
+        Assert.True(form.SetBool("importDefaults.rdo", true));
+        Assert.True(form.Apply().Success);
+        Assert.Contains("rdo=\"true\"", folder.Text(), StringComparison.Ordinal);
+        Assert.True(GameManifest.Load(folder.Root, out _)!.ImportRdo);
+        Assert.Equal("true", folder.Open().Field("importDefaults.rdo").Value);
+
+        GameSettingsForm again = folder.Open();
+        Assert.True(again.SetBool("importDefaults.rdo", false));
+        Assert.True(again.Apply().Success);
+        Assert.False(GameManifest.Load(folder.Root, out _)!.ImportRdo);
     }
 
     // ---- Text edits that keep what was written -------------------------------------------------------------------------------------

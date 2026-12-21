@@ -70,6 +70,13 @@ public interface IAssetImporter
     /// <param name="source">The path of the file relative to <c>res://</c>.</param>
     bool UsesMaxSize(string source) => false;
 
+    /// <summary>
+    /// Whether the importer reads <see cref="ImportSettings.Rdo"/> for this file, and so the game's default for it (<see cref="Packages.GameManifest.ImportRdo"/>): the images and models whose textures are encoded here. The same files
+    /// as <see cref="UsesMaxSize"/> by default.
+    /// </summary>
+    /// <param name="source">The path of the file relative to <c>res://</c>.</param>
+    bool UsesRdo(string source) => UsesMaxSize(source);
+
     /// <summary>The artifact of the asset, or null when the asset is not one (a shader module that only other shaders import): it then has no entry in the index.</summary>
     /// <exception cref="ContentException">The asset cannot be imported.</exception>
     ImportResult? Import(ImportContext context);
@@ -251,7 +258,7 @@ public sealed class ModelImporter(ImportParallelism? parallelism = null) : IAsse
 
     public bool UsesMaxSize(string source) => true;
 
-    public string Fingerprint => "6; wmdl " + WmdlFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
+    public string Fingerprint => "7; wmdl " + WmdlFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
 
     /// <summary>
     /// The names a model's materials and textures have as sub-assets: <c>material/&lt;name&gt;</c> (<c>material/&lt;index&gt;</c> for one with no name) and <c>texture/&lt;name&gt;</c>. Names are what a UID is kept by, so they
@@ -473,7 +480,7 @@ public sealed class ModelImporter(ImportParallelism? parallelism = null) : IAsse
         int count = model.Textures.Count;
         var files = new byte[count][];
         int done = 0;
-        int threads = Math.Max(BasisEncoder.MinimumThreads, Environment.ProcessorCount / _parallelism.Parallelism); // the processors are shared by the textures in flight
+        int threads = Math.Max(BasisEncoder.MinimumThreadsFor(context.Settings.RdoEnabled), Environment.ProcessorCount / _parallelism.Parallelism); // the processors are shared by the textures in flight
         var jobs = new ImportJobs(_parallelism);
         jobs.Run(
             count,
@@ -509,7 +516,7 @@ public sealed class ImageImporter : IAssetImporter
 
     public bool UsesMaxSize(string source) => !AssetFormats.Ktx2.Matches(source); // a .ktx2 keeps its payload
 
-    public string Fingerprint => "3; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
+    public string Fingerprint => "4; wtex " + WtexFile.FormatVersion.ToString(CultureInfo.InvariantCulture) + "; " + BasisEncoder.Settings;
 
     public ImportResult? Import(ImportContext context)
     {
@@ -537,7 +544,7 @@ public sealed class ImageImporter : IAssetImporter
         bool srgb = settings.Srgb && !settings.NormalMap && !mask;
         WtexSettings encoded = settings.NormalMap ? wtex with { Flags = wtex.Flags | WtexTraits.NormalMapRG } : wtex;
         using PixelPyramid pyramid = ImageDecoder.DecodePyramid(context.Source, context.Bytes, srgb, settings.Mips, settings.MaxTextureSize);
-        return new ImportResult(TextureEncoder.Encode(context.Source, pyramid, srgb, SamplerData.Default, settings.NormalMap, settings.Compression, encoded, null, Environment.ProcessorCount), AssetFormats.Texture.Extension);
+        return new ImportResult(TextureEncoder.Encode(context.Source, pyramid, srgb, SamplerData.Default, settings.NormalMap, settings.Compression, encoded, null, settings.RdoEnabled, Environment.ProcessorCount), AssetFormats.Texture.Extension);
     }
 }
 
@@ -579,15 +586,16 @@ internal static class TextureEncoder
     /// <param name="compression">How it is stored.</param>
     /// <param name="wtex">The engine's own fields of the file (the sampler is the texture's).</param>
     /// <param name="options">The UID and the import hash of the file, or null.</param>
+    /// <param name="rdo">Whether the blocks go through RDO (a normal map never does).</param>
     /// <param name="threads">How many threads the encoder may use; the bytes are the same whatever it is.</param>
     /// <exception cref="ContentException">The texture cannot be a file or cannot be encoded.</exception>
-    public static byte[] Encode(string name, PixelPyramid pyramid, bool srgb, SamplerData sampler, bool normalMap, TextureCompression compression, WtexSettings wtex, WtexWriteOptions? options, int threads)
+    public static byte[] Encode(string name, PixelPyramid pyramid, bool srgb, SamplerData sampler, bool normalMap, TextureCompression compression, WtexSettings wtex, WtexWriteOptions? options, bool rdo, int threads)
     {
         wtex = wtex with { Sampler = sampler };
         bool compress = compression == TextureCompression.Uastc && Math.Min(pyramid.Width, pyramid.Height) >= BasisEncoder.MinimumSize;
         if (compress)
         {
-            return WtexFile.FromKtx2(name, BasisEncoder.Encode(name, pyramid, srgb ? PixelFormat.R8G8B8A8Srgb : PixelFormat.R8G8B8A8Unorm, normalMap, (wtex.Flags & WtexTraits.NormalMapRG) != 0, threads), wtex, options);
+            return WtexFile.FromKtx2(name, BasisEncoder.Encode(name, pyramid, srgb ? PixelFormat.R8G8B8A8Srgb : PixelFormat.R8G8B8A8Unorm, normalMap, (wtex.Flags & WtexTraits.NormalMapRG) != 0, rdo, threads), wtex, options);
         }
 
         WtexInfo info = new()

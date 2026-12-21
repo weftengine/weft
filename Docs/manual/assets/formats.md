@@ -478,6 +478,7 @@ sixteen fallbacks, a name the rules above refuse (also in a cooked document), a 
 | `alphaCoverage` (false), `alphaCutoff` (0.5) | images, KTX 2 | the alpha is a coverage the mips keep, against the cutoff (0 to 1); written into the `.wtex`, nothing reads it yet |
 | `compression` (`uastc`) | images, textures of models | `uastc` or `none` (8-bit RGBA); a `.ktx2` keeps its own payload |
 | `maxSize` (`none`) | images, textures of models | the longest side an image keeps, in pixels: `none`, or a power of two from 32 to 16384; a bigger image is made smaller before its mips are built, keeping its aspect ratio. Not for a `.ktx2`. Written out, `none` also keeps the size against the game's default ([`<ImportDefaults>`](../packages/game-manifest.md)) |
+| `rdo` (false) | images, textures of models | optimize the UASTC blocks for the rate: files a few percent smaller, an import more than twice as slow; a normal map never uses it. Written out, `false` also keeps it off against the game's default ([`<ImportDefaults>`](../packages/game-manifest.md)) |
 | `mips` (true) | images | build the mip chain |
 | `optimize` (true) | models | merge duplicate vertices and reorder for the GPU's vertex cache |
 | `preload` (`source`) | sounds | `source` keeps the sound file as it is in the artifact; `pcm` decodes it when it is imported and keeps 16-bit samples |
@@ -847,7 +848,7 @@ A texture that is not 2D (an array, a cube map, a 3D texture: the engine does no
 alpha coverage), the group, the LOD bias, the sampler, the UID and the import hash. The levels of the GPU form are stored as they are (no zstd per block: the pack compresses the whole file), so that the file is the
 same bytes every time and a level is a run of bytes of the file itself. Normal maps flagged `NormalMapRG` transcode to two-channel BC5 (with `forward.slang` reconstructing the Z component from XY in `decodeTangentNormal`), while anisotropy maps stay BC7 so all three channels (XY direction and B strength) are preserved. A `channels="r"` mask that is BC4 samples as `(r, 0, 0, 1)`: in development a GPU with BC samples BC7 of the same image, so a shader that reads the green, blue or alpha of such a
 mask sees them only until the game is shipped. A GPU form that the GPU cannot sample (BC7, BC5 or BC4 on a device without BC) is a `ContentException` that names the texture, its form and the `group` setting. Raw BC7 is 8 bits a
-texel as raw UASTC is, but UASTC with RDO and zstd is smaller on disk than raw BC7 by an amount that depends on the image (not measured here); the pack's own compression narrows the difference.
+texel as raw UASTC is, but UASTC with zstd (and RDO, when the import asked for it) is smaller on disk than raw BC7 by an amount that depends on the image (not measured here); the pack's own compression narrows the difference.
 
 **Reading the GPU form.** `TextureLoader` reads a BC7, BC5, BC4 or RGBA8 file without libktx: the header and the table are checked, every block's CRC is verified, and the texture is a `TextureData` whose levels are *packed*: a
 buffer and the offset of each level in it. When no block is compressed (what a cooked game has) the buffer is the file itself and each level's offset is where its block, or its place in the tail, is in the file, so

@@ -137,16 +137,16 @@ public class ParallelImportTests
     }
 
     [Fact]
-    public void TheEncoderMakesTheSameBytesWithFewAndWithManyThreads()
+    public void WithRdoTheEncoderMakesTheSameBytesWithFewAndWithManyThreads()
     {
         TextureData texture = ImageDecoder.Decode("t", Png.Encode(96, 80, Gradient(96, 80, 3)), srgb: true, SamplerData.Default);
         using PixelPyramid pyramid = PixelPyramid.From(texture.Mips, texture.Width, texture.Height);
-        byte[] many = BasisEncoder.Encode("t", pyramid, PixelFormat.R8G8B8A8Srgb, normalMap: false, normalMapRg: false, threads: 16);
+        byte[] many = BasisEncoder.Encode("t", pyramid, PixelFormat.R8G8B8A8Srgb, normalMap: false, normalMapRg: false, rdo: true, threads: 16);
         using PixelPyramid again = PixelPyramid.From(texture.Mips, texture.Width, texture.Height);
 
         // Under the minimum the encoder is given the minimum: one thread would make another file.
-        byte[] one = BasisEncoder.Encode("t", again, PixelFormat.R8G8B8A8Srgb, normalMap: false, normalMapRg: false, threads: 1);
-        byte[] minimum = BasisEncoder.Encode(texture, normalMap: false);
+        byte[] one = BasisEncoder.Encode("t", again, PixelFormat.R8G8B8A8Srgb, normalMap: false, normalMapRg: false, rdo: true, threads: 1);
+        byte[] minimum = BasisEncoder.Encode(texture, normalMap: false, rdo: true);
 
         Assert.True(many.AsSpan().SequenceEqual(one));
         Assert.True(many.AsSpan().SequenceEqual(minimum));

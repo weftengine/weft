@@ -211,7 +211,7 @@ public sealed class ImportSettingsModelTests
         File.WriteAllBytes(Physical(rig, "crate.glb"), TestAssets.Glb());
         var model = new ImportSettingsModel(rig.Project, "res://crate.glb");
         Assert.Equal("model", model.ImporterName);
-        Assert.Equal(["maxSize", "optimize"], model.Fields.Select(f => f.Def.Name).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(["maxSize", "optimize", "rdo"], model.Fields.Select(f => f.Def.Name).Order(StringComparer.Ordinal).ToArray());
     }
 
     [Fact]
@@ -231,6 +231,57 @@ public sealed class ImportSettingsModelTests
         Weft.Content.Textures.WtexInfo info = Weft.Content.Textures.WtexFile.Read(File.ReadAllBytes(Physical(rig, "imported/wall.png.wtex")), "wall").Info;
         Assert.Equal((64, 32), (info.Width, info.Height));
         Assert.Contains("maxSize=\"64\"", File.ReadAllText(Physical(rig, "wall.png.wimp")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheRdoIsABooleanSettingOfImagesAndModelsThatIsOffAndWrittenOnlyWhenItIsOn()
+    {
+        using ProjectRig rig = PngRig();
+        var image = new ImportSettingsModel(rig.Project, "res://shade.png");
+        ImportField field = image.Field("rdo")!;
+        Assert.Equal("false", field.Def.CanonicalDefault);
+        Assert.Equal("false", field.Text);
+
+        Assert.True(image.Set("rdo", "false"));                     // the default: nothing to write
+        Assert.False(image.Dirty);
+        Assert.True(image.Set("rdo", "true"));
+        Assert.Contains("rdo=\"true\"", image.Candidate(), StringComparison.Ordinal);
+        Assert.True(image.IsValid);
+        Assert.True(image.Set("rdo", "maybe"));
+        Assert.False(image.IsValid);
+
+        File.WriteAllBytes(Physical(rig, "crate.glb"), TestAssets.Glb());
+        Assert.Contains("rdo", new ImportSettingsModel(rig.Project, "res://crate.glb").Fields.Select(f => f.Def.Name));
+    }
+
+    [Fact]
+    public void ApplyingTheRdoWritesTheSidecarAndImportsTheTextureAgain()
+    {
+        using var rig = new ProjectRig();
+        byte[] noise = new byte[96 * 96 * 4]; // a structured picture with some noise: RDO changes what it makes of it
+        var random = new Random(5);
+        for (int i = 0; i < noise.Length; i += 4)
+        {
+            int pixel = i / 4;
+            noise[i] = (byte)((pixel % 96 >> 2) * 3 + random.Next(32));
+            noise[i + 1] = (byte)((pixel / 96 >> 2) * 2 + random.Next(64));
+            noise[i + 2] = (byte)(((pixel % 96) ^ (pixel / 96)) + random.Next(32));
+            noise[i + 3] = 255;
+        }
+
+        File.WriteAllBytes(Physical(rig, "wall.png"), Weft.Content.Png.Encode(96, 96, noise));
+        ImportedProject.Mark(rig.Project);
+        byte[] before = File.ReadAllBytes(Physical(rig, "imported/wall.png.wtex"));
+
+        var model = new ImportSettingsModel(rig.Project, "res://wall.png");
+        Assert.True(model.Set("rdo", "true"));
+        ApplyOutcome outcome = model.Apply();
+        Assert.True(outcome.Success, outcome.Problem);
+        Finish(rig.Project);
+
+        Assert.Contains("rdo=\"true\"", File.ReadAllText(Physical(rig, "wall.png.wimp")), StringComparison.Ordinal);
+        Assert.NotEqual(before, File.ReadAllBytes(Physical(rig, "imported/wall.png.wtex")));
+        Assert.Equal("true", new ImportSettingsModel(rig.Project, "res://wall.png").Field("rdo")!.Text);
     }
 
     [Fact]
@@ -770,7 +821,7 @@ public sealed class ImportSettingsModelTests
         _ = rig.Project.Browser.ComputeStatuses(50);
         var model = new ImportSettingsModel(rig.Project, "res://car.glb");
         Assert.Equal("model", model.ImporterName);
-        Assert.Equal(["maxSize", "optimize"], model.Fields.Select(f => f.Def.Name).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(["maxSize", "optimize", "rdo"], model.Fields.Select(f => f.Def.Name).Order(StringComparer.Ordinal).ToArray());
 
         IReadOnlyList<(string Label, string Value)> rows = model.InfoRows;
         string Row(string label) => rows.First(r => r.Label == label).Value;

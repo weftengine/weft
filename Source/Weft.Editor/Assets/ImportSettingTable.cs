@@ -205,7 +205,7 @@ public static class ImportSettingTable
     public static readonly IReadOnlyList<ImportSettingDef> All =
     [
         new("image", "srgb", ImportSettingKind.Bool, "true", "sRGB colour", "The colours are sRGB (colour maps). Turn it off for data that is linear: roughness, masks, and normal maps (a normal map is linear whatever this says)."),
-        new("image", "normalMap", ImportSettingKind.Bool, "false", "Normal map", "The image is a normal map: it is linear whatever sRGB colour says, and is compressed without RDO so that normals stay accurate."),
+        new("image", "normalMap", ImportSettingKind.Bool, "false", "Normal map", "The image is a normal map: it is linear whatever sRGB colour says, and is compressed with the slower, more accurate encoder level and never with RDO, so that normals stay accurate."),
         new("image", "compression", ImportSettingKind.Choice, "uastc", "Compression", "uastc stores GPU-compressed blocks (transcoded to BC7 or ASTC when loaded, RGBA8 where the GPU has neither); none stores RGBA8: bigger, exact. A .ktx2 source keeps the payload it has.")
         {
             Choices = ["uastc", "none"],
@@ -213,6 +213,10 @@ public static class ImportSettingTable
         new("image", "maxSize", ImportSettingKind.Choice, "none", "Max size", "The longest side, in pixels, that the image keeps: a bigger one is made smaller (its aspect ratio kept) before its mips are built and it is compressed. For a model it is the limit of each of its textures. none keeps every size, and also keeps the size against the game's default (Project > Settings, Import defaults).")
         {
             Choices = ["none", "32", "64", "128", "256", "512", "1024", "2048", "4096", "8192", "16384"],
+            AlsoFor = ["model"],
+        },
+        new("image", "rdo", ImportSettingKind.Bool, "false", "RDO", "Optimize the compressed blocks for the rate (RDO): the file is a few percent smaller after zstd and the import takes more than twice as long. Off by default. A value written here, on or off, wins over the game's default (Project > Settings, Import defaults). For a model it applies to each of its textures. A normal map never uses it.")
+        {
             AlsoFor = ["model"],
         },
         new("image", "mips", ImportSettingKind.Bool, "true", "Mip chain", "Build the smaller copies of the image that distant surfaces sample. Turn it off for images that are always seen at their size (the user interface)."),
