@@ -19,11 +19,7 @@ public sealed unsafe class GpuMaterialResource : IDisposable
     internal long Id { get; } = Interlocked.Increment(ref s_nextId);
 
     private readonly GraphicsDevice _device;
-    private readonly List<GpuImage> _images = [];
-    private readonly List<GpuSampler> _samplers = [];
-    private readonly List<uint> _imageSlots = [];
-    private readonly List<uint> _samplerSlots = [];
-    private readonly List<StreamedTexture> _streamed = [];
+    private readonly GpuTextureSet _textures;
     private bool _disposed;
 
     internal GpuMaterialResource(
@@ -44,44 +40,10 @@ public sealed unsafe class GpuMaterialResource : IDisposable
         };
         DoubleSided = material.DoubleSided;
 
-        int count = textures?.Count ?? 0;
-        uint[] imageIndex = new uint[count];
-        uint[] samplerIndex = new uint[count];
-        var streamedTextures = new StreamedTexture?[count];
-        var samplerBySettings = new Dictionary<SamplerData, uint>();
-
-        for (int i = 0; i < count; i++)
-        {
-            TextureData texture = textures![i];
-            if (streamer?.TryCreate(texture, quality, instrumented: shader is null) is { } streamedTexture)
-            {
-                streamedTextures[i] = streamedTexture;
-                _streamed.Add(streamedTexture);
-                imageIndex[i] = streamedTexture.Slot;
-            }
-            else
-            {
-                GpuImage image = GpuTextureUpload.Upload(device, texture, quality);
-                _images.Add(image);
-                imageIndex[i] = device.Bindless.AddSampledImage(image);
-                _imageSlots.Add(imageIndex[i]);
-            }
-
-            if (!samplerBySettings.TryGetValue(texture.Sampler, out uint slot))
-            {
-                GpuSampler gpuSampler = GpuModel.CreateSampler(device, texture.Sampler);
-                _samplers.Add(gpuSampler);
-                slot = device.Bindless.AddSampler(gpuSampler);
-                _samplerSlots.Add(slot);
-                samplerBySettings[texture.Sampler] = slot;
-            }
-
-            samplerIndex[i] = slot;
-        }
-
-        GpuMaterial gpuMaterial = GpuModel.MakeMaterial(material, imageIndex, samplerIndex, streamedTextures);
+        _textures = new GpuTextureSet(device, textures ?? [], quality, streamer, instrumented: shader is null);
+        GpuMaterial gpuMaterial = GpuModel.MakeMaterial(material, _textures.Images, _textures.Samplers, _textures.Streamed);
         Buffer = device.CreateBuffer(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref gpuMaterial, 1)), BufferUsage.Storage, $"Material {material.Name}");
-        Uses = StreamedUse.Register(material, streamedTextures, Buffer, 0);
+        Uses = StreamedUse.Register(material, _textures.Streamed, Buffer, 0);
     }
 
     internal GpuBuffer Buffer { get; }
@@ -117,31 +79,8 @@ public sealed unsafe class GpuMaterialResource : IDisposable
         }
 
         _disposed = true;
-        foreach (uint slot in _imageSlots)
-        {
-            _device.Bindless.RemoveSampledImage(slot);
-        }
-
-        foreach (uint slot in _samplerSlots)
-        {
-            _device.Bindless.RemoveSampler(slot);
-        }
-
-        foreach (StreamedTexture texture in _streamed)
-        {
-            texture.Owner.Release(texture);
-        }
-
-        foreach (GpuImage image in _images)
-        {
-            image.Dispose();
-        }
-
-        foreach (GpuSampler sampler in _samplers)
-        {
-            sampler.Dispose();
-        }
-
+        _textures.ReleaseStreamed(null);
+        _textures.Free();
         Buffer.Dispose();
         Shader?.Release();
     }

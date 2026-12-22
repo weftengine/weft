@@ -1,7 +1,5 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Threading;
 using Weft.Content;
 using Weft.Core.Diagnostics;
 using Weft.Core.Graphics;
@@ -20,158 +18,6 @@ namespace Weft.Rendering;
 /// <param name="OverBudget">Whether the textures take more than the budget although each is as small as it may be (only the always-resident tails are left).</param>
 /// <param name="Observed">How many textures the GPU's feedback has seen lately (the others are asked for by the estimate for a while, or not at all).</param>
 public readonly record struct TextureStreamStats(ulong ResidentBytes, ulong BudgetBytes, int Textures, int BelowTarget, ulong UploadedLastFrame, int QueuedLevels, bool OverBudget, int Observed = 0);
-
-/// <summary>Where the bytes of a texture's mip levels come from. A level is read on a worker thread: an implementation must be safe to call from several threads at once.</summary>
-internal interface ITextureSource
-{
-    /// <summary>The texels of mip level <paramref name="level"/> (0 is the largest) in the GPU format of the texture, tightly packed.</summary>
-    ReadOnlyMemory<byte> ReadLevel(int level);
-}
-
-/// <summary>The levels of a <see cref="TextureData"/> that is in memory already: a slice of its buffer when it is packed, else the array of the level. Nothing is copied.</summary>
-internal sealed class TextureDataSource(TextureData texture) : ITextureSource
-{
-    public ReadOnlyMemory<byte> ReadLevel(int level)
-    {
-        if (!texture.IsPacked)
-        {
-            return texture.Mips[level];
-        }
-
-        int size = checked((int)FormatInfo.LevelSize(texture.Format, (uint)Math.Max(1, texture.Width >> level), (uint)Math.Max(1, texture.Height >> level)));
-        return texture.Texels.Slice((int)texture.LevelOffsets[level], size);
-    }
-}
-
-/// <summary>
-/// A world texture whose resident mip levels change while the game runs (see <see cref="TextureStreamer"/>). It always has an image holding its levels from <see cref="ResidentTop"/> to the last and the bindless slot of that
-/// image: both are replaced when levels come or go, so a material never keeps the slot: it is written to the material's buffer again (<see cref="AddReference"/>).
-/// </summary>
-internal sealed class StreamedTexture
-{
-    internal enum LevelState : byte
-    {
-        None,
-        Queued,
-        Ready,
-    }
-
-    private readonly List<(GpuBuffer Buffer, uint Offset)> _references = [];
-
-    internal StreamedTexture(TextureStreamer owner, string name, PixelFormat format, int width, int height, int levelCount, int cap, int tail, ITextureSource source)
-    {
-        Owner = owner;
-        Name = name;
-        Format = format;
-        Width = width;
-        Height = height;
-        LevelCount = levelCount;
-        Cap = cap;
-        Tail = tail;
-        Source = source;
-        LevelBytes = new ulong[levelCount];
-        for (int level = 0; level < levelCount; level++)
-        {
-            LevelBytes[level] = FormatInfo.LevelSize(format, (uint)Math.Max(1, width >> level), (uint)Math.Max(1, height >> level));
-        }
-
-        Suffix = TextureStreamPolicy.SuffixSums(LevelBytes);
-        States = new LevelState[levelCount];
-        Loaded = new ReadOnlyMemory<byte>[levelCount];
-        Target = tail;
-        ResidentTop = tail;
-        Planned = tail;
-        RequestedTop = int.MaxValue;
-    }
-
-    internal TextureStreamer Owner { get; }
-
-    public string Name { get; }
-
-    public PixelFormat Format { get; }
-
-    public int Width { get; }
-
-    public int Height { get; }
-
-    public int LevelCount { get; }
-
-    /// <summary>The finest level the texture may reach (the texture quality skips the levels above it).</summary>
-    public int Cap { get; }
-
-    /// <summary>The finest level of the always-resident tail.</summary>
-    public int Tail { get; }
-
-    /// <summary>The finest level that is resident: the image holds levels <see cref="ResidentTop"/> to <c>LevelCount - 1</c>.</summary>
-    public int ResidentTop { get; internal set; }
-
-    /// <summary>The image that is bound now.</summary>
-    internal GpuImage Image { get; set; } = null!;
-
-    /// <summary>Where the bound image is in the bindless heap: it changes with the image.</summary>
-    public uint Slot { get; internal set; }
-
-    internal ITextureSource Source { get; }
-
-    internal ulong[] LevelBytes { get; }
-
-    internal ulong[] Suffix { get; }
-
-    internal LevelState[] States { get; }
-
-    internal ReadOnlyMemory<byte>[] Loaded { get; }
-
-    internal int Index { get; set; } = -1;
-
-    /// <summary>Whether the forward pass records the levels this texture is sampled at (the GPU's feedback decides what it asks for, see <see cref="TextureStreamer.ApplyFeedback"/>): false for a texture only a custom material shader samples.</summary>
-    public bool Instrumented { get; internal set; }
-
-    /// <summary>The texture's number in the feedback buffer (1 or more, reused after the texture is released); 0 when it is not instrumented.</summary>
-    public uint StreamId { get; internal set; }
-
-    internal TextureStreamPolicy.FeedbackState Feedback = TextureStreamPolicy.FeedbackState.New;
-
-    /// <summary>The finest level the feedback wants this tick (merged over the renderers) and the estimate does (<see cref="TextureStreamPolicy.None"/> for none).</summary>
-    internal int FeedbackTop = TextureStreamPolicy.None;
-
-    internal int EstimateTop = TextureStreamPolicy.None;
-
-    /// <summary>Whether the texture is in the streamer's list of textures to ask the demand policy about every tick.</summary>
-    internal bool InActive { get; set; }
-
-    /// <summary>Whether the demand policy asked for nothing: the texture wants only its tail (instrumented textures only; the others are unneeded by the time since they were requested).</summary>
-    internal bool FeedbackIdle { get; set; } = true;
-
-    internal int Target { get; set; }
-
-    internal long LastNeeded { get; set; }
-
-    internal long LastRequested { get; set; }
-
-    internal int RequestedTop { get; set; }
-
-    internal bool InRequestList { get; set; }
-
-    internal int Planned { get; set; }
-
-    internal bool Released { get; set; }
-
-    internal bool Failed { get; set; }
-
-    /// <summary>The finest level asked for lately (what the demand settled on), for tests and the overlay.</summary>
-    public int TargetTop => Target;
-
-    /// <summary>The bytes the levels from <see cref="ResidentTop"/> take.</summary>
-    public ulong ResidentBytes => Suffix[ResidentTop];
-
-    internal IReadOnlyList<(GpuBuffer Buffer, uint Offset)> References => _references;
-
-    /// <summary>Says that the four bytes at <paramref name="offset"/> of <paramref name="buffer"/> hold this texture's slot: they are written again whenever the slot changes.</summary>
-    public void AddReference(GpuBuffer buffer, uint offset) => _references.Add((buffer, offset));
-
-    /// <summary>Asks for levels down to <paramref name="top"/> (see <see cref="TextureStreamer.Request"/>).</summary>
-    public void Request(int top) => Owner.Request(this, top);
-}
 
 /// <summary>
 /// Keeps the mip levels of world textures resident as far as the camera needs them, within a budget, and loads them without stalling a frame. A texture starts as its small tail (levels up to 128 texels, at least the
@@ -202,10 +48,7 @@ internal sealed unsafe class TextureStreamer : IDisposable
     private readonly Stack<uint> _freeIds = new();
     private readonly Queue<(uint Id, long Tick)> _quarantinedIds = new();
     private readonly Dictionary<int, GpuBuffer> _frameStaging = [];
-    private readonly Queue<Job> _jobs = new();
-    private readonly ConcurrentQueue<Completed> _completed = new();
-    private readonly object _lock = new();
-    private readonly Thread[] _workers;
+    private readonly TextureLevelReader _reader;
     private TextureStreamPolicy.BudgetEntry[] _entries = [];
     private ulong _budgetOverride;
     private ulong _residentBytes;
@@ -217,13 +60,7 @@ internal sealed unsafe class TextureStreamer : IDisposable
     private bool _overBudget;
     private int _belowTarget;
     private int _observed;
-    private int _pending;
-    private bool _stopping;
     private bool _disposed;
-
-    private readonly record struct Job(StreamedTexture Texture, ITextureSource Source, int Level);
-
-    private readonly record struct Completed(StreamedTexture Texture, int Level, ReadOnlyMemory<byte> Data, Exception? Error);
 
     /// <summary>A texture that was replaced: its image and slot are freed together, once the frames that may use them have finished.</summary>
     private sealed class Retired(GraphicsDevice device, GpuImage image, uint slot) : IDisposable
@@ -259,14 +96,8 @@ internal sealed unsafe class TextureStreamer : IDisposable
     public TextureStreamer(GraphicsDevice device, int workerCount = 2)
     {
         ArgumentNullException.ThrowIfNull(device);
-        ArgumentOutOfRangeException.ThrowIfLessThan(workerCount, 1);
         _device = device;
-        _workers = new Thread[workerCount];
-        for (int i = 0; i < _workers.Length; i++)
-        {
-            _workers[i] = new Thread(Work) { IsBackground = true, Name = $"Texture streaming {i}" };
-            _workers[i].Start();
-        }
+        _reader = new TextureLevelReader(workerCount);
     }
 
     /// <summary>The most bytes of texels a frame sends to the GPU (a field so that tests can set it). One level that is bigger than this is sent alone, in a frame that sends nothing else.</summary>
@@ -622,93 +453,20 @@ internal sealed unsafe class TextureStreamer : IDisposable
         _observed = observed;
     }
 
-    // ---- Workers -----------------------------------------------------------------------------------------------------------
-
-    private void Work()
-    {
-        while (true)
-        {
-            Job job;
-            lock (_lock)
-            {
-                while (_jobs.Count == 0)
-                {
-                    if (_stopping)
-                    {
-                        return;
-                    }
-
-                    Monitor.Wait(_lock);
-                }
-
-                job = _jobs.Dequeue();
-            }
-
-            ReadOnlyMemory<byte> data = default;
-            Exception? error = null;
-            try
-            {
-                data = job.Source.ReadLevel(job.Level);
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                error = exception;
-            }
-
-            _completed.Enqueue(new Completed(job.Texture, job.Level, data, error));
-            lock (_lock)
-            {
-                _pending--;
-                Monitor.PulseAll(_lock);
-            }
-        }
-    }
+    // ---- Reading ----------------------------------------------------------------------------------------------------------
 
     /// <summary>Waits until the workers have read every level that was asked of them. False when that took longer than <paramref name="timeout"/>. For tests, and what <see cref="FlushAll"/> waits on.</summary>
-    public bool WaitForWorkers(TimeSpan timeout)
-    {
-        DateTime end = DateTime.UtcNow + timeout;
-        lock (_lock)
-        {
-            while (_pending > 0)
-            {
-                TimeSpan left = end - DateTime.UtcNow;
-                if (left <= TimeSpan.Zero || !Monitor.Wait(_lock, left))
-                {
-                    return _pending == 0;
-                }
-            }
-        }
-
-        return true;
-    }
+    public bool WaitForWorkers(TimeSpan timeout) => _reader.WaitForIdle(timeout);
 
     private void Enqueue(StreamedTexture texture, int level)
     {
-        lock (_lock)
-        {
-            _jobs.Enqueue(new Job(texture, texture.Source, level));
-            _pending++;
-            Monitor.PulseAll(_lock);
-        }
-
+        _reader.Enqueue(texture, level);
         texture.States[level] = StreamedTexture.LevelState.Queued;
-    }
-
-    private int Pending
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return _pending;
-            }
-        }
     }
 
     private void DrainCompleted()
     {
-        while (_completed.TryDequeue(out Completed done))
+        while (_reader.TryTake(out TextureLevelReader.Read done))
         {
             StreamedTexture texture = done.Texture;
             if (texture.Released || texture.States[done.Level] != StreamedTexture.LevelState.Queued)
@@ -879,7 +637,7 @@ internal sealed unsafe class TextureStreamer : IDisposable
             return byDeficit != 0 ? byDeficit : b.LastNeeded.CompareTo(a.LastNeeded);
         });
 
-        int pending = Pending;
+        int pending = _reader.Pending;
         foreach (StreamedTexture t in _wanting)
         {
             for (int level = t.ResidentTop - 1; level >= t.Planned; level--)
@@ -1201,17 +959,7 @@ internal sealed unsafe class TextureStreamer : IDisposable
         }
 
         _disposed = true;
-        lock (_lock)
-        {
-            _stopping = true;
-            _jobs.Clear();
-            Monitor.PulseAll(_lock);
-        }
-
-        foreach (Thread worker in _workers)
-        {
-            worker.Join();
-        }
+        _reader.Dispose();
 
         foreach (GpuBuffer staging in _frameStaging.Values)
         {
@@ -1219,60 +967,5 @@ internal sealed unsafe class TextureStreamer : IDisposable
         }
 
         _frameStaging.Clear();
-    }
-}
-
-/// <summary>
-/// A renderer's hold on its device's <see cref="TextureStreamer"/>. The streamer is one per device, shared by all its renderers (a model made by one can be drawn by another, as the editor's viewports and
-/// thumbnails do), made by the first and destroyed with the last lease.
-/// </summary>
-internal sealed class TextureStreamerLease : IDisposable
-{
-    private static readonly Dictionary<GraphicsDevice, (TextureStreamer Streamer, int Leases)> s_streamers = [];
-
-    private readonly GraphicsDevice _device;
-    private TextureStreamer? _streamer;
-
-    private TextureStreamerLease(GraphicsDevice device, TextureStreamer streamer)
-    {
-        _device = device;
-        _streamer = streamer;
-    }
-
-    /// <summary>The device's streamer.</summary>
-    public TextureStreamer Streamer => _streamer ?? throw new ObjectDisposedException(nameof(TextureStreamerLease));
-
-    /// <summary>Takes the device's streamer, making it when no renderer has yet.</summary>
-    public static TextureStreamerLease Acquire(GraphicsDevice device)
-    {
-        lock (s_streamers)
-        {
-            (TextureStreamer streamer, int leases) = s_streamers.TryGetValue(device, out var existing) ? existing : (new TextureStreamer(device), 0);
-            s_streamers[device] = (streamer, leases + 1);
-            return new TextureStreamerLease(device, streamer);
-        }
-    }
-
-    public void Dispose()
-    {
-        lock (s_streamers)
-        {
-            TextureStreamer? streamer = _streamer;
-            if (streamer is null)
-            {
-                return;
-            }
-
-            _streamer = null;
-            (_, int leases) = s_streamers[_device];
-            if (leases > 1)
-            {
-                s_streamers[_device] = (streamer, leases - 1);
-                return;
-            }
-
-            s_streamers.Remove(_device);
-            streamer.Dispose();
-        }
     }
 }

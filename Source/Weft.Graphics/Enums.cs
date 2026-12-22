@@ -18,7 +18,7 @@ public enum BufferUsage : uint
     Indirect = 0x100,
 
     /// <summary>
-    /// The buffer holds vertices or indices an acceleration structure is built from (needs <see cref="GraphicsDevice.SupportsRayQuery"/>; ignored without it, so a caller adds it only when the device supports it).
+    /// The buffer holds vertices or indices an acceleration structure is built from. Ignored on a device without <see cref="GraphicsDevice.SupportsRayQuery"/>, so a buffer that may be traced against can always ask for it.
     /// </summary>
     AccelerationStructureInput = 0x80000,
 

@@ -254,7 +254,7 @@ internal sealed class GeometryPool : IDisposable
 
             uint grown = _blocks.Count == 0 ? _firstBlockIndices : (uint)Math.Min((ulong)_blocks[^1].Allocator.Capacity * 2, _maxBlockIndices);
             uint capacity = Math.Max(grown, count);
-            GpuBuffer buffer = _device.CreateBuffer((ulong)capacity * sizeof(uint), BufferUsage.Index | BufferUsage.TransferDestination | (_device.SupportsRayQuery ? BufferUsage.AccelerationStructureInput : BufferUsage.None), MemoryKind.DeviceLocal, $"Geometry pool {_blocks.Count}");
+            GpuBuffer buffer = _device.CreateBuffer((ulong)capacity * sizeof(uint), BufferUsage.Index | BufferUsage.TransferDestination | BufferUsage.AccelerationStructureInput, MemoryKind.DeviceLocal, $"Geometry pool {_blocks.Count}");
             var block = new Block(buffer, capacity);
             _blocks.Add(block);
             if (!block.Allocator.TryAllocate(count, out uint first))
@@ -325,61 +325,6 @@ internal sealed class GeometryPool : IDisposable
             }
 
             _blocks.Clear();
-        }
-    }
-}
-
-/// <summary>
-/// A renderer's hold on its device's <see cref="GeometryPool"/>. The pool is one per device, shared by all its renderers (a model made by one can be drawn by another, as the editor's viewports and
-/// thumbnails do), made by the first and destroyed with the last lease.
-/// </summary>
-internal sealed class GeometryPoolLease : IDisposable
-{
-    private static readonly Dictionary<GraphicsDevice, (GeometryPool Pool, int Leases)> s_pools = [];
-
-    private readonly GraphicsDevice _device;
-    private GeometryPool? _pool;
-
-    private GeometryPoolLease(GraphicsDevice device, GeometryPool pool)
-    {
-        _device = device;
-        _pool = pool;
-    }
-
-    /// <summary>The device's pool.</summary>
-    public GeometryPool Pool => _pool ?? throw new ObjectDisposedException(nameof(GeometryPoolLease));
-
-    /// <summary>Takes the device's pool, making it when no renderer has yet.</summary>
-    public static GeometryPoolLease Acquire(GraphicsDevice device)
-    {
-        lock (s_pools)
-        {
-            (GeometryPool pool, int leases) = s_pools.TryGetValue(device, out var existing) ? existing : (new GeometryPool(device), 0);
-            s_pools[device] = (pool, leases + 1);
-            return new GeometryPoolLease(device, pool);
-        }
-    }
-
-    public void Dispose()
-    {
-        lock (s_pools)
-        {
-            GeometryPool? pool = _pool;
-            if (pool is null)
-            {
-                return;
-            }
-
-            _pool = null;
-            (_, int leases) = s_pools[_device];
-            if (leases > 1)
-            {
-                s_pools[_device] = (pool, leases - 1);
-                return;
-            }
-
-            s_pools.Remove(_device);
-            pool.Dispose();
         }
     }
 }

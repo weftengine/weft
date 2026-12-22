@@ -48,7 +48,7 @@ Metal does not need the barriers (the encoders are chained), writes bindless ent
 ### One frame loop
 
 Only the frames of one frame loop are pumped: a frame of another loop that draws streamed textures could still be running when the frame that replaced them has finished, and nothing would tell the streamer. A renderer that draws on a second loop
-of the device (the editor's thumbnails) sets `TextureStreaming = false`. The renderers of one loop (the editor's viewport and the game view in it) share the device's streamer: `TextureStreamerLease`, like `GeometryPoolLease`.
+of the device (the editor's thumbnails) sets `TextureStreaming = false`. The renderers of one loop (the editor's viewport and the game view in it) share the device's streamer: a `DeviceShared<TextureStreamer>`, like the geometry pool.
 
 ## The budget
 

@@ -385,8 +385,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private readonly GpuBuffer?[] _clusterLights;
     private readonly Vector4[] _clusterKeys;
     private readonly GpuBuffer?[] _instanceBuffers;
-    private readonly GeometryPoolLease _geometry;
-    private readonly TextureStreamerLease _textures;
+    private readonly DeviceShared<GeometryPool> _geometry;
+    private readonly DeviceShared<TextureStreamer> _textures;
     private readonly Dictionary<CustomPipelines, uint> _customBuckets = new(ReferenceEqualityComparer.Instance);
     private readonly List<CustomPipelines> _customByNumber = [];
     private readonly DrawRanges _ranges = new();
@@ -584,8 +584,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         // cannot be made (a lost device, a shader that does not compile) nothing else has been created yet.
         _dfg = DfgLut.Acquire(device, shaders);
 
-        _geometry = GeometryPoolLease.Acquire(device);
-        _textures = TextureStreamerLease.Acquire(device);
+        _geometry = DeviceShared<GeometryPool>.Acquire(device, static d => new GeometryPool(d));
+        _textures = DeviceShared<TextureStreamer>.Acquire(device, static d => new TextureStreamer(d));
         _pool = new TransientPool(device, framesInFlight);
         _clusterBounds = new GpuBuffer?[framesInFlight];
         _clusterLights = new GpuBuffer?[framesInFlight];
@@ -892,10 +892,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     internal GraphicsDevice Device => _device;
 
     /// <summary>Puts a model on the GPU, with its origin at <paramref name="at"/> in the world (the world's origin by default). The scene owns the model.</summary>
-    public RenderScene CreateScene(ModelData model, Double3 at = default) => new(new GpuModel(_device, _geometry.Pool, model, TextureQuality, StreamerForNewTextures), at);
+    public RenderScene CreateScene(ModelData model, Double3 at = default) => new(new GpuModel(_device, _geometry.Value, model, TextureQuality, StreamerForNewTextures), at);
 
     /// <summary>Puts a model on the GPU to place it many times (see <see cref="ModelLibrary"/>, which does it for models by path).</summary>
-    public GpuModel CreateModel(ModelData model) => new(_device, _geometry.Pool, model, TextureQuality, StreamerForNewTextures);
+    public GpuModel CreateModel(ModelData model) => new(_device, _geometry.Value, model, TextureQuality, StreamerForNewTextures);
 
     /// <summary>
     /// Whether the textures of models and materials made from now on are streamed (see <see cref="TextureStreamer"/>): they start as their small mip levels and gain detail as the camera needs it, within
@@ -904,34 +904,34 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     /// </summary>
     public bool TextureStreaming { get; set; } = true;
 
-    private TextureStreamer? StreamerForNewTextures => TextureStreaming ? _textures.Streamer : null;
+    private TextureStreamer? StreamerForNewTextures => TextureStreaming ? _textures.Value : null;
 
     /// <summary>The texture streamer of the device: shared by every renderer on it.</summary>
-    internal TextureStreamer Textures => _textures.Streamer;
+    internal TextureStreamer Textures => _textures.Value;
 
     /// <summary>
     /// What the streamed textures of the device may take on the GPU, in bytes; 0 (the default) is half the GPU's memory. The setting <c>graphics.texture_budget_mb</c> sets it. Shared by every renderer on the device.
     /// </summary>
     public ulong TextureBudgetBytes
     {
-        get => _textures.Streamer.BudgetBytes;
-        set => _textures.Streamer.BudgetBytes = value;
+        get => _textures.Value.BudgetBytes;
+        set => _textures.Value.BudgetBytes = value;
     }
 
     /// <summary>What the texture streamer holds and is doing.</summary>
-    public TextureStreamStats TextureStats => _textures.Streamer.Stats;
+    public TextureStreamStats TextureStats => _textures.Value.Stats;
 
     /// <summary>
     /// Loads every streamed texture to the full detail its quality and the budget allow, and waits for it: for what is drawn once (a thumbnail, a screenshot) and for tests that compare images. Call it between frames,
     /// after the models are made: it waits for the GPU.
     /// </summary>
-    public void FlushTextures() => _textures.Streamer.FlushAll();
+    public void FlushTextures() => _textures.Value.FlushAll();
 
     /// <summary>How the last frame's opaque and masked instances were laid out in the cull pass's commands, for tests.</summary>
     internal DrawRanges DrawRangeLayout => _ranges;
 
     /// <summary>The device's pool of model indices (shared with its other renderers).</summary>
-    internal GeometryPool Geometry => _geometry.Pool;
+    internal GeometryPool Geometry => _geometry.Value;
 
     /// <summary>
     /// Why this renderer cannot draw with the custom shader, or null when it can (<see cref="CreateMaterial"/> would build it): a game shipped with no shader compiler needs the compiled artifact of the import
@@ -1011,7 +1011,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             }
 
             ulong grown = buffer is null ? 0 : buffer.Size + (buffer.Size / 2);
-            buffer = _skinnedVertices[slot] = _device.CreateBuffer(Math.Max(needed, Math.Max(grown, 1024UL * 56UL)), BufferUsage.Storage | (_device.SupportsRayQuery ? BufferUsage.AccelerationStructureInput : 0), MemoryKind.DeviceLocal, $"Skinned vertices {slot}");
+            buffer = _skinnedVertices[slot] = _device.CreateBuffer(Math.Max(needed, Math.Max(grown, 1024UL * 56UL)), BufferUsage.Storage | BufferUsage.AccelerationStructureInput, MemoryKind.DeviceLocal, $"Skinned vertices {slot}");
         }
 
         return buffer;
@@ -1074,7 +1074,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             if (TextureStreaming)
             {
                 byte[] bytes = _feedbackReadback[slot]!.Read(0, count * sizeof(uint));
-                _textures.Streamer.ApplyFeedback(MemoryMarshal.Cast<byte, uint>(bytes));
+                _textures.Value.ApplyFeedback(MemoryMarshal.Cast<byte, uint>(bytes));
             }
         }
 
@@ -1132,7 +1132,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         // What the placements can show of the streamed textures, and the levels that were read for them: recorded now, before any pass uses the textures.
         if (TextureStreaming)
         {
-            TextureStreamer textureStreamer = _textures.Streamer;
+            TextureStreamer textureStreamer = _textures.Value;
             TextureDemand.Request(textureStreamer, placements, _gather.SlotOverrides, camera, width, height);
             textureStreamer.Pump(frame);
         }
@@ -1538,7 +1538,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         bool hasLocalShadows = localTiles.Count > 0;
 
         // The forward pass records the finest level each streamed texture is sampled at, one uint for each stream id of the streamer (none when no texture is watched).
-        int feedbackIds = TextureStreaming && !pathTracing && _textures.Streamer.IdCapacity > 1 ? _textures.Streamer.IdCapacity : 0;   // the path tracer records none: the demand of the placements is all the streamer has
+        int feedbackIds = TextureStreaming && !pathTracing && _textures.Value.IdCapacity > 1 ? _textures.Value.IdCapacity : 0;   // the path tracer records none: the demand of the placements is all the streamer has
 
         FrameAllocation dataMemory = frame.Allocate(sizeof(GpuFrameData), 16);
         *(GpuFrameData*)dataMemory.Memory = new GpuFrameData
@@ -2619,7 +2619,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _pendingCounts[slot] = counts;
         _lastCounts = counts;
         _lastSlot = slot;
-        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Streamer.Stats, _gather.Models, pathTracing ? _pathSamples : 0, _giStats);
+        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Value.Stats, _gather.Models, pathTracing ? _pathSamples : 0, _giStats);
         Profiler.Plot(s_drawsPlot, _publishedCounts.Draws);
         Profiler.Plot(s_culledPlot, _publishedCounts.Culled);
         Profiler.Plot(s_lightsPlot, lightCount);

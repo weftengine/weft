@@ -50,11 +50,7 @@ public sealed unsafe class GpuModel : IDisposable
 
     private readonly GraphicsDevice _device;
     private readonly GeometryPool _pool;
-    private readonly List<GpuImage> _images = [];
-    private readonly List<GpuSampler> _samplers = [];
-    private readonly List<uint> _imageSlots = [];
-    private readonly List<uint> _samplerSlots = [];
-    private readonly List<StreamedTexture> _streamed = [];
+    private readonly GpuTextureSet _textures;
     private AccelerationStructure?[]? _nodeBlas;
     private Dictionary<(uint FirstIndex, uint VertexOffset, uint IndexCount, bool Opaque), AccelerationStructure>? _blas;
     private bool _freed;
@@ -78,9 +74,9 @@ public sealed unsafe class GpuModel : IDisposable
             SunColor = sun.Color * sun.Intensity;
         }
 
-        (uint[] imageIndex, uint[] samplerIndex, StreamedTexture?[] streamed) = UploadTextures(model, quality, streamer);
-        Materials = CreateMaterials(model, imageIndex, samplerIndex, streamed);
-        MaterialUses = StreamedUse.Register(model.Materials, streamed, Materials);
+        _textures = new GpuTextureSet(device, model.Textures, quality, streamer, instrumented: true);
+        Materials = CreateMaterials(model, _textures);
+        MaterialUses = StreamedUse.Register(model.Materials, _textures.Streamed, Materials);
         (Vertices, SkinVertices, IndexRange, Nodes) = UploadGeometry(model);
         NodeUvDensity = streamer is not null ? UvDensity.OfNodes(model) : [];
         GpuBytes = Vertices.Size + (SkinVertices?.Size ?? 0) + ((ulong)IndexRange.Count * sizeof(uint)) + Materials.Size;
@@ -143,7 +139,7 @@ public sealed unsafe class GpuModel : IDisposable
     internal Vector2[] NodeUvDensity { get; }
 
     /// <summary>Whether some texture of the model is streamed (its levels come and go).</summary>
-    internal bool HasStreamedTextures => _streamed.Count > 0;
+    internal bool HasStreamedTextures => _textures.HasStreamed;
 
     /// <summary>The bottom-level acceleration structure of mesh instance <paramref name="node"/> (an index of <see cref="Nodes"/>), or null when ray tracing has not built one (it has none until a frame draws the model with ray tracing on).</summary>
     internal AccelerationStructure? BlasOf(int node) => _nodeBlas?[node];
@@ -184,44 +180,6 @@ public sealed unsafe class GpuModel : IDisposable
         return blas;
     }
 
-    private (uint[] Images, uint[] Samplers, StreamedTexture?[] Streamed) UploadTextures(ModelData model, TextureQuality quality, TextureStreamer? streamer)
-    {
-        uint[] imageIndex = new uint[model.Textures.Count];
-        uint[] samplerIndex = new uint[model.Textures.Count];
-        var streamedTextures = new StreamedTexture?[model.Textures.Count];
-        var samplerBySettings = new Dictionary<SamplerData, uint>();
-        for (int i = 0; i < model.Textures.Count; i++)
-        {
-            TextureData texture = model.Textures[i];
-            if (streamer?.TryCreate(texture, quality, instrumented: true) is { } streamedTexture)
-            {
-                streamedTextures[i] = streamedTexture;
-                _streamed.Add(streamedTexture);
-                imageIndex[i] = streamedTexture.Slot;
-            }
-            else
-            {
-                GpuImage image = GpuTextureUpload.Upload(_device, texture, quality);
-                _images.Add(image);
-                imageIndex[i] = _device.Bindless.AddSampledImage(image);
-                _imageSlots.Add(imageIndex[i]);
-            }
-
-            if (!samplerBySettings.TryGetValue(texture.Sampler, out uint slot))
-            {
-                GpuSampler gpuSampler = CreateSampler(_device, texture.Sampler);
-                _samplers.Add(gpuSampler);
-                slot = _device.Bindless.AddSampler(gpuSampler);
-                _samplerSlots.Add(slot);
-                samplerBySettings[texture.Sampler] = slot;
-            }
-
-            samplerIndex[i] = slot;
-        }
-
-        return (imageIndex, samplerIndex, streamedTextures);
-    }
-
     internal static GpuSampler CreateSampler(GraphicsDevice device, SamplerData sampler)
     {
         static AddressMode Wrap(TextureWrap w) => w switch
@@ -240,12 +198,12 @@ public sealed unsafe class GpuModel : IDisposable
             "Material sampler");
     }
 
-    private GpuBuffer CreateMaterials(ModelData model, uint[] imageIndex, uint[] samplerIndex, IReadOnlyList<StreamedTexture?> streamed)
+    private GpuBuffer CreateMaterials(ModelData model, GpuTextureSet textures)
     {
         var materials = new GpuMaterial[Math.Max(1, model.Materials.Count)];
         for (int m = 0; m < model.Materials.Count; m++)
         {
-            materials[m] = MakeMaterial(model.Materials[m], imageIndex, samplerIndex, streamed);
+            materials[m] = MakeMaterial(model.Materials[m], textures.Images, textures.Samplers, textures.Streamed);
         }
 
         return _device.CreateBuffer(MemoryMarshal.AsBytes<GpuMaterial>(materials), BufferUsage.Storage, "Materials");
@@ -441,8 +399,7 @@ public sealed unsafe class GpuModel : IDisposable
         }
 
         // The vertices are what a bottom-level acceleration structure is built from, when the device has them.
-        BufferUsage vertexUsage = _device.SupportsRayQuery ? BufferUsage.Storage | BufferUsage.AccelerationStructureInput : BufferUsage.Storage;
-        GpuBuffer vertexBuffer = _device.CreateBuffer(MemoryMarshal.AsBytes<Vertex>(vertices), vertexUsage, "Model vertices");
+        GpuBuffer vertexBuffer = _device.CreateBuffer(MemoryMarshal.AsBytes<Vertex>(vertices), BufferUsage.Storage | BufferUsage.AccelerationStructureInput, "Model vertices");
         GpuBuffer? skinBuffer = skinVertices is not null ? _device.CreateBuffer(MemoryMarshal.AsBytes<SkinVertex>(skinVertices), BufferUsage.Storage, "Model skin vertices") : null;
         _pool.Upload(range, indices);
         return (vertexBuffer, skinBuffer, range, nodes);
@@ -466,11 +423,7 @@ public sealed unsafe class GpuModel : IDisposable
             return;
         }
 
-        foreach (StreamedTexture texture in _streamed)
-        {
-            texture.Owner.Release(texture);
-        }
-
+        _textures.ReleaseStreamed(null);
         FreeResources();
     }
 
@@ -485,29 +438,14 @@ public sealed unsafe class GpuModel : IDisposable
             return;
         }
 
-        foreach (StreamedTexture texture in _streamed)
-        {
-            texture.Owner.Release(texture, retire);
-        }
-
+        _textures.ReleaseStreamed(retire);
         retire(new Deferred(FreeResources));
     }
 
     private void FreeResources()
     {
         _freed = true;
-        foreach (uint slot in _imageSlots)
-        {
-            _device.Bindless.RemoveSampledImage(slot);
-        }
-
-        foreach (uint slot in _samplerSlots)
-        {
-            _device.Bindless.RemoveSampler(slot);
-        }
-
-        _images.ForEach(i => i.Dispose());
-        _samplers.ForEach(s => s.Dispose());
+        _textures.Free();
         if (_blas is not null)
         {
             foreach (AccelerationStructure blas in _blas.Values)

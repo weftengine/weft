@@ -285,7 +285,7 @@ material's address would take two and its index a second load anyway; custom mat
 
 **The geometry pool.** The indices of every model are in `GeometryPool`'s device buffers, not in one buffer per model: a model takes a range when it is made (`IndexRange`: a buffer, a first index, a count) and gives it back in
 `GpuModel.Dispose`, and `ModelNode.FirstIndex` is counted from the start of the buffer, so a draw is `DrawIndexed(indexCount, 1, firstIndex)` (or an indirect command with the same numbers) and a pass binds the index buffer once (again only when a draw is in another block: the cull pass makes a range of commands for each block).
-The pool is one per device, shared by its renderers (`GeometryPoolLease`; a model made by one renderer can be drawn by another), destroyed with the last. Each buffer (a *block*) has a `RangeAllocator`: first fit over a free
+The pool is one per device, shared by its renderers (`DeviceShared<GeometryPool>`, a reference-counted lease; a model made by one renderer can be drawn by another), destroyed with the last. Each buffer (a *block*) has a `RangeAllocator`: first fit over a free
 list sorted by position, merging a freed range with its neighbours (freeing twice or outside the block is an error). Vertices stay per model, addressed from the record.
 
 *Growth.* A block is never resized or replaced: a buffer that was bound by a command buffer (one being recorded, or one in flight) must stay valid whatever is loaded meanwhile, and replacing it would need a wait for the GPU and a copy, at a moment
