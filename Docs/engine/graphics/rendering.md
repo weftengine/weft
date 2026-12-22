@@ -1,6 +1,6 @@
 # Rendering
 
-The renderer is built on [Graphics](graphics.md): a render graph, the Forward+ lighting pipeline and the dev overlay. The textures of models and materials are streamed: [Texture streaming](texture-streaming.md); models are read in the background and given back under a budget: [Model streaming](model-streaming.md).
+The renderer is built on [Graphics](graphics.md): a render graph, the Forward+ lighting pipeline and the dev overlay. The textures of models and materials are streamed: [Texture streaming](texture-streaming.md); models are read in the background and given back under a budget: [Model streaming](model-streaming.md). With a GPU that supports ray queries the frame's meshes can be built into acceleration structures, a foundation for passes that trace rays: [Ray tracing](ray-tracing.md).
 
 ## The render graph
 
@@ -128,7 +128,7 @@ loop.EndFrame(frame);
 **The frame.** *Clear draw counts*, *Cull* and *Read draw counts* (see below) → *Shadow cascade 0–3* and *Local shadows* (when shadow-casting lights are active) → *Depth prepass* (opaque and alpha-masked geometry into a reverse-Z D32 image) → with
 occlusion culling (below): *Depth pyramid 0–N*, *Cull occluded*, *Read draw counts* and *Depth prepass 2* (which adds to the same depth) when the frame before left a pyramid, then *Final depth pyramid 0–N* → *Build clusters* (only when the projection changed)
 → *Cull lights* → *GTAO* and *GTAO denoise* (when `RenderSettings.Gtao` is enabled) → *Forward* (PBR into an RGBA16F image, opaque and masked, then blended surfaces far to near, depth-tested against the
-prepass; the camera's exposure is applied here) → *TAA* (when `RenderSettings.Taa` is enabled) → *Luminance histogram* and *Resolve exposure* (auto-exposure only) → *Bloom downsample/upsample* (when `RenderSettings.Bloom` is enabled) → *Tonemap* (the GT7 or the Khronos PBR Neutral tone mapper, and the sRGB transfer function,
+prepass; the camera's exposure is applied here) → *TAA* (when `RenderSettings.Taa` is enabled) → *Build BLAS*, *TLAS instances* and *Build TLAS* (only with `RenderSettings.RayTracing` on and a device that supports it: see [Ray tracing](ray-tracing.md)) → *Luminance histogram* and *Resolve exposure* (auto-exposure only) → *Bloom downsample/upsample* (when `RenderSettings.Bloom` is enabled) → *Tonemap* (the GT7 or the Khronos PBR Neutral tone mapper, and the sRGB transfer function,
 into the target). See [Shadows](../../manual/graphics/shadows.md) for the cascaded directional and local shadow atlas passes, [Post-processing](../../manual/graphics/post-processing.md) for GTAO, TAA and bloom, and [Exposure and tone mapping](../../manual/graphics/tone-mapping.md) for light units and exposure. A world's `PostProcess` component sets the effects, the exposure and the tone mapper on the `RenderSettings` each frame (`RenderWorld.ApplyPostProcess`; `RenderWorld.ResetPostProcess` puts the defaults back when the component is gone). `renderer.LastPlan` is
 the graph and `LastStats` the draw, shadow draw, light and cluster counts (the draw and culled counts are the GPU's, of an earlier frame: see *The cull pass*).
 
@@ -257,7 +257,7 @@ puts a model 5 000 km out, and the model's own coordinates (instances, lights, b
 addresses of the instance (rewritten every frame), light and cluster buffers. `Shaders/common.slang` is the Slang side of `GpuStructs.cs`; the structs use only 16-byte aligned members (and the vertex is twelve explicit
 floats) so that every layout rule agrees, and tests pin the sizes and offsets.
 
-**The instance record.** A draw is one `GpuInstance` (208 bytes, `Instance` in `common.slang`), written every frame for each mesh instance; it carries all the draw needs, so that a pass pushes only its number and a compute shader can read the same records.
+**The instance record.** A draw is one `GpuInstance` (224 bytes, `Instance` in `common.slang`), written every frame for each mesh instance; it carries all the draw needs, so that a pass pushes only its number and a compute shader can read the same records.
 
 | Offset | Field | Meaning |
 |---|---|---|
@@ -273,6 +273,8 @@ floats) so that every layout rule agrees, and tests pin the sizes and offsets.
 | 196 | `Bucket` | the pipeline state as one number, see below |
 | 200 | `Range` | the draw's range of commands in the cull pass (`GpuInstance.NoRange` for none) |
 | 204 | a pad | |
+| 208 | `Blas` | device address of the mesh's bottom-level acceleration structure (0 for none; see [Ray tracing](ray-tracing.md)) |
+| 216 | a pad | |
 
 `DrawBuckets.BucketOf(class, doubleSided, customShader)` is the only place that numbers the pipeline states: `(customShader * 6) + (class * 2) + doubleSided`, with class opaque, mask, blend and `customShader` 0 for the engine's own
 shaders, else 1 plus the shader's order among the custom shaders the frame meets. The bucket is what the cull pass's ranges are made by, and so what picks the pipeline of an indirect draw; the CPU still picks the pipelines of the

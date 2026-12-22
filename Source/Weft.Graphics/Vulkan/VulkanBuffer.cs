@@ -16,10 +16,12 @@ public sealed unsafe class VulkanBuffer : GpuBuffer
     {
         _device = device;
 
+        // The acceleration structure usages exist only when the extension is on.
+        BufferUsage usageFlags = device.SupportsRayQuery ? Usage : Usage & ~(BufferUsage.AccelerationStructureInput | BufferUsage.AccelerationStructureStorage);
         var bufferInfo = new VkBufferCreateInfo
         {
             Size = size,
-            Usage = Usage.ToVulkan() | VkBufferUsageFlagBits.ShaderDeviceAddress,
+            Usage = usageFlags.ToVulkan() | VkBufferUsageFlagBits.ShaderDeviceAddress,
             SharingMode = VkSharingMode.Exclusive,
         };
         var allocationInfo = new AllocationCreateInfo

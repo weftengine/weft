@@ -91,6 +91,86 @@ public sealed unsafe class VulkanCommandRecorder : CommandRecorder
         }
     }
 
+    public override void BuildBlas(ReadOnlySpan<BlasBuild> builds)
+    {
+        if (builds.Length == 0)
+        {
+            return;
+        }
+
+        var geometries = new VkAccelerationStructureGeometryKHR[builds.Length];
+        var infos = new VkAccelerationStructureBuildGeometryInfoKHR[builds.Length];
+        var ranges = new VkAccelerationStructureBuildRangeInfoKHR[builds.Length];
+        var rangePointers = new VkAccelerationStructureBuildRangeInfoKHR*[builds.Length];
+        fixed (VkAccelerationStructureGeometryKHR* geometryData = geometries)
+        fixed (VkAccelerationStructureBuildGeometryInfoKHR* infoData = infos)
+        fixed (VkAccelerationStructureBuildRangeInfoKHR* rangeData = ranges)
+        fixed (VkAccelerationStructureBuildRangeInfoKHR** rangePointerData = rangePointers)
+        {
+            for (int i = 0; i < builds.Length; i++)
+            {
+                BlasBuild build = builds[i];
+                if (build.Structure.Kind != AccelerationStructureKind.BottomLevel)
+                {
+                    throw new ArgumentException("A bottom-level build was given a top-level structure.", nameof(builds));
+                }
+
+                VulkanDevice.FillTriangles(ref geometries[i], build.Geometry);
+                infos[i] = new VkAccelerationStructureBuildGeometryInfoKHR
+                {
+                    Type = VkAccelerationStructureTypeKHR.BottomLevel,
+                    Flags = VulkanDevice.BuildFlags(VkAccelerationStructureTypeKHR.BottomLevel),
+                    Mode = VkBuildAccelerationStructureModeKHR.Build,
+                    DstAccelerationStructure = ((VulkanAccelerationStructure)build.Structure).Handle,
+                    GeometryCount = 1,
+                    PGeometries = geometryData + i,
+                    ScratchData = new VkDeviceOrHostAddressKHR { DeviceAddress = build.ScratchAddress },
+                };
+                ranges[i] = new VkAccelerationStructureBuildRangeInfoKHR { PrimitiveCount = build.Geometry.IndexCount / 3 };
+                rangePointers[i] = rangeData + i;
+            }
+
+            Commands.CmdBuildAccelerationStructuresKHR(Handle, (uint)builds.Length, infoData, rangePointerData);
+        }
+    }
+
+    public override void BuildTlas(AccelerationStructure tlas, ulong instancesAddress, uint instanceCount, ulong scratchAddress)
+    {
+        if (tlas.Kind != AccelerationStructureKind.TopLevel)
+        {
+            throw new ArgumentException("A top-level build was given a bottom-level structure.", nameof(tlas));
+        }
+
+        VkAccelerationStructureGeometryKHR geometry = default;
+        VulkanDevice.FillInstances(ref geometry, instancesAddress);
+        var info = new VkAccelerationStructureBuildGeometryInfoKHR
+        {
+            Type = VkAccelerationStructureTypeKHR.TopLevel,
+            Flags = VulkanDevice.BuildFlags(VkAccelerationStructureTypeKHR.TopLevel),
+            Mode = VkBuildAccelerationStructureModeKHR.Build,
+            DstAccelerationStructure = ((VulkanAccelerationStructure)tlas).Handle,
+            GeometryCount = 1,
+            PGeometries = &geometry,
+            ScratchData = new VkDeviceOrHostAddressKHR { DeviceAddress = scratchAddress },
+        };
+        var range = new VkAccelerationStructureBuildRangeInfoKHR { PrimitiveCount = instanceCount };
+        VkAccelerationStructureBuildRangeInfoKHR* rangePointer = &range;
+        Commands.CmdBuildAccelerationStructuresKHR(Handle, 1, &info, &rangePointer);
+    }
+
+    public override void AccelerationStructureBarrier()
+    {
+        var barrier = new VkMemoryBarrier2
+        {
+            SrcStageMask = VkPipelineStageFlagBits2.AccelerationStructureBuildBitKhr,
+            SrcAccessMask = VkAccessFlagBits2.AccelerationStructureWriteBitKhr,
+            DstStageMask = VkPipelineStageFlagBits2.AccelerationStructureBuildBitKhr | VkPipelineStageFlagBits2.ComputeShader | VkPipelineStageFlagBits2.FragmentShader | VkPipelineStageFlagBits2.VertexShader,
+            DstAccessMask = VkAccessFlagBits2.AccelerationStructureReadBitKhr | VkAccessFlagBits2.AccelerationStructureWriteBitKhr,
+        };
+        var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, PMemoryBarriers = &barrier };
+        Commands.CmdPipelineBarrier2(Handle, &dependency);
+    }
+
     public override void CopyBuffer(GpuBuffer source, GpuBuffer destination, ulong size, ulong sourceOffset = 0, ulong destinationOffset = 0)
     {
         var region = new VkBufferCopy { SrcOffset = sourceOffset, DstOffset = destinationOffset, Size = size };

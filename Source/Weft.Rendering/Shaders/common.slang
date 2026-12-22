@@ -42,6 +42,10 @@ struct BindlessResources
     Texture3D<float4> volumes[16384];
     Texture2D<uint> uintTextures[16384];
     RWTexture2D<float4> storage[256];
+#if defined(WEFT_RAY_TRACING) && defined(WEFT_METAL)
+    // Only Metal's shaders that trace rays (they include rt.slang first) have this member, which comes last so that the others' layout is unchanged. Vulkan reaches the structure by its device address instead.
+    RaytracingAccelerationStructure tlas;
+#endif
 };
 ParameterBlock<BindlessResources> gBindless BINDLESS_SLOT;
 #define gTextures gBindless.textures
@@ -120,7 +124,7 @@ static const uint INSTANCE_SKINNED = 8;           // vertices are this frame's s
 // Instance::range of a draw that is not culled and listed by the GPU (a blended one, or one without indices).
 static const uint NO_RANGE = 0xFFFFFFFF;
 
-// One mesh instance of the frame (GpuInstance mirrors it, 208 bytes): where it is, its box, and everything a draw reads: its vertices, indices and materials, and the pipeline state it needs.
+// One mesh instance of the frame (GpuInstance mirrors it, 224 bytes): where it is, its box, and everything a draw reads: its vertices, indices and materials, and the pipeline state it needs.
 struct Instance
 {
     float4x4 world;
@@ -137,6 +141,8 @@ struct Instance
     uint bucket;              // class x cull mode x custom shader (DrawBuckets.BucketOf)
     uint range;               // the draw's entry in the cull pass's table of command ranges (cull.slang), NO_RANGE for a draw the GPU does not cull and list (blended, or without indices)
     uint pad1;
+    uint64_t blas;            // the mesh's bottom-level acceleration structure (its device address), 0 for none (rt.slang)
+    uint64_t pad2;
 };
 
 struct Material

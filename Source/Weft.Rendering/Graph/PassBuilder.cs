@@ -72,6 +72,15 @@ public sealed class PassBuilder
     /// <summary>Reads the buffer as the arguments of an indirect dispatch or draw (<see cref="CommandRecorder.DispatchIndirect"/>, <see cref="CommandRecorder.DrawIndexedIndirect"/>); the buffer needs <see cref="BufferUsage.Indirect"/>.</summary>
     public BufferHandle ReadIndirect(BufferHandle buffer) => UseBuffer(buffer, BufferState.IndirectRead, reads: true, writes: false);
 
+    /// <summary>Reads the buffer as the vertices, indices or instance records an acceleration structure is built from (<see cref="CommandRecorder.BuildTlas"/>); the buffer needs <see cref="BufferUsage.AccelerationStructureInput"/>.</summary>
+    public BufferHandle ReadAccelerationStructureInput(BufferHandle buffer) => UseBuffer(buffer, BufferState.AccelerationStructureInput, reads: true, writes: false);
+
+    /// <summary>The pass builds an acceleration structure in the buffer (or uses it as the build's scratch memory): what was in it before is not needed.</summary>
+    public BufferHandle WriteAccelerationStructure(BufferHandle buffer) => UseBuffer(buffer, BufferState.AccelerationStructureWrite, reads: false, writes: true);
+
+    /// <summary>Traces rays against the acceleration structure in the buffer (ray queries in shaders).</summary>
+    public BufferHandle ReadAccelerationStructure(BufferHandle buffer) => UseBuffer(buffer, BufferState.AccelerationStructureRead, reads: true, writes: false);
+
     public BufferHandle CopyFrom(BufferHandle buffer) => UseBuffer(buffer, BufferState.TransferSource, reads: true, writes: false);
 
     public BufferHandle CopyTo(BufferHandle buffer) => UseBuffer(buffer, BufferState.TransferDestination, reads: false, writes: true);

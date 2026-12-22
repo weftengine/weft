@@ -16,6 +16,14 @@ public enum BufferUsage : uint
     Index = 0x40,
     Vertex = 0x80,
     Indirect = 0x100,
+
+    /// <summary>
+    /// The buffer holds vertices or indices an acceleration structure is built from (needs <see cref="GraphicsDevice.SupportsRayQuery"/>; ignored without it, so a caller adds it only when the device supports it).
+    /// </summary>
+    AccelerationStructureInput = 0x80000,
+
+    /// <summary>The buffer is the memory of an acceleration structure (<see cref="AccelerationStructure.Storage"/>); ignored without <see cref="GraphicsDevice.SupportsRayQuery"/>.</summary>
+    AccelerationStructureStorage = 0x100000,
 }
 
 /// <summary>What an image will be used for. Every image can also be copied from and to.</summary>

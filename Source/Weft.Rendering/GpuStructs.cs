@@ -40,7 +40,7 @@ public static class GpuInstanceFlags
 
 /// <summary>
 /// One mesh instance of the frame, everything a draw and the GPU's culling read: where it is, the box around it, where its vertices, indices and materials are, and how it is drawn.
-/// The renderer writes the whole buffer every frame. 208 bytes, a multiple of 16, the same layout as <c>Instance</c> in <c>common.slang</c>.
+/// The renderer writes the whole buffer every frame. 224 bytes, a multiple of 16, the same layout as <c>Instance</c> in <c>common.slang</c>.
 /// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuInstance
@@ -82,6 +82,13 @@ public struct GpuInstance
     /// <summary>The draw's entry in the cull pass's table of command ranges (<see cref="GpuCullRange"/>), or <see cref="NoRange"/> for a draw the GPU does not cull and list (a blended one, or one without indices).</summary>
     public uint Range;
     public uint Pad1;
+
+    /// <summary>
+    /// The device address of the bottom-level acceleration structure of the mesh (<see cref="AccelerationStructure.Address"/>), which ray tracing builds the frame's top-level structure from; 0 when the frame traces no
+    /// rays, or the mesh has no structure this frame (not built yet, or skinned).
+    /// </summary>
+    public ulong Blas;
+    public ulong Pad2;
 
     /// <summary><see cref="Range"/> of a draw that is not in a range (<c>NO_RANGE</c> in <c>common.slang</c>).</summary>
     public const uint NoRange = 0xFFFFFFFF;
@@ -687,4 +694,78 @@ public struct GpuSkinningPush
     public uint OutputOffset;
     public uint VertexCount;
     public uint JointCount;
+}
+
+/// <summary>Push constants of the pass that writes the top-level acceleration structure's instance records from the frame's instances (<c>tlas_instances.slang</c>).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuTlasPush
+{
+    /// <summary>The frame's <see cref="GpuInstance"/>s.</summary>
+    public ulong Instances;
+
+    /// <summary>Where the records go: <see cref="AccelerationStructure.InstanceBytes"/> each.</summary>
+    public ulong Output;
+
+    /// <summary>The number of instances.</summary>
+    public uint Count;
+    public uint Pad0;
+    public uint Pad1;
+    public uint Pad2;
+}
+
+/// <summary>A ray for the pass that traces a list of rays against the frame's top-level structure (<c>rt_trace.slang</c>): camera-relative, 32 bytes.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuTraceRay
+{
+    public Vector3 Origin;
+
+    /// <summary>The nearest distance, in units of <see cref="Direction"/>, a hit counts at.</summary>
+    public float TMin;
+
+    public Vector3 Direction;
+
+    /// <summary>The farthest distance, in units of <see cref="Direction"/>.</summary>
+    public float TMax;
+}
+
+/// <summary>What one ray found (<c>rt_trace.slang</c>), 32 bytes.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuTraceResult
+{
+    /// <summary>The mesh instance that was hit (its index in the frame's instances), or <see cref="uint.MaxValue"/> when nothing was.</summary>
+    public uint Instance;
+
+    /// <summary>The triangle, counted from the first index of the instance's draw, or <see cref="uint.MaxValue"/>.</summary>
+    public uint Primitive;
+
+    /// <summary>The barycentric weights of the hit's second and third vertex.</summary>
+    public float U;
+    public float V;
+
+    /// <summary>The distance to the hit, in units of the ray's direction (0 for a trace that only asks whether anything is hit).</summary>
+    public float T;
+
+    /// <summary>Bit 0: the ray hit something. Bit 1: it hit the front face (counter-clockwise seen from the origin).</summary>
+    public uint Flags;
+    public uint Pad0;
+    public uint Pad1;
+}
+
+/// <summary>Push constants of the ray tracing pass (<c>rt_trace.slang</c>): <see cref="GpuTraceRay"/>s in, <see cref="GpuTraceResult"/>s out.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuTracePush
+{
+    public ulong Rays;
+    public ulong Results;
+
+    /// <summary>The top-level structure's <see cref="Weft.Graphics.AccelerationStructure.Address"/>.</summary>
+    public ulong Tlas;
+    public uint Count;
+
+    /// <summary>0: the nearest hit; 1: only whether anything is hit.</summary>
+    public uint Mode;
+
+    /// <summary>The instance mask of the trace (<c>RT_MASK_*</c> in <c>rt.slang</c>): an instance is hit when its mask has one of these bits.</summary>
+    public uint Mask;
+    public uint Pad;
 }

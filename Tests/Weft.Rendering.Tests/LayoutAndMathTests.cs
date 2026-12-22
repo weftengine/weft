@@ -14,7 +14,7 @@ public class LayoutAndMathTests
     public void TheStructsHaveTheSizesTheShadersExpect()
     {
         Assert.Equal(56, Unsafe.SizeOf<Vertex>());
-        Assert.Equal(208, Unsafe.SizeOf<GpuInstance>());      // two matrices, two boxes, two addresses and eight uints
+        Assert.Equal(224, Unsafe.SizeOf<GpuInstance>());      // two matrices, two boxes, two addresses and eight uints, the bottom-level structure address and its pad
         Assert.Equal(784, Unsafe.SizeOf<GpuMaterial>());      // 49 16-byte rows: three of factors, four of indices, four of layer factors, four more of indices, 26 of texture transforms, eight of stream ids and sizes
         Assert.Equal(64, Unsafe.SizeOf<GpuLight>());
         Assert.Equal(80, Unsafe.SizeOf<GpuShadowCascade>());
@@ -71,6 +71,15 @@ public class LayoutAndMathTests
         Assert.Equal(192, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Flags)));
         Assert.Equal(196, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Bucket)));
         Assert.Equal(200, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Range)));
+        Assert.Equal(208, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Blas)));
+        // tlas_instances.slang and rt_trace.slang: the push constants and the records of the ray query shaders.
+        Assert.Equal(32, Unsafe.SizeOf<GpuTlasPush>());
+        Assert.Equal(8, (int)Marshal.OffsetOf<GpuTlasPush>(nameof(GpuTlasPush.Output)));
+        Assert.Equal(16, (int)Marshal.OffsetOf<GpuTlasPush>(nameof(GpuTlasPush.Count)));
+        Assert.Equal(32, Unsafe.SizeOf<GpuTraceRay>());
+        Assert.Equal(32, Unsafe.SizeOf<GpuTraceResult>());
+        Assert.Equal(40, Unsafe.SizeOf<GpuTracePush>());
+        Assert.Equal(16, (int)Marshal.OffsetOf<GpuTracePush>(nameof(GpuTracePush.Tlas)));
         // GpuShadowPush: the frame, the view-projection. GpuDrawPush: the frame. The instance of a draw is its first instance.
         Assert.Equal(8, (int)Marshal.OffsetOf<GpuShadowPush>(nameof(GpuShadowPush.ViewProj)));
         // cull.slang's CullData: the pointers to the views, the ranges, the commands and the counters, then the counts and the switch. CullView: a kind, then five vectors.

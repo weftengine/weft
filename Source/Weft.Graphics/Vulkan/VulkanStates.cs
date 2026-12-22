@@ -45,6 +45,13 @@ public static class VulkanStates
         BufferState.VertexIndexRead => (VkPipelineStageFlagBits2.IndexInput | VkPipelineStageFlagBits2.VertexAttributeInput, VkAccessFlagBits2.IndexRead),
         BufferState.IndirectRead => (VkPipelineStageFlagBits2.DrawIndirect, VkAccessFlagBits2.IndirectCommandRead),
         BufferState.HostRead => (VkPipelineStageFlagBits2.Host, VkAccessFlagBits2.HostRead),
+        BufferState.AccelerationStructureInput => (VkPipelineStageFlagBits2.AccelerationStructureBuildBitKhr, VkAccessFlagBits2.ShaderRead),
+        BufferState.AccelerationStructureWrite => (
+            VkPipelineStageFlagBits2.AccelerationStructureBuildBitKhr,
+            VkAccessFlagBits2.AccelerationStructureReadBitKhr | VkAccessFlagBits2.AccelerationStructureWriteBitKhr),
+        BufferState.AccelerationStructureRead => (
+            VkPipelineStageFlagBits2.VertexShader | VkPipelineStageFlagBits2.FragmentShader | VkPipelineStageFlagBits2.ComputeShader | VkPipelineStageFlagBits2.AccelerationStructureBuildBitKhr,
+            VkAccessFlagBits2.AccelerationStructureReadBitKhr),
         _ => throw new System.ArgumentOutOfRangeException(nameof(state)),
     };
 }

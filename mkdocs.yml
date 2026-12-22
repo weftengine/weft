@@ -160,6 +160,7 @@ nav:
           - Rendering: engine/graphics/rendering.md
           - Texture streaming: engine/graphics/texture-streaming.md
           - Model streaming: engine/graphics/model-streaming.md
+          - Ray tracing: engine/graphics/ray-tracing.md
           - BSDF: engine/graphics/bsdf.md
           - Metal: engine/graphics/metal.md
       - Dev tools: engine/devtools.md

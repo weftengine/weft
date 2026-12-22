@@ -254,7 +254,7 @@ internal sealed class GeometryPool : IDisposable
 
             uint grown = _blocks.Count == 0 ? _firstBlockIndices : (uint)Math.Min((ulong)_blocks[^1].Allocator.Capacity * 2, _maxBlockIndices);
             uint capacity = Math.Max(grown, count);
-            GpuBuffer buffer = _device.CreateBuffer((ulong)capacity * sizeof(uint), BufferUsage.Index | BufferUsage.TransferDestination, MemoryKind.DeviceLocal, $"Geometry pool {_blocks.Count}");
+            GpuBuffer buffer = _device.CreateBuffer((ulong)capacity * sizeof(uint), BufferUsage.Index | BufferUsage.TransferDestination | (_device.SupportsRayQuery ? BufferUsage.AccelerationStructureInput : BufferUsage.None), MemoryKind.DeviceLocal, $"Geometry pool {_blocks.Count}");
             var block = new Block(buffer, capacity);
             _blocks.Add(block);
             if (!block.Allocator.TryAllocate(count, out uint first))

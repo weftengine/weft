@@ -1,5 +1,6 @@
 using Weft.Core.Diagnostics;
 using Weft.Core.Graphics;
+using Weft.Core.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -54,6 +55,16 @@ public enum ExposureMode : byte
 
     /// <summary>The exposure value of a physical camera: <see cref="RenderSettings.Aperture"/>, <see cref="RenderSettings.ShutterSeconds"/> and <see cref="RenderSettings.Iso"/>.</summary>
     Camera = 2,
+}
+
+/// <summary>Whether the renderer keeps ray tracing's acceleration structures up to date (Docs/engine/graphics/ray-tracing.md). Later steps add the modes that use them.</summary>
+public enum RayTracingMode : byte
+{
+    /// <summary>No acceleration structures are built, and no memory is spent on them.</summary>
+    Off = 0,
+
+    /// <summary>Every drawn mesh gets a bottom-level structure (built the first frame it is drawn), and every frame a top-level one over its instances. Nothing in the picture uses them yet. Ignored (with one log line) when the device cannot trace rays.</summary>
+    On = 1,
 }
 
 public sealed class RenderSettings
@@ -187,6 +198,12 @@ public sealed class RenderSettings
     /// <summary>Whether physically based mip-chain bloom is added to bright HDR pixels before tone mapping.</summary>
     public bool Bloom { get; set; }
 
+    /// <summary>
+    /// Ray tracing: <see cref="RayTracingMode.On"/> builds the acceleration structures that ray queries trace against, when <see cref="GraphicsDevice.SupportsRayQuery"/>; otherwise this is ignored. It changes nothing in the
+    /// picture yet.
+    /// </summary>
+    public RayTracingMode RayTracing { get; set; } = RayTracingMode.Off;
+
     /// <summary>Linear multiplier for the upsampled bloom contribution added before tone mapping.</summary>
     public float BloomIntensity { get; set; } = 0.04f;
 
@@ -278,6 +295,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private readonly ReloadablePipelines<TaaPipelines> _taa;
     private readonly ReloadablePipelines<BloomPipelines> _bloom;
     private readonly ReloadablePipelines<SkinningPipelines> _skinning;
+    private readonly ReloadablePipelines<TlasPipelines>? _tlasInstances; // only on a device that can trace rays
+    private RayTracingScene? _rayTracing;                                // made the first frame that asks for ray tracing
+    private RayTracingStats _rayTracingStats;
+    private bool _warnedNoRayQuery;
     private readonly ReloadablePipelines<DebugPipelines> _debugPipelines;
     private readonly DebugDrawRenderer _debugDraw;
     private readonly HashSet<PixelFormat> _targetFormats = [];
@@ -429,6 +450,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
     private sealed record BloomPipelines(Pipeline Downsample, Pipeline Upsample);
     private sealed record SkinningPipelines(Pipeline SkinVertices);
+    private sealed record TlasPipelines(Pipeline Instances);
     private readonly record struct SkinDispatch(ulong SourceVertices, ulong SkinVertices, ulong JointMatrices, ulong OutputVertices, uint SourceOffset, uint OutputOffset, uint VertexCount, uint JointCount);
 
     private sealed class TaaHistoryBuffer : IDisposable
@@ -602,6 +624,15 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             return new SkinningPipelines(scope.Add(device.CreateComputePipeline(skinning.Code("skinVertices"), "Skin vertices")));
         });
 
+        if (device.SupportsRayQuery)
+        {
+            _tlasInstances = new ReloadablePipelines<TlasPipelines>(shaders, "Ray tracing pipelines", ["shaders://tlas_instances.slang"], scope =>
+            {
+                CompiledShader instances = shaders.Load("shaders://tlas_instances.slang", backend: device.ShaderBackend);
+                return new TlasPipelines(scope.Add(device.CreateComputePipeline(instances.Code("buildTlasInstances"), "Write TLAS instances")));
+            });
+        }
+
         _exposureState = device.CreateBuffer(new byte[4 * sizeof(float)], BufferUsage.Storage, "Exposure state");
         _histogram = device.CreateBuffer(new byte[ExposureMath.HistogramBins * sizeof(uint)], BufferUsage.Storage, "Luminance histogram");
 
@@ -650,6 +681,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _taa.WaitForPending();
         _bloom.WaitForPending();
         _skinning.WaitForPending();
+        _tlasInstances?.WaitForPending();
         _debugPipelines.WaitForPending();
         _sky?.WaitForShaderRebuilds();
     }
@@ -935,6 +967,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _taa.Apply(frame);
         _bloom.Apply(frame);
         _skinning.Apply(frame);
+        _tlasInstances?.Apply(frame);
         _debugPipelines.Apply(frame);
         _sky?.ApplyShaderChanges(frame);
 
@@ -1027,6 +1060,25 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             instanceCount += placement.Model.Nodes.Length;
         }
 
+        // Ray tracing keeps a bottom-level acceleration structure for every mesh drawn and a top-level one for the frame's instances; ignored (once, with a log line) on a device that cannot trace rays.
+        bool rayTracing = settings.RayTracing == RayTracingMode.On && _device.SupportsRayQuery;
+        if (settings.RayTracing == RayTracingMode.On && !_device.SupportsRayQuery && !_warnedNoRayQuery)
+        {
+            _warnedNoRayQuery = true;
+            Log.Warn("Rendering", $"Ray tracing is on in the render settings, but {_device.Name} cannot trace rays (no acceleration structures and ray queries): the setting is ignored.");
+        }
+
+        if (rayTracing)
+        {
+            _rayTracing ??= new RayTracingScene(_device, _instanceBuffers.Length);
+            _rayTracing.BeginFrame();
+        }
+        else if (_rayTracing is { HasStructures: true })
+        {
+            _rayTracing.Release(frame); // turned off: the top-level structures go; a model's own bottom-level ones go with the model
+        }
+
+        int rayTracingActive = 0;
         ProfilerZone instancesZone = Profiler.Zone(s_instancesZone);
         GpuBuffer instances = InstanceBuffer(frame, slot, instanceCount);
         var destination = (GpuInstance*)instances.Mapped;
@@ -1081,8 +1133,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             }
 
             List<GpuMaterialResource?> slotOverrides = _gather.SlotOverrides;
+            int nodeIndex = -1;
             foreach (ModelNode node in placement.Model.Nodes)
             {
+                nodeIndex++;
                 // A slot's own material wins over the one for every slot, which wins over the model's.
                 GpuMaterialResource? materialOverride = placement.MaterialFor(node.Material, slotOverrides);
                 int index = all.Count;
@@ -1157,6 +1211,17 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
                 // The GPU culls and lists the opaque and masked draws that have something to draw: the instance says which range of commands it goes in. Blended ones are sorted, and drawn, by the CPU.
                 instance.Range = drawClass == DrawClass.Blend || node.IndexCount == 0 ? GpuInstance.NoRange : _ranges.Add(instance.Bucket, placement.Model.IndexRange.Buffer);
+
+                // A skinned instance is absent from the top-level structure (its triangles are this frame's skinned ones, which no bottom-level structure holds): see Docs/engine/graphics/ray-tracing.md.
+                if (rayTracing && !isSkinnedNode)
+                {
+                    instance.Blas = _rayTracing!.BlasAddress(placement.Model, nodeIndex);
+                    if (instance.Blas != 0)
+                    {
+                        rayTracingActive++;
+                    }
+                }
+
                 destination[index] = instance;
 
                 var draw = new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model.IndexRange.Buffer, isSkinnedNode, custom);
@@ -1401,6 +1466,15 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                     }
                 });
             });
+        }
+
+        if (rayTracing && instanceCount > 0)
+        {
+            AddRayTracingPasses(graph, frame, slot, instances, instanceCount, rayTracingActive);
+        }
+        else
+        {
+            _rayTracingStats = default;
         }
 
         // The auto-exposure's buffers are outputs, so the passes that write them are not culled; they stay readable between frames.
@@ -2177,6 +2251,89 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private static float SafeInverse(float scale) => 1f / (MathF.Abs(scale) < 1e-6f ? (scale < 0f ? -1e-6f : 1e-6f) : scale);
 
     /// <summary>
+    /// The passes that keep ray tracing's acceleration structures up to date: "Build BLAS" records the bottom-level structures of the meshes drawn for the first time (under the frame's triangle budget), "TLAS instances"
+    /// writes one instance record for every mesh instance of the frame (the whole frame, not what the camera sees: a ray leaves the screen), and "Build TLAS" builds this slot's top-level structure from them.
+    /// </summary>
+    private void AddRayTracingPasses(RenderGraph graph, Frame frame, int slot, GpuBuffer instances, int instanceCount, int activeInstances)
+    {
+        RayTracingScene rt = _rayTracing!;
+        ulong alignment = _device.AccelerationStructureScratchAlignment;
+        AccelerationStructure tlas = rt.PrepareTlas(frame, slot, instanceCount);
+
+        BlasBuild[] builds = [.. rt.Pending];
+        if (builds.Length > 0)
+        {
+            ulong[] offsets = new ulong[builds.Length];
+            ulong scratchBytes = rt.ScratchLayout(offsets);
+            BufferHandle blasScratch = graph.CreateBuffer("BLAS scratch", BitOperations.RoundUpToPowerOf2(scratchBytes + alignment), BufferUsage.Storage);
+            graph.AddPass("Build BLAS", PassType.Compute, pass =>
+            {
+                pass.WriteAccelerationStructure(blasScratch);
+                pass.NoCull(); // the structures are written to memory the graph does not track
+                pass.Execute(context =>
+                {
+                    ulong start = AlignUp(context.Buffer(blasScratch).Address, alignment);
+                    var placed = new BlasBuild[builds.Length];
+                    for (int i = 0; i < builds.Length; i++)
+                    {
+                        placed[i] = builds[i] with { ScratchAddress = start + offsets[i] };
+                    }
+
+                    context.Recorder.BuildBlas(placed);
+                });
+            });
+        }
+
+        uint capacity = BitOperations.RoundUpToPowerOf2(Math.Max((uint)instanceCount, 64u));
+        BufferHandle records = graph.CreateBuffer("TLAS instances", (ulong)capacity * AccelerationStructure.InstanceBytes, BufferUsage.Storage | BufferUsage.AccelerationStructureInput);
+        BufferHandle tlasScratch = graph.CreateBuffer("TLAS scratch", BitOperations.RoundUpToPowerOf2(tlas.BuildScratchBytes + alignment), BufferUsage.Storage);
+        BufferHandle structure = graph.ImportBuffer("TLAS", tlas.Storage, BufferState.AccelerationStructureRead, BufferState.AccelerationStructureRead, output: true);
+
+        graph.AddPass("TLAS instances", PassType.Compute, pass =>
+        {
+            pass.Write(records);
+            pass.Execute(context =>
+            {
+                context.Recorder.BindPipeline(_tlasInstances!.Current.Instances);
+                context.Recorder.PushConstants(new GpuTlasPush { Instances = instances.Address, Output = context.Buffer(records).Address, Count = (uint)instanceCount });
+                context.Recorder.Dispatch(((uint)instanceCount + 63) / 64);
+            });
+        });
+
+        graph.AddPass("Build TLAS", PassType.Compute, pass =>
+        {
+            pass.ReadAccelerationStructureInput(records);
+            pass.WriteAccelerationStructure(tlasScratch);
+            pass.WriteAccelerationStructure(structure);
+            pass.Execute(context =>
+            {
+                // The bottom-level structures built just before, and those of earlier frames, are finished before this build refers to them.
+                context.Recorder.AccelerationStructureBarrier();
+                context.Recorder.BuildTlas(tlas, context.Buffer(records).Address, (uint)instanceCount, AlignUp(context.Buffer(tlasScratch).Address, alignment));
+            });
+        });
+
+        _rayTracingStats = new RayTracingStats(builds.Length, rt.PendingTriangles, rt.Deferred, instanceCount, activeInstances, _device.AccelerationStructureBytes);
+    }
+
+    private static ulong AlignUp(ulong value, ulong alignment) => (value + alignment - 1) / alignment * alignment;
+
+    /// <summary>
+    /// What ray tracing's acceleration structures did in the last frame that built them (all zero when ray tracing is off or the device cannot trace rays).
+    /// </summary>
+    public RayTracingStats RayTracingStats => _rayTracingStats;
+
+    /// <summary>The top-level acceleration structure of a frame slot, for tests and the passes of later steps; null when no frame has built one.</summary>
+    internal AccelerationStructure? RayTracingStructure(int slot) => _rayTracing?.Tlas(slot);
+
+    /// <summary>The most triangles of new bottom-level structures a frame builds (tests lower it); 0 when ray tracing has not started.</summary>
+    internal long RayTracingTrianglesPerFrame
+    {
+        get => _rayTracing?.TrianglesPerFrame ?? RayTracingScene.DefaultTrianglesPerFrame;
+        set => (_rayTracing ??= new RayTracingScene(_device, _instanceBuffers.Length)).TrianglesPerFrame = value;
+    }
+
+    /// <summary>
     /// Adds the passes that clear the draw counts and cull the instances against every one of <paramref name="views"/> into the commands; returns what the draw passes read.
     /// View v's commands are those of the layout (<see cref="DrawRanges"/>) shifted by v times the commands of all the ranges, and its counters those of the ranges shifted by v times their number. With
     /// <paramref name="occlusion"/> in two phases the commands and counters have one more view, after the others (the second phase's), and the counters one more number, after those (what the second phase found
@@ -2663,6 +2820,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _taa.Dispose();
         _bloom.Dispose();
         _skinning.Dispose();
+        _tlasInstances?.Dispose();
+        _rayTracing?.Dispose();
         _exposureState.Dispose();
         _histogram.Dispose();
         _debugPipelines.Dispose();

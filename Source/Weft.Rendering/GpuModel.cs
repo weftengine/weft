@@ -49,6 +49,8 @@ public sealed unsafe class GpuModel : IDisposable
     private readonly List<uint> _imageSlots = [];
     private readonly List<uint> _samplerSlots = [];
     private readonly List<StreamedTexture> _streamed = [];
+    private AccelerationStructure?[]? _nodeBlas;
+    private Dictionary<(uint FirstIndex, uint VertexOffset, uint IndexCount, bool Opaque), AccelerationStructure>? _blas;
     private bool _freed;
 
     internal GpuModel(GraphicsDevice device, GeometryPool pool, ModelData model, TextureQuality quality = TextureQuality.High, TextureStreamer? streamer = null)
@@ -136,6 +138,45 @@ public sealed unsafe class GpuModel : IDisposable
 
     /// <summary>Whether some texture of the model is streamed (its levels come and go).</summary>
     internal bool HasStreamedTextures => _streamed.Count > 0;
+
+    /// <summary>The bottom-level acceleration structure of mesh instance <paramref name="node"/> (an index of <see cref="Nodes"/>), or null when ray tracing has not built one (it has none until a frame draws the model with ray tracing on).</summary>
+    internal AccelerationStructure? BlasOf(int node) => _nodeBlas?[node];
+
+    /// <summary>The bottom-level structures the model has made (mesh instances of one mesh share one), and the memory they take.</summary>
+    internal int BlasCount => _blas?.Count ?? 0;
+
+    /// <summary>
+    /// Makes the bottom-level acceleration structure of mesh instance <paramref name="node"/>, or finds the one an instance of the same mesh made: its memory only, the caller records the build of a new one
+    /// (<paramref name="isNew"/>) with <paramref name="geometry"/>. The triangles are read where they are, in the model's vertex buffer and the geometry pool's index buffer. The structure is opaque (every hit
+    /// final) for a mesh of the opaque class, and offers its triangles to the shader as candidates otherwise (masked and blended meshes: the shader's alpha test decides). It is freed with the model.
+    /// </summary>
+    internal AccelerationStructure CreateBlas(int node, out TriangleGeometry geometry, out bool isNew)
+    {
+        ModelNode n = Nodes[node];
+        bool opaque = n.Class == DrawClass.Opaque;
+        geometry = new TriangleGeometry(
+            Vertices.Address + ((ulong)n.VertexOffset * (ulong)sizeof(Vertex)),
+            (uint)sizeof(Vertex),
+            n.VertexCount,
+            IndexRange.Buffer.Address + ((ulong)n.FirstIndex * sizeof(uint)),
+            n.IndexCount,
+            opaque);
+        _nodeBlas ??= new AccelerationStructure?[Nodes.Length];
+        _blas ??= [];
+        var key = (n.FirstIndex, n.VertexOffset, n.IndexCount, opaque);
+        if (_blas.TryGetValue(key, out AccelerationStructure? existing))
+        {
+            _nodeBlas[node] = existing;
+            isNew = false;
+            return existing;
+        }
+
+        AccelerationStructure blas = _device.CreateBlas(geometry, $"BLAS {Name}");
+        _blas[key] = blas;
+        _nodeBlas[node] = blas;
+        isNew = true;
+        return blas;
+    }
 
     private (uint[] Images, uint[] Samplers, StreamedTexture?[] Streamed) UploadTextures(ModelData model, TextureQuality quality, TextureStreamer? streamer)
     {
@@ -393,7 +434,9 @@ public sealed unsafe class GpuModel : IDisposable
                 material.DoubleSided);
         }
 
-        GpuBuffer vertexBuffer = _device.CreateBuffer(MemoryMarshal.AsBytes<Vertex>(vertices), BufferUsage.Storage, "Model vertices");
+        // The vertices are what a bottom-level acceleration structure is built from, when the device has them.
+        BufferUsage vertexUsage = _device.SupportsRayQuery ? BufferUsage.Storage | BufferUsage.AccelerationStructureInput : BufferUsage.Storage;
+        GpuBuffer vertexBuffer = _device.CreateBuffer(MemoryMarshal.AsBytes<Vertex>(vertices), vertexUsage, "Model vertices");
         GpuBuffer? skinBuffer = skinVertices is not null ? _device.CreateBuffer(MemoryMarshal.AsBytes<SkinVertex>(skinVertices), BufferUsage.Storage, "Model skin vertices") : null;
         _pool.Upload(range, indices);
         return (vertexBuffer, skinBuffer, range, nodes);
@@ -459,6 +502,17 @@ public sealed unsafe class GpuModel : IDisposable
 
         _images.ForEach(i => i.Dispose());
         _samplers.ForEach(s => s.Dispose());
+        if (_blas is not null)
+        {
+            foreach (AccelerationStructure blas in _blas.Values)
+            {
+                blas.Dispose();
+            }
+
+            _blas.Clear();
+            _nodeBlas = null;
+        }
+
         Vertices.Dispose();
         SkinVertices?.Dispose();
         _pool.Free(IndexRange);

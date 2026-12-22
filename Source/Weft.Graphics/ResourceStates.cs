@@ -30,6 +30,12 @@ public enum BufferState
     VertexIndexRead,
     IndirectRead,
     HostRead,
+    /// <summary>Read while an acceleration structure is built from it: the vertices and indices of a bottom-level one, the instance records of a top-level one.</summary>
+    AccelerationStructureInput,
+    /// <summary>Written by an acceleration structure build: the structure's own memory and the build's scratch memory.</summary>
+    AccelerationStructureWrite,
+    /// <summary>Read by shaders that trace rays against an acceleration structure (ray queries) or by a build that refers to it.</summary>
+    AccelerationStructureRead,
 }
 
 /// <summary>Which states write a resource.</summary>
@@ -39,5 +45,5 @@ public static class ResourceStates
     public static bool Writes(ImageState state) =>
         state is ImageState.TransferDestination or ImageState.StorageReadWrite or ImageState.ColorAttachment or ImageState.DepthAttachment;
 
-    public static bool Writes(BufferState state) => state is BufferState.TransferDestination or BufferState.ShaderWrite;
+    public static bool Writes(BufferState state) => state is BufferState.TransferDestination or BufferState.ShaderWrite or BufferState.AccelerationStructureWrite;
 }

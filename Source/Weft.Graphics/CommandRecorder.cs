@@ -95,6 +95,26 @@ public abstract unsafe class CommandRecorder
     /// </summary>
     public abstract void ClearDepthImage(GpuImage image, float depth = 0f, uint baseMip = 0, uint mipCount = uint.MaxValue, uint baseLayer = 0, uint layerCount = uint.MaxValue);
 
+    /// <summary>
+    /// Builds bottom-level acceleration structures (all in one call: they may build in parallel, so their scratch ranges must not overlap). The vertex and index buffers need
+    /// <see cref="BufferUsage.AccelerationStructureInput"/> and to be written already (a barrier from whatever wrote them to <see cref="BufferState.AccelerationStructureInput"/>). Follow with
+    /// <see cref="AccelerationStructureBarrier"/> before anything builds on or traces against the results. Needs <see cref="GraphicsDevice.SupportsRayQuery"/>.
+    /// </summary>
+    public virtual void BuildBlas(ReadOnlySpan<BlasBuild> builds) => throw new NotSupportedException("This device cannot trace rays (GraphicsDevice.SupportsRayQuery is false).");
+
+    /// <summary>
+    /// Builds a top-level acceleration structure from <paramref name="instanceCount"/> records (<see cref="AccelerationStructure.InstanceBytes"/> each) at <paramref name="instancesAddress"/>, in a buffer that is in
+    /// <see cref="BufferState.AccelerationStructureInput"/> and has <see cref="BufferUsage.AccelerationStructureInput"/>. Every bottom-level structure the instances refer to is built and has been through
+    /// <see cref="AccelerationStructureBarrier"/>. <paramref name="scratchAddress"/> is as for <see cref="BlasBuild"/>. An instance whose bottom-level address is 0 is inactive: no ray hits it.
+    /// </summary>
+    public virtual void BuildTlas(AccelerationStructure tlas, ulong instancesAddress, uint instanceCount, ulong scratchAddress) => throw new NotSupportedException("This device cannot trace rays (GraphicsDevice.SupportsRayQuery is false).");
+
+    /// <summary>
+    /// Makes every acceleration structure build recorded so far visible to the builds that follow and to shaders that trace rays: between the bottom-level and the top-level builds, and before a bottom-level structure
+    /// built in an earlier frame is used. A global barrier, since a top-level structure refers to bottom-level ones by address, which no buffer barrier names.
+    /// </summary>
+    public virtual void AccelerationStructureBarrier() => throw new NotSupportedException("This device cannot trace rays (GraphicsDevice.SupportsRayQuery is false).");
+
     /// <summary>Binds the pipeline, and the bindless heap with it.</summary>
     public abstract void BindPipeline(Pipeline pipeline);
 

@@ -38,6 +38,8 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
     private bool _supportsMultiDrawIndirect;
     private bool _supportsDrawIndirectCount;
     private bool _supportsSamplerFilterMinMax;
+    private bool _supportsRayQuery;
+    private ulong _accelerationStructureScratchAlignment = 256;
 
     private VulkanDevice(VulkanInstance instance, bool ownsInstance, PhysicalDeviceInfo physical, VkDevice handle, VkDeviceCommands commands, VkQueue queue, VkSurfaceKHR surface, Window? window)
     {
@@ -131,6 +133,10 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
     public override bool SupportsDrawIndirectCount => _supportsDrawIndirectCount;
 
     public override bool SupportsSamplerFilterMinMax => _supportsSamplerFilterMinMax;
+
+    public override bool SupportsRayQuery => _supportsRayQuery;
+
+    public override ulong AccelerationStructureScratchAlignment => _accelerationStructureScratchAlignment;
 
     /// <summary>One indirect draw command can make several draws (<c>multiDrawIndirect</c>); without it the recorder issues one command at a time.</summary>
     public bool SupportsMultiDrawIndirect => _supportsMultiDrawIndirect;
@@ -387,7 +393,7 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
         Log.Info(LogCategory, $"Using {chosen.Name}");
         try
         {
-            return CreateOn(instance, ownsInstance, chosen, surface, options.Window);
+            return CreateOn(instance, ownsInstance, chosen, surface, options.Window, options.AllowRayQuery && Environment.GetEnvironmentVariable("WEFT_RAY_QUERY") != "0");
         }
         catch
         {
@@ -396,14 +402,33 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
         }
     }
 
-    private static VulkanDevice CreateOn(VulkanInstance instance, bool ownsInstance, PhysicalDeviceInfo physical, VkSurfaceKHR surface, Window? window)
+    private static VulkanDevice CreateOn(VulkanInstance instance, bool ownsInstance, PhysicalDeviceInfo physical, VkSurfaceKHR surface, Window? window, bool allowRayQuery)
     {
         VkInstanceCommands commands = instance.Commands;
 
         // Everything optional that the renderer can use, switched on when the GPU has it.
+        HashSet<string> available = DeviceExtensions(instance, physical.Handle);
+        string[] missingRayExtensions = [.. RayQueryExtensions.Where(e => !available.Contains(e))];
         var supported12 = new VkPhysicalDeviceVulkan12Features();
+        var supportedAccel = new VkPhysicalDeviceAccelerationStructureFeaturesKHR();
+        var supportedRayQuery = new VkPhysicalDeviceRayQueryFeaturesKHR();
+        if (missingRayExtensions.Length == 0)
+        {
+            // A feature struct may only be asked for when the GPU lists its extension.
+            supportedAccel.PNext = &supportedRayQuery;
+            supported12.PNext = &supportedAccel;
+        }
+
         var supported = new VkPhysicalDeviceFeatures2 { PNext = &supported12 };
         commands.GetPhysicalDeviceFeatures2(physical.Handle, &supported);
+
+        // Ray queries (acceleration structures and RayQuery in shaders) are optional: on when the GPU has all of it and the caller allows.
+        string rayQueryStatus = !allowRayQuery ? "turned off"
+            : missingRayExtensions.Length > 0 ? "missing " + string.Join(", ", missingRayExtensions)
+            : supportedAccel.AccelerationStructure == 0 ? "the GPU has no accelerationStructure feature"
+            : supportedRayQuery.RayQuery == 0 ? "the GPU has no rayQuery feature"
+            : "";
+        bool rayQuery = rayQueryStatus.Length == 0;
 
         // shaderDrawParameters: Slang's SV_VertexID is zero-based, which SPIR-V expresses with the DrawParameters capability.
         var vulkan11 = new VkPhysicalDeviceVulkan11Features { ShaderDrawParameters = 1 };
@@ -432,6 +457,13 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
             Synchronization2 = 1,
             Maintenance4 = 1,
         };
+        var enabledRayQuery = new VkPhysicalDeviceRayQueryFeaturesKHR { RayQuery = 1 };
+        var enabledAccel = new VkPhysicalDeviceAccelerationStructureFeaturesKHR { PNext = &enabledRayQuery, AccelerationStructure = 1 };
+        if (rayQuery)
+        {
+            vulkan11.PNext = &enabledAccel;
+        }
+
         var features = new VkPhysicalDeviceFeatures2
         {
             PNext = &vulkan13,
@@ -456,8 +488,13 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
             extensions.Add("VK_KHR_swapchain");
         }
 
+        if (rayQuery)
+        {
+            extensions.AddRange(RayQueryExtensions);
+        }
+
         // A layered implementation (MoltenVK) lists this extension and requires it to be enabled.
-        if (DeviceExtensions(instance, physical.Handle).Contains("VK_KHR_portability_subset"))
+        if (available.Contains("VK_KHR_portability_subset"))
         {
             extensions.Add("VK_KHR_portability_subset");
         }
@@ -483,7 +520,7 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
         var result = new VulkanDevice(instance, ownsInstance, physical, device, deviceCommands, vkQueue, surface, window);
         try
         {
-            result.Initialize(supported.Features, features.Features, vulkan12);
+            result.Initialize(supported.Features, features.Features, vulkan12, rayQuery, rayQueryStatus);
         }
         catch
         {
@@ -512,7 +549,10 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
         }
     }
 
-    private void Initialize(VkPhysicalDeviceFeatures supported, VkPhysicalDeviceFeatures enabled, VkPhysicalDeviceVulkan12Features enabled12)
+    /// <summary>The device extensions ray queries need, besides the features of the same names.</summary>
+    private static readonly string[] RayQueryExtensions = ["VK_KHR_acceleration_structure", "VK_KHR_deferred_host_operations", "VK_KHR_ray_query"];
+
+    private void Initialize(VkPhysicalDeviceFeatures supported, VkPhysicalDeviceFeatures enabled, VkPhysicalDeviceVulkan12Features enabled12, bool rayQuery, string rayQueryStatus)
     {
         VkPhysicalDeviceProperties properties;
         Instance.Commands.GetPhysicalDeviceProperties(Physical.Handle, &properties);
@@ -527,6 +567,19 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
         _supportsMultiDrawIndirect = enabled.MultiDrawIndirect != 0;
         _supportsDrawIndirectCount = enabled12.DrawIndirectCount != 0;
         _supportsSamplerFilterMinMax = enabled12.SamplerFilterMinmax != 0;
+        _supportsRayQuery = rayQuery;
+        if (rayQuery)
+        {
+            var accelerationProperties = new VkPhysicalDeviceAccelerationStructurePropertiesKHR();
+            var properties2 = new VkPhysicalDeviceProperties2 { PNext = &accelerationProperties };
+            Instance.Commands.GetPhysicalDeviceProperties2(Physical.Handle, &properties2);
+            _accelerationStructureScratchAlignment = Math.Max(1u, accelerationProperties.MinAccelerationStructureScratchOffsetAlignment);
+            Log.Info(LogCategory, "Ray tracing: available (acceleration structures and ray queries)");
+        }
+        else
+        {
+            Log.Info(LogCategory, $"Ray tracing: not available ({rayQueryStatus})");
+        }
 
         CreateAllocator();
         Immediate = new VulkanImmediateContext(this);

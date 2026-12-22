@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Collections.Generic;
 using Weft.Core.Graphics;
 using Weft.Graphics.Shaders;
@@ -45,6 +46,12 @@ public sealed class GraphicsDeviceOptions
 
     /// <summary>Picks the device whose name contains this (case-insensitive) when it is usable, before the usual preference for discrete GPUs. <c>WEFT_GPU</c> sets it too.</summary>
     public string? PreferredDeviceName { get; set; }
+
+    /// <summary>
+    /// Whether the device may turn on ray queries when the GPU has them (<see cref="GraphicsDevice.SupportsRayQuery"/>). True by default; false makes the device behave as one without, which is how the renderer's
+    /// fallback is tried on a GPU that has them. <c>WEFT_RAY_QUERY=0</c> does the same for development.
+    /// </summary>
+    public bool AllowRayQuery { get; set; } = true;
 }
 
 /// <summary>
@@ -101,6 +108,30 @@ public abstract unsafe class GraphicsDevice : IDisposable
 
     /// <summary>Samplers can return the minimum or maximum of their footprint (<see cref="SamplerReduction"/>): a Hi-Z pyramid can be built with a single sample per texel. Metal has none; a shader takes the four texels itself.</summary>
     public abstract bool SupportsSamplerFilterMinMax { get; }
+
+    /// <summary>
+    /// Shaders can trace rays against acceleration structures (<c>RayQuery</c> in compute and fragment shaders): Vulkan's <c>VK_KHR_acceleration_structure</c> and <c>VK_KHR_ray_query</c>. Never required: every ray
+    /// traced option is ignored without it. False on Metal for now: Metal 3 has the equivalent (an <c>MTLAccelerationStructure</c> and intersection queries), which nobody has written yet ([help wanted](../../contributing/help-wanted.md)).
+    /// </summary>
+    public abstract bool SupportsRayQuery { get; }
+
+    /// <summary>The scratch memory of an acceleration structure build starts at a multiple of this many bytes of address. Only meaningful with <see cref="SupportsRayQuery"/>.</summary>
+    public virtual ulong AccelerationStructureScratchAlignment => 256;
+
+    private long _accelerationStructures;
+    private long _accelerationStructureBytes;
+
+    /// <summary>How many acceleration structures are alive (made and not disposed), for tools and tests.</summary>
+    public int AccelerationStructureCount => (int)Interlocked.Read(ref _accelerationStructures);
+
+    /// <summary>The bytes of the memory of the acceleration structures that are alive.</summary>
+    public ulong AccelerationStructureBytes => (ulong)Interlocked.Read(ref _accelerationStructureBytes);
+
+    internal void TrackAccelerationStructure(int count, long bytes)
+    {
+        Interlocked.Add(ref _accelerationStructures, count);
+        Interlocked.Add(ref _accelerationStructureBytes, bytes);
+    }
 
     /// <summary>How many warnings and errors the API's validation layer has reported; tests fail on any.</summary>
     public abstract int ValidationErrorCount { get; }
@@ -188,6 +219,21 @@ public abstract unsafe class GraphicsDevice : IDisposable
     public abstract GpuImage CreateImage(in ImageDescription description, string? name = null);
 
     public abstract GpuSampler CreateSampler(in SamplerDescription description, string? name = null);
+
+    /// <summary>
+    /// Allocates a bottom-level acceleration structure for <paramref name="geometry"/> (its memory only: <see cref="CommandRecorder.BuildBlas"/> fills it). Needs <see cref="SupportsRayQuery"/>.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The device cannot trace rays.</exception>
+    public virtual AccelerationStructure CreateBlas(in TriangleGeometry geometry, string? name = null) => throw NoRayQuery();
+
+    /// <summary>
+    /// Allocates a top-level acceleration structure that can hold up to <paramref name="instanceCapacity"/> instances (<see cref="AccelerationStructure.InstanceBytes"/> each); <see cref="CommandRecorder.BuildTlas"/> fills it,
+    /// with that many instances or fewer. Needs <see cref="SupportsRayQuery"/>.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The device cannot trace rays.</exception>
+    public virtual AccelerationStructure CreateTlas(uint instanceCapacity, string? name = null) => throw NoRayQuery();
+
+    private protected static NotSupportedException NoRayQuery() => new("This device cannot trace rays (GraphicsDevice.SupportsRayQuery is false).");
 
     public abstract Pipeline CreateComputePipeline(in ShaderCode shader, string? name = null);
 

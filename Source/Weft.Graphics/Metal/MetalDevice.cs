@@ -83,6 +83,9 @@ public sealed unsafe partial class MetalDevice : GraphicsDevice
 
     public override bool SupportsSamplerFilterMinMax => false;
 
+    // Metal 3 has ray tracing (MTLAccelerationStructure, intersection queries: Slang compiles RayQuery to them), but nobody has written the acceleration structure side of this backend. Help wanted.
+    public override bool SupportsRayQuery => false;
+
     // Metal's validation layer writes to the process's error output; there is no API to read it.
     public override int ValidationErrorCount => 0;
 

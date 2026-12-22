@@ -36,6 +36,8 @@ public class ShaderCompilationTests
     [InlineData("ibl.slang", new[] { "downsampleFace", "prefilterFace", "projectSh" })]
     [InlineData("sky.slang", new[] { "skyVs", "skyFs" })]
     [InlineData("debug_draw.slang", new[] { "lineVs", "triangleVs", "debugFs" })]
+    [InlineData("tlas_instances.slang", new[] { "buildTlasInstances" })]
+    [InlineData("rt_trace.slang", new[] { "traceRays" })]
     public void AShippedShaderCompilesWithItsEntryPoints(string file, string[] entryPoints)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
@@ -70,6 +72,8 @@ public class ShaderCompilationTests
     [InlineData("taa.slang")]
     [InlineData("sky.slang")]
     [InlineData("debug_draw.slang")]
+    [InlineData("tlas_instances.slang")]
+    [InlineData("rt_trace.slang")]
     public void NoShaderKeepsABufferPointerInAVariable(string file)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
