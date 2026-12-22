@@ -115,11 +115,11 @@ supports ray queries and `RenderSettings.Shadows` true; otherwise it does nothin
 **The variant.** `forward.slang` has one ray tracing variant, `WEFT_RT` (`forward.slang.wimp`: `<Variant><Define name="WEFT_RT"/></Variant>`, imported to SPIR-V; it also compiles to Metal shading language, which no Mac has run). It
 includes `rt.slang`, `rt_shadows.slang` and `rt_reflections.slang` and its fragment entry carries `RT_ENTRY_POINT`. **One variant serves both features**: a frame draws with it when it traces its shadows, its reflections or both, and
 each feature is switched in the frame's data (`GpuFrameData.RayShadows` and `RayReflections`, all zero when off; the shader branches on them), so a material shader has two forward pipelines (plain and ray tracing) and not four.
-`SceneRenderer` builds the pipelines the first time a frame needs them (`ReloadablePipelines`, synchronously: a hitch the first frame, once); a device that cannot trace rays never compiles it. With neither feature on the plain shader
+`SceneRenderer` builds the pipelines the first time a frame needs them (`OnDemandPipelines`, a `ReloadablePipelines` made synchronously: a hitch the first frame, once; a shader that does not build is logged once and not tried again); a device that cannot trace rays never compiles it. With neither feature on the plain shader
 is drawn (`SceneRenderer.LastFrameUsedRayForward` says which, for tests). A custom [material shader](../../manual/graphics/custom-material-shaders.md) gets the variant as well (`MaterialShaderPass.ForwardRt`, built in the background and
 only on a device with ray queries; the importer's artifact has it as the variant `forwardrt`), so a material with its own function still shades with ray-traced shadows and reflections.
 
-**The frame record.** `GpuFrameData.Tlas` (offset 392) is the device address of this frame's TLAS, patched when the pass executes (the frame slot's structure is only known then), and `GpuFrameData.RayShadows` (offset 560; the
+**The frame record.** `GpuFrameData.Tlas` (offset 392) is the device address of this frame's TLAS, written once the frame has added its acceleration structure passes (the slot's structure is made, or made bigger, by then) and read by every pass that traces against it, and `GpuFrameData.RayShadows` (offset 560; the
 record is 608 bytes: the reflections added `RayReflections` at 576 and the [probe volumes](gi.md) `GiVolumes` at 592, `GiCount` at 600 and the flag bits at 604) holds `x` the cosine of half the sun's angular diameter, `y` the rays per pixel and light (1 to 8), `z` flag bits (`RayShadowFlags.Sun` = 1, `Local` = 2). The forward pass reads the structure
 (`ReadAccelerationStructure`, state `AccelerationStructureRead`), which orders it after *Build TLAS*.
 

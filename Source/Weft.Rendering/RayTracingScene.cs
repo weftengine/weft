@@ -210,9 +210,6 @@ internal sealed class RayTracingScene : IDisposable
         return blas.Address;
     }
 
-    /// <summary>The scratch memory the pending builds need, each range starting at a multiple of the device's alignment, and the offset of each.</summary>
-    public ulong ScratchLayout(Span<ulong> offsets) => ScratchLayout(_pending, offsets);
-
     /// <summary>The scratch memory of <paramref name="builds"/> (a refit needs <see cref="AccelerationStructure.UpdateScratchBytes"/>, a build <see cref="AccelerationStructure.BuildScratchBytes"/>), each range starting at a multiple of the device's alignment, and the offset of each.</summary>
     public ulong ScratchLayout(List<BlasBuild> builds, Span<ulong> offsets)
     {

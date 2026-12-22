@@ -2,7 +2,7 @@
 
 A reference renderer on the [ray queries](ray-tracing.md) of the frame's acceleration structures: `RenderSettings.PathTracing` replaces the frame's lighting passes with **one compute pass**, which traces a path per pixel per
 frame and adds its radiance to a running sum. It is the ground truth for the real-time lighting, not a render path for a game: unbiased in intent, noisy by construction, and it starts again whenever the picture changes. The
-code is `SceneRendererPathTracer.cs` (the sum, the reset hash, the pipelines), the `Path tracer` pass in `SceneRenderer.RenderSource`, and the shaders `pathtrace.slang`, `bsdf.slang` (sampling) and `rt.slang`
+code is `SceneRendererPathTracer.cs` (the sum, the reset hash, the pipelines), the `Path tracer` pass (`AddPathTracerPass`, which `SceneRenderer.RenderSource` adds instead of the raster passes), and the shaders `pathtrace.slang`, `bsdf.slang` (sampling) and `rt.slang`
 (`seed` for blended surfaces). The player-facing side is the [manual page](../../manual/graphics/path-tracer.md).
 
 ## The settings

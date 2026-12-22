@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Weft.Content.FileSystem;
 using Weft.Core.Logging;
 using Weft.Graphics;
+using Weft.Graphics.Shaders;
 
 namespace Weft.Rendering.Shaders;
 
@@ -47,7 +48,7 @@ public sealed class PipelineScope : IDisposable
 /// (<see cref="Ready"/> says), and the renderer shades with something else until then (a material's own shader, which is compiled the first time a material that has one is made).
 /// </summary>
 /// <typeparam name="T">What the renderer uses: the pipelines, however it arranges them.</typeparam>
-public sealed class ReloadablePipelines<T> : IDisposable
+public sealed class ReloadablePipelines<T> : IPipelineGroup
     where T : class
 {
     private readonly ShaderLibrary _library;
@@ -171,6 +172,8 @@ public sealed class ReloadablePipelines<T> : IDisposable
             _task = Task.Run(Rebuild);
         }
     }
+
+    void IPipelineGroup.Apply(Frame frame) => Apply(frame);
 
     /// <summary>Call at the start of a frame, on the render thread: if a rebuild has finished, makes it current and defers destroying the old pipelines to <paramref name="frame"/>. Returns true if it did.</summary>
     public bool Apply(Frame frame)
@@ -300,4 +303,65 @@ public sealed class ReloadablePipelines<T> : IDisposable
             }
         }
     }
+}
+
+/// <summary>A renderer's group of pipelines that a shader change rebuilds: what a frame applies before it records anything, and what tests wait for.</summary>
+internal interface IPipelineGroup : IDisposable
+{
+    /// <summary>Makes the pipelines rebuilt since the last frame current (on the render thread, at the start of a frame).</summary>
+    void Apply(Frame frame);
+
+    /// <summary>Waits until the builds in progress are done (tests).</summary>
+    void WaitForPending();
+}
+
+/// <summary>
+/// Pipelines made the first time a frame asks for them (<see cref="TryEnsure"/>), so that a feature that is off costs nothing: they compile on the calling thread that one time (the shader cache keeps the code for
+/// the next run, and an import ahead of time has it already), then rebuild like any <see cref="ReloadablePipelines{T}"/>. When they do not build (a shader that does not compile) the error is logged once, they are
+/// not tried again, and the frame does without the feature.
+/// </summary>
+/// <param name="failure">What the log says when they do not build: what is missing, and what the frame uses instead.</param>
+internal sealed class OnDemandPipelines<T>(string failure) : IPipelineGroup
+    where T : class
+{
+    private ReloadablePipelines<T>? _pipelines;
+    private bool _failed;
+
+    /// <summary>Whether they were made.</summary>
+    public bool IsMade => _pipelines is not null;
+
+    /// <summary>What to render with now: only after <see cref="TryEnsure"/> said they can be used.</summary>
+    public T Current => _pipelines!.Current;
+
+    /// <summary>Makes them with <paramref name="make"/> the first time, and says whether they can be used.</summary>
+    public bool TryEnsure(Func<ReloadablePipelines<T>> make)
+    {
+        if (_pipelines is not null)
+        {
+            return true;
+        }
+
+        if (_failed)
+        {
+            return false;
+        }
+
+        try
+        {
+            _pipelines = make();
+            return true;
+        }
+        catch (Exception e) when (e is ShaderCompileException or InvalidOperationException)
+        {
+            _failed = true;
+            Log.Error("Rendering", $"{failure}: {e.Message}");
+            return false;
+        }
+    }
+
+    public void Apply(Frame frame) => _pipelines?.Apply(frame);
+
+    public void WaitForPending() => _pipelines?.WaitForPending();
+
+    public void Dispose() => _pipelines?.Dispose();
 }

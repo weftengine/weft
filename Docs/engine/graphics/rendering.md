@@ -98,7 +98,7 @@ compiler library is there; if it is not, the error says to import the folder. A 
 
 `ShaderLibrary.NotifyChanged(paths)` takes the virtual paths of changed files (`HotReloader.ShadersChanged` reports them, or a `VfsWatcher` over the shaders' folders) and raises `ModulesChanged` with the modules it
 had loaded that are one of those files or were made from one (the files a compile read are in `CompiledShader.Dependencies`, the artifact's in the index), so an edit to `common.slang` reaches every shader that imports it.
-`SceneRenderer` and `ImGuiRenderer` keep their pipelines in `ReloadablePipelines<T>` groups, one per shader module (the two cluster shaders are one group), and only the groups that use a changed module are rebuilt:
+`SceneRenderer` and `ImGuiRenderer` keep their pipelines in `ReloadablePipelines<T>` groups, one per shader module (the two cluster shaders are one group), and only the groups that use a changed module are rebuilt. The pipelines of what a frame may never use (ray tracing's, global illumination's, the path tracer's) are an `OnDemandPipelines<T>`, made the first time a frame asks; `SceneRenderer` keeps every group in one list of `IPipelineGroup`, which it applies, waits for and disposes together:
 
 1. **Off the render thread.** The change starts a build on another thread: the module is compiled through the library and the pipelines are made (pipeline creation needs no external synchronization). The frame is not
    held up; the renderer keeps drawing with the pipelines it has. Changes that arrive during a build start one more right after it.

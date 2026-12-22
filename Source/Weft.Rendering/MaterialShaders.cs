@@ -62,7 +62,7 @@ internal sealed record ForwardPipelines(Pipeline[] Opaque, Pipeline[] Blend)
 /// <summary>
 /// The pipelines of one custom material shader. <see cref="Forward"/> always; <see cref="Depth"/> and <see cref="Shadow"/> only for an alpha-masked material (their fragment shaders evaluate the shader's alpha, so
 /// that the prepass and the shadows cut out what the forward pass does); an opaque or blended material keeps the engine's depth and shadow pipelines. <see cref="ForwardRt"/> is the forward pass of the variant that traces
-/// rays for the shadows (<c>WEFT_RT</c>), made only on a device that can trace rays.
+/// rays (<c>WEFT_RT</c>: shadows and reflections), made only on a device that can trace rays.
 /// </summary>
 internal sealed record CustomPipelines(ForwardPipelines Forward, DepthPipelines? Depth, DepthPipelines? Shadow, ForwardPipelines? ForwardRt = null);
 
@@ -78,7 +78,7 @@ internal enum MaterialShaderPass
     /// <summary>The shadow passes (<c>shadow.slang</c>): the shader gives the alpha that the mask tests.</summary>
     Shadow,
 
-    /// <summary>The forward pass of the variant that traces rays for the shadows (<c>forward.slang</c> with <c>WEFT_RT</c>): what <see cref="Forward"/> is, and the sun's and the lights' shadows come from rays.</summary>
+    /// <summary>The forward pass of the variant that traces rays (<c>forward.slang</c> with <c>WEFT_RT</c>): what <see cref="Forward"/> is, with the shadows and the reflections that the frame traces.</summary>
     ForwardRt,
 }
 
@@ -240,10 +240,9 @@ internal static partial class MaterialShaderCompiler
     /// <summary>The engine's file for a pass.</summary>
     internal static string FileOf(MaterialShaderPass pass) => pass switch
     {
-        MaterialShaderPass.Forward => "forward.slang",
         MaterialShaderPass.Depth => "depth.slang",
         MaterialShaderPass.Shadow => "shadow.slang",
-        _ => "forward.slang",
+        _ => "forward.slang",   // the forward pass, and the variant of it that traces rays
     };
 }
 
@@ -297,8 +296,13 @@ internal sealed class CustomShader : IDisposable
         // share a library (the editor's viewport and its thumbnails), and again after it was freed, and none of them may forget or clear what another registered.
         string instance = Interlocked.Increment(ref s_instances).ToString(CultureInfo.InvariantCulture);
         _name = $"Material shader {label} ({key}#{instance})";
-        MaterialShaderPass[] passes = masked ? [.. MaterialShaderCompiler.Passes.Where(p => device.SupportsRayQuery || p != MaterialShaderPass.ForwardRt)]
-            : device.SupportsRayQuery ? [MaterialShaderPass.Forward, MaterialShaderPass.ForwardRt] : [MaterialShaderPass.Forward];
+        // The forward pass always; the depth and shadow passes for a masked material (they cut out what it does); the forward pass that traces rays on a device that can.
+        MaterialShaderPass[] passes = [.. MaterialShaderCompiler.Passes.Where(p => p switch
+        {
+            MaterialShaderPass.Depth or MaterialShaderPass.Shadow => masked,
+            MaterialShaderPass.ForwardRt => device.SupportsRayQuery,
+            _ => true,
+        })];
         _modules = [.. Array.ConvertAll(passes, pass => MaterialShaderCompiler.WatchedName(key, pass, instance))];
         string suffix = " [" + label + "]";
         ShaderBackend backend = device.ShaderBackend;
@@ -307,17 +311,17 @@ internal sealed class CustomShader : IDisposable
             CompiledShader forward = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.Forward, instance);
             ForwardPipelines forwardPipelines = ForwardPipelines.Create(device, scope, forward.Code("forwardVs"), forward.Code("forwardFs"), suffix);
 
-            // The forward pass that traces rays for the shadows: only a device that can trace rays has a use for it (and its shader a way to be compiled for).
-            ForwardPipelines? rayShadowPipelines = null;
+            // The forward pass that traces rays (shadows, reflections): only a device that can trace rays has a use for it (and its shader a way to be compiled for).
+            ForwardPipelines? forwardRtPipelines = null;
             if (device.SupportsRayQuery)
             {
                 CompiledShader forwardRt = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.ForwardRt, instance);
-                rayShadowPipelines = ForwardPipelines.Create(device, scope, forwardRt.Code("forwardVs"), forwardRt.Code("forwardFs"), suffix + " (ray-traced shadows)");
+                forwardRtPipelines = ForwardPipelines.Create(device, scope, forwardRt.Code("forwardVs"), forwardRt.Code("forwardFs"), suffix + " (ray tracing)");
             }
 
             if (!masked)
             {
-                return new CustomPipelines(forwardPipelines, null, null, rayShadowPipelines);
+                return new CustomPipelines(forwardPipelines, null, null, forwardRtPipelines);
             }
 
             CompiledShader depth = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.Depth, instance);
@@ -326,7 +330,7 @@ internal sealed class CustomShader : IDisposable
                 forwardPipelines,
                 DepthPipelines.Create(device, scope, depth.Code("depthVs"), depth.Code("depthMaskFs"), "Depth", suffix),
                 DepthPipelines.Create(device, scope, shadow.Code("shadowVs"), shadow.Code("shadowMaskFs"), "Shadow", suffix),
-                rayShadowPipelines);
+                forwardRtPipelines);
         }, buildInBackground: true);
     }
 
@@ -374,7 +378,7 @@ internal sealed class CustomShader : IDisposable
 /// renderer calls <see cref="Apply"/> at the start of each frame, which makes finished builds current and frees the shaders no material holds any more through <see cref="Frame.Defer"/> (the frames in flight
 /// may still draw with them). Used from the thread that renders.
 /// </summary>
-internal sealed class CustomShaderCache(GraphicsDevice device, ShaderLibrary shaders) : IDisposable
+internal sealed class CustomShaderCache(GraphicsDevice device, ShaderLibrary shaders) : IPipelineGroup
 {
     private readonly Dictionary<string, CustomShader> _shaders = new(StringComparer.Ordinal);
     private readonly List<CustomShader> _retired = [];
@@ -426,7 +430,7 @@ internal sealed class CustomShaderCache(GraphicsDevice device, ShaderLibrary sha
     }
 
     /// <summary>Call at the start of a frame: finished builds become current, and the shaders nothing holds are given to <paramref name="frame"/> to free (one still being built is kept for a later frame).</summary>
-    internal void Apply(Frame frame)
+    public void Apply(Frame frame)
     {
         foreach (CustomShader shader in _shaders.Values)
         {
@@ -444,7 +448,7 @@ internal sealed class CustomShaderCache(GraphicsDevice device, ShaderLibrary sha
     }
 
     /// <summary>Waits until every build in progress is done.</summary>
-    internal void WaitForPending()
+    public void WaitForPending()
     {
         foreach (CustomShader shader in _shaders.Values.Concat(_retired))
         {

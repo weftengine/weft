@@ -21,8 +21,7 @@ public sealed unsafe partial class SceneRenderer
 
     private static readonly string[] s_giModules = ["shaders://gi_trace.slang", "shaders://gi_blend.slang", "shaders://gi_borders.slang"];
 
-    private ReloadablePipelines<GiPipelines>? _gi;
-    private bool _giFailed;
+    private readonly OnDemandPipelines<GiPipelines> _gi = new("Global illumination: the probe shaders did not build, the ambient light is the environment's");
     private readonly Dictionary<ulong, GiVolumeState> _giStates = [];
     private readonly List<int> _giSelected = [];
     private uint _giFrame;
@@ -75,40 +74,18 @@ public sealed unsafe partial class SceneRenderer
     }
 
     /// <summary>Makes the global illumination pipelines the first time a frame needs them; false (and one error in the log) when they do not build, and the frame has no probes.</summary>
-    private bool EnsureGiPipelines()
+    private bool EnsureGiPipelines() => _gi.TryEnsure(() => new ReloadablePipelines<GiPipelines>(_shaders, "Global illumination pipelines", s_giModules, scope =>
     {
-        if (_giFailed || !_device.SupportsRayQuery)
-        {
-            return false;
-        }
-
-        if (_gi is null)
-        {
-            try
-            {
-                _gi = new ReloadablePipelines<GiPipelines>(_shaders, "Global illumination pipelines", s_giModules, scope =>
-                {
-                    CompiledShader trace = _shaders.Load(s_giModules[0], backend: _device.ShaderBackend);
-                    CompiledShader blend = _shaders.Load(s_giModules[1], backend: _device.ShaderBackend);
-                    CompiledShader borders = _shaders.Load(s_giModules[2], backend: _device.ShaderBackend);
-                    return new GiPipelines(
-                        scope.Add(_device.CreateComputePipeline(trace.Code("giTrace"), "GI trace")),
-                        scope.Add(_device.CreateComputePipeline(blend.Code("giBlendIrradiance"), "GI blend irradiance")),
-                        scope.Add(_device.CreateComputePipeline(blend.Code("giBlendDistance"), "GI blend distance")),
-                        scope.Add(_device.CreateComputePipeline(borders.Code("giBordersIrradiance"), "GI borders irradiance")),
-                        scope.Add(_device.CreateComputePipeline(borders.Code("giBordersDistance"), "GI borders distance")));
-                });
-            }
-            catch (Exception e) when (e is ShaderCompileException or InvalidOperationException)
-            {
-                _giFailed = true;
-                Log.Error("Rendering", $"Global illumination: the probe shaders did not build, the ambient light is the environment's: {e.Message}");
-                return false;
-            }
-        }
-
-        return true;
-    }
+        CompiledShader trace = _shaders.Load(s_giModules[0], backend: _device.ShaderBackend);
+        CompiledShader blend = _shaders.Load(s_giModules[1], backend: _device.ShaderBackend);
+        CompiledShader borders = _shaders.Load(s_giModules[2], backend: _device.ShaderBackend);
+        return new GiPipelines(
+            scope.Add(_device.CreateComputePipeline(trace.Code("giTrace"), "GI trace")),
+            scope.Add(_device.CreateComputePipeline(blend.Code("giBlendIrradiance"), "GI blend irradiance")),
+            scope.Add(_device.CreateComputePipeline(blend.Code("giBlendDistance"), "GI blend distance")),
+            scope.Add(_device.CreateComputePipeline(borders.Code("giBordersIrradiance"), "GI borders irradiance")),
+            scope.Add(_device.CreateComputePipeline(borders.Code("giBordersDistance"), "GI borders distance")));
+    }));
 
     /// <summary>Gives back the atlases of every volume (the frames in flight that read them are done when this frame is).</summary>
     private void ReleaseGi(Frame frame)
@@ -258,7 +235,7 @@ public sealed unsafe partial class SceneRenderer
     /// shoots its rays and shades what they hit), "GI blend irradiance" and "GI blend distance" (the rays are folded into the atlases, with the hysteresis), and "GI borders" (the border texels of the tiles are copied so that
     /// the sampler's filter finds the other side of the octahedron). The graph's handles of the atlases are left in the plan for the forward pass to read.
     /// </summary>
-    private void AddGiPasses(RenderGraph graph, GiFramePlan plan, BufferHandle tlas, int slot, GpuFrameData* frameData, uint traceFlags, BufferHandle skinnedVertices, SkyRenderer? sky)
+    private void AddGiPasses(RenderGraph graph, GiFramePlan plan, BufferHandle tlas, uint traceFlags, BufferHandle skinnedVertices, SkyRenderer? sky)
     {
         bool clear = false;
         foreach (GiActive a in plan.Volumes)
@@ -311,17 +288,12 @@ public sealed unsafe partial class SceneRenderer
                 pass.ReadSampled(a.DistanceHandle);
             }
 
-            if (skinnedVertices.IsValid)
-            {
-                pass.Read(skinnedVertices);
-            }
-
+            ReadIfValid(pass, skinnedVertices);
             sky?.DeclareReads(pass);
             pass.Execute(context =>
             {
-                frameData->Tlas = _rayTracing!.Tlas(slot)!.Address;
                 ulong baseAddress = context.Buffer(rays).Address;
-                context.Recorder.BindPipeline(_gi!.Current.Trace);
+                context.Recorder.BindPipeline(_gi.Current.Trace);
                 for (int v = 0; v < volumeCount; v++)
                 {
                     GiActive a = plan.Volumes[v];
@@ -344,7 +316,7 @@ public sealed unsafe partial class SceneRenderer
                 pass.ReadWriteStorage(a.IrradianceHandle);
             }
 
-            pass.Execute(context => RecordGiBlend(context, plan, rays, frameIndex, _gi!.Current.BlendIrradiance));
+            pass.Execute(context => RecordGiBlend(context, plan, rays, frameIndex, _gi.Current.BlendIrradiance));
         });
 
         graph.AddPass("GI blend distance", PassType.Compute, pass =>
@@ -355,7 +327,7 @@ public sealed unsafe partial class SceneRenderer
                 pass.ReadWriteStorage(a.DistanceHandle);
             }
 
-            pass.Execute(context => RecordGiBlend(context, plan, rays, frameIndex, _gi!.Current.BlendDistance));
+            pass.Execute(context => RecordGiBlend(context, plan, rays, frameIndex, _gi.Current.BlendDistance));
         });
 
         graph.AddPass("GI borders", PassType.Compute, pass =>
@@ -370,7 +342,7 @@ public sealed unsafe partial class SceneRenderer
             {
                 for (int step = 0; step < 2; step++)
                 {
-                    context.Recorder.BindPipeline(step == 0 ? _gi!.Current.BordersIrradiance : _gi!.Current.BordersDistance);
+                    context.Recorder.BindPipeline(step == 0 ? _gi.Current.BordersIrradiance : _gi.Current.BordersDistance);
                     for (int v = 0; v < volumeCount; v++)
                     {
                         GiActive a = plan.Volumes[v];

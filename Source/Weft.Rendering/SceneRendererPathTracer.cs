@@ -8,6 +8,7 @@ using Weft.Core.Logging;
 using Weft.Core.Numerics;
 using Weft.Graphics;
 using Weft.Graphics.Shaders;
+using Weft.Rendering.Graph;
 using Weft.Rendering.Shaders;
 
 namespace Weft.Rendering;
@@ -23,8 +24,7 @@ public sealed unsafe partial class SceneRenderer
 
     private sealed record PathTracerPipelines(Pipeline Trace);
 
-    private ReloadablePipelines<PathTracerPipelines>? _pathTracer;
-    private bool _pathTracerFailed;
+    private readonly OnDemandPipelines<PathTracerPipelines> _pathTracer = new("Path tracer: the shader did not build, the frame is drawn by the raster passes");
     private GpuBuffer? _pathAccumulation;
     private ulong _pathHash;
     private bool _pathHashValid;
@@ -44,34 +44,87 @@ public sealed unsafe partial class SceneRenderer
 
     /// <summary>
     /// Makes the path tracer's pipeline the first time a frame asks for it, and says whether the frame can be path traced with it. It compiles on the calling thread that one time (the shader cache keeps the code
-    /// for the next run, and an import ahead of time has it already). Without it (a device that cannot trace rays, or a shader that does not compile: logged once) the frame is drawn by the raster passes.
+    /// for the next run, and an import ahead of time has it already). Without it (a shader that does not compile: logged once) the frame is drawn by the raster passes.
     /// </summary>
-    private bool EnsurePathTracerPipelines()
+    private bool EnsurePathTracerPipelines() => _pathTracer.TryEnsure(() => new ReloadablePipelines<PathTracerPipelines>(_shaders, "Path tracer pipelines", [PathTracerModule], scope =>
     {
-        if (_pathTracerFailed || !_device.SupportsRayQuery)
+        CompiledShader trace = _shaders.Load(PathTracerModule, backend: _device.ShaderBackend);
+        return new PathTracerPipelines(scope.Add(_device.CreateComputePipeline(trace.Code("pathTrace"), "Path tracer")));
+    }));
+
+    /// <summary>
+    /// Adds what the whole frame contributes to the picture to <paramref name="hash"/> (it holds the instances already: <see cref="WriteInstances"/> added them), then decides the frame's sample
+    /// (<see cref="PlanPathTracerSample"/>): the sum starts again when anything that makes the picture is different from the last frame's.
+    /// </summary>
+    private (GpuBuffer Buffer, uint SampleIndex, bool Add) PlanPathTracedFrame(
+        Frame frame, ref PathTraceHash hash, RenderSettings settings, uint width, uint height, in Matrix4x4 view, in Matrix4x4 projection, Double3 cameraPosition, int instanceCount, ReadOnlySpan<GpuLight> lights,
+        Vector3 toSun, Vector3 sunColor, SkyLighting? lighting)
+    {
+        hash.Add(width);
+        hash.Add(height);
+        hash.Add(view);
+        hash.Add(projection);
+        hash.Add(cameraPosition.X);
+        hash.Add(cameraPosition.Y);
+        hash.Add(cameraPosition.Z);
+        hash.Add(Math.Clamp(settings.PathTracerMaxBounces, 0, 64));
+        hash.Add(float.IsFinite(settings.SunAngularDiameter) ? settings.SunAngularDiameter : 0f);
+        hash.Add(float.IsFinite(settings.PathTracerClamp) ? settings.PathTracerClamp : 0f);
+        hash.Add(settings.PathTracerBsdfOnly);
+        hash.Add(instanceCount);
+        hash.Add(MemoryMarshal.AsBytes(lights));
+        hash.Add(toSun);
+        hash.Add(sunColor);
+        hash.Add(_gather.SunCastsShadows);
+        hash.Add(_gather.AmbientSky);
+        hash.Add(_gather.AmbientGround);
+        if (lighting is { } sky)
         {
-            return false;
+            hash.Add(sky.Environment.X);
+            hash.Add(sky.Environment.Z);
+            hash.Add(sky.Scale);
+            hash.Add(sky.Rotation);
         }
 
-        if (_pathTracer is null)
-        {
-            try
-            {
-                _pathTracer = new ReloadablePipelines<PathTracerPipelines>(_shaders, "Path tracer pipelines", [PathTracerModule], scope =>
-                {
-                    CompiledShader trace = _shaders.Load(PathTracerModule, backend: _device.ShaderBackend);
-                    return new PathTracerPipelines(scope.Add(_device.CreateComputePipeline(trace.Code("pathTrace"), "Path tracer")));
-                });
-            }
-            catch (Exception e) when (e is ShaderCompileException or InvalidOperationException)
-            {
-                _pathTracerFailed = true;
-                Log.Error("Rendering", $"Path tracer: the shader did not build, the frame is drawn by the raster passes: {e.Message}");
-                return false;
-            }
-        }
+        return PlanPathTracerSample(frame, width, height, hash.Value, settings.PathTracerSamples);
+    }
 
-        return true;
+    /// <summary>
+    /// The pass that makes a path traced frame: one sample per pixel of the sum, traced from the pixels' cameras into <paramref name="hdr"/> (the average of what the sum holds, exposed like the forward pass's). It reads
+    /// <paramref name="tlas"/> when the frame has one (a frame without instances has none: it is the sky), the skinned vertices and the adapted exposure (<paramref name="adaptedExposure"/>, default when the frame uses the manual exposure) when there are some, and the sky's resources.
+    /// </summary>
+    private void AddPathTracerPass(
+        RenderGraph graph, RenderSettings settings, (GpuBuffer Buffer, uint SampleIndex, bool Add) sample, ulong frameAddress, ImageHandle hdr, uint width, uint height, BufferHandle tlas, BufferHandle skinnedVertices,
+        BufferHandle adaptedExposure, bool sky)
+    {
+        float sunRadius = MathF.PI / 180f * 0.5f * Math.Clamp(float.IsFinite(settings.SunAngularDiameter) ? settings.SunAngularDiameter : 0f, 0f, 20f);
+        BufferHandle sum = graph.ImportBuffer("Path tracer sum", sample.Buffer, BufferState.ShaderRead, BufferState.ShaderRead, output: true);
+        GpuPathTracePush pushTemplate = PathTracePush(width, height, sample.SampleIndex, sample.Add, sample.Buffer.Address, frameAddress, settings, sunRadius, _gather.SunCastsShadows, tlas.IsValid, sky ? _sky!.DrawPush(frameAddress) : null);
+        graph.AddPass("Path tracer", PassType.Compute, pass =>
+        {
+            pass.ReadWrite(sum);
+            pass.WriteStorage(hdr);
+            if (tlas.IsValid)
+            {
+                pass.ReadAccelerationStructure(tlas);   // ordered after "Build TLAS", which wrote it
+            }
+
+            ReadIfValid(pass, skinnedVertices);
+            ReadIfValid(pass, adaptedExposure);
+            if (sky)
+            {
+                _sky!.DeclareReads(pass);
+            }
+
+            pass.Execute(context =>
+            {
+                GpuPathTracePush push = pushTemplate;
+                push.Output = context.Image(hdr).StorageIndex;
+                context.Recorder.BindPipeline(_pathTracer.Current.Trace);
+                context.Recorder.PushConstants(push);
+                context.Recorder.Dispatch((width + 7) / 8, (height + 7) / 8);
+            });
+        });
     }
 
     /// <summary>
