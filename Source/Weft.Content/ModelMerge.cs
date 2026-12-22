@@ -30,7 +30,7 @@ public static class ModelMerge
 
             foreach (MeshData mesh in model.Meshes)
             {
-                meshes.Add(new MeshData(mesh.Name, mesh.Vertices, mesh.Indices, mesh.MaterialIndex >= 0 ? mesh.MaterialIndex + materialBase : -1, mesh.BoundsMin, mesh.BoundsMax));
+                meshes.Add(new MeshData(mesh.Name, mesh.Vertices, mesh.Indices, mesh.MaterialIndex >= 0 ? mesh.MaterialIndex + materialBase : -1, mesh.BoundsMin, mesh.BoundsMax) { Clusters = mesh.Clusters });
             }
 
             foreach (MeshInstance instance in model.Instances)

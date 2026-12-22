@@ -22,7 +22,7 @@ Each imported source gets a `<source>.wimp` XML sidecar storing its `uid`, conte
 | Setting | Default | Description |
 | --- | --- | --- |
 | `maxSize` | `none` | Maximum texture dimension (`32`–`2048`) for embedded model textures |
-| `optimizeMeshes` | `true` | Run vertex cache, overdraw, and fetch optimization |
+| `optimizeMeshes` | `true` | Run vertex cache, overdraw, and fetch optimization, and build the levels of detail of every static mesh of more than 4096 triangles ([cluster levels of detail](../../engine/graphics/cluster-lod.md)) |
 | `collisionShape` | `none` | Collision shape generation (`none`, `box`, `sphere`, `capsule`, `convex`, `mesh`) |
 
 ## Texture settings

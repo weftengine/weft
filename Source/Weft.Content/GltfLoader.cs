@@ -550,6 +550,13 @@ public static class GltfLoader
                 (vertices, indices) = MeshProcessing.Optimize(vertices, indices);
             }
 
+            // The levels of detail, as clusters: level 0 is the mesh itself, its triangles in the clusters' order.
+            ClusterHierarchy? clusters = null;
+            if (_options.BuildClusters && skinVertices is null && morphTargets is null)
+            {
+                (indices, clusters) = ClusterLod.Build(vertices, indices);
+            }
+
             Vector3 min = new(float.MaxValue);
             Vector3 max = new(float.MinValue);
             foreach (Vertex v in vertices)
@@ -563,6 +570,7 @@ public static class GltfLoader
                 SkinVertices = skinVertices,
                 MorphTargets = morphTargets,
                 DefaultMorphWeights = defaultMorphWeights,
+                Clusters = clusters,
             });
             return _meshes.Count - 1;
         }

@@ -79,7 +79,7 @@ ModelData model = GltfLoader.Load("Models/Sponza/Sponza.gltf", new ContentOption
 
 What the file leaves out is filled in as glTF specifies: no normals gives flat normals; a normal-mapped material without tangents gets them
 computed with MikkTSpace ([below](#tangents)); so is one whose material has an anisotropic lobe or a clearcoat normal map. By default (`OptimizeMeshes`) meshoptimizer merges duplicate vertices and reorders both buffers for the vertex cache and
-memory fetch, keeping exactly the same triangles. Triangle strips and fans become lists; points and lines are skipped with a warning. `TEXCOORD_0` and
+memory fetch, keeping exactly the same triangles. With `BuildClusters` (what a model import sets with `optimizeMeshes`) a static mesh of more than 4096 triangles then gets its [cluster levels of detail](../graphics/cluster-lod.md), its indices put in the order of its clusters. Triangle strips and fans become lists; points and lines are skipped with a warning. `TEXCOORD_0` and
 `TEXCOORD_1` are read (a texture's `texCoord` of 1 reads the second; a mesh without it has the first in its place; a `texCoord` above 1 reads the first, with one warning). Draco and `EXT_meshopt_compression` models are refused with an error that says so; any problem with a file is a
 `ContentException` naming the file.
 

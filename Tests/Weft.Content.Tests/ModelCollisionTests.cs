@@ -286,7 +286,7 @@ public sealed unsafe class ModelCollisionTests
         byte[] file = WriteWith(collision);
         WmdlFile read = WmdlFile.Read(file, "l.wmdl");
 
-        Assert.Equal(4, read.Container.FormatVersion);
+        Assert.Equal(WmdlFile.FormatVersion, read.Container.FormatVersion);
         Assert.Equal(kind, read.CollisionKind);
         AssertSame(collision, read.ReadCollision());
         Assert.Equal(file, WriteWith(collision)); // the same bytes every time
@@ -339,10 +339,10 @@ public sealed unsafe class ModelCollisionTests
     [Fact]
     public void AVersion3FileIsReadAsAModelWithNoShape()
     {
-        byte[] v4 = WriteWith(null);
-        BinaryAsset asset = BinaryAsset.Read(v4, "x");
+        byte[] v5 = WriteWith(null);
+        BinaryAsset asset = BinaryAsset.Read(v5, "x");
         var v3 = new BinaryAssetWriter(WmdlFile.Magic, 3);
-        v3.AddMeta(asset.Meta[..^1]); // a version 3 META ends with the sockets: the shape's kind byte is version 4's
+        v3.AddMeta(asset.Meta[..^(1 + 8)]); // a version 3 META ends with the sockets: the shape's kind byte is version 4's, the mesh's two cluster counts version 5's
         for (int i = 1; i < asset.Blocks.Count; i++)
         {
             BinaryBlock b = asset.Blocks[i];
@@ -383,7 +383,8 @@ public sealed unsafe class ModelCollisionTests
         return writer.ToArray();
     }
 
-    private static int CollisionOffset(byte[] meta, int tail) => meta.Length - tail;
+    /// <summary>Where the collision shape's last <paramref name="tail"/> bytes of META begin: before the one mesh's two cluster counts (version 5), which end it.</summary>
+    private static int CollisionOffset(byte[] meta, int tail) => meta.Length - 8 - tail;
 
     [Fact]
     public void AShapeThatLiesIsRefused()

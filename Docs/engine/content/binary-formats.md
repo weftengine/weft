@@ -16,10 +16,16 @@ Byte-level layouts for Weft's binary asset and pack formats. All integers are li
 
 Every container includes a `META` chunk for key-value metadata (`u32` string length + UTF-8 bytes).
 
-## `WMDL` (Model, v4)
+## `WMDL` (Model, v5)
 
-- **Chunks**: `META`, `MESH` (vertex/index buffers optimized via `meshoptimizer`), `MATS` (material bindings), `SKEL` (optional skeleton/joints), `ANIM` (optional embedded clips).
-- **Textures**: extracted as sibling sub-assets at `imported/<model>/<n>.wtex`.
+`WmdlFile` in `Weft.Content`. The blocks, in this order and no others:
+
+- **`META`**: the name and bounds; the textures (name and sub-asset UID); the materials (UID, `.wmat` remap, parameters); the meshes (name, material, bounds, vertex count, index count); the nodes; the lights; the sockets; the kind of the collision shape and its numbers; then, for each mesh, two `u32`: the indices of its levels of detail and its clusters (both 0 for a mesh without a [cluster hierarchy](../graphics/cluster-lod.md)).
+- **`V000`, `I000`, `V001`, …**: for each mesh, its vertices (56 bytes each, meshoptimizer's vertex codec) and its indices (`u32`, meshoptimizer's index codec): its own, then those of its levels of detail. The index codec keeps the triangles and their order and may start a triangle at another corner.
+- **`CLUS`** (zstd), when a mesh has a hierarchy: the clusters of every such mesh, mesh after mesh, 52 bytes each: first index and index count (`u32`, counted in the mesh's indices followed by its levels'), level (`i32`), sphere (4 `f32`), error (`f32`), the parent's sphere (4 `f32`) and the parent's error (`f32`, infinite where nothing replaces the cluster).
+- **`COLL`** (zstd), when the collision shape is hulls or a triangle mesh: their points (and indices).
+
+The reader checks every count against the limits and the bytes left before it allocates, the blocks against the sizes the counts imply, and, when the geometry is decoded, every index and the clusters (the levels go up from 0, level 0 tiles the mesh's indices, the others lie after them, no cluster has more than 128 triangles, every number is finite but a parent's error, and no error is larger than its parent's). Version 4 files (no cluster counts in `META`, no `CLUS`) are read as meshes without hierarchies, version 3 also without a collision shape. The textures are not in the file: each is a sibling sub-asset at `imported/<model>/<n>.wtex`.
 
 ## `WTEX` (Texture, v1)
 

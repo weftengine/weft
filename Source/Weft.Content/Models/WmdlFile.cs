@@ -51,25 +51,27 @@ public sealed record WmdlWriteOptions
 }
 
 /// <summary>
-/// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 4: a <c>META</c> block with everything small (the name, the bounds, the textures
-/// by sub-asset UID, the materials with their parameters and their <c>.wmat</c> remaps, the meshes, the nodes, the lights, the sockets and the kind of the collision shape with its numbers) and, for each mesh, a block of vertices (<c>V</c> and the mesh's number as
-/// three hexadecimal digits) and one of indices (<c>I…</c>), compressed with meshoptimizer's lossless codecs; then, when the model has a collision shape made of points (hulls or triangles), one block <c>COLL</c> (zstd) with them. The pixels of the textures are not in the file: each is a <c>.wtex</c> sub-asset beside it
-/// (<c>imported/&lt;model path&gt;/&lt;n&gt;.wtex</c>), which <see cref="ContentLoader.LoadModel"/> loads. The layout and its limits are in <c>Docs/manual/assets/formats.md</c>.
+/// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 5: a <c>META</c> block with everything small (the name, the bounds, the textures
+/// by sub-asset UID, the materials with their parameters and their <c>.wmat</c> remaps, the meshes, the nodes, the lights, the sockets, the kind of the collision shape with its numbers and the size of each mesh's
+/// cluster hierarchy) and, for each mesh, a block of vertices (<c>V</c> and the mesh's number as three hexadecimal digits) and one of indices (<c>I…</c>: the mesh's, then those of its levels of detail),
+/// compressed with meshoptimizer's lossless codecs; then, when a mesh has a cluster hierarchy, one block <c>CLUS</c> (zstd) with the clusters of every mesh; then, when the model has a collision shape made of
+/// points (hulls or triangles), one block <c>COLL</c> (zstd) with them. The pixels of the textures are not in the file: each is a <c>.wtex</c> sub-asset beside it
+/// (<c>imported/&lt;model path&gt;/&lt;n&gt;.wtex</c>), which <see cref="ContentLoader.LoadModel"/> loads. The layout and its limits are in <c>Docs/engine/content/binary-formats.md</c>.
 /// </summary>
 /// <remarks>
 /// The file is untrusted. <see cref="Read(ReadOnlyMemory{byte}, string)"/> checks the container, then every number of <c>META</c> against the limits below and against the bytes that are left (nothing is
 /// allocated for a count before it has passed), then that the blocks are exactly the ones <c>META</c> asks for with exactly the sizes it implies; the geometry is decoded, and its checksums checked, by
-/// <see cref="ToModelData"/>, which also checks that no index points past the vertices. Everything wrong is a <see cref="ContentException"/>.
+/// <see cref="ToModelData"/>, which also checks that no index points past the vertices and that every cluster hierarchy fits its mesh (<see cref="ClusterHierarchy"/>). Everything wrong is a <see cref="ContentException"/>.
 /// </remarks>
-public sealed class WmdlFile
+public sealed partial class WmdlFile
 {
     /// <summary>The magic of the format, <c>WMDL</c>.</summary>
     public static readonly uint Magic = BinaryAsset.Fourcc("WMDL");
 
-    /// <summary>The version of the format that is written. Version 4 added the collision shape (a kind in <c>META</c> and the <c>COLL</c> block). Version 3 added the materials' glTF layers (clearcoat, sheen, specular, index of refraction, anisotropy) and the second set of texture coordinates of the vertex.</summary>
-    public const int FormatVersion = 4;
+    /// <summary>The version of the format that is written. Version 5 added the meshes' cluster hierarchies (two counts a mesh at the end of <c>META</c>, their indices after the mesh's in its index block, and the <c>CLUS</c> block). Version 4 added the collision shape (a kind in <c>META</c> and the <c>COLL</c> block). Version 3 added the materials' glTF layers (clearcoat, sheen, specular, index of refraction, anisotropy) and the second set of texture coordinates of the vertex.</summary>
+    public const int FormatVersion = 5;
 
-    /// <summary>The oldest version that is read: version 3 is read as a model with no collision shape. There is no reader for version 2: it is imported again.</summary>
+    /// <summary>The oldest version that is read: version 4 is read as a model with no cluster hierarchy, version 3 also with no collision shape. There is no reader for version 2: it is imported again.</summary>
     public const int OldestReadVersion = 3;
 
     /// <summary>The kind of the block that holds the points of the collision shape: <c>COLL</c>.</summary>
@@ -108,7 +110,12 @@ public sealed class WmdlFile
     private readonly MeshInstance[] _instances;
     private readonly LightData[] _lights;
 
-    private readonly record struct Mesh(string Name, int Material, Vector3 BoundsMin, Vector3 BoundsMax, int VertexCount, int IndexCount);
+    /// <summary>A mesh as <c>META</c> lists it; <paramref name="LodIndexCount"/> and <paramref name="ClusterCount"/> are its cluster hierarchy's (0 for none, and in every file before version 5).</summary>
+    private readonly record struct Mesh(string Name, int Material, Vector3 BoundsMin, Vector3 BoundsMax, int VertexCount, int IndexCount, int LodIndexCount = 0, int ClusterCount = 0)
+    {
+        /// <summary>The indices of its index block: its own and its levels of detail's.</summary>
+        public long BlockIndexCount => (long)IndexCount + LodIndexCount;
+    }
 
     /// <summary>What <c>META</c> says of the collision shape: its kind and, for a box, its numbers; for hulls and a mesh, how many points and indices the <c>COLL</c> block holds.</summary>
     private readonly record struct CollisionInfo(CollisionKind Kind, Vector3 Center, Vector3 HalfExtents, int[] HullPoints, int MeshVertices, int MeshIndices)
@@ -327,6 +334,11 @@ public sealed class WmdlFile
         }
 
         CollisionInfo collision = asset.FormatVersion >= 4 ? ReadCollisionInfo(meta, name) : CollisionInfo.None;
+        if (asset.FormatVersion >= 5)
+        {
+            ReadClusterCounts(meta, meshes);
+        }
+
         meta.End();
 
         // Every number of the file is finite: a NaN or an infinity in a position, a matrix or a colour spreads through culling, shading and the tone mapper.
@@ -619,14 +631,18 @@ public sealed class WmdlFile
         return new TextureRef(texture, texCoord, meta.V2(), meta.V2(), meta.F32());
     }
 
-    /// <summary>The blocks are <c>META</c>, then a vertex block and an index block for each mesh in the order of the meshes, then <c>COLL</c> when the collision shape is hulls or triangles: no more and no fewer, with the codecs and the sizes the counts imply.</summary>
+    /// <summary>
+    /// The blocks are <c>META</c>, then a vertex block and an index block for each mesh in the order of the meshes, then <c>CLUS</c> when a mesh has a cluster hierarchy, then <c>COLL</c> when the collision shape
+    /// is hulls or triangles: no more and no fewer, with the codecs and the sizes the counts imply.
+    /// </summary>
     private static void CheckBlocks(BinaryAsset asset, Mesh[] meshes, CollisionInfo collision)
     {
         string name = asset.Name;
-        int expected = 1 + (2 * meshes.Length) + (collision.BlockBytes > 0 ? 1 : 0);
+        long clusterBytes = ClusterBlockBytes(meshes);
+        int expected = 1 + (2 * meshes.Length) + (clusterBytes > 0 ? 1 : 0) + (collision.BlockBytes > 0 ? 1 : 0);
         if (asset.Blocks.Count != expected)
         {
-            throw Wrong(name, $"has {asset.Blocks.Count} blocks; a model of {meshes.Length} meshes{(collision.BlockBytes > 0 ? " and a collision shape" : "")} has {expected}");
+            throw Wrong(name, $"has {asset.Blocks.Count} blocks; a model of {meshes.Length} meshes{(clusterBytes > 0 ? " with clusters" : "")}{(collision.BlockBytes > 0 ? " and a collision shape" : "")} has {expected}");
         }
 
         long geometry = 0;
@@ -640,16 +656,16 @@ public sealed class WmdlFile
             }
 
             long vertexBytes = (long)meshes[i].VertexCount * VertexSize;
-            long indexBytes = (long)meshes[i].IndexCount * sizeof(uint);
+            long indexBytes = meshes[i].BlockIndexCount * sizeof(uint);
             if (vertices.RawSize != vertexBytes || (meshes[i].VertexCount > 0 ? vertices.Codec != BlockCodec.MeshoptVertex || vertices.Stride != VertexSize : vertices.Codec != BlockCodec.None))
             {
                 throw Wrong(name, $"has block '{vertices.KindName}' that is not {meshes[i].VertexCount} vertices of {VertexSize} bytes in the vertex codec");
             }
 
-            bool indexCodec = indices.Codec == BlockCodec.MeshoptIndex && indices.Stride == sizeof(uint) && meshes[i].IndexCount % 3 == 0 && meshes[i].IndexCount > 0;
+            bool indexCodec = indices.Codec == BlockCodec.MeshoptIndex && indices.Stride == sizeof(uint) && meshes[i].BlockIndexCount % 3 == 0 && meshes[i].BlockIndexCount > 0;
             if (indices.RawSize != indexBytes || (!indexCodec && (indices.Codec != BlockCodec.None || indices.Stride != 0)))
             {
-                throw Wrong(name, $"has block '{indices.KindName}' that is not {meshes[i].IndexCount} indices of 4 bytes, stored as they are or in the index codec");
+                throw Wrong(name, $"has block '{indices.KindName}' that is not {meshes[i].BlockIndexCount} indices of 4 bytes, stored as they are or in the index codec");
             }
 
             if (vertices.Flags != 0 || indices.Flags != 0)
@@ -670,6 +686,15 @@ public sealed class WmdlFile
             if (geometry > MaxGeometryBytes)
             {
                 throw Wrong(name, $"has more than {MaxGeometryBytes} bytes of geometry (at mesh {i})");
+            }
+        }
+
+        if (clusterBytes > 0)
+        {
+            geometry += CheckClusterBlock(asset.Blocks[1 + (2 * meshes.Length)], clusterBytes, name);
+            if (geometry > MaxGeometryBytes)
+            {
+                throw Wrong(name, $"has more than {MaxGeometryBytes} bytes of geometry with its clusters");
             }
         }
 
@@ -760,13 +785,14 @@ public sealed class WmdlFile
             throw new ArgumentException($"The model has {Textures.Count} textures and {textures.Count} were given.", nameof(textures));
         }
 
+        ClusterReader clusters = ClusterReader.Open(this);
         var meshes = new MeshData[_meshes.Length];
         for (int i = 0; i < meshes.Length; i++)
         {
             Mesh mesh = _meshes[i];
             Vertex[] vertices = new Vertex[mesh.VertexCount];
             _asset.ReadBlock(VertexKind(i)).Span.CopyTo(MemoryMarshal.AsBytes(vertices.AsSpan()));
-            uint[] indices = new uint[mesh.IndexCount];
+            uint[] indices = new uint[mesh.BlockIndexCount];
             _asset.ReadBlock(IndexKind(i)).Span.CopyTo(MemoryMarshal.AsBytes(indices.AsSpan()));
             uint highest = 0;
             foreach (uint index in indices)
@@ -784,7 +810,8 @@ public sealed class WmdlFile
                 throw Wrong(Name, $"has mesh '{Clean(mesh.Name)}' with a vertex ({bad}) that has a position, normal, tangent or texture coordinate that is not a number");
             }
 
-            meshes[i] = new MeshData(mesh.Name, vertices, indices, mesh.Material, mesh.BoundsMin, mesh.BoundsMax);
+            ClusterHierarchy? hierarchy = clusters.Next(mesh, indices.AsSpan(mesh.IndexCount));
+            meshes[i] = new MeshData(mesh.Name, vertices, hierarchy is null ? indices : indices[..mesh.IndexCount], mesh.Material, mesh.BoundsMin, mesh.BoundsMax) { Clusters = hierarchy };
         }
 
         return new ModelData
@@ -829,9 +856,14 @@ public sealed class WmdlFile
             MeshData mesh = model.Meshes[i];
             byte[] vertices = MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()).ToArray();
             writer.AddBlock(VertexKind(i), vertices, vertices.Length > 0 ? BlockCodec.MeshoptVertex : BlockCodec.None, GeometryAlignmentLog2, vertices.Length > 0 ? VertexSize : 0);
-            byte[] indices = MemoryMarshal.AsBytes(mesh.Indices.AsSpan()).ToArray();
-            bool triangles = indices.Length > 0 && mesh.Indices.Length % 3 == 0;
+            byte[] indices = [.. MemoryMarshal.AsBytes(mesh.Indices.AsSpan()), .. MemoryMarshal.AsBytes((mesh.Clusters?.LodIndices ?? []).AsSpan())];
+            bool triangles = indices.Length > 0 && indices.Length / sizeof(uint) % 3 == 0;
             writer.AddBlock(IndexKind(i), indices, triangles ? BlockCodec.MeshoptIndex : BlockCodec.None, GeometryAlignmentLog2, triangles ? sizeof(uint) : 0);
+        }
+
+        if (model.Meshes.Any(m => m.Clusters is not null))
+        {
+            writer.AddBlock(ClusterKindId, ClusterBlock(model.Meshes), BlockCodec.Zstd, GeometryAlignmentLog2);
         }
 
         CollisionInfo collision = InfoOf(options.Collision);
@@ -843,7 +875,7 @@ public sealed class WmdlFile
         byte[] file = writer.ToArray();
         try
         {
-            CheckBlocks(BinaryAsset.Read(file, model.Name), [.. model.Meshes.Select(m => new Mesh(m.Name, m.MaterialIndex, m.BoundsMin, m.BoundsMax, m.Vertices.Length, m.Indices.Length))], collision);
+            CheckBlocks(BinaryAsset.Read(file, model.Name), [.. model.Meshes.Select(m => new Mesh(m.Name, m.MaterialIndex, m.BoundsMin, m.BoundsMax, m.Vertices.Length, m.Indices.Length, m.Clusters?.LodIndices.Length ?? 0, m.Clusters?.Clusters.Length ?? 0))], collision);
         }
         catch (ContentException e)
         {
@@ -921,12 +953,17 @@ public sealed class WmdlFile
                 throw new ArgumentException($"Mesh '{mesh.Name}' has the material {mesh.MaterialIndex}; the model has {model.Materials.Count}.", nameof(model));
             }
 
-            foreach (uint index in mesh.Indices)
+            foreach (uint index in mesh.Indices.Concat(mesh.Clusters?.LodIndices ?? []))
             {
                 if (index >= (uint)mesh.Vertices.Length)
                 {
                     throw new ArgumentException($"Mesh '{mesh.Name}' has an index ({index}) past its {mesh.Vertices.Length} vertices.", nameof(model));
                 }
+            }
+
+            if (mesh.Clusters?.Problem(mesh.Indices.Length) is { } clusterProblem)
+            {
+                throw new ArgumentException($"Mesh '{mesh.Name}' has a cluster hierarchy whose {clusterProblem}.", nameof(model));
             }
 
             if (!IsFinite(mesh.BoundsMin) || !IsFinite(mesh.BoundsMax))
@@ -1086,6 +1123,12 @@ public sealed class WmdlFile
                 break;
         }
 
+        foreach (MeshData mesh in model.Meshes)
+        {
+            meta.U32((uint)(mesh.Clusters?.LodIndices.Length ?? 0));
+            meta.U32((uint)(mesh.Clusters?.Clusters.Length ?? 0));
+        }
+
         return meta.ToArray();
     }
 
@@ -1214,6 +1257,10 @@ public sealed class WmdlFile
         {
             Mesh mesh = file._meshes[i];
             output.WriteLine($"mesh {I(i)} = {Clean(mesh.Name)}, material {I(mesh.Material)}, {I(mesh.VertexCount)} vertices in {BinaryAsset.FourccText(VertexKind(i))}, {I(mesh.IndexCount)} indices in {BinaryAsset.FourccText(IndexKind(i))}, bounds {V(mesh.BoundsMin)} .. {V(mesh.BoundsMax)}");
+            if (mesh.ClusterCount > 0)
+            {
+                output.WriteLine($"mesh {I(i)} clusters = {I(mesh.ClusterCount)} in {BinaryAsset.FourccText(ClusterKindId)}, {I(mesh.LodIndexCount)} indices of levels of detail after its own in {BinaryAsset.FourccText(IndexKind(i))}");
+            }
         }
 
         output.WriteLine($"nodes = {I(file.NodeCount)}");

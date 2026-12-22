@@ -197,6 +197,12 @@ public sealed class MeshData(string name, Vertex[] vertices, uint[] indices, int
 
     /// <summary>Optional default morph target weights.</summary>
     public float[]? DefaultMorphWeights { get; init; }
+
+    /// <summary>
+    /// The mesh's levels of detail as clusters of triangles (<see cref="ClusterLod"/>): a static mesh of more than <see cref="ClusterLod.MinMeshTriangles"/> triangles read with <see cref="ContentOptions.BuildClusters"/> has
+    /// them (its <see cref="Indices"/> are then in the order of its level-0 clusters); null otherwise.
+    /// </summary>
+    public ClusterHierarchy? Clusters { get; init; }
 }
 
 /// <summary>A mesh placed in the world by the scene's node hierarchy.</summary>
@@ -279,6 +285,12 @@ public sealed class ContentOptions
 
     /// <summary>Removes duplicate vertices and reorders for the GPU's vertex cache (meshoptimizer).</summary>
     public bool OptimizeMeshes { get; set; } = true;
+
+    /// <summary>
+    /// Builds the levels of detail of the static meshes of more than <see cref="ClusterLod.MinMeshTriangles"/> triangles (<see cref="MeshData.Clusters"/>): what a model import does (with its <c>Optimize</c> setting),
+    /// which the renderer draws by cluster. Off by default: it takes a while for a big mesh.
+    /// </summary>
+    public bool BuildClusters { get; set; }
 
     /// <summary>Reads a file the model refers to (a texture or a .bin next to a .gltf), by the path of the model plus the reference: <c>vfs.ReadAllBytes</c> for a model in the virtual file system. Defaults to the real file system.</summary>
     public System.Func<string, byte[]>? ReadFile { get; set; }

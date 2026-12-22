@@ -341,6 +341,7 @@ public sealed class ModelImporter(ImportParallelism? parallelism = null) : IAsse
         {
             TextureCaps = TextureCaps.None,
             OptimizeMeshes = context.Settings.Optimize,
+            BuildClusters = context.Settings.Optimize,
             MaxTextureSize = context.Settings.MaxTextureSize,
             ReadFile = context.ReadFile,
             DeferTextures = true,

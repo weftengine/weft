@@ -24,7 +24,7 @@ Engine-specific formats start with `w` (`.wscn`, `.wmdl`, `.wpak`, ...), except 
 | `.vshd` | Visual shader node graph | XML (`WXMB` when cooked) | [Custom shaders](../graphics/custom-material-shaders.md) |
 | `.wagh` | Animation graph | XML (`WXMB` when cooked) | [Animation](../graphics/animation.md) |
 | `.wpak` | Compressed, optionally encrypted pack | Binary (`WPAK`) | [Packs](../packages/packs.md) |
-| `.wmdl` | Imported model (parts, materials, geometry) | Binary (`WMDL`, v4) | [Binary formats](../../engine/content/binary-formats.md) |
+| `.wmdl` | Imported model (parts, materials, geometry) | Binary (`WMDL`, v5) | [Binary formats](../../engine/content/binary-formats.md) |
 | `.wshd` | Compiled shader module | Binary (`WSHD`, v1) | [Binary formats](../../engine/content/binary-formats.md) |
 | `.wtex` | Imported texture (portable or GPU-compressed) | Binary (`WTEX`, v1) | [Binary formats](../../engine/content/binary-formats.md) |
 | `.wsnd` | Imported sound | Binary (`WSND`, v1) | [Binary formats](../../engine/content/binary-formats.md) |
