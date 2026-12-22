@@ -38,6 +38,7 @@ public class ShaderCompilationTests
     [InlineData("debug_draw.slang", new[] { "lineVs", "triangleVs", "debugFs" })]
     [InlineData("tlas_instances.slang", new[] { "buildTlasInstances" })]
     [InlineData("rt_trace.slang", new[] { "traceRays" })]
+    [InlineData("pathtrace.slang", new[] { "pathTrace" })]
     public void AShippedShaderCompilesWithItsEntryPoints(string file, string[] entryPoints)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
@@ -103,6 +104,7 @@ public class ShaderCompilationTests
     [InlineData("debug_draw.slang")]
     [InlineData("tlas_instances.slang")]
     [InlineData("rt_trace.slang")]
+    [InlineData("pathtrace.slang")]
     public void NoShaderKeepsABufferPointerInAVariable(string file)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
@@ -113,17 +115,48 @@ public class ShaderCompilationTests
         }
     }
 
-    /// <summary>The result ids of the Function-class OpVariables whose type is a pointer to a PhysicalStorageBuffer pointer.</summary>
+    /// <summary>The check above must see a pointer that is kept inside a struct too, not only a variable of a pointer type: a local array of structs with a pointer, indexed by a value the compiler cannot know, is one.</summary>
+    [Fact]
+    public void ThePointerCheckSeesAStructThatHoldsAPointer()
+    {
+        const string Source = """
+            struct Holder { float* data; uint pad0; uint pad1; };
+            struct Params { Holder* items; uint which; };
+            [[vk::push_constant]] ConstantBuffer<Params> push;
+
+            [shader("compute")]
+            [numthreads(1, 1, 1)]
+            void main(uint3 id : SV_DispatchThreadID)
+            {
+                Holder locals[4];
+                for (uint i = 0; i < 4; i++)
+                    locals[i] = push.items[i];
+
+                locals[push.which].data[0] = 1.0;
+            }
+            """;
+        CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions()).CompileSource("pointer_in_struct", Source);
+
+        Assert.NotEmpty(PointerVariables(shader.Spirv("main")));
+    }
+
+    /// <summary>
+    /// The result ids of the Function-class OpVariables that hold a PhysicalStorageBuffer pointer: a variable of a pointer type, or of a struct or an array that contains one (a local copy of a struct that has a
+    /// pointer among its members, like the engine's <c>Instance</c>, is such a variable until the compiler splits it, and the validator refuses it the same way).
+    /// </summary>
     private static List<uint> PointerVariables(byte[] spirv)
     {
+        const uint OpTypeArray = 28;
+        const uint OpTypeRuntimeArray = 29;
+        const uint OpTypeStruct = 30;
         const uint OpTypePointer = 32;
         const uint OpVariable = 59;
         const uint StoragePhysicalStorageBuffer = 5349;
         const uint StorageFunction = 7;
         uint[] words = new uint[spirv.Length / 4];
         Buffer.BlockCopy(spirv, 0, words, 0, words.Length * 4);
-        var physicalPointers = new HashSet<uint>();
-        var pointersToThem = new HashSet<uint>();
+        var holders = new HashSet<uint>();          // the types that are, or contain, a pointer into a buffer
+        var pointersToThem = new HashSet<uint>();   // Function-class pointers to those
         var found = new List<uint>();
         for (int i = 5; i < words.Length;)
         {
@@ -138,12 +171,27 @@ public class ShaderCompilationTests
             {
                 if (words[i + 2] == StoragePhysicalStorageBuffer)
                 {
-                    physicalPointers.Add(words[i + 1]);
+                    holders.Add(words[i + 1]);
                 }
-                else if (words[i + 2] == StorageFunction && physicalPointers.Contains(words[i + 3]))
+                else if (words[i + 2] == StorageFunction && holders.Contains(words[i + 3]))
                 {
                     pointersToThem.Add(words[i + 1]);
                 }
+            }
+            else if (opcode == OpTypeStruct)
+            {
+                for (int member = i + 2; member < i + length; member++)
+                {
+                    if (holders.Contains(words[member]))
+                    {
+                        holders.Add(words[i + 1]);
+                        break;
+                    }
+                }
+            }
+            else if ((opcode == OpTypeArray || opcode == OpTypeRuntimeArray) && holders.Contains(words[i + 2]))
+            {
+                holders.Add(words[i + 1]);
             }
             else if (opcode == OpVariable && words[i + 3] == StorageFunction && pointersToThem.Contains(words[i + 1]))
             {

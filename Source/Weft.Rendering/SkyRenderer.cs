@@ -677,19 +677,22 @@ internal sealed unsafe class SkyRenderer : IDisposable
     public void Draw(CommandRecorder recorder, ulong frameAddress)
     {
         recorder.BindPipeline(_pipelines.Current.Sky);
-        recorder.PushConstants(new GpuSkyPush
-        {
-            Frame = frameAddress,
-            Atmosphere = _atmosphere ? 1u : 0u,
-            Texture = _atmosphere ? _skyView.Sampled : _map!.Sampled,
-            Sampler = _samplerIndex,
-            Transmittance = _transmittance.Sampled,
-            Altitude = _altitude,
-            MapSize = _atmosphere ? 0f : _mapData!.Size,
-            SunDirection = new Vector4(_toSun, 1f / _brightness),
-        });
+        recorder.PushConstants(DrawPush(frameAddress));
         recorder.Draw(3);
     }
+
+    /// <summary>What the sky pass reads: which sky it is (the atmosphere's tables or an environment map), where the images are, the camera's altitude and the direction of the sun. The path tracer reads the same sky with it.</summary>
+    internal GpuSkyPush DrawPush(ulong frameAddress) => new()
+    {
+        Frame = frameAddress,
+        Atmosphere = _atmosphere ? 1u : 0u,
+        Texture = _atmosphere ? _skyView.Sampled : _map!.Sampled,
+        Sampler = _samplerIndex,
+        Transmittance = _transmittance.Sampled,
+        Altitude = _altitude,
+        MapSize = _atmosphere ? 0f : _mapData!.Size,
+        SunDirection = new Vector4(_toSun, 1f / _brightness),
+    };
 
     /// <summary>Releases everything. The GPU is idle (<see cref="SceneRenderer.Dispose"/> waits).</summary>
     public void Dispose()

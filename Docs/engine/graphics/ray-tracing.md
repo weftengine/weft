@@ -1,7 +1,7 @@
 # Ray tracing
 
 The renderer can build acceleration structures of the frame's meshes, so that a shader can ask what a ray hits (a ray query). **[Ray-traced shadows](#ray-traced-shadows) are the first user**: with
-`RenderSettings.RayTracedShadows` the forward pass traces its shadow rays instead of reading shadow maps. Nothing else uses the structures yet (no reflections or occlusion from rays), so `RayTracing = On` alone only costs the
+`RenderSettings.RayTracedShadows` the forward pass traces its shadow rays instead of reading shadow maps. The **[path tracer](path-tracer.md)** is the second (a reference renderer, `RenderSettings.PathTracing`). Nothing else uses the structures yet (no reflections or occlusion from rays), so `RayTracing = On` alone only costs the
 builds. It is off by default and never required. The code is `RayTracingScene` (what is built and when), the RHI's
 `AccelerationStructure` (in [Graphics](graphics.md)) and the shaders `tlas_instances.slang`, `rt.slang` and `rt_trace.slang`.
 
@@ -9,7 +9,7 @@ builds. It is off by default and never required. The code is `RayTracingScene` (
 
 A Vulkan device that lists `VK_KHR_acceleration_structure`, `VK_KHR_ray_query` and `VK_KHR_deferred_host_operations` and reports the `accelerationStructure` and `rayQuery` features. Then
 `GraphicsDevice.SupportsRayQuery` is true, and the device logs one line at start: `Ray tracing: available (acceleration structures and ray queries)`, or `Ray tracing: not available (<reason>)` with the reason (turned off,
-or the missing extension or feature). Nothing else depends on it: without support the flag is false, `RenderSettings.RayTracing` and `RenderSettings.RayTracedShadows` are ignored (a warning is logged once), the buffers do not take the structure usage flags and
+or the missing extension or feature). Nothing else depends on it: without support the flag is false, `RenderSettings.RayTracing`, `RenderSettings.RayTracedShadows` and `RenderSettings.PathTracing` are ignored (a warning is logged once), the buffers do not take the structure usage flags and
 `CreateBlas` and `CreateTlas` throw `NotSupportedException`.
 
 `GraphicsDeviceOptions.AllowRayQuery = false`, or the environment variable `WEFT_RAY_QUERY=0`, turns the feature off on a GPU that has it (to try the path without it).
@@ -19,7 +19,7 @@ to is accepted by the Slang compiler (a test compiles it), but neither Apple's c
 
 ## The setting
 
-`RenderSettings.RayTracing` is a `RayTracingMode`: `Off` (the default) or `On`. The structures are built in a frame only when it is `On` (or `RayTracedShadows` is true, which asks for them too) **and** the device supports ray queries. When it is `Off` there are no passes and no
+`RenderSettings.RayTracing` is a `RayTracingMode`: `Off` (the default) or `On`. The structures are built in a frame only when it is `On` (or `RayTracedShadows` or `PathTracing` is true, which ask for them too) **and** the device supports ray queries. When it is `Off` there are no passes and no
 resources: the graph and the memory are what they were. Turning it off frees the top-level structures at once; the bottom-level ones stay with their models until the model is freed.
 
 ## What is built, and when
@@ -74,11 +74,12 @@ defines it, must be included before `common.slang` (it includes it itself). `rtS
 
 `rt.slang` has the helpers:
 
-* `traceClosest(tlas, origin, direction, tMin, tMax, mask)` returns an `RtHit` (`hit`, `instance`, `primitive`, `barycentrics`, `t`, `frontFace`), the nearest hit of an instance whose mask has a bit in `mask`.
+* `traceClosest(tlas, origin, direction, tMin, tMax, mask, instances, seed)` returns an `RtHit` (`hit`, `instance`, `primitive`, `barycentrics`, `t`, `frontFace`), the nearest hit of an instance whose mask has a bit in `mask`.
 * `traceAnyHit(...)` is the same ray, ending the search at the first hit: it answers whether anything is in the way (shadows).
-* `rtAcceptCandidate(instances, instance, primitive, barycentrics)` alpha-tests a candidate on a non-opaque surface: it reads the three vertices (the index through `Instance.indices`), interpolates the UVs at the barycentrics,
-  samples the base color texture at mip 0 and compares `baseColorFactor.a * texture.a` with the material's cutoff. It accepts everything when `instances` is 0 (`traceClosest` and `traceAnyHit` take it as a last parameter, 0 by
-  default), when the instance is not masked, or when the instance has no index address.
+* `rtAcceptCandidate(instances, instance, primitive, barycentrics, seed)` alpha-tests a candidate on a non-opaque surface: it reads the three vertices (the index through `Instance.indices`), interpolates the UVs at the barycentrics,
+  samples the base color texture at mip 0 and compares `baseColorFactor.a * texture.a` with the material's cutoff. It accepts everything when `instances` is 0 (`traceClosest` and `traceAnyHit` take it as a parameter, 0 by
+  default), when the instance is not masked, or when the instance has no index address. A non-zero `seed` (the last parameter, 0 by default) also makes a *blended* instance solid with the probability of its alpha
+  (a hash of the seed, the instance and the primitive): stochastic transparency, which only the [path tracer](path-tracer.md) asks for.
 
 A shader that traces rays carries `RT_ENTRY_POINT` on its entry point, which names the SPIR-V ray query capability (Slang would add it to the profile with a warning). A ray query is a compute or fragment shader tool:
 there are no ray tracing pipelines and no shader binding tables.
@@ -154,4 +155,4 @@ than the atlas holds; `SourceRadius` softening a point light's shadow; a skinned
 * Metal: not written (see above).
 * The BLAS of a mesh is never rebuilt or compacted; a model that is reloaded is a new model.
 * A BLAS is one per mesh node, with its own buffer (no pooling of the small ones).
-* The only consumer is the shadows; reflections and ambient occlusion by rays come later.
+* The consumers are the shadows and the [path tracer](path-tracer.md); reflections and ambient occlusion by rays come later.

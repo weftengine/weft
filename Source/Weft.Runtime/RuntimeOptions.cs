@@ -58,7 +58,7 @@ internal sealed class RuntimeOptions
         Usage: Weft.Runtime [command]
 
           (no command)                         run the game next to the program: the game.wgam and data/*.wpak beside it (in ../Resources of a macOS app); other arguments it does not know are ignored
-                                               it takes --user, --headless, --frames, --size, --gpu, --screenshot and --overlay as --game does
+                                               it takes --user, --headless, --frames, --size, --gpu, --screenshot, --overlay and --path-trace as --game does
           --smoke                              load the native libraries and run the smoke tests
           --luau-test <folder> [--luau-filter <text>]
                                                run the *.test.luau files under the folder; exit code 1 if any fails
@@ -68,6 +68,8 @@ internal sealed class RuntimeOptions
           --watch                              with --game: reload what changes while it runs (scripts that were required, definitions, assets); res:// becomes writable for re-imports
           --headless                           with --run or --game: no window and no GPU, n frames (default 1) of the world and the scripts' gui functions
           --screenshot <file.png>              with --headless (--run or --game): render the last frame, over the cleared background, to this image (its folder is created)
+          --path-trace <samples>               with --headless --screenshot: render the image with the path tracer, a reference of the scene's light (ray-traced global illumination, soft shadows): the game's time stops once the
+                                               models are loaded and the frames add samples until every pixel has this many (--frames is then the most frames it runs; default: samples + 32); needs a GPU with ray queries
           --size <w>x<h>                       the window or the image (default 1280x720)
           --overlay                            draw the dev overlay in --screenshot images (the window always has it; F1 toggles)
           --gpu <name>                         prefer the GPU whose name contains this (WEFT_GPU)
@@ -173,6 +175,12 @@ internal sealed class RuntimeOptions
     public string? Gpu { get; private set; }
 
     public bool Overlay { get; private set; }
+
+    /// <summary>With --headless --screenshot: the samples per pixel the path tracer renders the image with; null renders it as the game is drawn.</summary>
+    public int? PathTraceSamples { get; private set; }
+
+    /// <summary>The most samples per pixel --path-trace takes.</summary>
+    public const int MaxPathTraceSamples = 1 << 24;
 
     /// <summary>With --workshop-upload: the item to update (null makes a new one), its title, description, preview image, visibility, tags and change note.</summary>
     public string? WorkshopItem { get; private set; }
@@ -485,6 +493,20 @@ internal sealed class RuntimeOptions
                 case "--overlay":
                     options.Overlay = true;
                     break;
+                case "--path-trace":
+                    if (!TryValue(args, ref i, out string traced, out problem))
+                    {
+                        return false;
+                    }
+
+                    if (!int.TryParse(traced, NumberStyles.None, CultureInfo.InvariantCulture, out int samples) || samples < 1 || samples > MaxPathTraceSamples)
+                    {
+                        problem = $"--path-trace expects a number of samples from 1 to {MaxPathTraceSamples}, not '{traced}'.";
+                        return false;
+                    }
+
+                    options.PathTraceSamples = samples;
+                    break;
                 case "--screenshot":
                     if (!TryValue(args, ref i, out string screenshot, out problem))
                     {
@@ -606,9 +628,15 @@ internal sealed class RuntimeOptions
             return false;
         }
 
-        if (options.Command is not (RuntimeCommand.Run or RuntimeCommand.Game or RuntimeCommand.Launch) && (options.Headless || options.Screenshot is not null || options.Overlay || options.Gpu is not null || options.Frames is not null))
+        if (options.PathTraceSamples is not null && (!options.Headless || options.Screenshot is null))
         {
-            problem = "--headless, --frames, --screenshot, --overlay and --gpu go with --run, --game or no command.";
+            problem = "--path-trace goes with --headless and --screenshot.";
+            return false;
+        }
+
+        if (options.Command is not (RuntimeCommand.Run or RuntimeCommand.Game or RuntimeCommand.Launch) && (options.Headless || options.Screenshot is not null || options.Overlay || options.Gpu is not null || options.Frames is not null || options.PathTraceSamples is not null))
+        {
+            problem = "--headless, --frames, --screenshot, --overlay, --path-trace and --gpu go with --run, --game or no command.";
             return false;
         }
 

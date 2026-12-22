@@ -791,3 +791,65 @@ public struct GpuTracePush
     public uint Mask;
     public uint Pad;
 }
+
+/// <summary>The bits of <see cref="GpuPathTracePush.Flags"/> (<c>PT_*</c> in <c>pathtrace.slang</c>).</summary>
+public static class PathTraceFlags
+{
+    /// <summary>A sample is traced this frame (otherwise the sum is only written to the image).</summary>
+    public const uint AddSample = 1;
+
+    /// <summary>No direct light sampling: the sun is found by the BSDF's samples alone (a switch for tests).</summary>
+    public const uint BsdfOnly = 2;
+
+    /// <summary>The sun's shadow rays are traced.</summary>
+    public const uint SunShadows = 4;
+
+    /// <summary>The sky is the atmosphere's sky-view table.</summary>
+    public const uint SkyAtmosphere = 8;
+
+    /// <summary>The sky is an environment map (a cube); with neither this nor <see cref="SkyAtmosphere"/> the sky is the ambient colors.</summary>
+    public const uint SkyMap = 16;
+
+    /// <summary>The frame has no acceleration structure: every ray escapes.</summary>
+    public const uint NoScene = 32;
+}
+
+/// <summary>Push constants of the path tracer (<c>pathtrace.slang</c>, 80 bytes).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuPathTracePush
+{
+    /// <summary>The device address of <see cref="GpuFrameData"/>.</summary>
+    public ulong Frame;
+
+    /// <summary>The device address of the accumulation buffer: a <c>float4</c> per pixel, the sum of the samples' radiance and their count.</summary>
+    public ulong Accum;
+
+    /// <summary>The HDR image's bindless storage index.</summary>
+    public uint Output;
+    public uint Width;
+    public uint Height;
+
+    /// <summary>The samples the sum already holds; 0 starts it again.</summary>
+    public uint SampleIndex;
+    public uint MaxBounces;
+
+    /// <summary>The bits of <see cref="PathTraceFlags"/>.</summary>
+    public uint Flags;
+
+    /// <summary>The largest exposed luminance a sample may have, 0 for no limit.</summary>
+    public float ClampLuminance;
+
+    /// <summary>The sun's angular radius, in radians.</summary>
+    public float SunRadius;
+
+    /// <summary>The sky-view table (atmosphere) or the environment map's bindless index.</summary>
+    public uint SkyTexture;
+    public uint SkySampler;
+    public uint SkyTransmittance;
+
+    /// <summary>The camera's altitude above the ground, km (the atmosphere).</summary>
+    public float SkyAltitude;
+
+    /// <summary>xyz: toward the sun, for the atmosphere's table.</summary>
+    public Vector4 SkySun;
+}

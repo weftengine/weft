@@ -124,54 +124,6 @@ float4 sampleTexture(Material material, uint slot, uint texture, uint sampler, f
     return gTextures[texture].Sample(gSamplers[sampler], transformed);
 }
 
-// The light from direction L, reflected towards V. `illuminance` is color * lux on a surface perpendicular to the light: the BSDF times it times NoL is the luminance (cd/m2). `Nc` is the
-// clearcoat's normal (N when there is none). A sheen layer dims what is under it by its albedo seen from the light as well as from the viewer, which is read from the table here.
-float3 evaluateLight(float3 L, float3 illuminance, float3 N, float3 Nc, float3 V, BsdfSurface surface, BsdfEnergy energy, uint2 dfgTable)
-{
-    // The clearcoat's own normal may face the light when the base's (bumped) one does not.
-    if (dot(N, L) <= 0.0 && dot(Nc, L) <= 0.0)
-        return float3(0.0, 0.0, 0.0);
-
-    BsdfAngles angles = bsdfAngles(surface, N, Nc, V, L);
-    if (bsdfMax3(surface.sheenColor) > 0.0)
-        angles.sheenAlbedoL = sampleDfgSheen(dfgTable.x, dfgTable.y, saturate(angles.NoL), surface.sheenRoughness);
-
-    return bsdfLit(evaluateBsdf(surface, energy, angles), angles) * illuminance;
-}
-
-// The unit vector in the tangent plane of N that is closest to `tangent`: `tangent` without its component along N. A tangent that is zero or along N (a mesh without UVs' worth of tangents, a
-// normal-mapped N that lies in the tangent plane) has no direction: any perpendicular one takes its place, so that nothing is NaN.
-float3 orthogonalTangent(float3 tangent, float3 N)
-{
-    float3 t = tangent - N * dot(N, tangent);
-    float lengthSquared = dot(t, t);
-    if (!(lengthSquared >= 1e-12))
-    {
-        float3 axis = abs(N.x) < 0.9 ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0);
-        t = cross(N, axis);
-        lengthSquared = dot(t, t);
-    }
-
-    return t * rsqrt(max(lengthSquared, 1e-30));
-}
-
-// Reconstructs a tangent-space normal from its X and Y channels so RGB and two-channel (BC5) normal maps decode the same way.
-float3 decodeTangentNormal(float2 encoded, float scale)
-{
-    float2 xy = encoded * 2.0 - 1.0;
-    float z = sqrt(saturate(1.0 - dot(xy, xy)));
-    float3 n = float3(xy * scale, z);
-    return dot(n, n) <= 1e-12 ? float3(0.0, 0.0, 1.0) : n;
-}
-
-// A color without NaN (a NaN would spread through the later passes; it is dark here) and inside the half floats of the HDR image (65 504): a bright highlight of a point light at a low EV100 would
-// overflow to infinity there, and an infinity turns into NaN too.
-float3 finiteColor(float3 color)
-{
-    float3 clean = float3(isnan(color.x) ? 0.0 : color.x, isnan(color.y) ? 0.0 : color.y, isnan(color.z) ? 0.0 : color.z);
-    return min(clean, float3(65504.0, 65504.0, 65504.0));
-}
-
 // How many lights a cluster has: nothing is dark, then blue, cyan, green, yellow and red from one light to eight or more.
 float3 heatmap(uint count)
 {

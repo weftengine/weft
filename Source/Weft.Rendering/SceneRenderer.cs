@@ -217,6 +217,28 @@ public sealed class RenderSettings
     /// <summary>The rays traced for each pixel, and each light that shadows it, in a ray-traced shadow (1 to 8; 1 by default). One ray gives a noisy penumbra that temporal anti-aliasing averages over frames; more give a smoother one at their cost.</summary>
     public int RayTracedShadowSamples { get; set; } = 1;
 
+    /// <summary>
+    /// The reference path tracer: the frame is made by tracing paths of light through the scene (progressive, with the engine's own BSDF) instead of by the raster passes, and a still camera converges to the
+    /// picture the scene's light makes. For ground truth and screenshots; see <c>Docs/manual/graphics/path-tracer.md</c>. It replaces the depth prepass, the culling, the shadows, GTAO, the forward pass, TAA and the sky
+    /// draw; the exposure, bloom, tone mapping, debug draw and UI follow as always. Needs <see cref="GraphicsDevice.SupportsRayQuery"/>; otherwise it is ignored (with one log line) and the frame is drawn as usual.
+    /// </summary>
+    public bool PathTracing { get; set; }
+
+    /// <summary>The scatterings a path of the path tracer may have after the camera's ray: 1 is direct light alone, more add the light that bounces. 8 by default.</summary>
+    public int PathTracerMaxBounces { get; set; } = 8;
+
+    /// <summary>The samples per pixel the path tracer accumulates: once the sum has them it stops adding (the image stays as it is until something changes it). 4096 by default.</summary>
+    public int PathTracerSamples { get; set; } = 4096;
+
+    /// <summary>
+    /// The largest luminance, as the frame is exposed (1 is the brightest the exposure shows), one path tracer sample may bring to a pixel: a brighter one (a firefly, from a rare path with a bright light at its end) is
+    /// brought down to it. 0, the default, is no limit, which is what a ground truth wants (the mean is then exact, and the noise is not hidden); a limit biases the picture darker where light is concentrated.
+    /// </summary>
+    public float PathTracerClamp { get; set; }
+
+    /// <summary>For tests: no direct light sampling, the sun is found by the BSDF's samples alone.</summary>
+    internal bool PathTracerBsdfOnly { get; set; }
+
     /// <summary>Linear multiplier for the upsampled bloom contribution added before tone mapping.</summary>
     public float BloomIntensity { get; set; } = 0.04f;
 
@@ -278,8 +300,9 @@ public interface IRenderOverlay
 /// <c>ShadowDraws</c> the draws made into shadow maps: every instance that survived a cascade's culling counts once for the cascade, and once for each of the shadow tiles of a local light whose sphere it touches (a point light has six).
 /// <c>Draws</c>, <c>Culled</c>, <c>ShadowDraws</c> and <c>Occluded</c> come from the GPU's culling and are those of an earlier frame (<see cref="SceneRenderer.LastStats"/>).
 /// <c>Occluded</c> is the opaque and masked instances inside the view that the depth hid and no draw was made for (<c>Culled</c> counts those outside it). <c>Textures</c> is the texture streamer's state (see <see cref="SceneRenderer.TextureStats"/>) and <c>Models</c> the model library's, when the frame was drawn from a <see cref="RenderWorld"/> (see <see cref="ModelLibrary.Stats"/>).
+/// <c>PathTracerSamples</c> is the samples per pixel the path tracer's sum holds after the frame (0 for a frame the raster passes drew).
 /// </summary>
-public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0, int Occluded = 0, TextureStreamStats Textures = default, ModelLibraryStats Models = default);
+public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0, int Occluded = 0, TextureStreamStats Textures = default, ModelLibraryStats Models = default, int PathTracerSamples = 0);
 
 /// <summary>
 /// The Forward+ renderer. Every frame it builds a render graph: a GPU culling pass that lists the opaque and masked draws (frustum and, from the second frame, occlusion by a depth pyramid)
@@ -690,6 +713,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _shadow.WaitForPending();
         _forward.WaitForPending();
         _forwardRt?.WaitForPending();
+        _pathTracer?.WaitForPending();
         _customShaders.WaitForPending();
         _tonemap.WaitForPending();
         _exposure.WaitForPending();
@@ -977,6 +1001,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _shadow.Apply(frame);
         _forward.Apply(frame);
         _forwardRt?.Apply(frame);
+        _pathTracer?.Apply(frame);
         _customShaders.Apply(frame);
         _tonemap.Apply(frame);
         _exposure.Apply(frame);
@@ -1015,7 +1040,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         // The renderer works relative to the camera: the view has no translation, and the instances and lights below are offsets from it.
         Matrix4x4 view = camera.View;
         Matrix4x4 unjitteredProjection = camera.Projection(width / (float)height);
-        bool enableTaa = settings.Taa && width >= 1 && height >= 1;
+        // The path tracer makes the frame instead of the raster passes (it needs ray queries, and its pipeline): no TAA, no depth, no shadow maps, no clusters.
+        bool pathTracing = settings.PathTracing && _device.SupportsRayQuery && EnsurePathTracerPipelines();
+        bool enableTaa = settings.Taa && !pathTracing && width >= 1 && height >= 1;
         Vector2 jitterNdc = enableTaa ? PostProcessMath.TaaJitterNdc(_taaFrameIndex, width, height) : Vector2.Zero;
         Matrix4x4 projection = enableTaa ? PostProcessMath.ApplyJitter(unjitteredProjection, jitterNdc) : unjitteredProjection;
         float near = camera.Near;
@@ -1025,8 +1052,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         GpuBuffer bounds = _clusterBounds[slot] ??= _device.CreateBuffer((ulong)(ClusterGrid.Total * 2 * sizeof(Vector4)), BufferUsage.Storage, MemoryKind.DeviceLocal, $"Cluster bounds {slot}");
         GpuBuffer lists = _clusterLights[slot] ??= _device.CreateBuffer((ulong)(ClusterGrid.Total * ClusterGrid.Stride * sizeof(uint)), BufferUsage.Storage, MemoryKind.DeviceLocal, $"Cluster lights {slot}");
         var key = new Vector4(unjitteredProjection.M11, unjitteredProjection.M22, near, far);
-        bool rebuild = _clusterKeys[slot] != key;
-        _clusterKeys[slot] = key;
+        bool rebuild = !pathTracing && _clusterKeys[slot] != key;
+        _clusterKeys[slot] = pathTracing ? default : key;   // a path traced frame builds no clusters: the next raster frame builds them again
 
         if (!enableTaa)
         {
@@ -1078,17 +1105,33 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
 
         // Ray tracing keeps a bottom-level acceleration structure for every mesh drawn and a top-level one for the frame's instances; ignored (once, with a log line) on a device that cannot trace rays.
-        bool asksForRayTracing = settings.RayTracing == RayTracingMode.On || settings.RayTracedShadows;
+        bool asksForRayTracing = settings.RayTracing == RayTracingMode.On || settings.RayTracedShadows || settings.PathTracing;
         bool rayTracing = asksForRayTracing && _device.SupportsRayQuery;
         if (asksForRayTracing && !_device.SupportsRayQuery && !_warnedNoRayQuery)
         {
             _warnedNoRayQuery = true;
-            string named = settings.RayTracing == RayTracingMode.On && settings.RayTracedShadows ? "RayTracing and RayTracedShadows are" : settings.RayTracedShadows ? "RayTracedShadows is" : "RayTracing is";
+            var asked = new List<string>(3);
+            if (settings.RayTracing == RayTracingMode.On)
+            {
+                asked.Add("RayTracing");
+            }
+
+            if (settings.RayTracedShadows)
+            {
+                asked.Add("RayTracedShadows");
+            }
+
+            if (settings.PathTracing)
+            {
+                asked.Add("PathTracing");
+            }
+
+            string named = (asked.Count == 1 ? asked[0] : string.Join(", ", asked.Take(asked.Count - 1)) + " and " + asked[^1]) + (asked.Count == 1 ? " is" : " are");
             Log.Warn("Rendering", $"Ray tracing: {named} on in the render settings, but {_device.Name} cannot trace rays (no acceleration structures and ray queries): the setting is ignored.");
         }
 
         // Ray-traced shadows replace the shadow maps (the sun's cascades and the local lights' atlas) for the frames that have the structures and the variant of the forward pass that traces them.
-        bool rayShadows = rayTracing && settings.RayTracedShadows && settings.Shadows && instanceCount > 0 && EnsureRayShadowPipelines();
+        bool rayShadows = rayTracing && !pathTracing && settings.RayTracedShadows && settings.Shadows && instanceCount > 0 && EnsureRayShadowPipelines();
 
         if (rayTracing)
         {
@@ -1101,6 +1144,12 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
 
         int rayTracingActive = 0;
+        var pathHash = new PathTraceHash();
+        if (!pathTracing)
+        {
+            ReleasePathTracer(frame);   // the setting is off (or the device cannot): no sum is kept
+        }
+
         ProfilerZone instancesZone = Profiler.Zone(s_instancesZone);
         GpuBuffer instances = InstanceBuffer(frame, slot, instanceCount);
         var destination = (GpuInstance*)instances.Mapped;
@@ -1152,6 +1201,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 FrameAllocation jointAlloc = frame.Allocate(joints.Length * sizeof(Matrix4x4), 16);
                 joints.CopyTo(new Span<Matrix4x4>(jointAlloc.Memory, joints.Length));
                 jointAddress = jointAlloc.Address;
+                if (pathTracing)
+                {
+                    pathHash.Add(MemoryMarshal.AsBytes(joints));
+                }
             }
 
             List<GpuMaterialResource?> slotOverrides = _gather.SlotOverrides;
@@ -1261,6 +1314,12 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 }
 
                 destination[index] = instance;
+                if (pathTracing)
+                {
+                    pathHash.Add((ulong)(materialOverride?.Id ?? placement.Model.Id));
+                    pathHash.Add((ulong)placement.Model.Id);
+                    pathHash.Add(in instance);
+                }
 
                 var draw = new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model.IndexRange.Buffer, isSkinnedNode, custom);
                 all.Add(draw);
@@ -1314,7 +1373,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         int localTileSize = Math.Clamp(settings.LocalShadowTileSize, 64, localAtlasSize);
         float shadowDistance = MathF.Max(settings.ShadowDistance, near + 1f);
         bool sunShadowed = settings.Shadows && _gather.SunCastsShadows && sunColor.LengthSquared() > 0f;
-        bool hasSunShadows = sunShadowed && !rayShadows;   // the cascades: rays take their place
+        bool hasSunShadows = sunShadowed && !rayShadows && !pathTracing;   // the cascades: rays take their place
 
         CascadeData[] cascades = [];
         ulong cascadeAddress = 0;
@@ -1356,9 +1415,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         List<LocalShadowTile> localTiles = [];
         ulong localShadowAddress = 0;
         bool rayLocalShadows = false;
-        if (rayShadows)
+        if (rayShadows || pathTracing)
         {
-            // Every light that casts a shadow is traced: there is no atlas to win a tile of. spot.z is 0 for those and -1 for the others (forward.slang).
+            // Every light that casts a shadow is traced: there is no atlas to win a tile of. spot.z is 0 for those and -1 for the others (forward.slang, pathtrace.slang).
             for (int i = 0; i < lightCount; i++)
             {
                 bool casts = _gather.LightCastsShadows[i];
@@ -1401,7 +1460,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         bool hasLocalShadows = localTiles.Count > 0;
 
         // The forward pass records the finest level each streamed texture is sampled at, one uint for each stream id of the streamer (none when no texture is watched).
-        int feedbackIds = TextureStreaming && _textures.Streamer.IdCapacity > 1 ? _textures.Streamer.IdCapacity : 0;
+        int feedbackIds = TextureStreaming && !pathTracing && _textures.Streamer.IdCapacity > 1 ? _textures.Streamer.IdCapacity : 0;   // the path tracer records none: the demand of the placements is all the streamer has
 
         FrameAllocation dataMemory = frame.Allocate(sizeof(GpuFrameData), 16);
         *(GpuFrameData*)dataMemory.Memory = new GpuFrameData
@@ -1445,6 +1504,41 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 : default,
         };
         ulong frameAddress = dataMemory.Address;
+
+        // The path tracer's sample of the frame: its sum starts again when anything that makes the picture is different from the last frame's.
+        (GpuBuffer? Buffer, uint SampleIndex, bool Add) pathSample = default;
+        if (pathTracing)
+        {
+            pathHash.Add(width);
+            pathHash.Add(height);
+            pathHash.Add(view);
+            pathHash.Add(unjitteredProjection);
+            pathHash.Add(camera.Position.X);
+            pathHash.Add(camera.Position.Y);
+            pathHash.Add(camera.Position.Z);
+            pathHash.Add(Math.Clamp(settings.PathTracerMaxBounces, 0, 64));
+            pathHash.Add(float.IsFinite(settings.SunAngularDiameter) ? settings.SunAngularDiameter : 0f);
+            pathHash.Add(float.IsFinite(settings.PathTracerClamp) ? settings.PathTracerClamp : 0f);
+            pathHash.Add(settings.PathTracerBsdfOnly);
+            pathHash.Add(instanceCount);
+            pathHash.Add(MemoryMarshal.AsBytes(new ReadOnlySpan<GpuLight>(gpuLights, lightCount)));
+            pathHash.Add(toSun);
+            pathHash.Add(sunColor);
+            pathHash.Add(_gather.SunCastsShadows);
+            pathHash.Add(_gather.AmbientSky);
+            pathHash.Add(_gather.AmbientGround);
+            if (lighting is { } skyLighting)
+            {
+                pathHash.Add(skyLighting.Environment.X);
+                pathHash.Add(skyLighting.Environment.Z);
+                pathHash.Add(skyLighting.Scale);
+                pathHash.Add(skyLighting.Rotation);
+            }
+
+            pathSample = PlanPathTracerSample(frame, width, height, pathHash.Value, settings.PathTracerSamples);
+        }
+
+        PathTracedLastFrame = pathTracing;
 
         // The camera's basis is in the rows of its view matrix; the boxes are camera-relative already, so the frustum needs no offset. The cull pass and the blended draws' CPU culling test the same planes.
         var basisRight = new Vector3(view.M11, view.M21, view.M31);
@@ -1496,7 +1590,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             ? graph.ImportBackbuffer(back)
             : graph.ImportImage("Output", target.Image!, ImageState.Undefined, target.Sampled ? ImageState.ShaderRead : ImageState.TransferSource, output: true, sampledIndex: target.SampledIndex);
         ImageHandle depth = graph.CreateImage("Depth", new ImageDescription(PixelFormat.D32Sfloat, width, height, ImageUsage.DepthStencilAttachment | ImageUsage.Sampled));
-        ImageHandle hdr = graph.CreateImage("HDR color", new ImageDescription(PixelFormat.R16G16B16A16Sfloat, width, height, ImageUsage.ColorAttachment | ImageUsage.Sampled));
+        ImageHandle hdr = graph.CreateImage("HDR color", new ImageDescription(PixelFormat.R16G16B16A16Sfloat, width, height, ImageUsage.ColorAttachment | ImageUsage.Sampled | (pathTracing ? ImageUsage.Storage : 0)));
         BufferHandle clusterBounds = graph.ImportBuffer("Cluster bounds", bounds, BufferState.ShaderRead, BufferState.ShaderRead);
         BufferHandle clusterLists = graph.ImportBuffer("Cluster lights", lists, BufferState.ShaderRead, BufferState.ShaderRead);
         BufferHandle skinnedVertices = default;
@@ -1563,7 +1657,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         // after the depth prepass. The pyramid is made from every frame's final depth, whatever the first phase did.
         DepthPyramid? pyramid = null;
         bool twoPhases = false;
-        if (settings.OcclusionCulling && settings.CullDraws && _ranges.Count > 0 && width >= 1 && height >= 1)
+        if (settings.OcclusionCulling && settings.CullDraws && !pathTracing && _ranges.Count > 0 && width >= 1 && height >= 1)
         {
             if (_pyramid is null || _pyramid.DepthWidth != width || _pyramid.DepthHeight != height)
             {
@@ -1590,7 +1684,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             ? default
             : graph.ImportImage("Depth pyramid", pyramid.Image, pyramid.State, ImageState.ShaderRead, output: true, sampledIndex: pyramid.SampledIndex, storageIndex: pyramid.StorageIndex);
         CullHandles cull = default;
-        if (_ranges.Count > 0)
+        if (_ranges.Count > 0 && !pathTracing)
         {
             List<GpuCullView> views = _cullViews;
             views.Clear();
@@ -1724,28 +1818,39 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             });
         }
 
-        graph.AddPass("Depth prepass", PassType.Graphics, pass =>
+        if (pathTracing)
         {
-            pass.WriteDepth(depth);
-            if (_skinDispatches.Count > 0)
+            // Nothing is drawn into depth, but the debug draw tests against an image: a cleared one (far everywhere) lets its lines show over the picture.
+            if (settings.DebugDraw is { IsEmpty: false })
             {
-                pass.Read(skinnedVertices);
+                graph.AddPass("Depth prepass", PassType.Graphics, pass => pass.WriteDepth(depth));
             }
-
-            if (_ranges.Count > 0)
+        }
+        else
+        {
+            graph.AddPass("Depth prepass", PassType.Graphics, pass =>
             {
-                pass.ReadIndirect(drawCommands);
-                pass.ReadIndirect(drawCounts);
-            }
+                pass.WriteDepth(depth);
+                if (_skinDispatches.Count > 0)
+                {
+                    pass.Read(skinnedVertices);
+                }
 
-            pass.Execute(context =>
-            {
                 if (_ranges.Count > 0)
                 {
-                    DrawIndirect(context.Recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), 0, 0, _depth.Current.Opaque, _depth.Current.Mask, null, static custom => custom.Depth?.Mask);
+                    pass.ReadIndirect(drawCommands);
+                    pass.ReadIndirect(drawCounts);
                 }
+
+                pass.Execute(context =>
+                {
+                    if (_ranges.Count > 0)
+                    {
+                        DrawIndirect(context.Recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), 0, 0, _depth.Current.Opaque, _depth.Current.Mask, null, static custom => custom.Depth?.Mask);
+                    }
+                });
             });
-        });
+        }
 
         // The second phase: the pyramid of the depth the first phase drew, the instances it marked tested against it, and a second depth prepass that adds what they leave to the same depth.
         if (twoPhases)
@@ -1792,19 +1897,22 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             _sky!.AddPasses(graph);
         }
 
-        graph.AddPass("Cull lights", PassType.Compute, pass =>
+        if (!pathTracing)
         {
-            pass.Read(clusterBounds);
-            pass.Write(clusterLists);
-            pass.Execute(context =>
+            graph.AddPass("Cull lights", PassType.Compute, pass =>
             {
-                context.Recorder.BindPipeline(_clusters.Current.Cull);
-                context.Recorder.PushConstants(new GpuFramePush { Frame = frameAddress });
-                context.Recorder.Dispatch((ClusterGrid.Total + 63) / 64);
+                pass.Read(clusterBounds);
+                pass.Write(clusterLists);
+                pass.Execute(context =>
+                {
+                    context.Recorder.BindPipeline(_clusters.Current.Cull);
+                    context.Recorder.PushConstants(new GpuFramePush { Frame = frameAddress });
+                    context.Recorder.Dispatch((ClusterGrid.Total + 63) / 64);
+                });
             });
-        });
+        }
 
-        bool enableGtao = settings.Gtao;
+        bool enableGtao = settings.Gtao && !pathTracing;
         ImageHandle gtao = default;
         if (enableGtao)
         {
@@ -1873,106 +1981,156 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             });
         }
 
-        graph.AddPass("Forward", PassType.Graphics, pass =>
+        if (pathTracing)
         {
-            pass.ReadDepth(depth);
-            pass.WriteColor(hdr, new Vector4(settings.SkyColor, 1f));
-            pass.Read(clusterLists);
-            if (feedbackIds > 0)
+            // One sample per pixel of the sum, traced from the pixels' cameras into the HDR image (the average of what the sum holds, exposed like the forward pass's).
+            float sunRadius = MathF.PI / 180f * 0.5f * Math.Clamp(float.IsFinite(settings.SunAngularDiameter) ? settings.SunAngularDiameter : 0f, 0f, 20f);
+            GpuBuffer sum = pathSample.Buffer!;
+            BufferHandle sumHandle = graph.ImportBuffer("Path tracer sum", sum, BufferState.ShaderRead, BufferState.ShaderRead, output: true);
+            GpuPathTracePush pushTemplate = PathTracePush(width, height, pathSample.SampleIndex, pathSample.Add, sum.Address, frameAddress, settings, sunRadius, _gather.SunCastsShadows, tlasStructure.IsValid, lighting is not null ? _sky!.DrawPush(frameAddress) : null);
+            graph.AddPass("Path tracer", PassType.Compute, pass =>
             {
-                pass.ReadWrite(feedback);
-            }
-
-            if (_skinDispatches.Count > 0)
-            {
-                pass.Read(skinnedVertices);
-            }
-            if (useAdapted)
-            {
-                pass.Read(exposureState);
-            }
-
-            if (_ranges.Count > 0)
-            {
-                pass.ReadIndirect(drawCommands);
-                pass.ReadIndirect(drawCounts);
-            }
-
-            if (lighting is not null)
-            {
-                _sky!.DeclareReads(pass);
-            }
-
-            if (hasSunShadows)
-            {
-                pass.ReadSampled(sunShadowMap);
-            }
-
-            if (hasLocalShadows)
-            {
-                pass.ReadSampled(localShadowAtlas);
-            }
-
-            if (rayShadows)
-            {
-                pass.ReadAccelerationStructure(tlasStructure);   // ordered after "Build TLAS", which wrote it
-            }
-
-            if (enableGtao)
-            {
-                pass.ReadSampled(gtao);
-            }
-
-            pass.Execute(context =>
-            {
-                var frameData = (GpuFrameData*)dataMemory.Memory;
-                if (rayShadows)
+                pass.ReadWrite(sumHandle);
+                pass.WriteStorage(hdr);
+                if (tlasStructure.IsValid)
                 {
-                    frameData->Tlas = _rayTracing!.Tlas(slot)!.Address;
+                    pass.ReadAccelerationStructure(tlasStructure);   // ordered after "Build TLAS", which wrote it
                 }
 
-                if (hasSunShadows)
+                if (_skinDispatches.Count > 0)
                 {
-                    frameData->ShadowMaps.X = context.Image(sunShadowMap).SampledIndex;
+                    pass.Read(skinnedVertices);
                 }
 
-                if (hasLocalShadows)
+                if (useAdapted)
                 {
-                    frameData->ShadowMaps.Y = context.Image(localShadowAtlas).SampledIndex;
-                }
-
-                if (enableGtao)
-                {
-                    frameData->PostMaps.X = context.Image(gtao).SampledIndex;
-                }
-
-                if (feedbackIds > 0)
-                {
-                    frameData->Feedback = context.Buffer(feedback).Address;
-                }
-
-                CommandRecorder recorder = context.Recorder;
-                if (_ranges.Count > 0)
-                {
-                    Pipeline[] forwardOpaque = rayShadows ? _forwardRt!.Current.Opaque : _forward.Current.Opaque;
-                    Func<CustomPipelines, Pipeline[]?> customOpaque = rayShadows ? static custom => (custom.ForwardRt ?? custom.Forward).Opaque : static custom => custom.Forward.Opaque;
-                    DrawIndirect(recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), 0, 0, forwardOpaque, forwardOpaque, customOpaque, customOpaque);
-                    if (twoPhases)
-                    {
-                        DrawIndirect(recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), occludedView, 0, forwardOpaque, forwardOpaque, customOpaque, customOpaque);
-                    }
+                    pass.Read(exposureState);
                 }
 
                 if (lighting is not null)
                 {
-                    _sky!.Draw(recorder, frameAddress);
+                    _sky!.DeclareReads(pass);
                 }
 
-                draws += rayShadows
-                    ? DrawAll(recorder, _forwardRt!.Current.Blend, blend, frameAddress, static custom => (custom.ForwardRt ?? custom.Forward).Blend)
-                    : DrawAll(recorder, _forward.Current.Blend, blend, frameAddress, static custom => custom.Forward.Blend);
+                pass.Execute(context =>
+                {
+                    var frameData = (GpuFrameData*)dataMemory.Memory;
+                    if (tlasStructure.IsValid)
+                    {
+                        frameData->Tlas = _rayTracing!.Tlas(slot)!.Address;
+                    }
+
+                    GpuPathTracePush push = pushTemplate;
+                    push.Output = context.Image(hdr).StorageIndex;
+                    context.Recorder.BindPipeline(_pathTracer!.Current.Trace);
+                    context.Recorder.PushConstants(push);
+                    context.Recorder.Dispatch((width + 7) / 8, (height + 7) / 8);
+                });
             });
-        });
+        }
+        else
+        {
+            graph.AddPass("Forward", PassType.Graphics, pass =>
+            {
+                pass.ReadDepth(depth);
+                pass.WriteColor(hdr, new Vector4(settings.SkyColor, 1f));
+                pass.Read(clusterLists);
+                if (feedbackIds > 0)
+                {
+                    pass.ReadWrite(feedback);
+                }
+
+                if (_skinDispatches.Count > 0)
+                {
+                    pass.Read(skinnedVertices);
+                }
+                if (useAdapted)
+                {
+                    pass.Read(exposureState);
+                }
+
+                if (_ranges.Count > 0)
+                {
+                    pass.ReadIndirect(drawCommands);
+                    pass.ReadIndirect(drawCounts);
+                }
+
+                if (lighting is not null)
+                {
+                    _sky!.DeclareReads(pass);
+                }
+
+                if (hasSunShadows)
+                {
+                    pass.ReadSampled(sunShadowMap);
+                }
+
+                if (hasLocalShadows)
+                {
+                    pass.ReadSampled(localShadowAtlas);
+                }
+
+                if (rayShadows)
+                {
+                    pass.ReadAccelerationStructure(tlasStructure);   // ordered after "Build TLAS", which wrote it
+                }
+
+                if (enableGtao)
+                {
+                    pass.ReadSampled(gtao);
+                }
+
+                pass.Execute(context =>
+                {
+                    var frameData = (GpuFrameData*)dataMemory.Memory;
+                    if (rayShadows)
+                    {
+                        frameData->Tlas = _rayTracing!.Tlas(slot)!.Address;
+                    }
+
+                    if (hasSunShadows)
+                    {
+                        frameData->ShadowMaps.X = context.Image(sunShadowMap).SampledIndex;
+                    }
+
+                    if (hasLocalShadows)
+                    {
+                        frameData->ShadowMaps.Y = context.Image(localShadowAtlas).SampledIndex;
+                    }
+
+                    if (enableGtao)
+                    {
+                        frameData->PostMaps.X = context.Image(gtao).SampledIndex;
+                    }
+
+                    if (feedbackIds > 0)
+                    {
+                        frameData->Feedback = context.Buffer(feedback).Address;
+                    }
+
+                    CommandRecorder recorder = context.Recorder;
+                    if (_ranges.Count > 0)
+                    {
+                        Pipeline[] forwardOpaque = rayShadows ? _forwardRt!.Current.Opaque : _forward.Current.Opaque;
+                        Func<CustomPipelines, Pipeline[]?> customOpaque = rayShadows ? static custom => (custom.ForwardRt ?? custom.Forward).Opaque : static custom => custom.Forward.Opaque;
+                        DrawIndirect(recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), 0, 0, forwardOpaque, forwardOpaque, customOpaque, customOpaque);
+                        if (twoPhases)
+                        {
+                            DrawIndirect(recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), occludedView, 0, forwardOpaque, forwardOpaque, customOpaque, customOpaque);
+                        }
+                    }
+
+                    if (lighting is not null)
+                    {
+                        _sky!.Draw(recorder, frameAddress);
+                    }
+
+                    draws += rayShadows
+                        ? DrawAll(recorder, _forwardRt!.Current.Blend, blend, frameAddress, static custom => (custom.ForwardRt ?? custom.Forward).Blend)
+                        : DrawAll(recorder, _forward.Current.Blend, blend, frameAddress, static custom => custom.Forward.Blend);
+                });
+            });
+        }
 
         if (feedbackIds > 0)
         {
@@ -2074,14 +2232,18 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 SpeedBright = settings.AdaptationSpeedBright,
                 SpeedDark = settings.AdaptationSpeedDark,
                 DeltaTime = deltaTime,
-                MeterSky = lighting is null ? 0u : 1u,
+                MeterSky = lighting is null && !pathTracing ? 0u : 1u,   // the sky, and the path tracer, which has no depth, are measured too
                 DarkSceneBias = settings.AutoDarkSceneBias,
             };
 
             graph.AddPass("Luminance histogram", PassType.Compute, pass =>
             {
                 pass.ReadSampled(hdrForPost);
-                pass.ReadSampled(depth);
+                if (!pathTracing)
+                {
+                    pass.ReadSampled(depth);
+                }
+
                 pass.ReadWrite(histogram);
                 if (useAdapted)
                 {
@@ -2092,7 +2254,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 {
                     GpuExposurePush constants = push;
                     constants.Texture = context.Image(hdrForPost).SampledIndex;
-                    constants.Depth = context.Image(depth).SampledIndex;
+                    constants.Depth = pathTracing ? 0u : context.Image(depth).SampledIndex;
                     context.Recorder.BindPipeline(_exposure.Current.Histogram);
                     context.Recorder.PushConstants(constants);
                     context.Recorder.Dispatch((width + 15) / 16, (height + 15) / 16);
@@ -2305,11 +2467,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         LastPlan = graph.Plan;
 
         // The GPU's counts of this frame are read back when the slot is next used; what is known now (and what the CPU culled and drew) waits with them.
-        var counts = new FrameCounts { TwoPhases = twoPhases, Ranges = _ranges.Count, Views = viewWeights.Length > 0 ? _cullViews.Count : 0, ViewWeights = viewWeights, Ranged = _ranges.Instances, BlendDrawn = draws, BlendCulled = blendCulled, Valid = true };
+        var counts = new FrameCounts { TwoPhases = twoPhases, Ranges = pathTracing ? 0 : _ranges.Count, Views = viewWeights.Length > 0 ? _cullViews.Count : 0, ViewWeights = viewWeights, Ranged = pathTracing ? 0 : _ranges.Instances, BlendDrawn = draws, BlendCulled = blendCulled, Valid = true };
         _pendingCounts[slot] = counts;
         _lastCounts = counts;
         _lastSlot = slot;
-        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Streamer.Stats, _gather.Models);
+        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Streamer.Stats, _gather.Models, pathTracing ? _pathSamples : 0);
         Profiler.Plot(s_drawsPlot, _publishedCounts.Draws);
         Profiler.Plot(s_culledPlot, _publishedCounts.Culled);
         Profiler.Plot(s_lightsPlot, lightCount);
@@ -2961,6 +3123,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _shadow.Dispose();
         _forward.Dispose();
         _forwardRt?.Dispose();
+        _pathTracer?.Dispose();
+        _pathAccumulation?.Dispose();
         _customShaders.Dispose();
         _tonemap.Dispose();
         _exposure.Dispose();

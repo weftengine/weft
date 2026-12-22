@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Weft.Content;
 using Weft.Graphics;
 
@@ -12,6 +13,11 @@ namespace Weft.Rendering;
 /// </summary>
 public sealed unsafe class GpuMaterialResource : IDisposable
 {
+    private static long s_nextId;
+
+    /// <summary>A number that is this object's alone for the life of the process: the path tracer tells a model or a material that took the place of another (at the same addresses) from the one it was.</summary>
+    internal long Id { get; } = Interlocked.Increment(ref s_nextId);
+
     private readonly GraphicsDevice _device;
     private readonly List<GpuImage> _images = [];
     private readonly List<GpuSampler> _samplers = [];

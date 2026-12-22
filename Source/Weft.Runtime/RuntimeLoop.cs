@@ -102,19 +102,50 @@ internal static class RuntimeLoop
         using var renderer = new ImGuiRenderer(device, shaders);
         using var overlays = new FrameOverlay(device, shaders, session, renderer);
         using GpuImage target = device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, (uint)options.Width, (uint)options.Height, ImageUsage.ColorAttachment), "Runtime target");
-        using var view = new WorldView(device, shaders, session, overlays) { TextureStreaming = options.Overlay, WaitForModels = !options.Overlay }; // a picture to keep has every texture in full and every model; with the overlay on, the streaming is what is looked at
+        int? pathSamples = options.PathTraceSamples;
+        if (pathSamples is not null && !device.SupportsRayQuery)
+        {
+            frames = 0;
+            Console.Error.WriteLine($"--path-trace needs a GPU that can trace rays (ray queries), and {device.Name} cannot.");
+            return 1;
+        }
+
+        // A picture to keep has every texture in full and every model; with the overlay on, the streaming is what is looked at (a path traced picture is always the full one: its sum would otherwise show the textures coming in).
+        bool streaming = options.Overlay && pathSamples is null;
+        using var view = new WorldView(device, shaders, session, overlays) { TextureStreaming = streaming, WaitForModels = !streaming };
+        if (pathSamples is { } samplesTarget)
+        {
+            view.Settings.PathTracing = true;
+            view.Settings.PathTracerSamples = samplesTarget;
+        }
+
         session.Ui.SetSize(options.Width, options.Height);
         var overlay = new DevOverlay();
         OverlayToggle[] toggles = Toggles(session);
 
-        frames = options.Frames ?? 1;
-        Log.Info("Runtime", $"{frames} frame(s) at {options.Width}x{options.Height} on {device.Name}");
-        for (int i = 0; i < frames && !GameLibrary.QuitRequested; i++)
+        // The path tracer takes a sample a frame, over a world that stands still: the first frames run the game (it builds its scene), then its time stops once the models are in, and the frames go on until the sum is full.
+        const int WarmUpFrames = 8;
+        int warmUp = pathSamples is null ? 0 : Math.Max(1, Math.Min(WarmUpFrames, (options.Frames ?? WarmUpFrames) - 1));
+        frames = options.Frames ?? (pathSamples is { } wanted ? wanted + WarmUpFrames + 24 : 1);
+        int limit = frames;
+        Log.Info("Runtime", pathSamples is { } samplesWanted
+            ? $"path tracing {samplesWanted} sample(s) per pixel in at most {frames} frame(s) at {options.Width}x{options.Height} on {device.Name}"
+            : $"{frames} frame(s) at {options.Width}x{options.Height} on {device.Name}");
+        for (int i = 0; i < limit && !GameLibrary.QuitRequested; i++)
         {
-            using (Profiler.Zone(s_updateZone))
+            frames = i + 1;
+            if (i < warmUp || pathSamples is null)
             {
-                session.Reload();
-                session.Progress(1f / 60);
+                using (Profiler.Zone(s_updateZone))
+                {
+                    session.Reload();
+                    session.Progress(1f / 60);
+                }
+            }
+            else if (i == warmUp)
+            {
+                // Frozen from here: what is loading is waited for once, and the next frames are of the same scene.
+                _ = session.Models.WaitForLoads(TimeSpan.FromMinutes(5));
             }
 
             ProfilerZone guiZone = Profiler.Zone(s_guiZone);
@@ -139,7 +170,7 @@ internal static class RuntimeLoop
             host.EndFrame();
             guiZone.Dispose();
 
-            if (options.Overlay && i == frames - 1)
+            if (options.Overlay && pathSamples is null && i == limit - 1)
             {
                 // The last frame is the picture: the models the earlier frames asked for are on their way, and this frame finds them.
                 _ = session.Models.WaitForLoads(TimeSpan.FromMinutes(5));
@@ -158,9 +189,23 @@ internal static class RuntimeLoop
 
             session.EndFrame();
             FrameDone(session, 0);
+            if (pathSamples is { } full && i >= warmUp && view.Renderer?.LastStats?.PathTracerSamples >= full)
+            {
+                break;
+            }
         }
 
         loop.WaitIdle();
+        if (pathSamples is { } asked)
+        {
+            int got = view.Renderer?.LastStats?.PathTracerSamples ?? 0;
+            Console.WriteLine($"Path traced {got} of {asked} sample(s) per pixel in {frames} frame(s)");
+            if (got < asked)
+            {
+                Log.Warn("Runtime", $"The path tracer has {got} of {asked} samples: the frames ran out (--frames), or the game draws no world (it needs a main camera).");
+            }
+        }
+
         byte[] pixels = device.ReadImage(target, ImageState.TransferSource);
         OutputFile.Write(options.Screenshot!, Png.Encode(options.Width, options.Height, pixels));
         Console.WriteLine($"Wrote {options.Screenshot}");

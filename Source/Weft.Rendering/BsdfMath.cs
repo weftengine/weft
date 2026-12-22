@@ -91,6 +91,9 @@ public readonly record struct BsdfValue(Vector3 Diffuse, Vector3 Specular, Vecto
     public Vector3 Lit(float nol, float nolc) => ((Diffuse + Specular + Sheen) * Math.Clamp(nol, 0f, 1f)) + (Coat * Math.Clamp(nolc, 0f, 1f));
 }
 
+/// <summary>The probability of drawing a direction from each lobe (<c>BsdfLobes</c> in <c>bsdf.slang</c>); the four add up to 1.</summary>
+public readonly record struct BsdfLobes(float Diffuse, float Specular, float Coat, float Sheen);
+
 /// <summary>
 /// The BSDF of <c>bsdf.slang</c> on the CPU: the GGX functions, the Fresnel term, the integration of the DFG table (<see cref="IntegrateDfg"/>) and the energy compensation, written the same way
 /// so that tests compare the shader with them. See <c>Docs/manual/graphics/materials.md</c> for the maths and its references. Directions are as in the shader: away from the surface, with the
@@ -531,5 +534,172 @@ public static class BsdfMath
         Vector3 facing = Vector3.Cross(acrossTangent, surface.Bitangent);
         Vector3 bent = Vector3.Lerp(n, facing, surface.Anisotropy * Math.Clamp(5f * surface.Roughness, 0f, 1f));
         return bent.LengthSquared() > 1e-8f ? Vector3.Normalize(bent) : n;
+    }
+
+    // ---- Sampling a direction (path tracing) -----------------------------------------------------------------------------------
+
+    /// <summary>The smallest probability sum that tells the lobes apart (<c>BSDF_MIN_PROBABILITY</c>); below it the diffuse lobe alone is drawn.</summary>
+    public const float MinProbability = 1e-6f;
+
+    /// <summary>The luminance of a color (<c>bsdfLuminance</c>).</summary>
+    public static float Luminance(Vector3 color) => Vector3.Dot(color, new Vector3(0.2126f, 0.7152f, 0.0722f));
+
+    /// <summary>Two unit vectors that make a frame with the unit vector <paramref name="n"/> (<c>bsdfBasis</c>).</summary>
+    public static (Vector3 T, Vector3 B) Basis(Vector3 n)
+    {
+        float s = n.Z >= 0f ? 1f : -1f;
+        float a = -1f / (s + n.Z);
+        float c = n.X * n.Y * a;
+        return (new Vector3(1f + (s * n.X * n.X * a), s * c, -s * n.X), new Vector3(c, s + (n.Y * n.Y * a), -n.Y));
+    }
+
+    /// <summary>A direction in tangent space drawn with the density NoL / pi (<c>bsdfSampleCosine</c>).</summary>
+    public static Vector3 SampleCosine(float u1, float u2)
+    {
+        float phi = 2f * MathF.PI * u1;
+        float sinTheta = MathF.Sqrt(u2);
+        return new Vector3(sinTheta * MathF.Cos(phi), sinTheta * MathF.Sin(phi), MathF.Sqrt(1f - u2));
+    }
+
+    /// <summary>The probability of drawing a direction from each lobe, from what the lobes reflect (<c>bsdfLobes</c>).</summary>
+    public static BsdfLobes Lobes(BsdfSurface surface, BsdfEnergy energy)
+    {
+        float underCoat = 1f - energy.CoatAlbedo;
+        float baseShare = underCoat * energy.SheenScale;
+        float diffuse = Luminance(surface.DiffuseColor * energy.DiffuseWeight) * baseShare;
+        float specular = Luminance(energy.SpecularAlbedo) * baseShare;
+        float coat = energy.CoatAlbedo;
+        float sheen = Luminance(energy.SheenAlbedo) * underCoat;
+        float sum = diffuse + specular + coat + sheen;
+        return sum > MinProbability ? new BsdfLobes(diffuse / sum, specular / sum, coat / sum, sheen / sum) : new BsdfLobes(1f, 0f, 0f, 0f);
+    }
+
+    /// <summary>
+    /// A half vector of the GGX lobe of alphas (<paramref name="alphaT"/> along x, <paramref name="alphaB"/> along y), in the frame whose z is the normal, drawn with the density of the normals a viewer in direction
+    /// <paramref name="v"/> (z above 0) sees: D(h) * G1(v) * max(0, v.h) / v.z (Heitz 2018, Listing 1; <c>bsdfSampleVisibleNormal</c>).
+    /// </summary>
+    public static Vector3 SampleVisibleNormal(Vector3 v, float alphaT, float alphaB, float u1, float u2)
+    {
+        Vector3 vh = Vector3.Normalize(new Vector3(alphaT * v.X, alphaB * v.Y, v.Z));
+        float lengthSquared = (vh.X * vh.X) + (vh.Y * vh.Y);
+        Vector3 t1 = lengthSquared > 1e-12f ? new Vector3(-vh.Y, vh.X, 0f) / MathF.Sqrt(lengthSquared) : Vector3.UnitX;
+        Vector3 t2 = Vector3.Cross(vh, t1);
+        float r = MathF.Sqrt(u1);
+        float phi = 2f * MathF.PI * u2;
+        float p1 = r * MathF.Cos(phi);
+        float p2 = r * MathF.Sin(phi);
+        float s = 0.5f * (1f + vh.Z);
+        p2 = ((1f - s) * MathF.Sqrt(MathF.Max(1f - (p1 * p1), 0f))) + (s * p2);
+        Vector3 nh = (p1 * t1) + (p2 * t2) + (MathF.Sqrt(MathF.Max(1f - (p1 * p1) - (p2 * p2), 0f)) * vh);
+        return Vector3.Normalize(new Vector3(alphaT * nh.X, alphaB * nh.Y, MathF.Max(nh.Z, 0f)));
+    }
+
+    /// <summary>The density, per steradian of the light direction, of the direction that reflects v about the visible normal (<c>bsdfVisibleNormalPdf</c>): G1(v) * D(h) / (4 * NoV).</summary>
+    public static float VisibleNormalPdf(float nov, float noh, float oneMinusNoH2, float alpha)
+    {
+        float a2 = alpha * alpha;
+        float g1 = 2f * nov / (nov + MathF.Sqrt(a2 + ((1f - a2) * nov * nov)));
+        return g1 * DistributionGgxSin(noh, oneMinusNoH2, alpha) / (4f * nov);
+    }
+
+    /// <summary>The density of the anisotropic lobe's visible normals (<c>bsdfVisibleNormalPdfAniso</c>).</summary>
+    public static float VisibleNormalPdfAniso(float nov, float tov, float bov, float noh, float toh, float boh, float alphaT, float alphaB)
+    {
+        float g1 = 2f * nov / (nov + MathF.Sqrt((nov * nov) + (alphaT * alphaT * tov * tov) + (alphaB * alphaB * bov * bov)));
+        return g1 * DistributionGgxAniso(noh, toh, boh, alphaT, alphaB) / (4f * nov);
+    }
+
+    /// <summary>
+    /// The density of drawing the direction <paramref name="l"/> from the lobes of the surface seen from <paramref name="v"/>: the mixture of the lobes' densities, weighted by their probabilities
+    /// (<see cref="Lobes"/>; <c>bsdfPdf</c>). <paramref name="n"/> is the surface's normal and <paramref name="nc"/> its clearcoat's.
+    /// </summary>
+    public static float Pdf(BsdfSurface surface, BsdfEnergy energy, Vector3 n, Vector3 nc, Vector3 v, Vector3 l)
+    {
+        BsdfLobes lobes = Lobes(surface, energy);
+        Vector3 h = Vector3.Normalize(l + v);
+        float voh = Vector3.Dot(v, h);
+        float pdf = 0f;
+        float nol = Vector3.Dot(n, l);
+        if (nol > 0f)
+        {
+            pdf += (lobes.Diffuse + lobes.Sheen) * nol / MathF.PI;
+            if (lobes.Specular > 0f && voh > 0f)
+            {
+                float nov = MathF.Max(Vector3.Dot(n, v), 1e-4f);
+                float noh = Math.Clamp(Vector3.Dot(n, h), 0f, 1f);
+                Vector3 nxh = Vector3.Cross(n, h);
+                pdf += surface.IsAnisotropic
+                    ? lobes.Specular * VisibleNormalPdfAniso(nov, Vector3.Dot(surface.Tangent, v), Vector3.Dot(surface.Bitangent, v), noh, Vector3.Dot(surface.Tangent, h), Vector3.Dot(surface.Bitangent, h), surface.AlphaT, surface.Alpha)
+                    : lobes.Specular * VisibleNormalPdf(nov, noh, Vector3.Dot(nxh, nxh), surface.Alpha);
+            }
+        }
+
+        if (lobes.Coat > 0f && voh > 0f && Vector3.Dot(nc, l) > 0f)
+        {
+            Vector3 ncxh = Vector3.Cross(nc, h);
+            pdf += lobes.Coat * VisibleNormalPdf(MathF.Max(Vector3.Dot(nc, v), 1e-4f), Math.Clamp(Vector3.Dot(nc, h), 0f, 1f), Vector3.Dot(ncxh, ncxh), surface.ClearcoatAlpha);
+        }
+
+        return pdf;
+    }
+
+    /// <summary>
+    /// A direction drawn from the surface's lobes (<c>bsdfSample</c>): the lobe by <paramref name="u"/>.X, the direction by Y and Z, all uniform in [0, 1). False for a draw that goes below the surface (the sample is
+    /// lost, which is what the density integrating to less than 1 accounts for); otherwise the unit direction and its <see cref="Pdf"/>.
+    /// </summary>
+    public static bool TrySample(BsdfSurface surface, BsdfEnergy energy, Vector3 n, Vector3 nc, Vector3 v, Vector3 u, out Vector3 direction, out float pdf)
+    {
+        BsdfLobes lobes = Lobes(surface, energy);
+        direction = Vector3.UnitZ;
+        pdf = 0f;
+        Vector3 l;
+        if (u.X < lobes.Diffuse + lobes.Sheen)
+        {
+            (Vector3 t, Vector3 b) = Basis(n);
+            Vector3 local = SampleCosine(u.Y, u.Z);
+            l = (t * local.X) + (b * local.Y) + (n * local.Z);
+        }
+        else
+        {
+            bool coat = u.X >= lobes.Diffuse + lobes.Sheen + lobes.Specular;
+            Vector3 normal = coat ? nc : n;
+            Vector3 t;
+            Vector3 b;
+            float alphaT;
+            float alphaB;
+            if (!coat && surface.IsAnisotropic)
+            {
+                t = surface.Tangent;
+                b = surface.Bitangent;
+                alphaT = surface.AlphaT;
+                alphaB = surface.Alpha;
+            }
+            else
+            {
+                (t, b) = Basis(normal);
+                alphaT = coat ? surface.ClearcoatAlpha : surface.Alpha;
+                alphaB = alphaT;
+            }
+
+            var local = new Vector3(Vector3.Dot(v, t), Vector3.Dot(v, b), MathF.Max(Vector3.Dot(v, normal), 1e-3f));
+            Vector3 h = SampleVisibleNormal(local, alphaT, alphaB, u.Y, u.Z);
+            Vector3 reflected = (2f * Vector3.Dot(local, h) * h) - local;
+            if (reflected.Z <= 0f)
+            {
+                return false;
+            }
+
+            l = (t * reflected.X) + (b * reflected.Y) + (normal * reflected.Z);
+        }
+
+        l = Vector3.Normalize(l);
+        pdf = Pdf(surface, energy, n, nc, v, l);
+        if (!(pdf > 0f))
+        {
+            return false;
+        }
+
+        direction = l;
+        return true;
     }
 }

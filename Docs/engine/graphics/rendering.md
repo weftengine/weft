@@ -1,6 +1,6 @@
 # Rendering
 
-The renderer is built on [Graphics](graphics.md): a render graph, the Forward+ lighting pipeline and the dev overlay. The textures of models and materials are streamed: [Texture streaming](texture-streaming.md); models are read in the background and given back under a budget: [Model streaming](model-streaming.md). With a GPU that supports ray queries the frame's meshes can be built into acceleration structures, a foundation for passes that trace rays: [Ray tracing](ray-tracing.md).
+The renderer is built on [Graphics](graphics.md): a render graph, the Forward+ lighting pipeline and the dev overlay. The textures of models and materials are streamed: [Texture streaming](texture-streaming.md); models are read in the background and given back under a budget: [Model streaming](model-streaming.md). With a GPU that supports ray queries the frame's meshes can be built into acceleration structures, a foundation for passes that trace rays: [Ray tracing](ray-tracing.md), whose [path tracer](path-tracer.md) replaces the frame's lighting passes with a reference renderer when `RenderSettings.PathTracing` is on.
 
 ## The render graph
 

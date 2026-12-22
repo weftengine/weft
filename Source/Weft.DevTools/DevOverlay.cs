@@ -359,6 +359,9 @@ public sealed class DevOverlay
     }
 
     /// <summary>The texture streamer on one line: what is resident of the budget, how many textures lack detail, what the last frame sent and what waits.</summary>
+    /// <summary>The path tracer's progress: the samples each pixel has out of the target.</summary>
+    internal static string PathTracerLine(int samples, int target) => string.Create(CultureInfo.InvariantCulture, $"samples {samples} / {Math.Max(target, 1)}");
+
     internal static string TextureLine(TextureStreamStats textures) => string.Create(
         CultureInfo.InvariantCulture,
         $"textures: {textures.ResidentBytes / 1048576.0:0.#} / {textures.BudgetBytes / 1048576.0:0} MB{(textures.OverBudget ? " (over)" : "")}, {textures.BelowTarget} of {textures.Textures} below target, +{textures.UploadedLastFrame / 1024.0:0} KB, {textures.QueuedLevels} queued");
@@ -405,6 +408,17 @@ public sealed class DevOverlay
                 if (Ui.Checkbox("Ray-traced shadows", ref rayShadows))
                 {
                     settings.RayTracedShadows = rayShadows;
+                }
+
+                bool pathTracing = settings.PathTracing;
+                if (Ui.Checkbox("Path tracer", ref pathTracing))
+                {
+                    settings.PathTracing = pathTracing;
+                }
+
+                if (settings.PathTracing)
+                {
+                    Ui.Text(PathTracerLine(data.Stats?.PathTracerSamples ?? 0, settings.PathTracerSamples));
                 }
             }
 

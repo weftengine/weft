@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Graphics;
@@ -42,6 +43,11 @@ internal readonly record struct ModelNode(
 /// </summary>
 public sealed unsafe class GpuModel : IDisposable
 {
+    private static long s_nextId;
+
+    /// <summary>A number that is this object's alone for the life of the process: the path tracer tells a model or a material that took the place of another (at the same addresses) from the one it was.</summary>
+    internal long Id { get; } = Interlocked.Increment(ref s_nextId);
+
     private readonly GraphicsDevice _device;
     private readonly GeometryPool _pool;
     private readonly List<GpuImage> _images = [];

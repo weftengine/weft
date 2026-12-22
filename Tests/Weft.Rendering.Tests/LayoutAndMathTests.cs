@@ -34,6 +34,9 @@ public class LayoutAndMathTests
         Assert.Equal(40, Unsafe.SizeOf<GpuGtaoPush>());
         Assert.Equal(128, Unsafe.SizeOf<GpuTaaPush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuBloomPush>());
+        Assert.Equal(80, Unsafe.SizeOf<GpuPathTracePush>());
+        Assert.Equal(64, (int)Marshal.OffsetOf<GpuPathTracePush>(nameof(GpuPathTracePush.SkySun)));   // pathtrace.slang's PathTracePush: two addresses, then twelve 4-byte words, then a float4
+        Assert.Equal(44, (int)Marshal.OffsetOf<GpuPathTracePush>(nameof(GpuPathTracePush.SunRadius)));
     }
 
     [Fact]

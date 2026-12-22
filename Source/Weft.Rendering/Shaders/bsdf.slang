@@ -549,6 +549,192 @@ BsdfValue evaluateBsdf(BsdfSurface surface, BsdfEnergy energy, float3 N, float3 
     return evaluateBsdf(surface, energy, bsdfAngles(surface, N, V, L));
 }
 
+// ---- Sampling a direction (path tracing) ---------------------------------------------------------------------------------------------------------------------------
+
+// A path tracer picks the next direction of a path from the same lobes evaluateBsdf has: one lobe is chosen with a probability that follows what it reflects (its albedo), and a direction is drawn
+// from that lobe's own distribution. The density of the direction is the mixture's (bsdfPdf), so every direction any lobe can give has a density, and value * cosine / density is the weight of the
+// sample (bsdfLit gives the first two). The lobes' proposals: the diffuse and the sheen lobes by the cosine of the angle with the normal, the specular and the clearcoat lobes by the distribution
+// of the normals a viewer sees (Heitz 2018, "Sampling the GGX Distribution of Visible Normals"), which is also what keeps a sample of a rough lobe seen at a grazing angle from being thrown away.
+// The layers are the evaluation's: a sample can come from a lobe whose value is then dimmed by the ones over it, and the sheen's own lobe is sampled as a cosine lobe, which is not its shape (Charlie's
+// distribution is not sampled by its normals), so a rough sheen is noisier than the other lobes. Weft.Rendering/BsdfMath.cs has the twins of these functions.
+
+static const float BSDF_MIN_PROBABILITY = 1e-6;
+
+float bsdfLuminance(float3 color)
+{
+    return dot(color, float3(0.2126, 0.7152, 0.0722));
+}
+
+// Two unit vectors that make a frame with the unit vector n (Duff et al., branchless).
+void bsdfBasis(float3 n, out float3 t, out float3 b)
+{
+    float s = n.z >= 0.0 ? 1.0 : -1.0;
+    float a = -1.0 / (s + n.z);
+    float c = n.x * n.y * a;
+    t = float3(1.0 + s * n.x * n.x * a, s * c, -s * n.x);
+    b = float3(c, s + n.y * n.y * a, -n.y);
+}
+
+// The probability of drawing a direction from each lobe, from what the lobes reflect (BsdfEnergy): the share of the diffuse and the specular lobes under the layers over them, the clearcoat's albedo,
+// and the sheen's. They add up to 1.
+struct BsdfLobes
+{
+    float diffuse;
+    float specular;
+    float coat;
+    float sheen;
+};
+
+BsdfLobes bsdfLobes(BsdfSurface surface, BsdfEnergy energy)
+{
+    float underCoat = 1.0 - energy.coatAlbedo;
+    float base = underCoat * energy.sheenScale;
+    BsdfLobes lobes;
+    lobes.diffuse = bsdfLuminance(surface.diffuseColor * energy.diffuseWeight) * base;
+    lobes.specular = bsdfLuminance(energy.specularAlbedo) * base;
+    lobes.coat = energy.coatAlbedo;
+    lobes.sheen = bsdfLuminance(energy.sheenAlbedo) * underCoat;
+    float sum = lobes.diffuse + lobes.specular + lobes.coat + lobes.sheen;
+    if (!(sum > BSDF_MIN_PROBABILITY))
+    {
+        lobes.diffuse = 1.0;
+        lobes.specular = 0.0;
+        lobes.coat = 0.0;
+        lobes.sheen = 0.0;
+        return lobes;
+    }
+
+    lobes.diffuse /= sum;
+    lobes.specular /= sum;
+    lobes.coat /= sum;
+    lobes.sheen /= sum;
+    return lobes;
+}
+
+// A half vector of the GGX lobe of alphas (alphaT along x, alphaB along y), in the frame whose z is the normal, drawn with the density of the normals a viewer in direction `v` (z above 0) sees:
+// D(h) * G1(v) * max(0, v.h) / v.z (Heitz 2018, the algorithm of his Listing 1).
+float3 bsdfSampleVisibleNormal(float3 v, float alphaT, float alphaB, float2 xi)
+{
+    float3 vh = normalize(float3(alphaT * v.x, alphaB * v.y, v.z));
+    float lengthSquared = vh.x * vh.x + vh.y * vh.y;
+    float3 t1 = lengthSquared > 1e-12 ? float3(-vh.y, vh.x, 0.0) * rsqrt(lengthSquared) : float3(1.0, 0.0, 0.0);
+    float3 t2 = cross(vh, t1);
+    float r = sqrt(xi.x);
+    float phi = 2.0 * BSDF_PI * xi.y;
+    float p1 = r * cos(phi);
+    float p2 = r * sin(phi);
+    float s = 0.5 * (1.0 + vh.z);
+    p2 = (1.0 - s) * sqrt(max(1.0 - p1 * p1, 0.0)) + s * p2;
+    float3 nh = p1 * t1 + p2 * t2 + sqrt(max(1.0 - p1 * p1 - p2 * p2, 0.0)) * vh;
+    return normalize(float3(alphaT * nh.x, alphaB * nh.y, max(nh.z, 0.0)));
+}
+
+// The density, per steradian of the light direction, of the direction that reflects v about the visible normal h (see bsdfSampleVisibleNormal): G1(v) * D(h) / (4 * NoV), with Smith's masking G1 of
+// the view direction and the distribution D of the half vector. The isotropic form takes the alpha and sin^2 of the angle between N and H; the anisotropic one the dot products with the frame.
+float bsdfVisibleNormalPdf(float NoV, float NoH, float oneMinusNoH2, float alpha)
+{
+    float a2 = alpha * alpha;
+    float g1 = 2.0 * NoV / (NoV + sqrt(a2 + (1.0 - a2) * NoV * NoV));
+    return g1 * bsdfDistributionGgxSin(NoH, oneMinusNoH2, alpha) / (4.0 * NoV);
+}
+
+float bsdfVisibleNormalPdfAniso(float NoV, float ToV, float BoV, float NoH, float ToH, float BoH, float alphaT, float alphaB)
+{
+    float g1 = 2.0 * NoV / (NoV + sqrt(NoV * NoV + alphaT * alphaT * ToV * ToV + alphaB * alphaB * BoV * BoV));
+    return g1 * bsdfDistributionGgxAniso(NoH, ToH, BoH, alphaT, alphaB) / (4.0 * NoV);
+}
+
+// The density of drawing the direction L from the lobes of the surface seen from V: the mixture of the lobes' densities, weighted by their probabilities (bsdfLobes). `N` is the surface's normal and `Nc`
+// its clearcoat's. Zero for a direction no lobe can give (below every lobe's normal).
+float bsdfPdf(BsdfSurface surface, BsdfEnergy energy, float3 N, float3 Nc, float3 V, float3 L)
+{
+    BsdfLobes lobes = bsdfLobes(surface, energy);
+    float3 H = normalize(L + V);
+    float VoH = dot(V, H);
+    float pdf = 0.0;
+    float NoL = dot(N, L);
+    if (NoL > 0.0)
+    {
+        pdf += (lobes.diffuse + lobes.sheen) * NoL / BSDF_PI;
+        if (lobes.specular > 0.0 && VoH > 0.0)
+        {
+            float NoV = max(dot(N, V), 1e-4);
+            float NoH = saturate(dot(N, H));
+            float3 NxH = cross(N, H);
+            if (bsdfIsAnisotropic(surface))
+                pdf += lobes.specular * bsdfVisibleNormalPdfAniso(NoV, dot(surface.tangent, V), dot(surface.bitangent, V), NoH, dot(surface.tangent, H), dot(surface.bitangent, H), surface.alphaT, surface.alpha);
+            else
+                pdf += lobes.specular * bsdfVisibleNormalPdf(NoV, NoH, dot(NxH, NxH), surface.alpha);
+        }
+    }
+
+    if (lobes.coat > 0.0 && VoH > 0.0 && dot(Nc, L) > 0.0)
+    {
+        float3 NcxH = cross(Nc, H);
+        pdf += lobes.coat * bsdfVisibleNormalPdf(max(dot(Nc, V), 1e-4), saturate(dot(Nc, H)), dot(NcxH, NcxH), surface.clearcoatAlpha);
+    }
+
+    return pdf;
+}
+
+// A direction drawn from the surface's lobes (one lobe by `u.x`, the direction by `u.y` and `u.z`, all uniform in [0, 1)). Returns false for a draw that is below the surface (a visible normal whose
+// reflection goes under the horizon of the lobe's normal: the sample is lost, which is what the density's integral being below 1 accounts for); otherwise `direction` is the unit vector and `pdf` is
+// bsdfPdf of it.
+bool bsdfSample(BsdfSurface surface, BsdfEnergy energy, float3 N, float3 Nc, float3 V, float3 u, out float3 direction, out float pdf)
+{
+    BsdfLobes lobes = bsdfLobes(surface, energy);
+    direction = float3(0.0, 0.0, 1.0);
+    pdf = 0.0;
+    float3 L;
+    if (u.x < lobes.diffuse + lobes.sheen)
+    {
+        // The sheen's lobe is drawn like the diffuse one (a cosine lobe): the lobes are told apart by the weights alone.
+        float3 t;
+        float3 b;
+        bsdfBasis(N, t, b);
+        float3 local = bsdfSampleCosine(u.yz);
+        L = t * local.x + b * local.y + N * local.z;
+    }
+    else
+    {
+        bool coat = u.x >= lobes.diffuse + lobes.sheen + lobes.specular;
+        float3 normal = coat ? Nc : N;
+        float3 t;
+        float3 b;
+        float alphaT;
+        float alphaB;
+        if (!coat && bsdfIsAnisotropic(surface))
+        {
+            t = surface.tangent;
+            b = surface.bitangent;
+            alphaT = surface.alphaT;
+            alphaB = surface.alpha;
+        }
+        else
+        {
+            bsdfBasis(normal, t, b);
+            alphaT = coat ? surface.clearcoatAlpha : surface.alpha;
+            alphaB = alphaT;
+        }
+
+        float3 v = float3(dot(V, t), dot(V, b), max(dot(V, normal), 1e-3));
+        float3 h = bsdfSampleVisibleNormal(v, alphaT, alphaB, u.yz);
+        float3 lLocal = 2.0 * dot(v, h) * h - v;
+        if (lLocal.z <= 0.0)
+            return false;
+
+        L = t * lLocal.x + b * lLocal.y + normal * lLocal.z;
+    }
+
+    L = normalize(L);
+    pdf = bsdfPdf(surface, energy, N, Nc, V, L);
+    if (!(pdf > 0.0))
+        return false;
+
+    direction = L;
+    return true;
+}
+
 // ---- Ambient light ---------------------------------------------------------------------------------------------------------------------------------------------------------
 
 // The radiance of the environment toward which a rough surface mostly reflects: the mirror direction R for a smooth one, bending toward the normal as it gets rougher (the specular

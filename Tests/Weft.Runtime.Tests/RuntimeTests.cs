@@ -41,6 +41,21 @@ public class OptionsTests
     }
 
     [Fact]
+    public void PathTraceTakesASampleCountAndGoesWithHeadlessAndScreenshot()
+    {
+        RuntimeOptions options = Parse("--game", "g", "--headless", "--screenshot", "gt.png", "--path-trace", "1024", "--frames", "2000");
+        Assert.Equal((1024, 2000), (options.PathTraceSamples, options.Frames));
+        Assert.Null(Parse("--game", "g", "--headless", "--screenshot", "gt.png").PathTraceSamples);
+
+        Assert.Equal("--path-trace goes with --headless and --screenshot.", Fail("--game", "g", "--path-trace", "8"));
+        Assert.Equal("--path-trace goes with --headless and --screenshot.", Fail("--game", "g", "--headless", "--path-trace", "8"));
+        Assert.Contains("--path-trace expects a number of samples", Fail("--game", "g", "--headless", "--screenshot", "gt.png", "--path-trace", "0"));
+        Assert.Contains("--path-trace expects a number of samples", Fail("--game", "g", "--headless", "--screenshot", "gt.png", "--path-trace", "many"));
+        Assert.Contains("--path-trace expects a number of samples", Fail("--game", "g", "--headless", "--screenshot", "gt.png", "--path-trace", "99999999999"));
+        Assert.Contains("--path-trace", RuntimeOptions.Usage);
+    }
+
+    [Fact]
     public void ALaunchIgnoresWhatItDoesNotKnowButACommandDoesNot()
     {
         Assert.True(RuntimeOptions.TryParse(["+connect_lobby", "109775241", "--headless", "-psn_0_12345"], out RuntimeOptions launch, out string? problem, gameNextToProgram: true), problem);
@@ -174,7 +189,7 @@ public class OptionsTests
         Assert.Equal("--size needs <width>x<height>, at least 16x16.", Fail("--run", "a.luau", "--size", "wide"));
         Assert.Equal("--size needs <width>x<height>, at least 16x16.", Fail("--run", "a.luau", "--size", "8x8"));
         Assert.Equal("--screenshot goes with --headless.", Fail("--run", "a.luau", "--screenshot", "out.png"));
-        Assert.Equal("--headless, --frames, --screenshot, --overlay and --gpu go with --run, --game or no command.", Fail("--luau-defs", "out", "--headless"));
+        Assert.Equal("--headless, --frames, --screenshot, --overlay, --path-trace and --gpu go with --run, --game or no command.", Fail("--luau-defs", "out", "--headless"));
     }
 }
 
@@ -1527,17 +1542,7 @@ public sealed class WorldRenderingTests : Weft.Graphics.Tests.GpuTest
         return colors.Count;
     }
 
-    [Fact]
-    public void AGameWithAMainCameraDrawsItsModelsAndLights()
-    {
-        string? model = SampleModel();
-        if (model is null)
-        {
-            Assert.Skip("the model fixture is not here");
-        }
-
-        using var scratch = new Scratch();
-        string game = Scene(scratch, """
+    private const string LitModelScript = """
             local Transform = world:component("Transform")
             local ModelRenderer = world:component("ModelRenderer")
             local Light = world:component("Light")
@@ -1560,13 +1565,53 @@ public sealed class WorldRenderingTests : Weft.Graphics.Tests.GpuTest
             world:set(eye, Transform, { Position = Vector3(0, 0.5, 3), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
             world:set(eye, CameraComponent, { FovDegrees = 60, Near = 0.05, ClusterFar = 100 })
             world:add(eye, MainCamera)
-            """);
+            """;
+
+    [Fact]
+    public void AGameWithAMainCameraDrawsItsModelsAndLights()
+    {
+        string? model = SampleModel();
+        if (model is null)
+        {
+            Assert.Skip("the model fixture is not here");
+        }
+
+        using var scratch = new Scratch();
+        string game = Scene(scratch, LitModelScript);
         File.Copy(model, Path.Combine(game, "packages", "scene", "thing.glb"));
         string shot = Path.Combine(scratch.Root, "scene.png");
 
         Assert.Equal(0, Commands.Run(Options("--game", game, "--user", Path.Combine(scratch.Root, "user"), "--headless", "--size", "320x180", "--frames", "3", "--screenshot", shot)));
 
         Assert.True(DistinctColors(shot) > 30, "the model is in the picture: more than the flat sky");
+    }
+
+    [Fact]
+    public void APathTracedScreenshotStopsTheGameAndAddsSamplesUntilTheTargetIsReached()
+    {
+        string? model = SampleModel();
+        if (model is null)
+        {
+            Assert.Skip("the model fixture is not here");
+        }
+
+        Assert.True(Weft.Graphics.GraphicsDevice.TryCreate(new Weft.Graphics.GraphicsDeviceOptions { ApplicationName = "Weft tests (ray query probe)" }, out Weft.Graphics.GraphicsDevice? probe, out string? error), error);
+        using (probe)
+        {
+            if (!probe!.SupportsRayQuery)
+            {
+                Assert.Skip($"{probe.Name} cannot trace rays.");
+            }
+        }
+
+        using var scratch = new Scratch();
+        string game = Scene(scratch, LitModelScript);
+        File.Copy(model, Path.Combine(game, "packages", "scene", "thing.glb"));
+        string shot = Path.Combine(scratch.Root, "traced.png");
+
+        Assert.Equal(0, Commands.Run(Options("--game", game, "--user", Path.Combine(scratch.Root, "user"), "--headless", "--size", "160x90", "--frames", "60", "--path-trace", "12", "--screenshot", shot)));
+
+        Assert.True(DistinctColors(shot) > 30, "the model is in the picture");
     }
 
     [Fact]
