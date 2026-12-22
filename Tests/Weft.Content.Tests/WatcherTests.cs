@@ -96,8 +96,21 @@ public class WatcherTests
         files.Mount("mod://core", new VfsSubtreeSource(files, "res://packages/core"));
         using var watcher = new VfsWatcher(files, TimeSpan.FromMilliseconds(50));
 
-        File.WriteAllText(Path.Combine(folder.Root, "packages", "core", "main.luau"), "2");
-        List<string> changes = Collect(watcher, all => all.Contains("res://packages/core/main.luau") && all.Contains("mod://core/main.luau"));
+        // The file is written again until the change is seen: on Windows a write made as the watcher starts can come before the system watches the folder, and is then never reported.
+        string file = Path.Combine(folder.Root, "packages", "core", "main.luau");
+        int writes = 0;
+        var sinceWrite = Stopwatch.StartNew();
+        File.WriteAllText(file, "2");
+        List<string> changes = Collect(watcher, all =>
+        {
+            if (sinceWrite.Elapsed > TimeSpan.FromSeconds(1) && !all.Contains("res://packages/core/main.luau"))
+            {
+                File.WriteAllText(file, (3 + writes++).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                sinceWrite.Restart();
+            }
+
+            return all.Contains("res://packages/core/main.luau") && all.Contains("mod://core/main.luau");
+        });
 
         Assert.Contains("res://packages/core/main.luau", changes);
         Assert.Contains("mod://core/main.luau", changes);
