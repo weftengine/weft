@@ -376,8 +376,13 @@ public sealed class DevOverlay
         }
     }
 
-    /// <summary>The overlay's line about the light probes: the volumes, their probes (and how many the frame updated), the rays and the atlases' memory.</summary>
+    /// <summary>The overlay's line about the light probes: the volumes, their probes (and how many the frame updated), the rays and the memory.</summary>
     internal static string GiLine(GiStats stats) => string.Create(CultureInfo.InvariantCulture, $"GI: {stats.Volumes} volume(s), {stats.Probes} probes ({stats.ProbesTraced} traced, {stats.Rays} rays), {stats.AtlasBytes / 1048576.0:0.0} MB");
+
+    /// <summary>The overlay's second line about the probes: how many are active, inactive (not traced) and moved by relocation. Empty until the first frame's states have been read back.</summary>
+    internal static string GiStatesLine(GiStats stats) => stats.ProbesActive < 0
+        ? string.Empty
+        : string.Create(CultureInfo.InvariantCulture, $"GI probes: {stats.ProbesActive} active ({stats.ProbesRelocated} moved), {stats.ProbesInactive} inactive");
 
     /// <summary>The path tracer's progress: the samples each pixel has out of the target.</summary>
     internal static string PathTracerLine(int samples, int target) => string.Create(CultureInfo.InvariantCulture, $"samples {samples} / {Math.Max(target, 1)}");
@@ -452,6 +457,25 @@ public sealed class DevOverlay
                 if (data.Stats?.Gi is { Volumes: > 0 } giStats)
                 {
                     Ui.Text(GiLine(giStats));
+                    if (GiStatesLine(giStats) is { Length: > 0 } states)
+                    {
+                        Ui.Text(states);
+                    }
+                }
+
+                bool giProbes = settings.GiDebugProbes;
+                if (Ui.Checkbox("GI probes", ref giProbes))
+                {
+                    settings.GiDebugProbes = giProbes;
+                }
+
+                if (settings.GiDebugProbes)
+                {
+                    bool giInactive = settings.GiDebugInactive;
+                    if (Ui.Checkbox("GI probes: inactive ones too", ref giInactive))
+                    {
+                        settings.GiDebugInactive = giInactive;
+                    }
                 }
 
                 bool pathTracing = settings.PathTracing;

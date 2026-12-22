@@ -8,6 +8,8 @@
 //
 // Distance (giBlendDistance): the weight is the cosine to the power of 50 (a narrow lobe: the distance of what is in that direction), and the texel gets the mean distance and the mean of its square, with every distance
 // shortened to what the atlas keeps (1.5 spacings; the distance of a ray that hit a back face counts as its absolute value, which is the shortened one), blended with the same hysteresis.
+//
+// A probe that is inactive was not traced: its workgroup does nothing. A probe that is fresh (it was just made active again, or relocation moved it) keeps nothing of what its tiles held, as in a volume's first sweep.
 #include "common.slang"
 #include "gi.slang"
 #include "gi_rays.slang"
@@ -58,6 +60,10 @@ void giBlendIrradiance(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID,
     GiVolumeRecord volume = push.frame->giVolumes[push.volume];
     uint rays = volume.update.z;
     uint probe = volume.update.x + group.x;
+    float4 data = giProbeData(volume, probe);
+    if (data.w >= 1.0)
+        return;   // inactive: its rays were not traced (the whole group takes this way)
+
     stageRays(group.x, rays, index, 64u);
 
     float3 texelDirection = giOctDecode((float2(local.xy) + 0.5) / float(GI_IRRADIANCE_TEXELS) * 2.0 - 1.0);
@@ -79,7 +85,7 @@ void giBlendIrradiance(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID,
 
     uint2 coord = giTileOrigin(probe, volume.counts.w, GI_IRRADIANCE_TEXELS + 2u) + 1u + local.xy;
     float3 result = encoded;
-    if ((volume.update.w & GI_VOLUME_FIRST_SWEEP) == 0)
+    if ((volume.update.w & GI_VOLUME_FIRST_SWEEP) == 0 && data.w >= 0.0)
     {
         float3 previous = gGiIrradiance[volume.irradiance.y][coord].rgb;
         float3 change = abs(encoded - previous);
@@ -97,6 +103,10 @@ void giBlendDistance(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID, u
     GiVolumeRecord volume = push.frame->giVolumes[push.volume];
     uint rays = volume.update.z;
     uint probe = volume.update.x + group.x;
+    float4 data = giProbeData(volume, probe);
+    if (data.w >= 1.0)
+        return;
+
     stageRays(group.x, rays, index, 256u);
 
     float maxDistance = volume.params.w;
@@ -114,7 +124,7 @@ void giBlendDistance(uint3 group : SV_GroupID, uint3 local : SV_GroupThreadID, u
     float2 moments = weightSum > 1e-9 ? sum / weightSum : float2(maxDistance, maxDistance * maxDistance);
     uint2 coord = giTileOrigin(probe, volume.counts.w, GI_DISTANCE_TEXELS + 2u) + 1u + local.xy;
     float2 result = moments;
-    if ((volume.update.w & GI_VOLUME_FIRST_SWEEP) == 0)
+    if ((volume.update.w & GI_VOLUME_FIRST_SWEEP) == 0 && data.w >= 0.0)
     {
         float2 previous = gGiDistance[volume.distance.y][coord].rg;
         result = lerp(moments, previous, volume.params.z);

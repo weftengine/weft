@@ -15,6 +15,18 @@ static const uint GI_DISTANCE_TEXELS = 16;       // and of the distance atlas (G
 static const uint GI_VOLUME_FIRST_SWEEP = 1;     // GiVolumeRecord::update.w: the probes have not all been updated since the volume was made or moved
 static const uint GI_FRAME_NO_VISIBILITY = 1;    // FrameData::giCounts.y: the probes' distance moments are not used (a test)
 
+// A probe's data (a float4 in the volume's probe buffer): xyz is the offset relocation gave it from its place in the grid, in metres, and w its state.
+//   w == 0:  active.
+//   w < 0:   active, and what its atlas tiles hold is not to be kept by the next blend (it was just made active again, or moved).
+//   w >= 1:  inactive (inside geometry it cannot leave, or nothing near it to light): it is not traced, weighs nothing, and w - 1 counts its updates since, to look at it again (GI_RECHECK_UPDATES).
+static const float GI_PROBE_FRESH = -1.0;
+static const float GI_RECHECK_UPDATES = 16.0;    // GiMath.RecheckUpdates: an inactive probe is looked at again at its 16th update
+static const uint GI_RECHECK_RAYS = 32;          // GiMath.RecheckRays
+static const float GI_MAX_OFFSET = 0.45;         // GiMath.MaxOffsetSpacings
+static const float GI_MIN_FRONT = 0.1;           // GiMath.MinFrontSpacings
+static const float GI_BACKFACE_FRACTION = 0.25;  // GiMath.BackfaceFraction
+static const float GI_FAR = 2.0;                 // GiMath.FarSpacings
+
 float2 giSignNotZero(float2 v)
 {
     return float2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
@@ -54,10 +66,32 @@ uint giProbeIndex(uint3 cell, uint3 counts)
     return cell.x + counts.x * (cell.y + counts.y * cell.z);
 }
 
-// Where a probe is, relative to the camera.
+// Where a probe is in the grid, relative to the camera (relocation moves it from there: giProbeData).
 float3 giProbePosition(GiVolumeRecord volume, uint probe)
 {
     return volume.origin.xyz + float3(giProbeCoords(probe, volume.counts.xyz)) * volume.origin.w;
+}
+
+// The device address of a volume's probe data.
+uint64_t giProbeDataAddress(GiVolumeRecord volume)
+{
+    return (uint64_t)volume.misc.y | ((uint64_t)volume.misc.z << 32);
+}
+
+float4 giProbeData(GiVolumeRecord volume, uint probe)
+{
+    return ((float4*)giProbeDataAddress(volume))[probe];
+}
+
+void giSetProbeData(GiVolumeRecord volume, uint probe, float4 data)
+{
+    ((float4*)giProbeDataAddress(volume))[probe] = data;
+}
+
+// How many rays out of `rays` an inactive probe traces when it is looked at again: every `stride`-th.
+uint giRecheckStride(uint rays)
+{
+    return max(rays / GI_RECHECK_RAYS, 1u);
 }
 
 // The first texel of a probe's tile (its border's corner) in an atlas whose tiles are `tile` texels wide.
@@ -74,10 +108,17 @@ float2 giAtlasUv(uint probe, uint tilesAcross, uint interior, float3 direction, 
     return texel / float2(atlasSize);
 }
 
-// The irradiance over pi a probe holds for a normal (the atlas stores it to the power of 1 / GI_IRRADIANCE_GAMMA, and the filter blends the stored values).
-float3 giProbeIrradiance(GiVolumeRecord volume, uint probe, float3 normal)
+// The octahedral coordinates (0 to 1) of a direction: the same for every probe of the volume, so the forward pass finds them once for the normal.
+float2 giOctUv(float3 direction)
 {
-    float2 uv = giAtlasUv(probe, volume.counts.w, GI_IRRADIANCE_TEXELS, normal, volume.irradiance.zw);
+    return giOctEncode(direction) * 0.5 + 0.5;
+}
+
+// The irradiance over pi a probe holds for a normal whose octahedral coordinates are `oct` (the atlas stores it to the power of 1 / GI_IRRADIANCE_GAMMA, and the filter blends the stored values).
+float3 giProbeIrradiance(GiVolumeRecord volume, uint probe, float2 oct)
+{
+    float2 texel = float2(giTileOrigin(probe, volume.counts.w, GI_IRRADIANCE_TEXELS + 2u)) + 1.0 + oct * float(GI_IRRADIANCE_TEXELS);
+    float2 uv = texel / float2(volume.irradiance.zw);
     float3 stored = max(gTextures[volume.irradiance.x].SampleLevel(gSamplers[volume.misc.x], uv, 0.0).rgb, float3(0.0, 0.0, 0.0));
     float3 squared = stored * stored;
     return squared * squared * stored;   // the power of GI_IRRADIANCE_GAMMA
@@ -90,8 +131,9 @@ float2 giProbeDistance(GiVolumeRecord volume, uint probe, float3 direction)
     return gTextures[volume.distance.x].SampleLevel(gSamplers[volume.misc.x], uv, 0.0).rg;
 }
 
-// The light of one volume at a point of a surface with the normal `N`, seen from the direction `V` (the unit vector to the viewer): the irradiance over pi in xyz, and in w how much of it counts: 0 outside the volume's probes
-// and for one spacing inside its faces it rises linearly to 1, so that the volume's light fades into what is outside it (the environment's, or another volume's).
+// The light of one volume at a point of a surface with the normal `N`, seen from the direction `V` (the unit vector to the viewer): the irradiance over pi in xyz, and in w how much of it counts: 1 inside the box
+// the probes span, falling linearly to 0 over one spacing outside its faces, so that the volume's light fades into what is outside it (the environment's, or another volume's). It is also 0 where every probe around the point is inactive
+// (nothing near it to be lit, or inside geometry): the point then has the light there is outside the volume.
 float4 giVolumeIrradiance(FrameData* frame, uint index, float3 position, float3 N, float3 V)
 {
     GiVolumeRecord volume = frame->giVolumes[index];
@@ -100,7 +142,9 @@ float4 giVolumeIrradiance(FrameData* frame, uint index, float3 position, float3 
     float3 extent = (counts - 1.0) * spacing;
     float3 local = position - volume.origin.xyz;
     float3 inside = min(local, extent - local);
-    float edge = saturate(min(inside.x, min(inside.y, inside.z)) / spacing);
+    // Full inside the box the probes span, and fading to nothing over one spacing outside its faces (the lookup below is clamped to the grid, so it extends the edge probes' light): a surface the volume is meant to light
+    // may stand on a face. Fading inside the faces instead would give the surfaces there the open sky's light, and the probes' rays that hit them would carry it into the room.
+    float edge = saturate(min(inside.x, min(inside.y, inside.z)) / spacing + 1.0);
     if (!(edge > 0.0))
         return float4(0.0, 0.0, 0.0, 0.0);
 
@@ -110,17 +154,33 @@ float4 giVolumeIrradiance(FrameData* frame, uint index, float3 position, float3 
     float3 cell = min(floor(grid), counts - 2.0);
     float3 alpha = grid - cell;
     bool visibility = (frame->giCounts.y & GI_FRAME_NO_VISIBILITY) == 0;
+    float2 oct = giOctUv(N);   // the normal's place in every probe's tile is the same
 
-    float3 sum = float3(0.0, 0.0, 0.0);
-    float weightSum = 0.0;
+    // All the reads first: the probes' data, then the distance and the irradiance each probe holds, so that none waits for another.
+    uint probes[8];
+    float4 datas[8];
+    float3 probePositions[8];
+    float trilinears[8];
+    [ForceUnroll]
     for (uint i = 0; i < 8; i++)
     {
         uint3 offset = uint3(i & 1u, (i >> 1u) & 1u, (i >> 2u) & 1u);
-        uint3 probeCell = uint3(cell) + offset;
-        uint probe = giProbeIndex(probeCell, volume.counts.xyz);
-        float3 probePosition = volume.origin.xyz + float3(probeCell) * spacing;
         float3 trilinear = lerp(1.0 - alpha, alpha, float3(offset));
+        trilinears[i] = trilinear.x * trilinear.y * trilinear.z;
+        uint3 probeCell = uint3(cell) + offset;
+        probes[i] = giProbeIndex(probeCell, volume.counts.xyz);
+        datas[i] = giProbeData(volume, probes[i]);
+        // The probe is where relocation put it; the trilinear weights are those of the grid.
+        probePositions[i] = volume.origin.xyz + float3(probeCell) * spacing + datas[i].xyz;
+    }
 
+    float3 sum = float3(0.0, 0.0, 0.0);
+    float weightSum = 0.0;
+    bool counted = false;
+    [ForceUnroll]
+    for (uint i = 0; i < 8; i++)
+    {
+        float3 probePosition = probePositions[i];
         // A probe behind the surface (seen from the point, on the side the normal does not face) counts less, smoothly.
         float3 toProbe = probePosition - position;
         float3 toProbeUnit = toProbe * rsqrt(max(dot(toProbe, toProbe), 1e-8));
@@ -132,7 +192,7 @@ float4 giVolumeIrradiance(FrameData* frame, uint index, float3 position, float3 
         {
             float3 fromProbe = biased - probePosition;
             float distance = length(fromProbe);
-            float2 moments = giProbeDistance(volume, probe, fromProbe / max(distance, 1e-6));
+            float2 moments = giProbeDistance(volume, probes[i], fromProbe / max(distance, 1e-6));
             if (distance > moments.x)
             {
                 float variance = abs(moments.x * moments.x - moments.y);
@@ -147,10 +207,17 @@ float4 giVolumeIrradiance(FrameData* frame, uint index, float3 position, float3 
         if (weight < 0.2)
             weight *= weight * weight * (1.0 / 0.04);
 
-        weight *= trilinear.x * trilinear.y * trilinear.z;
-        sum += giProbeIrradiance(volume, probe, N) * weight;
+        // A probe that is inactive, or that has no say at this point, has no weight.
+        bool counts = datas[i].w < 1.0 && trilinears[i] > 0.0;
+        weight = counts ? weight * trilinears[i] : 0.0;
+        sum += giProbeIrradiance(volume, probes[i], oct) * weight;
         weightSum += weight;
+        counted = counted || counts;
     }
+
+    // Every probe around the point inactive: nothing to say (the light outside the volume is the point's). Probes that are all hiding the point leave it dark, as they always did.
+    if (!counted)
+        return float4(0.0, 0.0, 0.0, 0.0);
 
     float3 irradiance = weightSum > 1e-9 ? sum / weightSum : float3(0.0, 0.0, 0.0);
     return float4(irradiance, edge);

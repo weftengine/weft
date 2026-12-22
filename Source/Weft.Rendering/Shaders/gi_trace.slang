@@ -1,4 +1,4 @@
-// The probes' rays (Docs/engine/graphics/gi.md): one thread for each ray of each probe a volume updates this frame. A ray leaves the probe along a direction of the spherical Fibonacci set, turned by the frame's random
+// The probes' rays (Docs/engine/graphics/gi.md): one thread for each ray of each probe a volume updates this frame (an inactive probe's threads end at once). A ray leaves the probe, from where relocation put it, along a direction of the spherical Fibonacci set, turned by the frame's random
 // rotation, and finds the nearest solid surface (opaque and alpha-masked instances, the masked ones cut out by their alpha). What it brings back, in float4 (radiance, distance), is
 //   - a miss: the sky, as a reflection ray that misses sees it, and a distance too large to matter;
 //   - the back of a surface that is drawn on one side only: radiance 0 and the distance shortened to 0.2 of what it was and made negative, the sign that the probe is inside geometry (the blends ignore the radiance and
@@ -47,7 +47,16 @@ void giTrace(uint3 id : SV_DispatchThreadID)
     uint local = thread / rays;
     uint ray = thread - local * rays;
     uint probe = volume.update.x + local;
-    float3 origin = giProbePosition(volume, probe);
+
+    // An inactive probe is not traced, except once in a while (GI_RECHECK_UPDATES of its updates) with a few of its rays, to see whether it can be active again: the rest of its threads end here.
+    float4 data = giProbeData(volume, probe);
+    if (data.w >= 1.0)
+    {
+        if (data.w < GI_RECHECK_UPDATES || (ray % giRecheckStride(rays)) != 0)
+            return;
+    }
+
+    float3 origin = giProbePosition(volume, probe) + data.xyz;   // where relocation put the probe
     float3 direction = giRayDirection(ray, rays, giFrameRotation(push.frameIndex));
 
     float4 result;

@@ -6,7 +6,7 @@ It needs a graphics card that can trace rays (any NVIDIA RTX, AMD RDNA 2 or late
 
 ## Placing a volume
 
-In the editor, add an entity, add the **GiVolume** component, and set its **Size** (metres, along the world's axes) so the box covers the rooms you want lit, with **at least a probe's spacing of margin** beyond the floors, walls and ceilings (the light fades out within one spacing of the box's faces, so a floor that lies on the face gets nothing). The entity's position is the centre of the box; its rotation and scale are not used.
+In the editor, add an entity, add the **GiVolume** component, and set its **Size** (metres, along the world's axes) so the box covers the rooms you want lit, so it reaches **past the floors, walls and ceilings** you want lit: the light is whole inside the box and fades out over one spacing outside its faces, and what lies farther out gets the sky's ambient light, which can be much brighter than the room behind a wall. The entity's position is the centre of the box; its rotation and scale are not used. When the entity is selected in the viewport the box is drawn round it (with the *Helpers* on), so you see what it covers.
 
 In a scene file (XML), a volume is a component like the others. A field you leave out has the usual value:
 
@@ -50,13 +50,19 @@ The number of probes is `size / spacing + 1` on each axis and has limits: 64 alo
 
 ## The setting
 
-`graphics.gi` (see [Settings](../settings/index.md)) is on by default, and it only does anything in a scene that has a volume. The dev overlay (F1) has a *Global illumination* checkbox where the card supports it, and a line of numbers: the volumes, the probes (and how many the frame updated), the rays and the memory.
+`graphics.gi` (see [Settings](../settings/index.md)) is on by default, and it only does anything in a scene that has a volume. The dev overlay (F1) has a *Global illumination* checkbox where the card supports it, and a line of numbers: the volumes, the probes (and how many the frame updated, and how many are active, inactive or moved), the rays and the memory. *GI probes* draws the probes themselves (see above).
 
 ```lua
 settings:set("graphics.gi", false)    -- the ambient light without the probes, at once
 ```
 
 A program that makes its own `RenderSettings` sets `Gi` (`GiMode.Ddgi` or `GiMode.Off`) and `GiProbesPerFrame` (how many probes are updated in a frame over all the volumes, 4096 by default: a volume with fewer probes than that is updated whole every frame, a bigger one a part at a time).
+
+## Probes that are in the way
+
+A probe that falls inside a wall, a column or the floor would see nothing of the room. You do not have to place the volume to avoid them: a probe that is inside geometry (or very near a surface) is **moved** out of it, by up to almost half the spacing, and one that cannot get out (inside a thick block) or that has no surface within two spacings is switched off (**inactive**): it is not traced, which saves work, and is looked at again from time to time, so when the block is moved away its probes come back. All that happens by itself.
+
+To see it, turn on *GI probes* in the dev overlay (F1): every probe is drawn as a small sphere that shows the light it holds, and a magenta rim marks the ones that were moved. *GI probes: inactive ones too* adds the inactive ones as small grey spheres at their places in the grid. Use it to check that a room has probes in it that hold light (a room with only grey ones gets no light from the volume), and to see why a corner is dark. The overlay's line also counts the active, inactive and moved probes.
 
 ## What it does to the picture
 
@@ -72,14 +78,14 @@ Things to know:
 ## Common problems
 
 * **Light on the wrong side of a wall.** The probes on both sides of a thin wall see each other's light. Make the wall thicker (a probe's spacing or half of it), the spacing smaller, or raise `NormalBias` a little. A dark floor beside a thin lit wall is the same thing the other way round.
-* **A band of the surface near the box's edge looks different.** The volume fades into the environment within a spacing of its faces. Make the box larger than the room.
+* **A surface near or beyond the box's edge looks different, or far too bright.** The volume fades into the environment over a spacing **outside** its faces, and beyond that a surface gets the ambient light of the sky alone. Make the box larger than the room, so that every surface that should be lit by the probes is inside it.
 * **Light flickers or is noisy.** Raise `RaysPerProbe` or `Hysteresis`.
 * **Light takes long to follow a change.** Lower `Hysteresis` (0.9), at the price of a little noise.
-* **A dark or bright spot where a probe is inside a wall.** Move the volume by a fraction of the spacing so the probes are not on a surface, or make the spacing a little smaller.
+* **A dark or bright spot near a wall or a corner.** Look at the probes (*GI probes*): if the ones near the spot are grey (inactive) or have moved a lot, make the spacing a little smaller so that there are probes in the air near the spot.
 * **Nothing changes.** The card cannot trace rays (see the log at the start), `graphics.gi` is off, the volume is `Disabled`, or it is not one of the four nearest the camera.
 
 ## Costs
 
-The probes' own work is small and does not depend on the screen: on an RTX 4080 SUPER the demo's hall (3588 probes, 128 rays each, all updated every frame) takes 0.4 ms for the probes. Reading the probes is in the frame's forward pass, and **that** is the cost to watch: about 1.8 ms more at 1920 x 1080 for the same hall. The acceleration structures are built every frame as for the other ray settings. To spend less: a coarser spacing, a smaller volume, `GiProbesPerFrame` lower (the probes then lag a few frames behind a change), or `graphics.gi` off on a slow card.
+The probes' own work is small and does not depend on the screen: on an RTX 4080 SUPER the demo's hall (3588 probes, 128 rays each, all updated every frame, 1333 of them inactive) takes 0.4 ms for the probes. Reading the probes is in the frame's forward pass, and **that** is the cost to watch: about 0.6 ms more at 1920 x 1080 for the same hall. The acceleration structures are built every frame as for the other ray settings. To spend less: a coarser spacing, a smaller volume, `GiProbesPerFrame` lower (the probes then lag a few frames behind a change), or `graphics.gi` off on a slow card.
 
 How it works, and its limits, are in [Global illumination](../../engine/graphics/gi.md) (the engine's side).

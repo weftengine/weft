@@ -17,7 +17,7 @@ compile: the renderers keep using the shader as it was, and the message, with th
   and a section inside a pass, `Forward/lights`, is part of it), and under it the table of every section of the last finished frame, with bars.
 - **Render graph**: the passes that ran and the ones culled, their type, barriers and what they write, and how many images the graph shares.
 - **Lighting**: draws, lights, whether the clusters were rebuilt; exposure, the view (final image or the cluster-light heatmap), the camera's field of
-  view and the cluster range, all edited live. On a card that can trace rays it also has the *Global illumination* checkbox (and, where a scene has a [GiVolume](../graphics/global-illumination.md), a line with the volumes, probes, rays and memory), next to the ray-traced shadows, reflections and AO ones.
+  view and the cluster range, all edited live. On a card that can trace rays it also has the *Global illumination* checkbox (and, where a scene has a [GiVolume](../graphics/global-illumination.md), a line with the volumes, probes, rays and memory), next to the ray-traced shadows, reflections and AO ones, and the *GI probes* checkboxes that draw the probes of the volumes (grey: switched off, magenta rim: moved).
 
 `Ui` has the ImGui calls the dev tools need with C# strings and `ref` values (windows, text, sliders, checkboxes, combos, plots, tables, headers); for
 anything else call `ImGui` from `Weft.Native.CImGui` directly.

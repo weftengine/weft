@@ -216,7 +216,7 @@ struct GiVolumeRecord
     uint4 irradiance;         // the irradiance atlas: x: its bindless sampled index, y: its storage index, zw: its size in texels
     uint4 distance;           // the distance atlas: the same
     uint4 update;             // x: the first probe this frame updates, y: how many, z: rays per probe, w: GI_VOLUME_* bits
-    uint4 misc;               // x: the bindless sampler (linear, clamped)
+    uint4 misc;               // x: the bindless sampler (linear, clamped); yz: the device address of the probe data (a float4 a probe: the relocation offset in metres, and the state), low and high word
 };
 
 struct FrameData

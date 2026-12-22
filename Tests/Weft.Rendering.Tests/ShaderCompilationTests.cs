@@ -43,6 +43,8 @@ public class ShaderCompilationTests
     [InlineData("gi_trace.slang", new[] { "giTrace" })]
     [InlineData("gi_blend.slang", new[] { "giBlendIrradiance", "giBlendDistance" })]
     [InlineData("gi_borders.slang", new[] { "giBordersIrradiance", "giBordersDistance" })]
+    [InlineData("gi_relocate.slang", new[] { "giRelocate" })]
+    [InlineData("gi_probes.slang", new[] { "giProbesGather", "giProbesActiveVs", "giProbesInactiveVs", "giProbesActiveFs", "giProbesInactiveFs" })]
     public void AShippedShaderCompilesWithItsEntryPoints(string file, string[] entryPoints)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
@@ -97,6 +99,8 @@ public class ShaderCompilationTests
     [InlineData("gi_trace.slang", "gi_rays.slang")]
     [InlineData("gi_blend.slang", "gi_rays.slang")]
     [InlineData("gi_blend.slang", "gi.slang")]
+    [InlineData("gi_relocate.slang", "gi.slang")]
+    [InlineData("gi_probes.slang", "gi.slang")]
     [InlineData("forward.slang", "gi.slang")]
     public void ThePassesThatShareCodeAreMadeFromTheSameModule(string file, string module)
     {
@@ -137,6 +141,8 @@ public class ShaderCompilationTests
     [InlineData("gi_trace.slang")]
     [InlineData("gi_blend.slang")]
     [InlineData("gi_borders.slang")]
+    [InlineData("gi_relocate.slang")]
+    [InlineData("gi_probes.slang")]
     public void NoShaderKeepsABufferPointerInAVariable(string file)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));

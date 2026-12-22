@@ -39,7 +39,7 @@ public struct GpuGiVolume
     /// <summary>x: the first probe this frame updates; y: how many it updates; z: rays per probe; w: the bits of <see cref="GiVolumeFlags"/>.</summary>
     public UInt4 Update;
 
-    /// <summary>x: the bindless sampler the atlases are read with (linear, clamped); y, z, w: unused.</summary>
+    /// <summary>x: the bindless sampler the atlases are read with (linear, clamped); y, z: the device address of the volume's probe data (<c>float4</c> a probe: the relocation offset in metres, and the state), low and high word; w: unused.</summary>
     public UInt4 Misc;
 }
 
@@ -81,7 +81,10 @@ public static class GiTraceFlags
     public const uint LocalShadow = 2;
 }
 
-/// <summary>Push constants of the blend passes ("GI blend irradiance", "GI blend distance": <c>gi_blend.slang</c>) and the "GI borders" pass (<c>gi_borders.slang</c>, which uses the first two fields), one dispatch for each volume.</summary>
+/// <summary>
+/// Push constants of the blend passes ("GI blend irradiance", "GI blend distance": <c>gi_blend.slang</c>), the "GI borders" pass (<c>gi_borders.slang</c>, which uses the first two fields) and the "GI relocate" pass
+/// (<c>gi_relocate.slang</c>), one dispatch for each volume.
+/// </summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuGiBlendPush
 {
@@ -98,6 +101,33 @@ public struct GpuGiBlendPush
     public uint FrameIndex;
     public uint Unused0;
     public uint Unused1;
+}
+
+/// <summary>Push constants of the probe visualisation ("GI probes gather" and "GI probes": <c>gi_probes.slang</c>), one dispatch and two draws for each volume.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuGiProbesPush
+{
+    /// <summary>Device address of <see cref="GpuFrameData"/>.</summary>
+    public ulong Frame;
+
+    /// <summary>The device address of the draws' arguments: five <c>uint</c>s for the active spheres, then (32 bytes on) five for the inactive ones.</summary>
+    public ulong Arguments;
+
+    /// <summary>The device address of the list of the active probes' indices.</summary>
+    public ulong Active;
+
+    /// <summary>The device address of the list of the inactive probes' indices.</summary>
+    public ulong Inactive;
+
+    /// <summary>The volume's index in the frame's records.</summary>
+    public uint Volume;
+
+    /// <summary>The indices of one sphere.</summary>
+    public uint IndexCount;
+
+    /// <summary>1 to list the inactive probes too.</summary>
+    public uint ShowInactive;
+    public uint Unused0;
 }
 
 /// <summary>The bits of <see cref="GpuFrameData.RayReflections"/> <c>z</c> (<c>RT_REFLECT_*</c> in <c>rt_reflections.slang</c>).</summary>

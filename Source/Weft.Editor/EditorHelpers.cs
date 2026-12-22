@@ -54,9 +54,24 @@ public static class EditorHelpers
 
             if (selected.Contains(entity))
             {
-                DrawSelection(world, models, debug, entity, placement, active == entity ? ActiveColor : SelectionColor);
+                uint selectionColor = active == entity ? ActiveColor : SelectionColor;
+                DrawSelection(world, models, debug, entity, placement, selectionColor);
+                if (world.TryGet(entity, out GiVolume volume))
+                {
+                    DrawGiVolume(debug, placement.Position, volume, selectionColor);
+                }
             }
         }
+    }
+
+    /// <summary>
+    /// Outlines the box of a global-illumination volume: <see cref="GiVolume.BoxSize"/> metres along the world's axes (the volume ignores the entity's rotation and scale), centred on
+    /// <paramref name="center"/>.
+    /// </summary>
+    public static void DrawGiVolume(DebugDraw debug, Double3 center, in GiVolume volume, uint color)
+    {
+        Vector3 size = volume.BoxSize();
+        debug.Box(center, size * 0.5f, Quaternion.Identity, color);
     }
 
     /// <summary>Outlines the box of one mesh of a model placed at <paramref name="placement"/>: the mesh a dropped material would go on.</summary>

@@ -50,7 +50,10 @@ internal readonly record struct GiGrid(Vector3 Size, float Spacing, int CountX, 
 /// <param name="ProbesTraced">The probes the frame updated (the budget, <see cref="RenderSettings.GiProbesPerFrame"/>, may leave some for the next frames).</param>
 /// <param name="Rays">The rays the frame traced.</param>
 /// <param name="AtlasBytes">The memory of the volumes' atlases.</param>
-public readonly record struct GiStats(int Volumes, int Probes, int ProbesTraced, int Rays, long AtlasBytes);
+/// <param name="ProbesActive">How many of the probes were active (not classified inactive, see <see cref="GiMath.RecheckUpdates"/>) when a frame a few frames ago ended: the GPU's count, which is read back once that frame is done. -1 before the first one.</param>
+/// <param name="ProbesInactive">How many of the probes were inactive then (they are not traced, and weigh nothing). -1 before the first count.</param>
+/// <param name="ProbesRelocated">How many of the active probes were moved from their place in the grid then.</param>
+public readonly record struct GiStats(int Volumes, int Probes, int ProbesTraced, int Rays, long AtlasBytes, int ProbesActive = -1, int ProbesInactive = -1, int ProbesRelocated = -1);
 
 /// <summary>The numbers and layouts of the light probe volumes, which the shaders (<c>gi.slang</c>) share.</summary>
 internal static class GiMath
@@ -88,6 +91,24 @@ internal static class GiMath
 
     /// <summary>The distance the distance atlas keeps, as a multiple of the spacing.</summary>
     public const float MaxDistanceSpacings = 1.5f;
+
+    /// <summary>How far a probe may be moved from its place in the grid by relocation, along each axis, as a fraction of the spacing (the paper's 0.45: a probe never leaves its cell's half).</summary>
+    public const float MaxOffsetSpacings = 0.45f;
+
+    /// <summary>The distance a probe keeps from the surface it sees nearest, as a fraction of the spacing: a probe nearer than this is moved away from it, and one that left a wall is put this far past it.</summary>
+    public const float MinFrontSpacings = 0.1f;
+
+    /// <summary>The share of a probe's rays that hit the back of a surface (it is inside geometry) above which the probe is relocated or, if it cannot get out, made inactive.</summary>
+    public const float BackfaceFraction = 0.25f;
+
+    /// <summary>A probe that sees no surface within this many spacings is inactive: no point a surface can be at is shaded with it (its cell's far corner is 1.73 spacings away).</summary>
+    public const float FarSpacings = 2f;
+
+    /// <summary>An inactive probe is looked at again once in this many of its updates, with <see cref="RecheckRays"/> of its rays, to find it active when what hid it has gone.</summary>
+    public const int RecheckUpdates = 16;
+
+    /// <summary>The rays an inactive probe traces when it is looked at again (every <c>rays / RecheckRays</c>-th of its set, at least one).</summary>
+    public const int RecheckRays = 32;
 
     /// <summary>What a field a scene file left out (0) is.</summary>
     public static readonly Vector3 DefaultSize = new(10f, 5f, 10f);
@@ -284,6 +305,7 @@ internal sealed class GiVolumeState : IDisposable
         IrradianceStorage = device.Bindless.AddStorageImage(Irradiance.View);
         DistanceSampled = device.Bindless.AddSampledImage(Distance);
         DistanceStorage = device.Bindless.AddStorageImage(Distance.View);
+        ProbeData = device.CreateBuffer((ulong)grid.Probes * 16UL, BufferUsage.Storage | BufferUsage.TransferDestination | BufferUsage.TransferSource, MemoryKind.DeviceLocal, name + " probes");
     }
 
     public ulong Key { get; }
@@ -318,11 +340,52 @@ internal sealed class GiVolumeState : IDisposable
 
     public long Bytes => GiMath.AtlasBytes(Grid.Probes);
 
-    /// <summary>The volume starts again: its probes are updated from nothing, one sweep.</summary>
+    /// <summary>The bytes of the probe data: a <c>float4</c> a probe (the offset relocation gave it, and its state).</summary>
+    public long ProbeDataBytes => (long)Grid.Probes * 16;
+
+    /// <summary>The probes' offsets and states, <c>float4</c> each: xyz the offset from the grid in metres, w the state (<c>GI_PROBE_*</c> in <c>gi.slang</c>). Zeroed when the volume is made or moved.</summary>
+    public GpuBuffer ProbeData { get; }
+
+    /// <summary>The state <see cref="ProbeData"/> is in between frames.</summary>
+    public BufferState ProbeDataState { get; set; } = BufferState.Undefined;
+
+    /// <summary>Whether the probe data must be zeroed this frame (the volume was made, or moved): every probe is active, at its place in the grid.</summary>
+    public bool ProbeDataReset { get; set; } = true;
+
+    /// <summary>
+    /// The probe visualisation's buffers (made the first time it is drawn): the arguments of its indirect draws (the active spheres' at 0, the inactive ones' at 32 bytes; the instance count of each is what the gather pass added up), and
+    /// the lists of the probes to draw. Null until then.
+    /// </summary>
+    public GpuBuffer? VisArguments { get; private set; }
+
+    public GpuBuffer? VisActive { get; private set; }
+
+    public GpuBuffer? VisInactive { get; private set; }
+
+    public BufferState VisArgumentsState { get; set; } = BufferState.Undefined;
+
+    public BufferState VisListsState { get; set; } = BufferState.Undefined;
+
+    /// <summary>Makes the probe visualisation's buffers when they are not there.</summary>
+    public void EnsureVisualisation()
+    {
+        if (VisArguments is not null)
+        {
+            return;
+        }
+
+        ulong list = (ulong)Grid.Probes * sizeof(uint);
+        VisArguments = _device.CreateBuffer(64, BufferUsage.Storage | BufferUsage.Indirect | BufferUsage.TransferDestination | BufferUsage.TransferSource, MemoryKind.DeviceLocal, $"GI volume {Key} probe draws");
+        VisActive = _device.CreateBuffer(list, BufferUsage.Storage, MemoryKind.DeviceLocal, $"GI volume {Key} active probes");
+        VisInactive = _device.CreateBuffer(list, BufferUsage.Storage, MemoryKind.DeviceLocal, $"GI volume {Key} inactive probes");
+    }
+
+    /// <summary>The volume starts again: its probes are updated from nothing, one sweep, and its relocation begins again.</summary>
     public void Restart()
     {
         Cursor = 0;
         Swept = false;
+        ProbeDataReset = true;
     }
 
     public void Dispose()
@@ -333,5 +396,9 @@ internal sealed class GiVolumeState : IDisposable
         _device.Bindless.RemoveSampledImage(IrradianceSampled);
         Distance.Dispose();
         Irradiance.Dispose();
+        ProbeData.Dispose();
+        VisArguments?.Dispose();
+        VisActive?.Dispose();
+        VisInactive?.Dispose();
     }
 }

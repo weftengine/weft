@@ -103,6 +103,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _pendingCounts = new FrameCounts[framesInFlight];
         _feedbackReadback = new GpuBuffer?[framesInFlight];
         _feedbackPending = new int[framesInFlight];
+        _giReadback = new GpuBuffer?[framesInFlight];
+        _giReadbackProbes = new int[framesInFlight][];
         _viewWeights = new int[framesInFlight][];
         UseDrawIndirectCount = device.SupportsDrawIndirectCount;
 
@@ -601,7 +603,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             : default;
         (ImageHandle sunShadowMap, ImageHandle localShadowAtlas) = AddShadowPasses(graph, shadows, cull, frameAddress, skinnedVertices);
 
-        bool hasDebugDraw = settings.DebugDraw is { IsEmpty: false };
+        bool giProbes = giPlan is { Volumes.Count: > 0 } && settings.GiDebugProbes;
+        bool hasDebugDraw = settings.DebugDraw is { IsEmpty: false } || giProbes;   // the probe spheres are drawn over the picture the same way
         if (!pathTracing)
         {
             AddDepthPasses(graph, frame, frameAddress, depth, cull, occlusion, pyramid, skinnedVertices);
@@ -626,7 +629,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         {
             // After "Build TLAS" and the sky's passes (the probes' rays read both), before the forward pass that reads the atlases.
             uint giTraceFlags = (shadows.SunShadowed ? GiTraceFlags.SunShadow : 0u) | (settings.Shadows && lightCount > 0 ? GiTraceFlags.LocalShadow : 0u);
-            AddGiPasses(graph, giPlan, tlas, giTraceFlags, skinnedVertices, hasSky ? _sky : null);
+            AddGiPasses(graph, giPlan, tlas, slot, giTraceFlags, skinnedVertices, hasSky ? _sky : null);
         }
 
         if (!pathTracing)
@@ -661,6 +664,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
 
         ImageHandle bloom = AddBloom(graph, settings, taa.Post, width, height);
+        if (giProbes)
+        {
+            AddGiProbePasses(graph, giPlan!, depth, taa.Tonemap, frameAddress, settings.GiDebugInactive);
+        }
+
         if (settings.DebugDraw is { IsEmpty: false } debug)
         {
             AddDebugDraw(graph, frame, settings, debug, camera.Position, frameAddress, depth, taa.Tonemap);   // over the lit scene
@@ -771,6 +779,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             {
                 pass.ReadSampled(volume.IrradianceHandle);   // the diffuse ambient light of the surfaces inside the volume
                 pass.ReadSampled(volume.DistanceHandle);
+                pass.Read(volume.ProbeHandle);               // where the probes are and whether they count
             }
 
             ReadSampledIfValid(pass, inputs.Ao);
@@ -897,7 +906,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _device.Bindless.RemoveSampler(_linearClampSamplerIndex);
         _linearClampSampler.Dispose();
         _dfg.Dispose();
-        foreach (GpuBuffer? buffer in _clusterBounds.Concat(_clusterLights).Concat(_instanceBuffers).Concat(_skinnedVertices).Concat(_drawCountReadback).Concat(_feedbackReadback))
+        foreach (GpuBuffer? buffer in _clusterBounds.Concat(_clusterLights).Concat(_instanceBuffers).Concat(_skinnedVertices).Concat(_drawCountReadback).Concat(_feedbackReadback).Concat(_giReadback).Append(_giSphereIndices))
         {
             buffer?.Dispose();
         }

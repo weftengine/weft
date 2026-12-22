@@ -19,7 +19,7 @@ namespace Weft.Rendering.Tests;
 /// compare colors at points of the world whose content is worked out from the geometry (a Cornell-like room, a wall between two rooms); there are no reference images. The volumes are small and updated every frame
 /// (the budget is the whole volume), so a few dozen frames converge.
 /// </summary>
-public class GlobalIlluminationTests(GpuFixture gpu) : GpuTest(gpu)
+public partial class GlobalIlluminationTests(GpuFixture gpu) : GpuTest(gpu)
 {
     private const uint Width = 192;
     private const uint Height = 108;
@@ -75,6 +75,22 @@ public class GlobalIlluminationTests(GpuFixture gpu) : GpuTest(gpu)
             {
                 Frame frame = _loop.BeginFrame()!;
                 Renderer.Render(frame, scene, camera, RenderTarget.Offscreen(_target), settings);
+                _loop.EndFrame(frame);
+                _loop.WaitIdle();
+                pixels = _device.ReadImage(_target, ImageState.TransferSource);
+            }
+
+            return pixels;
+        }
+
+        /// <summary>Renders a source that is not a <see cref="RenderScene"/> (its placements can move between frames).</summary>
+        internal byte[] RenderSource(IRenderSource source, Camera camera, RenderSettings settings, int frames = 1)
+        {
+            byte[] pixels = [];
+            for (int i = 0; i < frames; i++)
+            {
+                Frame frame = _loop.BeginFrame()!;
+                Renderer.RenderSource(frame, source, camera, RenderTarget.Offscreen(_target), settings, null);
                 _loop.EndFrame(frame);
                 _loop.WaitIdle();
                 pixels = _device.ReadImage(_target, ImageState.TransferSource);

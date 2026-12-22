@@ -242,6 +242,9 @@ public struct GiVolume
     [Property(Category = "Volume")]
     public bool Disabled;
 
+    /// <summary>The size of the box in metres as the renderer takes it: a side of 0 (or one that is not a number) is the default's, and a side is at most 100 km.</summary>
+    public readonly Vector3 BoxSize() => GiMath.Size(this);
+
     /// <summary>The usual volume: 10 by 5 by 10 metres, a probe every 1.5 metres.</summary>
     public static GiVolume Default => new() { Size = GiMath.DefaultSize, ProbeSpacing = GiMath.DefaultSpacing, RaysPerProbe = GiMath.DefaultRays, Hysteresis = GiMath.DefaultHysteresis, NormalBias = GiMath.DefaultBias, ViewBias = GiMath.DefaultBias };
 }

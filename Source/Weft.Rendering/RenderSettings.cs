@@ -261,6 +261,15 @@ public sealed class RenderSettings
     /// </summary>
     public int GiProbesPerFrame { get; set; } = 4096;
 
+    /// <summary>
+    /// A dev tool, off by default (the dev overlay's "GI probes"): every probe of the active volumes is drawn as a small sphere where relocation put it, shaded by the irradiance it holds; a probe that moved has a magenta rim.
+    /// It draws only where global illumination runs.
+    /// </summary>
+    public bool GiDebugProbes { get; set; }
+
+    /// <summary>With <see cref="GiDebugProbes"/>: the probes that are inactive are drawn too, as small grey spheres (they are left out otherwise).</summary>
+    public bool GiDebugInactive { get; set; }
+
     /// <summary>Linear multiplier for the upsampled bloom contribution added before tone mapping.</summary>
     public float BloomIntensity { get; set; } = 0.04f;
 

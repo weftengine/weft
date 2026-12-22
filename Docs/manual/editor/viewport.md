@@ -29,7 +29,7 @@ The Viewport renders the active scene through the editor camera.
 3. **Pivot**: Group transform pivot: **Center** (bounding center), **Active** (last selected), or **Individual** (each entity's own origin).
 4. **Snap**: Toggle grid/angle/scale snapping.
 5. **Snap step**: Step size for the active tool (drag or double-click to type).
-6. **Helpers**: Toggle light/camera icons and selection outlines.
+6. **Helpers**: Toggle light/camera icons and selection outlines (and the box of a selected [GiVolume](../graphics/global-illumination.md)).
 7. **Colliders**: Draw [collider outlines](../physics/rigidbody-and-colliders.md#in-the-editor) for **Off**, **Selected**, or **All**.
 8. **Projection**: Perspective or Orthographic (`5`).
 9. **Camera speed**: Fly speed in metres per second.

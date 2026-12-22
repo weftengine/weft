@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Text.RegularExpressions;
 using Weft.Core.Numerics;
 using Xunit;
 
@@ -185,5 +188,19 @@ public class GlobalIlluminationMathTests
         Assert.Equal(0.0, GiMath.DistanceToBox(new Double3(11, 1, -1), center, half));
         Assert.Equal(3.0, GiMath.DistanceToBox(new Double3(15, 0, 0), center, half), 6);
         Assert.Equal(Math.Sqrt(13.0), GiMath.DistanceToBox(new Double3(15, 4, 0), center, half), 6);   // 3 along x, 2 along y: to the edge, not the face
+    }
+
+    [Fact]
+    public void TheRelocationConstantsInTheShaderAreTheTwinsValues()
+    {
+        string source = File.ReadAllText(Path.Combine(ShaderFiles.Directory(), "gi.slang"));
+        float Literal(string name) => float.Parse(Regex.Match(source, @"static const (?:float|uint) " + name + @" = (-?[0-9.]+);").Groups[1].Value, CultureInfo.InvariantCulture);
+
+        Assert.Equal(GiMath.MaxOffsetSpacings, Literal("GI_MAX_OFFSET"));
+        Assert.Equal(GiMath.MinFrontSpacings, Literal("GI_MIN_FRONT"));
+        Assert.Equal(GiMath.BackfaceFraction, Literal("GI_BACKFACE_FRACTION"));
+        Assert.Equal(GiMath.FarSpacings, Literal("GI_FAR"));
+        Assert.Equal(GiMath.RecheckUpdates, Literal("GI_RECHECK_UPDATES"));
+        Assert.Equal(GiMath.RecheckRays, Literal("GI_RECHECK_RAYS"));
     }
 }
