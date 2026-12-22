@@ -30,7 +30,7 @@ public sealed class WorldView : IDisposable
         _session = session;
         _overlay = overlay;
         _world = new RenderWorld(session.World, session.Models, session.Environments, session.Materials, session.Animation);
-        session.Models.GeometryBudgetBytes = EngineSettings.GetModelBudgetBytes(session.Settings);
+        EngineSettings.ApplyBudgets(session.Settings, null, session.Models);
         EngineSettings.ApplyGraphics(_session.Settings, Settings);
         _settingsChanged = _session.Settings.Changed.Connect(OnSettingChanged);
     }
@@ -59,18 +59,9 @@ public sealed class WorldView : IDisposable
 
     private void OnSettingChanged(string key)
     {
-        if (key == EngineSettings.GraphicsTextureBudget && _renderer is not null)
-        {
-            _renderer.TextureBudgetBytes = EngineSettings.GetTextureBudgetBytes(_session.Settings);
-        }
-
-        if (key == EngineSettings.GraphicsModelBudget)
-        {
-            _session.Models.GeometryBudgetBytes = EngineSettings.GetModelBudgetBytes(_session.Settings);
-        }
-
         if (key.StartsWith("graphics.", StringComparison.Ordinal))
         {
+            EngineSettings.ApplyBudgets(_session.Settings, _renderer, _session.Models);
             EngineSettings.ApplyGraphics(_session.Settings, Settings, hasScenePostProcess: _hadScenePostProcess);
         }
     }
@@ -92,7 +83,7 @@ public sealed class WorldView : IDisposable
                 TextureQuality = EngineSettings.GetTextureQuality(_session.Settings),
                 TextureStreaming = TextureStreaming,
             };
-            _renderer.TextureBudgetBytes = EngineSettings.GetTextureBudgetBytes(_session.Settings);
+            EngineSettings.ApplyBudgets(_session.Settings, _renderer, _session.Models);
             var caps = new TextureCaps(_device.SupportsBc, _device.SupportsAstc);
             _session.Models.Attach(_renderer, caps);
             _session.Materials.Attach(_renderer, caps);

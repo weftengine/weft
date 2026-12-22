@@ -61,8 +61,7 @@ public sealed class ViewportRenderer : IDisposable
         {
             TextureQuality = EngineSettings.GetTextureQuality(session.Settings),
         };
-        Renderer.TextureBudgetBytes = EngineSettings.GetTextureBudgetBytes(session.Settings);
-        session.Models.GeometryBudgetBytes = EngineSettings.GetModelBudgetBytes(session.Settings);
+        EngineSettings.ApplyBudgets(session.Settings, Renderer, session.Models);
         var caps = new TextureCaps(device.SupportsBc, device.SupportsAstc);
         _shaderWatch = session.WatchShaders(shaders);   // a shader file edited on disk: the hot reloader tells this library, as it does the runtime's, and the materials made from it follow
         session.Models.Attach(Renderer, caps);
@@ -94,18 +93,9 @@ public sealed class ViewportRenderer : IDisposable
 
     private void OnSettingChanged(string key)
     {
-        if (key == EngineSettings.GraphicsTextureBudget)
-        {
-            Renderer.TextureBudgetBytes = EngineSettings.GetTextureBudgetBytes(_session.Settings);
-        }
-
-        if (key == EngineSettings.GraphicsModelBudget)
-        {
-            _session.Models.GeometryBudgetBytes = EngineSettings.GetModelBudgetBytes(_session.Settings);
-        }
-
         if (key.StartsWith("graphics.", StringComparison.Ordinal))
         {
+            EngineSettings.ApplyBudgets(_session.Settings, Renderer, _session.Models);
             EngineSettings.ApplyGraphics(_session.Settings, Settings, hasScenePostProcess: _hadScenePostProcess);
         }
     }

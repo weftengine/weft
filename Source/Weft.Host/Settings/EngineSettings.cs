@@ -119,6 +119,20 @@ public static class EngineSettings
         }
     }
 
+    /// <summary>
+    /// Applies the GPU memory budgets (<c>graphics.texture_budget_mb</c>, <c>graphics.model_budget_mb</c>) to the renderer's texture streamer and to the model library: when they are made and whenever a
+    /// <c>graphics.</c> setting changes (they apply live). <paramref name="renderer"/> is null before the first frame has made it.
+    /// </summary>
+    public static void ApplyBudgets(SettingsStore store, SceneRenderer? renderer, ModelLibrary models)
+    {
+        ArgumentNullException.ThrowIfNull(models);
+        models.GeometryBudgetBytes = GetModelBudgetBytes(store);
+        if (renderer is not null)
+        {
+            renderer.TextureBudgetBytes = GetTextureBudgetBytes(store);
+        }
+    }
+
     /// <summary>Reads <see cref="GraphicsTextureBudget"/> from <paramref name="store"/> in bytes (0 for the renderer's default).</summary>
     public static ulong GetTextureBudgetBytes(SettingsStore store)
     {
