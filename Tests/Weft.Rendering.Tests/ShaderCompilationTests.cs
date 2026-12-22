@@ -153,6 +153,43 @@ public class ShaderCompilationTests
         }
     }
 
+    /// <summary>
+    /// The check above must see a variable of a pointer to a struct, whose type the module declares ahead (<c>OpTypeForwardPointer</c>) and defines after the variable's: a copy of a struct read from a buffer, whose
+    /// pointer member is kept across a branch, made one in <c>cull.slang</c>, which the validator of the CI's Vulkan SDK refused.
+    /// </summary>
+    [Fact]
+    public void ThePointerCheckSeesAPointerToAStructDeclaredAhead()
+    {
+        const string Source = """
+            struct Item { float4 value; uint count; };
+            struct Chunk { Item* items; uint owner; uint count; };
+            struct Params { Chunk* chunks; float* output; uint chunkCount; };
+            [[vk::push_constant]] ConstantBuffer<Params> push;
+
+            void work(uint chunkIndex, uint lane)
+            {
+                Chunk chunk = push.chunks[chunkIndex];
+                if (lane >= chunk.count)
+                    return;
+
+                Item* item = chunk.items + lane;
+                push.output[chunk.owner] = item->value.x;
+            }
+
+            [shader("compute")]
+            [numthreads(64, 1, 1)]
+            void main(uint3 group : SV_GroupID, uint3 lane : SV_GroupThreadID)
+            {
+                if (group.x >= push.chunkCount)
+                    return;
+                work(group.x, lane.x);
+            }
+            """;
+        CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions()).CompileSource("pointer_declared_ahead", Source);
+
+        Assert.NotEmpty(PointerVariables(shader.Spirv("main")));
+    }
+
     /// <summary>The check above must see a pointer that is kept inside a struct too, not only a variable of a pointer type: a local array of structs with a pointer, indexed by a value the compiler cannot know, is one.</summary>
     [Fact]
     public void ThePointerCheckSeesAStructThatHoldsAPointer()
@@ -188,6 +225,7 @@ public class ShaderCompilationTests
         const uint OpTypeRuntimeArray = 29;
         const uint OpTypeStruct = 30;
         const uint OpTypePointer = 32;
+        const uint OpTypeForwardPointer = 39;
         const uint OpVariable = 59;
         const uint StoragePhysicalStorageBuffer = 5349;
         const uint StorageFunction = 7;
@@ -205,7 +243,12 @@ public class ShaderCompilationTests
                 break;
             }
 
-            if (opcode == OpTypePointer)
+            // A pointer into a buffer to a struct is often declared ahead (its struct holds such pointers, or is declared later): the Function pointer to it can come before its OpTypePointer.
+            if (opcode == OpTypeForwardPointer && words[i + 2] == StoragePhysicalStorageBuffer)
+            {
+                holders.Add(words[i + 1]);
+            }
+            else if (opcode == OpTypePointer)
             {
                 if (words[i + 2] == StoragePhysicalStorageBuffer)
                 {

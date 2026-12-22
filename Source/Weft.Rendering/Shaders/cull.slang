@@ -259,15 +259,15 @@ void clusterBox(LodCluster* cluster, float4x4 world, float scale, out float3 cen
 // The first phase for one cluster of a chunk against one view (`thread` is the thread's place in the marks).
 void cullCluster(CullData* data, uint chunkIndex, uint lane, uint thread, uint viewIndex, bool testsOcclusion)
 {
-    ClusterChunk chunk = data->chunks[chunkIndex];
-    if (lane >= chunk.count)
+    ClusterChunk* chunk = data->chunks + chunkIndex;   // read through, not copied: a copy would keep its pointer in a variable, which older validators refuse
+    if (lane >= chunk->count)
         return;
 
     if (testsOcclusion)
         data->marks[thread] = 0;
 
-    Instance* instance = push.frame->instances + chunk.instance;
-    LodCluster* cluster = chunk.clusters + lane;
+    Instance* instance = push.frame->instances + chunk->instance;
+    LodCluster* cluster = chunk->clusters + lane;
     float scale = axisScale(instance->world);
     if (!chosen(cluster, instance->world, scale, data->lod))
         return;
@@ -287,23 +287,23 @@ void cullCluster(CullData* data, uint chunkIndex, uint lane, uint thread, uint v
         }
     }
 
-    listCluster(data, instance, chunk.instance, cluster, viewIndex, viewIndex == 0);
+    listCluster(data, instance, chunk->instance, cluster, viewIndex, viewIndex == 0);
 }
 
 // The second phase for one cluster of a chunk the first phase marked: listed in the camera's second view unless this frame's pyramid hides it too (the first phase chose it: the choice does not change).
 void recullCluster(CullData* data, uint chunkIndex, uint lane, uint thread)
 {
-    ClusterChunk chunk = data->chunks[chunkIndex];
-    if (lane >= chunk.count || data->marks[thread] == 0)
+    ClusterChunk* chunk = data->chunks + chunkIndex;   // read through, not copied: a copy would keep its pointer in a variable, which older validators refuse
+    if (lane >= chunk->count || data->marks[thread] == 0)
         return;
 
-    Instance* instance = push.frame->instances + chunk.instance;
-    LodCluster* cluster = chunk.clusters + lane;
+    Instance* instance = push.frame->instances + chunk->instance;
+    LodCluster* cluster = chunk->clusters + lane;
     float3 center;
     float3 extents;
     clusterBox(cluster, instance->world, axisScale(instance->world), center, extents);
     if (!hiddenByPyramid(data, center, extents))
-        listCluster(data, instance, chunk.instance, cluster, data->targetView, true);
+        listCluster(data, instance, chunk->instance, cluster, data->targetView, true);
 }
 
 [shader("compute")] [numthreads(64, 1, 1)]
