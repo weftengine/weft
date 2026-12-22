@@ -42,6 +42,12 @@ world:set(eye, CameraComponent, { FovDegrees = 60, Near = 0.05, ClusterFar = 100
 world:add(eye, MainCamera)
 ```
 
+## Levels of detail
+
+A mesh of more than 4096 triangles (not skinned, without morph targets) is imported with its **levels of detail**, when the model's `optimizeMeshes` setting is on (the default, see [Importing](../assets/import.md)): the mesh cut into clusters of up to 128 triangles, and coarser versions of it, each with about half the triangles of the one before. The renderer draws each cluster at the coarsest level whose difference from the mesh would cover under a pixel on the screen, so a big mesh far away costs a fraction of its triangles, and up close it is drawn as it is. Nothing is to be done for it: the levels are made by the import, the choice is the renderer's, frame by frame, and the levels meet without cracks.
+
+The dev overlay's *Lighting* section shows the clusters and triangles drawn, a *LOD error* slider (0 draws every mesh whole) and a *Mesh clusters* view that gives each cluster a colour. Shadows use the levels the camera sees; ray tracing (shadows, reflections, global illumination, the path tracer) uses the meshes whole. How it works is in [Cluster levels of detail](../../engine/graphics/cluster-lod.md).
+
 ## Lights
 
 A `Light` entity shines along its own -Z (the way glTF lights and cameras do). `Kind` is 0 for the sun (a directional light: its position does not matter, only its direction), 1 for a point light and 2 for a spot light.

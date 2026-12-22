@@ -6,8 +6,8 @@ using Weft.Graphics;
 namespace Weft.Rendering;
 
 /// <summary>
-/// How a frame's opaque and masked instances are laid out in the cull pass's commands: one <i>range</i> for every (bucket, index block) that has an instance, with room for exactly as many commands as it has
-/// instances (so the cull pass cannot overflow it), one after the other. The CPU numbers the ranges as it meets the instances (<see cref="Add"/>), then <see cref="Layout"/>s them; the cull pass
+/// How a frame's opaque and masked instances are laid out in the cull pass's commands: one <i>range</i> for every (bucket, index block, drawn by clusters or not) that has an instance, with room for exactly as many
+/// commands as its instances can make (one each, or level 0's clusters for an instance drawn by clusters: no cut has more, so the cull pass cannot overflow it), one after the other. The CPU numbers the ranges as it meets the instances (<see cref="Add"/>), then <see cref="Layout"/>s them; the cull pass
 /// finds an instance's range by the number in its record. The draw passes make one indirect draw per range.
 /// </summary>
 internal sealed class DrawRanges
@@ -16,7 +16,7 @@ internal sealed class DrawRanges
     private const int MinimumCommands = 64;
 
     private readonly List<Range> _ranges = [];
-    private readonly Dictionary<(uint Bucket, GpuBuffer Indices), int> _lookup = [];
+    private readonly Dictionary<(uint Bucket, GpuBuffer Indices, bool Clustered), int> _lookup = [];
     private int _lastIndex = -1;
 
     /// <summary>One range: what its instances have in common, and how many there are.</summary>
@@ -26,12 +26,15 @@ internal sealed class DrawRanges
         public GpuBuffer Indices;
         public uint Capacity;
         public uint FirstCommand;
+
+        /// <summary>Its instances are drawn by clusters: its commands are clusters, which the statistics count apart.</summary>
+        public bool Clustered;
     }
 
     /// <summary>How many ranges the frame has.</summary>
     public int Count => _ranges.Count;
 
-    /// <summary>The instances in all the ranges.</summary>
+    /// <summary>The instances in all the ranges that are drawn whole (one command each, which the GPU keeps or culls).</summary>
     public int Instances { get; private set; }
 
     /// <summary>The commands in all the ranges (valid after <see cref="Layout"/>).</summary>
@@ -48,26 +51,46 @@ internal sealed class DrawRanges
         TotalCommands = 0;
     }
 
-    /// <summary>Counts an instance of <paramref name="bucket"/> whose indices are in <paramref name="indices"/> (a block of the geometry pool) and returns the number of its range.</summary>
-    public uint Add(uint bucket, GpuBuffer indices)
+    /// <summary>
+    /// Counts an instance of <paramref name="bucket"/> whose indices are in <paramref name="indices"/> (a block of the geometry pool) and returns the number of its range. An instance drawn by clusters gives the number of its
+    /// mesh's level-0 clusters as <paramref name="clusters"/> (0 for one drawn whole).
+    /// </summary>
+    public uint Add(uint bucket, GpuBuffer indices, uint clusters = 0)
     {
         // Instances of one model come in runs of the same bucket and block more often than not: the range of the previous one is tried first.
+        bool clustered = clusters > 0;
         int index = _lastIndex;
-        if (index < 0 || _ranges[index].Bucket != bucket || !ReferenceEquals(_ranges[index].Indices, indices))
+        if (index < 0 || _ranges[index].Bucket != bucket || !ReferenceEquals(_ranges[index].Indices, indices) || _ranges[index].Clustered != clustered)
         {
-            if (!_lookup.TryGetValue((bucket, indices), out index))
+            if (!_lookup.TryGetValue((bucket, indices, clustered), out index))
             {
                 index = _ranges.Count;
-                _ranges.Add(new Range { Bucket = bucket, Indices = indices });
-                _lookup.Add((bucket, indices), index);
+                _ranges.Add(new Range { Bucket = bucket, Indices = indices, Clustered = clustered });
+                _lookup.Add((bucket, indices, clustered), index);
             }
 
             _lastIndex = index;
         }
 
-        System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_ranges)[index].Capacity++;
-        Instances++;
+        System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_ranges)[index].Capacity += clustered ? clusters : 1;
+        Instances += clustered ? 0 : 1;
         return (uint)index;
+    }
+
+    /// <summary>Whether each range's commands are clusters, in <paramref name="into"/> (made larger when it must; the frame slot keeps it).</summary>
+    public bool[] ClusteredFlags(ref bool[]? into)
+    {
+        if (into is null || into.Length < _ranges.Count)
+        {
+            into = new bool[Math.Max(_ranges.Count, 16)];
+        }
+
+        for (int i = 0; i < _ranges.Count; i++)
+        {
+            into[i] = _ranges[i].Clustered;
+        }
+
+        return into;
     }
 
     /// <summary>Puts the ranges one after the other, in the order they were met, and counts the commands.</summary>
@@ -101,7 +124,16 @@ internal sealed class DrawRanges
     public ulong CommandBytes(int views) =>
         BitOperations.RoundUpToPowerOf2(Math.Max(MinimumCommands, (ulong)views * TotalCommands)) * DrawIndexedIndirectCommand.Size;
 
-    /// <summary>The size of the counters' buffer for <paramref name="views"/> views, in bytes: a counter for every range of every view, and one more at the end (the instances occlusion culling found hidden).</summary>
+    /// <summary>The counters after those of the ranges: the instances occlusion culling found hidden (<see cref="OccludedCounter"/>), and the triangles the camera's views drew by clusters (<see cref="LodTriangleCounter"/>).</summary>
+    public const int ExtraCounters = 2;
+
+    /// <summary>Where the counter of the instances occlusion culling found hidden is, after the counters of <paramref name="ranges"/> ranges in <paramref name="views"/> views.</summary>
+    public static int OccludedCounter(int views, int ranges) => views * ranges;
+
+    /// <summary>Where the counter of the triangles the camera's views drew by clusters is, after the counters of <paramref name="ranges"/> ranges in <paramref name="views"/> views.</summary>
+    public static int LodTriangleCounter(int views, int ranges) => (views * ranges) + 1;
+
+    /// <summary>The size of the counters' buffer for <paramref name="views"/> views, in bytes: a counter for every range of every view, and the <see cref="ExtraCounters"/> at the end.</summary>
     public ulong CounterBytes(int views) =>
-        BitOperations.RoundUpToPowerOf2(Math.Max(16UL, ((ulong)views * (ulong)_ranges.Count) + 1)) * sizeof(uint);
+        BitOperations.RoundUpToPowerOf2(Math.Max(16UL, ((ulong)views * (ulong)_ranges.Count) + ExtraCounters)) * sizeof(uint);
 }

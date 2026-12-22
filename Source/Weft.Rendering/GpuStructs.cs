@@ -36,6 +36,9 @@ public static class GpuInstanceFlags
 
     /// <summary>The vertices are the skinned ones of this frame (they are already in world orientation, and no pass culls the draw).</summary>
     public const uint Skinned = 8;
+
+    /// <summary>The mesh is drawn by its clusters (Docs/engine/graphics/cluster-lod.md): the cull pass lists the clusters its chunks choose (<see cref="GpuClusterChunk"/>), not the instance.</summary>
+    public const uint Clustered = 16;
 }
 
 /// <summary>
@@ -325,8 +328,45 @@ public struct GpuCullRange
     /// <summary>The number of the run's first command (a command is <see cref="Weft.Graphics.DrawIndexedIndirectCommand.Size"/> bytes).</summary>
     public uint FirstCommand;
 
-    /// <summary>How many instances were put in the run: the most commands it can hold.</summary>
+    /// <summary>How many commands its instances can make: one each, or for an instance drawn by clusters, as many as its mesh's level 0 has (no cut has more).</summary>
     public uint Capacity;
+}
+
+/// <summary>
+/// A cluster of a mesh's levels of detail on the GPU (<c>LodCluster</c> in <c>cull.slang</c>, from <see cref="Weft.Content.ClusterData"/>), 48 bytes: the spheres its error and its parent's are measured from, in the
+/// mesh's space, and its triangles in the mesh's indices (counted from the mesh's first one: its own, then its levels').
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuLodCluster
+{
+    /// <summary>xyz: the centre of its sphere; w: the radius.</summary>
+    public Vector4 Bounds;
+
+    /// <summary>The sphere of the group that replaces it.</summary>
+    public Vector4 ParentBounds;
+
+    public uint FirstIndex;
+    public uint IndexCount;
+
+    /// <summary>Its error, in the mesh's units (0 at level 0).</summary>
+    public float Error;
+
+    /// <summary>Its parent's error: <see cref="float.PositiveInfinity"/> where nothing replaces it.</summary>
+    public float ParentError;
+}
+
+/// <summary>Up to 64 clusters of one instance drawn by clusters, which one workgroup of the cull pass tests (<c>ClusterChunk</c> in <c>cull.slang</c>), 16 bytes.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuClusterChunk
+{
+    /// <summary>The address of its first cluster (<see cref="GpuLodCluster"/>).</summary>
+    public ulong Clusters;
+
+    /// <summary>The instance whose clusters they are.</summary>
+    public uint Instance;
+
+    /// <summary>How many clusters it has: 1 to 64.</summary>
+    public uint Count;
 }
 
 /// <summary>What kind of volume a <see cref="GpuCullView"/> tests the instances' boxes against (<c>VIEW_*</c> in <c>cull.slang</c>).</summary>
@@ -359,7 +399,7 @@ internal struct GpuCullView
     public Vector4 Data4;
 }
 
-/// <summary>What the cull pass reads (<c>CullData</c> in <c>cull.slang</c>), 192 bytes.</summary>
+/// <summary>What the cull pass reads (<c>CullData</c> in <c>cull.slang</c>), 224 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuCullData
 {
@@ -418,6 +458,18 @@ public struct GpuCullData
 
     /// <summary>xyz: what to add to a camera-relative position of this frame to be relative to the camera the pyramid was seen from (0 in the second phase).</summary>
     public Vector4 CameraDelta;
+
+    /// <summary>Pointer to the <see cref="GpuClusterChunk"/>s: the workgroups after the instances' (<see cref="InstanceGroups"/>) test one each.</summary>
+    public ulong Chunks;
+
+    /// <summary>The workgroups of 64 that test the instances; the rest test clusters.</summary>
+    public uint InstanceGroups;
+
+    /// <summary>The index in the counters of the triangles the camera's views drew by clusters.</summary>
+    public uint LodTriangleCounter;
+
+    /// <summary>The choice of the clusters (<see cref="ClusterLodMath"/>): x the pixels a unit of error at a distance of 1 covers, y the nearest distance an error is seen from, z unused, w the threshold in pixels.</summary>
+    public Vector4 Lod;
 }
 
 /// <summary>Push constants of the cull pass.</summary>

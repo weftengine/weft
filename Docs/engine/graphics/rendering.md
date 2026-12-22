@@ -173,6 +173,9 @@ front faces are counter-clockwise, as in glTF. Matrices are row-major and used w
    on the range's counter in the view and writes `DrawIndexedIndirectCommand(IndexCount, 1, FirstIndex, 0, FirstInstance = its instance number)` into the view's commands. The order inside a range is the order the threads reached the
    counter, which is not specified: the depth prepass (and the depth test of a shadow map) makes the picture independent of it. `RenderSettings.CullDraws = false` keeps every instance in every view (a dev switch for comparing:
    `CullingTests`, `GpuCullingTests` and `GpuShadowCullingTests` require the same picture either way; it also turns occlusion culling off).
+
+   An instance of a mesh with [levels of detail](cluster-lod.md) is not listed by its thread: the workgroups after the instances' each test a chunk of up to 64 of its clusters, choose them by their error seen from the camera,
+   test them against the view (and the pyramid) as boxes, and list a command for each cluster kept, in the instance's range (see [How the renderer draws them](cluster-lod.md#how-the-renderer-draws-them)).
 4. *Read draw counts.* The counters of all the views are copied to a host-visible buffer of the frame slot, for the statistics (after the second phase of occlusion culling, below, when the frame has one).
 5. *Shadow cascade N*, *Local shadows*, *Depth prepass* and *Forward.* The cull pass comes before every pass that draws: the render graph runs the passes in the order they are added and checks that the commands and counters are
    written before a pass reads them (`ReadIndirect`). The camera's view is drawn by the depth prepass and the forward pass, a cascade's view 1 + N by *Shadow cascade N*, and a light's view by *Local shadows*, which sets each tile's

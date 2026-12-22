@@ -106,6 +106,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _giReadback = new GpuBuffer?[framesInFlight];
         _giReadbackProbes = new int[framesInFlight][];
         _viewWeights = new int[framesInFlight][];
+        _clusteredRanges = new bool[framesInFlight][];
         UseDrawIndirectCount = device.SupportsDrawIndirectCount;
 
         _cull = new ReloadablePipelines<CullPipelines>(shaders, "Cull pipelines", ["shaders://cull.slang"], scope =>
@@ -460,7 +461,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             ReleasePathTracer(frame);   // the setting is off (or the device cannot): no sum is kept
         }
 
-        FrameInstances instances = WriteInstances(frame, slot, placements, instanceCount, camera.Position, rayTracing, pathTracing, ref pathHash);
+        FrameInstances instances = WriteInstances(frame, slot, placements, instanceCount, camera.Position, rayTracing, pathTracing, lodClusters: settings.ClusterErrorPixels > 0f, ref pathHash);
 
         // Lights: uploaded every frame so they can move.
         int lightCount = Math.Min(_gather.Lights.Count, MaxLights);
@@ -599,7 +600,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             ? default
             : graph.ImportImage("Depth pyramid", pyramidImage.Image, pyramidImage.State, ImageState.ShaderRead, output: true, sampledIndex: pyramidImage.SampledIndex, storageIndex: pyramidImage.StorageIndex);
         CullHandles cull = _ranges.Count > 0 && !pathTracing
-            ? AddFrameCull(graph, frame, slot, frameAddress, frustum, shadows, settings.CullDraws, _allDraws.Count, occlusion, pyramid)
+            ? AddFrameCull(graph, frame, slot, frameAddress, frustum, shadows, settings.CullDraws, _allDraws.Count, occlusion, pyramid, ClusterLodMath.Parameters(unjitteredProjection, height, near, settings.ClusterErrorPixels))
             : default;
         (ImageHandle sunShadowMap, ImageHandle localShadowAtlas) = AddShadowPasses(graph, shadows, cull, frameAddress, skinnedVertices);
 
@@ -694,6 +695,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             Views = cull.IsValid ? cull.Views : 0,
             ViewWeights = cull.IsValid ? cull.ViewWeights : [],
             Ranged = pathTracing ? 0 : _ranges.Instances,
+            Clustered = pathTracing ? [] : _ranges.ClusteredFlags(ref _clusteredRanges[slot]),
             BlendDrawn = pathTracing ? 0 : _blendDraws.Count,
             BlendCulled = blendCulled,
             Valid = true,
@@ -701,7 +703,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _pendingCounts[slot] = counts;
         _lastCounts = counts;
         _lastSlot = slot;
-        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Value.Stats, _gather.Models, pathTracing ? _pathSamples : 0, _giStats);
+        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Value.Stats, _gather.Models, pathTracing ? _pathSamples : 0, _giStats, _publishedCounts.LodClusters, _publishedCounts.LodTriangles);
         Profiler.Plot(s_drawsPlot, _publishedCounts.Draws);
         Profiler.Plot(s_culledPlot, _publishedCounts.Culled);
         Profiler.Plot(s_lightsPlot, lightCount);

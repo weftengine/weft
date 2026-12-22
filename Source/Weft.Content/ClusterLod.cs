@@ -124,6 +124,12 @@ public static unsafe class ClusterLod
     public const float StallRatio = 0.85f;
 
     /// <summary>
+    /// How much a change of the normals weighs in a simplification's error, against one of the positions (meshoptimizer measures both against the mesh's size). Without it a curved surface simplified within its error
+    /// still has its normals spread over larger triangles: the light it is shaded with (the global illumination above all, which is looked up by the normal) shifts, in blotches, where the shape barely moves.
+    /// </summary>
+    public const float NormalWeight = 0.5f;
+
+    /// <summary>
     /// The hierarchy of a mesh with more than <see cref="MinMeshTriangles"/> triangles, and its indices in the order of the level-0 clusters (the same triangles: what <see cref="MeshData.Indices"/> becomes); for a
     /// smaller mesh, its indices as they are and no hierarchy.
     /// </summary>
@@ -217,10 +223,13 @@ public static unsafe class ClusterLod
         }
     }
 
-    /// <summary>The mesh's positions, for meshoptimizer: the first three floats of each <see cref="Vertex"/>.</summary>
+    /// <summary>The mesh's positions and normals, for meshoptimizer: the first three floats of each <see cref="Vertex"/>, and the three after them.</summary>
     private readonly struct Geometry
     {
         private static readonly nuint Stride = (nuint)sizeof(Vertex);
+
+        /// <summary>Where a <see cref="Vertex"/>'s normal starts, in floats.</summary>
+        private const int NormalOffset = 3;
         private readonly float* _positions;
         private readonly nuint _vertexCount;
 
@@ -308,7 +317,7 @@ public static unsafe class ClusterLod
 
         /// <summary>
         /// The triangles of a group simplified toward half their number, with the group's border locked (its open edges: where it meets the other groups, and the mesh's own borders), and the error of the result in the
-        /// mesh's units.
+        /// mesh's units: how far the surface moved, with how far its normals turned (<see cref="NormalWeight"/>).
         /// </summary>
         public (uint[] Indices, float Error) Simplify(uint[] indices)
         {
@@ -320,7 +329,8 @@ public static unsafe class ClusterLod
             fixed (uint* indexData = indices)
             {
                 const uint options = MeshoptApi.SimplifyLockBorder | MeshoptApi.SimplifySparse | MeshoptApi.SimplifyErrorAbsolute;
-                written = MeshoptApi.Simplify(destinationData, indexData, (nuint)indices.Length, _positions, _vertexCount, Stride, target, float.MaxValue, options, &error);
+                float* weights = stackalloc float[3] { NormalWeight, NormalWeight, NormalWeight };
+                written = MeshoptApi.SimplifyWithAttributes(destinationData, indexData, (nuint)indices.Length, _positions, _vertexCount, Stride, _positions + NormalOffset, Stride, weights, 3, null, target, float.MaxValue, options, &error);
             }
 
             return (destination[..(int)written], error);

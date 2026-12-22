@@ -397,11 +397,19 @@ public sealed class DevOverlay
         CultureInfo.InvariantCulture,
         $"models: {models.Ready} ready ({models.GpuBytes / 1048576.0:0.#} / {models.BudgetBytes / 1048576.0:0} MB{(models.OverBudget ? ", over" : "")}), {models.Loading + models.Decoded} loading, {models.Evicted} evicted, {models.Failed} failed");
 
+    /// <summary>What the camera drew of the meshes drawn by clusters: the clusters and their triangles.</summary>
+    internal static string LodLine(RenderStats stats) => string.Create(CultureInfo.InvariantCulture, $"levels of detail: {stats.LodClusters} clusters, {stats.LodTriangles / 1000.0:0.#}k triangles");
+
     private static void DrawLighting(DevOverlayData data)
     {
         if (data.Stats is { } stats)
         {
             Ui.Text(string.Create(CultureInfo.InvariantCulture, $"{stats.Draws} draws ({stats.Culled} culled, {stats.Occluded} occluded), {stats.Lights} lights"));
+            if (stats.LodClusters > 0)
+            {
+                Ui.Text(LodLine(stats));
+            }
+
             Ui.Text(TextureLine(stats.Textures));
             if (stats.Models.BudgetBytes > 0)
             {
@@ -423,9 +431,15 @@ public sealed class DevOverlay
             }
 
             int view = (int)settings.Debug;
-            if (Ui.Combo("View", ref view, "Final image", "Cluster lights (heatmap)", "Single scattering", "Shadow cascades", "Ambient occlusion"))
+            if (Ui.Combo("View", ref view, "Final image", "Cluster lights (heatmap)", "Single scattering", "Shadow cascades", "Ambient occlusion", "Mesh clusters"))
             {
                 settings.Debug = (DebugView)view;
+            }
+
+            float lodError = settings.ClusterErrorPixels;
+            if (Ui.SliderFloat("LOD error (px, 0: whole)", ref lodError, 0f, 8f))
+            {
+                settings.ClusterErrorPixels = lodError;
             }
 
             if (data.RayTracingAvailable)

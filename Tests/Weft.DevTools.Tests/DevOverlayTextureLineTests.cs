@@ -30,6 +30,14 @@ public class DevOverlayTextureLineTests
     }
 
     [Fact]
+    public void TheOverlaySaysWhatTheCameraDrewByClusters()
+    {
+        var stats = new RenderStats(Draws: 2400, Lights: 0, ClustersBuilt: 0, PassesRun: 20, LodClusters: 1200, LodTriangles: 141312);
+
+        Assert.Equal("levels of detail: 1200 clusters, 141.3k triangles", DevOverlay.LodLine(stats));
+    }
+
+    [Fact]
     public void AnOverBudgetModelLibrarySaysSo()
     {
         var stats = new ModelLibraryStats(0, 0, 0, 3, 0, 0, GpuBytes: 10485760, BudgetBytes: 1048576, LoadsInFlight: 0, Evictions: 0, OverBudget: true);

@@ -77,6 +77,7 @@ static const uint DFG_SIZE = 128;                 // the DFG table's width and h
 static const uint DEBUG_SINGLE_SCATTERING = 2;     // FrameData::counts.y: the debug view without the energy compensation (DebugView)
 static const uint DEBUG_SHADOW_CASCADES = 3;       // FrameData::counts.y: tint lit surfaces by the active directional shadow cascade (DebugView)
 static const uint DEBUG_AMBIENT_OCCLUSION = 4;     // FrameData::counts.y: display screen-space GTAO (DebugView)
+static const uint DEBUG_CLUSTERS = 5;              // FrameData::counts.y: a colour for each draw, so each cluster of a mesh drawn by clusters (DebugView)
 
 static const uint FLAG_ALPHA_MASK = 1;
 static const uint FLAG_ALPHA_BLEND = 2;
@@ -120,6 +121,7 @@ static const uint INSTANCE_MASK = 1;              // alpha-masked
 static const uint INSTANCE_BLEND = 2;             // alpha-blended
 static const uint INSTANCE_DOUBLE_SIDED = 4;      // drawn without culling back faces
 static const uint INSTANCE_SKINNED = 8;           // vertices are this frame's skinned ones
+static const uint INSTANCE_CLUSTERED = 16;        // drawn by the clusters of its levels of detail (cull.slang)
 
 // Instance::range of a draw that is not culled and listed by the GPU (a blended one, or one without indices).
 static const uint NO_RANGE = 0xFFFFFFFF;

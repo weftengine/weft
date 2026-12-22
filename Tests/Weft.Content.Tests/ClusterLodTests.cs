@@ -160,6 +160,30 @@ public sealed class ClusterLodTests
     }
 
     [Fact]
+    public void TheErrorCountsHowFarTheNormalsTurn()
+    {
+        // A flat grid: simplifying it moves no point of its surface. Its normals are either all up, or rolling as if it were curved (a surface shaded smooth); only the second's levels look different from far away.
+        (Vertex[] flat, uint[] indices) = Grid(80);
+        for (int i = 0; i < flat.Length; i++)
+        {
+            flat[i].Position.Y = 0f;
+        }
+
+        Vertex[] rolling = [.. flat.Select(v => v with { Normal = Vector3.Normalize(new Vector3(0.6f * MathF.Sin(v.Position.X * 1.5f), 1f, 0.6f * MathF.Cos(v.Position.Z * 1.1f))) })];
+
+        (_, ClusterHierarchy? plain) = ClusterLod.Build(flat, indices);
+        (_, ClusterHierarchy? shaded) = ClusterLod.Build(rolling, indices);
+
+        Assert.NotNull(plain);
+        Assert.NotNull(shaded);
+        // The flat grid's errors are the rounding of the simplifier's sums (millimetres on a grid 8 m across); the rolling normals' grow to the size of the grid.
+        float flatError = plain.Clusters.Max(c => c.Error);
+        float rollingError = shaded.Clusters.Max(c => c.Error);
+        Assert.True(flatError < 0.01f, $"a flat grid has an error of {flatError}");
+        Assert.True(rollingError > 1000 * flatError, $"the rolling normals give an error of {rollingError}, the flat grid {flatError}");
+    }
+
+    [Fact]
     public void TheSameMeshGivesTheSameHierarchy()
     {
         (uint[] indices, ClusterHierarchy hierarchy) = Built();

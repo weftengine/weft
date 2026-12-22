@@ -23,9 +23,11 @@ public sealed unsafe partial class SceneRenderer
     private readonly ReloadablePipelines<CullPipelines> _cull;
     private readonly ReloadablePipelines<HizPipelines> _hiz;
     private readonly DrawRanges _ranges = new();
+    private readonly List<GpuClusterChunk> _clusterChunks = [];
     private readonly GpuBuffer?[] _drawCountReadback;
     private readonly FrameCounts[] _pendingCounts;
     private readonly int[]?[] _viewWeights;
+    private readonly bool[]?[] _clusteredRanges;
     private readonly List<GpuCullView> _cullViews = [];
     private readonly List<int> _viewOfTile = [];
     private DrawCounts _publishedCounts;
@@ -92,12 +94,29 @@ public sealed unsafe partial class SceneRenderer
         }
     }
 
+    /// <summary>The cull shaders' workgroup: <see cref="CullGroupSize"/> instances, or a chunk of as many clusters (<see cref="GpuClusterChunk"/>).</summary>
+    private const uint CullGroupSize = 64;
+
+    /// <summary>
+    /// What the cull passes' workgroups test: the first <see cref="InstanceGroups"/> the frame's <see cref="Instances"/>, the others one of the <see cref="ChunkCount"/> chunks of clusters at <see cref="Chunks"/>
+    /// each, chosen by <see cref="Lod"/> (<see cref="GpuCullData.Lod"/>). A thread's number is also its place in the occlusion marks.
+    /// </summary>
+    private readonly record struct CullWork(uint Instances, uint ChunkCount, ulong Chunks, Vector4 Lod)
+    {
+        public uint InstanceGroups => (Instances + CullGroupSize - 1) / CullGroupSize;
+
+        public uint Groups => InstanceGroups + ChunkCount;
+
+        /// <summary>The occlusion marks: one for each thread.</summary>
+        public uint Threads => Groups * CullGroupSize;
+    }
+
     /// <summary>
     /// The buffers the cull passes made and the draw passes read, and what a later pass needs of the first: <see cref="Views"/> is the number of the camera's and the shadows' views (the second phase's view, when
     /// there is one, comes after them), <see cref="ViewWeights"/> how many draws into shadow maps a command of each view stands for. The default, of a frame without opaque or masked draws (or that is path traced),
     /// is not <see cref="IsValid"/>: nothing reads it.
     /// </summary>
-    private readonly record struct CullHandles(BufferHandle Commands, BufferHandle Counts, BufferHandle Marks, ulong RangeTable, GpuBuffer Readback, int CounterCount, int Views, int Instances, int[] ViewWeights)
+    private readonly record struct CullHandles(BufferHandle Commands, BufferHandle Counts, BufferHandle Marks, ulong RangeTable, GpuBuffer Readback, int CounterCount, int Views, CullWork Work, int[] ViewWeights)
     {
         public bool IsValid => Commands.IsValid;
 
@@ -115,8 +134,8 @@ public sealed unsafe partial class SceneRenderer
     /// <summary>What a frame does about occlusion culling (<see cref="RenderSettings.OcclusionCulling"/>).</summary>
     private readonly record struct OcclusionPlan(DepthPyramid? Pyramid, bool TwoPhases, Matrix4x4 PreviousViewProj, Vector3 CameraDelta, Matrix4x4 ViewProj, float Near);
 
-    /// <summary>What the GPU's counters of a frame come to (<see cref="RenderStats.Draws"/>, <see cref="RenderStats.Culled"/> and <see cref="RenderStats.ShadowDraws"/>).</summary>
-    private readonly record struct DrawCounts(int Draws, int Culled, int ShadowDraws, int Occluded);
+    /// <summary>What the GPU's counters of a frame come to (<see cref="RenderStats.Draws"/>, <see cref="RenderStats.Culled"/>, <see cref="RenderStats.ShadowDraws"/> and the others of the GPU).</summary>
+    private readonly record struct DrawCounts(int Draws, int Culled, int ShadowDraws, int Occluded, int LodClusters, long LodTriangles);
 
     /// <summary>What a frame counted on the CPU, which its readback of the GPU's counts completes into <see cref="RenderStats"/> once the frame is done.</summary>
     private struct FrameCounts
@@ -131,6 +150,9 @@ public sealed unsafe partial class SceneRenderer
 
         /// <summary>By view: how many draws into shadow maps a command of the view stands for (the camera's view 0: none; a cascade's: one; a local light's: one for each of its tiles, which all draw what the light's view lists).</summary>
         public int[]? ViewWeights;
+
+        /// <summary>By range: whether its commands are clusters (<see cref="DrawRanges.Range.Clustered"/>).</summary>
+        public bool[]? Clustered;
 
         /// <summary>The blended draws the CPU drew, and left out.</summary>
         public int BlendDrawn;
@@ -158,7 +180,7 @@ public sealed unsafe partial class SceneRenderer
         _device.WaitIdle();
         FrameCounts counts = _lastCounts;
         DrawCounts exact = CompleteDrawCounts(_lastSlot, counts);
-        return LastStats! with { Draws = exact.Draws, Culled = exact.Culled, ShadowDraws = exact.ShadowDraws, Occluded = exact.Occluded };
+        return LastStats! with { Draws = exact.Draws, Culled = exact.Culled, ShadowDraws = exact.ShadowDraws, Occluded = exact.Occluded, LodClusters = exact.LodClusters, LodTriangles = exact.LodTriangles };
     }
 
     /// <summary>
@@ -305,7 +327,7 @@ public sealed unsafe partial class SceneRenderer
     /// are the main camera's frustum, each cascade's box and each shadow-casting light's sphere (the six tiles of a point light draw what one sphere lists). The counters are zeroed first (and, without draws that take
     /// their count from the GPU, the commands: an unused one has an instance count of 0); a copy of them goes to this slot's readback buffer for the statistics. It comes before every pass that draws.
     /// </summary>
-    private CullHandles AddFrameCull(RenderGraph graph, Frame frame, int slot, ulong frameAddress, in Frustum frustum, in ShadowPlan shadows, bool cullEnabled, int instanceCount, in OcclusionPlan occlusion, ImageHandle pyramid)
+    private CullHandles AddFrameCull(RenderGraph graph, Frame frame, int slot, ulong frameAddress, in Frustum frustum, in ShadowPlan shadows, bool cullEnabled, int instanceCount, in OcclusionPlan occlusion, ImageHandle pyramid, Vector4 lod)
     {
         List<GpuCullView> views = _cullViews;
         views.Clear();
@@ -349,7 +371,7 @@ public sealed unsafe partial class SceneRenderer
             viewWeights[tileView]++;
         }
 
-        CullHandles cull = AddCullPasses(graph, frame, slot, frameAddress, CollectionsMarshal.AsSpan(views), cullEnabled, instanceCount, occlusion, pyramid, viewWeights);
+        CullHandles cull = AddCullPasses(graph, frame, slot, frameAddress, CollectionsMarshal.AsSpan(views), cullEnabled, instanceCount, occlusion, pyramid, viewWeights, lod);
         if (!occlusion.TwoPhases)
         {
             AddReadCounts(graph, cull);
@@ -362,9 +384,10 @@ public sealed unsafe partial class SceneRenderer
     /// Adds the passes that clear the draw counts and cull the instances against every one of <paramref name="views"/> into the commands; returns what the draw passes read.
     /// View v's commands are those of the layout (<see cref="DrawRanges"/>) shifted by v times the commands of all the ranges, and its counters those of the ranges shifted by v times their number. With
     /// <paramref name="occlusion"/> in two phases the commands and counters have one more view, after the others (the second phase's), and the counters one more number, after those (what the second phase found
-    /// hidden); the camera's view then tests against the pyramid and marks what it hides in a buffer with a number for every instance.
+    /// hidden); the camera's view then tests against the pyramid and marks what it hides in a buffer with a number for every thread. The workgroups after the instances' test the frame's chunks of clusters
+    /// (<see cref="CullWork"/>), each cluster chosen by <paramref name="lod"/>.
     /// </summary>
-    private CullHandles AddCullPasses(RenderGraph graph, Frame frame, int slot, ulong frameAddress, ReadOnlySpan<GpuCullView> views, bool cullEnabled, int instanceCount, in OcclusionPlan occlusion, ImageHandle pyramid, int[] viewWeights)
+    private CullHandles AddCullPasses(RenderGraph graph, Frame frame, int slot, ulong frameAddress, ReadOnlySpan<GpuCullView> views, bool cullEnabled, int instanceCount, in OcclusionPlan occlusion, ImageHandle pyramid, int[] viewWeights, Vector4 lod)
     {
         bool countFromGpu = UseDrawIndirectCount;
         bool twoPhases = occlusion.TwoPhases;
@@ -374,8 +397,14 @@ public sealed unsafe partial class SceneRenderer
 
         FrameAllocation cullData;
         FrameAllocation table;
+        CullWork work;
         using (Profiler.Zone(s_layoutZone))
         {
+            ReadOnlySpan<GpuClusterChunk> chunks = CollectionsMarshal.AsSpan(_clusterChunks);
+            FrameAllocation chunkMemory = frame.Allocate(Math.Max(1, chunks.Length) * sizeof(GpuClusterChunk), 16);
+            chunks.CopyTo(new Span<GpuClusterChunk>(chunkMemory.Memory, chunks.Length));
+            work = new CullWork((uint)instanceCount, (uint)chunks.Length, chunkMemory.Address, lod);
+
             // What the GPU needs of a range: where its commands start and how many instances it was given.
             table = frame.Allocate(ranges.Length * sizeof(GpuCullRange), 16);
             var gpuRanges = (GpuCullRange*)table.Memory;
@@ -388,24 +417,23 @@ public sealed unsafe partial class SceneRenderer
             views.CopyTo(new Span<GpuCullView>(viewMemory.Memory, views.Length));
 
             cullData = frame.Allocate(sizeof(GpuCullData), 16);
-            *(GpuCullData*)cullData.Memory = OcclusionData(new GpuCullData
+            *(GpuCullData*)cullData.Memory = CompleteCullData(new GpuCullData
             {
                 Views = viewMemory.Address,
                 Ranges = table.Address,
-                InstanceCount = (uint)instanceCount,
                 ViewCount = (uint)views.Length,
                 RangeCount = (uint)ranges.Length,
                 TotalCommands = _ranges.TotalCommands,
                 CullEnabled = cullEnabled ? 1u : 0u,
                 Occlusion = twoPhases ? 1u : 0u,
-            }, occlusion);
+            }, occlusion, work, viewCount);
         }
 
-        int counterCount = (viewCount * ranges.Length) + 1;
+        int counterCount = (viewCount * ranges.Length) + DrawRanges.ExtraCounters;
         GpuBuffer readback = DrawCountReadback(frame, slot, counterCount);
         BufferHandle commands = graph.CreateBuffer("Draw commands", _ranges.CommandBytes(viewCount), BufferUsage.Storage | BufferUsage.Indirect);
         BufferHandle counts = graph.CreateBuffer("Draw counts", _ranges.CounterBytes(viewCount), BufferUsage.Storage | BufferUsage.Indirect);
-        BufferHandle marks = twoPhases ? graph.CreateBuffer("Occlusion marks", BitOperations.RoundUpToPowerOf2((uint)Math.Max(instanceCount, 16)) * sizeof(uint), BufferUsage.Storage) : default;
+        BufferHandle marks = twoPhases ? graph.CreateBuffer("Occlusion marks", BitOperations.RoundUpToPowerOf2(Math.Max(work.Threads, 16u)) * sizeof(uint), BufferUsage.Storage) : default;
 
         graph.AddPass("Clear draw counts", PassType.Transfer, pass =>
         {
@@ -456,16 +484,24 @@ public sealed unsafe partial class SceneRenderer
 
                 context.Recorder.BindPipeline(_cull.Current.Cull);
                 context.Recorder.PushConstants(new GpuCullPush { Frame = frameAddress, Data = cullData.Address });
-                context.Recorder.Dispatch(((uint)instanceCount + 63) / 64, (uint)cameraAndShadowViews);
+                context.Recorder.Dispatch(work.Groups, (uint)cameraAndShadowViews);
             });
         });
 
-        return new CullHandles(commands, counts, marks, table.Address, readback, counterCount, cameraAndShadowViews, instanceCount, viewWeights);
+        return new CullHandles(commands, counts, marks, table.Address, readback, counterCount, cameraAndShadowViews, work, viewWeights);
     }
 
-    /// <summary>Fills in what the cull pass needs to test the camera's view against the depth pyramid (and the second phase to test the instances again).</summary>
-    private static GpuCullData OcclusionData(GpuCullData data, in OcclusionPlan occlusion)
+    /// <summary>
+    /// Fills in what both cull passes test (<paramref name="work"/>: the instances, and the clusters, whose triangles the camera's views count in the counter after those of <paramref name="viewCount"/> views' ranges),
+    /// and what they need to test the camera's view against the depth pyramid.
+    /// </summary>
+    private GpuCullData CompleteCullData(GpuCullData data, in OcclusionPlan occlusion, in CullWork work, int viewCount)
     {
+        data.InstanceCount = work.Instances;
+        data.Chunks = work.Chunks;
+        data.InstanceGroups = work.InstanceGroups;
+        data.Lod = work.Lod;
+        data.LodTriangleCounter = (uint)DrawRanges.LodTriangleCounter(viewCount, _ranges.Count);
         if (occlusion.Pyramid is not { } pyramid || !occlusion.TwoPhases)
         {
             return data;
@@ -530,23 +566,22 @@ public sealed unsafe partial class SceneRenderer
     private void AddCullOccluded(RenderGraph graph, Frame frame, ulong frameAddress, in CullHandles cull, in OcclusionPlan occlusion, ImageHandle pyramid, int targetView)
     {
         FrameAllocation cullData = frame.Allocate(sizeof(GpuCullData), 16);
-        *(GpuCullData*)cullData.Memory = OcclusionData(new GpuCullData
+        *(GpuCullData*)cullData.Memory = CompleteCullData(new GpuCullData
         {
             Ranges = cull.RangeTable,
-            InstanceCount = (uint)cull.Instances,
             ViewCount = (uint)(cull.Views + 1),
             RangeCount = (uint)_ranges.Count,
             TotalCommands = _ranges.TotalCommands,
             CullEnabled = 1,
             Occlusion = 1,
             TargetView = (uint)targetView,
-            OccludedCounter = (uint)((cull.Views + 1) * _ranges.Count),
-        }, occlusion with { PreviousViewProj = occlusion.ViewProj, CameraDelta = Vector3.Zero });
+            OccludedCounter = (uint)DrawRanges.OccludedCounter(cull.Views + 1, _ranges.Count),
+        }, occlusion with { PreviousViewProj = occlusion.ViewProj, CameraDelta = Vector3.Zero }, cull.Work, cull.Views + 1);
 
         BufferHandle commands = cull.Commands;
         BufferHandle counts = cull.Counts;
         BufferHandle marks = cull.Marks;
-        int instances = cull.Instances;
+        uint groups = cull.Work.Groups;
         graph.AddPass("Cull occluded", PassType.Compute, pass =>
         {
             pass.Read(marks);
@@ -562,7 +597,7 @@ public sealed unsafe partial class SceneRenderer
                 data->Pyramid = context.Image(pyramid).SampledIndex;
                 context.Recorder.BindPipeline(_cull.Current.Occluded);
                 context.Recorder.PushConstants(new GpuCullPush { Frame = frameAddress, Data = cullData.Address });
-                context.Recorder.Dispatch(((uint)instances + 63) / 64);
+                context.Recorder.Dispatch(groups);
             });
         });
     }
@@ -652,36 +687,51 @@ public sealed unsafe partial class SceneRenderer
         int shadowDraws = 0;
         int rescued = 0;
         int occluded = 0;
+        int clusters = 0;
+        long clusterTriangles = 0;
         if (counts.Ranges > 0)
         {
             int views = counts.Views + (counts.TwoPhases ? 1 : 0);
-            byte[] bytes = _drawCountReadback[slot]!.Read(0, ((views * counts.Ranges) + 1) * sizeof(uint));
+            byte[] bytes = _drawCountReadback[slot]!.Read(0, ((views * counts.Ranges) + DrawRanges.ExtraCounters) * sizeof(uint));
             for (int view = 0; view < views; view++)
             {
-                int sum = 0;
+                int whole = 0;
+                int clustered = 0;
                 for (int i = 0; i < counts.Ranges; i++)
                 {
-                    sum += (int)BitConverter.ToUInt32(bytes, ((view * counts.Ranges) + i) * sizeof(uint));
+                    int written = (int)BitConverter.ToUInt32(bytes, ((view * counts.Ranges) + i) * sizeof(uint));
+                    if (counts.Clustered![i])
+                    {
+                        clustered += written;
+                    }
+                    else
+                    {
+                        whole += written;
+                    }
                 }
 
                 if (view == 0)
                 {
-                    survivors = sum;
+                    survivors = whole;
+                    clusters += clustered;
                 }
                 else if (view == counts.Views)
                 {
-                    rescued = sum;
+                    // The camera's second phase: what the old depth hid wrongly.
+                    rescued = whole;
+                    clusters += clustered;
                 }
                 else
                 {
-                    shadowDraws += sum * counts.ViewWeights![view];
+                    shadowDraws += (whole + clustered) * counts.ViewWeights![view];
                 }
             }
 
-            occluded = (int)BitConverter.ToUInt32(bytes, views * counts.Ranges * sizeof(uint));
+            occluded = (int)BitConverter.ToUInt32(bytes, DrawRanges.OccludedCounter(views, counts.Ranges) * sizeof(uint));
+            clusterTriangles = BitConverter.ToUInt32(bytes, DrawRanges.LodTriangleCounter(views, counts.Ranges) * sizeof(uint));
         }
 
-        return new DrawCounts((2 * (survivors + rescued)) + counts.BlendDrawn, counts.Ranged - survivors - rescued - occluded + counts.BlendCulled, shadowDraws, occluded);
+        return new DrawCounts((2 * (survivors + rescued + clusters)) + counts.BlendDrawn, counts.Ranged - survivors - rescued - occluded + counts.BlendCulled, shadowDraws, occluded, clusters, clusterTriangles);
     }
 
     /// <summary>Declares that <paramref name="pass"/> reads <paramref name="buffer"/> (the skinned vertices, the adapted exposure: what a frame may not have), when the frame has it.</summary>

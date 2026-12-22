@@ -103,6 +103,14 @@ internal sealed class TestScene
         return this;
     }
 
+    /// <summary>A mesh of the caller's, placed by <paramref name="world"/>.</summary>
+    public TestScene AddMesh(MeshData mesh, Matrix4x4 world)
+    {
+        _meshes.Add(mesh);
+        _instances.Add(new MeshInstance(_meshes.Count - 1, world));
+        return this;
+    }
+
     public TestScene AddLight(LightData light)
     {
         _lights.Add(light);

@@ -21,6 +21,9 @@ public enum DebugView
 
     /// <summary>Displays the denoised Ground-Truth Ambient Occlusion buffer on opaque and masked geometry.</summary>
     AmbientOcclusion = 4,
+
+    /// <summary>Gives each draw a colour of its own: each cluster of a mesh drawn by clusters (Docs/engine/graphics/cluster-lod.md), each mesh instance of the others.</summary>
+    Clusters = 5,
 }
 
 /// <summary>The tone mapper that turns the exposed HDR image into the display's range. See <c>Docs/manual/graphics/tone-mapping.md</c>.</summary>
@@ -144,6 +147,13 @@ public sealed class RenderSettings
     /// lost). A dev switch like <see cref="CullDraws"/>, to compare and to measure: on by default, and off whenever <see cref="CullDraws"/> is.
     /// </summary>
     public bool OcclusionCulling { get; set; } = true;
+
+    /// <summary>
+    /// How large, in pixels, the error of a mesh's levels of detail may look before a finer level is drawn (Docs/engine/graphics/cluster-lod.md): the meshes imported with levels of detail are drawn by clusters, each
+    /// at the coarsest level whose error, seen from the camera, is at most this. The default is 1 (a change of shape under a pixel); 0 draws every mesh whole, as it was imported. The shadow views draw what the camera's
+    /// choice is.
+    /// </summary>
+    public float ClusterErrorPixels { get; set; } = 1f;
 
     /// <summary>Whether shadow-casting lights render shadow maps.</summary>
     public bool Shadows { get; set; } = true;
@@ -332,5 +342,7 @@ public interface IRenderOverlay
 /// <c>Draws</c>, <c>Culled</c>, <c>ShadowDraws</c> and <c>Occluded</c> come from the GPU's culling and are those of an earlier frame (<see cref="SceneRenderer.LastStats"/>).
 /// <c>Occluded</c> is the opaque and masked instances inside the view that the depth hid and no draw was made for (<c>Culled</c> counts those outside it). <c>Textures</c> is the texture streamer's state (see <see cref="SceneRenderer.TextureStats"/>) and <c>Models</c> the model library's, when the frame was drawn from a <see cref="RenderWorld"/> (see <see cref="ModelLibrary.Stats"/>).
 /// <c>PathTracerSamples</c> is the samples per pixel the path tracer's sum holds after the frame (0 for a frame the raster passes drew). <c>Gi</c> is what the light probes did (all zero without volumes).
+/// <c>LodClusters</c> and <c>LodTriangles</c> are the clusters, and their triangles, that the camera drew of the meshes drawn by clusters (Docs/engine/graphics/cluster-lod.md); each cluster is also a draw of
+/// <c>Draws</c> (twice, like an instance), and a mesh drawn by clusters is never counted in <c>Culled</c> or <c>Occluded</c>. They come from the GPU like <c>Draws</c>.
 /// </summary>
-public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0, int Occluded = 0, TextureStreamStats Textures = default, ModelLibraryStats Models = default, int PathTracerSamples = 0, GiStats Gi = default);
+public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0, int Occluded = 0, TextureStreamStats Textures = default, ModelLibraryStats Models = default, int PathTracerSamples = 0, GiStats Gi = default, int LodClusters = 0, long LodTriangles = 0);

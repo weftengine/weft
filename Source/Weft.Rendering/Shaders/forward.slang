@@ -32,10 +32,15 @@ struct ForwardInput
     float2 uv : TEXCOORD3;
     nointerpolation uint instance : TEXCOORD4;
     float2 uv1 : TEXCOORD5;
+    nointerpolation uint draw : TEXCOORD6;    // the draw's number in its indirect draw: each cluster of a mesh drawn by clusters has its own (the debug view of the clusters; 0 on Metal, which has none)
 };
 
 [shader("vertex")]
-ForwardInput forwardVs(uint vertexId : SV_VertexID, uint instanceIndex : SV_VulkanInstanceID)
+ForwardInput forwardVs(uint vertexId : SV_VertexID, uint instanceIndex : SV_VulkanInstanceID
+#ifndef WEFT_METAL
+    , uint drawIndex : SV_DrawIndex
+#endif
+    )
 {
     FrameData* frame = push.frame;
     Instance instance = frame->instances[instanceIndex];
@@ -50,7 +55,22 @@ ForwardInput forwardVs(uint vertexId : SV_VertexID, uint instanceIndex : SV_Vulk
     output.uv = float2(v.u, v.v);
     output.uv1 = float2(v.u1, v.v1);
     output.instance = instanceIndex;
+#ifndef WEFT_METAL
+    output.draw = drawIndex;
+#else
+    output.draw = 0;
+#endif
     return output;
+}
+
+// A colour of its own for each draw (the debug view of the clusters): a hash of the instance and the draw's number.
+float3 drawColor(uint instance, uint draw)
+{
+    uint h = (instance * 0x9E3779B1u) ^ (draw * 0x85EBCA77u);
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12;
+    return float3(float(h & 255u), float((h >> 8) & 255u), float((h >> 16) & 255u)) / 255.0 * 0.75 + 0.25;
 }
 
 // The widest anisotropic filtering the materials' samplers allow (GpuModel.MaxAnisotropy): the hardware samples a sharper level than the pixel's footprint is wide when the footprint is long and thin, by
@@ -453,6 +473,13 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     else if (frame->counts.y == DEBUG_AMBIENT_OCCLUSION)
     {
         color = float3(gtao, gtao, gtao);
+        if ((flags & FLAG_ALPHA_BLEND) == 0)
+            alpha = 0.0;
+    }
+    else if (frame->counts.y == DEBUG_CLUSTERS)
+    {
+        // Shaded by the angle to the camera, so the shape shows through the colours.
+        color = drawColor(input.instance, input.draw) * (0.35 + 0.65 * saturate(dot(geometricNormal, V)));
         if ((flags & FLAG_ALPHA_BLEND) == 0)
             alpha = 0.0;
     }
