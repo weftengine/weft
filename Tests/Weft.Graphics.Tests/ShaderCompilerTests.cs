@@ -226,7 +226,8 @@ public sealed class ShaderCompilerTests : IDisposable
 
         Assert.False(fromSecond.FromCache);
         Assert.NotEqual(fromFirst.Spirv("run"), fromSecond.Spirv("run"));
-        Assert.Contains(fromSecond.Dependencies, d => d.StartsWith(second, StringComparison.Ordinal));
+        // The folder's own spelling may differ from the one recorded (macOS resolves /var to /private/var), so the end of the path is compared.
+        Assert.Contains(fromSecond.Dependencies, d => d.Replace('\\', '/').EndsWith("/second/constants.slang", StringComparison.Ordinal));
         Assert.True(compiler.CompileFile(Path.Combine(first, "uses.slang")).FromCache);
         Assert.True(compiler.CompileFile(Path.Combine(second, "uses.slang")).FromCache);
     }
