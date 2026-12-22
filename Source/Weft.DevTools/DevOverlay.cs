@@ -36,7 +36,7 @@ public sealed class DevOverlayData
     /// <summary>The camera: the overlay edits its field of view, near plane and cluster range.</summary>
     public Camera? Camera { get; set; }
 
-    /// <summary>Whether the GPU can trace rays (<see cref="Weft.Graphics.GraphicsDevice.SupportsRayQuery"/>): the overlay offers the ray-traced shadows switch only then.</summary>
+    /// <summary>Whether the GPU can trace rays (<see cref="Weft.Graphics.GraphicsDevice.SupportsRayQuery"/>): the overlay offers the ray-traced shadows, reflections and ambient occlusion switches only then.</summary>
     public bool RayTracingAvailable { get; set; }
 
     public RenderScene? Scene { get; set; }
@@ -60,6 +60,7 @@ public sealed class DevOverlay
     private int _frameTimeCursor;
     private int _samples;
     private readonly Dictionary<string, float[]> _gpuHistory = [];
+    private readonly HashSet<string> _lastFramePasses = [];
     private int _gpuCursor;
     private int _gpuSamples;
     private bool _open = true;
@@ -74,7 +75,10 @@ public sealed class DevOverlay
     public IReadOnlyList<float> FrameTimeHistory =>
         [.. Enumerable.Range(0, Math.Min(_samples, HistoryLength)).Select(i => _frameTimes[(_frameTimeCursor - Math.Min(_samples, HistoryLength) + i + HistoryLength * 2) % HistoryLength])];
 
-    /// <summary>The GPU milliseconds of each top-level pass over the last frames, oldest first (a pass that did not run in a frame has 0 there).</summary>
+    /// <summary>
+    /// The GPU milliseconds of each top-level pass over the last frames, oldest first (a pass that did not run in a frame has 0 there). Only the passes of the last frame are listed: one that no longer runs (the
+    /// shadow cascades, when the shadows are traced) is gone from the list, and its history comes back if it runs again.
+    /// </summary>
     public IReadOnlyDictionary<string, float[]> GpuHistory
     {
         get
@@ -83,7 +87,10 @@ public sealed class DevOverlay
             var result = new Dictionary<string, float[]>();
             foreach ((string name, float[] ring) in _gpuHistory)
             {
-                result[name] = Ordered(ring, _gpuCursor, count);
+                if (_lastFramePasses.Contains(name))
+                {
+                    result[name] = Ordered(ring, _gpuCursor, count);
+                }
             }
 
             return result;
@@ -234,16 +241,27 @@ public sealed class DevOverlay
             ring[_gpuCursor] = 0f;
         }
 
+        _lastFramePasses.Clear();
         foreach (GpuTiming timing in timings)
         {
             if (_gpuHistory.TryGetValue(timing.Name, out float[]? ring))
             {
                 ring[_gpuCursor] = (float)timing.Milliseconds;
+                _lastFramePasses.Add(timing.Name);
             }
         }
 
         _gpuCursor = (_gpuCursor + 1) % HistoryLength;
         _gpuSamples++;
+
+        // A pass that has not run for the whole history is forgotten (its ring is all zeros).
+        if (_gpuSamples % HistoryLength == 0)
+        {
+            foreach (string name in _gpuHistory.Where(entry => !_lastFramePasses.Contains(entry.Key) && Array.TrueForAll(entry.Value, v => v == 0f)).Select(entry => entry.Key).ToList())
+            {
+                _gpuHistory.Remove(name);
+            }
+        }
     }
 
     private void DrawFrame(DevOverlayData data)
@@ -408,6 +426,18 @@ public sealed class DevOverlay
                 if (Ui.Checkbox("Ray-traced shadows", ref rayShadows))
                 {
                     settings.RayTracedShadows = rayShadows;
+                }
+
+                bool rayReflections = settings.RayTracedReflections;
+                if (Ui.Checkbox("Ray-traced reflections", ref rayReflections))
+                {
+                    settings.RayTracedReflections = rayReflections;
+                }
+
+                bool rayAo = settings.RayTracedAo;
+                if (Ui.Checkbox("Ray-traced AO", ref rayAo))
+                {
+                    settings.RayTracedAo = rayAo;
                 }
 
                 bool pathTracing = settings.PathTracing;

@@ -176,7 +176,7 @@ as the previous capture is done: the lighting is up to some 14 frames behind the
 
 ## Limits
 
-- **No reflection of the scene.** Surfaces reflect the sky even where geometry is in the way; only the occlusion map darkens them. Local reflection probes and screen-space effects are not there yet.
+- **No reflection of the scene** by default. Surfaces reflect the sky even where geometry is in the way; only the occlusion map darkens them. On a card that can trace rays, [ray-traced reflections](ray-traced-reflections.md) show the scene in the smooth surfaces; local reflection probes and screen-space effects are not there.
 - **No aerial perspective**: distant geometry is not hazed.
 - **The ground under the atmosphere's horizon is lit by the sun only**, not by the sky, so it is dark at dusk. A scene usually has ground of its own over it.
 - **One sky** for the whole world, with no blending between two.

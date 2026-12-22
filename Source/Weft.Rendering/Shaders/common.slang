@@ -42,7 +42,7 @@ struct BindlessResources
     Texture3D<float4> volumes[16384];
     Texture2D<uint> uintTextures[16384];
     RWTexture2D<float4> storage[256];
-#if (defined(WEFT_RAY_TRACING) || defined(WEFT_RT_SHADOWS)) && defined(WEFT_METAL)
+#if (defined(WEFT_RAY_TRACING) || defined(WEFT_RT)) && defined(WEFT_METAL)
     // Only Metal's shaders that trace rays (they include rt.slang first, or are the ray-traced shadows variant of the forward pass) have this member, which comes last so that the others' layout is unchanged. Vulkan reaches the structure by its device address instead.
     RaytracingAccelerationStructure tlas;
 #endif
@@ -241,7 +241,8 @@ struct FrameData
     float4 shadowParams;      // x: inv directional map size, y: fade start distance, z: shadow max distance, w: inv local atlas size
     float4 jitter;            // xy: current frame NDC jitter, zw: unused
     uint4 postMaps;           // x: denoised GTAO texture bindless index (0 when disabled), y: the mask of the texture feedback's pixel hash (a pixel is sampled when its hash has none of the bits)
-    float4 rayShadows;        // ray-traced shadows (forward.slang's WEFT_RT_SHADOWS variant): x: cosine of the sun's angular radius, y: rays per pixel and light, z: bits (1 the sun, 2 local lights), w: unused
+    float4 rayShadows;        // ray-traced shadows (forward.slang's WEFT_RT variant): x: cosine of the sun's angular radius, y: rays per pixel and light, z: bits (1 the sun, 2 local lights), w: unused
+    float4 rayReflections;    // ray-traced reflections (the same variant): x: 1 when they are traced, y: the roughness above which the prefiltered environment is kept, z: bits (1 the sun casts a shadow, 2 the lights with a shadow cast it), w: unused
 };
 
 // The vertex shaders find their instance record by the draw's first instance (SV_VulkanInstanceID: exactly the first instance of an instance count of 1, on SPIR-V and, through Slang, on Metal, where

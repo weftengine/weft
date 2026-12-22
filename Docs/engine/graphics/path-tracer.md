@@ -50,8 +50,8 @@ is the one of the random numbers, so a still scene is the same sequence every ti
 `PathTracerMaxBounces + 1` rays:
 
 1. **Trace** (`ptClosest`: `traceClosest` with a seed, see below). A camera ray skips the back faces of one-sided surfaces (up to 8 times), the other rays take every surface as solid. A miss adds the sky (`ptEscape`) and ends the path.
-2. **Hit** (`ptLoadHit`): the point, normals, tangent and coordinates, interpolated from the triangle through the instance record, and the numbers of the ray-cone level of detail.
-3. **Shade** (`ptShade`): the material as `forward.slang` builds it (base color, metallic-roughness, normal map, emission, `KHR_materials_specular`/`ior`/`anisotropy`/`clearcoat`/`sheen`) into a `BsdfSurface`, with the same
+2. **Hit** (`rtLoadHit`, in `rt_material.slang`, which the forward pass's [ray-traced reflections](ray-tracing.md#ray-traced-reflections) share): the point, normals, tangent and coordinates, interpolated from the triangle through the instance record, and the numbers of the ray-cone level of detail.
+3. **Shade** (`rtShade`): the material as `forward.slang` builds it (base color, metallic-roughness, normal map, emission, `KHR_materials_specular`/`ior`/`anisotropy`/`clearcoat`/`sheen`) into a `BsdfSurface`, with the same
    `makeBsdfSurface` and the same energy compensation (`BsdfEnergy`, from the DFG table). An unlit material is an emitter of its base color. Emission is added to the path's radiance times its throughput.
 4. **Direct light** (`ptDirectLight`), at every vertex that may still bounce: next event estimation, below.
 5. **Next direction**: `bsdfSample`, throughput times `value * cosine / pdf` (`bsdfLit`'s product), Russian roulette once three scatterings are behind the path (survival probability the largest channel of the throughput, at least 0.05 and at most 1; the survivors' throughput is divided by it).
@@ -63,7 +63,7 @@ is the one of the random numbers, so a still scene is the same sequence every ti
 * **The sun** (illuminance `sunColor`, direction `sunDirection`, angular radius from `SunAngularDiameter`): a direction drawn uniformly in the cone, a shadow ray if the sun casts (`PT_SUN_SHADOWS`), the BSDF times the cosine
   times the illuminance. Paths that escape also see the disc (as `sunColor / solidAngle`, camera rays too), and the two estimates are combined with the **power heuristic**: the NEE sample is weighted by
   `pdf_sun² / (pdf_sun² + pdf_bsdf²)` with `pdf_bsdf = bsdfPdf` of the direction, the escaped path by the opposite. A sun of no size has only the first.
-* **Local lights** have no geometry, so a path cannot hit them and there is no second strategy. One light is picked per vertex with a probability proportional to `ptLightWeight` (the luminance of its color times the
+* **Local lights** have no geometry, so a path cannot hit them and there is no second strategy. One light is picked per vertex with a probability proportional to `rtLightWeight` (the luminance of its color times the
   forward pass's falloff, `window² / d²`, with a cosine against the surface's geometric normal that is zero for a light below the horizon and makes room for the lamp's size), then a direction drawn uniformly in the cone of the
   sphere of `SourceRadius` around it (the one direction without a radius), a shadow ray ended at the sphere (skipped for a light that does not cast: `Spot.z < 0`), and the light's illuminance (the same function as the forward
   pass, `evaluateLight`, moved to `common.slang` for this) divided by the pick's probability. The lamp is a source of the same illuminance spread over its disc, so a lamp with a radius lights a plane as the point does and
@@ -84,7 +84,7 @@ the share of samples that are not (the tests check that). The sheen lobe is draw
 
 A texture read at a hit has no screen derivatives; the pass uses **ray cones** (Akenine-Moller et al. 2019). The cone starts as one pixel's angle (`2 * tan(fovY/2) / height`), and grows by `spread * t` over a ray's distance
 (the spread is constant after a bounce: a rough approximation of the BSDF's spread). The level is `lod = log2(coneWidth / |n.d|) + 0.5 * log2(uvArea * texelArea / worldArea)` (areas of the triangle in texture coordinates and
-in the world, the texture's own size and KHR_texture_transform scale added in `ptSample`), `SampleLevel` through the bindless arrays. The texture's size is the size of the **resident** view: the path tracer asks the texture
+in the world, the texture's own size and KHR_texture_transform scale added in `rtSample`), `SampleLevel` through the bindless arrays. The texture's size is the size of the **resident** view: the path tracer asks the texture
 streamer for nothing, so a streamed texture whose finest levels are not loaded shows its coarser ones, and the sum is not reset when they arrive.
 
 ### Transparency

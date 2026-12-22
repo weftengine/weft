@@ -39,6 +39,7 @@ public class ShaderCompilationTests
     [InlineData("tlas_instances.slang", new[] { "buildTlasInstances" })]
     [InlineData("rt_trace.slang", new[] { "traceRays" })]
     [InlineData("pathtrace.slang", new[] { "pathTrace" })]
+    [InlineData("rt_ao.slang", new[] { "computeRtAo" })]
     public void AShippedShaderCompilesWithItsEntryPoints(string file, string[] entryPoints)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
@@ -48,8 +49,8 @@ public class ShaderCompilationTests
         Assert.Contains(shader.Dependencies, d => d.EndsWith("common.slang", StringComparison.Ordinal));
     }
 
-    /// <summary>The variants the engine's import compiles ahead of time (<c>forward.slang.wimp</c>): forward.slang that traces rays for the shadows.</summary>
-    public static TheoryData<string, string> Variants => new() { { "forward.slang", "WEFT_RT_SHADOWS" } };
+    /// <summary>The variants the engine's import compiles ahead of time (<c>forward.slang.wimp</c>): forward.slang that traces rays, for the shadows and the reflections.</summary>
+    public static TheoryData<string, string> Variants => new() { { "forward.slang", "WEFT_RT" } };
 
     [Theory]
     [MemberData(nameof(Variants))]
@@ -61,8 +62,11 @@ public class ShaderCompilationTests
         Assert.Equal(plain.EntryPoints.Order(), variant.EntryPoints.Order());
         Assert.Empty(variant.Warnings);
         Assert.Contains(variant.Dependencies, d => d.EndsWith("rt_shadows.slang", StringComparison.Ordinal));
+        Assert.Contains(variant.Dependencies, d => d.EndsWith("rt_reflections.slang", StringComparison.Ordinal));
+        Assert.Contains(variant.Dependencies, d => d.EndsWith("rt_material.slang", StringComparison.Ordinal));
         Assert.Contains(variant.Dependencies, d => d.EndsWith("rt.slang", StringComparison.Ordinal));
         Assert.DoesNotContain(plain.Dependencies, d => d.EndsWith("rt.slang", StringComparison.Ordinal));
+        Assert.DoesNotContain(plain.Dependencies, d => d.EndsWith("rt_reflections.slang", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -75,6 +79,18 @@ public class ShaderCompilationTests
         {
             Assert.Empty(PointerVariables(shader.Spirv(entryPoint)));
         }
+    }
+
+    /// <summary>The path tracer and the forward pass's ray-traced reflections shade a hit with the same functions (<c>rt_material.slang</c>), and the two ambient occlusion passes read the depth with the same ones (<c>gtao_depth.slang</c>).</summary>
+    [Theory]
+    [InlineData("pathtrace.slang", "rt_material.slang")]
+    [InlineData("rt_ao.slang", "gtao_depth.slang")]
+    [InlineData("gtao.slang", "gtao_depth.slang")]
+    public void ThePassesThatShareCodeAreMadeFromTheSameModule(string file, string module)
+    {
+        CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
+
+        Assert.Contains(shader.Dependencies, d => d.EndsWith(module, StringComparison.Ordinal));
     }
 
     [Theory]
@@ -105,6 +121,7 @@ public class ShaderCompilationTests
     [InlineData("tlas_instances.slang")]
     [InlineData("rt_trace.slang")]
     [InlineData("pathtrace.slang")]
+    [InlineData("rt_ao.slang")]
     public void NoShaderKeepsABufferPointerInAVariable(string file)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));

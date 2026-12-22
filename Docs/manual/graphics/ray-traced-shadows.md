@@ -3,7 +3,7 @@
 On a graphics card that can trace rays (any NVIDIA RTX, AMD RDNA 2 or later, and Intel Arc), the engine can draw shadows by asking, for every lit pixel, whether something is between it and the light. That is a **ray-traced
 shadow**. It has no shadow map: no resolution to choose, no bias, no limit of lights that cast, and the shadow's edge is sharp where the light is a point and soft where it is large.
 
-It is off by default, and a player who has the hardware turns it on. Without the hardware it does nothing and the shadow maps of [Shadows](shadows.md) are drawn. The same hardware draws the [path tracer](path-tracer.md), a reference picture of the scene's light.
+It is off by default, and a player who has the hardware turns it on. Without the hardware it does nothing and the shadow maps of [Shadows](shadows.md) are drawn. The same hardware draws [ray-traced reflections and ambient occlusion](ray-traced-reflections.md) and the [path tracer](path-tracer.md), a reference picture of the scene's light.
 
 ## Turning it on
 

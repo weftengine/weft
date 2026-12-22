@@ -62,7 +62,7 @@ internal sealed record ForwardPipelines(Pipeline[] Opaque, Pipeline[] Blend)
 /// <summary>
 /// The pipelines of one custom material shader. <see cref="Forward"/> always; <see cref="Depth"/> and <see cref="Shadow"/> only for an alpha-masked material (their fragment shaders evaluate the shader's alpha, so
 /// that the prepass and the shadows cut out what the forward pass does); an opaque or blended material keeps the engine's depth and shadow pipelines. <see cref="ForwardRt"/> is the forward pass of the variant that traces
-/// rays for the shadows (<c>WEFT_RT_SHADOWS</c>), made only on a device that can trace rays.
+/// rays for the shadows (<c>WEFT_RT</c>), made only on a device that can trace rays.
 /// </summary>
 internal sealed record CustomPipelines(ForwardPipelines Forward, DepthPipelines? Depth, DepthPipelines? Shadow, ForwardPipelines? ForwardRt = null);
 
@@ -78,7 +78,7 @@ internal enum MaterialShaderPass
     /// <summary>The shadow passes (<c>shadow.slang</c>): the shader gives the alpha that the mask tests.</summary>
     Shadow,
 
-    /// <summary>The forward pass of the variant that traces rays for the shadows (<c>forward.slang</c> with <c>WEFT_RT_SHADOWS</c>): what <see cref="Forward"/> is, and the sun's and the lights' shadows come from rays.</summary>
+    /// <summary>The forward pass of the variant that traces rays for the shadows (<c>forward.slang</c> with <c>WEFT_RT</c>): what <see cref="Forward"/> is, and the sun's and the lights' shadows come from rays.</summary>
     ForwardRt,
 }
 
@@ -100,9 +100,9 @@ internal static partial class MaterialShaderCompiler
     /// <summary>The passes a material shader is made for, in the order of an artifact.</summary>
     internal static readonly MaterialShaderPass[] Passes = [MaterialShaderPass.Forward, MaterialShaderPass.Depth, MaterialShaderPass.Shadow, MaterialShaderPass.ForwardRt];
 
-    /// <summary>The preprocessor defines a pass is compiled with: <c>WEFT_RT_SHADOWS</c> for the forward pass that traces rays, none for the others (the define is the compiler's option, not a line of the source, so that the material's lines keep their numbers).</summary>
+    /// <summary>The preprocessor defines a pass is compiled with: <c>WEFT_RT</c> for the forward pass that traces rays, none for the others (the define is the compiler's option, not a line of the source, so that the material's lines keep their numbers).</summary>
     public static IReadOnlyDictionary<string, string> DefinesOf(MaterialShaderPass pass) =>
-        pass == MaterialShaderPass.ForwardRt ? new Dictionary<string, string> { [SceneRenderer.RayShadowDefine] = "1" } : new Dictionary<string, string>();
+        pass == MaterialShaderPass.ForwardRt ? new Dictionary<string, string> { [SceneRenderer.RayDefine] = "1" } : new Dictionary<string, string>();
 
     /// <summary>The Slang module for a pass: the material's source, then <c>USE_MATERIAL_GRAPH</c> (which makes the pass call <c>evaluateMaterialGraph</c>), then the pass's own file. The material's lines keep their numbers in diagnostics.</summary>
     public static string Compose(string materialSource, MaterialShaderPass pass) =>

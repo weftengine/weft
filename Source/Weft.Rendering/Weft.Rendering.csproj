@@ -13,7 +13,7 @@
   <ItemGroup>
     <!-- The shaders are compiled at run time (and by the tests), so they ship next to the program in a Shaders folder. -->
     <Content Include="Shaders/*.slang" Link="Shaders/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <!-- The variants the import compiles ahead of time (forward.slang's ray-traced shadows) are listed in a sidecar next to the shader. -->
+    <!-- The variants the import compiles ahead of time (forward.slang, with ray tracing) are listed in a sidecar next to the shader. -->
     <Content Include="Shaders/*.wimp" Link="Shaders/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

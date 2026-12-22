@@ -24,7 +24,7 @@ public class LayoutAndMathTests
         Assert.Equal(96, Unsafe.SizeOf<GpuCullView>());
         Assert.Equal(8, Unsafe.SizeOf<GpuCullRange>());
         Assert.Equal(16, Unsafe.SizeOf<GpuCullPush>());
-        Assert.Equal(576, Unsafe.SizeOf<GpuFrameData>());
+        Assert.Equal(592, Unsafe.SizeOf<GpuFrameData>());
         Assert.Equal(64, Unsafe.SizeOf<GpuAtmospherePush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuIblPush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuSkyPush>());
@@ -32,6 +32,9 @@ public class LayoutAndMathTests
         Assert.Equal(32, Unsafe.SizeOf<GpuTonemapPush>());
         Assert.Equal(80, Unsafe.SizeOf<GpuExposurePush>());
         Assert.Equal(40, Unsafe.SizeOf<GpuGtaoPush>());
+        Assert.Equal(48, Unsafe.SizeOf<GpuRtAoPush>());   // rt_ao.slang's RtAoPush: two addresses, then eight 4-byte words
+        Assert.Equal(16, (int)Marshal.OffsetOf<GpuRtAoPush>(nameof(GpuRtAoPush.Depth)));
+        Assert.Equal(36, (int)Marshal.OffsetOf<GpuRtAoPush>(nameof(GpuRtAoPush.Rays)));
         Assert.Equal(128, Unsafe.SizeOf<GpuTaaPush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuBloomPush>());
         Assert.Equal(80, Unsafe.SizeOf<GpuPathTracePush>());
@@ -64,6 +67,7 @@ public class LayoutAndMathTests
         Assert.Equal(528, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Jitter)));
         Assert.Equal(544, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.PostMaps)));
         Assert.Equal(560, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.RayShadows)));
+        Assert.Equal(576, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.RayReflections)));
         Assert.Equal(392, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Tlas)));
         Assert.Equal(16, Unsafe.SizeOf<GpuDfgPush>());
         // common.slang's Instance: two matrices, two float4 boxes, two pointers, then eight uints.

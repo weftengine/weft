@@ -111,6 +111,7 @@ nav:
           - Animation: manual/graphics/animation.md
           - Shadows: manual/graphics/shadows.md
           - Ray-traced shadows: manual/graphics/ray-traced-shadows.md
+          - Ray-traced reflections and AO: manual/graphics/ray-traced-reflections.md
           - Path tracer: manual/graphics/path-tracer.md
           - Sky and image-based lighting: manual/graphics/sky-and-ibl.md
           - Exposure and tone mapping: manual/graphics/tone-mapping.md

@@ -258,4 +258,27 @@ public sealed class ShaderImportTests : IDisposable
         string forward = _files.ReadAllText("res://imported/index.xml");
         Assert.Contains("common.slang", forward);
     }
+
+    [Fact]
+    public void TheEnginesForwardShaderImportsWithTheVariantThatTracesRaysAndTheRayTracingLibrariesAreNotAssets()
+    {
+        string shaders = Path.Combine(AppContext.BaseDirectory, "Shaders");
+        foreach (string file in Directory.GetFiles(shaders, "*.slang").Concat(Directory.GetFiles(shaders, "*.wimp")))
+        {
+            File.Copy(file, Path.Combine(_root, Path.GetFileName(file)));
+        }
+
+        ImportReport report = Import();
+
+        Assert.True(report.Success, string.Join("\n", report.Failed.Select(f => f.Message)));
+        Assert.Contains("forward.slang", report.Imported);
+        Assert.Contains("rt_ao.slang", report.Imported);
+        Assert.DoesNotContain("rt_material.slang", report.Imported);     // libraries: no entry point
+        Assert.DoesNotContain("rt_reflections.slang", report.Imported);
+        Assert.DoesNotContain("gtao_depth.slang", report.Imported);
+        byte[] bundle = _files.ReadAllBytes("res://imported/forward.slang.wshd");
+        Assert.Equal(["", "WEFT_RT=1"], ShaderBundle.Variants(bundle));
+        Assert.NotEqual(ShaderBundle.Read(bundle).Spirv("forwardFs"), ShaderBundle.Read(bundle, "WEFT_RT=1").Spirv("forwardFs"));
+        Assert.Contains("rt_reflections.slang", _files.ReadAllText("res://imported/index.xml"));
+    }
 }

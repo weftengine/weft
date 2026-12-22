@@ -1,17 +1,20 @@
 // The forward pass: glTF metallic-roughness PBR (the BSDF of bsdf.slang: GGX with multiple-scattering energy compensation), lit by the sun and by the lights of the pixel's cluster.
 // Light is photometric: the sun's color is multiplied by its illuminance in lux, a point or spot light's by its intensity in candela (falling off with the inverse square of the distance, so lux
 // at the surface), the ambient colors are radiances and the emissive color is in cd/m2 (nits, as glTF's emissive strength is). The result is luminance in cd/m2, then exposed (sceneExposure).
-// The ray-traced shadows variant (WEFT_RT_SHADOWS, which the compiler's options define: the engine's import lists it as a variant of this file, and a material's shader is made once more with it): the sun's and the local lights'
-// visibility come from ray queries against the frame's acceleration structure (rt_shadows.slang) instead of shadow maps. rt.slang goes first, as the Metal build of a shader that traces rays needs.
-#ifdef WEFT_RT_SHADOWS
+// The ray tracing variant (WEFT_RT, which the compiler's options define: the engine's import lists it as a variant of this file, and a material's shader is made once more with it), drawn when the frame traces its shadows
+// or its reflections: the sun's and the local lights' visibility come from ray queries against the frame's acceleration structure (rt_shadows.slang) instead of shadow maps, and the specular light of a smooth surface is
+// traced (rt_reflections.slang) instead of read from the prefiltered environment; each is on in the frame's data (rayShadows, rayReflections), which are zero when it is not. rt.slang goes first, as the Metal build of a
+// shader that traces rays needs.
+#ifdef WEFT_RT
 #include "rt.slang"
 #endif
 #include "common.slang"
 #include "bsdf.slang"
 #include "environment.slang"
 #include "shadows.slang"
-#ifdef WEFT_RT_SHADOWS
+#ifdef WEFT_RT
 #include "rt_shadows.slang"
+#include "rt_reflections.slang"
 #define FORWARD_RT_ENTRY RT_ENTRY_POINT
 #else
 #define FORWARD_RT_ENTRY
@@ -164,7 +167,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     Material material = loadMaterial(push.frame, input.instance);
     uint flags = material.textures1.y;
     Feedback feedback = makeFeedback(frame, input.position.xy);
-#ifdef WEFT_RT_SHADOWS
+#ifdef WEFT_RT
     // The triangle's own normal, from the way its position changes across the screen (taken before anything is discarded: the neighbours of the quad are needed): where shadow rays start from.
     float3 faceNormal = cross(ddx(input.worldPosition), ddy(input.worldPosition));
     float faceNormalLength = length(faceNormal);
@@ -304,7 +307,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     uint sunCascade = 0;
     float3 sunLight = evaluateLight(frame->sunDirection.xyz, frame->sunColor.rgb, N, Nc, V, surface, energy, frame->dfg);
     float sunVisibility = 1.0;
-#ifdef WEFT_RT_SHADOWS
+#ifdef WEFT_RT
     // The triangle's normal on the side of the surface that is shaded (the viewer's): the rays leave from there.
     faceNormal = dot(faceNormal, geometricNormal) < 0.0 ? -faceNormal : faceNormal;
     if ((uint(frame->rayShadows.z) & RT_SHADOW_SUN) != 0)
@@ -346,7 +349,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
         float3 contrib = evaluateLight(L, light.colorType.rgb * attenuation, N, Nc, V, surface, energy, frame->dfg);
         if (attenuation > 0.0 && (dot(N, L) > 0.0 || dot(Nc, L) > 0.0))
         {
-#ifdef WEFT_RT_SHADOWS
+#ifdef WEFT_RT
             if ((uint(frame->rayShadows.z) & RT_SHADOW_LOCAL) != 0)
             {
                 // Every light that casts a shadow is traced (spot.z is 0 for those, -1 for the others): there is no atlas to have a tile in.
@@ -369,6 +372,18 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     float specularOcclusion = bsdfSpecularOcclusion(NoV, occlusion, surface.alpha);
     float coatSpecularOcclusion = surface.clearcoat > 0.0 ? bsdfSpecularOcclusion(NoVc, occlusion, surface.clearcoatAlpha) : specularOcclusion;
     float3 ambient;
+#ifdef WEFT_RT
+    // Ray-traced reflections: the base specular lobe's light of a smooth surface comes from a ray (an anisotropic lobe and the clearcoat keep the environment). Between 0.7 and 1 times the roughness limit the traced light
+    // fades into the prefiltered environment, so that no edge shows.
+    float tracedWeight = 0.0;
+    float3 tracedRadiance = float3(0.0, 0.0, 0.0);
+    if (frame->rayReflections.x != 0.0 && !bsdfIsAnisotropic(surface))
+    {
+        tracedWeight = rtReflectionWeight(frame, roughness);
+        if (tracedWeight > 0.0)
+            tracedRadiance = rtReflectionRadiance(frame, uint2(input.position.xy), input.worldPosition, faceNormal, N, V, surface.alpha, viewDepth);
+    }
+#endif
     if (frame->environment.w != 0)
     {
         float3 specularRadiance;
@@ -387,6 +402,10 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
             specularRadiance = environmentRadiance(frame, specularDirection, roughness);
         }
 
+#ifdef WEFT_RT
+        specularRadiance = lerp(specularRadiance, tracedRadiance, tracedWeight);
+        specularOcclusion = lerp(specularOcclusion, 1.0, tracedWeight);   // the ray saw what hides the reflection
+#endif
         float3 coatRadiance = surface.clearcoat > 0.0 ? environmentRadiance(frame, coatDirection, surface.clearcoatRoughness) : specularRadiance;
         ambient = bsdfImageBased(surface, energy, environmentIrradiance(frame, N), specularRadiance, coatRadiance, occlusion, specularOcclusion, coatSpecularOcclusion);
     }
@@ -394,6 +413,10 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     {
         float3 diffuseRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, N.y * 0.5 + 0.5);
         float3 specularRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, specularDirection.y * 0.5 + 0.5);
+#ifdef WEFT_RT
+        specularRadiance = lerp(specularRadiance, tracedRadiance, tracedWeight);
+        specularOcclusion = lerp(specularOcclusion, 1.0, tracedWeight);
+#endif
         float3 coatRadiance = surface.clearcoat > 0.0 ? lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, coatDirection.y * 0.5 + 0.5) : specularRadiance;
         ambient = bsdfAmbient(surface, energy, diffuseRadiance, specularRadiance, coatRadiance, occlusion, specularOcclusion, coatSpecularOcclusion);
     }

@@ -13,7 +13,7 @@ compile: the renderers keep using the shader as it was, and the message, with th
 
 - **Frame**: frames per second, average, minimum and maximum frame time, and an ImPlot plot of the last 240 frames, newest on the right (the history keeps filling while the
   window is hidden, `Visible = false`).
-- **GPU passes**: a stacked ImPlot plot of the GPU milliseconds of each top-level render graph pass over the last 240 frames (`DevOverlay.GpuHistory`; a pass that did not run in a frame has 0 there,
+- **GPU passes**: a stacked ImPlot plot of the GPU milliseconds of each top-level render graph pass over the last 240 frames (`DevOverlay.GpuHistory`; only the passes of the last frame are listed, so the shadow cascades are gone once the shadows are traced, a pass that did not run in one of the frames has 0 there,
   and a section inside a pass, `Forward/lights`, is part of it), and under it the table of every section of the last finished frame, with bars.
 - **Render graph**: the passes that ran and the ones culled, their type, barriers and what they write, and how many images the graph shares.
 - **Lighting**: draws, lights, whether the clusters were rebuilt; exposure, the view (final image or the cluster-light heatmap), the camera's field of

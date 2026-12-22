@@ -635,6 +635,8 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.True(store.GetBool(EngineSettings.GraphicsTaa));
         Assert.True(store.GetBool(EngineSettings.GraphicsBloom));
         Assert.False(store.GetBool(EngineSettings.GraphicsRayTracedShadows)); // off by default: it needs a GPU with ray queries
+        Assert.False(store.GetBool(EngineSettings.GraphicsRayTracedReflections));
+        Assert.False(store.GetBool(EngineSettings.GraphicsRayTracedAo));
         Assert.False(store.NeedsRestart);
 
         var settings = new Weft.Rendering.RenderSettings();
@@ -646,6 +648,18 @@ public sealed class SettingsStoreTests : IDisposable
         store.Set(EngineSettings.GraphicsRayTracedShadows, Value.Bool(false));
         EngineSettings.ApplyGraphics(store, settings);
         Assert.False(settings.RayTracedShadows);
+        Assert.False(settings.RayTracedReflections);
+        Assert.False(settings.RayTracedAo);
+        store.Set(EngineSettings.GraphicsRayTracedReflections, Value.Bool(true));
+        store.Set(EngineSettings.GraphicsRayTracedAo, Value.Bool(true));
+        EngineSettings.ApplyGraphics(store, settings);
+        Assert.True(settings.RayTracedReflections);
+        Assert.True(settings.RayTracedAo);
+        store.Set(EngineSettings.GraphicsRayTracedReflections, Value.Bool(false));
+        store.Set(EngineSettings.GraphicsRayTracedAo, Value.Bool(false));
+        EngineSettings.ApplyGraphics(store, settings);
+        Assert.False(settings.RayTracedReflections);
+        Assert.False(settings.RayTracedAo);
         Assert.True(settings.Shadows);
         Assert.True(settings.Gtao);
         Assert.True(settings.Taa);

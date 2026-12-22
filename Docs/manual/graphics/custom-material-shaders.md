@@ -178,7 +178,7 @@ The compiled pipelines belong to the renderer (`CustomShaderCache`), not to a ma
 
 A shipped game (NativeAOT) has no shader compiler, so a custom shader reaches it **compiled**, the way the engine's own shaders do. Importing the game (`Weft.Runtime --import`, the editor's import, and the import a cooked export makes
 in a copy of the game) makes one artifact for each material shader: `imported/<shader file>.wshd`, for a `.slang` file that defines `evaluateMaterialGraph` and for a `.vshd`. It holds the shader put together with
-each of the engine's passes (`forward`, `depth`, `shadow` and `forwardrt`, the forward pass with ray-traced shadows), for SPIR-V and for Metal shading language, so that an alpha-masked material has its prepass and shadow variants too. (An animation graph, `.wagh`, is not
+each of the engine's passes (`forward`, `depth`, `shadow` and `forwardrt`, the forward pass with ray-traced shadows and reflections), for SPIR-V and for Metal shading language, so that an alpha-masked material has its prepass and shadow variants too. (An animation graph, `.wagh`, is not
 imported, and neither is a `.slang` library module with no entry point; a visual shader that does not compile has no artifact, and every material that uses it warns when it loads.)
 
 The artifact says what it was made from, and is imported again when any of it changes:

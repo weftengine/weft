@@ -82,6 +82,8 @@ A key is two or more words of `a-z`, `0-9` and `_` joined by dots: `audio.volume
 | `graphics.model_budget_mb` | int, at least 0 | `0` | How much GPU memory the models' meshes may take, in megabytes; `0` is a quarter of what the GPU has. Takes effect at once. See [Model streaming](../graphics/model-streaming.md). |
 | `graphics.shadows` | bool | `true` | Directional and local shadow maps. Takes effect at once. |
 | `graphics.ray_traced_shadows` | bool | `false` | Shadows from rays instead of shadow maps, on a card that can trace rays (it does nothing on one that cannot). Takes effect at once. See [Ray-traced shadows](../graphics/ray-traced-shadows.md). |
+| `graphics.ray_traced_reflections` | bool | `false` | Reflections of smooth surfaces from rays instead of the environment (they show what is off screen), on a card that can trace rays (it does nothing on one that cannot). Takes effect at once. See [Ray-traced reflections and ambient occlusion](../graphics/ray-traced-reflections.md). |
+| `graphics.ray_traced_ao` | bool | `false` | Ambient occlusion from rays instead of GTAO's depth march, on a card that can trace rays (GTAO runs on one that cannot). Takes effect at once. See [Ray-traced reflections and ambient occlusion](../graphics/ray-traced-reflections.md). |
 | `graphics.gtao` | bool | `true` | Ground-Truth Ambient Occlusion. Takes effect at once (and gates any scene `PostProcess` component). |
 | `graphics.taa` | bool | `true` | Temporal Anti-Aliasing. Takes effect at once (and gates any scene `PostProcess` component). |
 | `graphics.bloom` | bool | `true` | Physically based HDR bloom. Takes effect at once (and gates any scene `PostProcess` component). |

@@ -1,15 +1,16 @@
 # Ray tracing
 
 The renderer can build acceleration structures of the frame's meshes, so that a shader can ask what a ray hits (a ray query). **[Ray-traced shadows](#ray-traced-shadows) are the first user**: with
-`RenderSettings.RayTracedShadows` the forward pass traces its shadow rays instead of reading shadow maps. The **[path tracer](path-tracer.md)** is the second (a reference renderer, `RenderSettings.PathTracing`). Nothing else uses the structures yet (no reflections or occlusion from rays), so `RayTracing = On` alone only costs the
-builds. It is off by default and never required. The code is `RayTracingScene` (what is built and when), the RHI's
+`RenderSettings.RayTracedShadows` the forward pass traces its shadow rays instead of reading shadow maps. The **[path tracer](path-tracer.md)** is the second (a reference renderer, `RenderSettings.PathTracing`). The third and
+fourth are [ray-traced reflections](#ray-traced-reflections) (the forward pass traces the specular light of smooth surfaces) and [ray-traced ambient occlusion](#ray-traced-ambient-occlusion) (a compute pass that makes the AO image). Nothing else uses the
+structures, so `RayTracing = On` alone only costs the builds. It is off by default and never required. The code is `RayTracingScene` (what is built and when), the RHI's
 `AccelerationStructure` (in [Graphics](graphics.md)) and the shaders `tlas_instances.slang`, `rt.slang` and `rt_trace.slang`.
 
 ## Requirements
 
 A Vulkan device that lists `VK_KHR_acceleration_structure`, `VK_KHR_ray_query` and `VK_KHR_deferred_host_operations` and reports the `accelerationStructure` and `rayQuery` features. Then
 `GraphicsDevice.SupportsRayQuery` is true, and the device logs one line at start: `Ray tracing: available (acceleration structures and ray queries)`, or `Ray tracing: not available (<reason>)` with the reason (turned off,
-or the missing extension or feature). Nothing else depends on it: without support the flag is false, `RenderSettings.RayTracing`, `RenderSettings.RayTracedShadows` and `RenderSettings.PathTracing` are ignored (a warning is logged once), the buffers do not take the structure usage flags and
+or the missing extension or feature). Nothing else depends on it: without support the flag is false, `RenderSettings.RayTracing`, `RayTracedShadows`, `RayTracedReflections`, `RayTracedAo` and `PathTracing` are ignored (a warning that names the ones that are on is logged once), the buffers do not take the structure usage flags and
 `CreateBlas` and `CreateTlas` throw `NotSupportedException`.
 
 `GraphicsDeviceOptions.AllowRayQuery = false`, or the environment variable `WEFT_RAY_QUERY=0`, turns the feature off on a GPU that has it (to try the path without it).
@@ -19,7 +20,7 @@ to is accepted by the Slang compiler (a test compiles it), but neither Apple's c
 
 ## The setting
 
-`RenderSettings.RayTracing` is a `RayTracingMode`: `Off` (the default) or `On`. The structures are built in a frame only when it is `On` (or `RayTracedShadows` or `PathTracing` is true, which ask for them too) **and** the device supports ray queries. When it is `Off` there are no passes and no
+`RenderSettings.RayTracing` is a `RayTracingMode`: `Off` (the default) or `On`. The structures are built in a frame only when it is `On` (or `RayTracedShadows`, `RayTracedReflections`, `RayTracedAo` or `PathTracing` is true, which ask for them too) **and** the device supports ray queries. When it is `Off` there are no passes and no
 resources: the graph and the memory are what they were. Turning it off frees the top-level structures at once; the bottom-level ones stay with their models until the model is freed.
 
 ## What is built, and when
@@ -111,13 +112,15 @@ and a device without support (the setting ignored, one log line). `LayoutAndMath
 `RenderSettings.RayTracedShadows` (default false; the player setting `graphics.ray_traced_shadows`, see the [manual page](../../manual/graphics/ray-traced-shadows.md)) replaces the shadow maps with rays. It needs a device that
 supports ray queries and `RenderSettings.Shadows` true; otherwise it does nothing (the first time a frame asks for it on a device without support, one warning is logged and the shadow maps are drawn as if it were off).
 
-**The variant.** `forward.slang` has a `WEFT_RT_SHADOWS` variant (`forward.slang.wimp`: `<Variant><Define name="WEFT_RT_SHADOWS"/></Variant>`, imported to SPIR-V; it also compiles to Metal shading language, which no Mac has run). It
-includes `rt.slang` and `rt_shadows.slang` and its fragment entry carries `RT_ENTRY_POINT`. `SceneRenderer` builds its pipelines the first time a frame needs them (`ReloadablePipelines`, synchronously: a hitch the first
-frame, once); a device that cannot trace rays never compiles it. A custom [material shader](../../manual/graphics/custom-material-shaders.md) gets the variant as well (`MaterialShaderPass.ForwardRt`, built in the background and
-only on a device with ray queries; the importer's artifact has it as the variant `forwardrt`), so a material with its own function still shades with ray-traced shadows.
+**The variant.** `forward.slang` has one ray tracing variant, `WEFT_RT` (`forward.slang.wimp`: `<Variant><Define name="WEFT_RT"/></Variant>`, imported to SPIR-V; it also compiles to Metal shading language, which no Mac has run). It
+includes `rt.slang`, `rt_shadows.slang` and `rt_reflections.slang` and its fragment entry carries `RT_ENTRY_POINT`. **One variant serves both features**: a frame draws with it when it traces its shadows, its reflections or both, and
+each feature is switched in the frame's data (`GpuFrameData.RayShadows` and `RayReflections`, all zero when off; the shader branches on them), so a material shader has two forward pipelines (plain and ray tracing) and not four.
+`SceneRenderer` builds the pipelines the first time a frame needs them (`ReloadablePipelines`, synchronously: a hitch the first frame, once); a device that cannot trace rays never compiles it. With neither feature on the plain shader
+is drawn (`SceneRenderer.LastFrameUsedRayForward` says which, for tests). A custom [material shader](../../manual/graphics/custom-material-shaders.md) gets the variant as well (`MaterialShaderPass.ForwardRt`, built in the background and
+only on a device with ray queries; the importer's artifact has it as the variant `forwardrt`), so a material with its own function still shades with ray-traced shadows and reflections.
 
-**The frame record.** `GpuFrameData.Tlas` (offset 392) is the device address of this frame's TLAS, patched when the pass executes (the frame slot's structure is only known then), and `GpuFrameData.RayShadows` (offset 560, the
-record is 576 bytes) holds `x` the cosine of half the sun's angular diameter, `y` the rays per pixel and light (1 to 8), `z` flag bits (`RayShadowFlags.Sun` = 1, `Local` = 2). The forward pass reads the structure
+**The frame record.** `GpuFrameData.Tlas` (offset 392) is the device address of this frame's TLAS, patched when the pass executes (the frame slot's structure is only known then), and `GpuFrameData.RayShadows` (offset 560; the
+record is 592 bytes since the reflections added `RayReflections` at 576) holds `x` the cosine of half the sun's angular diameter, `y` the rays per pixel and light (1 to 8), `z` flag bits (`RayShadowFlags.Sun` = 1, `Local` = 2). The forward pass reads the structure
 (`ReadAccelerationStructure`, state `AccelerationStructureRead`), which orders it after *Build TLAS*.
 
 **The sun.** `rtSunVisibility`: a direction chosen uniformly in the cone of the sun's angular radius (`RenderSettings.SunAngularDiameter`, 0.53 degrees by default, 0 to 20) around the direction of the sun, one ray per sample, any-hit,
@@ -150,9 +153,73 @@ than the atlas holds; `SourceRadius` softening a point light's shadow; a skinned
 (no ray passes); and a device without support (an identical picture with the setting on or off, one log line). `ShaderCompilationTests` compiles the variant (SPIR-V and MSL) and checks it for buffer pointers in variables;
 `LayoutAndMathTests` pins `GpuFrameData` and `GpuInstance`.
 
+## Shared hit shading
+
+`rt_material.slang` holds what a hit is made of, for every shader that shades what a ray found: `RtSurface` (the point and the interpolated attributes of the hit, in the frame's camera-relative space) and `rtLoadHit` (the triangle's vertices
+read through the instance record, with the ray cone's texture level of detail), `rtSample` and `rtShade` (the material's `BsdfSurface` from the same `Material` record the forward pass reads, with the textures at the cone's level), and the
+helpers that weigh the frame's lights (`rtLightIlluminance`, `rtLightWeight`). The functions take the frame's data (`FrameData*`) and read the instance record field by field, as everything that holds pointers must (see above).
+The [path tracer](path-tracer.md) was the first user; the forward pass's reflections are the second, and `PathTracerTests` are the guard that moving the code changed nothing.
+
+## Ray-traced reflections
+
+`RenderSettings.RayTracedReflections` (default false; the player setting `graphics.ray_traced_reflections`, see the [manual page](../../manual/graphics/ray-traced-reflections.md)) replaces the prefiltered environment's lookup in the
+specular term of the forward pass's ambient light with the radiance of a ray, for the smooth surfaces. It needs a device that supports ray queries and is ignored otherwise (the same one-time log line names it). It uses the
+forward variant above (`rt_reflections.slang`), so it adds no pipeline of its own. `RayTracedReflectionsMaxRoughness` (0.5) is the roughness above which a surface keeps the environment.
+
+**The ray.** Where `forward.slang` finds `specularRadiance`, a surface with a base specular lobe that is not anisotropic (`!bsdfIsAnisotropic`) and a roughness below the limit draws one direction per pixel and frame from the GGX
+distribution of visible normals of the lobe (`bsdfSampleVisibleNormal` of `bsdf.slang`, the sampling of the path tracer, in the frame of the shading normal) and reflects the view direction about the normal it picked. The noise is
+`rtNoise2` (the interleaved gradient noise of the pixel moved along the R2 sequence by the frame's number), with its own salt, as the shadows have. A direction that goes under the triangle's own plane falls back to the mirror
+direction, and that, if it too is under it, to the mirror about the triangle. The origin is offset along the triangle's normal by the shadows' distance (`rtShadowOrigin`). `traceClosest` with mask opaque and masked (the blended
+surfaces are **not in the mask: a reflection does not show a see-through surface**, it is not solid there either), `instances` set so that masked surfaces are cut out by their alpha, no seed, `tMax` 1e4.
+
+**The hit.** `rtLoadHit` and `rtShade` give the surface (the ray's cone at the hit is the pixel's footprint at the reflecting point and the distance traveled). The hit's light is, in `rtShadeReflected`:
+
+* the emission (under the clearcoat's dimming), or for an unlit material its color divided by the exposure, so that it is what the unlit color is on screen after the exposure;
+* the sun, with the BSDF and one shadow ray (`traceAnyHit`, no cone: a reflection is not the place of a penumbra), when the sun casts a shadow (`RayReflectionFlags.Sun`);
+* **one** local light, picked in proportion to `rtLightWeight` (its illuminance's luminance times a cosine, as the path tracer picks) and its light scaled by the inverse of the pick's probability, with a shadow ray when the light has a shadow
+  (`Light.spot.z` not negative: a tile in the atlas, or 0 when the shadows are traced) and the flag `RayReflectionFlags.Local` says shadows are on;
+* the diffuse light of the environment on the hit's diffuse lobes (`bsdfImageBased` with no specular): the environment's irradiance, or the two-color hemisphere.
+
+It is a **one-bounce approximation**: no specular at the hit beyond what `evaluateLight` gives the direct lights, no reflection in what is seen, no light that bounced twice, and no occlusion of the hit's own ambient light (a room seen
+in a mirror is lit by the sky's irradiance as if it were open). A ray that hits nothing sees the environment at its sharpest (`environmentRadiance(frame, L, 0)`) or the hemisphere's colors.
+
+**Use.** The traced radiance replaces `specularRadiance` in `bsdfImageBased` / `bsdfAmbient` by a weight, `rtReflectionWeight`: 1 below 0.7 times the maximum roughness, falling linearly to 0 at it, so that there is no edge, and the
+specular occlusion goes the same way to 1 for the traced part (the ray saw what hides the reflection). At weight 0 the surface is exactly what it was. The **clearcoat's lobe and anisotropic lobes keep the environment**: a coat is
+not traced (a later step), and an anisotropic lobe is not isotropic enough for one ray of the isotropic distribution.
+
+**Noise and cost.** One ray per pixel is noisy where the lobe is wide: the sample is one direction of the lobe, so it flickers between what the lobe sees. Temporal anti-aliasing averages the frames; without it a surface of roughness 0.3 shows grain. There is
+no denoiser and no half-resolution trace in this step. The ray is traced for every pixel of a smooth surface (a cost that grows with the screen's share of such surfaces, and with the lights, which the pick loops over twice).
+
+## Ray-traced ambient occlusion
+
+`RenderSettings.RayTracedAo` (default false; the player setting `graphics.ray_traced_ao`) makes the AO image with rays. `RayTracedAoRays` (1 to 8, 1 by default) is the rays per pixel and frame; the rays' length is `GtaoRadius` and the
+result's strength is `GtaoStrength`, so the same two settings tune either.
+
+**The pass.** When the setting is on, the device supports ray queries and the frame has a top-level structure, a compute pass **"RT AO"** (`rt_ao.slang`, `computeRtAo`) takes the place of GTAO's horizon pass ("GTAO"), whether `Gtao` is on or not;
+GTAO's bilateral denoise ("GTAO denoise") follows it unchanged and writes the image the forward pass reads (`postMaps.x`). Without ray queries, or without the setting, GTAO's pass runs when `Gtao` is on, as before (a test checks that the
+setting changes nothing on a device without ray queries). The pass declares that it reads the structure (`ReadAccelerationStructure`) and the depth, which orders it after "Build TLAS" and the depth prepass. Its pipeline is made
+the first frame that asks for it.
+
+**The rays.** The position and normal of the pixel come from the depth exactly as GTAO has them: `gtao_depth.slang` holds `loadDepth`, `reconstructViewPosition` and `reconstructViewNormal`, which `gtao.slang` and `rt_ao.slang` both include
+after declaring a `push` with `frame`, `depth`, `width` and `height` (the AO image's binding is in it too). The point and normal are turned to the camera-relative world with the view matrix (a rotation, so the transpose is the inverse),
+`RayTracedAoRays` directions are drawn with a density proportional to the cosine about the normal (so every ray counts the same), noise as above, and each is a `traceAnyHit` with mask opaque and masked (cut-outs are cut out), the origin
+offset as for the shadows and `tMax` the radius. The AO is `1 - blocked / rays`, raised to the strength (`pow(max(ao, 1e-4), strength)`, as GTAO applies it). The frame's number is GTAO's too (the TAA's frame index, 0 without TAA, so
+the pattern does not flicker without TAA).
+
+**Against GTAO.** The rays see the whole scene: what is off screen, behind a surface or thinner than a pixel occludes. They do not fade by distance inside the radius (a hit anywhere in it counts whole), which GTAO's horizon weights do.
+The noise of one ray per pixel is what GTAO's denoise and TAA remove; eight rays are smooth with a still camera.
+
+**Tests.** `RayTracedReflectionTests` (GPU, skipped without ray queries except the last): a mirror that shows a red box behind the camera (the case screen-space reflections cannot do) where the setting off shows the environment; a surface rougher
+than the limit that is bit for bit the picture without the setting, one under it that differs, and the limit's effect; a masked checker in the mirror whose holes show what is behind it, against an opaque copy; a mirror that sees
+nothing matching the environment's lookup; the AO at a box's foot against the open ground and a ground with no box (about 1); eight rays against one; the forward variant used for reflections alone, shadows alone, both and neither (and
+not made when nothing asks); "RT AO" in place of "GTAO" after "Build TLAS" and the depth prepass whatever `Gtao` says; and a device without ray queries (both settings ignored with one log line naming them, the picture and the AO view
+identical to the settings off). `ShaderCompilationTests` compiles `rt_ao.slang` and the variant (SPIR-V and MSL; `MetalShaderTests` too), checks them for buffer pointers in variables and that `pathtrace.slang`, the variant and the AO shaders
+include the shared modules; `ShaderImportTests` imports the engine's shaders and finds the variant `WEFT_RT=1` in `forward.slang`'s bundle; `LayoutAndMathTests` pins `GpuFrameData` (592 bytes) and `GpuRtAoPush` (48).
+
 ## Limits
 
 * Metal: not written (see above).
+* Reflections are one bounce and have no denoiser or half-resolution trace; the AO has none either (GTAO's 3x3 filter and TAA only).
 * The BLAS of a mesh is never rebuilt or compacted; a model that is reloaded is a new model.
 * A BLAS is one per mesh node, with its own buffer (no pooling of the small ones).
-* The consumers are the shadows and the [path tracer](path-tracer.md); reflections and ambient occlusion by rays come later.
+* The consumers are the shadows, the reflections, the ambient occlusion and the [path tracer](path-tracer.md); the global illumination from probes is not here.

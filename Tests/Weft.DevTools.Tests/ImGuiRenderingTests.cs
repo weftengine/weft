@@ -450,14 +450,19 @@ public sealed class ImGuiRenderingTests : IDisposable
     }
 
     [Fact]
-    public void TheGpuTimeOfEveryTopLevelPassIsKeptForTheLastFramesAndZeroWhereItDidNotRun()
+    public void TheGpuTimeOfEveryTopLevelPassOfTheLastFrameIsKeptForTheLastFramesAndZeroWhereItDidNotRun()
     {
         var overlay = new DevOverlay { Visible = false };
         for (int i = 0; i < 300; i++)
         {
             GpuTiming[] timings = i % 2 == 0
                 ? [new GpuTiming("Depth prepass", 0.5), new GpuTiming("Forward", i), new GpuTiming("Forward/lights", 0.25)]
-                : [new GpuTiming("Forward", i)];
+                : [new GpuTiming("Depth prepass", 0.5), new GpuTiming("Forward", i)];
+            if (i == 298)
+            {
+                timings = [new GpuTiming("Forward", i)];
+            }
+
             overlay.Draw(new DevOverlayData { GpuTimings = timings });
         }
 
@@ -466,7 +471,34 @@ public sealed class ImGuiRenderingTests : IDisposable
         Assert.Equal(240, history["Forward"].Length);
         Assert.Equal(60f, history["Forward"][0]);                              // the oldest of the last 240
         Assert.Equal(299f, history["Forward"][^1]);
-        Assert.Equal(0.5f, history["Depth prepass"][^2]);                      // frame 298 ran it
-        Assert.Equal(0f, history["Depth prepass"][^1]);                        // frame 299 did not
+        Assert.Equal(0f, history["Depth prepass"][^2]);                        // frame 298 did not run it
+        Assert.Equal(0.5f, history["Depth prepass"][^1]);                      // frame 299 did
+    }
+
+    [Fact]
+    public void ThePassListFollowsTheLastFrameSoAPassThatNoLongerRunsIsGoneAndComesBackWithItsHistory()
+    {
+        var overlay = new DevOverlay { Visible = false };
+        for (int i = 0; i < 10; i++)
+        {
+            overlay.Draw(new DevOverlayData { GpuTimings = [new GpuTiming("Shadow cascade 0", 0.4), new GpuTiming("Forward", 1)] });
+        }
+
+        Assert.Equal(["Forward", "Shadow cascade 0"], overlay.GpuHistory.Keys.Order());
+
+        // The shadows are traced from now on: there are no cascade passes.
+        overlay.Draw(new DevOverlayData { GpuTimings = [new GpuTiming("Forward", 1), new GpuTiming("Build TLAS", 0.2)] });
+        Assert.Equal(["Build TLAS", "Forward"], overlay.GpuHistory.Keys.Order());
+
+        // And a frame with no timings at all lists nothing.
+        overlay.Draw(new DevOverlayData());
+        Assert.Empty(overlay.GpuHistory);
+
+        overlay.Draw(new DevOverlayData { GpuTimings = [new GpuTiming("Shadow cascade 0", 0.4), new GpuTiming("Forward", 1)] });
+        float[] cascade = overlay.GpuHistory["Shadow cascade 0"];
+        Assert.Equal(0.4f, cascade[^1]);
+        Assert.Equal(0f, cascade[^2]);          // the frame with no timings
+        Assert.Equal(0.4f, cascade[^4]);        // the history from before is still there
+        Assert.DoesNotContain("Build TLAS", overlay.GpuHistory.Keys);
     }
 }

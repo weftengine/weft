@@ -1,5 +1,5 @@
 // Ray-traced shadows (Docs/engine/graphics/ray-tracing.md): the visibility of the sun and of the local lights from rays traced against the frame's top-level acceleration structure, in place of shadow maps. Included by
-// forward.slang in its WEFT_RT_SHADOWS variant, which is the one the renderer draws with when ray-traced shadows are on (the pipelines of the variant are made only on a device that can trace rays).
+// forward.slang in its WEFT_RT variant, which is the one the renderer draws with when ray-traced shadows are on (the pipelines of the variant are made only on a device that can trace rays).
 //
 // Every ray is traced from the fragment shader (a ray query), one per pixel, light and sample. The direction (the sun's) or the point (a local light's) of a ray is picked from the light's size with a number that
 // differs from pixel to pixel and from frame to frame (rtNoise2), so that the shadow's edge, which the rays at a pixel find or miss, is soft once the frames are averaged: by the temporal anti-aliasing, or by

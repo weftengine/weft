@@ -288,9 +288,25 @@ public struct GpuFrameData
     public UInt4 PostMaps;
 
     /// <summary>
-    /// Ray-traced shadows (<c>forward.slang</c> with <c>WEFT_RT_SHADOWS</c>): x: the cosine of the sun's angular radius (1 for a point-like sun); y: the rays per pixel and light; z: the bits of <see cref="RayShadowFlags"/>; w: unused.
+    /// Ray-traced shadows (<c>forward.slang</c> with <c>WEFT_RT</c>): x: the cosine of the sun's angular radius (1 for a point-like sun); y: the rays per pixel and light; z: the bits of <see cref="RayShadowFlags"/>; w: unused.
     /// </summary>
     public Vector4 RayShadows;
+
+    /// <summary>
+    /// Ray-traced reflections (the same variant): x: 1 when the forward pass traces them, 0 when not; y: the roughness above which a surface keeps the prefiltered environment; z: the bits of <see cref="RayReflectionFlags"/>;
+    /// w: unused.
+    /// </summary>
+    public Vector4 RayReflections;
+}
+
+/// <summary>The bits of <see cref="GpuFrameData.RayReflections"/> <c>z</c> (<c>RT_REFLECT_*</c> in <c>rt_reflections.slang</c>).</summary>
+public static class RayReflectionFlags
+{
+    /// <summary>The sun casts a shadow on what a reflection shows (a shadow ray is traced toward it).</summary>
+    public const uint Sun = 1;
+
+    /// <summary>The local lights that have a shadow cast it on what a reflection shows.</summary>
+    public const uint Local = 2;
 }
 
 /// <summary>The bits of <see cref="GpuFrameData.RayShadows"/> <c>z</c> (<c>RT_SHADOW_*</c> in <c>forward.slang</c>'s variant).</summary>
@@ -460,6 +476,41 @@ public struct GpuTonemapPush
     public float BloomIntensity;
     public uint Unused0;
     public uint Unused1;
+}
+
+/// <summary>Push constants of the ray-traced ambient occlusion (<c>rt_ao.slang</c>). The first fields are the ones <see cref="GpuGtaoPush"/> has by the same names, which the depth functions <c>gtao.slang</c> shares read.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuRtAoPush
+{
+    /// <summary>Device address of <see cref="GpuFrameData"/>.</summary>
+    public ulong Frame;
+
+    /// <summary>Device address of the frame's top-level acceleration structure.</summary>
+    public ulong Tlas;
+
+    /// <summary>Bindless sampled depth buffer index.</summary>
+    public uint Depth;
+
+    /// <summary>Bindless storage image index written by the pass.</summary>
+    public uint Output;
+
+    /// <summary>Target width in pixels.</summary>
+    public uint Width;
+
+    /// <summary>Target height in pixels.</summary>
+    public uint Height;
+
+    /// <summary>The frame's number: it varies the rays' noise.</summary>
+    public uint FrameIndex;
+
+    /// <summary>Rays per pixel (1 to 8).</summary>
+    public uint Rays;
+
+    /// <summary>The ray length, in metres: the occlusion radius.</summary>
+    public float Radius;
+
+    /// <summary>Contrast exponent applied to the resolved AO value.</summary>
+    public float Strength;
 }
 
 /// <summary>Push constants for Ground-Truth Ambient Occlusion and its bilateral spatial denoise (<c>gtao.slang</c>).</summary>

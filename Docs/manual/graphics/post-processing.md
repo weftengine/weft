@@ -15,7 +15,7 @@ A scene of boxes and a sphere against a wall, with the three effects one at a ti
 1. **Horizon integration:** Reconstructs view-space positions and surface normals from the reverse-Z depth buffer, marches three horizon slice directions per pixel using interleaved gradient noise, and integrates cosine-weighted visibility within `RenderSettings.GtaoRadius`.
 2. **Spatial denoise:** Applies a depth-preserving 3×3 bilateral filter to smooth per-pixel noise without bleeding across object silhouettes.
 
-The forward pass multiplies the ambient occlusion term (`material.occlusion *= gtao`) on opaque and alpha-masked geometry, feeding directly into the BSDF's diffuse ambient and specular occlusion terms. Set `RenderSettings.Debug = DebugView.AmbientOcclusion` (or select **Ambient occlusion** in the dev overlay) to inspect the denoised GTAO buffer.
+The forward pass multiplies the ambient occlusion term (`material.occlusion *= gtao`) on opaque and alpha-masked geometry, feeding directly into the BSDF's diffuse ambient and specular occlusion terms. Set `RenderSettings.Debug = DebugView.AmbientOcclusion` (or select **Ambient occlusion** in the dev overlay) to inspect the denoised GTAO buffer. On a card that can trace rays, `RenderSettings.RayTracedAo` makes the same buffer with rays instead of the horizon march and the 3×3 filter follows it unchanged: see [Ray-traced reflections and ambient occlusion](ray-traced-reflections.md).
 
 ![The same scene without and with ambient occlusion: with it the contact between the boxes, the sphere and the floor and the wall is darkened](../../assets/screenshots/graphics/post-gtao.jpg){ width="720" }
 

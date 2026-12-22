@@ -218,6 +218,26 @@ public sealed class RenderSettings
     public int RayTracedShadowSamples { get; set; } = 1;
 
     /// <summary>
+    /// Traces the reflections of smooth surfaces with rays (one ray per pixel and frame, in the forward pass, against the acceleration structures this builds) instead of reading the prefiltered environment: what a surface
+    /// reflects of the scene, including what is off screen. Needs <see cref="GraphicsDevice.SupportsRayQuery"/>; otherwise it is ignored (with one log line) and the environment is what is reflected. Temporal anti-aliasing
+    /// averages the noise of the rough ones. See <c>Docs/manual/graphics/ray-traced-reflections.md</c>.
+    /// </summary>
+    public bool RayTracedReflections { get; set; }
+
+    /// <summary>The roughness (glTF's, 0 to 1) above which a surface keeps the prefiltered environment instead of a traced reflection: between 0.7 times it and it, the two fade into each other. 0.5 by default.</summary>
+    public float RayTracedReflectionsMaxRoughness { get; set; } = 0.5f;
+
+    /// <summary>
+    /// Makes the ambient occlusion by tracing rays instead of marching the depth buffer (<see cref="Gtao"/>): the occlusion of what is off screen or thinner than a pixel is found as well. It uses <see cref="GtaoRadius"/>
+    /// as the rays' length and <see cref="GtaoStrength"/>, and runs whatever <see cref="Gtao"/> is; GTAO's denoise follows. Needs <see cref="GraphicsDevice.SupportsRayQuery"/>; otherwise it is ignored (with one log line)
+    /// and GTAO is what runs, if it is on. See <c>Docs/manual/graphics/ray-traced-reflections.md</c>.
+    /// </summary>
+    public bool RayTracedAo { get; set; }
+
+    /// <summary>The rays per pixel and frame of the ray-traced ambient occlusion (1 to 8; 1 by default). One ray is noisy, and temporal anti-aliasing and the denoise average it.</summary>
+    public int RayTracedAoRays { get; set; } = 1;
+
+    /// <summary>
     /// The reference path tracer: the frame is made by tracing paths of light through the scene (progressive, with the engine's own BSDF) instead of by the raster passes, and a still camera converges to the
     /// picture the scene's light makes. For ground truth and screenshots; see <c>Docs/manual/graphics/path-tracer.md</c>. It replaces the depth prepass, the culling, the shadows, GTAO, the forward pass, TAA and the sky
     /// draw; the exposure, bloom, tone mapping, debug draw and UI follow as always. Needs <see cref="GraphicsDevice.SupportsRayQuery"/>; otherwise it is ignored (with one log line) and the frame is drawn as usual.
@@ -333,8 +353,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private readonly ReloadablePipelines<SkinningPipelines> _skinning;
     private readonly ReloadablePipelines<TlasPipelines>? _tlasInstances; // only on a device that can trace rays
     private RayTracingScene? _rayTracing;                                // made the first frame that asks for ray tracing
-    private ReloadablePipelines<ForwardPipelines>? _forwardRt;           // the forward pass with ray-traced shadows: made the first frame that asks for them, on a device that can trace rays
+    private ReloadablePipelines<ForwardPipelines>? _forwardRt;           // the forward pass that traces rays (shadows, reflections): made the first frame that asks for it, on a device that can trace rays
     private bool _forwardRtFailed;
+    private ReloadablePipelines<RtAoPipelines>? _rtAo;                   // the ray-traced ambient occlusion: made the first frame that asks for it, on a device that can trace rays
+    private bool _rtAoFailed;
     private RayTracingStats _rayTracingStats;
     private bool _warnedNoRayQuery;
     private readonly ReloadablePipelines<DebugPipelines> _debugPipelines;
@@ -483,6 +505,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private sealed record ExposurePipelines(Pipeline Histogram, Pipeline Resolve);
 
     private sealed record GtaoPipelines(Pipeline Compute, Pipeline Denoise);
+
+    private sealed record RtAoPipelines(Pipeline Compute);
 
     private sealed record TaaPipelines(Pipeline Resolve);
 
@@ -713,6 +737,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _shadow.WaitForPending();
         _forward.WaitForPending();
         _forwardRt?.WaitForPending();
+        _rtAo?.WaitForPending();
         _pathTracer?.WaitForPending();
         _customShaders.WaitForPending();
         _tonemap.WaitForPending();
@@ -1001,6 +1026,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _shadow.Apply(frame);
         _forward.Apply(frame);
         _forwardRt?.Apply(frame);
+        _rtAo?.Apply(frame);
         _pathTracer?.Apply(frame);
         _customShaders.Apply(frame);
         _tonemap.Apply(frame);
@@ -1105,12 +1131,12 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
 
         // Ray tracing keeps a bottom-level acceleration structure for every mesh drawn and a top-level one for the frame's instances; ignored (once, with a log line) on a device that cannot trace rays.
-        bool asksForRayTracing = settings.RayTracing == RayTracingMode.On || settings.RayTracedShadows || settings.PathTracing;
+        bool asksForRayTracing = settings.RayTracing == RayTracingMode.On || settings.RayTracedShadows || settings.RayTracedReflections || settings.RayTracedAo || settings.PathTracing;
         bool rayTracing = asksForRayTracing && _device.SupportsRayQuery;
         if (asksForRayTracing && !_device.SupportsRayQuery && !_warnedNoRayQuery)
         {
             _warnedNoRayQuery = true;
-            var asked = new List<string>(3);
+            var asked = new List<string>(6);
             if (settings.RayTracing == RayTracingMode.On)
             {
                 asked.Add("RayTracing");
@@ -1119,6 +1145,16 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             if (settings.RayTracedShadows)
             {
                 asked.Add("RayTracedShadows");
+            }
+
+            if (settings.RayTracedReflections)
+            {
+                asked.Add("RayTracedReflections");
+            }
+
+            if (settings.RayTracedAo)
+            {
+                asked.Add("RayTracedAo");
             }
 
             if (settings.PathTracing)
@@ -1131,7 +1167,13 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
 
         // Ray-traced shadows replace the shadow maps (the sun's cascades and the local lights' atlas) for the frames that have the structures and the variant of the forward pass that traces them.
-        bool rayShadows = rayTracing && !pathTracing && settings.RayTracedShadows && settings.Shadows && instanceCount > 0 && EnsureRayShadowPipelines();
+        // The forward pass that traces rays is drawn for the shadows, for the reflections, or for both: one variant of its shader, which each feature switches in the frame's data.
+        bool rayShadows = rayTracing && !pathTracing && settings.RayTracedShadows && settings.Shadows && instanceCount > 0;
+        bool rayReflections = rayTracing && !pathTracing && settings.RayTracedReflections && instanceCount > 0;
+        bool rayForward = (rayShadows || rayReflections) && EnsureRayForwardPipelines();
+        rayShadows &= rayForward;
+        rayReflections &= rayForward;
+        LastFrameUsedRayForward = rayForward;
 
         if (rayTracing)
         {
@@ -1500,6 +1542,13 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                     MathF.Cos(Math.Clamp(float.IsFinite(settings.SunAngularDiameter) ? settings.SunAngularDiameter : 0f, 0f, 20f) * (MathF.PI / 180f) * 0.5f),
                     Math.Clamp(settings.RayTracedShadowSamples, 1, 8),
                     (sunShadowed ? RayShadowFlags.Sun : 0u) | (rayLocalShadows ? RayShadowFlags.Local : 0u),
+                    0f)
+                : default,
+            RayReflections = rayReflections
+                ? new Vector4(
+                    1f,
+                    float.IsFinite(settings.RayTracedReflectionsMaxRoughness) ? Math.Clamp(settings.RayTracedReflectionsMaxRoughness, 0f, 1f) : 0.5f,
+                    (sunShadowed ? RayReflectionFlags.Sun : 0u) | (settings.Shadows && lightCount > 0 ? RayReflectionFlags.Local : 0u),
                     0f)
                 : default,
         };
@@ -1912,7 +1961,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             });
         }
 
-        bool enableGtao = settings.Gtao && !pathTracing;
+        // The ambient occlusion: traced with rays when the frame has the structures (it replaces GTAO's horizon pass, whether GTAO is on or not), else GTAO's when that is on.
+        bool rtAo = rayTracing && !pathTracing && settings.RayTracedAo && tlasStructure.IsValid && EnsureRtAoPipelines();
+        bool enableGtao = (settings.Gtao || rtAo) && !pathTracing;
         ImageHandle gtao = default;
         if (enableGtao)
         {
@@ -1922,28 +1973,60 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             float gtaoRadius = float.IsFinite(settings.GtaoRadius) ? MathF.Max(settings.GtaoRadius, 0.05f) : 0.75f;
             float gtaoStrength = float.IsFinite(settings.GtaoStrength) ? MathF.Max(settings.GtaoStrength, 0f) : 1f;
 
-            graph.AddPass("GTAO", PassType.Compute, pass =>
+            if (rtAo)
             {
-                pass.ReadSampled(depth);
-                pass.WriteStorage(gtaoRaw);
-                pass.Execute(context =>
+                // After "Build TLAS" (it reads the structure) and the depth prepass (it reads the depth).
+                int aoRays = Math.Clamp(settings.RayTracedAoRays, 1, 8);
+                graph.AddPass("RT AO", PassType.Compute, pass =>
                 {
-                    context.Recorder.BindPipeline(_gtao.Current.Compute);
-                    context.Recorder.PushConstants(new GpuGtaoPush
+                    pass.ReadSampled(depth);
+                    pass.ReadAccelerationStructure(tlasStructure);
+                    pass.WriteStorage(gtaoRaw);
+                    pass.Execute(context =>
                     {
-                        Frame = frameAddress,
-                        Depth = context.Image(depth).SampledIndex,
-                        Input = 0,
-                        Output = context.Image(gtaoRaw).StorageIndex,
-                        Width = width,
-                        Height = height,
-                        FrameIndex = gtaoFrame,
-                        Radius = gtaoRadius,
-                        Strength = gtaoStrength,
+                        context.Recorder.BindPipeline(_rtAo!.Current.Compute);
+                        context.Recorder.PushConstants(new GpuRtAoPush
+                        {
+                            Frame = frameAddress,
+                            Tlas = _rayTracing!.Tlas(slot)!.Address,
+                            Depth = context.Image(depth).SampledIndex,
+                            Output = context.Image(gtaoRaw).StorageIndex,
+                            Width = width,
+                            Height = height,
+                            FrameIndex = gtaoFrame,
+                            Rays = (uint)aoRays,
+                            Radius = gtaoRadius,
+                            Strength = gtaoStrength,
+                        });
+                        context.Recorder.Dispatch((width + 7) / 8, (height + 7) / 8);
                     });
-                    context.Recorder.Dispatch((width + 7) / 8, (height + 7) / 8);
                 });
-            });
+            }
+            else
+            {
+                graph.AddPass("GTAO", PassType.Compute, pass =>
+                {
+                    pass.ReadSampled(depth);
+                    pass.WriteStorage(gtaoRaw);
+                    pass.Execute(context =>
+                    {
+                        context.Recorder.BindPipeline(_gtao.Current.Compute);
+                        context.Recorder.PushConstants(new GpuGtaoPush
+                        {
+                            Frame = frameAddress,
+                            Depth = context.Image(depth).SampledIndex,
+                            Input = 0,
+                            Output = context.Image(gtaoRaw).StorageIndex,
+                            Width = width,
+                            Height = height,
+                            FrameIndex = gtaoFrame,
+                            Radius = gtaoRadius,
+                            Strength = gtaoStrength,
+                        });
+                        context.Recorder.Dispatch((width + 7) / 8, (height + 7) / 8);
+                    });
+                });
+            }
 
             graph.AddPass("GTAO denoise", PassType.Compute, pass =>
             {
@@ -2070,7 +2153,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                     pass.ReadSampled(localShadowAtlas);
                 }
 
-                if (rayShadows)
+                if (rayForward)
                 {
                     pass.ReadAccelerationStructure(tlasStructure);   // ordered after "Build TLAS", which wrote it
                 }
@@ -2083,7 +2166,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 pass.Execute(context =>
                 {
                     var frameData = (GpuFrameData*)dataMemory.Memory;
-                    if (rayShadows)
+                    if (rayForward)
                     {
                         frameData->Tlas = _rayTracing!.Tlas(slot)!.Address;
                     }
@@ -2111,8 +2194,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                     CommandRecorder recorder = context.Recorder;
                     if (_ranges.Count > 0)
                     {
-                        Pipeline[] forwardOpaque = rayShadows ? _forwardRt!.Current.Opaque : _forward.Current.Opaque;
-                        Func<CustomPipelines, Pipeline[]?> customOpaque = rayShadows ? static custom => (custom.ForwardRt ?? custom.Forward).Opaque : static custom => custom.Forward.Opaque;
+                        Pipeline[] forwardOpaque = rayForward ? _forwardRt!.Current.Opaque : _forward.Current.Opaque;
+                        Func<CustomPipelines, Pipeline[]?> customOpaque = rayForward ? static custom => (custom.ForwardRt ?? custom.Forward).Opaque : static custom => custom.Forward.Opaque;
                         DrawIndirect(recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), 0, 0, forwardOpaque, forwardOpaque, customOpaque, customOpaque);
                         if (twoPhases)
                         {
@@ -2125,7 +2208,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                         _sky!.Draw(recorder, frameAddress);
                     }
 
-                    draws += rayShadows
+                    draws += rayForward
                         ? DrawAll(recorder, _forwardRt!.Current.Blend, blend, frameAddress, static custom => (custom.ForwardRt ?? custom.Forward).Blend)
                         : DrawAll(recorder, _forward.Current.Blend, blend, frameAddress, static custom => custom.Forward.Blend);
                 });
@@ -2490,11 +2573,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private static float SafeInverse(float scale) => 1f / (MathF.Abs(scale) < 1e-6f ? (scale < 0f ? -1e-6f : 1e-6f) : scale);
 
     /// <summary>
-    /// Makes the forward pass with ray-traced shadows (the <c>WEFT_RT_SHADOWS</c> variant of <c>forward.slang</c>) the first time a frame asks for it, and says whether it can be drawn with. It compiles on the calling thread
-    /// that one time (the shader cache keeps the code for the next run, and an import ahead of time has it already). Without it (a device that cannot trace rays, or a variant that does not compile: logged once) the frame
-    /// has the shadow maps.
+    /// Makes the forward pass that traces rays (the <c>WEFT_RT</c> variant of <c>forward.slang</c>: ray-traced shadows and reflections) the first time a frame asks for it, and says whether it can be drawn with. It compiles on
+    /// the calling thread that one time (the shader cache keeps the code for the next run, and an import ahead of time has it already). Without it (a device that cannot trace rays, or a variant that does not compile:
+    /// logged once) the frame has the shadow maps and the environment's reflections.
     /// </summary>
-    private bool EnsureRayShadowPipelines()
+    private bool EnsureRayForwardPipelines()
     {
         if (_forwardRtFailed || !_device.SupportsRayQuery)
         {
@@ -2505,17 +2588,17 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         {
             try
             {
-                var defines = new Dictionary<string, string> { [RayShadowDefine] = "1" };
-                _forwardRt = new ReloadablePipelines<ForwardPipelines>(_shaders, "Forward pipelines (ray-traced shadows)", ["shaders://forward.slang"], scope =>
+                var defines = new Dictionary<string, string> { [RayDefine] = "1" };
+                _forwardRt = new ReloadablePipelines<ForwardPipelines>(_shaders, "Forward pipelines (ray tracing)", ["shaders://forward.slang"], scope =>
                 {
                     CompiledShader forward = _shaders.Load("shaders://forward.slang", defines, _device.ShaderBackend);
-                    return ForwardPipelines.Create(_device, scope, forward.Code("forwardVs"), forward.Code("forwardFs"), " (ray-traced shadows)");
+                    return ForwardPipelines.Create(_device, scope, forward.Code("forwardVs"), forward.Code("forwardFs"), " (ray tracing)");
                 });
             }
             catch (Exception e) when (e is ShaderCompileException or InvalidOperationException)
             {
                 _forwardRtFailed = true;
-                Log.Error("Rendering", $"Ray-traced shadows: the forward pass with them did not build, the shadow maps are used: {e.Message}");
+                Log.Error("Rendering", $"Ray tracing: the forward pass that traces rays did not build, the shadow maps and the environment's reflections are used: {e.Message}");
                 return false;
             }
         }
@@ -2523,8 +2606,37 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         return true;
     }
 
-    /// <summary>The preprocessor define of the variant of <c>forward.slang</c> that traces rays for the shadows (the engine's <c>forward.slang.wimp</c> lists it for the import).</summary>
-    internal const string RayShadowDefine = "WEFT_RT_SHADOWS";
+    /// <summary>Makes the ray-traced ambient occlusion's pipeline the first time a frame asks for it, and says whether it can be run. Without it (a variant that does not compile: logged once) GTAO is what runs.</summary>
+    private bool EnsureRtAoPipelines()
+    {
+        if (_rtAoFailed || !_device.SupportsRayQuery)
+        {
+            return false;
+        }
+
+        if (_rtAo is null)
+        {
+            try
+            {
+                _rtAo = new ReloadablePipelines<RtAoPipelines>(_shaders, "Ray-traced AO pipelines", ["shaders://rt_ao.slang"], scope =>
+                {
+                    CompiledShader rtAo = _shaders.Load("shaders://rt_ao.slang", backend: _device.ShaderBackend);
+                    return new RtAoPipelines(scope.Add(_device.CreateComputePipeline(rtAo.Code("computeRtAo"), "Compute RT AO")));
+                });
+            }
+            catch (Exception e) when (e is ShaderCompileException or InvalidOperationException)
+            {
+                _rtAoFailed = true;
+                Log.Error("Rendering", $"Ray tracing: the ray-traced ambient occlusion did not build, GTAO is used: {e.Message}");
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The preprocessor define of the variant of <c>forward.slang</c> that traces rays (the engine's <c>forward.slang.wimp</c> lists it for the import).</summary>
+    internal const string RayDefine = "WEFT_RT";
 
     /// <summary>
     /// The passes that keep ray tracing's acceleration structures up to date: "Build BLAS" records the bottom-level structures of the meshes drawn for the first time (under the frame's triangle budget), "Update skinned BLAS"
@@ -2631,6 +2743,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     /// What ray tracing's acceleration structures did in the last frame that built them (all zero when ray tracing is off or the device cannot trace rays).
     /// </summary>
     public RayTracingStats RayTracingStats => _rayTracingStats;
+
+    /// <summary>For tests: whether the last frame drew its forward pass with the variant that traces rays (<see cref="RayDefine"/>), and whether the variant was ever made.</summary>
+    internal bool LastFrameUsedRayForward { get; private set; }
+
+    internal bool RayForwardBuilt => _forwardRt is not null;
 
     /// <summary>The top-level acceleration structure of a frame slot, for tests and the passes of later steps; null when no frame has built one.</summary>
     internal AccelerationStructure? RayTracingStructure(int slot) => _rayTracing?.Tlas(slot);
@@ -3123,6 +3240,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _shadow.Dispose();
         _forward.Dispose();
         _forwardRt?.Dispose();
+        _rtAo?.Dispose();
         _pathTracer?.Dispose();
         _pathAccumulation?.Dispose();
         _customShaders.Dispose();
