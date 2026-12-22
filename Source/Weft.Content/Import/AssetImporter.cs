@@ -1161,6 +1161,12 @@ public sealed class ContentLoader(VirtualFileSystem files)
             for (int i = 0; i < model.Textures.Count; i++)
             {
                 WmdlTexture texture = model.Textures[i];
+                if (options?.SkipTextures == true)
+                {
+                    textures.Add(new TextureData(texture.Name, Weft.Core.Graphics.PixelFormat.R8G8B8A8Unorm, 0, 0, [], false, SamplerData.Default));
+                    continue;
+                }
+
                 var reference = new AssetRef($"{folder}/{i.ToString(CultureInfo.InvariantCulture)}{AssetFormats.Texture.Extension}", texture.Uid);
                 string file = Assets.Resolve(reference)
                     ?? throw new ContentException($"'{canonical}' needs its texture '{texture.Name}' ({reference.Path}, {(texture.Uid.IsNone ? "no uid" : texture.Uid.ToString())}), which is not there. Import the model again.");
@@ -1182,6 +1188,7 @@ public sealed class ContentLoader(VirtualFileSystem files)
         {
             TextureCaps = options.TextureCaps,
             GenerateMips = options.GenerateMips,
+            DeferTextures = options.DeferTextures || options.SkipTextures, // a deferred image is not decoded; with SkipTextures nobody reads it either
             OptimizeMeshes = options.OptimizeMeshes,
             ReadFile = read,
             MaxVertices = options.MaxVertices,

@@ -966,7 +966,8 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
 
         try
         {
-            return _content.LoadModel(entry.Path!, _options);
+            // What the callers want is the meshes, bounds, parts and material names: the textures, which take most of a model's reading, are not decoded (the background load reads them).
+            return _content.LoadModel(entry.Path!, new ContentOptions { TextureCaps = _options.TextureCaps, SkipTextures = true });
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

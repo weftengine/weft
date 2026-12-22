@@ -26,7 +26,7 @@ Each model of the library (an id handed out by path) is in one `ModelState`:
   reload in flight is finished, and the model is made before it returns.
 - `RenderWorld.WaitForModels` makes the gather use `FindBlocking`. It is set by `WorldView` for a picture to keep (`Weft.Runtime --headless --screenshot` without `--overlay`) and by the tests that compare images, whose meaning is the
   same as before. With `--overlay` the screenshot run is non-blocking, and before its last frame it waits for the reads in flight (`WaitForLoads`).
-- Nothing else in `Source/` calls `Find`: the editor picks with `BoundsOf` and `PartsOf` (which read the file themselves when the model is not on the GPU, or use what a worker has decoded), and its thumbnails and previews make their own `GpuModel`s on their own renderer.
+- Nothing else in `Source/` calls `Find`: the editor picks with `BoundsOf` and `PartsOf` (which read the file themselves when the model is not on the GPU, without decoding its textures (`ContentOptions.SkipTextures`), or use what a worker has decoded; physics asks for a model's bounds the same way on the first frame, so a big model costs its meshes there, not its pictures), and its thumbnails and previews make their own `GpuModel`s on their own renderer.
 
 ## Workers
 

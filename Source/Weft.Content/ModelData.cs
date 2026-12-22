@@ -270,6 +270,13 @@ public sealed class ContentOptions
     /// </summary>
     public bool DeferTextures { get; set; }
 
+    /// <summary>
+    /// Decodes no image: <see cref="ModelData.Textures"/> has an empty texture for each. An imported model's texture files are not even read (the empty texture has its name only: linear, the default sampler); a glTF file's images are
+    /// left as <see cref="DeferTextures"/> leaves them (named, with their colour space and sampler, and listed in <see cref="ModelData.DeferredTextures"/>). For a caller that wants a
+    /// model's meshes, bounds, parts or material names and not its pictures (<c>ModelLibrary.BoundsOf</c>), which decoding the textures would make many times slower.
+    /// </summary>
+    public bool SkipTextures { get; set; }
+
     /// <summary>Removes duplicate vertices and reorders for the GPU's vertex cache (meshoptimizer).</summary>
     public bool OptimizeMeshes { get; set; } = true;
 

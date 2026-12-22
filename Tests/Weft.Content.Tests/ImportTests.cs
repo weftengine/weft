@@ -1,5 +1,6 @@
 using Weft.Core.Graphics;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
@@ -217,6 +218,39 @@ public class ImporterTests
         File.Delete(Path.Combine(project.Root, "textures", "ground.png"));
         Assert.Single(loader.LoadModel("res://models/car.gltf").Meshes);
         Assert.Equal(16, loader.LoadTexture("res://textures/ground.png", true, TextureCaps.None).Width);
+    }
+
+    [Fact]
+    public void SkippingTexturesReadsTheMeshesOfAnImportedModelWithoutItsTextureFiles()
+    {
+        using var project = new Project();
+        Car(project);
+        project.Write("models/car.gltf.wimp", "<Import compression=\"none\"/>");
+        project.Import();
+        var loader = new ContentLoader(project.Files);
+        ModelData full = loader.LoadModel("res://models/car.gltf");
+        var read = new List<string>();
+
+        ModelData skipped = loader.LoadModel("res://models/car.gltf", new ContentOptions
+        {
+            SkipTextures = true,
+            ReadFile = path =>
+            {
+                read.Add(path);
+                return project.Files.ReadAllBytes(path);
+            },
+        });
+
+        // The meshes, bounds and materials are the model's; each texture is there by name, empty, and no texture file was read.
+        Assert.Equal(full.Meshes[0].Vertices, skipped.Meshes[0].Vertices);
+        Assert.Equal(full.BoundsMin, skipped.BoundsMin);
+        Assert.Equal(full.BoundsMax, skipped.BoundsMax);
+        Assert.Equal(full.Materials.Select(m => m.Name), skipped.Materials.Select(m => m.Name));
+        Assert.Equal(full.Textures.Select(t => t.Name), skipped.Textures.Select(t => t.Name));
+        Assert.NotEmpty(skipped.Textures);
+        Assert.All(skipped.Textures, t => Assert.Equal(0, t.Width));
+        Assert.DoesNotContain(read, p => p.EndsWith(".wtex", StringComparison.Ordinal));
+        Assert.NotEmpty(read);
     }
 
     [Fact]
