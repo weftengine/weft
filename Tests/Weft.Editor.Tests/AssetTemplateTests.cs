@@ -232,7 +232,7 @@ public sealed class AssetTemplateTests
         ImportedProject.Mark(rig.Project);
 
         byte[] bundle = File.ReadAllBytes(Path.Combine(rig.Root, "game", "imported", "New Shader.slang.wshd"));
-        Assert.Equal(["forward", "depth", "shadow"], Weft.Graphics.Shaders.ShaderBundle.Variants(bundle));
+        Assert.Equal(["forward", "depth", "shadow", "forwardrt"], Weft.Graphics.Shaders.ShaderBundle.Variants(bundle));
     }
 
     [Fact]

@@ -51,6 +51,15 @@ public sealed partial class MetalShaderTests
                 yield return (Path.GetFileNameWithoutExtension(path), entry, shader.Msl(entry));
             }
         }
+
+        // The variants the engine's import compiles for every backend (forward.slang.wimp): forward.slang with ray-traced shadows.
+        var rayShadows = new ShaderCompiler(new ShaderCompilerOptions { Backend = ShaderBackend.Msl, SearchPaths = [Path.Combine(s_root, "Source", "Weft.Rendering", "Shaders")], Defines = new Dictionary<string, string> { ["WEFT_RT_SHADOWS"] = "1" } });
+        CompiledShader forward = rayShadows.CompileFile(Path.Combine(s_root, "Source", "Weft.Rendering", "Shaders", "forward.slang"));
+        Assert.Empty(forward.Warnings);
+        foreach (string entry in forward.EntryPoints)
+        {
+            yield return ("forward-ray-shadows", entry, forward.Msl(entry));
+        }
     }
 
     [GeneratedRegex(@"(\w+) constant\* (\w+) \[\[buffer\((\d+)\)\]\]")]

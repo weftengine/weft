@@ -42,8 +42,8 @@ struct BindlessResources
     Texture3D<float4> volumes[16384];
     Texture2D<uint> uintTextures[16384];
     RWTexture2D<float4> storage[256];
-#if defined(WEFT_RAY_TRACING) && defined(WEFT_METAL)
-    // Only Metal's shaders that trace rays (they include rt.slang first) have this member, which comes last so that the others' layout is unchanged. Vulkan reaches the structure by its device address instead.
+#if (defined(WEFT_RAY_TRACING) || defined(WEFT_RT_SHADOWS)) && defined(WEFT_METAL)
+    // Only Metal's shaders that trace rays (they include rt.slang first, or are the ray-traced shadows variant of the forward pass) have this member, which comes last so that the others' layout is unchanged. Vulkan reaches the structure by its device address instead.
     RaytracingAccelerationStructure tlas;
 #endif
 };
@@ -142,7 +142,7 @@ struct Instance
     uint range;               // the draw's entry in the cull pass's table of command ranges (cull.slang), NO_RANGE for a draw the GPU does not cull and list (blended, or without indices)
     uint pad1;
     uint64_t blas;            // the mesh's bottom-level acceleration structure (its device address), 0 for none (rt.slang)
-    uint64_t pad2;
+    uint* indices;            // the index buffer of the geometry pool block the mesh is in (firstIndex counts from its start, the indices from vertexOffset), 0 when the frame traces no rays (rt.slang)
 };
 
 struct Material
@@ -228,7 +228,7 @@ struct FrameData
     float4* clusterBounds;    // per cluster: view-space AABB min, max
     uint* clusterLights;      // per cluster: CLUSTER_STRIDE uints
     float4* irradiance;       // the nine spherical harmonic coefficients of the environment (ibl.slang writes them)
-    uint2 reserved1;
+    uint64_t tlas;            // the frame's top-level acceleration structure (rt.slang makes the structure from it), 0 for none
     float4 exposure;          // x: the exposure the CPU chose, y: the compensation, z: 1 to take the auto-exposure's (exposureState) instead
     float4* exposureState;    // written by exposure.slang: x: exposure (without compensation), y: the adapted EV100, z: the scene's average luminance
     uint2 dfg;                // the DFG table (dfg.slang): x: its bindless index, y: the (linear, clamped) sampler's
@@ -241,6 +241,7 @@ struct FrameData
     float4 shadowParams;      // x: inv directional map size, y: fade start distance, z: shadow max distance, w: inv local atlas size
     float4 jitter;            // xy: current frame NDC jitter, zw: unused
     uint4 postMaps;           // x: denoised GTAO texture bindless index (0 when disabled), y: the mask of the texture feedback's pixel hash (a pixel is sampled when its hash has none of the bits)
+    float4 rayShadows;        // ray-traced shadows (forward.slang's WEFT_RT_SHADOWS variant): x: cosine of the sun's angular radius, y: rays per pixel and light, z: bits (1 the sun, 2 local lights), w: unused
 };
 
 // The vertex shaders find their instance record by the draw's first instance (SV_VulkanInstanceID: exactly the first instance of an instance count of 1, on SPIR-V and, through Slang, on Metal, where

@@ -113,6 +113,8 @@ A point or spot light fades to exactly nothing at its `Range`. Here is the same 
 
 `InnerCone` and `OuterCone` are angles in radians (`math.rad(12)`): the spot is at full strength inside the inner cone and fades to nothing at the outer one. A wide gap is a soft edge, no gap is a hard one.
 
+`SourceRadius` (meters, 0 by default) is the size of the lamp. It only matters for [ray-traced shadows](ray-traced-shadows.md), where a lamp of radius 0.2 casts a soft-edged shadow; with shadow maps it changes nothing.
+
 ![Three spot lights pointing down: a narrow one, a soft one with the inner cone at 0 degrees, and a hard-edged one with the cones 29 and 30 degrees](../../assets/screenshots/graphics/spot-cones.jpg){ width="720" }
 
 *The same spot light with inner and outer cones of 6 and 12 degrees, 0 and 30, and 29 and 30.*

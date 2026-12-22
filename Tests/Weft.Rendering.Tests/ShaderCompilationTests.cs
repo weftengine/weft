@@ -47,6 +47,35 @@ public class ShaderCompilationTests
         Assert.Contains(shader.Dependencies, d => d.EndsWith("common.slang", StringComparison.Ordinal));
     }
 
+    /// <summary>The variants the engine's import compiles ahead of time (<c>forward.slang.wimp</c>): forward.slang that traces rays for the shadows.</summary>
+    public static TheoryData<string, string> Variants => new() { { "forward.slang", "WEFT_RT_SHADOWS" } };
+
+    [Theory]
+    [MemberData(nameof(Variants))]
+    public void AVariantOfAShippedShaderCompilesWithTheSameEntryPointsAsItsDefault(string file, string define)
+    {
+        var plain = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
+        CompiledShader variant = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders], Defines = new Dictionary<string, string> { [define] = "1" } }).CompileFile(Path.Combine(s_shaders, file));
+
+        Assert.Equal(plain.EntryPoints.Order(), variant.EntryPoints.Order());
+        Assert.Empty(variant.Warnings);
+        Assert.Contains(variant.Dependencies, d => d.EndsWith("rt_shadows.slang", StringComparison.Ordinal));
+        Assert.Contains(variant.Dependencies, d => d.EndsWith("rt.slang", StringComparison.Ordinal));
+        Assert.DoesNotContain(plain.Dependencies, d => d.EndsWith("rt.slang", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [MemberData(nameof(Variants))]
+    public void NoVariantKeepsABufferPointerInAVariable(string file, string define)
+    {
+        CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders], Defines = new Dictionary<string, string> { [define] = "1" } }).CompileFile(Path.Combine(s_shaders, file));
+
+        foreach (string entryPoint in shader.EntryPoints)
+        {
+            Assert.Empty(PointerVariables(shader.Spirv(entryPoint)));
+        }
+    }
+
     [Theory]
     [InlineData("forward.slang")]
     [InlineData("dfg.slang")]

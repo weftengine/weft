@@ -1,10 +1,21 @@
 // The forward pass: glTF metallic-roughness PBR (the BSDF of bsdf.slang: GGX with multiple-scattering energy compensation), lit by the sun and by the lights of the pixel's cluster.
 // Light is photometric: the sun's color is multiplied by its illuminance in lux, a point or spot light's by its intensity in candela (falling off with the inverse square of the distance, so lux
 // at the surface), the ambient colors are radiances and the emissive color is in cd/m2 (nits, as glTF's emissive strength is). The result is luminance in cd/m2, then exposed (sceneExposure).
+// The ray-traced shadows variant (WEFT_RT_SHADOWS, which the compiler's options define: the engine's import lists it as a variant of this file, and a material's shader is made once more with it): the sun's and the local lights'
+// visibility come from ray queries against the frame's acceleration structure (rt_shadows.slang) instead of shadow maps. rt.slang goes first, as the Metal build of a shader that traces rays needs.
+#ifdef WEFT_RT_SHADOWS
+#include "rt.slang"
+#endif
 #include "common.slang"
 #include "bsdf.slang"
 #include "environment.slang"
 #include "shadows.slang"
+#ifdef WEFT_RT_SHADOWS
+#include "rt_shadows.slang"
+#define FORWARD_RT_ENTRY RT_ENTRY_POINT
+#else
+#define FORWARD_RT_ENTRY
+#endif
 
 [[vk::push_constant]] ConstantBuffer<DrawPush> push PUSH_SLOT;
 
@@ -194,12 +205,19 @@ void geometricFrame(ForwardInput input, uint flags, bool frontFacing, out float3
 }
 
 [shader("fragment")]
+FORWARD_RT_ENTRY
 float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Target
 {
     FrameData* frame = push.frame;
     Material material = loadMaterial(push.frame, input.instance);
     uint flags = material.textures1.y;
     Feedback feedback = makeFeedback(frame, input.position.xy);
+#ifdef WEFT_RT_SHADOWS
+    // The triangle's own normal, from the way its position changes across the screen (taken before anything is discarded: the neighbours of the quad are needed): where shadow rays start from.
+    float3 faceNormal = cross(ddx(input.worldPosition), ddy(input.worldPosition));
+    float faceNormalLength = length(faceNormal);
+    faceNormal = faceNormalLength > 1e-20 ? faceNormal / faceNormalLength : normalize(input.normal);
+#endif
 
 #ifdef USE_MATERIAL_GRAPH
     // A custom material shader (a graph or a .slang file that defines evaluateMaterialGraph, put in front of this file by the engine) gives the base color, alpha, metallic, roughness, normal, occlusion and
@@ -334,6 +352,16 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     uint sunCascade = 0;
     float3 sunLight = evaluateLight(frame->sunDirection.xyz, frame->sunColor.rgb, N, Nc, V, surface, energy, frame->dfg);
     float sunVisibility = 1.0;
+#ifdef WEFT_RT_SHADOWS
+    // The triangle's normal on the side of the surface that is shaded (the viewer's): the rays leave from there.
+    faceNormal = dot(faceNormal, geometricNormal) < 0.0 ? -faceNormal : faceNormal;
+    if ((uint(frame->rayShadows.z) & RT_SHADOW_SUN) != 0)
+    {
+        if (dot(N, frame->sunDirection.xyz) > 0.0 || dot(Nc, frame->sunDirection.xyz) > 0.0)
+            sunVisibility = rtSunVisibility(frame, uint2(input.position.xy), input.worldPosition, faceNormal, frame->sunDirection.xyz, viewDepth);
+    }
+    else
+#endif
     if (frame->shadowMaps.w > 0 && (dot(N, frame->sunDirection.xyz) > 0.0 || dot(Nc, frame->sunDirection.xyz) > 0.0 || frame->counts.y == DEBUG_SHADOW_CASCADES))
         sunVisibility = evaluateSunShadow(frame, input.worldPosition, geometricNormal, frame->sunDirection.xyz, viewDepth, sunCascade);
     float3 color = sunLight * sunVisibility;
@@ -365,7 +393,18 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
 
         float3 contrib = evaluateLight(L, light.colorType.rgb * attenuation, N, Nc, V, surface, energy, frame->dfg);
         if (attenuation > 0.0 && (dot(N, L) > 0.0 || dot(Nc, L) > 0.0))
+        {
+#ifdef WEFT_RT_SHADOWS
+            if ((uint(frame->rayShadows.z) & RT_SHADOW_LOCAL) != 0)
+            {
+                // Every light that casts a shadow is traced (spot.z is 0 for those, -1 for the others): there is no atlas to have a tile in.
+                if (light.spot.z >= 0.0)
+                    contrib *= rtLocalVisibility(frame, uint2(input.position.xy), list[1 + i], light.positionRadius.xyz, light.spot.w, input.worldPosition, faceNormal, L, viewDepth);
+            }
+            else
+#endif
             contrib *= evaluateLocalShadow(frame, light, input.worldPosition, geometricNormal, L, 1.0 / invDistance);
+        }
 
         color += contrib;
     }

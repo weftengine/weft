@@ -144,7 +144,7 @@ public sealed class ShaderImporter : IAssetImporter
             string module = MaterialShaderCompiler.ModuleName(sourceKey, pass);
             foreach (ShaderBackend backend in new[] { ShaderBackend.Spirv, ShaderBackend.Msl })
             {
-                var compiler = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = searchPaths, Optimization = _optimization, Backend = backend });
+                var compiler = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = searchPaths, Defines = MaterialShaderCompiler.DefinesOf(pass), Optimization = _optimization, Backend = backend });
                 try
                 {
                     backends.Add(compiler.CompileSource(module, MaterialShaderCompiler.Compose(source, pass), Path.Combine(folder, module + ".slang")));

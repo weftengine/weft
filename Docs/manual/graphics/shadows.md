@@ -1,5 +1,7 @@
 # Shadows
 
+This page is about shadow maps, which every card draws. On a card that can trace rays, [ray-traced shadows](ray-traced-shadows.md) replace them with softer shadows and no limit of lights.
+
 Real-time shadows are rendered into reverse-Z `D32Sfloat` depth maps before the forward pass:
 
 - **Directional sun shadows:** 4 stabilized cascades in a `2DArray` depth texture.

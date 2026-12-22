@@ -76,7 +76,7 @@ public sealed class RenderScene : IRenderSource, IDisposable
 
     void IRenderSource.Gather(SceneGather into, Double3 camera)
     {
-        into.Placements.Add(new Placement(Model, Origin, Quaternion.Identity, Vector3.One, MaterialOverride, JointMatrices));
+        into.Placements.Add(new Placement(Model, Origin, Quaternion.Identity, Vector3.One, MaterialOverride, JointMatrices, Key: ulong.MaxValue));
         Vector3 sceneToCamera = (Vector3)(Origin - camera);
         foreach (LightData light in Lights)
         {

@@ -25,8 +25,9 @@ public readonly record struct TriangleGeometry(ulong VertexAddress, uint VertexS
 /// <summary>One bottom-level structure to build: its triangles, and where the build may use scratch memory.</summary>
 /// <param name="Structure">The structure made by <see cref="GraphicsDevice.CreateBlas"/> for the same geometry.</param>
 /// <param name="Geometry">The triangles.</param>
-/// <param name="ScratchAddress">The device address of <see cref="AccelerationStructure.BuildScratchBytes"/> bytes of a storage buffer, a multiple of <see cref="GraphicsDevice.AccelerationStructureScratchAlignment"/>; builds in one call need separate ranges.</param>
-public readonly record struct BlasBuild(AccelerationStructure Structure, TriangleGeometry Geometry, ulong ScratchAddress);
+/// <param name="ScratchAddress">The device address of <see cref="AccelerationStructure.BuildScratchBytes"/> bytes of a storage buffer (<see cref="AccelerationStructure.UpdateScratchBytes"/> for an update), a multiple of <see cref="GraphicsDevice.AccelerationStructureScratchAlignment"/>; builds in one call need separate ranges.</param>
+/// <param name="Update">Refit the structure in place from the new positions of the same triangles (the structure was made with <c>allowUpdate</c> and built once before, and <paramref name="Geometry"/> has the same triangle count) instead of building it from scratch: much cheaper, and the quality of the tree degrades the further the vertices move from the shape it was built for, so rebuild now and then.</param>
+public readonly record struct BlasBuild(AccelerationStructure Structure, TriangleGeometry Geometry, ulong ScratchAddress, bool Update = false);
 
 /// <summary>
 /// A ray tracing acceleration structure: the memory the GPU searches rays in. A bottom-level one is built from the triangles of a mesh and kept as long as the mesh lives; a top-level one is built every frame from
@@ -41,12 +42,13 @@ public abstract class AccelerationStructure : IDisposable
     private readonly GraphicsDevice _device;
     private int _disposed;
 
-    protected AccelerationStructure(GraphicsDevice device, AccelerationStructureKind kind, ulong sizeBytes, ulong buildScratchBytes)
+    protected AccelerationStructure(GraphicsDevice device, AccelerationStructureKind kind, ulong sizeBytes, ulong buildScratchBytes, ulong updateScratchBytes = 0)
     {
         _device = device;
         Kind = kind;
         SizeBytes = sizeBytes;
         BuildScratchBytes = buildScratchBytes;
+        UpdateScratchBytes = updateScratchBytes;
         device.TrackAccelerationStructure(1, (long)sizeBytes);
     }
 
@@ -57,6 +59,12 @@ public abstract class AccelerationStructure : IDisposable
 
     /// <summary>The scratch memory a build needs (at most, for a top-level one made for a number of instances).</summary>
     public ulong BuildScratchBytes { get; }
+
+    /// <summary>The scratch memory a refit (<see cref="BlasBuild.Update"/>) needs; 0 for a structure that was not made to be updated.</summary>
+    public ulong UpdateScratchBytes { get; }
+
+    /// <summary>Whether the structure can be refitted in place (<see cref="BlasBuild.Update"/>): it was made with <c>allowUpdate</c>.</summary>
+    public bool AllowsUpdate => UpdateScratchBytes != 0;
 
     /// <summary>The address instances of a top-level structure (and shaders that trace against a top-level one) refer to it by: not the address of <see cref="Storage"/>.</summary>
     public abstract ulong Address { get; }

@@ -36,6 +36,9 @@ public sealed class DevOverlayData
     /// <summary>The camera: the overlay edits its field of view, near plane and cluster range.</summary>
     public Camera? Camera { get; set; }
 
+    /// <summary>Whether the GPU can trace rays (<see cref="Weft.Graphics.GraphicsDevice.SupportsRayQuery"/>): the overlay offers the ray-traced shadows switch only then.</summary>
+    public bool RayTracingAvailable { get; set; }
+
     public RenderScene? Scene { get; set; }
 
     /// <summary>Switches the host offers in a Debug section: whatever it can turn on to see what is going on.</summary>
@@ -394,6 +397,15 @@ public sealed class DevOverlay
             if (Ui.Combo("View", ref view, "Final image", "Cluster lights (heatmap)", "Single scattering", "Shadow cascades", "Ambient occlusion"))
             {
                 settings.Debug = (DebugView)view;
+            }
+
+            if (data.RayTracingAvailable)
+            {
+                bool rayShadows = settings.RayTracedShadows;
+                if (Ui.Checkbox("Ray-traced shadows", ref rayShadows))
+                {
+                    settings.RayTracedShadows = rayShadows;
+                }
             }
 
             bool gtao = settings.Gtao;

@@ -110,6 +110,7 @@ nav:
           - Custom material shaders: manual/graphics/custom-material-shaders.md
           - Animation: manual/graphics/animation.md
           - Shadows: manual/graphics/shadows.md
+          - Ray-traced shadows: manual/graphics/ray-traced-shadows.md
           - Sky and image-based lighting: manual/graphics/sky-and-ibl.md
           - Exposure and tone mapping: manual/graphics/tone-mapping.md
           - Post-processing: manual/graphics/post-processing.md

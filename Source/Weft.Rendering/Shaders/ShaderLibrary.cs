@@ -184,8 +184,9 @@ public sealed class ShaderLibrary
     /// <param name="includeNextTo">A virtual path of a shader file (<c>shaders://forward.slang</c>) whose folder holds the files the source includes.</param>
     /// <param name="backend">The code to make (a device's <c>ShaderBackend</c>).</param>
     /// <param name="watchedAs">The name the files it depends on are remembered under, and <see cref="ModulesChanged"/> names it by; <paramref name="moduleName"/> when null. A caller that makes the same module more than once gives each a name of its own, so that freeing one does not forget the other.</param>
+    /// <param name="defines">Preprocessor defines to compile with (none by default).</param>
     /// <exception cref="ShaderCompileException">The compiler is not there, <paramref name="includeNextTo"/> is not a file on disk, or the source does not compile.</exception>
-    public CompiledShader CompileSource(string moduleName, string source, string includeNextTo, ShaderBackend backend = ShaderBackend.Spirv, string? watchedAs = null)
+    public CompiledShader CompileSource(string moduleName, string source, string includeNextTo, ShaderBackend backend = ShaderBackend.Spirv, string? watchedAs = null, IReadOnlyDictionary<string, string>? defines = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(moduleName);
         ArgumentNullException.ThrowIfNull(source);
@@ -199,7 +200,7 @@ public sealed class ShaderLibrary
             ?? throw ShaderCompileException.Unavailable(moduleName, $"Cannot compile '{moduleName}': '{includeNextTo}' is not a file on disk, so there is no folder to include from.");
         // The folder of that file is searched for the includes; the module itself is a file of its own name there that does not exist (so that it can include a file of the folder that has the name of the pass it is for).
         string directory = Path.GetDirectoryName(physical)!;
-        ShaderCompiler compiler = CompilerFor(ShaderBundle.VariantKey(new Dictionary<string, string>()), null, backend, directory);
+        ShaderCompiler compiler = CompilerFor(ShaderBundle.VariantKey(defines ?? new Dictionary<string, string>()), defines, backend, directory);
         string module = VfsPath.Normalize(watchedAs ?? moduleName);
         try
         {

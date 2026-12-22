@@ -634,10 +634,18 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.True(store.GetBool(EngineSettings.GraphicsGtao));
         Assert.True(store.GetBool(EngineSettings.GraphicsTaa));
         Assert.True(store.GetBool(EngineSettings.GraphicsBloom));
+        Assert.False(store.GetBool(EngineSettings.GraphicsRayTracedShadows)); // off by default: it needs a GPU with ray queries
         Assert.False(store.NeedsRestart);
 
         var settings = new Weft.Rendering.RenderSettings();
         EngineSettings.ApplyGraphics(store, settings);
+        Assert.False(settings.RayTracedShadows);
+        store.Set(EngineSettings.GraphicsRayTracedShadows, Value.Bool(true));
+        EngineSettings.ApplyGraphics(store, settings);
+        Assert.True(settings.RayTracedShadows);
+        store.Set(EngineSettings.GraphicsRayTracedShadows, Value.Bool(false));
+        EngineSettings.ApplyGraphics(store, settings);
+        Assert.False(settings.RayTracedShadows);
         Assert.True(settings.Shadows);
         Assert.True(settings.Gtao);
         Assert.True(settings.Taa);

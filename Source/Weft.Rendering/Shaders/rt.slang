@@ -44,11 +44,38 @@ struct RtHit
     bool frontFace;         // the triangle is counter-clockwise seen from the ray's origin (the engine's front face)
 };
 
-// The extension point for alpha testing: a candidate hit on a surface that is not opaque (an instance of the masked or blended class) is offered here, and the trace commits it only when this returns true. It
-// accepts everything for now; a pass that needs masked surfaces cut out reads the material of `instance` at the candidate's barycentrics and compares the alpha with the cutoff.
-bool rtAcceptCandidate(uint instance, uint primitive, float2 barycentrics)
+// Whether a candidate hit on a surface that is not opaque (an instance of the masked or blended class) is solid: it is offered here, and the trace commits it only when this returns true. `instances` is the address
+// of the frame's `Instance` array (FrameData::instances); 0 accepts every candidate, which is what a trace that has no instances to read does (rt_trace.slang).
+//
+// A masked instance is cut out as its raster shadow pass cuts it (shadow.slang): the alpha is the material's base color factor times the alpha of its base color texture at the hit's texture coordinates
+// (the set, and the KHR_texture_transform, the material names), read at the finest level (mip 0: a ray has no footprint, and the coarser levels, whose alpha was averaged, would make a thin cutout fade), and
+// the candidate is solid when it is not below the material's cutoff. The coordinates are interpolated from the candidate's three vertices (the indices of the instance's draw start at its firstIndex, and count
+// from its vertexOffset). The material's own shader (a graph) is not run: it belongs to the pixel's material, not to the surface that was hit, so the base color is what every caster is cut out by.
+bool rtAcceptCandidate(uint64_t instances, uint instance, uint primitive, float2 barycentrics)
 {
-    return true;
+    if (instances == 0)
+        return true;
+
+    Instance record = ((Instance*)instances)[instance];
+    if ((record.flags & INSTANCE_MASK) == 0 || (uint64_t)record.indices == 0)
+        return true;
+
+    uint corner = record.firstIndex + primitive * 3;
+    uint i0 = record.vertexOffset + record.indices[corner];
+    uint i1 = record.vertexOffset + record.indices[corner + 1];
+    uint i2 = record.vertexOffset + record.indices[corner + 2];
+    float w1 = barycentrics.x;
+    float w2 = barycentrics.y;
+    float w0 = 1.0 - w1 - w2;
+    float2 uv0 = float2(record.vertices[i0].u, record.vertices[i0].v) * w0 + float2(record.vertices[i1].u, record.vertices[i1].v) * w1 + float2(record.vertices[i2].u, record.vertices[i2].v) * w2;
+    float2 uv1 = float2(record.vertices[i0].u1, record.vertices[i0].v1) * w0 + float2(record.vertices[i1].u1, record.vertices[i1].v1) * w1 + float2(record.vertices[i2].u1, record.vertices[i2].v1) * w2;
+
+    // The material's fields are read through its address, one by one: its whole record is large, and only these are needed.
+    float2 uv = ((record.materials[record.material].textures1.z >> SLOT_BASE_COLOR) & 1u) != 0 ? uv1 : uv0;
+    float2 transformed = transformUv(record.materials[record.material].transforms[0], record.materials[record.material].transforms[1], uv);
+    float alpha = record.materials[record.material].baseColor.a
+        * gTextures[record.materials[record.material].textures0.x].SampleLevel(gSamplers[record.materials[record.material].samplers0.x], transformed, 0.0).a;
+    return alpha >= record.materials[record.material].shading.w;
 }
 
 RtHit rtNoHit()
@@ -80,8 +107,9 @@ RtHit rtCommitted(RayQuery<RAY_FLAG_NONE> query)
     return result;
 }
 
-// The nearest surface along the ray between tMin and tMax (in units of `direction`), or no hit. `tlas` is the structure's device address.
-RtHit traceClosest(uint64_t tlas, float3 origin, float3 direction, float tMin, float tMax, uint mask = RT_MASK_ALL)
+// The nearest surface along the ray between tMin and tMax (in units of `direction`), or no hit. `tlas` is the structure's device address; `instances` is that of the frame's instances, which the alpha test of masked
+// surfaces reads (rtAcceptCandidate), 0 to accept every candidate.
+RtHit traceClosest(uint64_t tlas, float3 origin, float3 direction, float tMin, float tMax, uint mask = RT_MASK_ALL, uint64_t instances = 0)
 {
     RayDesc ray;
     ray.Origin = origin;
@@ -94,7 +122,7 @@ RtHit traceClosest(uint64_t tlas, float3 origin, float3 direction, float tMin, f
     {
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
         {
-            if (rtAcceptCandidate(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
+            if (rtAcceptCandidate(instances, query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
             {
                 query.CommitNonOpaqueTriangleHit();
             }
@@ -105,7 +133,7 @@ RtHit traceClosest(uint64_t tlas, float3 origin, float3 direction, float tMin, f
 }
 
 // Whether anything is between tMin and tMax along the ray: the first surface found ends the query, so it is cheaper than traceClosest (shadows, ambient occlusion).
-bool traceAnyHit(uint64_t tlas, float3 origin, float3 direction, float tMin, float tMax, uint mask = RT_MASK_ALL)
+bool traceAnyHit(uint64_t tlas, float3 origin, float3 direction, float tMin, float tMax, uint mask = RT_MASK_ALL, uint64_t instances = 0)
 {
     RayDesc ray;
     ray.Origin = origin;
@@ -118,7 +146,7 @@ bool traceAnyHit(uint64_t tlas, float3 origin, float3 direction, float tMin, flo
     {
         if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
         {
-            if (rtAcceptCandidate(query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
+            if (rtAcceptCandidate(instances, query.CandidateInstanceID(), query.CandidatePrimitiveIndex(), query.CandidateTriangleBarycentrics()))
             {
                 query.CommitNonOpaqueTriangleHit();
             }

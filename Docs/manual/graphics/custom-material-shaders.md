@@ -95,6 +95,10 @@ the shadows all discard the same pixels. In the shadow passes the `viewDir` you 
 toward the camera there too (by which side of the surface the camera is on: `dot(normal, viewDir)`, since `SV_IsFrontFace` in a shadow map is the light's), so that a double-sided masked material whose alpha reads the normal cuts the same holes
 in the shadow as on the screen; for a vertex normal that disagrees with the winding this is only as exact as the interpolated normal.
 
+With [ray-traced shadows](ray-traced-shadows.md) on, a ray that hits a masked surface cannot run your function (it belongs to the pixel being shaded, not to the surface the ray hits): the cut-out is the base color texture's alpha
+times the material's base color alpha. A shader that cuts holes by anything else casts a solid shadow. The material's own shading is the same: the engine builds one more variant of the forward pass for it, with the shadow rays
+(only on a card that can trace rays).
+
 ## In the editor: the visual shader editor
 
 *+ > Visual shader* in the Assets panel makes a `.vshd`; select it and press *Open in Visual Shader Editor* (or double click it). The editor opens as a tab next to the Viewport.
@@ -174,7 +178,7 @@ The compiled pipelines belong to the renderer (`CustomShaderCache`), not to a ma
 
 A shipped game (NativeAOT) has no shader compiler, so a custom shader reaches it **compiled**, the way the engine's own shaders do. Importing the game (`Weft.Runtime --import`, the editor's import, and the import a cooked export makes
 in a copy of the game) makes one artifact for each material shader: `imported/<shader file>.wshd`, for a `.slang` file that defines `evaluateMaterialGraph` and for a `.vshd`. It holds the shader put together with
-each of the engine's passes (`forward`, `depth` and `shadow`), for SPIR-V and for Metal shading language, so that an alpha-masked material has its prepass and shadow variants too. (An animation graph, `.wagh`, is not
+each of the engine's passes (`forward`, `depth`, `shadow` and `forwardrt`, the forward pass with ray-traced shadows), for SPIR-V and for Metal shading language, so that an alpha-masked material has its prepass and shadow variants too. (An animation graph, `.wagh`, is not
 imported, and neither is a `.slang` library module with no entry point; a visual shader that does not compile has no artifact, and every material that uses it warns when it loads.)
 
 The artifact says what it was made from, and is imported again when any of it changes:

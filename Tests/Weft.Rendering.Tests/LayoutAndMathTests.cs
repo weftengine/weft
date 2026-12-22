@@ -14,7 +14,7 @@ public class LayoutAndMathTests
     public void TheStructsHaveTheSizesTheShadersExpect()
     {
         Assert.Equal(56, Unsafe.SizeOf<Vertex>());
-        Assert.Equal(224, Unsafe.SizeOf<GpuInstance>());      // two matrices, two boxes, two addresses and eight uints, the bottom-level structure address and its pad
+        Assert.Equal(224, Unsafe.SizeOf<GpuInstance>());      // two matrices, two boxes, two addresses and eight uints, the bottom-level structure address and the index buffer's
         Assert.Equal(784, Unsafe.SizeOf<GpuMaterial>());      // 49 16-byte rows: three of factors, four of indices, four of layer factors, four more of indices, 26 of texture transforms, eight of stream ids and sizes
         Assert.Equal(64, Unsafe.SizeOf<GpuLight>());
         Assert.Equal(80, Unsafe.SizeOf<GpuShadowCascade>());
@@ -24,7 +24,7 @@ public class LayoutAndMathTests
         Assert.Equal(96, Unsafe.SizeOf<GpuCullView>());
         Assert.Equal(8, Unsafe.SizeOf<GpuCullRange>());
         Assert.Equal(16, Unsafe.SizeOf<GpuCullPush>());
-        Assert.Equal(560, Unsafe.SizeOf<GpuFrameData>());
+        Assert.Equal(576, Unsafe.SizeOf<GpuFrameData>());
         Assert.Equal(64, Unsafe.SizeOf<GpuAtmospherePush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuIblPush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuSkyPush>());
@@ -60,6 +60,8 @@ public class LayoutAndMathTests
         Assert.Equal(512, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.ShadowParams)));
         Assert.Equal(528, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Jitter)));
         Assert.Equal(544, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.PostMaps)));
+        Assert.Equal(560, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.RayShadows)));
+        Assert.Equal(392, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Tlas)));
         Assert.Equal(16, Unsafe.SizeOf<GpuDfgPush>());
         // common.slang's Instance: two matrices, two float4 boxes, two pointers, then eight uints.
         Assert.Equal(128, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.BoxCenter)));
@@ -72,6 +74,7 @@ public class LayoutAndMathTests
         Assert.Equal(196, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Bucket)));
         Assert.Equal(200, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Range)));
         Assert.Equal(208, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Blas)));
+        Assert.Equal(216, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.Indices)));
         // tlas_instances.slang and rt_trace.slang: the push constants and the records of the ray query shaders.
         Assert.Equal(32, Unsafe.SizeOf<GpuTlasPush>());
         Assert.Equal(8, (int)Marshal.OffsetOf<GpuTlasPush>(nameof(GpuTlasPush.Output)));

@@ -204,6 +204,19 @@ public sealed class RenderSettings
     /// </summary>
     public RayTracingMode RayTracing { get; set; } = RayTracingMode.Off;
 
+    /// <summary>
+    /// Traces the shadows of the sun and of the lights that cast one with rays (ray queries in the forward pass, against the acceleration structures this builds) instead of rendering shadow maps. Needs
+    /// <see cref="GraphicsDevice.SupportsRayQuery"/> and <see cref="Shadows"/>; otherwise it is ignored (with one log line when the device cannot) and the shadow maps are what is drawn. See
+    /// <c>Docs/manual/graphics/ray-traced-shadows.md</c>.
+    /// </summary>
+    public bool RayTracedShadows { get; set; }
+
+    /// <summary>The sun's apparent width in degrees, which sets the softness of its ray-traced shadows (<see cref="RayTracedShadows"/>): 0.53, the real sun, by default; 0 gives hard shadows, and a larger one a softer penumbra.</summary>
+    public float SunAngularDiameter { get; set; } = 0.53f;
+
+    /// <summary>The rays traced for each pixel, and each light that shadows it, in a ray-traced shadow (1 to 8; 1 by default). One ray gives a noisy penumbra that temporal anti-aliasing averages over frames; more give a smoother one at their cost.</summary>
+    public int RayTracedShadowSamples { get; set; } = 1;
+
     /// <summary>Linear multiplier for the upsampled bloom contribution added before tone mapping.</summary>
     public float BloomIntensity { get; set; } = 0.04f;
 
@@ -297,6 +310,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private readonly ReloadablePipelines<SkinningPipelines> _skinning;
     private readonly ReloadablePipelines<TlasPipelines>? _tlasInstances; // only on a device that can trace rays
     private RayTracingScene? _rayTracing;                                // made the first frame that asks for ray tracing
+    private ReloadablePipelines<ForwardPipelines>? _forwardRt;           // the forward pass with ray-traced shadows: made the first frame that asks for them, on a device that can trace rays
+    private bool _forwardRtFailed;
     private RayTracingStats _rayTracingStats;
     private bool _warnedNoRayQuery;
     private readonly ReloadablePipelines<DebugPipelines> _debugPipelines;
@@ -674,6 +689,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _depth.WaitForPending();
         _shadow.WaitForPending();
         _forward.WaitForPending();
+        _forwardRt?.WaitForPending();
         _customShaders.WaitForPending();
         _tonemap.WaitForPending();
         _exposure.WaitForPending();
@@ -932,7 +948,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             }
 
             ulong grown = buffer is null ? 0 : buffer.Size + (buffer.Size / 2);
-            buffer = _skinnedVertices[slot] = _device.CreateBuffer(Math.Max(needed, Math.Max(grown, 1024UL * 56UL)), BufferUsage.Storage, MemoryKind.DeviceLocal, $"Skinned vertices {slot}");
+            buffer = _skinnedVertices[slot] = _device.CreateBuffer(Math.Max(needed, Math.Max(grown, 1024UL * 56UL)), BufferUsage.Storage | (_device.SupportsRayQuery ? BufferUsage.AccelerationStructureInput : 0), MemoryKind.DeviceLocal, $"Skinned vertices {slot}");
         }
 
         return buffer;
@@ -960,6 +976,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _depth.Apply(frame);
         _shadow.Apply(frame);
         _forward.Apply(frame);
+        _forwardRt?.Apply(frame);
         _customShaders.Apply(frame);
         _tonemap.Apply(frame);
         _exposure.Apply(frame);
@@ -1061,12 +1078,17 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
 
         // Ray tracing keeps a bottom-level acceleration structure for every mesh drawn and a top-level one for the frame's instances; ignored (once, with a log line) on a device that cannot trace rays.
-        bool rayTracing = settings.RayTracing == RayTracingMode.On && _device.SupportsRayQuery;
-        if (settings.RayTracing == RayTracingMode.On && !_device.SupportsRayQuery && !_warnedNoRayQuery)
+        bool asksForRayTracing = settings.RayTracing == RayTracingMode.On || settings.RayTracedShadows;
+        bool rayTracing = asksForRayTracing && _device.SupportsRayQuery;
+        if (asksForRayTracing && !_device.SupportsRayQuery && !_warnedNoRayQuery)
         {
             _warnedNoRayQuery = true;
-            Log.Warn("Rendering", $"Ray tracing is on in the render settings, but {_device.Name} cannot trace rays (no acceleration structures and ray queries): the setting is ignored.");
+            string named = settings.RayTracing == RayTracingMode.On && settings.RayTracedShadows ? "RayTracing and RayTracedShadows are" : settings.RayTracedShadows ? "RayTracedShadows is" : "RayTracing is";
+            Log.Warn("Rendering", $"Ray tracing: {named} on in the render settings, but {_device.Name} cannot trace rays (no acceleration structures and ray queries): the setting is ignored.");
         }
+
+        // Ray-traced shadows replace the shadow maps (the sun's cascades and the local lights' atlas) for the frames that have the structures and the variant of the forward pass that traces them.
+        bool rayShadows = rayTracing && settings.RayTracedShadows && settings.Shadows && instanceCount > 0 && EnsureRayShadowPipelines();
 
         if (rayTracing)
         {
@@ -1212,10 +1234,26 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 // The GPU culls and lists the opaque and masked draws that have something to draw: the instance says which range of commands it goes in. Blended ones are sorted, and drawn, by the CPU.
                 instance.Range = drawClass == DrawClass.Blend || node.IndexCount == 0 ? GpuInstance.NoRange : _ranges.Add(instance.Bucket, placement.Model.IndexRange.Buffer);
 
-                // A skinned instance is absent from the top-level structure (its triangles are this frame's skinned ones, which no bottom-level structure holds): see Docs/engine/graphics/ray-tracing.md.
-                if (rayTracing && !isSkinnedNode)
+                if (rayTracing)
                 {
-                    instance.Blas = _rayTracing!.BlasAddress(placement.Model, nodeIndex);
+                    instance.Indices = placement.Model.IndexRange.Buffer.Address;
+                    if (!isSkinnedNode)
+                    {
+                        instance.Blas = _rayTracing!.BlasAddress(placement.Model, nodeIndex);
+                    }
+                    else if (node.IndexCount > 0)
+                    {
+                        // A skinned mesh's triangles are this frame's skinned vertices: its structure is built from them after the skinning pass, and refitted every frame (RayTracingScene.SkinnedBlasAddress).
+                        var skinnedGeometry = new TriangleGeometry(
+                            verticesAddress + ((ulong)instance.VertexOffset * (ulong)sizeof(Vertex)),
+                            (uint)sizeof(Vertex),
+                            node.VertexCount,
+                            placement.Model.IndexRange.Buffer.Address + ((ulong)node.FirstIndex * sizeof(uint)),
+                            node.IndexCount,
+                            node.Class == DrawClass.Opaque);
+                        instance.Blas = _rayTracing!.SkinnedBlasAddress(frame, placement.Key, nodeIndex, placement.Model, skinnedGeometry);
+                    }
+
                     if (instance.Blas != 0)
                     {
                         rayTracingActive++;
@@ -1234,6 +1272,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
 
         _ranges.Layout();
+        if (rayTracing)
+        {
+            _rayTracing!.EndFrame(frame);
+        }
+
         instancesZone.Dispose();
 
         // Lights: uploaded every frame so they can move.
@@ -1270,7 +1313,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         int localAtlasSize = Math.Clamp(settings.LocalShadowAtlasSize, 128, 8192);
         int localTileSize = Math.Clamp(settings.LocalShadowTileSize, 64, localAtlasSize);
         float shadowDistance = MathF.Max(settings.ShadowDistance, near + 1f);
-        bool hasSunShadows = settings.Shadows && _gather.SunCastsShadows && sunColor.LengthSquared() > 0f;
+        bool sunShadowed = settings.Shadows && _gather.SunCastsShadows && sunColor.LengthSquared() > 0f;
+        bool hasSunShadows = sunShadowed && !rayShadows;   // the cascades: rays take their place
 
         CascadeData[] cascades = [];
         ulong cascadeAddress = 0;
@@ -1311,7 +1355,18 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
         List<LocalShadowTile> localTiles = [];
         ulong localShadowAddress = 0;
-        if (settings.Shadows && lightCount > 0)
+        bool rayLocalShadows = false;
+        if (rayShadows)
+        {
+            // Every light that casts a shadow is traced: there is no atlas to win a tile of. spot.z is 0 for those and -1 for the others (forward.slang).
+            for (int i = 0; i < lightCount; i++)
+            {
+                bool casts = _gather.LightCastsShadows[i];
+                gpuLights[i].Spot.Z = casts ? 0f : -1f;
+                rayLocalShadows |= casts;
+            }
+        }
+        else if (settings.Shadows && lightCount > 0)
         {
             Span<int> baseTiles = stackalloc int[lightCount];
 
@@ -1381,6 +1436,13 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             ShadowParams = new Vector4(1f / csmSize, shadowDistance * 0.9f, shadowDistance, 1f / localAtlasSize),
             Jitter = new Vector4(jitterNdc.X, jitterNdc.Y, 0f, 0f),
             PostMaps = new UInt4(0, FeedbackPixelMask, 0, 0),
+            RayShadows = rayShadows
+                ? new Vector4(
+                    MathF.Cos(Math.Clamp(float.IsFinite(settings.SunAngularDiameter) ? settings.SunAngularDiameter : 0f, 0f, 20f) * (MathF.PI / 180f) * 0.5f),
+                    Math.Clamp(settings.RayTracedShadowSamples, 1, 8),
+                    (sunShadowed ? RayShadowFlags.Sun : 0u) | (rayLocalShadows ? RayShadowFlags.Local : 0u),
+                    0f)
+                : default,
         };
         ulong frameAddress = dataMemory.Address;
 
@@ -1468,9 +1530,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             });
         }
 
+        BufferHandle tlasStructure = default;
         if (rayTracing && instanceCount > 0)
         {
-            AddRayTracingPasses(graph, frame, slot, instances, instanceCount, rayTracingActive);
+            tlasStructure = AddRayTracingPasses(graph, frame, slot, instances, instanceCount, rayTracingActive, skinnedVertices);
         }
         else
         {
@@ -1850,6 +1913,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 pass.ReadSampled(localShadowAtlas);
             }
 
+            if (rayShadows)
+            {
+                pass.ReadAccelerationStructure(tlasStructure);   // ordered after "Build TLAS", which wrote it
+            }
+
             if (enableGtao)
             {
                 pass.ReadSampled(gtao);
@@ -1858,6 +1926,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             pass.Execute(context =>
             {
                 var frameData = (GpuFrameData*)dataMemory.Memory;
+                if (rayShadows)
+                {
+                    frameData->Tlas = _rayTracing!.Tlas(slot)!.Address;
+                }
+
                 if (hasSunShadows)
                 {
                     frameData->ShadowMaps.X = context.Image(sunShadowMap).SampledIndex;
@@ -1881,10 +1954,12 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 CommandRecorder recorder = context.Recorder;
                 if (_ranges.Count > 0)
                 {
-                    DrawIndirect(recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), 0, 0, _forward.Current.Opaque, _forward.Current.Opaque, static custom => custom.Forward.Opaque, static custom => custom.Forward.Opaque);
+                    Pipeline[] forwardOpaque = rayShadows ? _forwardRt!.Current.Opaque : _forward.Current.Opaque;
+                    Func<CustomPipelines, Pipeline[]?> customOpaque = rayShadows ? static custom => (custom.ForwardRt ?? custom.Forward).Opaque : static custom => custom.Forward.Opaque;
+                    DrawIndirect(recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), 0, 0, forwardOpaque, forwardOpaque, customOpaque, customOpaque);
                     if (twoPhases)
                     {
-                        DrawIndirect(recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), occludedView, 0, _forward.Current.Opaque, _forward.Current.Opaque, static custom => custom.Forward.Opaque, static custom => custom.Forward.Opaque);
+                        DrawIndirect(recorder, frameAddress, context.Buffer(drawCommands), context.Buffer(drawCounts), occludedView, 0, forwardOpaque, forwardOpaque, customOpaque, customOpaque);
                     }
                 }
 
@@ -1893,7 +1968,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                     _sky!.Draw(recorder, frameAddress);
                 }
 
-                draws += DrawAll(recorder, _forward.Current.Blend, blend, frameAddress, static custom => custom.Forward.Blend);
+                draws += rayShadows
+                    ? DrawAll(recorder, _forwardRt!.Current.Blend, blend, frameAddress, static custom => (custom.ForwardRt ?? custom.Forward).Blend)
+                    : DrawAll(recorder, _forward.Current.Blend, blend, frameAddress, static custom => custom.Forward.Blend);
             });
         });
 
@@ -2251,10 +2328,48 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private static float SafeInverse(float scale) => 1f / (MathF.Abs(scale) < 1e-6f ? (scale < 0f ? -1e-6f : 1e-6f) : scale);
 
     /// <summary>
-    /// The passes that keep ray tracing's acceleration structures up to date: "Build BLAS" records the bottom-level structures of the meshes drawn for the first time (under the frame's triangle budget), "TLAS instances"
-    /// writes one instance record for every mesh instance of the frame (the whole frame, not what the camera sees: a ray leaves the screen), and "Build TLAS" builds this slot's top-level structure from them.
+    /// Makes the forward pass with ray-traced shadows (the <c>WEFT_RT_SHADOWS</c> variant of <c>forward.slang</c>) the first time a frame asks for it, and says whether it can be drawn with. It compiles on the calling thread
+    /// that one time (the shader cache keeps the code for the next run, and an import ahead of time has it already). Without it (a device that cannot trace rays, or a variant that does not compile: logged once) the frame
+    /// has the shadow maps.
     /// </summary>
-    private void AddRayTracingPasses(RenderGraph graph, Frame frame, int slot, GpuBuffer instances, int instanceCount, int activeInstances)
+    private bool EnsureRayShadowPipelines()
+    {
+        if (_forwardRtFailed || !_device.SupportsRayQuery)
+        {
+            return false;
+        }
+
+        if (_forwardRt is null)
+        {
+            try
+            {
+                var defines = new Dictionary<string, string> { [RayShadowDefine] = "1" };
+                _forwardRt = new ReloadablePipelines<ForwardPipelines>(_shaders, "Forward pipelines (ray-traced shadows)", ["shaders://forward.slang"], scope =>
+                {
+                    CompiledShader forward = _shaders.Load("shaders://forward.slang", defines, _device.ShaderBackend);
+                    return ForwardPipelines.Create(_device, scope, forward.Code("forwardVs"), forward.Code("forwardFs"), " (ray-traced shadows)");
+                });
+            }
+            catch (Exception e) when (e is ShaderCompileException or InvalidOperationException)
+            {
+                _forwardRtFailed = true;
+                Log.Error("Rendering", $"Ray-traced shadows: the forward pass with them did not build, the shadow maps are used: {e.Message}");
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The preprocessor define of the variant of <c>forward.slang</c> that traces rays for the shadows (the engine's <c>forward.slang.wimp</c> lists it for the import).</summary>
+    internal const string RayShadowDefine = "WEFT_RT_SHADOWS";
+
+    /// <summary>
+    /// The passes that keep ray tracing's acceleration structures up to date: "Build BLAS" records the bottom-level structures of the meshes drawn for the first time (under the frame's triangle budget), "Update skinned BLAS"
+    /// builds or refits the ones of the skinned meshes from this frame's skinned vertices (after the "Skinning" pass wrote them), "TLAS instances" writes one instance record for every mesh instance of the frame (the whole
+    /// frame, not what the camera sees: a ray leaves the screen), and "Build TLAS" builds this slot's top-level structure from them. Returns the graph's handle of the top-level structure, which the passes that trace read.
+    /// </summary>
+    private BufferHandle AddRayTracingPasses(RenderGraph graph, Frame frame, int slot, GpuBuffer instances, int instanceCount, int activeInstances, BufferHandle skinnedVertices)
     {
         RayTracingScene rt = _rayTracing!;
         ulong alignment = _device.AccelerationStructureScratchAlignment;
@@ -2277,6 +2392,37 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                     for (int i = 0; i < builds.Length; i++)
                     {
                         placed[i] = builds[i] with { ScratchAddress = start + offsets[i] };
+                    }
+
+                    context.Recorder.BuildBlas(placed);
+                });
+            });
+        }
+
+        BlasBuild[] skinned = [.. rt.SkinnedPending];
+        if (skinned.Length > 0)
+        {
+            ulong[] offsets = new ulong[skinned.Length];
+            ulong scratchBytes = rt.ScratchLayout(rt.SkinnedPending, offsets);
+            BufferHandle skinnedScratch = graph.CreateBuffer("Skinned BLAS scratch", BitOperations.RoundUpToPowerOf2(scratchBytes + alignment), BufferUsage.Storage);
+            graph.AddPass("Update skinned BLAS", PassType.Compute, pass =>
+            {
+                if (skinnedVertices.IsValid)
+                {
+                    pass.ReadAccelerationStructureInput(skinnedVertices);   // after "Skinning" wrote them
+                }
+
+                pass.WriteAccelerationStructure(skinnedScratch);
+                pass.NoCull();
+                pass.Execute(context =>
+                {
+                    // The structures are the same ones from one frame to the next, and the frames before this one that are still running trace against them: they finish before the refit begins.
+                    context.Recorder.AccelerationStructureBarrier(afterShaders: true);
+                    ulong start = AlignUp(context.Buffer(skinnedScratch).Address, alignment);
+                    var placed = new BlasBuild[skinned.Length];
+                    for (int i = 0; i < skinned.Length; i++)
+                    {
+                        placed[i] = skinned[i] with { ScratchAddress = start + offsets[i] };
                     }
 
                     context.Recorder.BuildBlas(placed);
@@ -2313,7 +2459,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             });
         });
 
-        _rayTracingStats = new RayTracingStats(builds.Length, rt.PendingTriangles, rt.Deferred, instanceCount, activeInstances, _device.AccelerationStructureBytes);
+        _rayTracingStats = new RayTracingStats(builds.Length + rt.SkinnedRebuilt, rt.PendingTriangles, rt.Deferred, instanceCount, activeInstances, _device.AccelerationStructureBytes, rt.SkinnedUpdated, rt.SkinnedPending.Count);
+        return structure;
     }
 
     private static ulong AlignUp(ulong value, ulong alignment) => (value + alignment - 1) / alignment * alignment;
@@ -2784,7 +2931,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         ToGpu(light.Kind, light.Position + offset, light.Direction, light.Color, light.Intensity, light.Range, light.InnerConeAngle, light.OuterConeAngle);
 
     /// <summary>A point or spot light for the GPU, at a position that is already relative to the camera.</summary>
-    internal static GpuLight ToGpu(LightKind kind, Vector3 position, Vector3 direction, Vector3 color, float intensity, float range, float innerCone, float outerCone)
+    internal static GpuLight ToGpu(LightKind kind, Vector3 position, Vector3 direction, Vector3 color, float intensity, float range, float innerCone, float outerCone, float sourceRadius = 0f)
     {
         float cosOuter = MathF.Cos(outerCone);
         float cosInner = MathF.Cos(innerCone);
@@ -2795,7 +2942,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             PositionRadius = new Vector4(position, EffectiveRadius(color, intensity, range)),
             ColorType = new Vector4(color * intensity, spot ? 1f : 0f),
             DirectionCone = new Vector4(direction, cosOuter),
-            Spot = new Vector4(scale, -cosOuter * scale, -1f, 0f),
+            Spot = new Vector4(scale, -cosOuter * scale, -1f, float.IsFinite(sourceRadius) ? MathF.Max(sourceRadius, 0f) : 0f),
         };
     }
 
@@ -2813,6 +2960,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _depth.Dispose();
         _shadow.Dispose();
         _forward.Dispose();
+        _forwardRt?.Dispose();
         _customShaders.Dispose();
         _tonemap.Dispose();
         _exposure.Dispose();

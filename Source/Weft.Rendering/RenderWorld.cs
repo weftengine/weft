@@ -249,7 +249,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
             }
         }
 
-        into.Placements.Add(new Placement(model, placement.Position, placement.Rotation, placement.Scale, materialOverride, jointMatrices, slotStart, slotCount));
+        into.Placements.Add(new Placement(model, placement.Position, placement.Rotation, placement.Scale, materialOverride, jointMatrices, slotStart, slotCount, entity.Id));
 
         // The lights the model came with move with it.
         if (model.Lights.Count > 0)
@@ -290,7 +290,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
             return;
         }
 
-        into.Lights.Add(SceneRenderer.ToGpu(kind, (Vector3)(placement.Position - _camera), direction, light.Color, light.Intensity, light.Range, light.InnerCone, light.OuterCone));
+        into.Lights.Add(SceneRenderer.ToGpu(kind, (Vector3)(placement.Position - _camera), direction, light.Color, light.Intensity, light.Range, light.InnerCone, light.OuterCone, light.SourceRadius));
         into.LightCastsShadows.Add(light.CastsShadows);
     }
 

@@ -221,10 +221,11 @@ public abstract unsafe class GraphicsDevice : IDisposable
     public abstract GpuSampler CreateSampler(in SamplerDescription description, string? name = null);
 
     /// <summary>
-    /// Allocates a bottom-level acceleration structure for <paramref name="geometry"/> (its memory only: <see cref="CommandRecorder.BuildBlas"/> fills it). Needs <see cref="SupportsRayQuery"/>.
+    /// Allocates a bottom-level acceleration structure for <paramref name="geometry"/> (its memory only: <see cref="CommandRecorder.BuildBlas"/> fills it). With <paramref name="allowUpdate"/> it can be refitted
+    /// in place later (<see cref="BlasBuild.Update"/>), for a mesh whose vertices move every frame (skinning); it then favours the speed of building over that of tracing. Needs <see cref="SupportsRayQuery"/>.
     /// </summary>
     /// <exception cref="NotSupportedException">The device cannot trace rays.</exception>
-    public virtual AccelerationStructure CreateBlas(in TriangleGeometry geometry, string? name = null) => throw NoRayQuery();
+    public virtual AccelerationStructure CreateBlas(in TriangleGeometry geometry, string? name = null, bool allowUpdate = false) => throw NoRayQuery();
 
     /// <summary>
     /// Allocates a top-level acceleration structure that can hold up to <paramref name="instanceCapacity"/> instances (<see cref="AccelerationStructure.InstanceBytes"/> each); <see cref="CommandRecorder.BuildTlas"/> fills it,

@@ -88,7 +88,12 @@ public struct GpuInstance
     /// rays, or the mesh has no structure this frame (not built yet, or skinned).
     /// </summary>
     public ulong Blas;
-    public ulong Pad2;
+
+    /// <summary>
+    /// The device address of the geometry pool block's index buffer the mesh's indices are in (<see cref="FirstIndex"/> counts from its start, in indices, and the indices count from <see cref="VertexOffset"/>): what a ray query's
+    /// hit reads the triangle's vertices through (<c>rt.slang</c>, alpha-tested shadow casters). 0 when the frame traces no rays.
+    /// </summary>
+    public ulong Indices;
 
     /// <summary><see cref="Range"/> of a draw that is not in a range (<c>NO_RANGE</c> in <c>common.slang</c>).</summary>
     public const uint NoRange = 0xFFFFFFFF;
@@ -239,7 +244,9 @@ public struct GpuFrameData
     public ulong ClusterLights;
     /// <summary>The nine spherical harmonic coefficients of the environment's irradiance (a <c>float4</c> each).</summary>
     public ulong Irradiance;
-    public ulong Reserved1;
+
+    /// <summary>The device address of the frame's top-level acceleration structure (<see cref="AccelerationStructure.Address"/>), which the forward pass's ray-traced shadows trace against; 0 when the frame has none.</summary>
+    public ulong Tlas;
 
     /// <summary>x: the exposure the CPU chose (the factor the scene's luminance is multiplied by); y: the compensation; z: 1 to use the auto-exposure's, in <see cref="ExposureState"/>, instead.</summary>
     public Vector4 Exposure;
@@ -279,6 +286,21 @@ public struct GpuFrameData
 
     /// <summary>x: denoised GTAO bindless texture index (0 when disabled); y: the mask of the texture feedback's pixel hash; z, w: unused.</summary>
     public UInt4 PostMaps;
+
+    /// <summary>
+    /// Ray-traced shadows (<c>forward.slang</c> with <c>WEFT_RT_SHADOWS</c>): x: the cosine of the sun's angular radius (1 for a point-like sun); y: the rays per pixel and light; z: the bits of <see cref="RayShadowFlags"/>; w: unused.
+    /// </summary>
+    public Vector4 RayShadows;
+}
+
+/// <summary>The bits of <see cref="GpuFrameData.RayShadows"/> <c>z</c> (<c>RT_SHADOW_*</c> in <c>forward.slang</c>'s variant).</summary>
+public static class RayShadowFlags
+{
+    /// <summary>The sun's shadow is traced by rays.</summary>
+    public const uint Sun = 1;
+
+    /// <summary>The shadow of every local light that casts one is traced by rays.</summary>
+    public const uint Local = 2;
 }
 
 /// <summary>

@@ -39,6 +39,9 @@ public static class EngineSettings
     /// <summary>Whether real-time directional and local shadow maps render.</summary>
     public const string GraphicsShadows = "graphics.shadows";
 
+    /// <summary>Whether shadows are traced with rays instead of rendered as shadow maps (only on a GPU that can trace rays).</summary>
+    public const string GraphicsRayTracedShadows = "graphics.ray_traced_shadows";
+
     /// <summary>Whether Ground-Truth Ambient Occlusion (GTAO) is enabled.</summary>
     public const string GraphicsGtao = "graphics.gtao";
 
@@ -67,6 +70,7 @@ public static class EngineSettings
         store.Define(SettingDef.OfInt(GraphicsTextureBudget, 0, min: 0, help: "How much GPU memory the world textures may take, in megabytes (0: half of the GPU's memory). Textures stream in as the camera needs them and lose detail when the budget is full."));
         store.Define(SettingDef.OfInt(GraphicsModelBudget, 0, min: 0, help: "How much GPU memory the models' meshes may take, in megabytes (0: a quarter of the GPU's memory). Models are read in the background when they are first drawn, and a model nobody has drawn for a while is given back when the budget is full."));
         store.Define(SettingDef.OfBool(GraphicsShadows, true, help: "Render directional and local light shadow maps."));
+        store.Define(SettingDef.OfBool(GraphicsRayTracedShadows, false, help: "Trace shadows with rays (soft penumbras, no shadow map limits) instead of rendering shadow maps. Needs a GPU with ray tracing (ray queries): it does nothing on one without. Costs frame time."));
         store.Define(SettingDef.OfBool(GraphicsGtao, true, help: "Ground-Truth Ambient Occlusion from the depth buffer."));
         store.Define(SettingDef.OfBool(GraphicsTaa, true, help: "Temporal Anti-Aliasing."));
         store.Define(SettingDef.OfBool(GraphicsBloom, true, help: "Physically based HDR bloom."));
@@ -74,7 +78,7 @@ public static class EngineSettings
     }
 
     /// <summary>
-    /// Applies the player's graphics toggles (<c>graphics.shadows</c>, <c>graphics.gtao</c>, <c>graphics.taa</c>, <c>graphics.bloom</c>) to <paramref name="settings"/>.
+    /// Applies the player's graphics toggles (<c>graphics.shadows</c>, <c>graphics.ray_traced_shadows</c>, <c>graphics.gtao</c>, <c>graphics.taa</c>, <c>graphics.bloom</c>) to <paramref name="settings"/>.
     /// When <paramref name="hasScenePostProcess"/> is true, post-processing switches act as upper-bound gates so a disabled scene effect stays off while a disabled player setting turns it off.
     /// </summary>
     public static void ApplyGraphics(SettingsStore store, RenderSettings settings, bool hasScenePostProcess = false)
@@ -82,6 +86,7 @@ public static class EngineSettings
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(settings);
         settings.Shadows = store.GetBool(GraphicsShadows);
+        settings.RayTracedShadows = store.GetBool(GraphicsRayTracedShadows);
         bool gtao = store.GetBool(GraphicsGtao);
         bool taa = store.GetBool(GraphicsTaa);
         bool bloom = store.GetBool(GraphicsBloom);

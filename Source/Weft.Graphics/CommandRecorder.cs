@@ -111,9 +111,10 @@ public abstract unsafe class CommandRecorder
 
     /// <summary>
     /// Makes every acceleration structure build recorded so far visible to the builds that follow and to shaders that trace rays: between the bottom-level and the top-level builds, and before a bottom-level structure
-    /// built in an earlier frame is used. A global barrier, since a top-level structure refers to bottom-level ones by address, which no buffer barrier names.
+    /// built in an earlier frame is used. A global barrier, since a top-level structure refers to bottom-level ones by address, which no buffer barrier names. With <paramref name="afterShaders"/> the shaders recorded
+    /// earlier (those of the frames in flight before this one, which trace against a structure that is about to be refitted) also finish before what follows begins.
     /// </summary>
-    public virtual void AccelerationStructureBarrier() => throw new NotSupportedException("This device cannot trace rays (GraphicsDevice.SupportsRayQuery is false).");
+    public virtual void AccelerationStructureBarrier(bool afterShaders = false) => throw new NotSupportedException("This device cannot trace rays (GraphicsDevice.SupportsRayQuery is false).");
 
     /// <summary>Binds the pipeline, and the bindless heap with it.</summary>
     public abstract void BindPipeline(Pipeline pipeline);

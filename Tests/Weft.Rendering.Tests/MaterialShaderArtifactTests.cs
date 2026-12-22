@@ -118,7 +118,7 @@ public sealed class MaterialShaderArtifactTests : IDisposable
         foreach (string artifact in new[] { "res://imported/shaders/green.slang.wshd", "res://imported/graphs/color.vshd.wshd" })
         {
             byte[] bundle = _files.ReadAllBytes(artifact);
-            Assert.Equal(["forward", "depth", "shadow"], VariantsOf(bundle));
+            Assert.Equal(["forward", "depth", "shadow", "forwardrt"], VariantsOf(bundle));
             foreach (ShaderBackend backend in new[] { ShaderBackend.Spirv, ShaderBackend.Msl })
             {
                 Assert.Equal(["forwardFs", "forwardVs"], ShaderBundle.Read(bundle, "forward", backend: backend).EntryPoints.Order(StringComparer.Ordinal));

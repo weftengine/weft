@@ -61,9 +61,10 @@ internal sealed record ForwardPipelines(Pipeline[] Opaque, Pipeline[] Blend)
 
 /// <summary>
 /// The pipelines of one custom material shader. <see cref="Forward"/> always; <see cref="Depth"/> and <see cref="Shadow"/> only for an alpha-masked material (their fragment shaders evaluate the shader's alpha, so
-/// that the prepass and the shadows cut out what the forward pass does); an opaque or blended material keeps the engine's depth and shadow pipelines.
+/// that the prepass and the shadows cut out what the forward pass does); an opaque or blended material keeps the engine's depth and shadow pipelines. <see cref="ForwardRt"/> is the forward pass of the variant that traces
+/// rays for the shadows (<c>WEFT_RT_SHADOWS</c>), made only on a device that can trace rays.
 /// </summary>
-internal sealed record CustomPipelines(ForwardPipelines Forward, DepthPipelines? Depth, DepthPipelines? Shadow);
+internal sealed record CustomPipelines(ForwardPipelines Forward, DepthPipelines? Depth, DepthPipelines? Shadow, ForwardPipelines? ForwardRt = null);
 
 /// <summary>Which engine pass a material's shader is put together with.</summary>
 internal enum MaterialShaderPass
@@ -76,6 +77,9 @@ internal enum MaterialShaderPass
 
     /// <summary>The shadow passes (<c>shadow.slang</c>): the shader gives the alpha that the mask tests.</summary>
     Shadow,
+
+    /// <summary>The forward pass of the variant that traces rays for the shadows (<c>forward.slang</c> with <c>WEFT_RT_SHADOWS</c>): what <see cref="Forward"/> is, and the sun's and the lights' shadows come from rays.</summary>
+    ForwardRt,
 }
 
 /// <summary>The shader of a material as the renderer builds it.</summary>
@@ -94,14 +98,18 @@ internal static partial class MaterialShaderCompiler
     internal const string EngineShaders = "shaders://";
 
     /// <summary>The passes a material shader is made for, in the order of an artifact.</summary>
-    internal static readonly MaterialShaderPass[] Passes = [MaterialShaderPass.Forward, MaterialShaderPass.Depth, MaterialShaderPass.Shadow];
+    internal static readonly MaterialShaderPass[] Passes = [MaterialShaderPass.Forward, MaterialShaderPass.Depth, MaterialShaderPass.Shadow, MaterialShaderPass.ForwardRt];
+
+    /// <summary>The preprocessor defines a pass is compiled with: <c>WEFT_RT_SHADOWS</c> for the forward pass that traces rays, none for the others (the define is the compiler's option, not a line of the source, so that the material's lines keep their numbers).</summary>
+    public static IReadOnlyDictionary<string, string> DefinesOf(MaterialShaderPass pass) =>
+        pass == MaterialShaderPass.ForwardRt ? new Dictionary<string, string> { [SceneRenderer.RayShadowDefine] = "1" } : new Dictionary<string, string>();
 
     /// <summary>The Slang module for a pass: the material's source, then <c>USE_MATERIAL_GRAPH</c> (which makes the pass call <c>evaluateMaterialGraph</c>), then the pass's own file. The material's lines keep their numbers in diagnostics.</summary>
     public static string Compose(string materialSource, MaterialShaderPass pass) =>
         $"{materialSource}\n#define USE_MATERIAL_GRAPH 1\n#include \"{FileOf(pass)}\"\n";
 
     /// <summary>The name of the module made for <paramref name="pass"/> from the shader with the key <paramref name="key"/>: what <see cref="ShaderLibrary.ModulesChanged"/> names.</summary>
-    public static string ModuleName(string key, MaterialShaderPass pass) => $"material-{key}-{FileOf(pass)}";
+    public static string ModuleName(string key, MaterialShaderPass pass) => $"material-{key}-{FileOf(pass)}" + (pass == MaterialShaderPass.ForwardRt ? "-rt" : "");
 
     /// <summary>
     /// The name a build of <see cref="ModuleName"/> is watched under (<see cref="ShaderLibrary.ModulesChanged"/> names it): the module's, or, with an <paramref name="instance"/> (one <see cref="CustomShader"/>), one that is
@@ -208,7 +216,7 @@ internal static partial class MaterialShaderCompiler
             throw ShaderCompileException.Unavailable(module, $"The material shader {shader.Path} cannot be used: {reason}, and this build does not have the shader compiler. Import the game with Weft.Runtime --import where it is, then export it again.");
         }
 
-        return shaders.CompileSource(module, Compose(shader.Source, pass), EngineShaders + FileOf(pass), backend, watched);
+        return shaders.CompileSource(module, Compose(shader.Source, pass), EngineShaders + FileOf(pass), backend, watched, DefinesOf(pass));
     }
 
     /// <summary>
@@ -234,7 +242,8 @@ internal static partial class MaterialShaderCompiler
     {
         MaterialShaderPass.Forward => "forward.slang",
         MaterialShaderPass.Depth => "depth.slang",
-        _ => "shadow.slang",
+        MaterialShaderPass.Shadow => "shadow.slang",
+        _ => "forward.slang",
     };
 }
 
@@ -288,7 +297,8 @@ internal sealed class CustomShader : IDisposable
         // share a library (the editor's viewport and its thumbnails), and again after it was freed, and none of them may forget or clear what another registered.
         string instance = Interlocked.Increment(ref s_instances).ToString(CultureInfo.InvariantCulture);
         _name = $"Material shader {label} ({key}#{instance})";
-        MaterialShaderPass[] passes = masked ? MaterialShaderCompiler.Passes : [MaterialShaderPass.Forward];
+        MaterialShaderPass[] passes = masked ? [.. MaterialShaderCompiler.Passes.Where(p => device.SupportsRayQuery || p != MaterialShaderPass.ForwardRt)]
+            : device.SupportsRayQuery ? [MaterialShaderPass.Forward, MaterialShaderPass.ForwardRt] : [MaterialShaderPass.Forward];
         _modules = [.. Array.ConvertAll(passes, pass => MaterialShaderCompiler.WatchedName(key, pass, instance))];
         string suffix = " [" + label + "]";
         ShaderBackend backend = device.ShaderBackend;
@@ -296,9 +306,18 @@ internal sealed class CustomShader : IDisposable
         {
             CompiledShader forward = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.Forward, instance);
             ForwardPipelines forwardPipelines = ForwardPipelines.Create(device, scope, forward.Code("forwardVs"), forward.Code("forwardFs"), suffix);
+
+            // The forward pass that traces rays for the shadows: only a device that can trace rays has a use for it (and its shader a way to be compiled for).
+            ForwardPipelines? rayShadowPipelines = null;
+            if (device.SupportsRayQuery)
+            {
+                CompiledShader forwardRt = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.ForwardRt, instance);
+                rayShadowPipelines = ForwardPipelines.Create(device, scope, forwardRt.Code("forwardVs"), forwardRt.Code("forwardFs"), suffix + " (ray-traced shadows)");
+            }
+
             if (!masked)
             {
-                return new CustomPipelines(forwardPipelines, null, null);
+                return new CustomPipelines(forwardPipelines, null, null, rayShadowPipelines);
             }
 
             CompiledShader depth = MaterialShaderCompiler.Compile(library, backend, key, shader, MaterialShaderPass.Depth, instance);
@@ -306,7 +325,8 @@ internal sealed class CustomShader : IDisposable
             return new CustomPipelines(
                 forwardPipelines,
                 DepthPipelines.Create(device, scope, depth.Code("depthVs"), depth.Code("depthMaskFs"), "Depth", suffix),
-                DepthPipelines.Create(device, scope, shadow.Code("shadowVs"), shadow.Code("shadowMaskFs"), "Shadow", suffix));
+                DepthPipelines.Create(device, scope, shadow.Code("shadowVs"), shadow.Code("shadowMaskFs"), "Shadow", suffix),
+                rayShadowPipelines);
         }, buildInBackground: true);
     }
 

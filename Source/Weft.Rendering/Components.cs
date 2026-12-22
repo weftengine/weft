@@ -180,6 +180,13 @@ public struct Light
     [Property(Category = "Shadows")]
     public bool CastsShadows;
 
+    /// <summary>
+    /// The radius of the light's body, in metres, for ray-traced shadows (<c>RenderSettings.RayTracedShadows</c>): the shadow of a point or spot light is cast toward a point of a disc of this radius, so that it is hard where the
+    /// shadow touches the object and softer farther from it. 0, a point of light, gives hard shadows. Shadow maps and the light's reach do not use it. Ignored by the sun (its size is <c>RenderSettings.SunAngularDiameter</c>).
+    /// </summary>
+    [Property(Min = 0, Step = 0.01, Category = "Shadows")]
+    public float SourceRadius;
+
     public static Light Point(Vector3 color, float intensity, float range = 0f, bool castsShadows = false) =>
         new() { Color = color, Intensity = intensity, Range = range, Kind = (byte)Weft.Content.LightKind.Point, CastsShadows = castsShadows };
 

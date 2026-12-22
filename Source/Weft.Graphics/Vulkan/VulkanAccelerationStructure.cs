@@ -8,10 +8,11 @@ public sealed unsafe class VulkanAccelerationStructure : AccelerationStructure
     private readonly VulkanDevice _device;
     private readonly VulkanBuffer _storage;
 
-    internal VulkanAccelerationStructure(VulkanDevice device, AccelerationStructureKind kind, ulong sizeBytes, ulong buildScratchBytes, string? name)
-        : base(device, kind, sizeBytes, buildScratchBytes)
+    internal VulkanAccelerationStructure(VulkanDevice device, AccelerationStructureKind kind, ulong sizeBytes, ulong buildScratchBytes, ulong updateScratchBytes, bool allowUpdate, string? name)
+        : base(device, kind, sizeBytes, buildScratchBytes, updateScratchBytes)
     {
         _device = device;
+        AllowUpdateFlag = allowUpdate;
         _storage = new VulkanBuffer(device, sizeBytes, BufferUsage.AccelerationStructureStorage, MemoryKind.DeviceLocal, name is null ? null : name + " storage");
         try
         {
@@ -41,6 +42,9 @@ public sealed unsafe class VulkanAccelerationStructure : AccelerationStructure
     }
 
     public VkAccelerationStructureKHR Handle { get; }
+
+    /// <summary>Whether the structure was made with the update flag, which every build of it has to repeat.</summary>
+    internal bool AllowUpdateFlag { get; }
 
     /// <inheritdoc/>
     public override ulong Address { get; }

@@ -9,14 +9,14 @@ public sealed unsafe partial class VulkanDevice
     public override GpuBuffer CreateBuffer(ulong size, BufferUsage usage, MemoryKind kind = MemoryKind.DeviceLocal, string? name = null) =>
         new VulkanBuffer(this, size, usage, kind, name);
 
-    public override AccelerationStructure CreateBlas(in TriangleGeometry geometry, string? name = null)
+    public override AccelerationStructure CreateBlas(in TriangleGeometry geometry, string? name = null, bool allowUpdate = false)
     {
         RequireRayQuery();
         ulong triangles = geometry.IndexCount / 3;
         VkAccelerationStructureGeometryKHR vulkanGeometry = default;
         FillTriangles(ref vulkanGeometry, geometry);
-        (ulong structure, ulong scratch) = BuildSizes(VkAccelerationStructureTypeKHR.BottomLevel, &vulkanGeometry, (uint)triangles);
-        return new VulkanAccelerationStructure(this, AccelerationStructureKind.BottomLevel, structure, scratch, name);
+        (ulong structure, ulong scratch, ulong update) = BuildSizes(VkAccelerationStructureTypeKHR.BottomLevel, &vulkanGeometry, (uint)triangles, allowUpdate);
+        return new VulkanAccelerationStructure(this, AccelerationStructureKind.BottomLevel, structure, scratch, update, allowUpdate, name);
     }
 
     public override AccelerationStructure CreateTlas(uint instanceCapacity, string? name = null)
@@ -24,8 +24,8 @@ public sealed unsafe partial class VulkanDevice
         RequireRayQuery();
         VkAccelerationStructureGeometryKHR vulkanGeometry = default;
         FillInstances(ref vulkanGeometry, 0);
-        (ulong structure, ulong scratch) = BuildSizes(VkAccelerationStructureTypeKHR.TopLevel, &vulkanGeometry, instanceCapacity);
-        return new VulkanAccelerationStructure(this, AccelerationStructureKind.TopLevel, structure, scratch, name);
+        (ulong structure, ulong scratch, _) = BuildSizes(VkAccelerationStructureTypeKHR.TopLevel, &vulkanGeometry, instanceCapacity, false);
+        return new VulkanAccelerationStructure(this, AccelerationStructureKind.TopLevel, structure, scratch, 0, false, name);
     }
 
     private void RequireRayQuery()
@@ -65,13 +65,13 @@ public sealed unsafe partial class VulkanDevice
         };
     }
 
-    /// <summary>How much memory a structure of up to <paramref name="primitives"/> triangles or instances takes, and how much scratch building it needs.</summary>
-    private (ulong Structure, ulong Scratch) BuildSizes(VkAccelerationStructureTypeKHR type, VkAccelerationStructureGeometryKHR* geometry, uint primitives)
+    /// <summary>How much memory a structure of up to <paramref name="primitives"/> triangles or instances takes, and how much scratch building it (and, when it allows updates, refitting it) needs.</summary>
+    private (ulong Structure, ulong Scratch, ulong Update) BuildSizes(VkAccelerationStructureTypeKHR type, VkAccelerationStructureGeometryKHR* geometry, uint primitives, bool allowUpdate)
     {
         var info = new VkAccelerationStructureBuildGeometryInfoKHR
         {
             Type = type,
-            Flags = BuildFlags(type),
+            Flags = BuildFlags(type, allowUpdate),
             Mode = VkBuildAccelerationStructureModeKHR.Build,
             GeometryCount = 1,
             PGeometries = geometry,
@@ -80,12 +80,13 @@ public sealed unsafe partial class VulkanDevice
         Commands.GetAccelerationStructureBuildSizesKHR(Handle, VkAccelerationStructureBuildTypeKHR.Device, &info, &primitives, &sizes);
 
         // Both are kept to the alignment the build needs of its scratch, and the structure's size to the 256 its offset in a buffer needs.
-        return (Align(sizes.AccelerationStructureSize, 256), Align(sizes.BuildScratchSize, AccelerationStructureScratchAlignment));
+        return (Align(sizes.AccelerationStructureSize, 256), Align(sizes.BuildScratchSize, AccelerationStructureScratchAlignment), allowUpdate ? Align(Math.Max(sizes.UpdateScratchSize, 1), AccelerationStructureScratchAlignment) : 0);
     }
 
-    /// <summary>A bottom-level structure is built once and searched often; the top-level one is rebuilt every frame.</summary>
-    internal static VkBuildAccelerationStructureFlagBitsKHR BuildFlags(VkAccelerationStructureTypeKHR type) =>
-        type == VkAccelerationStructureTypeKHR.TopLevel ? VkBuildAccelerationStructureFlagBitsKHR.PreferFastBuild : VkBuildAccelerationStructureFlagBitsKHR.PreferFastTrace;
+    /// <summary>A bottom-level structure is built once and searched often; the top-level one is rebuilt every frame, and so is one that follows a skinned mesh (it is refitted, which asks for a fast build and the update flag).</summary>
+    internal static VkBuildAccelerationStructureFlagBitsKHR BuildFlags(VkAccelerationStructureTypeKHR type, bool allowUpdate = false) =>
+        allowUpdate ? VkBuildAccelerationStructureFlagBitsKHR.PreferFastBuild | VkBuildAccelerationStructureFlagBitsKHR.AllowUpdate
+        : type == VkAccelerationStructureTypeKHR.TopLevel ? VkBuildAccelerationStructureFlagBitsKHR.PreferFastBuild : VkBuildAccelerationStructureFlagBitsKHR.PreferFastTrace;
 
     private static ulong Align(ulong value, ulong alignment) => (value + alignment - 1) / alignment * alignment;
 

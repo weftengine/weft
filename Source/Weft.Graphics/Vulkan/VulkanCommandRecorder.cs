@@ -115,13 +115,20 @@ public sealed unsafe class VulkanCommandRecorder : CommandRecorder
                     throw new ArgumentException("A bottom-level build was given a top-level structure.", nameof(builds));
                 }
 
+                var structure = (VulkanAccelerationStructure)build.Structure;
+                if (build.Update && !structure.AllowUpdateFlag)
+                {
+                    throw new ArgumentException("A bottom-level structure that was not made with allowUpdate cannot be refitted.", nameof(builds));
+                }
+
                 VulkanDevice.FillTriangles(ref geometries[i], build.Geometry);
                 infos[i] = new VkAccelerationStructureBuildGeometryInfoKHR
                 {
                     Type = VkAccelerationStructureTypeKHR.BottomLevel,
-                    Flags = VulkanDevice.BuildFlags(VkAccelerationStructureTypeKHR.BottomLevel),
-                    Mode = VkBuildAccelerationStructureModeKHR.Build,
-                    DstAccelerationStructure = ((VulkanAccelerationStructure)build.Structure).Handle,
+                    Flags = VulkanDevice.BuildFlags(VkAccelerationStructureTypeKHR.BottomLevel, structure.AllowUpdateFlag),
+                    Mode = build.Update ? VkBuildAccelerationStructureModeKHR.Update : VkBuildAccelerationStructureModeKHR.Build,
+                    SrcAccelerationStructure = build.Update ? structure.Handle : default,
+                    DstAccelerationStructure = structure.Handle,
                     GeometryCount = 1,
                     PGeometries = geometryData + i,
                     ScratchData = new VkDeviceOrHostAddressKHR { DeviceAddress = build.ScratchAddress },
@@ -158,11 +165,13 @@ public sealed unsafe class VulkanCommandRecorder : CommandRecorder
         Commands.CmdBuildAccelerationStructuresKHR(Handle, 1, &info, &rangePointer);
     }
 
-    public override void AccelerationStructureBarrier()
+    public override void AccelerationStructureBarrier(bool afterShaders = false)
     {
         var barrier = new VkMemoryBarrier2
         {
-            SrcStageMask = VkPipelineStageFlagBits2.AccelerationStructureBuildBitKhr,
+            SrcStageMask = afterShaders
+                ? VkPipelineStageFlagBits2.AccelerationStructureBuildBitKhr | VkPipelineStageFlagBits2.ComputeShader | VkPipelineStageFlagBits2.FragmentShader | VkPipelineStageFlagBits2.VertexShader
+                : VkPipelineStageFlagBits2.AccelerationStructureBuildBitKhr,
             SrcAccessMask = VkAccessFlagBits2.AccelerationStructureWriteBitKhr,
             DstStageMask = VkPipelineStageFlagBits2.AccelerationStructureBuildBitKhr | VkPipelineStageFlagBits2.ComputeShader | VkPipelineStageFlagBits2.FragmentShader | VkPipelineStageFlagBits2.VertexShader,
             DstAccessMask = VkAccessFlagBits2.AccelerationStructureReadBitKhr | VkAccessFlagBits2.AccelerationStructureWriteBitKhr,

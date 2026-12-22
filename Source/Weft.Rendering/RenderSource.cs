@@ -14,9 +14,10 @@ internal readonly record struct Draw(uint Instance, uint FirstIndex, uint IndexC
 
 /// <summary>
 /// One placement of a model in the world: where it is, in double precision, and how it is turned and scaled. <c>MaterialOverride</c> replaces every material of the model; the <c>SlotCount</c>
-/// entries of <see cref="SceneGather.SlotOverrides"/> from <c>SlotStart</c> replace single ones (entry <c>i</c> is for the model's material <c>i</c>, null for none) and win over it.
+/// entries of <see cref="SceneGather.SlotOverrides"/> from <c>SlotStart</c> replace single ones (entry <c>i</c> is for the model's material <c>i</c>, null for none) and win over it. <c>Key</c> is what tells the placement
+/// from the others from one frame to the next (the entity's id): what a skinned mesh's acceleration structure is kept under.
 /// </summary>
-internal readonly record struct Placement(GpuModel Model, Double3 Position, Quaternion Rotation, Vector3 Scale, GpuMaterialResource? MaterialOverride = null, ReadOnlyMemory<Matrix4x4> JointMatrices = default, int SlotStart = 0, int SlotCount = 0)
+internal readonly record struct Placement(GpuModel Model, Double3 Position, Quaternion Rotation, Vector3 Scale, GpuMaterialResource? MaterialOverride = null, ReadOnlyMemory<Matrix4x4> JointMatrices = default, int SlotStart = 0, int SlotCount = 0, ulong Key = 0)
 {
     public bool IsUpright => Rotation == Quaternion.Identity && Scale == Vector3.One;
 
