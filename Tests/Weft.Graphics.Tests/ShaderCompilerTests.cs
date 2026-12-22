@@ -203,6 +203,35 @@ public sealed class ShaderCompilerTests : IDisposable
     }
 
     [Fact]
+    public void TheSameModuleInAnotherFolderIsCompiledAgainstThatFoldersImports()
+    {
+        // Two checkouts of the same shaders sharing one cache: the module's text is the same, an import next to it is not. Each entry's imports are its own folder's files, which are unchanged, so
+        // a key without the module's place would give the second folder the first folder's code.
+        const string main = """
+            import constants;
+            RWStructuredBuffer<float> output;
+            [shader("compute")] [numthreads(1, 1, 1)]
+            void run(uint3 id : SV_DispatchThreadID) { output[0] = value(); }
+            """;
+        string first = Directory.CreateDirectory(Path.Combine(_directory, "first")).FullName;
+        string second = Directory.CreateDirectory(Path.Combine(_directory, "second")).FullName;
+        File.WriteAllText(Path.Combine(first, "constants.slang"), "public float value() { return 1.0; }");
+        File.WriteAllText(Path.Combine(second, "constants.slang"), "public float value() { return 2.0; }");
+        File.WriteAllText(Path.Combine(first, "uses.slang"), main);
+        File.WriteAllText(Path.Combine(second, "uses.slang"), main);
+        var compiler = new ShaderCompiler(new ShaderCompilerOptions { CacheDirectory = Cache });
+
+        CompiledShader fromFirst = compiler.CompileFile(Path.Combine(first, "uses.slang"));
+        CompiledShader fromSecond = compiler.CompileFile(Path.Combine(second, "uses.slang"));
+
+        Assert.False(fromSecond.FromCache);
+        Assert.NotEqual(fromFirst.Spirv("run"), fromSecond.Spirv("run"));
+        Assert.Contains(fromSecond.Dependencies, d => d.StartsWith(second, StringComparison.Ordinal));
+        Assert.True(compiler.CompileFile(Path.Combine(first, "uses.slang")).FromCache);
+        Assert.True(compiler.CompileFile(Path.Combine(second, "uses.slang")).FromCache);
+    }
+
+    [Fact]
     public void ACorruptCacheFileIsJustAMiss()
     {
         var compiler = new ShaderCompiler(new ShaderCompilerOptions { CacheDirectory = Cache });

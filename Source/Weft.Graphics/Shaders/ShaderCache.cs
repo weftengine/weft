@@ -8,8 +8,9 @@ namespace Weft.Graphics.Shaders;
 
 /// <summary>
 /// SPIR-V on disk, so a shader that did not change is not compiled again. An entry is named by a hash of what is compiled (source, options,
-/// compiler version) and remembers the hash of every file the compile read; it is used only while all of them are unchanged, so editing an
-/// imported module invalidates it too.
+/// compiler version, and where the module is: its imports are found next to it) and remembers the hash of every file the compile read; it is used only while all of them are unchanged, so editing an
+/// imported module invalidates it too. Two copies of the same module in different folders (two checkouts of the engine, two games) have entries of their own: the files their imports read differ even when
+/// the module's own text is the same, and one's entry would otherwise be checked against the other's imports.
 /// </summary>
 internal sealed class ShaderCache(string directory)
 {
@@ -17,9 +18,10 @@ internal sealed class ShaderCache(string directory)
 
     public string Directory { get; } = directory;
 
-    public static string Key(string compilerVersion, string options, string moduleName, string source)
+    /// <param name="location">Where the module's file is (its folder is searched for its imports; <see cref="ShaderCompiler.CompileFile"/> gives the full path), or "" for a module compiled from text alone.</param>
+    public static string Key(string compilerVersion, string options, string moduleName, string location, string source)
     {
-        byte[] bytes = Encoding.UTF8.GetBytes($"{compilerVersion}\nabi{ShaderAbi.Version}\n{options}\n{moduleName}\n{source}");
+        byte[] bytes = Encoding.UTF8.GetBytes($"{compilerVersion}\nabi{ShaderAbi.Version}\n{options}\n{moduleName}\n{location}\n{source}");
         return Convert.ToHexString(SHA256.HashData(bytes))[..32].ToLowerInvariant();
     }
 

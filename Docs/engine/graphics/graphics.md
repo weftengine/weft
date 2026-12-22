@@ -155,7 +155,7 @@ using Pipeline pipeline = device.CreateComputePipeline(shader.Code("main"), "ton
 
 A `CompiledShader` has the code of each entry point for one backend (`Spirv(entry)`, `Msl(entry)` or `Code(entry)` for a pipeline), Slang's reflection of the program as JSON, warnings, and the list of files it read.
 `CompileSource(name, text)` compiles text. **The cache** (`CacheDirectory`) keeps SPIR-V between runs (the Vulkan build only): an entry is named by a hash of the
-source, the options and the Slang version, and remembers the hash of every file the compile read, so editing an imported module
+source, the options, the Slang version and the full path of the module's file (its imports are found next to it, so the same module in another folder, another checkout of the engine or another game, has an entry of its own), and remembers the hash of every file the compile read, so editing an imported module
 invalidates it. A corrupt or unwritable cache only costs a recompile. Compiles are serialized process-wide: Slang's global session is not
 safe to use from two threads at once.
 

@@ -65,7 +65,8 @@ public sealed unsafe class ShaderCompiler
     /// <summary>Compiles a module given as text. <paramref name="path"/> names it in diagnostics and, when it is a real file, in the cache's dependency list.</summary>
     public CompiledShader CompileSource(string moduleName, string source, string? path = null)
     {
-        string? key = _cache is null ? null : ShaderCache.Key(CompilerVersion, _optionsKey, moduleName, source);
+        // Where the module is belongs to the key: its folder is searched for its imports, so the same text elsewhere (another checkout, another game) reads other files.
+        string? key = _cache is null ? null : ShaderCache.Key(CompilerVersion, _optionsKey, moduleName, path ?? "", source);
         if (_cache is not null && _cache.TryLoad(key!, moduleName) is { } cached)
         {
             return cached;
