@@ -2,7 +2,7 @@
 
 The renderer can build acceleration structures of the frame's meshes, so that a shader can ask what a ray hits (a ray query). **[Ray-traced shadows](#ray-traced-shadows) are the first user**: with
 `RenderSettings.RayTracedShadows` the forward pass traces its shadow rays instead of reading shadow maps. The **[path tracer](path-tracer.md)** is the second (a reference renderer, `RenderSettings.PathTracing`). The third and
-fourth are [ray-traced reflections](#ray-traced-reflections) (the forward pass traces the specular light of smooth surfaces) and [ray-traced ambient occlusion](#ray-traced-ambient-occlusion) (a compute pass that makes the AO image). Nothing else uses the
+fourth are [ray-traced reflections](#ray-traced-reflections) (the forward pass traces the specular light of smooth surfaces) and [ray-traced ambient occlusion](#ray-traced-ambient-occlusion) (a compute pass that makes the AO image); the fifth is [global illumination](gi.md) (light probes that trace rays and give the diffuse ambient light). Nothing else uses the
 structures, so `RayTracing = On` alone only costs the builds. It is off by default and never required. The code is `RayTracingScene` (what is built and when), the RHI's
 `AccelerationStructure` (in [Graphics](graphics.md)) and the shaders `tlas_instances.slang`, `rt.slang` and `rt_trace.slang`.
 
@@ -10,7 +10,7 @@ structures, so `RayTracing = On` alone only costs the builds. It is off by defau
 
 A Vulkan device that lists `VK_KHR_acceleration_structure`, `VK_KHR_ray_query` and `VK_KHR_deferred_host_operations` and reports the `accelerationStructure` and `rayQuery` features. Then
 `GraphicsDevice.SupportsRayQuery` is true, and the device logs one line at start: `Ray tracing: available (acceleration structures and ray queries)`, or `Ray tracing: not available (<reason>)` with the reason (turned off,
-or the missing extension or feature). Nothing else depends on it: without support the flag is false, `RenderSettings.RayTracing`, `RayTracedShadows`, `RayTracedReflections`, `RayTracedAo` and `PathTracing` are ignored (a warning that names the ones that are on is logged once), the buffers do not take the structure usage flags and
+or the missing extension or feature). Nothing else depends on it: without support the flag is false, `RenderSettings.RayTracing`, `RayTracedShadows`, `RayTracedReflections`, `RayTracedAo`, `Gi` (when the scene has a `GiVolume`) and `PathTracing` are ignored (a warning that names the ones that are on is logged once), the buffers do not take the structure usage flags and
 `CreateBlas` and `CreateTlas` throw `NotSupportedException`.
 
 `GraphicsDeviceOptions.AllowRayQuery = false`, or the environment variable `WEFT_RAY_QUERY=0`, turns the feature off on a GPU that has it (to try the path without it).
@@ -20,7 +20,7 @@ to is accepted by the Slang compiler (a test compiles it), but neither Apple's c
 
 ## The setting
 
-`RenderSettings.RayTracing` is a `RayTracingMode`: `Off` (the default) or `On`. The structures are built in a frame only when it is `On` (or `RayTracedShadows`, `RayTracedReflections`, `RayTracedAo` or `PathTracing` is true, which ask for them too) **and** the device supports ray queries. When it is `Off` there are no passes and no
+`RenderSettings.RayTracing` is a `RayTracingMode`: `Off` (the default) or `On`. The structures are built in a frame only when it is `On` (or `RayTracedShadows`, `RayTracedReflections`, `RayTracedAo` or `PathTracing` is true, or `Gi` is on and the scene has an enabled `GiVolume`, which ask for them too) **and** the device supports ray queries. When it is `Off` there are no passes and no
 resources: the graph and the memory are what they were. Turning it off frees the top-level structures at once; the bottom-level ones stay with their models until the model is freed.
 
 ## What is built, and when
@@ -120,7 +120,7 @@ is drawn (`SceneRenderer.LastFrameUsedRayForward` says which, for tests). A cust
 only on a device with ray queries; the importer's artifact has it as the variant `forwardrt`), so a material with its own function still shades with ray-traced shadows and reflections.
 
 **The frame record.** `GpuFrameData.Tlas` (offset 392) is the device address of this frame's TLAS, patched when the pass executes (the frame slot's structure is only known then), and `GpuFrameData.RayShadows` (offset 560; the
-record is 592 bytes since the reflections added `RayReflections` at 576) holds `x` the cosine of half the sun's angular diameter, `y` the rays per pixel and light (1 to 8), `z` flag bits (`RayShadowFlags.Sun` = 1, `Local` = 2). The forward pass reads the structure
+record is 608 bytes: the reflections added `RayReflections` at 576 and the [probe volumes](gi.md) `GiVolumes` at 592, `GiCount` at 600 and the flag bits at 604) holds `x` the cosine of half the sun's angular diameter, `y` the rays per pixel and light (1 to 8), `z` flag bits (`RayShadowFlags.Sun` = 1, `Local` = 2). The forward pass reads the structure
 (`ReadAccelerationStructure`, state `AccelerationStructureRead`), which orders it after *Build TLAS*.
 
 **The sun.** `rtSunVisibility`: a direction chosen uniformly in the cone of the sun's angular radius (`RenderSettings.SunAngularDiameter`, 0.53 degrees by default, 0 to 20) around the direction of the sun, one ray per sample, any-hit,
@@ -158,7 +158,7 @@ than the atlas holds; `SourceRadius` softening a point light's shadow; a skinned
 `rt_material.slang` holds what a hit is made of, for every shader that shades what a ray found: `RtSurface` (the point and the interpolated attributes of the hit, in the frame's camera-relative space) and `rtLoadHit` (the triangle's vertices
 read through the instance record, with the ray cone's texture level of detail), `rtSample` and `rtShade` (the material's `BsdfSurface` from the same `Material` record the forward pass reads, with the textures at the cone's level), and the
 helpers that weigh the frame's lights (`rtLightIlluminance`, `rtLightWeight`). The functions take the frame's data (`FrameData*`) and read the instance record field by field, as everything that holds pointers must (see above).
-The [path tracer](path-tracer.md) was the first user; the forward pass's reflections are the second, and `PathTracerTests` are the guard that moving the code changed nothing.
+`rtSky` (what a ray that misses sees: the environment, or the hemisphere's colours) is there too. `rt_lighting.slang` holds `rtHitRadiance`, the light a hit sends back (emission, the sun and one local light with shadow rays, and a diffuse ambient term the caller brings), which the light probes' rays use and the reflections' `rtShadeReflected` is made of. The [path tracer](path-tracer.md) was the first user of `rt_material.slang`; the forward pass's reflections are the second, the [probes](gi.md) the third, and `PathTracerTests` are the guard that moving the code changed nothing.
 
 ## Ray-traced reflections
 
@@ -178,7 +178,7 @@ surfaces are **not in the mask: a reflection does not show a see-through surface
 * the sun, with the BSDF and one shadow ray (`traceAnyHit`, no cone: a reflection is not the place of a penumbra), when the sun casts a shadow (`RayReflectionFlags.Sun`);
 * **one** local light, picked in proportion to `rtLightWeight` (its illuminance's luminance times a cosine, as the path tracer picks) and its light scaled by the inverse of the pick's probability, with a shadow ray when the light has a shadow
   (`Light.spot.z` not negative: a tile in the atlas, or 0 when the shadows are traced) and the flag `RayReflectionFlags.Local` says shadows are on;
-* the diffuse light of the environment on the hit's diffuse lobes (`bsdfImageBased` with no specular): the environment's irradiance, or the two-color hemisphere.
+* the diffuse light on the hit's diffuse lobes (`bsdfImageBased` with no specular): the [light probes'](gi.md) where the hit is inside a `GiVolume`, else the environment's irradiance, or the two-color hemisphere.
 
 It is a **one-bounce approximation**: no specular at the hit beyond what `evaluateLight` gives the direct lights, no reflection in what is seen, no light that bounced twice, and no occlusion of the hit's own ambient light (a room seen
 in a mirror is lit by the sky's irradiance as if it were open). A ray that hits nothing sees the environment at its sharpest (`environmentRadiance(frame, L, 0)`) or the hemisphere's colors.
@@ -214,7 +214,7 @@ than the limit that is bit for bit the picture without the setting, one under it
 nothing matching the environment's lookup; the AO at a box's foot against the open ground and a ground with no box (about 1); eight rays against one; the forward variant used for reflections alone, shadows alone, both and neither (and
 not made when nothing asks); "RT AO" in place of "GTAO" after "Build TLAS" and the depth prepass whatever `Gtao` says; and a device without ray queries (both settings ignored with one log line naming them, the picture and the AO view
 identical to the settings off). `ShaderCompilationTests` compiles `rt_ao.slang` and the variant (SPIR-V and MSL; `MetalShaderTests` too), checks them for buffer pointers in variables and that `pathtrace.slang`, the variant and the AO shaders
-include the shared modules; `ShaderImportTests` imports the engine's shaders and finds the variant `WEFT_RT=1` in `forward.slang`'s bundle; `LayoutAndMathTests` pins `GpuFrameData` (592 bytes) and `GpuRtAoPush` (48).
+include the shared modules; `ShaderImportTests` imports the engine's shaders and finds the variant `WEFT_RT=1` in `forward.slang`'s bundle; `LayoutAndMathTests` pins `GpuFrameData` (608 bytes) and `GpuRtAoPush` (48).
 
 ## Limits
 
@@ -222,4 +222,4 @@ include the shared modules; `ShaderImportTests` imports the engine's shaders and
 * Reflections are one bounce and have no denoiser or half-resolution trace; the AO has none either (GTAO's 3x3 filter and TAA only).
 * The BLAS of a mesh is never rebuilt or compacted; a model that is reloaded is a new model.
 * A BLAS is one per mesh node, with its own buffer (no pooling of the small ones).
-* The consumers are the shadows, the reflections, the ambient occlusion and the [path tracer](path-tracer.md); the global illumination from probes is not here.
+* The consumers are the shadows, the reflections, the ambient occlusion, the [light probes](gi.md) and the [path tracer](path-tracer.md); the [global illumination](gi.md) from probes is the fifth.

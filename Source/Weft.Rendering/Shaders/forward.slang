@@ -11,6 +11,7 @@
 #include "common.slang"
 #include "bsdf.slang"
 #include "environment.slang"
+#include "gi.slang"
 #include "shadows.slang"
 #ifdef WEFT_RT
 #include "rt_shadows.slang"
@@ -365,7 +366,8 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     }
 
     // The light that comes from everywhere: the scene's environment (image-based lighting) when it has one, else a flat two-colour hemisphere. The diffuse lobe sees what is around the normal,
-    // the specular lobes what is toward the direction they mostly reflect.
+    // the specular lobes what is toward the direction they mostly reflect. Inside a light probe volume (gi.slang) the diffuse lobe's light is the probes' instead (the environment's, or the hemisphere's, at its faces); the
+    // occlusion (GTAO, the material's) multiplies it as it does the others, which counts the occlusion of the light twice a little where the probes already see the surroundings.
     float3 R = reflect(-V, N);
     float3 specularDirection = bsdfDominantDirection(N, R, roughness);
     float3 coatDirection = surface.clearcoat > 0.0 ? bsdfDominantDirection(Nc, reflect(-V, Nc), surface.clearcoatRoughness) : specularDirection;
@@ -386,6 +388,10 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
 #endif
     if (frame->environment.w != 0)
     {
+        // Inside a light probe volume the environment's specular light is scaled by the share of its diffuse light the probes leave (giSpecularScale): what hides the sky from the point hides its reflection too.
+        float3 openIrradiance = environmentIrradiance(frame, N);
+        float3 diffuseIrradiance = giIrradiance(frame, input.worldPosition, N, V, openIrradiance);
+        float environmentSpecular = giSpecularScale(diffuseIrradiance, openIrradiance);
         float3 specularRadiance;
         if (bsdfIsAnisotropic(surface))
         {
@@ -402,22 +408,25 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
             specularRadiance = environmentRadiance(frame, specularDirection, roughness);
         }
 
+        specularRadiance *= environmentSpecular;
 #ifdef WEFT_RT
         specularRadiance = lerp(specularRadiance, tracedRadiance, tracedWeight);
         specularOcclusion = lerp(specularOcclusion, 1.0, tracedWeight);   // the ray saw what hides the reflection
 #endif
-        float3 coatRadiance = surface.clearcoat > 0.0 ? environmentRadiance(frame, coatDirection, surface.clearcoatRoughness) : specularRadiance;
-        ambient = bsdfImageBased(surface, energy, environmentIrradiance(frame, N), specularRadiance, coatRadiance, occlusion, specularOcclusion, coatSpecularOcclusion);
+        float3 coatRadiance = surface.clearcoat > 0.0 ? environmentRadiance(frame, coatDirection, surface.clearcoatRoughness) * environmentSpecular : specularRadiance;
+        ambient = bsdfImageBased(surface, energy, diffuseIrradiance, specularRadiance, coatRadiance, occlusion, specularOcclusion, coatSpecularOcclusion);
     }
     else
     {
-        float3 diffuseRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, N.y * 0.5 + 0.5);
-        float3 specularRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, specularDirection.y * 0.5 + 0.5);
+        float3 openRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, N.y * 0.5 + 0.5);
+        float3 diffuseRadiance = giIrradiance(frame, input.worldPosition, N, V, openRadiance);
+        float hemisphereSpecular = giSpecularScale(diffuseRadiance, openRadiance);
+        float3 specularRadiance = lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, specularDirection.y * 0.5 + 0.5) * hemisphereSpecular;
 #ifdef WEFT_RT
         specularRadiance = lerp(specularRadiance, tracedRadiance, tracedWeight);
         specularOcclusion = lerp(specularOcclusion, 1.0, tracedWeight);
 #endif
-        float3 coatRadiance = surface.clearcoat > 0.0 ? lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, coatDirection.y * 0.5 + 0.5) : specularRadiance;
+        float3 coatRadiance = surface.clearcoat > 0.0 ? lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, coatDirection.y * 0.5 + 0.5) * hemisphereSpecular : specularRadiance;
         ambient = bsdfAmbient(surface, energy, diffuseRadiance, specularRadiance, coatRadiance, occlusion, specularOcclusion, coatSpecularOcclusion);
     }
 

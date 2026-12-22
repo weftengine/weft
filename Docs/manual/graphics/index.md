@@ -15,6 +15,7 @@ How a game's picture is made, from the point of view of the person making the ga
 | Light a scene with the sun, spot and point lights | [Shadows](shadows.md) |
 | Set the sky, the atmosphere and the ambient light | [Sky and image-based lighting](sky-and-ibl.md) |
 | Control exposure and the final look | [Exposure and tone mapping](tone-mapping.md) |
+| Have light bounce around a room (light probes) | [Global illumination](global-illumination.md) |
 | Add ambient occlusion, temporal anti-aliasing and bloom | [Post-processing](post-processing.md) |
 | Draw lines and shapes for debugging | [Debug drawing](debug-drawing.md) |
 | Keep large textures within the video memory | [Texture streaming](texture-streaming.md) |

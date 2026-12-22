@@ -40,6 +40,9 @@ public class ShaderCompilationTests
     [InlineData("rt_trace.slang", new[] { "traceRays" })]
     [InlineData("pathtrace.slang", new[] { "pathTrace" })]
     [InlineData("rt_ao.slang", new[] { "computeRtAo" })]
+    [InlineData("gi_trace.slang", new[] { "giTrace" })]
+    [InlineData("gi_blend.slang", new[] { "giBlendIrradiance", "giBlendDistance" })]
+    [InlineData("gi_borders.slang", new[] { "giBordersIrradiance", "giBordersDistance" })]
     public void AShippedShaderCompilesWithItsEntryPoints(string file, string[] entryPoints)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
@@ -49,7 +52,7 @@ public class ShaderCompilationTests
         Assert.Contains(shader.Dependencies, d => d.EndsWith("common.slang", StringComparison.Ordinal));
     }
 
-    /// <summary>The variants the engine's import compiles ahead of time (<c>forward.slang.wimp</c>): forward.slang that traces rays, for the shadows and the reflections.</summary>
+    /// <summary>The variants the engine's import compiles ahead of time (<c>forward.slang.wimp</c>): forward.slang that traces rays, for the shadows, the reflections and the probes' hits of reflections.</summary>
     public static TheoryData<string, string> Variants => new() { { "forward.slang", "WEFT_RT" } };
 
     [Theory]
@@ -64,9 +67,12 @@ public class ShaderCompilationTests
         Assert.Contains(variant.Dependencies, d => d.EndsWith("rt_shadows.slang", StringComparison.Ordinal));
         Assert.Contains(variant.Dependencies, d => d.EndsWith("rt_reflections.slang", StringComparison.Ordinal));
         Assert.Contains(variant.Dependencies, d => d.EndsWith("rt_material.slang", StringComparison.Ordinal));
+        Assert.Contains(variant.Dependencies, d => d.EndsWith("rt_lighting.slang", StringComparison.Ordinal));
+        Assert.Contains(variant.Dependencies, d => d.EndsWith("gi.slang", StringComparison.Ordinal));
         Assert.Contains(variant.Dependencies, d => d.EndsWith("rt.slang", StringComparison.Ordinal));
         Assert.DoesNotContain(plain.Dependencies, d => d.EndsWith("rt.slang", StringComparison.Ordinal));
         Assert.DoesNotContain(plain.Dependencies, d => d.EndsWith("rt_reflections.slang", StringComparison.Ordinal));
+        Assert.Contains(plain.Dependencies, d => d.EndsWith("gi.slang", StringComparison.Ordinal));   // the light probes are read by the plain forward pass too: they need no ray queries
     }
 
     [Theory]
@@ -86,6 +92,12 @@ public class ShaderCompilationTests
     [InlineData("pathtrace.slang", "rt_material.slang")]
     [InlineData("rt_ao.slang", "gtao_depth.slang")]
     [InlineData("gtao.slang", "gtao_depth.slang")]
+    [InlineData("gi_trace.slang", "rt_lighting.slang")]
+    [InlineData("gi_trace.slang", "gi.slang")]
+    [InlineData("gi_trace.slang", "gi_rays.slang")]
+    [InlineData("gi_blend.slang", "gi_rays.slang")]
+    [InlineData("gi_blend.slang", "gi.slang")]
+    [InlineData("forward.slang", "gi.slang")]
     public void ThePassesThatShareCodeAreMadeFromTheSameModule(string file, string module)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
@@ -122,6 +134,9 @@ public class ShaderCompilationTests
     [InlineData("rt_trace.slang")]
     [InlineData("pathtrace.slang")]
     [InlineData("rt_ao.slang")]
+    [InlineData("gi_trace.slang")]
+    [InlineData("gi_blend.slang")]
+    [InlineData("gi_borders.slang")]
     public void NoShaderKeepsABufferPointerInAVariable(string file)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));

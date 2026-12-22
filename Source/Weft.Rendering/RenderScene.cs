@@ -42,6 +42,12 @@ public sealed class RenderScene : IRenderSource, IDisposable
     /// <summary>Point and spot lights, relative to <see cref="Origin"/>. Edit the list between frames to move or add lights.</summary>
     public List<LightData> Lights { get; }
 
+    /// <summary>
+    /// The light probe volumes of the scene (see <see cref="GiVolume"/>), each with where its box is centred relative to <see cref="Origin"/>. A volume is told from the next one, from frame to frame, by its place in the list: take
+    /// one out of the middle and the ones after it start their probes again.
+    /// </summary>
+    public List<GiVolumePlacement> GiVolumes { get; } = [];
+
     /// <summary>The direction toward the sun (unit length), and its color times illuminance. Zero color turns the sun off.</summary>
     public Vector3 SunDirection { get; set; } = Vector3.Normalize(new Vector3(0.4f, 1f, 0.3f));
 
@@ -82,6 +88,11 @@ public sealed class RenderScene : IRenderSource, IDisposable
         {
             into.Lights.Add(SceneRenderer.ToGpu(light, sceneToCamera));
             into.LightCastsShadows.Add(LocalLightsCastShadows);
+        }
+
+        for (int i = 0; i < GiVolumes.Count; i++)
+        {
+            into.GiVolumes.Add(new GiVolumeSource((ulong)i + 1, Origin + GiVolumes[i].Position, GiVolumes[i].Volume));
         }
 
         into.SunDirection = SunDirection;

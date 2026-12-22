@@ -297,6 +297,108 @@ public struct GpuFrameData
     /// w: unused.
     /// </summary>
     public Vector4 RayReflections;
+
+    /// <summary>The device address of the frame's <see cref="GpuGiVolume"/> records (global illumination, <c>gi.slang</c>), in the order they are layered: the lowest priority first. 0 when no volume is active.</summary>
+    public ulong GiVolumes;
+
+    /// <summary>The number of active volumes (at most <see cref="GiMath.MaxVolumes"/>).</summary>
+    public uint GiCount;
+
+    /// <summary>The bits of <see cref="GiFrameFlags"/>.</summary>
+    public uint GiFlagBits;
+}
+
+/// <summary>The bits of <see cref="GpuFrameData.GiFlagBits"/> (<c>GI_FRAME_*</c> in <c>gi.slang</c>).</summary>
+public static class GiFrameFlags
+{
+    /// <summary>The probes' distance moments are not used to weigh the probes around a point (a test of what they do).</summary>
+    public const uint NoVisibility = 1;
+}
+
+/// <summary>
+/// One volume of light probes as the shaders read it (<c>GiVolumeRecord</c> in <c>common.slang</c>, 112 bytes). The positions are relative to the camera, like everything the frame draws. The first probe update of the
+/// frame and the number of probes this frame updates are in <see cref="Update"/>.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuGiVolume
+{
+    /// <summary>xyz: where probe (0, 0, 0) is, relative to the camera; w: the distance between two probes.</summary>
+    public Vector4 Origin;
+
+    /// <summary>xyz: the probes along each axis; w: how many probe tiles an atlas has in a row.</summary>
+    public UInt4 Counts;
+
+    /// <summary>x: the normal bias, in metres; y: the view bias, in metres; z: the hysteresis; w: the longest distance the distance atlas keeps, in metres.</summary>
+    public Vector4 Params;
+
+    /// <summary>The irradiance atlas: x: its bindless sampled index; y: its storage index; z, w: its size in texels.</summary>
+    public UInt4 Irradiance;
+
+    /// <summary>The distance atlas: x: its bindless sampled index; y: its storage index; z, w: its size in texels.</summary>
+    public UInt4 Distance;
+
+    /// <summary>x: the first probe this frame updates; y: how many it updates; z: rays per probe; w: the bits of <see cref="GiVolumeFlags"/>.</summary>
+    public UInt4 Update;
+
+    /// <summary>x: the bindless sampler the atlases are read with (linear, clamped); y, z, w: unused.</summary>
+    public UInt4 Misc;
+}
+
+/// <summary>The bits of <see cref="GpuGiVolume.Update"/> <c>w</c> (<c>GI_VOLUME_*</c> in <c>gi.slang</c>).</summary>
+public static class GiVolumeFlags
+{
+    /// <summary>The volume's probes have not all been updated since it was made or moved: an update keeps nothing of what the atlas held.</summary>
+    public const uint FirstSweep = 1;
+}
+
+/// <summary>Push constants of the "GI trace" pass (<c>gi_trace.slang</c>), one dispatch for each volume.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuGiTracePush
+{
+    /// <summary>Device address of <see cref="GpuFrameData"/>.</summary>
+    public ulong Frame;
+
+    /// <summary>Device address of this volume's part of the ray buffer: a <c>float4</c> a ray (radiance, then the distance to the hit).</summary>
+    public ulong Rays;
+
+    /// <summary>The volume's index in the frame's records.</summary>
+    public uint Volume;
+
+    /// <summary>The number of the frame: it picks the rotation of the ray directions and the light picks.</summary>
+    public uint FrameIndex;
+
+    /// <summary>The bits of <see cref="GiTraceFlags"/>.</summary>
+    public uint Flags;
+    public uint Unused0;
+}
+
+/// <summary>The bits of <see cref="GpuGiTracePush.Flags"/> (<c>GI_TRACE_*</c> in <c>gi_trace.slang</c>).</summary>
+public static class GiTraceFlags
+{
+    /// <summary>The sun casts a shadow on what a probe's ray hits.</summary>
+    public const uint SunShadow = 1;
+
+    /// <summary>The local lights that have a shadow cast it on what a probe's ray hits.</summary>
+    public const uint LocalShadow = 2;
+}
+
+/// <summary>Push constants of the blend passes ("GI blend irradiance", "GI blend distance": <c>gi_blend.slang</c>) and the "GI borders" pass (<c>gi_borders.slang</c>, which uses the first two fields), one dispatch for each volume.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuGiBlendPush
+{
+    /// <summary>Device address of <see cref="GpuFrameData"/>.</summary>
+    public ulong Frame;
+
+    /// <summary>Device address of this volume's part of the ray buffer (see <see cref="GpuGiTracePush.Rays"/>).</summary>
+    public ulong Rays;
+
+    /// <summary>The volume's index in the frame's records.</summary>
+    public uint Volume;
+
+    /// <summary>The number of the frame (the trace's, so that the ray directions are found again).</summary>
+    public uint FrameIndex;
+    public uint Unused0;
+    public uint Unused1;
 }
 
 /// <summary>The bits of <see cref="GpuFrameData.RayReflections"/> <c>z</c> (<c>RT_REFLECT_*</c> in <c>rt_reflections.slang</c>).</summary>

@@ -49,6 +49,9 @@ internal sealed class SceneGather
     /// <summary>Whether each entry in <see cref="Lights"/> casts shadows.</summary>
     public List<bool> LightCastsShadows { get; } = [];
 
+    /// <summary>The light probe volumes of the source (all of them: the renderer picks the nearest to the camera).</summary>
+    public List<GiVolumeSource> GiVolumes { get; } = [];
+
     /// <summary>The direction toward the sun (unit length), and its color times illuminance.</summary>
     public Vector3 SunDirection { get; set; }
 
@@ -82,6 +85,7 @@ internal sealed class SceneGather
         SlotOverrides.Clear();
         Lights.Clear();
         LightCastsShadows.Clear();
+        GiVolumes.Clear();
         SunCastsShadows = false;
         Sky = null;
         SkyMap = null;

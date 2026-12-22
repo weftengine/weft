@@ -6,6 +6,7 @@
 #pragma once
 
 #include "rt.slang"
+#include "environment.slang"
 
 // ---- Hits ------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -223,6 +224,16 @@ RtShading rtShade(FrameData* frame, RtSurface h)
     return s;
 }
 
+
+// The radiance a ray that hits nothing sees: the environment at its sharpest, or the flat sky and ground colors the forward pass lights by when the scene has no environment. The ray-traced reflections and the light probes'
+// rays read it (the path tracer has its own, which also draws the sun's disc).
+float3 rtSky(FrameData* frame, float3 direction)
+{
+    if (frame->environment.w != 0)
+        return environmentRadiance(frame, direction, 0.0);
+
+    return lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, direction.y * 0.5 + 0.5);
+}
 
 // ---- Direct light ----------------------------------------------------------------------------------------------------------------------------------------------------------
 

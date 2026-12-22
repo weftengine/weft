@@ -637,6 +637,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.False(store.GetBool(EngineSettings.GraphicsRayTracedShadows)); // off by default: it needs a GPU with ray queries
         Assert.False(store.GetBool(EngineSettings.GraphicsRayTracedReflections));
         Assert.False(store.GetBool(EngineSettings.GraphicsRayTracedAo));
+        Assert.True(store.GetBool(EngineSettings.GraphicsGi)); // on by default: it only does anything in a scene that has a GiVolume, on a GPU with ray queries
         Assert.False(store.NeedsRestart);
 
         var settings = new Weft.Rendering.RenderSettings();
@@ -650,6 +651,13 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.False(settings.RayTracedShadows);
         Assert.False(settings.RayTracedReflections);
         Assert.False(settings.RayTracedAo);
+        Assert.Equal(Weft.Rendering.GiMode.Ddgi, settings.Gi);
+        store.Set(EngineSettings.GraphicsGi, Value.Bool(false));
+        EngineSettings.ApplyGraphics(store, settings);
+        Assert.Equal(Weft.Rendering.GiMode.Off, settings.Gi);
+        store.Set(EngineSettings.GraphicsGi, Value.Bool(true));
+        EngineSettings.ApplyGraphics(store, settings);
+        Assert.Equal(Weft.Rendering.GiMode.Ddgi, settings.Gi);
         store.Set(EngineSettings.GraphicsRayTracedReflections, Value.Bool(true));
         store.Set(EngineSettings.GraphicsRayTracedAo, Value.Bool(true));
         EngineSettings.ApplyGraphics(store, settings);

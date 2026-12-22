@@ -24,7 +24,10 @@ public class LayoutAndMathTests
         Assert.Equal(96, Unsafe.SizeOf<GpuCullView>());
         Assert.Equal(8, Unsafe.SizeOf<GpuCullRange>());
         Assert.Equal(16, Unsafe.SizeOf<GpuCullPush>());
-        Assert.Equal(592, Unsafe.SizeOf<GpuFrameData>());
+        Assert.Equal(608, Unsafe.SizeOf<GpuFrameData>());
+        Assert.Equal(112, Unsafe.SizeOf<GpuGiVolume>());     // common.slang's GiVolumeRecord: seven 16-byte rows
+        Assert.Equal(32, Unsafe.SizeOf<GpuGiTracePush>());   // gi_trace.slang's GiTracePush: two addresses, then four 4-byte words
+        Assert.Equal(32, Unsafe.SizeOf<GpuGiBlendPush>());   // gi_blend.slang's GiBlendPush
         Assert.Equal(64, Unsafe.SizeOf<GpuAtmospherePush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuIblPush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuSkyPush>());
@@ -68,7 +71,16 @@ public class LayoutAndMathTests
         Assert.Equal(544, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.PostMaps)));
         Assert.Equal(560, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.RayShadows)));
         Assert.Equal(576, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.RayReflections)));
+        Assert.Equal(592, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.GiVolumes)));
+        Assert.Equal(600, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.GiCount)));
+        Assert.Equal(604, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.GiFlagBits)));
         Assert.Equal(392, (int)Marshal.OffsetOf<GpuFrameData>(nameof(GpuFrameData.Tlas)));
+        // gi.slang's GiVolumeRecord: origin, counts, params, irradiance, distance, update, misc.
+        Assert.Equal(16, (int)Marshal.OffsetOf<GpuGiVolume>(nameof(GpuGiVolume.Counts)));
+        Assert.Equal(48, (int)Marshal.OffsetOf<GpuGiVolume>(nameof(GpuGiVolume.Irradiance)));
+        Assert.Equal(80, (int)Marshal.OffsetOf<GpuGiVolume>(nameof(GpuGiVolume.Update)));
+        Assert.Equal(96, (int)Marshal.OffsetOf<GpuGiVolume>(nameof(GpuGiVolume.Misc)));
+        Assert.Equal(16, (int)Marshal.OffsetOf<GpuGiTracePush>(nameof(GpuGiTracePush.Volume)));
         Assert.Equal(16, Unsafe.SizeOf<GpuDfgPush>());
         // common.slang's Instance: two matrices, two float4 boxes, two pointers, then eight uints.
         Assert.Equal(128, (int)Marshal.OffsetOf<GpuInstance>(nameof(GpuInstance.BoxCenter)));

@@ -48,6 +48,9 @@ public static class EngineSettings
     /// <summary>Whether the ambient occlusion is traced with rays instead of marched in the depth buffer (only on a GPU that can trace rays).</summary>
     public const string GraphicsRayTracedAo = "graphics.ray_traced_ao";
 
+    /// <summary>Whether the scene's light probe volumes (<c>GiVolume</c>) give the diffuse ambient light (only on a GPU that can trace rays).</summary>
+    public const string GraphicsGi = "graphics.gi";
+
     /// <summary>Whether Ground-Truth Ambient Occlusion (GTAO) is enabled.</summary>
     public const string GraphicsGtao = "graphics.gtao";
 
@@ -79,6 +82,7 @@ public static class EngineSettings
         store.Define(SettingDef.OfBool(GraphicsRayTracedShadows, false, help: "Trace shadows with rays (soft penumbras, no shadow map limits) instead of rendering shadow maps. Needs a GPU with ray tracing (ray queries): it does nothing on one without. Costs frame time."));
         store.Define(SettingDef.OfBool(GraphicsRayTracedReflections, false, help: "Trace the reflections of smooth surfaces with rays (they show what is off screen) instead of reading the environment. Needs a GPU with ray tracing (ray queries): it does nothing on one without. Costs frame time."));
         store.Define(SettingDef.OfBool(GraphicsRayTracedAo, false, help: "Trace the ambient occlusion with rays instead of marching the depth buffer. Needs a GPU with ray tracing (ray queries): it does nothing on one without (GTAO is used). Costs frame time."));
+        store.Define(SettingDef.OfBool(GraphicsGi, true, help: "Global illumination: the diffuse ambient light of the surfaces inside a GiVolume comes from light probes that trace rays, so light bounces. Needs a GPU with ray tracing (ray queries): it does nothing on one without. Costs frame time, only where the scene has a volume."));
         store.Define(SettingDef.OfBool(GraphicsGtao, true, help: "Ground-Truth Ambient Occlusion from the depth buffer."));
         store.Define(SettingDef.OfBool(GraphicsTaa, true, help: "Temporal Anti-Aliasing."));
         store.Define(SettingDef.OfBool(GraphicsBloom, true, help: "Physically based HDR bloom."));
@@ -86,7 +90,7 @@ public static class EngineSettings
     }
 
     /// <summary>
-    /// Applies the player's graphics toggles (<c>graphics.shadows</c>, <c>graphics.ray_traced_shadows</c>, <c>graphics.ray_traced_reflections</c>, <c>graphics.ray_traced_ao</c>, <c>graphics.gtao</c>, <c>graphics.taa</c>, <c>graphics.bloom</c>) to <paramref name="settings"/>.
+    /// Applies the player's graphics toggles (<c>graphics.shadows</c>, <c>graphics.ray_traced_shadows</c>, <c>graphics.ray_traced_reflections</c>, <c>graphics.ray_traced_ao</c>, <c>graphics.gi</c>, <c>graphics.gtao</c>, <c>graphics.taa</c>, <c>graphics.bloom</c>) to <paramref name="settings"/>.
     /// When <paramref name="hasScenePostProcess"/> is true, post-processing switches act as upper-bound gates so a disabled scene effect stays off while a disabled player setting turns it off.
     /// </summary>
     public static void ApplyGraphics(SettingsStore store, RenderSettings settings, bool hasScenePostProcess = false)
@@ -97,6 +101,7 @@ public static class EngineSettings
         settings.RayTracedShadows = store.GetBool(GraphicsRayTracedShadows);
         settings.RayTracedReflections = store.GetBool(GraphicsRayTracedReflections);
         settings.RayTracedAo = store.GetBool(GraphicsRayTracedAo);
+        settings.Gi = store.GetBool(GraphicsGi) ? GiMode.Ddgi : GiMode.Off;
         bool gtao = store.GetBool(GraphicsGtao);
         bool taa = store.GetBool(GraphicsTaa);
         bool bloom = store.GetBool(GraphicsBloom);

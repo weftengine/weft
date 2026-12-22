@@ -477,6 +477,7 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
                 MultiDrawIndirect = supported.Features.MultiDrawIndirect,
                 DrawIndirectFirstInstance = supported.Features.DrawIndirectFirstInstance,
                 ShaderInt64 = supported.Features.ShaderInt64,
+                ShaderStorageImageExtendedFormats = supported.Features.ShaderStorageImageExtendedFormats,   // the light probes' distance atlas is a storage image of two half floats
                 ShaderStorageImageReadWithoutFormat = supported.Features.ShaderStorageImageReadWithoutFormat,
                 ShaderStorageImageWriteWithoutFormat = supported.Features.ShaderStorageImageWriteWithoutFormat,
             },

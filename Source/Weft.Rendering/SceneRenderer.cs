@@ -259,6 +259,19 @@ public sealed class RenderSettings
     /// <summary>For tests: no direct light sampling, the sun is found by the BSDF's samples alone.</summary>
     internal bool PathTracerBsdfOnly { get; set; }
 
+    /// <summary>
+    /// The global illumination: <see cref="GiMode.Ddgi"/> (the default) lets the scene's <see cref="GiVolume"/>s give the diffuse ambient light of the surfaces inside them, from probes that trace rays every frame. It has an effect
+    /// only when the scene has a volume and <see cref="GraphicsDevice.SupportsRayQuery"/>; otherwise it is ignored (with one log line when a volume is there and the device cannot), the ambient light is the environment's, and no
+    /// pass runs. See <c>Docs/manual/graphics/global-illumination.md</c>.
+    /// </summary>
+    public GiMode Gi { get; set; } = GiMode.Ddgi;
+
+    /// <summary>
+    /// How many probes the active volumes update in a frame, 1 to 8192 (4096 by default). Volumes with more probes than this are updated round-robin, the same share of each in every frame: a probe is updated once in
+    /// <c>ceil(probes / budget)</c> frames. Each probe traces its volume's <see cref="GiVolume.RaysPerProbe"/> rays, so this is also the cost.
+    /// </summary>
+    public int GiProbesPerFrame { get; set; } = 4096;
+
     /// <summary>Linear multiplier for the upsampled bloom contribution added before tone mapping.</summary>
     public float BloomIntensity { get; set; } = 0.04f;
 
@@ -320,9 +333,9 @@ public interface IRenderOverlay
 /// <c>ShadowDraws</c> the draws made into shadow maps: every instance that survived a cascade's culling counts once for the cascade, and once for each of the shadow tiles of a local light whose sphere it touches (a point light has six).
 /// <c>Draws</c>, <c>Culled</c>, <c>ShadowDraws</c> and <c>Occluded</c> come from the GPU's culling and are those of an earlier frame (<see cref="SceneRenderer.LastStats"/>).
 /// <c>Occluded</c> is the opaque and masked instances inside the view that the depth hid and no draw was made for (<c>Culled</c> counts those outside it). <c>Textures</c> is the texture streamer's state (see <see cref="SceneRenderer.TextureStats"/>) and <c>Models</c> the model library's, when the frame was drawn from a <see cref="RenderWorld"/> (see <see cref="ModelLibrary.Stats"/>).
-/// <c>PathTracerSamples</c> is the samples per pixel the path tracer's sum holds after the frame (0 for a frame the raster passes drew).
+/// <c>PathTracerSamples</c> is the samples per pixel the path tracer's sum holds after the frame (0 for a frame the raster passes drew). <c>Gi</c> is what the light probes did (all zero without volumes).
 /// </summary>
-public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0, int Occluded = 0, TextureStreamStats Textures = default, ModelLibraryStats Models = default, int PathTracerSamples = 0);
+public sealed record RenderStats(int Draws, int Lights, int ClustersBuilt, int PassesRun, int Culled = 0, int ShadowDraws = 0, int Occluded = 0, TextureStreamStats Textures = default, ModelLibraryStats Models = default, int PathTracerSamples = 0, GiStats Gi = default);
 
 /// <summary>
 /// The Forward+ renderer. Every frame it builds a render graph: a GPU culling pass that lists the opaque and masked draws (frustum and, from the second frame, occlusion by a depth pyramid)
@@ -738,6 +751,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _forward.WaitForPending();
         _forwardRt?.WaitForPending();
         _rtAo?.WaitForPending();
+        _gi?.WaitForPending();
         _pathTracer?.WaitForPending();
         _customShaders.WaitForPending();
         _tonemap.WaitForPending();
@@ -1027,6 +1041,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _forward.Apply(frame);
         _forwardRt?.Apply(frame);
         _rtAo?.Apply(frame);
+        _gi?.Apply(frame);
         _pathTracer?.Apply(frame);
         _customShaders.Apply(frame);
         _tonemap.Apply(frame);
@@ -1131,7 +1146,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
 
         // Ray tracing keeps a bottom-level acceleration structure for every mesh drawn and a top-level one for the frame's instances; ignored (once, with a log line) on a device that cannot trace rays.
-        bool asksForRayTracing = settings.RayTracing == RayTracingMode.On || settings.RayTracedShadows || settings.RayTracedReflections || settings.RayTracedAo || settings.PathTracing;
+        // Global illumination asks for the structures when there is a volume to light with them (without one it costs nothing: the setting is on by default).
+        bool asksForGi = settings.Gi == GiMode.Ddgi && !pathTracing && _gather.GiVolumes.Exists(static v => !v.Volume.Disabled);
+        bool asksForRayTracing = settings.RayTracing == RayTracingMode.On || settings.RayTracedShadows || settings.RayTracedReflections || settings.RayTracedAo || settings.PathTracing || asksForGi;
         bool rayTracing = asksForRayTracing && _device.SupportsRayQuery;
         if (asksForRayTracing && !_device.SupportsRayQuery && !_warnedNoRayQuery)
         {
@@ -1162,6 +1179,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 asked.Add("PathTracing");
             }
 
+            if (asksForGi)
+            {
+                asked.Add("Gi (the scene has a GiVolume)");
+            }
+
             string named = (asked.Count == 1 ? asked[0] : string.Join(", ", asked.Take(asked.Count - 1)) + " and " + asked[^1]) + (asked.Count == 1 ? " is" : " are");
             Log.Warn("Rendering", $"Ray tracing: {named} on in the render settings, but {_device.Name} cannot trace rays (no acceleration structures and ray queries): the setting is ignored.");
         }
@@ -1184,6 +1206,20 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         {
             _rayTracing.Release(frame); // turned off: the top-level structures go; a model's own bottom-level ones go with the model
         }
+
+        // Global illumination: the volumes' probes are traced and blended into their atlases before the forward pass, which reads them. Without the structures (or a volume) nothing is made and the atlases are let go.
+        GiFramePlan? giPlan = null;
+        bool gi = asksForGi && rayTracing && instanceCount > 0 && EnsureGiPipelines();
+        if (gi)
+        {
+            giPlan = PlanGi(frame, settings, camera.Position);
+        }
+        else
+        {
+            ReleaseGi(frame);
+        }
+
+        LastFrameUsedGi = gi;
 
         int rayTracingActive = 0;
         var pathHash = new PathTraceHash();
@@ -1551,8 +1587,16 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                     (sunShadowed ? RayReflectionFlags.Sun : 0u) | (settings.Shadows && lightCount > 0 ? RayReflectionFlags.Local : 0u),
                     0f)
                 : default,
+            // Never null, whatever the count: llvmpipe loads the first record before it looks at the count, and a null pointer crashes it. Without volumes the frame record itself is something to read (and nothing uses it).
+            GiVolumes = giPlan?.RecordsAddress ?? dataMemory.Address,
+            GiCount = (uint)(giPlan?.Volumes.Count ?? 0),
+            GiFlagBits = GiNoVisibility ? GiFrameFlags.NoVisibility : 0u,
         };
         ulong frameAddress = dataMemory.Address;
+        if (giPlan is not null)
+        {
+            giPlan.FrameAddress = frameAddress;
+        }
 
         // The path tracer's sample of the frame: its sum starts again when anything that makes the picture is different from the last frame's.
         (GpuBuffer? Buffer, uint SampleIndex, bool Add) pathSample = default;
@@ -1946,6 +1990,13 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             _sky!.AddPasses(graph);
         }
 
+        if (giPlan is not null)
+        {
+            // After "Build TLAS" and the sky's passes (the probes' rays read both), before the forward pass that reads the atlases.
+            uint giTraceFlags = (sunShadowed ? GiTraceFlags.SunShadow : 0u) | (settings.Shadows && lightCount > 0 ? GiTraceFlags.LocalShadow : 0u);
+            AddGiPasses(graph, giPlan, tlasStructure, slot, (GpuFrameData*)dataMemory.Memory, giTraceFlags, skinnedVertices, lighting is not null ? _sky : null);
+        }
+
         if (!pathTracing)
         {
             graph.AddPass("Cull lights", PassType.Compute, pass =>
@@ -2156,6 +2207,15 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                 if (rayForward)
                 {
                     pass.ReadAccelerationStructure(tlasStructure);   // ordered after "Build TLAS", which wrote it
+                }
+
+                if (giPlan is not null)
+                {
+                    foreach (GiActive volume in giPlan.Volumes)
+                    {
+                        pass.ReadSampled(volume.IrradianceHandle);   // the diffuse ambient light of the surfaces inside the volume
+                        pass.ReadSampled(volume.DistanceHandle);
+                    }
                 }
 
                 if (enableGtao)
@@ -2529,6 +2589,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
         overlay?.AddPasses(graph, output, frame);
         graph.Execute(frame);
+        if (giPlan is not null)
+        {
+            FinishGi(giPlan);
+        }
+
         if (pyramid is not null)
         {
             pyramid.State = ImageState.ShaderRead;
@@ -2554,7 +2619,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _pendingCounts[slot] = counts;
         _lastCounts = counts;
         _lastSlot = slot;
-        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Streamer.Stats, _gather.Models, pathTracing ? _pathSamples : 0);
+        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Streamer.Stats, _gather.Models, pathTracing ? _pathSamples : 0, _giStats);
         Profiler.Plot(s_drawsPlot, _publishedCounts.Draws);
         Profiler.Plot(s_culledPlot, _publishedCounts.Culled);
         Profiler.Plot(s_lightsPlot, lightCount);
@@ -3241,6 +3306,12 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _forward.Dispose();
         _forwardRt?.Dispose();
         _rtAo?.Dispose();
+        _gi?.Dispose();
+        foreach (GiVolumeState state in _giStates.Values)
+        {
+            state.Dispose();
+        }
+
         _pathTracer?.Dispose();
         _pathAccumulation?.Dispose();
         _customShaders.Dispose();

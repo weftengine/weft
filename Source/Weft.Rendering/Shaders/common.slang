@@ -207,6 +207,18 @@ struct ShadowPush
     float4x4* viewProj;
 };
 
+// One volume of light probes (GpuGiVolume mirrors it, 112 bytes; gi.slang reads them). Positions are relative to the camera, like everything else of the frame. It holds no pointers, so it is copied into variables.
+struct GiVolumeRecord
+{
+    float4 origin;            // xyz: where probe (0, 0, 0) is; w: the distance between two probes
+    uint4 counts;             // xyz: the probes along each axis; w: how many probe tiles an atlas has in a row
+    float4 params;            // x: the normal bias, y: the view bias (metres); z: the hysteresis; w: the longest distance the distance atlas keeps
+    uint4 irradiance;         // the irradiance atlas: x: its bindless sampled index, y: its storage index, zw: its size in texels
+    uint4 distance;           // the distance atlas: the same
+    uint4 update;             // x: the first probe this frame updates, y: how many, z: rays per probe, w: GI_VOLUME_* bits
+    uint4 misc;               // x: the bindless sampler (linear, clamped)
+};
+
 struct FrameData
 {
     float4x4 view;
@@ -243,6 +255,8 @@ struct FrameData
     uint4 postMaps;           // x: denoised GTAO texture bindless index (0 when disabled), y: the mask of the texture feedback's pixel hash (a pixel is sampled when its hash has none of the bits)
     float4 rayShadows;        // ray-traced shadows (forward.slang's WEFT_RT variant): x: cosine of the sun's angular radius, y: rays per pixel and light, z: bits (1 the sun, 2 local lights), w: unused
     float4 rayReflections;    // ray-traced reflections (the same variant): x: 1 when they are traced, y: the roughness above which the prefiltered environment is kept, z: bits (1 the sun casts a shadow, 2 the lights with a shadow cast it), w: unused
+    GiVolumeRecord* giVolumes; // the active light probe volumes, the lowest priority first (gi.slang), 0 for none
+    uint2 giCounts;           // x: how many volumes; y: GI_FRAME_* bits
 };
 
 // The vertex shaders find their instance record by the draw's first instance (SV_VulkanInstanceID: exactly the first instance of an instance count of 1, on SPIR-V and, through Slang, on Metal, where

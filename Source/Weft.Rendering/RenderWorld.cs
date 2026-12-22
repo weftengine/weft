@@ -23,11 +23,13 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     private readonly Query<Light, WorldTransform> _lights;
     private readonly Query<CameraComponent, WorldTransform> _cameras;
     private readonly Query<SkyEnvironment> _skies;
+    private readonly Query<GiVolume, WorldTransform> _giVolumes;
     private readonly Query<PostProcess> _postProcesses;
     private readonly EnvironmentLibrary? _environments;
     private readonly EachAction<SkyEnvironment> _gatherSky;
     private readonly EachAction<ModelRenderer, WorldTransform> _gatherModel;
     private readonly EachAction<Light, WorldTransform> _gatherLight;
+    private readonly EachAction<GiVolume, WorldTransform> _gatherGiVolume;
     private SceneGather? _into;
     private Double3 _camera;
     private bool _sunFound;
@@ -52,6 +54,8 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         _cameras = world.Query<CameraComponent, WorldTransform>();
         _gatherModel = GatherModel;
         _gatherLight = GatherLight;
+        _giVolumes = world.Query<GiVolume, WorldTransform>();
+        _gatherGiVolume = GatherGiVolume;
         _ = world.Component<MaterialSlots>(); // registered now: the first lookup while a frame gathers would register it in the middle of a query
     }
 
@@ -197,10 +201,15 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         _models.BeginFrame(into.Retired);
         _renderers.Each(_gatherModel);
         _lights.Each(_gatherLight);
+        _giVolumes.Each(_gatherGiVolume);
         _skies.Each(_gatherSky);
         into.Models = _models.Stats;
         _into = null;
     }
+
+    // The box of a volume is axis-aligned and centred on the entity: its rotation and scale are not read (Docs/manual/graphics/global-illumination.md).
+    private void GatherGiVolume(Entity entity, ref GiVolume volume, ref WorldTransform placement) =>
+        _into!.GiVolumes.Add(new GiVolumeSource(entity.Id, placement.Position, volume));
 
     private void GatherSky(Entity entity, ref SkyEnvironment sky)
     {
@@ -299,6 +308,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     {
         _renderers.Dispose();
         _lights.Dispose();
+        _giVolumes.Dispose();
         _cameras.Dispose();
         _skies.Dispose();
         _postProcesses.Dispose();

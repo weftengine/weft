@@ -377,6 +377,9 @@ public sealed class DevOverlay
     }
 
     /// <summary>The texture streamer on one line: what is resident of the budget, how many textures lack detail, what the last frame sent and what waits.</summary>
+    /// <summary>The overlay's line about the light probes: the volumes, their probes (and how many the frame updated), the rays and the atlases' memory.</summary>
+    internal static string GiLine(GiStats stats) => string.Create(CultureInfo.InvariantCulture, $"GI: {stats.Volumes} volume(s), {stats.Probes} probes ({stats.ProbesTraced} traced, {stats.Rays} rays), {stats.AtlasBytes / 1048576.0:0.0} MB");
+
     /// <summary>The path tracer's progress: the samples each pixel has out of the target.</summary>
     internal static string PathTracerLine(int samples, int target) => string.Create(CultureInfo.InvariantCulture, $"samples {samples} / {Math.Max(target, 1)}");
 
@@ -438,6 +441,17 @@ public sealed class DevOverlay
                 if (Ui.Checkbox("Ray-traced AO", ref rayAo))
                 {
                     settings.RayTracedAo = rayAo;
+                }
+
+                bool gi = settings.Gi == GiMode.Ddgi;
+                if (Ui.Checkbox("Global illumination", ref gi))
+                {
+                    settings.Gi = gi ? GiMode.Ddgi : GiMode.Off;
+                }
+
+                if (data.Stats?.Gi is { Volumes: > 0 } giStats)
+                {
+                    Ui.Text(GiLine(giStats));
                 }
 
                 bool pathTracing = settings.PathTracing;

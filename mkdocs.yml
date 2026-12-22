@@ -112,6 +112,7 @@ nav:
           - Shadows: manual/graphics/shadows.md
           - Ray-traced shadows: manual/graphics/ray-traced-shadows.md
           - Ray-traced reflections and AO: manual/graphics/ray-traced-reflections.md
+          - Global illumination: manual/graphics/global-illumination.md
           - Path tracer: manual/graphics/path-tracer.md
           - Sky and image-based lighting: manual/graphics/sky-and-ibl.md
           - Exposure and tone mapping: manual/graphics/tone-mapping.md
@@ -164,6 +165,7 @@ nav:
           - Texture streaming: engine/graphics/texture-streaming.md
           - Model streaming: engine/graphics/model-streaming.md
           - Ray tracing: engine/graphics/ray-tracing.md
+          - Global illumination: engine/graphics/gi.md
           - Path tracer: engine/graphics/path-tracer.md
           - BSDF: engine/graphics/bsdf.md
           - Metal: engine/graphics/metal.md

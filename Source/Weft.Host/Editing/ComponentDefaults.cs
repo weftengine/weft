@@ -81,7 +81,7 @@ public static class ComponentDefaults
     }
 
     /// <summary>
-    /// Registers the defaults of the engine's components: the identity <see cref="Transform"/>, <see cref="CameraComponent.Default"/>, a white point <see cref="Light"/>, <see cref="SkyEnvironment.Atmosphere"/>, <see cref="PostProcess.Default"/>, a dynamic <see cref="Weft.Physics.Rigidbody"/> with the usual damping and a 1 by 1 by 1 <see cref="Weft.Physics.Collider"/> box. An editor calls it once at
+    /// Registers the defaults of the engine's components: the identity <see cref="Transform"/>, <see cref="CameraComponent.Default"/>, a white point <see cref="Light"/>, <see cref="SkyEnvironment.Atmosphere"/>, <see cref="PostProcess.Default"/>, <see cref="GiVolume.Default"/>, a dynamic <see cref="Weft.Physics.Rigidbody"/> with the usual damping and a 1 by 1 by 1 <see cref="Weft.Physics.Collider"/> box. An editor calls it once at
     /// start; calling it again keeps what has been registered since (a game's own choice for one of these wins).
     /// </summary>
     public static void RegisterEngine()
@@ -91,6 +91,7 @@ public static class ComponentDefaults
         RegisterIfMissing(Light.Point(Vector3.One, 80f, 12f));
         RegisterIfMissing(SkyEnvironment.Atmosphere());
         RegisterIfMissing(PostProcess.Default);
+        RegisterIfMissing(GiVolume.Default);
         RegisterIfMissing(Weft.Physics.Rigidbody.Default);
         RegisterIfMissing(new Weft.Physics.Collider { Size = Vector3.One });
     }

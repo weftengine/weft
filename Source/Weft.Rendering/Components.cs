@@ -197,6 +197,55 @@ public struct Light
         new() { Color = color, Intensity = illuminance, Kind = (byte)Weft.Content.LightKind.Directional, CastsShadows = castsShadows };
 }
 
+/// <summary>
+/// A volume of light probes that gives the scene's diffuse ambient light (dynamic diffuse global illumination, see <c>Docs/manual/graphics/global-illumination.md</c>): a regular grid of probes in an axis-aligned
+/// box centred on the entity's position, which trace rays through the scene every frame and keep what light reaches them. A surface inside the box takes its ambient light from the probes around it instead of
+/// from the sky alone, so a room lit through a window is lit by the light that bounces in it. It needs a GPU that can trace rays (<c>GraphicsDevice.SupportsRayQuery</c>) and does nothing without one. The entity's
+/// <b>rotation and scale are ignored</b>: the box is always axis-aligned and <see cref="Size"/> is in metres. Every field is made so that 0 is the usual value, which is what a scene file that leaves it out
+/// gets: a size of 0 on an axis is 10 metres (5 for the height), and so on. At most four volumes are active, the ones nearest the camera.
+/// </summary>
+[Component]
+public struct GiVolume
+{
+    /// <summary>The size of the box in metres, along the world's axes. A side of 0 is the default (10, 5, 10).</summary>
+    [Property(Min = 0, Step = 0.5, Category = "Volume")]
+    public Vector3 Size;
+
+    /// <summary>The distance between two probes, in metres. 0 is 1.5. A volume that would need more than 64 probes along an axis or 32768 in all gets a larger spacing (and a warning).</summary>
+    [Property(Min = 0, Max = 20, Step = 0.1, Category = "Probes")]
+    public float ProbeSpacing;
+
+    /// <summary>How many rays each probe traces when it updates, 32 to 256. 0 is 128.</summary>
+    [Property(Min = 0, Max = 256, Step = 8, Category = "Probes")]
+    public int RaysPerProbe;
+
+    /// <summary>
+    /// How much of a probe's old value is kept when it updates, 0 to 1: the nearer 1, the smoother the light and the slower it follows a change. 0 is 0.97. A change that is large at once (a light switched on)
+    /// replaces the old value outright.
+    /// </summary>
+    [Property(Min = 0, Max = 0.999, Step = 0.01, Category = "Probes")]
+    public float Hysteresis;
+
+    /// <summary>How far a probe is looked up from along the surface's normal, as a fraction of the spacing, to keep a surface from reading the probes behind it. 0 is 0.25.</summary>
+    [Property(Min = 0, Max = 2, Step = 0.05, Category = "Bias")]
+    public float NormalBias;
+
+    /// <summary>How far a probe is looked up from toward the viewer, as a fraction of the spacing. 0 is 0.25.</summary>
+    [Property(Min = 0, Max = 2, Step = 0.05, Category = "Bias")]
+    public float ViewBias;
+
+    /// <summary>Where volumes overlap, the one with the higher priority wins; ties go to the one that was found first.</summary>
+    [Property(Category = "Volume")]
+    public int Priority;
+
+    /// <summary>True switches the volume off (so a scene file that leaves it out has the volume on).</summary>
+    [Property(Category = "Volume")]
+    public bool Disabled;
+
+    /// <summary>The usual volume: 10 by 5 by 10 metres, a probe every 1.5 metres.</summary>
+    public static GiVolume Default => new() { Size = GiMath.DefaultSize, ProbeSpacing = GiMath.DefaultSpacing, RaysPerProbe = GiMath.DefaultRays, Hysteresis = GiMath.DefaultHysteresis, NormalBias = GiMath.DefaultBias, ViewBias = GiMath.DefaultBias };
+}
+
 /// <summary>What a <see cref="SkyEnvironment"/> shows behind the scene and lights it with.</summary>
 public enum SkySource : byte
 {
