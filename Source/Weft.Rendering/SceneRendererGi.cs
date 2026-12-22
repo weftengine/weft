@@ -449,7 +449,7 @@ public sealed unsafe partial class SceneRenderer
         for (int v = 0; v < probes.Length; v++)
         {
             probes[v] = plan.Volumes[v].State.Grid.Probes;
-            bytes += (long)probes[v] * 16;
+            bytes += (long)probes[v] * GiMath.ProbeRecordBytes;
         }
 
         GpuBuffer? buffer = _giReadback[slot];
@@ -474,7 +474,7 @@ public sealed unsafe partial class SceneRenderer
                 ulong offset = 0;
                 for (int v = 0; v < probes.Length; v++)
                 {
-                    ulong size = (ulong)probes[v] * 16UL;
+                    ulong size = (ulong)probes[v] * GiMath.ProbeRecordBytes;
                     context.Recorder.CopyBuffer(plan.Volumes[v].State.ProbeData, target, size, 0, offset);
                     offset += size;
                 }
@@ -500,24 +500,20 @@ public sealed unsafe partial class SceneRenderer
             total += count;
         }
 
-        ReadOnlySpan<float> data = MemoryMarshal.Cast<byte, float>(_giReadback[slot]!.Read(0, total * 16));
+        ReadOnlySpan<Vector4> records = MemoryMarshal.Cast<byte, Vector4>(_giReadback[slot]!.Read(0, total * GiMath.ProbeRecordBytes));
         int active = 0;
         int inactive = 0;
         int relocated = 0;
-        for (int i = 0; i < total; i++)
+        foreach (Vector4 record in records)
         {
-            float state = data[(i * 4) + 3];
-            if (state >= 1f)
+            if (record.W >= 1f)
             {
                 inactive++;
                 continue;
             }
 
             active++;
-            float x = data[i * 4];
-            float y = data[(i * 4) + 1];
-            float z = data[(i * 4) + 2];
-            if ((x * x) + (y * y) + (z * z) > 1e-6f)
+            if (new Vector3(record.X, record.Y, record.Z).LengthSquared() > 1e-6f)
             {
                 relocated++;
             }

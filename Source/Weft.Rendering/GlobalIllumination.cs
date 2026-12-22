@@ -121,6 +121,9 @@ internal static class GiMath
 
     public const float DefaultBias = 0.25f;
 
+    /// <summary>A probe's record in a volume's probe data: where relocation moved it from its place in the grid (xyz, metres) and its state (w: under 1 active, 1 or more inactive), four floats.</summary>
+    public const int ProbeRecordBytes = 16;
+
     private const float MinSpacing = 0.05f;
 
     private const float MaxSpacing = 100f;
@@ -305,7 +308,7 @@ internal sealed class GiVolumeState : IDisposable
         IrradianceStorage = device.Bindless.AddStorageImage(Irradiance.View);
         DistanceSampled = device.Bindless.AddSampledImage(Distance);
         DistanceStorage = device.Bindless.AddStorageImage(Distance.View);
-        ProbeData = device.CreateBuffer((ulong)grid.Probes * 16UL, BufferUsage.Storage | BufferUsage.TransferDestination | BufferUsage.TransferSource, MemoryKind.DeviceLocal, name + " probes");
+        ProbeData = device.CreateBuffer((ulong)grid.Probes * GiMath.ProbeRecordBytes, BufferUsage.Storage | BufferUsage.TransferDestination | BufferUsage.TransferSource, MemoryKind.DeviceLocal, name + " probes");
     }
 
     public ulong Key { get; }
@@ -341,7 +344,7 @@ internal sealed class GiVolumeState : IDisposable
     public long Bytes => GiMath.AtlasBytes(Grid.Probes);
 
     /// <summary>The bytes of the probe data: a <c>float4</c> a probe (the offset relocation gave it, and its state).</summary>
-    public long ProbeDataBytes => (long)Grid.Probes * 16;
+    public long ProbeDataBytes => (long)Grid.Probes * GiMath.ProbeRecordBytes;
 
     /// <summary>The probes' offsets and states, <c>float4</c> each: xyz the offset from the grid in metres, w the state (<c>GI_PROBE_*</c> in <c>gi.slang</c>). Zeroed when the volume is made or moved.</summary>
     public GpuBuffer ProbeData { get; }
