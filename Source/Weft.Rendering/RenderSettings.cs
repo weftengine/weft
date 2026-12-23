@@ -272,6 +272,16 @@ public sealed class RenderSettings
     public int GiProbesPerFrame { get; set; } = 4096;
 
     /// <summary>
+    /// Whether particle effects are drawn (<see cref="ParticleEmitter"/>; the player setting <c>graphics.particles</c>). On by default. Off, they still play (an effect that is turned on again is where it would have been) and nothing of them is drawn.
+    /// </summary>
+    public bool Particles { get; set; } = true;
+
+    /// <summary>
+    /// How many particles all the playing effects may have alive at once, in all (the size of the pool the particles are kept in), 524288 by default. An effect that does not fit in what is left of it is not drawn, with a warning.
+    /// </summary>
+    public int ParticleBudget { get; set; } = 524288;
+
+    /// <summary>
     /// A dev tool, off by default (the dev overlay's "GI probes"): every probe of the active volumes is drawn as a small sphere where relocation put it, shaded by the irradiance it holds; a probe that moved has a magenta rim.
     /// It draws only where global illumination runs.
     /// </summary>

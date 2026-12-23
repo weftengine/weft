@@ -109,6 +109,7 @@ nav:
           - Materials: manual/graphics/materials.md
           - Custom material shaders: manual/graphics/custom-material-shaders.md
           - Animation: manual/graphics/animation.md
+          - Particle effects: manual/graphics/particle-effects.md
           - Shadows: manual/graphics/shadows.md
           - Ray-traced shadows: manual/graphics/ray-traced-shadows.md
           - Ray-traced reflections and AO: manual/graphics/ray-traced-reflections.md

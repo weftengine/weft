@@ -9,6 +9,7 @@ using Weft.Content.Assets;
 using Weft.Content.Audio;
 using Weft.Content.Curves;
 using Weft.Content.Data;
+using Weft.Content.Effects;
 using Weft.Content.FileSystem;
 using Weft.Content.Fonts;
 using Weft.Content.Localization;
@@ -134,7 +135,7 @@ public sealed record AssetTemplate(
     public bool NeedsOption => Options is not null;
 }
 
-/// <summary>The templates of the <b>New</b> menu (scene, prefab, script, shader, visual shader, material, data record, curve, string table, font family, physics material, animation graph, sound event), and the one place that says which formats the editor can start from nothing.</summary>
+/// <summary>The templates of the <b>New</b> menu (scene, prefab, script, shader, visual shader, material, data record, curve, string table, font family, physics material, animation graph, sound event, particle effect), and the one place that says which formats the editor can start from nothing.</summary>
 public static class AssetTemplates
 {
     /// <summary>What a document starts with, as <see cref="World.SaveScene()"/> writes it.</summary>
@@ -226,6 +227,7 @@ public static class AssetTemplates
         new("physics_material", "Physics material", AssetFormats.PhysicsMaterial, "New Physics Material", null, null, null, WritePhysicsMaterial),
         new("animation_graph", "Animation graph", AssetFormats.AnimationGraph, "New Animation Graph", null, null, null, WriteAnimationGraph),
         new("sound_event", "Sound event", AssetFormats.SoundEvent, "New Sound Event", null, null, null, WriteSoundEvent),
+        new("effect", "Particle effect", AssetFormats.Effect, "New Effect", null, null, null, WriteEffect),
     ];
 
     /// <summary>The template with this id, or null.</summary>
@@ -326,6 +328,10 @@ public static class AssetTemplates
     // A sound event with no clip: the defaults of the format, which the document says out loud so that the file shows what can be changed. It loads (an event with no clip plays nothing) until clips are added.
     private static void WriteSoundEvent(TemplateContext c, string path, TemplateOption? option) =>
         c.WriteDocument(path, new SoundEventAsset { Uid = AssetUid.New() }.ToXml());
+
+    // A particle effect starts as one emitter that makes a small orange puff (EffectAsset.Starter), which shows the controls to change.
+    private static void WriteEffect(TemplateContext c, string path, TemplateOption? option) =>
+        c.WriteDocument(path, EffectAsset.Starter(AssetUid.New()).ToXml());
 
     // A visual shader and an animation graph start from the nodes their registry makes (a colour and a texture into the surface output; a clip into the pose output).
     private static void WriteVisualShader(TemplateContext c, string path, TemplateOption? option) =>

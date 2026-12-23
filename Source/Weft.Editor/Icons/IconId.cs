@@ -271,6 +271,9 @@ public enum IconId
     /// <summary>A sound event: two notes.</summary>
     FileSoundEvent,
 
+    /// <summary>A particle effect: a flame.</summary>
+    FileEffect,
+
     /// <summary>A shader.</summary>
     FileShader,
 

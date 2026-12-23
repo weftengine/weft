@@ -52,7 +52,7 @@ public sealed class AssetBrowserModelTests
     public void WhatARowIsComesFromTheFormatTable()
     {
         using var rig = new ProjectRig();
-        string[] files = ["a.wscn", "a.wprf", "a.wmat", "a.wdat", "a.wcur", "a.wloc", "a.wfnt", "a.wphy", "a.wsfx", "a.glb", "a.png", "a.ogg", "a.slang", "a.luau", "a.xml", "a.ttf", "a.rml", "a.txt", "noext"];
+        string[] files = ["a.wscn", "a.wprf", "a.wmat", "a.wdat", "a.wcur", "a.wloc", "a.wfnt", "a.wphy", "a.wsfx", "a.wfx", "a.glb", "a.png", "a.ogg", "a.slang", "a.luau", "a.xml", "a.ttf", "a.rml", "a.txt", "noext"];
         foreach (string file in files)
         {
             rig.Write("game/" + file, "x");
@@ -71,6 +71,9 @@ public sealed class AssetBrowserModelTests
         Assert.Equal(BrowserIcon.Font, rows["a.wfnt"].Icon);
         Assert.Equal(BrowserIcon.PhysicsMaterial, rows["a.wphy"].Icon);
         Assert.Equal(BrowserIcon.SoundEvent, rows["a.wsfx"].Icon);
+        Assert.Equal(BrowserIcon.Effect, rows["a.wfx"].Icon);
+        Assert.Equal("Particle effect", rows["a.wfx"].KindLabel);
+        Assert.True(rows["a.wfx"].IsAuthored);
         Assert.Equal("Sound event", rows["a.wsfx"].KindLabel);
         Assert.True(rows["a.wsfx"].IsAuthored);
         Assert.True(rows["a.wprf"].IsPrefab);
@@ -547,13 +550,13 @@ public sealed class AssetBrowserModelTests
     [Fact]
     public void TheNewMenuOffersTheFilesTheEngineCanStart()
     {
-        string[] expected = ["scene", "prefab", "script", "shader", "visual_shader", "material", "data", "curve", "strings", "font", "physics_material", "animation_graph", "sound_event"];
+        string[] expected = ["scene", "prefab", "script", "shader", "visual_shader", "material", "data", "curve", "strings", "font", "physics_material", "animation_graph", "sound_event", "effect"];
         Assert.Equal(expected, AssetTemplates.All.Select(t => t.Id));
         // Each makes a format the table knows (an authored document, or a text source), and each format once.
         Assert.All(AssetTemplates.All, t => Assert.Same(t.Format, AssetFormats.FindExtension(t.Format.Extension)));
         Assert.Equal([AssetFormats.Luau, AssetFormats.Slang], AssetTemplates.All.Where(t => t.Format.Kind != AssetFormKind.Authored).Select(t => t.Format));
         Assert.Equal(AssetTemplates.All.Count, AssetTemplates.All.Select(t => t.Format.Extension).Distinct().Count());
-        Assert.Equal([".wscn", ".wprf", ".luau", ".slang", ".vshd", ".wmat", ".wdat", ".wcur", ".wloc", ".wfnt", ".wphy", ".wagh", ".wsfx"], AssetTemplates.All.Select(t => t.Format.Extension));
+        Assert.Equal([".wscn", ".wprf", ".luau", ".slang", ".vshd", ".wmat", ".wdat", ".wcur", ".wloc", ".wfnt", ".wphy", ".wagh", ".wsfx", ".wfx"], AssetTemplates.All.Select(t => t.Format.Extension));
         Assert.Equal(AssetTemplates.All[0], AssetTemplates.Find("scene"));
         Assert.Null(AssetTemplates.Find("nothing"));
         Assert.Equal(["Scene", "Prefab", "Script", "Shader", "Visual shader", "Material"], AssetTemplates.All.Take(6).Select(t => t.Label));

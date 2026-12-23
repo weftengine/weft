@@ -12,6 +12,7 @@ How a game's picture is made, from the point of view of the person making the ga
 | Understand the surface model and the glTF material layers | [Materials](materials.md) |
 | Write your own material shader, in Slang or as a visual shader | [Custom material shaders](custom-material-shaders.md) |
 | Play skeletal animation | [Animation](animation.md) |
+| Make fire, smoke, sparks and other particles | [Particle effects](particle-effects.md) |
 | Light a scene with the sun, spot and point lights | [Shadows](shadows.md) |
 | Set the sky, the atmosphere and the ambient light | [Sky and image-based lighting](sky-and-ibl.md) |
 | Control exposure and the final look | [Exposure and tone mapping](tone-mapping.md) |

@@ -1,0 +1,393 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A .wfx file: a particle effect, one to 16 emitters that each spawn, move and draw particles. Version 1. Every attribute and every element but the emitters is optional: an Emitter with nothing in it is a small white puff. A number that is out of its range is brought into it, with a warning when the file is loaded. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="AssetUid">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="uid://[0-9a-hjkmnp-tv-z]{13}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="AssetRef">
+    <xs:annotation><xs:documentation>An asset reference: a path, uid://..., or both (path|uid://...).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="1024"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Flag">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="true"/>
+      <xs:enumeration value="false"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="FloatList">
+    <xs:list itemType="xs:float"/>
+  </xs:simpleType>
+  <xs:simpleType name="IntList">
+    <xs:list itemType="xs:int"/>
+  </xs:simpleType>
+  <xs:simpleType name="Vec3">
+    <xs:annotation><xs:documentation>Three numbers: x y z.</xs:documentation></xs:annotation>
+    <xs:restriction base="FloatList">
+      <xs:length value="3"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Color">
+    <xs:annotation><xs:documentation>A linear colour: red green blue, and optionally alpha (1 when left out). Red, green and blue may go above 1 (light); alpha is kept between 0 and 1.</xs:documentation></xs:annotation>
+    <xs:restriction base="FloatList">
+      <xs:minLength value="3"/>
+      <xs:maxLength value="4"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Cells">
+    <xs:annotation><xs:documentation>Two whole numbers: columns rows.</xs:documentation></xs:annotation>
+    <xs:restriction base="IntList">
+      <xs:length value="2"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Space">
+    <xs:annotation><xs:documentation>world: a particle stays where it was spawned, however the emitter moves later. local: particles move with the emitter.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="world"/>
+      <xs:enumeration value="local"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ShapeKind">
+    <xs:annotation><xs:documentation>Where particles spawn and which way they go: point (from one point, in every direction), sphere (in a ball, going outward), hemisphere (the upper half of one), box (in a box, going up), cone (from a disc going up and spreading by angle), circle (on a ring or a disc in the horizontal plane, going outward).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="point"/>
+      <xs:enumeration value="sphere"/>
+      <xs:enumeration value="hemisphere"/>
+      <xs:enumeration value="box"/>
+      <xs:enumeration value="cone"/>
+      <xs:enumeration value="circle"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="CollisionKind">
+    <xs:annotation><xs:documentation>none: particles pass through everything. depth: particles bounce off what the frame's depth buffer shows (the surfaces the camera sees).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="none"/>
+      <xs:enumeration value="depth"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Blend">
+    <xs:annotation><xs:documentation>How a particle mixes with the picture behind it: additive (adds its light: fire, sparks, glows), alpha (a see-through layer: smoke, dust), premultiplied (the texture's colour is already multiplied by its alpha: both at once).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="additive"/>
+      <xs:enumeration value="alpha"/>
+      <xs:enumeration value="premultiplied"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Facing">
+    <xs:annotation><xs:documentation>How a particle's quad is turned: camera (towards the camera), velocity (along its direction of motion, stretched by its speed), horizontal (flat, facing up).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="camera"/>
+      <xs:enumeration value="velocity"/>
+      <xs:enumeration value="horizontal"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Sort">
+    <xs:annotation><xs:documentation>none: particles are drawn in the order they are kept in. depth: far to near, so that see-through particles of one emitter overlap correctly (costs more).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="none"/>
+      <xs:enumeration value="depth"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Interpolation">
+    <xs:annotation><xs:documentation>How the curve goes from this key to the next: constant (a step), linear, or cubic (a Hermite spline using the tangents).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="constant"/>
+      <xs:enumeration value="linear"/>
+      <xs:enumeration value="cubic"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="CurveKeys">
+    <xs:sequence>
+      <xs:element name="Key" minOccurs="0" maxOccurs="4096">
+        <xs:annotation><xs:documentation>A point of the curve. Its time must be after the time of the key before it.</xs:documentation></xs:annotation>
+        <xs:complexType>
+          <xs:attribute name="time" type="xs:float" use="required">
+            <xs:annotation><xs:documentation>The particle's age as a fraction of its life, 0 (just spawned) to 1 (about to die).</xs:documentation></xs:annotation>
+          </xs:attribute>
+          <xs:attribute name="value" type="xs:float" use="required">
+            <xs:annotation><xs:documentation>The multiplier at the key's time.</xs:documentation></xs:annotation>
+          </xs:attribute>
+          <xs:attribute name="in" type="xs:float">
+            <xs:annotation><xs:documentation>The slope the curve arrives with; used by a cubic segment that ends here. 0 by default.</xs:documentation></xs:annotation>
+          </xs:attribute>
+          <xs:attribute name="out" type="xs:float">
+            <xs:annotation><xs:documentation>The slope the curve leaves with; used by a cubic segment that starts here. 0 by default.</xs:documentation></xs:annotation>
+          </xs:attribute>
+          <xs:attribute name="interpolation" type="Interpolation">
+            <xs:annotation><xs:documentation>How the segment from this key to the next is interpolated. linear by default.</xs:documentation></xs:annotation>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="curve" type="AssetRef">
+      <xs:annotation><xs:documentation>A .wcur file to take the curve from, instead of keys written here.</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:element name="Effect">
+    <xs:annotation><xs:documentation>A particle effect: one to 16 emitters that play together.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Emitter" minOccurs="1" maxOccurs="16">
+          <xs:annotation><xs:documentation>One emitter: it spawns particles (Spawn), gives each a start (Shape, Lifetime, Speed, Size, Rotation), moves them (Forces, Collision), changes them over their life (Color, ColorOverLife, SizeOverLife, SpeedOverLife) and says how they are drawn (Render). With nothing in it, it is a small white puff.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:all>
+              <xs:element name="Spawn" minOccurs="0">
+                <xs:annotation><xs:documentation>How many particles the emitter makes, and when.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="Burst" minOccurs="0" maxOccurs="16">
+                      <xs:annotation><xs:documentation>A number of particles spawned at once, at a time in the emitter's cycle (and again every interval seconds for the cycles it asks for).</xs:documentation></xs:annotation>
+                      <xs:complexType>
+                        <xs:attribute name="time" type="xs:float">
+                          <xs:annotation><xs:documentation>Seconds after the emitter's delay at which the burst goes off, 0 or more. 0 by default.</xs:documentation></xs:annotation>
+                        </xs:attribute>
+                        <xs:attribute name="count" type="xs:int">
+                          <xs:annotation><xs:documentation>How many particles, 0 to 65536. 10 by default.</xs:documentation></xs:annotation>
+                        </xs:attribute>
+                        <xs:attribute name="cycles" type="xs:int">
+                          <xs:annotation><xs:documentation>How many times the burst goes off, one interval after the one before: 1 or more, or 0 for as long as the emitter plays. 1 by default.</xs:documentation></xs:annotation>
+                        </xs:attribute>
+                        <xs:attribute name="interval" type="xs:float">
+                          <xs:annotation><xs:documentation>Seconds between two goings off of a burst that has more than one cycle, 0.01 or more. 0.1 by default.</xs:documentation></xs:annotation>
+                        </xs:attribute>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                  <xs:attribute name="rate" type="xs:float">
+                    <xs:annotation><xs:documentation>Particles spawned per second while the emitter plays, 0 to 100000. 10 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="rateOverDistance" type="xs:float">
+                    <xs:annotation><xs:documentation>Particles spawned per metre the emitter moves, 0 to 100000, besides the rate: a trail behind something that moves. 0 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="Shape" minOccurs="0">
+                <xs:annotation><xs:documentation>Where particles spawn and the direction they start in. The emitter's up (its +Y) is the direction of a cone, a box and a hemisphere.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="kind" type="ShapeKind">
+                    <xs:annotation><xs:documentation>The shape. point by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="radius" type="xs:float">
+                    <xs:annotation><xs:documentation>The radius in metres of a sphere, hemisphere, cone and circle, 0 or more. 0.5 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="angle" type="xs:float">
+                    <xs:annotation><xs:documentation>The half angle in degrees of a cone, 0 to 90: 0 goes straight up, 90 goes out flat. 25 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="size" type="Vec3">
+                    <xs:annotation><xs:documentation>The size in metres of a box along x y z, each 0 or more. 1 1 1 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="surface" type="Flag">
+                    <xs:annotation><xs:documentation>true spawns on the surface of the shape (a ring, the skin of a ball) instead of inside it. false by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="arc" type="xs:float">
+                    <xs:annotation><xs:documentation>The part of a circle, sphere, hemisphere or cone that is used, in degrees around the emitter's up, 0 to 360. 360 (all of it) by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="Lifetime" minOccurs="0">
+                <xs:annotation><xs:documentation>How long a particle lives, in seconds: each one gets a value between min and max.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="min" type="xs:float">
+                    <xs:annotation><xs:documentation>The shortest life, 0.01 to 600. 1 by default. A min above max swaps the two.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="max" type="xs:float">
+                    <xs:annotation><xs:documentation>The longest life, 0.01 to 600. 1 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="Speed" minOccurs="0">
+                <xs:annotation><xs:documentation>How fast a particle starts, in metres per second, along the direction its shape gives it.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="min" type="xs:float">
+                    <xs:annotation><xs:documentation>The slowest start, -1000 to 1000 (a negative speed goes against the direction). 1 by default. A min above max swaps the two.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="max" type="xs:float">
+                    <xs:annotation><xs:documentation>The fastest start, -1000 to 1000. 1 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="inheritVelocity" type="xs:float">
+                    <xs:annotation><xs:documentation>How much of the emitter's own velocity a particle starts with, 0 to 1: 1 carries the particles along with a moving emitter. 0 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="Size" minOccurs="0">
+                <xs:annotation><xs:documentation>How big a particle starts, in metres (the side of its quad).</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="min" type="xs:float">
+                    <xs:annotation><xs:documentation>The smallest size, 0 to 1000. 0.1 by default. A min above max swaps the two.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="max" type="xs:float">
+                    <xs:annotation><xs:documentation>The largest size, 0 to 1000. 0.1 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="Rotation" minOccurs="0">
+                <xs:annotation><xs:documentation>How a particle's quad is turned around the direction it faces, in degrees.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="min" type="xs:float">
+                    <xs:annotation><xs:documentation>The smallest start angle in degrees. 0 by default. A min above max swaps the two.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="max" type="xs:float">
+                    <xs:annotation><xs:documentation>The largest start angle in degrees. 0 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="spinMin" type="xs:float">
+                    <xs:annotation><xs:documentation>The slowest turn in degrees per second (negative turns the other way). 0 by default. A spinMin above spinMax swaps the two.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="spinMax" type="xs:float">
+                    <xs:annotation><xs:documentation>The fastest turn in degrees per second. 0 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="Forces" minOccurs="0">
+                <xs:annotation><xs:documentation>What moves a particle once it is spawned.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="gravity" type="Vec3">
+                    <xs:annotation><xs:documentation>An acceleration in metres per second squared, in the world's axes (y is up): 0 -9.8 0 is the Earth's. 0 0 0 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="drag" type="xs:float">
+                    <xs:annotation><xs:documentation>How quickly the air slows a particle, 0 to 1000 (its speed fades as e to the power of minus drag times the time). 0 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="noise" type="xs:float">
+                    <xs:annotation><xs:documentation>The strength of a swirling push (curl noise) in metres per second squared, 0 to 1000. 0 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="noiseFrequency" type="xs:float">
+                    <xs:annotation><xs:documentation>How tight the swirls are, in swirls per metre: 0.001 to 1000. 1 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="noiseScroll" type="xs:float">
+                    <xs:annotation><xs:documentation>How fast the swirls themselves move, in metres per second, so that the pattern changes while it plays. 0 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="Collision" minOccurs="0">
+                <xs:annotation><xs:documentation>What a particle does when it meets a surface.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="kind" type="CollisionKind">
+                    <xs:annotation><xs:documentation>none by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="bounce" type="xs:float">
+                    <xs:annotation><xs:documentation>How much of its speed a particle keeps when it bounces, 0 to 1. 0.5 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="friction" type="xs:float">
+                    <xs:annotation><xs:documentation>How much of its sideways speed a particle loses when it bounces, 0 to 1. 0 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="lifetimeLoss" type="xs:float">
+                    <xs:annotation><xs:documentation>The part of its remaining life a particle loses at each bounce, 0 to 1: 1 kills it on its first. 0 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="radiusScale" type="xs:float">
+                    <xs:annotation><xs:documentation>How big a particle is for collisions compared to its size, 0 to 10. 1 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="Color" minOccurs="0">
+                <xs:annotation><xs:documentation>The colour a particle starts with (it is multiplied by the colour over life and by the texture).</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="value" type="Color">
+                    <xs:annotation><xs:documentation>The linear colour, red green blue and optionally alpha. 1 1 1 1 (white) by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="intensity" type="xs:float">
+                    <xs:annotation><xs:documentation>A multiplier of the colour's red, green and blue, 0 or more: above 1 makes a particle glow (it can bloom). 1 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="ColorOverLife" minOccurs="0">
+                <xs:annotation><xs:documentation>A gradient the particle's colour is multiplied by as it ages, from 0 (just spawned) to 1 (about to die). With no stop, nothing is multiplied. Before the first stop and after the last the gradient holds that stop's colour.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="Stop" minOccurs="0" maxOccurs="16">
+                      <xs:annotation><xs:documentation>A colour at a time of a particle's life. The stops may be written in any order.</xs:documentation></xs:annotation>
+                      <xs:complexType>
+                        <xs:attribute name="t" type="xs:float" use="required">
+                          <xs:annotation><xs:documentation>The particle's age as a fraction of its life, 0 to 1.</xs:documentation></xs:annotation>
+                        </xs:attribute>
+                        <xs:attribute name="color" type="Color" use="required">
+                          <xs:annotation><xs:documentation>The linear colour at that age, red green blue and optionally alpha.</xs:documentation></xs:annotation>
+                        </xs:attribute>
+                      </xs:complexType>
+                    </xs:element>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+              <xs:element name="SizeOverLife" type="CurveKeys" minOccurs="0">
+                <xs:annotation><xs:documentation>A curve the particle's size is multiplied by as it ages: the time of a key is the age as a fraction of the particle's life (0 to 1). Keys are written as in a .wcur file, or a curve is taken from one with the curve attribute. 1 all along by default.</xs:documentation></xs:annotation>
+              </xs:element>
+              <xs:element name="SpeedOverLife" type="CurveKeys" minOccurs="0">
+                <xs:annotation><xs:documentation>A curve the particle's speed is multiplied by as it ages, written like SizeOverLife. 1 all along by default.</xs:documentation></xs:annotation>
+              </xs:element>
+              <xs:element name="Render" minOccurs="0">
+                <xs:annotation><xs:documentation>How the particles are drawn.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="blend" type="Blend">
+                    <xs:annotation><xs:documentation>additive by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="texture" type="AssetRef">
+                    <xs:annotation><xs:documentation>The picture on each particle (a texture of the game). With none, a soft round dot.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="flipbook" type="Cells">
+                    <xs:annotation><xs:documentation>The texture as a grid of frames, columns then rows, each 1 to 64. 1 1 (one frame) by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="fps" type="xs:float">
+                    <xs:annotation><xs:documentation>Frames per second a particle plays its flipbook at, 0 or more. 0 by default (no playing; see frameOverLife).</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="frameOverLife" type="Flag">
+                    <xs:annotation><xs:documentation>true plays the flipbook from first frame to last over each particle's life, whatever its length. false by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="randomFrame" type="Flag">
+                    <xs:annotation><xs:documentation>true starts each particle on a frame of its own. false by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="facing" type="Facing">
+                    <xs:annotation><xs:documentation>camera by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="stretch" type="xs:float">
+                    <xs:annotation><xs:documentation>For facing velocity: how much a particle is stretched along its motion, in metres of length for each metre per second of speed, 0 to 100. 0 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="softness" type="xs:float">
+                    <xs:annotation><xs:documentation>Soft particles: the distance in metres over which a particle fades out as it gets near a surface, so that it does not cut a hard line into it, 0 to 100. 0 is no fade. 0.1 by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="lit" type="Flag">
+                    <xs:annotation><xs:documentation>true lights the particles with the scene's lights. false by default (they show their colour as it is).</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                  <xs:attribute name="sort" type="Sort">
+                    <xs:annotation><xs:documentation>none by default.</xs:documentation></xs:annotation>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+            </xs:all>
+            <xs:attribute name="name" type="xs:string">
+              <xs:annotation><xs:documentation>A name for the emitter, to tell it from the others (shown in the editor). Empty by default.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="capacity" type="xs:int">
+              <xs:annotation><xs:documentation>The most particles of this emitter alive at once, 1 to 65536. 256 by default. A particle that would go over it is not spawned.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="space" type="Space">
+              <xs:annotation><xs:documentation>world by default.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="duration" type="xs:float">
+              <xs:annotation><xs:documentation>The seconds the emitter spawns for, 0.01 or more. 1 by default. A looping emitter starts again after it.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="loop" type="Flag">
+              <xs:annotation><xs:documentation>true starts the emitter again when its duration is over. false plays it once. true by default.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="delay" type="xs:float">
+              <xs:annotation><xs:documentation>Seconds the emitter waits before it begins, 0 or more. 0 by default.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="prewarm" type="Flag">
+              <xs:annotation><xs:documentation>For a looping emitter: true starts it as if it had already played for one duration, so that the effect is full from its first frame (a campfire that was always lit). false by default.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="seed" type="xs:unsignedInt">
+              <xs:annotation><xs:documentation>Makes the random choices of the emitter the same every time it plays. 0 (the default) gives each playing instance a seed of its own.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:positiveInteger">
+        <xs:annotation><xs:documentation>The version of this format. 1.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="uid" type="AssetUid">
+        <xs:annotation><xs:documentation>The effect's identity: the engine writes it, and it stays when the file moves.</xs:documentation></xs:annotation>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

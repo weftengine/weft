@@ -52,6 +52,15 @@ internal sealed class SceneGather
     /// <summary>The light probe volumes of the source (all of them: the renderer picks the nearest to the camera).</summary>
     public List<GiVolumeSource> GiVolumes { get; } = [];
 
+    /// <summary>
+    /// What every live particle effect instance did since the last frame (<see cref="ParticleSystem.TakeSteps"/>): the source's merged updates, one entry for each instance, also those with nothing to do. <see cref="ParticleSpawns"/>
+    /// holds their spawn counts. The renderer does not draw them yet.
+    /// </summary>
+    public List<ParticleStep> Particles { get; } = [];
+
+    /// <summary>The spawn counts of <see cref="Particles"/>: each step names its own run (<see cref="ParticleStep.SpawnStart"/>, <see cref="ParticleStep.SpawnCount"/>).</summary>
+    public List<int> ParticleSpawns { get; } = [];
+
     /// <summary>The direction toward the sun (unit length), and its color times illuminance.</summary>
     public Vector3 SunDirection { get; set; }
 
@@ -86,6 +95,8 @@ internal sealed class SceneGather
         Lights.Clear();
         LightCastsShadows.Clear();
         GiVolumes.Clear();
+        Particles.Clear();
+        ParticleSpawns.Clear();
         SunCastsShadows = false;
         Sky = null;
         SkyMap = null;

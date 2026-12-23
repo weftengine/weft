@@ -107,29 +107,41 @@ public sealed class CurveAsset
             throw new ContentException(e.Message, e);
         }
 
-        XmlNode root = document.Root;
-        var keys = new List<CurveKey>(root.Children.Count);
-        foreach (XmlNode node in root.Children)
+        return new CurveAsset { Uid = document.Uid, Version = document.Version == 0 ? AssetFormats.Curve.Version : document.Version, Curve = ReadCurve(document.Root, origin) };
+    }
+
+    /// <summary>
+    /// Reads a curve from the <c>Key</c> children of <paramref name="node"/> (and its <c>preWrap</c> and <c>postWrap</c> attributes): what a <c>.wcur</c> holds, and what any other document that has curves inline (a particle
+    /// effect's size over life) holds the same way. The document was checked against its schema already; this checks what a schema cannot say (times strictly increase, every number fits a float).
+    /// </summary>
+    /// <exception cref="ContentException">A key is not after the one before it, a number is too large, or the keys are not a curve.</exception>
+    internal static Curve ReadCurve(XmlNode node, string origin)
+    {
+        var keys = new List<CurveKey>(node.Children.Count);
+        foreach (XmlNode child in node.Children)
         {
-            float time = Number(node, "time", origin);
+            if (child.Name != "Key")
+            {
+                continue;
+            }
+
+            float time = Number(child, "time", origin);
             if (keys.Count > 0 && !(time > keys[^1].Time))
             {
-                throw new ContentException($"{origin} (line {node.Line}): the key at time {Text(time)} is not after the key before it (time {Text(keys[^1].Time)}): times strictly increase.");
+                throw new ContentException($"{origin} (line {child.Line}): the key at time {Text(time)} is not after the key before it (time {Text(keys[^1].Time)}): times strictly increase.");
             }
 
             keys.Add(new CurveKey(
                 time,
-                Number(node, "value", origin),
-                node.HasAttribute("in") ? Number(node, "in", origin) : 0,
-                node.HasAttribute("out") ? Number(node, "out", origin) : 0,
-                node.Attribute("interpolation") switch { "constant" => CurveInterpolation.Constant, "cubic" => CurveInterpolation.Cubic, _ => CurveInterpolation.Linear }));
+                Number(child, "value", origin),
+                child.HasAttribute("in") ? Number(child, "in", origin) : 0,
+                child.HasAttribute("out") ? Number(child, "out", origin) : 0,
+                child.Attribute("interpolation") switch { "constant" => CurveInterpolation.Constant, "cubic" => CurveInterpolation.Cubic, _ => CurveInterpolation.Linear }));
         }
 
-        CurveWrap pre = Wrap(root.Attribute("preWrap"));
-        CurveWrap post = Wrap(root.Attribute("postWrap"));
         try
         {
-            return new CurveAsset { Uid = document.Uid, Version = document.Version == 0 ? AssetFormats.Curve.Version : document.Version, Curve = new Curve(keys, pre, post) };
+            return new Curve(keys, Wrap(node.Attribute("preWrap")), Wrap(node.Attribute("postWrap")));
         }
         catch (ArgumentException e)
         {
@@ -171,30 +183,35 @@ public sealed class CurveAsset
             root.SetAttribute("postWrap", WrapText(Curve.PostWrap));
         }
 
-        foreach (CurveKey key in Curve.Keys)
+        WriteKeys(Curve, root);
+        return root;
+    }
+
+    /// <summary>Adds the keys of <paramref name="curve"/> to <paramref name="node"/> as <c>Key</c> children, the way <see cref="ReadCurve"/> reads them (a tangent that is 0 and an interpolation that is linear are left out).</summary>
+    internal static void WriteKeys(Curve curve, XmlNode node)
+    {
+        foreach (CurveKey key in curve.Keys)
         {
-            var node = new XmlNode("Key");
-            node.SetAttribute("time", Text(key.Time));
-            node.SetAttribute("value", Text(key.Value));
+            var child = new XmlNode("Key");
+            child.SetAttribute("time", Text(key.Time));
+            child.SetAttribute("value", Text(key.Value));
             if (key.InTangent != 0)
             {
-                node.SetAttribute("in", Text(key.InTangent));
+                child.SetAttribute("in", Text(key.InTangent));
             }
 
             if (key.OutTangent != 0)
             {
-                node.SetAttribute("out", Text(key.OutTangent));
+                child.SetAttribute("out", Text(key.OutTangent));
             }
 
             if (key.Interpolation != CurveInterpolation.Linear)
             {
-                node.SetAttribute("interpolation", key.Interpolation == CurveInterpolation.Constant ? "constant" : "cubic");
+                child.SetAttribute("interpolation", key.Interpolation == CurveInterpolation.Constant ? "constant" : "cubic");
             }
 
-            root.Children.Add(node);
+            node.Children.Add(child);
         }
-
-        return root;
     }
 
     /// <summary>The document as text, ready to be saved as a <c>.wcur</c> file. It reads back as the same curve.</summary>

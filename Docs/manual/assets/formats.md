@@ -23,6 +23,7 @@ Engine-specific formats start with `w` (`.wscn`, `.wmdl`, `.wpak`, ...), except 
 | `.wsfx` | Sound event (clips, pitch/volume, bus, 3D range) | XML (`WXMB` when cooked) | [Sound events](../audio/sound-events.md) |
 | `.vshd` | Visual shader node graph | XML (`WXMB` when cooked) | [Custom shaders](../graphics/custom-material-shaders.md) |
 | `.wagh` | Animation graph | XML (`WXMB` when cooked) | [Animation](../graphics/animation.md) |
+| `.wfx` | Particle effect (emitters, spawn, motion, colour, size) | XML (`WXMB` when cooked) | [Particle effects](../graphics/particle-effects.md) |
 | `.wpak` | Compressed, optionally encrypted pack | Binary (`WPAK`) | [Packs](../packages/packs.md) |
 | `.wmdl` | Imported model (parts, materials, geometry) | Binary (`WMDL`, v5) | [Binary formats](../../engine/content/binary-formats.md) |
 | `.wshd` | Compiled shader module | Binary (`WSHD`, v1) | [Binary formats](../../engine/content/binary-formats.md) |
@@ -50,7 +51,6 @@ Not yet read or written by the engine; layouts may change.
 | --- | --- | --- |
 | `.wcol` | Cooked collision shapes | Binary (`WCOL`) |
 | `.wanm` | Animation clip | Binary (`WANM`) |
-| `.wfx` | Particle effect | XML |
 | `.wnav` | Navigation mesh tiles | Binary (`WNAV`) |
 | `.wter` | Terrain | Mixed |
 | `.wsky` | Sky and environment | XML |

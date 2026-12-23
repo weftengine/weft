@@ -31,6 +31,8 @@ public sealed class AssetKindsTests
         Assert.Equal("Prefab", AssetKinds.LabelOf("prefab"));
         Assert.Equal([".wsfx"], AssetKinds.ExtensionsOf("soundevent"));
         Assert.Equal("Sound event", AssetKinds.LabelOf("soundevent"));
+        Assert.Equal([".wfx"], AssetKinds.ExtensionsOf("effect"));
+        Assert.Equal("Particle effect", AssetKinds.LabelOf("effect"));
         Assert.Equal([".wmat"], AssetKinds.ExtensionsOf("material"));
         Assert.Equal([".slang"], AssetKinds.ExtensionsOf("shader"));
         Assert.Equal([".wphy"], AssetKinds.ExtensionsOf("physicsmaterial"));
@@ -54,6 +56,7 @@ public sealed class AssetKindsTests
         Assert.Equal("scene", AssetKinds.TypeOfPath("level.wscn"));
         Assert.Equal("prefab", AssetKinds.TypeOfPath("res://prefabs/Lamp.WPRF"));
         Assert.Equal("soundevent", AssetKinds.TypeOfPath("res://sounds/step.wsfx"));
+        Assert.Equal("effect", AssetKinds.TypeOfPath("res://effects/Fire.WFX"));
         Assert.Equal("material", AssetKinds.TypeOfPath("res://materials/car.wmat"));
         Assert.Equal("shader", AssetKinds.TypeOfPath("res://shaders/custom.slang"));
         Assert.Equal("physicsmaterial", AssetKinds.TypeOfPath("res://physics/ice.wphy"));

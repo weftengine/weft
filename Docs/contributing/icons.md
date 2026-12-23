@@ -37,7 +37,7 @@ curl -sSfL -o folder.svg https://raw.githubusercontent.com/Templarian/MaterialDe
 ```
 
 **What each SVG was checked for.** It must be a plain `svg` of shapes (`path`, `rect`, `circle`, `line`, `polyline` and `g`): no `script`, no `style`, no `use`, no `image` (nothing embedded as a raster), no `foreignObject`, no event attribute, no
-`href`, no external URL, no `DOCTYPE` or entity. All 94 chosen files are only `svg`, `path`, `rect`, `circle`, `line` and `polyline` elements. An icon that was anything else would have been left out.
+`href`, no external URL, no `DOCTYPE` or entity. All 95 chosen files are only `svg`, `path`, `rect`, `circle`, `line` and `polyline` elements. An icon that was anything else would have been left out.
 
 **The licence of each icon.** Material Icon Theme has one licence for all of its icons. Lucide's `LICENSE` is ISC for everything and lists, by name, the icons derived from Feather, which are MIT (Cole Bemis). Lucide has
 renamed many icons since that list was written, and keeps the old name as an alias in the icon's metadata file; so for each chosen icon the name and every alias were looked up in that list: an icon whose name or alias
@@ -84,7 +84,7 @@ for pair in new=plus new-file=file-plus new-folder=folder-plus delete=trash rena
 done
 
 # File-type icons (Material Icon Theme), in their colours
-for pair in scene=tree prefab=template material=palette data=database curve=tune strings=i18n font=font physics-material=architecture model=3d texture=image sound=audio sound-event=lilypond shader=shader script=luau xml=xml document=document manifest=settings pack=zip imported=installation visual-shader=pipeline animation-graph=video; do
+for pair in scene=tree prefab=template material=palette data=database curve=tune strings=i18n font=font physics-material=architecture model=3d texture=image sound=audio sound-event=lilypond shader=shader script=luau xml=xml document=document manifest=settings pack=zip imported=installation visual-shader=pipeline animation-graph=video effect=firebase; do
   for n in 16 24 32 48 64 128 256; do
     rsvg-convert -w $n -h $n source/material-icon-theme/${pair#*=}.svg -o png/file-${pair%%=*}-$n.png
   done
@@ -98,7 +98,7 @@ for name in folder folder-open; do
 done
 ```
 
-That is 71 icons at 5 sizes and 23 at 7: 516 files, about 380 KB in all. The pairs are the table below, which is also `IconCatalog` in code; a test checks that every picture the table names is embedded and
+That is 71 icons at 5 sizes and 24 at 7: 523 files, about 380 KB in all. The pairs are the table below, which is also `IconCatalog` in code; a test checks that every picture the table names is embedded and
 decodes as a square of its size, and that nothing else is embedded.
 
 ## Adding or changing an icon
@@ -207,6 +207,7 @@ decodes as a square of its size, and that nothing else is embedded.
 | `FileImported` | `file-imported-<size>.png` | `installation` | Material Icon Theme | MIT |
 | `FileVisualShader` | `file-visual-shader-<size>.png` | `pipeline` | Material Icon Theme | MIT |
 | `FileAnimationGraph` | `file-animation-graph-<size>.png` | `video` | Material Icon Theme | MIT |
+| `FileEffect` | `file-effect-<size>.png` | `firebase` | Material Icon Theme | MIT |
 `<size>` is one of the sizes above. The `File...` icons are chosen by kind of file: the kind of each format comes from `AssetFormats` (`BrowserEntry.IconOf`), and `IconCatalog.ForKind` maps it to the icon; a file no format
 knows has `FileDocument`, and a folder `FileFolder` (`FileFolderOpen` for a folder that is open in the tree). A manifest, a pack, an import's artifact, a visual shader, an animation graph, a script and an XML document have their own; a document the engine reads that has no picture of its own (an
 import setting, a UI style sheet) has `FileXml`.

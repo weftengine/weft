@@ -122,6 +122,9 @@ public static class AssetFormats
     /// <summary>A sound event (<c>.wsfx</c>): the clips a game plays for one thing that happens (with their weights), how loud and how high they play, the bus, the 3D range, a cooldown and a limit of voices (<see cref="Weft.Content.Audio.SoundEventAsset"/>).</summary>
     public static readonly AssetFormat SoundEvent = Register(new(".wsfx", AssetFormKind.Authored, "Sound event", "SoundEvent", 1, "Audio/sfx.xsd", AssetType: "soundevent", Cook: CookRule.Xml));
 
+    /// <summary>A particle effect (<c>.wfx</c>): one to 16 emitters that spawn, move and draw particles (<see cref="Weft.Content.Effects.EffectAsset"/>).</summary>
+    public static readonly AssetFormat Effect = Register(new(".wfx", AssetFormKind.Authored, "Particle effect", "Effect", 1, "Effects/effect.xsd", AssetType: "effect", Cook: CookRule.Xml));
+
     /// <summary>The import settings of a source file (<c>x.glb.wimp</c>).</summary>
     public static readonly AssetFormat Sidecar = Register(new(".wimp", AssetFormKind.Sidecar, "Import settings", "Import", 0, "Import/import.xsd"));
 

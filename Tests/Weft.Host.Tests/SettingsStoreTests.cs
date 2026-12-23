@@ -658,6 +658,15 @@ public sealed class SettingsStoreTests : IDisposable
         store.Set(EngineSettings.GraphicsGi, Value.Bool(true));
         EngineSettings.ApplyGraphics(store, settings);
         Assert.Equal(Weft.Rendering.GiMode.Ddgi, settings.Gi);
+        Assert.True(store.GetBool(EngineSettings.GraphicsParticles)); // on by default
+        Assert.True(settings.Particles);
+        Assert.Equal(524288, settings.ParticleBudget);
+        store.Set(EngineSettings.GraphicsParticles, Value.Bool(false));
+        EngineSettings.ApplyGraphics(store, settings);
+        Assert.False(settings.Particles);
+        store.Set(EngineSettings.GraphicsParticles, Value.Bool(true));
+        EngineSettings.ApplyGraphics(store, settings);
+        Assert.True(settings.Particles);
         store.Set(EngineSettings.GraphicsRayTracedReflections, Value.Bool(true));
         store.Set(EngineSettings.GraphicsRayTracedAo, Value.Bool(true));
         EngineSettings.ApplyGraphics(store, settings);

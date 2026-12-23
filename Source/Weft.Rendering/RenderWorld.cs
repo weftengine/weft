@@ -19,6 +19,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     private readonly ModelLibrary _models;
     private readonly MaterialLibrary? _materials;
     private readonly AnimationSystem? _animations;
+    private readonly ParticleSystem? _particles;
     private readonly Query<ModelRenderer, WorldTransform> _renderers;
     private readonly Query<Light, WorldTransform> _lights;
     private readonly Query<CameraComponent, WorldTransform> _cameras;
@@ -39,12 +40,14 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     /// <param name="environments">The maps its <see cref="SkyEnvironment"/> names; without it a sky that shows a map is not drawn.</param>
     /// <param name="materials">Optional <c>.wmat</c> material library for <see cref="ModelRenderer.Material"/> overrides.</param>
     /// <param name="animations">Optional <see cref="AnimationSystem"/> supplying per-entity skinning matrices.</param>
-    public RenderWorld(World world, ModelLibrary models, EnvironmentLibrary? environments = null, MaterialLibrary? materials = null, AnimationSystem? animations = null)
+    /// <param name="particles">Optional <see cref="ParticleSystem"/> of the same world: every gather takes what its effects did (<see cref="SceneGather.Particles"/>). Only one view should take from a system: a step is handed over once.</param>
+    public RenderWorld(World world, ModelLibrary models, EnvironmentLibrary? environments = null, MaterialLibrary? materials = null, AnimationSystem? animations = null, ParticleSystem? particles = null)
     {
         _world = world;
         _environments = environments;
         _materials = materials;
         _animations = animations;
+        _particles = particles;
         _skies = world.Query<SkyEnvironment>();
         _postProcesses = world.Query<PostProcess>();
         _gatherSky = GatherSky;
@@ -203,6 +206,8 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         _lights.Each(_gatherLight);
         _giVolumes.Each(_gatherGiVolume);
         _skies.Each(_gatherSky);
+        // V2: the renderer simulates and draws these steps on the GPU. Until then they are taken (so they do not pile up) and ignored.
+        _particles?.TakeSteps(into.Particles, into.ParticleSpawns);
         into.Models = _models.Stats;
         _into = null;
     }

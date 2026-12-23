@@ -6,6 +6,7 @@ using Weft.Content.Assets;
 using Weft.Content.Audio;
 using Weft.Content.Curves;
 using Weft.Content.Data;
+using Weft.Content.Effects;
 using Weft.Content.Fonts;
 using Weft.Content.Graphs;
 using Weft.Content.Localization;
@@ -71,10 +72,11 @@ public sealed class AssetTemplateTests
         string graph = Make(rig, "visual_shader");
         string animationGraph = Make(rig, "animation_graph");
         string soundEvent = Make(rig, "sound_event");
+        string effect = Make(rig, "effect");
 
-        Assert.Equal(["res://New Scene.wscn", "res://New Prefab.wprf", "res://New Material.wmat", "res://New Data.wdat", "res://New Curve.wcur", "res://New Strings.wloc", "res://New Font.wfnt", "res://New Physics Material.wphy", "res://New Visual Shader.vshd", "res://New Animation Graph.wagh", "res://New Sound Event.wsfx"],
-            new[] { scene, prefab, material, data, curve, strings, font, physics, graph, animationGraph, soundEvent });
-        foreach (string path in new[] { scene, prefab, material, data, curve, strings, font, physics, graph, animationGraph, soundEvent })
+        Assert.Equal(["res://New Scene.wscn", "res://New Prefab.wprf", "res://New Material.wmat", "res://New Data.wdat", "res://New Curve.wcur", "res://New Strings.wloc", "res://New Font.wfnt", "res://New Physics Material.wphy", "res://New Visual Shader.vshd", "res://New Animation Graph.wagh", "res://New Sound Event.wsfx", "res://New Effect.wfx"],
+            new[] { scene, prefab, material, data, curve, strings, font, physics, graph, animationGraph, soundEvent, effect });
+        foreach (string path in new[] { scene, prefab, material, data, curve, strings, font, physics, graph, animationGraph, soundEvent, effect })
         {
             Assert.StartsWith("<?xml", File.ReadAllText(Path.Combine(rig.Root, "game", path["res://".Length..])), StringComparison.Ordinal);
             AssetUid uid = AuthoredAssets.ReadUid(files.ReadAllBytes(path));
@@ -106,6 +108,11 @@ public sealed class AssetTemplateTests
         Assert.False(sound.Uid.IsNone);
         Assert.Empty(sound.Clips);
         Assert.Equal("sfx", sound.Bus);
+        EffectAsset puff = EffectAsset.Load(files, effect);
+        Assert.False(puff.Uid.IsNone);
+        EmitterDesc emitter = Assert.Single(puff.Emitters);
+        Assert.True(emitter.Loop);
+        Assert.Equal(ParticleBlend.Additive, emitter.Blend);
         GraphDocument document = GraphDocument.Load(files, graph);
         Assert.Equal(AssetFormats.VisualShader, document.Format);
         Assert.Contains(document.Nodes, n => n.Type == "output.surface");
@@ -132,6 +139,29 @@ public sealed class AssetTemplateTests
         byte[] bytes = files.ReadAllBytes(path);
         Assert.Equal(AssetFormats.SoundEvent.Version, AuthoredDocument.Read(bytes, AssetFormats.SoundEvent, path, schema).Version);
         Assert.Equal(SoundEventAsset.Load(files, path).Uid, AuthoredDocument.Read(Weft.Content.Xml.XmlBinary.Write(Weft.Content.Xml.XmlFile.Read(bytes, path)), AssetFormats.SoundEvent, path, schema).Uid);
+    }
+
+    [Fact]
+    public void AParticleEffectTemplateMatchesTheFormatsSchemaAndTheMenuOffersIt()
+    {
+        using var rig = new ProjectRig(schema: s_schema);
+        rig.Project.Browser.Navigate("res://");
+        var files = rig.Project.Session.Files!;
+
+        Assert.Contains(AssetTemplates.All, t => t.Id == "effect" && t.Label == "Particle effect" && t.Format == AssetFormats.Effect && !t.NeedsOption);
+        string path = Make(rig, "effect");
+        Assert.Equal("res://New Effect.wfx", path);
+        Assert.Contains(rig.Project.Browser.Entries, e => e.Path == path && e.Format == AssetFormats.Effect && e.Icon == BrowserIcon.Effect && e.IsAuthored);
+        Assert.Equal("effect", AssetKinds.TypeOfPath(path));
+
+        // The document is what the format's schema accepts, read as text or as the cooked XML a pack holds.
+        using System.IO.Stream stream = typeof(AssetFormats).Assembly.GetManifestResourceStream(AssetFormats.Effect.SchemaResource!)!;
+        using var reader = new StreamReader(stream);
+        var schema = new Weft.Content.Xml.SchemaSet();
+        schema.LoadText(reader.ReadToEnd(), "effect.xsd");
+        byte[] bytes = files.ReadAllBytes(path);
+        Assert.Equal(AssetFormats.Effect.Version, AuthoredDocument.Read(bytes, AssetFormats.Effect, path, schema).Version);
+        Assert.Equal(EffectAsset.Load(files, path).Uid, AuthoredDocument.Read(Weft.Content.Xml.XmlBinary.Write(Weft.Content.Xml.XmlFile.Read(bytes, path)), AssetFormats.Effect, path, schema).Uid);
     }
 
     [Fact]

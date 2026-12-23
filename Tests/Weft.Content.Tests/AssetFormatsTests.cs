@@ -33,6 +33,7 @@ public class AssetFormatsTests
             (AssetFormats.VisualShader, ".vshd", AssetFormKind.Authored, null),
             (AssetFormats.AnimationGraph, ".wagh", AssetFormKind.Authored, null),
             (AssetFormats.SoundEvent, ".wsfx", AssetFormKind.Authored, null),
+            (AssetFormats.Effect, ".wfx", AssetFormKind.Authored, null),
             (AssetFormats.Sidecar, ".wimp", AssetFormKind.Sidecar, null),
             (AssetFormats.Game, ".wgam", AssetFormKind.Manifest, null),
             (AssetFormats.Mod, ".wmod", AssetFormKind.Manifest, null),
@@ -97,7 +98,7 @@ public class AssetFormatsTests
         Assert.Null(AssetFormats.Data.RootElement);
         Assert.Null(AssetFormats.Data.SchemaResource);
 
-        Assert.Equal(["Scene", "Prefab", "Material", null, "Curve", "Strings", "FontFamily", "PhysicsMaterial", "VisualShader", "AnimationGraph", "SoundEvent"], AssetFormats.All.Where(f => f.Kind == AssetFormKind.Authored).Select(f => f.RootElement));
+        Assert.Equal(["Scene", "Prefab", "Material", null, "Curve", "Strings", "FontFamily", "PhysicsMaterial", "VisualShader", "AnimationGraph", "SoundEvent", "Effect"], AssetFormats.All.Where(f => f.Kind == AssetFormKind.Authored).Select(f => f.RootElement));
         Assert.Equal(2, AssetFormats.Scene.Version);
         Assert.Equal(1, AssetFormats.Prefab.Version);
 
@@ -184,7 +185,7 @@ public class AssetFormatsTests
     [Fact]
     public void AuthoredAndImportedAreListedFromTheTable()
     {
-        Assert.Equal([".wscn", ".wprf", ".wmat", ".wdat", ".wcur", ".wloc", ".wfnt", ".wphy", ".vshd", ".wagh", ".wsfx"], AssetFormats.ExtensionsOf(AssetFormKind.Authored));
+        Assert.Equal([".wscn", ".wprf", ".wmat", ".wdat", ".wcur", ".wloc", ".wfnt", ".wphy", ".vshd", ".wagh", ".wsfx", ".wfx"], AssetFormats.ExtensionsOf(AssetFormKind.Authored));
         Assert.Equal(AuthoredAssets.Extensions, AssetFormats.ExtensionsOf(AssetFormKind.Authored));
         Assert.True(AssetFormats.IsAuthored("res://a/b.WPRF"));
         Assert.False(AssetFormats.IsAuthored("res://a/b.wimp"));
@@ -193,6 +194,7 @@ public class AssetFormatsTests
         Assert.Equal([".wscn"], AssetFormats.ExtensionsOfType("scene"));
         Assert.Equal([".wprf"], AssetFormats.ExtensionsOfType("prefab"));
         Assert.Equal([".wsfx"], AssetFormats.ExtensionsOfType("soundevent"));
+        Assert.Equal([".wfx"], AssetFormats.ExtensionsOfType("effect"));
         Assert.Equal([".slang"], AssetFormats.ExtensionsOfType("shader"));
         Assert.Empty(AssetFormats.ExtensionsOfType("nobody"));
 
