@@ -68,6 +68,7 @@ internal static class Analyzer
                 AnalyzeLibrary(described, symbol, cancellation);
                 break;
             default:
+                described.Local = Named(attribute, "Local") as bool? ?? false;
                 AnalyzeComponent(described, symbol, cancellation);
                 break;
         }

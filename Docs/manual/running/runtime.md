@@ -14,6 +14,7 @@ Weft.Runtime --run <file.luau> [--frames <n>]     a script with a `world` global
     --headless --record <folder> [--record-every <n>]  the same, every n-th frame (default 1) as a numbered image in the folder
     --size <w>x<h>  --overlay  --gpu <name>       the window or image size (1280x720), the dev overlay in images, which GPU
 Weft.Runtime --game <folder> [--user <folder>]  a game: its packages and mods (see Packages and mods), then the same loops as --run
+    --server                                      a dedicated server: no window and no GPU, real time, until quit (see A dedicated server)
     --debug  --debug-port <n>  --debug-wait        the Luau debugger's server for an editor to attach to (see Debugging scripts)
 Weft.Runtime --export <game folder> <out> --target <rid> [--cooked]  export the game as a folder that runs on its own (see Exporting a game)
 Weft.Runtime --dump <file> [--ktx2 <out.ktx2>]    write an artifact as text: its header, UID, import hash, blocks and META; a .wtex also as a KTX 2 file (see Dumping an artifact)
@@ -52,6 +53,16 @@ three loops, which differ only in where the frame goes (`RuntimeLoop`):
   without Vulkan.
 
 The scripts' `imgui` calls do nothing outside an ImGui frame, so the same script works in all three.
+
+### A dedicated server
+
+`--server` (with `--game`, or with no command for a shipped game) runs a game as a server for [replication](../network/replication.md): like `--headless` it opens no window and uses no GPU, but it does not stop after a number of frames
+unless `--frames` says so. It runs in real time at about 60 frames a second (the step capped at a quarter second, so that a stopped process does not make a leap), and ends on `game.quit()`, on Ctrl+C and on SIGTERM. Its scripts see
+`game.is_dedicated_server()` as true, and decide for themselves to call `replication:host(port)`; there is no port option, because a game knows what port it wants. `--server` does not go with `--screenshot`, `--record`, `--overlay` or `--path-trace`.
+
+```sh
+Weft.Runtime --game MyGame --server
+```
 
 ### The dev overlay in an image
 
@@ -139,4 +150,4 @@ Exit codes: 0 fine, 1 the file does not exist or is not a valid file of these ki
 
 ## What a game asks of the program
 
-The script table `game` is for a game that runs inside `Weft.Runtime`: `game.quit()` ends the run at the end of the frame (a menu's Quit; a headless run stops too), `game.set_time_scale(scale)` and `game.time_scale()` change how fast game time runs next to real time ([Tasks and game time](../scripting/tasks.md#time-scale)), and `game.set_escape_quits(false)` stops the Escape key from ending a run in a window, which is the default so that a script or a sample can be closed: a game whose Escape opens its own menu turns it off. See the [UI sample](../../getting-started/samples/ui.md).
+The script table `game` is for a game that runs inside `Weft.Runtime`: `game.quit()` ends the run at the end of the frame (a menu's Quit; a headless run stops too), `game.set_time_scale(scale)` and `game.time_scale()` change how fast game time runs next to real time ([Tasks and game time](../scripting/tasks.md#time-scale)), `game.is_dedicated_server()` says whether the program was started with `--server`, and `game.set_escape_quits(false)` stops the Escape key from ending a run in a window, which is the default so that a script or a sample can be closed: a game whose Escape opens its own menu turns it off. See the [UI sample](../../getting-started/samples/ui.md).

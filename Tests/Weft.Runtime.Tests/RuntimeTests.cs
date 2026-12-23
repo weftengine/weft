@@ -54,6 +54,20 @@ public class OptionsTests
     }
 
     [Fact]
+    public void ServerImpliesHeadlessAndGoesWithAGameOnly()
+    {
+        RuntimeOptions options = Parse("--game", "g", "--server", "--frames", "10");
+        Assert.True(options.Server);
+        Assert.True(options.Headless);
+        Assert.False(Parse("--game", "g", "--headless").Server);
+
+        string problem = "--server goes with --game (or no command), and takes none of --screenshot, --record, --overlay and --path-trace.";
+        Assert.Equal(problem, Fail("--game", "g", "--server", "--screenshot", "a.png"));
+        Assert.Equal(problem, Fail("--game", "g", "--server", "--overlay"));
+        Assert.Equal(problem, Fail("--pack", "a", "b", "--server"));
+    }
+
+    [Fact]
     public void PathTraceTakesASampleCountAndGoesWithHeadlessAndScreenshot()
     {
         RuntimeOptions options = Parse("--game", "g", "--headless", "--screenshot", "gt.png", "--path-trace", "1024", "--frames", "2000");
@@ -649,6 +663,25 @@ public class CommandTests
         Commands.Run(Options("--game", System.IO.Path.Combine(scratch.Root, "game"), "--user", user, "--headless", "--frames", "1"));
         Assert.True(Weft.Host.GameLibrary.EscapeQuits);
         Assert.False(Weft.Host.GameLibrary.QuitRequested);
+    }
+
+    [Fact]
+    public void AServerRunsAGameWithoutAWindowAndTheGameKnowsIt()
+    {
+        using var scratch = new Scratch();
+        Game(scratch, "core", "<Script path=\"main.luau\"/>", user: false,
+            ("main.luau", """
+                fs.write_text("user://dedicated.txt", tostring(game.is_dedicated_server()))
+                replication:host(0)
+                fs.write_text("user://hosting.txt", tostring(replication.is_server))
+                """));
+        string user = System.IO.Path.Combine(scratch.Root, "user");
+
+        int exit = Commands.Run(Options("--game", System.IO.Path.Combine(scratch.Root, "game"), "--user", user, "--server", "--frames", "3"));
+
+        Assert.Equal(0, exit);
+        Assert.Equal("true", File.ReadAllText(System.IO.Path.Combine(user, "dedicated.txt")));
+        Assert.Equal("true", File.ReadAllText(System.IO.Path.Combine(user, "hosting.txt")));
     }
 
     private static string PackedGame(Scratch scratch, Weft.Content.Packs.PackKey? key, string reportText)
@@ -1663,6 +1696,7 @@ public class CommandTests
         Assert.Contains("ok   curve.test.luau", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("ok   strings.test.luau", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("ok   physicsmaterial.test.luau", output.ToString(), StringComparison.Ordinal);
+        Assert.Contains("ok   replication.test.luau", output.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

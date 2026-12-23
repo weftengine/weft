@@ -29,7 +29,7 @@ public enum ColliderShape : byte
 /// with none, the collider is a static body of its own (ground, walls). <see cref="IsTrigger"/> makes it report what is inside it instead of blocking. Every field is made so that 0 is the usual value, which is what a
 /// scene file that leaves it out gets: a size of 0 is the size of the model drawn on the entity (1 when there is none). See <c>Docs/manual/physics/rigidbody-and-colliders.md</c>.
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct Collider
 {
     /// <summary>What the collider is shaped like; a box by default.</summary>

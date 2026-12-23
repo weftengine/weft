@@ -193,6 +193,9 @@ internal sealed class Described
 
     public bool Creatable { get; set; }
 
+    /// <summary>For a component: <c>[Component(Local = true)]</c>.</summary>
+    public bool Local { get; set; }
+
     public string? Doc { get; set; }
 
     public List<PropertyModel> Properties { get; } = [];

@@ -45,6 +45,9 @@ updates it first, so that Steam's callbacks are signals before the systems and s
 The global `net` is the session's `NetSystem` (see [Network](../../manual/network/network.md)), the base game's only. It is made for every session and opens no socket until a script listens or connects. `ScriptSession.Progress` updates it after Steam's callbacks
 and before the input, and it is disposed before Steam.
 
+The global `replication` is the session's `ReplicationSystem` (see [Replication](../../manual/network/replication.md), and [how it works](../network-replication.md)), made next to `net` and owning its connections. `ScriptSession.Progress` calls its
+`Receive` right after `net`'s update and before the world, and its `Send` at the end of the frame; it is disposed before `net`. `GameStart.DedicatedServer` (the runtime's `--server`) sets `GameLibrary.DedicatedServer`, which scripts read as `game.is_dedicated_server()`.
+
 ## Tests
 
 `Tests/Weft.Runtime.Tests` (the command line and each command, with their exit codes, `--dump`, and the fixture game run from a folder and from a pack) and, in `Tests/Weft.Scripting.Tests`, the runner itself: discovery order,

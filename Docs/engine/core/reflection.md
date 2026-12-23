@@ -48,6 +48,9 @@ public struct Position { public Vector3 Value; }               // fields: bool, 
 
 [Component] public struct Frozen { }                           // no fields: a tag
 
+[Component(Local = true)]                                      // never replicated: derived, or belongs to this program (see Replication)
+public struct CachedBounds { public Vector3 Min, Max; }
+
 [ScriptLibrary("imgui")]
 public static partial class ImGuiLibrary
 {
@@ -56,7 +59,7 @@ public static partial class ImGuiLibrary
 ```
 
 A component's `ComponentInfo` has its size, alignment and every field's offset, taken from the compiled struct. A library is a
-global table of its static `[Method]`s in scripts.
+global table of its static `[Method]`s in scripts. `[Component(Local = true)]` sets `ComponentInfo.IsLocal`: replication never sends a local component ([Replication on the wire](../network-replication.md#the-registrys-local-flag)).
 
 ### What an inspector shows
 

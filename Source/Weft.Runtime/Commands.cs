@@ -64,7 +64,7 @@ internal static class Commands
 
         return Execute(options, game ? path : null, manifest, name,
             () => game
-                ? ScriptSession.StartGame(new GameStart { Folder = options.Path, UserFolder = options.UserFolder, Watch = options.Watch, RealAudio = !options.Headless, RealSteam = !options.Headless, Debug = DebugStartOf(options) })
+                ? ScriptSession.StartGame(new GameStart { Folder = options.Path, UserFolder = options.UserFolder, Watch = options.Watch, RealAudio = !options.Headless, RealSteam = !options.Headless, DedicatedServer = options.Server, Debug = DebugStartOf(options) })
                 : ScriptSession.Start(path, realAudio: !options.Headless));
     }
 
@@ -99,7 +99,7 @@ internal static class Commands
         }
 
         return Execute(options, root, manifest, manifest.Name,
-            () => ScriptSession.StartGame(new GameStart { Folder = root, UserFolder = options.UserFolder, RealAudio = !options.Headless, RealSteam = !options.Headless, PacksOnly = true, Key = packKey, Debug = DebugStartOf(options) }), shipped: true);
+            () => ScriptSession.StartGame(new GameStart { Folder = root, UserFolder = options.UserFolder, RealAudio = !options.Headless, RealSteam = !options.Headless, PacksOnly = true, Key = packKey, DedicatedServer = options.Server, Debug = DebugStartOf(options) }), shipped: true);
     }
 
     /// <summary>The debugger of a run that was asked for one (<c>--debug</c>, <c>--debug-port</c>, <c>--debug-wait</c>); null without.</summary>
@@ -150,7 +150,11 @@ internal static class Commands
 
             int frames;
             int result;
-            if (!options.Headless)
+            if (options.Server)
+            {
+                result = RuntimeLoop.Server(options, session, out frames);
+            }
+            else if (!options.Headless)
             {
                 result = RuntimeLoop.Windowed(options, host, session, manifest?.Name ?? "Weft: " + name, out frames, manifest, root, shipped);
             }
@@ -545,6 +549,7 @@ internal static class Commands
                 new HostGlobal("audio", "AudioSystem", "The game's sound: `audio:load_sound` and the sounds it plays need OpenAL Soft installed (`audio.is_active` says); an entity with the AudioListener component is the ear."),
                 new HostGlobal("steam", "SteamSystem", "The game's connection to Steam (the base game only; mods cannot use it): achievements, stats, leaderboards, rich presence, the overlay, cloud saves and Workshop mods. `steam.is_active` says whether Steam is running; when it is not every call does nothing."),
                 new HostGlobal("net", "NetSystem", "The game's network (the base game only; mods cannot use it): `net:listen(port)` and `net:connect(address)` make `NetConnection`s, `connection:send(text)` sends, and the signals `connection_requested`, `connected`, `message` and `disconnected` say what happened. `net.is_active` says whether the network library is installed; when it is not every call does nothing."),
+                new HostGlobal("replication", "ReplicationSystem", "The game's replication (the base game only; mods cannot use it): the server's world shown to its clients. `replication:host(port)` makes this program the server and `replication:join(address)` a client; an entity with the `Replicated` component on the server appears, with its components, in every client's world. `replication.is_server`, `replication.is_client`, `replication.connections` and the signals `joined`, `left`, `spawned` and `despawned` say what happened; `net:simulate(lag_ms, loss)` tries it on a bad network. When the network library is not installed every call does nothing."),
                 new HostGlobal("models", "ModelLibrary", "The models entities draw: `models:load(path)` returns the id to put in a `ModelRenderer` component (the same id for the same path, 0 means none). `models:set_material_slot(world, entity, slot, material)` replaces one material of an entity's model, the slot by name or by index (see `MaterialSlots`). A game with an entity that has the `MainCamera` component is drawn through it; `Light` entities light it."),
                 new HostGlobal("materials", "MaterialLibrary", "The `.wmat` materials entities can override on a `ModelRenderer`: `materials:load(path)` returns the id to put in `ModelRenderer.material` (0 uses the model's own materials). `MaterialSlots` overrides them one at a time."),
                 new HostGlobal("animation", "AnimationSystem", "Skeletal animation playback and cross-fading: `animation:play(entity, clip)` and `animation:cross_fade(entity, clip, duration)` drive `Animator` components on skinned models."),

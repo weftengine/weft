@@ -2,6 +2,8 @@
   <ItemGroup>
     <ProjectReference Include="../Weft.Core/Weft.Core.csproj" />
     <ProjectReference Include="../Weft.Interop/Weft.Interop.csproj" />
+    <!-- Replication reads and writes a world: entities, components, prefabs. The world does not know about the network. -->
+    <ProjectReference Include="../Weft.Ecs/Weft.Ecs.csproj" />
     <ProjectReference Include="../Weft.Reflection/Weft.Reflection.csproj" />
     <ProjectReference Include="../Weft.Native.Net/Weft.Native.Net.csproj" />
     <ProjectReference Include="../Weft.Reflection.Generator/Weft.Reflection.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot" />

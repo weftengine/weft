@@ -25,7 +25,7 @@ public enum RagdollMode : byte
 /// changes, and the entity follows the pelvis while the bodies are simulated. A part's body reports the entity: queries and collision events of a part have the ragdoll's entity (and the joint's name in <see cref="PhysicsHit.Part"/>).
 /// See <c>Docs/manual/physics/ragdolls.md</c>. Every field is made so that 0 is the usual value.
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct Ragdoll
 {
     /// <summary>Off (the animation), simulated (limp) or powered (driven towards the animation).</summary>

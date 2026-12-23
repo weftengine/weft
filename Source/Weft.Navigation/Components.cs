@@ -11,7 +11,7 @@ namespace Weft.Navigation;
 /// ignored</b>, as a <c>GiVolume</c>'s are). Every field is made so that 0 is the usual value, which is what a scene file that leaves it out gets: a size of 0 on an axis is the default's (20 by 10 by 20 metres), a radius
 /// of 0 is 0.4, and so on. The mesh is baked from the physics world (<c>NavigationSystem.Bake</c>, or the editor's bake, which saves it as a <c>.wnav</c> file that <see cref="NavMesh"/> names).
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct NavMeshVolume
 {
     /// <summary>The size of the box in metres, along the world's axes. A side of 0 is the default (20, 10, 20); a side is at most 4 km.</summary>
@@ -87,7 +87,7 @@ public struct NavMeshVolume
 /// road, a swamp) that queries give a <see cref="Cost"/>. The box is centred on the entity and turned by its <b>yaw</b> (rotation about the up axis; its pitch and roll are ignored); the entity's scale multiplies <see cref="Size"/>.
 /// It only counts for the volumes that contain its centre. Where boxes overlap, a cut wins, then the higher area. A change to a <c>NavArea</c> shows after the volume is baked again.
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct NavArea
 {
     /// <summary>The full size of the box in metres. A side of 0 is 4.</summary>
@@ -124,7 +124,7 @@ public enum NavObstacleShape : byte
 /// ignores it, and the log says so once), and moves it as the entity moves: the tiles it touches are rebuilt, at most <see cref="NavigationSystem.TilesPerUpdate"/> a frame. The entity's position is the <b>centre</b> of the shape;
 /// the agent keeps its radius away from the hole's edge. Zero fields stand for the usual: a cylinder of 0.5 metres radius and 2 metres height, or a box of 1 by 2 by 1 metres.
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct NavObstacle
 {
     /// <summary>The shape: a cylinder (0) or a box.</summary>
@@ -191,7 +191,7 @@ public enum NavAvoidance : byte
 /// each frame (<c>Docs/manual/navigation/navigation.md</c>). The entity's position is its <b>feet</b>. It joins the crowd of the first <see cref="NavMeshVolume"/> that has a mesh and whose box holds it, and an agent that is
 /// not on a mesh stands still until it is. Every field is made so that 0 is the usual value, which is what a scene file that leaves it out gets.
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct NavAgent
 {
     /// <summary>The radius of the agent, in metres. 0 is the volume's agent radius. An agent wider than its volume's radius can touch walls (the mesh keeps only the volume's radius from them): give wide agents a volume of their own.</summary>

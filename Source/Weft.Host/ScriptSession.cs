@@ -22,6 +22,7 @@ using Weft.Rendering.Shaders;
 using Weft.Ecs;
 using Weft.Audio;
 using Weft.Network;
+using Weft.Network.Replication;
 using Weft.Input;
 using Weft.Navigation;
 using Weft.Physics;
@@ -348,6 +349,18 @@ public sealed partial class ScriptSession : IDisposable
     /// <summary>The game's network, the scripts' <c>net</c> global; inactive when GameNetworkingSockets is not installed.</summary>
     public NetSystem Net { get; }
 
+    /// <summary>The game's replication, the scripts' <c>replication</c> global: the server's world shown to its clients. It takes what arrived into the world before the world steps and sends the server's snapshots after.</summary>
+    public ReplicationSystem Replication { get; private set; } = null!;
+
+    /// <summary>Makes the replication scripts see as <c>replication</c> (the engine owns it: it lives until the session ends). It opens nothing until a script hosts or joins.</summary>
+    private static ReplicationSystem InstallReplication(LuauVm vm, World world, NetSystem net, string gameVersion)
+    {
+        var replication = new ReplicationSystem(world, net, new ReplicationOptions { GameVersion = gameVersion });
+        replication.Adopt();
+        vm.SetGlobal("replication", replication);
+        return replication;
+    }
+
     /// <summary>Makes the network system scripts see as <c>net</c> (the engine owns it: it lives until the session ends). It opens no socket until a script listens or connects.</summary>
     private static NetSystem InstallNet(LuauVm vm)
     {
@@ -599,6 +612,7 @@ public sealed partial class ScriptSession : IDisposable
         AudioSystem? audio = null;
         SteamSystem? steam = null;
         NetSystem? net = null;
+        ReplicationSystem? replication = null;
         ModelLibrary? models = null;
         MaterialLibrary? materials = null;
         EnvironmentLibrary? environments = null;
@@ -617,6 +631,7 @@ public sealed partial class ScriptSession : IDisposable
             audio = InstallAudio(vm, world, physics, null, realAudio);
             steam = InstallSteam(vm, new SteamOptions { Enabled = false });
             net = InstallNet(vm);
+            replication = InstallReplication(vm, world, net, "");
             var nothing = new VirtualFileSystem(); // a single script has no game folder, so there are no model files for it to name
             var nothingContent = new ContentLoader(nothing);
             navigation = InstallNavigation(vm, world, physics, nothing, nothingContent);
@@ -636,7 +651,7 @@ public sealed partial class ScriptSession : IDisposable
             settings = InstallSettings(vm, new SettingsStore(), input, audio, new EngineSettingDefaults()); // a single script keeps no settings between runs
             behaviours = StartBehaviours(vm, world, physics);
             vm.Execute(vm.BaseOwner, "@" + path, File.ReadAllText(path, Encoding.UTF8));
-            return new ScriptSession(world, vm, input, physics, navigation, audio, steam, net, models, materials, environments, animation, effects, terrain, particles, ui, assets, localization, saves, settings) { Behaviours = behaviours };
+            return new ScriptSession(world, vm, input, physics, navigation, audio, steam, net, models, materials, environments, animation, effects, terrain, particles, ui, assets, localization, saves, settings) { Behaviours = behaviours, Replication = replication };
         }
         catch
         {
@@ -649,6 +664,7 @@ public sealed partial class ScriptSession : IDisposable
             effects?.Dispose();
             models?.Dispose();
             environments?.Dispose();
+            replication?.Dispose();
             net?.Dispose();
             steam?.Dispose();
             audio?.Dispose();
@@ -711,6 +727,7 @@ public sealed partial class ScriptSession : IDisposable
         RegisterLibraries();
         ScriptGui.Clear();
         GameLibrary.Reset();
+        GameLibrary.DedicatedServer = start.DedicatedServer;
         var files = new VirtualFileSystem();
         if (!start.PacksOnly)
         {
@@ -772,6 +789,7 @@ public sealed partial class ScriptSession : IDisposable
         NavigationSystem? navigation = null;
         AudioSystem? audio = null;
         NetSystem? net = null;
+        ReplicationSystem? replication = null;
         ModelLibrary? models = null;
         MaterialLibrary? materials = null;
         EnvironmentLibrary? environments = null;
@@ -833,6 +851,7 @@ public sealed partial class ScriptSession : IDisposable
             steamSystem.Adopt();
             vm.SetGlobal("steam", steamSystem);
             net = InstallNet(vm);
+            replication = InstallReplication(vm, world, net, manifest?.Version.ToString() ?? "");
             var content = new ContentLoader(files);
             navigation = InstallNavigation(vm, world, physics, files, content);
             navigation.AutoBake = start.RunScripts; // a session that only edits bakes nothing by itself
@@ -994,7 +1013,7 @@ public sealed partial class ScriptSession : IDisposable
                 Log.Info("Runtime", "Watching for changes: scripts that were required, definitions and assets are reloaded when their files change.");
             }
 
-            return new ScriptSession(world, vm, input, physics, navigation, audio, steamSystem, net, models, materials, environments, animation, effects, terrain, particles, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)], Behaviours = behaviours, DeclarationVm = declarations, DebugServer = debugServer };
+            return new ScriptSession(world, vm, input, physics, navigation, audio, steamSystem, net, models, materials, environments, animation, effects, terrain, particles, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)], Behaviours = behaviours, DeclarationVm = declarations, DebugServer = debugServer, Replication = replication };
         }
         catch
         {
@@ -1010,6 +1029,7 @@ public sealed partial class ScriptSession : IDisposable
             models?.Dispose();
             environments?.Dispose();
             assets?.Destroy();
+            replication?.Dispose();
             net?.Dispose();
             steamSystem.Dispose();
             audio?.Dispose();
@@ -1160,6 +1180,7 @@ public sealed partial class ScriptSession : IDisposable
         {
             Steam.Update();                 // Steam's callbacks become signals before the scripts run
             Net.Update();                   // so do the network's: connections made, messages arrived
+            Replication.Receive(deltaSeconds); // and what the server showed: its entities are in the world before the systems and scripts look
             Input.Update(InputDevices.Now); // holds that came due and taps that timed out fire before the systems and scripts read the actions
         }
 
@@ -1192,6 +1213,8 @@ public sealed partial class ScriptSession : IDisposable
         {
             Ui.Update(deltaSeconds);        // after the world and the scripts: it lays out what they changed
         }
+
+        Replication.Send();                 // last: the server's snapshots are of the frame as it ended
     }
 
     private static readonly ProfilerSite s_progressZone = Profiler.Site("Session progress");
@@ -1271,6 +1294,7 @@ public sealed partial class ScriptSession : IDisposable
         Settings.Destroy();
         Input.Map?.Destroy();
         Input.Destroy();
+        Replication.Dispose(); // before the network (it says goodbye on its connections) and the world (it has an observer and a query in it)
         Net.Dispose();
         Steam.Dispose();
         Ui.Dispose();      // after the scripts (their elements are handles into it), before RmlUi's files go

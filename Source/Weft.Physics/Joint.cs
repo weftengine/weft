@@ -70,7 +70,7 @@ public enum JointAxisMode : byte
 /// is removed with either body or with the component. <see cref="LowerLimit"/> and the other limits, the motor, <see cref="Disabled"/> and <see cref="Broken"/> change in place. The pose the bodies are in
 /// when the joint is made is its rest: a hinge angle of 0, a slider position of 0. Units: degrees for angles, metres, hertz, newtons and newton metres. Every field is made so that 0 is the usual value.
 /// </remarks>
-[Component]
+[Component(Local = true)]
 public struct Joint
 {
     /// <summary>What the joint allows: fixed (0), point, hinge, slider, distance, cone, swing-twist or six-DOF.</summary>

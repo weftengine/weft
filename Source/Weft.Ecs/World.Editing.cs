@@ -12,7 +12,7 @@ using Flecs = Weft.Native.Flecs.Ecs;
 namespace Weft.Ecs;
 
 /// <summary>Marks an entity the editor made for itself (its camera, a gizmo's anchor): it is not part of the scene, so it is not listed, saved or snapshotted.</summary>
-[Component]
+[Component(Local = true)]
 public struct EditorOnly;
 
 // What an editor needs of a world: the hierarchy, the components of an entity, copies, and whole-world snapshots. "User entities" are the ones the game and the editor made: not Flecs' own

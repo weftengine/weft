@@ -2,7 +2,7 @@
 
 `Weft.Network` connects the game to other programs over UDP: **GameNetworkingSockets** (GNS, Valve's open-source transport, BSD-3-Clause) behind one `NetSystem`, in scripts the global `net`. Connections are encrypted,
 messages are reliable (arrive once, in order) or not (may be lost, never twice), large messages are split and put back together, and lanes keep a slow message on one from holding up the others.
-There is no replication: what is sent, and what it means, is the game's.
+What is sent, and what it means, is the game's; to keep a world the same in several programs, see [Replication](replication.md), which is built on this.
 
 > The base game's only: `NetSystem` is `ModsBlocked`, as are connections. The library is a prebuilt, self-contained shared library beside the program (`ThirdParty/gns/lib`, see `ThirdParty/README.md`); without it `net.is_active` is false and
 > every call does nothing and returns nothing, so a game that can also play alone works the same.
@@ -34,7 +34,9 @@ connection:send(positionText, false)                  -- unreliable: for what is
 Nothing of the game runs on GNS's threads: the library's callbacks are queued and become signals inside `Update`, all on the calling thread, in this order: connections requested and made, then messages, then connections
 ended (a message sent just before a close is delivered before the close is announced). Opening a socket costs nothing until `listen` or `connect` is called. The system is disposed with the session.
 
-- `listen(port)` listens on a UDP port for IPv4 and IPv6 and returns the port (0 if it is in use). With 0 a free port from 49152 up is chosen. One port at a time; `stop_listening()`; `listening_port`.
+- `listen(port)` listens on a UDP port for IPv4 and IPv6 and returns the port (0 if it is in use). With 0 a free port from 49152 up is chosen. One port at a time; `stop_listening()` (the library also ends the connections that were accepted through the socket, without a goodbye); `listening_port`.
+- `simulate(lag_ms, loss)` makes every packet this program sends late by `lag_ms` and drops the fraction `loss` (0 to 1), to try a game on a bad connection; `simulate(0, 0)` turns it off. The library has it only for the whole process.
+- The connections of [Replication](replication.md) belong to it: they are not signals of `net`.
 - `connect(address)` returns a `NetConnection` that is `connecting`, or nil when the address cannot be used. The outcome is a `connected` or a `disconnected` signal. A name in the address is looked up with the system's resolver,
   which can block for a moment; an IP address does not.
 - `NetSystem.create()` makes a system of its own (the tests talk to themselves over the loopback interface), `NetSystem.create_inactive()` one that does nothing, `NetSystem.is_installed()` says whether the library loads.
@@ -126,5 +128,5 @@ GNS is C++ with a flat C API that takes C++ references and structs packed differ
 
 ## Not done
 
-Peer-to-peer connections and signaling, Steam's relay (above), the datagram-only `ISteamNetworkingMessages`, NAT punch-through, a server browser or lobby, and replication (entities, snapshots, prediction): the game builds those on
-messages. Messages in scripts are text only.
+Peer-to-peer connections and signaling, Steam's relay (above), the datagram-only `ISteamNetworkingMessages`, NAT punch-through and a server browser or lobby: the game builds those on
+messages. Messages in scripts are text only. [Replication](replication.md) does entities and snapshots; remote procedure calls, ownership and prediction are not done.

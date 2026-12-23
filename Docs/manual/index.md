@@ -45,7 +45,7 @@ New here? Start with [Getting started](../getting-started/index.md).
 
 ## Networking and Steam
 
-- [Network](network/network.md) and [Steam](network/steam.md).
+- [Network](network/network.md), [Replication](network/replication.md) and [Steam](network/steam.md).
 
 ## Packages and mods
 

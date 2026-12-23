@@ -114,6 +114,12 @@ WEFT_NET_API int32_t an_poll(AnHost* host, AnEvent* events, int32_t max);
 
 WEFT_NET_API bool an_connection_info(AnHost* host, uint32_t connection, AnConnectionInfo* info);
 
+/**
+ * Makes the library drop and delay what it sends and receives, to try a game over a good connection as if it were a bad one (GNS's own fake lag and loss). `lag_ms` is added to every packet this side sends,
+ * `loss_percent` (0 to 100) of them are dropped. GNS only has these as a setting of the whole library, so it applies to every connection of the process, the ones made later too. 0 and 0 turn it off.
+ */
+WEFT_NET_API bool an_simulate(int32_t lag_ms, float loss_percent);
+
 /** The peer's address as text in `buffer`; false if the connection is not known. */
 WEFT_NET_API bool an_connection_address(AnHost* host, uint32_t connection, char* buffer, int32_t buffer_size);
 

@@ -1,0 +1,903 @@
+using System;
+using System.Collections.Generic;
+using Weft.Core.Assets;
+using Weft.Core.Logging;
+using Weft.Core.Numerics;
+using Weft.Ecs;
+using Weft.Reflection;
+
+namespace Weft.Network.Replication;
+
+public sealed unsafe partial class ReplicationSystem
+{
+    // ---- What the server keeps ------------------------------------------------------------------------------------------------------
+
+    /// <summary>One component of a replicated entity as the server last saw it, in wire form.</summary>
+    private sealed class ComponentSlot(int wireId, ComponentInfo info, Entity id)
+    {
+        public int WireId { get; } = wireId;
+
+        public ComponentInfo Info { get; } = info;
+
+        public Entity Id { get; } = id;
+
+        public byte[] Data { get; set; } = [];
+
+        public bool Present { get; set; }
+
+        public bool Seen { get; set; }
+
+        /// <summary>The tick the bytes last changed, or the tick the component was removed.</summary>
+        public long ChangedTick { get; set; }
+    }
+
+    /// <summary>A replicated entity: what the server knows of it, shared by every connection.</summary>
+    private sealed class EntityTrack(Entity entity, uint netId, long tick)
+    {
+        public Entity Entity { get; } = entity;
+
+        public uint NetId { get; } = netId;
+
+        public uint ParentNetId { get; set; }
+
+        public string Name { get; set; } = "";
+
+        public string Prefab { get; set; } = "";
+
+        public long ParentChangedTick { get; set; } = tick;
+
+        public long LatestChange { get; set; } = tick;
+
+        public int Stamp { get; set; }
+
+        public int Owner { get; set; }
+
+        public float Relevance { get; set; }
+
+        public Double3 Position { get; set; }
+
+        public List<ComponentSlot?> Slots { get; } = [];
+    }
+
+    /// <summary>What one connection knows about one entity.</summary>
+    private sealed class ConnEntity(EntityTrack track, uint spawnControl, long spawnTick)
+    {
+        public EntityTrack Track { get; } = track;
+
+        /// <summary>The control message that spawned it: snapshots about it wait until the client says it has processed that one.</summary>
+        public uint SpawnControl { get; } = spawnControl;
+
+        public long SpawnTick { get; } = spawnTick;
+
+        /// <summary>The newest tick whose state of this entity the client confirmed, or -1.</summary>
+        public long AckedTick { get; set; } = -1;
+
+        public long LastSentTick { get; set; } = -1;
+
+        public float Priority { get; set; }
+    }
+
+    private struct SentPacket
+    {
+        public uint Sequence;
+        public (uint NetId, long Tick)[] Entities;
+        public bool Confirmed;
+    }
+
+    /// <summary>One client's connection as the server sees it.</summary>
+    private sealed class ServerConn(NetConnection connection)
+    {
+        public NetConnection Connection { get; } = connection;
+
+        public ReplicationPeer? Peer { get; set; }
+
+        public int Number { get; set; }
+
+        public bool Welcomed { get; set; }
+
+        public double Age { get; set; }
+
+        /// <summary>The number of control messages sent after the welcome: the client counts the ones it processed, and says how many.</summary>
+        public uint Control { get; set; }
+
+        public uint AckedControl { get; set; }
+
+        public uint Sequence { get; set; }
+
+        public int Announced { get; set; }
+
+        public List<uint> AnnounceControl { get; } = [];
+
+        public Dictionary<uint, ConnEntity> Entities { get; } = [];
+
+        public double Tokens { get; set; }
+
+        public SentPacket[] History { get; } = new SentPacket[Protocol.HistorySize];
+
+        public bool HasFocus { get; set; }
+
+        public Double3 Focus { get; set; }
+    }
+
+    private sealed class ServerContext(ReplicationSystem owner) : IWireContext
+    {
+        public uint NetIdOf(Entity entity) => owner._byEntity.TryGetValue(entity, out EntityTrack? track) ? track.NetId : 0;
+
+        public Entity EntityOf(uint netId) => throw new InvalidOperationException("The server does not read entities.");
+
+        public void WriteAsset(WireWriter writer, FieldDef field, uint handle)
+        {
+            AssetRef? reference = field.AssetType is null ? null : owner._world.AssetRefOf(field.AssetType, handle);
+            if (reference is not { } named)
+            {
+                writer.WriteByte(0);
+            }
+            else if (!named.Uid.IsNone)
+            {
+                writer.WriteByte(1);
+                writer.WriteUInt64(named.Uid.Value);
+            }
+            else
+            {
+                writer.WriteByte(2);
+                writer.WriteString(named.Path);
+            }
+        }
+
+        public uint ReadAsset(ref WireReader reader, FieldDef field) => throw new InvalidOperationException("The server does not read assets.");
+    }
+
+    private readonly Dictionary<Entity, EntityTrack> _byEntity = [];
+    private readonly Dictionary<uint, EntityTrack> _byNetId = [];
+    private readonly Dictionary<NetConnection, ServerConn> _serverConns = [];
+    private readonly List<ReplicationPeer> _serverPeers = [];
+    private readonly List<ComponentInfo> _wireInfos = [];
+    private readonly Dictionary<string, int> _wireByName = new(StringComparer.Ordinal);
+    private readonly List<Entity> _scan = [];
+    private readonly List<EntityTrack> _gone = [];
+    private readonly List<EntityTrack> _arrived = [];
+    private readonly List<ConnEntity> _candidates = [];
+    private readonly WireWriter _scratch = new(512);
+    private readonly WireWriter _record = new(512);
+    private readonly WireWriter _body = new(2048);
+    private readonly WireWriter _packet = new(2048);
+    private readonly WireWriter _control = new(256);
+    private readonly Dictionary<int, Double3> _foci = [];
+    private Query<Replicated>? _replicatedQuery;
+    private EachAction<Replicated>? _collect;
+    private Entity _observer;
+    private ServerContext? _serverContext;
+    private uint _nextNetId = 1;
+    private int _nextNumber = 1;
+    private int _stamp;
+    private long _tick;
+    private double _accumulator;
+    private int _wireTransform;
+
+    private void InstallServer()
+    {
+        _serverContext = new ServerContext(this);
+        _replicatedQuery = _world.Query<Replicated>();
+        _collect = (Entity entity, ref Replicated _) => _scan.Add(entity);
+
+        // A script that adds Replicated reads the net id right after: it is given when the component is set, not at the next tick.
+        _observer = _world.AddObserver<Replicated>("ReplicationNetIds", ObserverEvent.OnSet, (Entity entity, ref Replicated replicated) =>
+        {
+            if (_mode == Mode.Server)
+            {
+                replicated.NetId = TrackFor(entity, _tick + 1).NetId;
+            }
+        });
+    }
+
+    private void UninstallServer()
+    {
+        if (!_world.IsDestroyed)
+        {
+            _replicatedQuery?.Dispose();
+            if (_world.IsAlive(_observer))
+            {
+                _world.Destroy(_observer);
+            }
+        }
+
+        _replicatedQuery = null;
+    }
+
+    private void StartServer()
+    {
+        _tick = 0;
+        _accumulator = 0;
+        _stamp = 0;
+        _nextNumber = 1;
+        _nextNetId = 1;
+        _wireInfos.Clear();
+        _wireByName.Clear();
+        _wireTransform = 0;
+        Scan(first: true);
+    }
+
+    private void StopServer()
+    {
+        foreach (ServerConn conn in _serverConns.Values)
+        {
+            conn.Connection.Close("The server closed the session.", linger: true);
+        }
+
+        _serverConns.Clear();
+        foreach (ReplicationPeer peer in _serverPeers)
+        {
+            peer.Destroy();
+        }
+
+        _serverPeers.Clear();
+        _byEntity.Clear();
+        _byNetId.Clear();
+
+        // The library ends the connections that came in through a listen socket, without a word, when the socket is closed: the port stays open for a second so that the goodbyes get out.
+        _listenOpenFor = 1.0;
+    }
+
+    private ReplicationPeer[] ServerPeers() => [.. _serverPeers];
+
+    // tick: the tick the entity is first seen at (the next one, for an entity that was marked between ticks).
+    private EntityTrack TrackFor(Entity entity, long tick)
+    {
+        if (!_byEntity.TryGetValue(entity, out EntityTrack? track))
+        {
+            track = new EntityTrack(entity, _nextNetId++, tick);
+            _byEntity[entity] = track;
+            _byNetId[track.NetId] = track;
+            _arrived.Add(track);
+        }
+
+        return track;
+    }
+
+    // ---- The connections ------------------------------------------------------------------------------------------------------------
+
+    private void ServerEvent(NetEvent e)
+    {
+        switch (e.Kind)
+        {
+            case EventKind.Connected:
+                _serverConns[e.Connection] = new ServerConn(e.Connection);
+                break;
+
+            case EventKind.Message:
+                if (_serverConns.TryGetValue(e.Connection, out ServerConn? conn) && e.Bytes is not null)
+                {
+                    try
+                    {
+                        ServerMessage(conn, e.Bytes, e.Lane);
+                    }
+                    catch (WireFormatException problem)
+                    {
+                        Damaged("message", problem, conn.Peer);
+                    }
+                }
+
+                break;
+
+            case EventKind.Disconnected:
+                if (_serverConns.Remove(e.Connection, out ServerConn? gone))
+                {
+                    if (gone.Peer is { } peer)
+                    {
+                        _serverPeers.Remove(peer);
+                        Left.Emit(peer, e.Reason);
+                        peer.Destroy();
+                    }
+                }
+
+                break;
+        }
+    }
+
+    private void ServerMessage(ServerConn conn, byte[] bytes, int lane)
+    {
+        var reader = new WireReader(bytes);
+        byte type = reader.ReadByte();
+        if (type == Protocol.MessageHello && lane == Protocol.LaneControl && !conn.Welcomed)
+        {
+            Hello(conn, ref reader);
+        }
+        else if (type == Protocol.MessageAck && lane == Protocol.LaneAck && conn.Welcomed)
+        {
+            Ack(conn, ref reader);
+        }
+    }
+
+    private void Hello(ServerConn conn, ref WireReader reader)
+    {
+        if (reader.ReadUInt32() != Protocol.Magic)
+        {
+            throw new WireFormatException("not a replication hello");
+        }
+
+        ushort protocol = reader.ReadUInt16();
+        string engine = reader.ReadString(64);
+        string game = reader.ReadString(64);
+        if (protocol != Protocol.Version)
+        {
+            Refuse(conn, $"Refused: the server speaks replication protocol {Protocol.Version} (Weft {Weft.Core.EngineVersion.Text}), you {protocol} (Weft {engine}).");
+            return;
+        }
+
+        if (!string.Equals(game, _gameVersion, StringComparison.Ordinal))
+        {
+            Refuse(conn, $"Refused: the server runs game version \"{_gameVersion}\", you have \"{game}\".");
+            return;
+        }
+
+        conn.Number = _nextNumber++;
+        conn.Welcomed = true;
+        conn.Peer = new ReplicationPeer(conn.Connection, conn.Number);
+        conn.Peer.Adopt();
+        _serverPeers.Add(conn.Peer);
+
+        _control.Clear();
+        _control.WriteByte(Protocol.MessageWelcome);
+        _control.WriteUInt16(Protocol.Version);
+        _control.WriteUInt16((ushort)conn.Number);
+        _control.WriteUInt16((ushort)_tickRate);
+        _control.WriteUInt32((uint)_tick);
+        _ = conn.Connection.SendBytes(_control.Span, reliable: true, Protocol.LaneControl);
+        Joined.Emit(conn.Peer);
+    }
+
+    // The text of a close is at most 128 bytes in the library, and it is what the client shows.
+    private void Refuse(ServerConn conn, string message)
+    {
+        conn.Connection.Close(message.Length > 120 ? message[..120] : message, linger: true);
+        _ = _serverConns.Remove(conn.Connection);
+    }
+
+    private static void Ack(ServerConn conn, ref WireReader reader)
+    {
+        uint latest = reader.ReadUInt32();
+        uint bits = reader.ReadUInt32();
+        uint control = reader.ReadUInt32();
+        if (control > conn.Control)
+        {
+            throw new WireFormatException("an acknowledgement names control messages that were never sent");
+        }
+
+        conn.AckedControl = Math.Max(conn.AckedControl, control);
+        Confirm(conn, latest);
+        for (int i = 0; i < Protocol.AckWindow; i++)
+        {
+            if ((bits & (1u << i)) != 0 && latest > (uint)i + 1)
+            {
+                Confirm(conn, latest - (uint)i - 1);
+            }
+        }
+    }
+
+    // What the client said it has: the entities of that packet are at the state of its tick.
+    private static void Confirm(ServerConn conn, uint sequence)
+    {
+        ref SentPacket packet = ref conn.History[sequence % Protocol.HistorySize];
+        if (packet.Sequence != sequence || packet.Confirmed || packet.Entities is null)
+        {
+            return;
+        }
+
+        packet.Confirmed = true;
+        foreach ((uint netId, long tick) in packet.Entities)
+        {
+            if (conn.Entities.TryGetValue(netId, out ConnEntity? known) && tick > known.AckedTick)
+            {
+                known.AckedTick = tick;
+            }
+        }
+    }
+
+    // ---- The tick ----------------------------------------------------------------------------------------------------------------
+
+    private void ServerReceiveFrame(double dt)
+    {
+        for (int i = _serverPeers.Count - 1; i >= 0; i--)
+        {
+            _serverPeers[i].Advance(dt);
+        }
+
+        // A connection that does not say hello is not a client of ours.
+        List<ServerConn>? stale = null;
+        foreach (ServerConn conn in _serverConns.Values)
+        {
+            conn.Age += dt;
+            if (!conn.Welcomed && conn.Age > 10)
+            {
+                (stale ??= []).Add(conn);
+            }
+        }
+
+        if (stale is not null)
+        {
+            foreach (ServerConn conn in stale)
+            {
+                conn.Connection.Close("No hello was sent.", linger: false);
+                _ = _serverConns.Remove(conn.Connection);
+            }
+        }
+    }
+
+    private void ServerSend(float dt)
+    {
+        double step = 1.0 / _tickRate;
+        _accumulator += dt;
+        int ticks = 0;
+        while (_accumulator >= step)
+        {
+            _accumulator -= step;
+            if (++ticks > 4)
+            {
+                _accumulator = 0; // too far behind to catch up: drop the time
+                break;
+            }
+
+            _tick++;
+            RunTick();
+        }
+    }
+
+    private void RunTick()
+    {
+        Scan(first: false);
+        foreach (ServerConn conn in _serverConns.Values)
+        {
+            if (!conn.Welcomed || conn.Connection.State != NetState.Connected)
+            {
+                continue;
+            }
+
+            SyncComponentTable(conn);
+            SyncEntities(conn);
+            SendSnapshots(conn);
+        }
+    }
+
+    // ---- Looking at the world --------------------------------------------------------------------------------------------------------
+
+    private void Scan(bool first)
+    {
+        _scan.Clear();
+        _replicatedQuery!.Each(_collect!);
+        _stamp++;
+        long tick = first ? _tick + 1 : _tick;
+        foreach (Entity entity in _scan)
+        {
+            EntityTrack track = TrackFor(entity, tick);
+            track.Stamp = _stamp;
+            ref Replicated replicated = ref _world.Ensure<Replicated>(entity);
+            if (replicated.NetId != track.NetId)
+            {
+                replicated.NetId = track.NetId;
+            }
+        }
+
+        _gone.Clear();
+        foreach (EntityTrack track in _byEntity.Values)
+        {
+            if (track.Stamp != _stamp)
+            {
+                _gone.Add(track);
+            }
+        }
+
+        foreach (EntityTrack track in _gone)
+        {
+            _ = _byEntity.Remove(track.Entity);
+            _ = _byNetId.Remove(track.NetId);
+            Despawned.Emit(track.Entity);
+        }
+
+        _foci.Clear();
+        foreach (Entity entity in _scan)
+        {
+            EntityTrack track = _byEntity[entity];
+            Capture(track, tick);
+            if (track.Owner != 0 && !_foci.ContainsKey(track.Owner))
+            {
+                _foci[track.Owner] = track.Position;
+            }
+        }
+
+        foreach (EntityTrack arrived in _arrived)
+        {
+            if (arrived.Stamp == _stamp)
+            {
+                Spawned.Emit(arrived.Entity);
+            }
+        }
+
+        _arrived.Clear();
+    }
+
+    // Brings the track up to what the entity is now: the components that changed (in wire form), the ones that went, the parent.
+    private void Capture(EntityTrack track, long tick)
+    {
+        Entity entity = track.Entity;
+        if (track.Name.Length == 0 && _world.GetName(entity) is { Length: > 0 } name)
+        {
+            track.Name = name;
+        }
+
+        if (track.Prefab.Length == 0 && _world.IsPrefabInstance(entity))
+        {
+            track.Prefab = _world.PrefabOf(entity) ?? "";
+        }
+
+        Entity parent = _world.GetParent(entity);
+        uint parentNetId = !parent.IsNull && _byEntity.TryGetValue(parent, out EntityTrack? parentTrack) ? parentTrack.NetId : 0;
+        if (parentNetId != track.ParentNetId)
+        {
+            track.ParentNetId = parentNetId;
+            track.ParentChangedTick = tick;
+            track.LatestChange = Math.Max(track.LatestChange, tick);
+        }
+
+        foreach (ComponentSlot? slot in track.Slots)
+        {
+            if (slot is not null)
+            {
+                slot.Seen = false;
+            }
+        }
+
+        foreach ((Entity id, ComponentInfo info) in _world.ComponentsOf(entity))
+        {
+            if (info.IsLocal || info.IsBehaviour)
+            {
+                continue;
+            }
+
+            int wireId = WireIdOf(info);
+            while (track.Slots.Count <= wireId)
+            {
+                track.Slots.Add(null);
+            }
+
+            ComponentSlot slot = track.Slots[wireId] ??= new ComponentSlot(wireId, info, id);
+            slot.Seen = true;
+            _scratch.Clear();
+            if (!info.IsTag)
+            {
+                ComponentCodec.Encode(info, _world.GetPointer(entity, id), _scratch, _serverContext!);
+            }
+
+            if (!slot.Present || !_scratch.Span.SequenceEqual(slot.Data))
+            {
+                slot.Data = _scratch.ToArray();
+                slot.Present = true;
+                slot.ChangedTick = tick;
+                track.LatestChange = Math.Max(track.LatestChange, tick);
+            }
+        }
+
+        foreach (ComponentSlot? slot in track.Slots)
+        {
+            if (slot is { Present: true, Seen: false })
+            {
+                slot.Present = false;
+                slot.Data = [];
+                slot.ChangedTick = tick;
+                track.LatestChange = Math.Max(track.LatestChange, tick);
+            }
+        }
+
+        if (_world.TryGet(entity, out Replicated replicated))
+        {
+            track.Owner = replicated.Owner;
+            track.Relevance = replicated.Relevance;
+        }
+
+        track.Position = _world.TryGet(entity, out WorldTransform world) ? world.Position : _world.TryGet(entity, out Transform local) ? local.Position : default;
+    }
+
+    private int WireIdOf(ComponentInfo info)
+    {
+        if (!_wireByName.TryGetValue(info.Name, out int id))
+        {
+            _wireInfos.Add(info);
+            id = _wireInfos.Count;
+            _wireByName[info.Name] = id;
+            if (info.Name == nameof(Transform))
+            {
+                _wireTransform = id;
+            }
+        }
+
+        return id;
+    }
+
+    // ---- What a connection is told ----------------------------------------------------------------------------------------------------
+
+    // The names of the components that went on the wire, in the order of their numbers: the client finds its own component for each.
+    private void SyncComponentTable(ServerConn conn)
+    {
+        if (conn.Announced >= _wireInfos.Count)
+        {
+            return;
+        }
+
+        int first = conn.Announced;
+        int count = _wireInfos.Count - first;
+        _control.Clear();
+        _control.WriteByte(Protocol.MessageComponents);
+        _control.WriteVarUInt((uint)(first + 1));
+        _control.WriteVarUInt((uint)count);
+        for (int i = first; i < _wireInfos.Count; i++)
+        {
+            _control.WriteString(_wireInfos[i].Name);
+            _control.WriteUInt32(ComponentCodec.LayoutHash(_wireInfos[i]));
+        }
+
+        uint control = SendControl(conn);
+        for (int i = 0; i < count; i++)
+        {
+            conn.AnnounceControl.Add(control);
+        }
+
+        conn.Announced = _wireInfos.Count;
+    }
+
+    // Sends _control on the reliable lane and numbers it: the client counts the control messages it has processed.
+    private uint SendControl(ServerConn conn)
+    {
+        conn.Control++;
+        _ = conn.Connection.SendBytes(_control.Span, reliable: true, Protocol.LaneControl);
+        return conn.Control;
+    }
+
+    private static bool IsRelevant(ServerConn conn, EntityTrack track, bool known)
+    {
+        if (track.Relevance <= 0 || !conn.HasFocus || track.Owner == conn.Number)
+        {
+            return true;
+        }
+
+        double limit = track.Relevance * (known ? 1.1 : 1.0); // a little more to leave than to come, so that the edge does not flicker
+        return Double3.DistanceSquared(conn.Focus, track.Position) <= limit * limit;
+    }
+
+    private void SyncEntities(ServerConn conn)
+    {
+        conn.HasFocus = _foci.TryGetValue(conn.Number, out Double3 focus);
+        conn.Focus = focus;
+
+        // Gone, or out of reach.
+        List<uint>? leaving = null;
+        foreach ((uint netId, ConnEntity known) in conn.Entities)
+        {
+            if (!_byNetId.TryGetValue(netId, out EntityTrack? track) || !ReferenceEquals(track, known.Track) || !IsRelevant(conn, track, known: true))
+            {
+                (leaving ??= []).Add(netId);
+            }
+        }
+
+        if (leaving is not null)
+        {
+            foreach (uint netId in leaving)
+            {
+                _ = conn.Entities.Remove(netId);
+                _control.Clear();
+                _control.WriteByte(Protocol.MessageDespawn);
+                _control.WriteVarUInt(netId);
+                _ = SendControl(conn);
+            }
+        }
+
+        foreach (EntityTrack track in _byNetId.Values)
+        {
+            if (!conn.Entities.ContainsKey(track.NetId) && IsRelevant(conn, track, known: false))
+            {
+                Spawn(conn, track);
+            }
+        }
+
+        conn.Peer!.EntityCount = conn.Entities.Count;
+    }
+
+    // Tells the connection about the entity, its parent first (a client needs the parent to put the child under).
+    private void Spawn(ServerConn conn, EntityTrack track)
+    {
+        uint parent = track.ParentNetId;
+        if (parent != 0 && !conn.Entities.ContainsKey(parent))
+        {
+            if (_byNetId.TryGetValue(parent, out EntityTrack? parentTrack) && IsRelevant(conn, parentTrack, known: false))
+            {
+                Spawn(conn, parentTrack);
+            }
+            else
+            {
+                parent = 0;
+            }
+        }
+
+        _control.Clear();
+        _control.WriteByte(Protocol.MessageSpawn);
+        _control.WriteVarUInt(track.NetId);
+        _control.WriteVarUInt(parent);
+        _control.WriteByte(track.Prefab.Length > 0 ? Protocol.SpawnHasPrefab : (byte)0);
+        _control.WriteString(track.Name);
+        if (track.Prefab.Length > 0)
+        {
+            _control.WriteString(track.Prefab);
+        }
+
+        uint control = SendControl(conn);
+        conn.Entities[track.NetId] = new ConnEntity(track, control, _tick);
+    }
+
+    // ---- Snapshots ---------------------------------------------------------------------------------------------------------------------
+
+    private void SendSnapshots(ServerConn conn)
+    {
+        int ping = Math.Max(0, conn.Connection.Ping);
+        long resend = Math.Max(3, (long)Math.Ceiling(ping / 1000.0 * _tickRate * 1.5) + 2);
+        _candidates.Clear();
+        foreach (ConnEntity known in conn.Entities.Values)
+        {
+            if (known.SpawnControl > conn.AckedControl)
+            {
+                continue; // the client has not said it has the spawn
+            }
+
+            EntityTrack track = known.Track;
+            if (track.LatestChange <= known.AckedTick)
+            {
+                known.Priority = 0; // it has the latest
+                continue;
+            }
+
+            if (track.LatestChange <= known.LastSentTick && _tick - known.LastSentTick < resend)
+            {
+                continue; // on its way
+            }
+
+            // Nearer to what the client looks at counts for more, and so does every tick it has waited (the priority builds up until it is sent).
+            double weight = conn.HasFocus ? 1.0 / (1.0 + (Double3.Distance(conn.Focus, track.Position) / 10.0)) : 1.0;
+            known.Priority += (float)weight;
+            if (known.AckedTick < 0)
+            {
+                known.Priority += 100f; // a newcomer: the client has nothing of it
+            }
+
+            _candidates.Add(known);
+        }
+
+        _candidates.Sort(static (a, b) =>
+        {
+            int byPriority = b.Priority.CompareTo(a.Priority);
+            return byPriority != 0 ? byPriority : a.Track.NetId.CompareTo(b.Track.NetId);
+        });
+
+        double perTick = (double)_bandwidth / _tickRate;
+        conn.Tokens = Math.Min(conn.Tokens + perTick, (_bandwidth * 0.1) + Protocol.MaxPacketPayload);
+
+        _body.Clear();
+        List<(uint, long)> included = [];
+        int count = 0;
+        int packets = 0;
+        foreach (ConnEntity known in _candidates)
+        {
+            if (conn.Tokens <= 0)
+            {
+                break;
+            }
+
+            _record.Clear();
+            if (!WriteRecord(conn, known, _record))
+            {
+                continue;
+            }
+
+            if (count > 0 && _body.Length + _record.Length > Protocol.MaxPacketPayload)
+            {
+                FlushPacket(conn, count, included);
+                packets++;
+                _body.Clear();
+                included = [];
+                count = 0;
+                if (conn.Tokens <= 0)
+                {
+                    break;
+                }
+            }
+
+            _body.WriteBytes(_record.Span);
+            included.Add((known.Track.NetId, _tick));
+            known.LastSentTick = _tick;
+            known.Priority = 0;
+            count++;
+        }
+
+        if (count > 0 || packets == 0)
+        {
+            FlushPacket(conn, count, included); // with nothing to say it is still sent: it tells the client the time and that the server is there
+        }
+    }
+
+    // One entity of a snapshot: what changed since the client's confirmed state. False when something it needs is not announced to the client yet.
+    private static bool WriteRecord(ServerConn conn, ConnEntity known, WireWriter writer)
+    {
+        EntityTrack track = known.Track;
+        long baseline = known.AckedTick;
+        int changed = 0;
+        int removed = 0;
+        foreach (ComponentSlot? slot in track.Slots)
+        {
+            if (slot is null || slot.ChangedTick <= baseline)
+            {
+                continue;
+            }
+
+            if (slot.Present)
+            {
+                if (conn.AnnounceControl[slot.WireId - 1] > conn.AckedControl)
+                {
+                    return false;
+                }
+
+                changed++;
+            }
+            else if (baseline >= 0 && conn.AnnounceControl.Count >= slot.WireId && conn.AnnounceControl[slot.WireId - 1] <= conn.AckedControl)
+            {
+                removed++;
+            }
+        }
+
+        bool parent = track.ParentChangedTick > Math.Max(baseline, known.SpawnTick);
+        writer.WriteVarUInt(track.NetId);
+        writer.WriteByte(parent ? Protocol.RecordHasParent : (byte)0);
+        if (parent)
+        {
+            writer.WriteVarUInt(conn.Entities.ContainsKey(track.ParentNetId) ? track.ParentNetId : 0);
+        }
+
+        writer.WriteVarUInt((uint)changed);
+        foreach (ComponentSlot? slot in track.Slots)
+        {
+            if (slot is { Present: true } && slot.ChangedTick > baseline)
+            {
+                writer.WriteVarUInt((uint)slot.WireId);
+                writer.WriteVarUInt((uint)slot.Data.Length);
+                writer.WriteBytes(slot.Data);
+            }
+        }
+
+        writer.WriteVarUInt((uint)removed);
+        if (removed > 0)
+        {
+            foreach (ComponentSlot? slot in track.Slots)
+            {
+                if (slot is { Present: false } && slot.ChangedTick > baseline && baseline >= 0 && conn.AnnounceControl.Count >= slot.WireId && conn.AnnounceControl[slot.WireId - 1] <= conn.AckedControl)
+                {
+                    writer.WriteVarUInt((uint)slot.WireId);
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private void FlushPacket(ServerConn conn, int count, List<(uint NetId, long Tick)> included)
+    {
+        uint sequence = ++conn.Sequence;
+        _packet.Clear();
+        _packet.WriteByte(Protocol.MessageSnapshot);
+        _packet.WriteUInt32(sequence);
+        _packet.WriteUInt32((uint)_tick);
+        _packet.WriteVarUInt((uint)count);
+        _packet.WriteBytes(_body.Span);
+        conn.History[sequence % Protocol.HistorySize] = new SentPacket { Sequence = sequence, Entities = [.. included] };
+        if (conn.Connection.SendBytes(_packet.Span, reliable: false, Protocol.LaneSnapshot))
+        {
+            conn.Tokens -= _packet.Length;
+            conn.Peer!.Count(_packet.Length);
+            conn.Peer.TotalSnapshotBytes += _packet.Length;
+        }
+    }
+}

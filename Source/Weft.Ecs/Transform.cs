@@ -45,7 +45,7 @@ public struct Transform
 /// The same placement in world space, computed from <see cref="Transform"/> and the parents' by the world's transform system
 /// once a frame. Read it; changes to it are overwritten.
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct WorldTransform
 {
     [Property(ReadOnly = true)]

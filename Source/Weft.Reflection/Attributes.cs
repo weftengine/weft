@@ -90,6 +90,12 @@ public sealed class SignalAttribute : Attribute
 public sealed class ComponentAttribute : Attribute
 {
     public string? Name { get; set; }
+
+    /// <summary>
+    /// True marks a component that only means something in this program (a physics body handle, the camera of this window, what an editor keeps, a value the engine derives): replication never sends it
+    /// (<see cref="ComponentInfo.IsLocal"/>).
+    /// </summary>
+    public bool Local { get; set; }
 }
 
 /// <summary>A static <c>partial</c> class whose <see cref="MethodAttribute"/> methods are a global table in scripts (<c>imgui.text(…)</c>).</summary>

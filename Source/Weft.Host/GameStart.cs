@@ -29,6 +29,9 @@ public sealed record GameStart
     /// <summary>The key of the game's packs. Null: the one in the environment (<c>WEFT_PACK_KEY</c>).</summary>
     public PackKey? Key { get; init; }
 
+    /// <summary>This run is a dedicated server (<c>--server</c>): no window, no GPU, no sound; <c>game.is_dedicated_server()</c> says so to the scripts, which decide to host.</summary>
+    public bool DedicatedServer { get; init; }
+
     /// <summary>The game is its packs: the folder's loose files are not mounted as <c>res://</c>, only <c>data/*.wpak</c> are. Not together with <see cref="Watch"/>.</summary>
     public bool PacksOnly { get; init; }
 

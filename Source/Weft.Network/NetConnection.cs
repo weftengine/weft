@@ -20,6 +20,22 @@ public enum NetState : byte
     Closed = 2,
 }
 
+/// <summary>An owner of connections inside the engine, which takes the events of its connections in place of the signals of <see cref="NetSystem"/>: they are for the game's own use of <c>net</c>.</summary>
+internal interface INetConnectionHandler
+{
+    /// <summary>A connection was requested on the port that is being listened on; <see cref="NetConnection.Refuse"/> turns it down.</summary>
+    void ConnectionRequested(NetConnection connection, string address);
+
+    /// <summary>The connection is up.</summary>
+    void Connected(NetConnection connection);
+
+    /// <summary>A message arrived.</summary>
+    void Received(NetConnection connection, byte[] bytes, int lane);
+
+    /// <summary>The connection ended (not by our own <see cref="NetConnection.Close"/>).</summary>
+    void Disconnected(NetConnection connection, string reason, int code);
+}
+
 /// <summary>One connection to another program, made by <see cref="NetSystem.Connect"/> or accepted by a <see cref="NetSystem.Listen"/>. Messages are sent on it and arrive as signals of the <see cref="NetSystem"/>.</summary>
 [WeftClass(ModsBlocked = true)]
 public sealed unsafe partial class NetConnection : EngineObject
@@ -40,6 +56,9 @@ public sealed unsafe partial class NetConnection : EngineObject
     internal uint Id { get; }
 
     internal bool Refused { get; private set; }
+
+    /// <summary>The part of the engine that owns this connection (replication): what happens on it is its business and no signal of the <see cref="NetSystem"/> reaches scripts. Null for a connection the game handles.</summary>
+    internal INetConnectionHandler? Handler { get; set; }
 
     /// <summary>The other side's address (the one that was asked for, for a connection we made).</summary>
     [Property]

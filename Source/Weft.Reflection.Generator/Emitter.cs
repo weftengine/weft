@@ -267,7 +267,7 @@ internal static class Emitter
         text.AppendLine("    {");
         if (component.Fields.Count == 0)
         {
-            text.AppendLine($"        return new({Literal(component.RegistryName)}, typeof({component.FullName}), 0, 1, {Array("FieldDef", [])}, {Literal(component.Doc)});");
+            text.AppendLine($"        return new({Literal(component.RegistryName)}, typeof({component.FullName}), 0, 1, {Array("FieldDef", [])}, {Literal(component.Doc)}){LocalInit(component)};");
             text.AppendLine("    }");
             return;
         }
@@ -282,9 +282,11 @@ internal static class Emitter
             text.AppendLine($"                new({Literal(field.Name)}, {R}FieldKind.{field.Kind}, (int){unsafeType}.ByteOffset(ref start, ref {unsafeType}.As<{field.CsType}, byte>(ref instance.{field.Name})), {Literal(field.Doc)}{(field.Meta is null ? "" : $", {field.Meta}")}{(field.AssetType is null ? "" : $", AssetType: {Literal(field.AssetType)}")}{(field.Enum is null ? "" : $", Enum: {Literal(field.Enum)}")}),");
         }
 
-        text.AppendLine($"            }}, {Literal(component.Doc)});");
+        text.AppendLine($"            }}, {Literal(component.Doc)}){LocalInit(component)};");
         text.AppendLine("    }");
     }
+
+    private static string LocalInit(Described component) => component.Local ? " { IsLocal = true }" : "";
 
     // ---- Types and conversions -----------------------------------------------------------------------------------------------
 

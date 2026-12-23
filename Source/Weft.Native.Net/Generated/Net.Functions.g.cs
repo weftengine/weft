@@ -61,4 +61,8 @@ public static unsafe partial class Net
 
     [DllImport(LibraryName, EntryPoint = "an_shutdown", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void Shutdown();
+
+    /// <summary>Makes the library drop and delay what it sends and receives, to try a game over a good connection as if it were a bad one (GNS's own fake lag and loss). `lag_ms` is added to every packet this side sends, `loss_percent` (0 to 100) of them are dropped. GNS only has these as a setting of the whole library, so it applies to every connection of the process, the ones made later too. 0 and 0 turn it off.</summary>
+    [DllImport(LibraryName, EntryPoint = "an_simulate", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool Simulate(int lag_ms, float loss_percent);
 }

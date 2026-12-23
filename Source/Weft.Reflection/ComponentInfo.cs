@@ -125,6 +125,11 @@ public sealed class ComponentInfo
 
     public bool IsBehaviour => Module is not null;
 
+    /// <summary>
+    /// True for a component that only means something in this program (<see cref="ComponentAttribute.Local"/>): replication does not send it. It is set by the registry, so a component a script defined is never local.
+    /// </summary>
+    public bool IsLocal { get; init; }
+
     public bool IsTag => Size == 0;
 
     public FieldDef? FindField(string name)

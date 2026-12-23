@@ -24,7 +24,7 @@ public enum RigidbodyMotion : byte
 /// that leaves it out gets: see <c>Docs/manual/physics/rigidbody-and-colliders.md</c>. The body is made when the world runs (Play, a game) and again when the component or a collider of it is set or removed;
 /// it is gone when the component or its entity is.
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct Rigidbody
 {
     /// <summary>How the body moves: dynamic (0, the default), kinematic or static.</summary>

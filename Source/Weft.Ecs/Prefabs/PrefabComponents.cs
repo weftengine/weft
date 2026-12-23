@@ -9,7 +9,7 @@ namespace Weft.Ecs;
 /// holds the <see cref="Weft.Core.Assets.AssetRef"/> it names instead (the <c>prefab</c> asset type), so it means the same prefab in another run. It is never written as a component: a scene writes the instance as one
 /// <c>&lt;Entity prefab="…"&gt;</c> element with only what differs from its prefab.
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct PrefabInstance
 {
     /// <summary>The prefab the instance was made from, a handle of <see cref="World.Prefabs"/>.</summary>
@@ -21,7 +21,7 @@ public struct PrefabInstance
 /// Marks an entity that came from a prefab file (or was saved into one): <see cref="Id"/> is its number in that file, the number that stays the same each time the file is saved, and
 /// <see cref="Prefab"/> is the file the number belongs to. It is never written to a scene file.
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct PrefabMember
 {
     /// <summary>The entity's id in the prefab file, one or more.</summary>

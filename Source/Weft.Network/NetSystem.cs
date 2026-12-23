@@ -38,6 +38,7 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
     private AnHost* _host;
     private uint _listenSocket;
     private bool _initialized;
+    private INetConnectionHandler? _incoming;
 
     /// <summary>Starts the library. If it cannot be started the system is inactive, <see cref="Status"/> says why, and the reason is logged once.</summary>
     public NetSystem(NetOptions? options = null)
@@ -173,15 +174,27 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
         return bound;
     }
 
-    /// <summary>Stops accepting new connections; the ones made stay.</summary>
+    /// <summary>Listens like <see cref="Listen"/> for an owner inside the engine: the connections that come in are its, and the signals of this system do not see them.</summary>
+    internal int Listen(int port, INetConnectionHandler handler)
+    {
+        int bound = Listen(port);
+        _incoming = bound == 0 ? null : handler;
+        return bound;
+    }
+
+    /// <summary>
+    /// Stops accepting new connections. GameNetworkingSockets ends the connections that came in through a listen socket (without telling the other side, which finds out by its timeout) when the socket is closed:
+    /// close those first, and let a moment go before this when the other side should hear why.
+    /// </summary>
     [Method]
     public void StopListening()
     {
-        if (_listenSocket != 0)
+        if (_listenSocket != 0 && _host != null)
         {
             NetApi.CloseListen(_host, _listenSocket);
             _listenSocket = 0;
             ListeningPort = 0;
+            _incoming = null;
         }
     }
 
@@ -190,7 +203,10 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
     /// <see cref="Disconnected"/> signal. Returns null when the address cannot be used.
     /// </summary>
     [Method]
-    public NetConnection? Connect(string address)
+    public NetConnection? Connect(string address) => Connect(address, null);
+
+    /// <summary>Connects for an owner inside the engine (<paramref name="handler"/>): its events go to the handler and not to the signals.</summary>
+    internal NetConnection? Connect(string address, INetConnectionHandler? handler)
     {
         if (!IsActive || !TryResolve(address, out string ip))
         {
@@ -203,7 +219,31 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
             id = NetApi.Connect(_host, text);
         }
 
-        return id == 0 ? null : Track(id, address, incoming: false);
+        if (id == 0)
+        {
+            return null;
+        }
+
+        NetConnection connection = Track(id, address, incoming: false);
+        connection.Handler = handler;
+        return connection;
+    }
+
+    /// <summary>
+    /// Makes the library drop and delay what it sends, to try a game over a good connection as if it were a bad one (GameNetworkingSockets' own fake lag and loss; it needs the library, not a real bad network).
+    /// <paramref name="lagMs"/> milliseconds are added to every packet and <paramref name="loss"/> (0 to 1) of them are dropped; both 0 turn it off. The library has the setting for the <b>whole process</b>: it applies to
+    /// every connection of every network system, the ones made later too, and to what is sent from here and from the other side alike when both are in this process. A real round trip is the sum of both directions' lags.
+    /// Returns false when the values are out of range or the system is inactive. For development and tests.
+    /// </summary>
+    [Method]
+    public bool Simulate(int lagMs, float loss = 0)
+    {
+        if (!IsActive || lagMs < 0 || !(loss >= 0 && loss <= 1))
+        {
+            return false;
+        }
+
+        return NetApi.Simulate(lagMs, loss * 100f);
     }
 
     /// <summary>Turns <c>name:port</c>, <c>1.2.3.4:port</c> and <c>[::1]:port</c> into the form the library parses (<c>ip:port</c>, <c>[ip]:port</c>).</summary>
@@ -323,7 +363,16 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
             {
                 string address = Utf8.FromPointer(e.Address) ?? "";
                 connection = Track(e.Connection, address, incoming: true);
-                ConnectionRequested.Emit(connection, address);
+                connection.Handler = _incoming;
+                if (connection.Handler is { } owner)
+                {
+                    owner.ConnectionRequested(connection, address);
+                }
+                else
+                {
+                    ConnectionRequested.Emit(connection, address);
+                }
+
                 if (connection.Refused)
                 {
                     fixed (byte* text = "refused\0"u8)
@@ -345,7 +394,14 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
                 if (connection is not null)
                 {
                     connection.State = NetState.Connected;
-                    Connected.Emit(connection);
+                    if (connection.Handler is { } owner)
+                    {
+                        owner.Connected(connection);
+                    }
+                    else
+                    {
+                        Connected.Emit(connection);
+                    }
                 }
 
                 break;
@@ -354,6 +410,12 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
                 if (connection is not null && !connection.IsDestroyed)
                 {
                     byte[] bytes = new ReadOnlySpan<byte>(e.Data, e.Size).ToArray();
+                    if (connection.Handler is { } owner)
+                    {
+                        owner.Received(connection, bytes, e.Lane);
+                        break;
+                    }
+
                     BytesReceived?.Invoke(connection, bytes, e.Lane);
                     Message.Emit(connection, Encoding.UTF8.GetString(bytes), e.Lane);
                 }
@@ -364,7 +426,15 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
                 if (connection is not null)
                 {
                     connection.State = NetState.Closed;
-                    Disconnected.Emit(connection, Utf8.FromPointer(e.Debug) ?? "", e.Reason);
+                    if (connection.Handler is { } owner)
+                    {
+                        owner.Disconnected(connection, Utf8.FromPointer(e.Debug) ?? "", e.Reason);
+                    }
+                    else
+                    {
+                        Disconnected.Emit(connection, Utf8.FromPointer(e.Debug) ?? "", e.Reason);
+                    }
+
                     Forget(connection);
                 }
 

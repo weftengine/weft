@@ -70,6 +70,8 @@ internal sealed class RuntimeOptions
           --debug-port <n>                     with --game: the same, on port n (0: any free port, printed in the log)
           --debug-wait                         with --game: the same, and the game's first script waits until a debugger has attached and finished its setup (so a breakpoint in startup code stops)
           --headless                           with --run or --game: no window and no GPU, n frames (default 1) of the world and the scripts' gui functions
+          --server                             with --game: a dedicated server: no window, no GPU, no sound, no Steam, and no end until Ctrl+C or game.quit() (or --frames n); the game's scripts see game.is_dedicated_server() and host the session
+                                               with replication:host(port) (implies --headless)
           --screenshot <file.png>              with --headless (--run or --game): render the last frame, over the cleared background, to this image (its folder is created)
           --record <folder> [--record-every <n>]
                                                with --headless (--run or --game): render every n-th frame (default 1) as frame-000000.png, frame-000001.png and so on in this folder (created), for video or GIFs; --screenshot still writes the last frame
@@ -179,6 +181,9 @@ internal sealed class RuntimeOptions
     public int? Frames { get; private set; }
 
     public bool Headless { get; private set; }
+
+    /// <summary>A dedicated server (<c>--server</c>): headless, in real time, until it is stopped.</summary>
+    public bool Server { get; private set; }
 
     public int Width { get; private set; } = 1280;
 
@@ -533,6 +538,10 @@ internal sealed class RuntimeOptions
                 case "--headless":
                     options.Headless = true;
                     break;
+                case "--server":
+                    options.Server = true;
+                    options.Headless = true;
+                    break;
                 case "--overlay":
                     options.Overlay = true;
                     break;
@@ -691,6 +700,12 @@ internal sealed class RuntimeOptions
             || options.WorkshopTags.Count > 0 || options.WorkshopNote is not null || options.Confirm || args.Contains("--visibility")))
         {
             problem = "--item, --title, --description, --preview, --visibility, --tags, --note and --confirm go with --workshop-upload.";
+            return false;
+        }
+
+        if (options.Server && (options.Command is not (RuntimeCommand.Game or RuntimeCommand.Launch) || options.Screenshot is not null || options.RecordFolder is not null || options.Overlay || options.PathTraceSamples is not null))
+        {
+            problem = "--server goes with --game (or no command), and takes none of --screenshot, --record, --overlay and --path-trace.";
             return false;
         }
 

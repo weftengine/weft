@@ -12,7 +12,7 @@ namespace Weft.Ecs;
 /// the next one made); moving an entity under another parent makes it the last there. The order is not something a scene file holds: a scene writes its entities in this order, and reading them back in the
 /// order they are written, which makes them in that order, is what brings it back. The engine makes this component, and a scene never writes it.
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct SiblingOrder
 {
     /// <summary>The place among the siblings: lowest first. Not a position (0, 1, 2…): moving an entity only exchanges these numbers between siblings.</summary>

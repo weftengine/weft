@@ -10,7 +10,7 @@ namespace Weft.Audio;
 /// camera does. Several give split-screen listeners (the lowest <see cref="Index"/> first, up to 8); each voice is placed relative to the nearest one, in double precision, so sound stays
 /// exact far from the origin.
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct AudioListener
 {
     public byte Index;

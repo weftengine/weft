@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Source/Weft.Network/Weft.Network.csproj" />
+    <ProjectReference Include="../../Source/Weft.Ecs/Weft.Ecs.csproj" />
     <ProjectReference Include="../../Source/Weft.Reflection.Generator/Weft.Reflection.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="PublishAot" />
     <Compile Include="../Weft.Native.Tests/NativeRequirements.cs" Link="NativeRequirements.cs" />
   </ItemGroup>

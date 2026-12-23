@@ -438,6 +438,18 @@ bool an_connection_info(AnHost*, uint32_t connection, AnConnectionInfo* info)
     return true;
 }
 
+bool an_simulate(int32_t lag_ms, float loss_percent)
+{
+    if (lag_ms < 0 || loss_percent < 0 || loss_percent > 100)
+    {
+        return false;
+    }
+
+    ISteamNetworkingUtils* utils = SteamNetworkingUtils();
+    return utils->SetGlobalConfigValueInt32(k_ESteamNetworkingConfig_FakePacketLag_Send, lag_ms)
+        && utils->SetGlobalConfigValueFloat(k_ESteamNetworkingConfig_FakePacketLoss_Send, loss_percent);
+}
+
 bool an_connection_address(AnHost*, uint32_t connection, char* buffer, int32_t buffer_size)
 {
     SteamNetConnectionInfo_t details;

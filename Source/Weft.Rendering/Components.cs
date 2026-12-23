@@ -300,7 +300,7 @@ public struct SkyEnvironment
 /// A perspective camera at the entity's <see cref="Ecs.WorldTransform"/>, looking along its -Z. The entity that also has <see cref="MainCamera"/> is the one the world is drawn through.
 /// Roll is ignored: the camera turns about +Y (yaw) and then up or down (pitch).
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct CameraComponent
 {
     [Property(Min = 10, Max = 140, Step = 0.5, Category = "Lens")]
@@ -317,7 +317,7 @@ public struct CameraComponent
 }
 
 /// <summary>Marks the <see cref="CameraComponent"/> the world is drawn through (the first one found, when several have it).</summary>
-[Component]
+[Component(Local = true)]
 public struct MainCamera;
 
 /// <summary>
@@ -326,7 +326,7 @@ public struct MainCamera;
 /// setting gates them. A field a scene file leaves out is 0, so for the exposure fields 0 is what a scene that says nothing gets: automatic exposure, no compensation, the GT7 tone mapper, and (for the
 /// numbers where 0 makes no sense) the engine's default. See <c>Docs/manual/graphics/tone-mapping.md</c>.
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct PostProcess
 {
     /// <summary>Whether Ground-Truth Ambient Occlusion (GTAO) darkens crevices and contact areas from the depth buffer.</summary>

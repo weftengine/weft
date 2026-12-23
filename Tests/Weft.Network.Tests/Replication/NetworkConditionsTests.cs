@@ -1,0 +1,306 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Weft.Core.Numerics;
+using Weft.Ecs;
+using Weft.Network.Replication;
+using Weft.Reflection;
+using Xunit;
+using static Weft.Network.Tests.Replication.ReplicationKit;
+
+namespace Weft.Network.Tests.Replication;
+
+/// <summary>How replication behaves on a network that is not perfect or a budget that is small: loss and lag, the time between two placements, bandwidth, who is sent what first, and who is sent what at all.</summary>
+public sealed class NetworkConditionsTests : IDisposable
+{
+    private readonly List<Program> _programs = [];
+
+    private Program Make(int tickRate = 30, float delay = 0.1f, int bandwidth = ReplicationSystem.DefaultBandwidth)
+    {
+        var program = new Program("", tickRate, delay, bandwidth);
+        _programs.Add(program);
+        return program;
+    }
+
+    public void Dispose()
+    {
+        foreach (Program program in _programs)
+        {
+            program.Dispose();
+        }
+    }
+
+    [Fact]
+    public void TwentyPercentLossAndAHundredMillisecondsOfLagStillConverge()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        Program[] all = With(server, client);
+        Assert.True(server.Net.Simulate(100, 0.2f)); // for every connection of the process: both directions
+        try
+        {
+            RunWithLoss(server, client, all);
+        }
+        finally
+        {
+            Assert.True(server.Net.Simulate(0, 0));
+        }
+    }
+
+    private static void RunWithLoss(Program server, Program client, Program[] all)
+    {
+        var entities = new List<Entity>();
+        for (int i = 0; i < 40; i++)
+        {
+            entities.Add(server.Spawn(new Double3(i, 0, 0), $"E{i}", health: 0));
+        }
+
+        // While things are lost and late, the world keeps changing; then it stops, and the client has to arrive at the last of it.
+        int frames = 0;
+        Pump(() => ++frames > 150, all, paceMilliseconds: 8, seconds: 30, extra: () =>
+        {
+            for (int i = 0; i < entities.Count; i++)
+            {
+                server.World.Set(entities[i], new Health { Current = frames + i, Max = 0 });
+                server.World.Set(entities[i], Transform.At(new Double3(i, frames * 0.01, 0)));
+            }
+        });
+
+        Pump(() => entities.All(e =>
+        {
+            uint id = server.NetIdOf(e);
+            Entity copy = client.Find(id);
+            return !copy.IsNull && client.World.TryGet(copy, out Health h) && h.Current == server.World.Get<Health>(e).Current && client.World.TryGet(copy, out Transform t) && t.Position == server.World.Get<Transform>(e).Position;
+        }), all, paceMilliseconds: 8, seconds: 40);
+
+    }
+
+    [Fact]
+    public void SimulateRefusesWhatIsOutOfRange()
+    {
+        Program server = Make();
+        Assert.False(server.Net.Simulate(-1, 0));
+        Assert.False(server.Net.Simulate(10, 1.5f));
+        Assert.False(server.Net.Simulate(10, float.NaN));
+        Assert.True(server.Net.Simulate(0, 0));
+        using var inactive = NetSystem.CreateInactive();
+        Assert.False(inactive.Simulate(10, 0));
+    }
+
+    [Fact]
+    public void TheTickRateIsTheServersWhateverTheFrameRateIs()
+    {
+        Program server = Make();
+        Assert.True(server.Replication.Host(0) > 0);
+        foreach (float dt in new[] { 1f / 10f, 1f / 30f, 1f / 144f, 1f / 500f })
+        {
+            long before = server.Replication.Tick;
+            int frames = (int)Math.Round(1f / dt);
+            for (int i = 0; i < frames; i++)
+            {
+                server.Step(dt);
+            }
+
+            Assert.InRange(server.Replication.Tick - before, 29, 31);
+        }
+
+        server.Replication.Leave();
+        server.Replication.TickRate = 60;
+        Assert.Equal(60, server.Replication.TickRate);
+        Assert.True(server.Replication.Host(0) > 0);
+        server.Replication.TickRate = 10; // part of the session: not while it runs
+        Assert.Equal(60, server.Replication.TickRate);
+    }
+
+    [Fact]
+    public void ADelayedClientShowsAMovingEntitySmoothlyAndBehindByTheDelay()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        Entity mover = server.Spawn(Double3.Zero);
+        uint id = server.NetIdOf(mover);
+        Program[] all = With(server, client);
+        const double speed = 10; // metres a second
+        const float dt = 1f / 60f;
+
+        var shown = new List<double>();
+        var behind = new List<double>();
+        void Move()
+        {
+            double x = server.Replication.ServerTime * speed;
+            server.World.Set(mover, Transform.At(new Double3(x, 0, 0)));
+            Entity copy = client.Find(id);
+            if (!copy.IsNull && client.World.TryGet(copy, out Transform t) && t.Position.X > 0)
+            {
+                shown.Add(t.Position.X);
+                behind.Add(x - t.Position.X);
+            }
+        }
+
+        Pump(() => shown.Count > 240, all, dt, seconds: 30, extra: Move);
+
+        // Never backwards, and never a step much longer than a frame of movement: a client at 60 frames a second shows 10/60 metres a frame.
+        double expectedStep = speed * dt;
+        for (int i = 1; i < shown.Count; i++)
+        {
+            double step = shown[i] - shown[i - 1];
+            Assert.True(step >= -1e-9, $"moved back by {-step} at frame {i}");
+            Assert.True(step <= expectedStep * 3, $"a jump of {step} at frame {i} (a frame is {expectedStep})");
+        }
+
+        // It is behind the server by the delay, as the clock of its snapshots reads: 100 ms of a 10 m/s mover is a metre, plus what is between a tick and its use.
+        double lag = behind.Skip(behind.Count / 2).Average();
+        Assert.InRange(lag, 0.6, 2.2);
+        Assert.Equal(0.1, client.Replication.InterpolationDelay, 6);
+    }
+
+    [Fact]
+    public void WhatIsMarkedNoInterpolationIsShownAsItArrives()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        Entity smooth = server.Spawn(Double3.Zero);
+        Entity jumpy = server.Spawn(Double3.Zero);
+        server.World.Set(jumpy, new Replicated { NoInterpolation = true });
+        uint smoothId = server.NetIdOf(smooth);
+        uint jumpyId = server.NetIdOf(jumpy);
+        const float dt = 1f / 120f;
+
+        var smoothSteps = new List<double>();
+        var jumpySteps = new List<double>();
+        double lastSmooth = double.NaN;
+        double lastJumpy = double.NaN;
+        int frames = 0;
+        Pump(() => ++frames > 360, With(server, client), dt, seconds: 30, extra: () =>
+        {
+            double x = server.Replication.ServerTime * 10;
+            server.World.Set(smooth, Transform.At(new Double3(x, 0, 0)));
+            server.World.Set(jumpy, Transform.At(new Double3(x, 0, 0)));
+            if (frames > 180 && client.World.TryGet(client.Find(smoothId), out Transform s) && client.World.TryGet(client.Find(jumpyId), out Transform j))
+            {
+                if (!double.IsNaN(lastSmooth) && s.Position.X != lastSmooth)
+                {
+                    smoothSteps.Add(s.Position.X - lastSmooth);
+                }
+
+                if (!double.IsNaN(lastJumpy) && j.Position.X != lastJumpy)
+                {
+                    jumpySteps.Add(j.Position.X - lastJumpy);
+                }
+
+                lastSmooth = s.Position.X;
+                lastJumpy = j.Position.X;
+            }
+        });
+
+        Assert.NotEmpty(jumpySteps);
+        Assert.True(jumpySteps.Min() > 0.25, $"the shortest step of the jumpy one was {jumpySteps.Min()}"); // a tick of 10 m/s is a third of a metre
+        Assert.True(smoothSteps.Average() < 0.1, $"the smooth one moved {smoothSteps.Average()} a frame"); // 10 m/s at 120 frames a second is 0.083
+    }
+
+    [Fact]
+    public void TheBandwidthBudgetIsKeptAndTheNearerEntitiesAreSentFirst()
+    {
+        const int budget = 20_000;
+        Program server = Make(bandwidth: budget);
+        Program client = Make();
+        Connect(server, client);
+
+        // The client's own entity is at the origin; 300 others are at 1 to 300 metres, and every one of them changes at every tick.
+        Entity player = server.Spawn(Double3.Zero, "Player");
+        server.World.Set(player, new Replicated { Owner = client.Replication.LocalNumber });
+        var entities = new List<Entity>();
+        for (int i = 1; i <= 300; i++)
+        {
+            Entity e = server.Spawn(new Double3(i, 0, 0), $"E{i}");
+            server.World.Set(e, new Counter());
+            entities.Add(e);
+        }
+
+        Program[] all = With(server, client);
+        void Touch()
+        {
+            int tick = (int)server.Replication.Tick;
+            foreach (Entity e in entities)
+            {
+                server.World.Set(e, new Counter { Value = tick });
+            }
+        }
+
+        // First everything is told about, then the budget is what limits.
+        Pump(() => entities.All(e => !client.Find(server.NetIdOf(e)).IsNull), all, seconds: 30, extra: Touch);
+        Run(180, all);
+        ReplicationPeer peer = server.Replication.Connections[0];
+        long bytes0 = peer.TotalSnapshotBytes;
+        long tick0 = server.Replication.Tick;
+        var lag = new double[entities.Count];
+        int samples = 0;
+        Pump(() => server.Replication.Tick - tick0 >= 90, all, seconds: 30, extra: () =>
+        {
+            Touch();
+            if (server.Replication.Tick - tick0 >= 30)
+            {
+                for (int i = 0; i < entities.Count; i++)
+                {
+                    Entity copy = client.Find(server.NetIdOf(entities[i]));
+                    lag[i] += server.Replication.Tick - (client.World.TryGet(copy, out Counter c) ? c.Value : 0);
+                }
+
+                samples++;
+            }
+        });
+
+        double seconds = (server.Replication.Tick - tick0) / 30.0;
+        double rate = (peer.TotalSnapshotBytes - bytes0) / seconds;
+        Assert.True(rate <= budget * 1.2, $"{rate:F0} bytes a second sent, with a budget of {budget}");
+        Assert.True(rate >= budget * 0.5, $"{rate:F0} bytes a second sent: the budget was not used");
+
+        double near = lag.Take(30).Average() / samples;
+        double far = lag.TakeLast(30).Average() / samples;
+        Assert.True(near < far * 0.7, $"the nearest are {near:F1} ticks behind and the farthest {far:F1}");
+    }
+
+    [Fact]
+    public void AnEntityWithARelevanceIsSentOnlyToThoseWhoseOwnedEntityIsNearEnough()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        Entity player = server.Spawn(Double3.Zero, "Player");
+        server.World.Set(player, new Replicated { Owner = client.Replication.LocalNumber });
+        Entity nearby = server.Spawn(new Double3(10, 0, 0), "Nearby");
+        server.World.Set(nearby, new Replicated { Relevance = 50 });
+        Entity faraway = server.Spawn(new Double3(200, 0, 0), "Faraway");
+        server.World.Set(faraway, new Replicated { Relevance = 50 });
+        Entity everywhere = server.Spawn(new Double3(900, 0, 0), "Everywhere");
+        uint nearbyId = server.NetIdOf(nearby);
+        uint farawayId = server.NetIdOf(faraway);
+        uint everywhereId = server.NetIdOf(everywhere);
+        Program[] all = With(server, client);
+
+        Pump(() => !client.Find(nearbyId).IsNull && !client.Find(everywhereId).IsNull, all);
+        Run(30, all);
+        Assert.True(client.Find(farawayId).IsNull);
+
+        // The player walks to the far one: it is sent, and the near one is not wanted any more.
+        server.World.Set(player, Transform.At(new Double3(180, 0, 0)));
+        Pump(() => !client.Find(farawayId).IsNull && client.Find(nearbyId).IsNull, all);
+        Assert.False(client.Find(everywhereId).IsNull);
+    }
+
+    [Fact]
+    public void ThreeProgramsShareOneServerThatHasNoFocusForAnyone()
+    {
+        Program server = Make();
+        Program one = Make();
+        Program two = Make();
+        Connect(server, one, two);
+        Entity far = server.Spawn(new Double3(5000, 0, 0));
+        server.World.Set(far, new Replicated { Relevance = 10 }); // nobody owns anything, so nobody is far from it
+        uint id = server.NetIdOf(far);
+        Pump(() => !one.Find(id).IsNull && !two.Find(id).IsNull, With(server, one, two));
+    }
+}

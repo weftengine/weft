@@ -18,12 +18,16 @@ public static partial class GameLibrary
 
     private static double s_timeScale = 1;
 
+    /// <summary>True for a run started as a dedicated server (<see cref="GameStart.DedicatedServer"/>).</summary>
+    public static bool DedicatedServer { get; internal set; }
+
     /// <summary>Starts a run with the defaults (a new session, tests).</summary>
     internal static void Reset()
     {
         QuitRequested = false;
         EscapeQuits = true;
         s_timeScale = 1;
+        DedicatedServer = false;
     }
 
     /// <summary>Ends the run at the end of this frame (the window closes, a headless run stops).</summary>
@@ -48,6 +52,13 @@ public static partial class GameLibrary
 
         s_timeScale = Math.Clamp(scale, 0, 100);
     }
+
+    /// <summary>
+    /// True when the program was started as a dedicated server (<c>Weft.Runtime --server</c>): there is no window, no GPU and no player on this machine, so the game's scripts host the session
+    /// (<c>replication:host</c>) instead of showing a menu.
+    /// </summary>
+    [Method]
+    public static bool IsDedicatedServer() => DedicatedServer;
 
     /// <summary>The time scale set by <c>set_time_scale</c> (1 by default).</summary>
     [Method]

@@ -139,6 +139,7 @@ nav:
       - Settings: manual/settings/index.md
       - Networking and Steam:
           - Network: manual/network/network.md
+          - Replication: manual/network/replication.md
           - Steam: manual/network/steam.md
       - Packages and mods:
           - Packages and mods: manual/packages/packages.md
@@ -164,6 +165,7 @@ nav:
           - Native libraries: engine/native/native-libraries.md
       - Platform: engine/platform.md
       - Navigation: engine/navigation.md
+      - Replication on the wire: engine/network-replication.md
       - Terrain: engine/terrain.md
       - Content loading: engine/content/loading.md
       - Import pipeline: engine/content/import-pipeline.md

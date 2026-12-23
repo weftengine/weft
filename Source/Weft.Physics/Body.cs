@@ -9,7 +9,7 @@ namespace Weft.Physics;
 /// An entity that has a body in the physics world (<see cref="PhysicsWorld.AddBody"/>). Removing it, or destroying the entity, removes the body. The fields are for tools and
 /// inspectors; code asks the world (<see cref="PhysicsWorld.Pose"/>).
 /// </summary>
-[Component]
+[Component(Local = true)]
 public struct Body
 {
     /// <summary>Jolt's id of the body.</summary>

@@ -3,6 +3,7 @@ using Weft.Host;
 using System;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.IO;
 using System.Numerics;
 using Weft.Content;
@@ -104,6 +105,43 @@ internal static class RuntimeLoop
 
             session.EndFrame();
             FrameDone(session, 0);
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// A dedicated server: the game's frames run in real time (about 60 a second, the time of a long frame capped at a quarter of a second), with no window, no GPU and no GUI, until the game quits, Ctrl+C or SIGTERM
+    /// asks for it, or <c>--frames</c> have run.
+    /// </summary>
+    public static int Server(RuntimeOptions options, ScriptSession session, out int frames)
+    {
+        frames = 0;
+        void Stop(PosixSignalContext context)
+        {
+            context.Cancel = true;
+            GameLibrary.Quit();
+        }
+
+        using PosixSignalRegistration interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
+        using PosixSignalRegistration terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
+        const double FrameSeconds = 1.0 / 60;
+        var clock = Stopwatch.StartNew();
+        double last = 0;
+        while (!GameLibrary.QuitRequested && (options.Frames is not { } limit || frames < limit))
+        {
+            double start = clock.Elapsed.TotalSeconds;
+            float delta = (float)Math.Min(start - last, 0.25);
+            last = start;
+            Update(session, delta, frozen: false);
+            session.EndFrame();
+            FrameDone(session, 0);
+            frames++;
+            double left = FrameSeconds - (clock.Elapsed.TotalSeconds - start);
+            if (left > 0.0005)
+            {
+                System.Threading.Thread.Sleep((int)(left * 1000));
+            }
         }
 
         return 0;
