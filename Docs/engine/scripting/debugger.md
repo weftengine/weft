@@ -10,7 +10,7 @@ debugger.WaitForConfiguration(Timeout.InfiniteTimeSpan);   // --debug-wait: the 
 ```
 
 `Weft.Host`'s `ScriptSession` does this when `GameStart.Debug` is set (the runtime's `--debug`, `--debug-port`, `--debug-wait`), calls `Debugger.Poll()` once per frame and ends the server with the session.
-The editor does not start one yet.
+The editor starts one when its Debug > Luau debugger > Listen for a debugger is on (see [The editor](#the-editor)).
 
 ## Threads
 
@@ -67,7 +67,32 @@ script assigns somewhere is shared and changes everywhere.
 ## The pause pump
 
 `IDebugPauseHost.Pump()` is what the host does while the VM is stopped. The runtime's host handles the window system's events (`PlatformHost.PumpEvents`) and returns false when a quit was requested, and draws
-nothing: the window shows the last frame presented. A host that wants a live view must render without running scripts; the editor will do this when it gets a debugger menu.
+nothing: the window shows the last frame presented. A host that wants a live view must render without running scripts: the editor does this (below).
+
+## The editor
+
+`Weft.Editor`'s `LuauDebugging` (one per `EditorProject`, `EditorProject.Debugging`) is the editor's `IDebugPauseHost` and the state behind the Debug > Luau debugger menu: `Listen`, `Port`, `WaitOnPlay`, and the
+read-only `IsPaused`, `IsWaiting`, `Holding`, `PauseReason`, `ListeningPort`, `HasClient` and `Status`. The port and the wait choice live in `EditorPreferences` (`editor.debug.port`, `editor.debug.wait`); `Listen`
+does not, so a listener on a port is never open because of a past session.
+
+**Starting.** `EditorProject.Play` asks `LuauDebugging.BeginStart` for a `DebugStart` (null when not listening) and puts it in the `GameStart`. Two members of `DebugStart` exist for hosts like this one: `Terminate`
+(what a client's *terminate* does: the editor's `RequestStop`, where the runtime calls `GameLibrary.Quit`) and `Started` (called once the debugger and the server exist, before the wait, so that the host can keep
+them). A port that is taken is a `SocketException` that Play turns into its `PlayError`. `ScriptSession.StopDebugServer` closes the server of a running session (turning Listen off while playing).
+
+**Holding.** While a script is stopped, or Play waits for a client (`WaitForConfiguration`), the editor's own thread is blocked inside `EditorProject.Update` (`Session.Progress`), which the loop calls before it
+begins an ImGui frame. `Pump` therefore calls `LuauDebugging.HeldFrame`, which the loop sets to `DrawHeldFrame`: it handles the window's events, and draws one whole editor frame as `RunFrame(held: true)`
+(or, before the new session exists, the small `RunStartupFrame` window). A held frame never ticks or reaches into the game:
+
+- `ViewportRenderer.Frozen` makes `Acquire` return a slot image that was already rendered (`Rendered`) and `Record` skip `viewport.Render`; `HasDrawnFrame` is false until one was, and the panel shows nothing.
+- `Session.EndFrame` (which runs deferred scripts) is not called, `ViewportPanel` does not forward input to the game or touch the gizmos, `DrawMenu` disables what changes the project, the shortcuts are limited to
+  `play.toggle`, and a full-size transparent window (`DrawHoldBlocker`) takes the pointer and the keyboard, since `BeginDisabled` does not reach other windows.
+- If the stop happens inside an ImGui frame (`_inFrame`: a script that a click in the viewport ran) a second frame cannot start, so `DrawHeldFrame` only pumps events.
+- When Listen is on, Play does not run inside the frame of the button: `TogglePlay` sets `_playRequested` and the loop starts it at the top of the next iteration, outside any frame, because the scripts of
+  the game's first frame may stop.
+
+**Stopping while held.** `EditorProject.Stop` cannot dispose a session whose thread is inside it. While `Debugging.Holding` it calls `RequestStop`: `_stopPending` is set and `LuauDebugging.Release` detaches
+the debugger (the paused loop ends like a continue) and makes the pump return false, the game goes on, and `ApplyPendingStop` runs at the start and end of `Update` and at the head of the loop, where it is
+safe. The same path serves a client's terminate and the window's close button. Nothing is left blocked, and the socket thread ends with the server.
 
 ## Security
 
@@ -79,3 +104,7 @@ anyone who can connect to the port can run Luau in the game, as any local proces
 
 `Tests/Weft.Scripting.Tests/DebuggerTests.cs` drives the debugger directly (breakpoints, conditions, steps, errors, variables, evaluate, set variable, the time budget). `DapServerTests.cs` talks to a `DapServer` over a
 real TCP connection with a small client, including malformed messages and a second client. `Tests/Weft.Runtime.Tests` runs a game with `--debug-wait` against a client that sets a breakpoint on its first line.
+`Tests/Weft.Editor.Tests/LuauDebuggingTests.cs` plays a game in an `EditorProject` with a TCP client: the port is open only while playing and when listening, a taken port is a play error, the wait holds the first
+script until a client attaches, a breakpoint pauses while the held frames are drawn and Continue resumes, Stop while paused ends the session without a deadlock (the port is refused and the client's connection closed), and a
+client's terminate ends the game. `Tests/Weft.Build.Tests/VsCodeExtensionTests.cs` checks the VS Code extension's manifest and runs its code against a stand-in for the `vscode` module when Node.js is installed.
+The extension itself is `Tools/vscode-weft`; `Samples/Debugging` is a game to try it on.

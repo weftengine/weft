@@ -24,6 +24,7 @@ public sealed class ViewportRenderer : IDisposable
         public uint Index;
         public uint Width;
         public uint Height;
+        public bool Rendered;
     }
 
     /// <summary>Frees an image and its bindless index once the frame that last sampled it is done.</summary>
@@ -88,6 +89,15 @@ public sealed class ViewportRenderer : IDisposable
 
     public SceneRenderer Renderer { get; }
 
+    /// <summary>
+    /// The game is stopped in the debugger: the viewport shows the last image it drew and does not draw another (the world is in the middle of a step, which is not to be read as a frame). <see cref="Acquire"/> then
+    /// hands back an image that was drawn, whatever size the panel has meanwhile.
+    /// </summary>
+    public bool Frozen { get; set; }
+
+    /// <summary>True once the renderer has drawn an image: what a frozen viewport can show.</summary>
+    public bool HasDrawnFrame => Array.Exists(_slots, static s => s.Rendered);
+
     /// <summary>The renderer settings applied each frame in the viewport.</summary>
     public RenderSettings Settings { get; } = new();
 
@@ -125,6 +135,15 @@ public sealed class ViewportRenderer : IDisposable
     /// </summary>
     public uint Acquire(Frame frame, uint width, uint height)
     {
+        if (Frozen && HasDrawnFrame)
+        {
+            Slot own = _slots[frame.SlotIndex % _slots.Length];
+            Slot drawn = own.Rendered ? own : Array.Find(_slots, static s => s.Rendered)!;
+            _renderedWidth = drawn.Width;
+            _renderedHeight = drawn.Height;
+            return drawn.Index;
+        }
+
         width = Math.Max(width, 16);
         height = Math.Max(height, 16);
         Slot slot = _slots[frame.SlotIndex % _slots.Length];
@@ -139,6 +158,7 @@ public sealed class ViewportRenderer : IDisposable
             slot.Index = _device.Bindless.AddSampledImage(slot.Image);
             slot.Width = width;
             slot.Height = height;
+            slot.Rendered = false;
         }
 
         _renderedWidth = width;
@@ -202,6 +222,7 @@ public sealed class ViewportRenderer : IDisposable
         }
 
         Renderer.Render(frame, _renderWorld, _camera, RenderTarget.Texture(slot.Image!, slot.Index), Settings, overlay);
+        slot.Rendered = true;
     }
 
     public void Dispose()

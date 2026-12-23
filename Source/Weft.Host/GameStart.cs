@@ -47,4 +47,10 @@ public sealed record DebugStart
 
     /// <summary>What keeps the program alive while the game is stopped (the runtime pumps its window's events); null: nothing.</summary>
     public Weft.Scripting.Debugging.IDebugPauseHost? PauseHost { get; init; }
+
+    /// <summary>What a client's request to end the game does (a DAP <c>disconnect</c> that asks to terminate it, or <c>terminate</c>); null: <see cref="GameLibrary.Quit"/>. It may run on the server's own thread.</summary>
+    public System.Action? Terminate { get; init; }
+
+    /// <summary>Called once the debugger and its server exist, before the game waits for a client: a host that draws while the game is stopped keeps them to talk to the debugger.</summary>
+    public System.Action<Weft.Scripting.Debugging.LuauDebugger, Weft.Scripting.Debugging.Dap.DapServer>? Started { get; init; }
 }

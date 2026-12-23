@@ -99,6 +99,12 @@ public sealed class EditorPreferences
     /// <summary>The accent colour of the theme, as <c>#RRGGBB</c>; text the editor cannot read as a colour is the default accent.</summary>
     public const string AccentKey = "editor.accent";
 
+    /// <summary>The TCP port the Luau debugger of a game that plays in the editor listens on.</summary>
+    public const string DebugPortKey = "editor.debug.port";
+
+    /// <summary>Whether Play waits for a debugger to attach before the game's scripts start.</summary>
+    public const string DebugWaitKey = "editor.debug.wait";
+
     private static readonly string[] Modes = ["move", "rotate", "scale"];
     private static readonly string[] Pivots = ["center", "active", "individual"];
     private static readonly string[] ColliderModes = ["off", "selected", "all"];
@@ -251,6 +257,8 @@ public sealed class EditorPreferences
         _store.Define(SettingDef.OfChoice(NavigationKey, "selected", NavigationModes, help: "Which navigation meshes the viewport draws: none, those of the selected volumes or all."));
         _store.Define(SettingDef.OfChoice(EffectsKey, "selected", EffectModes, help: "Which particle effects play in the viewport while editing: none, those of the selected entities or all."));
         _store.Define(SettingDef.OfBool(GameCameraKey, true));
+        _store.Define(SettingDef.OfNumber(DebugPortKey, 4711, min: 1, max: 65535, help: "The port the Luau debugger listens on while a game plays (Debug > Luau debugger)."));
+        _store.Define(SettingDef.OfBool(DebugWaitKey, false, help: "Play waits for a debugger to attach before the game's scripts start."));
         _store.Define(SettingDef.OfBool(GraphMinimapKey, false, help: "Draws a minimap in the node graph editors."));
         _store.Define(SettingDef.OfNumber(UiScaleKey, 1, min: 0.5, max: 3, help: "The scale of the interface."));
         _store.Define(SettingDef.OfString(ThemeKey, ThemePreset.Dark.Name, help: "The editor's colours: Dark, Slate or Light."));
@@ -268,6 +276,20 @@ public sealed class EditorPreferences
     {
         get => _store.GetNumber(CameraSpeedKey);
         set => _store.Set(CameraSpeedKey, Value.Float(value));
+    }
+
+    /// <summary>The port of the Luau debugger (1 to 65535).</summary>
+    public int DebugPort
+    {
+        get => (int)_store.GetNumber(DebugPortKey);
+        set => _store.Set(DebugPortKey, Value.Float(Math.Clamp(value, 1, 65535)));
+    }
+
+    /// <summary>Whether Play waits for a debugger to attach.</summary>
+    public bool DebugWait
+    {
+        get => _store.GetBool(DebugWaitKey);
+        set => _store.Set(DebugWaitKey, Value.Bool(value));
     }
 
     /// <summary>Whether the node graph editors (visual shader, animation graph, render graph) draw their minimap.</summary>

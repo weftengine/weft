@@ -100,6 +100,15 @@ public sealed unsafe class ViewportPanel
             return;
         }
 
+        if (renderer.Frozen && !renderer.HasDrawnFrame)
+        {
+            // The game was stopped in the debugger before the viewport drew anything: there is no image to show.
+            Gui.InvisibleButton("##viewport", new Vector2(Math.Max(size.X, 1), Math.Max(size.Y, 1)));
+            ctx.ViewportHovered = false;
+            Ui.End();
+            return;
+        }
+
         uint index = renderer.Acquire(frame, (uint)(size.X * density), (uint)(size.Y * density));
         Wanted = true;
         ImGui.Image(new ImTextureRef { TexID = index }, Gui.V(size), new ImVec2 { X = 0, Y = 0 }, new ImVec2 { X = 1, Y = 1 });
@@ -111,7 +120,8 @@ public sealed unsafe class ViewportPanel
 
         EditorProject project = ctx.Project;
         bool gameView = project.IsPlaying && renderer.UsedGameCamera;
-        if (project.IsPlaying)
+        bool held = project.Debugging.Holding; // the game is stopped in the debugger: nothing here may reach it or change it
+        if (project.IsPlaying && !held)
         {
             ForwardToGame(ctx, min, density, hovered);
         }
@@ -124,7 +134,11 @@ public sealed unsafe class ViewportPanel
             _surfaceFrom = _boxFrom = null;
         }
 
-        if (!gameView)
+        if (held)
+        {
+            EndSurfaceDrag();
+        }
+        else if (!gameView)
         {
             MoveCamera(ctx, hovered && !_overlayBusy, size, deltaSeconds);
             ctx.Camera.ApplyTo(_view);

@@ -28,6 +28,8 @@ Press **Play** (**F5**) to run the scene in the Viewport using the scene's main 
 
 Open **Debug > Engine objects** to inspect live engine singletons (`World`, `PhysicsWorld`, `AudioSystem`, etc.) and their properties.
 
+To stop a script at a breakpoint while the scene plays, turn on **Debug > Luau debugger > Listen for a debugger** and attach a code editor: see [Debugging scripts](../scripting/debugging.md#in-the-editor).
+
 ![The Engine objects window: an object chosen in a list, its undo and redo, and its properties](../../assets/screenshots/editor/engine-objects.png){ width="482" }
 
 ## Project settings

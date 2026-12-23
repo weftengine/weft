@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Sockets;
 using System.Numerics;
 using System.Threading.Tasks;
 using Weft.Content;
@@ -47,6 +48,7 @@ public sealed class EditorProject : IDisposable
         UserFolder = userFolder;
         ImportGate = ImportGate.ForFolder(GameFolder);
         _sceneWorldRef = new WorldRef(() => Session?.World ?? throw new InvalidOperationException("The project has no session."));
+        Debugging = new LuauDebugging(this);
         Session = Start(runScripts: false, scene: null, realAudio: false);
         _sceneSelected = new Selection(() => Session.World);
         SessionReplacing += ReleaseCatalog;   // the catalog reads the session's files: it lets go before they are disposed
@@ -248,9 +250,12 @@ public sealed class EditorProject : IDisposable
     /// <summary>The import of dropped files that is running or has just ended (its report not taken yet), or null. See <see cref="TryStartImport"/>.</summary>
     public ImportJob? Job { get; private set; }
 
-    private ScriptSession Start(bool runScripts, string? scene, bool realAudio)
+    /// <summary>The Luau debugger of the play session: whether it listens for a client, its port, and what the editor does while a script is stopped (see <see cref="LuauDebugging"/>).</summary>
+    public LuauDebugging Debugging { get; }
+
+    private ScriptSession Start(bool runScripts, string? scene, bool realAudio, DebugStart? debug = null)
     {
-        ScriptSession session = ScriptSession.StartGame(GameFolder, UserFolder, watch: true, realAudio: realAudio, realSteam: false, runScripts: runScripts, scene: scene);
+        ScriptSession session = ScriptSession.StartGame(new GameStart { Folder = GameFolder, UserFolder = UserFolder, Watch = true, RealAudio = realAudio, RealSteam = false, RunScripts = runScripts, Scene = scene, Debug = debug });
 
         // What the watcher sees change is imported on a worker (see AutoImporter); a running game imports in place, as it always did.
         if (session.Reloader is { } reloader)
@@ -826,20 +831,27 @@ public sealed class EditorProject : IDisposable
         string scene = SceneWorld.SaveScene();
         SessionReplacing?.Invoke();
         Session.Dispose();
+        _stopPending = false;
+        DebugStart? debug = Debugging.BeginStart();
         try
         {
-            Session = Start(runScripts: true, scene: scene, realAudio: true);
+            Session = Start(runScripts: true, scene: scene, realAudio: true, debug);
         }
-        catch (Exception e) when (e is ScriptException or ContentException or IOException)
+        catch (Exception e) when (e is ScriptException or ContentException or IOException or SocketException)
         {
-            PlayError = e.Message;
-            Log.Error("Editor", $"Play failed: {e.Message}");
+            PlayError = e is SocketException ? $"The Luau debugger could not listen on port {Debugging.Port}: {e.Message}" : e.Message;
+            Log.Error("Editor", $"Play failed: {PlayError}");
+            Debugging.Forget();
             Session = Start(runScripts: false, scene: null, realAudio: false);
             Session.World.Restore(_beforePlay);
             _beforePlay = null;
             Selected.Set(_selectedBeforePlay.Items, _selectedBeforePlay.Active);
             SessionReplaced?.Invoke();
             return false;
+        }
+        finally
+        {
+            Debugging.EndStart();
         }
 
         IsPlaying = true;
@@ -910,7 +922,17 @@ public sealed class EditorProject : IDisposable
             return;
         }
 
+        if (Debugging.Holding)
+        {
+            // The game is stopped in the debugger, inside the call that runs its scripts: its session cannot be taken apart from here. The scripts are let go on (and the debugger stops stopping them), and the
+            // session ends when they have returned to the editor (see ApplyPendingStop).
+            RequestStop();
+            return;
+        }
+
+        _stopPending = false;
         SessionReplacing?.Invoke();
+        Debugging.Forget();
         Session.Dispose();
         IsPlaying = false;
         IsPaused = false;
@@ -964,6 +986,36 @@ public sealed class EditorProject : IDisposable
         return found;
     }
 
+    private volatile bool _stopPending;
+
+    /// <summary>The game is to be stopped as soon as it can be: a stop was asked for while it was held in the debugger (see <see cref="Stop"/>).</summary>
+    public bool StopPending => _stopPending;
+
+    /// <summary>
+    /// Asks for the game to stop as soon as the scripts that are running have returned to the editor. Used while the game is stopped in the debugger and when a client asks to end it, which happens on another
+    /// thread: nothing but a flag is set here, and the debugger is told not to stop again.
+    /// </summary>
+    public void RequestStop()
+    {
+        if (!IsPlaying && !Debugging.Holding)
+        {
+            return;
+        }
+
+        _stopPending = true;
+        Debugging.Release();
+    }
+
+    /// <summary>Ends the game if a stop was asked for and the scripts are no longer held. Called by <see cref="Update"/>.</summary>
+    public void ApplyPendingStop()
+    {
+        if (_stopPending && !Debugging.Holding)
+        {
+            _stopPending = false;
+            Stop();
+        }
+    }
+
     private void StopIfPlaying()
     {
         if (IsPlaying)
@@ -985,6 +1037,7 @@ public sealed class EditorProject : IDisposable
     /// <summary>Called every frame: a run that is not paused advances; an editing session lets assets that changed on disk reload.</summary>
     public void Update(float deltaSeconds)
     {
+        ApplyPendingStop();
         TakeReimport();
 
         // The reloader imports what changed, on this thread; an import job imports on its own. Never both: while the job holds the gate the reloader waits (what it noticed is kept for later).
@@ -1012,6 +1065,7 @@ public sealed class EditorProject : IDisposable
         if (IsPlaying && !IsPaused)
         {
             Session.Progress(deltaSeconds);
+            ApplyPendingStop(); // a stop that was asked for while the game was stopped in the debugger
         }
         else if (!IsPlaying)
         {

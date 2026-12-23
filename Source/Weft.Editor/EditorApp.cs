@@ -421,6 +421,10 @@ public static unsafe class EditorApp
                 ctx.Preview?.CancelLoads();
             };
             project.SessionReplaced += MakeViewport;
+            project.Debugging.Port = _prefs.DebugPort;
+            project.Debugging.WaitOnPlay = _prefs.DebugWait;
+            project.Debugging.HeldFrame = () => DrawHeldFrame(project);
+            _portText = project.Debugging.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
             _shortcuts = null; // the shortcuts act on the project that was open when they were built
             MakeViewport();
             string folder = Path.GetFullPath(project.GameFolder);
@@ -477,6 +481,9 @@ public static unsafe class EditorApp
                     _recordedScene = (folder, project.ScenePath);
                     _prefs.SetLastScene(folder, project.ScenePath);
                 }
+
+                _prefs.DebugPort = project.Debugging.Port;
+                _prefs.DebugWait = project.Debugging.WaitOnPlay;
             }
 
             _prefs.SaveIfDirty();
@@ -521,16 +528,24 @@ public static unsafe class EditorApp
         private static readonly ProfilerSite s_recordZone = Profiler.Site("Record and submit frame");
         private static readonly ProfilerPlot s_frameTimePlot = Profiler.PlotName("CPU frame time (ms)");
 
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private double _previous;
+        private double _cpuMilliseconds;
+
+        /// <summary>True from the moment a frame of the interface begins until it has been submitted: a script that stops in the debugger meanwhile cannot have another frame drawn under it.</summary>
+        private bool _inFrame;
+
+        /// <summary>The game is to start playing at the start of the next frame (see <see cref="TogglePlay"/>).</summary>
+        private bool _playRequested;
+
         public void Loop()
         {
-            var clock = Stopwatch.StartNew();
-            double previous = 0;
-            double cpuMilliseconds = 0;
+            _previous = 0;
             while (!PlatformHost.QuitRequested && !_quit)
             {
-                double now = clock.Elapsed.TotalSeconds;
-                float delta = Math.Min((float)(now - previous), 0.25f);
-                previous = now;
+                double now = _clock.Elapsed.TotalSeconds;
+                float delta = Math.Min((float)(now - _previous), 0.25f);
+                _previous = now;
                 long cpuStart = Stopwatch.GetTimestamp();
 
                 ProfilerZone eventsZone = Profiler.Zone(s_eventsZone);
@@ -543,6 +558,16 @@ public static unsafe class EditorApp
 
                 eventsZone.Dispose();
                 EditorProject? project = _projects.Current;
+                if (_playRequested)
+                {
+                    _playRequested = false;
+                    if (project is not null)
+                    {
+                        TogglePlay(project, immediately: true);
+                    }
+                }
+
+                project?.ApplyPendingStop();
                 if (_window.CloseRequested)
                 {
                     _window.ClearCloseRequest();
@@ -581,11 +606,35 @@ public static unsafe class EditorApp
                     project.EffectPreview.Mode = ctx.Gizmo.Effects;
                     project.EffectPreview.Visible = _viewport.Wanted;
                     project.EffectPreview.LiveCount ??= _particlesAlive ??= id => ctx.Viewport?.Renderer.ParticlesAliveOf(id) ?? -1;
-                    project.Update(delta);
+                    project.Update(delta); // a script that stops in the debugger inside this call has the interface drawn by HeldFrame
                     _drops.Update(); // reports an import that has ended and places the models of a drop on the viewport
                 }
 
-                Frame? frame = _loop.BeginFrame();
+                RunFrame(project, delta, now, held: false);
+                _cpuMilliseconds = (Stopwatch.GetTimestamp() - cpuStart) * 1000.0 / Stopwatch.Frequency;
+                if (Profiler.Enabled)
+                {
+                    Profiler.FrameMark();
+                    Profiler.Plot(s_frameTimePlot, _cpuMilliseconds);
+                }
+            }
+        }
+
+        /// <summary>
+        /// One frame of the interface: its panels, then the scene and the panels recorded and presented. <paramref name="held"/> is a frame drawn while a script is stopped in the debugger (see <see cref="DrawHeldFrame"/>):
+        /// the game is neither run nor drawn, so that its last frame stays in the viewport.
+        /// </summary>
+        private void RunFrame(EditorProject? project, float delta, double now, bool held)
+        {
+            Frame? frame = _loop.BeginFrame();
+            _inFrame = true;
+            if (project is not null && ctx.Viewport is { } viewport)
+            {
+                viewport.Frozen = held; // the game is stopped: the viewport shows the last image it drew
+            }
+
+            try
+            {
                 ProfilerZone uiZone = Profiler.Zone(s_uiZone);
                 _host.BeginFrame(Math.Max(delta, 1e-4f));
                 Gui.HideNavCursorWhileMouseIsUsed();
@@ -596,7 +645,7 @@ public static unsafe class EditorApp
                 DrawUi(project, frame, _window.PixelDensity, delta, now);
                 if (project is not null)
                 {
-                    ctx.ProfilerData = new DevOverlayData { GpuName = _device.Name, CpuFrameMilliseconds = cpuMilliseconds, GpuTimings = _loop.Timings, ShaderErrors = [] };
+                    ctx.ProfilerData = new DevOverlayData { GpuName = _device.Name, CpuFrameMilliseconds = _cpuMilliseconds, GpuTimings = _loop.Timings, ShaderErrors = [] };
                     ctx.Profiler.Draw(ctx.ProfilerData);
                 }
 
@@ -608,18 +657,112 @@ public static unsafe class EditorApp
                     using ProfilerZone recordZone = Profiler.Zone(s_recordZone);
                     // Before the frame is recorded: what the thumbnails draw is submitted first, on the same queue, and what they free waits for this frame.
                     UpdateThumbnails(project, frame, now);
-                    Record(project, frame);
+                    Record(project, frame, held);
                     _loop.EndFrame(frame);
                 }
+            }
+            finally
+            {
+                _inFrame = false;
+            }
 
+            if (!held)
+            {
                 project?.Session.EndFrame();
-                cpuMilliseconds = (Stopwatch.GetTimestamp() - cpuStart) * 1000.0 / Stopwatch.Frequency;
-                if (Profiler.Enabled)
+            }
+        }
+
+        /// <summary>
+        /// What the Luau debugger calls (see <see cref="LuauDebugging.Pump"/>) while a script of the game is stopped at a breakpoint: the window's events are handled and one frame of the editor is drawn, with the
+        /// game frozen (the session is not ticked, the interface cannot change it, the viewport keeps its last image). Returns false when the game should go on: the window is being closed.
+        /// </summary>
+        private bool DrawHeldFrame(EditorProject project)
+        {
+            PlatformHost.PumpEvents();
+            if (PlatformHost.QuitRequested || _window.CloseRequested)
+            {
+                return false; // the loop handles the close (and may ask about unsaved changes) once the game has gone on
+            }
+
+            if (_inFrame)
+            {
+                return true; // a stop in the middle of a frame of the interface (a script that a click in the viewport ran): there is nothing to draw it in; the window's events are all that is handled
+            }
+
+            double now = _clock.Elapsed.TotalSeconds;
+            float delta = Math.Min((float)(now - _previous), 0.25f);
+            _previous = now; // the time the game was stopped is not a step of the game
+            if (project.IsPlaying)
+            {
+                RunFrame(project, delta, now, held: true);
+            }
+            else
+            {
+                RunStartupFrame(project);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// A frame while Play has not finished starting the game (it waits for a debugger, or a script stopped at a breakpoint in the code that runs at startup): the old session is gone and the new one is not
+        /// there yet, so there is no project to draw; a small window says what is going on and offers the way out.
+        /// </summary>
+        private void RunStartupFrame(EditorProject project)
+        {
+            Frame? frame = _loop.BeginFrame();
+            _inFrame = true;
+            try
+            {
+                _host.BeginFrame(1f / 60f);
+                ApplyUiScale();
+                EditorTheme.Sync(_prefs);
+                DrawStartupWindow(project.Debugging, project);
+                _host.EndFrame();
+                if (frame is not null)
                 {
-                    Profiler.FrameMark();
-                    Profiler.Plot(s_frameTimePlot, cpuMilliseconds);
+                    Record(null, frame, held: true);
+                    _loop.EndFrame(frame);
                 }
             }
+            finally
+            {
+                _inFrame = false;
+            }
+        }
+
+        private void DrawStartupWindow(LuauDebugging debugging, EditorProject project)
+        {
+            ImGuiViewport* main = ImGui.GetMainViewport();
+            ImGui.SetNextWindowPos(new ImVec2 { X = main->Pos.X + main->Size.X * 0.5f, Y = main->Pos.Y + main->Size.Y * 0.4f }, ImGuiCond.Always, new ImVec2 { X = 0.5f, Y = 0.5f });
+            if (Ui.Begin("Luau debugger##startup", ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings))
+            {
+                if (debugging.IsPaused)
+                {
+                    Ui.Text($"Paused in the debugger ({debugging.PauseReason}) while the game starts.");
+                    if (Gui.Button("Continue"))
+                    {
+                        debugging.Continue();
+                    }
+                }
+                else
+                {
+                    Ui.Text($"Waiting for a debugger on port {debugging.ListeningPort}.");
+                    Ui.Text("Attach from your editor: the game starts once the debugger has set its breakpoints.");
+                    if (Gui.Button("Start without waiting"))
+                    {
+                        debugging.StopWaiting();
+                    }
+                }
+
+                Gui.SameLine();
+                if (Gui.Button("Cancel"))
+                {
+                    project.RequestStop(); // the game finishes starting (nothing stops it again) and is stopped at once
+                }
+            }
+
+            Ui.End();
         }
 
         /// <summary>Makes a few thumbnails and frees the ones over the budget (see <see cref="ThumbnailService.Update"/>). While an import runs or the game plays the project is left alone and what is cached is drawn.</summary>
@@ -637,9 +780,9 @@ public static unsafe class EditorApp
             }
         }
 
-        private void Record(EditorProject? project, Frame frame)
+        private void Record(EditorProject? project, Frame frame, bool held)
         {
-            if (project is not null && _viewport.Wanted && ctx.Viewport is { } viewport)
+            if (project is not null && _viewport.Wanted && ctx.Viewport is { } viewport && !held)
             {
                 if (ctx.Gizmo.ShowHelpers)
                 {
@@ -754,6 +897,11 @@ public static unsafe class EditorApp
             _settings.Draw(ctx);
             _export?.Draw();
             DrawModals(project);
+            if (project.Debugging.Holding)
+            {
+                DrawHoldBlocker();
+            }
+
             RecordDropSurface();
         }
 
@@ -932,6 +1080,11 @@ public static unsafe class EditorApp
             _shortcuts ??= BuildShortcuts();
             foreach ((string id, Func<bool> enabled, Action run) in _shortcuts)
             {
+                if (project.Debugging.Holding && id != "play.toggle")
+                {
+                    continue; // the game is stopped in the debugger: nothing but Stop
+                }
+
                 if (ctx.Pressed(id, ctx.GlobalShortcutContext))
                 {
                     if (enabled())
@@ -1037,7 +1190,7 @@ public static unsafe class EditorApp
             _openCreatePrefab = true;
         }
 
-        private void TogglePlay(EditorProject project)
+        private void TogglePlay(EditorProject project, bool immediately = false)
         {
             if (!project.IsPlaying && _export is { Busy: true })
             {
@@ -1046,6 +1199,12 @@ public static unsafe class EditorApp
             else if (project.IsPlaying)
             {
                 project.Stop();
+            }
+            else if (project.Debugging.Listen && !immediately)
+            {
+                // A game with a debugger may stop in the code that runs as it starts (and waits for a debugger first): that happens inside Play, where no frame of the interface may be open, so Play
+                // starts at the beginning of the next frame.
+                _playRequested = true;
             }
             else if (!project.Play())
             {
@@ -1060,7 +1219,9 @@ public static unsafe class EditorApp
                 return;
             }
 
-            if (Gui.BeginMenu("File"))
+            bool held = project.Debugging.Holding; // the game is stopped in the debugger: only Debug and the play controls work
+
+            if (Gui.BeginMenu("File", !held))
             {
                 // The system's dialog may stay open while the editor runs on (it is not modal on every platform): the entries that would open another one are greyed meanwhile.
                 bool dialogFree = !_dialogFlow.Busy;
@@ -1134,7 +1295,7 @@ public static unsafe class EditorApp
                 Gui.EndMenu();
             }
 
-            if (Gui.BeginMenu("Edit"))
+            if (Gui.BeginMenu("Edit", !held))
             {
                 bool editing = !project.IsPlaying;
                 if (IconUi.MenuItem(_icons, IconId.Undo, project.History.UndoName is { } undo ? $"Undo {undo}" : "Undo", ctx.Shortcut("edit.undo"), editing && project.History.CanUndo))
@@ -1189,25 +1350,25 @@ public static unsafe class EditorApp
                 Gui.EndMenu();
             }
 
-            if (Gui.BeginMenu("Entity", !project.IsPlaying))
+            if (Gui.BeginMenu("Entity", !project.IsPlaying && !held))
             {
                 HierarchyPanel.CreateMenu(_icons, project, default);
                 Gui.EndMenu();
             }
 
-            if (Gui.BeginMenu("Navigation"))
+            if (Gui.BeginMenu("Navigation", !held))
             {
                 DrawNavigationMenu(project);
                 Gui.EndMenu();
             }
 
-            if (Gui.BeginMenu("Effects"))
+            if (Gui.BeginMenu("Effects", !held))
             {
                 DrawEffectsMenu(project);
                 Gui.EndMenu();
             }
 
-            if (Gui.BeginMenu("Project"))
+            if (Gui.BeginMenu("Project", !held))
             {
                 if (IconUi.MenuItem(_icons, IconId.Settings, "Settings...", selected: _settings.IsOpen))
                 {
@@ -1246,6 +1407,8 @@ public static unsafe class EditorApp
                     _openTracyHelp = true;
                 }
 
+                Ui.Separator();
+                DrawLuauDebuggerMenu(project);
                 Gui.EndMenu();
             }
 
@@ -1255,6 +1418,11 @@ public static unsafe class EditorApp
             if (project.InPrefabMode)
             {
                 status += "  >  " + string.Join(" > ", project.PrefabStages.Select(s => s.DisplayName + (s.Dirty ? " *" : "")));
+            }
+
+            if (held)
+            {
+                status = "Paused in the Luau debugger (" + project.Debugging.PauseReason + ")    " + status;
             }
 
             if ((_drops.Status ?? project.AutoImport.Status) is { } importing)
@@ -1274,6 +1442,67 @@ public static unsafe class EditorApp
             Ui.Text(status);
 
             Gui.EndMainMenuBar();
+        }
+
+        private string _portText = "4711";
+
+        /// <summary>
+        /// Debug &gt; Luau debugger: listening for a client (an editor that speaks the Debug Adapter Protocol), its port, waiting for it when the game plays, and what the debugger is doing. A change applies to the next Play,
+        /// except turning the listening off, which closes the port of the game that plays.
+        /// </summary>
+        private void DrawLuauDebuggerMenu(EditorProject project)
+        {
+            LuauDebugging debugging = project.Debugging;
+            if (!Gui.BeginMenu("Luau debugger"))
+            {
+                return;
+            }
+
+            bool held = debugging.Holding;
+            if (Gui.MenuItem("Listen for a debugger", null, debugging.Listen, !held))
+            {
+                debugging.SetListening(!debugging.Listen);
+            }
+
+            Gui.Tooltip("Plays the game with a Debug Adapter Protocol server on 127.0.0.1: VS Code (the Weft extension), Neovim and other editors attach to it to set breakpoints.");
+            if (Gui.MenuItem("Wait for the debugger on play", null, debugging.WaitOnPlay, !held))
+            {
+                debugging.WaitOnPlay = !debugging.WaitOnPlay;
+            }
+
+            Gui.Tooltip("The game's scripts start once a debugger has attached and set its breakpoints, so that code that runs at startup can stop.");
+            Gui.Disabled(held || (debugging.Listen && project.IsPlaying), () =>
+            {
+                Ui.Text("Port");
+                Gui.SameLine();
+                ImGui.SetNextItemWidth(Gui.Scaled(70f));
+                if (Gui.InputText("##debug_port", ref _portText, ImGuiInputTextFlags.CharsDecimal, 32) && int.TryParse(_portText, out int port) && port is >= 1 and <= 65535)
+                {
+                    debugging.Port = port;
+                }
+            });
+
+            Ui.Separator();
+            Ui.Text(debugging.Status);
+            Gui.EndMenu();
+        }
+
+        /// <summary>
+        /// While the game is stopped in the debugger: a window over the panels (below the menu bar) that takes the pointer and the keyboard, so that nothing in them can change the game (it is a window of its own, which
+        /// tints what is under it a little). The menu bar stays alive for Debug, Continue and Stop.
+        /// </summary>
+        private static void DrawHoldBlocker()
+        {
+            ImGuiViewport* main = ImGui.GetMainViewport();
+            ImGui.SetNextWindowPos(main->WorkPos, ImGuiCond.Always, default);
+            ImGui.SetNextWindowSize(main->WorkSize, ImGuiCond.Always);
+            if (Ui.Begin("##debugger_hold", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoBackground))
+            {
+                ImDrawList* draw = ImGui.GetWindowDrawList();
+                ImGui.ImDrawListAddRectFilled(draw, main->WorkPos, new ImVec2 { X = main->WorkPos.X + main->WorkSize.X, Y = main->WorkPos.Y + main->WorkSize.Y }, 0x30000000, 0f, ImDrawFlags.None);
+            }
+
+            Ui.End();
         }
 
         /// <summary>
@@ -1351,15 +1580,21 @@ public static unsafe class EditorApp
 
             bool playing = project.IsPlaying;
             bool paused = project.IsPaused;
+            bool held = project.Debugging.Holding; // stopped in the debugger
             string? toggle = ctx.Shortcut("play.toggle");
 
             Gui.Disabled(!playing && project.ImportBusy, () => // Play waits for an import to end
             {
                 bool running = playing && !paused;
-                string name = !playing ? "Play" : paused ? "Resume" : "Playing";
-                if (StateButton(IconId.Play, "play", name, playing ? null : toggle, running ? EditorTheme.PlayingGreen : null) && !running)
+                string name = held ? "Continue (paused in the debugger)" : !playing ? "Play" : paused ? "Resume" : "Playing";
+                ImVec4? lit = held ? EditorTheme.PausedAmber : running ? EditorTheme.PlayingGreen : null;
+                if (StateButton(IconId.Play, "play", name, playing ? null : toggle, lit) && (held || !running))
                 {
-                    if (!playing)
+                    if (held)
+                    {
+                        project.Debugging.Continue();
+                    }
+                    else if (!playing)
                     {
                         TogglePlay(project);
                     }
@@ -1371,7 +1606,7 @@ public static unsafe class EditorApp
             });
 
             Gui.SameLine();
-            Gui.Disabled(!playing, () =>
+            Gui.Disabled(!playing || held, () =>
             {
                 if (StateButton(IconId.Pause, "pause", paused ? "Paused (click to resume)" : "Pause", null, paused ? EditorTheme.PausedAmber : null) && playing)
                 {
@@ -1380,7 +1615,7 @@ public static unsafe class EditorApp
             });
 
             Gui.SameLine();
-            Gui.Disabled(!(playing && paused), () =>
+            Gui.Disabled(!(playing && paused) || held, () =>
             {
                 if (StateButton(IconId.Step, "step", "Step one frame", null, null) && playing && paused)
                 {

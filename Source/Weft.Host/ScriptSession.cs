@@ -1104,7 +1104,24 @@ public sealed partial class ScriptSession : IDisposable
     }
 
     /// <summary>The server of the Luau debugger when the game was started with one (<see cref="GameStart.Debug"/>), else null.</summary>
-    public DapServer? DebugServer { get; private init; }
+    public DapServer? DebugServer { get; private set; }
+
+    /// <summary>
+    /// Closes the debugger's port while the game goes on: the client is told the game ended and disconnected, its breakpoints are forgotten and a game that was stopped at one continues. The debugger itself
+    /// stays on the VM (a port cannot be opened again for a game that is running: the scripts that loaded before had no debugger to tell). Nothing happens when there is no server.
+    /// </summary>
+    public void StopDebugServer()
+    {
+        if (DebugServer is not { } server)
+        {
+            return;
+        }
+
+        DebugServer = null;
+        _vm.Debugger?.Detach();
+        server.Terminate();
+        server.Dispose();
+    }
 
     /// <summary>The debugger of the game's VM, or null.</summary>
     public LuauDebugger? Debugger => _vm.Debugger;
@@ -1118,8 +1135,9 @@ public sealed partial class ScriptSession : IDisposable
         }
 
         LuauDebugger debugger = vm.AttachDebugger(start.PauseHost, new VfsDebugSourceMap(files));
-        var server = new DapServer(debugger, new DapServerOptions { Port = start.Port, Terminate = GameLibrary.Quit });
+        var server = new DapServer(debugger, new DapServerOptions { Port = start.Port, Terminate = start.Terminate ?? GameLibrary.Quit }); // throws when the port is taken
         Log.Info("Debugger", $"Luau debugger listening on 127.0.0.1:{server.Port} (Debug Adapter Protocol)");
+        start.Started?.Invoke(debugger, server);
         if (start.WaitForClient)
         {
             Log.Info("Debugger", "Waiting for a debugger to attach and finish its setup before the first script runs...");

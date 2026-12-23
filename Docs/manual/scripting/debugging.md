@@ -22,11 +22,55 @@ The flags go with `--game` (or with no command, which runs the game next to the 
 so and disconnected. Do not use it for a game you ship; there is nothing to gain from it for players, and it runs code on request.
 
 While the game is stopped at a breakpoint everything in it is stopped: no frame is drawn, no script runs, no physics step. The window keeps handling the system's events (so it is not reported as not
-responding and its close button still works), but it shows the last frame the game drew.
+responding and its close button still works), but it shows the last frame the game drew. (The editor does more: see below.)
+
+## In the editor
+
+The editor starts the debugger for the game it plays, so a game does not have to be run from a terminal. Open **Debug > Luau debugger**:
+
+![The Luau debugger submenu of the Debug menu: Listen for a debugger and Wait for the debugger on play (both checked), the port 4711 and the line "Will listen on port 4711 when the game plays"](../../assets/screenshots/scripting/debugger-editor-menu.png){ width="400" }
+*The menu: both choices are on, so the next Play listens on port 4711 and waits for a debugger.*
+
+| Item | What it does |
+| --- | --- |
+| **Listen for a debugger** | The next Play starts the game with the debugger on (like `--debug`). Turning it off while the game plays closes the port at once. It is off each time the editor starts: the port is only open when you asked for it. |
+| **Wait for the debugger on play** | Play does not run the game's scripts until a debugger has attached and set its breakpoints (like `--debug-wait`). |
+| **Port** | The port to listen on, 4711 by default (1 to 65535). The port and the wait choice are kept in the editor's settings. |
+| The last line | What the debugger is doing: off, the port it will listen on, listening, a debugger attached, or paused. |
+
+Then attach from your code editor to that port (a VS Code `attach` configuration, below). If the port is taken, Play says so and does not start. While Play waits for a debugger the editor shows a small window
+with the port and two buttons: **Start without waiting** (the port stays open, so you can still attach later) and **Cancel**.
+
+![The window shown while Play waits for a debugger: the port and the buttons Start without waiting and Cancel](../../assets/screenshots/scripting/debugger-editor-waiting.png){ width="420" }
+*Play waits until the code editor has set its breakpoints.*
+
+### While the game is stopped
+
+When a script stops at a breakpoint, a step, a pause or an error, the whole game stops, and the editor stays open:
+
+![The editor stopped in the debugger: an amber Continue button, "Paused in the Luau debugger (breakpoint)" in the menu bar, the panels dimmed, and the Inspector showing the selected entity](../../assets/screenshots/scripting/debugger-editor-paused.png){ width="760" }
+*Stopped at a breakpoint in a behaviour's `on_update`: the Inspector shows the values the game has at that moment.*
+
+- The Play button becomes an amber **Continue**, and the menu bar says why the game is stopped. **Stop** works: it resumes the game and ends the play session, and the debugger's client is told the game ended.
+- The panels are drawn, so you can look at the hierarchy, the inspector, the console and the other panels, but nothing can be changed: a layer over them takes the mouse and the keyboard, and the menus other than
+  Debug are disabled. Continue and Stop are the way on.
+- The Viewport shows the last frame the game drew (a game that stops before it drew any shows nothing yet), and does not react to the mouse.
+- Window resizing and closing work. Closing the window while stopped stops the game and quits.
+
+A game that is stopped while it starts (a breakpoint in its first script, with **Wait for the debugger on play**) shows a small window instead of the panels, with **Continue** and **Cancel**, because the editor has no session to show yet.
 
 ## VS Code
 
-Install the Weft extension (`weft-luau`) and add a configuration to `.vscode/launch.json` in the game's folder:
+VS Code needs the Weft extension, which is in the engine's repository in `Tools/vscode-weft` (it is not on the marketplace). It adds the debug type `weft` and lets you set breakpoints in `.luau` files. It
+needs Node.js only to make the package:
+
+```sh
+cd Tools/vscode-weft
+npx @vscode/vsce package                        # writes weft-luau-0.1.0.vsix
+code --install-extension weft-luau-0.1.0.vsix
+```
+
+Add a configuration to `.vscode/launch.json` in the game's folder:
 
 ```json
 {
@@ -49,8 +93,13 @@ Install the Weft extension (`weft-luau`) and add a configuration to `.vscode/lau
 }
 ```
 
-`launch` starts `Weft.Runtime --game <folder> --debug-wait` for you and attaches to it. `attach` connects to a game that was started with `--debug`. Without the extension (it comes with the next
-release) VS Code has no way to speak to the game: it only attaches to debuggers it has a debug type for. Use one of the editors below, or start the game with `--debug` and wait for the extension.
+`launch` starts `Weft.Runtime --game <folder> --debug-wait` for you (the program is the `weft.runtimePath` setting, `Weft.Runtime` on the PATH by default), attaches to it and stops it when the session ends.
+`attach` connects to a game that listens already: one started with `--debug`, or the editor with **Listen for a debugger** on and the game playing. Set a breakpoint, pick the configuration and press F5.
+
+![VS Code stopped at a breakpoint in a Luau script: the line is highlighted, Variables shows the locals including the expanded table order, and the Debug Console shows what the game printed](../../assets/screenshots/scripting/debugger-vscode.png){ width="800" }
+*Stopped at the breakpoint on line 21 of the `Samples/Debugging` game: the locals, the stack and the game's output are in VS Code.*
+
+`Samples/Debugging` is a small game to practise on. The extension's own page, `Tools/vscode-weft/README.md`, lists every setting of `launch`.
 
 ## Neovim
 
@@ -99,5 +148,7 @@ The time limit that stops a script that runs too long does not count the time th
 - Code that already ran cannot stop: with `--debug` a script's startup code has run before an editor connects, so a breakpoint in it only stops the next time that code runs (after a hot reload, say). Use `--debug-wait` for startup code.
 - The sources the editor shows are the files on disk. A script that only exists inside a [pack](../packages/packs.md) is sent to the editor as text (read-only).
 - Evaluating an expression runs code: an expression with a side effect changes the game.
+- In the editor, turning **Listen for a debugger** on while a game plays takes effect at the next Play (the scripts that already ran could not tell a debugger that attached later about themselves).
+- In the editor, a stop that happens while the editor itself is running a script from a click (for example from the Viewport) cannot draw the editor again: the window only handles its events until you continue.
 
 The C# side (how the server and the stopped loop work) is described in [the Luau debugger](../../engine/scripting/debugger.md).
