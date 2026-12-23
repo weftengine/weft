@@ -98,7 +98,7 @@ public sealed class EffectAsset
                 Gravity = new Vector3(0f, 0.6f, 0f),
                 Drag = 0.8f,
                 Color = new Vector4(1f, 0.45f, 0.1f, 1f),
-                Intensity = 2f,
+                Intensity = 1000f,   // cd/m2, like an emissive material: a flame is about this bright, so the puff shows in a lit interior (see the manual's table)
                 ColorOverLife = [new ColorStop(0f, new Vector4(1f, 1f, 1f, 0f)), new ColorStop(0.15f, Vector4.One), new ColorStop(1f, new Vector4(1f, 0.3f, 0.1f, 0f))],
                 SizeOverLife = new Curve([new CurveKey(0f, 0.4f), new CurveKey(1f, 1.4f)]),
             },
