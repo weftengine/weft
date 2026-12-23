@@ -228,12 +228,39 @@ only where something moves.
 ## Seeing it
 
 `navigation.debug_draw = true` draws the navigation over the picture: the mesh as translucent polygons coloured by area (plain ground blue), its border edges bright and the edges between polygons dim, the borders between tiles in yellow, every agent as a cylinder of its size with an arrow for its velocity (green when it walks, cyan when it has arrived, grey when it
-is disabled or off the mesh), the corners of its path as magenta lines and the obstacles in orange. In the dev overlay (see [Dev tools](../running/devtools.md)) the Debug section has a **Navigation** checkbox beside *Physics shapes*, and the editor's Debug menu has a **Navigation** item that draws it in the viewport while the game plays.
+is disabled or off the mesh), the corners of its path as magenta lines and the obstacles in orange. In the dev overlay (see [Dev tools](../running/devtools.md)) the Debug section has a **Navigation** checkbox beside *Physics shapes*. The editor draws the mesh in its viewport without a game running: see [In the editor](#in-the-editor).
 
 ### Cost
 
 The time of a frame's agent update is shown in the profiler as **Navigation update**. Measured in a Release build on one core of a desktop processor, with every agent walking to a random point of a 40 by 40 metre floor with a wall and sent on to another when it got there: 20 agents cost about 0.02 ms a frame, and 200 agents about
 0.5 ms with `Low` avoidance, 0.6 ms with `Medium` and 0.85 ms with `Highest` (the slowest frame of 600 was under 3 ms). A crowd's work grows with the agents that are near each other, not only with their number. Obstacles cost when they change, not while they stand: each rebuilt tile is a fraction of a millisecond at the usual cell size.
+
+## In the editor
+
+The editor bakes, shows and edits navigation without writing the XML above. The mesh of a volume is baked from the **static colliders of the scene as you see it**, unsaved changes included.
+
+![The Inspector of a navigation volume that has been baked: its size, Fit to model bounds, the agent and bake settings, the Nav mesh field and the Bake button](../../assets/screenshots/navigation/navmesh-volume-inspector.png){ width="256" }
+
+*A navigation volume after a bake: the mesh is the `.wnav` file named in the Nav mesh field.*
+
+**Making a volume.** *Create > Navigation* in the Hierarchy makes a whole entity: a **Navigation volume**, a **Navigation area** or a **Navigation obstacle**. On an entity that exists, *Add component > Navigation* lists the volume, the area, the obstacle and the agent
+(they are left out of the flat list of components until you type in its filter). Click **Fit to model bounds** next to a volume's *Size*: the box becomes the box of every static collider of the scene (a collider that is on no rigidbody, or on a static one; triggers do not count) with the agent's height added above, and the entity moves to its centre. It is one step to undo, and it is greyed out when the scene has no static collider.
+
+**Baking.** **Bake** (under *Nav mesh*) reads the static colliders in the volume's box and bakes on worker threads, so the editor goes on: a progress bar replaces the button, with **Cancel** beside it, which leaves no file and the volume as it was. When it is done the mesh is saved next to the scene as `<scene name>.<volume name>.wnav` (a volume named *Navigation volume* in `level.wscn` makes `level.Navigation-volume.wnav`; a space becomes `-` and characters that a file name cannot hold become `_`, and two volumes whose names come out the same get `-1`, `-2` after the name) with its `.wimp` file, and the volume's *Nav mesh* field is set to it. **Setting the field is one step to undo**; undoing it empties the field and leaves the file, so *Bake* again writes the same file over it. Baking over a mesh that the field already names changes only the file, so there is nothing to undo.
+The scene has to be saved once (the mesh goes next to it), it cannot be baked while the game plays or in a prefab, and a volume with no static collider in its box says so instead of writing an empty file.
+
+The Hierarchy's selection decides what the button does: with several volumes selected it reads **Bake N volumes** and they bake one after another. The **Navigation** menu has **Bake all volumes** (every volume of the scene) and **Cancel baking**.
+
+When the volume's settings (the radius, the height, the cell size and so on) are not the ones the mesh was baked with, the form says *Baked with other settings: bake again.* in red, and it goes away when you bake again. A change to an area or an obstacle is not a setting of the volume: bake again after moving them.
+
+![The Navigation menu: Bake all volumes, Cancel baking, and the three ways to show the meshes](../../assets/screenshots/editor/navigation-menu.png){ width="372" }
+
+**Seeing the mesh.** The viewport draws the mesh of a volume as it does in a running game (above). The **Navigation** list in the viewport's toolbar, and the same three choices in the *Navigation* menu, say which meshes: **Off**, **Selected** (the meshes of the selected volumes) or **All**. The choice is saved with the editor's other preferences.
+The mesh is the file that the volume's field names, so it shows again after a bake, an undo or a reload of the scene. Beside the mesh, the boxes of what you are editing are outlined in the colour of a selection, like the box of a [GI volume](../graphics/global-illumination.md): a volume's box (always along the world's axes), an area's box (turned by its yaw) and an obstacle's cylinder or box; with *All* every one of the scene's is drawn, dimmer.
+
+![The viewport with the mesh of a selected volume: the floor and the top of the pillar are walkable, with the volume's orange box round them](../../assets/screenshots/navigation/navmesh-viewport.jpg){ width="640" }
+
+**The forms.** A volume's form says what a `0` means in *Size*. An area's form says that area 0 cuts a hole, and hides *Cost* while it does. An obstacle's form shows *Radius* and *Height* for a cylinder and *Size* for a box, and says that it cuts a mesh only when the volume is *Dynamic*. An agent's *Avoidance* is a list of names (Medium, Low, High, Highest, None).
 
 ## Limits
 

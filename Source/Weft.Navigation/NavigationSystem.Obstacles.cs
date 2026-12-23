@@ -168,13 +168,10 @@ public sealed partial class NavigationSystem
         float yaw = MathF.Atan2(-along.Z, along.X);
         if (obstacle.Shape == NavObstacleShape.Box)
         {
-            Vector3 size = new(Side(obstacle.Size.X, NavObstacle.DefaultSize.X), Side(obstacle.Size.Y, NavObstacle.DefaultSize.Y), Side(obstacle.Size.Z, NavObstacle.DefaultSize.Z));
-            return new ObstacleShape(NavObstacleShape.Box, centre, size / 2, 0, 0, yaw);
+            return new ObstacleShape(NavObstacleShape.Box, centre, obstacle.ResolvedSize / 2, 0, 0, yaw);
         }
 
-        return new ObstacleShape(NavObstacleShape.Cylinder, centre, default, Side(obstacle.Radius, NavObstacle.DefaultRadius), Side(obstacle.Height, NavObstacle.DefaultHeight), 0);
-
-        static float Side(float value, float fallback) => float.IsFinite(value) && value > 0 ? value : fallback;
+        return new ObstacleShape(NavObstacleShape.Cylinder, centre, default, obstacle.ResolvedRadius, obstacle.ResolvedHeight, 0);
     }
 
     private static bool Differs(in ObstacleShape a, in ObstacleShape b)

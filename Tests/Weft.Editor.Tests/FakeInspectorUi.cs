@@ -227,6 +227,12 @@ internal sealed class FakeInspectorUi : IInspectorUi
     {
     }
 
+    public void Progress(float fraction, string text)
+    {
+        _last = text;
+        Drawn.Add(new DrawnWidget("progress", text, false, IsDisabled, Text: text, Numbers: [fraction]));
+    }
+
     public void ErrorText(string text) => Errors.Add(text);
 
     public bool ContextMenuItem(string label) => label == "Reset to default" && _ids.Count > 0 && ResetOn.Contains(_ids.Peek());

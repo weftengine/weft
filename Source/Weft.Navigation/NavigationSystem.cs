@@ -282,6 +282,23 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
         UpdateAgents(scaledDelta);
     }
 
+    /// <summary>
+    /// Brings the volumes up to date without running the game: a volume that appeared, went or named another <c>.wnav</c> loads its mesh (and drops the old one), and a bake that finished is taken in. Agents do not move and
+    /// obstacles carve nothing. An editor that only edits calls it each frame it draws the meshes (<see cref="DrawDebug"/>); a running game calls <see cref="Update"/>.
+    /// </summary>
+    public void Refresh()
+    {
+        ThrowIfDisposed();
+        SyncVolumes();
+        foreach (VolumeState volume in _ordered)
+        {
+            if (volume.Pending is { Task.IsCompleted: true })
+            {
+                TakeBake(volume);
+            }
+        }
+    }
+
     private void SyncVolumes()
     {
         var found = new List<(Entity Entity, NavMeshVolume Volume)>();
@@ -460,9 +477,19 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
     /// <see cref="NavMeshBaker.Bake"/> (the editor saves its mesh as a <c>.wnav</c>).
     /// </summary>
     /// <exception cref="NavigationException">The entity has no <see cref="NavMeshVolume"/>, or the volume is too big for its cells.</exception>
-    public NavBakeInput Gather(Entity volume)
+    public NavBakeInput Gather(Entity volume) => Gather(volume, _physics);
+
+    /// <summary>
+    /// Like <see cref="Gather(Entity)"/>, reading the collision of <paramref name="physics"/> instead of the system's own physics world: the volume and the <see cref="NavArea"/>s are the ECS world's, the ground is what
+    /// <paramref name="physics"/> holds. An editor that does not run physics while a scene is edited gives it a world made from a copy of the scene.
+    /// </summary>
+    /// <param name="volume">The entity with the <see cref="NavMeshVolume"/>.</param>
+    /// <param name="physics">The world whose static collision is read, with the volume's coordinates (the same world space as the ECS world).</param>
+    /// <exception cref="NavigationException">The entity has no <see cref="NavMeshVolume"/>, or the volume is too big for its cells.</exception>
+    public NavBakeInput Gather(Entity volume, PhysicsWorld physics)
     {
         ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(physics);
         if (!_ecs.IsAlive(volume) || !_ecs.TryGet(volume, out NavMeshVolume component))
         {
             throw new NavigationException($"entity {volume.Id} has no NavMeshVolume");
@@ -470,7 +497,7 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
 
         NavBakeSettings settings = component.Resolve();
         Double3 centre = _ecs.ComputeWorldTransform(volume).Position;
-        return NavMeshBaker.Gather(_physics, centre, settings, AreaBoxesIn(centre, settings), IncludeKinematic);
+        return NavMeshBaker.Gather(physics, centre, settings, AreaBoxesIn(centre, settings), IncludeKinematic);
     }
 
     private void StartBake(VolumeState state)
@@ -554,14 +581,9 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
                 return;
             }
 
-            Vector3 size = new(Side(area.Size.X), Side(area.Size.Y), Side(area.Size.Z));
-            Vector3 extent = Vector3.Abs(size * world.Scale) / 2;
-            Vector3 along = Vector3.Transform(Vector3.UnitX, world.Rotation);
-            boxes.Add(new NavAreaBox(at, extent, MathF.Atan2(-along.Z, along.X), Math.Min(area.Area, (byte)(Weft.Native.Recast.Recast.AreaCount - 1))));
+            boxes.Add(NavAreaBox.Of(area, world, at));
         });
         return boxes;
-
-        static float Side(float value) => float.IsFinite(value) && value > 0 ? value : NavArea.DefaultSize.X;
     }
 
     // ---- Lifetime -------------------------------------------------------------------------------------------------------------------

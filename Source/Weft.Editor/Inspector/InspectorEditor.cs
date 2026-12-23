@@ -4,6 +4,7 @@ using System.Linq;
 using Weft.Ecs;
 using Weft.Editor.Editing;
 using Weft.Host.Editing;
+using Weft.Navigation;
 using Weft.Physics;
 using Weft.Reflection;
 using Weft.Rendering;
@@ -184,6 +185,32 @@ public sealed unsafe class InspectorEditor(EditorProject project)
             new("Rigidbody", Lacks<Rigidbody>(), () => AddComponent(targets, TypeRegistry.GetComponent<Rigidbody>())),
             new("Collider", Lacks<Collider>(), () => AddComponent(targets, TypeRegistry.GetComponent<Collider>())),
             new("Rigidbody and box collider", Lacks<Rigidbody>() || Lacks<Collider>(), () => AddBody(targets)),
+        ];
+    }
+
+    /// <summary>One entry of the <i>Navigation</i> menu of Add Component: what it is called, whether it would add anything, and what it does.</summary>
+    /// <param name="Label">The text of the menu item.</param>
+    /// <param name="Enabled">Some target still lacks what it adds.</param>
+    /// <param name="Add">Adds it to every target that lacks it, as one step; false when nothing was added.</param>
+    public sealed record NavigationEntry(string Label, bool Enabled, Func<bool> Add);
+
+    /// <summary>The components the <i>Navigation</i> menu adds by itself, so that the flat list of every component does not show them twice (it still does when the person searches).</summary>
+    public static bool IsNavigationComponent(string name) => name is nameof(NavMeshVolume) or nameof(NavArea) or nameof(NavObstacle) or nameof(NavAgent);
+
+    /// <summary>The entries of the <i>Navigation</i> menu of Add Component for <paramref name="targets"/>: a volume (which is baked into a mesh), an area, an obstacle and an agent.</summary>
+    public IReadOnlyList<NavigationEntry> NavigationMenu(IReadOnlyList<Entity> targets)
+    {
+        World world = project.World;
+        NavigationEntry Entry<T>(string label)
+            where T : unmanaged =>
+            new(label, targets.Any(t => world.IsAlive(t) && !world.Has<T>(t)), () => AddComponent(targets, TypeRegistry.GetComponent<T>()));
+
+        return
+        [
+            Entry<NavMeshVolume>("Navigation volume"),
+            Entry<NavArea>("Navigation area"),
+            Entry<NavObstacle>("Navigation obstacle"),
+            Entry<NavAgent>("Navigation agent"),
         ];
     }
 

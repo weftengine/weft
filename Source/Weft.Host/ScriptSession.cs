@@ -35,7 +35,7 @@ using Weft.Scripting;
 namespace Weft.Host;
 
 /// <summary>A script running in a world: the entry script has been executed and its callbacks are registered; the loops step it frame by frame.</summary>
-public sealed class ScriptSession : IDisposable
+public sealed partial class ScriptSession : IDisposable
 {
     private readonly LuauVm _vm;
     private readonly IDisposable? _owned;

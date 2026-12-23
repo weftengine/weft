@@ -605,7 +605,7 @@ public sealed unsafe class InspectorPanel
 
         EditorIcons? icons = ctx.Icons;
         Gui.InputText("##filter", ref _filter);
-        foreach (ComponentInfo info in editor.AddCandidates(targets, _filter).Where(info => _filter.Length > 0 || !InspectorEditor.IsPhysicsComponent(info.Name)))
+        foreach (ComponentInfo info in editor.AddCandidates(targets, _filter).Where(info => _filter.Length > 0 || !InspectorEditor.IsPhysicsComponent(info.Name) && !InspectorEditor.IsNavigationComponent(info.Name)))
         {
             if (IconUi.MenuItem(icons, IconCatalog.ForComponent(info.Name), FieldLabels.Humanize(info.Name) + "##" + info.Name))
             {
@@ -620,6 +620,21 @@ public sealed unsafe class InspectorPanel
             foreach (InspectorEditor.PhysicsEntry entry in editor.PhysicsMenu(targets))
             {
                 if (IconUi.MenuItem(icons, IconId.Body, entry.Label, null, entry.Enabled))
+                {
+                    _ = entry.Add();
+                    Gui.ClosePopup();
+                }
+            }
+
+            Gui.EndMenu();
+        }
+
+        // The navigation components.
+        if (_filter.Length == 0 && IconUi.BeginMenu(icons, IconId.Forward, "Navigation"))
+        {
+            foreach (InspectorEditor.NavigationEntry entry in editor.NavigationMenu(targets))
+            {
+                if (IconUi.MenuItem(icons, IconId.Forward, entry.Label, null, entry.Enabled))
                 {
                     _ = entry.Add();
                     Gui.ClosePopup();

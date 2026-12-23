@@ -262,6 +262,16 @@ public sealed unsafe class ViewportPanel
         Gui.Tooltip("Which colliders the viewport outlines: none, those of the selected entities (bright green; triggers yellow), or every collider of the scene (the others dim).");
 
         Gui.SameLine();
+        int navigation = (int)g.Navigation;
+        ImGui.SetNextItemWidth(IconUi.TextWidth("Navigation: Selected") + (ImGui.GetStyle()->FramePadding.X * 2f) + ImGui.GetFrameHeight());
+        if (Ui.Combo("##navigation", ref navigation, "Navigation: Off", "Navigation: Selected", "Navigation: All"))
+        {
+            g.Navigation = (NavigationGizmoMode)navigation;
+        }
+
+        Gui.Tooltip("Which navigation meshes the viewport draws: none, those of the selected volumes, or every volume's (with the boxes of every volume, area and obstacle, dim). A mesh is the .wnav file the volume names.");
+
+        Gui.SameLine();
         bool ortho = ctx.Camera.Orthographic;
         if (ToggleButton(ctx, IconId.Ortho, "view.ortho", ortho ? "Orthographic view (click for perspective)" : "Perspective view (click for orthographic)", ctx.Shortcut("view.ortho"), ortho))
         {

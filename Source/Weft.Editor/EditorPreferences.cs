@@ -78,6 +78,9 @@ public sealed class EditorPreferences
     /// <summary>Which colliders the viewport outlines: off, selected or all.</summary>
     public const string CollidersKey = "editor.colliders";
 
+    /// <summary>Which navigation meshes the viewport draws: off, those of the selected volumes or all.</summary>
+    public const string NavigationKey = "editor.navigation";
+
     /// <summary>Whether the viewport looks through the scene's main camera while playing.</summary>
     public const string GameCameraKey = "editor.game_camera";
 
@@ -96,6 +99,7 @@ public sealed class EditorPreferences
     private static readonly string[] Modes = ["move", "rotate", "scale"];
     private static readonly string[] Pivots = ["center", "active", "individual"];
     private static readonly string[] ColliderModes = ["off", "selected", "all"];
+    private static readonly string[] NavigationModes = ["off", "selected", "all"];
 
     private readonly SettingsStore _store;
     private readonly List<string> _problems = [];
@@ -240,6 +244,7 @@ public sealed class EditorPreferences
         _store.Define(SettingDef.OfNumber(SnapScaleKey, 0.1, min: 0.001, max: 100));
         _store.Define(SettingDef.OfBool(HelpersKey, true));
         _store.Define(SettingDef.OfChoice(CollidersKey, "selected", ColliderModes, help: "Which colliders the viewport outlines: none, the selected entities' or all."));
+        _store.Define(SettingDef.OfChoice(NavigationKey, "selected", NavigationModes, help: "Which navigation meshes the viewport draws: none, those of the selected volumes or all."));
         _store.Define(SettingDef.OfBool(GameCameraKey, true));
         _store.Define(SettingDef.OfBool(GraphMinimapKey, false, help: "Draws a minimap in the node graph editors."));
         _store.Define(SettingDef.OfNumber(UiScaleKey, 1, min: 0.5, max: 3, help: "The scale of the interface."));
@@ -325,6 +330,12 @@ public sealed class EditorPreferences
             "all" => Editing.ColliderGizmoMode.All,
             _ => Editing.ColliderGizmoMode.Selected,
         };
+        gizmo.Navigation = _store.GetString(NavigationKey) switch
+        {
+            "off" => Editing.NavigationGizmoMode.Off,
+            "all" => Editing.NavigationGizmoMode.All,
+            _ => Editing.NavigationGizmoMode.Selected,
+        };
         gizmo.PreferGameCamera = _store.GetBool(GameCameraKey);
     }
 
@@ -355,6 +366,12 @@ public sealed class EditorPreferences
         {
             Editing.ColliderGizmoMode.Off => "off",
             Editing.ColliderGizmoMode.All => "all",
+            _ => "selected",
+        }));
+        _store.Set(NavigationKey, Value.String(gizmo.Navigation switch
+        {
+            Editing.NavigationGizmoMode.Off => "off",
+            Editing.NavigationGizmoMode.All => "all",
             _ => "selected",
         }));
         _store.Set(GameCameraKey, Value.Bool(gizmo.PreferGameCamera));

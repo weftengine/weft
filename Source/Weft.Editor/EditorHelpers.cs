@@ -60,6 +60,8 @@ public static class EditorHelpers
                 {
                     DrawGiVolume(debug, placement.Position, volume, selectionColor);
                 }
+
+                _ = NavigationGizmos.DrawShapes(debug, world, entity, placement, selectionColor);
             }
         }
     }

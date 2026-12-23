@@ -65,7 +65,7 @@ public sealed class PreferencesTests : IDisposable
         first.CameraSpeed = 12.5;
         first.GraphMinimap = true;
         first.UiScale = 1.25;
-        var gizmo = new GizmoSettings { Operation = (int)AgzOperation.Rotate, World = false, Pivot = PivotMode.Individual, Snap = true, MoveStep = 2f, RotateStep = 45f, ScaleStep = 0.25f, ShowHelpers = false, PreferGameCamera = false, Colliders = ColliderGizmoMode.All };
+        var gizmo = new GizmoSettings { Operation = (int)AgzOperation.Rotate, World = false, Pivot = PivotMode.Individual, Snap = true, MoveStep = 2f, RotateStep = 45f, ScaleStep = 0.25f, ShowHelpers = false, PreferGameCamera = false, Colliders = ColliderGizmoMode.All, Navigation = NavigationGizmoMode.Off };
         first.CaptureFrom(gizmo);
         first.Flush();
 
@@ -89,6 +89,7 @@ public sealed class PreferencesTests : IDisposable
         Assert.False(restored.ShowHelpers);
         Assert.False(restored.PreferGameCamera);
         Assert.Equal(ColliderGizmoMode.All, restored.Colliders);
+        Assert.Equal(NavigationGizmoMode.Off, restored.Navigation);
     }
 
     [Fact]
@@ -96,6 +97,7 @@ public sealed class PreferencesTests : IDisposable
     {
         EditorPreferences prefs = Open();
         var defaults = new GizmoSettings();
+        Assert.Equal(NavigationGizmoMode.Selected, defaults.Navigation);
         Assert.Equal(ColliderGizmoMode.Selected, defaults.Colliders);   // the colliders of the selection, not every collider of a big scene
         prefs.CaptureFrom(defaults);
         prefs.Flush();

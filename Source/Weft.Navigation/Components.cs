@@ -152,6 +152,17 @@ public struct NavObstacle
     /// <summary>The size of a box that a size of 0 stands for.</summary>
     public static readonly Vector3 DefaultSize = new(1, 2, 1);
 
+    /// <summary>The radius of a cylinder as the system uses it: 0, a negative number or one that is not finite is <see cref="DefaultRadius"/>.</summary>
+    public readonly float ResolvedRadius => float.IsFinite(Radius) && Radius > 0 ? Radius : DefaultRadius;
+
+    /// <summary>The height of a cylinder as the system uses it: 0, a negative number or one that is not finite is <see cref="DefaultHeight"/>.</summary>
+    public readonly float ResolvedHeight => float.IsFinite(Height) && Height > 0 ? Height : DefaultHeight;
+
+    /// <summary>The size of a box as the system uses it: each side that is 0, negative or not finite is the side of <see cref="DefaultSize"/>.</summary>
+    public readonly Vector3 ResolvedSize => new(Side(Size.X, DefaultSize.X), Side(Size.Y, DefaultSize.Y), Side(Size.Z, DefaultSize.Z));
+
+    private static float Side(float value, float fallback) => float.IsFinite(value) && value > 0 ? value : fallback;
+
     /// <summary>The usual obstacle with its numbers written out: a cylinder of 0.5 metres radius and 2 metres height.</summary>
     public static NavObstacle Default => new() { Radius = DefaultRadius, Height = DefaultHeight, Size = DefaultSize };
 }

@@ -94,6 +94,11 @@ public sealed class EditorProject : IDisposable
     /// <summary>The collision shapes the game's models were imported with, for the inspector of a <c>Collider</c>, the viewport's collider outlines and the import settings (see <see cref="ModelCollisionCache"/>).</summary>
     public ModelCollisionCache ModelCollisions => _modelCollisions ??= new ModelCollisionCache(this);
 
+    private NavigationBaker? _navigationBaker;
+
+    /// <summary>Bakes the navigation meshes of the scene's volumes and puts them in the scene (see <see cref="Editing.NavigationBaker"/>).</summary>
+    public NavigationBaker NavigationBaker => _navigationBaker ??= new NavigationBaker(this);
+
     private AssetBrowserModel? _browser;
 
     /// <summary>
@@ -990,6 +995,7 @@ public sealed class EditorProject : IDisposable
         }
 
         AutoImport.Update();
+        _navigationBaker?.Update();
         ApplyPrefabUpdatesToAllWorlds();
         RefreshBehaviours();
 
@@ -1091,6 +1097,20 @@ public sealed class EditorProject : IDisposable
                 World.Set(e, Weft.Physics.Rigidbody.Default);
             }
         });
+
+    /// <summary>
+    /// An entity with a <see cref="Weft.Navigation.NavMeshVolume"/> (20 by 10 by 20 metres, the usual agent) at <paramref name="at"/>, selected, as one step. Fit it to the ground in the inspector, then bake it.
+    /// </summary>
+    public Entity CreateNavigationVolume(Entity parent = default, Double3 at = default) =>
+        Create("Create Navigation volume", "Navigation volume", parent, at, e => World.Set(e, Weft.Navigation.NavMeshVolume.Default));
+
+    /// <summary>An entity with a <see cref="Weft.Navigation.NavArea"/> (a 4 metre cut) at <paramref name="at"/>, selected, as one step.</summary>
+    public Entity CreateNavigationArea(Entity parent = default, Double3 at = default) =>
+        Create("Create Navigation area", "Navigation area", parent, at, e => World.Set(e, Weft.Navigation.NavArea.Default));
+
+    /// <summary>An entity with a <see cref="Weft.Navigation.NavObstacle"/> (a cylinder of 0.5 metres radius and 2 high) at <paramref name="at"/>, selected, as one step.</summary>
+    public Entity CreateNavigationObstacle(Entity parent = default, Double3 at = default) =>
+        Create("Create Navigation obstacle", "Navigation obstacle", parent, at, e => World.Set(e, Weft.Navigation.NavObstacle.Default));
 
     /// <summary>An entity that draws the model file at <paramref name="path"/> (a virtual path), at <paramref name="at"/>.</summary>
     public Entity CreateModel(string path, Double3 at, Entity parent = default)
@@ -1571,6 +1591,7 @@ public sealed class EditorProject : IDisposable
         }
 
         _disposed = true;
+        _navigationBaker?.Dispose();
         ExitPrefabMode();
         ReleaseCatalog();
         var inUse = new List<Task>();

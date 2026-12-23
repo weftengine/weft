@@ -82,8 +82,22 @@ Queries, crowds and `DrawDebug` all see the rebuilt tiles: the mesh object is th
 ## Debug drawing
 
 `DrawDebug(DebugDraw draw, NavDebugOptions? options)` adds to the frame's `DebugDraw`: the triangles of the polygons (`GetTriangles`, cached for a mesh revision, coloured by area), the edges (`GetEdges`: border edges white, edges between polygons dim, tile-border *portal* edges yellow), the agents (a cylinder of 16 segments with four verticals, a yellow arrow for the velocity),
-the corners of the paths (magenta polylines from `NavCrowd.GetCorners`) and the obstacles (orange). Polygons and edges are lifted by `Lift` (0.05 m) so the floor does not hide them. `NavigationSystem.DebugDraw` is the switch: `WorldView` draws when it is on, `RuntimeLoop` has the **Navigation** overlay toggle beside *Physics shapes*, and the editor's Debug menu has an item for it
-(drawn in the viewport while playing; it reuses the forward icon, since a dedicated one is a vector file to add).
+the corners of the paths (magenta polylines from `NavCrowd.GetCorners`) and the obstacles (orange). Polygons and edges are lifted by `Lift` (0.05 m) so the floor does not hide them. `NavigationSystem.DebugDraw` is the switch: `WorldView` draws when it is on, and `RuntimeLoop` has the **Navigation** overlay toggle beside *Physics shapes*. `NavDebugOptions.Volumes` (a set of volume entity ids) limits the drawing to those volumes and their agents; the editor uses it for its *Selected* mode.
+
+## In the editor
+
+The editor's pieces are in `Weft.Editor/Editing` (`NavigationBaker`, `NavigationFit`, `NavigationGizmos`) and `Weft.Editor/Inspector/NavigationRows.cs` (the forms, registered in `DrawerTable.CreateDefault`, built like `PhysicsRows`).
+
+**The scratch world.** An editing session runs no physics and no navigation, and adding bodies to the edit world would add `Body` components that are saved and undone. So a bake in the editor gets its collision from `ScriptSession.CopyCollision()` (`Weft.Host/SceneCollision.cs`):
+it makes an editing world, loads `World.SaveScene()` into it (the scene as it is now, unsaved changes included), builds a `PhysicsWorld` with the session's physics assets and steps it by 0, and returns a `SceneCollision` that owns them. The bake reads that world with `NavigationSystem.Gather(volume, physics)` on the editor's thread
+(the old `Gather(volume)` uses the session's own world) and runs `NavMeshBaker.Bake` on a worker. The copy costs a scene load for each bake, which is small next to the bake; the scratch world has one physics thread and room for the colliders it holds, and is disposed when the bake is gathered.
+
+**`NavigationBaker`** (one for each `EditorProject`, made on first use) keeps a queue of volumes: one bakes at a time, each with its own `CancellationTokenSource`, and `Progress` is read by the form every frame. A bake that is cancelled, or whose session was replaced (`SessionReplacing`, a stage change), is discarded: no file, no change.
+When a bake finishes, `Update` (called by `EditorProject.Update`) writes `<scene>.<volume name>.wnav` through `Browser.ResolveWritable`, writes the `.wimp` with a new UID (a `.wnav` has no importer), tells the asset browser with `NoteWritten`, loads the file in the session's `NavigationSystem` (`Load`, or `Reload` when the volume already has it) and sets the `NavMesh` field as one history step,
+"Bake navigation mesh". A value that does not change adds no step. `StaleWarning` compares the volume's `NavBakeSettings` with the file's (`NavBakeSettings.Matches`).
+
+**Display.** `EditorApp.Record` calls `NavigationSystem.Refresh()` in edit mode (it syncs the volumes and takes their loaded meshes, without agents or obstacles) and then `NavigationGizmos.DrawMeshes` (which calls `DrawDebug` with the filter of the *Selected* mode) and `DrawAllShapes`. `GizmoSettings.Navigation` (`NavigationGizmoMode`: Off, Selected, All) is bound to
+the toolbar list and the Navigation menu, and `EditorPreferences` keeps it under `editor.navigation`. The boxes of a selected entity are drawn by `EditorHelpers` through `NavigationGizmos.DrawShapes`; an area's box is `NavAreaBox.Of` (the same function the baker uses), an obstacle's shape uses `NavObstacle.ResolvedRadius`, `ResolvedHeight` and `ResolvedSize`.
 
 ## The `.wnav` file
 
@@ -121,4 +135,4 @@ own.
 
 `Tests/Weft.Navigation.Tests` bakes real physics worlds: a floor with a pillar, dynamic and kinematic bodies, areas that cut and cost, several tiles, serial against parallel bytes, body order, a volume a million metres away, the
 `.wnav` round trip and every way it can be wrong, a cooked pack, a session's `BakeOnStart` and `Baked`, agents (a wall to walk round, `arrived` once, stop, destinations off the mesh, head on, 100 agents that grow the crowd past 64, `FaceMovement`, a parented agent, a teleport, removal, a kinematic body), obstacles (a path that goes round and opens again, more than 64 changes, the tile budget, a static volume that ignores them with one log line, `.wnav` v2 and v1), the repeatability of a whole scenario and the counts of what `DrawDebug` draws. `Tests/Weft.Host.Tests/NavigationScriptTests` and `Tests/Luau/navigation.test.luau` run the queries and agents from scripts.
-`Tests/Weft.Native.Tests` checks Jolt's triangle export (`aj_body_get_triangles`).
+`Tests/Weft.Native.Tests` checks Jolt's triangle export (`aj_body_get_triangles`). `Tests/Weft.Editor.Tests/NavigationEditorTests` covers the editor: a bake writes the file and sets the field as one step (undo and redo), a bake of unsaved edits, cancel, bake all, the stale warning, the refusals, the file names, Fit, the gizmo shapes, the mesh display modes and the forms' rows.

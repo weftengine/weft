@@ -658,9 +658,16 @@ public static unsafe class EditorApp
                     project.Session.Physics.DrawDebug(project.Session.DebugDraw, camera: ctx.Camera.Orthographic && !viewport.UsedGameCamera ? ctx.Camera.Target : viewport.Camera.Position);
                 }
 
-                if (project.IsPlaying && project.Session.Navigation.DebugDraw)
+                if (ctx.Gizmo.Navigation != Editing.NavigationGizmoMode.Off && !project.InPrefabMode)
                 {
-                    project.Session.Navigation.DrawDebug(project.Session.DebugDraw);
+                    // Editing runs nothing: the meshes are the files the volumes name, loaded here. Playing, the system's own update has them (and the agents and obstacles).
+                    if (!project.IsPlaying)
+                    {
+                        project.Session.Navigation.Refresh();
+                    }
+
+                    _ = Editing.NavigationGizmos.DrawMeshes(project.Session.Navigation, project.Session.DebugDraw, project.World, ctx.Gizmo.Navigation, project.Selected.Items);
+                    _ = Editing.NavigationGizmos.DrawAllShapes(project.Session.DebugDraw, project.World, ctx.Gizmo.Navigation, project.Selected.Items);
                 }
 
                 viewport.Render(frame, project.World, ctx.Camera, project.IsPlaying, ctx.Gizmo.PreferGameCamera, _window.PixelDensity);
@@ -1170,6 +1177,12 @@ public static unsafe class EditorApp
                 Gui.EndMenu();
             }
 
+            if (Gui.BeginMenu("Navigation"))
+            {
+                DrawNavigationMenu(project);
+                Gui.EndMenu();
+            }
+
             if (Gui.BeginMenu("Project"))
             {
                 if (IconUi.MenuItem(_icons, IconId.Settings, "Settings...", selected: _settings.IsOpen))
@@ -1191,12 +1204,6 @@ public static unsafe class EditorApp
                 if (IconUi.MenuItem(_icons, IconId.Shapes, "Physics shapes", enabled: project.IsPlaying, selected: physics))
                 {
                     project.Session.Physics.DebugDraw = !physics;
-                }
-
-                bool navigation = project.Session.Navigation.DebugDraw;
-                if (IconUi.MenuItem(_icons, IconId.Forward, "Navigation", enabled: project.IsPlaying, selected: navigation))
-                {
-                    project.Session.Navigation.DebugDraw = !navigation;
                 }
 
                 bool rml = project.IsPlaying && project.Session.Ui.Debugger;
@@ -1243,6 +1250,39 @@ public static unsafe class EditorApp
             Ui.Text(status);
 
             Gui.EndMainMenuBar();
+        }
+
+        /// <summary>
+        /// The Navigation menu: bake the meshes of every volume of the scene (or stop baking), and which meshes the viewport draws (the same setting as the viewport's Navigation list: one control, kept in the preferences).
+        /// While the game plays the meshes are drawn with its agents and obstacles, and nothing is baked.
+        /// </summary>
+        private void DrawNavigationMenu(EditorProject project)
+        {
+            NavigationBaker baker = project.NavigationBaker;
+            string? why = baker.WhyNotAll();
+            if (IconUi.MenuItem(_icons, IconId.Forward, baker.IsBusy ? "Bake all volumes (baking...)" : "Bake all volumes", null, why is null && !baker.IsBusy))
+            {
+                _ = baker.StartAll();
+            }
+
+            if (why is not null)
+            {
+                Gui.Tooltip(why);
+            }
+
+            if (IconUi.MenuItem(_icons, IconId.Close, "Cancel baking", null, baker.IsBusy))
+            {
+                baker.CancelAll();
+            }
+
+            Ui.Separator();
+            foreach ((NavigationGizmoMode mode, string label) in new[] { (NavigationGizmoMode.Off, "Show no meshes"), (NavigationGizmoMode.Selected, "Show the selected volumes' meshes"), (NavigationGizmoMode.All, "Show every volume's mesh") })
+            {
+                if (Gui.MenuItem(label, null, ctx.Gizmo.Navigation == mode, true))
+                {
+                    ctx.Gizmo.Navigation = mode;
+                }
+            }
         }
 
         /// <summary>

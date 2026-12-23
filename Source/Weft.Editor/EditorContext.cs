@@ -187,5 +187,8 @@ public sealed class GizmoSettings
     /// <summary>Which colliders the viewport outlines (see <see cref="Editing.ColliderGizmoMode"/>).</summary>
     public Editing.ColliderGizmoMode Colliders { get; set; } = Editing.ColliderGizmoMode.Selected;
 
+    /// <summary>Which navigation meshes the viewport draws (see <see cref="Editing.NavigationGizmoMode"/>).</summary>
+    public Editing.NavigationGizmoMode Navigation { get; set; } = Editing.NavigationGizmoMode.Selected;
+
     public bool PreferGameCamera { get; set; } = true;
 }

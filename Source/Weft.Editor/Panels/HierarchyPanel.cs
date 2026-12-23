@@ -414,6 +414,26 @@ public sealed unsafe class HierarchyPanel
 
             Gui.EndMenu();
         }
+
+        if (IconUi.BeginMenu(icons, IconId.Forward, "Navigation"))
+        {
+            if (IconUi.MenuItem(icons, IconId.Forward, "Navigation volume"))
+            {
+                project.CreateNavigationVolume(parent);
+            }
+
+            if (IconUi.MenuItem(icons, IconId.Forward, "Navigation area"))
+            {
+                project.CreateNavigationArea(parent);
+            }
+
+            if (IconUi.MenuItem(icons, IconId.Forward, "Navigation obstacle"))
+            {
+                project.CreateNavigationObstacle(parent);
+            }
+
+            Gui.EndMenu();
+        }
     }
 
     private void DrawNode(EditorContext ctx, Entity entity, bool locked)

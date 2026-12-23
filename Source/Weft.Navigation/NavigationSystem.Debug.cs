@@ -30,6 +30,9 @@ public sealed record NavDebugOptions
     /// <summary>The shapes of the obstacles that carve dynamic meshes, in orange.</summary>
     public bool Obstacles { get; init; } = true;
 
+    /// <summary>The volumes to draw, by the id of their entity (<c>Entity.Id</c>), with their agents and obstacles: null draws every volume. A volume that is not in the set is left out whole.</summary>
+    public IReadOnlySet<ulong>? Volumes { get; init; }
+
     /// <summary>How far above the ground the mesh is drawn, in metres, so that it is not hidden by the floor it was made from.</summary>
     public float Lift { get; init; } = 0.05f;
 
@@ -70,7 +73,7 @@ public sealed partial class NavigationSystem
         var lift = new Vector3(0, options.Lift, 0);
         foreach (VolumeState volume in _ordered)
         {
-            if (volume.Mesh is not { } mesh)
+            if (volume.Mesh is not { } mesh || (options.Volumes is { } only && !only.Contains(volume.Entity.Id)))
             {
                 continue;
             }
@@ -107,7 +110,7 @@ public sealed partial class NavigationSystem
         {
             foreach (AgentState agent in _agentList)
             {
-                if (agent.Index >= 0 && agent.Volume is { } home && agent.Mesh?.Crowd is { } crowd)
+                if (agent.Index >= 0 && agent.Volume is { } home && agent.Mesh?.Crowd is { } crowd && (options.Volumes is not { } only || only.Contains(home.Entity.Id)))
                 {
                     DrawAgent(draw, options, home, crowd, agent);
                 }

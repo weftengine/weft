@@ -22,7 +22,7 @@ The Viewport renders the active scene through the editor camera.
 
 ## Toolbar
 
-![The toolbar of the Viewport, with nine numbers](../../assets/screenshots/editor/viewport-toolbar.png){ width="760" }
+![The toolbar of the Viewport, with ten numbers](../../assets/screenshots/editor/viewport-toolbar.png){ width="910" }
 
 1. **Tool**: Move (`W`), Rotate (`E`), or Scale (`R`).
 2. **Axes**: World or Local gizmo orientation.
@@ -31,8 +31,9 @@ The Viewport renders the active scene through the editor camera.
 5. **Snap step**: Step size for the active tool (drag or double-click to type).
 6. **Helpers**: Toggle light/camera icons and selection outlines (and the box of a selected [GiVolume](../graphics/global-illumination.md)).
 7. **Colliders**: Draw [collider outlines](../physics/rigidbody-and-colliders.md#in-the-editor) for **Off**, **Selected**, or **All**.
-8. **Projection**: Perspective or Orthographic (`5`).
-9. **Camera speed**: Fly speed in metres per second.
+8. **Navigation**: Draw the [navigation mesh](../navigation/navigation.md#in-the-editor) of **Off**, **Selected** or **All** volumes (the same choice as the *Navigation* menu).
+9. **Projection**: Perspective or Orthographic (`5`).
+10. **Camera speed**: Fly speed in metres per second.
 
 ## View cube
 

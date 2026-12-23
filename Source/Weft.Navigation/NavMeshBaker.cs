@@ -16,7 +16,22 @@ namespace Weft.Navigation;
 /// <param name="HalfExtents">Half the size of the box along its own axes.</param>
 /// <param name="Yaw">The turn of the box about the up axis, in radians (<c>Quaternion.CreateFromAxisAngle(Vector3.UnitY, Yaw)</c>).</param>
 /// <param name="Area">The area of the ground inside: 0 is not walkable.</param>
-public readonly record struct NavAreaBox(Vector3 Center, Vector3 HalfExtents, float Yaw, byte Area);
+public readonly record struct NavAreaBox(Vector3 Center, Vector3 HalfExtents, float Yaw, byte Area)
+{
+    /// <summary>
+    /// The box of <paramref name="area"/> placed at <paramref name="world"/>: its size (a side of 0 is 4) times the entity's scale, turned by the entity's yaw, with its centre at <paramref name="center"/> (what the caller makes
+    /// of the entity's position: relative to a volume for a bake, a world position for a picture).
+    /// </summary>
+    public static NavAreaBox Of(in NavArea area, in Trs world, Vector3 center)
+    {
+        Vector3 size = new(Side(area.Size.X), Side(area.Size.Y), Side(area.Size.Z));
+        Vector3 extent = Vector3.Abs(size * world.Scale) / 2;
+        Vector3 along = Vector3.Transform(Vector3.UnitX, world.Rotation);
+        return new NavAreaBox(center, extent, MathF.Atan2(-along.Z, along.X), Math.Min(area.Area, (byte)(RecastApi.AreaCount - 1)));
+
+        static float Side(float value) => float.IsFinite(value) && value > 0 ? value : NavArea.DefaultSize.X;
+    }
+}
 
 /// <summary>
 /// What a bake works from, gathered on the main thread (<see cref="NavMeshBaker.Gather"/>): the settings, where the volume is, the triangles of the collision inside it and the area boxes. It holds no native memory and is
