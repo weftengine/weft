@@ -134,6 +134,15 @@ public unsafe partial struct NvCrowd
 {
 }
 
+/// <summary>An edge of a polygon for debug drawing, in world space (the polygon's own outline, flat: not the detail mesh).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct NvDebugEdge
+{
+    public NvVec3 A;
+    public NvVec3 B;
+    public uint Flags;
+}
+
 /// <summary>A triangle of a polygon for debug drawing, in world space. The detail mesh is used when the tile has one (the triangles follow the surface), else the polygon is cut into a fan.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct NvDebugTriangle

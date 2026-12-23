@@ -808,6 +808,38 @@ uint32_t TileTriangles(const dtMeshTile* tile, NvDebugTriangle* out, uint32_t ca
     return count;
 }
 
+// Appends the polygon edges of a tile to `out` while there is room, and returns how many the tile has.
+uint32_t TileEdges(const dtMeshTile* tile, NvDebugEdge* out, uint32_t capacity, uint32_t& written)
+{
+    uint32_t count = 0;
+    for (int i = 0; i < tile->header->polyCount; i++)
+    {
+        const dtPoly& poly = tile->polys[i];
+        if (poly.getType() == DT_POLYTYPE_OFFMESH_CONNECTION)
+            continue;
+        for (int j = 0; j < poly.vertCount; j++)
+        {
+            const unsigned short next = poly.neis[j];
+            uint32_t flags = 0;
+            if (next == 0)
+                flags = NV_EDGE_BORDER;
+            else if (next & DT_EXT_LINK)
+                flags = NV_EDGE_PORTAL;
+            else if (next - 1 < i)
+                continue; // the other polygon of the pair draws it
+            if (written < capacity)
+            {
+                NvDebugEdge& e = out[written++];
+                e.a = V(&tile->verts[poly.verts[j] * 3]);
+                e.b = V(&tile->verts[poly.verts[(j + 1) % poly.vertCount] * 3]);
+                e.flags = flags;
+            }
+            count++;
+        }
+    }
+    return count;
+}
+
 constexpr uint32_t kMeshMagic = 0x534D564Eu; // 'N' 'V' 'M' 'S' in a little-endian file
 constexpr uint32_t kMeshVersion = 1;
 
@@ -934,6 +966,23 @@ uint32_t nv_navmesh_get_triangles(const NvNavMesh* mesh, int32_t tx, int32_t ty,
         total += TileTriangles(tile, out, capacity, written);
     return total;
 }
+
+uint32_t nv_navmesh_get_edges(const NvNavMesh* mesh, int32_t tx, int32_t ty, int32_t layer, NvDebugEdge* out, uint32_t capacity)
+{
+    if (!mesh)
+        return 0;
+    uint32_t written = 0, total = 0;
+    if (tx >= 0)
+    {
+        const dtMeshTile* tile = mesh->mesh->getTileAt(tx, ty, layer);
+        return tile ? TileEdges(tile, out, capacity, written) : 0;
+    }
+    for (const dtMeshTile* tile : OrderedTiles(mesh->mesh))
+        total += TileEdges(tile, out, capacity, written);
+    return total;
+}
+
+uint32_t nv_navmesh_edge_count(const NvNavMesh* mesh, int32_t tx, int32_t ty, int32_t layer) { return nv_navmesh_get_edges(mesh, tx, ty, layer, nullptr, 0); }
 
 NvBlob* nv_navmesh_serialize(const NvNavMesh* mesh)
 {
@@ -1281,7 +1330,11 @@ dtObstacleAvoidanceParams ToDt(const NvAvoidanceParams& p)
     out.weightToi = p.weightToi;
     out.horizTime = p.horizTime;
     out.gridSize = static_cast<unsigned char>(p.gridSize);
-    out.adaptiveDivs = static_cast<unsigned char>(p.adaptiveDivs);
+    // Detour's sampling pattern leaves one sample unwritten (and so reads whatever the stack holds) when the number of divisions is even: an even number is made odd.
+    int divs = p.adaptiveDivs;
+    if ((divs & 1) == 0)
+        divs = divs < DT_MAX_PATTERN_DIVS ? divs + 1 : divs - 1;
+    out.adaptiveDivs = static_cast<unsigned char>(divs);
     out.adaptiveRings = static_cast<unsigned char>(p.adaptiveRings);
     out.adaptiveDepth = static_cast<unsigned char>(p.adaptiveDepth);
     return out;
@@ -1328,7 +1381,7 @@ NvAvoidanceParams nv_avoidance_preset(int32_t quality)
     p.horizTime = 2.5f;
     p.gridSize = 33;
     // More divisions and rings sample more velocities around the desired one, and more depth refines the best of them again.
-    static const int divs[4] = {5, 6, 7, 8};
+    static const int divs[4] = {5, 5, 7, 9};
     static const int rings[4] = {2, 2, 2, 3};
     static const int depth[4] = {1, 2, 3, 4};
     p.adaptiveDivs = divs[quality];
@@ -1475,6 +1528,17 @@ int32_t nv_crowd_get_agent(const NvCrowd* crowd, int32_t agent, NvAgentState* ou
         out->distanceToTarget = dtVdist2D(a->npos, a->targetPos);
     }
     return NV_OK;
+}
+
+uint32_t nv_crowd_get_corners(const NvCrowd* crowd, int32_t agent, NvVec3* out, uint32_t capacity)
+{
+    const dtCrowdAgent* a = ActiveAgent(crowd, agent);
+    if (!a)
+        return 0;
+    const uint32_t count = static_cast<uint32_t>(a->ncorners);
+    for (uint32_t i = 0; out && i < count && i < capacity; i++)
+        out[i] = V(&a->cornerVerts[i * 3]);
+    return count;
 }
 
 uint32_t nv_crowd_capacity(const NvCrowd* crowd) { return crowd ? crowd->capacity : 0; }

@@ -29,7 +29,7 @@ Engine-specific formats start with `w` (`.wscn`, `.wmdl`, `.wpak`, ...), except 
 | `.wshd` | Compiled shader module | Binary (`WSHD`, v1) | [Binary formats](../../engine/content/binary-formats.md) |
 | `.wtex` | Imported texture (portable or GPU-compressed) | Binary (`WTEX`, v1) | [Binary formats](../../engine/content/binary-formats.md) |
 | `.wsnd` | Imported sound | Binary (`WSND`, v1) | [Binary formats](../../engine/content/binary-formats.md) |
-| `.wnav` | Navigation mesh (baked from the physics world; read as it is, not an import) | Binary (`WNAV`, v1) | [Navigation](../navigation/navigation.md#the-mesh-file) |
+| `.wnav` | Navigation mesh (baked from the physics world; read as it is, not an import) | Binary (`WNAV`, v1 and v2) | [Navigation](../navigation/navigation.md#the-mesh-file) |
 
 ## Sidecars and artifacts
 

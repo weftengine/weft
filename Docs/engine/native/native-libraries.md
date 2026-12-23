@@ -284,7 +284,7 @@ keeps its radius from it as from a wall). It returns Detour's tile data as a blo
 `config.AreaFlags[area]` are the flags a polygon of that area gets for queries (`FlagWalk` on every walkable area by default).
 
 **The navmesh.** `NavmeshDesc(&config, layersPerTile)` gives the description of a mesh for a config, `NavmeshCreate` makes it, `NavmeshAddTile(mesh, bytes, size)` copies a tile in (checking that it is tile data of this version and that its size adds up; a tile at the same place is
-replaced) and `NavmeshRemoveTile` takes one out. `NavmeshGetTiles` lists the tiles, `NavmeshGetTriangles` (the whole mesh or one tile) gives the triangles of the polygons with their area for debug drawing. `NavmeshSerialize` writes the mesh as one blob and
+replaced) and `NavmeshRemoveTile` takes one out. `NavmeshGetTiles` lists the tiles, `NavmeshGetTriangles` (the whole mesh or one tile) gives the triangles of the polygons with their area for debug drawing, and `NavmeshEdgeCount` / `NavmeshGetEdges` the edges of the polygons (`NvDebugEdge`: two points and `EdgeBorder` for an edge of the walkable ground, `EdgePortal` for one on a tile border, 0 for one shared with another polygon). `NavmeshSerialize` writes the mesh as one blob and
 `NavmeshDeserialize` reads it back, verifying everything; the layout is ours, little-endian, in tile order (so the same tiles give the same bytes whatever order they were added in):
 
 | Offset | Content |
@@ -309,8 +309,11 @@ The tile data itself is Detour's (`DT_NAVMESH_VERSION`, no pointers, 4-byte alig
 **Crowds.** `CrowdCreate(mesh, maxAgents, maxAgentRadius)` makes a `dtCrowd`; `CrowdAddAgent(crowd, position, &params)` returns an index (`AgentParamsDefault()` fills the parameters: radius, height, acceleration, speed, separation, the update flags `AgentAnticipateTurns`,
 `AgentObstacleAvoidance`, `AgentSeparation`, `AgentOptimizeVis`, `AgentOptimizeTopo`, the avoidance slot and the filter). `CrowdSetTarget`, `CrowdSetVelocity`, `CrowdResetTarget`, `CrowdUpdate(crowd, dt)` (a fixed step of 1/30 to 1/60 s) and `CrowdGetAgent`
 (position, velocity, state, target state, partial, distance to the target) drive them. The avoidance slots 0 to 3 hold four presets, `AvoidancePreset(0..3)`: the same weights (velocity bias 0.4, desired-velocity weight 2, current-velocity 0.75, side 0.75, time of impact 2.5,
-horizon 2.5 s, grid 33) and more adaptive samples with quality (divisions 5, 6, 7, 8; rings 2, 2, 2, 3; depth 1, 2, 3, 4). `CrowdSetAvoidance` replaces a slot (0 to 7) and `CrowdSetFilter` one of the 16 filters that agents pick by `FilterType`.
-The crowd moves agents on the mesh only; the caller moves the entity from `CrowdGetAgent`.
+horizon 2.5 s, grid 33) and more adaptive samples with quality (divisions 5, 5, 7, 9; rings 2, 2, 2, 3; depth 1, 2, 3, 4). `CrowdSetAvoidance` replaces a slot (0 to 7) and `CrowdSetFilter` one of the 16 filters that agents pick by `FilterType`.
+`CrowdGetCorners(crowd, agent, out, capacity)` gives the corners of the path an agent is following now (the count is the answer, as many as fit are written). The crowd moves agents on the mesh only; the caller moves the entity from `CrowdGetAgent`.
+
+**Adaptive divisions are odd.** Detour's `dtObstacleAvoidanceQuery::sampleVelocityAdaptive` leaves one sample of its pattern array uninitialised when `adaptiveDivs` is even, so the avoidance of a crowd with an even number depends on what the allocator
+held: the same crowd moved differently from run to run (found with a memory sanitizer harness). `CrowdSetAvoidance` therefore turns an even `AdaptiveDivs` into the next odd number (one less at the limit of 32), and the presets use 5, 5, 7, 9 divisions.
 
 **The tile cache.** `TilecacheCreate(&config, maxLayers, maxObstacles)` holds the *layers* of tiles: `BakeTileLayers` builds the layers of a tile (one for each walkable level) from the same input as `BakeTile`, `TilecacheAddLayer` stores them and
 `TilecacheBuildTile(cache, mesh, tx, ty)` builds the mesh's tiles from them (so the mesh needs `layersPerTile` of 2 or 3 in its description). Then `TilecacheAddCylinder` and `TilecacheAddBox` (turned about Y) cut obstacles out of the ground and `TilecacheRemoveObstacle` takes
@@ -323,7 +326,7 @@ its tiles do not depend on each other, so the same triangles and settings bake t
 platform-specific code in the build) but is not checked in CI: a stored hash would differ with a compiler's math library (the slope test uses a cosine). Nothing throws across the boundary: an out-of-memory is a status or a null.
 
 `Tests/Weft.Native.Tests/RecastSmokeTests` bakes a 20 by 20 m plane with a 4 by 4 by 2 m box into a tiled mesh and finds a path from one side to the other (it exists, goes round the box, is longer than the straight line), cuts a hole with an area-0 volume, changes the path with area
-costs and flags, saves and loads the mesh (the same polygons, the same path, the same bytes), bakes the same bytes twice and on several threads, walks a crowd agent to a target (and two head on past each other), and puts a box obstacle in the tile cache on the straight line so that the next path goes round it.
+costs and flags, saves and loads the mesh (the same polygons, the same path, the same bytes), bakes the same bytes twice and on several threads, walks a crowd agent to a target (and two head on past each other), puts a box obstacle in the tile cache on the straight line so that the next path goes round it, lists the polygon edges and the corners of an agent's path, and checks that a crowd with an even number of avoidance divisions moves the same way twice.
 
 ## Tracy (`Weft.Native.Tracy`)
 

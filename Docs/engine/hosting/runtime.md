@@ -27,8 +27,8 @@ see the poses it wrote. It is disposed before the ECS world, which holds its obs
 
 ## Navigation
 
-The global `navigation` is the session's `NavigationSystem` (see [Navigation](../../manual/navigation/navigation.md) and [how it works](../navigation.md)). `ScriptSession.Progress` updates it after the world has progressed, so that
-the volumes are where their transforms say and a bake that finished is swapped in. A session that only edits (`runScripts` false) does not bake `BakeOnStart` volumes. It is disposed before the physics world and the ECS world.
+The global `navigation` is the session's `NavigationSystem` (see [Navigation](../../manual/navigation/navigation.md) and [how it works](../navigation.md)). `ScriptSession.Progress` updates it after the physics step and before the world progresses, so that
+the volumes are where their transforms say, a bake that finished is swapped in, and the agents' new `Transform`s are composed by the transform system in the same frame. A session that only edits (`runScripts` false) does not bake `BakeOnStart` volumes. It is disposed before the physics world and the ECS world.
 
 ## Audio
 

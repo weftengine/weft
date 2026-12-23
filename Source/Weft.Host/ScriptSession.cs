@@ -1079,11 +1079,12 @@ public sealed class ScriptSession : IDisposable
         }
 
         Physics.Update(scaled);         // before the world, so that its systems see the poses it wrote and the transform system composes them
-        World.Progress(scaled);
         using (Profiler.Zone(s_navigationZone))
         {
-            Navigation.Update(scaled);  // after both: the volumes are where the transforms say, and the bakes that workers finished are swapped in
+            Navigation.Update(scaled);  // after the physics (agents walk where the bodies they stand on are) and before the world, so that the transform system composes the places the agents were given and the frame shows them
         }
+
+        World.Progress(scaled);
 
         using (Profiler.Zone(s_animationZone))
         {

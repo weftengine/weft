@@ -231,6 +231,24 @@ WEFT_RECAST_API uint32_t nv_navmesh_triangle_count(const NvNavMesh* mesh, int32_
 /** Writes the triangles (at most `capacity`; `tx` negative: of all tiles in the order of nv_navmesh_get_tiles) and returns how many there are in all. */
 WEFT_RECAST_API uint32_t nv_navmesh_get_triangles(const NvNavMesh* mesh, int32_t tx, int32_t ty, int32_t layer, NvDebugTriangle* out, uint32_t capacity);
 
+/** The bits of NvDebugEdge::flags. */
+#define NV_EDGE_BORDER 1u
+#define NV_EDGE_PORTAL 2u
+
+/** An edge of a polygon for debug drawing, in world space (the polygon's own outline, flat: not the detail mesh). */
+typedef struct NvDebugEdge
+{
+    NvVec3 a, b;
+    /** NV_EDGE_BORDER when no polygon is on the other side (a wall or the end of the ground), NV_EDGE_PORTAL when the other side is a polygon of another tile (the edge lies on a tile's border); 0 for an edge between two polygons of a tile. */
+    uint32_t flags;
+} NvDebugEdge;
+
+/** How many edges there are in all (`tx` negative: of all tiles; else of the tile (tx, ty, layer)). An edge between two polygons of one tile is counted once; border and portal edges once for each polygon that has them. */
+WEFT_RECAST_API uint32_t nv_navmesh_edge_count(const NvNavMesh* mesh, int32_t tx, int32_t ty, int32_t layer);
+
+/** Writes the edges (at most `capacity`; `tx` negative: of all tiles in the order of nv_navmesh_get_tiles) and returns how many there are in all. */
+WEFT_RECAST_API uint32_t nv_navmesh_get_edges(const NvNavMesh* mesh, int32_t tx, int32_t ty, int32_t layer, NvDebugEdge* out, uint32_t capacity);
+
 /**
  * The whole navmesh as bytes (little-endian, ordered by tile so that the same tiles give the same bytes whatever order they were added in): the magic 'NVMS', a u32 version
  * (1), the NvNavMeshDesc as 3 f32 origin, f32 tileWidth, f32 tileHeight, u32 maxTiles, u32 maxPolysPerTile, a u32 tile count, then each tile as a u32 size and Detour's tile data.
@@ -349,7 +367,7 @@ typedef struct NvAvoidanceParams
     float weightToi;
     /** How many seconds ahead collisions are looked for. */
     float horizTime;
-    /** The size of the grid of velocities to sample (a quality, 1 to 255; 33 is the usual), and the adaptive sampler's divisions (1 to 32), rings (1 to 4) and depth (1 to 4). */
+    /** The size of the grid of velocities to sample (a quality, 1 to 255; 33 is the usual), and the adaptive sampler's divisions (1 to 32; an even number is used as the odd one above it, or below it for 32: Detour's sampling pattern is incomplete for an even number), rings (1 to 4) and depth (1 to 4). */
     int32_t gridSize;
     int32_t adaptiveDivs;
     int32_t adaptiveRings;
@@ -429,6 +447,12 @@ typedef struct NvAgentState
 } NvAgentState;
 
 WEFT_RECAST_API int32_t nv_crowd_get_agent(const NvCrowd* crowd, int32_t agent, NvAgentState* out);
+
+/**
+ * The corners of the path an agent follows now, in order, from the next one to the farthest one it looks at (a few: the crowd keeps at most 4). Writes at most `capacity` and
+ * returns how many the agent has (0 without a path, or for an agent that is not there).
+ */
+WEFT_RECAST_API uint32_t nv_crowd_get_corners(const NvCrowd* crowd, int32_t agent, NvVec3* out, uint32_t capacity);
 
 /** The most agents the crowd was made for. */
 WEFT_RECAST_API uint32_t nv_crowd_capacity(const NvCrowd* crowd);

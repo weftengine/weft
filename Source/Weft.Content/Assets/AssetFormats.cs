@@ -154,7 +154,7 @@ public static class AssetFormats
     /// importer's cache: a <see cref="AssetFormKind.Plain"/> file that the engine reads as it is, so that it is packed as it is (cooking leaves it alone), is found by its sidecar's UID like a sound, and is never cleaned away with the
     /// <c>imported/</c> folder.
     /// </summary>
-    public static readonly AssetFormat NavMesh = Register(new(".wnav", AssetFormKind.Plain, "Navigation mesh", Version: 1, AssetType: "navmesh", Magic: Fourcc('W', 'N', 'A', 'V')));
+    public static readonly AssetFormat NavMesh = Register(new(".wnav", AssetFormKind.Plain, "Navigation mesh", Version: 2, AssetType: "navmesh", Magic: Fourcc('W', 'N', 'A', 'V')));
 
     /// <summary>XML cooked into a tree (<see cref="Weft.Content.Xml.XmlBinary"/>): it has the extension of its source.</summary>
     public static readonly AssetFormat CookedXml = Register(new("", AssetFormKind.Cooked, "Cooked XML", Version: 1, Magic: Fourcc('W', 'X', 'M', 'B')));

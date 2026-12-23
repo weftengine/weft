@@ -94,6 +94,11 @@ public sealed class WorldView : IDisposable
             _session.Physics.DrawDebug(_session.DebugDraw, camera: _camera.Position);
         }
 
+        if (_session.Navigation.DebugDraw)
+        {
+            _session.Navigation.DrawDebug(_session.DebugDraw);
+        }
+
         Settings.DebugDraw = _session.DebugDraw;
         if (_world.ApplyPostProcess(Settings))
         {

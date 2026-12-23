@@ -10,9 +10,38 @@ using Weft.Ecs;
 using Weft.Native.Tests;
 using Weft.Physics;
 using Weft.Reflection;
+using System.Linq;
+using Weft.Core.Logging;
 using Xunit;
 
 namespace Weft.Navigation.Tests;
+
+/// <summary>Collects the log lines written while it is installed (the log is the process's: look for the text of the line a test expects).</summary>
+internal sealed class LogCapture : ILogSink, IDisposable
+{
+    private readonly List<LogEntry> _entries = [];
+
+    public LogCapture() => Log.AddSink(this);
+
+    public void Write(in LogEntry entry)
+    {
+        lock (_entries)
+        {
+            _entries.Add(entry);
+        }
+    }
+
+    /// <summary>How many lines of <paramref name="level"/> contain <paramref name="text"/>.</summary>
+    public int Count(LogLevel level, string text)
+    {
+        lock (_entries)
+        {
+            return _entries.Count(e => e.Level == level && e.Message.Contains(text, StringComparison.Ordinal));
+        }
+    }
+
+    public void Dispose() => Log.RemoveSink(this);
+}
 
 /// <summary>An ECS world, a physics world and a navigation system over a folder of files, with the helpers the tests build a level from: a floor, boxes, volumes and areas.</summary>
 public abstract class NavigationFixture : IDisposable
@@ -98,12 +127,12 @@ public abstract class NavigationFixture : IDisposable
         return entity;
     }
 
-    /// <summary>The frame: the ECS world composes the transforms, then the navigation system looks at its volumes.</summary>
+    /// <summary>The frame as a session runs it: the physics world steps, the navigation system looks at its volumes and moves its agents, then the ECS world composes the transforms.</summary>
     protected void Frame()
     {
         Physics.Update(1f / 60);
-        Ecs.Progress(1f / 60);
         Navigation.Update(1f / 60);
+        Ecs.Progress(1f / 60);
     }
 
     /// <summary>Bakes the volume now, on the calling thread, with the system's own gathering: the mesh as bytes.</summary>

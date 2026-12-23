@@ -23,6 +23,7 @@ volume you only give a `Size` is a valid one.
 | `TileSize` | The size of a tile in cells (8 to 255). The mesh is baked in tiles, on several threads at once. 0 is 64. |
 | `NavMesh` | The baked mesh, a [`.wnav` file](#the-mesh-file). 0 is none. |
 | `BakeOnStart` | Bake the mesh when the game starts (or the volume appears) if the volume has no `NavMesh`. |
+| `Dynamic` | The mesh can be carved by [`NavObstacle`](#moving-obstacles) components while the game runs. The baked file is a bigger one (version 2, see [The mesh file](#the-mesh-file)). |
 | `Disabled` | The volume has no mesh and no query uses it. |
 
 **One volume is one mesh with one agent size.** A game with people and trucks puts two volumes over the same place, one with a radius of 0.4 and one with a radius of 1.5, and asks the one that fits
@@ -97,7 +98,7 @@ Scenes opened for editing bake nothing by themselves: `BakeOnStart` works in Pla
 
 ## The mesh file
 
-A baked mesh is a **`.wnav`** file (a binary format, see [File formats](../assets/formats.md)): it holds the settings it was baked with and the mesh. A volume's `NavMesh` field names it, as a path in the scene file:
+A baked mesh is a **`.wnav`** file (a binary format, see [File formats](../assets/formats.md)): it holds the settings it was baked with and the mesh; a dynamic volume's file (version 2) also holds the tile layers that obstacles are carved from. A version 1 file, from a static volume, loads as before; a game that has one for a volume that is now `Dynamic` bakes it again. A volume's `NavMesh` field names it, as a path in the scene file:
 
 ```xml
 <NavMeshVolume Size="24 8 24" NavMesh="mod://core/nav/level.wnav"/>
@@ -152,10 +153,93 @@ local path = navigation:find_path(from, to, nil, { costs = { 1, 3 }, exclude = {
 - `costs` is a list: its n-th number is what area n costs in this search (a multiple of the distance). A number that is 0 (or not above 0) keeps the cost that the volume's `NavArea` components gave that area.
 - `exclude` is a list of areas (1 to 15) that the path must not enter. Another number is an error.
 
+## Agents
+
+A **`NavAgent`** is an entity that walks by itself. Put it on an entity that stands on the mesh of a volume (its position is its **feet**), and tell it where to go from a script: the navigation system moves the entity and writes its `Transform` every frame
+(in the entity's parent space, so an agent under a moving parent still ends up where the mesh says; a script that moves the entity by more than a metre puts the agent there instead: it is placed again, it does not walk). An agent joins the crowd of the first volume that has a mesh and holds it; one
+that is not on a mesh stands still until it is.
+
+| Field | Meaning |
+|---|---|
+| `Radius`, `Height` | The size of the agent, in metres. 0 is the volume's `AgentRadius` and `AgentHeight`. |
+| `MaxSpeed` | The top speed in metres per second. 0 is 3.5. |
+| `MaxAcceleration` | The most the speed changes by each second. 0 is 8. |
+| `Avoidance` | How hard the agent works at steering round others: `Medium` (0, the usual), `Low` (1, cheap), `High` (2), `Highest` (3), `None` (4, it only keeps clear of agents it touches). A scene file saves the number. |
+| `SeparationWeight` | How hard neighbours push the agent away. 0 is 2; 0.001 leaves them nearly alone. |
+| `FaceMovement` | The system turns the entity about the up axis to face the way it walks (+Z is forward), at up to 720 degrees a second. |
+| `Disabled` | The agent stands where it is and the system does not touch its entity. |
+
+```lua
+local walker = world:lookup("walker")                 -- an entity with a NavAgent
+navigation:set_destination(walker, Vector3(8, 0, 0))   -- true when the point is on the mesh and can be walked towards
+navigation.arrived:connect(function(entity)
+	print(entity, "is there")                         -- once for each destination, after all agents have moved that frame
+end)
+```
+
+| Call | Does |
+|---|---|
+| `navigation:set_destination(entity, position)` | Sends the agent to a point (put on the mesh within `navigation.query_extents`). Returns false when there is no mesh at the agent or the point is not near one. A new destination replaces the old. |
+| `navigation:stop(entity)` | Forgets the destination: the agent slows to a stop. |
+| `navigation:get_velocity(entity)` | The agent's velocity in the world, as a `Vector3`. |
+| `navigation:has_arrived(entity)` | True from the frame it reached its last destination until it is given another. |
+| `navigation.arrived` | The signal, `arrived(entity)`. |
+| `navigation.agent_count` | How many agents are in crowds now. |
+
+These raise an error for an entity that has no `NavAgent`, or has one that is `Disabled`.
+
+An agent **has arrived** when it is within its radius (at least 10 cm) of the destination and nearly at rest. A destination that cannot be reached (it is behind a wall that has no way round) leads the agent to the nearest point that can be, and it does not arrive: it stops there and
+`has_arrived` stays false.
+
+The agents run **after the physics step and before the transform system** each frame, with the frame's delta scaled by the game's time scale (in steps of at most 1/20 s, so that a long frame does not make them skip). An agent whose entity has a **kinematic** body keeps working (the body follows
+the `Transform`); one with a **dynamic** body is not supported (the physics world would fight the crowd over where it is) and the log says so, once, and leaves it out.
+
+### Crowds
+
+All the agents of one volume form its crowd, and they steer round each other: two head on pass without touching, a group squeezes through a gap one after the other. A crowd starts with room for 64 agents and doubles when it is full, up to 1024 agents for each volume (more stand still, and the log says so once); growing re-adds
+every agent where it stands. Each agent costs time every frame, more with a better `Avoidance` (see [Cost](#cost)). A crowd's movement is deterministic: the same world, the same destinations and the same frame deltas give the same positions, bit for bit, on one machine.
+
+Things to know: an agent wider than its volume's `AgentRadius` can touch walls (the mesh keeps only that distance from them), so give wide agents a volume of their own with their radius; and the crowd lives on the volume's mesh, so move a volume only when no agent is walking in it.
+
+## Moving obstacles
+
+A volume with **`Dynamic`** keeps what a bake needs to rebuild a piece of itself, so that something can **stand in the way** while the game runs. Put a **`NavObstacle`** on an entity inside it:
+
+| Field | Meaning |
+|---|---|
+| `Shape` | 0 a cylinder, 1 a box. |
+| `Radius`, `Height` | A cylinder. 0 is 0.5 and 2 metres. |
+| `Size` | A box, in metres (the entity's scale does not change it). A side of 0 is 1, 1 and 1 (the height 2). The box turns about the up axis with the entity's yaw. |
+
+The entity's position is the **centre** of the shape. The obstacle cuts a hole in the ground it stands in and the agent keeps its radius from the hole, like a wall; paths round it are found by the next query and the agents that are walking re-plan. The system tracks every obstacle: one that appears is added,
+one that moves by more than 10 cm or turns by more than 3 degrees is moved (taken out and put back), and one whose entity or component goes is removed. The tiles it touches are rebuilt on the game's thread, at most **`navigation.tiles_per_update`** of them each frame (4 is the usual; `navigation.tiles_rebuilt` says how many the last frame did), so a
+crate pushed through a level costs a little each frame rather than a pause. The change shows once the rebuild is done, which may be a frame or several after the move.
+
+```lua
+local crate = world:lookup("crate")                   -- NavObstacle on a Rigidbody that something pushes
+-- nothing more to do: the agents' paths go round it while it stands there
+```
+
+**A volume that is not `Dynamic` ignores obstacles**; the log says so once for each obstacle. A baked file of a dynamic volume is a **version 2 `.wnav`** (see [The mesh file](#the-mesh-file)); bake it again to turn a volume dynamic.
+
+An obstacle that touches more than 8 tiles carves only the first 8 (use several smaller ones); a volume takes at most 1024 obstacles; more than 64 changes in one frame are spread over the next frames (nothing is lost, they wait). A dynamic volume bakes slower and its file is bigger than a static one's (it has the ground's layers as well as the mesh), so make a volume `Dynamic`
+only where something moves.
+
+## Seeing it
+
+`navigation.debug_draw = true` draws the navigation over the picture: the mesh as translucent polygons coloured by area (plain ground blue), its border edges bright and the edges between polygons dim, the borders between tiles in yellow, every agent as a cylinder of its size with an arrow for its velocity (green when it walks, cyan when it has arrived, grey when it
+is disabled or off the mesh), the corners of its path as magenta lines and the obstacles in orange. In the dev overlay (see [Dev tools](../running/devtools.md)) the Debug section has a **Navigation** checkbox beside *Physics shapes*, and the editor's Debug menu has a **Navigation** item that draws it in the viewport while the game plays.
+
+### Cost
+
+The time of a frame's agent update is shown in the profiler as **Navigation update**. Measured in a Release build on one core of a desktop processor, with every agent walking to a random point of a 40 by 40 metre floor with a wall and sent on to another when it got there: 20 agents cost about 0.02 ms a frame, and 200 agents about
+0.5 ms with `Low` avoidance, 0.6 ms with `Medium` and 0.85 ms with `Highest` (the slowest frame of 600 was under 3 ms). A crowd's work grows with the agents that are near each other, not only with their number. Obstacles cost when they change, not while they stand: each rebuilt tile is a fraction of a millisecond at the usual cell size.
+
 ## Limits
 
 - Areas **1 to 15** can be excluded from a search; the areas up to 63 can be given a different cost.
-- The mesh is made from static collision: nothing that moves carves it while the game runs. To change it, bake the volume again.
+- The mesh is made from static collision: only `NavObstacle` components in a `Dynamic` volume carve it while the game runs. To change it otherwise, bake the volume again.
+- A crowd has at most 1024 agents for each volume; a volume at most 1024 obstacles, each touching at most 8 tiles. A tile of a `Dynamic` volume is at most 255 cells a side.
 - A volume is at most 4 km on a side, and needs at most 16384 tiles.
 - Queries are answered on the thread that runs the game. A search looks through at most 2048 nodes and a path crosses at most 256 polygons: a path that would need more is cut short and reported as `partial`.
 - A query that is not near a mesh (further than `extents` from it) answers with nothing: an empty path, `nil`, false.

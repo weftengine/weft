@@ -54,6 +54,13 @@ public struct NavMeshVolume
     [Property(Category = "Mesh")]
     public bool BakeOnStart;
 
+    /// <summary>
+    /// The mesh can be carved while the game runs: <see cref="NavObstacle"/>s that stand in the volume cut holes in it (a crate pushed into a corridor, a door that closes), and it is rebuilt tile by tile as they move. A dynamic volume is
+    /// baked in layers that a tile cache keeps (more memory, a slower load, and tiles of at most 255 cells), and its <c>.wnav</c> is version 2. Off by default: a static mesh is smaller, loads sooner and ignores obstacles.
+    /// </summary>
+    [Property(Category = "Mesh")]
+    public bool Dynamic;
+
     /// <summary>True switches the volume off: it has no mesh and no query uses it (so a scene file that leaves it out has the volume on).</summary>
     [Property(Category = "Volume")]
     public bool Disabled;
@@ -100,6 +107,125 @@ public struct NavArea
 
     /// <summary>The box with its size written out: a cut of 4 metres each way.</summary>
     public static NavArea Default => new() { Size = DefaultSize };
+}
+
+/// <summary>The shape of a <see cref="NavObstacle"/>. Cylinder is 0 so that a component a scene file leaves the field out of is the usual shape.</summary>
+public enum NavObstacleShape : byte
+{
+    /// <summary>A vertical cylinder of <see cref="NavObstacle.Radius"/> and <see cref="NavObstacle.Height"/>.</summary>
+    Cylinder = 0,
+
+    /// <summary>A box of <see cref="NavObstacle.Size"/>, turned about the up axis by its entity's yaw.</summary>
+    Box = 1,
+}
+
+/// <summary>
+/// Something that stands in the way of agents while the game runs: a crate, a barricade, a closed door. It cuts a hole in the mesh of every <see cref="NavMeshVolume.Dynamic"/> volume it stands in (a volume that is not dynamic
+/// ignores it, and the log says so once), and moves it as the entity moves: the tiles it touches are rebuilt, at most <see cref="NavigationSystem.TilesPerUpdate"/> a frame. The entity's position is the <b>centre</b> of the shape;
+/// the agent keeps its radius away from the hole's edge. Zero fields stand for the usual: a cylinder of 0.5 metres radius and 2 metres height, or a box of 1 by 2 by 1 metres.
+/// </summary>
+[Component]
+public struct NavObstacle
+{
+    /// <summary>The shape: a cylinder (0) or a box.</summary>
+    [Property(Category = "Obstacle")]
+    public NavObstacleShape Shape;
+
+    /// <summary>The radius of a cylinder, in metres. 0 is 0.5.</summary>
+    [Property(Min = 0, Step = 0.05, Category = "Obstacle")]
+    public float Radius;
+
+    /// <summary>The height of a cylinder, in metres. 0 is 2.</summary>
+    [Property(Min = 0, Step = 0.05, Category = "Obstacle")]
+    public float Height;
+
+    /// <summary>The size of a box in metres (its entity's scale does not change it); a side of 0 is 1 (2 for the height). The box is turned about the up axis by the entity's yaw.</summary>
+    [Property(Min = 0, Step = 0.05, Category = "Obstacle")]
+    public Vector3 Size;
+
+    /// <summary>The radius that 0 stands for.</summary>
+    public const float DefaultRadius = 0.5f;
+
+    /// <summary>The height that 0 stands for.</summary>
+    public const float DefaultHeight = 2f;
+
+    /// <summary>The size of a box that a size of 0 stands for.</summary>
+    public static readonly Vector3 DefaultSize = new(1, 2, 1);
+
+    /// <summary>The usual obstacle with its numbers written out: a cylinder of 0.5 metres radius and 2 metres height.</summary>
+    public static NavObstacle Default => new() { Radius = DefaultRadius, Height = DefaultHeight, Size = DefaultSize };
+}
+
+/// <summary>How hard an agent works to keep out of the way of other agents and obstacles it meets; a better quality looks at more directions to step to and costs more time for each agent. Medium is 0 so that a scene file that leaves it out gets it.</summary>
+public enum NavAvoidance : byte
+{
+    /// <summary>The usual quality.</summary>
+    Medium = 0,
+
+    /// <summary>The fewest directions looked at: the cheapest, and a crowd that bumps into itself more.</summary>
+    Low = 1,
+
+    /// <summary>More directions: agents pass each other more smoothly.</summary>
+    High = 2,
+
+    /// <summary>The most directions: the smoothest, and the most expensive.</summary>
+    Highest = 3,
+
+    /// <summary>No avoidance of other agents' paths: the agent walks its path and is only pushed apart (<see cref="NavAgent.SeparationWeight"/>) when it touches one.</summary>
+    None = 4,
+}
+
+/// <summary>
+/// An entity that walks the navigation mesh by itself: it follows the path to the destination a script gives it (<c>navigation:set_destination</c>), keeps clear of other agents, and its <see cref="Transform"/> is written for it
+/// each frame (<c>Docs/manual/navigation/navigation.md</c>). The entity's position is its <b>feet</b>. It joins the crowd of the first <see cref="NavMeshVolume"/> that has a mesh and whose box holds it, and an agent that is
+/// not on a mesh stands still until it is. Every field is made so that 0 is the usual value, which is what a scene file that leaves it out gets.
+/// </summary>
+[Component]
+public struct NavAgent
+{
+    /// <summary>The radius of the agent, in metres. 0 is the volume's agent radius. An agent wider than its volume's radius can touch walls (the mesh keeps only the volume's radius from them): give wide agents a volume of their own.</summary>
+    [Property(Min = 0, Step = 0.05, Category = "Agent")]
+    public float Radius;
+
+    /// <summary>The height of the agent, in metres. 0 is the volume's agent height.</summary>
+    [Property(Min = 0, Step = 0.05, Category = "Agent")]
+    public float Height;
+
+    /// <summary>The top speed, in metres per second. 0 is 3.5.</summary>
+    [Property(Min = 0, Step = 0.1, Category = "Movement")]
+    public float MaxSpeed;
+
+    /// <summary>The most the speed changes by, in metres per second each second. 0 is 8.</summary>
+    [Property(Min = 0, Step = 0.1, Category = "Movement")]
+    public float MaxAcceleration;
+
+    /// <summary>How well the agent steers round others: more quality looks at more directions and costs more time for each agent.</summary>
+    [Property(Category = "Movement")]
+    public NavAvoidance Avoidance;
+
+    /// <summary>How hard neighbours push the agent away so that they do not stand inside each other. 0 is 2; a very small number (0.001) leaves them nearly alone.</summary>
+    [Property(Min = 0, Step = 0.1, Category = "Movement")]
+    public float SeparationWeight;
+
+    /// <summary>The system turns the entity (about the up axis) to the way it walks, at up to 720 degrees a second.</summary>
+    [Property(Category = "Movement")]
+    public bool FaceMovement;
+
+    /// <summary>True takes the agent out of its crowd: it stands where it is and the system leaves its entity alone (so a scene file that leaves it out has the agent on).</summary>
+    [Property(Category = "Agent")]
+    public bool Disabled;
+
+    /// <summary>The speed that 0 stands for, in metres per second.</summary>
+    public const float DefaultMaxSpeed = 3.5f;
+
+    /// <summary>The acceleration that 0 stands for.</summary>
+    public const float DefaultMaxAcceleration = 8f;
+
+    /// <summary>The separation weight that 0 stands for.</summary>
+    public const float DefaultSeparationWeight = 2f;
+
+    /// <summary>The usual agent with its numbers written out (the radius and height of its volume are filled in when it joins).</summary>
+    public static NavAgent Default => new() { MaxSpeed = DefaultMaxSpeed, MaxAcceleration = DefaultMaxAcceleration, SeparationWeight = DefaultSeparationWeight };
 }
 
 #pragma warning restore CA1051

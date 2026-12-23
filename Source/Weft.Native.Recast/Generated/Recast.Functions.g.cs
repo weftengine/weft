@@ -77,6 +77,10 @@ public static unsafe partial class Recast
     [DllImport(LibraryName, EntryPoint = "nv_crowd_get_agent", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int CrowdGetAgent(NvCrowd* crowd, int agent, NvAgentState* @out);
 
+    /// <summary>The corners of the path an agent follows now, in order, from the next one to the farthest one it looks at (a few: the crowd keeps at most 4). Writes at most `capacity` and returns how many the agent has (0 without a path, or for an agent that is not there).</summary>
+    [DllImport(LibraryName, EntryPoint = "nv_crowd_get_corners", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern uint CrowdGetCorners(NvCrowd* crowd, int agent, NvVec3* @out, uint capacity);
+
     [DllImport(LibraryName, EntryPoint = "nv_crowd_remove_agent", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int CrowdRemoveAgent(NvCrowd* crowd, int agent);
 
@@ -129,6 +133,14 @@ public static unsafe partial class Recast
 
     [DllImport(LibraryName, EntryPoint = "nv_navmesh_destroy", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void NavmeshDestroy(NvNavMesh* mesh);
+
+    /// <summary>How many edges there are in all (`tx` negative: of all tiles; else of the tile (tx, ty, layer)). An edge between two polygons of one tile is counted once; border and portal edges once for each polygon that has them.</summary>
+    [DllImport(LibraryName, EntryPoint = "nv_navmesh_edge_count", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern uint NavmeshEdgeCount(NvNavMesh* mesh, int tx, int ty, int layer);
+
+    /// <summary>Writes the edges (at most `capacity`; `tx` negative: of all tiles in the order of nv_navmesh_get_tiles) and returns how many there are in all.</summary>
+    [DllImport(LibraryName, EntryPoint = "nv_navmesh_get_edges", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern uint NavmeshGetEdges(NvNavMesh* mesh, int tx, int ty, int layer, NvDebugEdge* @out, uint capacity);
 
     /// <summary>Writes the tiles into `out` (at most `capacity`) and returns how many there are in all, ordered by layer, then ty, then tx.</summary>
     [DllImport(LibraryName, EntryPoint = "nv_navmesh_get_tiles", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -184,7 +196,7 @@ public static unsafe partial class Recast
     [DllImport(LibraryName, EntryPoint = "nv_query_random_point", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int QueryRandomPoint(NvQuery* query, NvFilter* filter, NvVec3* outPoint);
 
-    /// <summary>A random point within `radius` of `center` (which is moved to the navmesh as by nv_query_nearest_point) that can be reached from it.</summary>
+    /// <summary>A random point within `radius` of `center` (which is moved to the navmesh as by nv_query_nearest_point) that can be reached from it (the moved centre when the circle has hardly any ground).</summary>
     [DllImport(LibraryName, EntryPoint = "nv_query_random_point_around", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int QueryRandomPointAround(NvQuery* query, NvFilter* filter, NvVec3 center, float radius, NvVec3 halfExtents, NvVec3* outPoint);
 

@@ -658,6 +658,11 @@ public static unsafe class EditorApp
                     project.Session.Physics.DrawDebug(project.Session.DebugDraw, camera: ctx.Camera.Orthographic && !viewport.UsedGameCamera ? ctx.Camera.Target : viewport.Camera.Position);
                 }
 
+                if (project.IsPlaying && project.Session.Navigation.DebugDraw)
+                {
+                    project.Session.Navigation.DrawDebug(project.Session.DebugDraw);
+                }
+
                 viewport.Render(frame, project.World, ctx.Camera, project.IsPlaying, ctx.Gizmo.PreferGameCamera, _window.PixelDensity);
             }
 
@@ -1186,6 +1191,12 @@ public static unsafe class EditorApp
                 if (IconUi.MenuItem(_icons, IconId.Shapes, "Physics shapes", enabled: project.IsPlaying, selected: physics))
                 {
                     project.Session.Physics.DebugDraw = !physics;
+                }
+
+                bool navigation = project.Session.Navigation.DebugDraw;
+                if (IconUi.MenuItem(_icons, IconId.Forward, "Navigation", enabled: project.IsPlaying, selected: navigation))
+                {
+                    project.Session.Navigation.DebugDraw = !navigation;
                 }
 
                 bool rml = project.IsPlaying && project.Session.Ui.Debugger;

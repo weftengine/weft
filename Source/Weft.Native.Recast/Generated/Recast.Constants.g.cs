@@ -12,5 +12,7 @@ public static partial class Recast
     public const int AreaCount = 64;
     public const int AreaDefault = 1;
     public const int AreaNone = 0;
+    public const int EdgeBorder = 1;
+    public const int EdgePortal = 2;
     public const int FlagWalk = 1;
 }

@@ -14,6 +14,7 @@ public static class RecastLayout
         (typeof(NvAreaVolume), 32),
         (typeof(NvAvoidanceParams), 40),
         (typeof(NvBakeConfig), 208),
+        (typeof(NvDebugEdge), 28),
         (typeof(NvDebugTriangle), 44),
         (typeof(NvFilter), 260),
         (typeof(NvGeometry), 40),

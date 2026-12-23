@@ -258,7 +258,8 @@ public static unsafe class NavMeshBaker
 
         // Each tile is given the triangles that reach it (and the border that its bake reads); they are found once, here, in the order of the sorted list.
         List<int>[] byTile = Bucket(input, config, tilesX, tilesZ);
-        var tiles = new byte[count][];
+        var tiles = new byte[count][][];
+        bool layered = input.Settings.Dynamic;
         int threads = options.MaxThreads > 0 ? options.MaxThreads : Math.Clamp(Environment.ProcessorCount - 1, 1, 8);
         var parallel = new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = options.Cancellation };
         NvBakeConfig shared = config;
@@ -267,13 +268,25 @@ public static unsafe class NavMeshBaker
         {
             Parallel.For(0, count, parallel, index =>
             {
-                tiles[index] = BakeTile(input, shared, byTile[index], index % columns, index / columns);
+                tiles[index] = BakeTile(input, shared, byTile[index], index % columns, index / columns, layered);
                 options.Progress?.TileDone();
             });
         }
         catch (AggregateException e) when (e.InnerExceptions.Count > 0)
         {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerExceptions[0]).Throw();
+        }
+
+        if (layered)
+        {
+            // A dynamic mesh is its layers, in the order of the grid: the tile cache makes the navmesh from them when it is loaded.
+            var layers = new List<byte[]>();
+            foreach (byte[][] tile in tiles)
+            {
+                layers.AddRange(tile);
+            }
+
+            return new NavMeshData(input.Settings, input.Centre, [], [.. layers]);
         }
 
         NvNavMeshDesc desc;
@@ -286,13 +299,13 @@ public static unsafe class NavMeshBaker
 
         try
         {
-            foreach (byte[] tile in tiles)
+            foreach (byte[][] tile in tiles)
             {
                 if (tile.Length > 0)
                 {
-                    fixed (byte* data = tile)
+                    fixed (byte* data = tile[0])
                     {
-                        Check(RecastApi.NavmeshAddTile(mesh, data, (uint)tile.Length), "a baked tile");
+                        Check(RecastApi.NavmeshAddTile(mesh, data, (uint)tile[0].Length), "a baked tile");
                     }
                 }
             }
@@ -348,8 +361,8 @@ public static unsafe class NavMeshBaker
         return byTile;
     }
 
-    // One tile's Detour data, or an empty array when nothing in it is walkable.
-    private static byte[] BakeTile(NavBakeInput input, NvBakeConfig config, List<int> triangles, int tx, int tz)
+    // One tile's Detour data (a tile cache layer for each level of the tile when `layered`), or no array when nothing in it is walkable.
+    private static byte[][] BakeTile(NavBakeInput input, NvBakeConfig config, List<int> triangles, int tx, int tz, bool layered)
     {
         if (triangles.Count == 0)
         {
@@ -377,20 +390,39 @@ public static unsafe class NavMeshBaker
         {
             var geometry = new NvGeometry { Vertices = v, VertexCount = (uint)(vertices.Length / 3), Indices = ix, TriangleCount = (uint)triangles.Count, Areas = null };
             int status;
+            if (layered)
+            {
+                NvBlobList* list = RecastApi.BakeTileLayers(&config, &geometry, a, (uint)areas.Length, tx, tz, &status);
+                if (list == null)
+                {
+                    return status == (int)NvStatus.Empty ? [] : throw new NavigationException($"Recast could not bake the layers of the tile {tx}, {tz} ({(NvStatus)status}).");
+                }
+
+                try
+                {
+                    var layers = new byte[RecastApi.BloblistCount(list)][];
+                    for (uint i = 0; i < layers.Length; i++)
+                    {
+                        layers[i] = new ReadOnlySpan<byte>(RecastApi.BloblistData(list, i), (int)RecastApi.BloblistSize(list, i)).ToArray();
+                    }
+
+                    return layers;
+                }
+                finally
+                {
+                    RecastApi.BloblistFree(list);
+                }
+            }
+
             NvBlob* blob = RecastApi.BakeTile(&config, &geometry, a, (uint)areas.Length, tx, tz, &status);
             if (blob == null)
             {
-                if (status == (int)NvStatus.Empty)
-                {
-                    return [];
-                }
-
-                throw new NavigationException($"Recast could not bake the tile {tx}, {tz} ({(NvStatus)status}).");
+                return status == (int)NvStatus.Empty ? [] : throw new NavigationException($"Recast could not bake the tile {tx}, {tz} ({(NvStatus)status}).");
             }
 
             try
             {
-                return new ReadOnlySpan<byte>(RecastApi.BlobData(blob), (int)RecastApi.BlobSize(blob)).ToArray();
+                return [new ReadOnlySpan<byte>(RecastApi.BlobData(blob), (int)RecastApi.BlobSize(blob)).ToArray()];
             }
             finally
             {

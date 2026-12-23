@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Weft.Core.Logging;
+using Weft.Interop;
 using Weft.Native.Recast;
 using RecastApi = Weft.Native.Recast.Recast;
 
@@ -14,16 +16,33 @@ internal sealed unsafe class NavMeshInstance : IDisposable
 {
     private const int MaxPathPoints = 512;
 
+    /// <summary>The most obstacles a dynamic mesh holds at once (the tile cache's table; a moved obstacle holds two until the next update has taken the old one out).</summary>
+    public const int MaxObstacles = 1024;
+
+    /// <summary>The most levels one tile of a dynamic mesh has room for (a bridge over a road is two).</summary>
+    private const int LayersPerTile = 3;
+
     private NvNavMesh* _mesh;
     private NvQuery* _query;
+    private NvTileCache* _cache;
     private readonly NvVec3[] _points = new NvVec3[MaxPathPoints];
 
-    private NavMeshInstance(NavMeshData data, NvNavMesh* mesh, NvQuery* query)
+    private NavMeshInstance(NavMeshData data, NvNavMesh* mesh, NvQuery* query, NvTileCache* cache)
     {
         Data = data;
         _mesh = mesh;
         _query = query;
+        _cache = cache;
     }
+
+    /// <summary>Whether the mesh is kept in a tile cache, so that obstacles can carve it.</summary>
+    public bool IsDynamic => _cache != null;
+
+    /// <summary>The native mesh, for the crowd made on it.</summary>
+    internal NvNavMesh* Mesh => _mesh;
+
+    /// <summary>The crowd of agents that walk this mesh, once there is one (it goes with the mesh).</summary>
+    public NavCrowd? Crowd { get; set; }
 
     /// <summary>The data the mesh was loaded from.</summary>
     public NavMeshData Data { get; }
@@ -40,26 +59,35 @@ internal sealed unsafe class NavMeshInstance : IDisposable
     {
         try
         {
-            int status;
+            NvTileCache* cache = null;
             NvNavMesh* mesh;
-            fixed (byte* bytes = data.Mesh)
+            if (data.IsDynamic)
             {
-                mesh = RecastApi.NavmeshDeserialize(bytes, (uint)data.Mesh.Length, &status);
+                mesh = CreateDynamic(data, out cache);
             }
-
-            if (mesh == null)
+            else
             {
-                throw new NavigationException($"The navigation mesh bytes are not valid ({(NvStatus)status}).");
+                int status;
+                fixed (byte* bytes = data.Mesh)
+                {
+                    mesh = RecastApi.NavmeshDeserialize(bytes, (uint)data.Mesh.Length, &status);
+                }
+
+                if (mesh == null)
+                {
+                    throw new NavigationException($"The navigation mesh bytes are not valid ({(NvStatus)status}).");
+                }
             }
 
             NvQuery* query = RecastApi.QueryCreate(mesh, 2048, 256);
             if (query == null)
             {
+                RecastApi.TilecacheDestroy(cache);
                 RecastApi.NavmeshDestroy(mesh);
                 throw new NavigationException("Recast could not make a query for the navigation mesh.");
             }
 
-            return new NavMeshInstance(data, mesh, query);
+            return new NavMeshInstance(data, mesh, query, cache);
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
@@ -67,8 +95,150 @@ internal sealed unsafe class NavMeshInstance : IDisposable
         }
     }
 
+    // The navmesh of a dynamic mesh: its layers go into a tile cache, which builds every tile of the grid.
+    private static NvNavMesh* CreateDynamic(NavMeshData data, out NvTileCache* cache)
+    {
+        NvBakeConfig config = NavMeshBaker.ConfigOf(data.Settings);
+        int tilesX, tilesZ;
+        NvNavMeshDesc desc;
+        if (RecastApi.BakeGrid(&config, &tilesX, &tilesZ) < 0 || RecastApi.NavmeshDesc(&config, LayersPerTile, &desc) < 0)
+        {
+            throw new NavigationException("The settings of the dynamic navigation mesh are not valid.");
+        }
+
+        cache = RecastApi.TilecacheCreate(&config, (uint)Math.Clamp(data.LayerCount, 1, 65536), MaxObstacles);
+        NvNavMesh* mesh = cache == null ? null : RecastApi.NavmeshCreate(&desc);
+        if (mesh == null)
+        {
+            RecastApi.TilecacheDestroy(cache);
+            cache = null;
+            throw new NavigationException("Recast could not make a tile cache for the dynamic navigation mesh.");
+        }
+
+        try
+        {
+            foreach (byte[] layer in data.Layers)
+            {
+                fixed (byte* bytes = layer)
+                {
+                    int status = RecastApi.TilecacheAddLayer(cache, bytes, (uint)layer.Length);
+                    if (status < 0)
+                    {
+                        throw new NavigationException($"The navigation mesh has a layer that is not valid ({(NvStatus)status}).");
+                    }
+                }
+            }
+
+            for (int z = 0; z < tilesZ; z++)
+            {
+                for (int x = 0; x < tilesX; x++)
+                {
+                    int status = RecastApi.TilecacheBuildTile(cache, mesh, x, z);
+                    if (status < 0 && status != (int)NvStatus.ErrNotFound)
+                    {
+                        Log.Warn("Navigation", $"the tile {x}, {z} of a dynamic navigation mesh could not be built ({(NvStatus)status}): it has more than {LayersPerTile} levels or too many polygons.");
+                    }
+                }
+            }
+
+            return mesh;
+        }
+        catch
+        {
+            RecastApi.TilecacheDestroy(cache);
+            RecastApi.NavmeshDestroy(mesh);
+            cache = null;
+            throw;
+        }
+    }
+
+    // ---- Obstacles -------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Asks for a vertical cylinder obstacle whose base is at <paramref name="position"/>; the status is <see cref="NvStatus"/> and the id is the obstacle's. It takes effect in <see cref="UpdateObstacles"/>.</summary>
+    public int AddCylinder(Vector3 position, float radius, float height, out uint id)
+    {
+        uint made = 0;
+        int status = RecastApi.TilecacheAddCylinder(_cache, ToNative(position), radius, height, &made);
+        id = made;
+        return status;
+    }
+
+    /// <summary>Asks for a box obstacle (<paramref name="yaw"/> about the up axis).</summary>
+    public int AddBox(Vector3 centre, Vector3 halfExtents, float yaw, out uint id)
+    {
+        uint made = 0;
+        int status = RecastApi.TilecacheAddBox(_cache, ToNative(centre), ToNative(halfExtents), yaw, &made);
+        id = made;
+        return status;
+    }
+
+    /// <summary>Asks for an obstacle to be taken out.</summary>
+    public int RemoveObstacle(uint id) => RecastApi.TilecacheRemoveObstacle(_cache, id);
+
+    /// <summary>Rebuilds the tiles that waiting obstacle changes touch, at most <paramref name="maxTiles"/> of them. True when nothing is left to do.</summary>
+    public bool UpdateObstacles(int maxTiles)
+    {
+        Revision++;
+        CBool upToDate;
+        _ = RecastApi.TilecacheUpdate(_cache, _mesh, (uint)maxTiles, &upToDate);
+        return upToDate;
+    }
+
+    // ---- Debug -----------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Counts the times the tile cache was asked to rebuild tiles: what a drawing of the mesh made earlier is checked against.</summary>
+    public int Revision { get; private set; }
+
+    private NvDebugTriangle[]? _triangles;
+    private NvDebugEdge[]? _edges;
+    private int _drawnRevision = -1;
+
+    /// <summary>The triangles of every polygon, for drawing (positions relative to the volume's centre); the same array until the mesh changes.</summary>
+    public NvDebugTriangle[] GetTriangles()
+    {
+        Refresh();
+        return _triangles!;
+    }
+
+    /// <summary>The edges of every polygon, for drawing.</summary>
+    public NvDebugEdge[] GetEdges()
+    {
+        Refresh();
+        return _edges!;
+    }
+
+    private void Refresh()
+    {
+        if (_drawnRevision == Revision && _triangles is not null)
+        {
+            return;
+        }
+
+        _drawnRevision = Revision;
+        _triangles = new NvDebugTriangle[RecastApi.NavmeshTriangleCount(_mesh, -1, 0, 0)];
+        fixed (NvDebugTriangle* at = _triangles)
+        {
+            _ = RecastApi.NavmeshGetTriangles(_mesh, -1, 0, 0, at, (uint)_triangles.Length);
+        }
+
+        _edges = new NvDebugEdge[RecastApi.NavmeshEdgeCount(_mesh, -1, 0, 0)];
+        fixed (NvDebugEdge* at = _edges)
+        {
+            _ = RecastApi.NavmeshGetEdges(_mesh, -1, 0, 0, at, (uint)_edges.Length);
+        }
+    }
+
     public void Dispose()
     {
+        // The crowd and the tile cache work on the mesh: they go first.
+        Crowd?.Dispose();
+        Crowd = null;
+        if (_cache != null)
+        {
+            RecastApi.TilecacheDestroy(_cache);
+            _cache = null;
+        }
+
         if (_query != null)
         {
             RecastApi.QueryDestroy(_query);

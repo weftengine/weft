@@ -19,7 +19,8 @@ namespace Weft.Navigation;
 /// path queries on them. See <c>Docs/manual/navigation/navigation.md</c>.
 /// </summary>
 /// <remarks>
-/// <see cref="Update"/> is called once a frame, after the physics world and the ECS world have progressed: it finds the volumes that appeared, changed or went, loads their meshes and swaps in the bakes that workers finished.
+/// <see cref="Update"/> is called once a frame, after the physics world has stepped and before the ECS world progresses: it finds the volumes that appeared, changed or went, loads their meshes and swaps in the bakes that workers
+/// finished, carves the dynamic meshes with the obstacles, and moves the agents (their <see cref="Transform"/>s are written, and the ECS world's transform system composes them for the frame).
 /// A bake reads the physics world on the thread that starts it and runs on worker threads; everything else, queries included, runs on the thread that calls <see cref="Update"/>. Positions are the world's doubles; a mesh is in
 /// floats relative to the centre of its volume, so a volume far from the origin keeps its precision. Dispose it before the ECS world and the physics world.
 /// </remarks>
@@ -34,6 +35,8 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
     private readonly ContentLoader? _content;
     private readonly Query<NavMeshVolume> _volumeQuery;
     private readonly Query<NavArea> _areaQuery;
+    private readonly Query<NavObstacle> _obstacleQuery;
+    private readonly Query<NavAgent> _agentQuery;
     private readonly Dictionary<ulong, VolumeState> _volumes = [];
     private readonly List<VolumeState> _ordered = [];
     private readonly Dictionary<string, uint> _idByPath = new(StringComparer.Ordinal);
@@ -70,11 +73,30 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
 
         /// <summary>What a query pays to walk through an area (index 0 is not used): from the volume's <see cref="NavArea"/> components.</summary>
         public float[] Costs = NewCosts();
+
+        /// <summary>The obstacles of the volume's dynamic mesh, by their entity, and what is waiting to be given to the tile cache.</summary>
+        public readonly Dictionary<ulong, ObstacleState> Obstacles = [];
+        public readonly Queue<ObstacleOp> ObstacleOps = new();
+
+        /// <summary>The mesh the obstacles were given to: a mesh that was swapped in has none of them, so they are made again.</summary>
+        public NavMeshInstance? ObstacleMesh;
+
+        /// <summary>Whether the tile cache has changes that it has not turned into tiles yet.</summary>
+        public bool ObstaclesDirty;
+
+        /// <summary>The costs the crowd's filter was last given.</summary>
+        public float[]? CrowdCosts;
+
+        /// <summary>The agents that stand in this volume's crowd.</summary>
+        public int CrowdAgents;
     }
 
-    private sealed class PendingBake(Task<NavMeshData> task, CancellationTokenSource cancel, NavBakeProgress progress)
+    /// <summary>What a finished bake gives: the data (for a file) and the mesh made from it (made on the worker, which for a dynamic mesh is the slow part).</summary>
+    private sealed record BakeResult(NavMeshData Data, NavMeshInstance Mesh);
+
+    private sealed class PendingBake(Task<BakeResult> task, CancellationTokenSource cancel, NavBakeProgress progress)
     {
-        public Task<NavMeshData> Task { get; } = task;
+        public Task<BakeResult> Task { get; } = task;
 
         public CancellationTokenSource Cancel { get; } = cancel;
 
@@ -107,8 +129,12 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
         _content = content;
         _ecs.Component<NavMeshVolume>();
         _ecs.Component<NavArea>();
+        _ecs.Component<NavObstacle>();
+        _ecs.Component<NavAgent>();
         _volumeQuery = _ecs.Query<NavMeshVolume>();
         _areaQuery = _ecs.Query<NavArea>();
+        _obstacleQuery = _ecs.Query<NavObstacle>();
+        _agentQuery = _ecs.Query<NavAgent>();
     }
 
     /// <summary>Makes the navigation of an ECS world and its physics world from a script, with no files (a game's own is the global <c>navigation</c>, which the session keeps up to date). Destroy it, or let the script drop it, before the two worlds go.</summary>
@@ -242,7 +268,6 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
     public void Update(float scaledDelta)
     {
         ThrowIfDisposed();
-        _ = scaledDelta;
         SyncVolumes();
         foreach (VolumeState volume in _ordered)
         {
@@ -253,6 +278,8 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
         }
 
         _costsDirty = true;
+        SyncObstacles();
+        UpdateAgents(scaledDelta);
     }
 
     private void SyncVolumes()
@@ -375,7 +402,7 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
     }
 
     private static string Describe(NavBakeSettings s) =>
-        FormattableString.Invariant($"radius {s.AgentRadius}, height {s.AgentHeight}, climb {s.MaxClimb}, slope {s.MaxSlope}, cell {s.CellSize} by {s.CellHeight}, tile {s.TileSize}, size {s.Size.X} by {s.Size.Y} by {s.Size.Z}");
+        FormattableString.Invariant($"radius {s.AgentRadius}, height {s.AgentHeight}, climb {s.MaxClimb}, slope {s.MaxSlope}, cell {s.CellSize} by {s.CellHeight}, tile {s.TileSize}, size {s.Size.X} by {s.Size.Y} by {s.Size.Z}{(s.Dynamic ? ", dynamic" : string.Empty)}");
 
     private static void Forget(VolumeState state)
     {
@@ -453,7 +480,11 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
         var cancel = new CancellationTokenSource();
         var progress = new NavBakeProgress();
         var options = new NavBakeOptions { Cancellation = cancel.Token, Progress = progress };
-        state.Pending = new PendingBake(Task.Run(() => NavMeshBaker.Bake(input, options), cancel.Token), cancel, progress);
+        state.Pending = new PendingBake(Task.Run(() =>
+        {
+            NavMeshData data = NavMeshBaker.Bake(input, options);
+            return new BakeResult(data, NavMeshInstance.Create(data));
+        }, cancel.Token), cancel, progress);
     }
 
     private static void CancelBake(VolumeState state)
@@ -463,8 +494,16 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
             pending.Cancel.Cancel();
             state.Pending = null;
 
-            // The worker is told to stop and its result is thrown away, whatever it was at; its cancellation source goes once it is done with it.
-            _ = pending.Task.ContinueWith(static (_, source) => ((CancellationTokenSource)source!).Dispose(), pending.Cancel, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            // The worker is told to stop and its result is thrown away, whatever it was at (the mesh it made is freed); its cancellation source goes once it is done with it.
+            _ = pending.Task.ContinueWith(static (task, source) =>
+            {
+                if (task.IsCompletedSuccessfully)
+                {
+                    task.Result.Mesh.Dispose();
+                }
+
+                ((CancellationTokenSource)source!).Dispose();
+            }, pending.Cancel, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
     }
 
@@ -485,8 +524,7 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
                 return;
             }
 
-            NavMeshData data = pending.Task.Result;
-            NavMeshInstance mesh = NavMeshInstance.Create(data);
+            NavMeshInstance mesh = pending.Task.Result.Mesh;
             if (mesh.TileCount == 0)
             {
                 Log.Warn("Navigation", $"the bake of the volume {state.Entity.Id} found nothing to walk on: is the ground a static collider inside the volume's box?");
@@ -495,10 +533,6 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
             state.Mesh?.Dispose();
             state.Mesh = mesh;
             Baked.Emit(state.Entity);
-        }
-        catch (NavigationException e)
-        {
-            Log.Error("Navigation", $"the bake of the volume {state.Entity.Id} failed: {e.Message}");
         }
         finally
         {

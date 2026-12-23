@@ -184,6 +184,55 @@ public sealed class NavigationScriptTests : IDisposable
     }
 
     [Fact]
+    public void AnAgentInASceneWalksToTheDestinationAScriptGivesItAndTheArrivedSignalSaysSo()
+    {
+        string scene = Scene
+            .Replace("<NavMeshVolume Size=\"24 8 24\" BakeOnStart=\"true\"/>", "<NavMeshVolume Size=\"24 8 24\" BakeOnStart=\"true\" Dynamic=\"true\"/>", StringComparison.Ordinal)
+            .Replace("</Scene>", """
+              <Entity id="4" name="walker">
+                <Transform Position="-8 0 0" Rotation="0 0 0 1" Scale="1 1 1"/>
+                <NavAgent MaxSpeed="6"/>
+              </Entity>
+              <Entity id="5" name="crate">
+                <Transform Position="8 1 3" Rotation="0 0 0 1" Scale="1 1 1"/>
+                <NavObstacle Shape="1" Size="1 2 1"/>
+              </Entity>
+            </Scene>
+            """, StringComparison.Ordinal);
+        string game = Game("""
+            task.spawn(function()
+              local ok, err = pcall(function()
+                local nav = world:lookup("nav")
+                local walker = world:lookup("walker")
+                local arrivals = 0
+                navigation.arrived:connect(function(entity)
+                    if entity == walker then arrivals += 1 end
+                end)
+                local waited = 0
+                while not navigation:is_ready(nav) and waited < 2000 do
+                    task.wait(0.05)
+                    waited += 1
+                end
+                local accepted = navigation:set_destination(walker, Vector3(8, 0, 0))
+                waited = 0
+                while arrivals == 0 and waited < 4000 do
+                    task.wait(0.05)
+                    waited += 1
+                end
+                local at = world:get(walker, world:component("Transform")).Position
+                fs.write_text("user://report.txt", string.format("%s %d %s %s", tostring(accepted), arrivals, tostring(math.abs(at.x - 8) < 0.5), tostring(navigation:has_arrived(walker))))
+              end)
+              if not ok then fs.write_text("user://report.txt", "ERR " .. tostring(err)) end
+            end)
+            """);
+
+        using ScriptSession session = ScriptSession.StartGame(game, User, scene: scene);
+        string reportPath = Path.Combine(User, "report.txt");
+        RunUntil(session, () => File.Exists(reportPath));
+        Assert.Equal("true 1 true true", File.ReadAllText(reportPath));
+    }
+
+    [Fact]
     public void ASceneThatSavesAVolumeKeepsItsFields()
     {
         string game = Game("local x = 1");
@@ -192,5 +241,28 @@ public sealed class NavigationScriptTests : IDisposable
         Assert.Contains("NavMeshVolume", saved, StringComparison.Ordinal);
         Assert.Contains("BakeOnStart", saved, StringComparison.Ordinal);
         Assert.DoesNotContain("JSON", saved, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void ASceneThatSavesAnAgentAndAnObstacleKeepsTheirFields()
+    {
+        string game = Game("local x = 1");
+        string scene = Scene.Replace("</Scene>", """
+              <Entity id="4" name="walker">
+                <Transform Position="-8 0 0" Rotation="0 0 0 1" Scale="1 1 1"/>
+                <NavAgent MaxSpeed="6" Avoidance="2" FaceMovement="true"/>
+              </Entity>
+              <Entity id="5" name="crate">
+                <Transform Position="8 1 3" Rotation="0 0 0 1" Scale="1 1 1"/>
+                <NavObstacle Shape="1" Size="1 2 1"/>
+              </Entity>
+            </Scene>
+            """, StringComparison.Ordinal);
+        using ScriptSession session = ScriptSession.StartGame(game, User, scene: scene);
+        string saved = session.World.SaveScene();
+        Assert.Contains("MaxSpeed=\"6\"", saved, StringComparison.Ordinal);
+        Assert.Contains("Avoidance=\"2\"", saved, StringComparison.Ordinal);
+        Assert.Contains("FaceMovement=\"true\"", saved, StringComparison.Ordinal);
+        Assert.Contains("Shape=\"1\"", saved, StringComparison.Ordinal);
     }
 }

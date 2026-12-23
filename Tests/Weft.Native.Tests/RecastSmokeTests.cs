@@ -729,6 +729,131 @@ public unsafe class RecastSmokeTests
     }
 
     [Fact]
+    public void ThePolygonEdgesAreTheBordersPortalsAndSharedEdgesOfTheMesh()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World().Box(-2, -2, 2, 2, 2));
+        uint total = RecastApi.NavmeshEdgeCount(nav.Mesh, -1, 0, 0);
+        Assert.True(total > 40);
+        var edges = new NvDebugEdge[total];
+        fixed (NvDebugEdge* p = edges)
+        {
+            Assert.Equal(total, RecastApi.NavmeshGetEdges(nav.Mesh, -1, 0, 0, p, total));
+
+            // A buffer that is too small is filled as far as it goes and the answer is still how many there are.
+            Assert.Equal(total, RecastApi.NavmeshGetEdges(nav.Mesh, -1, 0, 0, p, 3));
+        }
+
+        Assert.Contains(edges, e => (e.Flags & RecastApi.EdgeBorder) != 0);
+        Assert.Contains(edges, e => (e.Flags & RecastApi.EdgePortal) != 0);
+        Assert.Contains(edges, e => e.Flags == 0);
+        foreach (NvDebugEdge e in edges)
+        {
+            Assert.InRange(e.A.Y, -1f, 3f);
+            Assert.True(e.A.X != e.B.X || e.A.Z != e.B.Z);
+        }
+
+        // The tiles add up to the whole.
+        uint sum = 0;
+        for (int ty = 0; ty < 3; ty++)
+        {
+            for (int tx = 0; tx < 3; tx++)
+            {
+                sum += RecastApi.NavmeshEdgeCount(nav.Mesh, tx, ty, 0);
+            }
+        }
+
+        Assert.Equal(total, sum);
+        Assert.Equal(0u, RecastApi.NavmeshEdgeCount(nav.Mesh, 40, 40, 0));
+        Assert.Equal(0u, RecastApi.NavmeshEdgeCount(null, -1, 0, 0));
+    }
+
+    [Fact]
+    public void ACrowdAgentsCornersLeadAroundTheBoxToItsTarget()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World().Box(-2, -2, 2, 2, 2));
+        NvCrowd* crowd = RecastApi.CrowdCreate(nav.Mesh, 4, 0.5f);
+        try
+        {
+            NvAgentParams parameters = RecastApi.AgentParamsDefault();
+            int agent = RecastApi.CrowdAddAgent(crowd, Point(-8, 0), &parameters);
+            var corners = new NvVec3[8];
+            fixed (NvVec3* c = corners)
+            {
+                Assert.Equal(0u, RecastApi.CrowdGetCorners(crowd, agent, c, 8));   // no path yet
+                Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdSetTarget(crowd, agent, Point(8, 0), Extents));
+                uint count = 0;
+                for (int i = 0; i < 30 && count == 0; i++)
+                {
+                    RecastApi.CrowdUpdate(crowd, 1f / 30f);
+                    count = RecastApi.CrowdGetCorners(crowd, agent, c, 8);
+                }
+
+                Assert.InRange(count, 1u, 4u);
+                Assert.True(corners[0].X > -8f, "the first corner is ahead of the agent");
+                Assert.True(corners[0].X <= 8.1f);
+                Assert.Equal(count, RecastApi.CrowdGetCorners(crowd, agent, c, 1));   // the answer is how many there are, the buffer is filled as far as it goes
+                Assert.Equal(0u, RecastApi.CrowdGetCorners(crowd, agent + 1, c, 8));    // not an agent
+                Assert.Equal(0u, RecastApi.CrowdGetCorners(crowd, -1, c, 8));
+            }
+        }
+        finally
+        {
+            RecastApi.CrowdDestroy(crowd);
+        }
+    }
+
+    [Fact]
+    public void AnEvenNumberOfAvoidanceDivisionsRepeatsBitForBit()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World());
+        float[] first = Walk(nav, 6);
+        float[] second = Walk(nav, 6);
+        float[] other = Walk(nav, 8);
+
+        Assert.Equal(first, second);
+        Assert.Equal(other.Length, first.Length);
+
+        static float[] Walk(Navigation nav, int divisions)
+        {
+            NvCrowd* crowd = RecastApi.CrowdCreate(nav.Mesh, 8, 0.5f);
+            try
+            {
+                NvAvoidanceParams avoidance = RecastApi.AvoidancePreset(3);
+                avoidance.AdaptiveDivs = divisions;
+                Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdSetAvoidance(crowd, 3, &avoidance));
+                NvAgentParams parameters = RecastApi.AgentParamsDefault();
+                var ids = new List<int>();
+                for (int i = 0; i < 6; i++)
+                {
+                    ids.Add(RecastApi.CrowdAddAgent(crowd, Point(-6, -2.5f + i), &parameters));
+                    Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdSetTarget(crowd, ids[i], Point(6, 2.5f - i), Extents));
+                }
+
+                var positions = new List<float>();
+                for (int step = 0; step < 90; step++)
+                {
+                    RecastApi.CrowdUpdate(crowd, 1f / 30f);
+                    foreach (int id in ids)
+                    {
+                        NvAgentState state;
+                        Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdGetAgent(crowd, id, &state));
+                        positions.AddRange([state.Position.X, state.Position.Z]);
+                    }
+                }
+
+                return [.. positions];
+            }
+            finally
+            {
+                RecastApi.CrowdDestroy(crowd);
+            }
+        }
+    }
+
+    [Fact]
     public void TileCacheLayersThatAreNotLayersAreRefused()
     {
         Require();

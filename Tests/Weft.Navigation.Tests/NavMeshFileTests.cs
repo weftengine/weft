@@ -50,7 +50,7 @@ public sealed class NavMeshFileTests : NavigationFixture
     {
         AssetFormat format = AssetFormats.NavMesh;
 
-        Assert.Equal((".wnav", AssetFormKind.Plain, "navmesh", 1), (format.Extension, format.Kind, format.AssetType, format.Version));
+        Assert.Equal((".wnav", AssetFormKind.Plain, "navmesh", 2), (format.Extension, format.Kind, format.AssetType, format.Version));
         Assert.Equal(NavMeshData.Magic, format.Magic);
         Assert.Equal(CookRule.None, format.Cook);
         Assert.Same(format, AssetFormats.Find("res://levels/one.wnav"));
@@ -87,8 +87,8 @@ public sealed class NavMeshFileTests : NavigationFixture
         Assert.Contains("res://a.wnav", Assert.Throws<ContentException>(() => NavMeshData.Parse(badMagic, "res://a.wnav")).Message);
 
         byte[] newer = [.. good];
-        newer[4] = 2;
-        Assert.Contains("version 2", Assert.Throws<ContentException>(() => NavMeshData.Parse(newer)).Message);
+        newer[4] = 3;
+        Assert.Contains("version 3", Assert.Throws<ContentException>(() => NavMeshData.Parse(newer)).Message);
         Assert.Contains("newer engine", Assert.Throws<ContentException>(() => NavMeshData.Parse(newer)).Message);
 
         Assert.Contains("cut short", Assert.Throws<ContentException>(() => NavMeshData.Parse(good.AsSpan(0, 40))).Message);

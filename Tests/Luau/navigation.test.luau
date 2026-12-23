@@ -33,8 +33,8 @@ end
 
 local function frame(world: World, physics: any, navigation: any)
 	physics:update(STEP)
+	navigation:update(STEP) -- agents write their Transform, the transform system composes it in the same frame
 	world:progress(STEP)
-	navigation:update(STEP)
 end
 
 -- A 40 by 40 floor with a wall across the middle that ends 3 metres short of z = 3, and a volume of 24 by 8 by 24 above it.
@@ -115,5 +115,86 @@ test.describe("a baked volume", function()
 		test.expect(function()
 			navigation:find_path(Vector3(-8, 0, 0), Vector3(8, 0, 0), nil, { exclude = { 16 } })
 		end).toThrow("from 1 to 15")
+	end)
+end)
+
+test.describe("agents", function()
+	local function agent(world: World, position: vector, name: string): number
+		local entity = place(world, world:component("Transform"), position, name)
+		world:set(entity, world:component("NavAgent"), {})
+		return entity
+	end
+
+	local function position(world: World, entity: number): vector
+		return world:get(entity, world:component("Transform")).Position
+	end
+
+	test.it("walks to a destination round the wall and says when it arrived", function()
+		local world, physics, navigation, volume = level()
+		bake(world, physics, navigation, volume)
+		local walker = agent(world, Vector3(-8, 0, 0), "walker")
+		local arrivals = 0
+		local arrived_entity = nil
+		navigation.arrived:connect(function(entity)
+			arrivals += 1
+			arrived_entity = entity
+		end)
+
+		test.expect(navigation:has_arrived(walker)).toBe(false)
+		test.expect(navigation:set_destination(walker, Vector3(8, 0, 0))).toBe(true)
+		local deadline = os.clock() + 120
+		for _ = 1, 64 * 60 do
+			frame(world, physics, navigation)
+			if arrivals > 0 or os.clock() > deadline then
+				break
+			end
+		end
+		test.expect(arrivals).toBe(1)
+		test.expect(arrived_entity).toBe(walker)
+		test.expect(navigation:has_arrived(walker)).toBe(true)
+		local at = position(world, walker)
+		test.expect(math.abs(at.x - 8) < 0.5).toBe(true)
+		test.expect(math.abs(at.z) < 0.5).toBe(true)
+		for _ = 1, 64 do
+			frame(world, physics, navigation)
+		end
+		test.expect(arrivals).toBe(1)
+	end)
+
+	test.it("stops where it is and reports its velocity", function()
+		local world, physics, navigation, volume = level()
+		bake(world, physics, navigation, volume)
+		local walker = agent(world, Vector3(-8, 0, 8), "walker")
+		test.expect(navigation:set_destination(walker, Vector3(8, 0, 8))).toBe(true)
+		for _ = 1, 64 do
+			frame(world, physics, navigation)
+		end
+		local velocity = navigation:get_velocity(walker)
+		test.expect(velocity.x > 0.5).toBe(true)
+		navigation:stop(walker)
+		for _ = 1, 128 do
+			frame(world, physics, navigation)
+		end
+		local stopped = navigation:get_velocity(walker)
+		test.expect(stopped.x * stopped.x + stopped.z * stopped.z < 0.01).toBe(true)
+		local at = position(world, walker)
+		test.expect(at.x > -8 and at.x < 8).toBe(true)
+		test.expect(navigation:has_arrived(walker)).toBe(false)
+	end)
+
+	test.it("is refused a destination off the mesh", function()
+		local world, physics, navigation, volume = level()
+		bake(world, physics, navigation, volume)
+		local walker = agent(world, Vector3(-8, 0, 8), "walker")
+		test.expect(navigation:set_destination(walker, Vector3(80, 0, 0))).toBe(false)
+	end)
+
+	test.it("needs a NavAgent", function()
+		local world, physics, navigation, volume = level()
+		bake(world, physics, navigation, volume)
+		local plain = place(world, world:component("Transform"), Vector3(-8, 0, 8), "plain")
+		test.expect(function()
+			navigation:set_destination(plain, Vector3(8, 0, 8))
+		end).toThrow("NavAgent")
 	end)
 end)

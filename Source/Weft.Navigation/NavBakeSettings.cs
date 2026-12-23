@@ -15,7 +15,8 @@ namespace Weft.Navigation;
 /// <param name="CellHeight">The height of a voxel.</param>
 /// <param name="TileSize">The size of a tile in cells.</param>
 /// <param name="Size">The size of the baked box, in metres.</param>
-public readonly record struct NavBakeSettings(float AgentRadius, float AgentHeight, float MaxClimb, float MaxSlope, float CellSize, float CellHeight, int TileSize, Vector3 Size)
+/// <param name="Dynamic">Whether the mesh is baked as tile cache layers that obstacles can carve (<see cref="NavMeshVolume.Dynamic"/>).</param>
+public readonly record struct NavBakeSettings(float AgentRadius, float AgentHeight, float MaxClimb, float MaxSlope, float CellSize, float CellHeight, int TileSize, Vector3 Size, bool Dynamic = false)
 {
     /// <summary>The box a size of 0 stands for.</summary>
     public static readonly Vector3 DefaultSize = new(20, 10, 20);
@@ -61,7 +62,7 @@ public readonly record struct NavBakeSettings(float AgentRadius, float AgentHeig
         var size = new Vector3(Side(volume.Size.X, DefaultSize.X), Side(volume.Size.Y, DefaultSize.Y), Side(volume.Size.Z, DefaultSize.Z));
         float cellHeight = Math.Max(Positive(volume.CellHeight, cell / 2), size.Y / MaxColumnCells);
         int tile = volume.TileSize == 0 ? DefaultTileSize : Math.Clamp(volume.TileSize, MinTile, MaxTile);
-        return new NavBakeSettings(radius, height, climb, slope, cell, cellHeight, tile, size);
+        return new NavBakeSettings(radius, height, climb, slope, cell, cellHeight, tile, size, volume.Dynamic);
     }
 
     private static float Positive(float value, float fallback) => float.IsFinite(value) && value > 0 ? value : fallback;

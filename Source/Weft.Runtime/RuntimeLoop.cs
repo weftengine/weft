@@ -31,7 +31,10 @@ internal static class RuntimeLoop
 
     /// <summary>The switches the overlay offers for the session: what shows how the game is built, drawn over the world.</summary>
     private static OverlayToggle[] Toggles(ScriptSession session) =>
-        [new OverlayToggle("Physics shapes", () => session.Physics.DebugDraw, value => session.Physics.DebugDraw = value)];
+    [
+        new OverlayToggle("Physics shapes", () => session.Physics.DebugDraw, value => session.Physics.DebugDraw = value),
+        new OverlayToggle("Navigation", () => session.Navigation.DebugDraw, value => session.Navigation.DebugDraw = value),
+    ];
 
     private static readonly ProfilerSite s_eventsZone = Profiler.Site("Events and input");
     private static readonly ProfilerSite s_updateZone = Profiler.Site("Update");
