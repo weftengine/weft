@@ -121,9 +121,14 @@ Add `physics.debug_draw = true` to see what the simulation has: the body's box, 
 ## Try it
 
 - Set `vehicle.steering = 0.5` in the handler: the car now curves away from its straight line (in a test, two seconds in, it had drifted 2.7 m to the side). The front wheels turn by `max_steer_angle` times the input.
+  Making it `0.5 * math.sin(time * 2.6)` (adding `time += dt` to the handler) weaves the car from side to side, as below (the cones are models in the scene, there to show how fast it goes).
 - Change `desc.engine_max_torque` to 150: the same car reaches 14 km/h in two seconds where the 600 one is at 18 km/h after one. A top speed is the gear ratio and the torque together.
 - Brake after a second: set `vehicle.forward = 0` and `vehicle.brake = 1` in the handler once a flag your `task.delay(1, ...)` raises is set, and the speed falls from 18 km/h to about 5 km/h in the next second.
 - Print `vehicle.speed_kmh` from a `task.every(0.5, ...)` to see the readings.
+
+![An orange box car weaving between white and blue cones, its front wheels turning from side to side, with the camera turning to follow it](../../assets/screenshots/physics/vehicle-steering.gif){ width="560" }
+
+*The car with the steering of the first line, for six seconds: it keeps its throttle for the first four, then rolls on. The camera stands still and turns to follow it.*
 
 ## The vehicle
 

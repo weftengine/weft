@@ -40,22 +40,22 @@ end
 world:set(place("ground", Vector3(0, 0, 0), Vector3(1000, 1, 1000)), ModelRenderer, { Model = models:load("res://models/plane.glb") })
 world:set(place("sun", Vector3(0, 10, 0), nil, Quat.euler(Vector3(math.rad(-40), math.rad(25), 0))), Light, { Color = Vector3(1, 0.97, 0.9), Intensity = 100000, Kind = 0, CastsShadows = true })
 world:set(place("sky", Vector3(0, 0, 0)), SkyEnvironment, { Source = 0, GroundAlbedo = Vector3(0.3, 0.3, 0.3) })
-local eye = place("eye", Vector3(0, 2.2, 8.5), nil, Quat.euler(Vector3(math.rad(-6), 0, 0)))
-world:set(eye, CameraComponent, { FovDegrees = 50, Near = 0.1, ClusterFar = 100 })
+local eye = place("eye", Vector3(0, 3, 12.5), nil, Quat.euler(Vector3(math.rad(-6), 0, 0)))
+world:set(eye, CameraComponent, { FovDegrees = 44, Near = 0.1, ClusterFar = 100 })
 world:add(eye, MainCamera)
 
 -- A model with a skin and a clip named "wave" (any glTF with an animation is the same). Each copy plays it at its own speed.
 local wave = models:load("res://models/wave.glb")
 for i = -2, 2 do
-	local e = place("wave" .. i, Vector3(i * 1.7, 0, 0))
+	local e = place("wave" .. i, Vector3(i * 3, 0, 0))
 	world:set(e, ModelRenderer, { Model = wave })
-	animation:play(e, "wave", true, 1 + 0.25 * i)          -- entity, clip name, loop, speed
+	animation:play(e, "wave", true, 1.5 + 0.5 * i)           -- entity, clip name, loop, speed
 end
 ```
 
-![Five copies of a skinned beam bending in different phases, at 0.5 and at 1.25 seconds](../../assets/screenshots/graphics/animation-skinned-clip.jpg){ width="720" }
+![Five skinned beams bending and straightening, each at its own pace](../../assets/screenshots/graphics/animation-skinned-clip.gif){ width="600" }
 
-*The script after 0.5 and 1.25 seconds: the copies play the same clip at speeds from 0.5 to 1.5. The skinning is computed on the GPU, and the shadows follow the animated shape.*
+*The script, with a material on each copy: the beams play the same 2-second clip at 0.5, 1, 1.5, 2 and 2.5 times its speed, so all of them are back where they started after 4 seconds. The skinning is computed on the GPU, and the shadows follow the animated shape.*
 
 `animation:cross_fade(entity, "other_clip", 0.3, true, 1)` blends to another clip over 0.3 seconds. For blends and state machines driven by a parameter, use an animation graph, below.
 

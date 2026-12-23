@@ -51,18 +51,20 @@ function stage.body(name: string, model: string, material: string, position: vec
 end
 
 -- The floor, the sun and the sky, and a camera at `eye` that looks at `target`.
-function stage.set(eye: vector, target: vector, fov: number?): number
+function stage.set(eye: vector, target: vector, fov: number?, night: boolean?): number
 	local floor = stage.shape("floor", "plane", "floor", Vector3(0, 0, 0), Vector3(400, 1, 400))
 	world:set(floor, Collider, { Size = Vector3(400, 0.2, 400), Center = Vector3(0, -0.1, 0) })
 	local sun = stage.place("sun", Vector3(0, 10, 0), nil, Quat.euler(Vector3(math.rad(-50), math.rad(32), 0)))
-	world:set(sun, Light, { Color = Vector3(1, 0.97, 0.92), Intensity = 100000, Kind = 0, CastsShadows = true })
-	world:set(stage.place("sky", Vector3(0, 0, 0)), SkyEnvironment, { Source = 0, GroundAlbedo = Vector3(0.35, 0.35, 0.37), BrightnessStops = 0.6 })
+	world:set(sun, Light, { Intensity = if night then 0.4 else 100000, Color = if night then Vector3(0.6, 0.7, 1) else Vector3(1, 0.97, 0.92), Kind = 0, CastsShadows = true })
+	world:set(stage.place("sky", Vector3(0, 0, 0)), SkyEnvironment, { Source = 0, GroundAlbedo = Vector3(0.35, 0.35, 0.37), BrightnessStops = if night then -1 else 0.6 })
 	local camera = stage.place("camera", eye, nil, Quat.lookAt((target - eye):normalized(), up))
 	world:set(camera, CameraComponent, { FovDegrees = fov or 45, Near = 0.1, ClusterFar = 300 })
 	world:add(camera, MainCamera)
 	-- A fixed exposure, so that the first frames are lit like the rest, and the neutral tone mapper keeps the colors of the gizmos.
-	world:set(stage.place("post process", Vector3(0, 0, 0)), PostProcess, { ExposureMode = 1, Ev100 = 14.6, Tonemapper = 1, Gtao = true, Taa = true, TaaBlendFactor = 0.1 })
-	stage.grid(6)
+	world:set(stage.place("post process", Vector3(0, 0, 0)), PostProcess, { ExposureMode = 1, Ev100 = if night then 4.5 else 14.6, Tonemapper = 1, Gtao = true, Taa = true, TaaBlendFactor = 0.1 })
+	if not night then
+		stage.grid(8)
+	end
 	local gizmos = require("./gizmos")
 	local forward = (target - eye):normalized()
 	local right = vector.normalize(vector.cross(forward, up))

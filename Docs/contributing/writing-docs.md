@@ -52,3 +52,4 @@ magick shot.png -fill '#e5484d' -stroke white -strokewidth 1.5 -draw 'circle 260
 ```
 
 - Only capture assets we own or may redistribute (editor UI, `Samples/` CC0 models, or Sponza CC BY 4.0 with credit). Regenerate affected screenshots when the UI changes.
+- **Animated pictures** (GIFs) are for what motion explains better than a still: a joint moving between its limits, an agent walking round a wall. They are recorded from small scenes in `Samples/DocsCaptures` with `Weft.Runtime --headless --record` (see its `record.sh`), not screen-grabbed: about 600 px wide, 10 to 15 frames a second, 2 to 6 seconds, looping where the motion does, and under 1.5 MB each (the pages are committed as they are, not through LFS). Give each the same alt text and caption as a still.

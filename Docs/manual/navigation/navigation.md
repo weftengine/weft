@@ -230,6 +230,10 @@ only where something moves.
 `navigation.debug_draw = true` draws the navigation over the picture: the mesh as translucent polygons coloured by area (plain ground blue), its border edges bright and the edges between polygons dim, the borders between tiles in yellow, every agent as a cylinder of its size with an arrow for its velocity (green when it walks, cyan when it has arrived, grey when it
 is disabled or off the mesh), the corners of its path as magenta lines and the obstacles in orange. In the dev overlay (see [Dev tools](../running/devtools.md)) the Debug section has a **Navigation** checkbox beside *Physics shapes*. The editor draws the mesh in its viewport without a game running: see [In the editor](#in-the-editor).
 
+![Five walkers on a blue navigation mesh with walls and blocks, each with a cylinder, a yellow arrow for its velocity and a magenta line for its path](../../assets/screenshots/navigation/agents-walking.gif){ width="560" }
+
+*Five agents sent to random points of a small yard with `navigation.debug_draw = true`: they go round the walls and the blocks by the paths drawn in magenta and steer round each other.*
+
 ### Cost
 
 The time of a frame's agent update is shown in the profiler as **Navigation update**. Measured in a Release build on one core of a desktop processor, with every agent walking to a random point of a 40 by 40 metre floor with a wall and sent on to another when it got there: 20 agents cost about 0.02 ms a frame, and 200 agents about

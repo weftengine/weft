@@ -88,9 +88,9 @@ world:set(eye, CameraComponent, { FovDegrees = 55, Near = 0.1, ClusterFar = 100 
 world:add(eye, MainCamera)
 ```
 
-![Fifteen crates in a pyramid at the start, the ball hitting it 0.8 seconds in, and the crates scattered 1.8 seconds in](../../assets/screenshots/physics/pyramid.jpg){ width="720" }
+![Fifteen crates in a pyramid, a heavy ball hitting it from the left and the crates scattering until they come to rest](../../assets/screenshots/physics/pyramid.gif){ width="600" }
 
-*The script above at the start, at 0.8 s and at 1.8 s (a headless run on a software Vulkan driver, with the simulation stepping at 60 Hz).*
+*The same pyramid and ball (the crates coloured by row, made with `Collider` and `Rigidbody` components instead of `BodyDesc`), the first 3.4 seconds at 60 Hz: the ball arrives 0.8 s in and the crates are at rest by about 3 s.*
 
 Turn on `physics.debug_draw = true` (add it to the end of the script) and the same scene shows what the simulation sees: each body's shape as a wireframe, a color of its own, the static ground in white.
 
