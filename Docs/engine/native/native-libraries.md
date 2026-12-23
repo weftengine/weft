@@ -271,6 +271,60 @@ The decomposition runs on one thread (V-HACD's own worker pool is off) and the l
 runs; the importer relies on this for stable artifacts. Nothing throws across the boundary (an out-of-memory is a null result). `Weft.Content` calls it from `ModelCollision.Bake`
 ([Content](../content/loading.md#collision-shapes)); `Tests/Weft.Native.Tests/VhacdSmokeTests` decomposes an L-shaped solid (at least two hulls, together within a few percent of its volume), checks the hull's volume and the refusals.
 
+## Recast Navigation (`Weft.Native.Recast`)
+
+Navigation meshes baked from triangles, path queries on them, crowds of agents and a tile cache for obstacles that come and go. Recast, Detour, DetourCrowd and DetourTileCache (version 1.6.0, zlib) are built from source into one shared library,
+`recast`, behind a C API of ours (`Native/recast/weft_recast.h`, class `Recast`, the `nv_` prefix stripped; the types keep `Nv`). Unlike `vhacd`, games ship it: the runtime loads navmeshes and answers queries, and bakes when a game asks for it.
+The header does not include a Recast header, so what the bindings generator reads is plain C: handles, structs of ints and floats, `NvStatus` codes (zero or positive worked, negative did not), no callbacks, no exceptions.
+Coordinates are metres, Y up; tile `(tx, ty)` is column `tx` along X and `ty` along Z.
+
+**The grid.** An `NvBakeConfig` (`BakeConfigDefault()` fills it) fixes the voxel size, the agent, the region and polygon sizes, the tile size in cells and the world box that is baked. The box is cut into square tiles (`BakeGrid` says how many, `BakeTileBounds` where one is).
+`BakeTile(&config, &geometry, volumes, count, tx, ty, &status)` builds one tile from triangles in world space (`NvGeometry`: vertices, indices, an area per triangle: 0 is a wall, 1 to 63 walkable) and box volumes that set an area (`NvAreaVolume`: area 0 cuts a hole, and the agent
+keeps its radius from it as from a wall). It returns Detour's tile data as a blob, or null with `Empty` when nothing in the tile is walkable. It reads no shared state, so tiles bake on worker threads at the same time and one tile can be baked again alone.
+`config.AreaFlags[area]` are the flags a polygon of that area gets for queries (`FlagWalk` on every walkable area by default).
+
+**The navmesh.** `NavmeshDesc(&config, layersPerTile)` gives the description of a mesh for a config, `NavmeshCreate` makes it, `NavmeshAddTile(mesh, bytes, size)` copies a tile in (checking that it is tile data of this version and that its size adds up; a tile at the same place is
+replaced) and `NavmeshRemoveTile` takes one out. `NavmeshGetTiles` lists the tiles, `NavmeshGetTriangles` (the whole mesh or one tile) gives the triangles of the polygons with their area for debug drawing. `NavmeshSerialize` writes the mesh as one blob and
+`NavmeshDeserialize` reads it back, verifying everything; the layout is ours, little-endian, in tile order (so the same tiles give the same bytes whatever order they were added in):
+
+| Offset | Content |
+|---|---|
+| 0 | magic `NVMS` (the bytes `4E 56 4D 53`), `u32` version (1) |
+| 8 | `f32` origin x, y, z; `f32` tile width, tile height; `u32` max tiles, max polygons per tile |
+| 36 | `u32` tile count, then for each tile (layer, then z, then x): `u32` size and Detour's tile data of that size |
+
+The tile data itself is Detour's (`DT_NAVMESH_VERSION`, no pointers, 4-byte aligned arrays), which is the same on every little-endian platform; the `.wnav` file that the navigation library writes is this blob in a container of its own.
+
+**Queries.** `QueryCreate(mesh, maxNodes, maxPathPolygons)` makes a query object; one is used by one thread at a time, and the mesh must outlive it. An `NvFilter` (`FilterDefault()`) has include and exclude flags and a cost for each of the 64 areas.
+
+| Function | Does |
+|---|---|
+| `QueryNearestPoint(query, &filter, position, halfExtents, &point, &ref)` | the point of the mesh nearest to a position, within a box |
+| `QueryFindPath(query, &filter, start, end, halfExtents, points, capacity, &count)` | the pulled-tight path as points; `Partial` when it ends short of the goal (unreachable, cut), then it leads to the nearest point reached |
+| `QueryIsReachable(...)` | whether a walkable path exists |
+| `QueryRaycast(...)` | walks a segment on the mesh: whether it hits an edge, where (`T` 0 to 1) and the wall's normal |
+| `QuerySeed`, `QueryRandomPoint`, `QueryRandomPointAround` | random points drawn from a generator the caller seeds: the same seed gives the same points |
+| `QueryAreaAt` | the area of the ground at a position |
+
+**Crowds.** `CrowdCreate(mesh, maxAgents, maxAgentRadius)` makes a `dtCrowd`; `CrowdAddAgent(crowd, position, &params)` returns an index (`AgentParamsDefault()` fills the parameters: radius, height, acceleration, speed, separation, the update flags `AgentAnticipateTurns`,
+`AgentObstacleAvoidance`, `AgentSeparation`, `AgentOptimizeVis`, `AgentOptimizeTopo`, the avoidance slot and the filter). `CrowdSetTarget`, `CrowdSetVelocity`, `CrowdResetTarget`, `CrowdUpdate(crowd, dt)` (a fixed step of 1/30 to 1/60 s) and `CrowdGetAgent`
+(position, velocity, state, target state, partial, distance to the target) drive them. The avoidance slots 0 to 3 hold four presets, `AvoidancePreset(0..3)`: the same weights (velocity bias 0.4, desired-velocity weight 2, current-velocity 0.75, side 0.75, time of impact 2.5,
+horizon 2.5 s, grid 33) and more adaptive samples with quality (divisions 5, 6, 7, 8; rings 2, 2, 2, 3; depth 1, 2, 3, 4). `CrowdSetAvoidance` replaces a slot (0 to 7) and `CrowdSetFilter` one of the 16 filters that agents pick by `FilterType`.
+The crowd moves agents on the mesh only; the caller moves the entity from `CrowdGetAgent`.
+
+**The tile cache.** `TilecacheCreate(&config, maxLayers, maxObstacles)` holds the *layers* of tiles: `BakeTileLayers` builds the layers of a tile (one for each walkable level) from the same input as `BakeTile`, `TilecacheAddLayer` stores them and
+`TilecacheBuildTile(cache, mesh, tx, ty)` builds the mesh's tiles from them (so the mesh needs `layersPerTile` of 2 or 3 in its description). Then `TilecacheAddCylinder` and `TilecacheAddBox` (turned about Y) cut obstacles out of the ground and `TilecacheRemoveObstacle` takes
+them away; the requests wait until `TilecacheUpdate(cache, mesh, maxTiles, &upToDate)` rebuilds the tiles they touch (`maxTiles` of them at most, zero for all, so that the work can be spread over frames). Things to know: an obstacle touches at most 8 tiles; at most 64 requests wait
+between updates (`ErrFull`: update first); a layer that is added after an obstacle is not cut by it until the obstacle is added again, so layers go first; and the tile cache keeps its layers uncompressed (a compressor of our own that copies: the layers are a byte a cell for height,
+area and connection, and a compression library would be one more dependency for no need).
+
+**Build and determinism.** One shared library from `Native/recast/CMakeLists.txt` with strict floating point (`-ffp-contract=off`, `-ffp-model=precise` on Clang, `-mfpmath=sse` on x86, `/fp:precise` on MSVC), `NDEBUG` outside Debug. The bake uses no random numbers and
+its tiles do not depend on each other, so the same triangles and settings bake the same bytes every time and in any order of tiles; `Tests/Weft.Native.Tests/RecastSmokeTests` checks it twice and on four threads at once. Identity between operating systems is intended (the same flags, no
+platform-specific code in the build) but is not checked in CI: a stored hash would differ with a compiler's math library (the slope test uses a cosine). Nothing throws across the boundary: an out-of-memory is a status or a null.
+
+`Tests/Weft.Native.Tests/RecastSmokeTests` bakes a 20 by 20 m plane with a 4 by 4 by 2 m box into a tiled mesh and finds a path from one side to the other (it exists, goes round the box, is longer than the straight line), cuts a hole with an area-0 volume, changes the path with area
+costs and flags, saves and loads the mesh (the same polygons, the same path, the same bytes), bakes the same bytes twice and on several threads, walks a crowd agent to a target (and two head on past each other), and puts a box obstacle in the tile cache on the straight line so that the next path goes round it.
+
 ## Tracy (`Weft.Native.Tracy`)
 
 The client of the Tracy frame profiler ([Profiling with Tracy](../core/tracy.md)). Tracy's client is C++ source that is compiled into the program that is profiled, so it is built from the vendored source (`ThirdParty/tracy`, version 0.15.1) into a small

@@ -54,6 +54,21 @@ that ships only imported models does not need it, but the engine's runtime carri
 
 The convex hull code in the header is credited in it to Julio Jerez; the header carries the one notice above, which covers the whole file.
 
+## Recast Navigation
+
+Navigation meshes, path queries and crowds are made by Recast Navigation (`ThirdParty/recastnavigation/License.txt`: zlib, "Copyright (c) 2009 Mikko Mononen"), compiled as it is into the `recast` shared library behind the engine's own C API. The zlib licence asks for no
+notice in a product that ships the library in binary form (an acknowledgment in the product's documentation is appreciated, not required); a game that ships the source or an altered copy keeps the copyright line and marks its changes as such:
+
+> Copyright (c) 2009 Mikko Mononen memon@inside.org
+>
+> This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
+>
+> Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
+>
+> 1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
+> 2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
+> 3. This notice may not be removed or altered from any source distribution.
+
 ## Tracy Profiler
 
 The engine's development builds (the editor and the runtime folder that `./build.sh aot` publishes) carry the client of the Tracy profiler (`ThirdParty/tracy/LICENSE`: BSD-3-Clause, "Copyright (c) 2017-2026, Bartosz Taudul"), compiled into the `weft_tracy` shared library.

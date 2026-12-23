@@ -28,6 +28,7 @@ using SlangApi = Weft.Native.Slang.Slang;
 using Stbi = Weft.Native.Stb.Stbi;
 using SteamApi = Weft.Native.Steam.Steam;
 using TracyApi = Weft.Native.Tracy.Tracy;
+using RecastApi = Weft.Native.Recast.Recast;
 using VhacdApi = Weft.Native.Vhacd.Vhacd;
 using VmaApi = Weft.Native.Vma.Vma;
 using ZstdApi = Weft.Native.Zstd.Zstd;
@@ -57,6 +58,7 @@ public class NativeBindingTests
         ["Jolt"] = typeof(JoltApi).Assembly,
         ["Tracy"] = typeof(TracyApi).Assembly,
         ["Vhacd"] = typeof(VhacdApi).Assembly,
+        ["Recast"] = typeof(RecastApi).Assembly,
         ["Steam"] = typeof(SteamApi).Assembly,
         ["Slang"] = typeof(SlangApi).Assembly,
         ["Zstd"] = typeof(ZstdApi).Assembly,

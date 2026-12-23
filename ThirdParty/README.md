@@ -165,6 +165,18 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
 - Bound by: `Tools/Weft.Build/Bindings/Configs/vhacd.json` into `Source/Weft.Native.Vhacd` (class `Vhacd`), generated from `weft_vhacd.h`.
 - Updating: replace `include/VHACD.h` from the new tag, `./build.sh native`, and run `Tests/Weft.Native.Tests` (the hulls of the L-shaped solid) and `Tests/Weft.Content.Tests` (`ModelCollisionTests`).
 
+## recastnavigation (Recast Navigation)
+
+- Upstream: https://github.com/recastnavigation/recastnavigation
+- Version: 1.6.0 (`v1.6.0`, b4554541b658630816dba41466eb1cefb624519e, 2023-05-21; the latest release; tarball `v1.6.0.tar.gz` sha256 d48ca0121962fa0639502c0f56c4e3ae72f98e55d88727225444f500775c0074, from github.com/recastnavigation/recastnavigation/archive/refs/tags)
+- License: zlib (`recastnavigation/License.txt`, "Copyright (c) 2009 Mikko Mononen"). It asks for no notice in a binary; `Legal/THIRD_PARTY_NOTICES.md` says what it is and keeps the copyright line.
+- Vendored, unchanged: `Include/` and `Source/` of `Recast/`, `Detour/`, `DetourCrowd/` and `DetourTileCache/`, and `License.txt`. Not vendored: `DebugUtils/` (debug drawing: the engine draws from the triangles of its own C API), `RecastDemo/`, `Tests/`, the build files (the CMake files of the four modules), the documents.
+- Built: `./build.sh native` (`Native/recast/CMakeLists.txt`) as one shared library, `recast`, together with our C API over it, `Native/recast/weft_recast.{h,cpp}` (no third-party wrapper). The four modules' sources are compiled as they are, with `NDEBUG` outside Debug builds,
+  and strict floating point as for Jolt and V-HACD (no fused multiply-add, no fast math), so that the same triangles bake the same bytes. The tile cache stores its layers uncompressed (a compressor of our own that copies; fast LZ is not vendored and the layers are small).
+  Byte identity of a bake across operating systems and compilers is intended (the flags are the same) and checked on the machine that runs the tests (the same input bakes the same bytes twice, and on several threads), but not by a stored hash in CI, which would differ with compilers' math libraries.
+- Bound by: `Tools/Weft.Build/Bindings/Configs/recast.json` into `Source/Weft.Native.Recast` (class `Recast`), generated from `weft_recast.h`.
+- Updating: replace the four folders from the new tag (same files as above), `./build.sh native`, `./build.sh bindings recast` if the header changed, and run `Tests/Weft.Native.Tests` (`RecastSmokeTests`). Detour's tile data has a version (`DT_NAVMESH_VERSION`): when it changes, saved navmeshes (`.wnav`) have to be baked again.
+
 ## tracy (Tracy Profiler, the client)
 
 - Upstream: https://github.com/wolfpld/tracy

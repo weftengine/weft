@@ -1,0 +1,788 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Weft.Interop;
+using Weft.Native.Recast;
+using Xunit;
+using RecastApi = Weft.Native.Recast.Recast;
+
+namespace Weft.Native.Tests;
+
+/// <summary>Our C API over Recast Navigation bakes a navmesh from triangles, finds paths on it, steers a crowd along it and rebuilds tiles round obstacles.</summary>
+public unsafe class RecastSmokeTests
+{
+    private static void Require() => NativeRequirements.Require(typeof(RecastApi).Assembly, "recast");
+
+    /// <summary>A world of triangles: a flat plane of 20 by 20 metres and what stands on it.</summary>
+    private sealed class World
+    {
+        public readonly List<float> Vertices = [];
+        public readonly List<int> Indices = [];
+        public readonly List<byte> Areas = [];
+
+        public World(bool plane = true)
+        {
+            if (plane)
+            {
+                // Faces up: (-,-), (-,+), (+,+) seen from above.
+                Quad((-10, 0, -10), (-10, 0, 10), (10, 0, 10), (10, 0, -10), RecastApi.AreaDefault);
+            }
+        }
+
+        private int Vertex((float X, float Y, float Z) p)
+        {
+            Vertices.AddRange([p.X, p.Y, p.Z]);
+            return (Vertices.Count / 3) - 1;
+        }
+
+        public void Quad((float, float, float) a, (float, float, float) b, (float, float, float) c, (float, float, float) d, int area)
+        {
+            int ia = Vertex(a), ib = Vertex(b), ic = Vertex(c), id = Vertex(d);
+            Indices.AddRange([ia, ib, ic, ia, ic, id]);
+            Areas.AddRange([(byte)area, (byte)area]);
+        }
+
+        /// <summary>A closed box, which blocks the walk (its sides are walls) and has a top that is out of an agent's reach.</summary>
+        public World Box(float x0, float z0, float x1, float z1, float height)
+        {
+            const float Floor = -0.5f;
+            Quad((x0, height, z0), (x0, height, z1), (x1, height, z1), (x1, height, z0), RecastApi.AreaDefault);
+            Quad((x0, Floor, z0), (x1, Floor, z0), (x1, Floor, z1), (x0, Floor, z1), 0);
+            Quad((x0, Floor, z0), (x0, Floor, z1), (x0, height, z1), (x0, height, z0), 0);
+            Quad((x1, Floor, z0), (x1, height, z0), (x1, height, z1), (x1, Floor, z1), 0);
+            Quad((x0, Floor, z0), (x0, height, z0), (x1, height, z0), (x1, Floor, z0), 0);
+            Quad((x0, Floor, z1), (x1, Floor, z1), (x1, height, z1), (x0, height, z1), 0);
+            return this;
+        }
+    }
+
+    private static NvBakeConfig Config()
+    {
+        NvBakeConfig config = RecastApi.BakeConfigDefault();
+        // 96 cells of 0.3 m each way: three tiles of 32 cells, a little wider than the 20 m plane.
+        config.BoundsMin = new NvVec3 { X = -14.4f, Y = -1, Z = -14.4f };
+        config.BoundsMax = new NvVec3 { X = 14.4f, Y = 5, Z = 14.4f };
+        return config;
+    }
+
+    private static NvAreaVolume Volume(float x, float z, float halfX, float halfZ, int area) =>
+        new() { Center = new NvVec3 { X = x, Y = 0, Z = z }, HalfExtents = new NvVec3 { X = halfX, Y = 1, Z = halfZ }, Yaw = 0, Area = (byte)area };
+
+    private static NvVec3 Point(float x, float z) => new() { X = x, Y = 0, Z = z };
+
+    private static NvVec3 Extents => new() { X = 1, Y = 2, Z = 1 };
+
+    /// <summary>The tile data of every tile of a bake, in order; null where the tile has nothing walkable.</summary>
+    private static List<byte[]?> BakeTiles(NvBakeConfig config, World world, NvAreaVolume[]? volumes = null)
+    {
+        int tilesX, tilesZ;
+        Assert.Equal((int)NvStatus.Ok, RecastApi.BakeGrid(&config, &tilesX, &tilesZ));
+        var tiles = new List<byte[]?>();
+        float[] vertices = [.. world.Vertices];
+        int[] indices = [.. world.Indices];
+        byte[] areas = [.. world.Areas];
+        volumes ??= [];
+        fixed (float* v = vertices)
+        fixed (int* i = indices)
+        fixed (byte* a = areas)
+        fixed (NvAreaVolume* vol = volumes)
+        {
+            var geometry = new NvGeometry { Vertices = v, VertexCount = (uint)(vertices.Length / 3), Indices = i, TriangleCount = (uint)(indices.Length / 3), Areas = a };
+            for (int ty = 0; ty < tilesZ; ty++)
+            {
+                for (int tx = 0; tx < tilesX; tx++)
+                {
+                    int status;
+                    NvBlob* blob = RecastApi.BakeTile(&config, &geometry, vol, (uint)volumes.Length, tx, ty, &status);
+                    if (blob == null)
+                    {
+                        Assert.Equal((int)NvStatus.Empty, status);
+                        tiles.Add(null);
+                        continue;
+                    }
+
+                    Assert.Equal((int)NvStatus.Ok, status);
+                    tiles.Add(new ReadOnlySpan<byte>(RecastApi.BlobData(blob), (int)RecastApi.BlobSize(blob)).ToArray());
+                    RecastApi.BlobFree(blob);
+                }
+            }
+        }
+
+        return tiles;
+    }
+
+    /// <summary>A navmesh and a query on it, freed together.</summary>
+    private sealed class Navigation : IDisposable
+    {
+        public NvNavMesh* Mesh;
+        public NvQuery* Query;
+        public NvFilter Filter = RecastApi.FilterDefault();
+
+        public Navigation(NvNavMesh* mesh)
+        {
+            Assert.True(mesh != null);
+            Mesh = mesh;
+            Query = RecastApi.QueryCreate(Mesh, 2048, 256);
+            Assert.True(Query != null);
+        }
+
+        public static Navigation From(NvBakeConfig config, World world, NvAreaVolume[]? volumes = null)
+        {
+            NvNavMeshDesc desc;
+            Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshDesc(&config, 1, &desc));
+            NvNavMesh* mesh = RecastApi.NavmeshCreate(&desc);
+            Assert.True(mesh != null);
+            foreach (byte[]? tile in BakeTiles(config, world, volumes))
+            {
+                if (tile is null)
+                {
+                    continue;
+                }
+
+                fixed (byte* data = tile)
+                {
+                    Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshAddTile(mesh, data, (uint)tile.Length));
+                }
+            }
+
+            return new Navigation(mesh);
+        }
+
+        /// <summary>The path from <paramref name="a"/> to <paramref name="b"/> as points of the XZ plane (the status is returned).</summary>
+        public NvStatus FindPath(NvVec3 a, NvVec3 b, out List<NvVec3> points)
+        {
+            var buffer = new NvVec3[256];
+            uint count;
+            NvStatus status;
+            fixed (NvVec3* p = buffer)
+            fixed (NvFilter* filter = &Filter)
+            {
+                status = (NvStatus)RecastApi.QueryFindPath(Query, filter, a, b, Extents, p, 256, &count);
+            }
+
+            points = [.. buffer.Take((int)count)];
+            return status;
+        }
+
+        public void Dispose()
+        {
+            RecastApi.QueryDestroy(Query);
+            RecastApi.NavmeshDestroy(Mesh);
+        }
+    }
+
+    private static float Length(List<NvVec3> points)
+    {
+        float length = 0;
+        for (int i = 1; i < points.Count; i++)
+        {
+            length += MathF.Sqrt(MathF.Pow(points[i].X - points[i - 1].X, 2) + MathF.Pow(points[i].Y - points[i - 1].Y, 2) + MathF.Pow(points[i].Z - points[i - 1].Z, 2));
+        }
+
+        return length;
+    }
+
+    /// <summary>Whether the segment a-b crosses the inside of the box [x0, x1] x [z0, z1] (by sampling it finely).</summary>
+    private static bool Crosses(NvVec3 a, NvVec3 b, float x0, float z0, float x1, float z1)
+    {
+        for (int i = 0; i <= 200; i++)
+        {
+            float t = i / 200f;
+            float x = a.X + ((b.X - a.X) * t);
+            float z = a.Z + ((b.Z - a.Z) * t);
+            if (x > x0 && x < x1 && z > z0 && z < z1)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool PathCrosses(List<NvVec3> points, float x0, float z0, float x1, float z1)
+    {
+        for (int i = 1; i < points.Count; i++)
+        {
+            if (Crosses(points[i - 1], points[i], x0, z0, x1, z1))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    [Fact]
+    public void ADefaultConfigIsValidAndCutsTheWorldIntoTiles()
+    {
+        Require();
+        NvBakeConfig config = Config();
+        int tilesX, tilesZ;
+        Assert.Equal((int)NvStatus.Ok, RecastApi.BakeGrid(&config, &tilesX, &tilesZ));
+        Assert.Equal(3, tilesX);
+        Assert.Equal(3, tilesZ);
+        Assert.Equal((ushort)RecastApi.FlagWalk, config.AreaFlags[1]);
+        Assert.Equal((ushort)0, config.AreaFlags[0]);
+
+        NvVec3 min, max;
+        Assert.Equal((int)NvStatus.Ok, RecastApi.BakeTileBounds(&config, 1, 2, &min, &max));
+        Assert.Equal(-4.8f, min.X, 3);
+        Assert.Equal(14.4f, max.Z, 3);
+
+        Assert.Equal((int)NvStatus.ErrArgument, RecastApi.BakeTileBounds(&config, 3, 0, &min, &max));
+        config.CellSize = 0;
+        Assert.Equal((int)NvStatus.ErrArgument, RecastApi.BakeGrid(&config, &tilesX, &tilesZ));
+    }
+
+    [Fact]
+    public void ABakeRefusesBadInputAndReportsAnEmptyTile()
+    {
+        Require();
+        NvBakeConfig config = Config();
+        int status;
+        var empty = new NvGeometry();
+        // No triangles at all: nothing is walkable.
+        Assert.True(RecastApi.BakeTile(&config, &empty, null, 0, 0, 0, &status) == null);
+        Assert.Equal((int)NvStatus.Empty, status);
+
+        float[] vertices = [0, 0, 0, 1, 0, 0, 0, 0, 1];
+        int[] badIndices = [0, 1, 7];
+        fixed (float* v = vertices)
+        fixed (int* i = badIndices)
+        {
+            var geometry = new NvGeometry { Vertices = v, VertexCount = 3, Indices = i, TriangleCount = 1 };
+            Assert.True(RecastApi.BakeTile(&config, &geometry, null, 0, 0, 0, &status) == null);
+            Assert.Equal((int)NvStatus.ErrArgument, status);
+            Assert.True(RecastApi.BakeTile(&config, &geometry, null, 0, 9, 9, &status) == null);
+            Assert.Equal((int)NvStatus.ErrArgument, status);
+        }
+
+        Assert.True(RecastApi.BakeTile(&config, null, null, 0, 0, 0, &status) == null);
+        Assert.Equal((int)NvStatus.ErrArgument, status);
+    }
+
+    [Fact]
+    public void ThePathAcrossAPlaneWithABoxGoesRoundTheBox()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World().Box(-2, -2, 2, 2, 2));
+        Assert.True(RecastApi.NavmeshTileCount(nav.Mesh) >= 4);
+        Assert.True(RecastApi.NavmeshPolyCount(nav.Mesh) > 4);
+
+        Assert.Equal(NvStatus.Ok, nav.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> path));
+        Assert.True(path.Count >= 3, "the path has a corner at the box");
+        Assert.InRange(path[0].X, -8.3f, -7.7f);
+        Assert.InRange(path[^1].X, 7.7f, 8.3f);
+        Assert.True(Length(path) > 16.1f, $"longer than the straight distance, was {Length(path)}");
+        Assert.True(Length(path) < 22f, $"not a long way round, was {Length(path)}");
+        foreach (NvVec3 p in path)
+        {
+            Assert.False(p.X > -2 && p.X < 2 && p.Z > -2 && p.Z < 2, $"({p.X}, {p.Z}) is inside the box");
+        }
+
+        Assert.False(PathCrosses(path, -2, -2, 2, 2));
+        // The agent keeps its radius away from the wall at the corners it passes.
+        foreach (NvVec3 p in path.Skip(1).Take(path.Count - 2))
+        {
+            float outsideX = MathF.Max(MathF.Abs(p.X) - 2, 0), outsideZ = MathF.Max(MathF.Abs(p.Z) - 2, 0);
+            Assert.True(MathF.Sqrt((outsideX * outsideX) + (outsideZ * outsideZ)) > 0.1f);
+        }
+
+        fixed (NvFilter* filter = &nav.Filter)
+        {
+            Assert.True(RecastApi.QueryIsReachable(nav.Query, filter, Point(-8, 0), Point(8, 0), Extents));
+        }
+    }
+
+    [Fact]
+    public void ABoxThatSplitsTheWorldMakesAPartialPath()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World().Box(-1, -12, 1, 12, 2));
+        Assert.Equal(NvStatus.Partial, nav.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> path));
+        Assert.True(path.Count >= 2);
+        Assert.True(path[^1].X < -1, "it leads to the nearest point it could reach, on its own side");
+        fixed (NvFilter* filter = &nav.Filter)
+        {
+            Assert.False(RecastApi.QueryIsReachable(nav.Query, filter, Point(-8, 0), Point(8, 0), Extents));
+            Assert.True(RecastApi.QueryIsReachable(nav.Query, filter, Point(-8, 0), Point(-8, 5), Extents));
+        }
+    }
+
+    [Fact]
+    public void AnAreaVolumeOfAreaZeroCutsAHoleThatAPathAvoids()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World(), [Volume(0, 0, 2, 2, 0)]);
+        Assert.Equal(NvStatus.Ok, nav.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> path));
+        Assert.True(path.Count >= 3);
+        Assert.True(Length(path) > 16.1f);
+        Assert.False(PathCrosses(path, -2, -2, 2, 2));
+
+        // Inside the hole there is nothing to stand on: a point there is moved to its edge.
+        NvVec3 nearest;
+        fixed (NvFilter* filter = &nav.Filter)
+        {
+            Assert.Equal((int)NvStatus.Ok, RecastApi.QueryNearestPoint(nav.Query, filter, Point(0, 0), new NvVec3 { X = 4, Y = 2, Z = 4 }, &nearest, null));
+        }
+
+        Assert.True(MathF.Abs(nearest.X) >= 2 || MathF.Abs(nearest.Z) >= 2);
+    }
+
+    [Fact]
+    public void AreaCostsChangeThePath()
+    {
+        Require();
+        // A band of area 2 across the way, 4 m wide and 12 m long.
+        using Navigation nav = Navigation.From(Config(), new World(), [Volume(0, 0, 2, 6, 2)]);
+        fixed (NvFilter* filter = &nav.Filter)
+        {
+            Assert.Equal(2, RecastApi.QueryAreaAt(nav.Query, filter, Point(0, 0), Extents));
+            Assert.Equal(1, RecastApi.QueryAreaAt(nav.Query, filter, Point(-8, 0), Extents));
+        }
+
+        Assert.Equal(NvStatus.Ok, nav.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> cheap));
+        Assert.Equal(2, cheap.Count); // straight through
+        Assert.InRange(Length(cheap), 15.9f, 16.1f);
+
+        nav.Filter.AreaCost[2] = 10;
+        Assert.Equal(NvStatus.Ok, nav.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> costly));
+        Assert.True(costly.Count > 2);
+        Assert.True(costly.Max(p => MathF.Abs(p.Z)) > 5f, "it goes round the end of the band");
+        Assert.True(Length(costly) > 19f);
+
+        // Excluding the band's flag makes it a wall.
+        nav.Filter = RecastApi.FilterDefault();
+        NvBakeConfig config = Config();
+        config.AreaFlags[2] = 2; // not the walk flag
+        using Navigation flagged = Navigation.From(config, new World(), [Volume(0, 0, 2, 6, 2)]);
+        flagged.Filter.ExcludeFlags = 2;
+        Assert.Equal(NvStatus.Ok, flagged.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> round));
+        Assert.True(round.Max(p => MathF.Abs(p.Z)) > 5f);
+    }
+
+    [Fact]
+    public void ARayStopsAtTheBoxWall()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World().Box(-2, -2, 2, 2, 2));
+        NvRaycastHit hit;
+        fixed (NvFilter* filter = &nav.Filter)
+        {
+            Assert.Equal((int)NvStatus.Ok, RecastApi.QueryRaycast(nav.Query, filter, Point(-8, 0), Point(8, 0), Extents, &hit));
+            Assert.True(hit.Hit);
+            Assert.InRange(hit.T, 0.2f, 0.45f);
+            Assert.InRange(hit.Point.X, -4.5f, -2f);
+            Assert.True(hit.Normal.X < -0.5f, "the wall faces back along the ray");
+
+            Assert.Equal((int)NvStatus.Ok, RecastApi.QueryRaycast(nav.Query, filter, Point(-8, -8), Point(8, -8), Extents, &hit));
+            Assert.False(hit.Hit);
+            Assert.Equal(1f, hit.T);
+        }
+    }
+
+    [Fact]
+    public void RandomPointsAreOnTheMeshAndFollowTheirSeed()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World().Box(-2, -2, 2, 2, 2));
+        List<NvVec3> Draw(uint seed)
+        {
+            var points = new List<NvVec3>();
+            RecastApi.QuerySeed(nav.Query, seed);
+            fixed (NvFilter* filter = &nav.Filter)
+            {
+                for (int i = 0; i < 8; i++)
+                {
+                    NvVec3 p;
+                    Assert.Equal((int)NvStatus.Ok, RecastApi.QueryRandomPoint(nav.Query, filter, &p));
+                    points.Add(p);
+                }
+            }
+
+            return points;
+        }
+
+        List<NvVec3> first = Draw(7), again = Draw(7), other = Draw(8);
+        Assert.Equal(first, again);
+        Assert.NotEqual(first, other);
+        foreach (NvVec3 p in first)
+        {
+            Assert.InRange(p.X, -10f, 10f);
+            Assert.InRange(p.Y, -0.5f, 2.5f);
+            if (p.Y < 1)
+            {
+                Assert.False(p.X > -2 && p.X < 2 && p.Z > -2 && p.Z < 2, "on the ground, not inside the box");
+            }
+            else
+            {
+                Assert.InRange(p.X, -2f, 2f); // the box's top is an island of its own
+            }
+        }
+
+        NvVec3 near;
+        fixed (NvFilter* filter = &nav.Filter)
+        {
+            Assert.Equal((int)NvStatus.Ok, RecastApi.QueryRandomPointAround(nav.Query, filter, Point(-8, 0), 1.5f, Extents, &near));
+        }
+
+        Assert.True(MathF.Sqrt(MathF.Pow(near.X + 8, 2) + MathF.Pow(near.Z, 2)) <= 1.6f);
+    }
+
+    [Fact]
+    public void ASerializedNavmeshComesBackTheSame()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World().Box(-2, -2, 2, 2, 2));
+        NvBlob* blob = RecastApi.NavmeshSerialize(nav.Mesh);
+        Assert.True(blob != null);
+        byte[] bytes = new ReadOnlySpan<byte>(RecastApi.BlobData(blob), (int)RecastApi.BlobSize(blob)).ToArray();
+        RecastApi.BlobFree(blob);
+        Assert.Equal((byte)'N', bytes[0]);
+        Assert.Equal((byte)'S', bytes[3]);
+        Assert.Equal(1, bytes[4]);
+
+        int status;
+        NvNavMesh* loaded;
+        fixed (byte* data = bytes)
+        {
+            loaded = RecastApi.NavmeshDeserialize(data, (uint)bytes.Length, &status);
+        }
+
+        Assert.Equal((int)NvStatus.Ok, status);
+        using var copy = new Navigation(loaded);
+        Assert.Equal(RecastApi.NavmeshPolyCount(nav.Mesh), RecastApi.NavmeshPolyCount(copy.Mesh));
+        Assert.Equal(RecastApi.NavmeshTileCount(nav.Mesh), RecastApi.NavmeshTileCount(copy.Mesh));
+        Assert.Equal(RecastApi.NavmeshTriangleCount(nav.Mesh, -1, 0, 0), RecastApi.NavmeshTriangleCount(copy.Mesh, -1, 0, 0));
+        Assert.Equal(NvStatus.Ok, nav.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> a));
+        Assert.Equal(NvStatus.Ok, copy.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> b));
+        Assert.Equal(a, b);
+
+        // The bytes of the copy are the bytes of the original.
+        NvBlob* again = RecastApi.NavmeshSerialize(copy.Mesh);
+        Assert.Equal(bytes, new ReadOnlySpan<byte>(RecastApi.BlobData(again), (int)RecastApi.BlobSize(again)).ToArray());
+        RecastApi.BlobFree(again);
+
+        // Truncated, with a wrong magic or a wrong version: refused.
+        foreach (byte[] bad in new[] { bytes[..(bytes.Length / 2)], bytes[..10], [.. bytes.Select((b, i) => i == 0 ? (byte)'X' : b)], [.. bytes.Select((b, i) => i == 4 ? (byte)9 : b)] })
+        {
+            fixed (byte* data = bad)
+            {
+                Assert.True(RecastApi.NavmeshDeserialize(data, (uint)bad.Length, &status) == null);
+                Assert.Equal((int)NvStatus.ErrData, status);
+            }
+        }
+    }
+
+    [Fact]
+    public void TheSameInputBakesTheSameBytes()
+    {
+        Require();
+        World Build() => new World().Box(-2, -2, 2, 2, 2);
+        NvAreaVolume[] volumes = [Volume(5, 5, 1, 1, 3)];
+        List<byte[]?> first = BakeTiles(Config(), Build(), volumes);
+        List<byte[]?> second = BakeTiles(Config(), Build(), volumes);
+        Assert.Equal(first.Count, second.Count);
+        Assert.Contains(first, t => t is not null);
+        for (int i = 0; i < first.Count; i++)
+        {
+            Assert.Equal(first[i], second[i]);
+        }
+    }
+
+    [Fact]
+    public void TilesBakeTheSameOnSeveralThreadsAtOnce()
+    {
+        Require();
+        World Build() => new World().Box(-2, -2, 2, 2, 2);
+        List<byte[]?> sequential = BakeTiles(Config(), Build());
+        var results = new List<byte[]?>[4];
+        System.Threading.Tasks.Parallel.For(0, results.Length, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 }, i => results[i] = BakeTiles(Config(), Build()));
+        foreach (List<byte[]?> parallel in results)
+        {
+            Assert.Equal(sequential.Count, parallel.Count);
+            for (int i = 0; i < sequential.Count; i++)
+            {
+                Assert.Equal(sequential[i], parallel[i]);
+            }
+        }
+    }
+
+    [Fact]
+    public void ATileCanBeRemovedAndAddedAgain()
+    {
+        Require();
+        NvBakeConfig config = Config();
+        using Navigation nav = Navigation.From(config, new World());
+        uint tiles = RecastApi.NavmeshTileCount(nav.Mesh);
+        Assert.Equal(9u, tiles);
+        Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshRemoveTile(nav.Mesh, 1, 1, 0));
+        Assert.Equal((int)NvStatus.ErrNotFound, RecastApi.NavmeshRemoveTile(nav.Mesh, 1, 1, 0));
+        Assert.Equal(tiles - 1, RecastApi.NavmeshTileCount(nav.Mesh));
+
+        // The middle is gone: a path from one side to the other goes round, or ends short.
+        Assert.NotEqual(NvStatus.ErrNoPoly, nav.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> path));
+        Assert.True(Length(path) > 16.1f);
+
+        var infos = new NvTileInfo[16];
+        fixed (NvTileInfo* p = infos)
+        {
+            Assert.Equal(tiles - 1, RecastApi.NavmeshGetTiles(nav.Mesh, p, 16));
+        }
+
+        Assert.True(infos[0].Y <= infos[1].Y);
+        Assert.True(infos.Take((int)tiles - 1).All(t => t.PolyCount > 0));
+    }
+
+    [Fact]
+    public void TheDebugTrianglesCoverTheWalkableGround()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World().Box(-2, -2, 2, 2, 2));
+        uint count = RecastApi.NavmeshTriangleCount(nav.Mesh, -1, 0, 0);
+        Assert.True(count > 8);
+        var triangles = new NvDebugTriangle[count];
+        fixed (NvDebugTriangle* p = triangles)
+        {
+            Assert.Equal(count, RecastApi.NavmeshGetTriangles(nav.Mesh, -1, 0, 0, p, count));
+        }
+
+        double area = 0;
+        foreach (NvDebugTriangle t in triangles)
+        {
+            Assert.Equal(1, t.Area);
+            area += Math.Abs(((t.B.X - t.A.X) * (t.C.Z - t.A.Z)) - ((t.C.X - t.A.X) * (t.B.Z - t.A.Z))) / 2;
+        }
+
+        // The plane (400 m2) less the box (16 m2) and the strip that the agent's radius keeps off the plane's edge and the box.
+        Assert.InRange(area, 250.0, 384.0);
+
+        // One tile alone.
+        uint tileCount = RecastApi.NavmeshTriangleCount(nav.Mesh, 0, 0, 0);
+        Assert.InRange(tileCount, 1u, count - 1);
+    }
+
+    [Fact]
+    public void ACrowdAgentWalksToItsTarget()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World().Box(-2, -2, 2, 2, 2));
+        NvCrowd* crowd = RecastApi.CrowdCreate(nav.Mesh, 8, 0.5f);
+        Assert.True(crowd != null);
+        try
+        {
+            Assert.Equal(8u, RecastApi.CrowdCapacity(crowd));
+            NvAgentParams parameters = RecastApi.AgentParamsDefault();
+            int agent = RecastApi.CrowdAddAgent(crowd, Point(-8, 0), &parameters);
+            Assert.True(agent >= 0);
+            Assert.Equal((int)NvStatus.ErrNoPoly, RecastApi.CrowdAddAgent(crowd, new NvVec3 { X = 100, Y = 0, Z = 100 }, &parameters));
+            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdSetTarget(crowd, agent, Point(8, 0), Extents));
+
+            NvAgentState state = default;
+            int updates = 0;
+            float closest = float.MaxValue;
+            for (; updates < 900; updates++)
+            {
+                RecastApi.CrowdUpdate(crowd, 1f / 30f);
+                Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdGetAgent(crowd, agent, &state));
+                // It never walks into the box.
+                Assert.False(state.Position.X > -2 && state.Position.X < 2 && state.Position.Z > -2 && state.Position.Z < 2);
+                closest = MathF.Min(closest, MathF.Sqrt(MathF.Pow(state.Position.X - 8, 2) + MathF.Pow(state.Position.Z, 2)));
+                if (closest < 0.3f)
+                {
+                    break;
+                }
+            }
+
+            Assert.True(closest < 0.3f, $"reached within {updates} updates: {closest} m away at {state.Position.X}, {state.Position.Z}");
+            Assert.True(updates > 60, "it takes time to cross 16 m at 3.5 m/s");
+            Assert.True(updates < 600);
+
+            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdResetTarget(crowd, agent));
+            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdRemoveAgent(crowd, agent));
+            Assert.Equal((int)NvStatus.ErrNotFound, RecastApi.CrowdGetAgent(crowd, agent, &state));
+        }
+        finally
+        {
+            RecastApi.CrowdDestroy(crowd);
+        }
+    }
+
+    [Fact]
+    public void CrowdAgentsAvoidEachOther()
+    {
+        Require();
+        using Navigation nav = Navigation.From(Config(), new World());
+        NvCrowd* crowd = RecastApi.CrowdCreate(nav.Mesh, 4, 0.5f);
+        try
+        {
+            NvAgentParams parameters = RecastApi.AgentParamsDefault();
+            int a = RecastApi.CrowdAddAgent(crowd, Point(-6, 0), &parameters);
+            int b = RecastApi.CrowdAddAgent(crowd, Point(6, 0), &parameters);
+            Assert.NotEqual(a, b);
+            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdSetTarget(crowd, a, Point(6, 0), Extents));
+            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdSetTarget(crowd, b, Point(-6, 0), Extents));
+            float nearest = float.MaxValue;
+            NvAgentState sa, sb;
+            for (int i = 0; i < 400; i++)
+            {
+                RecastApi.CrowdUpdate(crowd, 1f / 30f);
+                Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdGetAgent(crowd, a, &sa));
+                Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdGetAgent(crowd, b, &sb));
+                nearest = MathF.Min(nearest, MathF.Sqrt(MathF.Pow(sa.Position.X - sb.Position.X, 2) + MathF.Pow(sa.Position.Z - sb.Position.Z, 2)));
+            }
+
+            // Head on, they pass each other without going through one another (two radii of 0.4 would be touching at 0.8).
+            Assert.True(nearest > 0.5f, $"nearest {nearest}");
+            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdGetAgent(crowd, a, &sa));
+            Assert.InRange(sa.Position.X, 5f, 6.5f);
+        }
+        finally
+        {
+            RecastApi.CrowdDestroy(crowd);
+        }
+    }
+
+    [Fact]
+    public void AnObstacleInTheTileCacheMakesTheNextPathGoRound()
+    {
+        Require();
+        NvBakeConfig config = Config();
+        NvTileCache* cache = RecastApi.TilecacheCreate(&config, 32, 16);
+        Assert.True(cache != null);
+        NvNavMeshDesc desc;
+        Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshDesc(&config, 2, &desc));
+        using var nav = new Navigation(RecastApi.NavmeshCreate(&desc));
+        try
+        {
+            var world = new World();
+            float[] vertices = [.. world.Vertices];
+            int[] indices = [.. world.Indices];
+            byte[] areas = [.. world.Areas];
+            fixed (float* v = vertices)
+            fixed (int* i = indices)
+            fixed (byte* a = areas)
+            {
+                var geometry = new NvGeometry { Vertices = v, VertexCount = (uint)(vertices.Length / 3), Indices = i, TriangleCount = (uint)(indices.Length / 3), Areas = a };
+                for (int ty = 0; ty < 3; ty++)
+                {
+                    for (int tx = 0; tx < 3; tx++)
+                    {
+                        int status;
+                        NvBlobList* layers = RecastApi.BakeTileLayers(&config, &geometry, null, 0, tx, ty, &status);
+                        Assert.True(layers != null, $"tile {tx}, {ty}: status {status}");
+                        Assert.Equal(1u, RecastApi.BloblistCount(layers));
+                        Assert.Equal((int)NvStatus.Ok, RecastApi.TilecacheAddLayer(cache, RecastApi.BloblistData(layers, 0), RecastApi.BloblistSize(layers, 0)));
+                        RecastApi.BloblistFree(layers);
+                        Assert.Equal((int)NvStatus.Ok, RecastApi.TilecacheBuildTile(cache, nav.Mesh, tx, ty));
+                    }
+                }
+            }
+
+            Assert.Equal(9u, RecastApi.TilecacheLayerCount(cache));
+            Assert.Equal(9u, RecastApi.NavmeshTileCount(nav.Mesh));
+            Assert.Equal(NvStatus.Ok, nav.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> open));
+            Assert.Equal(2, open.Count);
+
+            uint id;
+            Assert.Equal((int)NvStatus.Ok, RecastApi.TilecacheAddBox(cache, new NvVec3 { X = 0, Y = 0.5f, Z = 0 }, new NvVec3 { X = 2, Y = 1, Z = 2 }, 0, &id));
+            CBool upToDate;
+            Assert.Equal((int)NvStatus.Ok, RecastApi.TilecacheUpdate(cache, nav.Mesh, 0, &upToDate));
+            Assert.True(upToDate);
+
+            Assert.Equal(NvStatus.Ok, nav.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> round));
+            Assert.True(round.Count >= 3);
+            Assert.True(Length(round) > 16.1f);
+            Assert.False(PathCrosses(round, -2, -2, 2, 2));
+
+            // Taking the obstacle away opens the way again.
+            Assert.Equal((int)NvStatus.Ok, RecastApi.TilecacheRemoveObstacle(cache, id));
+            Assert.Equal((int)NvStatus.Ok, RecastApi.TilecacheUpdate(cache, nav.Mesh, 0, &upToDate));
+            Assert.True(upToDate);
+            Assert.Equal(NvStatus.Ok, nav.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> again));
+            Assert.Equal(2, again.Count);
+            Assert.Equal((int)NvStatus.ErrNotFound, RecastApi.TilecacheRemoveObstacle(cache, id));
+
+            // A cylinder as well, and spread over calls: one tile at a time.
+            Assert.Equal((int)NvStatus.Ok, RecastApi.TilecacheAddCylinder(cache, Point(0, 0), 1.5f, 2, &id));
+            int calls = 0;
+            do
+            {
+                Assert.Equal((int)NvStatus.Ok, RecastApi.TilecacheUpdate(cache, nav.Mesh, 1, &upToDate));
+                calls++;
+            }
+            while (!upToDate && calls < 20);
+            Assert.True(upToDate);
+            Assert.Equal(NvStatus.Ok, nav.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> cylinder));
+            Assert.True(cylinder.Count >= 3);
+            Assert.False(PathCrosses(cylinder, -1, -1, 1, 1));
+
+            // A tile can go with its layers.
+            Assert.Equal((int)NvStatus.Ok, RecastApi.TilecacheRemoveTile(cache, nav.Mesh, 2, 2));
+            Assert.Equal(8u, RecastApi.NavmeshTileCount(nav.Mesh));
+            Assert.Equal((int)NvStatus.ErrNotFound, RecastApi.TilecacheRemoveTile(cache, nav.Mesh, 2, 2));
+        }
+        finally
+        {
+            RecastApi.TilecacheDestroy(cache);
+        }
+    }
+
+    [Fact]
+    public void TileCacheLayersThatAreNotLayersAreRefused()
+    {
+        Require();
+        NvBakeConfig config = Config();
+        NvTileCache* cache = RecastApi.TilecacheCreate(&config, 4, 4);
+        try
+        {
+            byte[] junk = new byte[200];
+            fixed (byte* data = junk)
+            {
+                Assert.Equal((int)NvStatus.ErrData, RecastApi.TilecacheAddLayer(cache, data, (uint)junk.Length));
+                Assert.Equal((int)NvStatus.ErrArgument, RecastApi.NavmeshAddTile(null, data, (uint)junk.Length));
+            }
+
+            config.TileSize = 300;
+            Assert.True(RecastApi.TilecacheCreate(&config, 4, 4) == null, "a tile cache layer is at most 255 cells wide");
+        }
+        finally
+        {
+            RecastApi.TilecacheDestroy(cache);
+        }
+    }
+
+    [Fact]
+    public void TileDataThatIsNotTileDataIsRefused()
+    {
+        Require();
+        NvBakeConfig config = Config();
+        NvNavMeshDesc desc;
+        Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshDesc(&config, 1, &desc));
+        NvNavMesh* mesh = RecastApi.NavmeshCreate(&desc);
+        try
+        {
+            byte[] junk = new byte[300];
+            fixed (byte* data = junk)
+            {
+                Assert.Equal((int)NvStatus.ErrData, RecastApi.NavmeshAddTile(mesh, data, (uint)junk.Length));
+            }
+
+            byte[] real = BakeTiles(config, new World())[4]!;
+            fixed (byte* data = real)
+            {
+                Assert.Equal((int)NvStatus.ErrData, RecastApi.NavmeshAddTile(mesh, data, (uint)real.Length - 4)); // the size does not add up
+                Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshAddTile(mesh, data, (uint)real.Length));
+                Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshAddTile(mesh, data, (uint)real.Length)); // again: replaces itself
+            }
+
+            Assert.Equal(1u, RecastApi.NavmeshTileCount(mesh));
+            desc.MaxTiles = 0;
+            Assert.True(RecastApi.NavmeshCreate(&desc) == null);
+        }
+        finally
+        {
+            RecastApi.NavmeshDestroy(mesh);
+        }
+    }
+}

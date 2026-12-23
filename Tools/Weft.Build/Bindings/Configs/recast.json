@@ -1,0 +1,19 @@
+{
+  "name": "recast",
+  "project": "Source/Weft.Native.Recast",
+  "namespace": "Weft.Native.Recast",
+  "className": "Recast",
+  "library": {
+    "name": "recast",
+    "linux": ["librecast.so"],
+    "windows": ["recast.dll"],
+    "macos": ["librecast.dylib"]
+  },
+  // Our own C API over Recast Navigation (Native/recast/weft_recast.h): navmeshes baked from triangles, queries, crowds and a tile cache as handles and plain structs.
+  "includeDirs": ["Native/recast"],
+  "includes": ["weft_recast.h"],
+  "ownDirs": ["Native/recast"],
+  // Functions and constants lose their prefix; the types keep theirs (NvNavMesh, NvQuery, NvStatus): Query, Filter and NavMesh are the engine's own names for other things.
+  "stripPrefixes": ["nv_", "NV_"],
+  "excludeConstants": ["^WEFT_RECAST_H$"]
+}

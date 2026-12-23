@@ -36,6 +36,7 @@
     <Project Path="Source/Weft.Native.Net/Weft.Native.Net.csproj" />
     <Project Path="Source/Weft.Native.Steam/Weft.Native.Steam.csproj" />
     <Project Path="Source/Weft.Native.Tracy/Weft.Native.Tracy.csproj" />
+    <Project Path="Source/Weft.Native.Recast/Weft.Native.Recast.csproj" />
     <Project Path="Source/Weft.Native.Vhacd/Weft.Native.Vhacd.csproj" />
     <Project Path="Source/Weft.Native.Vma/Weft.Native.Vma.csproj" />
     <Project Path="Source/Weft.Native.Vulkan/Weft.Native.Vulkan.csproj" />
