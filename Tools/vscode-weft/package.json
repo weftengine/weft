@@ -1,0 +1,169 @@
+{
+  "name": "weft-luau",
+  "displayName": "Weft Luau",
+  "description": "Debug the Luau scripts of a Weft game: breakpoints, stepping, variables and expressions.",
+  "version": "0.1.0",
+  "publisher": "weftengine",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/weftengine/weft.git",
+    "directory": "Tools/vscode-weft"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Debuggers"
+  ],
+  "keywords": [
+    "weft",
+    "luau",
+    "debug"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onDebug"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "luau",
+        "aliases": [
+          "Luau"
+        ],
+        "extensions": [
+          ".luau"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "luau",
+        "scopeName": "source.luau",
+        "path": "./syntaxes/luau.tmLanguage.json"
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "luau"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "weft",
+        "label": "Weft game",
+        "languages": [
+          "luau"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "game"
+            ],
+            "properties": {
+              "game": {
+                "type": "string",
+                "description": "The game's folder (the one that holds game.wgam and its packages).",
+                "default": "${workspaceFolder}"
+              },
+              "port": {
+                "type": "number",
+                "description": "The port the game's debugger listens on (--debug-port).",
+                "default": 4711
+              },
+              "runtime": {
+                "type": "string",
+                "description": "The Weft.Runtime program to run. Empty: the weft.runtimePath setting."
+              },
+              "user": {
+                "type": "string",
+                "description": "The folder of the player's files (--user). Empty: the game's own."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "More arguments for Weft.Runtime.",
+                "default": []
+              },
+              "cwd": {
+                "type": "string",
+                "description": "The folder the runtime starts in. Empty: the game's folder."
+              },
+              "wait": {
+                "type": "boolean",
+                "description": "Start the scripts only once this debugger has attached and set its breakpoints (--debug-wait), so that code that runs at startup can stop at a breakpoint.",
+                "default": true
+              }
+            }
+          },
+          "attach": {
+            "properties": {
+              "host": {
+                "type": "string",
+                "description": "Where the game runs. The debugger only listens on 127.0.0.1: use an SSH forward to reach another machine.",
+                "default": "127.0.0.1"
+              },
+              "port": {
+                "type": "number",
+                "description": "The port the game's debugger listens on (--debug or --debug-port).",
+                "default": 4711
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "weft",
+            "request": "launch",
+            "name": "Run the game and debug it",
+            "game": "${workspaceFolder}"
+          },
+          {
+            "type": "weft",
+            "request": "attach",
+            "name": "Attach to a running game",
+            "host": "127.0.0.1",
+            "port": 4711
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Weft: run the game and debug it",
+            "description": "Starts Weft.Runtime with the debugger on and attaches to it.",
+            "body": {
+              "type": "weft",
+              "request": "launch",
+              "name": "Run the game and debug it",
+              "game": "^\"\\${workspaceFolder}\""
+            }
+          },
+          {
+            "label": "Weft: attach to a running game",
+            "description": "Attaches to a game that was started with --debug (or the editor's Luau debugger).",
+            "body": {
+              "type": "weft",
+              "request": "attach",
+              "name": "Attach to a running game",
+              "host": "127.0.0.1",
+              "port": 4711
+            }
+          }
+        ]
+      }
+    ],
+    "configuration": {
+      "title": "Weft",
+      "properties": {
+        "weft.runtimePath": {
+          "type": "string",
+          "default": "Weft.Runtime",
+          "description": "The Weft.Runtime program that the launch configuration starts: a full path, or a name that is found on the PATH."
+        }
+      }
+    }
+  }
+}

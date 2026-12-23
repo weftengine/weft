@@ -1,0 +1,3 @@
+<Mod id="bakery" name="Bakery" version="1.0.0" author="Weft" description="A few lines of script to stop at: the sample for debugging Luau." apiVersion="1">
+  <Script path="main.luau"/>
+</Mod>

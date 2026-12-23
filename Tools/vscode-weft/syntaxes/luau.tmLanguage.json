@@ -1,0 +1,84 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Luau",
+  "scopeName": "source.luau",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#functions" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.luau",
+          "begin": "--\\[(=*)\\[",
+          "end": "\\]\\1\\]"
+        },
+        {
+          "name": "comment.line.double-dash.luau",
+          "match": "--.*$"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.luau",
+          "begin": "\"",
+          "end": "\"|(?<!\\\\)$",
+          "patterns": [{ "match": "\\\\.", "name": "constant.character.escape.luau" }]
+        },
+        {
+          "name": "string.quoted.single.luau",
+          "begin": "'",
+          "end": "'|(?<!\\\\)$",
+          "patterns": [{ "match": "\\\\.", "name": "constant.character.escape.luau" }]
+        },
+        {
+          "name": "string.interpolated.luau",
+          "begin": "`",
+          "end": "`",
+          "patterns": [
+            { "match": "\\\\.", "name": "constant.character.escape.luau" },
+            { "begin": "\\{", "end": "\\}", "patterns": [{ "include": "$self" }] }
+          ]
+        },
+        {
+          "name": "string.quoted.other.multiline.luau",
+          "begin": "\\[(=*)\\[",
+          "end": "\\]\\1\\]"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.hex.luau", "match": "\\b0[xX][0-9a-fA-F_]+\\b" },
+        { "name": "constant.numeric.luau", "match": "\\b\\d[\\d_]*(\\.\\d[\\d_]*)?([eE][+-]?\\d+)?\\b" }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        { "name": "keyword.control.luau", "match": "\\b(if|then|else|elseif|end|for|in|while|do|repeat|until|return|break|continue)\\b" },
+        { "name": "keyword.other.luau", "match": "\\b(local|function|export|type|typeof)\\b" },
+        { "name": "keyword.operator.logical.luau", "match": "\\b(and|or|not)\\b" },
+        { "name": "constant.language.luau", "match": "\\b(true|false|nil)\\b" },
+        { "name": "variable.language.luau", "match": "\\b(self)\\b" }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "match": "\\bfunction\\s+([A-Za-z_][\\w.:]*)",
+          "captures": { "1": { "name": "entity.name.function.luau" } }
+        },
+        {
+          "match": "\\b([A-Za-z_]\\w*)\\s*(?=[(\"'`{])",
+          "captures": { "1": { "name": "support.function.luau" } }
+        }
+      ]
+    }
+  }
+}
