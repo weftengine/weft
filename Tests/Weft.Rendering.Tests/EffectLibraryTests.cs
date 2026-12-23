@@ -21,13 +21,16 @@ namespace Weft.Rendering.Tests;
 /// <summary>The effects entities and scripts load: ids by path, files read when first needed and again when they or a curve they name change, and the calls of the <c>effects</c> global. No GPU.</summary>
 public sealed class EffectLibraryTests : IDisposable
 {
+    // Only what this test's thread logs: the log is the process's, and the tests of other classes, which run at the same time, log effects of their own (a reload's "read again").
     private sealed class Sink : ILogSink
     {
+        private readonly int _thread = Environment.CurrentManagedThreadId;
+
         public List<LogEntry> Entries { get; } = [];
 
         public void Write(in LogEntry entry)
         {
-            if (entry.Category == "Effects")
+            if (entry.Category == "Effects" && Environment.CurrentManagedThreadId == _thread)
             {
                 lock (Entries)
                 {
