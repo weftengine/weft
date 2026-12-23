@@ -8,7 +8,7 @@ it is what to compare the real-time lighting with. It needs a graphics card that
 
 ## Turning it on
 
-In the dev overlay (F1), under *Lighting*, the *Path tracer* checkbox appears when the card supports it. A line under it says `samples 128 / 4096`: how many rays each pixel has averaged, out of the target.
+In the dev overlay (F1), under *Lighting*, the *Path tracer* checkbox appears when the card supports it. A line under it says `samples 128 / 4096`: how many rays each pixel has averaged, out of the target. In a game where things move, tick *Freeze the world* under *Debug* first: the game stops, nothing moves, and the average grows to the target.
 
 In code, it is `RenderSettings.PathTracing` (off by default):
 
@@ -51,7 +51,7 @@ picture of the same game with the same `--size` and without `--path-trace`.
 
 ## Limits
 
-* Anything that changes the picture (the camera moves, a lamp flickers, an object moves, the sun goes round) starts the average again, so a game that moves is shown with one sample a pixel: one noisy ray. A texture that
+* Anything that changes the picture (the camera moves, a lamp flickers, an object moves, the sun goes round) starts the average again, so a game that moves is shown with one sample a pixel: one noisy ray. *Freeze the world* in the dev overlay stops the game so that it can converge (the camera stops too: put it where you want it first). A texture that
   streams in does not start it again.
 * The sky is not sampled as a light: the sun and the lamps are, the rest of the sky only by the rays that happen to escape to it.
 * It costs a frame time of its own, one path per pixel and frame: about 5 to 11 milliseconds at 1920x1012 for the demo's Sponza on an RTX 4080 SUPER, so a card of that class gathers about 100 samples a second.

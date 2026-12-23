@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using Weft.DevTools;
 using Weft.Native.Tests;
 using Weft.Host;
 using Weft.Runtime;
@@ -239,6 +241,39 @@ public class CommandTests
         {
             scratch.Write($"{folder}/{path}", text);
         }
+    }
+
+    [Fact]
+    public void FreezeTheWorldStopsTheGamesFramesUntilItIsOffAgain()
+    {
+        using var scratch = new Scratch();
+        string main = scratch.Write("main.luau", "task.spawn(function() task.wait_real(0.1) end)");
+        using ScriptSession session = ScriptSession.Start(main.Replace('\\', '/'));
+        var frozen = new StrongBox<bool>();
+        OverlayToggle freeze = Assert.Single(RuntimeLoop.Toggles(session, frozen), toggle => toggle.Label == "Freeze the world");
+        Assert.False(freeze.Get());
+
+        freeze.Set(true);
+        Assert.True(frozen.Value);
+        for (int i = 0; i < 20; i++)
+        {
+            RuntimeLoop.Update(session, 1f / 60, frozen.Value);
+            session.EndFrame();
+        }
+
+        // Not even real time went on: the game ran no frame.
+        Assert.Equal(0, session.Tasks.RealTime);
+        Assert.Equal(1, session.Tasks.Count);
+
+        freeze.Set(false);
+        for (int i = 0; i < 20; i++)
+        {
+            RuntimeLoop.Update(session, 1f / 60, frozen.Value);
+            session.EndFrame();
+        }
+
+        Assert.Equal(20f / 60, session.Tasks.RealTime, 4);
+        Assert.Equal(0, session.Tasks.Count);
     }
 
     [Fact]

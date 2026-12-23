@@ -2,6 +2,7 @@ using Weft.Core.Graphics;
 using Weft.Host;
 using System;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.IO;
 using System.Numerics;
 using Weft.Content;
@@ -30,11 +31,29 @@ internal static class RuntimeLoop
     private static readonly Vector4 Background = new(0.07f, 0.08f, 0.1f, 1f);
 
     /// <summary>The switches the overlay offers for the session: what shows how the game is built, drawn over the world.</summary>
-    private static OverlayToggle[] Toggles(ScriptSession session) =>
+    /// <summary>
+    /// The dev overlay's switches for the session: the physics and navigation drawings, and "Freeze the world", which <paramref name="frozen"/> holds. A frozen world runs no frames (no scripts, physics, animation or
+    /// effects), so nothing moves and the path tracer's sum, which starts again whenever something does, can grow.
+    /// </summary>
+    internal static OverlayToggle[] Toggles(ScriptSession session, StrongBox<bool> frozen) =>
     [
         new OverlayToggle("Physics shapes", () => session.Physics.DebugDraw, value => session.Physics.DebugDraw = value),
         new OverlayToggle("Navigation", () => session.Navigation.DebugDraw, value => session.Navigation.DebugDraw = value),
+        new OverlayToggle("Freeze the world", () => frozen.Value, value => frozen.Value = value),
     ];
+
+    /// <summary>The game's part of a frame: what changed on disk is reloaded, then the session runs <paramref name="delta"/> seconds, unless the world is <paramref name="frozen"/>.</summary>
+    internal static void Update(ScriptSession session, float delta, bool frozen)
+    {
+        using (Profiler.Zone(s_updateZone))
+        {
+            session.Reload();
+            if (!frozen)
+            {
+                session.Progress(delta);
+            }
+        }
+    }
 
     private static readonly ProfilerSite s_eventsZone = Profiler.Site("Events and input");
     private static readonly ProfilerSite s_updateZone = Profiler.Site("Update");
@@ -74,11 +93,7 @@ internal static class RuntimeLoop
         frames = options.Frames ?? 1;
         for (int frame = 0; frame < frames && !GameLibrary.QuitRequested; frame++)
         {
-            using (Profiler.Zone(s_updateZone))
-            {
-                session.Reload();
-                session.Progress(1f / 60);
-            }
+            Update(session, 1f / 60, frozen: false);
 
             using (Profiler.Zone(s_guiZone))
             {
@@ -124,7 +139,8 @@ internal static class RuntimeLoop
 
         session.Ui.SetSize(options.Width, options.Height);
         var overlay = new DevOverlay();
-        OverlayToggle[] toggles = Toggles(session);
+        var frozen = new StrongBox<bool>();
+        OverlayToggle[] toggles = Toggles(session, frozen);
 
         // The path tracer takes a sample a frame, over a world that stands still: the first frames run the game (it builds its scene), then its time stops once the models are in, and the frames go on until the sum is full.
         const int WarmUpFrames = 8;
@@ -139,11 +155,7 @@ internal static class RuntimeLoop
             frames = i + 1;
             if (i < warmUp || pathSamples is null)
             {
-                using (Profiler.Zone(s_updateZone))
-                {
-                    session.Reload();
-                    session.Progress(1f / 60);
-                }
+                Update(session, 1f / 60, frozen.Value);
             }
             else if (i == warmUp)
             {
@@ -267,7 +279,8 @@ internal static class RuntimeLoop
                 MouseCaptured = () => host.WantsMouse || session.Ui.WantsMouse,
             };
             var overlay = new DevOverlay();
-            OverlayToggle[] toggles = Toggles(session);
+            var frozen = new StrongBox<bool>();
+            OverlayToggle[] toggles = Toggles(session, frozen);
 
             var clock = Stopwatch.StartNew();
             double previous = 0;
@@ -301,11 +314,7 @@ internal static class RuntimeLoop
                     overlay.Visible = !overlay.Visible;
                 }
 
-                using (Profiler.Zone(s_updateZone))
-                {
-                    session.Reload();
-                    session.Progress(delta);
-                }
+                Update(session, delta, frozen.Value);
 
                 ProfilerZone guiZone = Profiler.Zone(s_guiZone);
                 host.BeginFrame(Math.Max(delta, 1e-4f));
