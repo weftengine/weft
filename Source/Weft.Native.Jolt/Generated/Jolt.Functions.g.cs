@@ -123,6 +123,37 @@ public static unsafe partial class Jolt
     [DllImport(LibraryName, EntryPoint = "aj_character_step", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void CharacterStep(AjCharacter* character, float deltaTime, AjVec3 velocity);
 
+    /// <summary>Makes the constraint and adds it to the world (enabled); null if a body does not exist, the kind is unknown or both bodies are the world. It is gone with a body it holds (the handle lives on, doing nothing).</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_constraint_create", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern AjConstraint* ConstraintCreate(AjWorld* world, AjConstraintDesc* desc);
+
+    /// <summary>Removes it. Handles of a world that was destroyed are gone with it.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_constraint_destroy", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void ConstraintDestroy(AjConstraint* constraint);
+
+    [DllImport(LibraryName, EntryPoint = "aj_constraint_get_enabled", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ConstraintGetEnabled(AjConstraint* constraint);
+
+    /// <summary>Reads the state after the last update; false when the constraint is gone.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_constraint_get_state", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ConstraintGetState(AjConstraint* constraint, AjConstraintState* state);
+
+    /// <summary>Whether the constraint is still in the world (false once a body it held was destroyed).</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_constraint_is_alive", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ConstraintIsAlive(AjConstraint* constraint);
+
+    /// <summary>A disabled constraint does nothing and holds nothing. Enabling wakes the bodies.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_constraint_set_enabled", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void ConstraintSetEnabled(AjConstraint* constraint, CBool enabled);
+
+    /// <summary>Changes the limits of a constraint that was made; the rest pose it measures from stays what it was.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_constraint_set_limits", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void ConstraintSetLimits(AjConstraint* constraint, AjConstraintLimits* limits);
+
+    /// <summary>Changes the motor (kinds without one ignore it); wakes the bodies.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_constraint_set_motor", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void ConstraintSetMotor(AjConstraint* constraint, AjConstraintMotor* motor);
+
     /// <summary>The lines and triangles that aj_world_draw_debug and aj_character_draw_debug add. There is one collector per process (Jolt allows one debug renderer at a time), made on first use and freed by aj_shutdown. The pointers aj_debug_lines and aj_debug_triangles return stay valid until the next aj_debug_clear or draw call.</summary>
     [DllImport(LibraryName, EntryPoint = "aj_debug_clear", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void DebugClear();
@@ -299,6 +330,10 @@ public static unsafe partial class Jolt
     /// <summary>Writes the ids of the awake rigid bodies into `ids` (at most `capacity`) and returns how many there are in all.</summary>
     [DllImport(LibraryName, EntryPoint = "aj_world_get_active_bodies", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern uint WorldGetActiveBodies(AjWorld* world, uint* ids, uint capacity);
+
+    /// <summary>How many constraints the world holds (all of the kinds: drawbars and vehicles too).</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_world_get_constraint_count", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern uint WorldGetConstraintCount(AjWorld* world);
 
     [DllImport(LibraryName, EntryPoint = "aj_world_get_gravity", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern AjVec3 WorldGetGravity(AjWorld* world);

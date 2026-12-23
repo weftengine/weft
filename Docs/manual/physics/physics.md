@@ -9,7 +9,7 @@ There are two ways to give an entity a body, and they work side by side:
   see [Rigidbodies and colliders](rigidbody-and-colliders.md).
 - **Scripted**: describe a body with a `BodyDesc` and call `physics:add_body(entity, desc)`, as on this page. This is for bodies a script decides on at run time, and for everything the components cannot say.
 
-The queries, events, forces and vehicles below work on both.
+The queries, events, forces and vehicles below work on both. Bodies are held to each other, or to the world, by [joints](joints.md): hinges, sliders, ropes and more, also data alone.
 
 ```lua
 local Transform = world:component("Transform")
@@ -361,7 +361,7 @@ see positions as `vector`s, narrowed to float (see [Math](../../engine/core/math
 
 ## Debug drawing
 
-`physics.debug_draw = true` (or the *Physics shapes* checkbox in the dev overlay's Debug section) draws the world over the picture: every body's shape as wireframe, colored by what it is, the joints and drawbars, a vehicle's wheels
+`physics.debug_draw = true` (or the *Physics shapes* checkbox in the dev overlay's Debug section) draws the world over the picture: every body's shape as wireframe, colored by what it is, the [joints](joints.md) and drawbars, a vehicle's wheels
 and suspension, and the capsules of characters. In C#, `PhysicsWorld.DrawDebug(DebugDraw draw, PhysicsDebugOptions? options, Double3 camera)` adds the same to any [`DebugDraw`](../graphics/debug-drawing.md#debug-drawing);
 `PhysicsDebugOptions` chooses what: shapes (solid or wireframe), bounding boxes, centers of mass, velocities, constraints and their limits, characters. `camera` picks the level of detail of round shapes.
 
@@ -371,5 +371,5 @@ A character is not a body, so `aj_character_draw_debug` draws its capsule separa
 
 ## Not done
 
-Constraints (joints beyond the [hitches](vehicles.md)), soft bodies, ragdolls, and changing a body's shape or scale after it
+Ragdolls from a skeleton, soft bodies, and changing a body's shape or scale after it
 is made. The Jolt library has all of them in its C API (`Weft.Native.Jolt`).

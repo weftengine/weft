@@ -7,7 +7,7 @@ using JoltApi = Weft.Native.Jolt.Jolt;
 namespace Weft.Native.Tests;
 
 /// <summary>Our C API over Jolt, as the engine drives it: one world, bodies in doubles, and the event queue.</summary>
-public unsafe class JoltSmokeTests : IDisposable
+public unsafe partial class JoltSmokeTests : IDisposable
 {
     private const float Step = 1f / 60f;
 

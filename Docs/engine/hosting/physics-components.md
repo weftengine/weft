@@ -79,7 +79,35 @@ Managed code never runs there. The path to a callback:
 
 The signals pass the entities as they were reported; after a body went, one of them may be dead (`ContactEnded` and `SensorExited` only). The queue is bounded by the steps of one `Update` (`MaxSubsteps` times the capacity) and is emptied by every `Update`, paused or not.
 
+## Joints
+
+`Joint` (`Weft.Physics`) is a component of data like the other two; its manual page is [Joints](../../manual/physics/joints.md). `JointSync` (internal, owned by `PhysicsWorld` like `PhysicsSync`) makes the Jolt constraints, `JointFrame` (public) is the one
+place that turns `Anchor` and `Axis` into a point and two axes (the simulation makes the constraint from it, and the editor draws the gizmo from it, so the two cannot differ), and `JointState` is what `PhysicsWorld.TryGetJointState` and the
+Luau `get_joint_state` return.
+
+**Frames and bodies.** A constraint is made from world-space frames taken from the exact poses of the two bodies when it is made, so the pose they are in then is the rest pose (hinge angle 0, slider position 0), and the pair is never pulled together
+unless `ManualConnectedAnchor` asks for another point. Body A is the connected one (or the world, `AJ_INVALID_BODY`), body B the joint entity's own body; a state is B relative to A. The joint entity is the entity with the component; its body is the
+nearest ancestor-or-self that `PhysicsSync` made a body for. The authored `ConnectedAnchor` is only read, never written back, so a scene is not made dirty by a joint.
+
+**How it is kept up to date.** Like `PhysicsSync`, observers on `Joint` (added, set, removed) and `World.ParentChanged` only record the entity; `PhysicsWorld.Update` (and `SyncComponents`) calls `JointSync.Apply` after the bodies were applied.
+For each entity `Apply` compares what the component says with the joint it made (`Joint.SameStructure`): different kind, connected entity, anchors or axis means destroy and make again; limits and motor go through `aj_constraint_set_limits` and
+`aj_constraint_set_motor`; `Disabled` and `Broken` through `aj_constraint_set_enabled`. A joint whose connected entity has no body yet is kept in a waiting set, with one warning, and tried again when a body appears (`PhysicsWorld.OnBodyRemoved` calls
+`BodyGone` so a joint is dropped when either body goes, and a body made again makes the joint again). Several joints on one body are joints on child entities.
+
+**Breaking.** After every step `AfterStep(dt)` reads `aj_constraint_get_state` of each joint with a break threshold: force is |position impulse| / dt and torque |rotation impulse| / dt (Jolt's accumulated lambdas of the step), over `BreakForce` or
+`BreakTorque` the constraint is disabled, `Joint.Broken` is set on the component, and the entity is queued; `PhysicsWorld` emits `JointBroken` after `DispatchEvents`, so a handler runs after the step and may change anything. Setting `Broken` back to false re-enables it.
+
+**Pairs.** `CollideConnected = false` uses `aj_ignore_pair`/`aj_allow_pair`, which count (the map is a count per pair), so a joint and a hitch or two joints on the same pair do not undo each other.
+
 ## C API additions
+
+**Constraints** (`Native/jolt/weft_jolt.h`): `aj_constraint_create(world, &AjConstraintDesc)` makes one of `AJ_CONSTRAINT_FIXED`, `POINT`, `HINGE`, `SLIDER`, `DISTANCE`, `CONE`, `SWING_TWIST`, `SIX_DOF` between two bodies (or one and the world) from
+world-space frames (`positionA/B`, `axisXA/B` and `axisYA/B`), and returns a handle; angles in this API are radians (the component's degrees are converted in `JointSync`); `aj_constraint_set_limits(&AjConstraintLimits)` (`min`/`max`, the swing limits, a spring frequency and damping, and per-axis modes and ranges for six-DOF),
+`aj_constraint_set_motor(&AjConstraintMotor)` (off, velocity or position, with a maximum force or torque and a spring), `aj_constraint_set_enabled/get_enabled`, `aj_constraint_get_state(&AjConstraintState)` (the angle or position, its
+velocity and the position and rotation impulses of the last step), `aj_constraint_is_alive`, `aj_constraint_destroy` and `aj_world_get_constraint_count`. A create that cannot be made (a body that is gone, a degenerate axis) returns null. Destroying a
+body removes the constraints that hold it; their handle stays valid but `aj_constraint_is_alive` is false until `aj_constraint_destroy`, and the world frees what is left. Tests: `Tests/Weft.Native.Tests/JoltConstraintTests.cs`, one or more per kind.
+
+The earlier additions:
 
 `AjBodyDesc` gained `lockedAxes` (bits 1, 2, 4 lock the movement along X, Y, Z of the world and 8, 16, 32 the turning around them; they become Jolt's `mAllowedDOFs`) and `startAsleep` (the body is added without activating it).
 `aj_body_set_mass` keeps the allowed degrees of freedom. `AjEvent` gained `speed`, and `aj_body_set_events` turns the reporting of a live body on or off. A dynamic body with all six locked is made kinematic in managed code, since Jolt refuses a body with no freedom. The bindings in `Weft.Native.Jolt/Generated` were regenerated with
@@ -90,3 +118,5 @@ The signals pass the entities as they were reported; after a body went, one of t
 `Tests/Weft.Physics.Tests/AuthoredBodyTests.cs` (bodies appear, fall and rest, compounds, nested rigidbodies, kinematic carrying, locks, gravity, triggers, removal, rebuild keeping velocity, a script's body winning, layers, fitted sizes through a fake
 `IPhysicsAssets`, materials, scene round trip and omitted fields), `Tests/Weft.Host.Tests/AuthoredPhysicsSessionTests.cs` (a game with a scene, a prefab instance with an override, a decomposed and a mesh model, a `.wphy`, what the scene saves) and
 `Tests/Luau/physicscomponents.test.luau`. The events: `Tests/Weft.Physics.Tests/CollisionEventTests.cs` (who reports, order across threads, compound bodies, triggers, destroyed entities and removed bodies, the overflow counter), `Tests/Weft.Host.Tests/BehaviourSessionTests.cs` and `Tests/Weft.Scripting.Tests/BehaviourTests.cs` (the callbacks and what a behaviour wants). The editor's side: `Tests/Weft.Editor.Tests/PhysicsInspectorTests.cs`, `ColliderGizmoTests.cs` and `ImportCollisionFormTests.cs`, and `Tests/Weft.Physics.Tests/ColliderGeometryTests.cs`.
+
+The joints: `Tests/Weft.Native.Tests/JoltConstraintTests.cs` (each kind), `Tests/Weft.Physics.Tests/JointTests.cs` (limits, motors, a chain, breaking and the signal, waiting for a body, removal and leaks, determinism, saving), `Tests/Weft.Host.Tests/JointSessionTests.cs` (prefabs and addresses), `Tests/Luau/physicsjoints.test.luau` and, in the editor, `Tests/Weft.Editor.Tests/JointEditorTests.cs`.

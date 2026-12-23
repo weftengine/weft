@@ -62,6 +62,7 @@ public static class EditorHelpers
                 }
 
                 _ = NavigationGizmos.DrawShapes(debug, world, entity, placement, selectionColor);
+                _ = JointGizmos.Draw(debug, world, entity, placement, selectionColor);
             }
         }
     }

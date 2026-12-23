@@ -266,8 +266,8 @@ The Inspector has a form for both components, and the viewport outlines the shap
 
 *A crate with a box `Collider` and a dynamic `Rigidbody`: the shape and its fit, the layer and mask, the material and the body.*
 
-**Adding the components.** Select an entity, press *Add component* and open **Physics**: *Rigidbody*, *Collider*, and *Rigidbody and box collider* (both at once, one step to undo: if the entity draws a model, the box is fitted to the
-model's bounds). They are left out of the flat list of components until you type in its filter, so that the list has what a scene is made of first. *Create > Physics* in the Hierarchy makes a whole entity: a static box (ground, a wall), and a box,
+**Adding the components.** Select an entity, press *Add component* and open **Physics**: *Rigidbody*, *Collider*, *Rigidbody and box collider* (both at once, one step to undo: if the entity draws a model, the box is fitted to the
+model's bounds) and *Joint* (see [Joints](joints.md)). They are left out of the flat list of components until you type in its filter, so that the list has what a scene is made of first. *Create > Physics* in the Hierarchy makes a whole entity: a static box (ground, a wall), and a box,
 a sphere or a capsule that falls, and a trigger zone. They have no model, so they are outlined in the viewport (below) and are made visible by adding a Model renderer.
 
 **The Collider form.** Only the fields of the shape you chose are shown: a box has *Size*, a sphere *Radius*, a capsule and a cylinder *Radius* and *Height*, and a *Model* shape has the model and a line that says what it has (*Model collision: 12 hulls, 99 points*;

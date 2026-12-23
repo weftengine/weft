@@ -7,6 +7,26 @@ using Weft.Interop;
 
 namespace Weft.Native.Jolt;
 
+/// <summary>How an axis of a six-DOF constraint moves.</summary>
+public enum AjAxisMode : uint
+{
+    Fixed = 0,
+    Free = 1,
+    Limited = 2,
+}
+
+public enum AjConstraintKind : uint
+{
+    Fixed = 0,
+    Point = 1,
+    Hinge = 2,
+    Slider = 3,
+    Distance = 4,
+    Cone = 5,
+    SwingTwist = 6,
+    SixDof = 7,
+}
+
 public enum AjEventKind : uint
 {
     ContactAdded = 1,
@@ -20,6 +40,13 @@ public enum AjMotionType : uint
     Static = 0,
     Kinematic = 1,
     Dynamic = 2,
+}
+
+public enum AjMotorMode : uint
+{
+    Off = 0,
+    Velocity = 1,
+    Position = 2,
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -74,6 +101,64 @@ public unsafe partial struct AjCharacterDesc
     public AjQuat Rotation;
     public uint Layers;
     public uint Mask;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct AjConstraint
+{
+}
+
+/// <summary>What a constraint is made of. Frames are in the world: each body's frame is a position and the X and Y axes (Z follows); for the kinds that have an axis (hinge, slider, cone, swing-twist) it is the frame's X axis, and Y is the one a limit measures from. Both frames are given in world space, from the poses the bodies have now, so that how they sit at this moment is the constraint's rest: a hinge angle of 0, a slider position of 0. If the two frames differ the constraint pulls them together. The state it reports is of body B relative to body A.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct AjConstraintDesc
+{
+    public int Kind;
+    public uint BodyA;
+    public uint BodyB;
+    public AjRVec3 PositionA;
+    public AjVec3 AxisXA;
+    public AjVec3 AxisYA;
+    public AjRVec3 PositionB;
+    public AjVec3 AxisXB;
+    public AjVec3 AxisYB;
+    public AjConstraintLimits Limits;
+    public AjConstraintMotor Motor;
+}
+
+/// <summary>What bounds a constraint's movement. Which of the fields count depends on the kind; the others are ignored. It can change after the constraint was made (aj_constraint_set_limits).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct AjConstraintLimits
+{
+    public float Min;
+    public float Max;
+    public float SwingNormal;
+    public float SwingPlane;
+    public float SpringFrequency;
+    public float SpringDamping;
+    public fixed byte AxisMode[6];
+    public fixed float AxisMin[6];
+    public fixed float AxisMax[6];
+}
+
+/// <summary>A motor (hinge, slider, and the twist of a swing-twist). It can change after the constraint was made (aj_constraint_set_motor).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct AjConstraintMotor
+{
+    public int Mode;
+    public float Target;
+    public float MaxForce;
+    public float SpringFrequency;
+    public float SpringDamping;
+}
+
+/// <summary>What a constraint is doing now.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct AjConstraintState
+{
+    public float Value;
+    public float Velocity;
+    public float PositionImpulse;
+    public float RotationImpulse;
 }
 
 /// <summary>A line, in world positions, with its color as bytes r, g, b, a (an AjDebugColor read as a little-endian uint32 is 0xAABBGGRR).</summary>

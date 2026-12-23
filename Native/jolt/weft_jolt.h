@@ -43,6 +43,7 @@ typedef struct AjShape AjShape;
 typedef struct AjCharacter AjCharacter;
 typedef struct AjVehicle AjVehicle;
 typedef struct AjJoint AjJoint;
+typedef struct AjConstraint AjConstraint;
 
 typedef enum AjMotionType
 {
@@ -415,6 +416,133 @@ typedef struct AjDrawbarDesc
 
 WEFT_JOLT_API AjJoint* aj_drawbar_create(AjWorld* world, const AjDrawbarDesc* desc);
 WEFT_JOLT_API void aj_drawbar_destroy(AjJoint* joint);
+
+/* ---- Constraints (joints): two bodies held to each other, or one held to the world ---- */
+
+typedef enum AjConstraintKind
+{
+    /** The two frames are one: no movement, no turning. */
+    AJ_CONSTRAINT_FIXED = 0,
+    /** The two anchors are one point; the bodies turn freely about it (a ball joint). */
+    AJ_CONSTRAINT_POINT = 1,
+    /** Turn about the frame's X axis only (a door, a wheel); limits in radians, relative to the pose the constraint was made in. */
+    AJ_CONSTRAINT_HINGE = 2,
+    /** Move along the frame's X axis only (a drawer, a piston); limits in metres, relative to the pose the constraint was made in. */
+    AJ_CONSTRAINT_SLIDER = 3,
+    /** The two anchors keep a distance between a minimum and a maximum (a rope; a spring with a soft limit); the bodies turn freely. */
+    AJ_CONSTRAINT_DISTANCE = 4,
+    /** The X axes of the two frames stay within a half angle of each other (a shoulder with no twist limit). */
+    AJ_CONSTRAINT_CONE = 5,
+    /** The X axis is the twist axis: a swing cone (a half angle about the frame's Y and about its Z) and a twist range (a limb). */
+    AJ_CONSTRAINT_SWING_TWIST = 6,
+    /** Each of the three movements and three turnings is fixed, free or limited. */
+    AJ_CONSTRAINT_SIX_DOF = 7,
+} AjConstraintKind;
+
+typedef enum AjMotorMode
+{
+    AJ_MOTOR_OFF = 0,
+    /** Drives to a target speed (rad/s for a hinge and a swing-twist's twist, m/s for a slider). */
+    AJ_MOTOR_VELOCITY = 1,
+    /** Drives to a target angle (rad) or position (m), like a spring of the given frequency and damping. */
+    AJ_MOTOR_POSITION = 2,
+} AjMotorMode;
+
+/** How an axis of a six-DOF constraint moves. */
+typedef enum AjAxisMode
+{
+    AJ_AXIS_FIXED = 0,
+    AJ_AXIS_FREE = 1,
+    AJ_AXIS_LIMITED = 2,
+} AjAxisMode;
+
+/** What bounds a constraint's movement. Which of the fields count depends on the kind; the others are ignored. It can change after the constraint was made (aj_constraint_set_limits). */
+typedef struct AjConstraintLimits
+{
+    /**
+     * Hinge: the angle range in radians (min no more than 0 and max no less than 0; -pi to pi is free). Slider: the position range in metres (the same rule; -1e30 to 1e30 is free).
+     * Distance: the shortest and longest distance in metres (a negative one is the distance the constraint was made at). Swing-twist: the twist range in radians (-pi to pi).
+     */
+    float min;
+    float max;
+    /** Cone: the half angle in radians. Swing-twist: the half angle of the swing cone about the frame's Y axis (`swingNormal`) and about its Z axis (`swingPlane`). */
+    float swingNormal;
+    float swingPlane;
+    /** A soft limit (hinge, slider, distance, six-DOF translation): the frequency of its spring in hertz, and its damping ratio. A frequency of 0 is a hard limit. */
+    float springFrequency;
+    float springDamping;
+    /** Six-DOF: an AjAxisMode for the movement along X, Y, Z of the frame and the turning about them, and the range of each limited axis (metres or radians; the swing axes Y and Z are symmetric about 0). */
+    uint8_t axisMode[6];
+    float axisMin[6];
+    float axisMax[6];
+} AjConstraintLimits;
+
+/** A motor (hinge, slider, and the twist of a swing-twist). It can change after the constraint was made (aj_constraint_set_motor). */
+typedef struct AjConstraintMotor
+{
+    /** An AjMotorMode. */
+    int32_t mode;
+    /** The target speed or position (see AjMotorMode). */
+    float target;
+    /** The most force (slider, newtons) or torque (hinge and twist, newton metres) it uses; 0 is no limit. */
+    float maxForce;
+    /** Position mode: the frequency in hertz and damping ratio of the spring that pulls to the target (0 takes 4 Hz and 1). */
+    float springFrequency;
+    float springDamping;
+} AjConstraintMotor;
+
+/**
+ * What a constraint is made of. Frames are in the world: each body's frame is a position and the X and Y axes (Z follows); for the kinds that have an axis (hinge, slider, cone, swing-twist) it is the frame's X
+ * axis, and Y is the one a limit measures from. Both frames are given in world space, from the poses the bodies have now, so that how they sit at this moment is the constraint's rest: a hinge angle of 0, a
+ * slider position of 0. If the two frames differ the constraint pulls them together. The state it reports is of body B relative to body A.
+ */
+typedef struct AjConstraintDesc
+{
+    /** An AjConstraintKind. */
+    int32_t kind;
+    /** Either may be AJ_INVALID_BODY: the world, which does not move. */
+    AjBodyId bodyA;
+    AjBodyId bodyB;
+    AjRVec3 positionA;
+    AjVec3 axisXA;
+    AjVec3 axisYA;
+    AjRVec3 positionB;
+    AjVec3 axisXB;
+    AjVec3 axisYB;
+    AjConstraintLimits limits;
+    AjConstraintMotor motor;
+} AjConstraintDesc;
+
+/** What a constraint is doing now. */
+typedef struct AjConstraintState
+{
+    /** Hinge and swing-twist twist: the angle (radians); slider: the position along the axis (metres); distance: the distance between the anchors (metres); cone: the angle between the two axes (radians). Else 0. */
+    float value;
+    /** How fast `value` changes (rad/s or m/s). */
+    float velocity;
+    /** The impulse (newton seconds) that held the anchors together during the last step, with a slider's or distance's limit and motor included; divide by the step for a force. */
+    float positionImpulse;
+    /** The angular impulse (newton metre seconds) that held the turning in the last step, limits and motors included; divide by the step for a torque. */
+    float rotationImpulse;
+} AjConstraintState;
+
+/** Makes the constraint and adds it to the world (enabled); null if a body does not exist, the kind is unknown or both bodies are the world. It is gone with a body it holds (the handle lives on, doing nothing). */
+WEFT_JOLT_API AjConstraint* aj_constraint_create(AjWorld* world, const AjConstraintDesc* desc);
+/** Removes it. Handles of a world that was destroyed are gone with it. */
+WEFT_JOLT_API void aj_constraint_destroy(AjConstraint* constraint);
+/** Whether the constraint is still in the world (false once a body it held was destroyed). */
+WEFT_JOLT_API bool aj_constraint_is_alive(const AjConstraint* constraint);
+/** A disabled constraint does nothing and holds nothing. Enabling wakes the bodies. */
+WEFT_JOLT_API void aj_constraint_set_enabled(AjConstraint* constraint, bool enabled);
+WEFT_JOLT_API bool aj_constraint_get_enabled(const AjConstraint* constraint);
+/** Changes the limits of a constraint that was made; the rest pose it measures from stays what it was. */
+WEFT_JOLT_API void aj_constraint_set_limits(AjConstraint* constraint, const AjConstraintLimits* limits);
+/** Changes the motor (kinds without one ignore it); wakes the bodies. */
+WEFT_JOLT_API void aj_constraint_set_motor(AjConstraint* constraint, const AjConstraintMotor* motor);
+/** Reads the state after the last update; false when the constraint is gone. */
+WEFT_JOLT_API bool aj_constraint_get_state(const AjConstraint* constraint, AjConstraintState* state);
+/** How many constraints the world holds (all of the kinds: drawbars and vehicles too). */
+WEFT_JOLT_API uint32_t aj_world_get_constraint_count(const AjWorld* world);
 
 /* ---- Debug drawing ---- */
 

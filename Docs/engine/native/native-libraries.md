@@ -201,14 +201,15 @@ program's reflection as Slang's JSON, and the files the compile read, which is w
 
 ## Jolt Physics (`Weft.Native.Jolt`)
 
-Jolt Physics, behind **our own C API**, `Native/jolt/weft_jolt.h` (about 80 functions, written for what the engine needs; no third-party wrapper), in one shared library, `jolt`. The binding is a class `Jolt`
+Jolt Physics, behind **our own C API**, `Native/jolt/weft_jolt.h` (about 100 functions, written for what the engine needs; no third-party wrapper), in one shared library, `jolt`. The binding is a class `Jolt`
 (`Jolt.WorldCreate`, `Jolt.BodyCreate`) with structs that keep their `Aj` prefix (`AjBodyDesc`, `AjVec3`, `AjWorld*`) because `BodyDesc`, `VehicleDesc` and `World` are the engine's own names for other things.
 [Physics](../../manual/physics/physics.md) is the engine's use of it; this is the raw binding.
 
 The API is handles and plain structs: a **world** owns its job system, temp allocator, collision layer filters and event queue; **shapes** are reference counted (`ShapeBox`, `ShapeMesh`, `ShapeStaticCompound`,
 `MutableCompound`… each returns one reference that `ShapeRelease` gives back); **bodies** are made from an `AjBodyDesc` (layers, mask, motion, mass, damping, sensor, events, bullet) and are 32-bit ids; there are
 queries (`Raycast`, `CastSphere`, `OverlapSphere`, `OverlapBox`, with a layer mask and an ignored body, filtered natively), a **character** (`CharacterCreate`, `CharacterStep`), **vehicles** (`VehicleCreate` from a flat
-`AjVehicleDesc`, then `VehicleSetGearbox`, `VehicleDriveWheeled`, `VehicleGetWheelState`…) and a **drawbar** joint. Nothing throws; functions that can fail return false or null.
+`AjVehicleDesc`, then `VehicleSetGearbox`, `VehicleDriveWheeled`, `VehicleGetWheelState`…) a **drawbar** joint and general **constraints** (`ConstraintCreate` for a fixed, point, hinge, slider, distance, cone, swing-twist or six-DOF joint from world-space frames, then `ConstraintSetLimits`, `ConstraintSetMotor`,
+`ConstraintGetState`…: see [Joints](../hosting/physics-components.md#joints)). Nothing throws; functions that can fail return false or null.
 
 How it is built decides what the binding means, so these are fixed in `Native/jolt/CMakeLists.txt`:
 

@@ -43,7 +43,14 @@
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Collision/TransformedShape.h>
+#include <Jolt/Physics/Constraints/ConeConstraint.h>
+#include <Jolt/Physics/Constraints/DistanceConstraint.h>
+#include <Jolt/Physics/Constraints/FixedConstraint.h>
+#include <Jolt/Physics/Constraints/HingeConstraint.h>
+#include <Jolt/Physics/Constraints/PointConstraint.h>
 #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
+#include <Jolt/Physics/Constraints/SliderConstraint.h>
+#include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Vehicle/TrackedVehicleController.h>
@@ -184,6 +191,19 @@ namespace
 
 // ---- The world ---------------------------------------------------------------------------------------------------------------------
 
+struct AjWorld;
+
+// A constraint made by aj_constraint_create. `constraint` is null once a body it held was destroyed (the handle stays valid until aj_constraint_destroy).
+struct AjConstraint
+{
+    AjWorld* world;
+    Ref<TwoBodyConstraint> constraint;
+    int32_t kind;
+    AjBodyId bodyA;
+    AjBodyId bodyB;
+    float initialDistance; // a distance constraint's length when it was made
+};
+
 constexpr uint64 cEventsBit = 0x8000000000000000ULL; // set in a body's user data when it reports its contacts and activations
 
 struct AjWorld final : public ContactListener, public BodyActivationListener
@@ -202,8 +222,9 @@ struct AjWorld final : public ContactListener, public BodyActivationListener
     std::unordered_map<uint64, uint32> touching; // for each pair of bodies, how many of those: one start event when it becomes 1, one end event when it is back to 0 (a compound body touches in several places)
     uint32 dropped = 0;
     std::shared_mutex ignoredMutex;
-    std::unordered_set<uint64> ignored;
+    std::unordered_map<uint64, uint32> ignored; // for each pair of bodies, how many callers asked to ignore it
     std::atomic<uint32> ignoredCount{ 0 };
+    std::vector<AjConstraint*> constraints; // the constraints aj_constraint_create made and nobody destroyed yet
 
     AjWorld(const AjWorldDesc& desc)
         : temp(desc.tempBufferBytes),
@@ -227,6 +248,10 @@ struct AjWorld final : public ContactListener, public BodyActivationListener
     {
         system.SetContactListener(nullptr);
         system.SetBodyActivationListener(nullptr);
+        for (AjConstraint* constraint : constraints)
+        {
+            delete constraint; // the system takes the constraints it holds down with it
+        }
     }
 
     static uint64 PairKey(uint32 a, uint32 b) { return a < b ? (uint64(a) << 32) | b : (uint64(b) << 32) | a; }
@@ -482,14 +507,19 @@ extern "C"
     WEFT_JOLT_API void aj_ignore_pair(AjWorld* world, AjBodyId a, AjBodyId b)
     {
         std::unique_lock<std::shared_mutex> lock(world->ignoredMutex);
-        world->ignored.insert(AjWorld::PairKey(a, b));
+        world->ignored[AjWorld::PairKey(a, b)]++;
         world->ignoredCount.store(uint32_t(world->ignored.size()), std::memory_order_relaxed);
     }
 
     WEFT_JOLT_API void aj_allow_pair(AjWorld* world, AjBodyId a, AjBodyId b)
     {
         std::unique_lock<std::shared_mutex> lock(world->ignoredMutex);
-        world->ignored.erase(AjWorld::PairKey(a, b));
+        auto found = world->ignored.find(AjWorld::PairKey(a, b));
+        if (found != world->ignored.end() && --found->second == 0)
+        {
+            world->ignored.erase(found);
+        }
+
         world->ignoredCount.store(uint32_t(world->ignored.size()), std::memory_order_relaxed);
     }
 
@@ -641,6 +671,16 @@ extern "C"
 
     WEFT_JOLT_API void aj_body_destroy(AjWorld* world, AjBodyId body)
     {
+        // A constraint holds its bodies by pointer: the ones that hold this body go first (their handles live on, doing nothing).
+        for (AjConstraint* constraint : world->constraints)
+        {
+            if (constraint->constraint != nullptr && (constraint->bodyA == body || constraint->bodyB == body))
+            {
+                world->system.RemoveConstraint(constraint->constraint);
+                constraint->constraint = nullptr;
+            }
+        }
+
         BodyInterface& bodies = Bodies(world);
         bodies.RemoveBody(Id(body));
         bodies.DestroyBody(Id(body));
@@ -1237,6 +1277,564 @@ extern "C"
             delete joint;
         }
     }
+}
+
+// ---- Constraints -----------------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+    constexpr float cPi = 3.14159265358979323846f;
+    constexpr float cBig = 1.0e30f;
+    constexpr float cDefaultMotorFrequency = 4.0f;
+    constexpr float cDefaultMotorDamping = 1.0f;
+
+    // The frame's X axis made a unit vector and its Y axis one at a right angle to it (any, when they were the same or one was zero), so that Jolt's checks on its settings hold whatever the caller gave.
+    void Orthonormal(AjVec3 xIn, AjVec3 yIn, Vec3& x, Vec3& y)
+    {
+        x = ToJolt(xIn);
+        x = x.LengthSq() > 1e-12f ? x.Normalized() : Vec3::sAxisX();
+        y = ToJolt(yIn);
+        y = y - x * x.Dot(y);
+        if (y.LengthSq() < 1e-8f)
+        {
+            y = x.GetNormalizedPerpendicular();
+        }
+        else
+        {
+            y = y.Normalized();
+        }
+    }
+
+    SpringSettings Spring(float frequency, float damping)
+    {
+        return SpringSettings(ESpringMode::FrequencyAndDamping, std::max(frequency, 0.0f), std::max(damping, 0.0f));
+    }
+
+    float Clamped(float v, float low, float high) { return std::min(std::max(v, low), high); }
+
+    float Norm2(float a, float b) { return std::sqrt(a * a + b * b); }
+
+    EMotorState StateOf(int32_t mode)
+    {
+        return mode == AJ_MOTOR_VELOCITY ? EMotorState::Velocity : mode == AJ_MOTOR_POSITION ? EMotorState::Position : EMotorState::Off;
+    }
+
+    MotorSettings MotorOf(const AjConstraintMotor& motor, bool torque)
+    {
+        MotorSettings settings;
+        settings.mSpringSettings = Spring(motor.springFrequency > 0 ? motor.springFrequency : cDefaultMotorFrequency, motor.springFrequency > 0 || motor.springDamping > 0 ? motor.springDamping : cDefaultMotorDamping);
+        float limit = motor.maxForce > 0 ? motor.maxForce : FLT_MAX;
+        if (torque)
+        {
+            settings.SetTorqueLimit(limit);
+        }
+        else
+        {
+            settings.SetForceLimit(limit);
+        }
+
+        return settings;
+    }
+
+    // The limits that a six-DOF axis mode and range come to: fixed is min = max = 0, free is as far as it goes.
+    void SixDofRange(const AjConstraintLimits& limits, int axis, float& low, float& high)
+    {
+        switch (limits.axisMode[axis])
+        {
+            case AJ_AXIS_FREE:
+                low = -FLT_MAX;
+                high = FLT_MAX;
+                break;
+            case AJ_AXIS_LIMITED:
+                low = limits.axisMin[axis];
+                high = std::max(limits.axisMax[axis], low);
+                if (low == high)
+                {
+                    high = low + 1e-6f; // a range of nothing is a fixed axis, and only mode 0 asks for that
+                }
+
+                break;
+            default:
+                low = 0;
+                high = 0;
+                break;
+        }
+
+        if (axis >= 3 && limits.axisMode[axis] == AJ_AXIS_LIMITED)
+        {
+            low = Clamped(low, -cPi, cPi);
+            high = Clamped(high, -cPi, cPi);
+        }
+    }
+
+    void ApplyLimits(AjConstraint* c, const AjConstraintLimits& l)
+    {
+        TwoBodyConstraint* base = c->constraint;
+        switch (c->kind)
+        {
+            case AJ_CONSTRAINT_HINGE:
+            {
+                HingeConstraint* hinge = static_cast<HingeConstraint*>(base);
+                hinge->SetLimits(Clamped(l.min, -cPi, 0.0f), Clamped(l.max, 0.0f, cPi));
+                hinge->SetLimitsSpringSettings(Spring(l.springFrequency, l.springDamping));
+                break;
+            }
+
+            case AJ_CONSTRAINT_SLIDER:
+            {
+                SliderConstraint* slider = static_cast<SliderConstraint*>(base);
+                slider->SetLimits(l.min <= -cBig ? -FLT_MAX : Clamped(l.min, -FLT_MAX, 0.0f), l.max >= cBig ? FLT_MAX : Clamped(l.max, 0.0f, FLT_MAX));
+                slider->SetLimitsSpringSettings(Spring(l.springFrequency, l.springDamping));
+                break;
+            }
+
+            case AJ_CONSTRAINT_DISTANCE:
+            {
+                DistanceConstraint* distance = static_cast<DistanceConstraint*>(base);
+                float low = l.min < 0 ? c->initialDistance : l.min;
+                float high = l.max < 0 ? c->initialDistance : std::max(l.max, low);
+                distance->SetDistance(std::min(low, high), high);
+                distance->SetLimitsSpringSettings(Spring(l.springFrequency, l.springDamping));
+                break;
+            }
+
+            case AJ_CONSTRAINT_CONE:
+                static_cast<ConeConstraint*>(base)->SetHalfConeAngle(Clamped(l.swingNormal, 0.0f, cPi));
+                break;
+
+            case AJ_CONSTRAINT_SWING_TWIST:
+            {
+                SwingTwistConstraint* swing = static_cast<SwingTwistConstraint*>(base);
+                float low = Clamped(l.min, -cPi, cPi);
+                swing->SetNormalHalfConeAngle(Clamped(l.swingNormal, 0.0f, cPi));
+                swing->SetPlaneHalfConeAngle(Clamped(l.swingPlane, 0.0f, cPi));
+                swing->SetTwistMinAngle(low);
+                swing->SetTwistMaxAngle(std::max(Clamped(l.max, -cPi, cPi), low));
+                break;
+            }
+
+            case AJ_CONSTRAINT_SIX_DOF:
+            {
+                SixDOFConstraint* six = static_cast<SixDOFConstraint*>(base);
+                float low[6];
+                float high[6];
+                for (int axis = 0; axis < 6; axis++)
+                {
+                    SixDofRange(l, axis, low[axis], high[axis]);
+                }
+
+                six->SetTranslationLimits(Vec3(low[0], low[1], low[2]), Vec3(high[0], high[1], high[2]));
+                six->SetRotationLimits(Vec3(low[3], low[4], low[5]), Vec3(high[3], high[4], high[5]));
+                for (int axis = 0; axis < 3; axis++)
+                {
+                    six->SetLimitsSpringSettings(SixDOFConstraintSettings::EAxis(axis), Spring(l.springFrequency, l.springDamping));
+                }
+
+                break;
+            }
+
+            default:
+                break;
+        }
+    }
+
+    void ApplyMotor(AjConstraint* c, const AjConstraintMotor& m)
+    {
+        TwoBodyConstraint* base = c->constraint;
+        switch (c->kind)
+        {
+            case AJ_CONSTRAINT_HINGE:
+            {
+                HingeConstraint* hinge = static_cast<HingeConstraint*>(base);
+                hinge->GetMotorSettings() = MotorOf(m, true);
+                hinge->SetMotorState(StateOf(m.mode));
+                if (m.mode == AJ_MOTOR_VELOCITY)
+                {
+                    hinge->SetTargetAngularVelocity(m.target);
+                }
+                else if (m.mode == AJ_MOTOR_POSITION)
+                {
+                    hinge->SetTargetAngle(m.target);
+                }
+
+                break;
+            }
+
+            case AJ_CONSTRAINT_SLIDER:
+            {
+                SliderConstraint* slider = static_cast<SliderConstraint*>(base);
+                slider->GetMotorSettings() = MotorOf(m, false);
+                slider->SetMotorState(StateOf(m.mode));
+                if (m.mode == AJ_MOTOR_VELOCITY)
+                {
+                    slider->SetTargetVelocity(m.target);
+                }
+                else if (m.mode == AJ_MOTOR_POSITION)
+                {
+                    slider->SetTargetPosition(m.target);
+                }
+
+                break;
+            }
+
+            case AJ_CONSTRAINT_SWING_TWIST:
+            {
+                SwingTwistConstraint* swing = static_cast<SwingTwistConstraint*>(base);
+                swing->GetTwistMotorSettings() = MotorOf(m, true);
+                swing->SetTwistMotorState(StateOf(m.mode));
+                if (m.mode == AJ_MOTOR_VELOCITY)
+                {
+                    swing->SetTargetAngularVelocityCS(Vec3(m.target, 0, 0));
+                }
+                else if (m.mode == AJ_MOTOR_POSITION)
+                {
+                    swing->SetTargetOrientationCS(Quat::sRotation(Vec3::sAxisX(), m.target));
+                }
+
+                break;
+            }
+
+            default:
+                break;
+        }
+    }
+
+    // The body (or the world) at one end of a constraint.
+    const Body& EndOf(const TwoBodyConstraint* constraint, bool first)
+    {
+        return first ? *constraint->GetBody1() : *constraint->GetBody2();
+    }
+
+    void WakeBodies(AjConstraint* c)
+    {
+        for (AjBodyId id : { c->bodyA, c->bodyB })
+        {
+            if (id != AJ_INVALID_BODY && Bodies(c->world).GetMotionType(Id(id)) != EMotionType::Static)
+            {
+                Bodies(c->world).ActivateBody(Id(id));
+            }
+        }
+    }
+}
+
+extern "C"
+{
+    WEFT_JOLT_API AjConstraint* aj_constraint_create(AjWorld* world, const AjConstraintDesc* desc)
+    {
+        if (desc->bodyA == AJ_INVALID_BODY && desc->bodyB == AJ_INVALID_BODY)
+        {
+            return nullptr;
+        }
+
+        Vec3 xA, yA, xB, yB;
+        Orthonormal(desc->axisXA, desc->axisYA, xA, yA);
+        Orthonormal(desc->axisXB, desc->axisYB, xB, yB);
+        RVec3 pA = ToJolt(desc->positionA);
+        RVec3 pB = ToJolt(desc->positionB);
+
+        // Everything is made unlimited and without a motor, and the limits and the motor are applied after, the way they are changed later.
+        Ref<TwoBodyConstraintSettings> settings;
+        switch (desc->kind)
+        {
+            case AJ_CONSTRAINT_FIXED:
+            {
+                FixedConstraintSettings* fixed = new FixedConstraintSettings;
+                fixed->mSpace = EConstraintSpace::WorldSpace;
+                fixed->mAutoDetectPoint = false;
+                fixed->mPoint1 = pA;
+                fixed->mAxisX1 = xA;
+                fixed->mAxisY1 = yA;
+                fixed->mPoint2 = pB;
+                fixed->mAxisX2 = xB;
+                fixed->mAxisY2 = yB;
+                settings = fixed;
+                break;
+            }
+
+            case AJ_CONSTRAINT_POINT:
+            {
+                PointConstraintSettings* point = new PointConstraintSettings;
+                point->mSpace = EConstraintSpace::WorldSpace;
+                point->mPoint1 = pA;
+                point->mPoint2 = pB;
+                settings = point;
+                break;
+            }
+
+            case AJ_CONSTRAINT_HINGE:
+            {
+                HingeConstraintSettings* hinge = new HingeConstraintSettings;
+                hinge->mSpace = EConstraintSpace::WorldSpace;
+                hinge->mPoint1 = pA;
+                hinge->mHingeAxis1 = xA;
+                hinge->mNormalAxis1 = yA;
+                hinge->mPoint2 = pB;
+                hinge->mHingeAxis2 = xB;
+                hinge->mNormalAxis2 = yB;
+                settings = hinge;
+                break;
+            }
+
+            case AJ_CONSTRAINT_SLIDER:
+            {
+                SliderConstraintSettings* slider = new SliderConstraintSettings;
+                slider->mSpace = EConstraintSpace::WorldSpace;
+                slider->mAutoDetectPoint = false;
+                slider->mPoint1 = pA;
+                slider->mSliderAxis1 = xA;
+                slider->mNormalAxis1 = yA;
+                slider->mPoint2 = pB;
+                slider->mSliderAxis2 = xB;
+                slider->mNormalAxis2 = yB;
+                settings = slider;
+                break;
+            }
+
+            case AJ_CONSTRAINT_DISTANCE:
+            {
+                DistanceConstraintSettings* distance = new DistanceConstraintSettings;
+                distance->mSpace = EConstraintSpace::WorldSpace;
+                distance->mPoint1 = pA;
+                distance->mPoint2 = pB;
+                distance->mMinDistance = -1;
+                distance->mMaxDistance = -1; // the distance they are at now
+                settings = distance;
+                break;
+            }
+
+            case AJ_CONSTRAINT_CONE:
+            {
+                ConeConstraintSettings* cone = new ConeConstraintSettings;
+                cone->mSpace = EConstraintSpace::WorldSpace;
+                cone->mPoint1 = pA;
+                cone->mTwistAxis1 = xA;
+                cone->mPoint2 = pB;
+                cone->mTwistAxis2 = xB;
+                settings = cone;
+                break;
+            }
+
+            case AJ_CONSTRAINT_SWING_TWIST:
+            {
+                SwingTwistConstraintSettings* swing = new SwingTwistConstraintSettings;
+                swing->mSpace = EConstraintSpace::WorldSpace;
+                swing->mPosition1 = pA;
+                swing->mTwistAxis1 = xA;
+                swing->mPlaneAxis1 = yA;
+                swing->mPosition2 = pB;
+                swing->mTwistAxis2 = xB;
+                swing->mPlaneAxis2 = yB;
+                settings = swing;
+                break;
+            }
+
+            case AJ_CONSTRAINT_SIX_DOF:
+            {
+                SixDOFConstraintSettings* six = new SixDOFConstraintSettings;
+                six->mSpace = EConstraintSpace::WorldSpace;
+                six->mPosition1 = pA;
+                six->mAxisX1 = xA;
+                six->mAxisY1 = yA;
+                six->mPosition2 = pB;
+                six->mAxisX2 = xB;
+                six->mAxisY2 = yB;
+                settings = six;
+                break;
+            }
+
+            default:
+                return nullptr;
+        }
+
+        BodyInterface& bodies = Bodies(world);
+        for (AjBodyId id : { desc->bodyA, desc->bodyB })
+        {
+            if (id != AJ_INVALID_BODY && !bodies.IsAdded(Id(id)))
+            {
+                return nullptr;
+            }
+        }
+
+        TwoBodyConstraint* made = bodies.CreateConstraint(settings, desc->bodyA == AJ_INVALID_BODY ? BodyID() : Id(desc->bodyA), desc->bodyB == AJ_INVALID_BODY ? BodyID() : Id(desc->bodyB));
+        if (made == nullptr)
+        {
+            return nullptr;
+        }
+
+        AjConstraint* constraint = new AjConstraint{ world, made, desc->kind, desc->bodyA, desc->bodyB, 0 };
+        if (desc->kind == AJ_CONSTRAINT_DISTANCE)
+        {
+            constraint->initialDistance = static_cast<DistanceConstraint*>(made)->GetMaxDistance();
+        }
+
+        ApplyLimits(constraint, desc->limits);
+        ApplyMotor(constraint, desc->motor);
+        world->system.AddConstraint(made);
+        world->constraints.push_back(constraint);
+        return constraint;
+    }
+
+    WEFT_JOLT_API void aj_constraint_destroy(AjConstraint* constraint)
+    {
+        if (constraint == nullptr)
+        {
+            return;
+        }
+
+        AjWorld* world = constraint->world;
+        if (constraint->constraint != nullptr)
+        {
+            world->system.RemoveConstraint(constraint->constraint);
+        }
+
+        world->constraints.erase(std::remove(world->constraints.begin(), world->constraints.end(), constraint), world->constraints.end());
+        delete constraint;
+    }
+
+    WEFT_JOLT_API bool aj_constraint_is_alive(const AjConstraint* constraint) { return constraint != nullptr && constraint->constraint != nullptr; }
+
+    WEFT_JOLT_API void aj_constraint_set_enabled(AjConstraint* constraint, bool enabled)
+    {
+        if (constraint->constraint != nullptr && constraint->constraint->GetEnabled() != enabled)
+        {
+            constraint->constraint->SetEnabled(enabled);
+            WakeBodies(constraint);
+        }
+    }
+
+    WEFT_JOLT_API bool aj_constraint_get_enabled(const AjConstraint* constraint)
+    {
+        return constraint->constraint != nullptr && constraint->constraint->GetEnabled();
+    }
+
+    WEFT_JOLT_API void aj_constraint_set_limits(AjConstraint* constraint, const AjConstraintLimits* limits)
+    {
+        if (constraint->constraint != nullptr)
+        {
+            ApplyLimits(constraint, *limits);
+            WakeBodies(constraint);
+        }
+    }
+
+    WEFT_JOLT_API void aj_constraint_set_motor(AjConstraint* constraint, const AjConstraintMotor* motor)
+    {
+        if (constraint->constraint != nullptr)
+        {
+            ApplyMotor(constraint, *motor);
+            WakeBodies(constraint);
+        }
+    }
+
+    WEFT_JOLT_API bool aj_constraint_get_state(const AjConstraint* constraint, AjConstraintState* state)
+    {
+        *state = AjConstraintState{};
+        const TwoBodyConstraint* base = constraint->constraint;
+        if (base == nullptr)
+        {
+            return false;
+        }
+
+        const Body& a = EndOf(base, true);
+        const Body& b = EndOf(base, false);
+        // The point of the first frame in the world, and its X axis: where the relative speeds are read.
+        RMat44 frame = a.GetCenterOfMassTransform() * RMat44(base->GetConstraintToBody1Matrix());
+        Vec3 axis = frame.GetAxisX();
+        RVec3 point = frame.GetTranslation();
+        Vec3 relativeVelocity = b.GetPointVelocity(point) - a.GetPointVelocity(point);
+        Vec3 relativeSpin = b.GetAngularVelocity() - a.GetAngularVelocity();
+        switch (constraint->kind)
+        {
+            case AJ_CONSTRAINT_FIXED:
+            {
+                const FixedConstraint* fixed = static_cast<const FixedConstraint*>(base);
+                state->positionImpulse = fixed->GetTotalLambdaPosition().Length();
+                state->rotationImpulse = fixed->GetTotalLambdaRotation().Length();
+                break;
+            }
+
+            case AJ_CONSTRAINT_POINT:
+                state->positionImpulse = static_cast<const PointConstraint*>(base)->GetTotalLambdaPosition().Length();
+                break;
+
+            case AJ_CONSTRAINT_HINGE:
+            {
+                const HingeConstraint* hinge = static_cast<const HingeConstraint*>(base);
+                state->value = hinge->GetCurrentAngle();
+                state->velocity = relativeSpin.Dot(axis);
+                state->positionImpulse = hinge->GetTotalLambdaPosition().Length();
+                Vector<2> rotation = hinge->GetTotalLambdaRotation();
+                float swing = Norm2(rotation[0], rotation[1]);
+                state->rotationImpulse = std::sqrt(swing * swing + hinge->GetTotalLambdaRotationLimits() * hinge->GetTotalLambdaRotationLimits() + hinge->GetTotalLambdaMotor() * hinge->GetTotalLambdaMotor());
+                break;
+            }
+
+            case AJ_CONSTRAINT_SLIDER:
+            {
+                const SliderConstraint* slider = static_cast<const SliderConstraint*>(base);
+                state->value = slider->GetCurrentPosition();
+                state->velocity = relativeVelocity.Dot(axis);
+                Vector<2> position = slider->GetTotalLambdaPosition();
+                float across = Norm2(position[0], position[1]);
+                state->positionImpulse = std::sqrt(across * across + slider->GetTotalLambdaPositionLimits() * slider->GetTotalLambdaPositionLimits() + slider->GetTotalLambdaMotor() * slider->GetTotalLambdaMotor());
+                state->rotationImpulse = slider->GetTotalLambdaRotation().Length();
+                break;
+            }
+
+            case AJ_CONSTRAINT_DISTANCE:
+            {
+                const DistanceConstraint* distance = static_cast<const DistanceConstraint*>(base);
+                RVec3 p1 = a.GetCenterOfMassTransform() * RVec3(base->GetConstraintToBody1Matrix().GetTranslation());
+                RVec3 p2 = b.GetCenterOfMassTransform() * RVec3(base->GetConstraintToBody2Matrix().GetTranslation());
+                Vec3 between = Vec3(p2 - p1);
+                state->value = between.Length();
+                state->velocity = state->value > 1e-6f ? (b.GetPointVelocity(p2) - a.GetPointVelocity(p1)).Dot(between / state->value) : 0.0f;
+                state->positionImpulse = std::abs(distance->GetTotalLambdaPosition());
+                break;
+            }
+
+            case AJ_CONSTRAINT_CONE:
+            {
+                const ConeConstraint* cone = static_cast<const ConeConstraint*>(base);
+                Vec3 axisB = (b.GetCenterOfMassTransform() * RMat44(base->GetConstraintToBody2Matrix())).GetAxisX();
+                state->value = std::acos(Clamped(axis.Dot(axisB), -1.0f, 1.0f));
+                state->positionImpulse = cone->GetTotalLambdaPosition().Length();
+                state->rotationImpulse = std::abs(cone->GetTotalLambdaRotation());
+                break;
+            }
+
+            case AJ_CONSTRAINT_SWING_TWIST:
+            {
+                const SwingTwistConstraint* swing = static_cast<const SwingTwistConstraint*>(base);
+                Quat swingPart, twistPart;
+                swing->GetRotationInConstraintSpace().GetSwingTwist(swingPart, twistPart);
+                float twist = 2.0f * std::atan2(twistPart.GetX(), twistPart.GetW());
+                state->value = twist > cPi ? twist - 2.0f * cPi : twist < -cPi ? twist + 2.0f * cPi : twist;
+                state->velocity = relativeSpin.Dot(axis);
+                state->positionImpulse = swing->GetTotalLambdaPosition().Length();
+                float limits = std::sqrt(swing->GetTotalLambdaTwist() * swing->GetTotalLambdaTwist() + swing->GetTotalLambdaSwingY() * swing->GetTotalLambdaSwingY() + swing->GetTotalLambdaSwingZ() * swing->GetTotalLambdaSwingZ());
+                float motor = swing->GetTotalLambdaMotor().Length();
+                state->rotationImpulse = std::sqrt(limits * limits + motor * motor);
+                break;
+            }
+
+            case AJ_CONSTRAINT_SIX_DOF:
+            {
+                const SixDOFConstraint* six = static_cast<const SixDOFConstraint*>(base);
+                float motion = six->GetTotalLambdaMotorTranslation().Length();
+                float turn = six->GetTotalLambdaMotorRotation().Length();
+                state->positionImpulse = Norm2(six->GetTotalLambdaPosition().Length(), motion);
+                state->rotationImpulse = Norm2(six->GetTotalLambdaRotation().Length(), turn);
+                break;
+            }
+
+            default:
+                break;
+        }
+
+        return true;
+    }
+
+    WEFT_JOLT_API uint32_t aj_world_get_constraint_count(const AjWorld* world) { return uint32_t(world->system.GetConstraints().size()); }
 }
 
 // ---- Debug drawing -----------------------------------------------------------------------------------------------------------------

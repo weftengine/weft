@@ -167,11 +167,11 @@ public sealed unsafe class InspectorEditor(EditorProject project)
     public sealed record PhysicsEntry(string Label, bool Enabled, Func<bool> Add);
 
     /// <summary>The components the <i>Physics</i> menu adds by itself, so that the flat list of every component does not show them twice (it still does when the person searches).</summary>
-    public static bool IsPhysicsComponent(string name) => name is nameof(Rigidbody) or nameof(Collider);
+    public static bool IsPhysicsComponent(string name) => name is nameof(Rigidbody) or nameof(Collider) or nameof(Joint);
 
     /// <summary>
-    /// The entries of the <i>Physics</i> menu of Add Component for <paramref name="targets"/>: <i>Rigidbody</i>, <i>Collider</i>, and <i>Rigidbody and box collider</i>, which also fits the box to the model on the entity (so that its
-    /// size is numbers to tune, as <i>Fit to model bounds</i> writes them).
+    /// The entries of the <i>Physics</i> menu of Add Component for <paramref name="targets"/>: <i>Rigidbody</i>, <i>Collider</i>, <i>Rigidbody and box collider</i>, which also fits the box to the model on the entity (so that its
+    /// size is numbers to tune, as <i>Fit to model bounds</i> writes them), and <i>Joint</i>.
     /// </summary>
     public IReadOnlyList<PhysicsEntry> PhysicsMenu(IReadOnlyList<Entity> targets)
     {
@@ -185,6 +185,7 @@ public sealed unsafe class InspectorEditor(EditorProject project)
             new("Rigidbody", Lacks<Rigidbody>(), () => AddComponent(targets, TypeRegistry.GetComponent<Rigidbody>())),
             new("Collider", Lacks<Collider>(), () => AddComponent(targets, TypeRegistry.GetComponent<Collider>())),
             new("Rigidbody and box collider", Lacks<Rigidbody>() || Lacks<Collider>(), () => AddBody(targets)),
+            new("Joint", Lacks<Joint>(), () => AddComponent(targets, TypeRegistry.GetComponent<Joint>())),
         ];
     }
 

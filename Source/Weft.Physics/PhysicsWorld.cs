@@ -30,6 +30,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     private readonly AjWorld* _native;
     private readonly Entity _removeObserver;
     private readonly PhysicsSync _sync;
+    private readonly JointSync _joints;
     private readonly List<CharacterController> _characters = [];
     private readonly List<Vehicle> _vehicles = [];
     private readonly List<Hitch> _hitches = [];
@@ -83,6 +84,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         _ecs.Component<Body>();
         _removeObserver = _ecs.AddObserver<Body>("PhysicsBodyRemoved", ObserverEvent.OnRemove, (Entity entity, ref Body body) => OnBodyRemoved(entity, body));
         _sync = new PhysicsSync(this, _ecs);
+        _joints = new JointSync(this, _ecs);
     }
 
     /// <summary>Makes the physics of an ECS world from a script (a game's own is the global <c>physics</c>). Destroy it, or let the script drop it, before the ECS world goes.</summary>
@@ -117,6 +119,14 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     /// <summary>How many bodies the world has.</summary>
     [Property]
     public int BodyCount => _byEntity.Count;
+
+    /// <summary>How many constraints Jolt holds: the joints that are made, drawbars and vehicles.</summary>
+    [Property]
+    public int ConstraintCount => (int)JoltApi.WorldGetConstraintCount(_native);
+
+    /// <summary>How many of those are <see cref="Joint"/> components'.</summary>
+    [Property]
+    public int JointCount => _joints.Count;
 
     /// <summary>Events that did not fit the queue and were lost (see <see cref="PhysicsOptions.EventCapacity"/>).</summary>
     [Property]
@@ -164,6 +174,10 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     /// <summary>A body that was in a sensor (<see cref="SensorEntered"/>) left it, or was removed: the sensor's entity, then the other.</summary>
     [Signal]
     public Signal<Entity, Entity> SensorExited { get; } = new();
+
+    /// <summary>A <see cref="Joint"/> broke (it held more than its <see cref="Joint.BreakForce"/> or <see cref="Joint.BreakTorque"/>): the entity of the component, once for each time it breaks.</summary>
+    [Signal]
+    public Signal<Entity> JointBroken { get; } = new();
 
     /// <summary>A body with <see cref="BodyDesc.Events"/> woke up or went to sleep.</summary>
     [Signal]
@@ -373,6 +387,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     {
         ThrowIfDisposed();
         _sync.Apply();
+        _joints.Apply();
     }
 
     /// <summary>Takes the body off <paramref name="entity"/> (the entity stays, where the body left it).</summary>
@@ -406,6 +421,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             }
         }
 
+        _joints.BodyGone(record); // the constraints that hold the body go before it does
         OnBodyGone?.Invoke(record);
         foreach (Vehicle vehicle in _vehicles.ToArray())
         {
@@ -425,6 +441,40 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
     /// <summary>Raised when a body is destroyed, before Jolt forgets it: the library's other parts (vehicles) drop what they hold for it.</summary>
     internal event Action<BodyRecord>? OnBodyGone;
+
+    // ---- Joints -----------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// What the joint on <paramref name="entity"/> is doing: its angle or position, how fast that changes, and the force and torque it held with in the last step. False when the entity has no <see cref="Joint"/> or the
+    /// joint has no constraint yet (a body is missing).
+    /// </summary>
+    public bool TryGetJointState(Entity entity, out JointState state)
+    {
+        ThrowIfDisposed();
+        return _joints.TryGetState(entity, out state);
+    }
+
+    /// <summary>
+    /// What the joint on <c>entity</c> is doing, as a table, or nil when it has no constraint (no <c>Joint</c>, or a body is missing): <c>kind</c>, <c>angle</c> in degrees (hinge, cone, swing-twist) or <c>position</c> in metres
+    /// (slider, distance: the length), <c>velocity</c> (degrees or metres per second), <c>force</c> in newtons and <c>torque</c> in newton metres (what held the joint together during the last step), and <c>broken</c>.
+    /// </summary>
+    [Method]
+    public ScriptTable? GetJointState(Entity entity)
+    {
+        if (!TryGetJointState(entity, out JointState state))
+        {
+            return null;
+        }
+
+        bool turns = state.Kind is JointKind.Hinge or JointKind.Cone or JointKind.SwingTwist;
+        return new ScriptRecord()
+            .With("kind", Value.String(state.Kind switch { JointKind.SwingTwist => "swing_twist", JointKind.SixDof => "six_dof", _ => state.Kind.ToString().ToLowerInvariant() }))
+            .With(turns ? "angle" : "position", state.Kind is JointKind.Slider or JointKind.Distance || turns ? Value.Float(state.Value) : default)
+            .With("velocity", Value.Float(state.Velocity))
+            .With("force", Value.Float(state.Force))
+            .With("torque", Value.Float(state.Torque))
+            .With("broken", Value.Bool(state.Broken));
+    }
 
     // ---- Moving bodies ----------------------------------------------------------------------------------------------------------
 
@@ -514,6 +564,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         using (Profiler.Zone(s_applyZone))
         {
             _sync.Apply();
+            _joints.Apply();
         }
 
         if (Paused)
@@ -570,6 +621,8 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
                 {
                     DrainEvents();
                 }
+
+                _joints.AfterStep(_step);
             }
         }
 
@@ -581,6 +634,13 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         using (Profiler.Zone(s_dispatchZone))
         {
             DispatchEvents();
+            foreach (Entity joint in _joints.TakeBroken())
+            {
+                if (_ecs.IsAlive(joint))
+                {
+                    JointBroken.Emit(joint);
+                }
+            }
         }
     }
 
@@ -905,6 +965,11 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         if (!_ecs.IsDestroyed)
         {
             _sync.Destroy();
+            _joints.Destroy();
+        }
+        else
+        {
+            _joints.DestroyAll();
         }
 
         foreach (CharacterController character in _characters.ToArray())
