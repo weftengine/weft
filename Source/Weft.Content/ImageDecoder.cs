@@ -92,6 +92,43 @@ public static unsafe class ImageDecoder
         return pyramid;
     }
 
+    /// <summary>
+    /// Decodes an image file to RGBA8 pixels, top row first, with no mips and no colour conversion: what a map of data (a terrain's splat weights, its holes) is read from. A grey image has its grey in red, green and blue
+    /// (and 255 alpha); an image with 16 bits a channel is brought to 8.
+    /// </summary>
+    /// <param name="name">What errors call the image (its path).</param>
+    /// <param name="file">The bytes of a PNG, JPEG, BMP, TGA or other file stb_image reads.</param>
+    /// <param name="width">The width in pixels.</param>
+    /// <param name="height">The height in pixels.</param>
+    /// <exception cref="ContentException">The file is not an image that can be decoded.</exception>
+    public static byte[] DecodeRgba8(string name, ReadOnlySpan<byte> file, out int width, out int height)
+    {
+        int w;
+        int h;
+        int channels;
+        byte* pixels;
+        fixed (byte* data = file)
+        {
+            pixels = Stbi.LoadFromMemory(data, file.Length, &w, &h, &channels, Stbi.RgbAlpha);
+        }
+
+        if (pixels is null)
+        {
+            throw new ContentException($"Image '{name}' could not be decoded: {Utf8.FromPointer(Stbi.FailureReason())}");
+        }
+
+        try
+        {
+            width = w;
+            height = h;
+            return new ReadOnlySpan<byte>(pixels, checked(w * h * 4)).ToArray();
+        }
+        finally
+        {
+            Stbi.ImageFree(pixels);
+        }
+    }
+
     /// <summary>The size of the image in <paramref name="file"/> from its header alone: nothing is decoded and no pixel is allocated, so that a file that claims a huge picture can be refused first.</summary>
     /// <returns>False when stb_image does not recognize the file or cannot read its header (decoding it fails with the reason).</returns>
     public static bool TryReadSize(ReadOnlySpan<byte> file, out int width, out int height)

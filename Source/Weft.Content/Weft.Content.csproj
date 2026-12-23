@@ -33,6 +33,8 @@
     <EmbeddedResource Include="Audio/sfx.xsd" LogicalName="Audio/sfx.xsd" />
     <!-- The schema of the .wfx particle effect documents. -->
     <EmbeddedResource Include="Effects/effect.xsd" LogicalName="Effects/effect.xsd" />
+    <!-- The schema of the .wter terrain documents. -->
+    <EmbeddedResource Include="Terrain/terrain.xsd" LogicalName="Terrain/terrain.xsd" />
     <!-- The schema of the .vshd visual shaders and .wagh animation graphs (one layout, two root elements). -->
     <EmbeddedResource Include="Graphs/graph.xsd" LogicalName="Graphs/graph.xsd" />
   </ItemGroup>

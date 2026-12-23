@@ -15,6 +15,7 @@ using Weft.Content.Fonts;
 using Weft.Content.Localization;
 using Weft.Content.Materials;
 using Weft.Content.PhysicsMaterials;
+using Weft.Content.Terrain;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
 using Weft.Core.Numerics;
@@ -135,7 +136,7 @@ public sealed record AssetTemplate(
     public bool NeedsOption => Options is not null;
 }
 
-/// <summary>The templates of the <b>New</b> menu (scene, prefab, script, shader, visual shader, material, data record, curve, string table, font family, physics material, animation graph, sound event, particle effect), and the one place that says which formats the editor can start from nothing.</summary>
+/// <summary>The templates of the <b>New</b> menu (scene, prefab, script, shader, visual shader, material, data record, curve, string table, font family, physics material, animation graph, sound event, particle effect, terrain), and the one place that says which formats the editor can start from nothing.</summary>
 public static class AssetTemplates
 {
     /// <summary>What a document starts with, as <see cref="World.SaveScene()"/> writes it.</summary>
@@ -228,6 +229,7 @@ public static class AssetTemplates
         new("animation_graph", "Animation graph", AssetFormats.AnimationGraph, "New Animation Graph", null, null, null, WriteAnimationGraph),
         new("sound_event", "Sound event", AssetFormats.SoundEvent, "New Sound Event", null, null, null, WriteSoundEvent),
         new("effect", "Particle effect", AssetFormats.Effect, "New Effect", null, null, null, WriteEffect),
+        new("terrain", "Terrain", AssetFormats.Terrain, "New Terrain", null, null, null, WriteTerrain),
     ];
 
     /// <summary>The template with this id, or null.</summary>
@@ -332,6 +334,22 @@ public static class AssetTemplates
     // A particle effect starts as one emitter that makes a small orange puff (EffectAsset.Starter), which shows the controls to change.
     private static void WriteEffect(TemplateContext c, string path, TemplateOption? option) =>
         c.WriteDocument(path, EffectAsset.Starter(AssetUid.New()).ToXml());
+
+    // A terrain is two files: the document and its flat heightmap (every sample at height 0), next to each other. A heightmap that is already there is not overwritten (a name that is free for the
+    // .wter may not be for the map), and the document is not written either, so a failed attempt leaves nothing behind it.
+    private static void WriteTerrain(TemplateContext c, string path, TemplateOption? option)
+    {
+        string stem = VfsPath.FileName(path) is { } file ? file[..^AssetFormats.Terrain.Extension.Length] : "terrain";
+        TerrainAsset asset = TerrainAsset.Starter(AssetUid.New(), stem);
+        string heights = TerrainAsset.MapPath(path, asset.HeightsFile);
+        if (c.Files.FileExists(heights))
+        {
+            throw new ContentException($"{heights} already exists: pick another name for the terrain.");
+        }
+
+        c.Files.WriteAllBytes(heights, Png16.Encode(asset.Samples, asset.Samples, TerrainData.Flat(asset, 0f).Heights));
+        c.WriteDocument(path, asset.ToXml());
+    }
 
     // A visual shader and an animation graph start from the nodes their registry makes (a colour and a texture into the surface output; a clip into the pose output).
     private static void WriteVisualShader(TemplateContext c, string path, TemplateOption? option) =>

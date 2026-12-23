@@ -73,7 +73,7 @@ public sealed record ImportReport(IReadOnlyList<string> Imported, IReadOnlyList<
 /// each asset, in <c>res://imported/</c> beside an <c>index.xml</c> that says which source each came from (<see cref="ContentLoader"/> reads it). Artifacts are kept: an asset is imported
 /// again only when its <em>key</em> changes, the SHA-256 of the importer's name and fingerprint, the asset's <c>.wimp</c> settings, the asset, and every file the import read for it (a model's
 /// buffers and textures, the modules a shader imports). Artifacts whose source is gone are deleted. Importers run in the order of the list, and a file that an earlier import read (a model's
-/// image) is not imported on its own. <c>res://</c> has to be writable.
+/// image) is not imported on its own, and neither is a map of a terrain (<see cref="Terrain.TerrainMaps"/>: a PNG named like one beside its <c>.wter</c>), which is data of that terrain. <c>res://</c> has to be writable.
 /// <para>
 /// Importing also gives assets their UID (<see cref="AssetUid"/>): an imported file gets one in its <c>.wimp</c> (made if there is none), an authored one (<see cref="AuthoredAssets"/>) in its root,
 /// and <c>imported/assets.xml</c> lists them all for <see cref="AssetDatabase"/>. The UID is not part of the key (<see cref="ImportSettings.KeyText"/>), so minting one never imports anything again.
@@ -114,7 +114,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
 
         List<string> sources = [.. files.EnumerateFiles("res://", "*", recursive: true)
             .Select(p => p["res://".Length..])
-            .Where(p => !p.StartsWith(CacheFolder + "/", StringComparison.Ordinal) && !p.Split('/').Any(segment => segment.StartsWith('.')))];
+            .Where(p => !p.StartsWith(CacheFolder + "/", StringComparison.Ordinal) && !p.Split('/').Any(segment => segment.StartsWith('.')) && !IsTerrainMap(p))];
 
         // Copies of an asset and its sidecar are told apart before anything is imported, so that a copy is imported once, with the UIDs it keeps.
         List<(string, AssetUid, AssetUid)> reassigned = PreassignCopies(sources, index, uids);
@@ -345,7 +345,10 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
     }
 
     private IAssetImporter? ImporterOf(string source) =>
-        source.StartsWith(CacheFolder + "/", StringComparison.Ordinal) || source.Split('/').Any(segment => segment.StartsWith('.')) ? null : _importers.FirstOrDefault(i => Has(source, i.Extensions));
+        source.StartsWith(CacheFolder + "/", StringComparison.Ordinal) || source.Split('/').Any(segment => segment.StartsWith('.')) || IsTerrainMap(source) ? null : _importers.FirstOrDefault(i => Has(source, i.Extensions));
+
+    // A PNG that a terrain keeps its heights, layer weights or holes in (hills.heights.png beside hills.wter) is a file of the terrain, not a texture: nothing imports it.
+    private bool IsTerrainMap(string source) => Terrain.TerrainMaps.IsMapOf("res://" + source, files);
 
     private void Import(IAssetImporter importer, string source, ImportIndex index, bool force, List<string> imported, List<string> upToDate, List<(string, string)> failed, Dictionary<string, ImportEntry> kept, HashSet<string> consumed, UidRun uids)
     {

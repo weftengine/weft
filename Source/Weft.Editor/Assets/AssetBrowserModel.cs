@@ -473,7 +473,8 @@ public sealed partial class AssetBrowserModel(EditorProject project)
             }
 
             AssetFormat? format = AssetFormats.Find(file);
-            found.Add(new BrowserEntry(file, name, BrowserRowKind.File, format, BrowserEntry.KindLabelOf(format, name), BrowserEntry.IconOf(format), SizeOf(files, file), CanWriteAt(file)) { Modified = ModifiedOf(file) });
+            bool terrainMap = Weft.Content.Terrain.TerrainMaps.IsMapOf(file, names.Contains);   // a map of a terrain is a PNG that no importer takes
+            found.Add(new BrowserEntry(file, name, BrowserRowKind.File, format, terrainMap ? "Terrain map" : BrowserEntry.KindLabelOf(format, name), BrowserEntry.IconOf(format), SizeOf(files, file), CanWriteAt(file)) { Modified = ModifiedOf(file) });
         }
 
         found.Sort(CompareFiles);

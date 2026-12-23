@@ -177,6 +177,7 @@ public sealed class EditorPolishTests
 }
 
 /// <summary>The editor's font: the engine's own Inter, given to Dear ImGui.</summary>
+[Collection("editor")]   // it makes an ImGui context, of which there is one at a time: with the other tests that do, in turn
 public sealed unsafe class EditorFontTests
 {
     [Fact]

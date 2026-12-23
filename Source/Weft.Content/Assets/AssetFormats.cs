@@ -125,6 +125,12 @@ public static class AssetFormats
     /// <summary>A particle effect (<c>.wfx</c>): one to 16 emitters that spawn, move and draw particles (<see cref="Weft.Content.Effects.EffectAsset"/>).</summary>
     public static readonly AssetFormat Effect = Register(new(".wfx", AssetFormKind.Authored, "Particle effect", "Effect", 1, "Effects/effect.xsd", AssetType: "effect", Cook: CookRule.Xml));
 
+    /// <summary>
+    /// A terrain (<c>.wter</c>): the size, the height range, the layers (materials) and the names of the PNG maps of a heightfield that an entity's <c>Terrain</c> component draws and collides with
+    /// (<see cref="Weft.Content.Terrain.TerrainAsset"/>). The maps are plain files beside it (<c>x.heights.png</c>, <c>x.splat.png</c>, <c>x.splat2.png</c>, <c>x.holes.png</c>: <see cref="Weft.Content.Terrain.TerrainMaps"/>) that no importer takes.
+    /// </summary>
+    public static readonly AssetFormat Terrain = Register(new(".wter", AssetFormKind.Authored, "Terrain", "Terrain", 1, "Terrain/terrain.xsd", AssetType: "terrain", Cook: CookRule.Xml));
+
     /// <summary>The import settings of a source file (<c>x.glb.wimp</c>).</summary>
     public static readonly AssetFormat Sidecar = Register(new(".wimp", AssetFormKind.Sidecar, "Import settings", "Import", 0, "Import/import.xsd"));
 

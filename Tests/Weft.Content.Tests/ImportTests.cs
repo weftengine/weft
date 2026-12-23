@@ -97,6 +97,32 @@ public class ImporterTests
     }
 
     [Fact]
+    public void TheMapsOfATerrainAreNotTexturesButAPngWithoutADocumentIs()
+    {
+        using var project = new Project();
+        project.Write("levels/hill.wter", Weft.Content.Terrain.TerrainAsset.Starter(Weft.Core.Assets.AssetUid.New(), "hill").ToXml());
+        project.Write("levels/hill.heights.png", Png(8, 8, 1));
+        project.Write("levels/hill.splat.png", Png(8, 8, 2));
+        project.Write("levels/hill.splat2.png", Png(8, 8, 3));
+        project.Write("levels/hill.holes.png", Png(8, 8, 4));
+        project.Write("levels/lone.heights.png", Png(8, 8, 6));        // no lone.wter: an image like any other
+        project.Write("levels/hill.png", Png(8, 8, 7));                // the stem alone is an image
+        project.Write("levels/other.heights.png.txt", "x");
+
+        ImportReport report = project.Import();
+
+        Assert.True(report.Success);
+        Assert.Equal(["levels/hill.png", "levels/lone.heights.png"], report.Imported);
+        var importer = new AssetImporter(project.Files);
+        Assert.Equal(AssetStatus.NotImportable, importer.StatusOf("levels/hill.heights.png"));
+        Assert.Equal(AssetStatus.NotImportable, importer.StatusOf("levels/hill.splat.png"));
+        Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("levels/lone.heights.png"));
+        Assert.False(importer.Reimport("levels/hill.holes.png").Success);
+        Assert.DoesNotContain(AssetImporter.LoadIndex(project.Files), e => e.Source.Contains("hill.heights", StringComparison.Ordinal));
+        Assert.False(project.Files.FileExists("res://levels/hill.heights.png.wimp"));
+    }
+
+    [Fact]
     public void NothingIsImportedAgainWhileItsKeyIsTheSame()
     {
         using var project = new Project();

@@ -16,7 +16,7 @@ public sealed record AssetKind(string Type, IReadOnlyList<string> Extensions, st
 /// <summary>
 /// Which files are which kind of asset: the table behind the editor's asset picker and the asset field drawer. A kind is a type name (<c>model</c>) with the extensions of its files; a file belongs to the
 /// kind that has its extension (not case-sensitive). The engine registers all built-in asset types (<c>model</c>, <c>texture</c>, <c>environment</c>, <c>scene</c>, <c>prefab</c>, <c>material</c>, <c>shader</c>,
-/// <c>physicsmaterial</c>, <c>visualshader</c>, <c>animationgraph</c>, <c>animation</c>, <c>sound</c>, <c>soundevent</c>, <c>effect</c>, <c>data</c>, <c>curve</c>, <c>strings</c>, <c>font</c>, <c>navmesh</c>); a package or an editor extension that adds a kind of asset registers it with
+/// <c>physicsmaterial</c>, <c>visualshader</c>, <c>animationgraph</c>, <c>animation</c>, <c>sound</c>, <c>soundevent</c>, <c>effect</c>, <c>data</c>, <c>curve</c>, <c>strings</c>, <c>font</c>, <c>navmesh</c>, <c>terrain</c>); a package or an editor extension that adds a kind of asset registers it with
 /// <see cref="Register"/> before the editor lists assets. Safe to use from several threads.
 /// </summary>
 public static class AssetKinds
@@ -47,6 +47,7 @@ public static class AssetKinds
         Register("strings", AssetFormats.ExtensionsOfType("strings"), "String table");
         Register("font", AssetFormats.ExtensionsOfType("font"), "Font family");
         Register("navmesh", AssetFormats.ExtensionsOfType("navmesh"), "Navigation mesh");
+        Register("terrain", AssetFormats.ExtensionsOfType("terrain"), "Terrain");
     }
 
     /// <summary>Changes whenever a kind is registered: what lists files by kind looks again when it differs from what it saw.</summary>

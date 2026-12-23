@@ -13,18 +13,22 @@ public sealed class SceneCollision : IDisposable
 {
     private readonly World _copy;
 
-    internal SceneCollision(World copy, PhysicsWorld physics)
+    private readonly TerrainPhysics _terrain;
+
+    internal SceneCollision(World copy, PhysicsWorld physics, TerrainPhysics terrain)
     {
         _copy = copy;
         Physics = physics;
+        _terrain = terrain;
     }
 
-    /// <summary>The physics world with a body for every <c>Collider</c> and <c>Rigidbody</c> of the scene, in the scene's own coordinates.</summary>
+    /// <summary>The physics world with a body for every <c>Collider</c> and <c>Rigidbody</c> of the scene and for the ground of every <c>Terrain</c>, in the scene's own coordinates.</summary>
     public PhysicsWorld Physics { get; }
 
     /// <inheritdoc/>
     public void Dispose()
     {
+        _terrain.Dispose();
         Physics.Dispose(); // before the world: it has observers in it
         _copy.Dispose();
     }
@@ -45,12 +49,14 @@ public sealed partial class ScriptSession
         {
             _ = copy.LoadScene(World.SaveScene());
             copy.Progress(0f);
-            physics = new PhysicsWorld(copy, new PhysicsOptions { ThreadCount = 1, TempBufferBytes = 4 * 1024 * 1024, MaxBodies = 1024 + (2 * World.Count<Collider>()) })
+            physics = new PhysicsWorld(copy, new PhysicsOptions { ThreadCount = 1, TempBufferBytes = 4 * 1024 * 1024, MaxBodies = 1024 + (2 * World.Count<Collider>()) + World.Count<Weft.Rendering.Terrain>() })
             {
                 Assets = new SessionPhysicsAssets(copy, Models, Assets),
             };
+            var terrain = new TerrainPhysics(copy, physics, Terrain);
+            terrain.Apply();
             physics.Update(0f); // makes the bodies; with no time to step nothing moves
-            return new SceneCollision(copy, physics);
+            return new SceneCollision(copy, physics, terrain);
         }
         catch
         {

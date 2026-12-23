@@ -436,6 +436,11 @@ public sealed unsafe class HierarchyPanel
             Gui.EndMenu();
         }
 
+        if (IconUi.MenuItem(icons, IconId.Body, "Terrain"))
+        {
+            project.CreateTerrain(parent);
+        }
+
         if (IconUi.BeginMenu(icons, IconId.FileEffect, "Effects"))
         {
             string? effect = project.SelectedEffectAsset;

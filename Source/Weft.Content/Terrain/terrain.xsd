@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A .wter file: a terrain, a square of ground made from a heightmap, up to eight painted layers and an optional map of holes. Version 1. Every attribute is optional; the Heights element and the file it names are not. The maps are PNG files named relative to this file. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:simpleType name="AssetUid">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="uid://[0-9a-hjkmnp-tv-z]{13}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="AssetRef">
+    <xs:annotation><xs:documentation>An asset reference: a path, uid://..., or both (path|uid://...).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="1024"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="MapFile">
+    <xs:annotation><xs:documentation>The path of a PNG file, relative to the .wter file (terrain.heights.png, maps/hills.splat.png).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="1024"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Size">
+    <xs:annotation><xs:documentation>Metres, above 0 and at most 100000.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:float">
+      <xs:minExclusive value="0"/>
+      <xs:maxInclusive value="100000"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Samples">
+    <xs:annotation><xs:documentation>Heights along each side: a power of two plus one, from 129 to 8193 (129, 257, 513, 1025, 2049, 4097, 8193).</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:int">
+      <xs:minInclusive value="129"/>
+      <xs:maxInclusive value="8193"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Height">
+    <xs:annotation><xs:documentation>A height in metres, between -100000 and 100000.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:float">
+      <xs:minInclusive value="-100000"/>
+      <xs:maxInclusive value="100000"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Tiling">
+    <xs:annotation><xs:documentation>Metres of terrain that one repeat of a layer's textures covers, above 0 and at most 10000.</xs:documentation></xs:annotation>
+    <xs:restriction base="xs:float">
+      <xs:minExclusive value="0"/>
+      <xs:maxInclusive value="10000"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:element name="Terrain">
+    <xs:annotation><xs:documentation>A terrain: a heightfield with painted layers, drawn and collided with as one piece of ground. An entity with a Terrain component names this file; the entity's position is the terrain's -x/-z corner.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="Heights" minOccurs="1" maxOccurs="1">
+          <xs:annotation><xs:documentation>The heightmap: a 16-bit grey PNG of samples x samples pixels. Black is minHeight and white is maxHeight. Row 0 is the -z edge and column 0 the -x edge.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="file" type="MapFile" use="required">
+              <xs:annotation><xs:documentation>The PNG file, relative to this file.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Splat" minOccurs="0" maxOccurs="2">
+          <xs:annotation><xs:documentation>A map of layer weights, a PNG of any size with 4 channels (red, green, blue, alpha). The first Splat holds layers 0 to 3 and the second layers 4 to 7. Where no Splat covers a layer its weight is 0, and with none at all layer 0 is everywhere.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="file" type="MapFile" use="required">
+              <xs:annotation><xs:documentation>The PNG file, relative to this file.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Holes" minOccurs="0" maxOccurs="1">
+          <xs:annotation><xs:documentation>A map of holes: a grey PNG of any size. A pixel that is black (0) is a hole that is neither drawn nor collided with; any other grey is ground.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="file" type="MapFile" use="required">
+              <xs:annotation><xs:documentation>The PNG file, relative to this file.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="Layer" minOccurs="0" maxOccurs="8">
+          <xs:annotation><xs:documentation>One painted layer: a material (.wmat) whose colour, normal and roughness textures cover the ground where the layer's weight is. Layers are numbered in the order they are written, from 0.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:attribute name="material" type="AssetRef" use="required">
+              <xs:annotation><xs:documentation>The material, a .wmat file, as an asset reference.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="tiling" type="Tiling">
+              <xs:annotation><xs:documentation>Metres of ground that one repeat of the material's textures covers, above 0. 4 by default.</xs:documentation></xs:annotation>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="version" type="xs:positiveInteger">
+        <xs:annotation><xs:documentation>The version of this format. 1.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="uid" type="AssetUid">
+        <xs:annotation><xs:documentation>The terrain's identity: the engine writes it, and it stays when the file moves.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="size" type="Size">
+        <xs:annotation><xs:documentation>The length of a side of the terrain, in metres: it is a square along x and z. 256 by default.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="samples" type="Samples">
+        <xs:annotation><xs:documentation>How many heights lie along a side: a power of two plus one, 129 to 8193. The heights are samples apart by size / (samples - 1) metres. 257 by default. The heightmap has exactly this many pixels a side.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="minHeight" type="Height">
+        <xs:annotation><xs:documentation>The height in metres that black is in the heightmap. -32 by default. Below maxHeight.</xs:documentation></xs:annotation>
+      </xs:attribute>
+      <xs:attribute name="maxHeight" type="Height">
+        <xs:annotation><xs:documentation>The height in metres that white is in the heightmap. 96 by default. Above minHeight.</xs:documentation></xs:annotation>
+      </xs:attribute>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

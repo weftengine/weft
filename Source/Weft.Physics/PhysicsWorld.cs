@@ -214,9 +214,19 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     [Method]
     public void AddBody(Entity entity, BodyDesc desc) => AddBodyCore(entity, desc, authored: false);
 
+    /// <summary>
+    /// Gives <paramref name="entity"/> a body made as <paramref name="desc"/> describes at <paramref name="position"/> in the world, not turned and not scaled, whatever the entity's own transform is: what a body is that
+    /// is placed by something other than the entity's rotation and scale (a terrain's ground, which is axis-aligned). It does not follow the entity afterwards, so a body that does not move (<see cref="MotionKind.Static"/>)
+    /// is what it is for. C# only.
+    /// </summary>
+    /// <param name="entity">The entity that gets the body.</param>
+    /// <param name="desc">The body.</param>
+    /// <param name="position">Where the body's origin is, in the world.</param>
+    public void AddBodyAt(Entity entity, BodyDesc desc, Double3 position) => AddBodyCore(entity, desc, authored: false, new Trs(position, Quaternion.Identity, Vector3.One));
+
     // authored: the body of a Rigidbody or Collider component (PhysicsSync): its shape is made in the world's scale already, so the entity's scale is not applied again, and a kinematic body (a trigger of a moving
     // body) may be under a dynamic one, which follows.
-    internal void AddBodyCore(Entity entity, BodyDesc desc, bool authored)
+    internal void AddBodyCore(Entity entity, BodyDesc desc, bool authored, Trs? placed = null)
     {
         ThrowIfDisposed();
         if (!_ecs.IsAlive(entity))
@@ -253,7 +263,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             }
         }
 
-        Trs pose = _ecs.ComputeWorldTransform(entity);
+        Trs pose = placed ?? _ecs.ComputeWorldTransform(entity);
         AjShape* native = shape.Native;
         AjShape* scaledShape = null;
         AjShape* centered = null;

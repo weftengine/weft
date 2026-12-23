@@ -643,7 +643,7 @@ public static unsafe class EditorApp
             {
                 if (ctx.Gizmo.ShowHelpers)
                 {
-                    EditorHelpers.Draw(project.World, project.Session.Models, project.Session.DebugDraw, project.Selected, ctx.Camera.Target, project.Session.Effects);
+                    EditorHelpers.Draw(project.World, project.Session.Models, project.Session.DebugDraw, project.Selected, ctx.Camera.Target, project.Session.Effects, project.Session.Terrain);
                     foreach (Weft.Reflection.Entity selected in project.Selected.Items)
                     {
                         // The parts of a ragdoll that is not in the physics world (when it is, the physics debug drawing shows where its bodies are).

@@ -4,19 +4,24 @@ using System.IO.Compression;
 
 namespace Weft.Content;
 
-/// <summary>A minimal PNG writer for 8-bit RGBA images: screenshots and test files. Reading goes through stb_image.</summary>
+/// <summary>A minimal PNG writer for 8-bit RGBA and grey images: screenshots, test files and a terrain's maps. Reading goes through stb_image (16-bit grey: <see cref="Weft.Content.Terrain.Png16"/>).</summary>
 public static class Png
 {
     private static readonly uint[] s_crcTable = BuildCrcTable();
 
     /// <summary>Encodes tightly packed RGBA8 pixels, top row first.</summary>
-    public static byte[] Encode(int width, int height, ReadOnlySpan<byte> rgba)
+    public static byte[] Encode(int width, int height, ReadOnlySpan<byte> rgba) => Encode(width, height, rgba, 4, 6);
+
+    /// <summary>Encodes tightly packed 8-bit grey pixels (one byte each), top row first, as a grey PNG.</summary>
+    public static byte[] EncodeGrey(int width, int height, ReadOnlySpan<byte> grey) => Encode(width, height, grey, 1, 0);
+
+    private static byte[] Encode(int width, int height, ReadOnlySpan<byte> pixels, int bytesPerPixel, byte colorType)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-        if (rgba.Length != width * height * 4)
+        if (pixels.Length != width * height * bytesPerPixel)
         {
-            throw new ArgumentException($"{width}x{height} RGBA needs {width * height * 4} bytes, got {rgba.Length}.", nameof(rgba));
+            throw new ArgumentException($"{width}x{height} pixels of {bytesPerPixel} byte(s) need {width * height * bytesPerPixel} bytes, got {pixels.Length}.", nameof(pixels));
         }
 
         using var output = new MemoryStream();
@@ -26,7 +31,7 @@ public static class Png
         WriteBigEndian(header[..4], (uint)width);
         WriteBigEndian(header[4..8], (uint)height);
         header[8] = 8;      // bit depth
-        header[9] = 6;      // color type: RGBA
+        header[9] = colorType;
         WriteChunk(output, "IHDR"u8, header);
 
         // Each row is a filter byte (0: none) and the pixels, deflated as one zlib stream.
@@ -36,7 +41,7 @@ public static class Png
             for (int y = 0; y < height; y++)
             {
                 zlib.WriteByte(0);
-                zlib.Write(rgba.Slice(y * width * 4, width * 4));
+                zlib.Write(pixels.Slice(y * width * bytesPerPixel, width * bytesPerPixel));
             }
         }
 
@@ -45,7 +50,8 @@ public static class Png
         return output.ToArray();
     }
 
-    private static void WriteChunk(Stream output, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
+    /// <summary>Writes one PNG chunk: length, type, data and the CRC of the type and data.</summary>
+    internal static void WriteChunk(Stream output, ReadOnlySpan<byte> type, ReadOnlySpan<byte> data)
     {
         Span<byte> number = stackalloc byte[4];
         WriteBigEndian(number, (uint)data.Length);
@@ -60,7 +66,8 @@ public static class Png
         output.Write(number);
     }
 
-    private static uint Update(uint crc, ReadOnlySpan<byte> bytes)
+    /// <summary>Folds <paramref name="bytes"/> into a running CRC-32 (start from <c>0xFFFFFFFF</c>, finish with <c>^ 0xFFFFFFFF</c>).</summary>
+    internal static uint Update(uint crc, ReadOnlySpan<byte> bytes)
     {
         foreach (byte b in bytes)
         {
@@ -70,7 +77,7 @@ public static class Png
         return crc;
     }
 
-    private static void WriteBigEndian(Span<byte> destination, uint value)
+    internal static void WriteBigEndian(Span<byte> destination, uint value)
     {
         destination[0] = (byte)(value >> 24);
         destination[1] = (byte)(value >> 16);

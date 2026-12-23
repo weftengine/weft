@@ -127,6 +127,8 @@ nav:
           - Joints: manual/physics/joints.md
           - Ragdolls: manual/physics/ragdolls.md
           - Vehicles and hitches: manual/physics/vehicles.md
+      - Terrain:
+          - Terrain: manual/terrain/terrain.md
       - Navigation: manual/navigation/navigation.md
       - Audio:
           - Audio: manual/audio/index.md
@@ -161,6 +163,7 @@ nav:
           - Native libraries: engine/native/native-libraries.md
       - Platform: engine/platform.md
       - Navigation: engine/navigation.md
+      - Terrain: engine/terrain.md
       - Content loading: engine/content/loading.md
       - Import pipeline: engine/content/import-pipeline.md
       - Binary formats: engine/content/binary-formats.md

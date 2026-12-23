@@ -555,6 +555,47 @@ public class ShapeTests : PhysicsFixture
     }
 
     [Fact]
+    public void ABodyAddedAtAPositionIgnoresTheRotationAndScaleOfItsEntity()
+    {
+        int size = 9;
+        var heights = new float[size * size];
+        Array.Fill(heights, 2f);
+        Entity field = Spawn(new Double3(500, 500, 500), Quaternion.CreateFromAxisAngle(Vector3.UnitZ, 1f), new Vector3(3, 3, 3));
+        Physics.AddBodyAt(field, new BodyDesc { Shape = PhysicsShape.HeightField(heights, size, Vector3.Zero, Vector3.One), Motion = MotionKind.Static }, new Double3(-4, 10, -4));
+        Entity ball = AddBall(new Double3(0, 16, 0));
+
+        Run(4);
+
+        Assert.Equal(12.5, WorldOf(ball).Position.Y, 0.05);   // the plateau is 2 m above the body's origin at y 10
+        Assert.True(Physics.HasBody(field));
+        Assert.Throws<ValueException>(() => Physics.AddBodyAt(field, new BodyDesc { Shape = PhysicsShape.Sphere(1), Motion = MotionKind.Static }, Double3.Zero));
+    }
+
+    [Fact]
+    public void ASampleOfAHeightFieldThatIsTheHoleValueHasNoCollisionAroundIt()
+    {
+        int size = 17;
+        var heights = new float[size * size];
+        for (int z = 6; z <= 10; z++)
+        {
+            for (int x = 6; x <= 10; x++)
+            {
+                heights[(z * size) + x] = float.MaxValue;
+            }
+        }
+
+        Entity field = Spawn(new Double3(0, 0, 0));
+        Physics.AddBody(field, new BodyDesc { Shape = PhysicsShape.HeightField(heights, size, new Vector3(-8, 0, -8), Vector3.One), Motion = MotionKind.Static });
+        Entity over = AddBall(new Double3(0, 5, 0));
+        Entity beside = AddBall(new Double3(-6, 5, -6));
+
+        Run(3);
+
+        Assert.True(WorldOf(over).Position.Y < -3, "falls through the hole");
+        Assert.Equal(0.5, WorldOf(beside).Position.Y, 0.05);
+    }
+
+    [Fact]
     public void ShapeFunctionsCheckTheirArguments()
     {
         Assert.Throws<ValueException>(() => PhysicsShape.Sphere(0));

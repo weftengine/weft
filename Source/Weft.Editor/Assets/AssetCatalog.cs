@@ -546,6 +546,12 @@ public sealed class AssetCatalog : IDisposable
                         continue;
                     }
 
+                    // The maps of a terrain (hill.heights.png beside hill.wter) are data of that terrain, not textures to pick.
+                    if (Weft.Content.Terrain.TerrainMaps.IsMapOf(file, _files))
+                    {
+                        continue;
+                    }
+
                     if (++count > _maxFiles)
                     {
                         truncated = true;

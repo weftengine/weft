@@ -183,7 +183,7 @@ internal static class Emitter
             for (int i = 0; i < method.Results.Count; i++)
             {
                 string index = i.ToString(CultureInfo.InvariantCulture);
-                body.Append($" results[{index}] = {ToValue(method.Results[i], $"result.Item{(i + 1).ToString(CultureInfo.InvariantCulture)}", 0, enums)};");
+                body.Append($" results[{index}] = {ToValue(method.Results[i], $"result.Item{(i + 1).ToString(CultureInfo.InvariantCulture)}", i, enums)};"); // the element's number is the depth, so that two nullable elements do not declare the same local
             }
         }
 

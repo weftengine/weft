@@ -124,6 +124,36 @@ public class GamePackerTests
     }
 
     [Fact]
+    public void ATerrainTravelsWithItsMapsAndTheDocumentIsCookedLikeAnyOther()
+    {
+        using var game = new Game();
+        game.Populate();
+        string[] maps = ["levels/hill.heights.png", "levels/hill.splat.png", "levels/hill.holes.png"];
+        game.Write("levels/hill.wter", Weft.Content.Terrain.TerrainAsset.Starter(Weft.Core.Assets.AssetUid.New(), "hill").ToXml());
+        foreach (string map in maps)
+        {
+            game.Write(map, "pixels of " + map);
+        }
+
+        game.Import();
+
+        PackReport plain = GamePacker.Pack(game.Request());
+        PackReport cooked = GamePacker.Pack(game.Request("cooked.wpak", cooked: true));
+
+        using var plainPack = PackSource.Open(plain.Parts[0]);
+        using var cookedPack = PackSource.Open(cooked.Parts[0]);
+        foreach (string map in maps)
+        {
+            Assert.Equal("pixels of " + map, Mount(plainPack).ReadAllText("res://" + map));
+            Assert.Equal("pixels of " + map, Mount(cookedPack).ReadAllText("res://" + map));   // no importer took it, so no artifact replaced it
+        }
+
+        Assert.StartsWith("<Terrain", Mount(plainPack).ReadAllText("res://levels/hill.wter"), StringComparison.Ordinal);
+        Assert.True(XmlBinary.IsBinary(Mount(cookedPack).ReadAllBytes("res://levels/hill.wter")));
+        Assert.Equal(["res://levels/hill.heights.png"], Weft.Content.Terrain.TerrainAsset.Parse(Mount(cookedPack).ReadAllBytes("res://levels/hill.wter"), "hill.wter").MapPaths("res://levels/hill.wter"));
+    }
+
+    [Fact]
     public void ACookedPackHoldsAuthoredDocumentsAsBinaryAtTheirPaths()
     {
         using var game = new Game();

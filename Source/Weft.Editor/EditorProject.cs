@@ -1143,6 +1143,49 @@ public sealed class EditorProject : IDisposable
         return Create("Create " + name, name, parent, at, e => World.Set(e, new Weft.Rendering.ParticleEmitter { Effect = id }));
     }
 
+    /// <summary>
+    /// Makes a terrain next to the open scene (in <c>res://</c> when the scene has no file yet): a <c>.wter</c> document and its flat heightmap, under a name no file has yet (<c>Terrain.wter</c>, <c>Terrain 2.wter</c>),
+    /// then an entity (<c>Ground</c>, <c>Ground 2</c>: not named like the component) with a <see cref="Weft.Rendering.Terrain"/> that uses it, selected. The two files are written at once (not an undo step: files are not); the entity is one.
+    /// </summary>
+    /// <returns>The entity, or none when the files could not be written (the log says why).</returns>
+    public Entity CreateTerrain(Entity parent = default, Double3 at = default)
+    {
+        if (Session.Files is not { } files)
+        {
+            return default;
+        }
+
+        string folder = ScenePath is { } scene && VfsPath.ParentOf(scene) is { } parentFolder ? parentFolder : "res://";
+        string target = "";
+        string name = "Terrain";
+        try
+        {
+            for (int n = 1; n < 1000; n++)
+            {
+                name = n == 1 ? "Terrain" : $"Terrain {n}";
+                target = VfsPath.Combine(folder, name + AssetFormats.Terrain.Extension);
+                if (!files.FileExists(target) && !files.FileExists(Weft.Content.Terrain.TerrainMaps.HeightsOf(target)))
+                {
+                    break;
+                }
+            }
+
+            AssetTemplates.Find("terrain")!.Write(new TemplateContext(this), target, null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ContentException or ArgumentException or InvalidOperationException)
+        {
+            Log.Error("Editor", $"Could not make the terrain {target}: {e.Message}");
+            return default;
+        }
+
+        NoteWritten(target, Weft.Content.Terrain.TerrainMaps.HeightsOf(target));
+        uint id = Session.Terrain.Load(target);
+
+        // Not named Terrain: an entity and a component with the same name cannot both be at the root of the ECS world, which would break undo (the camera has the same problem, which is why it is not named Camera).
+        string entityName = name.Replace("Terrain", "Ground", StringComparison.Ordinal);
+        return Create("Create " + name, entityName, parent, at, e => World.Set(e, new Weft.Rendering.Terrain { Asset = id }));
+    }
+
     /// <summary>An entity that draws the model file at <paramref name="path"/> (a virtual path), at <paramref name="at"/>.</summary>
     public Entity CreateModel(string path, Double3 at, Entity parent = default)
     {

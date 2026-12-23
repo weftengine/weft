@@ -60,7 +60,7 @@ public sealed partial class ScriptSession : IDisposable
     }
 
     /// <summary>A scene holds a model's or an environment map's path and UID, not its number in this run's library; and a physics body only exists in the run that made it (scripts make them again).</summary>
-    private static void RegisterSceneSupport(World world, VirtualFileSystem files, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, EffectLibrary effects, NavigationSystem navigation, AssetDatabase assets)
+    private static void RegisterSceneSupport(World world, VirtualFileSystem files, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, EffectLibrary effects, TerrainLibrary terrain, NavigationSystem navigation, AssetDatabase assets)
     {
         world.Files = files;
         world.Assets = assets;
@@ -68,6 +68,7 @@ public sealed partial class ScriptSession : IDisposable
         world.RegisterAssetType("material", id => materials.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? materials.Load(path) : 0);
         world.RegisterAssetType("environment", id => environments.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? environments.Load(path) : 0);
         world.RegisterAssetType("effect", id => effects.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? effects.Load(path) : 0);
+        world.RegisterAssetType("terrain", id => terrain.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? terrain.Load(path) : 0);
         world.RegisterAssetType("navmesh", id => navigation.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? navigation.Load(path) : 0);
         world.IgnoreInScenes("Body");
     }
@@ -89,7 +90,7 @@ public sealed partial class ScriptSession : IDisposable
         var editing = new World();
         try
         {
-            RegisterSceneSupport(editing, World.Files!, Models, Materials, Environments, Effects, Navigation, World.Assets!);
+            RegisterSceneSupport(editing, World.Files!, Models, Materials, Environments, Effects, Terrain, Navigation, World.Assets!);
             Assets.RegisterPhysicsMaterialType(editing);
             editing.Prefabs = World.Prefabs;
         }
@@ -150,7 +151,7 @@ public sealed partial class ScriptSession : IDisposable
     /// <summary>Everything a session can import: models, images and shaders.</summary>
     public static IReadOnlyList<IAssetImporter> Importers { get; } = [.. AssetImporter.Defaults, new ShaderImporter()];
 
-    private ScriptSession(World world, LuauVm vm, InputActionRouter input, PhysicsWorld physics, NavigationSystem navigation, AudioSystem audio, SteamSystem steam, NetSystem net, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, AnimationSystem animation, EffectLibrary effects, ParticleSystem particles, UiSystem ui, AssetLibrary assets, LocalizationLibrary localization, SaveSystem saves, SettingsStore settings, IDisposable? owned = null)
+    private ScriptSession(World world, LuauVm vm, InputActionRouter input, PhysicsWorld physics, NavigationSystem navigation, AudioSystem audio, SteamSystem steam, NetSystem net, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, AnimationSystem animation, EffectLibrary effects, TerrainLibrary terrain, ParticleSystem particles, UiSystem ui, AssetLibrary assets, LocalizationLibrary localization, SaveSystem saves, SettingsStore settings, IDisposable? owned = null)
     {
         World = world;
         Settings = settings;
@@ -160,6 +161,8 @@ public sealed partial class ScriptSession : IDisposable
         Environments = environments;
         Animation = animation;
         Effects = effects;
+        Terrain = terrain;
+        _terrainPhysics = new TerrainPhysics(world, physics, terrain);
         Particles = particles;
         Assets = assets;
         Localization = localization;
@@ -279,6 +282,11 @@ public sealed partial class ScriptSession : IDisposable
     /// <summary>The particle effects entities and scripts play, the scripts' <c>effects</c> global.</summary>
     public EffectLibrary Effects { get; }
 
+    /// <summary>The terrains entities have (<see cref="Weft.Rendering.Terrain"/> components) and scripts ask the ground of, the scripts' <c>terrain</c> global.</summary>
+    public TerrainLibrary Terrain { get; }
+
+    private readonly TerrainPhysics _terrainPhysics;
+
     /// <summary>The effects that are playing in the world: <see cref="Progress"/> updates it, and a renderer that draws the world takes what it did.</summary>
     public ParticleSystem Particles { get; }
 
@@ -289,6 +297,15 @@ public sealed partial class ScriptSession : IDisposable
         effects.Adopt();
         vm.SetGlobal("effects", effects);
         return effects;
+    }
+
+    /// <summary>Makes the terrain library scripts see as <c>terrain</c> (the engine owns it: it lives until the session ends).</summary>
+    private static TerrainLibrary InstallTerrain(LuauVm vm, World world, VirtualFileSystem files, ContentLoader content)
+    {
+        var terrain = new TerrainLibrary(files, content) { World = world };
+        terrain.Adopt();
+        vm.SetGlobal("terrain", terrain);
+        return terrain;
     }
 
     /// <summary>Makes the system that plays the world's effects; <paramref name="effects"/> (the scripts' <c>effects</c>) reaches it.</summary>
@@ -584,6 +601,7 @@ public sealed partial class ScriptSession : IDisposable
         MaterialLibrary? materials = null;
         EnvironmentLibrary? environments = null;
         EffectLibrary? effects = null;
+        TerrainLibrary? terrain = null;
         ParticleSystem? particles = null;
         UiSystem? ui = null;
         SettingsStore? settings = null;
@@ -605,9 +623,10 @@ public sealed partial class ScriptSession : IDisposable
             materials = InstallMaterials(vm, nothing, nothingContent);
             AnimationSystem animation = InstallAnimation(vm, world, models, nothing);
             effects = InstallEffects(vm, nothing, nothingContent);
+            terrain = InstallTerrain(vm, world, nothing, nothingContent);
             particles = InstallParticles(world, effects);
             ui = InstallUi(vm, nothing, nothingContent);
-            RegisterSceneSupport(world, nothing, models, materials, environments, effects, navigation, nothingContent.Assets);
+            RegisterSceneSupport(world, nothing, models, materials, environments, effects, terrain, navigation, nothingContent.Assets);
             AssetLibrary assets = InstallAssets(vm, nothingContent);
             InstallPhysicsAssets(world, physics, models, assets, animation);
             LocalizationLibrary localization = InstallLocalization(vm, new StringTables());
@@ -615,7 +634,7 @@ public sealed partial class ScriptSession : IDisposable
             settings = InstallSettings(vm, new SettingsStore(), input, audio, new EngineSettingDefaults()); // a single script keeps no settings between runs
             behaviours = StartBehaviours(vm, world, physics);
             vm.Execute(vm.BaseOwner, "@" + path, File.ReadAllText(path, Encoding.UTF8));
-            return new ScriptSession(world, vm, input, physics, navigation, audio, steam, net, models, materials, environments, animation, effects, particles, ui, assets, localization, saves, settings) { Behaviours = behaviours };
+            return new ScriptSession(world, vm, input, physics, navigation, audio, steam, net, models, materials, environments, animation, effects, terrain, particles, ui, assets, localization, saves, settings) { Behaviours = behaviours };
         }
         catch
         {
@@ -624,6 +643,7 @@ public sealed partial class ScriptSession : IDisposable
             settings?.Destroy();
             ui?.Dispose();
             particles?.Dispose();
+            terrain?.Dispose();
             effects?.Dispose();
             models?.Dispose();
             environments?.Dispose();
@@ -755,6 +775,7 @@ public sealed partial class ScriptSession : IDisposable
         EnvironmentLibrary? environments = null;
         AnimationSystem? animation = null;
         EffectLibrary? effects = null;
+        TerrainLibrary? terrain = null;
         ParticleSystem? particles = null;
         UiSystem? uiSystem = null;
         AssetLibrary? assets = null;
@@ -817,9 +838,10 @@ public sealed partial class ScriptSession : IDisposable
             materials = InstallMaterials(vm, files, content);
             animation = InstallAnimation(vm, world, models, files);
             effects = InstallEffects(vm, files, content);
+            terrain = InstallTerrain(vm, world, files, content);
             particles = InstallParticles(world, effects);
             uiSystem = InstallUi(vm, files, content);
-            RegisterSceneSupport(world, files, models, materials, environments, effects, navigation, content.Assets);
+            RegisterSceneSupport(world, files, models, materials, environments, effects, terrain, navigation, content.Assets);
             assets = InstallAssets(vm, content, packages);
             InstallPhysicsAssets(world, physics, models, assets, animation);
             localization = InstallLocalization(vm, StringTables.Load(files, packages));
@@ -927,6 +949,7 @@ public sealed partial class ScriptSession : IDisposable
                         }
 
                         ReloadEffect(effects, changed);
+                        ReloadTerrain(terrain!, changed);
                         try
                         {
                             int updatedMaterials = materials.ReloadByTexture(changed);
@@ -950,6 +973,7 @@ public sealed partial class ScriptSession : IDisposable
                     foreach (string changed in paths)
                     {
                         ReloadEffect(effects, changed);
+                        ReloadTerrain(terrain!, changed);
                         try
                         {
                             if (materials.Reload(changed))
@@ -966,7 +990,7 @@ public sealed partial class ScriptSession : IDisposable
                 Log.Info("Runtime", "Watching for changes: scripts that were required, definitions and assets are reloaded when their files change.");
             }
 
-            return new ScriptSession(world, vm, input, physics, navigation, audio, steamSystem, net, models, materials, environments, animation, effects, particles, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)], Behaviours = behaviours, DeclarationVm = declarations };
+            return new ScriptSession(world, vm, input, physics, navigation, audio, steamSystem, net, models, materials, environments, animation, effects, terrain, particles, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)], Behaviours = behaviours, DeclarationVm = declarations };
         }
         catch
         {
@@ -976,6 +1000,7 @@ public sealed partial class ScriptSession : IDisposable
             settings?.Destroy();
             uiSystem?.Dispose();
             particles?.Dispose();
+            terrain?.Dispose();
             effects?.Dispose();
             models?.Dispose();
             environments?.Dispose();
@@ -997,6 +1022,15 @@ public sealed partial class ScriptSession : IDisposable
         if (effects.Reload(changed))
         {
             Log.Info("HotReload", $"effects using {changed} reloaded");
+        }
+    }
+
+    // A terrain file, or a map or a material one names, that changed: the library reads the terrains that depend on it again (it logs what it cannot), and what was made from them (their bodies) is made again.
+    private static void ReloadTerrain(TerrainLibrary terrain, string changed)
+    {
+        if (terrain.Reload(changed))
+        {
+            Log.Info("HotReload", $"terrains using {changed} reloaded");
         }
     }
 
@@ -1079,6 +1113,7 @@ public sealed partial class ScriptSession : IDisposable
             Input.Update(InputDevices.Now); // holds that came due and taps that timed out fire before the systems and scripts read the actions
         }
 
+        _terrainPhysics.Apply();        // the ground of terrains that appeared or changed, as the bodies of colliders are made by the update
         Physics.Update(scaled);         // before the world, so that its systems see the poses it wrote and the transform system composes them
         using (Profiler.Zone(s_navigationZone))
         {
@@ -1185,6 +1220,8 @@ public sealed partial class ScriptSession : IDisposable
         Ui.Dispose();      // after the scripts (their elements are handles into it), before RmlUi's files go
         Animation.Dispose();
         Particles.Dispose(); // before the world: it holds a query on it
+        _terrainPhysics.Dispose();
+        Terrain.Dispose();
         Effects.Dispose();
         Models.Dispose();
         Environments.Dispose();

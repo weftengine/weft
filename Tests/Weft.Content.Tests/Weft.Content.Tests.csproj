@@ -11,6 +11,8 @@
     <ProjectReference Include="../../Source/Weft.Content/Weft.Content.csproj" />
     <Compile Include="../Weft.Native.Tests/NativeRequirements.cs" Link="NativeRequirements.cs" />
     <None Include="../Weft.Native.Tests/Fixtures/ktx2/*.ktx2" Link="Fixtures/ktx2/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 16-bit grey PNGs made by another encoder (Python zlib), one for each filter type of PNG -->
+    <None Include="Fixtures/png16/*.png" CopyToOutputDirectory="PreserveNewest" />
     <!-- the tones in every format the decoders read, shared with the native and audio tests -->
     <None Include="../Weft.Native.Tests/Fixtures/audio/tone.*" Link="Fixtures/audio/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
