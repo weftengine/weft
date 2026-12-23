@@ -1210,6 +1210,19 @@ public sealed class ContentLoader(VirtualFileSystem files)
     }
 
     /// <summary>
+    /// The ragdoll of the imported model at <paramref name="path"/> (its <c>&lt;Ragdoll/&gt;</c> setting, made when it was imported): <see cref="ModelRagdoll.None"/> when the model was imported without one. Only the
+    /// <c>.wmdl</c> is read, not its textures.
+    /// </summary>
+    /// <exception cref="ContentException">The model is missing, damaged or not imported.</exception>
+    public ModelRagdoll LoadModelRagdoll(string path)
+    {
+        string canonical = VfsPath.Normalize(path);
+        return ImportedFor(canonical) is { } imported
+            ? WmdlFile.Read(files.ReadAllBytes(imported.Path), canonical).ReadRagdoll()
+            : throw new ContentException($"'{canonical}' is not an imported model, so it has no ragdoll made for it. Import the game's assets (the editor does it, or Weft.Runtime --import).");
+    }
+
+    /// <summary>
     /// The image at <paramref name="path"/> as a texture. An imported one (<c>imported/&lt;path&gt;.wtex</c>) has the color space and mips it was imported with (<paramref name="srgb"/> and <paramref name="mipmaps"/> are
     /// for the source), transcoded for <paramref name="caps"/> (<see cref="TextureLoader"/>). A <c>.wtex</c> or a KTX 2 file that was not imported is loaded as it is.
     /// </summary>

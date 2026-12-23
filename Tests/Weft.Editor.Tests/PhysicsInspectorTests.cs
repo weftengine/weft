@@ -486,7 +486,7 @@ public sealed class PhysicsInspectorTests
         IReadOnlyList<Entity> targets = rig.Project.Selected.Items;
 
         InspectorEditor.PhysicsEntry[] menu = [.. rig.Editor.PhysicsMenu(targets)];
-        Assert.Equal(["Rigidbody", "Collider", "Rigidbody and box collider", "Joint"], menu.Select(m => m.Label));
+        Assert.Equal(["Rigidbody", "Collider", "Rigidbody and box collider", "Joint", "Ragdoll"], menu.Select(m => m.Label));
         Assert.All(menu, m => Assert.True(m.Enabled));
 
         Assert.True(menu[2].Add());
@@ -495,7 +495,7 @@ public sealed class PhysicsInspectorTests
         Assert.Equal(new Vector3(3, 1, ColliderGeometry.MinimumSize), rig.World.Get<Collider>(e).Size);
         Assert.Equal(new Vector3(1.5f, 0.5f, 0), rig.World.Get<Collider>(e).Center);
         Assert.Single(rig.Project.History.Steps);
-        Assert.Equal([false, false, false, true], rig.Editor.PhysicsMenu(targets).Select(m => m.Enabled));     // the body and the collider are there: only a joint is left to add
+        Assert.Equal([false, false, false, true, true], rig.Editor.PhysicsMenu(targets).Select(m => m.Enabled));     // the body and the collider are there: only a joint and a ragdoll are left to add
 
         rig.Project.History.Undo();
         Assert.False(rig.World.Has<Rigidbody>(e) || rig.World.Has<Collider>(e));
@@ -518,7 +518,7 @@ public sealed class PhysicsInspectorTests
         Assert.True(rig.Editor.PhysicsMenu(targets)[2].Add());                        // the rigidbody is there: only the collider is added
         Assert.Equal(Vector3.Zero, rig.World.Get<Collider>(e).Size);                  // no model to fit: the box stays at 0, which is 1 by 1 by 1 to the simulation
         Assert.False(rig.Editor.AddBody(targets));
-        Assert.True(InspectorEditor.IsPhysicsComponent("Collider") && InspectorEditor.IsPhysicsComponent("Rigidbody") && InspectorEditor.IsPhysicsComponent("Joint") && !InspectorEditor.IsPhysicsComponent("Light"));
+        Assert.True(InspectorEditor.IsPhysicsComponent("Collider") && InspectorEditor.IsPhysicsComponent("Rigidbody") && InspectorEditor.IsPhysicsComponent("Joint") && InspectorEditor.IsPhysicsComponent("Ragdoll") && !InspectorEditor.IsPhysicsComponent("Light"));
     }
 
     [Fact]

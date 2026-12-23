@@ -644,6 +644,15 @@ public static unsafe class EditorApp
                 if (ctx.Gizmo.ShowHelpers)
                 {
                     EditorHelpers.Draw(project.World, project.Session.Models, project.Session.DebugDraw, project.Selected, ctx.Camera.Target, project.Session.Effects);
+                    foreach (Weft.Reflection.Entity selected in project.Selected.Items)
+                    {
+                        // The parts of a ragdoll that is not in the physics world (when it is, the physics debug drawing shows where its bodies are).
+                        if (project.World.IsAlive(selected) && Editing.RagdollGizmos.HasShape(project.World, selected) && !(project.IsPlaying && project.Session.Physics.HasRagdoll(selected))
+                            && project.World.TryGet(selected, out Weft.Ecs.WorldTransform placed))
+                        {
+                            _ = Editing.RagdollGizmos.Draw(project.Session.DebugDraw, project.World, project.ModelRagdolls, selected, placed.ToTrs());
+                        }
+                    }
                 }
 
                 if (ctx.Gizmo.Colliders != Editing.ColliderGizmoMode.Off)

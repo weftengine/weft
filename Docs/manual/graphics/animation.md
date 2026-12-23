@@ -116,6 +116,10 @@ The saved file is plain XML. This graph (the second clip is not named yet) is:
 
 - **Luau API:** `animation:set_two_bone_ik(entity, rootJoint, midJoint, tipJoint, target, pole, weight)`, `animation:set_look_at_ik(entity, jointName, target, localForward, maxAngleRadians, weight)`, and `animation:clear_ik(entity)`.
 
+## Ragdolls
+
+A skinned character can be turned into physics bodies that fall, collide and blend back to the animation: the `Ragdoll` component, see [Ragdolls](../physics/ragdolls.md). It changes the pose of the skin after the animation is done, so it works with clips, graphs and IK as they are.
+
 ## Try it
 
 1. Run the script (it needs `plane.glb` and `wave.glb` in `res://models/`).

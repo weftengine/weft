@@ -25,4 +25,10 @@ public interface IPhysicsAssets
 
     /// <summary>The box of a model in its own space, for a collider that is fitted to it; false when the model is unknown or cannot be read.</summary>
     bool TryGetBounds(uint model, out Vector3 min, out Vector3 max);
+
+    /// <summary>
+    /// The ragdoll a model was imported with (its <c>&lt;Ragdoll/&gt;</c> setting), or null when it has none, is not skinned or cannot be read. The host keeps it: the same model gives the same template each time.
+    /// </summary>
+    /// <param name="model">The model's handle (the <c>ModelRenderer.Model</c> number).</param>
+    RagdollTemplate? RagdollOf(uint model) => null;
 }

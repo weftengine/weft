@@ -123,7 +123,8 @@ public sealed unsafe partial class PhysicsWorld
         .With("normal", Value.Vector(hit.Normal))
         .With("distance", Value.Float(hit.Distance))
         .With("fraction", Value.Float(hit.Fraction))
-        .With("penetration", Value.Float(hit.Penetration));
+        .With("penetration", Value.Float(hit.Penetration))
+        .With("part", hit.Part is null ? default : Value.String(hit.Part));
 
     private static ScriptTable[] HitTables(List<PhysicsHit> hits)
     {

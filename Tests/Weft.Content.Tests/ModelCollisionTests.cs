@@ -342,7 +342,7 @@ public sealed unsafe class ModelCollisionTests
         byte[] v5 = WriteWith(null);
         BinaryAsset asset = BinaryAsset.Read(v5, "x");
         var v3 = new BinaryAssetWriter(WmdlFile.Magic, 3);
-        v3.AddMeta(asset.Meta[..^(1 + 8)]); // a version 3 META ends with the sockets: the shape's kind byte is version 4's, the mesh's two cluster counts version 5's
+        v3.AddMeta(asset.Meta[..^(1 + 8 + 12)]); // a version 3 META ends with the sockets: the shape's kind byte is version 4's, the mesh's two cluster counts version 5's, the skin and ragdoll sizes version 6's
         for (int i = 1; i < asset.Blocks.Count; i++)
         {
             BinaryBlock b = asset.Blocks[i];
@@ -383,8 +383,8 @@ public sealed unsafe class ModelCollisionTests
         return writer.ToArray();
     }
 
-    /// <summary>Where the collision shape's last <paramref name="tail"/> bytes of META begin: before the one mesh's two cluster counts (version 5), which end it.</summary>
-    private static int CollisionOffset(byte[] meta, int tail) => meta.Length - 8 - tail;
+    /// <summary>Where the collision shape's last <paramref name="tail"/> bytes of META begin: before the one mesh's two cluster counts (version 5) and the three numbers of version 6, which end it.</summary>
+    private static int CollisionOffset(byte[] meta, int tail) => meta.Length - 8 - 12 - tail;
 
     [Fact]
     public void AShapeThatLiesIsRefused()

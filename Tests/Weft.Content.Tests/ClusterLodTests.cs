@@ -261,7 +261,7 @@ public sealed class ClusterLodTests
         WmdlFile read = WmdlFile.Read(file, "grid.wmdl");
         ModelData loaded = read.ToModelData([]);
 
-        Assert.Equal(5, read.Container.FormatVersion);
+        Assert.Equal(WmdlFile.FormatVersion, read.Container.FormatVersion);
         Assert.Equal(file, WmdlFile.Write(model)); // the same bytes every time
         Assert.Contains(read.Container.Blocks, b => b.Kind == WmdlFile.ClusterKindId);
         Assert.Null(loaded.Meshes[0].Clusters);
@@ -279,7 +279,7 @@ public sealed class ClusterLodTests
     {
         byte[] file = WmdlFile.Write(Model(Triangle()));
 
-        WmdlFile read = WmdlFile.Read(Rewrap(file, 4, meta => meta[..^8]), "old.wmdl"); // version 5 added a mesh's two cluster counts at the end of META
+        WmdlFile read = WmdlFile.Read(Rewrap(file, 4, meta => meta[..^(8 + 12)]), "old.wmdl"); // version 5 added a mesh's two cluster counts at the end of META (and version 6 three numbers after them)
 
         Assert.Equal(4, read.Container.FormatVersion);
         Assert.Null(Assert.Single(read.ToModelData([]).Meshes).Clusters);
@@ -312,7 +312,7 @@ public sealed class ClusterLodTests
         // The blocks must be the ones the counts ask for.
         Assert.Contains("blocks", Assert.Throws<ContentException>(() => WmdlFile.Read(Rewrap(file, WmdlFile.FormatVersion, m => m, (kind, raw) => kind == WmdlFile.ClusterKindId ? null : raw), "x.wmdl")).Message, StringComparison.Ordinal);
         byte[] plain = WmdlFile.Write(Model(Triangle()));
-        Assert.Contains("indices of levels of detail and no clusters", Assert.Throws<ContentException>(() => WmdlFile.Read(Rewrap(plain, WmdlFile.FormatVersion, m => [.. m[..^8], 3, 0, 0, 0, 0, 0, 0, 0]), "x.wmdl")).Message, StringComparison.Ordinal);
+        Assert.Contains("indices of levels of detail and no clusters", Assert.Throws<ContentException>(() => WmdlFile.Read(Rewrap(plain, WmdlFile.FormatVersion, m => [.. m[..^(8 + 12)], 3, 0, 0, 0, 0, 0, 0, 0, .. m[^12..]]), "x.wmdl")).Message, StringComparison.Ordinal);
     }
 
     [Fact]

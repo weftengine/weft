@@ -30,7 +30,7 @@ On the demo's Sponza (3.75 million triangles, 148 of its 405 meshes over the thr
 
 `ClusterHierarchy.Problem` says what is wrong with a hierarchy for its mesh, and both the writer and the reader of the file ask it: the levels go up from 0, level 0's clusters follow one another through the mesh's indices and cover them, the other levels' lie in `LodIndices`, each cluster is 1 to 128 whole triangles, every number is finite (but an infinite parent error), no radius or error is negative and no error is larger than its parent's.
 
-In the model file (format version 5, see [Binary formats](../content/binary-formats.md#wmdl-model-v5)) each mesh's index block holds its indices and then its levels', and one `CLUS` block holds every mesh's clusters. A version 4 file is read as meshes without hierarchies; importing it again builds them (the model importer's fingerprint has the format version in it, so a new engine imports its models again by itself).
+In the model file (format version 5, see [Binary formats](../content/binary-formats.md#wmdl-model-v6)) each mesh's index block holds its indices and then its levels', and one `CLUS` block holds every mesh's clusters. A version 4 file is read as meshes without hierarchies; importing it again builds them (the model importer's fingerprint has the format version in it, so a new engine imports its models again by itself).
 
 ## Choosing what to draw
 

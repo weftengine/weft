@@ -136,6 +136,7 @@ public sealed class ImportSettingsModel
     private readonly List<string> _problems = [];
     private readonly List<string> _elements = [];
     private ImportCollisionField? _collision;
+    private ImportRagdollField? _ragdoll;
     private byte[] _disk = [];
     private string _text = "";
     private int _seenVersion = -1;
@@ -143,7 +144,7 @@ public sealed class ImportSettingsModel
     private AppliedSettings? _applied;
 
     /// <summary>What <see cref="Apply"/> wrote, to put back: the file as it was, as it was written, and how to undo each attribute the person changed.</summary>
-    private sealed record AppliedSettings(bool ExistedBefore, byte[] Before, byte[] Written, IReadOnlyList<KeyValuePair<string, string?>> Undo, bool CollisionChanged, string? CollisionBefore);
+    private sealed record AppliedSettings(bool ExistedBefore, byte[] Before, byte[] Written, IReadOnlyList<KeyValuePair<string, string?>> Undo, bool CollisionChanged, string? CollisionBefore, bool RagdollChanged, string? RagdollBefore);
 
     /// <summary>For a test: runs after Apply has checked the file and before it replaces it, with the importer's gate held, where another writer would have to be to be lost.</summary>
     internal Action? BeforeReplaceHook { get; set; }
@@ -189,6 +190,15 @@ public sealed class ImportSettingsModel
     /// </summary>
     public ModelCollisionSummary? BakedCollision => _collision is not null && Info.Artifact is not null ? _project.ModelCollisions.SummaryOf(Path) : null;
 
+    /// <summary>
+    /// The ragdoll of a model (its <c>&lt;Ragdoll/&gt;</c> element: whether there is one, its mass, the scale of its radii and the joints that get a part), which the form edits beside the settings; null for an asset that is not
+    /// a model.
+    /// </summary>
+    public ImportRagdollField? Ragdoll => _ragdoll;
+
+    /// <summary>What the model's last import baked for its ragdoll (the number of parts), read from its model file; null for an asset that is not a model or is not imported yet.</summary>
+    public int? BakedRagdollParts => _ragdoll is not null && Info.Artifact is not null ? _project.ModelRagdolls.PartCountOf(Path) : null;
+
     /// <summary>The file has a <c>.wimp</c>.</summary>
     public bool SidecarExists { get; private set; }
 
@@ -211,10 +221,10 @@ public sealed class ImportSettingsModel
     public string? ApplyProblem { get; private set; }
 
     /// <summary>Every setting is valid and the text that would be written is one the importer reads.</summary>
-    public bool IsValid => LoadProblem is null && _problems.Count == 0 && _fields.All(f => f.Problem is null) && _collision?.Problem is null;
+    public bool IsValid => LoadProblem is null && _problems.Count == 0 && _fields.All(f => f.Problem is null) && _collision?.Problem is null && _ragdoll?.Problem is null;
 
     /// <summary>The person changed a setting that has not been written.</summary>
-    public bool Dirty => _fields.Any(f => f.Changed) || _collision?.Changed == true;
+    public bool Dirty => _fields.Any(f => f.Changed) || _collision?.Changed == true || _ragdoll?.Changed == true;
 
     /// <summary>
     /// The <c>.wimp</c> changed on disk, in its settings, while the person had edits: <see cref="Apply"/> is refused until <see cref="Revert"/> reads it again. (A change that is only what the importer writes, the UID, the
@@ -299,6 +309,7 @@ public sealed class ImportSettingsModel
         }
 
         _collision = ImporterName == "model" ? new ImportCollisionField(settings?.Collision, root?.Children.Any(c => c.Name == ImportSidecar.CollisionName) == true) : null;
+        _ragdoll = ImporterName == "model" ? new ImportRagdollField(settings?.Ragdoll) : null;
         if (settings is not null)
         {
             ListElements(settings);
@@ -459,6 +470,74 @@ public sealed class ImportSettingsModel
         return true;
     }
 
+    /// <summary>Makes the model get a ragdoll when it is imported, or not. False when the asset is not a model or the form cannot be edited.</summary>
+    public bool SetRagdollEnabled(bool enabled)
+    {
+        if (_ragdoll is not { } ragdoll || LoadProblem is not null || ReadOnly)
+        {
+            return false;
+        }
+
+        ragdoll.Enabled = enabled;
+        ApplyProblem = null;
+        Validate();
+        return true;
+    }
+
+    /// <summary>Sets the mass (<c>mass</c>), the scale of the radii (<c>radiusScale</c>) of the ragdoll; a number out of its range is kept as a problem. False for another name, an asset that is not a model, or a form that cannot be edited.</summary>
+    public bool SetRagdollNumber(string name, float value)
+    {
+        if (_ragdoll is not { } ragdoll || LoadProblem is not null || ReadOnly)
+        {
+            return false;
+        }
+
+        switch (name)
+        {
+            case "mass":
+                ragdoll.Mass = value;
+                break;
+            case "radiusScale":
+                ragdoll.RadiusScale = value;
+                break;
+            default:
+                return false;
+        }
+
+        ApplyProblem = null;
+        Validate();
+        return true;
+    }
+
+    /// <summary>Sets the joints that get a part (their names, separated by spaces; empty lets the import choose). False when the asset is not a model or the form cannot be edited.</summary>
+    public bool SetRagdollBones(string bones)
+    {
+        ArgumentNullException.ThrowIfNull(bones);
+        if (_ragdoll is not { } ragdoll || LoadProblem is not null || ReadOnly)
+        {
+            return false;
+        }
+
+        ragdoll.Bones = bones;
+        ApplyProblem = null;
+        Validate();
+        return true;
+    }
+
+    /// <summary>Takes the ragdoll out: the element is taken out of the file when the settings are applied.</summary>
+    public bool ResetRagdoll()
+    {
+        if (_ragdoll is not { } ragdoll || LoadProblem is not null || ReadOnly)
+        {
+            return false;
+        }
+
+        ragdoll.Reset();
+        ApplyProblem = null;
+        Validate();
+        return true;
+    }
+
     /// <summary>Puts a setting back to its default: the attribute is taken out of the file when the settings are applied.</summary>
     public bool Reset(string name) => Field(name) is { } field && Set(name, field.Def.CanonicalDefault);
 
@@ -472,7 +551,8 @@ public sealed class ImportSettingsModel
         }
 
         _collision?.Validate();
-        if (LoadProblem is not null || _fields.Any(f => f.Problem is not null) || _collision?.Problem is not null)
+        _ragdoll?.Validate();
+        if (LoadProblem is not null || _fields.Any(f => f.Problem is not null) || _collision?.Problem is not null || _ragdoll?.Problem is not null)
         {
             return;
         }
@@ -537,7 +617,8 @@ public sealed class ImportSettingsModel
         }
 
         string text = edits.Count == 0 ? _text : ImportSidecar.SetAttributes(_text, edits);
-        return _collision is { Changed: true } collision ? ImportSidecar.SetCollision(text, collision.ElementText()) : text;
+        text = _collision is { Changed: true } collision ? ImportSidecar.SetCollision(text, collision.ElementText()) : text;
+        return _ragdoll is { Changed: true } ragdoll ? ImportSidecar.SetRagdoll(text, ragdoll.ElementText()) : text;
     }
 
     // ---- Applying ----------------------------------------------------------------------------------------------------------------------
@@ -588,6 +669,11 @@ public sealed class ImportSettingsModel
             if (_collision?.Problem is { } collisionProblem)
             {
                 return collisionProblem;
+            }
+
+            if (_ragdoll?.Problem is { } ragdollProblem)
+            {
+                return ragdollProblem;
             }
 
             return _problems.Count > 0 ? _problems[0] : null;
@@ -662,6 +748,8 @@ public sealed class ImportSettingsModel
         IReadOnlyList<KeyValuePair<string, string?>> undo;
         bool collisionChanged = _collision?.Changed == true;
         string? collisionBefore = collisionChanged ? ImportSidecar.ReadCollision(_text) : null;
+        bool ragdollChanged = _ragdoll?.Changed == true;
+        string? ragdollBefore = ragdollChanged ? ImportSidecar.ReadRagdoll(_text) : null;
         try
         {
             candidate = Candidate();
@@ -695,7 +783,7 @@ public sealed class ImportSettingsModel
             }
 
             _wroteNow = true;
-            _applied = new AppliedSettings(SidecarExists, _disk, bytes, undo, collisionChanged, collisionBefore);
+            _applied = new AppliedSettings(SidecarExists, _disk, bytes, undo, collisionChanged, collisionBefore, ragdollChanged, ragdollBefore);
         }
 
         Reload();
@@ -791,7 +879,8 @@ public sealed class ImportSettingsModel
                 }
 
                 string back = ImportSidecar.SetAttributes(current, applied.Undo);
-                restored = new UTF8Encoding(false).GetBytes(applied.CollisionChanged ? ImportSidecar.SetCollision(back, applied.CollisionBefore) : back);
+                back = applied.CollisionChanged ? ImportSidecar.SetCollision(back, applied.CollisionBefore) : back;
+                restored = new UTF8Encoding(false).GetBytes(applied.RagdollChanged ? ImportSidecar.SetRagdoll(back, applied.RagdollBefore) : back);
             }
 
             files.WriteAllBytes(SidecarPath, restored);

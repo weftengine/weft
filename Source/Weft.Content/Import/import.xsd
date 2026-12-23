@@ -188,6 +188,121 @@
             </xs:attribute>
           </xs:complexType>
         </xs:element>
+        <xs:element name="Ragdoll" minOccurs="0" maxOccurs="1">
+          <xs:annotation><xs:documentation>Models with a skin: make a ragdoll from the skeleton and the weights of the skin when the model is imported, and store it in the model file. Which joints get a part, the capsule of each, its mass and the limits of its joint are chosen from the model (Docs/manual/physics/ragdolls.md); what the attributes and the Bone elements say replaces that.</xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="Bone" minOccurs="0" maxOccurs="64">
+                <xs:annotation><xs:documentation>What one joint's part is made as: what is left out is chosen by the import.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                  <xs:attribute name="name" use="required">
+                    <xs:annotation><xs:documentation>The name of the joint of the skin.</xs:documentation></xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:minLength value="1"/>
+                        <xs:maxLength value="256"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="shape">
+                    <xs:annotation><xs:documentation>What the part is shaped like: a capsule (the default), a box or a sphere.</xs:documentation></xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:string">
+                        <xs:enumeration value="capsule"/>
+                        <xs:enumeration value="box"/>
+                        <xs:enumeration value="sphere"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="radius">
+                    <xs:annotation><xs:documentation>The radius in metres (half the width of a box).</xs:documentation></xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:float">
+                        <xs:minExclusive value="0"/>
+                        <xs:maxInclusive value="100"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="length">
+                    <xs:annotation><xs:documentation>The length along the bone in metres, tip to tip.</xs:documentation></xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:float">
+                        <xs:minExclusive value="0"/>
+                        <xs:maxInclusive value="100"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="mass">
+                    <xs:annotation><xs:documentation>The mass in kilograms; the rest of the ragdoll's mass goes to the parts that do not say.</xs:documentation></xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:float">
+                        <xs:minExclusive value="0"/>
+                        <xs:maxInclusive value="100000"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="twistMin">
+                    <xs:annotation><xs:documentation>The twist range of the joint to the parent part, in degrees (an elbow or a knee: how far it bends, from straight).</xs:documentation></xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:float">
+                        <xs:minInclusive value="-180"/>
+                        <xs:maxInclusive value="180"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="twistMax">
+                    <xs:annotation><xs:documentation>The twist range, the other end.</xs:documentation></xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:float">
+                        <xs:minInclusive value="-180"/>
+                        <xs:maxInclusive value="180"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="swing1">
+                    <xs:annotation><xs:documentation>The half angle of the joint's swing cone about its plane axis, in degrees (0 to 180).</xs:documentation></xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:float">
+                        <xs:minInclusive value="0"/>
+                        <xs:maxInclusive value="180"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                  <xs:attribute name="swing2">
+                    <xs:annotation><xs:documentation>The half angle of the swing cone about the other axis, in degrees (0 to 180).</xs:documentation></xs:annotation>
+                    <xs:simpleType>
+                      <xs:restriction base="xs:float">
+                        <xs:minInclusive value="0"/>
+                        <xs:maxInclusive value="180"/>
+                      </xs:restriction>
+                    </xs:simpleType>
+                  </xs:attribute>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="bones" type="xs:string" default="">
+              <xs:annotation><xs:documentation>The joints that get a part, by name, separated by spaces or commas. Empty (the default) is every joint with enough vertices weighted to it and a long enough bone, at most 32.</xs:documentation></xs:annotation>
+            </xs:attribute>
+            <xs:attribute name="mass" default="70">
+              <xs:annotation><xs:documentation>The mass of the whole ragdoll in kilograms, split between the parts by volume.</xs:documentation></xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:float">
+                  <xs:minExclusive value="0"/>
+                  <xs:maxInclusive value="100000"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+            <xs:attribute name="radiusScale" default="1">
+              <xs:annotation><xs:documentation>What the radius of every part is multiplied by (0.01 to 10): below 1 for capsules that hug the body, above 1 for fatter ones.</xs:documentation></xs:annotation>
+              <xs:simpleType>
+                <xs:restriction base="xs:float">
+                  <xs:minInclusive value="0.01"/>
+                  <xs:maxInclusive value="10"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+          </xs:complexType>
+        </xs:element>
       </xs:sequence>
       <xs:attribute name="version" type="xs:positiveInteger" default="1">
         <xs:annotation><xs:documentation>The version of this format: 2. A sidecar without it is version 1, which this schema also accepts; the next import writes it as version 2.</xs:documentation></xs:annotation>

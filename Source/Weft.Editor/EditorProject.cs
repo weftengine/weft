@@ -94,6 +94,11 @@ public sealed class EditorProject : IDisposable
     /// <summary>The collision shapes the game's models were imported with, for the inspector of a <c>Collider</c>, the viewport's collider outlines and the import settings (see <see cref="ModelCollisionCache"/>).</summary>
     public ModelCollisionCache ModelCollisions => _modelCollisions ??= new ModelCollisionCache(this);
 
+    private ModelRagdollCache? _modelRagdolls;
+
+    /// <summary>The ragdolls the game's models were imported with, for the inspector of a model, the import settings and the viewport's drawing of a <c>Ragdoll</c> (see <see cref="ModelRagdollCache"/>).</summary>
+    public ModelRagdollCache ModelRagdolls => _modelRagdolls ??= new ModelRagdollCache(this);
+
     private EffectPreview? _effectPreview;
 
     /// <summary>Plays the particle effects of the scene in the viewport while it is edited, and what the Inspector's Restart, Pause and Stop do (see <see cref="Editing.EffectPreview"/>).</summary>

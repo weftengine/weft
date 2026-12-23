@@ -98,7 +98,7 @@ space (the original compares them two by two, which takes as long as the square 
 ### Collision shapes
 
 A model can be imported with a collision shape (the sidecar's `<Collision kind="…"/>`, [Asset import](../../manual/assets/import.md#model-settings)). `ModelCollision.Bake(model, settings)` makes it from the loaded `ModelData` and
-`ModelImporter` writes it into the `.wmdl` ([layout](../../engine/content/binary-formats.md#wmdl-model-v5): a kind in `META`, and a `COLL` block for hulls and triangles); `ContentLoader.LoadModelCollision(path)` reads it back without loading the model's
+`ModelImporter` writes it into the `.wmdl` ([layout](../../engine/content/binary-formats.md#wmdl-model-v6): a kind in `META`, and a `COLL` block for hulls and triangles); `ContentLoader.LoadModelCollision(path)` reads it back without loading the model's
 textures, and `WmdlFile.ReadCollision()` does the same for a file you have.
 
 ```csharp

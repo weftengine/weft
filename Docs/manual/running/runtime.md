@@ -124,7 +124,7 @@ modules, so that luau-lsp can resolve `require("@engine/test")`. A project's `.l
   the texture as a KTX 2 file, the same level bytes without supercompression, to open it in a KTX tool or in libktx; it is refused (exit 1) for a file that is not a `.wtex` and when `out.ktx2` is the file that is dumped,
   and `--ktx2` without `--dump` is a command line error.
 - A `.wmdl` model's `META` is its name and bounds, its textures with their UIDs, its materials (UID, parameters, remap), its meshes with the blocks that hold their vertices and indices, its nodes, lights and sockets
-  (the [wmdl](../../engine/content/binary-formats.md#wmdl-model-v5) dumper); the block table before it shows the `V000`, `I000`… geometry blocks and whether their checksums hold.
+  (the [wmdl](../../engine/content/binary-formats.md#wmdl-model-v6) dumper); the block table before it shows the `V000`, `I000`… geometry blocks and whether their checksums hold.
 - A block with a codec whose raw size is over 64 MiB is listed as `not checked`: a dump does not decode what a hostile file could make it decode.
 - A dumper that fails on a `META` that makes no sense to it is reported on a line and the dump ends there.
 - Cooked XML (`WXMB`) is written as the XML it holds, as at most 16 million characters (a cooked file shares its strings, so a small one can expand a great deal), with every control character as a

@@ -26,6 +26,12 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     private readonly List<ulong> _staleKeys = [];
     private uint _tick;
 
+    /// <summary>
+    /// What changes the pose of an entity after its animation made it (the physics ragdoll, through the host): asked once a frame for each animated entity, between the pose and the skinning matrices. Null, the default, for
+    /// nothing.
+    /// </summary>
+    public IPoseModifier? PoseModifier { get; set; }
+
     private readonly record struct TwoBoneIkRequest(int Root, int Mid, int Tip, Vector3 Target, Vector3 Pole, float Weight);
     private readonly record struct LookAtIkRequest(int Joint, Vector3 Target, Vector3 LocalForward, float MaxAngleRadians, float Weight);
 
@@ -33,6 +39,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     {
         public AnimationPose CurrentPose;
         public AnimationPose BlendFromPose;
+        public AnimationPose? ModifiedPose;
         public Matrix4x4[] SkinMatrices;
         public Matrix4x4[] WorldScratch;
         public int BlendFromClip = -1;
@@ -61,6 +68,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             {
                 CurrentPose = AnimationPose.FromRestPose(skin);
                 BlendFromPose = AnimationPose.FromRestPose(skin);
+                ModifiedPose = null;
                 SkinMatrices = new Matrix4x4[n];
                 WorldScratch = new Matrix4x4[n];
                 BlendDuration = 0f;
@@ -89,6 +97,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     {
         _tick++;
         uint currentTick = _tick;
+        PoseModifier?.BeginFrame();
 
         _animators.Each((Entity entity, ref Animator animator, ref ModelRenderer renderer) =>
         {
@@ -120,7 +129,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             {
                 graph.Evaluate(skin, clips, deltaSeconds, state.CurrentPose, evt => EventFired.Emit(entity, evt));
                 ApplyIk(state, skin);
-                state.CurrentPose.ComputeSkinningMatrices(skin, state.SkinMatrices, state.WorldScratch);
+                Finish(entity, state, skin, deltaSeconds);
                 return;
             }
 
@@ -182,7 +191,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             }
 
             ApplyIk(state, skin);
-            state.CurrentPose.ComputeSkinningMatrices(skin, state.SkinMatrices, state.WorldScratch);
+            Finish(entity, state, skin, deltaSeconds);
         });
 
         _staleKeys.Clear();
@@ -198,6 +207,27 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         {
             _states.Remove(_staleKeys[i]);
         }
+    }
+
+    // The skinning matrices of the pose, after whatever modifies it has had its say: the modifier works on a copy, so that what the clips do not animate is not left as it put it.
+    private void Finish(Entity entity, EntityAnimState state, SkinData skin, float deltaSeconds)
+    {
+        if (PoseModifier is { } modifier && modifier.Wants(entity))
+        {
+            AnimationPose output = state.ModifiedPose ??= AnimationPose.FromRestPose(skin, state.CurrentPose.MorphWeightCount);
+            if (output.JointCount != state.CurrentPose.JointCount)
+            {
+                output = state.ModifiedPose = AnimationPose.FromRestPose(skin, state.CurrentPose.MorphWeightCount);
+            }
+
+            output.CopyFrom(state.CurrentPose);
+            state.CurrentPose.ComputeWorldMatrices(skin, state.WorldScratch);
+            modifier.Modify(entity, skin, output, state.WorldScratch, float.IsFinite(deltaSeconds) ? Math.Max(deltaSeconds, 0f) : 0f);
+            output.ComputeSkinningMatrices(skin, state.SkinMatrices, state.WorldScratch);
+            return;
+        }
+
+        state.CurrentPose.ComputeSkinningMatrices(skin, state.SkinMatrices, state.WorldScratch);
     }
 
     /// <summary>Returns the evaluated skinning matrices for <paramref name="entity"/>, or empty if none.</summary>

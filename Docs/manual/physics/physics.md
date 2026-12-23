@@ -9,7 +9,7 @@ There are two ways to give an entity a body, and they work side by side:
   see [Rigidbodies and colliders](rigidbody-and-colliders.md).
 - **Scripted**: describe a body with a `BodyDesc` and call `physics:add_body(entity, desc)`, as on this page. This is for bodies a script decides on at run time, and for everything the components cannot say.
 
-The queries, events, forces and vehicles below work on both. Bodies are held to each other, or to the world, by [joints](joints.md): hinges, sliders, ropes and more, also data alone.
+The queries, events, forces and vehicles below work on both. Bodies are held to each other, or to the world, by [joints](joints.md): hinges, sliders, ropes and more, also data alone. A skinned character can fall apart into a [ragdoll](ragdolls.md) made from its skeleton when it is imported.
 
 ```lua
 local Transform = world:component("Transform")

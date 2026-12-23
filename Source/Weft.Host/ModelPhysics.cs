@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Weft.Content;
+using Weft.Content.Animation;
 using Weft.Content.Models;
 using Weft.Physics;
 using Weft.Reflection;
@@ -61,5 +62,47 @@ public static class ModelPhysics
             default:
                 throw new ValueException("the model has no collision shape: import it with <Collision kind=\"box\"/>, \"convex_hull\", \"decomposed\" or \"mesh\" in its .wimp file");
         }
+    }
+
+    /// <summary>
+    /// The ragdoll of a model as the physics world's template: each part with the bind pose of its joint (from the inverse of the joint's inverse bind matrix in <paramref name="skin"/>), so that the world can put the parts
+    /// where an animation has the joints.
+    /// </summary>
+    /// <exception cref="ArgumentException">A part names a joint the skin does not have, or a joint whose matrix cannot be read.</exception>
+    public static RagdollTemplate CreateRagdoll(ModelRagdoll ragdoll, SkinData skin)
+    {
+        ArgumentNullException.ThrowIfNull(ragdoll);
+        ArgumentNullException.ThrowIfNull(skin);
+        var parts = new RagdollPartTemplate[ragdoll.Parts.Count];
+        for (int i = 0; i < parts.Length; i++)
+        {
+            Content.Models.RagdollPart part = ragdoll.Parts[i];
+            if (part.Joint < 0 || part.Joint >= skin.Joints.Length || !Matrix4x4.Invert(skin.Joints[part.Joint].InverseBindMatrix, out Matrix4x4 bind) || !Matrix4x4.Decompose(bind, out _, out Quaternion rotation, out Vector3 position))
+            {
+                throw new ArgumentException($"the ragdoll part '{part.Name}' names the joint {part.Joint}, which the skin does not have or cannot place");
+            }
+
+            parts[i] = new RagdollPartTemplate(
+                part.Name,
+                part.Joint,
+                part.Parent,
+                (RagdollPartShape)(byte)part.Shape,
+                part.Radius,
+                part.Length,
+                part.Mass,
+                part.Position,
+                part.Rotation,
+                position,
+                Quaternion.Normalize(rotation),
+                part.Anchor,
+                part.TwistAxis,
+                part.PlaneAxis,
+                part.TwistMin,
+                part.TwistMax,
+                part.SwingNormal,
+                part.SwingPlane);
+        }
+
+        return new RagdollTemplate(parts, skin.Joints.Length);
     }
 }

@@ -249,7 +249,7 @@ public sealed unsafe partial class PhysicsWorld
                     case EventKind.CollisionEnter:
                     case EventKind.TriggerEnter:
                         // An entity or body that went since is not told of a start.
-                        if (_ecs.IsAlive(e.First) && _ecs.IsAlive(e.Second) && _byEntity.ContainsKey(e.First.Id) && _byEntity.ContainsKey(e.Second.Id)
+                        if (_ecs.IsAlive(e.First) && _ecs.IsAlive(e.Second) && HasPresence(e.First) && HasPresence(e.Second)
                             && _touching.TryAdd((e.Lo, e.Hi), new Touching(e.First, e.Second, e.Kind == EventKind.TriggerEnter)))
                         {
                             if (e.Kind == EventKind.TriggerEnter)

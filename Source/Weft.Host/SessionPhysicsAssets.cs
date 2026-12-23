@@ -38,6 +38,16 @@ internal sealed class SessionPhysicsAssets(World world, ModelLibrary models, Ass
         }
     }
 
+    public RagdollTemplate? RagdollOf(uint model)
+    {
+        if (models.PathOf(model) is not { } path || models.AnimationDataOf(model) is not { } animation || animation.Skins.Count == 0)
+        {
+            return null;
+        }
+
+        return assets.LoadRagdollTemplate(path, animation.Skins[0]);
+    }
+
     public uint ModelOf(Entity entity) => world.TryGet(entity, out ModelRenderer renderer) ? renderer.Model : 0;
 
     public bool TryGetBounds(uint model, out Vector3 min, out Vector3 max)

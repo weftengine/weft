@@ -60,6 +60,32 @@ public sealed record ImportCollision(CollisionKind Kind, int MaxHulls = ImportCo
     public const int DefaultMaxVerticesPerHull = 64;
 }
 
+/// <summary>What a bone of a model's ragdoll is made as, <c>&lt;Bone name="upper_arm.L" shape="capsule" radius="0.05" length="0.3" mass="2" twistMin="-40" twistMax="40" swing1="80" swing2="60"/&gt;</c>: what is left out is what the import makes.</summary>
+/// <param name="Name">The joint of the skin.</param>
+/// <param name="Shape">What its part is shaped like.</param>
+/// <param name="Radius">The radius, in metres.</param>
+/// <param name="Length">The length along the bone, in metres.</param>
+/// <param name="Mass">The mass in kilograms (the rest of the ragdoll's mass is split between the bones that do not say).</param>
+/// <param name="TwistMin">The twist range of the joint to the parent, in degrees.</param>
+/// <param name="TwistMax">The twist range of the joint to the parent, in degrees.</param>
+/// <param name="Swing1">The half angle of the swing cone about the joint's plane axis, in degrees.</param>
+/// <param name="Swing2">The half angle of the swing cone about the other axis, in degrees.</param>
+public sealed record ImportRagdollBone(string Name, RagdollShape? Shape = null, float? Radius = null, float? Length = null, float? Mass = null, float? TwistMin = null, float? TwistMax = null, float? Swing1 = null, float? Swing2 = null);
+
+/// <summary>The ragdoll a skinned model is imported with, <c>&lt;Ragdoll mass="70" radiusScale="1" bones="Hips Spine Head"&gt;&lt;Bone name="…"/&gt;&lt;/Ragdoll&gt;</c>: made from the skeleton and the skin's weights when the model is imported and stored in the <c>.wmdl</c> (<see cref="ModelRagdoll"/>).</summary>
+/// <param name="Bones">The joints that get a part, by name; empty is every joint with enough vertices and a long enough bone, at most <see cref="ModelRagdoll.MaxGeneratedParts"/> of them.</param>
+/// <param name="Mass">The mass of the whole ragdoll in kilograms, split between the parts by volume.</param>
+/// <param name="RadiusScale">What the radius of every part made from the vertices is multiplied by.</param>
+/// <param name="Overrides">What some of the bones are made as.</param>
+public sealed record ImportRagdoll(IReadOnlyList<string> Bones, float Mass, float RadiusScale, IReadOnlyList<ImportRagdollBone> Overrides)
+{
+    /// <summary>The default of <see cref="Mass"/>.</summary>
+    public const float DefaultMass = 70f;
+
+    /// <summary>A ragdoll of the default mass with every bone chosen by the import and nothing overridden: what <c>&lt;Ragdoll/&gt;</c> says.</summary>
+    public static ImportRagdoll Automatic { get; } = new([], DefaultMass, 1f, []);
+}
+
 /// <summary>What an imported sound holds (the <c>preload</c> attribute of a sound's <c>.wimp</c>).</summary>
 public enum SoundPreload
 {
@@ -114,6 +140,9 @@ public sealed record ImportSettings
 
     /// <summary>Models: the collision shape to bake into the model file (the <c>&lt;Collision/&gt;</c> element). Null when the sidecar does not say, which is no collision.</summary>
     public ImportCollision? Collision { get; init; }
+
+    /// <summary>Models: the ragdoll to make from the model's skeleton and bake into the model file (the <c>&lt;Ragdoll/&gt;</c> element). Null when the sidecar does not say, which is no ragdoll.</summary>
+    public ImportRagdoll? Ragdoll { get; init; }
 
     /// <summary>Textures: the colors are sRGB.</summary>
     public bool Srgb { get; init; } = true;
@@ -330,6 +359,7 @@ public sealed record ImportSettings
             Clips = Keep(clips),
             Lods = Keep(lods),
             Collision = record["Collision"] is DefRecord collision ? ReadCollision(collision, origin) : null,
+            Ragdoll = record["Ragdoll"] is DefRecord ragdoll ? ReadRagdoll(ragdoll, origin) : null,
             Variants = variants.Count > 0 ? (IReadOnlyList<ShaderVariant>)variants : [],
             Srgb = (record["srgb"] as DefBool)?.Value ?? true,
             MaxSize = node.Attribute("maxSize") is { Length: > 0 } maxSize ? ParseMaxSize(maxSize) : null, // the schema fills the default in: only the text says whether it was written
@@ -375,6 +405,33 @@ public sealed record ImportSettings
             (int)((collision["maxHulls"] as DefNumber)?.Value ?? ImportCollision.DefaultMaxHulls),
             (int)((collision["resolution"] as DefNumber)?.Value ?? ImportCollision.DefaultResolution),
             (int)((collision["maxVerticesPerHull"] as DefNumber)?.Value ?? ImportCollision.DefaultMaxVerticesPerHull));
+    }
+
+    /// <summary>The <c>&lt;Ragdoll/&gt;</c> element: its numbers, the <c>bones</c> it names (separated by white space or commas) and its <c>&lt;Bone/&gt;</c> overrides.</summary>
+    private static ImportRagdoll ReadRagdoll(DefRecord ragdoll, string origin)
+    {
+        string[] bones = Text(ragdoll, "bones").Split([' ', ',', ';', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        RejectRepeats(origin, "ragdoll bone", bones);
+        List<ImportRagdollBone> overrides = [.. Items(ragdoll, "Bone").Select(i => new ImportRagdollBone(
+            Text(i, "name"),
+            Text(i, "shape") switch { "capsule" => RagdollShape.Capsule, "box" => RagdollShape.Box, "sphere" => RagdollShape.Sphere, _ => null },
+            Number(i["radius"]),
+            Number(i["length"]),
+            Number(i["mass"]),
+            Number(i["twistMin"]),
+            Number(i["twistMax"]),
+            Number(i["swing1"]),
+            Number(i["swing2"])))];
+        RejectRepeats(origin, "ragdoll bone override", overrides.Select(b => b.Name));
+        foreach (string name in overrides.Select(b => b.Name).Concat(bones))
+        {
+            if (name.Length == 0 || name.Any(char.IsControl) || name != name.Trim())
+            {
+                throw new ContentException($"{origin}: the ragdoll bone '{name}' has a control character, or white space at one end, or no name.");
+            }
+        }
+
+        return new ImportRagdoll(bones, Number(ragdoll["mass"]) ?? ImportRagdoll.DefaultMass, Number(ragdoll["radiusScale"]) ?? 1f, overrides);
     }
 
     /// <summary>The number of a <c>maxSize</c> value the schema accepted (<c>none</c>, or a power of two from 256 to 16384): 0 for <c>none</c>.</summary>

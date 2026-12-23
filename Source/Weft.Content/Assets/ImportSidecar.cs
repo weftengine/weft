@@ -138,17 +138,7 @@ public static class ImportSidecar
     public const string CollisionName = "Collision";
 
     /// <summary>The text of the <c>&lt;Collision/&gt;</c> element of the sidecar (as it is written, up to its end), or null when there is none or the text cannot be read as text. It never throws.</summary>
-    public static string? ReadCollision(string sidecarText)
-    {
-        ArgumentNullException.ThrowIfNull(sidecarText);
-        if (!RootChildren.TryScan(sidecarText, out RootChildren.Layout? layout))
-        {
-            return null;
-        }
-
-        RootChildren.Child? found = layout.Children.FirstOrDefault(c => c.Name == CollisionName);
-        return found is null ? null : sidecarText[found.Start..found.End];
-    }
+    public static string? ReadCollision(string sidecarText) => ReadElement(sidecarText, CollisionName);
 
     /// <summary>
     /// The sidecar's text with its <c>&lt;Collision/&gt;</c> element replaced by <paramref name="element"/> (an element as text, <c>&lt;Collision kind="decomposed" maxHulls="32"/&gt;</c>) in place, added as the last element
@@ -157,21 +147,49 @@ public static class ImportSidecar
     /// </summary>
     /// <exception cref="ContentException">The text is not an <c>&lt;Import&gt;</c> document the edit can be made in, or the edited text did not read back as it should.</exception>
     /// <exception cref="ArgumentException"><paramref name="element"/> is not one <c>&lt;Collision/&gt;</c> element.</exception>
-    public static string SetCollision(string sidecarText, string? element)
+    public static string SetCollision(string sidecarText, string? element) => SetElement(sidecarText, CollisionName, element, 512, "the collision shape");
+
+    /// <summary>The name of the element that holds a model's ragdoll.</summary>
+    public const string RagdollName = "Ragdoll";
+
+    /// <summary>The text of the <c>&lt;Ragdoll&gt;</c> element of the sidecar (as it is written, up to its end), or null when there is none or the text cannot be read as text. It never throws.</summary>
+    public static string? ReadRagdoll(string sidecarText) => ReadElement(sidecarText, RagdollName);
+
+    /// <summary>
+    /// The sidecar's text with its <c>&lt;Ragdoll&gt;</c> element (with its <c>&lt;Bone/&gt;</c> children, on one line) replaced by <paramref name="element"/> in place, added as the last element when there is none, or taken
+    /// out when <paramref name="element"/> is null; every other character stays as it was, like <see cref="SetCollision"/>.
+    /// </summary>
+    /// <exception cref="ContentException">The text is not an <c>&lt;Import&gt;</c> document the edit can be made in, or the edited text did not read back as it should.</exception>
+    /// <exception cref="ArgumentException"><paramref name="element"/> is not one <c>&lt;Ragdoll&gt;</c> element on one line.</exception>
+    public static string SetRagdoll(string sidecarText, string? element) => SetElement(sidecarText, RagdollName, element, 16384, "the ragdoll");
+
+    private static string? ReadElement(string sidecarText, string name)
     {
         ArgumentNullException.ThrowIfNull(sidecarText);
-        if (element is not null && (!element.StartsWith($"<{CollisionName}", StringComparison.Ordinal) || element.Contains('\n', StringComparison.Ordinal) || element.Length > 512))
+        if (!RootChildren.TryScan(sidecarText, out RootChildren.Layout? layout))
         {
-            throw new ArgumentException($"'{element}' is not a <{CollisionName}/> element on one line.", nameof(element));
+            return null;
+        }
+
+        RootChildren.Child? found = layout.Children.FirstOrDefault(c => c.Name == name);
+        return found is null ? null : sidecarText[found.Start..found.End];
+    }
+
+    private static string SetElement(string sidecarText, string name, string? element, int maxLength, string what)
+    {
+        ArgumentNullException.ThrowIfNull(sidecarText);
+        if (element is not null && (!element.StartsWith($"<{name}", StringComparison.Ordinal) || element.Contains('\n', StringComparison.Ordinal) || element.Length > maxLength))
+        {
+            throw new ArgumentException($"'{element}' is not a <{name}/> element on one line.", nameof(element));
         }
 
         string text = sidecarText.Length == 0 ? $"<{RootName}/>\n" : sidecarText;
         if (!RootChildren.TryScan(text, out RootChildren.Layout? layout) || layout.Tag.Name != RootName)
         {
-            throw new ContentException($"The import settings are not an <{RootName}> document that can be edited as text: cannot change {CollisionName}.");
+            throw new ContentException($"The import settings are not an <{RootName}> document that can be edited as text: cannot change {name}.");
         }
 
-        List<RootChildren.Child> existing = [.. layout.Children.Where(c => c.Name == CollisionName)];
+        List<RootChildren.Child> existing = [.. layout.Children.Where(c => c.Name == name)];
         if (existing.Count == 0)
         {
             if (element is not null)
@@ -192,10 +210,10 @@ public static class ImportSidecar
         try
         {
             XmlNode root = XmlNode.Parse(text.TrimStart('\uFEFF'), "the import settings");
-            XmlNode? now = root.Children.FirstOrDefault(c => c.Name == CollisionName);
+            XmlNode? now = root.Children.FirstOrDefault(c => c.Name == name);
             if (element is null ? now is not null : now is null)
             {
-                throw new ContentException("Changing the collision shape in the import settings did not work.");
+                throw new ContentException($"Changing {what} in the import settings did not work.");
             }
         }
         catch (XmlParseException e)

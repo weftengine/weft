@@ -4,6 +4,12 @@ using Weft.Content.Animation;
 
 namespace Weft.Rendering.Animation;
 
+/// <summary>Where something other than the animation (a physics ragdoll) puts a joint: its pose in the model's space.</summary>
+/// <param name="Joint">The index of the joint in the skin.</param>
+/// <param name="Position">Where the joint is.</param>
+/// <param name="Rotation">How it is turned.</param>
+public readonly record struct JointWorldOverride(int Joint, Vector3 Position, Quaternion Rotation);
+
 /// <summary>
 /// Evaluated local joint transforms (translation, rotation, scale) and morph target weights for one skeletal pose.
 /// </summary>
@@ -94,6 +100,128 @@ public sealed class AnimationPose
         {
             ComputeWorldMatrix(i, skin, worldMatrices, state);
         }
+    }
+
+    /// <summary>Copies the joint transforms and the morph weights of <paramref name="other"/> (the same skin) into this pose.</summary>
+    public void CopyFrom(AnimationPose other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        Array.Copy(other.Translations, Translations, Math.Min(Translations.Length, other.Translations.Length));
+        Array.Copy(other.Rotations, Rotations, Math.Min(Rotations.Length, other.Rotations.Length));
+        Array.Copy(other.Scales, Scales, Math.Min(Scales.Length, other.Scales.Length));
+        Array.Copy(other.MorphWeights, MorphWeights, Math.Min(MorphWeights.Length, other.MorphWeights.Length));
+    }
+
+    /// <summary>
+    /// Puts joints where something else wants them: each joint of <paramref name="overrides"/> goes from where this pose has it towards the override by <paramref name="weight"/> (0 stays, 1 is the override), and the joints
+    /// below it follow. The local transforms of the overridden joints are changed (relative to their parents as they end up), the others' stay, so that the skinning matrices made from this pose afterwards have them.
+    /// </summary>
+    /// <param name="skin">The skin the pose is for.</param>
+    /// <param name="overrides">The joints to move and where to, in the model's space.</param>
+    /// <param name="weight">0 to 1.</param>
+    /// <param name="animationWorld">The model-space matrices of this pose (<see cref="ComputeWorldMatrices"/>), one for each joint.</param>
+    /// <param name="finalWorld">Room for one matrix for each joint: the model-space matrices the pose has afterwards.</param>
+    public void ApplyWorldOverrides(SkinData skin, ReadOnlySpan<JointWorldOverride> overrides, float weight, ReadOnlySpan<Matrix4x4> animationWorld, Span<Matrix4x4> finalWorld)
+    {
+        ArgumentNullException.ThrowIfNull(skin);
+        int n = skin.Joints.Length;
+        if (overrides.IsEmpty || !(weight > 0f) || n == 0)
+        {
+            return;
+        }
+
+        if (animationWorld.Length < n || finalWorld.Length < n)
+        {
+            throw new ArgumentException("The matrices must be one for each joint.", nameof(finalWorld));
+        }
+
+        float w = Math.Min(weight, 1f);
+        Span<int> slot = n <= 256 ? stackalloc int[n] : new int[n];
+        slot.Fill(-1);
+        for (int k = 0; k < overrides.Length; k++)
+        {
+            if ((uint)overrides[k].Joint < (uint)n)
+            {
+                slot[overrides[k].Joint] = k;
+            }
+        }
+
+        Span<byte> state = n <= 256 ? stackalloc byte[n] : new byte[n];
+        state.Clear();
+        for (int i = 0; i < n; i++)
+        {
+            FinalWorld(i, skin, overrides, slot, w, animationWorld, finalWorld, state);
+        }
+
+        for (int i = 0; i < n && i < Translations.Length; i++)
+        {
+            if (slot[i] < 0)
+            {
+                continue;
+            }
+
+            int parent = skin.Joints[i].ParentIndex;
+            Matrix4x4 local = finalWorld[i];
+            if (parent >= 0 && parent < n)
+            {
+                if (!Matrix4x4.Invert(finalWorld[parent], out Matrix4x4 inverse))
+                {
+                    continue;
+                }
+
+                local = finalWorld[i] * inverse;
+            }
+
+            if (Matrix4x4.Decompose(local, out Vector3 scale, out Quaternion rotation, out Vector3 translation))
+            {
+                Translations[i] = translation;
+                Rotations[i] = NormalizeSafe(rotation);
+                Scales[i] = scale;
+            }
+        }
+    }
+
+    private void FinalWorld(int index, SkinData skin, ReadOnlySpan<JointWorldOverride> overrides, ReadOnlySpan<int> slot, float weight, ReadOnlySpan<Matrix4x4> animationWorld, Span<Matrix4x4> finalWorld, Span<byte> state)
+    {
+        if (state[index] == 2)
+        {
+            return;
+        }
+
+        if (state[index] == 1)
+        {
+            finalWorld[index] = LocalMatrix(index); // a cycle: as ComputeWorldMatrix breaks it
+            state[index] = 2;
+            return;
+        }
+
+        state[index] = 1;
+        int parent = skin.Joints[index].ParentIndex;
+        bool hasParent = parent >= 0 && parent < skin.Joints.Length;
+        if (hasParent)
+        {
+            FinalWorld(parent, skin, overrides, slot, weight, animationWorld, finalWorld, state);
+        }
+
+        if (slot[index] >= 0 && Matrix4x4.Decompose(animationWorld[index], out Vector3 scale, out Quaternion rotation, out Vector3 translation))
+        {
+            JointWorldOverride target = overrides[slot[index]];
+            Quaternion want = NormalizeSafe(target.Rotation);
+            if (Quaternion.Dot(rotation, want) < 0f)
+            {
+                want = -want;
+            }
+
+            Quaternion turned = NormalizeSafe(Quaternion.Slerp(NormalizeSafe(rotation), want, weight));
+            finalWorld[index] = Matrix4x4.CreateScale(scale) * Matrix4x4.CreateFromQuaternion(turned) * Matrix4x4.CreateTranslation(Vector3.Lerp(translation, target.Position, weight));
+        }
+        else
+        {
+            Matrix4x4 local = LocalMatrix(index);
+            finalWorld[index] = hasParent ? local * finalWorld[parent] : local;
+        }
+
+        state[index] = 2;
     }
 
     /// <summary>

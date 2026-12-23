@@ -31,6 +31,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     private readonly Entity _removeObserver;
     private readonly PhysicsSync _sync;
     private readonly JointSync _joints;
+    private readonly RagdollSync _ragdolls;
     private readonly List<CharacterController> _characters = [];
     private readonly List<Vehicle> _vehicles = [];
     private readonly List<Hitch> _hitches = [];
@@ -85,6 +86,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         _removeObserver = _ecs.AddObserver<Body>("PhysicsBodyRemoved", ObserverEvent.OnRemove, (Entity entity, ref Body body) => OnBodyRemoved(entity, body));
         _sync = new PhysicsSync(this, _ecs);
         _joints = new JointSync(this, _ecs);
+        _ragdolls = new RagdollSync(this, _ecs);
     }
 
     /// <summary>Makes the physics of an ECS world from a script (a game's own is the global <c>physics</c>). Destroy it, or let the script drop it, before the ECS world goes.</summary>
@@ -388,6 +390,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         ThrowIfDisposed();
         _sync.Apply();
         _joints.Apply();
+        _ragdolls.Apply();
     }
 
     /// <summary>Takes the body off <paramref name="entity"/> (the entity stays, where the body left it).</summary>
@@ -565,6 +568,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         {
             _sync.Apply();
             _joints.Apply();
+            _ragdolls.Apply();
         }
 
         if (Paused)
@@ -577,6 +581,8 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         _accumulator = Math.Min(_accumulator + Math.Max(deltaSeconds, 0), maxTime + (_step * 0.001));
         int steps = (int)(_accumulator / _step);
         _accumulator -= steps * (double)_step;
+
+        _ragdolls.Update(deltaSeconds, steps * _step); // the modes of the ragdolls, and the hitboxes' follow of the animation, before the steps
 
         if (steps > 0)
         {
@@ -628,6 +634,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
         using (Profiler.Zone(s_writeBackZone))
         {
+            _ragdolls.AfterStep();
             WriteBack(steps > 0, (float)(_accumulator / _step));
         }
 
@@ -691,7 +698,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     {
         foreach (uint id in ActiveBodies())
         {
-            if (_byBodyId.TryGetValue(id, out BodyRecord? record) && record.Motion == MotionKind.Dynamic)
+            if (_byBodyId.TryGetValue(id, out BodyRecord? record) && record.Motion == MotionKind.Dynamic && record.Part < 0)
             {
                 record.PreviousPosition = record.CurrentPosition;
                 record.PreviousRotation = record.CurrentRotation;
@@ -704,7 +711,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         var active = new HashSet<uint>();
         foreach (uint id in ActiveBodies())
         {
-            if (!_byBodyId.TryGetValue(id, out BodyRecord? record) || record.Motion != MotionKind.Dynamic)
+            if (!_byBodyId.TryGetValue(id, out BodyRecord? record) || record.Motion != MotionKind.Dynamic || record.Part >= 0)
             {
                 continue;
             }
@@ -728,7 +735,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         // A body that stopped moving shows exactly where it came to rest, not a blend.
         foreach (uint id in _lastActive)
         {
-            if (!active.Contains(id) && _byBodyId.TryGetValue(id, out BodyRecord? asleep))
+            if (!active.Contains(id) && _byBodyId.TryGetValue(id, out BodyRecord? asleep) && asleep.Part < 0)
             {
                 ReadPose(asleep);
                 asleep.PreviousPosition = asleep.CurrentPosition;
@@ -966,11 +973,14 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         {
             _sync.Destroy();
             _joints.Destroy();
+            _ragdolls.Destroy();
         }
         else
         {
             _joints.DestroyAll();
         }
+
+        _ragdolls.DestroyAll();
 
         foreach (CharacterController character in _characters.ToArray())
         {

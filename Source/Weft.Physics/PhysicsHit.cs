@@ -15,7 +15,8 @@ namespace Weft.Physics;
 /// <param name="Fraction">Rays and casts: <paramref name="Distance"/> as a fraction of the distance that was asked for, 0 to 1. Overlaps: 0.</param>
 /// <param name="Penetration">Overlaps, and casts that start touching (a swept shape that is already inside something has a fraction of 0): how deep the shapes sink into each other, in meters. Rays: 0.</param>
 /// <param name="SubShape">Which part of the body's shape was hit (one of the colliders of a body that has several), as an opaque number: two hits with the same body and the same sub shape are the same part.</param>
-public readonly record struct PhysicsHit(Entity Entity, Double3 Point, Vector3 Normal, float Distance, float Fraction, float Penetration, uint SubShape);
+/// <param name="Part">The name of the skeleton joint of the ragdoll part that was hit (<see cref="Ragdoll"/>), or null when the body is not a ragdoll's.</param>
+public readonly record struct PhysicsHit(Entity Entity, Double3 Point, Vector3 Normal, float Distance, float Fraction, float Penetration, uint SubShape, string? Part = null);
 
 /// <summary>Where the surface of a body is nearest to a point (<see cref="PhysicsWorld.ClosestPoint"/>).</summary>
 /// <param name="Point">The nearest point of the body's surface, in world space.</param>

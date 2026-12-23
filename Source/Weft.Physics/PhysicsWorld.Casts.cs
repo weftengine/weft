@@ -110,8 +110,8 @@ public sealed unsafe partial class PhysicsWorld
         }
     }
 
-    private static PhysicsHit ToHit(in AjQueryHit hit, Entity entity, float scale) =>
-        new(entity, Convert.FromJolt(hit.Point), Convert.FromJolt(hit.Normal), hit.Fraction * scale, hit.Fraction, hit.Penetration, hit.SubShape);
+    private static PhysicsHit ToHit(in AjQueryHit hit, BodyRecord record, float scale) =>
+        new(record.Entity, Convert.FromJolt(hit.Point), Convert.FromJolt(hit.Normal), hit.Fraction * scale, hit.Fraction, hit.Penetration, hit.SubShape, record.PartName);
 
     // Runs the query into `into` (which it clears), asking for at most `limit` hits or, with no limit, for room for all of them. Returns how many there are in all.
     private int Collect(in NativeQuery query, float scale, int limit, List<PhysicsHit> into)
@@ -132,7 +132,7 @@ public sealed unsafe partial class PhysicsWorld
         {
             if (RecordOfBody(buffer[i].Body) is { } record)
             {
-                into.Add(ToHit(in buffer[i], record.Entity, scale));
+                into.Add(ToHit(in buffer[i], record, scale));
             }
         }
 
@@ -145,7 +145,7 @@ public sealed unsafe partial class PhysicsWorld
         AjQueryHit* buffer = HitBuffer(1);
         if (RunQuery(in query, buffer, 1) != 0 && RecordOfBody(buffer[0].Body) is { } record)
         {
-            hit = ToHit(in buffer[0], record.Entity, scale);
+            hit = ToHit(in buffer[0], record, scale);
             return true;
         }
 

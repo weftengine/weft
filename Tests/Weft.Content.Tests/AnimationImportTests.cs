@@ -12,7 +12,7 @@ namespace Weft.Content.Tests;
 
 public class AnimationImportTests
 {
-    private static byte[] BuildSkinnedMorphAnimatedGlb()
+    internal static byte[] BuildSkinnedMorphAnimatedGlb()
     {
         // Build binary buffer:
         // 0: positions (3 * vec3 = 36 bytes)

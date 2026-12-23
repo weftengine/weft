@@ -125,6 +125,7 @@ nav:
           - Physics: manual/physics/physics.md
           - Rigidbodies and colliders: manual/physics/rigidbody-and-colliders.md
           - Joints: manual/physics/joints.md
+          - Ragdolls: manual/physics/ragdolls.md
           - Vehicles and hitches: manual/physics/vehicles.md
       - Navigation: manual/navigation/navigation.md
       - Audio:

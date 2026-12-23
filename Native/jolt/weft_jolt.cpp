@@ -8,6 +8,7 @@
 #include <deque>
 #include <mutex>
 #include <shared_mutex>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -52,8 +53,10 @@
 #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
+#include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/Physics/Ragdoll/Ragdoll.h>
 #include <Jolt/Physics/Vehicle/TrackedVehicleController.h>
 #include <Jolt/Physics/Vehicle/VehicleCollisionTester.h>
 #include <Jolt/Physics/Vehicle/VehicleConstraint.h>
@@ -311,6 +314,18 @@ struct AjConstraint
     float initialDistance; // a distance constraint's length when it was made
 };
 
+// A ragdoll made by aj_ragdoll_create: Jolt's own, over a skeleton of the parts, and what the drive needs to know about each part.
+struct AjRagdoll
+{
+    AjWorld* world;
+    Ref<RagdollSettings> settings;
+    Ref<Ragdoll> ragdoll;
+    bool inWorld = false;
+    std::vector<int32_t> parents;
+    std::vector<float> loads; // each part's mass and that of everything that hangs from it, in kilograms
+    std::vector<float> inertias; // each part's mean moment of inertia about its center of mass
+};
+
 constexpr uint64 cEventsBit = 0x8000000000000000ULL; // set in a body's user data when it reports its contacts and activations
 
 struct AjWorld final : public ContactListener, public BodyActivationListener
@@ -332,6 +347,8 @@ struct AjWorld final : public ContactListener, public BodyActivationListener
     std::unordered_map<uint64, uint32> ignored; // for each pair of bodies, how many callers asked to ignore it
     std::atomic<uint32> ignoredCount{ 0 };
     std::vector<AjConstraint*> constraints; // the constraints aj_constraint_create made and nobody destroyed yet
+    std::vector<AjRagdoll*> ragdolls; // the ragdolls aj_ragdoll_create made and nobody destroyed yet
+    uint32 nextRagdollGroup = 1; // the collision group of the next ragdoll
 
     AjWorld(const AjWorldDesc& desc)
         : temp(desc.tempBufferBytes),
@@ -355,6 +372,16 @@ struct AjWorld final : public ContactListener, public BodyActivationListener
     {
         system.SetContactListener(nullptr);
         system.SetBodyActivationListener(nullptr);
+        for (AjRagdoll* ragdoll : ragdolls)
+        {
+            if (ragdoll->inWorld)
+            {
+                ragdoll->ragdoll->RemoveFromPhysicsSystem();
+            }
+
+            delete ragdoll; // its bodies go while the system is still there
+        }
+
         for (AjConstraint* constraint : constraints)
         {
             delete constraint; // the system takes the constraints it holds down with it
@@ -2091,6 +2118,329 @@ extern "C"
     }
 
     WEFT_JOLT_API uint32_t aj_world_get_constraint_count(const AjWorld* world) { return uint32_t(world->system.GetConstraints().size()); }
+}
+
+// ---- Ragdolls --------------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+    // At strength 1 a joint pulls to its target with a stiffness of this many newton metres per radian for each kilogram it holds up (so that an arm of 3.5 kg is held within a few degrees of its pose against gravity), and uses
+    // at most this many newton metres for each of them.
+    constexpr float cRagdollStiffnessPerKilogram = 150.0f;
+    constexpr float cRagdollTorquePerKilogram = 40.0f;
+
+    SwingTwistConstraint* JointOf(AjRagdoll* ragdoll, uint32_t part)
+    {
+        if (part >= ragdoll->parents.size() || ragdoll->settings->GetConstraintIndexForBodyIndex(int(part)) < 0)
+        {
+            return nullptr;
+        }
+
+        return static_cast<SwingTwistConstraint*>(ragdoll->ragdoll->GetConstraint(ragdoll->settings->GetConstraintIndexForBodyIndex(int(part))));
+    }
+
+    void SetMotorState(SwingTwistConstraint* joint, EMotorState state)
+    {
+        joint->SetSwingMotorState(state);
+        joint->SetTwistMotorState(state);
+    }
+}
+
+extern "C"
+{
+    WEFT_JOLT_API AjRagdoll* aj_ragdoll_create(AjWorld* world, const AjRagdollDesc* desc)
+    {
+        if (world == nullptr || desc == nullptr || desc->parts == nullptr || desc->partCount == 0)
+        {
+            return nullptr;
+        }
+
+        uint32 count = desc->partCount;
+        Ref<Skeleton> skeleton = new Skeleton;
+        Ref<RagdollSettings> settings = new RagdollSettings;
+        settings->mSkeleton = skeleton;
+        settings->mParts.resize(count);
+        std::vector<Mat44> matrices(count);
+        RVec3 origin = ToJolt(desc->parts[0].position);
+        std::vector<float> loads(count);
+        std::vector<float> inertias(count);
+        std::vector<int32_t> parents(count);
+        for (uint32 i = 0; i < count; i++)
+        {
+            const AjRagdollPartDesc& part = desc->parts[i];
+            if (part.shape == nullptr || part.parent >= int32_t(i) || (i == 0 ? part.parent != -1 : part.parent < 0))
+            {
+                return nullptr;
+            }
+
+            skeleton->AddJoint("part" + std::to_string(i), part.parent);
+            parents[i] = part.parent;
+            loads[i] = part.mass;
+
+            RagdollSettings::Part& body = settings->mParts[i];
+            body.SetShape(ToJolt(part.shape));
+            body.mPosition = ToJolt(part.position);
+            body.mRotation = ToJolt(part.rotation);
+            body.mMotionType = desc->kinematic ? EMotionType::Kinematic : EMotionType::Dynamic;
+            body.mObjectLayer = MakeObjectLayer(desc->layers, desc->mask, desc->kinematic ? AJ_MOTION_KINEMATIC : AJ_MOTION_DYNAMIC, false);
+            body.mFriction = desc->friction;
+            body.mRestitution = desc->restitution;
+            body.mLinearDamping = desc->linearDamping;
+            body.mAngularDamping = desc->angularDamping;
+            body.mAllowSleeping = desc->allowSleeping;
+            body.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia;
+            body.mMassPropertiesOverride.mMass = std::max(part.mass, 0.001f);
+            matrices[i] = Mat44::sRotationTranslation(ToJolt(part.rotation), Vec3(ToJolt(part.position) - origin));
+
+            if (part.parent >= 0)
+            {
+                Vec3 twist, plane;
+                Orthonormal(part.twistAxis, part.planeAxis, twist, plane);
+                SwingTwistConstraintSettings* joint = new SwingTwistConstraintSettings;
+                joint->mSpace = EConstraintSpace::WorldSpace;
+                joint->mPosition1 = joint->mPosition2 = ToJolt(part.anchor);
+                joint->mTwistAxis1 = joint->mTwistAxis2 = twist;
+                joint->mPlaneAxis1 = joint->mPlaneAxis2 = plane;
+                float low = Clamped(part.twistMin, -cPi, cPi);
+                joint->mTwistMinAngle = low;
+                joint->mTwistMaxAngle = std::max(Clamped(part.twistMax, -cPi, cPi), low);
+                joint->mNormalHalfConeAngle = Clamped(part.swingNormal, 0.0f, cPi);
+                joint->mPlaneHalfConeAngle = Clamped(part.swingPlane, 0.0f, cPi);
+                joint->mMaxFrictionTorque = std::max(part.frictionTorque, 0.0f);
+                body.mToParent = joint;
+            }
+        }
+
+        for (uint32 i = count - 1; i > 0; i--)
+        {
+            loads[parents[i]] += loads[i];
+        }
+
+        // The masses are made to hang together (a limb is never much lighter than what it holds), the joints are ordered so that the ones near the root win, and parts that touch do not collide.
+        settings->Stabilize();
+        for (uint32 i = 0; i < count; i++)
+        {
+            Vec3 diagonal = settings->mParts[i].GetMassProperties().mInertia.GetDiagonal3();
+            inertias[i] = std::max((diagonal.GetX() + diagonal.GetY() + diagonal.GetZ()) / 3.0f, 1e-5f);
+        }
+
+        settings->CalculateConstraintPriorities();
+        settings->DisableParentChildCollisions(matrices.data(), 0.0f);
+        settings->CalculateBodyIndexToConstraintIndex();
+        settings->CalculateConstraintIndexToBodyIdxPair();
+
+        uint64 userData = (desc->userData & ~cEventsBit) | (desc->events ? cEventsBit : 0);
+        Ragdoll* made = settings->CreateRagdoll(world->nextRagdollGroup++, userData, &world->system);
+        if (made == nullptr)
+        {
+            return nullptr;
+        }
+
+        AjRagdoll* ragdoll = new AjRagdoll;
+        ragdoll->world = world;
+        ragdoll->settings = settings;
+        ragdoll->ragdoll = made;
+        ragdoll->parents = std::move(parents);
+        ragdoll->loads = std::move(loads);
+        ragdoll->inertias = std::move(inertias);
+        world->ragdolls.push_back(ragdoll);
+        return ragdoll;
+    }
+
+    WEFT_JOLT_API void aj_ragdoll_destroy(AjRagdoll* ragdoll)
+    {
+        if (ragdoll == nullptr)
+        {
+            return;
+        }
+
+        AjWorld* world = ragdoll->world;
+        if (ragdoll->inWorld)
+        {
+            ragdoll->ragdoll->RemoveFromPhysicsSystem();
+        }
+
+        world->ragdolls.erase(std::remove(world->ragdolls.begin(), world->ragdolls.end(), ragdoll), world->ragdolls.end());
+        delete ragdoll;
+    }
+
+    WEFT_JOLT_API uint32_t aj_ragdoll_part_count(const AjRagdoll* ragdoll) { return uint32_t(ragdoll->parents.size()); }
+
+    WEFT_JOLT_API AjBodyId aj_ragdoll_get_body(const AjRagdoll* ragdoll, uint32_t part)
+    {
+        return part < ragdoll->parents.size() ? ragdoll->ragdoll->GetBodyID(int(part)).GetIndexAndSequenceNumber() : AJ_INVALID_BODY;
+    }
+
+    WEFT_JOLT_API void aj_ragdoll_add(AjRagdoll* ragdoll, bool activate)
+    {
+        if (!ragdoll->inWorld)
+        {
+            ragdoll->ragdoll->AddToPhysicsSystem(activate ? EActivation::Activate : EActivation::DontActivate);
+            ragdoll->inWorld = true;
+        }
+    }
+
+    WEFT_JOLT_API void aj_ragdoll_remove(AjRagdoll* ragdoll)
+    {
+        if (ragdoll->inWorld)
+        {
+            ragdoll->ragdoll->RemoveFromPhysicsSystem();
+            ragdoll->inWorld = false;
+        }
+    }
+
+    WEFT_JOLT_API bool aj_ragdoll_is_in_world(const AjRagdoll* ragdoll) { return ragdoll->inWorld; }
+
+    WEFT_JOLT_API void aj_ragdoll_set_pose(AjRagdoll* ragdoll, const AjPartPose* poses)
+    {
+        BodyInterface& bodies = Bodies(ragdoll->world);
+        for (int i = 0; i < int(ragdoll->parents.size()); i++)
+        {
+            bodies.SetPositionAndRotation(ragdoll->ragdoll->GetBodyID(i), ToJolt(poses[i].position), ToJolt(poses[i].rotation), EActivation::DontActivate);
+        }
+
+        ragdoll->ragdoll->ResetWarmStart();
+    }
+
+    WEFT_JOLT_API void aj_ragdoll_get_pose(const AjRagdoll* ragdoll, AjPartPose* poses)
+    {
+        const BodyInterface& bodies = Bodies(ragdoll->world);
+        for (int i = 0; i < int(ragdoll->parents.size()); i++)
+        {
+            RVec3 position;
+            Quat rotation;
+            bodies.GetPositionAndRotation(ragdoll->ragdoll->GetBodyID(i), position, rotation);
+            poses[i].position = FromJolt(position);
+            poses[i].rotation = FromJolt(rotation);
+        }
+    }
+
+    WEFT_JOLT_API void aj_ragdoll_set_velocities(AjRagdoll* ragdoll, const AjVec3* linear, const AjVec3* angular)
+    {
+        BodyInterface& bodies = Bodies(ragdoll->world);
+        for (int i = 0; i < int(ragdoll->parents.size()); i++)
+        {
+            BodyID id = ragdoll->ragdoll->GetBodyID(i);
+            bodies.SetLinearAndAngularVelocity(id, linear != nullptr ? ToJolt(linear[i]) : Vec3::sZero(), angular != nullptr ? ToJolt(angular[i]) : Vec3::sZero());
+        }
+    }
+
+    WEFT_JOLT_API void aj_ragdoll_set_kinematic(AjRagdoll* ragdoll, bool kinematic)
+    {
+        BodyInterface& bodies = Bodies(ragdoll->world);
+        EMotionType motion = kinematic ? EMotionType::Kinematic : EMotionType::Dynamic;
+        for (int i = 0; i < int(ragdoll->parents.size()); i++)
+        {
+            BodyID id = ragdoll->ragdoll->GetBodyID(i);
+            if (bodies.GetMotionType(id) != motion)
+            {
+                // A body that is not in the world has no activation to give: it is activated when it is added.
+                bodies.SetMotionType(id, motion, ragdoll->inWorld ? EActivation::Activate : EActivation::DontActivate);
+                if (kinematic)
+                {
+                    bodies.SetLinearAndAngularVelocity(id, Vec3::sZero(), Vec3::sZero()); // a kinematic body keeps moving with the velocity it had
+                }
+            }
+        }
+    }
+
+    WEFT_JOLT_API void aj_ragdoll_follow(AjRagdoll* ragdoll, const AjPartPose* poses, float deltaTime)
+    {
+        BodyInterface& bodies = Bodies(ragdoll->world);
+        for (int i = 0; i < int(ragdoll->parents.size()); i++)
+        {
+            BodyID id = ragdoll->ragdoll->GetBodyID(i);
+            if (deltaTime > 0 && ragdoll->inWorld && bodies.GetMotionType(id) == EMotionType::Kinematic)
+            {
+                bodies.MoveKinematic(id, ToJolt(poses[i].position), ToJolt(poses[i].rotation), deltaTime);
+            }
+            else
+            {
+                bodies.SetPositionAndRotation(id, ToJolt(poses[i].position), ToJolt(poses[i].rotation), EActivation::DontActivate);
+            }
+        }
+    }
+
+    WEFT_JOLT_API void aj_ragdoll_drive(AjRagdoll* ragdoll, const AjQuat* targets, float strength)
+    {
+        if (!(strength > 0))
+        {
+            aj_ragdoll_release(ragdoll);
+            return;
+        }
+
+        strength = std::min(strength, 1.0f);
+        for (uint32 i = 1; i < ragdoll->parents.size(); i++)
+        {
+            SwingTwistConstraint* joint = JointOf(ragdoll, i);
+            if (joint == nullptr)
+            {
+                continue;
+            }
+
+            // A spring of a stiffness (not of a frequency: that one would depend on how light the bodies are), damped about critically for the two bodies it turns against each other.
+            float stiffness = strength * cRagdollStiffnessPerKilogram * ragdoll->loads[i];
+            float inertia = ragdoll->inertias[i] * ragdoll->inertias[ragdoll->parents[i]] / (ragdoll->inertias[i] + ragdoll->inertias[ragdoll->parents[i]]);
+            MotorSettings motor(ESpringMode::StiffnessAndDamping, stiffness, 2.0f * std::sqrt(stiffness * inertia));
+            motor.SetTorqueLimit(strength * cRagdollTorquePerKilogram * ragdoll->loads[i]);
+            joint->GetSwingMotorSettings() = motor;
+            joint->GetTwistMotorSettings() = motor;
+            SetMotorState(joint, EMotorState::Position);
+            Quat parent = ToJolt(targets[ragdoll->parents[i]]);
+            joint->SetTargetOrientationBS(parent.Conjugated() * ToJolt(targets[i]));
+        }
+    }
+
+    WEFT_JOLT_API void aj_ragdoll_release(AjRagdoll* ragdoll)
+    {
+        for (uint32 i = 1; i < ragdoll->parents.size(); i++)
+        {
+            if (SwingTwistConstraint* joint = JointOf(ragdoll, i))
+            {
+                SetMotorState(joint, EMotorState::Off);
+            }
+        }
+    }
+
+    WEFT_JOLT_API void aj_ragdoll_set_layers(AjRagdoll* ragdoll, uint32_t layers, uint32_t mask)
+    {
+        BodyInterface& bodies = Bodies(ragdoll->world);
+        for (int i = 0; i < int(ragdoll->parents.size()); i++)
+        {
+            BodyID id = ragdoll->ragdoll->GetBodyID(i);
+            bodies.SetObjectLayer(id, MakeObjectLayer(layers, mask, bodies.GetMotionType(id) == EMotionType::Kinematic ? AJ_MOTION_KINEMATIC : AJ_MOTION_DYNAMIC, false));
+        }
+    }
+
+    WEFT_JOLT_API void aj_ragdoll_activate(AjRagdoll* ragdoll)
+    {
+        if (ragdoll->inWorld)
+        {
+            ragdoll->ragdoll->Activate();
+        }
+    }
+
+    WEFT_JOLT_API bool aj_ragdoll_is_active(const AjRagdoll* ragdoll) { return ragdoll->inWorld && ragdoll->ragdoll->IsActive(); }
+
+    WEFT_JOLT_API bool aj_ragdoll_get_joint_state(const AjRagdoll* ragdoll, uint32_t part, AjRagdollJointState* state)
+    {
+        *state = AjRagdollJointState{};
+        const SwingTwistConstraint* joint = JointOf(const_cast<AjRagdoll*>(ragdoll), part);
+        if (joint == nullptr)
+        {
+            return false;
+        }
+
+        Quat swing, twist;
+        joint->GetRotationInConstraintSpace().GetSwingTwist(swing, twist);
+        float angle = 2.0f * std::atan2(twist.GetX(), twist.GetW());
+        state->twist = angle > cPi ? angle - 2.0f * cPi : angle < -cPi ? angle + 2.0f * cPi : angle;
+        // The swing has no X part: its Y and Z parts over (1 + w) are tangents of a quarter of the angles about those axes.
+        float denominator = 1.0f + swing.GetW();
+        state->swingNormal = 4.0f * std::atan(swing.GetY() / denominator);
+        state->swingPlane = 4.0f * std::atan(swing.GetZ() / denominator);
+        return true;
+    }
 }
 
 // ---- Debug drawing -----------------------------------------------------------------------------------------------------------------

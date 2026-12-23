@@ -237,6 +237,75 @@ public static unsafe partial class Jolt
     [DllImport(LibraryName, EntryPoint = "aj_overlap_sphere", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern uint OverlapSphere(AjWorld* world, AjRVec3 center, float radius, uint mask, uint ignore, uint* ids, uint capacity);
 
+    /// <summary>Wakes every part.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_activate", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RagdollActivate(AjRagdoll* ragdoll);
+
+    /// <summary>Puts its bodies and joints in the world, awake (or asleep when `activate` is false).</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_add", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RagdollAdd(AjRagdoll* ragdoll, CBool activate);
+
+    /// <summary>Makes the bodies and joints of a ragdoll, at the poses of `desc`: stabilizes the masses, gives the parts the collision rules that keep a part from colliding with its parent and with any part it overlaps in this pose. It is not in the world yet (aj_ragdoll_add). Null when the world has no room for the bodies or the description is not valid (no parts, a parent that does not come first, a part without a shape).</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_create", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern AjRagdoll* RagdollCreate(AjWorld* world, AjRagdollDesc* desc);
+
+    /// <summary>Takes it out of the world if it is in, and destroys its bodies and joints. Before the world is destroyed or after: a world's destruction takes the ragdolls that are left.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_destroy", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RagdollDestroy(AjRagdoll* ragdoll);
+
+    /// <summary>Powers the joints toward a pose: `targets` is each part's rotation in the world (the position of the parts follows from the joints; the root is not driven), `strength` is 0 to 1: the spring that pulls each joint gets stiffer, and the most torque it uses is `strength` times 40 newton metres for each kilogram of the parts it holds up (the part and all it carries), so that a joint of low strength sags under its load. A strength of 0 turns the motors off, as aj_ragdoll_release does.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_drive", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RagdollDrive(AjRagdoll* ragdoll, AjQuat* targets, float strength);
+
+    /// <summary>Moves kinematic parts to `poses` so that they arrive after `deltaTime` seconds (at once when it is 0).</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_follow", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RagdollFollow(AjRagdoll* ragdoll, AjPartPose* poses, float deltaTime);
+
+    /// <summary>The body of a part: every aj_body_* function works on it (impulses, velocities, user data and events). AJ_INVALID_BODY for a part that does not exist.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_get_body", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern uint RagdollGetBody(AjRagdoll* ragdoll, uint part);
+
+    /// <summary>The state of the joint that holds a part to its parent; false for the root and for a part that does not exist.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_get_joint_state", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool RagdollGetJointState(AjRagdoll* ragdoll, uint part, AjRagdollJointState* state);
+
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_get_pose", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RagdollGetPose(AjRagdoll* ragdoll, AjPartPose* poses);
+
+    /// <summary>One or more parts are awake.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_is_active", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool RagdollIsActive(AjRagdoll* ragdoll);
+
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_is_in_world", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool RagdollIsInWorld(AjRagdoll* ragdoll);
+
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_part_count", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern uint RagdollPartCount(AjRagdoll* ragdoll);
+
+    /// <summary>Turns every joint's motor off: the ragdoll is limp.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_release", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RagdollRelease(AjRagdoll* ragdoll);
+
+    /// <summary>Takes them out of the world. The ragdoll stays and can be added again.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_remove", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RagdollRemove(AjRagdoll* ragdoll);
+
+    /// <summary>Hitboxes: the parts are kinematic bodies (moved by aj_ragdoll_follow, pushing what is in the way) or dynamic ones again.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_set_kinematic", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RagdollSetKinematic(AjRagdoll* ragdoll, CBool kinematic);
+
+    /// <summary>Changes the layers the parts are in and collide with.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_set_layers", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RagdollSetLayers(AjRagdoll* ragdoll, uint layers, uint mask);
+
+    /// <summary>Puts every part at its pose at once (`poses` has a pose for each part) and forgets the joints' history; velocities are kept.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_set_pose", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RagdollSetPose(AjRagdoll* ragdoll, AjPartPose* poses);
+
+    /// <summary>Gives each part a velocity (a null array is zero for every part).</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_ragdoll_set_velocities", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RagdollSetVelocities(AjRagdoll* ragdoll, AjVec3* linear, AjVec3* angular);
+
     /// <summary>Casts a ray from `origin` along `direction` (its length is the range).</summary>
     [DllImport(LibraryName, EntryPoint = "aj_raycast", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool Raycast(AjWorld* world, AjRVec3 origin, AjVec3 direction, uint mask, uint ignore, AjRayHit* hit);

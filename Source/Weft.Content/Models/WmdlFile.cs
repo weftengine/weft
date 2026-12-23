@@ -48,14 +48,18 @@ public sealed record WmdlWriteOptions
 
     /// <summary>The model's collision shape (<see cref="ModelCollision.Bake"/>); null for none.</summary>
     public ModelCollision? Collision { get; init; }
+
+    /// <summary>The model's ragdoll (<see cref="ModelRagdoll.Generate"/>); null for none.</summary>
+    public ModelRagdoll? Ragdoll { get; init; }
 }
 
 /// <summary>
-/// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 5: a <c>META</c> block with everything small (the name, the bounds, the textures
+/// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 6: a <c>META</c> block with everything small (the name, the bounds, the textures
 /// by sub-asset UID, the materials with their parameters and their <c>.wmat</c> remaps, the meshes, the nodes, the lights, the sockets, the kind of the collision shape with its numbers and the size of each mesh's
 /// cluster hierarchy) and, for each mesh, a block of vertices (<c>V</c> and the mesh's number as three hexadecimal digits) and one of indices (<c>I…</c>: the mesh's, then those of its levels of detail),
 /// compressed with meshoptimizer's lossless codecs; then, when a mesh has a cluster hierarchy, one block <c>CLUS</c> (zstd) with the clusters of every mesh; then, when the model has a collision shape made of
-/// points (hulls or triangles), one block <c>COLL</c> (zstd) with them. The pixels of the textures are not in the file: each is a <c>.wtex</c> sub-asset beside it
+/// points (hulls or triangles), one block <c>COLL</c> (zstd) with them; then, when the model has a skeleton, one block <c>SKIN</c> (zstd: the skins, the weights of the vertices, which skin each node uses and the animation clips),
+/// and when it has a ragdoll one block <c>RAGD</c> (zstd: its parts). The pixels of the textures are not in the file: each is a <c>.wtex</c> sub-asset beside it
 /// (<c>imported/&lt;model path&gt;/&lt;n&gt;.wtex</c>), which <see cref="ContentLoader.LoadModel"/> loads. The layout and its limits are in <c>Docs/engine/content/binary-formats.md</c>.
 /// </summary>
 /// <remarks>
@@ -69,7 +73,7 @@ public sealed partial class WmdlFile
     public static readonly uint Magic = BinaryAsset.Fourcc("WMDL");
 
     /// <summary>The version of the format that is written. Version 5 added the meshes' cluster hierarchies (two counts a mesh at the end of <c>META</c>, their indices after the mesh's in its index block, and the <c>CLUS</c> block). Version 4 added the collision shape (a kind in <c>META</c> and the <c>COLL</c> block). Version 3 added the materials' glTF layers (clearcoat, sheen, specular, index of refraction, anisotropy) and the second set of texture coordinates of the vertex.</summary>
-    public const int FormatVersion = 5;
+    public const int FormatVersion = 6;
 
     /// <summary>The oldest version that is read: version 4 is read as a model with no cluster hierarchy, version 3 also with no collision shape. There is no reader for version 2: it is imported again.</summary>
     public const int OldestReadVersion = 3;
@@ -133,8 +137,9 @@ public sealed partial class WmdlFile
 
     private readonly CollisionInfo _collision;
 
-    private WmdlFile(BinaryAsset asset, string name, Vector3 boundsMin, Vector3 boundsMax, WmdlTexture[] textures, WmdlMaterialSlot[] slots, MaterialData[] materials, Mesh[] meshes, MeshInstance[] instances, LightData[] lights, ImportSocket[] sockets, CollisionInfo collision)
+    private WmdlFile(BinaryAsset asset, string name, Vector3 boundsMin, Vector3 boundsMax, WmdlTexture[] textures, WmdlMaterialSlot[] slots, MaterialData[] materials, Mesh[] meshes, MeshInstance[] instances, LightData[] lights, ImportSocket[] sockets, CollisionInfo collision, Extras extras)
     {
+        _extras = extras;
         _collision = collision;
         _asset = asset;
         ModelName = name;
@@ -339,6 +344,8 @@ public sealed partial class WmdlFile
             ReadClusterCounts(meta, meshes);
         }
 
+        Extras extras = asset.FormatVersion >= 6 ? ReadExtras(meta) : Extras.None;
+
         meta.End();
 
         // Every number of the file is finite: a NaN or an infinity in a position, a matrix or a colour spreads through culling, shading and the tone mapper.
@@ -379,8 +386,8 @@ public sealed partial class WmdlFile
             }
         }
 
-        CheckBlocks(asset, meshes, collision);
-        return new WmdlFile(asset, modelName, boundsMin, boundsMax, textures, slots, materials, meshes, instances, lights, sockets, collision);
+        CheckBlocks(asset, meshes, collision, extras);
+        return new WmdlFile(asset, modelName, boundsMin, boundsMax, textures, slots, materials, meshes, instances, lights, sockets, collision, extras);
     }
 
     private static CollisionInfo ReadCollisionInfo(MetaReader meta, string name)
@@ -635,14 +642,14 @@ public sealed partial class WmdlFile
     /// The blocks are <c>META</c>, then a vertex block and an index block for each mesh in the order of the meshes, then <c>CLUS</c> when a mesh has a cluster hierarchy, then <c>COLL</c> when the collision shape
     /// is hulls or triangles: no more and no fewer, with the codecs and the sizes the counts imply.
     /// </summary>
-    private static void CheckBlocks(BinaryAsset asset, Mesh[] meshes, CollisionInfo collision)
+    private static void CheckBlocks(BinaryAsset asset, Mesh[] meshes, CollisionInfo collision, Extras extras)
     {
         string name = asset.Name;
         long clusterBytes = ClusterBlockBytes(meshes);
-        int expected = 1 + (2 * meshes.Length) + (clusterBytes > 0 ? 1 : 0) + (collision.BlockBytes > 0 ? 1 : 0);
+        int expected = 1 + (2 * meshes.Length) + (clusterBytes > 0 ? 1 : 0) + (collision.BlockBytes > 0 ? 1 : 0) + (extras.SkinBytes > 0 ? 1 : 0) + (extras.RagdollBytes > 0 ? 1 : 0);
         if (asset.Blocks.Count != expected)
         {
-            throw Wrong(name, $"has {asset.Blocks.Count} blocks; a model of {meshes.Length} meshes{(clusterBytes > 0 ? " with clusters" : "")}{(collision.BlockBytes > 0 ? " and a collision shape" : "")} has {expected}");
+            throw Wrong(name, $"has {asset.Blocks.Count} blocks; a model of {meshes.Length} meshes{(clusterBytes > 0 ? " with clusters" : "")}{(collision.BlockBytes > 0 ? " and a collision shape" : "")}{(extras.SkinBytes > 0 ? " and a skin" : "")}{(extras.RagdollBytes > 0 ? " and a ragdoll" : "")} has {expected}");
         }
 
         long geometry = 0;
@@ -689,9 +696,10 @@ public sealed partial class WmdlFile
             }
         }
 
+        int next = 1 + (2 * meshes.Length);
         if (clusterBytes > 0)
         {
-            geometry += CheckClusterBlock(asset.Blocks[1 + (2 * meshes.Length)], clusterBytes, name);
+            geometry += CheckClusterBlock(asset.Blocks[next++], clusterBytes, name);
             if (geometry > MaxGeometryBytes)
             {
                 throw Wrong(name, $"has more than {MaxGeometryBytes} bytes of geometry with its clusters");
@@ -700,7 +708,7 @@ public sealed partial class WmdlFile
 
         if (collision.BlockBytes > 0)
         {
-            BinaryBlock block = asset.Blocks[^1];
+            BinaryBlock block = asset.Blocks[next++];
             if (block.Kind != CollisionKindId)
             {
                 throw Wrong(name, $"has the block '{block.KindName}' where 'COLL' belongs");
@@ -721,6 +729,21 @@ public sealed partial class WmdlFile
             {
                 throw Wrong(name, $"has more than {MaxGeometryBytes} bytes of geometry with its collision shape");
             }
+        }
+
+        if (extras.SkinBytes > 0)
+        {
+            geometry += CheckExtraBlock(asset.Blocks[next++], SkinKindId, extras.SkinBytes, name, "skin");
+        }
+
+        if (extras.RagdollBytes > 0)
+        {
+            geometry += CheckExtraBlock(asset.Blocks[next], RagdollKindId, extras.RagdollBytes, name, "ragdoll");
+        }
+
+        if (geometry > MaxGeometryBytes)
+        {
+            throw Wrong(name, $"has more than {MaxGeometryBytes} bytes of geometry with its skin and ragdoll");
         }
     }
 
@@ -786,6 +809,7 @@ public sealed partial class WmdlFile
         }
 
         ClusterReader clusters = ClusterReader.Open(this);
+        SkinContent? skin = ReadSkin();
         var meshes = new MeshData[_meshes.Length];
         for (int i = 0; i < meshes.Length; i++)
         {
@@ -811,14 +835,16 @@ public sealed partial class WmdlFile
             }
 
             ClusterHierarchy? hierarchy = clusters.Next(mesh, indices.AsSpan(mesh.IndexCount));
-            meshes[i] = new MeshData(mesh.Name, vertices, hierarchy is null ? indices : indices[..mesh.IndexCount], mesh.Material, mesh.BoundsMin, mesh.BoundsMax) { Clusters = hierarchy };
+            meshes[i] = new MeshData(mesh.Name, vertices, hierarchy is null ? indices : indices[..mesh.IndexCount], mesh.Material, mesh.BoundsMin, mesh.BoundsMax) { Clusters = hierarchy, SkinVertices = skin?.Weights[i] };
         }
 
         return new ModelData
         {
             Name = ModelName,
             Meshes = meshes,
-            Instances = _instances,
+            Instances = skin is null ? _instances : [.. _instances.Select((n, i) => n with { SkinIndex = skin.InstanceSkins[i] })],
+            Skins = skin?.Skins ?? [],
+            Animations = skin?.Clips ?? [],
             Materials = _materialData,
             Textures = textures,
             Lights = _lights,
@@ -850,7 +876,9 @@ public sealed partial class WmdlFile
             writer.SetImportHash(options.ImportHash.Span);
         }
 
-        writer.AddMeta(MetaBytes(model, options));
+        byte[] skinBlock = SkinBlock(model);
+        byte[] ragdollBlock = RagdollBlock(options.Ragdoll);
+        writer.AddMeta(MetaBytes(model, options, skinBlock.Length, ragdollBlock.Length));
         for (int i = 0; i < model.Meshes.Count; i++)
         {
             MeshData mesh = model.Meshes[i];
@@ -872,10 +900,25 @@ public sealed partial class WmdlFile
             AddCollisionBlock(writer, options.Collision!, BlockCodec.Zstd);
         }
 
+        if (skinBlock.Length > 0)
+        {
+            AddZstdBlock(writer, SkinKindId, skinBlock);
+        }
+
+        if (ragdollBlock.Length > 0)
+        {
+            AddZstdBlock(writer, RagdollKindId, ragdollBlock);
+        }
+
         byte[] file = writer.ToArray();
         try
         {
-            CheckBlocks(BinaryAsset.Read(file, model.Name), [.. model.Meshes.Select(m => new Mesh(m.Name, m.MaterialIndex, m.BoundsMin, m.BoundsMax, m.Vertices.Length, m.Indices.Length, m.Clusters?.LodIndices.Length ?? 0, m.Clusters?.Clusters.Length ?? 0))], collision);
+            if (skinBlock.Length > 0)
+            {
+                FromContainer(BinaryAsset.Read(file, model.Name)).ReadSkin(); // what the reader will say of the skins, the weights and the clips
+            }
+
+            CheckBlocks(BinaryAsset.Read(file, model.Name), [.. model.Meshes.Select(m => new Mesh(m.Name, m.MaterialIndex, m.BoundsMin, m.BoundsMax, m.Vertices.Length, m.Indices.Length, m.Clusters?.LodIndices.Length ?? 0, m.Clusters?.Clusters.Length ?? 0))], collision, new Extras(skinBlock.Length, options.Ragdoll?.Parts.Count ?? 0, ragdollBlock.Length));
         }
         catch (ContentException e)
         {
@@ -1033,7 +1076,7 @@ public sealed partial class WmdlFile
         }
     }
 
-    private static byte[] MetaBytes(ModelData model, WmdlWriteOptions options)
+    private static byte[] MetaBytes(ModelData model, WmdlWriteOptions options, int skinBytes, int ragdollBytes)
     {
         var meta = new MetaWriter();
         meta.U32(0); // flags: none
@@ -1129,6 +1172,9 @@ public sealed partial class WmdlFile
             meta.U32((uint)(mesh.Clusters?.Clusters.Length ?? 0));
         }
 
+        meta.U32((uint)skinBytes);
+        meta.U32((uint)(options.Ragdoll?.Parts.Count ?? 0));
+        meta.U32((uint)ragdollBytes);
         return meta.ToArray();
     }
 
@@ -1296,6 +1342,9 @@ public sealed partial class WmdlFile
                 output.WriteLine($"collision mesh = {I(collision.MeshVertices)} vertices, {I(collision.MeshIndices / 3)} triangles in {BinaryAsset.FourccText(CollisionKindId)}");
                 break;
         }
+
+        output.WriteLine($"skin = {(file.HasSkin ? I(file._extras.SkinBytes) + " bytes in " + BinaryAsset.FourccText(SkinKindId) : "none")}");
+        output.WriteLine($"ragdoll = {(file._extras.RagdollParts == 0 ? "none" : I(file._extras.RagdollParts) + " parts, " + I(file._extras.RagdollBytes) + " bytes in " + BinaryAsset.FourccText(RagdollKindId))}");
     }
 
     private static string Clean(string value)
@@ -1320,6 +1369,13 @@ public sealed partial class WmdlFile
         public void U8(byte value) => _bytes.Add(value);
 
         public void Bool(bool value) => U8(value ? (byte)1 : (byte)0);
+
+        public void U16(ushort value)
+        {
+            Span<byte> bytes = stackalloc byte[2];
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes, value);
+            _bytes.AddRange(bytes);
+        }
 
         public void U32(uint value)
         {
@@ -1391,7 +1447,7 @@ public sealed partial class WmdlFile
     /// <summary>UTF-8 that refuses a string that is not text (a lone surrogate) and a byte sequence that is not UTF-8.</summary>
     private static readonly UTF8Encoding Strict = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
-    private sealed class MetaReader(ReadOnlyMemory<byte> meta, string origin)
+    private sealed class MetaReader(ReadOnlyMemory<byte> meta, string origin, string section = "META")
     {
         private int _position;
 
@@ -1403,7 +1459,7 @@ public sealed partial class WmdlFile
         {
             if (count < 0 || count > Left)
             {
-                throw Wrong(origin, "has a META that ends in the middle of a field");
+                throw Wrong(origin, $"has a {section} that ends in the middle of a field");
             }
 
             ReadOnlySpan<byte> span = meta.Span.Slice(_position, count);
@@ -1415,7 +1471,7 @@ public sealed partial class WmdlFile
         {
             if (Left != 0)
             {
-                throw Wrong(origin, $"has {Left} bytes in its META after the last field");
+                throw Wrong(origin, $"has {Left} bytes in its {section} after the last field");
             }
         }
 
@@ -1425,10 +1481,21 @@ public sealed partial class WmdlFile
         {
             0 => false,
             1 => true,
-            _ => throw Wrong(origin, "has a flag in its META that is neither 0 nor 1"),
+            _ => throw Wrong(origin, $"has a flag in its {section} that is neither 0 nor 1"),
         };
 
+        public ushort U16() => BinaryPrimitives.ReadUInt16LittleEndian(Take(2));
+
         public uint U32() => BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
+
+        /// <summary>Checks that at least <paramref name="bytes"/> are left, before anything is allocated for them.</summary>
+        public void Need(long bytes, string what)
+        {
+            if (bytes < 0 || bytes > Left)
+            {
+                throw Wrong(origin, $"has {what} that need {bytes} bytes of its {section} and {Left} are left");
+            }
+        }
 
         public int I32() => (int)U32();
 
@@ -1455,7 +1522,7 @@ public sealed partial class WmdlFile
             uint length = U32();
             if (length > Left)
             {
-                throw Wrong(origin, "has a string in its META that is longer than the rest of it");
+                throw Wrong(origin, $"has a string in its {section} that is longer than the rest of it");
             }
 
             try
@@ -1464,14 +1531,14 @@ public sealed partial class WmdlFile
             }
             catch (ArgumentException)
             {
-                throw Wrong(origin, "has a string in its META that is not UTF-8");
+                throw Wrong(origin, $"has a string in its {section} that is not UTF-8");
             }
         }
 
         public AlphaMode Alpha()
         {
             byte value = U8();
-            return System.Enum.IsDefined((AlphaMode)value) ? (AlphaMode)value : throw Wrong(origin, $"has an alpha mode ({value}) in its META that this engine does not know");
+            return System.Enum.IsDefined((AlphaMode)value) ? (AlphaMode)value : throw Wrong(origin, $"has an alpha mode ({value}) in its {section} that this engine does not know");
         }
 
         public Vector2 V2() => new(F32(), F32());

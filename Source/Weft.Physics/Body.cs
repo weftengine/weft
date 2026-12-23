@@ -61,6 +61,12 @@ internal sealed class BodyRecord
     public bool Events;
     public bool Authored;
 
+    /// <summary>For a body that is a part of a ragdoll: the part's index (its <see cref="Entity"/> is the ragdoll's, and the entity has no other record for it); -1 for every other body.</summary>
+    public int Part = -1;
+
+    /// <summary>The name of the ragdoll part's joint, for a hit to report.</summary>
+    public string? PartName;
+
     /// <summary>The pose after the last step and before it, in world space (for interpolation).</summary>
     public Double3 CurrentPosition;
     public System.Numerics.Quaternion CurrentRotation;

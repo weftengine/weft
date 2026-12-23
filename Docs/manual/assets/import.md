@@ -25,6 +25,8 @@ Each imported source gets a `<source>.wimp` XML sidecar storing its `uid`, conte
 | `optimizeMeshes` | `true` | Run vertex cache, overdraw, and fetch optimization, and build the levels of detail of every static mesh of more than 4096 triangles ([cluster levels of detail](../../engine/graphics/cluster-lod.md)) |
 | `collisionShape` | `none` | Collision shape generation (`none`, `box`, `sphere`, `capsule`, `convex`, `mesh`) |
 
+A skinned model can also be imported with a **ragdoll**: a `<Ragdoll mass="70" radiusScale="1" bones="Hips Spine"><Bone name="Head" radius="0.12"/></Ragdoll>` element in its `.wimp` (the editor's import settings have a *Ragdoll* section for the mass, the scale of the radii and the joints), which makes a physics body for each joint and a limited joint between them and stores them in the model file. What it chooses and how to override it is on the [Ragdolls](../physics/ragdolls.md) page. Importing a skinned model also keeps its skeleton, the weights of its vertices and its animation clips in the model file.
+
 ## Texture settings
 
 | Setting | Default | Description |

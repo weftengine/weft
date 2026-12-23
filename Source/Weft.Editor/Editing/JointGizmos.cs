@@ -173,8 +173,9 @@ public static class JointGizmos
     }
 
     // A cone about x with half angles `normal` (swinging toward z, about y) and `plane` (toward y, about z), as an ellipse at the distance of the arrow and four edges from the tip. 0 is a line.
-    private static void Cone(DebugDraw debug, Double3 apex, Vector3 x, Vector3 y, Vector3 z, float normal, float plane)
+    internal static void Cone(DebugDraw debug, Double3 apex, Vector3 x, Vector3 y, Vector3 z, float normal, float plane, float size = Size, uint? color = null)
     {
+        uint edge = color ?? LimitColor;
         float a = Math.Clamp(normal, 0, 180) * MathF.PI / 180;
         float b = Math.Clamp(plane, 0, 180) * MathF.PI / 180;
         const int Segments = 32;
@@ -187,15 +188,15 @@ public static class JointGizmos
             float swingY = b * MathF.Sin(t);
             float angle = MathF.Sqrt((swingZ * swingZ) + (swingY * swingY));
             Vector3 direction = (x * MathF.Cos(angle)) + (SwingDirection(y, z, swingY, swingZ) * MathF.Sin(angle));
-            Double3 point = apex + (direction * Size);
+            Double3 point = apex + (direction * size);
             if (i > 0)
             {
-                debug.Line(previous, point, LimitColor);
+                debug.Line(previous, point, edge);
             }
 
             if (i % (Segments / 4) == 0 && i < Segments)
             {
-                debug.Line(apex, point, LimitColor);
+                debug.Line(apex, point, edge);
             }
 
             previous = point;

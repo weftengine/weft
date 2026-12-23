@@ -612,6 +612,110 @@ WEFT_JOLT_API bool aj_constraint_get_state(const AjConstraint* constraint, AjCon
 /** How many constraints the world holds (all of the kinds: drawbars and vehicles too). */
 WEFT_JOLT_API uint32_t aj_world_get_constraint_count(const AjWorld* world);
 
+/* ---- Ragdolls: a tree of bodies held to each other by swing-twist constraints (Jolt's Ragdoll over a skeleton of the parts) ---- */
+
+typedef struct AjRagdoll AjRagdoll;
+
+/** A part's pose in the world. */
+typedef struct AjPartPose
+{
+    AjRVec3 position;
+    AjQuat rotation;
+} AjPartPose;
+
+/** One body of a ragdoll and the joint that holds it to its parent. All the numbers are in the world, as they are when the ragdoll is made (its pose at that moment is the rest of every joint). */
+typedef struct AjRagdollPartDesc
+{
+    /** The part this one hangs from: an index below its own. The root is part 0 and has -1. */
+    int32_t parent;
+    /** The body's shape, in the body's own space (borrowed: the body holds its own reference). A capsule or any convex shape. */
+    AjShape* shape;
+    AjRVec3 position;
+    AjQuat rotation;
+    /** Kilograms. */
+    float mass;
+    /** The joint to the parent (not used by the root): where it is, its twist axis (the frame's X) and a plane axis (its Y, a right angle to the twist axis); the swing cone is about Y (`swingNormal`) and about Z (`swingPlane`). */
+    AjRVec3 anchor;
+    AjVec3 twistAxis;
+    AjVec3 planeAxis;
+    /** The twist range in radians (each within -pi to pi, min no more than max) and the half angles of the swing cone in radians. */
+    float twistMin;
+    float twistMax;
+    float swingNormal;
+    float swingPlane;
+    /** The most torque, in newton metres, that rubs the joint when no motor drives it: a limp joint does not swing for ever. */
+    float frictionTorque;
+} AjRagdollPartDesc;
+
+typedef struct AjRagdollDesc
+{
+    const AjRagdollPartDesc* parts;
+    uint32_t partCount;
+    /** The collision layers every part is in, and the ones they collide with (AJ_LAYER_BITS). */
+    uint32_t layers;
+    uint32_t mask;
+    /** Yours, whole: every part's events report it back. */
+    uint64_t userData;
+    float friction;
+    float restitution;
+    float linearDamping;
+    float angularDamping;
+    /** The parts report their contacts and when they wake or sleep. */
+    bool events;
+    bool allowSleeping;
+    /** The parts do not push, are moved by aj_ragdoll_follow (hitboxes) instead of simulated; aj_ragdoll_set_kinematic changes it. */
+    bool kinematic;
+} AjRagdollDesc;
+
+/** What a part's joint is doing: the twist angle and the swing angles about the frame's Y and Z (radians), measured from the pose the ragdoll was made in. */
+typedef struct AjRagdollJointState
+{
+    float twist;
+    float swingNormal;
+    float swingPlane;
+} AjRagdollJointState;
+
+/**
+ * Makes the bodies and joints of a ragdoll, at the poses of `desc`: stabilizes the masses, gives the parts the collision rules that keep a part from colliding with its parent and with any part it overlaps in this pose.
+ * It is not in the world yet (aj_ragdoll_add). Null when the world has no room for the bodies or the description is not valid (no parts, a parent that does not come first, a part without a shape).
+ */
+WEFT_JOLT_API AjRagdoll* aj_ragdoll_create(AjWorld* world, const AjRagdollDesc* desc);
+/** Takes it out of the world if it is in, and destroys its bodies and joints. Before the world is destroyed or after: a world's destruction takes the ragdolls that are left. */
+WEFT_JOLT_API void aj_ragdoll_destroy(AjRagdoll* ragdoll);
+WEFT_JOLT_API uint32_t aj_ragdoll_part_count(const AjRagdoll* ragdoll);
+/** The body of a part: every aj_body_* function works on it (impulses, velocities, user data and events). AJ_INVALID_BODY for a part that does not exist. */
+WEFT_JOLT_API AjBodyId aj_ragdoll_get_body(const AjRagdoll* ragdoll, uint32_t part);
+/** Puts its bodies and joints in the world, awake (or asleep when `activate` is false). */
+WEFT_JOLT_API void aj_ragdoll_add(AjRagdoll* ragdoll, bool activate);
+/** Takes them out of the world. The ragdoll stays and can be added again. */
+WEFT_JOLT_API void aj_ragdoll_remove(AjRagdoll* ragdoll);
+WEFT_JOLT_API bool aj_ragdoll_is_in_world(const AjRagdoll* ragdoll);
+/** Puts every part at its pose at once (`poses` has a pose for each part) and forgets the joints' history; velocities are kept. */
+WEFT_JOLT_API void aj_ragdoll_set_pose(AjRagdoll* ragdoll, const AjPartPose* poses);
+WEFT_JOLT_API void aj_ragdoll_get_pose(const AjRagdoll* ragdoll, AjPartPose* poses);
+/** Gives each part a velocity (a null array is zero for every part). */
+WEFT_JOLT_API void aj_ragdoll_set_velocities(AjRagdoll* ragdoll, const AjVec3* linear, const AjVec3* angular);
+/** Hitboxes: the parts are kinematic bodies (moved by aj_ragdoll_follow, pushing what is in the way) or dynamic ones again. */
+WEFT_JOLT_API void aj_ragdoll_set_kinematic(AjRagdoll* ragdoll, bool kinematic);
+/** Moves kinematic parts to `poses` so that they arrive after `deltaTime` seconds (at once when it is 0). */
+WEFT_JOLT_API void aj_ragdoll_follow(AjRagdoll* ragdoll, const AjPartPose* poses, float deltaTime);
+/**
+ * Powers the joints toward a pose: `targets` is each part's rotation in the world (the position of the parts follows from the joints; the root is not driven), `strength` is 0 to 1: the spring that pulls each joint
+ * gets stiffer, and the most torque it uses is `strength` times 40 newton metres for each kilogram of the parts it holds up (the part and all it carries), so that a joint of low strength sags under its load.
+ * A strength of 0 turns the motors off, as aj_ragdoll_release does.
+ */
+WEFT_JOLT_API void aj_ragdoll_drive(AjRagdoll* ragdoll, const AjQuat* targets, float strength);
+/** Turns every joint's motor off: the ragdoll is limp. */
+WEFT_JOLT_API void aj_ragdoll_release(AjRagdoll* ragdoll);
+/** Changes the layers the parts are in and collide with. */
+WEFT_JOLT_API void aj_ragdoll_set_layers(AjRagdoll* ragdoll, uint32_t layers, uint32_t mask);
+/** Wakes every part. */
+WEFT_JOLT_API void aj_ragdoll_activate(AjRagdoll* ragdoll);
+/** One or more parts are awake. */
+WEFT_JOLT_API bool aj_ragdoll_is_active(const AjRagdoll* ragdoll);
+/** The state of the joint that holds a part to its parent; false for the root and for a part that does not exist. */
+WEFT_JOLT_API bool aj_ragdoll_get_joint_state(const AjRagdoll* ragdoll, uint32_t part, AjRagdollJointState* state);
+
 /* ---- Debug drawing ---- */
 
 /** A line, in world positions, with its color as bytes r, g, b, a (an AjDebugColor read as a little-endian uint32 is 0xAABBGGRR). */

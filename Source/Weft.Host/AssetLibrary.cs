@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using Weft.Content;
+using Weft.Content.Animation;
 using Weft.Content.Assets;
 using Weft.Content.Curves;
 using Weft.Content.Data;
@@ -13,6 +14,7 @@ using Weft.Content.Models;
 using Weft.Content.PhysicsMaterials;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
+using Weft.Core.Logging;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Physics;
@@ -236,6 +238,39 @@ public sealed partial class AssetLibrary : EngineObject, ICurveSource
             throw new ValueException(e.Message);
         }
     }
+
+    /// <summary>
+    /// The ragdoll a model was imported with (its <c>&lt;Ragdoll/&gt;</c> setting) as the parts the physics world makes bodies of, with each joint's bind pose from <paramref name="skin"/>; null when the model has none or cannot be read.
+    /// The same model gives the same template every time.
+    /// </summary>
+    /// <param name="path">The model's path.</param>
+    /// <param name="skin">The first skin of the model: its joints are what the parts name.</param>
+    internal RagdollTemplate? LoadRagdollTemplate(string path, SkinData skin)
+    {
+        if (_ragdolls.TryGetValue(path, out RagdollTemplate? cached))
+        {
+            return cached;
+        }
+
+        RagdollTemplate? template = null;
+        try
+        {
+            ModelRagdoll ragdoll = new ContentLoader(_assets.Files).LoadModelRagdoll(path);
+            if (!ragdoll.IsEmpty)
+            {
+                template = ModelPhysics.CreateRagdoll(ragdoll, skin);
+            }
+        }
+        catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Log.Warn("Physics", $"the ragdoll of the model {path} is not used: {e.Message}");
+        }
+
+        _ragdolls[path] = template;
+        return template;
+    }
+
+    private readonly Dictionary<string, RagdollTemplate?> _ragdolls = new(StringComparer.Ordinal);
 
     /// <summary>The shapes <see cref="LoadPhysicsShape"/> made, by the path of their model.</summary>
     private readonly Dictionary<string, PhysicsShape> _shapes = new(StringComparer.Ordinal);

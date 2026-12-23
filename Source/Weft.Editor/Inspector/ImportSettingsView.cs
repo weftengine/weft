@@ -59,6 +59,11 @@ public static class ImportSettingsView
             DrawCollision(ui, model);
         }
 
+        if (model.Ragdoll is not null)
+        {
+            DrawRagdoll(ui, model);
+        }
+
         ui.EndDisabled();
         if (model.Fields.Count == 0 && model.Collision is null)
         {
@@ -140,6 +145,71 @@ public static class ImportSettingsView
         if (model.BakedCollision is { } baked)
         {
             ui.Text(baked.Problem is null ? $"Baked in the model file: {baked.Describe()}" : "Baked in the model file: nothing yet (not imported, or the file could not be read).");
+        }
+
+        ui.PopId();
+    }
+
+    private const string RagdollHelp = "Makes a ragdoll from the skeleton and the skin when the model is imported and stores it in the model file: a capsule for each joint that moves enough of the skin, with its mass and the limits of its joint. A skinned model only.";
+
+    // The ragdoll of a skinned model: whether there is one, its mass, the scale of its radii, the joints that get a part, what is wrong, and what the last import baked.
+    private static void DrawRagdoll(IInspectorUi ui, ImportSettingsModel model)
+    {
+        ImportRagdollField ragdoll = model.Ragdoll!;
+        ui.Heading("Ragdoll");
+        ui.PushId("ragdoll");
+        bool on = ragdoll.Enabled;
+        if (ui.Toggle("Make a ragdoll", ref on, mixed: false))
+        {
+            _ = model.SetRagdollEnabled(on);
+        }
+
+        ui.Tooltip(RagdollHelp);
+        if (ragdoll.Enabled)
+        {
+            double[] mass = [ragdoll.Mass];
+            if (ui.Drag("Mass", mass, 0.5, ImportRagdollField.MassRange.Min, ImportRagdollField.MassRange.Max, "%.1f kg", mixed: false))
+            {
+                _ = model.SetRagdollNumber("mass", (float)mass[0]);
+            }
+
+            ui.Tooltip("The mass of the whole ragdoll in kilograms, split between the parts by their volume.");
+            double[] scale = [ragdoll.RadiusScale];
+            if (ui.Drag("Radius scale", scale, 0.01, ImportRagdollField.RadiusScaleRange.Min, ImportRagdollField.RadiusScaleRange.Max, "%.2f", mixed: false))
+            {
+                _ = model.SetRagdollNumber("radiusScale", (float)scale[0]);
+            }
+
+            ui.Tooltip("What the radius of every part is multiplied by: the radius is where most of the vertices of the joint are, and a smaller one keeps the limbs from catching each other.");
+            string bones = ragdoll.Bones;
+            if (ui.TextInput("Bones", ref bones, multiline: false))
+            {
+                _ = model.SetRagdollBones(bones);
+            }
+
+            ui.Tooltip("The names of the joints that get a part, separated by spaces. Empty lets the import choose the joints that move enough of the skin.");
+            if (ragdoll.OverrideCount > 0)
+            {
+                ui.Text($"{ragdoll.OverrideCount} bone override{(ragdoll.OverrideCount == 1 ? "" : "s")}, kept as they are: change them in the text of the file.");
+            }
+
+            ui.SameLine();
+            if (ui.Button("Reset", IconId.Undo))
+            {
+                _ = model.ResetRagdoll();
+            }
+
+            ui.Tooltip("Take the ragdoll out of the settings file.");
+        }
+
+        if (ragdoll.Problem is { } problem)
+        {
+            ui.ErrorText(problem);
+        }
+
+        if (model.BakedRagdollParts is { } parts)
+        {
+            ui.Text(parts == 0 ? "Baked in the model file, ragdoll: none." : $"Baked in the model file, ragdoll: {parts} parts.");
         }
 
         ui.PopId();

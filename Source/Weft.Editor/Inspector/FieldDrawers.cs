@@ -174,6 +174,7 @@ public sealed class DrawerTable
         MaterialSlotRows.RegisterIn(table);
         PhysicsRows.RegisterIn(table);
         JointRows.RegisterIn(table);
+        RagdollRows.RegisterIn(table);
         NavigationRows.RegisterIn(table);
         ParticleRows.RegisterIn(table);
         return table;

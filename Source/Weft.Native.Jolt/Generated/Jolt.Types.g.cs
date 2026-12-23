@@ -249,6 +249,14 @@ public unsafe partial struct AjJoint
 {
 }
 
+/// <summary>A part's pose in the world.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct AjPartPose
+{
+    public AjRVec3 Position;
+    public AjQuat Rotation;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct AjQuat
 {
@@ -287,6 +295,56 @@ public unsafe partial struct AjRVec3
     public double X;
     public double Y;
     public double Z;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct AjRagdoll
+{
+}
+
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct AjRagdollDesc
+{
+    public AjRagdollPartDesc* Parts;
+    public uint PartCount;
+    public uint Layers;
+    public uint Mask;
+    public ulong UserData;
+    public float Friction;
+    public float Restitution;
+    public float LinearDamping;
+    public float AngularDamping;
+    public CBool Events;
+    public CBool AllowSleeping;
+    public CBool Kinematic;
+}
+
+/// <summary>What a part's joint is doing: the twist angle and the swing angles about the frame's Y and Z (radians), measured from the pose the ragdoll was made in.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct AjRagdollJointState
+{
+    public float Twist;
+    public float SwingNormal;
+    public float SwingPlane;
+}
+
+/// <summary>One body of a ragdoll and the joint that holds it to its parent. All the numbers are in the world, as they are when the ragdoll is made (its pose at that moment is the rest of every joint).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct AjRagdollPartDesc
+{
+    public int Parent;
+    public AjShape* Shape;
+    public AjRVec3 Position;
+    public AjQuat Rotation;
+    public float Mass;
+    public AjRVec3 Anchor;
+    public AjVec3 TwistAxis;
+    public AjVec3 PlaneAxis;
+    public float TwistMin;
+    public float TwistMax;
+    public float SwingNormal;
+    public float SwingPlane;
+    public float FrictionTorque;
 }
 
 [StructLayout(LayoutKind.Sequential)]

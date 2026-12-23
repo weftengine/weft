@@ -120,6 +120,37 @@ For each entity `Apply` compares what the component says with the joint it made 
 
 **Pairs.** `CollideConnected = false` uses `aj_ignore_pair`/`aj_allow_pair`, which count (the map is a count per pair), so a joint and a hitch or two joints on the same pair do not undo each other.
 
+## Ragdolls
+
+`Ragdoll` (`Weft.Physics`) is a component of data; its manual page is [Ragdolls](../../manual/physics/ragdolls.md). The parts come from the model: `ModelRagdoll.Generate` (`Weft.Content`) makes them at import from the skeleton and the skin's weights and
+`WmdlFile` keeps them in the `RAGD` block ([binary formats](../content/binary-formats.md)); `ModelPhysics.CreateRagdoll` (`Weft.Host`) turns a `ModelRagdoll` and the model's skin into a `RagdollTemplate` (each part with the bind pose of its joint, from
+the inverse of the joint's inverse bind matrix) and `IPhysicsAssets.RagdollOf(model)` gives it to the physics world, so `Weft.Physics` does not know the content library.
+
+**`RagdollSync`** (internal, owned by `PhysicsWorld` like `JointSync`) keeps one instance per entity with a `Ragdoll`. It makes the Jolt bodies with `aj_ragdoll_create` at the bind pose of the model under the entity's world transform (so the
+joint limits are measured from the bind pose), then puts them into the animation's pose (`aj_ragdoll_set_pose`). Each frame `Update` runs before the steps and `AfterStep` before the transforms are written back:
+
+- **Weight.** It moves by `frame time / BlendTime` towards 1 while the mode is not off and towards 0 otherwise. The bodies exist (dynamic) while the mode is on or the weight is above 0.
+- **Off with `Hitboxes`.** The bodies are kinematic and follow the animation (`aj_ragdoll_follow`, velocities from the two last poses), so a ray finds the limbs.
+- **Powered.** `aj_ragdoll_drive` with the animation's world rotations: StiffnessAndDamping motors on every joint, stiffness and torque limit scaled by `Strength` (0 is 0.5) and by the load of the part (its mass and what hangs from it).
+- **Switching to simulated** sets the velocities of the parts from the last two animation poses (at most 25 m/s and 40 rad/s), so a character that dies while moving keeps its momentum.
+- **The entity** follows the pelvis (the movement of part 0) while the bodies are dynamic.
+
+Each part is a `BodyRecord` with the ragdoll's entity, its part index and its name, registered in the id-to-record map only, so queries and events (which resolve through body ids) report the ragdoll's entity and `PhysicsHit.Part`, while the entity map and
+`WriteBack` do not see the parts. A destroyed entity or a removed component destroys the bodies.
+
+**The animation side.** `AnimationSystem` (`Weft.Rendering`) has an `IPoseModifier` hook: after the pose of an animated entity is made, the modifier may change it (`AnimationPose.ApplyWorldOverrides` puts joints at world poses by a weight; a joint
+that is not given follows its parent). The host's `RagdollAnimation` is the modifier: it gives the physics world the animation's pose (`SetRagdollAnimationPose`) and takes the bodies' pose (`TryGetRagdollPose`) back. In a frame the physics
+world runs first (it uses the previous frame's animation pose), then the animation system (it uses the bodies of this frame). `RagdollAnimation` also gives an entity with a `Ragdoll` and a model an `Animator` that plays no clip.
+
+**C API** (`Native/jolt/weft_jolt.h`): `aj_ragdoll_create(world, &AjRagdollDesc)` (parts with parent, shape, position, rotation, mass, anchor, twist and plane axes, twist range, swing half angles and friction torque, all in world space at the bind pose),
+`aj_ragdoll_destroy`, `aj_ragdoll_part_count`, `aj_ragdoll_get_body`, `aj_ragdoll_add/remove/is_in_world`, `aj_ragdoll_set_pose/get_pose` (`AjPartPose`), `aj_ragdoll_set_velocities`, `aj_ragdoll_set_kinematic` (zeroes the velocities when it
+makes the bodies kinematic), `aj_ragdoll_follow`, `aj_ragdoll_drive`, `aj_ragdoll_release`, `aj_ragdoll_set_layers`, `aj_ragdoll_activate/is_active` and `aj_ragdoll_get_joint_state`. The parts of one ragdoll do not collide with each other (a collision group), except as
+the world's layers say with other bodies. Tests: `Tests/Weft.Native.Tests/JoltRagdollTests.cs` (an 11-part humanoid: falls and rests, limits, no self collision, follow, drive against limp, velocities), `Tests/Weft.Physics.Tests/RagdollTests.cs`,
+`Tests/Weft.Content.Tests/ModelRagdollTests.cs`, `Tests/Weft.Rendering.Tests/RagdollPoseTests.cs`, `Tests/Weft.Host.Tests/RagdollSessionTests.cs`, and in the editor `ImportRagdollFormTests` and `RagdollGizmoTests`.
+
+The editor side is `ImportRagdollField` (the `<Ragdoll/>` form: the element is written with only what differs from the defaults and the `<Bone/>` overrides the file had), `ModelRagdollCache` (the parts a model was imported with, by `AssetsVersion`), `RagdollRows`
+(the line under the mode in the Inspector) and `RagdollGizmos` (the capsules and swing cones, drawn from the baked parts at the entity's placement; JointGizmos' cone is reused).
+
 ## C API additions
 
 **Constraints** (`Native/jolt/weft_jolt.h`): `aj_constraint_create(world, &AjConstraintDesc)` makes one of `AJ_CONSTRAINT_FIXED`, `POINT`, `HINGE`, `SLIDER`, `DISTANCE`, `CONE`, `SWING_TWIST`, `SIX_DOF` between two bodies (or one and the world) from
