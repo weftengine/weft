@@ -61,6 +61,7 @@ public sealed unsafe partial class SceneRenderer
         if (TextureStreaming)
         {
             TextureDemand.Request(_textures.Value, placements, _gather.SlotOverrides, camera, width, height);
+            TextureDemand.RequestTerrains(_textures.Value, _gather.Terrains, _gather.TerrainLayers, camera, height);
             _textures.Value.Pump(frame);
         }
     }

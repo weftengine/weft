@@ -12,6 +12,8 @@
 | The ground in memory (`TerrainData`) | `Weft.Content/Terrain` |
 | The `Terrain` component and `TerrainLibrary` (ids, loading, reloading, the `terrain` Luau global) | `Weft.Rendering/Terrain` |
 | The static body of a terrain (`TerrainPhysics`) | `Weft.Host` |
+| The level selection (`TerrainSelector`), the GPU maps (`GpuTerrain`), the drawing (`SceneRendererTerrain`) | `Weft.Rendering/Terrain`, `Weft.Rendering` |
+| The terrain shader (`terrain.slang`, with `forward_common.slang` shared with the mesh forward pass) | `Weft.Rendering/Shaders` |
 
 The data is in `Weft.Content`, with no graphics and no physics, so that tools, tests and the renderer read the same object. `TerrainLibrary` hands out a `uint` id for each `.wter` path (what the component stores, and a scene
 saves as the path), keeps a revision that goes up when the file or one of its maps or materials changes, and is what a renderer polls. `TerrainPhysics` lives in `Weft.Host` because `Weft.Physics` does not know content.
@@ -68,7 +70,93 @@ goes, is disabled, or its file does not load. In-memory edits (`TerrainData.Revi
 `SceneCollision` (the editor's copy of the scene for a navigation bake) makes its own `TerrainPhysics`, so a bake sees the ground. `ScriptSession` creates one for the game, hot-reloads a terrain when its `.wter`, a map it names or a
 material it uses changes, and installs the `terrain` global.
 
+## Drawing
+
+A terrain is drawn as a **CDLOD** quadtree of square patches: a patch is one instance of a single 32 by 32 quad grid (6144 indices, `Index16`), placed and scaled by a 16-byte node record (`GpuTerrainNode`: origin, level, edge flags),
+and the vertex shader reads its height from the heightmap. One `DrawIndexed` per terrain and view draws every patch. A terrain needs no mesh of its own, only its maps.
+
+### GPU data
+
+`GpuTerrain` holds the maps of one `TerrainData`: heights as `R16Unorm` (the data's own `ushort` values, so a sample on the GPU is the sample on the CPU), the splat maps as `RGBA8` (one or two) and the holes as `R8`. Normals are not
+stored: the shader takes them from the heights with central differences, a vertex spacing of the patch apart, so the shading follows the level that is drawn. `SceneRenderer` makes a `GpuTerrain` the first frame it sees a `TerrainData` and
+frees it (through `frame.Defer`) the first frame no terrain uses it.
+
+Uploads go through a staging buffer, once for a new map and then only for what changed. `TerrainData` counts a revision for each map (`HeightsRevision`, `SplatRevision`, `HolesRevision`) and keeps the last 256 height edits;
+`HeightsChangedSince(revision)` answers with the union of the rectangles edited since (empty if none, `null` when the log no longer reaches back that far). `GpuTerrain.Update` copies that rectangle with
+`ImageRegion` (which has an offset for this) when it is less than half of the map and re-uploads the whole map otherwise. Metal has no copy to a part of a texture, so `GraphicsDevice.SupportsImageRegionOffsets` is false there
+and the whole map is copied; the splat and holes maps are small and always copied whole.
+
+### Selection
+
+`TerrainSelector.Select` runs on the CPU, per terrain and per view (the camera, then each shadow cascade), and writes the nodes to draw. Level 0 is the finest (a 32 quad leaf of the data's quadtree) and the levels double up to the
+root. A node is split in four while its level is above 0, the distance from the camera to its box is under `Range(level - 1)` and the box is visible; `Range(level) = RangeScale * NodeSize(level)` with a `RangeScale` of 5. A node's box
+is the tree's minimum and maximum heights, so a steep hill is split earlier than a plain. Then a balance pass (a queue) splits any node that has a neighbour more than one level finer, so neighbours differ by at most one level.
+
+Two things hide the seams. The vertex **morphs**: over the last 30% of a level's band (`MorphZone`) a vertex that the parent grid does not have slides in height to the interpolation of its two neighbours, so at the range where
+a node is replaced by its parent the two surfaces are the same. And each node carries **edge flags** (per side, whether the neighbour is coarser or finer) so that the vertices along an edge that meets a coarser patch are the
+coarser patch's. With a correct selection the flags change nothing; they are what keeps the sides together when the morph ranges and the selection disagree (a test sets ranges twice as long as the selector's and shows a crack
+without them). The morph is in height only, so a vertex never slides sideways. A node taller than about 0.7 of its range (a 400 m cliff in a 1 km terrain) can pop by the difference of its two levels' surfaces: the pop is
+bounded, not zero.
+
+The cap is `DefaultMaxNodes` (2048) per view. When the selection is over it, `RangeScale` shrinks by 0.8 until it fits; the result is `Capped`, logged once per terrain (`Log.Warn("Terrain", ...)`), and the dev overlay says
+"capped". The shadow cascades use the camera view's final `RangeScale`, so the ground in a cascade is the same surface as the camera sees (a different level would shift the shadow's edge by the height difference); they
+cull nodes against the cascade's box instead of the camera's frustum.
+
+### Passes
+
+| Pass | What |
+|---|---|
+| Depth prepass (the first) | `terrainDepthVs` (and `terrainHolesFs` for a terrain with holes). It is in the first prepass so that the **occlusion pyramid** that the second phase of the cluster culling reads has the ground in it: a model behind a hill is culled. |
+| Depth prepass 2 | No terrain: the pyramid is built from the first. |
+| Shadow cascade N | `terrainShadowVs`; the cascade's depth range includes the corners of each terrain's box (`TerrainMaxLightZ`), so a hill outside the view still casts. |
+| Forward | `terrainForwardVs` and `terrainForwardFs`, after the mesh draws and before the sky. Its pipelines are made on demand, and a second set with `WEFT_RT` for the frames that trace rays. |
+
+The vertex code of the three kinds produces the same positions to the bit (the same height read, the same morph, camera-relative with `cameraPosition = 0`), so the forward pass's ordinary depth test agrees with the prepass's depth. Everything is
+camera-relative, like the meshes: the node origins are written as the terrain's offset from the camera in double precision, rounded once to `float`; a terrain 10 000 km from the origin draws like one next to it (a test compares the two
+pictures: bit-identical with shadows off; with shadows on the cascades' texel snap is anchored to the world, which moves a few edge pixels by one step of 8 bits).
+
+One record per terrain and view (`GpuTerrainDraw`, 288 bytes, in the frame's upload arena) holds the map indices, the layers, the sizes and the morph; `GpuTerrainPush` (40 bytes) has the pointers to it, to the nodes and to the
+view's matrices. `LayoutAndMathTests` pins both sizes and the offsets `terrain.slang` reads.
+
+### Material
+
+`terrain.slang` shades with `forward_common.slang`, the lighting that `forward.slang` ends with now (`shadeForward`: the sun with its cascades, local lights with their shadow tiles, ambient, reflections, ray-traced
+shadows), so a terrain is lit exactly like a mesh. What the terrain adds is how it gets the material:
+
+1. The splat maps give 4 or 8 weights. The **four strongest** are kept and renormalized (a fifth layer shows only where it is among the top four).
+2. Each of the four layers samples base colour, normal and metallic-roughness at `position / tiling`. The texture indexes come from the layer's `.wmat`, and the `TextureStreamer` is asked for them by `TextureDemand.RequestTerrains`
+   (the pixel density is `tiling` against the texture's size, and the distance is that of the nearest point of the terrain's box).
+3. The base colours are mixed by the weights; the normals by the **whiteout blend** with the terrain's own normal; roughness and metal by the weights.
+4. A hole is a `discard` at its pixel in the depth, shadow and forward passes alike.
+
+The four samples take the same derivatives (the flow is uniform), so the layers' mips are right. The indexes themselves may differ inside a wave, and are used without `NonUniformResourceIndex` (Slang's capability check refuses
+it in the entry points the tests compile, and the mesh forward pass is written the same way). On hardware that needs the index marked non-uniform, a wave that crosses two different layers could sample the wrong texture; this has
+not been seen on the RTX or on lavapipe, and has not been run on AMD.
+
+### Cost
+
+On an RTX 4080 SUPER (Release, 1920 by 1080, a 1 km terrain with 1025 heights and 91 patches in view, 1024 by 1024 textures with mips, four cascades, frames 300 to 400 after warming the clocks):
+
+| | Selection (CPU, camera and 4 cascades) | Forward | Whole frame (GPU) |
+|---|---|---|---|
+| Empty scene | | | 0.04 ms |
+| 1 layer | 0.24 to 0.4 ms | 0.29 ms | 0.46 ms |
+| 4 layers | | 0.92 ms | 1.12 ms (prepass 0.02, cascades 0.007 to 0.055) |
+| 8 layers (top 4 of 8) | | 1.08 ms | 1.27 ms |
+
+A cold GPU clock doubles or triples the forward figure, so measure after the first second. The cost is almost all in the forward pass, in the four layers' texture samples.
+
+### Limits
+
+- A terrain is **not** in the path tracer, the ray-traced reflections and ambient occlusion, the DDGI probes or the acceleration structure. With ray-traced shadows on, the cascades are not drawn (the rays do the sun), so a terrain
+  neither casts nor shadows itself; models still shadow it. This waits for the terrain's ray-tracing work.
+- A terrain casts no shadow into the **local light** shadow tiles (it receives them).
+- No triplanar mapping, and no virtual texturing: layer textures are ordinary streamed textures.
+- Metal re-uploads a whole map on an edit (above); the Metal source of `terrain.slang` is compiled by the tests only where the Metal compiler exists.
+
 ## Tests
 
 `Weft.Content.Tests` (`TerrainAssetTests`, `Png16Tests`, `TerrainDataTests`, the importer and packer tests), `Weft.Host.Tests` (`TerrainSessionTests`: a ball on a slope, a hole, hot reload, the navigation bake, the Luau
-queries), `Weft.Physics.Tests` (`AddBodyAt`, the hole value of a height field) and `Weft.Editor.Tests` (`TerrainEditorTests`).
+queries), `Weft.Physics.Tests` (`AddBodyAt`, the hole value of a height field) and `Weft.Editor.Tests` (`TerrainEditorTests`). The drawing is tested in `Weft.Rendering.Tests`: `TerrainSelectorTests` compares the selection with a brute-force
+twin (every leaf once, balance, morph continuity, culling, the cap) and checks that the vertices of neighbours meet; `GpuTerrainTests` renders pictures (a layer at weight 1 and half, a hole, a hill's shadow, a box hidden behind a ridge, a
+terrain 10 000 km away, an edit that uploads only its rectangle, the maps freed); `RenderWorldTerrainTests` goes from a `Terrain` component to the picture; `LayoutAndMathTests` and `ShaderCompilationTests` pin the structs and compile the shader.

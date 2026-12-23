@@ -52,13 +52,20 @@ public sealed partial class MetalShaderTests
             }
         }
 
-        // The variants the engine's import compiles for every backend (forward.slang.wimp): forward.slang that traces rays (shadows and reflections).
+        // The variants the engine's import compiles for every backend (forward.slang.wimp, terrain.slang.wimp): the passes that trace rays (shadows and reflections).
         var rayForward = new ShaderCompiler(new ShaderCompilerOptions { Backend = ShaderBackend.Msl, SearchPaths = [Path.Combine(s_root, "Source", "Weft.Rendering", "Shaders")], Defines = new Dictionary<string, string> { ["WEFT_RT"] = "1" } });
         CompiledShader forward = rayForward.CompileFile(Path.Combine(s_root, "Source", "Weft.Rendering", "Shaders", "forward.slang"));
         Assert.Empty(forward.Warnings);
         foreach (string entry in forward.EntryPoints)
         {
             yield return ("forward-rt", entry, forward.Msl(entry));
+        }
+
+        CompiledShader terrainRt = rayForward.CompileFile(Path.Combine(s_root, "Source", "Weft.Rendering", "Shaders", "terrain.slang"));
+        Assert.Empty(terrainRt.Warnings);
+        foreach (string entry in terrainRt.EntryPoints)
+        {
+            yield return ("terrain-rt", entry, terrainRt.Msl(entry));
         }
     }
 

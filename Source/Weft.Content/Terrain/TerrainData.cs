@@ -125,6 +125,10 @@ public sealed class TerrainData
     private readonly ushort[][] _max;
     private bool _heightsModified;
     private bool _holesModified;
+    private readonly List<(int Revision, TerrainRect Rect)> _heightEdits = [];
+
+    /// <summary>How many of the latest edits of the heights <see cref="HeightsChangedSince"/> remembers.</summary>
+    private const int HeightEditLog = 256;
 
     /// <summary>
     /// Makes the ground of <paramref name="asset"/> from its maps. The heights are taken as they are (not copied).
@@ -228,11 +232,49 @@ public sealed class TerrainData
     /// <summary>A number that goes up with every edit (heights, splat maps and holes): whatever was made from the ground (a physics body, a GPU texture) is out of date when it differs.</summary>
     public int Revision { get; private set; }
 
+    /// <summary>How many edits changed the heights (<see cref="SetHeights"/>): what a GPU copy of the heights is out of date by when it differs. <see cref="Revision"/> counts every kind of edit.</summary>
+    public int HeightsRevision { get; private set; }
+
+    /// <summary>How many edits changed a splat map (<see cref="SetSplat"/>).</summary>
+    public int SplatRevision { get; private set; }
+
+    /// <summary>How many edits changed the map of holes (<see cref="SetHoles"/>).</summary>
+    public int HolesRevision { get; private set; }
+
     /// <summary>The samples whose height changed since <see cref="TakeDirtyHeights"/> was last called (the rectangle that holds every edit; empty when none).</summary>
     public TerrainRect DirtyHeights { get; private set; }
 
     /// <summary>Whether a height, a splat map or the holes changed since the last <see cref="Save"/> (or since the ground was made).</summary>
     public bool IsModified => _heightsModified || _holesModified || _splatModified[0] || _splatModified[1];
+
+    /// <summary>
+    /// The rectangle that holds every change to the heights after the edit that made <see cref="HeightsRevision"/> equal <paramref name="heightsRevision"/>: empty when there is none, and null when it is not known (the
+    /// edits since are more than the 256 that are remembered, or the revision is not one of this ground's). Unlike <see cref="DirtyHeights"/> nobody empties it, so any number of GPU copies can ask for what they are missing.
+    /// </summary>
+    /// <param name="heightsRevision">The <see cref="HeightsRevision"/> the copy was made at.</param>
+    public TerrainRect? HeightsChangedSince(int heightsRevision)
+    {
+        if (heightsRevision == HeightsRevision)
+        {
+            return TerrainRect.Empty;
+        }
+
+        if (heightsRevision < 0 || heightsRevision > HeightsRevision || _heightEdits.Count == 0 || _heightEdits[0].Revision > heightsRevision + 1)
+        {
+            return null;
+        }
+
+        TerrainRect union = TerrainRect.Empty;
+        foreach ((int revision, TerrainRect rect) in _heightEdits)
+        {
+            if (revision > heightsRevision)
+            {
+                union = TerrainRect.Union(union, rect);
+            }
+        }
+
+        return union;
+    }
 
     /// <summary>Returns <see cref="DirtyHeights"/> and empties it: what the one who uploads the heights to the GPU calls after it has.</summary>
     public TerrainRect TakeDirtyHeights()
@@ -522,6 +564,13 @@ public sealed class TerrainData
 
         DirtyHeights = TerrainRect.Union(DirtyHeights, rect);
         _heightsModified = true;
+        HeightsRevision++;
+        _heightEdits.Add((HeightsRevision, rect));
+        if (_heightEdits.Count > HeightEditLog)
+        {
+            _heightEdits.RemoveAt(0);
+        }
+
         Revision++;
     }
 
@@ -551,6 +600,7 @@ public sealed class TerrainData
         if (Write(_splats[map], rect, rgba))
         {
             _splatModified[map] = true;
+            SplatRevision++;
             Revision++;
         }
     }
@@ -565,6 +615,7 @@ public sealed class TerrainData
         if (Write(holes, rect, values))
         {
             _holesModified = true;
+            HolesRevision++;
             Revision++;
         }
     }

@@ -180,6 +180,11 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
         var image = (MetalImage)destination;
         foreach (ImageRegion r in regions)
         {
+            if (r.OffsetX != 0 || r.OffsetY != 0)
+            {
+                throw new NotSupportedException("The Metal backend copies buffers to the origin of an image only (GraphicsDevice.SupportsImageRegionOffsets is false).");
+            }
+
             (uint bytesPerRow, uint bytesPerImage) = Layout(image.Format, r.Width, r.Height);
             Mtl.BlitEncoderCopyBufferToTexture(Blit(), ((MetalBuffer)source).Handle, r.BufferOffset, bytesPerRow, bytesPerImage, image.Handle, r.MipLevel, r.ArrayLayer, r.Width, r.Height, r.Depth);
         }

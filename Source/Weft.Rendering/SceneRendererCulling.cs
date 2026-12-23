@@ -536,6 +536,8 @@ public sealed unsafe partial class SceneRenderer
                 {
                     DrawDepth(context, frameAddress, handles, 0);
                 }
+
+                DrawTerrain(context.Recorder, frameAddress, 0, 0, 0);   // in the first prepass, so that the depth pyramid the occlusion test reads has the ground in it
             });
         });
 

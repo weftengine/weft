@@ -400,6 +400,9 @@ public sealed class DevOverlay
     /// <summary>What the camera drew of the meshes drawn by clusters: the clusters and their triangles.</summary>
     internal static string LodLine(RenderStats stats) => string.Create(CultureInfo.InvariantCulture, $"levels of detail: {stats.LodClusters} clusters, {stats.LodTriangles / 1000.0:0.#}k triangles");
 
+    /// <summary>What the camera drew of the terrains: the patches (each of 32 x 32 quads) the selection chose, and whether it had to make the ranges of the levels smaller to keep to its cap.</summary>
+    internal static string TerrainLine(RenderStats stats) => string.Create(CultureInfo.InvariantCulture, $"terrain: {stats.TerrainPatches} patches{(stats.TerrainCapped ? " (capped: the levels' ranges are smaller)" : "")}");
+
     /// <summary>The particle pool on one line: the particles alive (as counted a few frames ago), the effect instances that have their places in the pool, and those left out because it is full.</summary>
     internal static string ParticleLine(RenderStats stats) => string.Create(
         CultureInfo.InvariantCulture,
@@ -413,6 +416,11 @@ public sealed class DevOverlay
             if (stats.LodClusters > 0)
             {
                 Ui.Text(LodLine(stats));
+            }
+
+            if (stats.TerrainPatches > 0)
+            {
+                Ui.Text(TerrainLine(stats));
             }
 
             if (stats.ParticleInstances > 0 || stats.ParticlesDropped > 0)

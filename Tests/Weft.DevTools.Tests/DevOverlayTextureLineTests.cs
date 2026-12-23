@@ -38,6 +38,14 @@ public class DevOverlayTextureLineTests
     }
 
     [Fact]
+    public void TheOverlaySaysHowManyPatchesOfTerrainTheCameraDrewAndWhenItHadToMakeTheRangesSmaller()
+    {
+        var stats = new RenderStats(Draws: 1, Lights: 0, ClustersBuilt: 0, PassesRun: 20, TerrainPatches: 91);
+        Assert.Equal("terrain: 91 patches", DevOverlay.TerrainLine(stats));
+        Assert.Equal("terrain: 2048 patches (capped: the levels' ranges are smaller)", DevOverlay.TerrainLine(stats with { TerrainPatches = 2048, TerrainCapped = true }));
+    }
+
+    [Fact]
     public void TheOverlaySaysWhatTheParticlesDoAndWhenThePoolIsFull()
     {
         var stats = new RenderStats(Draws: 1, Lights: 0, ClustersBuilt: 0, PassesRun: 20, Particles: 12345, ParticleInstances: 7);

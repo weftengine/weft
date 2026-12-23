@@ -1,0 +1,5 @@
+<Material version="1">
+  <Texture name="baseColor" ref="res://terrain/rock.png"/>
+  <Float name="metallic" value="0"/>
+  <Float name="roughness" value="0.85"/>
+</Material>

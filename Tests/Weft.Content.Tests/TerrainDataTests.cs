@@ -288,6 +288,66 @@ public sealed class TerrainDataTests
     }
 
     [Fact]
+    public void EachMapCountsItsOwnRevisions()
+    {
+        TerrainAsset asset = new() { Size = 256f, Samples = Samples, HeightsFile = "t.heights.png", SplatFiles = ["t.splat.png"], HolesFile = "t.holes.png", Layers = [new TerrainLayer(AssetRef.FromPath("res://a.wmat"), 4f)] };
+        var data = new TerrainData(asset, Hills(asset), [new TerrainMap(16, 16, 4, new byte[16 * 16 * 4])], new TerrainMap(16, 16, 1, new byte[16 * 16]));
+        Assert.Equal(0, data.HeightsRevision);
+        Assert.Equal(0, data.SplatRevision);
+        Assert.Equal(0, data.HolesRevision);
+
+        data.SetHeights(new TerrainRect(1, 1, 1, 1), [9]);
+        Assert.Equal((1, 0, 0), (data.HeightsRevision, data.SplatRevision, data.HolesRevision));
+        data.SetSplat(0, new TerrainRect(0, 0, 1, 1), [1, 2, 3, 4]);
+        Assert.Equal((1, 1, 0), (data.HeightsRevision, data.SplatRevision, data.HolesRevision));
+        data.SetHoles(new TerrainRect(0, 0, 1, 1), [255]);
+        Assert.Equal((1, 1, 1), (data.HeightsRevision, data.SplatRevision, data.HolesRevision));
+        Assert.Equal(3, data.Revision);
+    }
+
+    [Fact]
+    public void EveryCopyOnTheGpuCanAskWhatChangedSinceItsRevisionWithoutEmptyingAnything()
+    {
+        TerrainAsset asset = Asset();
+        var data = new TerrainData(asset, Hills(asset));
+        Assert.Equal(TerrainRect.Empty, data.HeightsChangedSince(0));
+
+        data.SetHeights(new TerrainRect(10, 20, 2, 2), [1, 2, 3, 4]);   // revision 1
+        data.SetHeights(new TerrainRect(50, 5, 1, 3), [5, 6, 7]);        // revision 2
+        data.SetHeights(new TerrainRect(0, 0, 4, 1), [1, 1, 1, 1]);      // revision 3
+
+        // A copy made at revision 0 needs all three, one made at 1 the last two, one made at 2 the last, one at 3 nothing.
+        Assert.Equal(new TerrainRect(0, 0, 51, 22), data.HeightsChangedSince(0));
+        Assert.Equal(new TerrainRect(0, 0, 51, 8), data.HeightsChangedSince(1));
+        Assert.Equal(new TerrainRect(0, 0, 4, 1), data.HeightsChangedSince(2));
+        Assert.Equal(TerrainRect.Empty, data.HeightsChangedSince(3));
+
+        // Asking does not take the rectangle away: another copy gets the same answer, and the saver's dirty rectangle is the editor's own.
+        Assert.Equal(new TerrainRect(0, 0, 51, 22), data.HeightsChangedSince(0));
+        Assert.False(data.DirtyHeights.IsEmpty);
+
+        // A revision that is not this ground's is not known.
+        Assert.Null(data.HeightsChangedSince(4));
+        Assert.Null(data.HeightsChangedSince(-1));
+    }
+
+    [Fact]
+    public void WhenTheEditsAreMoreThanTheLogRemembersACopyIsToldItIsNotKnown()
+    {
+        TerrainAsset asset = Asset();
+        var data = new TerrainData(asset, Hills(asset));
+        for (int i = 0; i < 300; i++)
+        {
+            data.SetHeights(new TerrainRect(i % 200, 0, 1, 1), [7]);
+        }
+
+        Assert.Null(data.HeightsChangedSince(0));
+        Assert.Null(data.HeightsChangedSince(30));
+        TerrainRect recent = data.HeightsChangedSince(250)!.Value;
+        Assert.Equal(new TerrainRect(50, 0, 50, 1), recent);   // edits 251 to 300 are at x = 50 to 99
+    }
+
+    [Fact]
     public void AnEditOutsideTheMapOrOfTheWrongSizeIsRefused()
     {
         TerrainAsset asset = Asset();

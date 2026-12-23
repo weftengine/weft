@@ -20,8 +20,11 @@ public readonly record struct ImageBarrier(
 
 public readonly record struct BufferBarrier(GpuBuffer Buffer, BufferState Before, BufferState After);
 
-/// <summary>Where in a staging buffer the bytes of one image subresource are.</summary>
-public readonly record struct ImageRegion(ulong BufferOffset, uint MipLevel, uint ArrayLayer, uint Width, uint Height, uint Depth = 1);
+/// <summary>
+/// Where in a staging buffer the bytes of one image subresource are: <see cref="Width"/> by <see cref="Height"/> texels, tightly packed, copied to (or from) the texels that start at (<see cref="OffsetX"/>, <see cref="OffsetY"/>)
+/// of the level. A nonzero offset is for updating a part of an image that is already in use; the Metal backend copies to the origin only and refuses one (see <see cref="GraphicsDevice.SupportsImageRegionOffsets"/>).
+/// </summary>
+public readonly record struct ImageRegion(ulong BufferOffset, uint MipLevel, uint ArrayLayer, uint Width, uint Height, uint Depth = 1, int OffsetX = 0, int OffsetY = 0);
 
 /// <summary>One mip level of an image copied whole into a mip level of another image of the same format: the size is the level's size in texels (as it is in the source), which a compressed format needs to be a whole level.</summary>
 public readonly record struct ImageCopy(uint SourceMip, uint DestinationMip, uint Width, uint Height, uint SourceLayer = 0, uint DestinationLayer = 0);

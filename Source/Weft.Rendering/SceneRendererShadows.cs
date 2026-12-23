@@ -57,6 +57,7 @@ public sealed unsafe partial class SceneRenderer
                 sceneMaxLightZ = MathF.Max(sceneMaxLightZ, Vector3.Dot(draw.Center, toSun) + extentAlongSun);
             }
 
+            sceneMaxLightZ = MathF.Max(sceneMaxLightZ, TerrainMaxLightZ(camera.Position, toSun));
             if (float.IsNegativeInfinity(sceneMaxLightZ))
             {
                 sceneMaxLightZ = 0f;
@@ -157,6 +158,8 @@ public sealed unsafe partial class SceneRenderer
                         {
                             DrawShadow(context.Recorder, frameAddress, context.Buffer(handles.Commands), context.Buffer(handles.Counts), 1 + cascadeIndex, vpAddress);
                         }
+
+                        DrawTerrain(context.Recorder, frameAddress, 1, 1 + cascadeIndex, vpAddress);
                     });
                 });
             }

@@ -48,6 +48,7 @@ public class ShaderCompilationTests
     [InlineData("particles_sim.slang", new[] { "particlesReset", "particlesSimulate", "particlesEmit", "particlesArgs" })]
     [InlineData("particles_draw.slang", new[] { "particlesVs", "particlesFs" })]
     [InlineData("particles_sort.slang", new[] { "particlesSortLocal", "particlesSortStep", "particlesSortMerge" })]
+    [InlineData("terrain.slang", new[] { "terrainDepthVs", "terrainShadowVs", "terrainHolesFs", "terrainForwardVs", "terrainForwardFs" })]
     public void AShippedShaderCompilesWithItsEntryPoints(string file, string[] entryPoints)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
@@ -58,7 +59,7 @@ public class ShaderCompilationTests
     }
 
     /// <summary>The variants the engine's import compiles ahead of time (<c>forward.slang.wimp</c>): forward.slang that traces rays, for the shadows, the reflections and the probes' hits of reflections.</summary>
-    public static TheoryData<string, string> Variants => new() { { "forward.slang", "WEFT_RT" } };
+    public static TheoryData<string, string> Variants => new() { { "forward.slang", "WEFT_RT" }, { "terrain.slang", "WEFT_RT" } };
 
     [Theory]
     [MemberData(nameof(Variants))]
@@ -112,6 +113,11 @@ public class ShaderCompilationTests
     [InlineData("particles_draw.slang", "gi.slang")]
     [InlineData("particles_draw.slang", "environment.slang")]
     [InlineData("forward.slang", "gi.slang")]
+    [InlineData("forward.slang", "forward_common.slang")]
+    [InlineData("terrain.slang", "forward_common.slang")]
+    [InlineData("terrain.slang", "shadows.slang")]
+    [InlineData("terrain.slang", "gi.slang")]
+    [InlineData("terrain.slang", "environment.slang")]
     public void ThePassesThatShareCodeAreMadeFromTheSameModule(string file, string module)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
@@ -121,6 +127,7 @@ public class ShaderCompilationTests
 
     [Theory]
     [InlineData("forward.slang")]
+    [InlineData("terrain.slang")]
     [InlineData("dfg.slang")]
     public void TheShadersThatShadeASurfaceAreMadeFromTheOneBsdfModule(string file)
     {
@@ -156,6 +163,7 @@ public class ShaderCompilationTests
     [InlineData("particles_sim.slang")]
     [InlineData("particles_draw.slang")]
     [InlineData("particles_sort.slang")]
+    [InlineData("terrain.slang")]
     public void NoShaderKeepsABufferPointerInAVariable(string file)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));

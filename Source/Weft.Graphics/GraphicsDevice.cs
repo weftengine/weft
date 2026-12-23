@@ -66,6 +66,9 @@ public abstract unsafe class GraphicsDevice : IDisposable
     /// <summary>The kind of shader code this device runs: pass it to <see cref="ShaderCode"/>.</summary>
     public abstract ShaderBackend ShaderBackend { get; }
 
+    /// <summary>Whether <see cref="ImageRegion"/> may start away from the corner of its level (to update a part of an image): every backend but Metal's, whose copy has no origin.</summary>
+    public bool SupportsImageRegionOffsets => ShaderBackend != ShaderBackend.Msl;
+
     public abstract string Name { get; }
 
     public abstract GpuKind Kind { get; }

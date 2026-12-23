@@ -104,6 +104,43 @@ internal static class TextureDemand
     public const float FrustumMargin = 1.5f;
 
     /// <summary>
+    /// Tells the streamer the finest level the textures of the terrains' layers could be sampled at: the layer repeats every <c>tiling</c> metres, so a texture of <c>n</c> texels has <c>n / tiling</c> texels a metre, and the nearest
+    /// ground is as far as the box of the terrain is from the camera (at least the near plane). The feedback of the forward pass is what decides after that; this is the first guess.
+    /// </summary>
+    public static void RequestTerrains(TextureStreamer streamer, List<TerrainPlacement> terrains, List<GpuMaterialResource?> layers, Camera camera, uint height)
+    {
+        if (terrains.Count == 0 || height == 0)
+        {
+            return;
+        }
+
+        foreach (TerrainPlacement terrain in terrains)
+        {
+            Weft.Content.Terrain.TerrainData data = terrain.Data;
+            Vector3 origin = terrain.Position.RelativeTo(camera.Position);
+            var low = new Vector3(origin.X, origin.Y + data.MinHeight, origin.Z);
+            var high = new Vector3(origin.X + data.Size, origin.Y + data.MaxHeight, origin.Z + data.Size);
+            Vector3 nearest = Vector3.Clamp(Vector3.Zero, low, high);
+            float distance = MathF.Max(nearest.Length(), camera.Near);
+            for (int layer = 0; layer < data.Asset.Layers.Count && terrain.LayerStart + layer < layers.Count; layer++)
+            {
+                if (layers[terrain.LayerStart + layer] is not { } material)
+                {
+                    continue;
+                }
+
+                float tiling = MathF.Max(data.Asset.Layers[layer].Tiling, 1e-3f);
+                foreach (StreamedUse use in material.Uses)
+                {
+                    StreamedTexture texture = use.Texture;
+                    float texelsPerUnit = use.Scale * Math.Max(texture.Width, texture.Height) / tiling;
+                    streamer.Estimate(texture, TextureStreamPolicy.WantedTop(texelsPerUnit, distance, height, camera.VerticalFov, texture.Cap, texture.Tail));
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// Tells the streamer the finest level each streamed texture of the placed models could be sampled at (<see cref="TextureStreamer.Estimate"/>): for each mesh instance in front of the camera (with a margin), the distance to
     /// its box gives how many pixels a unit of the model covers, and the density of its texture coordinates how many texels (<see cref="TextureStreamPolicy.WantedTop"/>).
     /// </summary>

@@ -239,7 +239,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _linearClampSampler = device.CreateSampler(SamplerDescription.LinearClamp, "Post-process sampler");
         _linearClampSamplerIndex = device.Bindless.AddSampler(_linearClampSampler);
 
-        _pipelineGroups = [_clusters, _cull, _hiz, _depth, _shadow, _forward, _forwardRt, _rtAo, _gi, _pathTracer, _customShaders, _tonemap, _exposure, _gtao, _taa, _bloom, _skinning, _debugPipelines, _particlePipelines];
+        _pipelineGroups = [_clusters, _cull, _hiz, _depth, _shadow, _forward, _forwardRt, _rtAo, _gi, _pathTracer, _customShaders, _tonemap, _exposure, _gtao, _taa, _bloom, _skinning, _debugPipelines, _particlePipelines, _terrainPipelines, _terrainRtPipelines];
         if (_tlasInstances is not null)
         {
             _pipelineGroups.Add(_tlasInstances);
@@ -564,6 +564,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         Frustum frustum = Frustum.FromCamera(basisRight, basisUp, basisForward, MathF.Tan(camera.VerticalFov * 0.5f), width / (float)height, near);
         int blendCulled = CullBlendDraws(frustum, settings.CullDraws);
 
+        // The terrains: their maps brought up to date and the patches each view draws chosen (the depth prepass, the cascades and the forward pass draw them).
+        _terrainPlan = PlanTerrain(frame, camera, frustum, shadows, pathTracing, rayForward);
+
         var graph = new RenderGraph(_device, _pool);
         ImageHandle output = target.Backbuffer is { } back
             ? graph.ImportBackbuffer(back)
@@ -717,7 +720,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _pendingCounts[slot] = counts;
         _lastCounts = counts;
         _lastSlot = slot;
-        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Value.Stats, _gather.Models, pathTracing ? _pathSamples : 0, _giStats, _publishedCounts.LodClusters, _publishedCounts.LodTriangles, _particles?.Alive ?? 0, _particles?.Instances ?? 0, _particles?.Dropped ?? 0);
+        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Value.Stats, _gather.Models, pathTracing ? _pathSamples : 0, _giStats, _publishedCounts.LodClusters, _publishedCounts.LodTriangles, _particles?.Alive ?? 0, _particles?.Instances ?? 0, _particles?.Dropped ?? 0, _terrainPlan?.CameraPatches ?? 0, _terrainPlan?.Capped ?? false);
         Profiler.Plot(s_drawsPlot, _publishedCounts.Draws);
         Profiler.Plot(s_culledPlot, _publishedCounts.Culled);
         Profiler.Plot(s_lightsPlot, lightCount);
@@ -835,6 +838,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
                     }
                 }
 
+                DrawTerrain(recorder, frameAddress, 2, 0, 0);
                 if (inputs.Sky)
                 {
                     _sky!.Draw(recorder, frameAddress);
@@ -891,6 +895,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     public void Dispose()
     {
         _device.WaitIdle();
+        DisposeTerrain();
         _particles?.Dispose();
         _pool.Dispose();
         _textures.Dispose();

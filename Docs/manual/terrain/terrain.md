@@ -101,6 +101,22 @@ A terrain is painted with up to **eight layers**. A layer is a [material](../gra
 `tiling` metres. The splat maps say where: each pixel gives the weight of four layers, the weights are blended smoothly between pixels (a map of any size is stretched over the whole terrain), and they are **normalized**:
 layers the terrain does not have are dropped and what is left is divided by its sum, so they always add up to 1. Where nothing is painted (or the terrain has no splat map at all) layer 0 has all the weight.
 
+## How it is drawn
+
+![A hill and a valley painted with grass, rock and sand, and the long shadow of the hill](../../assets/screenshots/terrain/terrain-layers-shadow.jpg)
+
+A terrain is drawn with the rest of the scene: it is lit by the sun and the lights like any model, it casts and receives the sun's shadows (unless `NoShadows` is set), and a box standing behind a hill is hidden by it, so the
+engine does not draw what the hill covers. You do nothing for it. A few things worth knowing:
+
+- **Distance:** the ground near the camera is drawn with many small triangles and the ground far away with few, and the change from one to the other is a slow slide, not a pop. A 1 km terrain with 1025 heights takes about 90
+  patches in view; the cost is the pixels you see, not the size of the terrain. A terrain may be 100 km wide and be seen from far above.
+- **Layers:** a pixel of ground is made of the **four layers with the most weight** there. With 8 layers, a fifth layer that is never among the four strongest does not show, which is invisible when layers are painted in
+  soft transitions. Each layer repeats its colour, normal and roughness textures every `tiling` metres, and the normals blend so that the grain of the rock is kept where it meets grass. Layer textures are loaded by the
+  [texture streaming](../../engine/graphics/texture-streaming.md) like any other: far ground uses smaller copies.
+- **Holes:** a hole is cut out of the picture at its pixel, even if the collision is cut a height at a time (see below).
+- **The overlay:** with the dev overlay on, its Lighting section gives `terrain: N patches`, and the *Mesh clusters* view colours each patch by its level of detail. If the number of patches reaches the limit of 2048, the
+  levels switch to coarser ranges and the line says "capped".
+
 ## Physics and navigation
 
 A terrain is a **static body** made when the scene starts, and made again when the document, one of its maps or the entity's position changes (a hot reload included), so the ground you see is the ground you stand on. A
@@ -140,3 +156,5 @@ end
 - Heightmaps are read as non-interlaced PNGs only.
 - The collision of holes is a height at a time (see above), and there is no overhang.
 - Sculpting, painting and holes are done outside the editor for now: edit the PNGs.
+- A terrain is not in the **path tracer**, in the **ray-traced** shadows and reflections, or in the **global illumination** probes yet: with ray-traced shadows on, a terrain neither casts a shadow nor is hidden by its own hills (models do shadow it). It does not cast
+  shadows from **spot and point lights** (it receives them). It has no overhang, no triplanar mapping (a cliff stretches the textures of its layer), and at most four layers per pixel.

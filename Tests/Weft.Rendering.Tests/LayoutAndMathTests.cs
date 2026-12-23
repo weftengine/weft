@@ -93,6 +93,25 @@ public class LayoutAndMathTests
     }
 
     [Fact]
+    public void TheTerrainStructsAreWhatTerrainSlangReads()
+    {
+        // TerrainPush: the frame, the (unused) commands, the draw, the nodes and a cascade's matrix, five pointers.
+        Assert.Equal(40, Unsafe.SizeOf<GpuTerrainPush>());
+        Assert.Equal(16, (int)Marshal.OffsetOf<GpuTerrainPush>(nameof(GpuTerrainPush.Draw)));
+        Assert.Equal(32, (int)Marshal.OffsetOf<GpuTerrainPush>(nameof(GpuTerrainPush.ViewProj)));
+
+        // TerrainDraw: five float4/uint4 rows, ten levels' morph ranges (five rows), eight layers of a pointer and two floats.
+        Assert.Equal(288, Unsafe.SizeOf<GpuTerrainDraw>());
+        Assert.Equal(32, (int)Marshal.OffsetOf<GpuTerrainDraw>(nameof(GpuTerrainDraw.Maps)));
+        Assert.Equal(48, (int)Marshal.OffsetOf<GpuTerrainDraw>(nameof(GpuTerrainDraw.Splats)));
+        Assert.Equal(80, (int)Marshal.OffsetOf<GpuTerrainDraw>(nameof(GpuTerrainDraw.Morph)));
+        Assert.Equal(160, (int)Marshal.OffsetOf<GpuTerrainDraw>(nameof(GpuTerrainDraw.Layers)));
+        Assert.Equal(16, Unsafe.SizeOf<GpuTerrainLayer>());
+        Assert.Equal(16, Unsafe.SizeOf<GpuTerrainNode>());
+        Assert.Equal(12, (int)Marshal.OffsetOf<GpuTerrainNode>(nameof(GpuTerrainNode.Grid)));
+    }
+
+    [Fact]
     public void FrameDataPutsEachFieldWhereCommonSlangDoes()
     {
         // common.slang: three matrices, nine 16-byte vectors, then eight 8-byte pointers.

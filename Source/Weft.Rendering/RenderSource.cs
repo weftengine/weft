@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Weft.Content.Environments;
+using Weft.Content.Terrain;
 using Weft.Core.Numerics;
 
 namespace Weft.Rendering;
@@ -25,6 +26,12 @@ internal readonly record struct Placement(GpuModel Model, Double3 Position, Quat
     public GpuMaterialResource? MaterialFor(uint slot, List<GpuMaterialResource?> slotOverrides) => SlotOverrides.Pick(slot, SlotStart, SlotCount, slotOverrides, MaterialOverride);
 }
 
+/// <summary>
+/// One terrain to draw: its ground, where its -x/-z corner is (double precision, like a placement's position), and which materials its layers have (<see cref="SceneGather.TerrainLayers"/> from <c>LayerStart</c>, one for each
+/// layer of the ground, null for a layer whose material did not load). <c>Key</c> tells it from the other terrains from one frame to the next (the entity's id).
+/// </summary>
+internal readonly record struct TerrainPlacement(ulong Key, Double3 Position, TerrainData Data, bool CastsShadows, int LayerStart);
+
 /// <summary>Which material a mesh instance is drawn with when there are overrides.</summary>
 internal static class SlotOverrides
 {
@@ -43,6 +50,12 @@ internal sealed class SceneGather
 
     /// <summary>The per-slot material overrides of the placements (<see cref="Placement.SlotStart"/>): a placement's run is one entry for each material slot it overrides, null where it does not.</summary>
     public List<GpuMaterialResource?> SlotOverrides { get; } = [];
+
+    /// <summary>The terrains of the source (<see cref="Terrain"/> components that are on).</summary>
+    public List<TerrainPlacement> Terrains { get; } = [];
+
+    /// <summary>The layers' materials of <see cref="Terrains"/>: a terrain's run starts at <see cref="TerrainPlacement.LayerStart"/> and has one entry for each layer of its ground (null: none, the renderer's grey is used).</summary>
+    public List<GpuMaterialResource?> TerrainLayers { get; } = [];
 
     public List<GpuLight> Lights { get; } = [];
 
@@ -98,6 +111,8 @@ internal sealed class SceneGather
         Models = default;
         Placements.Clear();
         SlotOverrides.Clear();
+        Terrains.Clear();
+        TerrainLayers.Clear();
         Lights.Clear();
         LightCastsShadows.Clear();
         GiVolumes.Clear();

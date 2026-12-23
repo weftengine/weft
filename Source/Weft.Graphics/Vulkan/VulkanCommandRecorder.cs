@@ -235,6 +235,7 @@ public sealed unsafe class VulkanCommandRecorder : CommandRecorder
             {
                 BufferOffset = r.BufferOffset,
                 ImageSubresource = new VkImageSubresourceLayers { AspectMask = VulkanConvert.SampledAspect(image.Format), MipLevel = r.MipLevel, BaseArrayLayer = r.ArrayLayer, LayerCount = 1 },
+                ImageOffset = new VkOffset3D { X = r.OffsetX, Y = r.OffsetY, Z = 0 },
                 ImageExtent = new VkExtent3D { Width = r.Width, Height = r.Height, Depth = r.Depth },
             };
         }

@@ -1,6 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Numerics;
 using Weft.Content;
+using Weft.Content.Terrain;
+using Weft.Core.Logging;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Reflection;
@@ -20,6 +24,10 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     private readonly MaterialLibrary? _materials;
     private readonly AnimationSystem? _animations;
     private readonly ParticleSystem? _particles;
+    private readonly TerrainLibrary? _terrain;
+    private readonly Query<Terrain, WorldTransform>? _terrains;
+    private readonly EachAction<Terrain, WorldTransform>? _gatherTerrain;
+    private readonly Dictionary<uint, (uint Revision, uint[] Materials)> _terrainMaterials = [];
     private readonly Query<ModelRenderer, WorldTransform> _renderers;
     private readonly Query<Light, WorldTransform> _lights;
     private readonly Query<CameraComponent, WorldTransform> _cameras;
@@ -41,13 +49,21 @@ public sealed class RenderWorld : IRenderSource, IDisposable
     /// <param name="materials">Optional <c>.wmat</c> material library for <see cref="ModelRenderer.Material"/> overrides.</param>
     /// <param name="animations">Optional <see cref="AnimationSystem"/> supplying per-entity skinning matrices.</param>
     /// <param name="particles">Optional <see cref="ParticleSystem"/> of the same world: every gather takes what its effects did (<see cref="SceneGather.Particles"/>). Only one view should take from a system: a step is handed over once.</param>
-    public RenderWorld(World world, ModelLibrary models, EnvironmentLibrary? environments = null, MaterialLibrary? materials = null, AnimationSystem? animations = null, ParticleSystem? particles = null)
+    /// <param name="terrain">Optional <see cref="TerrainLibrary"/> that holds the ground its <see cref="Terrain"/> components name; without it (or without <paramref name="materials"/>, which the layers' materials come from) no terrain is drawn.</param>
+    public RenderWorld(World world, ModelLibrary models, EnvironmentLibrary? environments = null, MaterialLibrary? materials = null, AnimationSystem? animations = null, ParticleSystem? particles = null, TerrainLibrary? terrain = null)
     {
         _world = world;
         _environments = environments;
         _materials = materials;
         _animations = animations;
         _particles = particles;
+        if (terrain is not null)
+        {
+            _terrain = terrain;
+            _terrains = world.Query<Terrain, WorldTransform>();
+            _gatherTerrain = GatherTerrain;
+        }
+
         _skies = world.Query<SkyEnvironment>();
         _postProcesses = world.Query<PostProcess>();
         _gatherSky = GatherSky;
@@ -205,6 +221,11 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         _renderers.Each(_gatherModel);
         _lights.Each(_gatherLight);
         _giVolumes.Each(_gatherGiVolume);
+        if (_terrains is not null && _materials is not null)
+        {
+            _terrains.Each(_gatherTerrain!);
+        }
+
         _skies.Each(_gatherSky);
         // The renderer plays these steps on the GPU: every step is handed over once, so only one renderer takes them.
         if (_particles is not null)
@@ -215,6 +236,57 @@ public sealed class RenderWorld : IRenderSource, IDisposable
 
         into.Models = _models.Stats;
         _into = null;
+    }
+
+    // A terrain: the corner of its square is the entity's position (its rotation and scale are not read: Docs/manual/terrain/terrain.md), its layers' materials are loaded the first time and again when the terrain file is reloaded.
+    private void GatherTerrain(Entity entity, ref Terrain terrain, ref WorldTransform placement)
+    {
+        if (terrain.Disabled || _terrain!.Find(terrain.Asset) is not { } data)
+        {
+            return;
+        }
+
+        uint[] ids = TerrainMaterialIds(terrain.Asset, data);
+        SceneGather into = _into!;
+        int start = into.TerrainLayers.Count;
+        foreach (uint id in ids)
+        {
+            into.TerrainLayers.Add(id != 0 ? _materials!.Find(id) : null);
+        }
+
+        into.Terrains.Add(new TerrainPlacement(entity.Id, placement.Position, data, !terrain.NoShadows, start));
+    }
+
+    private uint[] TerrainMaterialIds(uint asset, TerrainData data)
+    {
+        uint revision = _terrain!.RevisionOf(asset);
+        if (_terrainMaterials.TryGetValue(asset, out (uint Revision, uint[] Materials) known) && known.Revision == revision)
+        {
+            return known.Materials;
+        }
+
+        var ids = new uint[data.Asset.Layers.Count];
+        for (int layer = 0; layer < ids.Length; layer++)
+        {
+            string? path = _terrain.MaterialPathOf(data, layer);
+            if (path is null)
+            {
+                Log.Warn("Terrain", $"{_terrain.PathOf(asset)}: the material of layer {layer} is not a file of the game: the layer is drawn grey.");
+                continue;
+            }
+
+            try
+            {
+                ids[layer] = _materials!.Load(path);
+            }
+            catch (FileNotFoundException exception)
+            {
+                Log.Warn("Terrain", $"{_terrain.PathOf(asset)}: {exception.Message} The layer {layer} is drawn grey.");
+            }
+        }
+
+        _terrainMaterials[asset] = (revision, ids);
+        return ids;
     }
 
     // The box of a volume is axis-aligned and centred on the entity: its rotation and scale are not read (Docs/manual/graphics/global-illumination.md).

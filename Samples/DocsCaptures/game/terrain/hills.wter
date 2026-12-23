@@ -1,0 +1,7 @@
+<Terrain version="1" size="512" samples="513" minHeight="0" maxHeight="80">
+  <Heights file="hills.heights.png"/>
+  <Splat file="hills.splat.png"/>
+  <Layer material="res://materials/grass.wmat" tiling="6"/>
+  <Layer material="res://materials/rock.wmat" tiling="10"/>
+  <Layer material="res://materials/sand.wmat" tiling="5"/>
+</Terrain>
