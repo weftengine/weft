@@ -40,8 +40,9 @@ The files are the same bytes with one job and with sixteen, with a big budget an
 - A job's result goes to the place of its texture (`files[i]`), and the sub-asset list is built in the order of the model afterwards. Nothing is appended in the order jobs finish.
 - **Without RDO the encoder's bytes do not depend on the number of threads.** Measured with libktx 4.4.2 on a 512 x 256 and a 2048 x 2048 colour texture, 1, 2, 3, 4, 8 and 16 threads all make the same file, so a job is given
   `max(1, processors / jobs)` threads (`BasisEncoder.MinimumThreadsFor`). With RDO (`rdo="true"`) the rate-distortion pass splits the blocks between the threads: a UASTC texture then had other bytes when the encoder ran on one, two or
-  three threads, and the same bytes on four, eight, sixteen and 28. The importer therefore gives each RDO job `max(4, processors / jobs)` (`BasisEncoder.MinimumThreads`), and the bytes match what the engine made when it ran one texture at a
-  time on 28 threads. A normal map never uses RDO, so it takes the one-thread minimum.
+  three threads, and on Linux the same bytes on four, eight, sixteen and 28; on Windows, sixteen threads sometimes made other bytes than four. The importer therefore gives each RDO job exactly four threads
+  (`BasisEncoder.MinimumThreads`), whatever the machine has, so an RDO texture is the same bytes everywhere (textures imported with RDO before this rule, which ran on more threads, may differ from a new import by
+  those bytes, not in quality). A normal map never uses RDO, so it takes the one-thread minimum.
 - The import key is made from the hashes of the files the jobs read: `ImportContext.ReadFile` hashes what it returns (any thread, under a lock for the list) and the key uses those hashes instead of reading every file again, so it is
   the hash of what was encoded, not of what is on disk a minute later, and a 2 GB model is not read twice.
 - `ImportContext.Depend` and `ReadFile` are safe to call from any thread; an importer that runs jobs may use them from its jobs.

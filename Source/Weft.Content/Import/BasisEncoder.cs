@@ -33,9 +33,9 @@ public static unsafe class BasisEncoder
     private const int ZstdLevel = 18;
 
     /// <summary>
-    /// The fewest threads the encoder is given when the texture goes through RDO. Its output depends on the number of threads when it is under four (the rate-distortion pass splits the blocks between them: one, two and three
-    /// threads each make another file, measured with libktx 4.4.2) and does not from four up (4, 8 and 28 make the same bytes), so a texture is the same bytes on every machine and with any number of textures encoded at once.
-    /// Without RDO the bytes are the same on any number of threads (<see cref="MinimumThreadsWithoutRdo"/>).
+    /// The number of threads the encoder is given when the texture goes through RDO: always exactly four. Its output depends on the number of threads (the rate-distortion pass splits the blocks between them: one, two and
+    /// three threads each make another file, measured with libktx 4.4.2; 4, 8 and 28 made the same bytes on Linux, but 16 sometimes made other bytes than 4 on Windows), so the count is fixed and a texture is the same bytes
+    /// on every machine and with any number of textures encoded at once. Without RDO the bytes are the same on any number of threads (<see cref="MinimumThreadsWithoutRdo"/>).
     /// </summary>
     public const int MinimumThreads = 4;
 
@@ -87,7 +87,7 @@ public static unsafe class BasisEncoder
     /// <param name="normalMap">Whether it is a normal map (the settings that keep normals accurate).</param>
     /// <param name="normalMapRg">Whether it is a two-channel normal map (G is copied to A).</param>
     /// <param name="rdo">Whether the blocks go through RDO (ignored for a normal map).</param>
-    /// <param name="threads">How many threads the encoder may use for this texture; fewer than <see cref="MinimumThreadsFor"/> are not used. The bytes are the same whatever it is.</param>
+    /// <param name="threads">How many threads the encoder may use for this texture without RDO (at least one); with RDO it uses exactly <see cref="MinimumThreads"/>. The bytes are the same whatever it is.</param>
     internal static byte[] Encode(string name, PixelPyramid pyramid, PixelFormat format, bool normalMap, bool normalMapRg, bool rdo, int threads)
     {
         var info = new TextureCreateInfo
@@ -119,7 +119,7 @@ public static unsafe class BasisEncoder
             {
                 StructSize = (uint)sizeof(BasisParams),
                 Uastc = true,
-                ThreadCount = (uint)Math.Max(MinimumThreadsFor(rdo, normalMap), threads),
+                ThreadCount = (uint)(UsesRdo(rdo, normalMap) ? MinimumThreads : Math.Max(MinimumThreadsWithoutRdo, threads)),   // RDO: exactly MinimumThreads, whatever is offered
                 UastcFlags = normalMap ? (uint)UastcLevel.Slower : (uint)UastcLevel.Default,
                 UastcRDO = UsesRdo(rdo, normalMap),
                 UastcRDOQualityScalar = 1f,
