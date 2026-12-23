@@ -42,6 +42,7 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
+#include <Jolt/Physics/Collision/TransformedShape.h>
 #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -821,6 +822,69 @@ extern "C"
         BoxShape box(ToJolt(halfExtents), 0.0f);
         box.SetEmbedded();
         return Overlap(world, &box, RMat44::sRotationTranslation(ToJolt(rotation), ToJolt(center)), ToJolt(center), mask, ignore, ids, capacity);
+    }
+}
+
+extern "C"
+{
+    WEFT_JOLT_API uint32_t aj_body_get_triangles(const AjWorld* world, AjBodyId body, AjRVec3 origin, AjVec3 boxMin, AjVec3 boxMax, AjVec3* vertices, uint32_t capacity)
+    {
+        TransformedShape shape;
+        {
+            BodyLockRead lock(world->system.GetBodyLockInterface(), Id(body));
+            if (!lock.Succeeded())
+            {
+                return 0;
+            }
+
+            shape = lock.GetBody().GetTransformedShape();
+        }
+
+        // Everything is moved to be relative to `origin` first: Jolt collects the leaf shapes with single precision boxes, which loses the metres far from the world's origin.
+        shape.mShapePositionCOM -= ToJolt(origin);
+        AABox box(ToJolt(boxMin), ToJolt(boxMax));
+        AllHitCollisionCollector<TransformedShapeCollector> leaves;
+        shape.CollectTransformedShapes(box, leaves);
+
+        uint32_t count = 0;
+        Float3 triangles[64 * 3];
+        for (const TransformedShape& leaf : leaves.mHits)
+        {
+            Shape::GetTrianglesContext context;
+            leaf.GetTrianglesStart(context, box, RVec3::sZero());
+            for (;;)
+            {
+                int got = leaf.GetTrianglesNext(context, 64, triangles);
+                if (got == 0)
+                {
+                    break;
+                }
+
+                for (int i = 0; i < got; i++)
+                {
+                    const Float3* t = triangles + i * 3;
+                    // Jolt culls coarsely: a triangle is kept when its own bounds touch the box.
+                    if (std::min(t[0].x, std::min(t[1].x, t[2].x)) > boxMax.x || std::max(t[0].x, std::max(t[1].x, t[2].x)) < boxMin.x
+                        || std::min(t[0].y, std::min(t[1].y, t[2].y)) > boxMax.y || std::max(t[0].y, std::max(t[1].y, t[2].y)) < boxMin.y
+                        || std::min(t[0].z, std::min(t[1].z, t[2].z)) > boxMax.z || std::max(t[0].z, std::max(t[1].z, t[2].z)) < boxMin.z)
+                    {
+                        continue;
+                    }
+
+                    if (count < capacity)
+                    {
+                        for (int v = 0; v < 3; v++)
+                        {
+                            vertices[count * 3 + v] = AjVec3{ t[v].x, t[v].y, t[v].z };
+                        }
+                    }
+
+                    count++;
+                }
+            }
+        }
+
+        return count;
     }
 }
 

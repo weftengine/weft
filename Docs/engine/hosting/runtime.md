@@ -25,6 +25,11 @@ fires what time made due before the systems run, and `EndFrame` resets the mouse
 A game's scripts see the global `physics`, the simulation of the session's world (see [Physics](../../manual/physics/physics.md)). `ScriptSession.Progress` steps it before the world each frame, so that the systems and scripts of the frame
 see the poses it wrote. It is disposed before the ECS world, which holds its observer.
 
+## Navigation
+
+The global `navigation` is the session's `NavigationSystem` (see [Navigation](../../manual/navigation/navigation.md) and [how it works](../navigation.md)). `ScriptSession.Progress` updates it after the world has progressed, so that
+the volumes are where their transforms say and a bake that finished is swapped in. A session that only edits (`runScripts` false) does not bake `BakeOnStart` volumes. It is disposed before the physics world and the ECS world.
+
 ## Audio
 
 The global `audio` is the session's `AudioSystem` (see [Audio](../../manual/audio/index.md)). It plays on the sound device only in a real run: `--headless` and tests mix into nowhere (OpenAL Soft's loopback device, in the game's time). `ScriptSession.Progress` updates it after the

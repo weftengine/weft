@@ -23,6 +23,7 @@ using Weft.Ecs;
 using Weft.Audio;
 using Weft.Network;
 using Weft.Input;
+using Weft.Navigation;
 using Weft.Physics;
 using Weft.Rendering;
 using Weft.Rendering.Animation;
@@ -45,6 +46,7 @@ public sealed class ScriptSession : IDisposable
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(ImGuiLibrary).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(Weft.Input.InputActionMap).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(PhysicsWorld).Module.ModuleHandle);
+        System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(NavigationSystem).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(AudioSystem).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(SteamSystem).Module.ModuleHandle);
         System.Runtime.CompilerServices.RuntimeHelpers.RunModuleConstructor(typeof(NetSystem).Module.ModuleHandle);
@@ -58,7 +60,7 @@ public sealed class ScriptSession : IDisposable
     }
 
     /// <summary>A scene holds a model's or an environment map's path and UID, not its number in this run's library; and a physics body only exists in the run that made it (scripts make them again).</summary>
-    private static void RegisterSceneSupport(World world, VirtualFileSystem files, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, EffectLibrary effects, AssetDatabase assets)
+    private static void RegisterSceneSupport(World world, VirtualFileSystem files, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, EffectLibrary effects, NavigationSystem navigation, AssetDatabase assets)
     {
         world.Files = files;
         world.Assets = assets;
@@ -66,6 +68,7 @@ public sealed class ScriptSession : IDisposable
         world.RegisterAssetType("material", id => materials.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? materials.Load(path) : 0);
         world.RegisterAssetType("environment", id => environments.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? environments.Load(path) : 0);
         world.RegisterAssetType("effect", id => effects.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? effects.Load(path) : 0);
+        world.RegisterAssetType("navmesh", id => navigation.PathOf(id) is { } path ? assets.RefOf(path) : null, reference => assets.Resolve(reference) is { } path ? navigation.Load(path) : 0);
         world.IgnoreInScenes("Body");
     }
 
@@ -86,7 +89,7 @@ public sealed class ScriptSession : IDisposable
         var editing = new World();
         try
         {
-            RegisterSceneSupport(editing, World.Files!, Models, Materials, Environments, Effects, World.Assets!);
+            RegisterSceneSupport(editing, World.Files!, Models, Materials, Environments, Effects, Navigation, World.Assets!);
             Assets.RegisterPhysicsMaterialType(editing);
             editing.Prefabs = World.Prefabs;
         }
@@ -146,7 +149,7 @@ public sealed class ScriptSession : IDisposable
     /// <summary>Everything a session can import: models, images and shaders.</summary>
     public static IReadOnlyList<IAssetImporter> Importers { get; } = [.. AssetImporter.Defaults, new ShaderImporter()];
 
-    private ScriptSession(World world, LuauVm vm, InputActionRouter input, PhysicsWorld physics, AudioSystem audio, SteamSystem steam, NetSystem net, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, AnimationSystem animation, EffectLibrary effects, ParticleSystem particles, UiSystem ui, AssetLibrary assets, LocalizationLibrary localization, SaveSystem saves, SettingsStore settings, IDisposable? owned = null)
+    private ScriptSession(World world, LuauVm vm, InputActionRouter input, PhysicsWorld physics, NavigationSystem navigation, AudioSystem audio, SteamSystem steam, NetSystem net, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, AnimationSystem animation, EffectLibrary effects, ParticleSystem particles, UiSystem ui, AssetLibrary assets, LocalizationLibrary localization, SaveSystem saves, SettingsStore settings, IDisposable? owned = null)
     {
         World = world;
         Settings = settings;
@@ -165,6 +168,7 @@ public sealed class ScriptSession : IDisposable
         _vm = vm;
         Input = input;
         Physics = physics;
+        Navigation = navigation;
         Audio = audio;
         Steam = steam;
         Net = net;
@@ -397,6 +401,18 @@ public sealed class ScriptSession : IDisposable
         return physics;
     }
 
+    /// <summary>The navigation meshes of <see cref="World"/>, the scripts' <c>navigation</c> global.</summary>
+    public NavigationSystem Navigation { get; }
+
+    /// <summary>Makes the navigation system scripts see as <c>navigation</c> (the engine owns it: it lives until the session ends). It bakes from <paramref name="physics"/> and reads <c>.wnav</c> files from <paramref name="files"/>.</summary>
+    private static NavigationSystem InstallNavigation(LuauVm vm, World world, PhysicsWorld physics, VirtualFileSystem files, ContentLoader content)
+    {
+        var navigation = new NavigationSystem(world, physics, files, content);
+        navigation.Adopt();
+        vm.SetGlobal("navigation", navigation);
+        return navigation;
+    }
+
     /// <summary>The router behind the scripts' <c>input</c> global: <see cref="InputDevices"/> feeds it, the scripts define the actions on its map.</summary>
     public InputActionRouter Input { get; }
 
@@ -559,6 +575,7 @@ public sealed class ScriptSession : IDisposable
         var world = new World();
         var vm = new LuauVm(new LuauVmOptions { TimeBudgetMilliseconds = 5000 });
         PhysicsWorld? physics = null;
+        NavigationSystem? navigation = null;
         AudioSystem? audio = null;
         SteamSystem? steam = null;
         NetSystem? net = null;
@@ -581,6 +598,7 @@ public sealed class ScriptSession : IDisposable
             net = InstallNet(vm);
             var nothing = new VirtualFileSystem(); // a single script has no game folder, so there are no model files for it to name
             var nothingContent = new ContentLoader(nothing);
+            navigation = InstallNavigation(vm, world, physics, nothing, nothingContent);
             models = InstallModels(vm, nothing, nothingContent);
             environments = InstallEnvironments(vm, nothing, nothingContent);
             materials = InstallMaterials(vm, nothing, nothingContent);
@@ -588,7 +606,7 @@ public sealed class ScriptSession : IDisposable
             effects = InstallEffects(vm, nothing, nothingContent);
             particles = InstallParticles(world, effects);
             ui = InstallUi(vm, nothing, nothingContent);
-            RegisterSceneSupport(world, nothing, models, materials, environments, effects, nothingContent.Assets);
+            RegisterSceneSupport(world, nothing, models, materials, environments, effects, navigation, nothingContent.Assets);
             AssetLibrary assets = InstallAssets(vm, nothingContent);
             InstallPhysicsAssets(world, physics, models, assets);
             LocalizationLibrary localization = InstallLocalization(vm, new StringTables());
@@ -596,7 +614,7 @@ public sealed class ScriptSession : IDisposable
             settings = InstallSettings(vm, new SettingsStore(), input, audio, new EngineSettingDefaults()); // a single script keeps no settings between runs
             behaviours = StartBehaviours(vm, world, physics);
             vm.Execute(vm.BaseOwner, "@" + path, File.ReadAllText(path, Encoding.UTF8));
-            return new ScriptSession(world, vm, input, physics, audio, steam, net, models, materials, environments, animation, effects, particles, ui, assets, localization, saves, settings) { Behaviours = behaviours };
+            return new ScriptSession(world, vm, input, physics, navigation, audio, steam, net, models, materials, environments, animation, effects, particles, ui, assets, localization, saves, settings) { Behaviours = behaviours };
         }
         catch
         {
@@ -611,6 +629,7 @@ public sealed class ScriptSession : IDisposable
             net?.Dispose();
             steam?.Dispose();
             audio?.Dispose();
+            navigation?.Dispose();
             physics?.Dispose();
             world.Dispose();
             throw;
@@ -727,6 +746,7 @@ public sealed class ScriptSession : IDisposable
         LuauVm? vm = null;
         World? world = null;
         PhysicsWorld? physics = null;
+        NavigationSystem? navigation = null;
         AudioSystem? audio = null;
         NetSystem? net = null;
         ModelLibrary? models = null;
@@ -788,6 +808,8 @@ public sealed class ScriptSession : IDisposable
             vm.SetGlobal("steam", steamSystem);
             net = InstallNet(vm);
             var content = new ContentLoader(files);
+            navigation = InstallNavigation(vm, world, physics, files, content);
+            navigation.AutoBake = start.RunScripts; // a session that only edits bakes nothing by itself
             audio.Content = content; // a sound loads from its imported artifact when it has one
             models = InstallModels(vm, files, content);
             environments = InstallEnvironments(vm, files, content);
@@ -796,7 +818,7 @@ public sealed class ScriptSession : IDisposable
             effects = InstallEffects(vm, files, content);
             particles = InstallParticles(world, effects);
             uiSystem = InstallUi(vm, files, content);
-            RegisterSceneSupport(world, files, models, materials, environments, effects, content.Assets);
+            RegisterSceneSupport(world, files, models, materials, environments, effects, navigation, content.Assets);
             assets = InstallAssets(vm, content, packages);
             InstallPhysicsAssets(world, physics, models, assets);
             localization = InstallLocalization(vm, StringTables.Load(files, packages));
@@ -943,7 +965,7 @@ public sealed class ScriptSession : IDisposable
                 Log.Info("Runtime", "Watching for changes: scripts that were required, definitions and assets are reloaded when their files change.");
             }
 
-            return new ScriptSession(world, vm, input, physics, audio, steamSystem, net, models, materials, environments, animation, effects, particles, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)], Behaviours = behaviours, DeclarationVm = declarations };
+            return new ScriptSession(world, vm, input, physics, navigation, audio, steamSystem, net, models, materials, environments, animation, effects, particles, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)], Behaviours = behaviours, DeclarationVm = declarations };
         }
         catch
         {
@@ -960,6 +982,7 @@ public sealed class ScriptSession : IDisposable
             net?.Dispose();
             steamSystem.Dispose();
             audio?.Dispose();
+            navigation?.Dispose();
             physics?.Dispose();
             world?.Dispose();
             owned.Dispose();
@@ -1057,6 +1080,11 @@ public sealed class ScriptSession : IDisposable
 
         Physics.Update(scaled);         // before the world, so that its systems see the poses it wrote and the transform system composes them
         World.Progress(scaled);
+        using (Profiler.Zone(s_navigationZone))
+        {
+            Navigation.Update(scaled);  // after both: the volumes are where the transforms say, and the bakes that workers finished are swapped in
+        }
+
         using (Profiler.Zone(s_animationZone))
         {
             Animation.Update(scaled);
@@ -1083,6 +1111,7 @@ public sealed class ScriptSession : IDisposable
     private static readonly ProfilerSite s_platformZone = Profiler.Site("Steam, network and input");
     private static readonly ProfilerSite s_animationZone = Profiler.Site("Animation update");
     private static readonly ProfilerSite s_particlesZone = Profiler.Site("Particles update");
+    private static readonly ProfilerSite s_navigationZone = Profiler.Site("Navigation update");
     private static readonly ProfilerSite s_audioZone = Profiler.Site("Audio update");
     private static readonly ProfilerSite s_uiZone = Profiler.Site("UI update");
     private static readonly ProfilerSite s_endFrameZone = Profiler.Site("Session end of frame");
@@ -1161,6 +1190,7 @@ public sealed class ScriptSession : IDisposable
         Saves.Destroy();
         Assets.Destroy();
         Audio.Dispose();   // before the world: it holds queries on it
+        Navigation.Dispose(); // before the world and the physics: it holds queries on the first and bakes from the second
         Physics.Dispose(); // before the world: it has an observer in it
         World.Dispose();
     }

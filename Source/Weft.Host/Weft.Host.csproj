@@ -7,6 +7,7 @@
     <ProjectReference Include="../Weft.Platform/Weft.Platform.csproj" />
     <ProjectReference Include="../Weft.Input/Weft.Input.csproj" />
     <ProjectReference Include="../Weft.Physics/Weft.Physics.csproj" />
+    <ProjectReference Include="../Weft.Navigation/Weft.Navigation.csproj" />
     <ProjectReference Include="../Weft.Audio/Weft.Audio.csproj" />
     <ProjectReference Include="../Weft.Steam/Weft.Steam.csproj" />
     <ProjectReference Include="../Weft.Network/Weft.Network.csproj" />
@@ -22,6 +23,7 @@
     <ProjectReference Include="../Weft.Native.Flecs/Weft.Native.Flecs.csproj" />
     <ProjectReference Include="../Weft.Native.Luau/Weft.Native.Luau.csproj" />
     <ProjectReference Include="../Weft.Native.Jolt/Weft.Native.Jolt.csproj" />
+    <ProjectReference Include="../Weft.Native.Recast/Weft.Native.Recast.csproj" />
     <ProjectReference Include="../Weft.Native.Steam/Weft.Native.Steam.csproj" />
     <ProjectReference Include="../Weft.Native.CImGui/Weft.Native.CImGui.csproj" />
     <ProjectReference Include="../Weft.Native.Vulkan/Weft.Native.Vulkan.csproj" />

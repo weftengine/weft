@@ -15,6 +15,7 @@
             "Weft.Host/*.csproj",
             "Weft.Input/*.csproj",
             "Weft.Interop/*.csproj",
+            "Weft.Navigation/*.csproj",
             "Weft.Network/*.csproj",
             "Weft.Physics/*.csproj",
             "Weft.Platform/*.csproj",

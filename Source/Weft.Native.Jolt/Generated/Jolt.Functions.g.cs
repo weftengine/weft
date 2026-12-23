@@ -49,6 +49,10 @@ public static unsafe partial class Jolt
     [DllImport(LibraryName, EntryPoint = "aj_body_get_shape", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern AjShape* BodyGetShape(AjWorld* world, uint body);
 
+    /// <summary>The triangles of a body's shape in world space (the body's position, rotation and the shape's scale applied; compound shapes, scaled shapes and meshes included, built with Jolt's own triangle iteration) that touch a box. Positions are written relative to `origin` (so that a body far from the world's origin keeps its precision) as floats, three AjVec3 for each triangle, wound counter-clockwise seen from outside (the normal of (b - a) x (c - a) points out). `boxMin` and `boxMax` are the box's corners relative to `origin`; a triangle is written when its bounds overlap the box. At most `capacity` triangles are written (`vertices` needs 3 times as many AjVec3); the count of all that overlap is returned, so that a call with capacity 0 sizes the buffer. Zero for a body that does not exist. Shapes that have no triangles of their own (a sensor's) are written as any other.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_body_get_triangles", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern uint BodyGetTriangles(AjWorld* world, uint body, AjRVec3 origin, AjVec3 boxMin, AjVec3 boxMax, AjVec3* vertices, uint capacity);
+
     [DllImport(LibraryName, EntryPoint = "aj_body_is_active", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool BodyIsActive(AjWorld* world, uint body);
 

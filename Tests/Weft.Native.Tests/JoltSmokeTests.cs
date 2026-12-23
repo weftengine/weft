@@ -272,5 +272,194 @@ public unsafe class JoltSmokeTests : IDisposable
         Assert.Equal(ExpectedHash, hash);
     }
 
+    private uint AddStatic(AjShape* shape, AjRVec3 position, AjQuat rotation)
+    {
+        var desc = new AjBodyDesc { Shape = shape, Position = position, Rotation = rotation, Motion = AjMotionType.Static, Layers = 1, Mask = (uint)JoltApi.LayerBits, Friction = 0.2f, GravityFactor = 1, AllowSleeping = true };
+        uint id = JoltApi.BodyCreate(_world, &desc);
+        Assert.NotEqual(unchecked((uint)JoltApi.InvalidBody), id);
+        return id;
+    }
+
+    // The two-call form: size with capacity 0, then fill.
+    private AjVec3[] TrianglesOf(uint body, AjRVec3 origin, AjVec3 min, AjVec3 max)
+    {
+        uint count = JoltApi.BodyGetTriangles(_world, body, origin, min, max, null, 0);
+        var vertices = new AjVec3[count * 3];
+        fixed (AjVec3* data = vertices)
+        {
+            Assert.Equal(count, JoltApi.BodyGetTriangles(_world, body, origin, min, max, data, count));
+        }
+
+        return vertices;
+    }
+
+    private static AjVec3 V(float x, float y, float z) => new() { X = x, Y = y, Z = z };
+
+    private static (float[] Min, float[] Max) Bounds(AjVec3[] vertices)
+    {
+        float[] min = [float.MaxValue, float.MaxValue, float.MaxValue];
+        float[] max = [float.MinValue, float.MinValue, float.MinValue];
+        foreach (AjVec3 v in vertices)
+        {
+            float[] p = [v.X, v.Y, v.Z];
+            for (int i = 0; i < 3; i++)
+            {
+                min[i] = Math.Min(min[i], p[i]);
+                max[i] = Math.Max(max[i], p[i]);
+            }
+        }
+
+        return (min, max);
+    }
+
+    // The sum of the triangles' areas and the outward check: each normal points away from the centre.
+    private static void AssertClosedBox(AjVec3[] vertices, AjVec3 centre, float surfaceArea)
+    {
+        float area = 0;
+        for (int t = 0; t < vertices.Length; t += 3)
+        {
+            var a = vertices[t];
+            var b = vertices[t + 1];
+            var c = vertices[t + 2];
+            var e0 = new System.Numerics.Vector3(b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+            var e1 = new System.Numerics.Vector3(c.X - a.X, c.Y - a.Y, c.Z - a.Z);
+            var normal = System.Numerics.Vector3.Cross(e0, e1);
+            area += normal.Length() / 2;
+            var toTriangle = new System.Numerics.Vector3(a.X - centre.X, a.Y - centre.Y, a.Z - centre.Z);
+            Assert.True(System.Numerics.Vector3.Dot(normal, toTriangle) > 0, "a triangle faces inwards");
+        }
+
+        Assert.Equal(surfaceArea, area, 0.01f);
+    }
+
+    [Fact]
+    public void ABodysTrianglesAreItsShapesInWorldSpaceRelativeToTheOrigin()
+    {
+        var unit = new AjQuat { W = 1 };
+        uint box = AddStatic(Box(1, 1, 1), new AjRVec3 { X = 10, Y = 2, Z = 5 }, unit);
+        AjVec3 everything = V(-100, -100, -100);
+        AjVec3 all = V(100, 100, 100);
+
+        AjVec3[] triangles = TrianglesOf(box, default, everything, all);
+
+        Assert.Equal(12 * 3, triangles.Length);
+        (float[] min, float[] max) = Bounds(triangles);
+        Assert.Equal([9f, 1f, 4f], min);
+        Assert.Equal([11f, 3f, 6f], max);
+        AssertClosedBox(triangles, V(10, 2, 5), 24);
+
+        // Relative to another origin: the same shape moved the other way.
+        AjVec3[] shifted = TrianglesOf(box, new AjRVec3 { X = 10, Y = 2, Z = 5 }, everything, all);
+        (min, max) = Bounds(shifted);
+        Assert.Equal([-1f, -1f, -1f], min);
+        Assert.Equal([1f, 1f, 1f], max);
+
+        // A box that misses the body gives nothing, and the capacity only limits what is written.
+        Assert.Empty(TrianglesOf(box, default, V(20, 0, 0), V(21, 1, 1)));
+        AjVec3* few = stackalloc AjVec3[3];
+        Assert.Equal(12u, JoltApi.BodyGetTriangles(_world, box, default, everything, all, few, 1));
+        Assert.Equal(0u, JoltApi.BodyGetTriangles(_world, unchecked((uint)JoltApi.InvalidBody), default, everything, all, few, 1));
+    }
+
+    [Fact]
+    public void ARotatedScaledShapesTrianglesHaveTheRotationAndTheScaleApplied()
+    {
+        // A 1 x 1 x 1 half-extent box scaled to 2 x 1 x 3 half extents (4 x 2 x 6) and turned a quarter about Y: the long side lies along X.
+        AjShape* scaled = Own(JoltApi.ShapeScaled(Box(1, 1, 1), V(2, 1, 3)));
+        float half = MathF.Sqrt(0.5f);
+        uint body = AddStatic(scaled, new AjRVec3 { X = 3, Y = 0, Z = -4 }, new AjQuat { Y = half, W = half });
+
+        AjVec3[] triangles = TrianglesOf(body, default, V(-100, -100, -100), V(100, 100, 100));
+
+        Assert.Equal(12 * 3, triangles.Length);
+        (float[] min, float[] max) = Bounds(triangles);
+        Assert.Equal(3 - 3f, min[0], 1e-4f);
+        Assert.Equal(3 + 3f, max[0], 1e-4f);
+        Assert.Equal(-1f, min[1], 1e-4f);
+        Assert.Equal(1f, max[1], 1e-4f);
+        Assert.Equal(-4 - 2f, min[2], 1e-4f);
+        Assert.Equal(-4 + 2f, max[2], 1e-4f);
+        AssertClosedBox(triangles, V(3, 0, -4), (2 * ((4 * 2) + (4 * 6) + (2 * 6))));
+    }
+
+    [Fact]
+    public void ACompoundShapesTrianglesComeFromEveryChild()
+    {
+        AjShape* a = Box(1, 1, 1);
+        AjShape* b = Box(1, 1, 1);
+        AjShape*[] children = [a, b];
+        AjVec3[] positions = [V(-5, 0, 0), V(5, 0, 0)];
+        AjQuat[] rotations = [new AjQuat { W = 1 }, new AjQuat { W = 1 }];
+        AjShape* compound;
+        fixed (AjShape** c = children)
+        fixed (AjVec3* p = positions)
+        fixed (AjQuat* r = rotations)
+        {
+            compound = Own(JoltApi.ShapeStaticCompound(c, p, r, 2));
+        }
+
+        uint body = AddStatic(compound, new AjRVec3 { X = 100, Y = 0, Z = 0 }, new AjQuat { W = 1 });
+
+        Assert.Equal(24 * 3, TrianglesOf(body, default, V(0, -10, -10), V(200, 10, 10)).Length);
+
+        // Only the child at the far end touches this box.
+        AjVec3[] one = TrianglesOf(body, default, V(104, -10, -10), V(110, 10, 10));
+        Assert.Equal(12 * 3, one.Length);
+        (float[] min, float[] max) = Bounds(one);
+        Assert.Equal(104f, min[0]);
+        Assert.Equal(106f, max[0]);
+    }
+
+    [Fact]
+    public void AMeshShapeGivesOnlyTheTrianglesThatTouchTheBox()
+    {
+        // A strip of 40 separate triangles along X, a metre each.
+        var vertices = new AjVec3[40 * 3];
+        var indices = new uint[40 * 3];
+        for (int i = 0; i < 40; i++)
+        {
+            vertices[i * 3] = V(i * 2, 0, 0);
+            vertices[(i * 3) + 1] = V((i * 2) + 1, 0, 0);
+            vertices[(i * 3) + 2] = V(i * 2, 0, 1);
+            indices[i * 3] = (uint)(i * 3);
+            indices[(i * 3) + 1] = (uint)((i * 3) + 1);
+            indices[(i * 3) + 2] = (uint)((i * 3) + 2);
+        }
+
+        AjShape* mesh;
+        fixed (AjVec3* v = vertices)
+        fixed (uint* idx = indices)
+        {
+            mesh = Own(JoltApi.ShapeMesh(v, 120, idx, 40));
+        }
+
+        uint body = AddStatic(mesh, new AjRVec3 { X = 0, Y = 5, Z = 0 }, new AjQuat { W = 1 });
+
+        Assert.Equal(40 * 3, TrianglesOf(body, default, V(-1, 0, -1), V(100, 10, 2)).Length);
+
+        // x from 10.5 to 14.5: the triangles starting at 10 (to 11), 12 (to 13) and 14 (to 15) touch it, those at 8 and 16 do not.
+        AjVec3[] clipped = TrianglesOf(body, default, V(10.5f, 0, -1), V(14.5f, 10, 2));
+        Assert.Equal(3 * 3, clipped.Length);
+        (float[] min, float[] max) = Bounds(clipped);
+        Assert.Equal(10f, min[0], 1e-3f); // a mesh shape's vertices are compressed to a fine grid
+        Assert.Equal(15f, max[0], 1e-3f);
+        Assert.Equal(5f, min[1], 1e-3f);
+    }
+
+    [Fact]
+    public void ATriangleFarFromTheOriginKeepsItsPrecisionRelativeToAnOriginThere()
+    {
+        // 3 million metres out a float is 0.25 m coarse; relative to an origin next to the body the corners are exact.
+        const double Far = 3_000_001.5;
+        uint box = AddStatic(Box(0.5f, 0.5f, 0.5f), new AjRVec3 { X = Far, Y = 0.5, Z = -Far }, new AjQuat { W = 1 });
+
+        AjVec3[] triangles = TrianglesOf(box, new AjRVec3 { X = 3_000_000, Y = 0, Z = -3_000_000 }, V(-10, -10, -10), V(10, 10, 10));
+
+        Assert.Equal(12 * 3, triangles.Length);
+        (float[] min, float[] max) = Bounds(triangles);
+        Assert.Equal([1f, 0f, -2f], min);
+        Assert.Equal([2f, 1f, -1f], max);
+    }
+
     private const ulong ExpectedHash = 4701856666363133479UL; // recorded on Linux (GCC) with SSE 4.2 and unchanged by the move from JoltC to our own C API; the same on AVX2 and with 1, 2 or 7 threads
 }

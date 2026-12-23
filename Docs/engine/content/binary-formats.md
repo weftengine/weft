@@ -36,6 +36,10 @@ The reader checks every count against the limits and the bytes left before it al
 
 - **Chunks**: `META` (sample rate, channels, frame count, loop points, loudness), `DATA` (decoded PCM or compressed audio stream).
 
+## `WNAV` (Navigation mesh, v1)
+
+Not a chunked container: a 76-byte header (the agent and cell settings, the box, the size of the mesh) followed by Recast's serialized navmesh. The layout is in [Navigation](../navigation.md#the-wnav-file); the engine writes it from a bake and reads it as it is.
+
 ## `WSHD` (Shader, v1)
 
 Compiled Slang shader module (`WSHD` magic, version, target stage/profile, SPIR-V / MetalIR bytecode).

@@ -125,6 +125,7 @@ nav:
           - Physics: manual/physics/physics.md
           - Rigidbodies and colliders: manual/physics/rigidbody-and-colliders.md
           - Vehicles and hitches: manual/physics/vehicles.md
+      - Navigation: manual/navigation/navigation.md
       - Audio:
           - Audio: manual/audio/index.md
           - Sound events: manual/audio/sound-events.md
@@ -157,6 +158,7 @@ nav:
           - Native bindings: engine/native/bindings.md
           - Native libraries: engine/native/native-libraries.md
       - Platform: engine/platform.md
+      - Navigation: engine/navigation.md
       - Content loading: engine/content/loading.md
       - Import pipeline: engine/content/import-pipeline.md
       - Binary formats: engine/content/binary-formats.md

@@ -40,6 +40,7 @@
     <Project Path="Source/Weft.Native.Vhacd/Weft.Native.Vhacd.csproj" />
     <Project Path="Source/Weft.Native.Vma/Weft.Native.Vma.csproj" />
     <Project Path="Source/Weft.Native.Vulkan/Weft.Native.Vulkan.csproj" />
+    <Project Path="Source/Weft.Navigation/Weft.Navigation.csproj" />
     <Project Path="Source/Weft.Physics/Weft.Physics.csproj" />
     <Project Path="Source/Weft.Platform/Weft.Platform.csproj" />
     <Project Path="Source/Weft.Rendering/Weft.Rendering.csproj" />
@@ -69,6 +70,7 @@
     <Project Path="Tests/Weft.Input.Tests/Weft.Input.Tests.csproj" />
     <Project Path="Tests/Weft.Interop.Tests/Weft.Interop.Tests.csproj" />
     <Project Path="Tests/Weft.Native.Tests/Weft.Native.Tests.csproj" />
+    <Project Path="Tests/Weft.Navigation.Tests/Weft.Navigation.Tests.csproj" />
     <Project Path="Tests/Weft.Physics.Tests/Weft.Physics.Tests.csproj" />
     <Project Path="Tests/Weft.Platform.Tests/Weft.Platform.Tests.csproj" />
     <Project Path="Tests/Weft.Reflection.Tests/Weft.Reflection.Tests.csproj" />

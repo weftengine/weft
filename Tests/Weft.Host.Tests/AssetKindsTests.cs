@@ -38,6 +38,8 @@ public sealed class AssetKindsTests
         Assert.Equal([".wphy"], AssetKinds.ExtensionsOf("physicsmaterial"));
         Assert.Equal([".vshd"], AssetKinds.ExtensionsOf("visualshader"));
         Assert.Equal([".wagh"], AssetKinds.ExtensionsOf("animationgraph"));
+        Assert.Equal([".wnav"], AssetKinds.ExtensionsOf("navmesh"));
+        Assert.Equal("Navigation mesh", AssetKinds.LabelOf("navmesh"));
         Assert.Equal("Visual shader", AssetKinds.LabelOf("visualshader"));
         Assert.Equal("Animation graph", AssetKinds.LabelOf("animationgraph"));
         Assert.Empty(AssetKinds.ExtensionsOf("kindnobodyregistered"));

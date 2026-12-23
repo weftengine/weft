@@ -81,7 +81,7 @@ public static class ComponentDefaults
     }
 
     /// <summary>
-    /// Registers the defaults of the engine's components: the identity <see cref="Transform"/>, <see cref="CameraComponent.Default"/>, a white point <see cref="Light"/>, <see cref="SkyEnvironment.Atmosphere"/>, <see cref="PostProcess.Default"/>, <see cref="GiVolume.Default"/>, a <see cref="ParticleEmitter"/> with no effect yet (and a spawn scale of 1), a dynamic <see cref="Weft.Physics.Rigidbody"/> with the usual damping and a 1 by 1 by 1 <see cref="Weft.Physics.Collider"/> box. An editor calls it once at
+    /// Registers the defaults of the engine's components: the identity <see cref="Transform"/>, <see cref="CameraComponent.Default"/>, a white point <see cref="Light"/>, <see cref="SkyEnvironment.Atmosphere"/>, <see cref="PostProcess.Default"/>, <see cref="GiVolume.Default"/>, a <see cref="ParticleEmitter"/> with no effect yet (and a spawn scale of 1), a dynamic <see cref="Weft.Physics.Rigidbody"/> with the usual damping, a 1 by 1 by 1 <see cref="Weft.Physics.Collider"/> box, a 20 by 10 by 20 <see cref="Weft.Navigation.NavMeshVolume"/> and a 4 metre <see cref="Weft.Navigation.NavArea"/> cut. An editor calls it once at
     /// start; calling it again keeps what has been registered since (a game's own choice for one of these wins).
     /// </summary>
     public static void RegisterEngine()
@@ -95,6 +95,8 @@ public static class ComponentDefaults
         RegisterIfMissing(new ParticleEmitter { SpawnScale = 1f });
         RegisterIfMissing(Weft.Physics.Rigidbody.Default);
         RegisterIfMissing(new Weft.Physics.Collider { Size = Vector3.One });
+        RegisterIfMissing(Weft.Navigation.NavMeshVolume.Default);
+        RegisterIfMissing(Weft.Navigation.NavArea.Default);
     }
 
     private static void RegisterIfMissing<T>(in T value)

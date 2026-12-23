@@ -11,7 +11,7 @@ Weft is a set of small libraries under `Source/`: one `Weft.<Name>` project per 
 | Scripting | `Weft.Scripting` | Luau: the VM, owners and limits, `require`, the generated definitions |
 | Platform | `Weft.Platform`, `Weft.Input` | SDL3 windows and events; input actions with rebinding and gamepads |
 | Graphics | `Weft.Graphics`, `Weft.Rendering` | the portable GPU API (Vulkan, Metal) with Slang shaders; the render graph, Forward+ lighting, models, culling |
-| Simulation and services | `Weft.Physics`, `Weft.Audio`, `Weft.Network`, `Weft.Steam` | Jolt in double precision; OpenAL Soft; GameNetworkingSockets; Steamworks |
+| Simulation and services | `Weft.Physics`, `Weft.Navigation`, `Weft.Audio`, `Weft.Network`, `Weft.Steam` | Jolt in double precision; Recast and Detour; OpenAL Soft; GameNetworkingSockets; Steamworks |
 | UI and tools | `Weft.UI`, `Weft.DevTools` | RmlUi game UI with Luau in its documents; Dear ImGui for dev tools and the editor |
 | Hosting | `Weft.Host`, `Weft.Runtime`, `Weft.Editor`, `Weft.Export` | what runs a game (session, world view, undo history); the game executable; the ImGui editor; game export |
 
@@ -20,7 +20,7 @@ The dependencies run one way, and the project files (`Source/Weft.*/*.csproj`) a
 - `Weft.Core` and `Weft.Interop` depend on no other engine library. `Weft.Reflection` depends on `Core`.
 - `Weft.Content` depends on `Core` and `Interop`; `Weft.Ecs` on those and on `Reflection` and `Content`; `Weft.Scripting` on all of them.
 - `Weft.Graphics` depends on `Platform`; `Weft.Rendering` on `Graphics`, `Content` and `Ecs`.
-- `Physics`, `Audio`, `Network`, `Steam`, `UI`, `DevTools` and `Input` each sit on the foundations plus what they draw on or read (`Physics` on `Ecs`, `Audio` on `Physics`, `UI` and `DevTools` on `Rendering`).
+- `Physics`, `Audio`, `Network`, `Steam`, `UI`, `DevTools` and `Input` each sit on the foundations plus what they draw on or read (`Physics` on `Ecs`, `Navigation` on `Physics`, `Audio` on `Physics`, `UI` and `DevTools` on `Rendering`).
 - `Weft.Host` brings the libraries together for a game; `Weft.Runtime` and `Weft.Editor` are programs over it. `Weft.Export` builds a game folder out of the runtime of a platform, the game's packs and the manifest, and does not depend on `Host`.
 
 ## Native code

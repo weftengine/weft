@@ -12,6 +12,7 @@
     <ProjectReference Include="../Weft.Platform/Weft.Platform.csproj" />
     <ProjectReference Include="../Weft.Input/Weft.Input.csproj" />
     <ProjectReference Include="../Weft.Physics/Weft.Physics.csproj" />
+    <ProjectReference Include="../Weft.Navigation/Weft.Navigation.csproj" />
     <ProjectReference Include="../Weft.Content/Weft.Content.csproj" />
     <ProjectReference Include="../Weft.Graphics/Weft.Graphics.csproj" />
     <ProjectReference Include="../Weft.Rendering/Weft.Rendering.csproj" />

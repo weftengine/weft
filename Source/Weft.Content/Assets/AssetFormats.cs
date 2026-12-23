@@ -149,6 +149,13 @@ public static class AssetFormats
     /// <summary>An imported sound (<c>x.ogg.wsnd</c>), on the common container: <see cref="Weft.Content.Audio.WsndFile"/>.</summary>
     public static readonly AssetFormat Sound = Register(new(".wsnd", AssetFormKind.Imported, "Imported sound", Version: 1, Magic: Fourcc('W', 'S', 'N', 'D')));
 
+    /// <summary>
+    /// A baked navigation mesh (<c>.wnav</c>): the volume's bake settings and the Detour tiles of the mesh (<c>Weft.Navigation.NavMeshData</c>). It is made by a tool (the editor's bake, or code), and it is committed with the game, not an
+    /// importer's cache: a <see cref="AssetFormKind.Plain"/> file that the engine reads as it is, so that it is packed as it is (cooking leaves it alone), is found by its sidecar's UID like a sound, and is never cleaned away with the
+    /// <c>imported/</c> folder.
+    /// </summary>
+    public static readonly AssetFormat NavMesh = Register(new(".wnav", AssetFormKind.Plain, "Navigation mesh", Version: 1, AssetType: "navmesh", Magic: Fourcc('W', 'N', 'A', 'V')));
+
     /// <summary>XML cooked into a tree (<see cref="Weft.Content.Xml.XmlBinary"/>): it has the extension of its source.</summary>
     public static readonly AssetFormat CookedXml = Register(new("", AssetFormKind.Cooked, "Cooked XML", Version: 1, Magic: Fourcc('W', 'X', 'M', 'B')));
 

@@ -260,6 +260,15 @@ WEFT_JOLT_API bool aj_cast_sphere(const AjWorld* world, AjRVec3 origin, AjVec3 d
 WEFT_JOLT_API uint32_t aj_overlap_sphere(const AjWorld* world, AjRVec3 center, float radius, uint32_t mask, AjBodyId ignore, AjBodyId* ids, uint32_t capacity);
 WEFT_JOLT_API uint32_t aj_overlap_box(const AjWorld* world, AjRVec3 center, AjQuat rotation, AjVec3 halfExtents, uint32_t mask, AjBodyId ignore, AjBodyId* ids, uint32_t capacity);
 
+/**
+ * The triangles of a body's shape in world space (the body's position, rotation and the shape's scale applied; compound shapes, scaled shapes and meshes included, built with
+ * Jolt's own triangle iteration) that touch a box. Positions are written relative to `origin` (so that a body far from the world's origin keeps its precision) as floats, three
+ * AjVec3 for each triangle, wound counter-clockwise seen from outside (the normal of (b - a) x (c - a) points out). `boxMin` and `boxMax` are the box's corners relative to `origin`;
+ * a triangle is written when its bounds overlap the box. At most `capacity` triangles are written (`vertices` needs 3 times as many AjVec3); the count of all that overlap is returned,
+ * so that a call with capacity 0 sizes the buffer. Zero for a body that does not exist. Shapes that have no triangles of their own (a sensor's) are written as any other.
+ */
+WEFT_JOLT_API uint32_t aj_body_get_triangles(const AjWorld* world, AjBodyId body, AjRVec3 origin, AjVec3 boxMin, AjVec3 boxMax, AjVec3* vertices, uint32_t capacity);
+
 /* ---- Character controller (Jolt's CharacterVirtual): a capsule that slides, climbs stairs and slopes and sticks to the ground ---- */
 
 typedef struct AjCharacterDesc

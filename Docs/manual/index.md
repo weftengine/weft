@@ -38,6 +38,7 @@ New here? Start with [Getting started](../getting-started/index.md).
 ## Physics, audio, UI and input
 
 - [Physics](physics/physics.md) and [Vehicles and hitches](physics/vehicles.md).
+- [Navigation](navigation/navigation.md): navigation meshes baked from the physics world, and path queries.
 - [Audio](audio/index.md) and [Sound events](audio/sound-events.md).
 - [User interface](ui/index.md): RmlUi documents with Luau.
 - [Input actions](input/index.md) and [Settings](settings/index.md).

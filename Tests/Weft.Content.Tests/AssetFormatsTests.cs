@@ -42,6 +42,7 @@ public class AssetFormatsTests
             (AssetFormats.Shader, ".wshd", AssetFormKind.Imported, "WSHD"),
             (AssetFormats.Texture, ".wtex", AssetFormKind.Imported, "WTEX"),
             (AssetFormats.Sound, ".wsnd", AssetFormKind.Imported, "WSND"),
+            (AssetFormats.NavMesh, ".wnav", AssetFormKind.Plain, "WNAV"),
             (AssetFormats.CookedXml, "", AssetFormKind.Cooked, "WXMB"),
             (AssetFormats.Glb, ".glb", AssetFormKind.Source, null),
             (AssetFormats.Gltf, ".gltf", AssetFormKind.Source, null),
