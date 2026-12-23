@@ -154,7 +154,7 @@ internal static class Commands
             {
                 result = RuntimeLoop.Windowed(options, host, session, manifest?.Name ?? "Weft: " + name, out frames, manifest, root, shipped);
             }
-            else if (options.Screenshot is not null)
+            else if (options.Screenshot is not null || options.RecordFolder is not null)
             {
                 result = RuntimeLoop.Offscreen(options, host, session, out frames);
             }

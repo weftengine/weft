@@ -27,6 +27,17 @@ public class OptionsTests
     }
 
     [Fact]
+    public void RecordGoesWithHeadlessAndTakesAFrameStep()
+    {
+        RuntimeOptions options = Parse("--game", "g", "--headless", "--record", "out", "--record-every", "4");
+        Assert.Equal(("out", 4), (options.RecordFolder, options.RecordEvery));
+        Assert.Equal(1, Parse("--game", "g", "--headless", "--record", "out").RecordEvery);
+        Assert.Equal("--record <folder> and --record-every go together, with --headless.", Fail("--game", "g", "--record", "out"));
+        Assert.Equal("--record <folder> and --record-every go together, with --headless.", Fail("--game", "g", "--headless", "--record-every", "2"));
+        Assert.Contains("--record-every expects a number of frames of at least 1", Fail("--game", "g", "--headless", "--record", "out", "--record-every", "0"));
+    }
+
+    [Fact]
     public void NoArgumentsLaunchesTheGameNextToTheProgram() => Assert.Equal(RuntimeCommand.Launch, Parse().Command);
 
     [Fact]
@@ -191,7 +202,7 @@ public class OptionsTests
         Assert.Equal("--size needs <width>x<height>, at least 16x16.", Fail("--run", "a.luau", "--size", "wide"));
         Assert.Equal("--size needs <width>x<height>, at least 16x16.", Fail("--run", "a.luau", "--size", "8x8"));
         Assert.Equal("--screenshot goes with --headless.", Fail("--run", "a.luau", "--screenshot", "out.png"));
-        Assert.Equal("--headless, --frames, --screenshot, --overlay, --path-trace and --gpu go with --run, --game or no command.", Fail("--luau-defs", "out", "--headless"));
+        Assert.Equal("--headless, --frames, --screenshot, --record, --overlay, --path-trace and --gpu go with --run, --game or no command.", Fail("--luau-defs", "out", "--headless"));
     }
 
     [Fact]
@@ -1802,6 +1813,18 @@ public sealed class WorldRenderingTests : Weft.Graphics.Tests.GpuTest
         Assert.Equal(0, Commands.Run(Options("--game", game, "--user", Path.Combine(scratch.Root, "user"), "--headless", "--size", "160x90", "--frames", "60", "--path-trace", "12", "--screenshot", shot)));
 
         Assert.True(DistinctColors(shot) > 30, "the model is in the picture");
+    }
+
+    [Fact]
+    public void RecordWritesEveryNthFrameAsANumberedImage()
+    {
+        using var scratch = new Scratch();
+        string game = Scene(scratch, "print('recorded')");
+        string folder = Path.Combine(scratch.Root, "frames");
+
+        Assert.Equal(0, Commands.Run(Options("--game", game, "--user", Path.Combine(scratch.Root, "user"), "--headless", "--size", "64x36", "--frames", "5", "--record", folder, "--record-every", "2")));
+
+        Assert.Equal(["frame-000000.png", "frame-000001.png", "frame-000002.png"], Directory.GetFiles(folder).Select(Path.GetFileName).Order().ToArray());
     }
 
     [Fact]

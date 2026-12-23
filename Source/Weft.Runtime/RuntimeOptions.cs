@@ -71,6 +71,8 @@ internal sealed class RuntimeOptions
           --debug-wait                         with --game: the same, and the game's first script waits until a debugger has attached and finished its setup (so a breakpoint in startup code stops)
           --headless                           with --run or --game: no window and no GPU, n frames (default 1) of the world and the scripts' gui functions
           --screenshot <file.png>              with --headless (--run or --game): render the last frame, over the cleared background, to this image (its folder is created)
+          --record <folder> [--record-every <n>]
+                                               with --headless (--run or --game): render every n-th frame (default 1) as frame-000000.png, frame-000001.png and so on in this folder (created), for video or GIFs; --screenshot still writes the last frame
           --path-trace <samples>               with --headless --screenshot: render the image with the path tracer, a reference of the scene's light (ray-traced global illumination, soft shadows): the game's time stops once the
                                                models are loaded and the frames add samples until every pixel has this many (--frames is then the most frames it runs; default: samples + 32); needs a GPU with ray queries
           --size <w>x<h>                       the window or the image (default 1280x720)
@@ -183,6 +185,14 @@ internal sealed class RuntimeOptions
     public int Height { get; private set; } = 720;
 
     public string? Screenshot { get; private set; }
+
+    /// <summary>With --headless: the folder every <see cref="RecordEvery"/>-th frame is written to, as numbered PNGs; null records nothing.</summary>
+    public string? RecordFolder { get; private set; }
+
+    /// <summary>With --record: how many frames pass between two images (1 writes every frame).</summary>
+    public int RecordEvery { get; private set; } = 1;
+
+    private bool RecordEveryGiven { get; set; }
 
     public string? Gpu { get; private set; }
 
@@ -548,6 +558,29 @@ internal sealed class RuntimeOptions
 
                     options.Screenshot = screenshot;
                     break;
+                case "--record":
+                    if (!TryValue(args, ref i, out string record, out problem))
+                    {
+                        return false;
+                    }
+
+                    options.RecordFolder = record;
+                    break;
+                case "--record-every":
+                    if (!TryValue(args, ref i, out string every, out problem))
+                    {
+                        return false;
+                    }
+
+                    if (!int.TryParse(every, NumberStyles.None, CultureInfo.InvariantCulture, out int step) || step < 1)
+                    {
+                        problem = $"--record-every expects a number of frames of at least 1, not '{every}'.";
+                        return false;
+                    }
+
+                    options.RecordEvery = step;
+                    options.RecordEveryGiven = true;
+                    break;
                 case "--gpu":
                     if (!TryValue(args, ref i, out string gpu, out problem))
                     {
@@ -667,15 +700,21 @@ internal sealed class RuntimeOptions
             return false;
         }
 
+        if ((options.RecordFolder is not null || options.RecordEveryGiven) && (!options.Headless || options.RecordFolder is null))
+        {
+            problem = "--record <folder> and --record-every go together, with --headless.";
+            return false;
+        }
+
         if (options.PathTraceSamples is not null && (!options.Headless || options.Screenshot is null))
         {
             problem = "--path-trace goes with --headless and --screenshot.";
             return false;
         }
 
-        if (options.Command is not (RuntimeCommand.Run or RuntimeCommand.Game or RuntimeCommand.Launch) && (options.Headless || options.Screenshot is not null || options.Overlay || options.Gpu is not null || options.Frames is not null || options.PathTraceSamples is not null))
+        if (options.Command is not (RuntimeCommand.Run or RuntimeCommand.Game or RuntimeCommand.Launch) && (options.Headless || options.Screenshot is not null || options.RecordFolder is not null || options.Overlay || options.Gpu is not null || options.Frames is not null || options.PathTraceSamples is not null))
         {
-            problem = "--headless, --frames, --screenshot, --overlay, --path-trace and --gpu go with --run, --game or no command.";
+            problem = "--headless, --frames, --screenshot, --record, --overlay, --path-trace and --gpu go with --run, --game or no command.";
             return false;
         }
 

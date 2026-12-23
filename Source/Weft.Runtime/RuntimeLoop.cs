@@ -202,6 +202,13 @@ internal static class RuntimeLoop
                 loop.EndFrame(frame);
             }
 
+            if (options.RecordFolder is { } folder && i % options.RecordEvery == 0)
+            {
+                loop.WaitIdle();
+                byte[] recorded = device.ReadImage(target, ImageState.TransferSource);
+                OutputFile.Write(Path.Combine(folder, $"frame-{i / options.RecordEvery:D6}.png"), Png.Encode(options.Width, options.Height, recorded));
+            }
+
             session.EndFrame();
             FrameDone(session, 0);
             if (pathSamples is { } full && i >= warmUp && view.Renderer?.LastStats?.PathTracerSamples >= full)
@@ -221,9 +228,17 @@ internal static class RuntimeLoop
             }
         }
 
-        byte[] pixels = device.ReadImage(target, ImageState.TransferSource);
-        OutputFile.Write(options.Screenshot!, Png.Encode(options.Width, options.Height, pixels));
-        Console.WriteLine($"Wrote {options.Screenshot}");
+        if (options.Screenshot is not null)
+        {
+            byte[] pixels = device.ReadImage(target, ImageState.TransferSource);
+            OutputFile.Write(options.Screenshot, Png.Encode(options.Width, options.Height, pixels));
+            Console.WriteLine($"Wrote {options.Screenshot}");
+        }
+
+        if (options.RecordFolder is not null)
+        {
+            Console.WriteLine($"Recorded {(frames + options.RecordEvery - 1) / options.RecordEvery} image(s) in {options.RecordFolder}");
+        }
 
         return ValidationResult(device);
     }

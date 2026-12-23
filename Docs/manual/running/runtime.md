@@ -11,6 +11,7 @@ Weft.Runtime --luau-test <folder> [--luau-filter <text>]
 Weft.Runtime --run <file.luau> [--frames <n>]     a script with a `world` global, in a window (until it is closed, or n frames)
     --headless                                    no window and no GPU: n frames (default 1)
     --headless --screenshot <file.png>            no window, rendered on the GPU: the last frame as an image
+    --headless --record <folder> [--record-every <n>]  the same, every n-th frame (default 1) as a numbered image in the folder
     --size <w>x<h>  --overlay  --gpu <name>       the window or image size (1280x720), the dev overlay in images, which GPU
 Weft.Runtime --game <folder> [--user <folder>]  a game: its packages and mods (see Packages and mods), then the same loops as --run
     --debug  --debug-port <n>  --debug-wait        the Luau debugger's server for an editor to attach to (see Debugging scripts)
@@ -28,7 +29,7 @@ layer reported errors.
 With no command, the runtime is a game: it looks for a `game.wgam` in the folder of its own executable (and, for a macOS app, in `../Resources`, where `Name.app/Contents/MacOS/<exe>` keeps it
 beside `data/`) and runs that game. The game is its packs: only `data/*.wpak` are mounted as `res://`, so loose files next to the executable are not part of it and scripts cannot read them
 (`--game <folder>`, the development run, still mounts the folder). The window, its title and its size come from `game.wgam` (`--size` wins), and the packs' key from the executable, where an [export](../export/index.md#export-from-the-cli) wrote it, else from the environment (`WEFT_PACK_KEY`).
-`--user`, `--headless`, `--frames`, `--size`, `--gpu`, `--screenshot` and `--overlay` work as they do for `--game`; `--watch` does not (there are no loose files to watch); `--debug`, `--debug-port` and `--debug-wait` do (see [Debugging scripts](../scripting/debugging.md)).
+`--user`, `--headless`, `--frames`, `--size`, `--gpu`, `--screenshot`, `--record` and `--overlay` work as they do for `--game`; `--watch` does not (there are no loose files to watch); `--debug`, `--debug-port` and `--debug-wait` do (see [Debugging scripts](../scripting/debugging.md)).
 See [The game manifest](../packages/game-manifest.md#how-the-runtime-finds-it).
 
 The tests that go with it are `--smoke`, which proves under NativeAOT that every native library loads through its bindings and that the generated registry and the scripting layer work (CI runs it
@@ -45,6 +46,8 @@ three loops, which differ only in where the frame goes (`RuntimeLoop`):
   panels are live, and the dev overlay is on (F1 toggles it). Esc, closing the window, or `--frames` ends it. The time step is the real one, capped at a quarter second.
 - **`--headless --screenshot`**: no window, an offscreen image of `--size`, and a fixed 1/60 s step, so that frame n always looks the same. The last frame is
   written as a PNG (the folder of `<file.png>` is created when it is not there). The overlay is left out unless `--overlay`, because its timings change from run to run. CI renders the fixture game (`Tests/Fixtures/ShippedGame`) this way on lavapipe.
+- **`--headless --record <folder>`** renders the same way and writes the picture of every n-th frame (`--record-every`, default 1) as `frame-000000.png`, `frame-000001.png` and so on in the folder, which is how the animated pictures of
+  this manual are made: `ffmpeg -framerate 15 -i frame-%06d.png out.gif` turns them into an animation (`--screenshot` can be given as well, for the last frame). A 60 frames-per-second run with `--record-every 4` is 15 images per second of game time.
 - **`--headless`**: no window and no GPU. The frames run and nothing is shown, but everything a script does with `imgui` runs. This is what CI runs on machines
   without Vulkan.
 
