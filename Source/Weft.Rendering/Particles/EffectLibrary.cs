@@ -206,6 +206,30 @@ public sealed partial class EffectLibrary : EngineObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// The texture an emitter names, read from the game's files for a GPU that samples the formats <paramref name="caps"/> says: colour, so sRGB when the file is a plain image. Null when it does not resolve or read (the problem is
+    /// logged, and the emitter draws the engine's dot). The renderer calls it when an instance of the effect starts.
+    /// </summary>
+    internal TextureData? LoadTexture(AssetRef reference, TextureCaps caps)
+    {
+        string? path = PathOf(reference);
+        if (path is null)
+        {
+            Log.Warn("Effects", $"The texture {reference} of an emitter is not a file of the game: the emitter draws the engine's dot.");
+            return null;
+        }
+
+        try
+        {
+            return _content.LoadTexture(path, true, caps);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Log.Warn("Effects", $"The texture {path} of an emitter does not load, the emitter draws the engine's dot: {exception.Message}");
+            return null;
+        }
+    }
+
     // ---- What scripts do with effects -----------------------------------------------------------------------------------------------
 
     /// <summary>

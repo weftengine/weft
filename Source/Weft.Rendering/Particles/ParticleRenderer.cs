@@ -1,0 +1,850 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Weft.Content;
+using Weft.Content.Effects;
+using Weft.Core.Logging;
+using Weft.Core.Numerics;
+using Weft.Graphics;
+
+namespace Weft.Rendering;
+
+/// <summary>What the particles of one range hold, read back from the GPU for tests: the range's counters and the particles alive in it, in the order of the current list.</summary>
+internal sealed record ParticleRangeSnapshot(ulong Key, int Emitter, GpuParticleRange Range, GpuParticle[] Particles);
+
+/// <summary>What one frame does for the particles, made by <see cref="ParticleRenderer.Prepare"/> and played by the renderer's passes.</summary>
+internal sealed class ParticleFramePlan
+{
+    /// <summary>The jobs of the frame, one for each range, in the order they are drawn: far to near.</summary>
+    public int JobCount { get; set; }
+
+    /// <summary>The device address of the jobs in the frame's upload memory.</summary>
+    public ulong JobsAddress { get; set; }
+
+    /// <summary>The threads of the passes that go over every slot (reset, simulate): the sum of the capacities.</summary>
+    public uint SlotThreads { get; set; }
+
+    /// <summary>The threads of the emit pass: the sum of the spawn counts.</summary>
+    public uint SpawnThreads { get; set; }
+
+    /// <summary>Whether some range starts empty in this frame.</summary>
+    public bool AnyReset { get; set; }
+
+    /// <summary>Whether the frame moves or spawns anything (an idle frame only draws).</summary>
+    public bool AnyWork { get; set; }
+
+    /// <summary>For each job its range's number in the draw arguments, and the blend mode of its emitter.</summary>
+    public List<(int Range, ParticleBlend Blend)> Draws { get; } = [];
+
+    /// <summary>The baked emitters to copy into the table before the passes read it: the record and where its bytes are in <see cref="Staging"/>.</summary>
+    public List<(int Record, ulong Offset)> Uploads { get; } = [];
+
+    /// <summary>The host-visible buffer of this frame slot that holds the bytes of <see cref="Uploads"/>.</summary>
+    public GpuBuffer? Staging { get; set; }
+
+    /// <summary>The numbers of the ranges the frame plays, for counting the particles that are alive when the frame has finished.</summary>
+    public int[] RangeNumbers { get; set; } = [];
+
+    /// <summary>The highest range number plus one: how much of the range counters the readback copies.</summary>
+    public int RangeSpan { get; set; }
+}
+
+/// <summary>
+/// The particles' share of one <see cref="SceneRenderer"/>, kept from frame to frame (Docs/engine/graphics/particles.md): the pool of every particle of every playing effect, split into ranges (one for each emitter of
+/// each instance, by a first-fit allocator), the counters and lists of the ranges, the table of baked emitters, and what the CPU knows of the instances (which range is whose, where its anchor is, how many particles it has
+/// spawned). Each frame it takes the steps the <see cref="ParticleSystem"/> made (<see cref="SceneGather.Particles"/>), starts, restarts and ends instances by them, and writes the jobs that the passes play.
+/// The renderer's thread only.
+/// </summary>
+internal sealed unsafe class ParticleRenderer : IDisposable
+{
+    /// <summary>The most ranges at once (an effect with three emitters takes three).</summary>
+    public const int MaxRanges = 8192;
+
+    /// <summary>The most baked emitters at once, in all the effects that have an instance.</summary>
+    public const int MaxEmitterRecords = 1024;
+
+    /// <summary>The largest pool, in particles: the passes dispatch a thread for each slot of each range, in one dimension.</summary>
+    public const int MaxBudget = 4_000_000;
+
+    /// <summary>The most particles of a range one draw can have (the index buffer that counts up is as long as six vertices for each).</summary>
+    public const int MaxCapacity = EmitterDesc.MaxCapacity;
+
+    private readonly GraphicsDevice _device;
+    private readonly Dictionary<ulong, Instance> _instances = [];
+    private readonly Dictionary<EffectAsset, Bake> _bakes = new(ReferenceEqualityComparer.Instance);
+    private readonly Stack<int> _freeRanges = new();
+    private readonly Stack<int> _freeRecords = new();
+    private readonly HashSet<EffectAsset> _warnedDropped = new(ReferenceEqualityComparer.Instance);
+    private readonly List<(int Record, GpuEmitter Data)> _pendingRecords = [];
+    private readonly GpuBuffer?[] _staging;
+    private readonly GpuBuffer?[] _readback;
+    private readonly int[][] _readbackRanges;
+    private readonly TextureCaps _caps;
+    private readonly List<(Instance Instance, ParticleStep Step)> _live = [];
+    private readonly List<Instance> _ended = [];
+    private ParticleRangeAllocator _allocator;
+    private int _budget;
+    private long _frame;
+    private int _alive;
+
+    /// <summary>Makes the state for a renderer whose frames are <paramref name="framesInFlight"/> deep; nothing is put on the GPU until there is something to play.</summary>
+    public ParticleRenderer(GraphicsDevice device, int framesInFlight)
+    {
+        _device = device;
+        _caps = new TextureCaps(device.SupportsBc, device.SupportsAstc);
+        _staging = new GpuBuffer?[framesInFlight];
+        _readback = new GpuBuffer?[framesInFlight];
+        _readbackRanges = new int[framesInFlight][];
+        for (int i = 0; i < framesInFlight; i++)
+        {
+            _readbackRanges[i] = [];
+        }
+
+        _allocator = new ParticleRangeAllocator(1);
+        ResetFreeLists();
+    }
+
+    /// <summary>The pool of <see cref="GpuParticle"/>s (null before the first frame that plays something).</summary>
+    public GpuBuffer? Pool { get; private set; }
+
+    /// <summary>The two lists of alive slots and the free stack of every range: three runs of <see cref="Budget"/> words.</summary>
+    public GpuBuffer? Lists { get; private set; }
+
+    /// <summary>The counters of the ranges, <see cref="GpuParticleRange"/> each.</summary>
+    public GpuBuffer? Ranges { get; private set; }
+
+    /// <summary>The arguments of the ranges' indirect draws: five words each.</summary>
+    public GpuBuffer? Args { get; private set; }
+
+    /// <summary>The table of baked emitters, <see cref="GpuEmitter.Size"/> bytes each.</summary>
+    public GpuBuffer? Emitters { get; private set; }
+
+    /// <summary>The index buffer every draw uses: it counts up, so that a vertex's index is its number.</summary>
+    public GpuBuffer? Indices { get; private set; }
+
+    /// <summary>The pool's size in particles.</summary>
+    public int Budget => _budget;
+
+    /// <summary>The ranges' allocator, for tests.</summary>
+    internal ParticleRangeAllocator Allocator => _allocator;
+
+    /// <summary>The particles alive after a frame that has finished (an earlier one than the newest).</summary>
+    public int Alive => _alive;
+
+    /// <summary>The effect instances that have their particles in the pool, in the last frame.</summary>
+    public int Instances { get; private set; }
+
+    /// <summary>The effect instances the last frame left out because they did not fit.</summary>
+    public int Dropped { get; private set; }
+
+    // What the CPU knows of one range.
+    private struct RangeInfo
+    {
+        public int Number;
+        public int Offset;
+        public int Capacity;
+        public uint Spawned;
+    }
+
+    // One playing instance of an effect.
+    private sealed class Instance(ulong key)
+    {
+        public ulong Key { get; } = key;
+
+        public EffectAsset Effect { get; set; } = null!;
+
+        public Bake? Bake { get; set; }
+
+        public RangeInfo[]? Ranges { get; set; }
+
+        public Double3 Anchor { get; set; }
+
+        public long LastSeen { get; set; }
+
+        /// <summary>The ranges were given in this frame: they start empty.</summary>
+        public bool Fresh { get; set; }
+    }
+
+    // An effect baked for the GPU: the record of each of its emitters in the table, and the textures they name. Shared by the instances of the effect.
+    private sealed class Bake(EffectAsset effect)
+    {
+        public EffectAsset Effect { get; } = effect;
+
+        public int[] Records { get; set; } = [];
+
+        public ParticleTexture?[] Textures { get; set; } = [];
+
+        public int References { get; set; }
+    }
+
+    /// <summary>A texture of an emitter on the GPU: streamed (its slot changes, and the streamer writes it again into the emitter's record) or whole.</summary>
+    private sealed class ParticleTexture
+    {
+        public StreamedTexture? Streamed { get; init; }
+
+        public GpuImage? Image { get; init; }
+
+        public uint Slot { get; init; }
+    }
+
+    private sealed class WholeTexture(GraphicsDevice device, GpuImage image, uint slot) : IDisposable
+    {
+        public void Dispose()
+        {
+            device.Bindless.RemoveSampledImage(slot);
+            image.Dispose();
+        }
+    }
+
+    // ---- The frame ------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Takes the frame's steps and makes the plan for the passes, or null when nothing is to be drawn (no instance, the setting is off, or the frame is path traced: what the renderer holds of the particles is given back then).
+    /// New instances get their ranges (an instance that does not fit is left out and counted), restarted ones are reset, ended ones and ones that are not in the list any more give theirs back; the jobs are written in the
+    /// frame's upload memory, far instances first.
+    /// </summary>
+    public ParticleFramePlan? Prepare(Frame frame, SceneGather gather, Double3 camera, bool enabled, int budget, TextureStreamer? streamer, TextureQuality quality)
+    {
+        int slot = frame.SlotIndex;
+        CompleteReadback(slot);
+        if (!enabled)
+        {
+            ReleaseAll(frame);
+            Instances = 0;
+            Dropped = 0;
+            return null;
+        }
+
+        if (gather.Particles.Count == 0 && _instances.Count == 0)
+        {
+            Instances = 0;
+            Dropped = 0;
+            return null;
+        }
+
+        budget = Math.Clamp(budget, 1, MaxBudget);
+        EnsureBuffers(frame, budget);
+        _frame++;
+
+        // The instances that ended give their ranges back before the new ones ask for theirs.
+        foreach (ParticleStep step in gather.Particles)
+        {
+            if (step.Ended)
+            {
+                End(step.Key, frame);
+            }
+        }
+
+        _live.Clear();
+        foreach (ParticleStep step in gather.Particles)
+        {
+            if (step.Ended || step.Effect is null)
+            {
+                continue;
+            }
+
+            if (!_instances.TryGetValue(step.Key, out Instance? instance))
+            {
+                instance = new Instance(step.Key);
+                _instances[step.Key] = instance;
+            }
+            else if (!ReferenceEquals(instance.Effect, step.Effect))
+            {
+                Teardown(instance, frame);   // the effect was read again: it begins again with what the new file says
+            }
+
+            instance.Effect = step.Effect;
+            instance.LastSeen = _frame;
+            _live.Add((instance, step));
+        }
+
+        // An instance that is not in the list any more is over.
+        _ended.Clear();
+        foreach (Instance instance in _instances.Values)
+        {
+            if (instance.LastSeen != _frame)
+            {
+                _ended.Add(instance);
+            }
+        }
+
+        foreach (Instance instance in _ended)
+        {
+            End(instance.Key, frame);
+        }
+
+        // Far to near, a tie by the entity: the same order every frame.
+        _live.Sort((a, b) =>
+        {
+            double da = DistanceSquared(a.Step.Position, camera);
+            double db = DistanceSquared(b.Step.Position, camera);
+            int byDistance = db.CompareTo(da);
+            return byDistance != 0 ? byDistance : a.Step.Key.CompareTo(b.Step.Key);
+        });
+
+        var plan = new ParticleFramePlan();
+        int dropped = 0;
+        int placed = 0;
+        int totalJobs = 0;
+        foreach ((Instance instance, ParticleStep step) in _live)
+        {
+            bool fresh = instance.Ranges is null;
+            if (fresh && !Place(instance, step, frame, streamer, quality, gather))
+            {
+                dropped++;
+                continue;
+            }
+
+            placed++;
+            totalJobs += instance.Ranges!.Length;
+        }
+
+        Instances = placed;
+        Dropped = dropped;
+        if (placed == 0)
+        {
+            return null;
+        }
+
+        // The jobs.
+        FrameAllocation memory = frame.Allocate(totalJobs * sizeof(GpuParticleJob), 16);
+        var jobs = (GpuParticleJob*)memory.Memory;
+        var numbers = new int[totalJobs];
+        int job = 0;
+        uint slotThreads = 0;
+        uint spawnThreads = 0;
+        bool anyReset = false;
+        bool anyWork = false;
+        foreach ((Instance instance, ParticleStep step) in _live)
+        {
+            if (instance.Ranges is not { } ranges)
+            {
+                continue;
+            }
+
+            bool restart = step.Cleared || step.Started || instance.Fresh;
+            instance.Fresh = false;
+            if (step.Cleared || step.Started)
+            {
+                instance.Anchor = step.Position;
+            }
+
+            IReadOnlyList<EmitterDesc> emitters = instance.Effect.Emitters;
+            ReadOnlySpan<int> spawns = step.SpawnCount == emitters.Count ? step.SpawnsIn(gather.ParticleSpawns) : default;
+            float dt = float.IsFinite(step.Dt) && step.Dt > 0f ? step.Dt : 0f;
+            Quaternion rotation = step.Rotation.LengthSquared() > 1e-12f && float.IsFinite(step.Rotation.LengthSquared()) ? Quaternion.Normalize(step.Rotation) : Quaternion.Identity;
+            Vector3 scale = float.IsFinite(step.Scale.X + step.Scale.Y + step.Scale.Z) ? step.Scale : Vector3.One;
+            for (int e = 0; e < ranges.Length; e++)
+            {
+                EmitterDesc emitter = emitters[e];
+                ref RangeInfo range = ref instance.Ranges![e];
+                bool local = emitter.Space == EmitterSpace.Local;
+                bool reset = restart || step.Cleared;
+                if (reset)
+                {
+                    range.Spawned = 0;
+                }
+
+                int count = e < spawns.Length ? Math.Clamp(spawns[e], 0, emitter.Capacity) : 0;
+                float span = (step.Started || step.Cleared) && emitter.PrewarmSpan > 0f && count > 0 ? emitter.PrewarmSpan : 0f;
+                uint flags = (local ? GpuParticleJobFlags.Local : 0u) | (reset ? GpuParticleJobFlags.Reset : 0u) | (span > 0f ? GpuParticleJobFlags.Prewarm : 0u);
+                Vector3 origin = local ? (Vector3)(step.Position - camera) : (Vector3)(instance.Anchor - camera);
+                Vector3 relative = local ? Vector3.Zero : (Vector3)(step.Position - instance.Anchor);
+                jobs[job] = new GpuParticleJob
+                {
+                    Origin = new Vector4(origin, dt),
+                    EmitterPosition = new Vector4(relative, step.Age),
+                    Rotation = new Vector4(rotation.X, rotation.Y, rotation.Z, rotation.W),
+                    Scale = new Vector4(scale, span),
+                    Range = new UInt4((uint)range.Number, (uint)instance.Bake!.Records[e], (uint)range.Capacity, flags),
+                    Spawn = new UInt4((uint)count, range.Spawned, SeedMix(step.Seed, emitter.Seed, e), spawnThreads),
+                    First = new UInt4(slotThreads, (uint)range.Offset, 0, 0),
+                };
+                numbers[job] = range.Number;
+                plan.Draws.Add((range.Number, emitter.Blend));
+                range.Spawned += (uint)count;
+                slotThreads += (uint)range.Capacity;
+                spawnThreads += (uint)count;
+                anyReset |= reset;
+                anyWork |= reset || count > 0 || dt > 0f;
+                job++;
+            }
+        }
+
+        plan.JobCount = job;
+        plan.JobsAddress = memory.Address;
+        plan.SlotThreads = slotThreads;
+        plan.SpawnThreads = spawnThreads;
+        plan.AnyReset = anyReset;
+        plan.AnyWork = anyWork;
+        plan.RangeNumbers = numbers;
+        plan.RangeSpan = 0;
+        foreach (int number in numbers)
+        {
+            plan.RangeSpan = Math.Max(plan.RangeSpan, number + 1);
+        }
+
+        StageRecords(frame, plan);
+        RequestTextures(streamer);
+        return plan;
+    }
+
+    /// <summary>The frame has been recorded: what it counts of the particles is read back when its slot is used again.</summary>
+    public void SetReadback(int slot, ParticleFramePlan plan) => _readbackRanges[slot] = plan.RangeNumbers;
+
+    /// <summary>The readback buffer of a frame slot, made when it is first needed and large enough for the ranges' counters.</summary>
+    public GpuBuffer ReadbackFor(int slot)
+    {
+        return _readback[slot] ??= _device.CreateBuffer((ulong)MaxRanges * (ulong)sizeof(GpuParticleRange), BufferUsage.TransferDestination, MemoryKind.Readback, $"Particle counts {slot}");
+    }
+
+    // The frame that used this slot before has finished: the alive counts it copied are summed.
+    private void CompleteReadback(int slot)
+    {
+        int[] numbers = _readbackRanges[slot];
+        _readbackRanges[slot] = [];
+        if (numbers.Length == 0 || _readback[slot] is not { } buffer)
+        {
+            return;
+        }
+
+        int span = 0;
+        foreach (int number in numbers)
+        {
+            span = Math.Max(span, number + 1);
+        }
+
+        ReadOnlySpan<GpuParticleRange> ranges = MemoryMarshal.Cast<byte, GpuParticleRange>(buffer.Read(0, span * sizeof(GpuParticleRange)));
+        long alive = 0;
+        foreach (int number in numbers)
+        {
+            alive += ranges[number].Alive;
+        }
+
+        _alive = (int)Math.Min(alive, int.MaxValue);
+    }
+
+    private static double DistanceSquared(Double3 position, Double3 camera)
+    {
+        Double3 d = position - camera;
+        return (d.X * d.X) + (d.Y * d.Y) + (d.Z * d.Z);
+    }
+
+    private static uint SeedMix(uint instanceSeed, uint emitterSeed, int emitter)
+    {
+        uint h = (instanceSeed * 0x9E3779B1u) ^ (emitterSeed + 0x7F4A7C15u) ^ ((uint)emitter * 0x85EBCA6Bu);
+        h ^= h >> 16;
+        h *= 0x7FEB352Du;
+        h ^= h >> 15;
+        h *= 0x846CA68Bu;
+        h ^= h >> 16;
+        return h;
+    }
+
+    // ---- Instances ------------------------------------------------------------------------------------------------------------------
+
+    // Takes the instance's baked emitters and a range for each emitter. False when they do not fit: nothing is kept but the baked emitters, and the next frame tries again.
+    private bool Place(Instance instance, in ParticleStep step, Frame frame, TextureStreamer? streamer, TextureQuality quality, SceneGather gather)
+    {
+        instance.Bake ??= AcquireBake(instance.Effect, frame, streamer, quality, gather);
+        if (instance.Bake is null)
+        {
+            WarnDropped(instance.Effect, $"its {instance.Effect.Emitters.Count} emitters do not fit in the table of {MaxEmitterRecords} baked emitters");
+            return false;
+        }
+
+        IReadOnlyList<EmitterDesc> emitters = instance.Effect.Emitters;
+        var ranges = new RangeInfo[emitters.Count];
+        int taken = 0;
+        bool fits = _freeRanges.Count >= emitters.Count;
+        for (; fits && taken < ranges.Length; taken++)
+        {
+            int capacity = emitters[taken].Capacity;
+            if (!_allocator.TryAllocate(capacity, out int offset))
+            {
+                fits = false;
+                break;
+            }
+
+            ranges[taken] = new RangeInfo { Number = _freeRanges.Pop(), Offset = offset, Capacity = capacity };
+        }
+
+        if (!fits)
+        {
+            for (int i = 0; i < taken; i++)
+            {
+                _allocator.Free(ranges[i].Offset, ranges[i].Capacity);
+                _freeRanges.Push(ranges[i].Number);
+            }
+
+            WarnDropped(instance.Effect, $"its emitters need {TotalCapacity(emitters)} particles and the pool of {_budget} has {_allocator.LargestFree} in one run (and {MaxRanges - _freeRanges.Count} of {MaxRanges} ranges are taken)");
+            return false;
+        }
+
+        instance.Ranges = ranges;
+        instance.Anchor = step.Position;
+        instance.Fresh = true;
+        _warnedDropped.Remove(instance.Effect);
+        return true;
+    }
+
+    private void WarnDropped(EffectAsset effect, string why)
+    {
+        if (_warnedDropped.Add(effect))
+        {
+            Log.Warn("Particles", $"An effect instance is not drawn: {why}. Raise RenderSettings.ParticleBudget or lower the capacity of its emitters.");
+        }
+    }
+
+    private static int TotalCapacity(IReadOnlyList<EmitterDesc> emitters)
+    {
+        int total = 0;
+        foreach (EmitterDesc emitter in emitters)
+        {
+            total += emitter.Capacity;
+        }
+
+        return total;
+    }
+
+    // The instance gives back its ranges and its hold on the baked emitters; it is kept (it starts again at its next step).
+    private void Teardown(Instance instance, Frame frame)
+    {
+        if (instance.Ranges is { } ranges)
+        {
+            foreach (RangeInfo range in ranges)
+            {
+                _allocator.Free(range.Offset, range.Capacity);
+                _freeRanges.Push(range.Number);
+            }
+
+            instance.Ranges = null;
+        }
+
+        if (instance.Bake is { } bake)
+        {
+            ReleaseBake(bake, frame);
+            instance.Bake = null;
+        }
+    }
+
+    private void End(ulong key, Frame frame)
+    {
+        if (_instances.Remove(key, out Instance? instance))
+        {
+            Teardown(instance, frame);
+        }
+    }
+
+    /// <summary>Gives back everything the playing effects hold (the setting is off, or the frame is path traced): the pool stays, empty.</summary>
+    public void ReleaseAll(Frame frame)
+    {
+        foreach (Instance instance in _instances.Values)
+        {
+            Teardown(instance, frame);
+        }
+
+        _instances.Clear();
+        _warnedDropped.Clear();
+        _alive = 0;
+        for (int i = 0; i < _readbackRanges.Length; i++)
+        {
+            _readbackRanges[i] = [];
+        }
+    }
+
+    // ---- The pool -------------------------------------------------------------------------------------------------------------------
+
+    private void ResetFreeLists()
+    {
+        _freeRanges.Clear();
+        for (int i = MaxRanges - 1; i >= 0; i--)
+        {
+            _freeRanges.Push(i);
+        }
+
+        _freeRecords.Clear();
+        for (int i = MaxEmitterRecords - 1; i >= 0; i--)
+        {
+            _freeRecords.Push(i);
+        }
+    }
+
+    private void EnsureBuffers(Frame frame, int budget)
+    {
+        if (Pool is not null && budget == _budget)
+        {
+            return;
+        }
+
+        // A pool of another size: what is in the old one is let go of (the frames that read it finish first), and every instance begins again in the new one.
+        foreach (Instance instance in _instances.Values)
+        {
+            instance.Ranges = null;
+        }
+
+        foreach (Bake bake in _bakes.Values)
+        {
+            ReleaseBakeResources(bake, frame);
+        }
+
+        _bakes.Clear();
+        foreach (Instance instance in _instances.Values)
+        {
+            instance.Bake = null;
+        }
+
+        _pendingRecords.Clear();
+        foreach (GpuBuffer? old in new[] { Pool, Lists })
+        {
+            if (old is not null)
+            {
+                frame.Defer(old);
+            }
+        }
+
+        _budget = budget;
+        _allocator = new ParticleRangeAllocator(budget);
+        ResetFreeLists();
+        Pool = _device.CreateBuffer((ulong)budget * (ulong)sizeof(GpuParticle), BufferUsage.Storage | BufferUsage.TransferSource, MemoryKind.DeviceLocal, "Particle pool");
+        Lists = _device.CreateBuffer((ulong)budget * 3UL * sizeof(uint), BufferUsage.Storage | BufferUsage.TransferSource, MemoryKind.DeviceLocal, "Particle lists");
+        Ranges ??= _device.CreateBuffer((ulong)MaxRanges * (ulong)sizeof(GpuParticleRange), BufferUsage.Storage | BufferUsage.TransferSource, MemoryKind.DeviceLocal, "Particle ranges");
+        Args ??= _device.CreateBuffer((ulong)MaxRanges * 5UL * sizeof(uint), BufferUsage.Storage | BufferUsage.Indirect, MemoryKind.DeviceLocal, "Particle draws");
+        Emitters ??= _device.CreateBuffer((ulong)MaxEmitterRecords * GpuEmitter.Size, BufferUsage.Storage | BufferUsage.TransferDestination, MemoryKind.DeviceLocal, "Particle emitters");
+        if (Indices is null)
+        {
+            // The draws number their vertices from 0 and the vertex shader reads the number as the index: six for each particle of the largest range.
+            var counting = new uint[MaxCapacity * 6];
+            for (uint i = 0; i < counting.Length; i++)
+            {
+                counting[i] = i;
+            }
+
+            Indices = _device.CreateBuffer(MemoryMarshal.AsBytes<uint>(counting), BufferUsage.Index, "Particle indices");
+        }
+    }
+
+    // ---- Baked emitters ---------------------------------------------------------------------------------------------------------------
+
+    private Bake? AcquireBake(EffectAsset effect, Frame frame, TextureStreamer? streamer, TextureQuality quality, SceneGather gather)
+    {
+        if (_bakes.TryGetValue(effect, out Bake? shared))
+        {
+            shared.References++;
+            return shared;
+        }
+
+        IReadOnlyList<EmitterDesc> emitters = effect.Emitters;
+        if (_freeRecords.Count < emitters.Count)
+        {
+            return null;
+        }
+
+        var bake = new Bake(effect) { Records = new int[emitters.Count], Textures = new ParticleTexture?[emitters.Count], References = 1 };
+        for (int e = 0; e < emitters.Count; e++)
+        {
+            int record = _freeRecords.Pop();
+            bake.Records[e] = record;
+            ParticleTexture? texture = LoadTexture(emitters[e], effect, gather, streamer, quality);
+            bake.Textures[e] = texture;
+            uint index = texture is null ? GpuEmitter.NoTexture : texture.Streamed?.Slot ?? texture.Slot;
+            _pendingRecords.Add((record, ParticleBake.Bake(emitters[e], index)));
+            texture?.Streamed?.AddReference(Emitters!, (uint)(record * GpuEmitter.Size) + GpuEmitter.TextureOffset);
+        }
+
+        _bakes[effect] = bake;
+        return bake;
+    }
+
+    private ParticleTexture? LoadTexture(EmitterDesc emitter, EffectAsset effect, SceneGather gather, TextureStreamer? streamer, TextureQuality quality)
+    {
+        if (emitter.Texture.IsEmpty || gather.ParticleTextures is not { } load)
+        {
+            return null;
+        }
+
+        TextureData? data = load(emitter.Texture, _caps);
+        if (data is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (streamer?.TryCreate(data, quality) is { } streamed)
+            {
+                return new ParticleTexture { Streamed = streamed };
+            }
+
+            GpuImage image = GpuTextureUpload.Upload(_device, data, quality);
+            return new ParticleTexture { Image = image, Slot = _device.Bindless.AddSampledImage(image) };
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Log.Warn("Particles", $"The texture {emitter.Texture} of an emitter in an effect does not go on the GPU, the emitter draws its dot: {exception.Message}");
+            return null;
+        }
+    }
+
+    private void ReleaseBake(Bake bake, Frame frame)
+    {
+        if (--bake.References > 0)
+        {
+            return;
+        }
+
+        _bakes.Remove(bake.Effect);
+        ReleaseBakeResources(bake, frame);
+    }
+
+    private void ReleaseBakeResources(Bake bake, Frame frame)
+    {
+        foreach (int record in bake.Records)
+        {
+            _freeRecords.Push(record);
+        }
+
+        foreach (ParticleTexture? texture in bake.Textures)
+        {
+            if (texture?.Streamed is { } streamed)
+            {
+                streamed.Owner.Release(streamed, frame.Defer);
+            }
+            else if (texture?.Image is { } image)
+            {
+                frame.Defer(new WholeTexture(_device, image, texture.Slot));
+            }
+        }
+
+        _pendingRecords.RemoveAll(p => Array.IndexOf(bake.Records, p.Record) >= 0);
+    }
+
+    // The baked emitters of this frame go to the frame slot's staging buffer, and the plan has the passes copy them into the table.
+    private void StageRecords(Frame frame, ParticleFramePlan plan)
+    {
+        if (_pendingRecords.Count == 0)
+        {
+            return;
+        }
+
+        int slot = frame.SlotIndex;
+        GpuBuffer staging = _staging[slot] ??= _device.CreateBuffer((ulong)MaxEmitterRecords * GpuEmitter.Size, BufferUsage.TransferSource, MemoryKind.Upload, $"Particle emitter staging {slot}");
+        ulong offset = 0;
+        foreach ((int record, GpuEmitter data) in _pendingRecords)
+        {
+            GpuEmitter copy = data;
+            staging.Write(new ReadOnlySpan<byte>(&copy, GpuEmitter.Size), offset);
+            plan.Uploads.Add((record, offset));
+            offset += GpuEmitter.Size;
+        }
+
+        plan.Staging = staging;
+        _pendingRecords.Clear();
+    }
+
+    // Textures that stream are asked for in full: a particle's texture is small, and how much of the screen it covers is not known to the CPU.
+    private void RequestTextures(TextureStreamer? streamer)
+    {
+        if (streamer is null)
+        {
+            return;
+        }
+
+        foreach (Bake bake in _bakes.Values)
+        {
+            foreach (ParticleTexture? texture in bake.Textures)
+            {
+                if (texture?.Streamed is { } streamed)
+                {
+                    streamer.Request(streamed, streamed.Cap);
+                }
+            }
+        }
+    }
+
+    // ---- For tests ------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>The range counters and the alive particles of every instance, read back after the GPU is done (waits for it).</summary>
+    internal ParticleRangeSnapshot[] ReadSnapshot()
+    {
+        _device.WaitIdle();
+        var result = new List<ParticleRangeSnapshot>();
+        if (Pool is null || Lists is null || Ranges is null)
+        {
+            return [];
+        }
+
+        foreach (Instance instance in _instances.Values)
+        {
+            if (instance.Ranges is not { } ranges)
+            {
+                continue;
+            }
+
+            for (int e = 0; e < ranges.Length; e++)
+            {
+                RangeInfo info = ranges[e];
+                GpuParticleRange range = MemoryMarshal.Read<GpuParticleRange>(_device.ReadBuffer(Ranges, (ulong)(info.Number * sizeof(GpuParticleRange)), sizeof(GpuParticleRange)));
+                var particles = new GpuParticle[range.Alive];
+                if (range.Alive > 0)
+                {
+                    ReadOnlySpan<uint> list = MemoryMarshal.Cast<byte, uint>(_device.ReadBuffer(Lists, (((ulong)range.Current * (ulong)_budget) + (ulong)info.Offset) * sizeof(uint), (int)range.Alive * sizeof(uint)));
+                    byte[] bytes = _device.ReadBuffer(Pool, (ulong)info.Offset * (ulong)sizeof(GpuParticle), info.Capacity * sizeof(GpuParticle));
+                    ReadOnlySpan<GpuParticle> pool = MemoryMarshal.Cast<byte, GpuParticle>(bytes);
+                    for (int i = 0; i < particles.Length; i++)
+                    {
+                        particles[i] = pool[(int)list[i]];
+                    }
+                }
+
+                result.Add(new ParticleRangeSnapshot(instance.Key, e, range, particles));
+            }
+        }
+
+        return [.. result];
+    }
+
+    /// <summary>The baked emitters in the table (instances share the bake of an effect), for tests.</summary>
+    internal int BakedEffects => _bakes.Count;
+
+    /// <summary>The ranges taken, for tests.</summary>
+    internal int RangesInUse => MaxRanges - _freeRanges.Count;
+
+    /// <summary>Gives the GPU resources back; the device is idle.</summary>
+    public void Dispose()
+    {
+        foreach (Bake bake in _bakes.Values)
+        {
+            foreach (ParticleTexture? texture in bake.Textures)
+            {
+                if (texture?.Streamed is { } streamed)
+                {
+                    streamed.Owner.Release(streamed);
+                }
+                else if (texture?.Image is { } image)
+                {
+                    _device.Bindless.RemoveSampledImage(texture.Slot);
+                    image.Dispose();
+                }
+            }
+        }
+
+        _bakes.Clear();
+        _instances.Clear();
+        foreach (GpuBuffer? buffer in new[] { Pool, Lists, Ranges, Args, Emitters, Indices })
+        {
+            buffer?.Dispose();
+        }
+
+        foreach (GpuBuffer? buffer in _staging)
+        {
+            buffer?.Dispose();
+        }
+
+        foreach (GpuBuffer? buffer in _readback)
+        {
+            buffer?.Dispose();
+        }
+    }
+}

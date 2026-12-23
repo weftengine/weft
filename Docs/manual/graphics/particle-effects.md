@@ -2,8 +2,13 @@
 
 A particle effect is a `.wfx` file: one to 16 **emitters** that each spawn small quads (fire, smoke, sparks, dust) and say how they move, change colour and size over their life, and are drawn. An entity plays an effect through a `ParticleEmitter` component, or a script plays one with `effects:play`.
 
-!!! note "What works today"
-    The effect format, the `effects` global, the `ParticleEmitter` component, the spawn schedule (rates, bursts, delays, loops, prewarm, restart) and the `graphics.particles` setting are in place. The particles themselves are not drawn yet: the renderer that simulates and draws them arrives with the next step. Files you write now will play as soon as it does.
+![A fire and drifting sparks in the Sponza atrium](../../assets/screenshots/graphics/particle-fire.jpg){ width="720" }
+*One additive flame emitter (2000 particles at most) and fifty small spark emitters in the atrium; the lit scene and the particles go through the same exposure. Sponza by Frank Meinl, Katica Putica and others at Intel, CC BY 4.0.*
+
+The particles are simulated and drawn on the graphics card, so thousands of them cost very little (a flame of 400 particles a second, with 50 small effects beside it, takes about a twentieth of a millisecond on a high-end card). How: [Particles](../../engine/graphics/particles.md) in the engine manual.
+
+!!! note "What is drawn today"
+    Everything in the tables below that sets where particles are born, how they move under `gravity` and `drag`, and how they look (`color`, `intensity`, `colorOverLife`, `sizeOverLife`, `speedOverLife`, the three `blend` modes, `texture` with a `flipbook`, `softness`) is played. A few settings are in the file format already but have no effect yet: `facing` and `stretch` (particles always face the camera), `sort` (particles are not sorted), `noise` and its `noiseFrequency` and `noiseScroll`, `<Collision>`, `lit`, `inheritVelocity` and `rateOverDistance`. They are read and kept (an effect that has them is not rejected), and are for a later version of the renderer.
 
 ## An effect file
 
@@ -64,10 +69,12 @@ A loop's cycle is `delay` plus `duration`: the emitter spawns during the duratio
 | `<Rotation>` | `min`, `max` start angle and `spinMin`, `spinMax` turn per second, all in degrees (0). |
 | `<Forces>` | `gravity` `x y z` acceleration in the world's axes, `0 -9.8 0` is the Earth's (0 0 0); `drag` (0, 0 to 1000); `noise` strength of a curl noise (0, 0 to 1000); `noiseFrequency` swirls per metre (1, 0.001 to 1000); `noiseScroll` how fast the pattern moves (0). |
 | `<Collision>` | `kind` (`none`, `depth`: bounce off what the frame's depth shows; `none`); `bounce` (0.5), `friction` (0), `lifetimeLoss` (0), each 0 to 1; `radiusScale` (1, 0 to 10). |
-| `<Color>` | `value` the start colour (`1 1 1 1`); `intensity` multiplies red, green and blue, for glowing particles (1, 0 and up). |
+| `<Color>` | `value` the start colour (`1 1 1 1`); `intensity` multiplies red, green and blue, for glowing particles (1, 0 and up). The colour is a luminance like an emissive material's, so the camera's exposure applies to it: in a sunlit scene (where the exposure is set for tens of thousands of cd/m2) a glow needs an intensity in the hundreds to show, and in a dark room an intensity of 1 to 5 is bright. |
 | `<ColorOverLife>` | Up to 16 `<Stop t="0..1" color="r g b [a]"/>`: the particle's colour is multiplied by this gradient as it ages. |
 | `<SizeOverLife>`, `<SpeedOverLife>` | A multiplier over the particle's age (0 to 1): up to 4096 `<Key time value in out interpolation/>`, or `curve="res://…/x.wcur"` to share a [curve file](../assets/formats.md#implemented-formats). Constant 1 by default. |
 | `<Render>` | `blend` (`additive`, `alpha`, `premultiplied`; `additive`); `texture` an image (the engine's soft dot); `flipbook` columns and rows of the texture (1 1, each 1 to 64); `fps` frames per second (0); `frameOverLife` play the frames over a particle's life; `randomFrame` start each particle on a frame of its own; `facing` (`camera`, `velocity`, `horizontal`; `camera`); `stretch` length per metre per second for `velocity` facing (0, 0 to 100); `softness` fade distance near a surface (0.1, 0 to 100); `lit` lit by the scene's lights (`false`); `sort` (`none`, `depth`; `none`). |
+
+**How particles are drawn.** Every particle is a quad that faces the camera. `additive` adds its light to the picture (fire, sparks, glows: it never darkens), `alpha` blends it over the picture by its transparency (smoke, dust), `premultiplied` takes a colour that already has its transparency in it. Particles are hidden by the scene in front of them and, with `softness`, fade out near a surface they cross (without it their quads cut hard lines into walls and floors). They are drawn after the scene's blended surfaces and anti-aliasing, so they are sharp and do not smear, and they glow through the bloom and count in the auto-exposure. They cast no shadows, do not show in ray-traced reflections or global illumination, and are not drawn by the path tracer. The overlapping `alpha` particles of one emitter are not sorted yet: dense smoke may shimmer a little.
 
 A `.wfx` file is a document in the project: it has a `uid`, other files can name it with a path or a `uid://`, and a change to the file (or to a `.wcur` curve it names) reloads it in a running game, under the same id.
 
@@ -119,4 +126,6 @@ Particles follow the game clock: `game.set_time_scale(0)` freezes them, a slow t
 
 ## Settings
 
-`graphics.particles` (default `true`) turns particle drawing off for the whole game, and a player can set it in the settings. See [Settings](../settings/index.md).
+`graphics.particles` (default `true`) turns particle drawing off for the whole game, and a player can set it in the settings. The effects go on playing, so turning it back on shows them where they would be. See [Settings](../settings/index.md).
+
+The renderer keeps all particles in one pool whose size, 524288 by default, is `RenderSettings.ParticleBudget` for a C# host. An effect that does not fit in what is left of the pool is not drawn at all (the log names it once), until others have ended; the developer overlay shows the particles alive and the effects dropped, and `capacity` is the number to keep small: each emitter takes that many places for as long as it plays.

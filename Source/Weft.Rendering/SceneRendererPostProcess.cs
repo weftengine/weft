@@ -233,9 +233,10 @@ public sealed unsafe partial class SceneRenderer
 
     /// <summary>
     /// The TAA resolve: blends <paramref name="hdr"/> with the history of the frames before (reprojected by the depth from the last frame's camera) into this frame's history, which is what the passes after it read. With
-    /// <paramref name="debugCopy"/> it also writes a copy for the debug draw to draw over, so that the lines do not go into the history.
+    /// <paramref name="debugCopy"/> it also writes a copy for the debug draw (and the particles) to draw over, so that what they draw does not go into the history; with <paramref name="meterCopy"/> the exposure and the bloom read that copy
+    /// too, not the history: they see what was drawn over it before they run (the particles).
     /// </summary>
-    private TaaResult AddTaa(RenderGraph graph, RenderSettings settings, ulong frameAddress, ImageHandle hdr, ImageHandle depth, uint width, uint height, Double3 cameraPosition, bool debugCopy)
+    private TaaResult AddTaa(RenderGraph graph, RenderSettings settings, ulong frameAddress, ImageHandle hdr, ImageHandle depth, uint width, uint height, Double3 cameraPosition, bool debugCopy, bool meterCopy = false)
     {
         int writeSlot = _taaWriteIndex;
         int readSlot = 1 - writeSlot;
@@ -291,7 +292,7 @@ public sealed unsafe partial class SceneRenderer
             });
         });
 
-        return new TaaResult(historyWrite, debugCopy ? hdrDebugCopy : historyWrite, historyWriteBuffer);
+        return new TaaResult(debugCopy && meterCopy ? hdrDebugCopy : historyWrite, debugCopy ? hdrDebugCopy : historyWrite, historyWriteBuffer);
     }
 
     /// <summary>The frame has run: the history it wrote is the next frame's to read, seen from this frame's camera.</summary>

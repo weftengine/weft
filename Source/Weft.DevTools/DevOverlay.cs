@@ -400,6 +400,11 @@ public sealed class DevOverlay
     /// <summary>What the camera drew of the meshes drawn by clusters: the clusters and their triangles.</summary>
     internal static string LodLine(RenderStats stats) => string.Create(CultureInfo.InvariantCulture, $"levels of detail: {stats.LodClusters} clusters, {stats.LodTriangles / 1000.0:0.#}k triangles");
 
+    /// <summary>The particle pool on one line: the particles alive (as counted a few frames ago), the effect instances that have their places in the pool, and those left out because it is full.</summary>
+    internal static string ParticleLine(RenderStats stats) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"particles: {stats.Particles} alive, {stats.ParticleInstances} effects{(stats.ParticlesDropped > 0 ? $", {stats.ParticlesDropped} dropped (pool full)" : "")}");
+
     private static void DrawLighting(DevOverlayData data)
     {
         if (data.Stats is { } stats)
@@ -408,6 +413,11 @@ public sealed class DevOverlay
             if (stats.LodClusters > 0)
             {
                 Ui.Text(LodLine(stats));
+            }
+
+            if (stats.ParticleInstances > 0 || stats.ParticlesDropped > 0)
+            {
+                Ui.Text(ParticleLine(stats));
             }
 
             Ui.Text(TextureLine(stats.Textures));

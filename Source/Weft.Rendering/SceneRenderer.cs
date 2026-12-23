@@ -239,7 +239,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _linearClampSampler = device.CreateSampler(SamplerDescription.LinearClamp, "Post-process sampler");
         _linearClampSamplerIndex = device.Bindless.AddSampler(_linearClampSampler);
 
-        _pipelineGroups = [_clusters, _cull, _hiz, _depth, _shadow, _forward, _forwardRt, _rtAo, _gi, _pathTracer, _customShaders, _tonemap, _exposure, _gtao, _taa, _bloom, _skinning, _debugPipelines];
+        _pipelineGroups = [_clusters, _cull, _hiz, _depth, _shadow, _forward, _forwardRt, _rtAo, _gi, _pathTracer, _customShaders, _tonemap, _exposure, _gtao, _taa, _bloom, _skinning, _debugPipelines, _particlePipelines];
         if (_tlasInstances is not null)
         {
             _pipelineGroups.Add(_tlasInstances);
@@ -432,6 +432,10 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         StreamTextures(frame, placements, camera, width, height);
         int instanceCount = CountInstances(placements);
 
+        // The effects that play: given their places in the particle pool (or let go of, with the setting off or a path traced frame), and their jobs written. Null when the frame draws no particles.
+        ParticleFramePlan? particlePlan = PlanParticles(frame, settings, pathTracing, camera.Position);
+        LastFrameDrewParticles = particlePlan is not null;
+
         // Global illumination asks for the acceleration structures when there is a volume to light with them (without one it costs nothing: the setting is on by default).
         bool asksForGi = settings.Gi == GiMode.Ddgi && !pathTracing && _gather.GiVolumes.Exists(static v => !v.Volume.Disabled);
         bool rayTracing = PrepareRayTracing(frame, settings, asksForGi);
@@ -616,6 +620,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             graph.AddPass("Depth prepass", PassType.Graphics, pass => pass.WriteDepth(depth));
         }
 
+        // The particles move and spawn after the depth prepass (the depth is there for what comes to need it).
+        ParticleHandles particleHandles = particlePlan is not null ? AddParticleSimulation(graph, particlePlan, frameAddress, slot) : default;
+
         if (rebuild)
         {
             AddClusterPass(graph, "Build clusters", frameAddress, clusterBounds, default, _clusters.Current.Build);
@@ -657,7 +664,13 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
         AddFeedbackReadback(graph, frame, slot, feedback, feedbackIds);
 
-        TaaResult taa = enableTaa ? AddTaa(graph, settings, frameAddress, hdr, depth, width, height, camera.Position, hasDebugDraw) : new TaaResult(hdr, hdr, null);
+        // TAA's output is also its history: the particles are drawn into a copy of it (which exposure, bloom and the tone mapper then read), so that they are not blended into the frames that follow.
+        TaaResult taa = enableTaa ? AddTaa(graph, settings, frameAddress, hdr, depth, width, height, camera.Position, hasDebugDraw || particlePlan is not null, particlePlan is not null) : new TaaResult(hdr, hdr, null);
+        if (particlePlan is not null)
+        {
+            AddParticleDraw(graph, particlePlan, particleHandles, depth, taa.Tonemap, frameAddress);
+        }
+
         if (exposure.Auto)
         {
             // The sky, and the path tracer, which has no depth, are measured too.
@@ -703,10 +716,11 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _pendingCounts[slot] = counts;
         _lastCounts = counts;
         _lastSlot = slot;
-        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Value.Stats, _gather.Models, pathTracing ? _pathSamples : 0, _giStats, _publishedCounts.LodClusters, _publishedCounts.LodTriangles);
+        LastStats = new RenderStats(_publishedCounts.Draws, lightCount, rebuild ? ClusterGrid.Total : 0, graph.Plan!.LivePassCount, _publishedCounts.Culled, _publishedCounts.ShadowDraws, _publishedCounts.Occluded, _textures.Value.Stats, _gather.Models, pathTracing ? _pathSamples : 0, _giStats, _publishedCounts.LodClusters, _publishedCounts.LodTriangles, _particles?.Alive ?? 0, _particles?.Instances ?? 0, _particles?.Dropped ?? 0);
         Profiler.Plot(s_drawsPlot, _publishedCounts.Draws);
         Profiler.Plot(s_culledPlot, _publishedCounts.Culled);
         Profiler.Plot(s_lightsPlot, lightCount);
+        Profiler.Plot(s_particlesPlot, _particles?.Alive ?? 0);
     }
 
     /// <summary>The frame's placements, models and lights, gathered from <paramref name="source"/>; a model the library gave back goes to <paramref name="frame"/> (the frames in flight that may draw it have finished when this one has).</summary>
@@ -876,6 +890,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     public void Dispose()
     {
         _device.WaitIdle();
+        _particles?.Dispose();
         _pool.Dispose();
         _textures.Dispose();
         _geometry.Dispose();

@@ -51,6 +51,40 @@ public class LayoutAndMathTests
     }
 
     [Fact]
+    public void TheParticleRecordsHaveTheSizesAndOffsetsTheShadersExpect()
+    {
+        // particles_common.slang's Particle: four float4 rows.
+        Assert.Equal(64, Unsafe.SizeOf<GpuParticle>());
+        Assert.Equal(12, (int)Marshal.OffsetOf<GpuParticle>(nameof(GpuParticle.Age)));
+        Assert.Equal(28, (int)Marshal.OffsetOf<GpuParticle>(nameof(GpuParticle.Lifetime)));
+        Assert.Equal(40, (int)Marshal.OffsetOf<GpuParticle>(nameof(GpuParticle.Spin)));
+        Assert.Equal(44, (int)Marshal.OffsetOf<GpuParticle>(nameof(GpuParticle.Seed)));
+        Assert.Equal(48, (int)Marshal.OffsetOf<GpuParticle>(nameof(GpuParticle.Random)));
+
+        // The range counters: eight words, the draw arguments are five words each.
+        Assert.Equal(32, Unsafe.SizeOf<GpuParticleRange>());
+        Assert.Equal(8, (int)Marshal.OffsetOf<GpuParticleRange>(nameof(GpuParticleRange.Alive)));
+        Assert.Equal(20, (int)Marshal.OffsetOf<GpuParticleRange>(nameof(GpuParticleRange.Current)));
+
+        // ParticleJob: seven float4 and uint4 rows.
+        Assert.Equal(112, Unsafe.SizeOf<GpuParticleJob>());
+        Assert.Equal(64, (int)Marshal.OffsetOf<GpuParticleJob>(nameof(GpuParticleJob.Range)));
+        Assert.Equal(96, (int)Marshal.OffsetOf<GpuParticleJob>(nameof(GpuParticleJob.First)));
+
+        // ParticlePush: seven addresses, then eight words; the push constants of a pass fit in 128 bytes.
+        Assert.Equal(88, Unsafe.SizeOf<GpuParticlePush>());
+        Assert.Equal(56, (int)Marshal.OffsetOf<GpuParticlePush>(nameof(GpuParticlePush.Budget)));
+        Assert.Equal(76, (int)Marshal.OffsetOf<GpuParticlePush>(nameof(GpuParticlePush.Sampler)));
+
+        // ParticleEmitter: twelve rows, 32 float4 of size and speed samples (two to an element) and 64 colours.
+        Assert.Equal(1728, Unsafe.SizeOf<GpuEmitter>());
+        Assert.Equal(192, (int)Marshal.OffsetOf<GpuEmitter>(nameof(GpuEmitter.SizeSpeed)));
+        Assert.Equal(704, (int)Marshal.OffsetOf<GpuEmitter>(nameof(GpuEmitter.Colors)));
+        Assert.Equal(7 * 16 + 12, GpuEmitter.TextureOffset);   // the texture's bindless index is the last word of the render row
+        Assert.Equal(GpuEmitter.TextureOffset, (int)Marshal.OffsetOf<GpuEmitter>(nameof(GpuEmitter.Render)) + 12);
+    }
+
+    [Fact]
     public void FrameDataPutsEachFieldWhereCommonSlangDoes()
     {
         // common.slang: three matrices, nine 16-byte vectors, then eight 8-byte pointers.

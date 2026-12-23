@@ -206,8 +206,13 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         _lights.Each(_gatherLight);
         _giVolumes.Each(_gatherGiVolume);
         _skies.Each(_gatherSky);
-        // V2: the renderer simulates and draws these steps on the GPU. Until then they are taken (so they do not pile up) and ignored.
-        _particles?.TakeSteps(into.Particles, into.ParticleSpawns);
+        // The renderer plays these steps on the GPU: every step is handed over once, so only one renderer takes them.
+        if (_particles is not null)
+        {
+            _particles.TakeSteps(into.Particles, into.ParticleSpawns);
+            into.ParticleTextures = _particles.Effects.LoadTexture;
+        }
+
         into.Models = _models.Stats;
         _into = null;
     }

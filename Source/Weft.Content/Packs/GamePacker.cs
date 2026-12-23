@@ -200,12 +200,12 @@ public static class GamePacker
         /// <summary>
         /// Whether the file at <paramref name="path"/> is a texture that is cooked to the GPU's form. Only a texture that is proven to be a world texture is: a model's texture (a sub-asset of an imported model), and a
         /// standalone image whose import settings name a <c>group</c> (<c>group="ui"</c> makes it RGBA8, any other group BC). Every other image stays as it was imported: nothing proves it is not one the user
-        /// interface shows, and that can only load it as pixels. (Textures that materials name, <c>.wmat</c>, are the next kind to add to <see cref="WorldTextures"/>, when materials load them.)
+        /// interface shows, and that can only load it as pixels. The textures the particle effects (<c>.wfx</c>) of the folder name are world textures too. (Textures that materials name, <c>.wmat</c>, are the next kind to add to <see cref="WorldTextures"/>, when materials load them.)
         /// </summary>
         public bool IsTexture(string path) => Cooked && !path.StartsWith(DevMods, StringComparison.Ordinal) && WorldTextures.Contains(path);
 
         /// <summary>The textures of the index that are proven world textures (see <see cref="IsTexture"/>).</summary>
-        private static HashSet<string> WorldTexturesOf(string folder, IReadOnlyList<ImportEntry> entries)
+        private static HashSet<string> WorldTexturesOf(string folder, IReadOnlyList<ImportEntry> entries, IReadOnlyList<string> paths)
         {
             string extension = AssetFormats.Texture.Extension;
             var found = new HashSet<string>(StringComparer.Ordinal);
@@ -236,7 +236,70 @@ public static class GamePacker
                 }
             }
 
+            AddEffectTextures(folder, entries, paths, found);
             return found;
+        }
+
+        /// <summary>
+        /// The textures the particle effects (<c>.wfx</c>) of the folder name: the renderer samples them (as colour, in GPU form), so each one's artifact is a world texture, whatever its import settings say of a group. A texture is
+        /// named by a path (<c>res://fx/spark.png</c>, or the <c>.wtex</c> itself) or by its <c>uid://</c>; one that is not in the index (it was not imported, or is in another package) is left as it is, and an effect that does not read
+        /// proves nothing.
+        /// </summary>
+        private static void AddEffectTextures(string folder, IReadOnlyList<ImportEntry> entries, IReadOnlyList<string> paths, HashSet<string> found)
+        {
+            string textureExtension = AssetFormats.Texture.Extension;
+            ContentLoader? loader = null;
+            Dictionary<string, ImportEntry>? bySource = null;
+            foreach (string path in paths.Where(p => p.EndsWith(Weft.Content.Effects.EffectAsset.Extension, StringComparison.OrdinalIgnoreCase) && !p.StartsWith(DevMods, StringComparison.Ordinal)))
+            {
+                IReadOnlyList<Weft.Core.Assets.AssetRef> references;
+                try
+                {
+                    references = Weft.Content.Effects.EffectAsset.Parse(File.ReadAllText(Path.Combine(folder, path)), path).TextureRefs;
+                }
+                catch (ContentException)
+                {
+                    continue;
+                }
+
+                foreach (Weft.Core.Assets.AssetRef reference in references)
+                {
+                    string source;
+                    if (reference.HasPath)
+                    {
+                        source = reference.Path;
+                    }
+                    else
+                    {
+                        if (loader is null)
+                        {
+                            var project = new VirtualFileSystem();
+                            project.Mount(Root, new DirectorySource(folder));
+                            loader = new ContentLoader(project);
+                        }
+
+                        try
+                        {
+                            source = loader.ResolveAssetPath(reference.Uid.ToString());
+                        }
+                        catch (ContentException)
+                        {
+                            continue;   // a uid nothing has: the effect says so when it plays
+                        }
+                    }
+
+                    source = source.StartsWith(Root, StringComparison.OrdinalIgnoreCase) ? source[Root.Length..] : source;
+                    bySource ??= entries.ToDictionary(e => e.Source, StringComparer.Ordinal);
+                    if (bySource.TryGetValue(source, out ImportEntry? entry) && entry.Artifact.EndsWith(textureExtension, StringComparison.OrdinalIgnoreCase))
+                    {
+                        found.Add(entry.Artifact);
+                    }
+                    else if (source.EndsWith(textureExtension, StringComparison.OrdinalIgnoreCase))
+                    {
+                        found.Add(source);   // the artifact itself
+                    }
+                }
+            }
         }
 
         public static Plan Make(PackRequest request)
@@ -284,7 +347,7 @@ public static class GamePacker
                     missing.AddRange(new[] { entry.Artifact }.Concat(entry.SubAssets.Select(s => s.Path)).Where(f => !present.Contains(f)));
                 }
 
-                worldTextures = WorldTexturesOf(folder, entries);
+                worldTextures = WorldTexturesOf(folder, entries, paths);
                 if (missing.Count > 0)
                 {
                     throw new ContentException($"{folder} was imported, but these files of the import are not there: {string.Join(", ", missing.Order(StringComparer.Ordinal))}. Import it again (--import).");

@@ -38,6 +38,14 @@ public class DevOverlayTextureLineTests
     }
 
     [Fact]
+    public void TheOverlaySaysWhatTheParticlesDoAndWhenThePoolIsFull()
+    {
+        var stats = new RenderStats(Draws: 1, Lights: 0, ClustersBuilt: 0, PassesRun: 20, Particles: 12345, ParticleInstances: 7);
+        Assert.Equal("particles: 12345 alive, 7 effects", DevOverlay.ParticleLine(stats));
+        Assert.Equal("particles: 12345 alive, 7 effects, 2 dropped (pool full)", DevOverlay.ParticleLine(stats with { ParticlesDropped = 2 }));
+    }
+
+    [Fact]
     public void AnOverBudgetModelLibrarySaysSo()
     {
         var stats = new ModelLibraryStats(0, 0, 0, 3, 0, 0, GpuBytes: 10485760, BudgetBytes: 1048576, LoadsInFlight: 0, Evictions: 0, OverBudget: true);

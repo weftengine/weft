@@ -54,12 +54,18 @@ internal sealed class SceneGather
 
     /// <summary>
     /// What every live particle effect instance did since the last frame (<see cref="ParticleSystem.TakeSteps"/>): the source's merged updates, one entry for each instance, also those with nothing to do. <see cref="ParticleSpawns"/>
-    /// holds their spawn counts. The renderer does not draw them yet.
+    /// holds their spawn counts. The renderer plays them on the GPU (<see cref="ParticleRenderer"/>).
     /// </summary>
     public List<ParticleStep> Particles { get; } = [];
 
     /// <summary>The spawn counts of <see cref="Particles"/>: each step names its own run (<see cref="ParticleStep.SpawnStart"/>, <see cref="ParticleStep.SpawnCount"/>).</summary>
     public List<int> ParticleSpawns { get; } = [];
+
+    /// <summary>
+    /// How the renderer gets the texture an emitter names (<see cref="Weft.Content.Effects.EmitterDesc.Texture"/>), made for the compressed formats the device samples: <see cref="EffectLibrary"/> reads it from the game's files. Null (a source that
+    /// has no files) draws every emitter with the engine's dot. Called when an effect instance starts, on the renderer's thread.
+    /// </summary>
+    public Func<Weft.Core.Assets.AssetRef, Weft.Content.TextureCaps, Weft.Content.TextureData?>? ParticleTextures { get; set; }
 
     /// <summary>The direction toward the sun (unit length), and its color times illuminance.</summary>
     public Vector3 SunDirection { get; set; }
@@ -97,6 +103,7 @@ internal sealed class SceneGather
         GiVolumes.Clear();
         Particles.Clear();
         ParticleSpawns.Clear();
+        ParticleTextures = null;
         SunCastsShadows = false;
         Sky = null;
         SkyMap = null;

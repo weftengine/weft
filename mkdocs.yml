@@ -170,6 +170,7 @@ nav:
           - Ray tracing: engine/graphics/ray-tracing.md
           - Global illumination: engine/graphics/gi.md
           - Cluster levels of detail: engine/graphics/cluster-lod.md
+          - Particles: engine/graphics/particles.md
           - Path tracer: engine/graphics/path-tracer.md
           - BSDF: engine/graphics/bsdf.md
           - Metal: engine/graphics/metal.md

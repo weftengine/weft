@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Content.Packs;
 using Weft.Content.Textures;
+using Weft.Core.Assets;
 using Weft.Core.Graphics;
 using Weft.Native.Ktx;
 using Weft.Native.Stb;
@@ -112,6 +114,34 @@ public class CookedTexturePackTests
         Assert.Equal((WtexPayload.Bc5, false), (game.Packed("cooked.wpak", "imported/models/crate.glb/1.wtex").Info.Payload, game.Packed("cooked.wpak", "imported/models/crate.glb/1.wtex").Info.IsPortable));
 
         Assert.Equal((s_textures.Length, 0), (report.TexturesTranscoded, report.TexturesCached)); // the plain image is not one of them
+    }
+
+    [Fact]
+    public void ATextureAParticleEffectNamesIsACookedWorldTextureByPathAndByUid()
+    {
+        using var game = new Game();
+        game.Write("fx/spark.png", Image(32, 32));
+        game.Write("fx/ember.png", Image(32, 16));
+        game.Write("fx/unused.png", Image(16, 16));
+        Assert.True(game.Import().Success);
+        AssetUid emberUid = ImportSidecar.ReadUid(File.ReadAllText(Path.Combine(game.Root, "fx", "ember.png.wimp")));
+        Assert.False(emberUid.IsNone);
+        game.Write("fx/sparks.wfx", "<Effect version=\"1\"><Emitter><Render texture=\"res://fx/spark.png\"/></Emitter></Effect>");
+        game.Write("fx/embers.wfx", $"<Effect version=\"1\"><Emitter><Render texture=\"{emberUid}\"/></Emitter><Emitter name=\"Missing\"><Render texture=\"res://fx/not-there.png\"/></Emitter></Effect>");
+
+        PackReport report = GamePacker.Pack(game.Request("fx.wpak"));
+
+        // The two textures the effects name are in the GPU's form (BC7 for colour); the image nothing names stays as it was imported, as does the one of a user interface.
+        Assert.Equal(WtexPayload.Bc7, game.Packed("fx.wpak", "imported/fx/spark.png.wtex").Info.Payload);
+        Assert.Equal(WtexPayload.Bc7, game.Packed("fx.wpak", "imported/fx/ember.png.wtex").Info.Payload);
+        Assert.True(game.Packed("fx.wpak", "imported/fx/unused.png.wtex").Info.IsPortable);
+        Assert.True(game.Packed("fx.wpak", "imported/ui/plain.png.wtex").Info.IsPortable);
+        Assert.Equal(s_textures.Length + 2, report.TexturesTranscoded);
+
+        // An effect that is not packed cooked leaves them as they are.
+        GamePacker.Pack(game.Request("plain.wpak", cooked: false));
+        using PackSource plain = PackSource.Open(game.Out("plain.wpak"));
+        Assert.True(WtexFile.Read(plain.ReadAllBytes("imported/fx/spark.png.wtex")).Info.IsPortable);
     }
 
     [Fact]
