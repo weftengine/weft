@@ -14,6 +14,60 @@ namespace Weft.Rendering.Tests;
 public class GlobalIlluminationMathTests
 {
     [Fact]
+    public void ALargeChangeIsRelativeToTheStoredValueAboveOne()
+    {
+        static Vector3 Stored(float radiance) => new(MathF.Pow(radiance, 1f / GiMath.IrradianceGamma));
+
+        // Dim light (stored values under 1): a step of the threshold, as before.
+        Assert.False(GiMath.IsLargeChange(new Vector3(0.5f), new Vector3(0.7f)));
+        Assert.True(GiMath.IsLargeChange(new Vector3(0.5f), new Vector3(0.8f)));
+
+        // Daylight: a third more or less light is noise, three times as much (or a quarter) is a light switched on, at any brightness.
+        foreach (float radiance in new[] { 10f, 1_000f, 100_000f })
+        {
+            Assert.False(GiMath.IsLargeChange(Stored(radiance), Stored(radiance * 1.33f)), $"{radiance} -> a third more");
+            Assert.False(GiMath.IsLargeChange(Stored(radiance), Stored(radiance * 0.75f)), $"{radiance} -> a quarter less");
+            Assert.True(GiMath.IsLargeChange(Stored(radiance), Stored(radiance * 3.2f)), $"{radiance} -> three times");
+            Assert.True(GiMath.IsLargeChange(Stored(radiance), Stored(radiance * 0.2f)), $"{radiance} -> a fifth");
+        }
+
+        // From darkness any real light is large.
+        Assert.True(GiMath.IsLargeChange(Vector3.Zero, Stored(1f)));
+    }
+
+    [Fact]
+    public void TheOldValueIsDroppedOnlyAfterLargeChangesTheSameWayFrameAfterFrame()
+    {
+        Vector3 dim = new(2f), bright = new(4f), slightly = new(2.1f);
+
+        // A light switched on: large and brighter three frames in a row (the blend keeps most of the old value, so the stored value is still dim).
+        int streak = GiMath.Streak(0, dim, bright, out bool drop);
+        Assert.Equal((1, false), (streak, drop));
+        streak = GiMath.Streak(streak, dim, bright, out drop);
+        Assert.Equal((2, false), (streak, drop));
+        streak = GiMath.Streak(streak, dim, bright, out drop);
+        Assert.Equal((0, true), (streak, drop));
+
+        // Switched off: the same, counted the other way.
+        streak = GiMath.Streak(0, bright, dim * 0.5f, out drop);
+        streak = GiMath.Streak(streak, bright, dim * 0.5f, out drop);
+        Assert.Equal((-2, false), (streak, drop));
+        Assert.Equal((0, true), (GiMath.Streak(streak, bright, dim * 0.5f, out drop), drop));
+
+        // Noise: large changes that go one way and then the other never drop the old value, however long it lasts; a small change starts the count again.
+        streak = 0;
+        for (int frame = 0; frame < 100; frame++)
+        {
+            streak = GiMath.Streak(streak, bright, frame % 3 == 2 ? new Vector3(1f) : new Vector3(8f), out drop);
+            Assert.False(drop, $"frame {frame}");
+        }
+
+        streak = GiMath.Streak(GiMath.Streak(0, dim, bright, out _), dim, bright, out _);
+        Assert.Equal((0, false), (GiMath.Streak(streak, dim, slightly, out drop), drop));
+        Assert.Equal(3, GiMath.ChangeFrames);
+    }
+
+    [Fact]
     public void AVolumeThatLeavesEverythingAtZeroGetsTheDefaults()
     {
         GiGrid grid = GiMath.Resolve(default(GiVolume));

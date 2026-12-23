@@ -86,8 +86,50 @@ internal static class GiMath
     /// <summary>The exponent the irradiance is stored with (its value to the power of 1 over this): it spends the half float's precision where the eye looks.</summary>
     public const float IrradianceGamma = 5f;
 
-    /// <summary>How far, in the stored (encoded) irradiance, a probe's new value may be from its old one before the old one is not kept at all (a light switched on).</summary>
+    /// <summary>
+    /// How far, in the stored (encoded) irradiance, a probe's new value may be from its old one, as a share of the old one's largest channel (or of 1 when that is smaller), before the change counts as large (see
+    /// <see cref="IsLargeChange"/>). <see cref="ChangeFrames"/> large changes in a row, the same way, drop the old value (a light switched on).
+    /// </summary>
     public const float ChangeThreshold = 0.25f;
+
+    /// <summary>
+    /// How many frames in a row a texel's change must be large, and the same way (brighter or darker), before the blend drops the old value (see <see cref="Streak"/>). The rays of a probe that sees a little of a sunlit
+    /// floor are noisy enough to make a large change now and then, and even two in a row, but noise goes one way and then the other, and a light that was switched on keeps going the same way.
+    /// </summary>
+    public const int ChangeFrames = 3;
+
+    /// <summary>
+    /// Whether a texel of the irradiance atlas changes by a large amount from <paramref name="previous"/> to <paramref name="next"/> (both stored values: the irradiance to the power of 1 / <see cref="IrradianceGamma"/>): a channel
+    /// moves by more than <see cref="ChangeThreshold"/> times the largest channel of <paramref name="previous"/>, or than <see cref="ChangeThreshold"/> when that is below 1. The test is relative, so a bright scene is not held to a
+    /// stricter one than a dim one: about three times the light, or a quarter of it. The blend (gi_blend.slang) drops the old value when this is true <see cref="ChangeFrames"/> frames in a row (see <see cref="Streak"/>).
+    /// </summary>
+    public static bool IsLargeChange(Vector3 previous, Vector3 next)
+    {
+        Vector3 change = Vector3.Abs(next - previous);
+        float largest = MathF.Max(previous.X, MathF.Max(previous.Y, previous.Z));
+        return MathF.Max(change.X, MathF.Max(change.Y, change.Z)) > ChangeThreshold * MathF.Max(largest, 1f);
+    }
+
+    /// <summary>
+    /// One frame of the blend's count of large changes, as gi_blend.slang keeps it in a texel's alpha: <paramref name="streak"/> is what the texel held (positive for changes to brighter, negative for darker), and the result is
+    /// what it holds after the change from <paramref name="previous"/> to <paramref name="next"/>, with <paramref name="drop"/> true when the old value is dropped this frame (the count then starts again from 0). A change that
+    /// is not large, or goes the other way, starts the count again.
+    /// </summary>
+    public static int Streak(int streak, Vector3 previous, Vector3 next, out bool drop)
+    {
+        drop = false;
+        if (!IsLargeChange(previous, next))
+            return 0;
+
+        Vector3 delta = next - previous;
+        int direction = delta.X + delta.Y + delta.Z >= 0f ? 1 : -1;
+        int count = streak * direction > 0 ? streak + direction : direction;
+        if (Math.Abs(count) < ChangeFrames)
+            return count;
+
+        drop = true;
+        return 0;
+    }
 
     /// <summary>The distance the distance atlas keeps, as a multiple of the spacing.</summary>
     public const float MaxDistanceSpacings = 1.5f;

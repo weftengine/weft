@@ -164,18 +164,22 @@ public partial class GlobalIlluminationTests(GpuFixture gpu) : GpuTest(gpu)
     private static readonly Vector3 s_green = new(0.05f, 0.7f, 0.05f);
 
     /// <summary>
-    /// A Cornell-like room: 6 m wide (x from -3 to 3), 4 m high and 6 m deep (z from -3 to 3), the walls 0.2 m thick slabs around it. The left wall (x = -3) is red, the right one green, the rest white. The front (z = 3)
+    /// A Cornell-like room: 6 m wide (x from -3 to 3), 4 m high and 6 m deep (z from -3 to 3), the walls 0.2 m thick slabs around it (the ceiling only with <paramref name="roof"/>). The left wall (x = -3) is red, the right one green, the rest white. The front (z = 3)
     /// is a white wall too, with a door 2 m wide of nothing in it only when <paramref name="openFront"/>.
     /// </summary>
-    private static TestScene Room(bool openFront = true, Vector3? left = null, Vector3? right = null)
+    private static TestScene Room(bool openFront = true, Vector3? left = null, Vector3? right = null, bool roof = true)
     {
         var model = new TestScene();
         int white = Matte(model, s_white);
         int red = Matte(model, left ?? s_red);
         int green = Matte(model, right ?? s_green);
-        model.AddBox(new Vector3(0f, -0.1f, 0f), new Vector3(6.4f, 0.2f, 6.4f), white)
-            .AddBox(new Vector3(0f, 4.1f, 0f), new Vector3(6.4f, 0.2f, 6.4f), white)
-            .AddBox(new Vector3(0f, 2f, -3.1f), new Vector3(6.4f, 4f, 0.2f), white)
+        model.AddBox(new Vector3(0f, -0.1f, 0f), new Vector3(6.4f, 0.2f, 6.4f), white);
+        if (roof)
+        {
+            model.AddBox(new Vector3(0f, 4.1f, 0f), new Vector3(6.4f, 0.2f, 6.4f), white);
+        }
+
+        model.AddBox(new Vector3(0f, 2f, -3.1f), new Vector3(6.4f, 4f, 0.2f), white)
             .AddBox(new Vector3(-3.1f, 2f, 0f), new Vector3(0.2f, 4f, 6.4f), red)
             .AddBox(new Vector3(3.1f, 2f, 0f), new Vector3(0.2f, 4f, 6.4f), green);
         if (!openFront)
@@ -323,6 +327,67 @@ public partial class GlobalIlluminationTests(GpuFixture gpu) : GpuTest(gpu)
         float settled = Added(on, off, sceneOn, sceneOff, camera, gi, 300, 0, -1);
         Assert.InRange(settled / full, 0.7f, 0.9f);
         Assert.True(oneFrame > settled * 1.05f && oneFrame < full * 1.05f, $"one frame after the change: {oneFrame} between the old {full} and the new {settled}");
+    }
+
+    [Fact]
+    public void TheProbesOfASunlitCourtyardHoldStillFromFrameToFrame()
+    {
+        // A room whose roof is slats, under a sun of daylight (100 000 lux) that casts shadows, and pillars in it: each ray of a probe that hits a surface in the stripes of sun and shade traces a shadow ray, which sees the sun
+        // or does not, so the probes' rays are noisy. The probes keep 0.97 of what they hold each frame, which smooths the noise; a frame of noise once passed the test for a large change (a light switched on, where the old
+        // value is dropped), and the texel showed it raw for that frame: the bounce light blinked.
+        RequireRayQuery();
+        using var rig = new Rig(Device);
+        TestScene model = Room(roof: false);
+        int white = Matte(model, s_white);
+        for (int i = 0; i < 4; i++)
+        {
+            model.AddBox(new Vector3(i % 2 == 0 ? -1.2f : 1.2f, 2f, i < 2 ? -1.2f : 1.2f), new Vector3(0.5f, 4f, 0.5f), white);
+        }
+
+        using RenderScene scene = Dark(rig.Renderer, WithSlattedRoof(model, white));
+        scene.SunColor = new Vector3(100_000f);
+        scene.SunDirection = Vector3.Normalize(new Vector3(0.5f, 1f, 0.3f));
+        scene.SunCastsShadows = true;
+        Place(scene, Volume(new Vector3(6f, 4f, 6f), hysteresis: 0.97f));
+        Camera camera = LookingAt(new Double3(0, 2, 2.5), new Double3(0, 1, -2));
+        RenderSettings gi = Rig.Settings(GiMode.Ddgi);
+        rig.Render(scene, camera, gi, 200);
+
+        // Every interior texel that holds light, from frame to frame: how often its irradiance moves by more than a fifth.
+        Half[] before = ReadIrradiance(rig, 1, out _);
+        int jumps = 0;
+        int seen = 0;
+        for (int frame = 0; frame < 20; frame++)
+        {
+            rig.Render(scene, camera, gi);
+            Half[] after = ReadIrradiance(rig, 1, out _);
+            for (int i = 0; i < after.Length; i += 4)
+            {
+                float old = MathF.Pow((float)before[i + 1], GiMath.IrradianceGamma);
+                float now = MathF.Pow((float)after[i + 1], GiMath.IrradianceGamma);
+                if (old > 1f)
+                {
+                    seen++;
+                    jumps += MathF.Abs(now - old) > 0.2f * old ? 1 : 0;
+                }
+            }
+
+            before = after;
+        }
+
+        Assert.True(seen > 1000, $"the probes hold light: {seen} texels");
+        Assert.True(jumps < seen / 100, $"{jumps} of {seen} texels moved by more than a fifth from one frame to the next");
+    }
+
+    /// <summary><paramref name="model"/> with a roof of 0.3 m slats 0.6 m apart over it, along z, at the room's top (y = 4): the sun comes in as stripes.</summary>
+    private static TestScene WithSlattedRoof(TestScene model, int material)
+    {
+        for (float x = -2.85f; x < 3f; x += 0.6f)
+        {
+            model.AddBox(new Vector3(x, 4.1f, 0f), new Vector3(0.3f, 0.2f, 6.4f), material);
+        }
+
+        return model;
     }
 
     /// <summary>The atlas of a volume's irradiance: the texels of every tile (with its border), row by row, as the half floats of RGBA16F.</summary>
