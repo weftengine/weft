@@ -104,7 +104,7 @@ public struct GpuParticleJob
     /// <summary>xyz: what the particles' positions are relative to, as an offset from the camera (the anchor, or for a local space emitter the emitter); w: the seconds the particles alive advance by.</summary>
     public Vector4 Origin;
 
-    /// <summary>xyz: where the emitter is, relative to the anchor (world space; zero for a local one); w: the instance's age in seconds.</summary>
+    /// <summary>xyz: where the emitter is, relative to the anchor (world space; zero for a local one); w: the instance's age in seconds at the end of the frame.</summary>
     public Vector4 EmitterPosition;
 
     /// <summary>The emitter's turn, a quaternion (x, y, z, w).</summary>
@@ -121,9 +121,18 @@ public struct GpuParticleJob
 
     /// <summary>x: the number of the first simulation thread of this job; y: the range's offset in the pool; zw: unused.</summary>
     public UInt4 First;
+
+    /// <summary>xyz: the emitter's velocity in metres per second (the part <c>inheritVelocity</c> says goes to a new particle); w: unused.</summary>
+    public Vector4 Velocity;
+
+    /// <summary>xyz: where the emitter was at the start of the frame, relative to the anchor: new particles are spread along the way from there to <see cref="EmitterPosition"/>; w: unused.</summary>
+    public Vector4 Previous;
+
+    /// <summary>xyz: where the anchor is in the curl noise's cells, modulo the noise's period (a world space emitter; zero for a local one); w: unused.</summary>
+    public Vector4 Noise;
 }
 
-/// <summary>The push constants of every particle pass (<c>particles_common.slang</c>'s <c>ParticlePush</c>), 88 bytes.</summary>
+/// <summary>The push constants of every particle pass (<c>particles_common.slang</c>'s <c>ParticlePush</c>), 104 bytes.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuParticlePush
 {
@@ -148,10 +157,16 @@ public struct GpuParticlePush
     /// <summary>The indirect draws of the ranges: five words each.</summary>
     public ulong Args;
 
+    /// <summary>What the sort works on: a key and a slot (two words) for each entry of each range that is sorted.</summary>
+    public ulong SortEntries;
+
+    /// <summary>The frame's sort jobs (<see cref="GpuParticleSortJob"/>).</summary>
+    public ulong SortJobs;
+
     /// <summary>The pool's size in particles.</summary>
     public uint Budget;
 
-    /// <summary>How many jobs the frame has.</summary>
+    /// <summary>How many jobs the frame has (how many sort jobs, in the passes of the sort).</summary>
     public uint JobCount;
 
     /// <summary>How many threads the pass has work for.</summary>
@@ -160,17 +175,28 @@ public struct GpuParticlePush
     /// <summary>The job a draw is for.</summary>
     public uint Job;
 
-    /// <summary>The bindless index of the frame's depth (a draw reads it).</summary>
+    /// <summary>The bindless index of the frame's depth (the simulation's collision and a draw read it).</summary>
     public uint Depth;
 
     /// <summary>The bindless index of the sampler particle textures are read with.</summary>
     public uint Sampler;
 
-    /// <summary>Unused.</summary>
-    public uint Unused0;
+    /// <summary>The size of the sorted runs the step of the sort makes (the stage of the bitonic network).</summary>
+    public uint SortK;
 
-    /// <summary>Unused.</summary>
-    public uint Unused1;
+    /// <summary>The distance between the two entries a thread of a sort step compares.</summary>
+    public uint SortJ;
+}
+
+/// <summary>A range that is sorted in a frame (<c>particles_common.slang</c>'s <c>ParticleSortJob</c>), 32 bytes.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuParticleSortJob
+{
+    /// <summary>x: the job's number in the frame's jobs; y: where the range's entries start in the sort's buffer; z: the range's capacity made a power of two; w: the number of the range's first block of <see cref="ParticleSorting.BlockSize"/> entries.</summary>
+    public UInt4 A;
+
+    /// <summary>x: the number of the range's first thread of a global step of the sort; yzw: unused.</summary>
+    public UInt4 B;
 }
 
 /// <summary>The size factor and speed factor over a particle's life, two samples to a <see cref="Vector4"/>: 64 samples in 32 elements (sample <c>i</c> is in element <c>i / 2</c>: xy when <c>i</c> is even, zw when it is odd).</summary>

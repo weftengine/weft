@@ -7,9 +7,6 @@ A particle effect is a `.wfx` file: one to 16 **emitters** that each spawn small
 
 The particles are simulated and drawn on the graphics card, so thousands of them cost very little (a flame of 400 particles a second, with 50 small effects beside it, takes about a twentieth of a millisecond on a high-end card). How: [Particles](../../engine/graphics/particles.md) in the engine manual.
 
-!!! note "What is drawn today"
-    Everything in the tables below that sets where particles are born, how they move under `gravity` and `drag`, and how they look (`color`, `intensity`, `colorOverLife`, `sizeOverLife`, `speedOverLife`, the three `blend` modes, `texture` with a `flipbook`, `softness`) is played. A few settings are in the file format already but have no effect yet: `facing` and `stretch` (particles always face the camera), `sort` (particles are not sorted), `noise` and its `noiseFrequency` and `noiseScroll`, `<Collision>`, `lit`, `inheritVelocity` and `rateOverDistance`. They are read and kept (an effect that has them is not rejected), and are for a later version of the renderer.
-
 ## An effect file
 
 Make one with **New > Particle effect** in the Asset Browser: it is a small orange puff. Every element and attribute but `<Emitter>` is optional, and an `<Emitter/>` with nothing in it is a small white puff.
@@ -60,21 +57,54 @@ A loop's cycle is `delay` plus `duration`: the emitter spawns during the duratio
 
 | Child | Attributes (default, range) |
 | --- | --- |
-| `<Spawn>` | `rate` particles per second (10, 0 to 100000); `rateOverDistance` particles per metre the entity moves (0, 0 to 100000). Holds up to 16 `<Burst>`. |
+| `<Spawn>` | `rate` particles per second (10, 0 to 100000); `rateOverDistance` particles per metre the entity moves (0, 0 to 100000); they are spread along the path the entity took in the frame, so a fast entity leaves an even trail, not clumps. Holds up to 16 `<Burst>`. |
 | `<Burst>` | `time` seconds into the cycle (0, 0 and up); `count` particles (10, 0 to 65536); `cycles` how many times it repeats, 0 for forever (1, 0 to 65535); `interval` seconds between repeats (0.1, 0.01 and up). A burst whose time is at or after `duration` never fires. |
 | `<Shape>` | `kind` (`point`, `sphere`, `hemisphere`, `box`, `cone`, `circle`; `point`); `radius` metres (0.5); `angle` cone half angle (25, 0 to 90); `size` of a box, `x y z` (1 1 1); `surface` spawn on the surface only (`false`); `arc` the part of a circle, sphere, hemisphere or cone that is used (360, 0 to 360). Particles go outward, or up for a box and a cone. |
 | `<Lifetime>` | `min`, `max` seconds (1, 0.01 to 600). |
-| `<Speed>` | `min`, `max` metres per second (1, -1000 to 1000); `inheritVelocity` the part of the entity's own velocity a particle starts with (0, 0 to 1). |
+| `<Speed>` | `min`, `max` metres per second (1, -1000 to 1000); `inheritVelocity` the part of the entity's own velocity a particle starts with, for a `world` emitter (0, 0 to 1; a `local` emitter ignores it, its particles already move with the entity). |
 | `<Size>` | `min`, `max` metres (0.1, 0 to 1000). |
 | `<Rotation>` | `min`, `max` start angle and `spinMin`, `spinMax` turn per second, all in degrees (0). |
 | `<Forces>` | `gravity` `x y z` acceleration in the world's axes, `0 -9.8 0` is the Earth's (0 0 0); `drag` (0, 0 to 1000); `noise` strength of a curl noise (0, 0 to 1000); `noiseFrequency` swirls per metre (1, 0.001 to 1000); `noiseScroll` how fast the pattern moves (0). |
-| `<Collision>` | `kind` (`none`, `depth`: bounce off what the frame's depth shows; `none`); `bounce` (0.5), `friction` (0), `lifetimeLoss` (0), each 0 to 1; `radiusScale` (1, 0 to 10). |
+| `<Collision>` | `kind` (`none`, `depth`: bounce off what the frame's depth shows; `none`); `bounce` (0.5), `friction` (0), `lifetimeLoss` (0), each 0 to 1; `radiusScale` (1, 0 to 10). See [Collision](#collision). |
 | `<Color>` | `value` the start colour (`1 1 1 1`); `intensity` multiplies red, green and blue, for glowing particles (1, 0 and up). The colour times the intensity is a luminance in cd/m2, like an emissive material's, so the camera's exposure applies to it: see [How bright](#how-bright). |
 | `<ColorOverLife>` | Up to 16 `<Stop t="0..1" color="r g b [a]"/>`: the particle's colour is multiplied by this gradient as it ages. |
 | `<SizeOverLife>`, `<SpeedOverLife>` | A multiplier over the particle's age (0 to 1): up to 4096 `<Key time value in out interpolation/>`, or `curve="res://…/x.wcur"` to share a [curve file](../assets/formats.md#implemented-formats). Constant 1 by default. |
-| `<Render>` | `blend` (`additive`, `alpha`, `premultiplied`; `additive`); `texture` an image (the engine's soft dot); `flipbook` columns and rows of the texture (1 1, each 1 to 64); `fps` frames per second (0); `frameOverLife` play the frames over a particle's life; `randomFrame` start each particle on a frame of its own; `facing` (`camera`, `velocity`, `horizontal`; `camera`); `stretch` length per metre per second for `velocity` facing (0, 0 to 100); `softness` fade distance near a surface (0.1, 0 to 100); `lit` lit by the scene's lights (`false`); `sort` (`none`, `depth`; `none`). |
+| `<Render>` | `blend` (`additive`, `alpha`, `premultiplied`; `additive`); `texture` an image (the engine's soft dot); `flipbook` columns and rows of the texture (1 1, each 1 to 64); `fps` frames per second (0); `frameOverLife` play the frames over a particle's life; `randomFrame` start each particle on a frame of its own; `facing` (`camera`, `velocity`, `horizontal`; `camera`); `stretch` for `velocity` facing only: the length a particle gains per metre per second of speed, in its own sizes (0, 0 to 100); `softness` fade distance near a surface (0.1, 0 to 100); `lit` lit by the scene's lights (`false`); `sort` (`none`, `depth`: far to near; `none`). See [Facing](#facing-and-stretch), [Lit particles](#lit-particles) and [Sorting](#sorting). |
 
-**How particles are drawn.** Every particle is a quad that faces the camera. `additive` adds its light to the picture (fire, sparks, glows: it never darkens), `alpha` blends it over the picture by its transparency (smoke, dust), `premultiplied` takes a colour that already has its transparency in it. Particles are hidden by the scene in front of them and, with `softness`, fade out near a surface they cross (without it their quads cut hard lines into walls and floors). They are drawn after the scene's blended surfaces and anti-aliasing, so they are sharp and do not smear, and they glow through the bloom and count in the auto-exposure. They cast no shadows, do not show in ray-traced reflections or global illumination, and are not drawn by the path tracer. The overlapping `alpha` particles of one emitter are not sorted yet: dense smoke may shimmer a little.
+**How particles are drawn.** Every particle is a quad. `additive` adds its light to the picture (fire, sparks, glows: it never darkens), `alpha` blends it over the picture by its transparency (smoke, dust), `premultiplied` takes a colour that already has its transparency in it. Particles are hidden by the scene in front of them and, with `softness`, fade out near a surface they cross (without it their quads cut hard lines into walls and floors). They are drawn after the scene's blended surfaces and anti-aliasing, so they are sharp and do not smear, and they glow through the bloom and count in the auto-exposure. They cast no shadows, do not show in ray-traced reflections or global illumination, and are not drawn by the path tracer.
+
+### Facing and stretch
+
+`facing` says how the quad is turned. `camera` (the default) faces the camera, and `rotation` turns it in its own plane. `velocity` lays the quad's long side along the particle's direction of travel on the screen, and makes it `size` wide and `size * (1 + stretch * speed)` long, with the speed in metres per second: sparks of speed 6 and a `stretch` of 1.5 are ten times as long as wide. A particle that stands still, or flies straight at the camera or away from it, has no direction on the screen and faces the camera instead. `horizontal` lays the quad flat in the world's horizontal plane, for dust, ripples and rings on the floor; `rotation` then turns it about the vertical. `stretch` does nothing for the other two.
+
+![Sparks stretched along their flight in the Sponza atrium](../../assets/screenshots/graphics/particle-sparks-stretch.jpg){ width="720" }
+*Two hundred and fifty sparks a second with `facing="velocity"` and `stretch="1.5"`: each is a streak along its own path. Sponza by Frank Meinl, Katica Putica and others at Intel, CC BY 4.0.*
+
+### Sorting
+
+`alpha` and `premultiplied` particles cover each other, so the order they are drawn in matters: with `sort="depth"` the emitter's particles are sorted on the graphics card every frame and drawn from far to near, and dense smoke stops shimmering. `additive` particles add up in any order and do not need it. Without it the particles of an emitter are drawn in an order that changes as they die and are born. An emitter is sorted against itself only: two emitters are drawn one after the other, whatever the distance. It is cheap (a smoke of 1500 particles takes about ten microseconds), and it grows with the `capacity`, so keep that to what the effect needs.
+
+### Noise
+
+`noise` pushes every particle with a swirling force, a field of whirls that does not squeeze or stretch the air: smoke curls and sparks wander instead of going in straight lines. The value is about the metres per second squared the force has, 0.5 for a gentle drift and 5 for a gust. `noiseFrequency` is the whirls per metre (0.5: whirls two metres wide) and `noiseScroll` moves the whole pattern upward at that many metres per second, so the whirls rise with the smoke. The field belongs to the world: two emitters that use the same settings push alike where they meet, and a `local` emitter's field turns with the entity. The same seed gives the same result every time.
+
+### Collision
+
+`<Collision kind="depth">` makes the particles bounce off what the camera sees: floors, walls, props. They read the frame's depth, so nothing else is needed (no colliders, no physics), and a particle reads the depth only a few times, when it is near a surface. `bounce` is how much of the speed a particle keeps (0 stops it, 1 is a perfect bounce), `friction` how much of the sliding speed it loses with each bounce, and `lifetimeLoss` the part of its life each bounce uses up (0.12 and a particle dies after about eight). `radiusScale` times the particle's size is how thick a surface is taken to be (between 5 and 100 cm), so a fast particle does not pass through a thin wall.
+
+![Sparks falling and bouncing on the atrium floor](../../assets/screenshots/graphics/particle-sparks-bounce.jpg){ width="720" }
+*Sparks with `<Collision kind="depth" bounce="0.45">` fall on the floor and bounce off it. Sponza by Frank Meinl, Katica Putica and others at Intel, CC BY 4.0.*
+
+What it does not do: a particle behind a surface seen from the camera, or off the screen, has nothing to collide with and falls on through, so give effects near the edge of the view a margin, or none at all. It needs a `world` emitter (a `local` one ignores it), and it is the depth of the camera's own view, not the geometry: a particle slower than 0.2 metres per second lies on a surface instead of bouncing, and a very thin or distant surface is as good as the depth buffer's detail.
+
+### Lit particles
+
+By default a particle shows its colour as it is, and the scene's lights do not change it, which is right for fire. With `lit="true"` its colour is an albedo, and the particle is lit like a surface that faces the camera: by the sun (with its shadows), by the point and spot lights near it (without shadows), and by the sky and the global illumination, whichever the scene has. Smoke in the sun is bright where the light falls on it and grey where a wall or a roof shades it, and a lamp lights the dust round it. The light is spread over the whole particle ("half-Lambert", so a puff has no black side).
+
+![Smoke lit by the sun, bright above and grey where a column shades it](../../assets/screenshots/graphics/particle-lit-smoke.jpg){ width="720" }
+*A smoke of `alpha` particles with `lit="true"` and `sort="depth"`: it is grey in the shade of the arcade and bright in the sun beam. Sponza by Frank Meinl, Katica Putica and others at Intel, CC BY 4.0.*
+
+Use it with `alpha` and `premultiplied`: an `additive` lit particle can only add light, and a flame does not need lighting. The `intensity` of a lit particle is best left at 1: the light of the scene is its brightness. The cost is a few lights and one shadow read per corner of each particle, so it is for the smoke and dust, not for ten thousand sparks.
 
 A `.wfx` file is a document in the project: it has a `uid`, other files can name it with a path or a `uid://`, and a change to the file (or to a `.wcur` curve it names) reloads it in a running game, under the same id.
 

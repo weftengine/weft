@@ -190,6 +190,27 @@ struct Light
     float4 spot;              // x: 1 / (cos inner - cos outer), y: -cos outer * x, z: base index in localShadows (negative if unshadowed)
 };
 
+// How much of a point or spot light's intensity reaches a point: the inverse square of the distance, with a window that brings it to exactly zero at the light's radius, and for a spot the cone's falloff. `L` is
+// the unit vector from the point to the light and `distance` the distance. The forward pass and the lit particles use the same function.
+float localLightAttenuation(Light light, float3 worldPosition, out float3 L, out float distance)
+{
+    float3 toLight = light.positionRadius.xyz - worldPosition;
+    float distance2 = max(dot(toLight, toLight), 1e-4);
+    float invDistance = rsqrt(distance2);
+    L = toLight * invDistance;
+    distance = 1.0 / invDistance;
+    float radius2 = light.positionRadius.w * light.positionRadius.w;
+    float window = saturate(1.0 - (distance2 / radius2) * (distance2 / radius2));
+    float attenuation = window * window / distance2;
+    if (light.colorType.a > 0.5)
+    {
+        float cone = saturate(dot(light.directionCone.xyz, -L) * light.spot.x + light.spot.y);
+        attenuation *= cone * cone;
+    }
+
+    return attenuation;
+}
+
 struct ShadowCascade
 {
     float4x4 viewProj;

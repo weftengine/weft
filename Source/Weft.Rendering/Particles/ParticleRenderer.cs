@@ -48,6 +48,30 @@ internal sealed class ParticleFramePlan
 
     /// <summary>The highest range number plus one: how much of the range counters the readback copies.</summary>
     public int RangeSpan { get; set; }
+
+    /// <summary>Whether some emitter bounces its particles off the depth buffer (the simulation then reads it).</summary>
+    public bool AnyCollision { get; set; }
+
+    /// <summary>Whether some emitter is lit (the draw then reads the shadow map, the clusters' lights and the probes' atlases).</summary>
+    public bool AnyLit { get; set; }
+
+    /// <summary>The ranges that are sorted by depth in this frame (zero when none is).</summary>
+    public int SortJobCount { get; set; }
+
+    /// <summary>The device address of the sort jobs in the frame's upload memory.</summary>
+    public ulong SortJobsAddress { get; set; }
+
+    /// <summary>The thread groups of the sort's block passes: the blocks of all the sorted ranges.</summary>
+    public uint SortBlocks { get; set; }
+
+    /// <summary>The threads of a global step of the sort: a pair of entries each, over all the sorted ranges.</summary>
+    public uint SortPairs { get; set; }
+
+    /// <summary>The entries the sort works on: the sorted ranges' capacities, each made a power of two.</summary>
+    public long SortEntries { get; set; }
+
+    /// <summary>The largest sorted range's size made a power of two: the sort's dispatches are made for it.</summary>
+    public int SortLargest { get; set; }
 }
 
 /// <summary>
@@ -120,6 +144,9 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     /// <summary>The table of baked emitters, <see cref="GpuEmitter.Size"/> bytes each.</summary>
     public GpuBuffer? Emitters { get; private set; }
 
+    /// <summary>What the sort works on, made when a frame first sorts and grown when it needs more (null before).</summary>
+    public GpuBuffer? SortEntries { get; private set; }
+
     /// <summary>The index buffer every draw uses: it counts up, so that a vertex's index is its number.</summary>
     public GpuBuffer? Indices { get; private set; }
 
@@ -159,6 +186,9 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         public RangeInfo[]? Ranges { get; set; }
 
         public Double3 Anchor { get; set; }
+
+        /// <summary>Where the emitter was at the last frame: new particles are spread along the way from there to where it is.</summary>
+        public Double3 Previous { get; set; }
 
         public long LastSeen { get; set; }
 
@@ -316,6 +346,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         uint spawnThreads = 0;
         bool anyReset = false;
         bool anyWork = false;
+        var sorts = new List<(int Job, int Padded)>();
         foreach ((Instance instance, ParticleStep step) in _live)
         {
             if (instance.Ranges is not { } ranges)
@@ -328,6 +359,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
             if (step.Cleared || step.Started)
             {
                 instance.Anchor = step.Position;
+                instance.Previous = step.Position;
             }
 
             IReadOnlyList<EmitterDesc> emitters = instance.Effect.Emitters;
@@ -351,6 +383,8 @@ internal sealed unsafe class ParticleRenderer : IDisposable
                 uint flags = (local ? GpuParticleJobFlags.Local : 0u) | (reset ? GpuParticleJobFlags.Reset : 0u) | (span > 0f ? GpuParticleJobFlags.Prewarm : 0u);
                 Vector3 origin = local ? (Vector3)(step.Position - camera) : (Vector3)(instance.Anchor - camera);
                 Vector3 relative = local ? Vector3.Zero : (Vector3)(step.Position - instance.Anchor);
+                Vector3 previous = local ? Vector3.Zero : (Vector3)(instance.Previous - instance.Anchor);
+                Vector3 velocity = local || !float.IsFinite(step.Velocity.X + step.Velocity.Y + step.Velocity.Z) ? Vector3.Zero : step.Velocity;
                 jobs[job] = new GpuParticleJob
                 {
                     Origin = new Vector4(origin, dt),
@@ -360,7 +394,23 @@ internal sealed unsafe class ParticleRenderer : IDisposable
                     Range = new UInt4((uint)range.Number, (uint)instance.Bake!.Records[e], (uint)range.Capacity, flags),
                     Spawn = new UInt4((uint)count, range.Spawned, SeedMix(step.Seed, emitter.Seed, e), spawnThreads),
                     First = new UInt4(slotThreads, (uint)range.Offset, 0, 0),
+                    Velocity = new Vector4(velocity, 0f),
+                    Previous = new Vector4(previous, 0f),
+                    Noise = new Vector4(local || emitter.Noise == 0f ? Vector3.Zero : NoiseCells(instance.Anchor, emitter.NoiseFrequency), 0f),
                 };
+                if (!local && emitter.Collision == ParticleCollisionKind.Depth)
+                {
+                    plan.AnyCollision = true;
+                }
+
+                plan.AnyLit |= emitter.Lit;
+                if (emitter.Sort == ParticleSort.Depth && range.Capacity > 1)
+                {
+                    int padded = ParticleSorting.PaddedSize(range.Capacity);
+                    sorts.Add((job, padded));
+                    plan.SortLargest = Math.Max(plan.SortLargest, padded);
+                }
+
                 numbers[job] = range.Number;
                 plan.Draws.Add((range.Number, emitter.Blend));
                 range.Spawned += (uint)count;
@@ -370,8 +420,11 @@ internal sealed unsafe class ParticleRenderer : IDisposable
                 anyWork |= reset || count > 0 || dt > 0f;
                 job++;
             }
+
+            instance.Previous = step.Position;
         }
 
+        WriteSortJobs(frame, plan, sorts);
         plan.JobCount = job;
         plan.JobsAddress = memory.Address;
         plan.SlotThreads = slotThreads;
@@ -388,6 +441,53 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         StageRecords(frame, plan);
         RequestTextures(streamer);
         return plan;
+    }
+
+    /// <summary>Where the anchor is in the noise's cells, modulo its period, worked out in double precision: what a world space emitter's noise field is seen from (the particles add their own offsets, in floats).</summary>
+    internal static Vector3 NoiseCells(Double3 anchor, float frequency)
+    {
+        static float Wrap(double meters, double frequency) => (float)(((meters * frequency % ParticleSorting.NoisePeriod) + ParticleSorting.NoisePeriod) % ParticleSorting.NoisePeriod);
+        return new Vector3(Wrap(anchor.X, frequency), Wrap(anchor.Y, frequency), Wrap(anchor.Z, frequency));
+    }
+
+    // The ranges that are sorted get a record each (the job, where their entries are in the sort's buffer, their size, and where their blocks and pairs start in the passes' threads), and the sort's buffer is made large enough.
+    private void WriteSortJobs(Frame frame, ParticleFramePlan plan, List<(int Job, int Padded)> sorts)
+    {
+        if (sorts.Count == 0)
+        {
+            return;
+        }
+
+        FrameAllocation memory = frame.Allocate(sorts.Count * sizeof(GpuParticleSortJob), 16);
+        var records = (GpuParticleSortJob*)memory.Memory;
+        long entries = 0;
+        uint blocks = 0;
+        uint pairs = 0;
+        for (int i = 0; i < sorts.Count; i++)
+        {
+            (int job, int padded) = sorts[i];
+            records[i] = new GpuParticleSortJob { A = new UInt4((uint)job, (uint)entries, (uint)padded, blocks), B = new UInt4(pairs, 0, 0, 0) };
+            entries += padded;
+            blocks += (uint)ParticleSorting.Blocks(padded);
+            pairs += (uint)(padded / 2);
+        }
+
+        plan.SortJobCount = sorts.Count;
+        plan.SortJobsAddress = memory.Address;
+        plan.SortBlocks = blocks;
+        plan.SortPairs = pairs;
+        plan.SortEntries = entries;
+
+        ulong bytes = (ulong)entries * 8UL;
+        if (SortEntries is null || SortEntries.Size < bytes)
+        {
+            if (SortEntries is not null)
+            {
+                frame.Defer(SortEntries);
+            }
+
+            SortEntries = _device.CreateBuffer(Math.Max(bytes, 8192UL), BufferUsage.Storage, MemoryKind.DeviceLocal, "Particle sort");
+        }
     }
 
     /// <summary>The frame has been recorded: what it counts of the particles is read back when its slot is used again.</summary>
@@ -484,6 +584,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
 
         instance.Ranges = ranges;
         instance.Anchor = step.Position;
+        instance.Previous = step.Position;
         instance.Fresh = true;
         _warnedDropped.Remove(instance.Effect);
         return true;
@@ -832,7 +933,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
 
         _bakes.Clear();
         _instances.Clear();
-        foreach (GpuBuffer? buffer in new[] { Pool, Lists, Ranges, Args, Emitters, Indices })
+        foreach (GpuBuffer? buffer in new[] { Pool, Lists, Ranges, Args, Emitters, Indices, SortEntries })
         {
             buffer?.Dispose();
         }

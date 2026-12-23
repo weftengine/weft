@@ -66,15 +66,22 @@ public class LayoutAndMathTests
         Assert.Equal(8, (int)Marshal.OffsetOf<GpuParticleRange>(nameof(GpuParticleRange.Alive)));
         Assert.Equal(20, (int)Marshal.OffsetOf<GpuParticleRange>(nameof(GpuParticleRange.Current)));
 
-        // ParticleJob: seven float4 and uint4 rows.
-        Assert.Equal(112, Unsafe.SizeOf<GpuParticleJob>());
+        // ParticleJob: seven float4 and uint4 rows, then the emitter's velocity, where it was and where the anchor is in the noise's cells.
+        Assert.Equal(160, Unsafe.SizeOf<GpuParticleJob>());
         Assert.Equal(64, (int)Marshal.OffsetOf<GpuParticleJob>(nameof(GpuParticleJob.Range)));
         Assert.Equal(96, (int)Marshal.OffsetOf<GpuParticleJob>(nameof(GpuParticleJob.First)));
+        Assert.Equal(112, (int)Marshal.OffsetOf<GpuParticleJob>(nameof(GpuParticleJob.Velocity)));
+        Assert.Equal(144, (int)Marshal.OffsetOf<GpuParticleJob>(nameof(GpuParticleJob.Noise)));
 
-        // ParticlePush: seven addresses, then eight words; the push constants of a pass fit in 128 bytes.
-        Assert.Equal(88, Unsafe.SizeOf<GpuParticlePush>());
-        Assert.Equal(56, (int)Marshal.OffsetOf<GpuParticlePush>(nameof(GpuParticlePush.Budget)));
-        Assert.Equal(76, (int)Marshal.OffsetOf<GpuParticlePush>(nameof(GpuParticlePush.Sampler)));
+        // ParticleSortJob: two uint4 rows.
+        Assert.Equal(32, Unsafe.SizeOf<GpuParticleSortJob>());
+        Assert.Equal(16, (int)Marshal.OffsetOf<GpuParticleSortJob>(nameof(GpuParticleSortJob.B)));
+
+        // ParticlePush: nine addresses, then eight words; the push constants of a pass fit in 128 bytes.
+        Assert.Equal(104, Unsafe.SizeOf<GpuParticlePush>());
+        Assert.Equal(72, (int)Marshal.OffsetOf<GpuParticlePush>(nameof(GpuParticlePush.Budget)));
+        Assert.Equal(92, (int)Marshal.OffsetOf<GpuParticlePush>(nameof(GpuParticlePush.Sampler)));
+        Assert.Equal(100, (int)Marshal.OffsetOf<GpuParticlePush>(nameof(GpuParticlePush.SortJ)));
 
         // ParticleEmitter: twelve rows, 32 float4 of size and speed samples (two to an element) and 64 colours.
         Assert.Equal(1728, Unsafe.SizeOf<GpuEmitter>());

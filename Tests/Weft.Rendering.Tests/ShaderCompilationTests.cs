@@ -47,6 +47,7 @@ public class ShaderCompilationTests
     [InlineData("gi_probes.slang", new[] { "giProbesGather", "giProbesActiveVs", "giProbesInactiveVs", "giProbesActiveFs", "giProbesInactiveFs" })]
     [InlineData("particles_sim.slang", new[] { "particlesReset", "particlesSimulate", "particlesEmit", "particlesArgs" })]
     [InlineData("particles_draw.slang", new[] { "particlesVs", "particlesFs" })]
+    [InlineData("particles_sort.slang", new[] { "particlesSortLocal", "particlesSortStep", "particlesSortMerge" })]
     public void AShippedShaderCompilesWithItsEntryPoints(string file, string[] entryPoints)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
@@ -105,6 +106,11 @@ public class ShaderCompilationTests
     [InlineData("gi_probes.slang", "gi.slang")]
     [InlineData("particles_sim.slang", "particles_common.slang")]
     [InlineData("particles_draw.slang", "particles_common.slang")]
+    [InlineData("particles_sort.slang", "particles_common.slang")]
+    [InlineData("particles_sim.slang", "particles_noise.slang")]
+    [InlineData("particles_draw.slang", "shadows.slang")]
+    [InlineData("particles_draw.slang", "gi.slang")]
+    [InlineData("particles_draw.slang", "environment.slang")]
     [InlineData("forward.slang", "gi.slang")]
     public void ThePassesThatShareCodeAreMadeFromTheSameModule(string file, string module)
     {
@@ -149,6 +155,7 @@ public class ShaderCompilationTests
     [InlineData("gi_probes.slang")]
     [InlineData("particles_sim.slang")]
     [InlineData("particles_draw.slang")]
+    [InlineData("particles_sort.slang")]
     public void NoShaderKeepsABufferPointerInAVariable(string file)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));

@@ -621,7 +621,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
 
         // The particles move and spawn after the depth prepass (the depth is there for what comes to need it).
-        ParticleHandles particleHandles = particlePlan is not null ? AddParticleSimulation(graph, particlePlan, frameAddress, slot) : default;
+        ParticleHandles particleHandles = particlePlan is not null ? AddParticleSimulation(graph, particlePlan, frameAddress, slot, depth) : default;
 
         if (rebuild)
         {
@@ -668,7 +668,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         TaaResult taa = enableTaa ? AddTaa(graph, settings, frameAddress, hdr, depth, width, height, camera.Position, hasDebugDraw || particlePlan is not null, particlePlan is not null) : new TaaResult(hdr, hdr, null);
         if (particlePlan is not null)
         {
-            AddParticleDraw(graph, particlePlan, particleHandles, depth, taa.Tonemap, frameAddress);
+            AddParticleDraw(graph, particlePlan, particleHandles, depth, taa.Tonemap, frameAddress, new ForwardInputs(
+                depth, hdr, clusterLists, feedback, skinnedVertices, adaptedExposure, cull, occlusion.TwoPhases, hasSky, sunShadowMap, localShadowAtlas, default, giPlan, ao));
         }
 
         if (exposure.Auto)

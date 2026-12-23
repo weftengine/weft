@@ -352,20 +352,9 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
     for (uint i = 0; i < lightCount; i++)
     {
         Light light = frame->lights[list[1 + i]];
-        float3 toLight = light.positionRadius.xyz - input.worldPosition;
-        float distance2 = max(dot(toLight, toLight), 1e-4);
-        float invDistance = rsqrt(distance2);
-        float3 L = toLight * invDistance;
-
-        // Inverse-square falloff that reaches exactly zero at the light's radius.
-        float radius2 = light.positionRadius.w * light.positionRadius.w;
-        float window = saturate(1.0 - (distance2 / radius2) * (distance2 / radius2));
-        float attenuation = window * window / distance2;
-        if (light.colorType.a > 0.5)
-        {
-            float cone = saturate(dot(light.directionCone.xyz, -L) * light.spot.x + light.spot.y);
-            attenuation *= cone * cone;
-        }
+        float3 L;
+        float lightDistance;
+        float attenuation = localLightAttenuation(light, input.worldPosition, L, lightDistance);
 
         float3 contrib = evaluateLight(L, light.colorType.rgb * attenuation, N, Nc, V, surface, energy, frame->dfg);
         if (attenuation > 0.0 && (dot(N, L) > 0.0 || dot(Nc, L) > 0.0))
@@ -379,7 +368,7 @@ float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Tar
             }
             else
 #endif
-            contrib *= evaluateLocalShadow(frame, light, input.worldPosition, geometricNormal, L, 1.0 / invDistance);
+            contrib *= evaluateLocalShadow(frame, light, input.worldPosition, geometricNormal, L, lightDistance);
         }
 
         color += contrib;

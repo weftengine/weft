@@ -6,6 +6,7 @@
 // long as its capacity. The counters of the ranges are in `ranges`, eight words each (R_* below). Pointers are read where they are used, never kept in a variable (the validator of an older Vulkan SDK rejects that).
 #pragma once
 #include "common.slang"
+#include "particles_noise.slang"
 
 // One particle (GpuParticle mirrors it, 64 bytes). Positions are relative to the instance's anchor (a world space emitter) or to the emitter (a local space one).
 struct Particle
@@ -16,16 +17,19 @@ struct Particle
     float4 extra;             // x: a random number from 0 to 1 (a flipbook's random frame), yzw: left for what later passes keep
 };
 
-// What one range does in this frame (GpuParticleJob mirrors it, 112 bytes). The jobs are in the order the ranges are drawn: far to near.
+// What one range does in this frame (GpuParticleJob mirrors it, 160 bytes). The jobs are in the order the ranges are drawn: far to near.
 struct ParticleJob
 {
     float4 origin;            // xyz: what the particles' positions are relative to, as an offset from the camera (the anchor, or for a local space emitter the emitter); w: the seconds the frame advances
-    float4 emitterPosition;   // xyz: where the emitter is, relative to the anchor (a world space emitter; zero for a local one); w: the instance's age in seconds
+    float4 emitterPosition;   // xyz: where the emitter is, relative to the anchor (a world space emitter; zero for a local one); w: the instance's age in seconds, at the end of the frame
     float4 rotation;          // the emitter's turn, a quaternion (x, y, z, w)
     float4 scale;             // xyz: the emitter's scale; w: the seconds the new particles are spread over when they are a prewarm (0 when they are not)
     uint4 range;              // x: the range's number in `ranges`; y: the emitter's record in `emitters`; z: the range's capacity; w: JOB_* bits
     uint4 spawn;              // x: how many particles to spawn; y: the number of the first (what their random numbers come from); z: the seed; w: the first spawn thread of this job
     uint4 first;              // x: the first simulation thread of this job; y: the range's offset in the pool; zw: unused
+    float4 velocity;          // xyz: the emitter's velocity in metres per second (what a particle inherits); w: unused
+    float4 previous;          // xyz: where the emitter was at the start of the frame, relative to the anchor (new particles are spread along the way from there to emitterPosition); w: unused
+    float4 noise;             // xyz: where the anchor is in the noise's cells, modulo the noise's period (a world space emitter; zero for a local one); w: unused
 };
 
 // A baked emitter (GpuEmitter mirrors it, 1728 bytes): twelve rows of its numbers, then the curves of its size and speed over life and the colour gradient, 64 samples of each.
@@ -34,6 +38,20 @@ struct ParticleEmitter
     float4 rows[12];
     float4 sizeSpeed[32];     // sample i is in element i / 2: xy for an even i, zw for an odd one; x: the size factor, y: the speed factor
     float4 colors[64];        // the gradient's colour (rgba) at each sample
+};
+
+// One entry of a range's sort: the key (what the particles are ordered by, an unsigned integer) and the particle's slot.
+struct SortEntry
+{
+    uint key;
+    uint slot;
+};
+
+// A range that is sorted in this frame (GpuParticleSortJob mirrors it, 32 bytes).
+struct ParticleSortJob
+{
+    uint4 a;                  // x: the job's number in `jobs`; y: where the range's entries start in `sortEntries`; z: the range's capacity made a power of two; w: the number of the range's first block
+    uint4 b;                  // x: the number of the range's first thread of a global step; yzw: unused
 };
 
 struct ParticlePush
@@ -45,14 +63,16 @@ struct ParticlePush
     ParticleJob* jobs;
     ParticleEmitter* emitters;
     uint* args;               // the indirect draws of the ranges: five words each (the arguments of an indexed draw)
+    SortEntry* sortEntries;   // what the sort works on (the ranges that are sorted, each as long as its capacity made a power of two)
+    ParticleSortJob* sortJobs;
     uint budget;              // the pool's size in particles
-    uint jobCount;
+    uint jobCount;            // the number of jobs (of sort jobs, in the sort's passes)
     uint threads;             // how many threads the pass has work for
     uint job;                 // the job a draw is for
     uint depth;               // the bindless index of the frame's depth
     uint sampler;             // the bindless index of the sampler particle textures are read with
-    uint unused0;
-    uint unused1;
+    uint sortK;               // the size of the sorted runs the step of the sort makes (the bitonic stage)
+    uint sortJ;               // the distance between the two entries a thread of the step compares
 };
 [[vk::push_constant]] ConstantBuffer<ParticlePush> push PUSH_SLOT;
 
@@ -83,6 +103,11 @@ static const uint ROW_FORCES = 9;     // x: the noise's strength, y: its frequen
 static const uint ROW_MISC = 10;      // x: the emitter's seed (bits), y: the capacity (bits), z: the collision and lighting bits, w: the prewarm span
 static const uint ROW_COLLISION = 11; // x: bounce, y: friction, z: lifetime loss, w: radius scale
 
+// The bits of an emitter's ROW_MISC z.
+static const uint MISC_DEPTH_COLLISION = 1;
+static const uint MISC_LIT = 2;
+static const uint MISC_SORT = 4;
+
 static const uint EMITTER_FRAME_OVER_LIFE = 2;
 static const uint EMITTER_RANDOM_FRAME = 4;
 
@@ -92,6 +117,10 @@ static const uint SHAPE_HEMISPHERE = 2;
 static const uint SHAPE_BOX = 3;
 static const uint SHAPE_CONE = 4;
 static const uint SHAPE_CIRCLE = 5;
+
+static const uint FACING_CAMERA = 0;
+static const uint FACING_VELOCITY = 1;
+static const uint FACING_HORIZONTAL = 2;
 
 static const uint BLEND_ADDITIVE = 0;
 static const uint BLEND_ALPHA = 1;
@@ -159,8 +188,24 @@ float3 gravityOf(uint job, uint emitter)
     return gravity;
 }
 
-// Moves a particle on by `dt` seconds. The velocity under gravity and drag is exact for any step (v' = g - k v), and so is the distance it covers; the speed-over-life curve scales that distance, at the middle of the step.
-void advanceParticle(inout Particle p, uint emitter, float3 gravity, float dt)
+// The acceleration of a particle at `position` (in the job's axes: relative to the anchor, or to the emitter) at `time`, the instance's age: gravity, and the curl noise when the emitter has it. The noise's cells are
+// those of the world (the anchor's place in them is the job's, reduced modulo the noise's period on the CPU), so the field does not slide with the camera or the emitter; the scroll moves the pattern along +Y.
+float3 particleAcceleration(uint job, uint emitter, float3 position, float time)
+{
+    float3 acceleration = gravityOf(job, emitter);
+    float4 forces = emitterRow(emitter, ROW_FORCES);
+    if (forces.x != 0.0)
+    {
+        float3 cells = push.jobs[job].noise.xyz + position * forces.y;
+        cells.y -= fmod(forces.z * forces.y * time, float(NOISE_PERIOD));
+        acceleration += curlNoise(cells) * forces.x;
+    }
+
+    return acceleration;
+}
+
+// Moves a particle on by `dt` seconds under `acceleration` (held over the step). The velocity under an acceleration and drag is exact for any step (v' = a - k v), and so is the distance it covers; the speed-over-life curve scales that distance, at the middle of the step.
+void advanceParticle(inout Particle p, uint emitter, float3 acceleration, float dt)
 {
     float lifetime = p.velocityLifetime.w;
     float speedFactor = sizeSpeedAt(emitter, (p.positionAge.w + dt * 0.5) / lifetime).y;
@@ -171,18 +216,28 @@ void advanceParticle(inout Particle p, uint emitter, float3 gravity, float dt)
     if (drag > 1e-4)
     {
         float decay = exp(-drag * dt);
-        float3 terminal = gravity / drag;
+        float3 terminal = acceleration / drag;
         v1 = terminal + (v0 - terminal) * decay;
         distance = terminal * dt + (v0 - terminal) * ((1.0 - decay) / drag);
     }
     else
     {
-        v1 = v0 + gravity * dt;
-        distance = v0 * dt + gravity * (0.5 * dt * dt);
+        v1 = v0 + acceleration * dt;
+        distance = v0 * dt + acceleration * (0.5 * dt * dt);
     }
 
     p.positionAge.xyz += distance * speedFactor;
     p.positionAge.w += dt;
     p.velocityLifetime.xyz = v1;
     p.shape.y += p.shape.z * dt;
+}
+
+// Where a particle is, as an offset from the camera (world axes), and the same in the camera's view space.
+float3 particleCameraOffset(uint job, float3 position)
+{
+    float3 offset = position;
+    if ((push.jobs[job].range.w & JOB_LOCAL) != 0u)
+        offset = rotateByQuaternion(push.jobs[job].rotation, offset);
+
+    return push.jobs[job].origin.xyz + offset;
 }

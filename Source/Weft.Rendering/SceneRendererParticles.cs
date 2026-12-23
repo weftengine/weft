@@ -17,9 +17,9 @@ namespace Weft.Rendering;
 /// </summary>
 public sealed unsafe partial class SceneRenderer
 {
-    private sealed record ParticlePipelines(Pipeline Reset, Pipeline Simulate, Pipeline Emit, Pipeline Args, Pipeline Additive, Pipeline Alpha, Pipeline Premultiplied);
+    private sealed record ParticlePipelines(Pipeline Reset, Pipeline Simulate, Pipeline Emit, Pipeline Args, Pipeline SortLocal, Pipeline SortStep, Pipeline SortMerge, Pipeline Additive, Pipeline Alpha, Pipeline Premultiplied);
 
-    private static readonly string[] s_particleModules = ["shaders://particles_sim.slang", "shaders://particles_draw.slang"];
+    private static readonly string[] s_particleModules = ["shaders://particles_sim.slang", "shaders://particles_draw.slang", "shaders://particles_sort.slang"];
     private static readonly ProfilerPlot s_particlesPlot = Profiler.PlotName("Particles");
 
     private readonly OnDemandPipelines<ParticlePipelines> _particlePipelines = new("Particles: the particle shaders did not build, effects are not drawn");
@@ -43,6 +43,7 @@ public sealed unsafe partial class SceneRenderer
     {
         CompiledShader sim = _shaders.Load(s_particleModules[0], backend: _device.ShaderBackend);
         CompiledShader draw = _shaders.Load(s_particleModules[1], backend: _device.ShaderBackend);
+        CompiledShader sort = _shaders.Load(s_particleModules[2], backend: _device.ShaderBackend);
         Pipeline Draw(BlendMode blend, string name) => scope.Add(_device.CreateGraphicsPipeline(
             new GraphicsPipelineDescription(draw.Code("particlesVs"), draw.Code("particlesFs"), [PixelFormat.R16G16B16A16Sfloat], CullMode: CullMode.None, Blend: blend), name));
         return new ParticlePipelines(
@@ -50,6 +51,9 @@ public sealed unsafe partial class SceneRenderer
             scope.Add(_device.CreateComputePipeline(sim.Code("particlesSimulate"), "Particles simulate")),
             scope.Add(_device.CreateComputePipeline(sim.Code("particlesEmit"), "Particles emit")),
             scope.Add(_device.CreateComputePipeline(sim.Code("particlesArgs"), "Particles draw args")),
+            scope.Add(_device.CreateComputePipeline(sort.Code("particlesSortLocal"), "Particles sort (blocks)")),
+            scope.Add(_device.CreateComputePipeline(sort.Code("particlesSortStep"), "Particles sort (step)")),
+            scope.Add(_device.CreateComputePipeline(sort.Code("particlesSortMerge"), "Particles sort (merge)")),
             Draw(BlendMode.Additive, "Particles (additive)"),
             Draw(BlendMode.Alpha, "Particles (alpha)"),
             Draw(BlendMode.Premultiplied, "Particles (premultiplied)"));
@@ -75,9 +79,10 @@ public sealed unsafe partial class SceneRenderer
 
     /// <summary>
     /// Adds the compute passes of the particles, after the depth prepass: "Particles upload" (the baked emitters that are new), "Particles reset" (the ranges that start empty), "Particles simulate" (everything alive ages and moves, or dies),
-    /// "Particles emit" (the new particles) and "Particles draw args" (the lists the frame built become the current ones, and the draws get their sizes); an idle frame, with nothing to move or spawn, has none of them.
+    /// "Particles emit" (the new particles) and "Particles draw args" (the lists the frame built become the current ones, and the draws get their sizes); an idle frame, with nothing to move or spawn, has none of them. Then
+    /// "Particles sort" for the ranges that are sorted by depth (every frame that has some: the order depends on where the camera is). The simulation reads <paramref name="depth"/> when an emitter collides with it.
     /// </summary>
-    private ParticleHandles AddParticleSimulation(RenderGraph graph, ParticleFramePlan plan, ulong frameAddress, int slot)
+    private ParticleHandles AddParticleSimulation(RenderGraph graph, ParticleFramePlan plan, ulong frameAddress, int slot, ImageHandle depth)
     {
         ParticleRenderer particles = _particles!;
         BufferHandle pool = graph.ImportBuffer("Particle pool", particles.Pool!, BufferState.ShaderRead, BufferState.ShaderRead, output: true);
@@ -130,10 +135,16 @@ public sealed unsafe partial class SceneRenderer
                 pass.ReadWrite(pool);
                 pass.ReadWrite(lists);
                 pass.ReadWrite(ranges);
+                if (plan.AnyCollision && depth.IsValid)
+                {
+                    pass.ReadSampled(depth);   // this frame's depth: what the particles bounce off
+                }
+
                 pass.Execute(context =>
                 {
+                    uint depthIndex = plan.AnyCollision && depth.IsValid ? context.Image(depth).SampledIndex : 0;
                     context.Recorder.BindPipeline(_particlePipelines.Current.Simulate);
-                    context.Recorder.PushConstants(push with { Threads = plan.SlotThreads });
+                    context.Recorder.PushConstants(push with { Threads = plan.SlotThreads, Depth = depthIndex });
                     context.Recorder.Dispatch((plan.SlotThreads + 63) / 64);
                 });
             });
@@ -168,6 +179,11 @@ public sealed unsafe partial class SceneRenderer
             });
         }
 
+        if (plan.SortJobCount > 0)
+        {
+            AddParticleSort(graph, plan, push, pool, lists, ranges);
+        }
+
         // The counters of the ranges are copied for the frame's slot: the particles alive are counted when the slot is next used.
         GpuBuffer readback = particles.ReadbackFor(slot);
         BufferHandle copy = graph.ImportBuffer("Particle counts readback", readback, BufferState.TransferDestination, BufferState.TransferDestination, output: true);
@@ -183,6 +199,58 @@ public sealed unsafe partial class SceneRenderer
         return handles;
     }
 
+    /// <summary>
+    /// "Particles sort": the ranges whose emitters sort by depth are put in order, far to near, after their lists were made (<see cref="ParticleSorting"/>): the blocks sorted in shared memory, then for ranges larger than a block
+    /// the steps between blocks and the merges within them, as many stages as the largest sorted range needs, each dispatch after a barrier on what it wrote. Ranges with less alive than the stage needs have threads that return at once.
+    /// </summary>
+    private void AddParticleSort(RenderGraph graph, ParticleFramePlan plan, GpuParticlePush push, BufferHandle pool, BufferHandle lists, BufferHandle ranges)
+    {
+        GpuBuffer entries = _particles!.SortEntries!;
+        BufferHandle sorting = graph.ImportBuffer("Particle sort", entries, BufferState.ShaderRead, BufferState.ShaderRead, output: true);
+        graph.AddPass("Particles sort", PassType.Compute, pass =>
+        {
+            pass.Read(pool);
+            pass.Read(ranges);
+            pass.ReadWrite(lists);
+            pass.ReadWrite(sorting);
+            pass.Execute(context =>
+            {
+                CommandRecorder recorder = context.Recorder;
+                ParticlePipelines pipelines = _particlePipelines.Current;
+                GpuParticlePush sortPush = push with { JobCount = (uint)plan.SortJobCount, SortEntries = entries.Address };
+                GpuBuffer listBuffer = context.Buffer(lists);
+                bool first = true;
+                foreach ((ParticleSorting.Kind kind, int k, int j) in ParticleSorting.Dispatches(plan.SortLargest))
+                {
+                    if (!first)
+                    {
+                        recorder.Barriers([], [new BufferBarrier(entries, BufferState.ShaderWrite, BufferState.ShaderWrite), new BufferBarrier(listBuffer, BufferState.ShaderWrite, BufferState.ShaderWrite)]);
+                    }
+
+                    first = false;
+                    switch (kind)
+                    {
+                        case ParticleSorting.Kind.Local:
+                            recorder.BindPipeline(pipelines.SortLocal);
+                            recorder.PushConstants(sortPush);
+                            recorder.Dispatch(plan.SortBlocks);
+                            break;
+                        case ParticleSorting.Kind.Step:
+                            recorder.BindPipeline(pipelines.SortStep);
+                            recorder.PushConstants(sortPush with { SortK = (uint)k, SortJ = (uint)j, Threads = plan.SortPairs });
+                            recorder.Dispatch((plan.SortPairs + ParticleSorting.StepThreads - 1) / ParticleSorting.StepThreads);
+                            break;
+                        default:
+                            recorder.BindPipeline(pipelines.SortMerge);
+                            recorder.PushConstants(sortPush with { SortK = (uint)k });
+                            recorder.Dispatch(plan.SortBlocks);
+                            break;
+                    }
+                }
+            });
+        });
+    }
+
     private GpuParticlePush PushFor(ParticleFramePlan plan, ulong frameAddress)
     {
         ParticleRenderer particles = _particles!;
@@ -195,6 +263,8 @@ public sealed unsafe partial class SceneRenderer
             Jobs = plan.JobsAddress,
             Emitters = particles.Emitters!.Address,
             Args = particles.Args!.Address,
+            SortEntries = particles.SortEntries?.Address ?? 0,
+            SortJobs = plan.SortJobsAddress,
             Budget = (uint)particles.Budget,
             JobCount = (uint)plan.JobCount,
             Sampler = _linearClampSamplerIndex,
@@ -205,7 +275,7 @@ public sealed unsafe partial class SceneRenderer
     /// "Particles": every range drawn with one indirect draw, far to near (the instances' order), into <paramref name="target"/> (the picture the exposure, the bloom and the tone mapper read), with no depth attachment: the
     /// fragment shader reads <paramref name="depth"/>, so what the scene hides is not drawn and what is close in front of it fades.
     /// </summary>
-    private void AddParticleDraw(RenderGraph graph, ParticleFramePlan plan, ParticleHandles handles, ImageHandle depth, ImageHandle target, ulong frameAddress)
+    private void AddParticleDraw(RenderGraph graph, ParticleFramePlan plan, ParticleHandles handles, ImageHandle depth, ImageHandle target, ulong frameAddress, ForwardInputs lighting)
     {
         graph.AddPass("Particles", PassType.Graphics, pass =>
         {
@@ -216,6 +286,24 @@ public sealed unsafe partial class SceneRenderer
             pass.Read(handles.Ranges);
             pass.Read(handles.Emitters);
             pass.ReadIndirect(handles.Args);
+            if (plan.AnyLit)
+            {
+                // What lights a lit emitter's particles is what lights a surface: the clusters' lights, the sun's shadow map, the sky's light and the volumes of light probes (the transients of the frame that the forward pass read).
+                pass.Read(lighting.ClusterLists);
+                ReadSampledIfValid(pass, lighting.SunShadowMap);
+                if (lighting.Sky)
+                {
+                    _sky!.DeclareReads(pass);
+                }
+
+                foreach (GiActive volume in lighting.Gi?.Volumes ?? [])
+                {
+                    pass.ReadSampled(volume.IrradianceHandle);
+                    pass.ReadSampled(volume.DistanceHandle);
+                    pass.Read(volume.ProbeHandle);
+                }
+            }
+
             pass.Execute(context =>
             {
                 CommandRecorder recorder = context.Recorder;

@@ -19,7 +19,7 @@ namespace Weft.Rendering.Tests;
 /// The particles on the GPU (<c>particles_sim.slang</c>, <c>particles_draw.slang</c>): the pool and its ranges as the compute passes leave them (read back after the GPU is done), and the picture the draw makes. The tests give the
 /// renderer the steps an effect instance would (<see cref="ParticleStep"/>) through a source of their own, so that the time and the spawns of each frame are exactly what a test says.
 /// </summary>
-public class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
+public partial class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
 {
     private const uint Width = 192;
     private const uint Height = 108;
@@ -46,6 +46,9 @@ public class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         public int[] Spawns { get; init; } = [];
 
         public uint Seed { get; init; } = 1;
+
+        /// <summary>The emitter's velocity in metres per second: what <c>inheritVelocity</c> takes.</summary>
+        public Vector3 Velocity { get; init; }
     }
 
     private sealed class Source : IRenderSource
@@ -56,16 +59,39 @@ public class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
 
         public Func<AssetRef, TextureCaps, TextureData?>? Textures { get; set; }
 
+        /// <summary>The point lights of the frame: where they are in the world, their colour and their intensity in candela.</summary>
+        public List<(Double3 Position, Vector3 Color, float Intensity, float Range)> PointLights { get; } = [];
+
+        /// <summary>The direction toward the sun and its illuminance (zero: no sun).</summary>
+        public Vector3 ToSun { get; set; } = Vector3.UnitY;
+
+        public float SunIlluminance { get; set; }
+
+        public float Ambient { get; set; } = 0.1f;
+
         public void Gather(SceneGather into, Double3 camera)
         {
             into.Placements.AddRange(Placements);
-            into.AmbientSky = new Vector3(0.1f);
-            into.AmbientGround = new Vector3(0.1f);
+            into.AmbientSky = new Vector3(Ambient);
+            into.AmbientGround = new Vector3(Ambient);
+            if (SunIlluminance > 0f)
+            {
+                into.SunDirection = Vector3.Normalize(ToSun);
+                into.SunColor = new Vector3(SunIlluminance);
+                into.SunCastsShadows = true;
+            }
+
+            foreach ((Double3 position, Vector3 color, float intensity, float range) in PointLights)
+            {
+                into.Lights.Add(SceneRenderer.ToGpu(LightKind.Point, position.RelativeTo(camera), Vector3.UnitY, color, intensity, range, 0f, 0f));
+                into.LightCastsShadows.Add(false);
+            }
+
             foreach (Spec spec in Steps.Values)
             {
                 int start = into.ParticleSpawns.Count;
                 into.ParticleSpawns.AddRange(spec.Spawns);
-                into.Particles.Add(new ParticleStep(spec.Key, spec.Effect, 1u, spec.Position, spec.Rotation, spec.Scale, Vector3.Zero, spec.Dt, spec.Age, spec.Started, spec.Cleared, false, 0f, spec.Seed, start, spec.Spawns.Length));
+                into.Particles.Add(new ParticleStep(spec.Key, spec.Effect, 1u, spec.Position, spec.Rotation, spec.Scale, spec.Velocity, spec.Dt, spec.Age, spec.Started, spec.Cleared, false, 0f, spec.Seed, start, spec.Spawns.Length));
             }
 
             into.ParticleTextures = Textures;
@@ -138,6 +164,7 @@ public class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         Tonemapper = Tonemapper.PbrNeutral,
         Shadows = false,
         Taa = taa,
+        SkyColor = Vector3.Zero,
     };
 
     private static EffectAsset Fx(params EmitterDesc[] emitters) => new() { Emitters = emitters };

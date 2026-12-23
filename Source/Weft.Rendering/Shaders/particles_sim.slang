@@ -1,7 +1,7 @@
 // The particles' compute passes (Docs/engine/graphics/particles.md). Each is one dispatch over every range the frame plays, with a thread for each slot (reset, simulate), spawn (emit) or range (draw arguments); a
 // thread finds its range by a binary search of the jobs' running totals (ParticleJob::first.x or ::spawn.w), which the CPU worked out.
 //   particlesReset     a range that starts in this frame gets all its slots on the free stack and its counters at zero;
-//   particlesSimulate  every particle alive ages and moves by the frame's time, or dies (its slot goes on the free stack) and is left out of the list the frame builds;
+//   particlesSimulate  every particle alive ages and moves by the frame's time (under gravity, drag and the curl noise, bouncing off the depth buffer when the emitter asks), or dies (its slot goes on the free stack) and is left out of the list the frame builds;
 //   particlesEmit      every new particle takes a free slot, is made from the emitter's shape and ranges (random numbers from the hash of the seed and the spawn's number) and brought to its age;
 //   particlesArgs      the list the frame built becomes the current one, and the range's draw gets its vertex count.
 #include "particles_common.slang"
@@ -53,6 +53,116 @@ void particlesReset(uint3 id : SV_DispatchThreadID)
     }
 }
 
+// The frame's depth at a pixel as a distance along the view, or 0 where nothing was drawn there (the sky).
+float sceneDistanceAt(FrameData* frame, int2 pixel)
+{
+    float depth = gTextures[push.depth].Load(int3(pixel, 0)).x;
+    return depth > 0.0 ? frame->clusterParams.x / depth : 0.0;
+}
+
+// The view-space position of the surface the depth buffer shows at a pixel, from its distance along the view.
+float3 surfacePointAt(FrameData* frame, int2 pixel, float distance)
+{
+    float2 ndc = (float2(pixel) + 0.5) * frame->screen.zw * 2.0 - 1.0;
+    return float3(ndc * distance / frame->projScale.xy, -distance);
+}
+
+// The unit normal of the surface the depth buffer shows around a pixel, in view space and facing the camera: the cross of the vectors to the neighbouring pixels (on each axis the neighbour that is closer in depth, so
+// that an edge does not bend the normal), or the direction to the camera where a neighbour sees nothing.
+float3 surfaceNormalAt(FrameData* frame, int2 pixel, float3 point)
+{
+    int2 size = int2(frame->screen.xy);
+    float distanceCenter = -point.z;
+    float3 best[2];
+    for (int axis = 0; axis < 2; axis++)
+    {
+        int2 step = axis == 0 ? int2(1, 0) : int2(0, 1);
+        float3 plus = point;
+        float3 minus = point;
+        float plusDistance = sceneDistanceAt(frame, clamp(pixel + step, int2(0, 0), size - 1));
+        float minusDistance = sceneDistanceAt(frame, clamp(pixel - step, int2(0, 0), size - 1));
+        bool plusValid = plusDistance > 0.0;
+        bool minusValid = minusDistance > 0.0;
+        if (plusValid)
+            plus = surfacePointAt(frame, clamp(pixel + step, int2(0, 0), size - 1), plusDistance);
+        if (minusValid)
+            minus = surfacePointAt(frame, clamp(pixel - step, int2(0, 0), size - 1), minusDistance);
+
+        float3 along = float3(0.0, 0.0, 0.0);
+        if (plusValid && (!minusValid || abs(plusDistance - distanceCenter) <= abs(minusDistance - distanceCenter)))
+            along = plus - point;
+        else if (minusValid)
+            along = point - minus;
+
+        best[axis] = along;
+    }
+
+    // The screen's y runs down in view space's terms (the projection is made for Vulkan's clip space), so the cross is turned to face the camera below, whichever way it came out.
+    float3 normal = cross(best[0], best[1]);
+    float lengthSquared = dot(normal, normal);
+    float3 toCamera = -normalize(point);
+    if (!(lengthSquared > 1e-14))
+        return toCamera;
+
+    normal *= rsqrt(lengthSquared);
+    return dot(normal, toCamera) < 0.0 ? -normal : normal;
+}
+
+// A particle that is behind the surface the depth buffer shows bounces off it: it is put back on the surface along the surface's normal, its velocity is reflected (the part along the normal by `bounce`, the rest kept less
+// `friction`) and its life is cut. "Behind" is measured along the surface's normal and has to be less than a thickness (the size of the particle times `radiusScale`, from 5 to 100 cm) plus the way the particle went in
+// this step, so that a fast one does not get through between two frames. Not for a particle off the screen or in front of the surface, nor where the frame has no depth. `previousPosition` is where the particle was before
+// the step. Returns true when it bounced.
+bool collideWithDepth(inout Particle p, uint job, uint emitter, float3 previousPosition)
+{
+    FrameData* frame = push.frame;
+    float3 offset = particleCameraOffset(job, p.positionAge.xyz);
+    float3 view = mul(float4(offset, 1.0), frame->view).xyz;
+    float near = frame->clusterParams.x;
+    if (view.z > -near)
+        return false;
+
+    float2 ndc = view.xy * frame->projScale.xy / -view.z;
+    float2 pixelPosition = (ndc * 0.5 + 0.5) * frame->screen.xy;
+    if (!(pixelPosition.x >= 0.0 && pixelPosition.y >= 0.0 && pixelPosition.x < frame->screen.x && pixelPosition.y < frame->screen.y))
+        return false;
+
+    int2 pixel = int2(pixelPosition);
+    float sceneDistance = sceneDistanceAt(frame, pixel);
+    if (!(sceneDistance > 0.0))
+        return false;
+
+    float4 collision = emitterRow(emitter, ROW_COLLISION);
+    float t = p.positionAge.w / p.velocityLifetime.w;
+    float size = p.shape.x * sizeSpeedAt(emitter, t).x;
+    float reach = clamp(collision.w * size, 0.05, 1.0) + length(p.positionAge.xyz - previousPosition);
+    float distance = -view.z;
+    float gap = distance - sceneDistance;   // along the view; the depth along the normal is at most this
+    if (!(gap > 0.0 && gap < reach * 4.0))
+        return false;
+
+    // The surface's point at the pixel's centre and its normal there: the plane the particle is measured against (a plane through the centre is exact however far from the centre the particle is in the pixel).
+    float3 surface = surfacePointAt(frame, pixel, sceneDistance);
+    float3 normalView = surfaceNormalAt(frame, pixel, surface);
+    float depthBelow = dot(view - surface, normalView);   // negative: the particle is behind the surface
+    if (!(depthBelow < 0.0 && -depthBelow < reach))
+        return false;
+
+    float3 normal = mul(frame->view, float4(normalView, 0.0)).xyz;   // the view's rotation is orthonormal: its transpose, which is what mul(matrix, vector) multiplies by, turns a view-space vector back
+    p.positionAge.xyz += normal * (0.002 - depthBelow);
+
+    float3 velocity = p.velocityLifetime.xyz;
+    float along = dot(velocity, normal);
+    if (along < 0.0)
+    {
+        // A particle that arrives slowly comes to rest instead of bouncing in place.
+        float bounce = -along < 0.2 ? 0.0 : collision.x;
+        p.velocityLifetime.xyz = (velocity - normal * along) * (1.0 - collision.y) - normal * (along * bounce);
+    }
+
+    p.positionAge.w += collision.z * p.velocityLifetime.w;
+    return true;
+}
+
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void particlesSimulate(uint3 id : SV_DispatchThreadID)
@@ -71,21 +181,31 @@ void particlesSimulate(uint3 id : SV_DispatchThreadID)
     uint slot = push.lists[current * push.budget + offset + listIndex];
     Particle p = push.pool[offset + slot];
     float dt = push.jobs[job].origin.w;
+    bool dies = p.positionAge.w + dt >= p.velocityLifetime.w;
 
-    if (p.positionAge.w + dt >= p.velocityLifetime.w)
+    if (!dies && dt > 0.0)
+    {
+        uint emitter = push.jobs[job].range.y;
+        float3 previousPosition = p.positionAge.xyz;
+        bool collides = (push.jobs[job].range.w & JOB_LOCAL) == 0u && (asuint(emitterRow(emitter, ROW_MISC).z) & MISC_DEPTH_COLLISION) != 0u;
+
+        float time = push.jobs[job].emitterPosition.w - dt * 0.5;
+        advanceParticle(p, emitter, particleAcceleration(job, emitter, p.positionAge.xyz, time), dt);
+        if (collides)
+            collideWithDepth(p, job, emitter, previousPosition);
+
+        dies = p.positionAge.w >= p.velocityLifetime.w;
+        if (!dies)
+            push.pool[offset + slot] = p;
+    }
+
+    if (dies)
     {
         // It has lived its life: the slot is free again.
         uint top;
         InterlockedAdd(push.ranges[range + R_DEAD], 1u, top);
         push.lists[2u * push.budget + offset + top] = slot;
         return;
-    }
-
-    if (dt > 0.0)
-    {
-        uint emitter = push.jobs[job].range.y;
-        advanceParticle(p, emitter, gravityOf(job, emitter), dt);
-        push.pool[offset + slot] = p;
     }
 
     uint next;
@@ -212,9 +332,13 @@ void particlesEmit(uint3 id : SV_DispatchThreadID)
 
     if ((push.jobs[job].range.w & JOB_LOCAL) == 0u)
     {
+        // The emitter was somewhere along its way from where it was at the start of the frame to where it is now when the particle was born (a new particle's place in the frame's time, from the start: 1 - age / dt), and
+        // the particle starts with the share of the emitter's velocity that the effect says.
         float4 q = push.jobs[job].rotation;
-        start = push.jobs[job].emitterPosition.xyz + rotateByQuaternion(q, start);
-        velocity = rotateByQuaternion(q, velocity);
+        float along = (float(spawnIndex) + 0.5) / count;
+        float3 emitterAt = lerp(push.jobs[job].previous.xyz, push.jobs[job].emitterPosition.xyz, along);
+        start = emitterAt + rotateByQuaternion(q, start);
+        velocity = rotateByQuaternion(q, velocity) + push.jobs[job].velocity.xyz * emitterRow(emitter, ROW_FORCES).w;
     }
 
     Particle p;
@@ -231,9 +355,10 @@ void particlesEmit(uint3 id : SV_DispatchThreadID)
     {
         // Brought to its age in steps of about a tenth of a second (a single one when it is young): the curves of its life are looked at along the way.
         uint steps = clamp(uint(ceil(age * 10.0)), 1u, 16u);
-        float3 gravity = gravityOf(job, emitter);
+        float step = age / float(steps);
+        float born = push.jobs[job].emitterPosition.w - age;
         for (uint i = 0u; i < steps; i++)
-            advanceParticle(p, emitter, gravity, age / float(steps));
+            advanceParticle(p, emitter, particleAcceleration(job, emitter, p.positionAge.xyz, born + (float(i) + 0.5) * step), step);
     }
 
     push.pool[offset + slot] = p;

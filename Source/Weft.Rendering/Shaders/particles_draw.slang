@@ -1,8 +1,12 @@
 // Drawing the particles (Docs/engine/graphics/particles.md): one indirect draw for each range, six vertices for each particle that is alive. The vertex shader finds the particle by the vertex's number (the index buffer counts up,
-// so that is the number it is given) through the range's current list, and makes a quad of the size it has at its age that faces the camera, turned by its rotation. Nothing is drawn into depth, and the depth buffer is not an attachment
+// so that is the number it is given) through the range's current list, and makes a quad of the size it has at its age: facing the camera and turned by its rotation, or stretched along its velocity as it appears on the screen,
+// or lying flat in the world's horizontal plane. The light of a lit emitter's particle is worked out per corner here, from the scene's lights. Nothing is drawn into depth, and the depth buffer is not an attachment
 // of the pass: the fragment shader reads the frame's depth at its pixel and drops what the scene hides, and fades what is close in front of a surface (soft particles). The picture is the HDR one, after the anti-aliasing, so the
 // particles are not jittered and no history is blended into them: they are drawn with the projection that has no jitter.
 #include "particles_common.slang"
+#include "environment.slang"
+#include "gi.slang"
+#include "shadows.slang"
 
 struct ParticleOutput
 {
@@ -12,6 +16,47 @@ struct ParticleOutput
     float viewDepth : TEXCOORD2;                 // its distance from the camera, along the view
     nointerpolation uint emitter : TEXCOORD3;
 };
+
+// The light that reaches a particle's corner, as the factor its colour (an albedo) is multiplied by, in cd/m2 per unit of albedo: the ambient light (the volumes of light probes where the point is in one, else the environment
+// or the hemisphere), the sun with its shadow map, and the lights of the point's cluster without shadows. The particle is a flat sheet turned to the camera, so its normal is the direction to the camera, and every light
+// is wrapped around it (half Lambert, squared): the side turned from a light is dim, not black.
+float3 particleLight(FrameData* frame, float3 position, float viewDepth, float2 pixel)
+{
+    float3 N = -normalize(position);
+    float3 open = frame->environment.w != 0 ? environmentIrradiance(frame, N) : lerp(frame->ambientGround.rgb, frame->ambientSky.rgb, N.y * 0.5 + 0.5);
+    float3 light = giIrradiance(frame, position, N, N, open);
+
+    float sunWrap = dot(N, frame->sunDirection.xyz) * 0.5 + 0.5;
+    sunWrap *= sunWrap;
+    if (sunWrap > 0.0)
+    {
+        float visibility = 1.0;
+        if (frame->shadowMaps.w > 0)
+        {
+            uint cascade;
+            visibility = evaluateSunShadow(frame, position, N, frame->sunDirection.xyz, viewDepth, cascade);
+        }
+
+        light += frame->sunColor.rgb * (sunWrap * visibility / PI);
+    }
+
+    uint cx = min(uint(pixel.x * frame->screen.z * float(CLUSTERS_X)), CLUSTERS_X - 1);
+    uint cy = min(uint(pixel.y * frame->screen.w * float(CLUSTERS_Y)), CLUSTERS_Y - 1);
+    uint cluster = (clusterSlice(frame, viewDepth) * CLUSTERS_Y + cy) * CLUSTERS_X + cx;
+    uint* list = frame->clusterLights + cluster * CLUSTER_STRIDE;
+    uint count = list[0];
+    for (uint i = 0; i < count; i++)
+    {
+        Light local = frame->lights[list[1 + i]];
+        float3 L;
+        float lightDistance;
+        float attenuation = localLightAttenuation(local, position, L, lightDistance);
+        float wrap = dot(N, L) * 0.5 + 0.5;
+        light += local.colorType.rgb * (attenuation * wrap * wrap / PI);
+    }
+
+    return light;
+}
 
 [shader("vertex")]
 ParticleOutput particlesVs(uint vertexId : SV_VertexID)
@@ -27,28 +72,61 @@ ParticleOutput particlesVs(uint vertexId : SV_VertexID)
     Particle p = push.pool[offset + slot];
 
     float t = p.positionAge.w / p.velocityLifetime.w;
-    float4 origin = push.jobs[push.job].origin;
-    float3 position = p.positionAge.xyz;
-    if ((push.jobs[push.job].range.w & JOB_LOCAL) != 0u)
-        position = rotateByQuaternion(push.jobs[push.job].rotation, position);
-
-    float3 view = mul(float4(origin.xyz + position, 1.0), frame->view).xyz;
+    float3 center = particleCameraOffset(push.job, p.positionAge.xyz);
+    float3 centerView = mul(float4(center, 1.0), frame->view).xyz;
 
     // The quad's corners, two triangles: (-1, -1), (1, -1), (-1, 1), (-1, 1), (1, -1), (1, 1).
     float2 c = float2((corner == 1u || corner == 4u || corner == 5u) ? 1.0 : -1.0, (corner == 2u || corner == 3u || corner == 5u) ? 1.0 : -1.0);
     float size = p.shape.x * sizeSpeedAt(emitter, t).x;
-    float s = sin(p.shape.y);
-    float k = cos(p.shape.y);
-    view.xy += float2(c.x * k - c.y * s, c.x * s + c.y * k) * (size * 0.5);
+    float4 flipbook = emitterRow(emitter, ROW_FLIPBOOK);
+    uint facing = asuint(flipbook.z);
+    float3 cornerView = centerView;
+    bool placed = false;
+    if (facing == FACING_HORIZONTAL)
+    {
+        // Flat in the world's horizontal plane, turned about the vertical by the particle's rotation.
+        float s = sin(p.shape.y);
+        float k = cos(p.shape.y);
+        float3 world = center + (float3(k, 0.0, s) * c.x + float3(-s, 0.0, k) * c.y) * (size * 0.5);
+        cornerView = mul(float4(world, 1.0), frame->view).xyz;
+        placed = true;
+    }
+    else if (facing == FACING_VELOCITY)
+    {
+        // The long axis along the velocity as it shows on the screen; its length grows with the speed. A particle that stands still, or comes straight at the camera, has no direction there and faces the camera.
+        float3 velocity = p.velocityLifetime.xyz;
+        if ((push.jobs[push.job].range.w & JOB_LOCAL) != 0u)
+            velocity = rotateByQuaternion(push.jobs[push.job].rotation, velocity);
+
+        float speed = length(velocity);
+        float3 velocityView = mul(float4(velocity, 0.0), frame->view).xyz;
+        float shown = length(velocityView.xy);
+        if (speed > 1e-3 && shown > 1e-4 * speed)
+        {
+            float2 axis = velocityView.xy / shown;
+            float2 across = float2(-axis.y, axis.x);
+            // The stretch is foreshortened as the velocity turns toward the view's axis.
+            float quadLength = size * (1.0 + flipbook.w * speed * smoothstep(0.02, 0.3, shown / speed));
+            cornerView.xy += axis * (c.x * quadLength * 0.5) + across * (c.y * size * 0.5);
+            placed = true;
+        }
+    }
+
+    if (!placed)
+    {
+        float s = sin(p.shape.y);
+        float k = cos(p.shape.y);
+        cornerView.xy += float2(c.x * k - c.y * s, c.x * s + c.y * k) * (size * 0.5);
+    }
 
     ParticleOutput output;
     float near = frame->clusterParams.x;
-    // Behind the camera's near plane there is nothing to draw: the quad is moved outside the picture. A vertex of a particle that straddles the plane goes there too (the particle's centre decides).
-    output.position = view.z > -near ? float4(2.0, 2.0, 2.0, 1.0) : clipPosition(float4(view.x * frame->projScale.x, view.y * frame->projScale.y, near, -view.z));
-    output.viewDepth = -view.z;
+    // Behind the camera's near plane there is nothing to draw: the quad is moved outside the picture (the particle's centre decides). A corner of a particle that straddles the plane is kept at it.
+    float w = max(-cornerView.z, near);
+    output.position = centerView.z > -near ? float4(2.0, 2.0, 2.0, 1.0) : clipPosition(float4(cornerView.x * frame->projScale.x, cornerView.y * frame->projScale.y, near, w));
+    output.viewDepth = -cornerView.z;
 
     // The flipbook: a frame by the particle's age (frames per second, or over its life), or one it was given; the quad's corner in the frame.
-    float4 flipbook = emitterRow(emitter, ROW_FLIPBOOK);
     uint columns = max(asuint(flipbook.x), 1u);
     uint rows = max(asuint(flipbook.y), 1u);
     uint frames = columns * rows;
@@ -72,6 +150,15 @@ ParticleOutput particlesVs(uint vertexId : SV_VertexID)
 
     // The colour: the emitter's, times the gradient at the particle's age, exposed like the light a surface gives.
     float4 color = emitterRow(emitter, ROW_COLOR) * colorAt(emitter, t);
+    if ((asuint(emitterRow(emitter, ROW_MISC).z) & MISC_LIT) != 0u)
+    {
+        // The colour is an albedo: the light of the corner (camera-relative, in the world's axes) lights it.
+        float3 cornerWorld = center + mul(frame->view, float4(cornerView - centerView, 0.0)).xyz;
+        float2 ndc = cornerView.xy * frame->projScale.xy / w;
+        float2 pixel = clamp((ndc * 0.5 + 0.5) * frame->screen.xy, float2(0.0, 0.0), frame->screen.xy - 1.0);
+        color.rgb *= particleLight(frame, cornerWorld, -cornerView.z, pixel);
+    }
+
     output.color = float4(color.rgb * sceneExposure(frame), color.a);
     output.emitter = emitter;
     return output;
