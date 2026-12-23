@@ -123,6 +123,23 @@ public sealed class TerrainAsset
         return new TerrainAsset { Uid = uid, HeightsFile = stem + TerrainMaps.HeightsSuffix };
     }
 
+    /// <summary>The same document with other maps: the splat maps and the map of holes it names (what a terrain that is painted on for the first time gets).</summary>
+    /// <param name="splats">The splat map files, none to two.</param>
+    /// <param name="holes">The map of holes, or null.</param>
+    public TerrainAsset With(IReadOnlyList<string> splats, string? holes) => new()
+    {
+        Uid = Uid,
+        Version = Version,
+        Size = Size,
+        Samples = Samples,
+        MinHeight = MinHeight,
+        MaxHeight = MaxHeight,
+        HeightsFile = HeightsFile,
+        SplatFiles = [.. splats],
+        HolesFile = holes,
+        Layers = Layers,
+    };
+
     // ---- Reading --------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Reads the terrain at <paramref name="path"/>, text or cooked, never reading more than <see cref="MaxBytes"/> of it.</summary>

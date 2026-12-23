@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using Weft.Content;
 using Weft.Content.Import;
@@ -26,6 +27,7 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
     private readonly ContentLoader _content;
     private readonly Dictionary<string, uint> _byPath = new(StringComparer.Ordinal);
     private readonly Dictionary<uint, Entry> _terrains = [];
+    private readonly Dictionary<string, (int Length, int Hash)> _written = new(StringComparer.Ordinal);
     private uint _next = 1;
 
     private sealed class Entry(string path)
@@ -89,6 +91,140 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
         return id;
     }
 
+    /// <summary>
+    /// Gives the terrain at <paramref name="path"/> the ground <paramref name="data"/> (made or edited elsewhere, an editor's unsaved edits carried from one session to the next) instead of reading its files, and returns its id. An
+    /// entry the library already has for the path keeps its id and takes the ground.
+    /// </summary>
+    /// <param name="path">The <c>.wter</c> file.</param>
+    /// <param name="data">The ground.</param>
+    public uint Preload(string path, TerrainData data)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(data);
+        string canonical = VfsPath.Normalize(_content.ResolveAssetPath(path));
+        if (!_byPath.TryGetValue(canonical, out uint id))
+        {
+            id = _next++;
+            _terrains[id] = new Entry(canonical);
+            _byPath[canonical] = id;
+        }
+
+        Entry entry = _terrains[id];
+        entry.Data = data;
+        entry.Failed = false;
+        entry.Revision++;
+        entry.Dependencies.Clear();
+        foreach (string map in data.Asset.MapPaths(canonical))
+        {
+            entry.Dependencies.Add(map);
+        }
+
+        return id;
+    }
+
+    /// <summary>The terrains whose ground has changes that are not in their files (see <see cref="TerrainData.IsModified"/>): their paths and ground.</summary>
+    public IReadOnlyList<(string Path, TerrainData Data)> Modified()
+    {
+        var found = new List<(string, TerrainData)>();
+        foreach (Entry entry in _terrains.Values)
+        {
+            if (entry.Data is { IsModified: true } data)
+            {
+                found.Add((entry.Path, data));
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>Throws away the unsaved changes of every terrain: the ground is read from its files again the next time something asks for it, under the same id.</summary>
+    public void DiscardUnsaved()
+    {
+        foreach (Entry entry in _terrains.Values)
+        {
+            if (entry.Data is { IsModified: true })
+            {
+                entry.Data = null;
+                entry.Failed = false;
+                entry.Revision++;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writes the terrain at <paramref name="path"/> if it has unsaved changes: the maps that changed (<see cref="TerrainData.Save"/>) and, when painting gave it a map it did not have, its document. The files are remembered as
+    /// the library's own: the change the hot reloader sees in them is not read again (see <see cref="Reload"/>), so the ground in memory is not replaced by its own copy. Returns the paths written.
+    /// </summary>
+    /// <param name="path">The <c>.wter</c> file of a loaded terrain.</param>
+    public IReadOnlyList<string> Save(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        string canonical = VfsPath.Normalize(_content.ResolveAssetPath(path));
+        if (!_byPath.TryGetValue(canonical, out uint id) || _terrains[id].Data is not { IsModified: true } data)
+        {
+            return [];
+        }
+
+        var written = new List<string>();
+        if (data.IsDocumentModified)
+        {
+            _files.WriteAllText(canonical, data.Asset.ToXml());
+            data.MarkDocumentSaved();
+            written.Add(canonical);
+        }
+
+        written.AddRange(data.Save(_files, canonical));
+        Entry entry = _terrains[id];
+        foreach (string map in data.Asset.MapPaths(canonical))
+        {
+            entry.Dependencies.Add(map);
+        }
+
+        foreach (string file in written)
+        {
+            _written[file] = Fingerprint(_files.ReadAllBytes(file));
+        }
+
+        return written;
+    }
+
+    /// <summary>Writes every terrain that has unsaved changes (see <see cref="Save(string)"/>). Returns the paths written.</summary>
+    public IReadOnlyList<string> SaveAll()
+    {
+        var written = new List<string>();
+        foreach ((string path, _) in Modified())
+        {
+            written.AddRange(Save(path));
+        }
+
+        return written;
+    }
+
+    private static (int Length, int Hash) Fingerprint(byte[] bytes)
+    {
+        var hash = new HashCode();
+        hash.AddBytes(bytes);
+        return (bytes.Length, hash.ToHashCode());
+    }
+
+    // Whether the file at the path is what Save wrote last (the hot reloader reports our own writes too).
+    private bool IsOwnWrite(string path)
+    {
+        if (!_written.Remove(path, out (int Length, int Hash) known))
+        {
+            return false;
+        }
+
+        try
+        {
+            return Fingerprint(_files.ReadAllBytes(path)) == known;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The ground with that id, read now if it has not been; null when there is none (0, or an id nobody has) or its file does not load (once, with the reason in the log).</summary>
     public TerrainData? Find(uint id)
     {
@@ -130,6 +266,11 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
     {
         string canonical = VfsPath.Normalize(path);
         bool any = false;
+        if (IsOwnWrite(canonical))
+        {
+            return true; // what Save wrote: the ground in memory is that already
+        }
+
         foreach (Entry entry in _terrains.Values)
         {
             if (entry.Path != canonical && !entry.Dependencies.Contains(canonical))
@@ -138,6 +279,18 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
             }
 
             any = true;
+            if (entry.Data is { IsModified: true } edited)
+            {
+                // Unsaved edits are not thrown away for a file that changed (the next Save writes them over it); a material that changed only needs the layers' materials gathered again.
+                if (entry.Path == canonical || edited.Asset.MapPaths(entry.Path).Contains(canonical))
+                {
+                    Log.Warn("Terrain", $"{canonical} changed on disk, but {entry.Path} has unsaved edits: they stay, and saving writes them over the file.");
+                }
+
+                entry.Revision++;
+                continue;
+            }
+
             bool known = entry.Data is not null || entry.Failed;
             try
             {

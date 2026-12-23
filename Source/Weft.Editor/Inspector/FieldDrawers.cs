@@ -177,6 +177,7 @@ public sealed class DrawerTable
         RagdollRows.RegisterIn(table);
         NavigationRows.RegisterIn(table);
         ParticleRows.RegisterIn(table);
+        TerrainRows.RegisterIn(table);
         return table;
     }
 

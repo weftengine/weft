@@ -15,6 +15,7 @@ using Weft.Native.ImGuizmo;
 using Weft.Reflection;
 using Weft.Rendering;
 using Weft.Content.Assets;
+using Weft.Content.Terrain;
 
 namespace Weft.Editor.Panels;
 
@@ -145,11 +146,26 @@ public sealed unsafe class ViewportPanel
 
             _icons = !project.IsPlaying && ctx.Gizmo.ShowHelpers ? SceneIcons.Layout(project.World, _view, size, IconRadius) : [];
             DrawIcons(ctx, min, size, hovered);
-            bool gizmoBusy = DrawGizmo(ctx, min, size);
+
+            // With the terrain tool on, the left button belongs to the brush: no gizmo, no picking.
+            bool sculpt = !project.IsPlaying && project.TerrainTool.Active && project.TerrainTool.Available;
+            bool gizmoBusy = !sculpt && DrawGizmo(ctx, min, size);
             bool cubeBusy = DrawViewCube(ctx, min, size);
             DrawViewName(ctx, min);
             _overlayBusy = gizmoBusy || cubeBusy;
-            Interact(ctx, hovered, _overlayBusy, size, min);
+            if (sculpt)
+            {
+                Sculpt(ctx, hovered && !_overlayBusy, size, min, deltaSeconds);
+            }
+            else
+            {
+                if (project.TerrainTool.Stroking)
+                {
+                    project.TerrainTool.EndStroke();
+                }
+
+                Interact(ctx, hovered, _overlayBusy, size, min);
+            }
         }
         else
         {
@@ -226,6 +242,22 @@ public sealed unsafe class ViewportPanel
         Mode(IconId.Move, "Move", "gizmo.move", AgzOperation.Translate);
         Mode(IconId.Rotate, "Rotate", "gizmo.rotate", AgzOperation.Rotate);
         Mode(IconId.Scale, "Scale", "gizmo.scale", AgzOperation.Scale);
+
+        // The terrain tool, for a selected terrain: sculpting and painting with a brush in the viewport (the brush is set in the inspector).
+        TerrainTool terrainTool = ctx.Project.TerrainTool;
+        if (!ctx.Project.IsPlaying && terrainTool.Available)
+        {
+            Next(separator + button);
+            Separate();
+            if (ToggleButton(ctx, IconId.Body, "terrain.tool", terrainTool.Active ? "Terrain tool on: drag over the terrain to sculpt or paint with the brush (click to switch it off)" : "Terrain tool: sculpt and paint the selected terrain with a brush", null, terrainTool.Active))
+            {
+                terrainTool.Active = !terrainTool.Active;
+                if (!terrainTool.Active)
+                {
+                    terrainTool.Cancel();
+                }
+            }
+        }
 
         // The space of the gizmo and its pivot.
         Next(separator + button + gap + Combo("Pivot: Individual"));
@@ -825,7 +857,15 @@ public sealed unsafe class ViewportPanel
 
             if (io->MouseWheel != 0)
             {
-                camera.Zoom(io->MouseWheel);
+                TerrainTool tool = ctx.Project.TerrainTool;
+                if (Gui.Ctrl && !ctx.Project.IsPlaying && tool.Active && tool.Available)
+                {
+                    tool.Brush.Radius = Math.Clamp(tool.Brush.Radius * MathF.Pow(1.1f, io->MouseWheel), 0.25f, 500f);   // Ctrl and the wheel size the brush
+                }
+                else
+                {
+                    camera.Zoom(io->MouseWheel);
+                }
             }
         }
 
@@ -938,6 +978,86 @@ public sealed unsafe class ViewportPanel
             if (ctx.Pressed("gizmo.move", keys)) { ctx.Gizmo.Operation = (int)AgzOperation.Translate; }
             if (ctx.Pressed("gizmo.rotate", keys)) { ctx.Gizmo.Operation = (int)AgzOperation.Rotate; }
             if (ctx.Pressed("gizmo.scale", keys)) { ctx.Gizmo.Operation = (int)AgzOperation.Scale; }
+        }
+    }
+
+    /// <summary>
+    /// The terrain tool's share of a frame: the brush's ring on the ground under the pointer (following the slope), a stroke that begins with a left press on the terrain, goes on while the button is held (a dab each frame, and
+    /// along the pointer's path) and is one step of the history when the button is let go. The right button flies the camera as always and ends a stroke. Escape switches the tool off.
+    /// </summary>
+    private void Sculpt(EditorContext ctx, bool hovered, Vector2 size, Vector2 min, float dt)
+    {
+        TerrainTool tool = ctx.Project.TerrainTool;
+        bool rmb = Gui.MouseDown(ImGuiMouseButton.Right);
+        KeyContext keys = ctx.ViewportFocused && !rmb ? KeyContext.Viewport : KeyContext.Global;
+        if (ctx.Pressed("selection.clear", keys))
+        {
+            tool.Active = false;
+            tool.Cancel();
+            return;
+        }
+
+        PickRay ray = Picking.RayThrough(_view, Vector2.Clamp(Gui.Mouse, min, min + size) - min, size);
+        TerrainPick? pick = (hovered || tool.Stroking) && !rmb ? tool.Pick(ray) : null;
+        float scale = Math.Clamp(dt * 60f, 0.1f, 4f);
+        if (tool.Stroking)
+        {
+            if (rmb || !Gui.MouseDown(ImGuiMouseButton.Left))
+            {
+                tool.EndStroke();
+            }
+            else if (pick is { } held)
+            {
+                tool.Dab(held.Local, scale);
+            }
+        }
+        else if (pick is { } start && hovered && Gui.MouseClicked(ImGuiMouseButton.Left) && tool.BeginStroke(start.Entity))
+        {
+            tool.Dab(start.Local, 1f);
+        }
+
+        if (pick is { } at && tool.TryGround(at.Entity, out TerrainData ground, out _, out _))
+        {
+            DrawBrush(tool.Brush, ground, at, min, size);
+        }
+    }
+
+    // The brush on the ground: its rim and, when it fades, where it is at full strength, each point at the height of the ground under it so that the ring lies on the slope.
+    private void DrawBrush(TerrainBrush brush, TerrainData ground, TerrainPick at, Vector2 min, Vector2 size)
+    {
+        ImDrawList* draw = ImGui.GetWindowDrawList();
+        ImGui.ImDrawListPushClipRect(draw, Gui.V(min), Gui.V(min + size), true);
+        Ring(draw, ground, at, brush.Radius, min, size, 0xFFFFFFFF, 2f);
+        if (brush.Falloff > 0.02f)
+        {
+            Ring(draw, ground, at, brush.Radius * (1f - brush.Falloff), min, size, 0x90FFD070, 1f);
+        }
+
+        ImGui.ImDrawListPopClipRect(draw);
+    }
+
+    private void Ring(ImDrawList* draw, TerrainData ground, TerrainPick at, float radius, Vector2 min, Vector2 size, uint color, float width)
+    {
+        if (radius < 0.01f)
+        {
+            return;
+        }
+
+        const int points = 64;
+        Vector2? previous = null;
+        for (int i = 0; i <= points; i++)
+        {
+            float angle = i * MathF.Tau / points;
+            float x = Math.Clamp(at.Local.X + (MathF.Cos(angle) * radius), 0f, ground.Size);
+            float z = Math.Clamp(at.Local.Z + (MathF.Sin(angle) * radius), 0f, ground.Size);
+            var world = new Double3(at.Origin.X + x, at.Origin.Y + ground.HeightAt(x, z) + 0.05, at.Origin.Z + z);
+            Vector2? screen = SceneIcons.Project(_view, world, size) is { } projected ? min + projected.Position : null;
+            if (screen is { } here && previous is { } before)
+            {
+                ImGui.ImDrawListAddLine(draw, Gui.V(before), Gui.V(here), color, width, ImDrawFlags.None);
+            }
+
+            previous = screen;
         }
     }
 

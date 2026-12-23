@@ -5,6 +5,7 @@ using Weft.Content.FileSystem;
 using Weft.Core.Logging;
 using Weft.Platform;
 using Weft.Content.Assets;
+using Weft.Reflection;
 
 namespace Weft.Editor.Editing;
 
@@ -14,6 +15,8 @@ public enum DialogKind
     OpenScene,
     SaveSceneAs,
     OpenProject,
+    ImportHeightmap,
+    ExportHeightmap,
 }
 
 /// <summary>
@@ -56,6 +59,49 @@ public sealed class DialogFlow(IFileDialogs dialogs, Func<EditorProject?> curren
 
         string? where = project.ScenePath is { } scene && project.Session.Files?.TryGetPhysicalPath(scene) is { } file ? file : SceneFolder(project);
         _ = dialogs.SaveFile(SceneFilters, where, result => Finish(project, DialogKind.SaveSceneAs, result, path => SaveScenePath(project, path)));
+    }
+
+    /// <summary>The filters of the heightmap dialogs.</summary>
+    public static IReadOnlyList<(string Name, string Pattern)> HeightmapFilters { get; } = [("Grey images", "png"), ("All files", "*")];
+
+    /// <summary>Asks for a PNG and replaces the heights of the terrain on <paramref name="entity"/> with it (<see cref="TerrainTool.TryImportHeightmap"/>).</summary>
+    public void ImportHeightmap(Entity entity)
+    {
+        if (current() is not { } project || !Begin(DialogKind.ImportHeightmap))
+        {
+            return;
+        }
+
+        _ = dialogs.OpenFile(HeightmapFilters, project.GameFolder + Path.DirectorySeparatorChar, result => Finish(project, DialogKind.ImportHeightmap, result, path => ImportHeightmapPath(project, entity, path)));
+    }
+
+    /// <summary>Asks where to write a PNG of the heights of the terrain on <paramref name="entity"/> and writes it (<see cref="TerrainTool.TryExportHeightmap"/>).</summary>
+    public void ExportHeightmap(Entity entity)
+    {
+        if (current() is not { } project || !Begin(DialogKind.ExportHeightmap))
+        {
+            return;
+        }
+
+        _ = dialogs.SaveFile(HeightmapFilters, project.GameFolder + Path.DirectorySeparatorChar, result => Finish(project, DialogKind.ExportHeightmap, result, path => ExportHeightmapPath(project, entity, path)));
+    }
+
+    /// <summary>A heightmap file was chosen (by the dialog or the editor's own entry): imports it into the terrain on <paramref name="entity"/>, or says why not.</summary>
+    public void ImportHeightmapPath(EditorProject project, Entity entity, string path)
+    {
+        if (!project.TerrainTool.TryImportHeightmap(entity, path, out string? error))
+        {
+            tell(error!);
+        }
+    }
+
+    /// <summary>A place for the heightmap was chosen: writes the terrain on <paramref name="entity"/>'s heights there, or says why not.</summary>
+    public void ExportHeightmapPath(EditorProject project, Entity entity, string path)
+    {
+        if (!project.TerrainTool.TryExportHeightmap(entity, path, out string? error))
+        {
+            tell(error!);
+        }
     }
 
     /// <summary>Asks for a game folder and hands it to <c>openProject</c>. Works on the start screen too.</summary>

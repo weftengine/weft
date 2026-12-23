@@ -231,6 +231,9 @@ public static unsafe class EditorApp
         private bool _openSaveAs;
         private bool _openOpen;
         private bool _openProjectPath;
+        private DialogKind? _openHeightmap;       // the entry for a heightmap file, with the entity it is for
+        private Entity _heightmapEntity;
+        private string _heightmapPath = "";
 
         private bool _openQuit;
         private bool _quit;
@@ -318,6 +321,9 @@ public static unsafe class EditorApp
                     break;
                 case DialogKind.SaveSceneAs:
                     _openSaveAs = true;
+                    break;
+                case DialogKind.ImportHeightmap or DialogKind.ExportHeightmap:
+                    _openHeightmap = kind;
                     break;
                 default:
                     _openProjectPath = true;
@@ -1654,6 +1660,56 @@ public static unsafe class EditorApp
 
         private void DrawModals(EditorProject? project)
         {
+            if (project?.TakeTerrainFileRequest() is { } terrainFile)
+            {
+                _heightmapEntity = terrainFile.Entity;
+                if (terrainFile.Kind == TerrainFileRequest.Import)
+                {
+                    _dialogFlow.ImportHeightmap(terrainFile.Entity);
+                }
+                else
+                {
+                    _dialogFlow.ExportHeightmap(terrainFile.Entity);
+                }
+            }
+
+            if (_openHeightmap is { } heightmapKind && project is not null)
+            {
+                _heightmapPath = "";
+                Gui.OpenPopup(heightmapKind == DialogKind.ImportHeightmap ? "Import heightmap" : "Export heightmap");
+            }
+
+            foreach ((DialogKind kind, string title, string verb) in new[] { (DialogKind.ImportHeightmap, "Import heightmap", "Import"), (DialogKind.ExportHeightmap, "Export heightmap", "Export") })
+            {
+                if (project is not null && Modal(title))
+                {
+                    _openHeightmap = null;
+                    Ui.Text("The system's file dialog is not available now (the log says why). Type the path of the PNG file.");
+                    Gui.InputText("File", ref _heightmapPath);
+                    if (Gui.Button(verb))
+                    {
+                        if (kind == DialogKind.ImportHeightmap)
+                        {
+                            _dialogFlow.ImportHeightmapPath(project, _heightmapEntity, _heightmapPath.Trim());
+                        }
+                        else
+                        {
+                            _dialogFlow.ExportHeightmapPath(project, _heightmapEntity, _heightmapPath.Trim());
+                        }
+
+                        Gui.ClosePopup();
+                    }
+
+                    Gui.SameLine();
+                    if (Gui.Button("Cancel"))
+                    {
+                        Gui.ClosePopup();
+                    }
+
+                    Gui.EndPopup();
+                }
+            }
+
             if (_openSaveAs && project is not null)
             {
                 _openSaveAs = false;

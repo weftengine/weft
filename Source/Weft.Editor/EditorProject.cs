@@ -39,6 +39,8 @@ public sealed class EditorProject : IDisposable
     private readonly EditHistory _sceneHistory = new();
     private readonly Selection _sceneSelected;
     private readonly List<PrefabStageEntry> _stages = [];
+    private readonly Dictionary<string, Weft.Content.Terrain.TerrainData> _terrainEdits = new(StringComparer.Ordinal);
+    private TerrainTool? _terrainTool;
     private bool _disposed;
 
     public EditorProject(string gameFolder, string? userFolder = null)
@@ -105,6 +107,34 @@ public sealed class EditorProject : IDisposable
 
     /// <summary>Plays the particle effects of the scene in the viewport while it is edited, and what the Inspector's Restart, Pause and Stop do (see <see cref="Editing.EffectPreview"/>).</summary>
     public EffectPreview EffectPreview => _effectPreview ??= new EffectPreview(this);
+
+    /// <summary>The terrain brushes and the strokes made with them (see <see cref="Editing.TerrainTool"/>).</summary>
+    public TerrainTool TerrainTool => _terrainTool ??= new TerrainTool(this);
+
+    /// <summary>
+    /// Says that the ground of the terrain <paramref name="path"/> was edited in memory: the editor keeps it, with its unsaved changes, when Play or Stop replaces the session (the new session's library is given it), and
+    /// the scene's Save writes it. Forgotten when its changes are saved, or when another scene is opened.
+    /// </summary>
+    /// <param name="path">The virtual path of the <c>.wter</c> file.</param>
+    /// <param name="data">The ground.</param>
+    public void NoteTerrainEdited(string path, Weft.Content.Terrain.TerrainData data) => _terrainEdits[path] = data;
+
+    /// <summary>A file the terrain tool wants the person to pick (set by the inspector's buttons, taken by the app, which opens the dialog).</summary>
+    public (TerrainFileRequest Kind, Entity Entity)? PendingTerrainFile { get; private set; }
+
+    /// <summary>Asks for the file dialog of an import or export of a heightmap for the terrain on <paramref name="entity"/>; the app opens it in its next frame.</summary>
+    public void RequestTerrainFile(TerrainFileRequest kind, Entity entity) => PendingTerrainFile = (kind, entity);
+
+    /// <summary>The request of <see cref="RequestTerrainFile"/>, or none, and forgets it.</summary>
+    public (TerrainFileRequest Kind, Entity Entity)? TakeTerrainFileRequest()
+    {
+        (TerrainFileRequest, Entity)? request = PendingTerrainFile;
+        PendingTerrainFile = null;
+        return request;
+    }
+
+    /// <summary>Whether a terrain has changes that are not in its files.</summary>
+    public bool TerrainModified => _terrainEdits.Values.Any(static d => d.IsModified);
 
     private NavigationBaker? _navigationBaker;
 
@@ -277,6 +307,19 @@ public sealed class EditorProject : IDisposable
                     _sceneHistory.Clear();
                 }
             };
+        }
+
+        // The terrains edited and not saved are carried into the new session: Play shows them, and Stop gives the editor the same ground again.
+        foreach (string path in _terrainEdits.Keys.ToArray())
+        {
+            if (_terrainEdits[path].IsModified)
+            {
+                _ = session.Terrain.Preload(path, _terrainEdits[path]);
+            }
+            else
+            {
+                _terrainEdits.Remove(path);
+            }
         }
 
         return session;
@@ -470,6 +513,7 @@ public sealed class EditorProject : IDisposable
         _sceneSelected.Clear();
         _sceneHistory.Clear();
         _sceneHistory.MarkSaved();
+        DiscardTerrainEdits();
     }
 
     /// <summary>
@@ -507,7 +551,16 @@ public sealed class EditorProject : IDisposable
         _sceneSelected.Clear();
         _sceneHistory.Clear();
         _sceneHistory.MarkSaved();
+        DiscardTerrainEdits();
         Log.Info("Editor", $"Opened {path}");
+    }
+
+    // The unsaved ground of the scene that was closed is thrown away (as its other unsaved changes are): the library reads the files again when a terrain is next used.
+    private void DiscardTerrainEdits()
+    {
+        TerrainTool.Cancel();
+        _terrainEdits.Clear();
+        Session.Terrain.DiscardUnsaved();
     }
 
     /// <summary>The scene file <c>game.wgam</c> names as the game's entry scene (<c>res://scenes/level.wscn</c>), when the manifest names one and the file is there; otherwise null.</summary>
@@ -612,10 +665,23 @@ public sealed class EditorProject : IDisposable
         }
 
         StopIfPlaying();
+        TerrainTool.Cancel();
         SceneWorld.SaveSceneFile(path);
+        SaveTerrains();
         ScenePath = path;
         _sceneHistory.MarkSaved();
         Log.Info("Editor", $"Saved {path}");
+    }
+
+    /// <summary>Writes the maps of the terrains that were edited since they were last saved (the scene's Save does it too). A terrain is written as the library keeps its own writes apart from changes made outside.</summary>
+    public void SaveTerrains()
+    {
+        IReadOnlyList<string> written = Session.Terrain.SaveAll();
+        if (written.Count > 0)
+        {
+            Log.Info("Editor", $"Saved {string.Join(", ", written)}");
+            NoteWritten(written.ToArray());
+        }
     }
 
     /// <summary>The scene files of the game (every <c>.wscn</c> under <c>res://</c>), as virtual paths.</summary>

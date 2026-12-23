@@ -199,8 +199,14 @@ public sealed class TerrainData
         }
     }
 
-    /// <summary>The document the ground was made from (its layers, file names and range). Not changed by edits to the ground.</summary>
-    public TerrainAsset Asset { get; }
+    /// <summary>
+    /// The document the ground was made from (its layers, file names and range). Edits to the ground do not change it, except that painting on a terrain that has no splat map (or no map of holes) gives it one
+    /// (<see cref="EnsureSplatMap"/>, <see cref="EnsureHolesMap"/>), which names a new file in the document: <see cref="IsDocumentModified"/> says so.
+    /// </summary>
+    public TerrainAsset Asset { get; private set; }
+
+    /// <summary>Whether <see cref="Asset"/> names a map it did not name when the ground was made or last <see cref="Save"/>d: the <c>.wter</c> file has to be written again (<c>Asset.ToXml()</c>) for the next load to find the map.</summary>
+    public bool IsDocumentModified { get; private set; }
 
     /// <summary>The length of a side in metres.</summary>
     public float Size { get; }
@@ -221,7 +227,7 @@ public sealed class TerrainData
     public int LayerCount { get; }
 
     /// <summary>The map of holes, or null when the terrain has none: a pixel of 0 is a hole.</summary>
-    public TerrainMap? Holes { get; }
+    public TerrainMap? Holes { get; private set; }
 
     /// <summary>The splat maps: the weights of layers 0 to 3, and of 4 to 7.</summary>
     public IReadOnlyList<TerrainMap> Splats => _splats;
@@ -435,6 +441,70 @@ public sealed class TerrainData
         }
 
         return written;
+    }
+
+    /// <summary>Says that the document was written (see <see cref="IsDocumentModified"/>): the caller wrote <c>Asset.ToXml()</c>.</summary>
+    public void MarkDocumentSaved() => IsDocumentModified = false;
+
+    /// <summary>
+    /// Gives the ground the splat map <paramref name="map"/> if it has none (and the one before it, which the weights of layers 0 to 3 are in): a map of <paramref name="size"/> pixels a side with layer 0 at full weight (map 0)
+    /// or every weight 0 (map 1). The document names the file <c>stem.splat.png</c> (<c>.splat2.png</c>), which <see cref="Save"/> writes. Does nothing for a map the ground has; counts as a change of the splat maps.
+    /// </summary>
+    /// <param name="map">0 or 1.</param>
+    /// <param name="size">The pixels along a side of the new map, 1 to <see cref="Png16.MaxSide"/>.</param>
+    /// <param name="stem">The name of the document's file without its extension: the new file is named after it.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The map is not 0 or 1, or the size is not valid.</exception>
+    public void EnsureSplatMap(int map, int size, string stem)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(map);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(map, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(size, Png16.MaxSide);
+        ArgumentException.ThrowIfNullOrEmpty(stem);
+        while (_splats.Count <= map)
+        {
+            int index = _splats.Count;
+            var pixels = new byte[size * size * 4];
+            if (index == 0)
+            {
+                for (int i = 0; i < size * size; i++)
+                {
+                    pixels[i * 4] = 255;
+                }
+            }
+
+            _splats.Add(new TerrainMap(size, size, 4, pixels));
+            var files = new List<string>(Asset.SplatFiles);
+            files.Add(stem + (index == 0 ? TerrainMaps.SplatSuffix : TerrainMaps.Splat2Suffix));
+            Asset = Asset.With(files, Asset.HolesFile);
+            IsDocumentModified = true;
+            _splatModified[index] = true;
+            SplatRevision++;
+            Revision++;
+        }
+    }
+
+    /// <summary>Gives the ground a map of holes if it has none: <paramref name="size"/> pixels a side, none of them a hole. The document names the file <c>stem.holes.png</c>. Does nothing when the ground has one.</summary>
+    /// <param name="size">The pixels along a side, 1 to <see cref="Png16.MaxSide"/>.</param>
+    /// <param name="stem">The name of the document's file without its extension.</param>
+    public void EnsureHolesMap(int size, string stem)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(size, Png16.MaxSide);
+        ArgumentException.ThrowIfNullOrEmpty(stem);
+        if (Holes is not null)
+        {
+            return;
+        }
+
+        var pixels = new byte[size * size];
+        Array.Fill(pixels, (byte)255);
+        Holes = new TerrainMap(size, size, 1, pixels);
+        Asset = Asset.With(Asset.SplatFiles, stem + TerrainMaps.HolesSuffix);
+        IsDocumentModified = true;
+        _holesModified = true;
+        HolesRevision++;
+        Revision++;
     }
 
     // ---- Heights -------------------------------------------------------------------------------------------------------------------
@@ -872,8 +942,9 @@ public sealed class TerrainData
     /// <param name="direction">Where it goes; any length but 0.</param>
     /// <param name="maxDistance">How far it goes, in metres.</param>
     /// <param name="hit">The nearest hit, or nothing.</param>
+    /// <param name="throughHoles">True meets the ground where it has holes too, as if there were none: what a brush that fills holes points at.</param>
     /// <returns>Whether the ray met the ground within <paramref name="maxDistance"/>.</returns>
-    public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out TerrainHit hit)
+    public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out TerrainHit hit, bool throughHoles = false)
     {
         hit = default;
         float length = direction.Length();
@@ -903,7 +974,7 @@ public sealed class TerrainData
 
             if (node.Level == 0)
             {
-                if (TestLeaf(origin, dir, node.X, node.Z, node.Enter, ref best, ref hit))
+                if (TestLeaf(origin, dir, node.X, node.Z, node.Enter, !throughHoles && Holes is not null, ref best, ref hit))
                 {
                     found = true;
                 }
@@ -986,7 +1057,7 @@ public sealed class TerrainData
         return true;
     }
 
-    private bool TestLeaf(Vector3 origin, Vector3 dir, int leafX, int leafZ, float enter, ref float best, ref TerrainHit hit)
+    private bool TestLeaf(Vector3 origin, Vector3 dir, int leafX, int leafZ, float enter, bool holes, ref float best, ref TerrainHit hit)
     {
         // The cells that the part of the ray inside the leaf's box passes over.
         RayBox(origin, dir, 0, leafX, leafZ, best, out float tIn, out float tOut);
@@ -1004,7 +1075,7 @@ public sealed class TerrainData
         {
             for (int cx = cx0; cx <= cx1; cx++)
             {
-                if (TestCell(origin, dir, cx, cz, ref best, ref hit))
+                if (TestCell(origin, dir, cx, cz, holes, ref best, ref hit))
                 {
                     found = true;
                 }
@@ -1015,9 +1086,8 @@ public sealed class TerrainData
     }
 
     // The two triangles of a cell: (x,z) (x,z+1) (x+1,z+1) and (x,z) (x+1,z+1) (x+1,z), each there unless a corner is a hole.
-    private bool TestCell(Vector3 origin, Vector3 dir, int cx, int cz, ref float best, ref TerrainHit hit)
+    private bool TestCell(Vector3 origin, Vector3 dir, int cx, int cz, bool holes, ref float best, ref TerrainHit hit)
     {
-        bool holes = Holes is not null;
         if (holes && (IsHoleSample(cx, cz) || IsHoleSample(cx + 1, cz + 1)))
         {
             return false;
