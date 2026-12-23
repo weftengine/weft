@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Weft.Content.Effects;
 
 namespace Weft.Rendering;
@@ -122,5 +123,8 @@ public static class ParticleBake
 
     private static float Finite(float value, float fallback) => float.IsFinite(value) ? value : fallback;
 
+    // Not inlined: the optimised code of .NET 10's JIT (and so NativeAOT's) loads four bytes for `UInt32BitsToSingle((uint)x)` when x is a byte-sized property such as an enum of the emitter, and the bytes of the fields after it end
+    // up in the record (a cone's kind came out as 0x01000004). A call takes the widened value in a register.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static float Bits(uint value) => BitConverter.UInt32BitsToSingle(value);
 }

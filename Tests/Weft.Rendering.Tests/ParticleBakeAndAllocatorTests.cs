@@ -11,6 +11,26 @@ namespace Weft.Rendering.Tests;
 public class ParticleBakeAndAllocatorTests
 {
     [Fact]
+    public void TheKindsOfARecordAreTheirNumbersAfterTheBakeIsOptimised()
+    {
+        // Baked again and again for a while, so that the JIT compiles the bake's optimised code (after 30 calls, in the background): that code once read four bytes for an enum of one, and the fields after it got into the
+        // kind. The shape's and the blend's neighbours are not zero here.
+        EmitterDesc emitter = new() { ShapeKind = EmitterShapeKind.Cone, ShapeSurface = true, Blend = ParticleBlend.Premultiplied, Space = EmitterSpace.Local, FrameOverLife = true, RandomFrame = true };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        int calls = 0;
+        while (clock.Elapsed < TimeSpan.FromSeconds(1.5))
+        {
+            GpuEmitter record = ParticleBake.Bake(emitter);
+            Assert.Equal((uint)EmitterShapeKind.Cone, BitConverter.SingleToUInt32Bits(record.Shape.X));
+            Assert.Equal((uint)ParticleBlend.Premultiplied, BitConverter.SingleToUInt32Bits(record.Render.Z));
+            if (++calls % 100 == 0)
+            {
+                System.Threading.Thread.Sleep(10);
+            }
+        }
+    }
+
+    [Fact]
     public void TheAllocatorHandsOutRunsFromTheStartAndFailsWhenFull()
     {
         var allocator = new ParticleRangeAllocator(100);
