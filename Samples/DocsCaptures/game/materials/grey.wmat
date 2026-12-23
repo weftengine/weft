@@ -1,0 +1,5 @@
+<Material version="1">
+  <Color name="baseColor" value="0.45 0.46 0.5 1"/>
+  <Float name="metallic" value="0"/>
+  <Float name="roughness" value="0.7"/>
+</Material>

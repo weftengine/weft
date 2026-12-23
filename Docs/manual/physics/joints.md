@@ -44,24 +44,42 @@ Choose the kind in **Kind**; the Inspector then shows its fields only. Selecting
 
 Kinds are numbers in scene files and scripts (`Kind="2"` is a hinge).
 
-<table>
-<tr>
-<td><img src="../../../assets/screenshots/physics/joint-fixed.jpg" alt="A fixed joint: the three axes at the anchor on top of a box, and a line up to the post" width="270"><br><em>Fixed: the frame the two bodies keep.</em></td>
-<td><img src="../../../assets/screenshots/physics/joint-point.jpg" alt="A point joint: a small sphere around the anchor on top of a box" width="270"><br><em>Point: free to turn about the anchor.</em></td>
-</tr>
-<tr>
-<td><img src="../../../assets/screenshots/physics/joint-hinge.jpg" alt="A hinge: the cyan axis arrow and a yellow arc from -45 to 90 degrees at the edge of a box" width="270"><br><em>Hinge: the arc is the range, the grey line its rest pose, 0.</em></td>
-<td><img src="../../../assets/screenshots/physics/joint-slider.jpg" alt="A slider: a yellow line through a box along X, with a tick at each end" width="270"><br><em>Slider: the range along the axis, from -1 to 1 m.</em></td>
-</tr>
-<tr>
-<td><img src="../../../assets/screenshots/physics/joint-distance.jpg" alt="A distance joint: a large yellow sphere around the connected anchor and a smaller grey one inside" width="270"><br><em>Distance: the spheres are the longest (yellow) and shortest (grey) reach.</em></td>
-<td><img src="../../../assets/screenshots/physics/joint-cone.jpg" alt="A cone joint: a small yellow cone above a box around the cyan axis" width="270"><br><em>Cone: how far the axis may swing.</em></td>
-</tr>
-<tr>
-<td><img src="../../../assets/screenshots/physics/joint-swing-twist.jpg" alt="A swing-twist joint: an elliptical yellow cone and a short twist arc" width="270"><br><em>Swing-twist: an elliptical cone and the twist arc.</em></td>
-<td><img src="../../../assets/screenshots/physics/joint-six-dof.jpg" alt="A six-DOF joint: red, green and blue axes at the anchor and a yellow line along the limited X axis" width="270"><br><em>Six-DOF: the axes and the range of each limited movement.</em></td>
-</tr>
-</table>
+Each kind below is a short run of a joint, with its gizmo drawn on the moving bodies as the editor draws it for the selected entity: the cyan arrow is the axis, yellow marks the limits and grey the pose the joint was made in. The limits stay on
+the connected body, so the moving body can be seen going to them. A white line, which the editor does not draw, shows where the angle is now.
+
+![A door turning on a hinge about a vertical cyan arrow, between the ends of a yellow arc](../../assets/screenshots/physics/joint-hinge.gif){ width="600" }
+
+*Hinge: the door turns about the axis, and the yellow arc is its range, -45 to 90 degrees from the pose it was made in (the grey line, 0). A motor drives it past both ends and the limits stop it.*
+
+![A box sliding along a rail under a yellow line with a tick at each end and a cyan arrow](../../assets/screenshots/physics/joint-slider.gif){ width="600" }
+
+*Slider: the range along the axis, from -1.2 to 1.2 m, measured from where the joint was made. The white dot is the anchor, which goes to each tick and stops.*
+
+![A rod hanging from a beam, swinging in a circle about a yellow sphere at its top](../../assets/screenshots/physics/joint-point.gif){ width="600" }
+
+*Point: free to turn any way about the anchor (the yellow sphere), here pushed round and round by a force.*
+
+![A box carried on the end of a swinging, rising and falling arm, with the red, green and blue axes of the joint on it](../../assets/screenshots/physics/joint-fixed.gif){ width="600" }
+
+*Fixed: the box is held to the arm in one pose whatever the arm does. The three axes are the frame the two bodies keep.*
+
+![A weight on a rope under a beam, inside a large yellow sphere and outside a smaller grey one](../../assets/screenshots/physics/joint-distance.gif){ width="600" }
+
+*Distance: the weight stays between the shortest (grey) and the longest (yellow) reach of the trolley's anchor, which runs back and forth along the beam.*
+
+![A rod pivoting on a ball inside a yellow cone, its cyan axis arrow turning with it](../../assets/screenshots/physics/joint-cone.gif){ width="600" }
+
+*Cone: how far the axis may swing from the other body's axis. The rod is pushed round the cone and held at its edge.*
+
+![A blue limb with an orange flag swinging inside an elliptical yellow cone, with a small yellow arc at its foot for the twist](../../assets/screenshots/physics/joint-swing-twist.gif){ width="600" }
+
+*Swing-twist: the swing stays in the elliptical cone (50 degrees one way, 20 the other) and the twist in the small arc at the foot (-45 to 45, driven here by a motor). The orange flag turns with the twist.*
+
+![An orange disc on a rail that slides along a yellow line and turns about its vertical axis, with red, green and blue axes on it](../../assets/screenshots/physics/joint-six-dof.gif){ width="600" }
+
+*Six-DOF: sliding along X is limited to the yellow range, turning about Y is free and the other four are fixed.*
+
+The scenes these are recorded from are in `Samples/DocsCaptures` (see the sample's `record.sh`: `Weft.Runtime --headless --record`, then ffmpeg).
 
 ## Fields
 
