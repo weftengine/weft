@@ -154,6 +154,14 @@ public unsafe partial struct State
 }
 
 [StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct Suspension
+{
+    public double Remaining;
+    public int Running;
+    public int Expired;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct TString
 {
 }

@@ -14,5 +14,6 @@ public static class LuaLayout
         (typeof(Debug), 320),
         (typeof(LuaLBuffer), 544),
         (typeof(LuaLReg), 16),
+        (typeof(Suspension), 16),
     ];
 }

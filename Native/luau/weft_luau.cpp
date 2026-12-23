@@ -2,6 +2,7 @@
 #include "weft_luau.h"
 #include "weft_version.h"
 
+#include <atomic>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string>
@@ -36,6 +37,11 @@ struct Vm
     unsigned ticks = 0;
 
     bool native = false;
+
+    // The debugger's: a request from another thread, and what to call for it and for errors nothing catches.
+    std::atomic<bool> pauseRequested{false};
+    weft_luau_pause_hook pauseHook = nullptr;
+    weft_luau_error_hook errorHook = nullptr;
 
     // Globals the host sets to things whose members change (objects): the compiler must not cache `global.field` in the function.
     std::vector<std::string> mutableGlobals;
@@ -95,6 +101,9 @@ void interrupt(lua_State* L, int gc)
 
     Vm* vm = vmOf(L);
 
+    if (vm->pauseRequested.load(std::memory_order_relaxed) && vm->pauseRequested.exchange(false) && vm->pauseHook)
+        vm->pauseHook(L);
+
     if (vm->categoryOver >= 0 && L->activememcat == vm->categoryOver)
     {
         // The flag is set by an allocation and may be old: only a category that is over its limit now raises.
@@ -146,6 +155,10 @@ int trampoline(lua_State* L)
 
 int tracebackHandler(lua_State* L)
 {
+    Vm* vm = vmOf(L);
+    if (vm->errorHook && !vm->expired)
+        vm->errorHook(L, 1);
+
     if (const char* message = lua_tolstring(L, 1, nullptr))
     {
         luaL_traceback(L, L, message, 1);
@@ -298,6 +311,8 @@ weft_luau_result weft_luau_resume(lua_State* L, lua_State* from, int nargs, int 
     vm->luauRunning = true;
     int status = lua_resume(L, from, nargs);
     vm->luauRunning = wasRunning;
+    if (status == LUA_ERRRUN && vm->errorHook && !vm->expired)
+        vm->errorHook(L, 0);
     weft_luau_result result = classify(vm, status);
     leave(vm, outermost);
 
@@ -308,7 +323,7 @@ weft_luau_result weft_luau_load(lua_State* L, const char* chunk_name, const char
 {
     lua_CompileOptions options = {};
     options.optimizationLevel = 1;
-    options.debugLevel = 1;
+    options.debugLevel = 2; // names of locals and upvalues: the debugger shows them
     options.vectorCtor = "Vector3";
     options.vectorType = "Vector3";
 
@@ -337,4 +352,47 @@ weft_luau_result weft_luau_load(lua_State* L, const char* chunk_name, const char
 void weft_luau_free(void* memory)
 {
     free(memory);
+}
+
+void weft_luau_set_pause_hook(lua_State* L, weft_luau_pause_hook hook)
+{
+    vmOf(L)->pauseHook = hook;
+}
+
+void weft_luau_request_pause(lua_State* L)
+{
+    vmOf(L)->pauseRequested.store(true);
+}
+
+void weft_luau_set_error_hook(lua_State* L, weft_luau_error_hook hook)
+{
+    vmOf(L)->errorHook = hook;
+}
+
+void weft_luau_suspend(lua_State* L, weft_luau_suspension* state)
+{
+    Vm* vm = vmOf(L);
+    state->remaining = vm->deadline == 0 ? -1.0 : vm->deadline - lua_clock();
+    state->running = vm->luauRunning ? 1 : 0;
+    state->expired = vm->expired ? 1 : 0;
+    vm->deadline = 0;
+    vm->expired = false;
+    vm->luauRunning = false;
+}
+
+void weft_luau_restore(lua_State* L, const weft_luau_suspension* state)
+{
+    Vm* vm = vmOf(L);
+    vm->luauRunning = state->running != 0;
+    vm->expired = state->expired != 0;
+    vm->deadline = state->remaining < 0 ? 0 : lua_clock() + state->remaining;
+    vm->managedOverLimit = false;
+}
+
+void weft_luau_arm_budget(lua_State* L, int milliseconds)
+{
+    Vm* vm = vmOf(L);
+    vm->expired = false;
+    vm->budgetMilliseconds = milliseconds;
+    vm->deadline = milliseconds > 0 ? lua_clock() + milliseconds / 1000.0 : 0;
 }

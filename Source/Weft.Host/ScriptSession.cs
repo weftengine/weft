@@ -31,6 +31,8 @@ using Weft.UI;
 using Weft.Steam;
 using Weft.Graphics.Shaders;
 using Weft.Scripting;
+using Weft.Scripting.Debugging;
+using Weft.Scripting.Debugging.Dap;
 
 namespace Weft.Host;
 
@@ -785,6 +787,7 @@ public sealed partial class ScriptSession : IDisposable
         HotReloader? reloader = null;
         BehaviourHost? behaviours = null;
         LuauVm? declarations = null;
+        DapServer? debugServer = null;
         try
         {
             foreach (SolvedPackage package in packages.Packages)
@@ -823,6 +826,7 @@ public sealed partial class ScriptSession : IDisposable
             });
             vm.Defs = defs;
             vm.SetGlobal("world", world);
+            debugServer = StartDebugging(vm, files, start.Debug);
             InputActionRouter input = InstallInput(vm);
             physics = InstallPhysics(vm, world);
             audio = InstallAudio(vm, world, physics, files, start.RealAudio);
@@ -990,10 +994,11 @@ public sealed partial class ScriptSession : IDisposable
                 Log.Info("Runtime", "Watching for changes: scripts that were required, definitions and assets are reloaded when their files change.");
             }
 
-            return new ScriptSession(world, vm, input, physics, navigation, audio, steamSystem, net, models, materials, environments, animation, effects, terrain, particles, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)], Behaviours = behaviours, DeclarationVm = declarations };
+            return new ScriptSession(world, vm, input, physics, navigation, audio, steamSystem, net, models, materials, environments, animation, effects, terrain, particles, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)], Behaviours = behaviours, DeclarationVm = declarations, DebugServer = debugServer };
         }
         catch
         {
+            debugServer?.Dispose();
             behaviours?.Dispose();
             declarations?.Dispose();
             vm?.Dispose();
@@ -1098,12 +1103,39 @@ public sealed partial class ScriptSession : IDisposable
         }
     }
 
+    /// <summary>The server of the Luau debugger when the game was started with one (<see cref="GameStart.Debug"/>), else null.</summary>
+    public DapServer? DebugServer { get; private init; }
+
+    /// <summary>The debugger of the game's VM, or null.</summary>
+    public LuauDebugger? Debugger => _vm.Debugger;
+
+    // Attaches the debugger and opens its port; with a client to wait for, the first script waits for it.
+    private static DapServer? StartDebugging(LuauVm vm, VirtualFileSystem files, DebugStart? start)
+    {
+        if (start is null)
+        {
+            return null;
+        }
+
+        LuauDebugger debugger = vm.AttachDebugger(start.PauseHost, new VfsDebugSourceMap(files));
+        var server = new DapServer(debugger, new DapServerOptions { Port = start.Port, Terminate = GameLibrary.Quit });
+        Log.Info("Debugger", $"Luau debugger listening on 127.0.0.1:{server.Port} (Debug Adapter Protocol)");
+        if (start.WaitForClient)
+        {
+            Log.Info("Debugger", "Waiting for a debugger to attach and finish its setup before the first script runs...");
+            _ = debugger.WaitForConfiguration(System.Threading.Timeout.InfiniteTimeSpan);
+        }
+
+        return server;
+    }
+
     /// <summary>The tasks scripts started with <c>task</c>, for tests and tools to look at.</summary>
     public ScriptScheduler Tasks => _vm.Scheduler;
 
     /// <summary>Runs the world's systems for <paramref name="deltaSeconds"/> of real time (the game's time scale applies to the systems, the physics and the tasks).</summary>
     public void Progress(float deltaSeconds)
     {
+        _vm.Debugger?.Poll(); // a debugger's requests are served where no script runs
         float scaled = deltaSeconds * (float)GameLibrary.TimeScale(); // game time: what game.set_time_scale changes. Audio, the UI and input go by real time
         using ProfilerZone progress = Profiler.Zone(s_progressZone);
         using (Profiler.Zone(s_platformZone))
@@ -1209,6 +1241,12 @@ public sealed partial class ScriptSession : IDisposable
         }
 
         Settings.Flush(); // what changed in the last second is not lost
+        if (DebugServer is { } debugServer)
+        {
+            debugServer.Terminate(); // the client is told the game ended; a game that is stopped at a breakpoint goes on to its end
+            debugServer.Dispose();
+        }
+
         Behaviours?.Dispose(); // on_destroy for what is still alive, while the scripts and the world are
         DeclarationVm?.Dispose();
         _vm.Dispose();

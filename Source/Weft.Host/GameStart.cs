@@ -31,4 +31,20 @@ public sealed record GameStart
 
     /// <summary>The game is its packs: the folder's loose files are not mounted as <c>res://</c>, only <c>data/*.wpak</c> are. Not together with <see cref="Watch"/>.</summary>
     public bool PacksOnly { get; init; }
+
+    /// <summary>Starts the Luau debugger's server (a Debug Adapter Protocol client such as an editor attaches to it); null: no debugger.</summary>
+    public DebugStart? Debug { get; init; }
+}
+
+/// <summary>The debugger of a game that is started with one.</summary>
+public sealed record DebugStart
+{
+    /// <summary>The TCP port on 127.0.0.1 the server listens on (0: any free one, see <see cref="ScriptSession.DebugServer"/>).</summary>
+    public int Port { get; init; } = 4711;
+
+    /// <summary>The game waits, before its first script runs, for a client that has set its breakpoints (it sends <c>configurationDone</c>).</summary>
+    public bool WaitForClient { get; init; }
+
+    /// <summary>What keeps the program alive while the game is stopped (the runtime pumps its window's events); null: nothing.</summary>
+    public Weft.Scripting.Debugging.IDebugPauseHost? PauseHost { get; init; }
 }

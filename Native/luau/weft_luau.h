@@ -102,6 +102,45 @@ WEFT_LUAU_API weft_luau_result weft_luau_load(lua_State* L, const char* chunk_na
 /* Frees memory that luau_compile returned (it comes from this library's C runtime, which is not necessarily the caller's). */
 WEFT_LUAU_API void weft_luau_free(void* memory);
 
+
+/* ---- For the debugger (Weft.Scripting's LuauDebugger) ----------------------------------------------------------------------------- */
+
+/* Called on the VM's thread, at the next safepoint of the Luau code that is running (a call, a return or a loop iteration), after weft_luau_request_pause. */
+typedef void (*weft_luau_pause_hook)(lua_State* L);
+
+/* Sets the function weft_luau_request_pause leads to (NULL: none). */
+WEFT_LUAU_API void weft_luau_set_pause_hook(lua_State* L, weft_luau_pause_hook hook);
+
+/* Makes the VM call the pause hook at its next safepoint. Safe to call from any thread: this is how another thread reaches the thread the VM runs on. */
+WEFT_LUAU_API void weft_luau_request_pause(lua_State* L);
+
+/* Called when a script error that nothing in the script catches is about to leave the outermost call or resume, with the stack of the failing code still in place and the
+ * error value on top of it. first_level is the level of the failing code for lua_getinfo, lua_getlocal... (0 for a coroutine whose resume failed, 1 inside the error handler of
+ * weft_luau_pcall, where level 0 is the handler). Not called for a time budget or memory error. */
+typedef void (*weft_luau_error_hook)(lua_State* L, int first_level);
+
+/* Sets the error hook (NULL: none). */
+WEFT_LUAU_API void weft_luau_set_error_hook(lua_State* L, weft_luau_error_hook hook);
+
+/* What weft_luau_suspend takes away, to give it back with weft_luau_restore. */
+typedef struct weft_luau_suspension
+{
+    /* Seconds the call had left of its time budget (negative: it had none). */
+    double remaining;
+    int running;
+    int expired;
+} weft_luau_suspension;
+
+/* Stops the clock of the call that is running while a debugger holds it: no time budget applies, and an allocation is the host's (it never fails). What the debugger runs
+ * meanwhile (evaluating an expression) has the limit of weft_luau_arm_budget. */
+WEFT_LUAU_API void weft_luau_suspend(lua_State* L, weft_luau_suspension* state);
+
+/* Ends the suspension: the call has the time it had left. */
+WEFT_LUAU_API void weft_luau_restore(lua_State* L, const weft_luau_suspension* state);
+
+/* While suspended: a time budget of its own (milliseconds, 0 for none) for what the debugger runs next. */
+WEFT_LUAU_API void weft_luau_arm_budget(lua_State* L, int milliseconds);
+
 #ifdef __cplusplus
 }
 #endif

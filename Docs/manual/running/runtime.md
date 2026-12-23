@@ -13,6 +13,7 @@ Weft.Runtime --run <file.luau> [--frames <n>]     a script with a `world` global
     --headless --screenshot <file.png>            no window, rendered on the GPU: the last frame as an image
     --size <w>x<h>  --overlay  --gpu <name>       the window or image size (1280x720), the dev overlay in images, which GPU
 Weft.Runtime --game <folder> [--user <folder>]  a game: its packages and mods (see Packages and mods), then the same loops as --run
+    --debug  --debug-port <n>  --debug-wait        the Luau debugger's server for an editor to attach to (see Debugging scripts)
 Weft.Runtime --export <game folder> <out> --target <rid> [--cooked]  export the game as a folder that runs on its own (see Exporting a game)
 Weft.Runtime --dump <file> [--ktx2 <out.ktx2>]    write an artifact as text: its header, UID, import hash, blocks and META; a .wtex also as a KTX 2 file (see Dumping an artifact)
 Weft.Runtime --workshop-upload <mod folder> ... publish a mod folder as a Steam Workshop item (only describes it without --confirm; see Steam)
@@ -27,7 +28,7 @@ layer reported errors.
 With no command, the runtime is a game: it looks for a `game.wgam` in the folder of its own executable (and, for a macOS app, in `../Resources`, where `Name.app/Contents/MacOS/<exe>` keeps it
 beside `data/`) and runs that game. The game is its packs: only `data/*.wpak` are mounted as `res://`, so loose files next to the executable are not part of it and scripts cannot read them
 (`--game <folder>`, the development run, still mounts the folder). The window, its title and its size come from `game.wgam` (`--size` wins), and the packs' key from the executable, where an [export](../export/index.md#export-from-the-cli) wrote it, else from the environment (`WEFT_PACK_KEY`).
-`--user`, `--headless`, `--frames`, `--size`, `--gpu`, `--screenshot` and `--overlay` work as they do for `--game`; `--watch` does not (there are no loose files to watch).
+`--user`, `--headless`, `--frames`, `--size`, `--gpu`, `--screenshot` and `--overlay` work as they do for `--game`; `--watch` does not (there are no loose files to watch); `--debug`, `--debug-port` and `--debug-wait` do (see [Debugging scripts](../scripting/debugging.md)).
 See [The game manifest](../packages/game-manifest.md#how-the-runtime-finds-it).
 
 The tests that go with it are `--smoke`, which proves under NativeAOT that every native library loads through its bindings and that the generated registry and the scripting layer work (CI runs it

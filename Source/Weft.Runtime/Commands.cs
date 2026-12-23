@@ -63,7 +63,9 @@ internal static class Commands
         }
 
         return Execute(options, game ? path : null, manifest, name,
-            () => game ? ScriptSession.StartGame(options.Path, options.UserFolder, options.Watch, realAudio: !options.Headless, realSteam: !options.Headless) : ScriptSession.Start(path, realAudio: !options.Headless));
+            () => game
+                ? ScriptSession.StartGame(new GameStart { Folder = options.Path, UserFolder = options.UserFolder, Watch = options.Watch, RealAudio = !options.Headless, RealSteam = !options.Headless, Debug = DebugStartOf(options) })
+                : ScriptSession.Start(path, realAudio: !options.Headless));
     }
 
     /// <summary>
@@ -97,8 +99,12 @@ internal static class Commands
         }
 
         return Execute(options, root, manifest, manifest.Name,
-            () => ScriptSession.StartGame(new GameStart { Folder = root, UserFolder = options.UserFolder, RealAudio = !options.Headless, RealSteam = !options.Headless, PacksOnly = true, Key = packKey }), shipped: true);
+            () => ScriptSession.StartGame(new GameStart { Folder = root, UserFolder = options.UserFolder, RealAudio = !options.Headless, RealSteam = !options.Headless, PacksOnly = true, Key = packKey, Debug = DebugStartOf(options) }), shipped: true);
     }
+
+    /// <summary>The debugger of a run that was asked for one (<c>--debug</c>, <c>--debug-port</c>, <c>--debug-wait</c>); null without.</summary>
+    private static DebugStart? DebugStartOf(RuntimeOptions options) =>
+        options.DebugPort is { } port ? new DebugStart { Port = port, WaitForClient = options.DebugWait, PauseHost = new RuntimePauseHost() } : null;
 
     /// <summary>The manifest of a game folder (null when there is none); false, with the problems on stderr, when it is wrong.</summary>
     private static bool TryLoadManifest(string folder, out GameManifest? manifest)

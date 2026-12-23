@@ -201,6 +201,7 @@ public sealed unsafe partial class LuauVm : IDisposable, IScriptEnvironments
         }
 
         _disposed = true;
+        Debugger?.Dispose();
 
         // The tasks hold registry references and threads of the state: they end before it does.
         Scheduler.CancelAll();
@@ -250,6 +251,9 @@ public sealed unsafe partial class LuauVm : IDisposable, IScriptEnvironments
         {
             ThrowIfFailed(Lua.LoadSource(thread, namePointer, textPointer, (nuint)text.Length, 0), thread);
         }
+
+        // The chunk is a function on the top of the stack: the debugger (if one is attached) keeps it to set breakpoints in it.
+        TryVmOf(thread)?.Debugger?.ChunkLoaded(thread, chunkName);
     }
 
     /// <summary>Throws the <see cref="ScriptException"/> for a failed result; the message is on top of the stack of <paramref name="thread"/>.</summary>
@@ -283,7 +287,10 @@ public sealed unsafe partial class LuauVm : IDisposable, IScriptEnvironments
     /// </summary>
     internal static void Unregister(nint address, LuauVm vm) => s_vms.TryRemove(new KeyValuePair<nint, LuauVm>(address, vm));
 
-    private static LuauVm VmOf(State* thread) => s_vms[(nint)Lua.Mainthread(thread)];
+    internal static LuauVm VmOf(State* thread) => s_vms[(nint)Lua.Mainthread(thread)];
+
+    /// <summary>The VM a thread belongs to, or null when it is not one of a VM that is open (a callback of Luau for a state that is being closed).</summary>
+    internal static LuauVm? TryVmOf(State* thread) => s_vms.TryGetValue((nint)Lua.Mainthread(thread), out LuauVm? vm) ? vm : null;
 
     private void CheckOwner(ScriptOwner owner)
     {

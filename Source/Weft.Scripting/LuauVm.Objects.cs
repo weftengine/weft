@@ -16,10 +16,10 @@ namespace Weft.Scripting;
 
 public sealed unsafe partial class LuauVm
 {
-    private const int ObjectTag = 1;
-    private const int SignalTag = 2;
-    private const int ConnectionTag = 3;
-    private const int ViewTag = 4;
+    internal const int ObjectTag = 1;
+    internal const int SignalTag = 2;
+    internal const int ConnectionTag = 3;
+    internal const int ViewTag = 4;
 
     /// <summary>What a script holds of an engine object: the slot and its generation, never a pointer.</summary>
     [StructLayout(LayoutKind.Sequential)]

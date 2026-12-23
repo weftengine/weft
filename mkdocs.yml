@@ -98,6 +98,7 @@ nav:
           - Vectors, rotations and positions: manual/scripting/math.md
           - Tasks and game time: manual/scripting/tasks.md
           - Tweens: manual/scripting/tweens.md
+          - Debugging scripts: manual/scripting/debugging.md
       - Running and debugging:
           - Running a game and testing scripts: manual/running/runtime.md
           - Hot reload: manual/running/hot-reload.md
@@ -180,6 +181,7 @@ nav:
           - BSDF: engine/graphics/bsdf.md
           - Metal: engine/graphics/metal.md
       - Dev tools: engine/devtools.md
+      - The Luau debugger: engine/scripting/debugger.md
       - Using the engine from C#:
           - Overview: engine/hosting/index.md
           - Weft.Host and the session: engine/hosting/runtime.md

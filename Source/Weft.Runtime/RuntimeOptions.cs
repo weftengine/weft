@@ -66,6 +66,9 @@ internal sealed class RuntimeOptions
           --game <folder> [--user <folder>]    run a game: the folder is res://, its packages (res://packages/*) and the player's mods (user://mods) load and their scripts
                                                run in a world, then as --run does (--user: the folder of the player's files, default: the platform's for the game's name)
           --watch                              with --game: reload what changes while it runs (scripts that were required, definitions, assets); res:// becomes writable for re-imports
+          --debug                              with --game: start the Luau debugger's server, on 127.0.0.1:4711 (Debug Adapter Protocol: VS Code, Neovim, Zed, JetBrains attach to it). Off unless asked for; local only
+          --debug-port <n>                     with --game: the same, on port n (0: any free port, printed in the log)
+          --debug-wait                         with --game: the same, and the game's first script waits until a debugger has attached and finished its setup (so a breakpoint in startup code stops)
           --headless                           with --run or --game: no window and no GPU, n frames (default 1) of the world and the scripts' gui functions
           --screenshot <file.png>              with --headless (--run or --game): render the last frame, over the cleared background, to this image (its folder is created)
           --path-trace <samples>               with --headless --screenshot: render the image with the path tracer, a reference of the scene's light (ray-traced global illumination, soft shadows): the game's time stops once the
@@ -140,6 +143,15 @@ internal sealed class RuntimeOptions
 
     /// <summary>With --game: reload files that change while the game runs.</summary>
     public bool Watch { get; private set; }
+
+    /// <summary>With --debug, --debug-port or --debug-wait: the port of the Luau debugger's server (null: no debugger).</summary>
+    public int? DebugPort { get; private set; }
+
+    /// <summary>With --debug-wait: the game's first script waits for a debugger.</summary>
+    public bool DebugWait { get; private set; }
+
+    /// <summary>The default port of the debugger's server.</summary>
+    public const int DefaultDebugPort = 4711;
 
     /// <summary>With --export: the runtime identifier to export for.</summary>
     public string? Target { get; private set; }
@@ -385,6 +397,27 @@ internal sealed class RuntimeOptions
                 case "--watch":
                     options.Watch = true;
                     break;
+                case "--debug":
+                    options.DebugPort ??= DefaultDebugPort;
+                    break;
+                case "--debug-wait":
+                    options.DebugPort ??= DefaultDebugPort;
+                    options.DebugWait = true;
+                    break;
+                case "--debug-port":
+                    if (!TryValue(args, ref i, out string debugPort, out problem))
+                    {
+                        return false;
+                    }
+
+                    if (!int.TryParse(debugPort, NumberStyles.None, CultureInfo.InvariantCulture, out int port) || port > 65535)
+                    {
+                        problem = $"--debug-port expects a port from 0 to 65535, not '{debugPort}'.";
+                        return false;
+                    }
+
+                    options.DebugPort = port;
+                    break;
                 case "--cooked":
                     options.Cooked = true;
                     break;
@@ -570,6 +603,12 @@ internal sealed class RuntimeOptions
         if (options.Watch && options.Command != RuntimeCommand.Game)
         {
             problem = "--watch goes with --game.";
+            return false;
+        }
+
+        if (options.DebugPort is not null && options.Command is not (RuntimeCommand.Game or RuntimeCommand.Launch))
+        {
+            problem = "--debug, --debug-port and --debug-wait go with --game, or with no command.";
             return false;
         }
 

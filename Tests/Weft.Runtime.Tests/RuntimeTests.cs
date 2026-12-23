@@ -193,6 +193,48 @@ public class OptionsTests
         Assert.Equal("--screenshot goes with --headless.", Fail("--run", "a.luau", "--screenshot", "out.png"));
         Assert.Equal("--headless, --frames, --screenshot, --overlay, --path-trace and --gpu go with --run, --game or no command.", Fail("--luau-defs", "out", "--headless"));
     }
+
+    [Fact]
+    public void TheDebuggerIsOffUnlessAskedFor()
+    {
+        RuntimeOptions game = Parse("--game", "g");
+        Assert.Null(game.DebugPort);
+        Assert.False(game.DebugWait);
+    }
+
+    [Fact]
+    public void DebugTakesTheUsualPortAndDebugPortAnotherOne()
+    {
+        Assert.Equal(4711, Parse("--game", "g", "--debug").DebugPort);
+        RuntimeOptions custom = Parse("--game", "g", "--debug-port", "5000");
+        Assert.Equal(5000, custom.DebugPort);
+        Assert.False(custom.DebugWait);
+        RuntimeOptions wait = Parse("--game", "g", "--debug-wait");
+        Assert.Equal(4711, wait.DebugPort);
+        Assert.True(wait.DebugWait);
+        RuntimeOptions both = Parse("--game", "g", "--debug-wait", "--debug-port", "0");
+        Assert.Equal(0, both.DebugPort);
+        Assert.True(both.DebugWait);
+        Assert.Equal(4711, Parse("--debug").DebugPort); // a launch (no command) can be debugged too
+    }
+
+    [Fact]
+    public void TheDebuggerFlagsAreChecked()
+    {
+        Assert.Contains("--debug-port expects a port", Fail("--game", "g", "--debug-port", "70000"));
+        Assert.Contains("--debug-port expects a port", Fail("--game", "g", "--debug-port", "http"));
+        Assert.Equal("--debug-port needs a value.", Fail("--game", "g", "--debug-port"));
+        Assert.Equal("--debug, --debug-port and --debug-wait go with --game, or with no command.", Fail("--run", "a.luau", "--debug"));
+        Assert.Equal("--debug, --debug-port and --debug-wait go with --game, or with no command.", Fail("--export", "g", "o", "--target", "linux-x64", "--debug-wait"));
+    }
+
+    [Fact]
+    public void TheUsageListsTheDebuggerFlags()
+    {
+        Assert.Contains("--debug ", RuntimeOptions.Usage, StringComparison.Ordinal);
+        Assert.Contains("--debug-port <n>", RuntimeOptions.Usage, StringComparison.Ordinal);
+        Assert.Contains("--debug-wait", RuntimeOptions.Usage, StringComparison.Ordinal);
+    }
 }
 
 public sealed class Scratch : IDisposable
@@ -311,6 +353,119 @@ public class CommandTests
         Assert.Contains("[Runtime] game:", log, StringComparison.Ordinal);
         Assert.EndsWith("End of run." + Environment.NewLine, log, StringComparison.Ordinal);
         Assert.Empty(Directory.GetFiles(System.IO.Path.Combine(user, "logs"), "*.running")); // it ended cleanly
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task AGameStartedWithDebugWaitWaitsForTheDebuggerAndStopsAtItsBreakpoint()
+    {
+        using var scratch = new Scratch();
+        Game(scratch, "core", "<Script path=\"main.luau\"/>", user: false, ("main.luau", "local answer = 6 * 7\nfs.write_text('user://answer.txt', tostring(answer))\n"));
+        string user = System.IO.Path.Combine(scratch.Root, "user");
+        string main = scratch.Root + "/game/packages/core/main.luau";
+        int port;
+        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        probe.Start();
+        port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        System.Threading.CancellationToken cancel = TestContext.Current.CancellationToken;
+        using var limit = System.Threading.CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        limit.CancelAfter(TimeSpan.FromSeconds(60));
+
+        // The debugger's side: connect (the game is starting), set a breakpoint on the first line of the main script, say it is ready, look at the stop, continue.
+        System.Threading.Tasks.Task<string> client = System.Threading.Tasks.Task.Run(async () =>
+        {
+            using var socket = new System.Net.Sockets.TcpClient();
+            while (true)
+            {
+                try
+                {
+                    await socket.ConnectAsync(System.Net.IPAddress.Loopback, port, limit.Token);
+                    break;
+                }
+                catch (System.Net.Sockets.SocketException)
+                {
+                    await System.Threading.Tasks.Task.Delay(50, limit.Token);
+                }
+            }
+
+            System.Net.Sockets.NetworkStream stream = socket.GetStream();
+            var seen = new System.Text.StringBuilder();
+            async System.Threading.Tasks.Task<string> Read()
+            {
+                int length = -1;
+                var line = new System.Text.StringBuilder();
+                var one = new byte[1];
+                while (true)
+                {
+                    if (await stream.ReadAsync(one, limit.Token) == 0)
+                    {
+                        return "";
+                    }
+
+                    if (one[0] != '\n')
+                    {
+                        _ = line.Append((char)one[0]);
+                        continue;
+                    }
+
+                    string header = line.ToString().TrimEnd('\r');
+                    line.Clear();
+                    if (header.Length == 0)
+                    {
+                        break;
+                    }
+
+                    if (header.StartsWith("Content-Length:", StringComparison.Ordinal))
+                    {
+                        length = int.Parse(header["Content-Length:".Length..].Trim(), System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                }
+
+                byte[] body = new byte[length];
+                int read = 0;
+                while (read < length)
+                {
+                    read += await stream.ReadAsync(body.AsMemory(read), limit.Token);
+                }
+
+                string text = System.Text.Encoding.UTF8.GetString(body);
+                _ = seen.AppendLine(text);
+                return text;
+            }
+
+            async System.Threading.Tasks.Task Send(int seq, string command, string arguments)
+            {
+                string json = $"{{\"seq\":{seq},\"type\":\"request\",\"command\":\"{command}\",\"arguments\":{arguments}}}";
+                await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes($"Content-Length: {System.Text.Encoding.UTF8.GetByteCount(json)}\r\n\r\n{json}"), limit.Token);
+            }
+
+            async System.Threading.Tasks.Task ReadUntil(string marker)
+            {
+                while (!(await Read()).Contains(marker, StringComparison.Ordinal))
+                {
+                }
+            }
+
+            await Send(1, "initialize", "{\"adapterID\":\"test\"}");
+            await ReadUntil("\"event\":\"initialized\"");
+            await Send(2, "attach", "{}");
+            await Send(3, "setBreakpoints", $"{{\"source\":{{\"path\":\"{main}\"}},\"breakpoints\":[{{\"line\":1}}]}}");
+            await Send(4, "configurationDone", "{}");
+            await ReadUntil("\"event\":\"stopped\"");
+            await Send(5, "stackTrace", "{\"threadId\":1}");
+            await ReadUntil("\"request_seq\":5");
+            await Send(6, "continue", "{\"threadId\":1}");
+            await ReadUntil("\"event\":\"terminated\"");
+            return seen.ToString();
+        }, limit.Token);
+
+        int exit = await System.Threading.Tasks.Task.Run(() => Commands.Run(Options("--game", System.IO.Path.Combine(scratch.Root, "game"), "--user", user, "--headless", "--frames", "2", "--debug-wait", "--debug-port", port.ToString(System.Globalization.CultureInfo.InvariantCulture))), limit.Token);
+        string conversation = await client;
+
+        Assert.Equal(0, exit);
+        Assert.Contains("\"reason\":\"breakpoint\"", conversation, StringComparison.Ordinal);
+        Assert.Contains("\"line\":1", conversation, StringComparison.Ordinal);
+        Assert.Equal("42", File.ReadAllText(System.IO.Path.Combine(user, "answer.txt")));
     }
 
     [Fact]

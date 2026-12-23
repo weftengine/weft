@@ -21,6 +21,9 @@ public static unsafe partial class Lua
     [DllImport(LibraryName, EntryPoint = "lua_allocationrate", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern long Allocationrate(State* L);
 
+    [DllImport(LibraryName, EntryPoint = "weft_luau_arm_budget", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void ArmBudget(State* L, int milliseconds);
+
     [DllImport(LibraryName, EntryPoint = "lua_atbreakpoint", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int Atbreakpoint(State* L);
 
@@ -411,8 +414,14 @@ public static unsafe partial class Lua
     [DllImport(LibraryName, EntryPoint = "lua_replace", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void Replace(State* L, int idx);
 
+    [DllImport(LibraryName, EntryPoint = "weft_luau_request_pause", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void RequestPause(State* L);
+
     [DllImport(LibraryName, EntryPoint = "lua_resetthread", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void Resetthread(State* L);
+
+    [DllImport(LibraryName, EntryPoint = "weft_luau_restore", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void Restore(State* L, Suspension* state);
 
     [DllImport(LibraryName, EntryPoint = "lua_resume", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int Resume(State* L, State* from, int narg);
@@ -420,8 +429,14 @@ public static unsafe partial class Lua
     [DllImport(LibraryName, EntryPoint = "weft_luau_set_category_limit", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void SetCategoryLimit(State* L, int category, nuint bytes);
 
+    [DllImport(LibraryName, EntryPoint = "weft_luau_set_error_hook", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void SetErrorHook(State* L, delegate* unmanaged[Cdecl]<State*, int, void> hook);
+
     [DllImport(LibraryName, EntryPoint = "weft_luau_set_memory_limit", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void SetMemoryLimit(State* L, nuint bytes);
+
+    [DllImport(LibraryName, EntryPoint = "weft_luau_set_pause_hook", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void SetPauseHook(State* L, delegate* unmanaged[Cdecl]<State*, void> hook);
 
     [DllImport(LibraryName, EntryPoint = "weft_luau_set_time_budget", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void SetTimeBudget(State* L, int milliseconds);
@@ -485,6 +500,9 @@ public static unsafe partial class Lua
 
     [DllImport(LibraryName, EntryPoint = "lua_status", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int Status(State* L);
+
+    [DllImport(LibraryName, EntryPoint = "weft_luau_suspend", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void Suspend(State* L, Suspension* state);
 
     [DllImport(LibraryName, EntryPoint = "lua_toboolean", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int Toboolean(State* L, int idx);
