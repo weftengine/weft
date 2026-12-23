@@ -31,6 +31,12 @@ public sealed unsafe partial class SceneRenderer
     /// <summary>The particles of the renderer's last frame, for tests; null until a frame played an effect.</summary>
     internal ParticleRenderer? Particles => _particles;
 
+    /// <summary>
+    /// The particles alive of the effect instance of the entity with the id <paramref name="entityId"/> (<see cref="Weft.Ecs.Entity.Id"/>), as of a recent frame (the count is read back from the GPU, like <see cref="RenderStats.Particles"/>):
+    /// all the emitters of the effect added up. 0 for an entity that plays nothing.
+    /// </summary>
+    public int ParticlesAliveOf(ulong entityId) => _particles?.AliveOf(entityId) ?? 0;
+
     /// <summary>For tests: whether the last frame had passes for particles.</summary>
     internal bool LastFrameDrewParticles { get; private set; }
 

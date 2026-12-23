@@ -175,6 +175,7 @@ public sealed class DrawerTable
         PhysicsRows.RegisterIn(table);
         JointRows.RegisterIn(table);
         NavigationRows.RegisterIn(table);
+        ParticleRows.RegisterIn(table);
         return table;
     }
 

@@ -97,7 +97,7 @@ When a bake finishes, `Update` (called by `EditorProject.Update`) writes `<scene
 "Bake navigation mesh". A value that does not change adds no step. `StaleWarning` compares the volume's `NavBakeSettings` with the file's (`NavBakeSettings.Matches`).
 
 **Display.** `EditorApp.Record` calls `NavigationSystem.Refresh()` in edit mode (it syncs the volumes and takes their loaded meshes, without agents or obstacles) and then `NavigationGizmos.DrawMeshes` (which calls `DrawDebug` with the filter of the *Selected* mode) and `DrawAllShapes`. `GizmoSettings.Navigation` (`NavigationGizmoMode`: Off, Selected, All) is bound to
-the toolbar list and the Navigation menu, and `EditorPreferences` keeps it under `editor.navigation`. The boxes of a selected entity are drawn by `EditorHelpers` through `NavigationGizmos.DrawShapes`; an area's box is `NavAreaBox.Of` (the same function the baker uses), an obstacle's shape uses `NavObstacle.ResolvedRadius`, `ResolvedHeight` and `ResolvedSize`.
+the toolbar's Show list and the Navigation menu, and `EditorPreferences` keeps it under `editor.navigation`. The boxes of a selected entity are drawn by `EditorHelpers` through `NavigationGizmos.DrawShapes`; an area's box is `NavAreaBox.Of` (the same function the baker uses), an obstacle's shape uses `NavObstacle.ResolvedRadius`, `ResolvedHeight` and `ResolvedSize`.
 
 ## The `.wnav` file
 

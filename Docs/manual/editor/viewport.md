@@ -31,9 +31,14 @@ The Viewport renders the active scene through the editor camera.
 5. **Snap step**: Step size for the active tool (drag or double-click to type).
 6. **Helpers**: Toggle light/camera icons and selection outlines (and the box of a selected [GiVolume](../graphics/global-illumination.md)).
 7. **Colliders**: Draw [collider outlines](../physics/rigidbody-and-colliders.md#in-the-editor) for **Off**, **Selected**, or **All**.
-8. **Navigation**: Draw the [navigation mesh](../navigation/navigation.md#in-the-editor) of **Off**, **Selected** or **All** volumes (the same choice as the *Navigation* menu).
+8. **Show**: A list of what the Viewport draws on top of the scene: the [navigation mesh](../navigation/navigation.md#in-the-editor) and the [particle effects](../graphics/particle-effects.md#in-the-editor) that play while you edit, each as **Off**, **Selected** or **All** (the same choices as the *Navigation* and *Effects* menus).
 9. **Projection**: Perspective or Orthographic (`5`).
 10. **Camera speed**: Fly speed in metres per second.
+
+When the Viewport is too narrow for the whole toolbar, it goes on in a second row instead of being cut off.
+
+![The Show list: Navigation meshes and Particle effects (preview), each with Off, Selected and All](../../assets/screenshots/editor/viewport-show-list.png){ width="215" }
+*The Show list of the toolbar.*
 
 ## View cube
 

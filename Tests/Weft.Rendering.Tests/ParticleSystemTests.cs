@@ -482,6 +482,83 @@ public sealed class ParticleSystemTests : IDisposable
         Assert.False(_world.IsAlive(e));                                   // done, so destroyed
     }
 
+    // ---- What a tool that previews effects uses ---------------------------------------------------------------------------------
+
+    [Fact]
+    public void AFilterKeepsTheEmittersItRefusesFromPlayingAndTheyBeginAgainWhenItAcceptsThem()
+    {
+        uint effect = Effect("filtered", "<Emitter><Spawn rate=\"8\"/></Emitter>");
+        Entity wanted = Spawn(effect);
+        Entity refused = Spawn(effect);
+        bool refuse = true;
+        _system.Filter = e => e != refused || !refuse;
+
+        Update(Quarter);
+        Update(Quarter);
+        ParticleStep only = Take().Single();
+        Assert.Equal(wanted.Id, only.Key);
+        Assert.Equal(1, _system.InstanceCount);
+        Assert.Equal(Quarter * 2, only.Dt);
+
+        refuse = false;
+        Update(Quarter);
+        ParticleStep[] both = Take();
+        Assert.Equal(2, both.Length);
+        ParticleStep begun = both.Single(step => step.Key == refused.Id);
+        Assert.True(begun.Started);                                         // from its start, as if it had just been made
+        Assert.Equal(Quarter, begun.Age);
+
+        refuse = true;
+        Update(Quarter);
+        ParticleStep[] again = Take();
+        Assert.Contains(again, step => step.Ended && step.Key == refused.Id);   // the renderer is told it is over
+        Assert.Equal(1, _system.InstanceCount);
+    }
+
+    [Fact]
+    public void AFinishedEmitterIsKeptWhenTheSystemDoesNotDestroyFinishedOnesAndRestartPlaysItAgain()
+    {
+        Entity e = Spawn(Effect("kept", "<Emitter loop=\"false\" duration=\"0.5\"><Spawn rate=\"8\"/><Lifetime min=\"0.25\" max=\"0.25\"/></Emitter>"), new ParticleEmitter { DestroyWhenDone = true });
+        _system.DestroysFinished = false;
+        for (int i = 0; i < 6; i++)
+        {
+            Update(Quarter);
+        }
+
+        Assert.True(_world.IsAlive(e));
+        Assert.False(_system.IsPlaying(e));
+        var finished = new List<Entity>();
+        _system.FinishedEntities(finished);
+        Assert.Equal([e], finished);
+
+        _system.Restart(e);
+        Assert.True(_system.IsPlaying(e));
+        finished.Clear();
+        _system.FinishedEntities(finished);
+        Assert.Empty(finished);
+        Update(Quarter);
+        Assert.True(_world.IsAlive(e));
+        Assert.Equal(1, _system.InstanceCount);
+    }
+
+    [Fact]
+    public void AStoppedEmitterSaysSoUntilItIsRestarted()
+    {
+        Entity e = Spawn(Effect("stopped", "<Emitter><Spawn rate=\"8\"/><Lifetime min=\"0.25\" max=\"0.25\"/></Emitter>"));
+        Update(Quarter);
+        Assert.False(_system.IsStopped(e));
+
+        _system.Stop(e);
+        Assert.True(_system.IsStopped(e));
+        Update(Quarter);
+        Update(Quarter);
+        Assert.True(_system.IsStopped(e));
+
+        _system.Restart(e);
+        Assert.False(_system.IsStopped(e));
+        Assert.False(_system.IsStopped(_world.CreateEntity()));              // an entity with no instance is not stopped
+    }
+
     [Fact]
     public void StopBeforeTheFirstUpdateStopsItBeforeItSpawnsAnything()
     {

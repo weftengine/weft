@@ -39,6 +39,8 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
 
         public ulong Key { get; }
 
+        public Entity Entity { get; set; }
+
         public uint EffectId { get; private set; }
 
         public uint Revision { get; private set; }
@@ -125,6 +127,18 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
     /// <summary>The effects <see cref="ParticleEmitter"/>s name.</summary>
     public EffectLibrary Effects => _effects;
 
+    /// <summary>
+    /// Which emitters play, for a tool that previews effects (the editor, while it edits): an entity this rejects has no instance (it ends when the filter first rejects it, its particles with it) and begins again from the start
+    /// when the filter accepts it again. Null, the usual, lets every emitter play. It is called once for each entity with a <see cref="ParticleEmitter"/> in each <see cref="Update"/>.
+    /// </summary>
+    public Func<Entity, bool>? Filter { get; set; }
+
+    /// <summary>
+    /// Whether an entity whose effect has finished is destroyed when its <see cref="ParticleEmitter.DestroyWhenDone"/> says so (the usual, true). A tool that edits the world sets it false: the effect stays finished, and the entity
+    /// stays, until <see cref="Restart"/>.
+    /// </summary>
+    public bool DestroysFinished { get; set; } = true;
+
     // ---- Update ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>
@@ -170,9 +184,9 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
     {
         ulong key = entity.Id;
         EffectAsset? effect = component.Effect == 0 ? null : _effects.Find(component.Effect);
-        if (effect is null)
+        if (effect is null || Filter is { } filter && !filter(entity))
         {
-            return; // nothing to play (or the file does not load): the instance, if there was one, ends below
+            return; // nothing to play (or the file does not load, or the filter refuses it): the instance, if there was one, ends below
         }
 
         uint revision = _effects.RevisionOf(component.Effect);
@@ -189,10 +203,11 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
         }
 
         instance.LastTick = _tick;
+        instance.Entity = entity;
         instance.Effect = effect;
         instance.Seed = component.Seed != 0 ? component.Seed : SeedOf(key);
         Advance(instance, placement, component.Paused ? 0.0 : _dt, scale);
-        if (instance.Finished && component.DestroyWhenDone)
+        if (instance.Finished && component.DestroyWhenDone && DestroysFinished)
         {
             _finished.Add((entity, key));
         }
@@ -252,7 +267,7 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
             placement = new WorldTransform { Position = local.Position, Rotation = local.Rotation, Scale = local.Scale };
         }
 
-        var instance = new Instance(entity.Id, component.Effect, _effects.RevisionOf(component.Effect), effect) { LastTick = _tick };
+        var instance = new Instance(entity.Id, component.Effect, _effects.RevisionOf(component.Effect), effect) { LastTick = _tick, Entity = entity };
         _instances[entity.Id] = instance;
         Begin(instance, placement, ScaleOf(component));
         return instance;
@@ -424,6 +439,22 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
         }
 
         return _effects.Find(component.Effect) is not null; // its first update is to come
+    }
+
+    /// <summary>True when the entity's effect was stopped (<see cref="Stop"/>) and has not been played again (<see cref="Restart"/>, or a change of effect or of its file). False for an entity that plays or has no instance.</summary>
+    public bool IsStopped(Entity entity) => _instances.TryGetValue(entity.Id, out Instance? instance) && instance.Stopped;
+
+    /// <summary>Adds to <paramref name="into"/> the entities whose effect has finished: they have an instance that spawns no more and has no particle alive (a stopped one too). They are destroyed by the next <see cref="Update"/> when they say <see cref="ParticleEmitter.DestroyWhenDone"/> and <see cref="DestroysFinished"/> is true.</summary>
+    public void FinishedEntities(List<Entity> into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        foreach (Instance instance in _instances.Values)
+        {
+            if (instance.Finished)
+            {
+                into.Add(instance.Entity);
+            }
+        }
     }
 
     // ---- The renderer's side --------------------------------------------------------------------------------------------------------

@@ -122,6 +122,41 @@ Put a `ParticleEmitter` on an entity (**Add component** in the inspector) and se
 
 In a scene file it is an element of the entity: `<ParticleEmitter Effect="mod://core/fx/fire.wfx"/>`. An effect plays when its entity exists and has an effect; it begins at the entity's first update, and changing `Effect` (or removing the component, or destroying the entity) ends the old effect and starts the new one.
 
+## In the editor
+
+Effects play in the Viewport while you edit, so you see what you make without pressing Play.
+
+![A torch and a campfire playing in the Viewport, with the torch's cone drawn as lines](../../assets/screenshots/graphics/particle-emitter-viewport.jpg){ width="720" }
+*The torch is selected: its shape is drawn over the flame. The campfire plays because the Effects choice is All.*
+
+**What plays.** The **Show** list of the Viewport's toolbar and the **Effects** menu have the same three choices, saved with the editor's other preferences:
+
+* **Off**: nothing plays while you edit.
+* **Selected** (the default): the effects of the selected entities, and of their children, play; the others are not drawn.
+* **All**: every emitter in the scene plays.
+
+![The Show list: Navigation meshes and Particle effects (preview), each with Off, Selected and All](../../assets/screenshots/editor/viewport-show-list.png){ width="215" }
+
+Only the particles move: nothing else in the scene does until you press Play. Press Play and the game plays its own effects; press Stop and the previews begin again from the start. An effect that is open in a [prefab](../scenes/prefabs.md) stage is not previewed. An emitter with `DestroyWhenDone` is never destroyed while you edit: when its effect has finished, the preview waits a moment and plays it again.
+
+**The inspector.** The `ParticleEmitter` has three buttons under its `Effect`:
+
+![The Inspector of a ParticleEmitter, with Restart, Pause and Stop under the Effect, a line saying how many particles are alive and one describing the effect](../../assets/screenshots/graphics/particle-emitter-inspector.png){ width="262" }
+
+* **Restart** plays the effect again from its start (and resumes a paused one).
+* **Pause** / **Resume** freezes the preview and lets it go on. This is a state of the editor only: it is not the saved `Paused` field, and the scene is not changed.
+* **Stop** ends the effect and lets its particles finish; hold **Shift** to clear them at once. A stopped effect stays stopped until you press Restart.
+
+Below them a line says what the preview is doing (for example "Playing in the viewport, 312 particles alive." as counted on the graphics card, or why nothing plays: the emitter is not selected, or the effects are off) and another describes the effect: its emitters, its length and whether it loops.
+
+**The shape.** A selected emitter draws its shape over the scene, in the entity's position, rotation and scale: a point, a sphere, a hemisphere, a box, a cone (with its angle) or a circle (with its arc). It shows where the particles are born and which way they go.
+
+**Editing the file.** Double-click a `.wfx` in the [Assets panel](../editor/assets-panel.md) and it opens in your system's text editor, as the other text sources do. When you save it, the effect is read again, the preview restarts, and you see the change at once; a file that does not load keeps the last good effect and the log says why.
+
+**Making an emitter.** **Entity > Effects > Particle emitter** (or the same under **Create** in the Hierarchy) makes an entity with a `ParticleEmitter`, using the `.wfx` that is selected in the Assets panel if there is one. Dragging a `.wfx` from the Assets panel into the Viewport makes one where you drop it; both are one undo step.
+
+![The Create menu open on Effects, with Particle emitter](../../assets/screenshots/editor/create-effects-menu.png){ width="520" }
+
 ## Scripts
 
 The global `effects` loads effects and controls them.

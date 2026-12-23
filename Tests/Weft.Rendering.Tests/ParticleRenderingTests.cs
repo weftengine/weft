@@ -286,6 +286,7 @@ public partial class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         rig.Render(Front(), frames: 6);
         Assert.Equal(100u, Single(rig).Range.Alive);
         Assert.Equal(100, rig.Stats.Particles);
+        Assert.Equal(100, rig.Renderer.ParticlesAliveOf(1));
         Assert.Equal(1, rig.Stats.ParticleInstances);
         Assert.Equal(0, rig.Stats.ParticlesDropped);
 
@@ -305,6 +306,28 @@ public partial class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         rig.Render(Front());
         Assert.Equal(256u, Single(rig).Range.Alive);
         Assert.Equal(0u, Single(rig).Range.Dead);
+    }
+
+    [Fact]
+    public void TheParticlesAliveAreCountedForEachInstanceAndAllOfAnInstancesEmittersAreAddedUp()
+    {
+        using var rig = new Rig(Device);
+        EffectAsset one = Fx(Still(capacity: 64, lifetime: 10f));
+        EffectAsset two = Fx(Still(capacity: 64, lifetime: 10f), Still(capacity: 64, lifetime: 10f));
+        rig.Source.Play(Burst(one, 10, key: 7));
+        rig.Source.Play(new Spec(9, two) { Started = true, Dt = 0.25f, Spawns = [20, 5] });
+        rig.Render(Front(), frames: 6);
+
+        Assert.Equal(10, rig.Renderer.ParticlesAliveOf(7));
+        Assert.Equal(25, rig.Renderer.ParticlesAliveOf(9));
+        Assert.Equal(0, rig.Renderer.ParticlesAliveOf(8));               // an entity that plays nothing
+        Assert.Equal(35, rig.Stats.Particles);
+
+        // An instance that ends is no longer counted.
+        rig.Source.Steps.Remove(7);
+        rig.Render(Front(), frames: 6);
+        Assert.Equal(0, rig.Renderer.ParticlesAliveOf(7));
+        Assert.Equal(25, rig.Renderer.ParticlesAliveOf(9));
     }
 
     [Fact]

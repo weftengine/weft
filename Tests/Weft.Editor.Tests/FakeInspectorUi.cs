@@ -233,6 +233,11 @@ internal sealed class FakeInspectorUi : IInspectorUi
         Drawn.Add(new DrawnWidget("progress", text, false, IsDisabled, Text: text, Numbers: [fraction]));
     }
 
+    /// <summary>Whether the person holds Shift (see <see cref="IInspectorUi.ShiftHeld"/>).</summary>
+    public bool Shift { get; set; }
+
+    public bool ShiftHeld => Shift;
+
     public void ErrorText(string text) => Errors.Add(text);
 
     public bool ContextMenuItem(string label) => label == "Reset to default" && _ids.Count > 0 && ResetOn.Contains(_ids.Peek());

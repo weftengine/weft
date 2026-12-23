@@ -6,7 +6,7 @@ The Hierarchy displays the scene as a tree of entities.
 
 ![The Hierarchy: a Props entity with a child, under four entities of the scene](../../assets/screenshots/editor/hierarchy-tree.png){ width="312" }
 
-- **Create**: click **Create** (or use the **Entity** menu / right-click empty space) to add an *Empty* entity, *Point light*, *Sun*, *Camera*, or a [physics entity](../physics/rigidbody-and-colliders.md#in-the-editor).
+- **Create**: click **Create** (or use the **Entity** menu / right-click empty space) to add an *Empty* entity, *Point light*, *Sun*, *Camera*, a [physics entity](../physics/rigidbody-and-colliders.md#in-the-editor), or a [particle emitter](../graphics/particle-effects.md#in-the-editor) (under *Effects*).
 
 ![The Entity menu: Empty, Point light, Sun and Camera](../../assets/screenshots/editor/entity-menu.png){ width="330" }
 

@@ -129,10 +129,10 @@ public sealed record BrowserEntry(string Path, string Name, BrowserRowKind Kind,
     /// <summary>The row is an animation graph, which a double click opens in the Animation Graph Editor.</summary>
     public bool IsAnimationGraph => Format is { } format && format == AssetFormats.AnimationGraph;
 
-    /// <summary>The row is a text source people write in an editor of their choice (a script, a Slang shader, an XML, UI or style sheet file), which a double click opens in the system's default application for it.</summary>
+    /// <summary>The row is a text source people write in an editor of their choice (a script, a Slang shader, an XML, UI or style sheet file, a particle effect), which a double click opens in the system's default application for it.</summary>
     public bool IsTextSource => Format is { } format && s_textSources.Contains(format);
 
-    private static readonly AssetFormat[] s_textSources = [AssetFormats.Luau, AssetFormats.Slang, AssetFormats.XmlData, AssetFormats.Rml, AssetFormats.Rcss];
+    private static readonly AssetFormat[] s_textSources = [AssetFormats.Luau, AssetFormats.Slang, AssetFormats.XmlData, AssetFormats.Rml, AssetFormats.Rcss, AssetFormats.Effect];
 
     /// <summary>The picture of a file with <paramref name="format"/>, or of one no format knows (<paramref name="format"/> null).</summary>
     public static BrowserIcon IconOf(AssetFormat? format)

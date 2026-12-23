@@ -46,6 +46,9 @@ internal sealed class ParticleFramePlan
     /// <summary>The numbers of the ranges the frame plays, for counting the particles that are alive when the frame has finished.</summary>
     public int[] RangeNumbers { get; set; } = [];
 
+    /// <summary>For each of <see cref="RangeNumbers"/> the key of the instance the range belongs to (<see cref="ParticleStep.Key"/>).</summary>
+    public ulong[] RangeKeys { get; set; } = [];
+
     /// <summary>The highest range number plus one: how much of the range counters the readback copies.</summary>
     public int RangeSpan { get; set; }
 
@@ -104,6 +107,8 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     private readonly GpuBuffer?[] _staging;
     private readonly GpuBuffer?[] _readback;
     private readonly int[][] _readbackRanges;
+    private readonly ulong[][] _readbackKeys;
+    private readonly Dictionary<ulong, int> _aliveByInstance = [];
     private readonly TextureCaps _caps;
     private readonly List<(Instance Instance, ParticleStep Step)> _live = [];
     private readonly List<Instance> _ended = [];
@@ -120,9 +125,11 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         _staging = new GpuBuffer?[framesInFlight];
         _readback = new GpuBuffer?[framesInFlight];
         _readbackRanges = new int[framesInFlight][];
+        _readbackKeys = new ulong[framesInFlight][];
         for (int i = 0; i < framesInFlight; i++)
         {
             _readbackRanges[i] = [];
+            _readbackKeys[i] = [];
         }
 
         _allocator = new ParticleRangeAllocator(1);
@@ -158,6 +165,9 @@ internal sealed unsafe class ParticleRenderer : IDisposable
 
     /// <summary>The particles alive after a frame that has finished (an earlier one than the newest).</summary>
     public int Alive => _alive;
+
+    /// <summary>The particles alive of the instance with the key <paramref name="key"/> (<see cref="ParticleStep.Key"/>, the entity's id), as of a frame that has finished; 0 for an instance that is not in the pool.</summary>
+    public int AliveOf(ulong key) => _aliveByInstance.TryGetValue(key, out int alive) ? alive : 0;
 
     /// <summary>The effect instances that have their particles in the pool, in the last frame.</summary>
     public int Instances { get; private set; }
@@ -241,6 +251,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         if (!enabled)
         {
             ReleaseAll(frame);
+            _aliveByInstance.Clear();
             Instances = 0;
             Dropped = 0;
             return null;
@@ -248,6 +259,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
 
         if (gather.Particles.Count == 0 && _instances.Count == 0)
         {
+            _aliveByInstance.Clear();
             Instances = 0;
             Dropped = 0;
             return null;
@@ -341,6 +353,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         FrameAllocation memory = frame.Allocate(totalJobs * sizeof(GpuParticleJob), 16);
         var jobs = (GpuParticleJob*)memory.Memory;
         var numbers = new int[totalJobs];
+        var keys = new ulong[totalJobs];
         int job = 0;
         uint slotThreads = 0;
         uint spawnThreads = 0;
@@ -412,6 +425,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
                 }
 
                 numbers[job] = range.Number;
+                keys[job] = instance.Key;
                 plan.Draws.Add((range.Number, emitter.Blend));
                 range.Spawned += (uint)count;
                 slotThreads += (uint)range.Capacity;
@@ -432,6 +446,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         plan.AnyReset = anyReset;
         plan.AnyWork = anyWork;
         plan.RangeNumbers = numbers;
+        plan.RangeKeys = keys;
         plan.RangeSpan = 0;
         foreach (int number in numbers)
         {
@@ -491,7 +506,11 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     }
 
     /// <summary>The frame has been recorded: what it counts of the particles is read back when its slot is used again.</summary>
-    public void SetReadback(int slot, ParticleFramePlan plan) => _readbackRanges[slot] = plan.RangeNumbers;
+    public void SetReadback(int slot, ParticleFramePlan plan)
+    {
+        _readbackRanges[slot] = plan.RangeNumbers;
+        _readbackKeys[slot] = plan.RangeKeys;
+    }
 
     /// <summary>The readback buffer of a frame slot, made when it is first needed and large enough for the ranges' counters.</summary>
     public GpuBuffer ReadbackFor(int slot)
@@ -503,7 +522,9 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     private void CompleteReadback(int slot)
     {
         int[] numbers = _readbackRanges[slot];
+        ulong[] keys = _readbackKeys[slot];
         _readbackRanges[slot] = [];
+        _readbackKeys[slot] = [];
         if (numbers.Length == 0 || _readback[slot] is not { } buffer)
         {
             return;
@@ -517,9 +538,12 @@ internal sealed unsafe class ParticleRenderer : IDisposable
 
         ReadOnlySpan<GpuParticleRange> ranges = MemoryMarshal.Cast<byte, GpuParticleRange>(buffer.Read(0, span * sizeof(GpuParticleRange)));
         long alive = 0;
-        foreach (int number in numbers)
+        _aliveByInstance.Clear();
+        for (int i = 0; i < numbers.Length; i++)
         {
-            alive += ranges[number].Alive;
+            int count = (int)Math.Min(ranges[numbers[i]].Alive, int.MaxValue);
+            alive += count;
+            _aliveByInstance[keys[i]] = _aliveByInstance.GetValueOrDefault(keys[i]) + count;
         }
 
         _alive = (int)Math.Min(alive, int.MaxValue);

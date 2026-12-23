@@ -208,6 +208,7 @@ public static unsafe class EditorApp
         private readonly AnimationGraphPanel _animationGraph = new();
         private readonly EngineObjectsPanel _engineObjects = new();
         private readonly ViewportPanel _viewport = new();
+        private Func<ulong, int>? _particlesAlive;
         private EditorContext? _context;
         private HierarchyPanel _hierarchy = new();
         private InspectorPanel _inspector = new();
@@ -577,6 +578,9 @@ public static unsafe class EditorApp
                 {
                     using ProfilerZone updateZone = Profiler.Zone(s_updateZone);
                     ctx.Viewport?.UpdateInput(_window);
+                    project.EffectPreview.Mode = ctx.Gizmo.Effects;
+                    project.EffectPreview.Visible = _viewport.Wanted;
+                    project.EffectPreview.LiveCount ??= _particlesAlive ??= id => ctx.Viewport?.Renderer.ParticlesAliveOf(id) ?? -1;
                     project.Update(delta);
                     _drops.Update(); // reports an import that has ended and places the models of a drop on the viewport
                 }
@@ -639,7 +643,7 @@ public static unsafe class EditorApp
             {
                 if (ctx.Gizmo.ShowHelpers)
                 {
-                    EditorHelpers.Draw(project.World, project.Session.Models, project.Session.DebugDraw, project.Selected, ctx.Camera.Target);
+                    EditorHelpers.Draw(project.World, project.Session.Models, project.Session.DebugDraw, project.Selected, ctx.Camera.Target, project.Session.Effects);
                 }
 
                 if (ctx.Gizmo.Colliders != Editing.ColliderGizmoMode.Off)
@@ -1183,6 +1187,12 @@ public static unsafe class EditorApp
                 Gui.EndMenu();
             }
 
+            if (Gui.BeginMenu("Effects"))
+            {
+                DrawEffectsMenu(project);
+                Gui.EndMenu();
+            }
+
             if (Gui.BeginMenu("Project"))
             {
                 if (IconUi.MenuItem(_icons, IconId.Settings, "Settings...", selected: _settings.IsOpen))
@@ -1281,6 +1291,33 @@ public static unsafe class EditorApp
                 if (Gui.MenuItem(label, null, ctx.Gizmo.Navigation == mode, true))
                 {
                     ctx.Gizmo.Navigation = mode;
+                }
+            }
+        }
+
+        /// <summary>
+        /// The Effects menu: which particle effects play in the viewport while the scene is edited (the same setting as the viewport's Show list: one control, kept in the preferences), and Restart all and Pause for the preview.
+        /// </summary>
+        private void DrawEffectsMenu(EditorProject project)
+        {
+            EffectPreview preview = project.EffectPreview;
+            bool editing = !project.IsPlaying;
+            if (IconUi.MenuItem(_icons, IconId.Forward, "Restart every effect", null, editing))
+            {
+                preview.Restart(project.World.UserEntities().Where(e => project.World.Has<Weft.Rendering.ParticleEmitter>(e)).ToList());
+            }
+
+            if (IconUi.MenuItem(_icons, IconId.Forward, preview.Paused ? "Resume the preview" : "Pause the preview", null, editing, preview.Paused))
+            {
+                preview.TogglePause();
+            }
+
+            Ui.Separator();
+            foreach ((EffectPreviewMode mode, string label) in new[] { (EffectPreviewMode.Off, "Preview no effects"), (EffectPreviewMode.Selected, "Preview the selected emitters"), (EffectPreviewMode.All, "Preview every emitter") })
+            {
+                if (Gui.MenuItem(label, null, ctx.Gizmo.Effects == mode, true))
+                {
+                    ctx.Gizmo.Effects = mode;
                 }
             }
         }

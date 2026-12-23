@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Weft.Content.Assets;
+using Weft.Content.FileSystem;
 using Weft.DevTools;
 using Weft.Ecs;
 using Weft.Editor.Editing;
@@ -430,6 +431,23 @@ public sealed unsafe class HierarchyPanel
             if (IconUi.MenuItem(icons, IconId.Forward, "Navigation obstacle"))
             {
                 project.CreateNavigationObstacle(parent);
+            }
+
+            Gui.EndMenu();
+        }
+
+        if (IconUi.BeginMenu(icons, IconId.FileEffect, "Effects"))
+        {
+            string? effect = project.SelectedEffectAsset;
+            string label = effect is null ? "Particle emitter" : $"Particle emitter ({VfsPath.FileName(effect)})";
+            if (IconUi.MenuItem(icons, IconId.FileEffect, label))
+            {
+                project.CreateEffectEmitter(effect, parent);
+            }
+
+            if (effect is null)
+            {
+                Gui.Tooltip("Select an effect (.wfx) in the Assets panel first and the emitter plays it.");
             }
 
             Gui.EndMenu();

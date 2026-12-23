@@ -21,8 +21,9 @@ The default dock layout places the **Hierarchy** on the left, **Viewport** in th
 | --- | --- |
 | **File** | New scene, Open scene, Save, Save as, New package, Open project, Quit |
 | **Edit** | Undo, Redo, Cut, Copy, Paste, Paste as child, Duplicate, Delete, Preferences |
-| **Entity** | Create Empty, Point light, Sun, Camera, Physics bodies/triggers, Navigation volume/area/obstacle |
+| **Entity** | Create Empty, Point light, Sun, Camera, Physics bodies/triggers, Navigation volume/area/obstacle, Effects > Particle emitter |
 | **Navigation** | Bake all volumes, Cancel baking, and which navigation meshes the Viewport shows (none, the selected volumes', every volume's): see [Navigation](../navigation/navigation.md#in-the-editor) |
+| **Effects** | Restart every effect, Pause or resume the preview, and which particle effects play in the Viewport while you edit (none, the selected emitters', every emitter's): see [Particle effects](../graphics/particle-effects.md#in-the-editor) |
 | **Project** | Settings, Export |
 | **Debug** | Physics shapes, RmlUi debugger, Engine objects |
 

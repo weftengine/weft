@@ -19,8 +19,8 @@ public static class EditorHelpers
     public static readonly uint DropColor = DebugColor.Rgba(90, 200, 255);
     private static readonly uint ActiveColor = DebugColor.Rgba(255, 200, 70);
 
-    /// <summary>Draws the helpers: every selected entity gets its bounds, the active one in a brighter colour.</summary>
-    public static void Draw(World world, ModelLibrary models, DebugDraw debug, Selection selection, Double3 around)
+    /// <summary>Draws the helpers: every selected entity gets its bounds, the active one in a brighter colour, and the spawn shapes of its particle emitters when <paramref name="effects"/> is given.</summary>
+    public static void Draw(World world, ModelLibrary models, DebugDraw debug, Selection selection, Double3 around, EffectLibrary? effects = null)
     {
         DrawGrid(debug, around);
         HashSet<Entity> selected = [.. selection.Items];
@@ -63,6 +63,10 @@ public static class EditorHelpers
 
                 _ = NavigationGizmos.DrawShapes(debug, world, entity, placement, selectionColor);
                 _ = JointGizmos.Draw(debug, world, entity, placement, selectionColor);
+                if (effects is not null)
+                {
+                    _ = EffectGizmos.DrawShapes(debug, world, effects, entity, placement, selectionColor);
+                }
             }
         }
     }

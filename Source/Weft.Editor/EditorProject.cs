@@ -94,6 +94,11 @@ public sealed class EditorProject : IDisposable
     /// <summary>The collision shapes the game's models were imported with, for the inspector of a <c>Collider</c>, the viewport's collider outlines and the import settings (see <see cref="ModelCollisionCache"/>).</summary>
     public ModelCollisionCache ModelCollisions => _modelCollisions ??= new ModelCollisionCache(this);
 
+    private EffectPreview? _effectPreview;
+
+    /// <summary>Plays the particle effects of the scene in the viewport while it is edited, and what the Inspector's Restart, Pause and Stop do (see <see cref="Editing.EffectPreview"/>).</summary>
+    public EffectPreview EffectPreview => _effectPreview ??= new EffectPreview(this);
+
     private NavigationBaker? _navigationBaker;
 
     /// <summary>Bakes the navigation meshes of the scene's volumes and puts them in the scene (see <see cref="Editing.NavigationBaker"/>).</summary>
@@ -1007,6 +1012,7 @@ public sealed class EditorProject : IDisposable
         {
             // Editing: the transform system keeps WorldTransform up to date for picking and the gizmo, and nothing else runs.
             World.Progress(0f);
+            EffectPreview.Update(deltaSeconds);   // after the transforms: the system reads where the emitters are
         }
     }
 
@@ -1111,6 +1117,26 @@ public sealed class EditorProject : IDisposable
     /// <summary>An entity with a <see cref="Weft.Navigation.NavObstacle"/> (a cylinder of 0.5 metres radius and 2 high) at <paramref name="at"/>, selected, as one step.</summary>
     public Entity CreateNavigationObstacle(Entity parent = default, Double3 at = default) =>
         Create("Create Navigation obstacle", "Navigation obstacle", parent, at, e => World.Set(e, Weft.Navigation.NavObstacle.Default));
+
+    /// <summary>The first particle effect (<c>.wfx</c> file) selected in the Assets panel, or null: what Create, Effects, Particle emitter plays.</summary>
+    public string? SelectedEffectAsset => _browser?.Selected.FirstOrDefault(static path => AssetFormats.Effect.Matches(path));
+
+    /// <summary>
+    /// An entity with a <see cref="Weft.Rendering.ParticleEmitter"/> at <paramref name="at"/>, selected, as one step. With <paramref name="effectPath"/> (a <c>.wfx</c> file as a virtual path) it plays that effect and is named
+    /// after the file; without, or when the file is not an effect that exists, it has none yet (pick one in the Inspector).
+    /// </summary>
+    public Entity CreateEffectEmitter(string? effectPath = null, Entity parent = default, Double3 at = default)
+    {
+        uint id = 0;
+        string name = "Particle emitter";
+        if (effectPath is not null && AssetFormats.Effect.Matches(effectPath) && Session.Files is { } files && files.FileExists(Session.World.Assets?.ResolvePath(effectPath) ?? effectPath))
+        {
+            id = Session.Effects.Load(effectPath);
+            name = VfsPath.FileName(effectPath) is { } file ? Path.GetFileNameWithoutExtension(file) : name;
+        }
+
+        return Create("Create " + name, name, parent, at, e => World.Set(e, new Weft.Rendering.ParticleEmitter { Effect = id }));
+    }
 
     /// <summary>An entity that draws the model file at <paramref name="path"/> (a virtual path), at <paramref name="at"/>.</summary>
     public Entity CreateModel(string path, Double3 at, Entity parent = default)

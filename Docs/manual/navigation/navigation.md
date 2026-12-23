@@ -255,7 +255,7 @@ When the volume's settings (the radius, the height, the cell size and so on) are
 
 ![The Navigation menu: Bake all volumes, Cancel baking, and the three ways to show the meshes](../../assets/screenshots/editor/navigation-menu.png){ width="372" }
 
-**Seeing the mesh.** The viewport draws the mesh of a volume as it does in a running game (above). The **Navigation** list in the viewport's toolbar, and the same three choices in the *Navigation* menu, say which meshes: **Off**, **Selected** (the meshes of the selected volumes) or **All**. The choice is saved with the editor's other preferences.
+**Seeing the mesh.** The viewport draws the mesh of a volume as it does in a running game (above). The **Navigation** part of the **Show** list in the viewport's toolbar, and the same three choices in the *Navigation* menu, say which meshes: **Off**, **Selected** (the meshes of the selected volumes) or **All**. The choice is saved with the editor's other preferences.
 The mesh is the file that the volume's field names, so it shows again after a bake, an undo or a reload of the scene. Beside the mesh, the boxes of what you are editing are outlined in the colour of a selection, like the box of a [GI volume](../graphics/global-illumination.md): a volume's box (always along the world's axes), an area's box (turned by its yaw) and an obstacle's cylinder or box; with *All* every one of the scene's is drawn, dimmer.
 
 ![The viewport with the mesh of a selected volume: the floor and the top of the pillar are walkable, with the volume's orange box round them](../../assets/screenshots/navigation/navmesh-viewport.jpg){ width="640" }

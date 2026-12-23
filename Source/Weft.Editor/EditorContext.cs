@@ -190,5 +190,8 @@ public sealed class GizmoSettings
     /// <summary>Which navigation meshes the viewport draws (see <see cref="Editing.NavigationGizmoMode"/>).</summary>
     public Editing.NavigationGizmoMode Navigation { get; set; } = Editing.NavigationGizmoMode.Selected;
 
+    /// <summary>Which particle effects play in the viewport while the scene is edited (see <see cref="Editing.EffectPreviewMode"/>).</summary>
+    public Editing.EffectPreviewMode Effects { get; set; } = Editing.EffectPreviewMode.Selected;
+
     public bool PreferGameCamera { get; set; } = true;
 }

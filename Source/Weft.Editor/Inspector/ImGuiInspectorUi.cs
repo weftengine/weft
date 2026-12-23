@@ -115,6 +115,9 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
     public void Progress(float fraction, string text) => Ui.ProgressBar(Math.Clamp(fraction, 0f, 1f), new System.Numerics.Vector2(-1f, 0f), text);
 
     /// <inheritdoc />
+    public bool ShiftHeld => Gui.Shift;
+
+    /// <inheritdoc />
     public void EndNode() => Gui.TreePop();
 
     /// <inheritdoc />

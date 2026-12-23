@@ -152,9 +152,10 @@ public sealed unsafe class ViewportPanel
         float barWidth = Gui.Available.X;
         ImGuiStyle* style = ImGui.GetStyle();
         float barHeight = ImGui.GetFrameHeight() + (style->FramePadding.Y * 2f);
-        ImVec2 barMax = new() { X = barMin.X + barWidth, Y = barMin.Y + barHeight };
-        ImGui.ImDrawListAddRectFilled(draw, barMin, barMax, ImGui.GetColorU32Col(ImGuiCol.MenuBarBg, 1f), 0f, ImDrawFlags.None);
-        ImGui.ImDrawListAddLine(draw, new ImVec2 { X = barMin.X, Y = barMax.Y }, barMax, ImGui.GetColorU32Col(ImGuiCol.Border, 1f), 1f, ImDrawFlags.None);
+
+        // The bar's background is drawn last, behind the tools (channel 0), because how many lines the tools take is known only when they have been laid out: what does not fit goes on a second line, and the bar grows to hold it.
+        ImGui.ImDrawListChannelsSplit(draw, 2);
+        ImGui.ImDrawListChannelsSetCurrent(draw, 1);
         ImGui.SetCursorScreenPos(new ImVec2 { X = barMin.X + style->FramePadding.X, Y = barMin.Y + style->FramePadding.Y });
 
         GizmoSettings g = ctx.Gizmo;
@@ -163,20 +164,31 @@ public sealed unsafe class ViewportPanel
         float field = Gui.Scaled(76f);
         float button = frame + 6f;
         float gap = ImGui.GetStyle()->ItemSpacing.X;
+        float separator = 1f + (2f * gap);                                   // a Separate() takes this much room
+        float Combo(string longest) => IconUi.TextWidth(longest) + (ImGui.GetStyle()->FramePadding.X * 2f) + ImGui.GetFrameHeight();
 
-        // What does not fit on the line goes on the next.
+        // What does not fit on the line goes on the next, which starts where the first did.
+        bool wrapped = false;
         void Next(float width)
         {
             Gui.SameLine();
-            if (Gui.Available.X < width)
+            wrapped = Gui.Available.X < width;
+            if (wrapped)
             {
                 ImGui.NewLine();
+                ImGui.SetCursorScreenPos(new ImVec2 { X = barMin.X + style->FramePadding.X, Y = ImGui.GetCursorScreenPos().Y });
             }
         }
 
-        // A thin line between the groups of tools.
+        // A thin line between the groups of tools (none at the start of a line).
         void Separate()
         {
+            if (wrapped)
+            {
+                wrapped = false;
+                return;
+            }
+
             Gui.SameLine();
             Vector2 at = Gui.CursorScreen;
             ImGui.Dummy(new ImVec2 { X = 1f, Y = frame });
@@ -202,6 +214,7 @@ public sealed unsafe class ViewportPanel
         Mode(IconId.Scale, "Scale", "gizmo.scale", AgzOperation.Scale);
 
         // The space of the gizmo and its pivot.
+        Next(separator + button + gap + Combo("Pivot: Individual"));
         Separate();
         if (ToggleButton(ctx, IconId.World, "gizmo.world", g.World ? "World axes (click for the object's own)" : "Local axes (click for the world's)", null, g.World))
         {
@@ -219,7 +232,7 @@ public sealed unsafe class ViewportPanel
         Gui.Tooltip("What the gizmo turns and scales around when several entities are selected.");
 
         // Snapping and its step.
-        Next(button + spacing + field);
+        Next(separator + button + spacing + field);
         Separate();
         if (ToggleButton(ctx, IconId.Snap, "gizmo.snap", g.Snap ? "Snap on (click to turn it off)" : "Snap off (click to snap to the step)", null, g.Snap))
         {
@@ -244,16 +257,16 @@ public sealed unsafe class ViewportPanel
         Gui.Tooltip(what + " (drag, or Ctrl+click to type). Each tool has its own.");
 
         // The view.
-        Next(button + gap + button);
+        Next(separator + button);
         Separate();
         if (ToggleButton(ctx, IconId.Visible, "view.helpers", g.ShowHelpers ? "Helpers shown: icons of lights and cameras, outlines (click to hide)" : "Helpers hidden (click to show icons of lights and cameras, outlines)", null, g.ShowHelpers))
         {
             g.ShowHelpers = !g.ShowHelpers;
         }
 
-        Gui.SameLine();
+        Next(Combo("Colliders: Selected"));
         int colliders = (int)g.Colliders;
-        ImGui.SetNextItemWidth(IconUi.TextWidth("Colliders: Selected") + (ImGui.GetStyle()->FramePadding.X * 2f) + ImGui.GetFrameHeight());
+        ImGui.SetNextItemWidth(Combo("Colliders: Selected"));
         if (Ui.Combo("##colliders", ref colliders, "Colliders: Off", "Colliders: Selected", "Colliders: All"))
         {
             g.Colliders = (ColliderGizmoMode)colliders;
@@ -261,17 +274,10 @@ public sealed unsafe class ViewportPanel
 
         Gui.Tooltip("Which colliders the viewport outlines: none, those of the selected entities (bright green; triggers yellow), or every collider of the scene (the others dim).");
 
-        Gui.SameLine();
-        int navigation = (int)g.Navigation;
-        ImGui.SetNextItemWidth(IconUi.TextWidth("Navigation: Selected") + (ImGui.GetStyle()->FramePadding.X * 2f) + ImGui.GetFrameHeight());
-        if (Ui.Combo("##navigation", ref navigation, "Navigation: Off", "Navigation: Selected", "Navigation: All"))
-        {
-            g.Navigation = (NavigationGizmoMode)navigation;
-        }
+        Next(Combo("Show"));
+        DrawShowMenu(g);
 
-        Gui.Tooltip("Which navigation meshes the viewport draws: none, those of the selected volumes, or every volume's (with the boxes of every volume, area and obstacle, dim). A mesh is the .wnav file the volume names.");
-
-        Gui.SameLine();
+        Next(button);
         bool ortho = ctx.Camera.Orthographic;
         if (ToggleButton(ctx, IconId.Ortho, "view.ortho", ortho ? "Orthographic view (click for perspective)" : "Perspective view (click for orthographic)", ctx.Shortcut("view.ortho"), ortho))
         {
@@ -280,7 +286,7 @@ public sealed unsafe class ViewportPanel
 
         if (ctx.Project.IsPlaying)
         {
-            Gui.SameLine();
+            Next(button);
             bool game = g.PreferGameCamera;
             if (ToggleButton(ctx, IconId.MainCamera, "view.game_camera", game ? "Looking through the game's camera (click for the editor's)" : "Looking through the editor's camera (click for the game's)", null, game))
             {
@@ -289,7 +295,7 @@ public sealed unsafe class ViewportPanel
         }
 
         // How fast the camera flies.
-        Next(frame + spacing + field);
+        Next(separator + frame + spacing + field);
         Separate();
         ImGui.AlignTextToFramePadding();
         IconUi.Inline(ctx.Icons, IconId.Speed, field: true);
@@ -301,6 +307,51 @@ public sealed unsafe class ViewportPanel
         }
 
         Gui.Tooltip("Camera speed: how fast it flies (hold the right mouse button; Shift is three times as fast).");
+
+        // The background, now that the last line is known.
+        float bottom = Math.Max(barMin.Y + barHeight, ImGui.GetItemRectMax().Y + style->FramePadding.Y);
+        ImVec2 barMax = new() { X = barMin.X + barWidth, Y = bottom };
+        ImGui.ImDrawListChannelsSetCurrent(draw, 0);
+        ImGui.ImDrawListAddRectFilled(draw, barMin, barMax, ImGui.GetColorU32Col(ImGuiCol.MenuBarBg, 1f), 0f, ImDrawFlags.None);
+        ImGui.ImDrawListAddLine(draw, new ImVec2 { X = barMin.X, Y = barMax.Y }, barMax, ImGui.GetColorU32Col(ImGuiCol.Border, 1f), 1f, ImDrawFlags.None);
+        ImGui.ImDrawListChannelsMerge(draw);
+    }
+
+    /// <summary>
+    /// The <i>Show</i> list of the toolbar: what the viewport draws besides the scene that has three choices, each as a group of Off, Selected and All: the navigation meshes, and the particle effects that play while editing.
+    /// One list instead of one for each, so that the toolbar stays short (the Navigation menu and the Effects menu change the same settings).
+    /// </summary>
+    private static void DrawShowMenu(GizmoSettings g)
+    {
+        ImGui.SetNextItemWidth(IconUi.TextWidth("Show") + (ImGui.GetStyle()->FramePadding.X * 2f) + ImGui.GetFrameHeight());
+        fixed (byte* label = Weft.Interop.Utf8.ToZeroTerminated("##show"))
+        fixed (byte* shown = Weft.Interop.Utf8.ToZeroTerminated("Show"))
+        {
+            if (ImGui.BeginCombo(label, shown, ImGuiComboFlags.HeightLargest))
+            {
+                Gui.SeparatorText("Navigation meshes");
+                foreach ((NavigationGizmoMode mode, string text) in new[] { (NavigationGizmoMode.Off, "Off"), (NavigationGizmoMode.Selected, "Selected"), (NavigationGizmoMode.All, "All") })
+                {
+                    if (Gui.MenuItem(text + "##navigation", null, g.Navigation == mode, true))
+                    {
+                        g.Navigation = mode;
+                    }
+                }
+
+                Gui.SeparatorText("Particle effects (preview)");
+                foreach ((EffectPreviewMode mode, string text) in new[] { (EffectPreviewMode.Off, "Off"), (EffectPreviewMode.Selected, "Selected"), (EffectPreviewMode.All, "All") })
+                {
+                    if (Gui.MenuItem(text + "##effects", null, g.Effects == mode, true))
+                    {
+                        g.Effects = mode;
+                    }
+                }
+
+                ImGui.EndCombo();
+            }
+        }
+
+        Gui.Tooltip($"What the viewport shows besides the scene. Navigation meshes: {g.Navigation} (none, those of the selected volumes, or every volume's, with the boxes of every volume, area and obstacle). Particle effects: {g.Effects} (what plays while the scene is edited: nothing, the selected emitters, or every emitter).");
     }
 
     /// <summary>An icon button that stays lit in the accent colour while it is on, with a tooltip that names it and its shortcut. True when it was pressed.</summary>
@@ -337,6 +388,10 @@ public sealed unsafe class ViewportPanel
             if (AssetFormats.Find(path) is { AssetType: "model" })
             {
                 ctx.Project.CreateModel(path, Place(ctx, renderer, Gui.Mouse - min, size));
+            }
+            else if (AssetFormats.Effect.Matches(path))
+            {
+                ctx.Project.CreateEffectEmitter(path, default, Place(ctx, renderer, Gui.Mouse - min, size));
             }
             else if (AssetFormats.Prefab.Matches(path))
             {

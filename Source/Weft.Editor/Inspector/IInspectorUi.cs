@@ -62,6 +62,9 @@ public interface IInspectorUi
     {
     }
 
+    /// <summary>Whether the Shift key is held down: a button can do more with it (Stop clears the particles). A widget that cannot tell says no.</summary>
+    bool ShiftHeld => false;
+
     /// <summary>Ends a node that <see cref="BeginNode(string, string)"/> opened.</summary>
     void EndNode();
 

@@ -75,6 +75,20 @@ The colour is the emitter's times the gradient at the particle's age times the e
 
 **Indirect draws.** The draw is `DrawIndexedIndirectCount` when the device has it (the draw's own instance count, always 1, is the count), else `DrawIndexedIndirect`. A plain indirect draw that follows the forward pass's count draws was seen not to draw on Mesa's lavapipe, and the count variant does.
 
+## In the editor
+
+The editor previews effects while it edits a scene, where nothing else is progressed. `EditorProject.Update` calls `EffectPreview.Update` with the frame's real delta after the world's own update, and the preview steps the session's `ParticleSystem` by that delta; the renderer then draws the instances as it does in a game. Three members of `ParticleSystem` exist for it:
+
+* `Filter` (a `Func<Entity, bool>`): an emitter it rejects has no instance, so the renderer ends it. `EffectPreview` sets it to "selected, or a child of a selected entity" (**Selected**), to nothing (**All**), or to reject everything (**Off**, and a viewport that is not shown, and a prefab stage, which has no particle system of its own).
+* `DestroysFinished` (default true): the editor sets it to false, so a `DestroyWhenDone` emitter is never destroyed while editing. `FinishedEntities` lists the emitters whose instance has finished; `EffectPreview` waits `RestartPause` (0.75 s of preview time) and restarts them, unless they were stopped (`IsStopped`).
+* `Instance.Entity` ties an instance to its entity.
+
+`EffectPreview` keeps the editor-only state (`Mode`, `Paused`, and for each entity Playing, Paused, Stopped or Finished), which the inspector's Restart, Pause/Resume and Stop buttons (`ParticleRows`) change; none of it is saved or touches the undo history. When the session is replaced (Play, Stop, a package reload, a scene opened), the preview binds to the new `ParticleSystem` and forgets its state, so no instance outlives its world.
+
+The live count in the inspector is `SceneRenderer.ParticlesAliveOf(entityId)`: the counters that `RenderStats.Particles` sums are also summed for each instance (`ParticleRenderer.AliveOf`, keyed like the instances by the entity's id, with the same frame of delay), so the line is the alive count of that emitter's effect and not the total of the frame. It is 0 until the first readback arrives, and the inspector leaves the count out when there is no viewport renderer.
+
+The shape gizmo is `EffectGizmos`: `DrawShape` turns an `EmitterDesc`'s shape and the entity's `Trs` into `DebugDraw` lines, and `EditorHelpers` calls it for the selected entities that have a `ParticleEmitter`. A `.wfx` opens in the system's text editor from the Assets panel (it is one of the text sources of `BrowserEntry`), and the editor's file reloader reads the effect again when it is saved: `EffectLibrary.Reload` bumps the effect's revision, which restarts the instances.
+
 ## Limits, on purpose
 
 * **Sorting is by range.** An emitter is sorted against itself: two emitters, and two instances of one effect, are drawn one after the other in the order of the instances, so smoke from one fire can show in front of the smoke of a nearer one. Sorting needs the alive count on the GPU, and sorts the padded `capacity`, not the alive count.
