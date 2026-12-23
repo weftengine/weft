@@ -239,9 +239,9 @@ The time of a frame's agent update is shown in the profiler as **Navigation upda
 
 The editor bakes, shows and edits navigation without writing the XML above. The mesh of a volume is baked from the **static colliders of the scene as you see it**, unsaved changes included.
 
-![The Inspector of a navigation volume that has been baked: its size, Fit to model bounds, the agent and bake settings, the Nav mesh field and the Bake button](../../assets/screenshots/navigation/navmesh-volume-inspector.png){ width="256" }
+![The Inspector of a navigation volume that has been baked: its size, Fit to model bounds, the agent and bake settings, the Nav mesh field, the Bake button and the line that says which file was saved](../../assets/screenshots/navigation/navmesh-volume-inspector.png){ width="262" }
 
-*A navigation volume after a bake: the mesh is the `.wnav` file named in the Nav mesh field.*
+*A navigation volume after a bake: the mesh is the `.wnav` file named in the Nav mesh field, and the line under Bake says where it was saved.*
 
 **Making a volume.** *Create > Navigation* in the Hierarchy makes a whole entity: a **Navigation volume**, a **Navigation area** or a **Navigation obstacle**. On an entity that exists, *Add component > Navigation* lists the volume, the area, the obstacle and the agent
 (they are left out of the flat list of components until you type in its filter). Click **Fit to model bounds** next to a volume's *Size*: the box becomes the box of every static collider of the scene (a collider that is on no rigidbody, or on a static one; triggers do not count) with the agent's height added above, and the entity moves to its centre. It is one step to undo, and it is greyed out when the scene has no static collider.
@@ -258,7 +258,9 @@ When the volume's settings (the radius, the height, the cell size and so on) are
 **Seeing the mesh.** The viewport draws the mesh of a volume as it does in a running game (above). The **Navigation** part of the **Show** list in the viewport's toolbar, and the same three choices in the *Navigation* menu, say which meshes: **Off**, **Selected** (the meshes of the selected volumes) or **All**. The choice is saved with the editor's other preferences.
 The mesh is the file that the volume's field names, so it shows again after a bake, an undo or a reload of the scene. Beside the mesh, the boxes of what you are editing are outlined in the colour of a selection, like the box of a [GI volume](../graphics/global-illumination.md): a volume's box (always along the world's axes), an area's box (turned by its yaw) and an obstacle's cylinder or box; with *All* every one of the scene's is drawn, dimmer.
 
-![The viewport with the mesh of a selected volume: the floor and the top of the pillar are walkable, with the volume's orange box round them](../../assets/screenshots/navigation/navmesh-viewport.jpg){ width="640" }
+![The viewport from above, with the mesh of the selected volume: the floor of the atrium in blue, with holes round the pillars, the outlines of its polygons, and walkers on it](../../assets/screenshots/navigation/navmesh-viewport.jpg){ width="640" }
+
+*The ground floor of the demo's atrium, seen from above with its volume selected: the walkable floor, cut round the pillars by the agent's radius. Sponza by Frank Meinl, Katica Putica and others at Intel, CC BY 4.0.*
 
 **The forms.** A volume's form says what a `0` means in *Size*. An area's form says that area 0 cuts a hole, and hides *Cost* while it does. An obstacle's form shows *Radius* and *Height* for a cylinder and *Size* for a box, and says that it cuts a mesh only when the volume is *Dynamic*. An agent's *Avoidance* is a list of names (Medium, Low, High, Highest, None).
 
