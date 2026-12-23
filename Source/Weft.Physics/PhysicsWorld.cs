@@ -987,6 +987,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             vehicle.Destroy();
         }
 
+        ClearQueryShapes();
         JoltApi.WorldDestroy(_native); // takes the bodies and the constraints with it
         _byEntity.Clear();
         _byBodyId.Clear();

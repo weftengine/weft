@@ -207,7 +207,7 @@ Jolt Physics, behind **our own C API**, `Native/jolt/weft_jolt.h` (about 100 fun
 
 The API is handles and plain structs: a **world** owns its job system, temp allocator, collision layer filters and event queue; **shapes** are reference counted (`ShapeBox`, `ShapeMesh`, `ShapeStaticCompound`,
 `MutableCompound`… each returns one reference that `ShapeRelease` gives back); **bodies** are made from an `AjBodyDesc` (layers, mask, motion, mass, damping, sensor, events, bullet) and are 32-bit ids; there are
-queries (`Raycast`, `CastSphere`, `OverlapSphere`, `OverlapBox`, with a layer mask and an ignored body, filtered natively), a **character** (`CharacterCreate`, `CharacterStep`), **vehicles** (`VehicleCreate` from a flat
+queries (`Raycast`, `CastSphere`, `OverlapSphere`, `OverlapBox`, with a layer mask and an ignored body, filtered natively; and the [full form](#jolt-queries) below), a **character** (`CharacterCreate`, `CharacterStep`), **vehicles** (`VehicleCreate` from a flat
 `AjVehicleDesc`, then `VehicleSetGearbox`, `VehicleDriveWheeled`, `VehicleGetWheelState`…) a **drawbar** joint and general **constraints** (`ConstraintCreate` for a fixed, point, hinge, slider, distance, cone, swing-twist or six-DOF joint from world-space frames, then `ConstraintSetLimits`, `ConstraintSetMotor`,
 `ConstraintGetState`…: see [Joints](../hosting/physics-components.md#joints)). Nothing throws; functions that can fail return false or null.
 
@@ -241,6 +241,22 @@ fixed capacity: what does not fit is counted, `EventsDropped`), and `EventsTake`
 - `BodyActivated` and `BodyDeactivated`.
 - Only bodies that ask are reported (`AjBodyDesc.Events`); a **sensor** always reports its contacts, with `Jolt.EventSensor` in the flags. The `UserData` of a body is yours, whole, and comes back in the event.
 - `IgnorePair(a, b)` makes two bodies pass through each other (a truck and its trailer) until `AllowPair`; the world's contact validation looks the pair up only while some pair is ignored.
+
+<a id="jolt-queries"></a>**Queries.** Besides the four short ones, the full form takes an `AjQueryFilter` (a null pointer is "everything"): `Mask` (layers), `Flags` (`Jolt.QueryTriggers`: sensors are hit too; `Jolt.QueryBackFaces`: the back of mesh and height field
+triangles count) and `Ignore`/`IgnoreCount` (any number of bodies to pass through). The answers are `AjQueryHit` structs (the body, Jolt's sub shape id, `Fraction` of the direction's length, `Penetration`, a double `Point` on the hit body and the
+`Normal` pointing out of it):
+
+| Function | Does |
+|---|---|
+| `RaycastAll` | every surface a ray crosses, nearest first; a body is hit once for each surface (a mesh the ray goes in and out of gives several) |
+| `CastShape`, `CastShapeAll` | any `AjShape*` swept from a position and rotation along a direction: the first hit, or the nearest hit of each body, nearest first |
+| `OverlapShape` | the bodies a shape overlaps at a pose, one hit each with the deepest contact, deepest first |
+| `ClosestPoint` | the nearest point of one body's shape to a point within a range, with its normal, distance and whether the point is inside |
+| `CollidePoint` | the bodies whose shape contains a point, each once |
+
+The list functions write at most `capacity` hits and **return how many there are in all**, so a call with capacity 0 sizes the buffer and a result above the capacity says the list was cut. `ShapeDrawDebug` adds a shape's outline at a pose to the debug
+collector (what `PhysicsWorld.DebugQueries` draws with). A cast whose shape starts inside something is reported at fraction 0 with the real contact (Jolt's deepest point), and shapes are not scaled: a scaled shape is an `AjShape` made with `ShapeScaled`.
+Back faces are off by default here, unlike `Raycast`, which has always returned them; set the flag to get the same.
 
 A step that needs more working memory than `TempBufferBytes` allocates from the heap instead of failing.
 

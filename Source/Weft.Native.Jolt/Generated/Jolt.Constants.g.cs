@@ -7,4 +7,6 @@ public static partial class Jolt
     public const int EventSensor = 1;
     public const long InvalidBody = 4294967295;
     public const int LayerBits = 16383;
+    public const int QueryBackFaces = 2;
+    public const int QueryTriggers = 1;
 }

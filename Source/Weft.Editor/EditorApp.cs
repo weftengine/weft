@@ -662,6 +662,11 @@ public static unsafe class EditorApp
                     project.Session.Physics.DrawDebug(project.Session.DebugDraw, camera: ctx.Camera.Orthographic && !viewport.UsedGameCamera ? ctx.Camera.Target : viewport.Camera.Position);
                 }
 
+                if (project.IsPlaying && project.Session.Physics.DebugQueries)
+                {
+                    project.Session.Physics.DrawQueryDebug(project.Session.DebugDraw);
+                }
+
                 if (ctx.Gizmo.Navigation != Editing.NavigationGizmoMode.Off && !project.InPrefabMode)
                 {
                     // Editing runs nothing: the meshes are the files the volumes name, loaded here. Playing, the system's own update has them (and the agents and obstacles).

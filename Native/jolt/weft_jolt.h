@@ -261,6 +261,74 @@ WEFT_JOLT_API bool aj_cast_sphere(const AjWorld* world, AjRVec3 origin, AjVec3 d
 WEFT_JOLT_API uint32_t aj_overlap_sphere(const AjWorld* world, AjRVec3 center, float radius, uint32_t mask, AjBodyId ignore, AjBodyId* ids, uint32_t capacity);
 WEFT_JOLT_API uint32_t aj_overlap_box(const AjWorld* world, AjRVec3 center, AjQuat rotation, AjVec3 halfExtents, uint32_t mask, AjBodyId ignore, AjBodyId* ids, uint32_t capacity);
 
+/* ---- Queries, the full form: any shape, every hit, contact data, several ignored bodies, triggers ---- */
+
+/** Set in AjQueryFilter.flags: sensors (triggers) are hit too (the queries above never hit them). */
+#define AJ_QUERY_TRIGGERS 1u
+/** Set in AjQueryFilter.flags: a hit on the back of a mesh or height field triangle counts (aj_raycast does that; the queries below skip them unless this is set). */
+#define AJ_QUERY_BACK_FACES 2u
+
+/** What a query looks at. A null filter is: every layer, no ignored body, no triggers, no back faces. */
+typedef struct AjQueryFilter
+{
+    /** The collision layers that count. */
+    uint32_t mask;
+    uint32_t flags;
+    /** Bodies the query passes through (`ignoreCount` ids, null for none). */
+    const AjBodyId* ignore;
+    uint32_t ignoreCount;
+} AjQueryFilter;
+
+/** One hit of the queries below. Which fields count depends on the query; the others are zero. */
+typedef struct AjQueryHit
+{
+    AjBodyId body;
+    /** Jolt's id of the part of the body's shape that was hit (a child of a compound); opaque, only equal or not. */
+    uint32_t subShape;
+    /** Rays and casts: how far along the direction the hit is, as a fraction of its length. */
+    float fraction;
+    /** Overlaps, and casts that start touching: how deep the shapes sink into each other (0 for a graze). */
+    float penetration;
+    /** Where it was hit, on the hit body's surface. */
+    AjRVec3 point;
+    /** The surface normal at the hit, pointing out of the hit body (towards the ray or the query shape). */
+    AjVec3 normal;
+} AjQueryHit;
+
+/**
+ * Every surface a ray crosses, nearest first, into `hits` (at most `capacity`). Returns how many there are in all, so that a result of more than `capacity` says it was cut. A body with several parts or
+ * a mesh the ray goes in and out of is hit once for each. Like aj_raycast, convex shapes are solid (a ray that starts inside hits at fraction 0).
+ */
+WEFT_JOLT_API uint32_t aj_raycast_all(const AjWorld* world, AjRVec3 origin, AjVec3 direction, const AjQueryFilter* filter, AjQueryHit* hits, uint32_t capacity);
+
+/** Sweeps `shape` (in its own space, at `position` and `rotation`) along `direction`; the first body it touches. The shape is not scaled. */
+WEFT_JOLT_API bool aj_cast_shape(const AjWorld* world, const AjShape* shape, AjRVec3 position, AjQuat rotation, AjVec3 direction, const AjQueryFilter* filter, AjQueryHit* hit);
+
+/** The same, for every body the shape touches on its way: the nearest hit of each, nearest first, into `hits` (at most `capacity`); returns how many bodies there are in all. */
+WEFT_JOLT_API uint32_t aj_cast_shape_all(const AjWorld* world, const AjShape* shape, AjRVec3 position, AjQuat rotation, AjVec3 direction, const AjQueryFilter* filter, AjQueryHit* hits, uint32_t capacity);
+
+/** The bodies that `shape` overlaps at this pose, deepest first, one hit each (the deepest contact of that body): the point, normal and penetration. Returns how many there are in all. */
+WEFT_JOLT_API uint32_t aj_overlap_shape(const AjWorld* world, const AjShape* shape, AjRVec3 position, AjQuat rotation, const AjQueryFilter* filter, AjQueryHit* hits, uint32_t capacity);
+
+/** Where a body's surface is nearest to a point. */
+typedef struct AjClosestPoint
+{
+    /** On the body's surface (the nearest, or for a point inside a solid body the nearest the search found). */
+    AjRVec3 point;
+    /** The surface normal there, pointing out of the body. */
+    AjVec3 normal;
+    /** How far the query point is from `point`; 0 when it is inside. */
+    float distance;
+    /** The point is inside the body's shape (solid shapes only: a mesh has no inside). */
+    bool inside;
+} AjClosestPoint;
+
+/** The point of the body's shape nearest to `point`, if it is within `maxDistance`; false when it is farther or the body does not exist. */
+WEFT_JOLT_API bool aj_closest_point(const AjWorld* world, AjBodyId body, AjRVec3 point, float maxDistance, AjClosestPoint* result);
+
+/** The bodies whose shape contains the point, each once, into `ids` (at most `capacity`); returns how many there are in all. A mesh contains nothing. Only `filter`'s mask, ignore list and triggers count. */
+WEFT_JOLT_API uint32_t aj_collide_point(const AjWorld* world, AjRVec3 point, const AjQueryFilter* filter, AjBodyId* ids, uint32_t capacity);
+
 /**
  * The triangles of a body's shape in world space (the body's position, rotation and the shape's scale applied; compound shapes, scaled shapes and meshes included, built with
  * Jolt's own triangle iteration) that touch a box. Positions are written relative to `origin` (so that a body far from the world's origin keeps its precision) as floats, three
@@ -595,6 +663,9 @@ WEFT_JOLT_API const AjDebugTriangle* aj_debug_triangles(void);
 
 /** Adds what `settings` asks for to the collector. `camera` picks the level of detail of round shapes. Call aj_debug_clear first for a fresh picture. */
 WEFT_JOLT_API void aj_world_draw_debug(AjWorld* world, const AjDebugSettings* settings, AjRVec3 camera);
+
+/** Adds a shape (in its own space, at `position` and `rotation`) in a color (bytes r, g, b, a as AjDebugLine's). Round shapes get the level of detail of a camera at `position`. */
+WEFT_JOLT_API void aj_shape_draw_debug(const AjShape* shape, AjRVec3 position, AjQuat rotation, uint32_t color, bool wireframe);
 
 /** Adds the character's capsule (a character is not a body, so the world's drawing leaves it out). */
 WEFT_JOLT_API void aj_character_draw_debug(const AjCharacter* character, bool wireframe);

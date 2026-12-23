@@ -328,11 +328,123 @@ A signal handler runs while the world is not inside Jolt, so it may add or remov
 
 ## Queries
 
-All positions are in the world, in double precision, and layers are a `mask`; `ignore` is an entity the query passes through. Sensors are never hit.
+A query asks the world a question without changing it: what is in front of me, can I stand here, what is in this box. Positions are in the world (double precision inside, `vector`s in a script), directions need not be unit
+vectors, and distances are in metres. Every query looks only at the layers you give it (a `mask`, a bit for each of the 14 [layers](#layers); all of them when you leave it out) and passes through the bodies you tell it to
+(`ignore`); a [sensor](#events) is not hit unless you ask for it.
 
-- `raycast(origin, direction, maxDistance, mask?, ignore?)` returns `hit, entity, point, normal, distance`.
-- `cast_sphere(origin, direction, radius, maxDistance, mask?, ignore?)` returns the same for the first body a swept sphere touches (`point` is on the body, `distance` how far the sphere got).
-- `overlap_sphere(center, radius, mask?, ignore?)` and `overlap_box(center, rotation, halfExtents, mask?, ignore?)` return the entities of the bodies that touch the shape, each once.
+| Query | Asks | Gives |
+|---|---|---|
+| `raycast(origin, direction, maxDistance, mask?, ignore?)` | the nearest body along a ray | `hit, entity, point, normal, distance` |
+| `raycast_all(origin, direction, distance, options?)` | every surface along a ray | a list of [hits](#what-a-hit-has), nearest first |
+| `cast_sphere(origin, direction, radius, maxDistance, mask?, ignore?)` | the first body a swept sphere touches | `hit, entity, point, normal, distance` |
+| `cast(shape, origin, direction, distance, options?)` | the first body a swept [shape](#shapes-in-queries) touches | a hit, or `nil` |
+| `cast_all(shape, origin, direction, distance, options?)` | every body a swept shape touches | a list of hits, nearest first |
+| `overlap_sphere(center, radius, mask?, ignore?)`, `overlap_box(center, rotation, halfExtents, mask?, ignore?)` | the bodies that touch a sphere or a box | a list of entities |
+| `overlap(shape, position, rotation?, options?)` | the bodies that a shape overlaps, with how deep | a list of hits, deepest first |
+| `closest_point(entity, point, maxDistance?)` | the nearest point of a body to a point | `{ point, normal, distance, inside }` or `nil` |
+| `entities_at(point, options?)` | the bodies that contain a point | a list of entities |
+
+The first, third and sixth rows are the older, shorter forms (`mask` and `ignore` are plain arguments, `ignore` is one entity); they keep working. The others take a table of `options`.
+
+### Options
+
+`options` is a table whose fields are all optional:
+
+| Field | Meaning |
+|---|---|
+| `mask` | The layers that count, a bit for each (`1` is the default layer, `6` is layers 1 and 2). Without it, every layer. |
+| `ignore` | A list of entities whose bodies the query passes through: the shooter's own body, what it carries. |
+| `triggers` | `true` to hit [sensors](#events) too, which a query never does by default. This is how a script asks which zone a point is in. |
+| `back_faces` | `true` to hit the back of the triangles of a mesh or a height field. By default only their front counts, so a ray from inside a closed building passes through its walls' backs. |
+| `limit` | The most hits a list has: the nearest (or, for `overlap`, the deepest) are kept. |
+
+### Shapes in queries
+
+A swept or overlapping shape is a table that describes it, so no shape has to be made first. Sizes are those of a [collider](rigidbody-and-colliders.md): a box's `size` is the whole size along each axis, and a capsule or
+cylinder stands along Y with `height` from end to end (a capsule's includes its two caps).
+
+| Shape | Table |
+|---|---|
+| Box | `{ kind = "box", size = Vector3(1, 2, 1) }` |
+| Sphere | `{ kind = "sphere", radius = 0.5 }` |
+| Capsule | `{ kind = "capsule", radius = 0.3, height = 1.8 }` |
+| Cylinder | `{ kind = "cylinder", radius = 0.3, height = 1 }` |
+| An entity's own body | `{ entity = e }`: all its colliders, as the world has them. The query passes through that body. |
+
+Any of them may have `rotation = Quat` to turn the shape. For `{ entity = e }` the shape is placed at the `origin` or `position` you give, turned as the entity is now, so `cast({ entity = player }, where_it_would_stand, direction, distance)`
+asks "can I move there". `overlap` also takes the rotation as its third argument (`nil` for none).
+
+### What a hit has
+
+A hit is a table: `entity` (the body that was hit), `point` (where, on its surface), `normal` (the surface's, pointing out of the hit body towards you), `distance` (how far along the ray or the sweep, in metres: how far the shape's
+origin got), `fraction` (that as a part of the distance you asked for, 0 to 1) and `penetration` (how deep two shapes sink into each other: for an overlap, and for a sweep that starts inside something, which is hit
+at `distance` 0). A graze has a `penetration` of 0. For an overlap the `point` is the deepest contact and the `normal` is the way to push your shape out.
+
+`closest_point` finds the nearest point of one body's surface within `maxDistance` (100 by default) and says how far it is; for a point inside a solid body, `inside` is `true`, the distance is 0 and the point is on the nearest face.
+A triangle mesh has no inside: `entities_at` does not find a point in one, and `closest_point` of one gives the nearest point of its surface.
+
+### Recipes
+
+A **ground check**: a capsule the size of the player, cast a little way down from where it stands. It finds slopes and ledges that a single ray down the middle misses, and `ignore` keeps it from hitting the player's own body.
+
+```lua
+local function ground_below(player: number, position: vector): any
+	return physics:cast({ kind = "capsule", radius = 0.3, height = 1.8 }, position, Vector3(0, -1, 0), 0.2, { ignore = { player } })
+end
+
+local ground = ground_below(player, (physics:pose(player)))
+if ground then
+	print("on", world:get_name(ground.entity), "the capsule can fall", ground.distance, "m")
+end
+```
+
+**What is in this box**: every body a box overlaps, deepest first, with how deep (a blast, a trigger by hand, a spot to place something):
+
+```lua
+local hits = physics:overlap({ kind = "box", size = Vector3(4, 2, 4) }, Vector3(10, 1, 0), nil, { ignore = { player } })
+for _, hit in hits do
+	print(world:get_name(hit.entity), "overlaps by", hit.penetration, "m")
+end
+```
+
+A **laser that passes through glass**: `raycast_all` gives every surface along the beam, so the beam can go on after each pane and stop at the first thing that is not glass. `panes` is a set the script keeps of its glass entities:
+
+```lua
+local function laser_end(origin: vector, direction: vector, panes: { [number]: boolean }, shooter: number): vector
+	for _, hit in physics:raycast_all(origin, direction, 30, { ignore = { shooter } }) do
+		if not panes[hit.entity] then
+			return hit.point          -- the first thing that is not glass
+		end
+	end
+	return origin + direction * 30    -- nothing: the beam goes the whole way
+end
+
+debug_draw.line(muzzle, laser_end(muzzle, aim, panes, player), Vector3(1, 0.2, 0.2))
+```
+
+**Can I move there**: the player's own shape (its colliders, as they are) swept along the step it wants to take. The player's body does not block itself:
+
+```lua
+local step = Vector3(0.5, 0, 0)
+local blocked = physics:cast({ entity = player }, physics:pose(player), step:normalized(), step:length())
+if blocked == nil then
+	physics:teleport(player, physics:pose(player) + step, Quat.identity)
+end
+```
+
+**Which zone am I in**: sensors are only found when you ask, with `triggers`:
+
+```lua
+for _, entity in physics:entities_at(player_position, { triggers = true }) do
+	print("inside", world:get_name(entity))
+end
+```
+
+### Seeing what the queries ask
+
+`physics.debug_queries = true` draws the last 64 queries of the frame over the picture, so you can see what a script is really asking for: a ray as a line (gray when it hit nothing, yellow when it did), a swept shape as its
+outline where it started and where it stopped (orange when it hit something), an overlap as the shape's outline, the closest point as a line, a point as a small cross, and every hit as a red mark with a green arrow along its
+normal. It works with or without `debug_draw`, costs a little for each query, and is for developing. See [Debug drawing](#debug-drawing).
 
 ## Bodies from code
 
@@ -364,6 +476,8 @@ see positions as `vector`s, narrowed to float (see [Math](../../engine/core/math
 `physics.debug_draw = true` (or the *Physics shapes* checkbox in the dev overlay's Debug section) draws the world over the picture: every body's shape as wireframe, colored by what it is, the [joints](joints.md) and drawbars, a vehicle's wheels
 and suspension, and the capsules of characters. In C#, `PhysicsWorld.DrawDebug(DebugDraw draw, PhysicsDebugOptions? options, Double3 camera)` adds the same to any [`DebugDraw`](../graphics/debug-drawing.md#debug-drawing);
 `PhysicsDebugOptions` chooses what: shapes (solid or wireframe), bounding boxes, centers of mass, velocities, constraints and their limits, characters. `camera` picks the level of detail of round shapes.
+
+`physics.debug_queries = true` draws what the [queries](#seeing-what-the-queries-ask) ask and find instead of the bodies; in C#, `PhysicsWorld.DrawQueryDebug(draw)` adds the last 64 of them to a `DebugDraw` and forgets them.
 
 Jolt draws, and our C API only collects: `aj_world_draw_debug` runs Jolt's `DebugRendererSimple` into one process-wide collector (Jolt allows one debug renderer at a time; it is made on first use and freed by `aj_shutdown`),
 and `aj_debug_lines` / `aj_debug_triangles` hand its arrays over, so no managed code runs inside Jolt's drawing. `DebugLine` and `DebugTriangle` have the layout of the C structs (a test pins it), so the arrays are copied as they are.

@@ -85,6 +85,14 @@ public static unsafe partial class Jolt
     [DllImport(LibraryName, EntryPoint = "aj_body_set_shape", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void BodySetShape(AjWorld* world, uint body, AjShape* shape, CBool updateMass);
 
+    /// <summary>Sweeps `shape` (in its own space, at `position` and `rotation`) along `direction`; the first body it touches. The shape is not scaled.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_cast_shape", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool CastShape(AjWorld* world, AjShape* shape, AjRVec3 position, AjQuat rotation, AjVec3 direction, AjQueryFilter* filter, AjQueryHit* hit);
+
+    /// <summary>The same, for every body the shape touches on its way: the nearest hit of each, nearest first, into `hits` (at most `capacity`); returns how many bodies there are in all.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_cast_shape_all", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern uint CastShapeAll(AjWorld* world, AjShape* shape, AjRVec3 position, AjQuat rotation, AjVec3 direction, AjQueryFilter* filter, AjQueryHit* hits, uint capacity);
+
     /// <summary>Sweeps a sphere from `origin` along `direction`; the first body it touches.</summary>
     [DllImport(LibraryName, EntryPoint = "aj_cast_sphere", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool CastSphere(AjWorld* world, AjRVec3 origin, AjVec3 direction, float radius, uint mask, uint ignore, AjCastHit* hit);
@@ -122,6 +130,14 @@ public static unsafe partial class Jolt
     /// <summary>Moves toward `velocity` (world space, m/s) for `deltaTime`: slides, steps up stairs (up to 0.4 m), sticks to the floor going down.</summary>
     [DllImport(LibraryName, EntryPoint = "aj_character_step", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void CharacterStep(AjCharacter* character, float deltaTime, AjVec3 velocity);
+
+    /// <summary>The point of the body's shape nearest to `point`, if it is within `maxDistance`; false when it is farther or the body does not exist.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_closest_point", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ClosestPoint(AjWorld* world, uint body, AjRVec3 point, float maxDistance, AjClosestPoint* result);
+
+    /// <summary>The bodies whose shape contains the point, each once, into `ids` (at most `capacity`); returns how many there are in all. A mesh contains nothing. Only `filter`'s mask, ignore list and triggers count.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_collide_point", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern uint CollidePoint(AjWorld* world, AjRVec3 point, AjQueryFilter* filter, uint* ids, uint capacity);
 
     /// <summary>Makes the constraint and adds it to the world (enabled); null if a body does not exist, the kind is unknown or both bodies are the world. It is gone with a body it holds (the handle lives on, doing nothing).</summary>
     [DllImport(LibraryName, EntryPoint = "aj_constraint_create", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -213,6 +229,10 @@ public static unsafe partial class Jolt
     [DllImport(LibraryName, EntryPoint = "aj_overlap_box", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern uint OverlapBox(AjWorld* world, AjRVec3 center, AjQuat rotation, AjVec3 halfExtents, uint mask, uint ignore, uint* ids, uint capacity);
 
+    /// <summary>The bodies that `shape` overlaps at this pose, deepest first, one hit each (the deepest contact of that body): the point, normal and penetration. Returns how many there are in all.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_overlap_shape", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern uint OverlapShape(AjWorld* world, AjShape* shape, AjRVec3 position, AjQuat rotation, AjQueryFilter* filter, AjQueryHit* hits, uint capacity);
+
     /// <summary>Fills `ids` (at most `capacity`) with the bodies that touch a sphere, each once, and returns how many there are in all.</summary>
     [DllImport(LibraryName, EntryPoint = "aj_overlap_sphere", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern uint OverlapSphere(AjWorld* world, AjRVec3 center, float radius, uint mask, uint ignore, uint* ids, uint capacity);
@@ -220,6 +240,10 @@ public static unsafe partial class Jolt
     /// <summary>Casts a ray from `origin` along `direction` (its length is the range).</summary>
     [DllImport(LibraryName, EntryPoint = "aj_raycast", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool Raycast(AjWorld* world, AjRVec3 origin, AjVec3 direction, uint mask, uint ignore, AjRayHit* hit);
+
+    /// <summary>Every surface a ray crosses, nearest first, into `hits` (at most `capacity`). Returns how many there are in all, so that a result of more than `capacity` says it was cut. A body with several parts or a mesh the ray goes in and out of is hit once for each. Like aj_raycast, convex shapes are solid (a ray that starts inside hits at fraction 0).</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_raycast_all", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern uint RaycastAll(AjWorld* world, AjRVec3 origin, AjVec3 direction, AjQueryFilter* filter, AjQueryHit* hits, uint capacity);
 
     [DllImport(LibraryName, EntryPoint = "aj_shape_box", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern AjShape* ShapeBox(AjVec3 halfExtents, float convexRadius);
@@ -236,6 +260,10 @@ public static unsafe partial class Jolt
 
     [DllImport(LibraryName, EntryPoint = "aj_shape_cylinder", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern AjShape* ShapeCylinder(float halfHeight, float radius);
+
+    /// <summary>Adds a shape (in its own space, at `position` and `rotation`) in a color (bytes r, g, b, a as AjDebugLine's). Round shapes get the level of detail of a camera at `position`.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_shape_draw_debug", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void ShapeDrawDebug(AjShape* shape, AjRVec3 position, AjQuat rotation, uint color, CBool wireframe);
 
     /// <summary>`size` by `size` heights row by row; a height of 1e30 or more is a hole.</summary>
     [DllImport(LibraryName, EntryPoint = "aj_shape_height_field", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

@@ -103,6 +103,16 @@ public unsafe partial struct AjCharacterDesc
     public uint Mask;
 }
 
+/// <summary>Where a body's surface is nearest to a point.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct AjClosestPoint
+{
+    public AjRVec3 Point;
+    public AjVec3 Normal;
+    public float Distance;
+    public CBool Inside;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct AjConstraint
 {
@@ -246,6 +256,28 @@ public unsafe partial struct AjQuat
     public float Y;
     public float Z;
     public float W;
+}
+
+/// <summary>What a query looks at. A null filter is: every layer, no ignored body, no triggers, no back faces.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct AjQueryFilter
+{
+    public uint Mask;
+    public uint Flags;
+    public uint* Ignore;
+    public uint IgnoreCount;
+}
+
+/// <summary>One hit of the queries below. Which fields count depends on the query; the others are zero.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct AjQueryHit
+{
+    public uint Body;
+    public uint SubShape;
+    public float Fraction;
+    public float Penetration;
+    public AjRVec3 Point;
+    public AjVec3 Normal;
 }
 
 /// <summary>A position: three doubles (Jolt is built with double precision).</summary>

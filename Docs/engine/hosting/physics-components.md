@@ -79,6 +79,27 @@ Managed code never runs there. The path to a callback:
 
 The signals pass the entities as they were reported; after a body went, one of them may be dead (`ContactEnded` and `SensorExited` only). The queue is bounded by the steps of one `Update` (`MaxSubsteps` times the capacity) and is emptied by every `Update`, paused or not.
 
+## Queries
+
+The queries are on `PhysicsWorld` (`PhysicsWorld.Casts.cs`, `PhysicsWorld.ScriptQueries.cs`, `PhysicsWorld.DebugQueries.cs`); the game maker's view, with the Luau forms, is [Queries](../../manual/physics/physics.md#queries), and the C API under them is
+[Jolt Physics](../native/native-libraries.md#jolt-queries).
+
+**The typed forms.** `RaycastAll`, `CastShape` (and `CastBox`, `CastCapsule`, `CastCylinder`, `CastCollider`), their `*All` forms, `OverlapShape` (`OverlapCapsule`, `OverlapCylinder`, `OverlapCollider`), `ClosestPoint` and `EntitiesAt` take positions as
+`Double3` and a `QueryOptions` (`Mask`, `Ignore`, `Triggers`, `BackFaces`, `Limit`; `default` is everything). A hit is a `PhysicsHit` (entity, point, normal, distance, fraction, penetration, sub shape); the older `Raycast`, `CastSphere`,
+`OverlapSphere` and `OverlapBox` stay as they were. The list forms fill a `List<PhysicsHit>` the caller keeps (the contents are replaced) and return how many hits there are in all; with a `Limit` the nearest are kept and the count says the rest
+were there. The forms that return an array are for convenience and allocate it.
+
+**Allocation-free.** The list forms, `Cast*` and `ClosestPoint` allocate nothing once warm (a test measures `GC.GetAllocatedBytesForCurrentThread` around them): the native hits are written to one pinned buffer the world keeps and grows, the ignore
+list is turned into body ids on the stack (up to 32, then a pinned array), and a box, capsule or cylinder made from a size is cached by that size (at most 64 shapes, then the cache starts again), so asking the same thing every frame makes no
+Jolt shape every frame. `CastCollider` and `OverlapCollider` use the shape of the entity's own body as Jolt holds it (all its colliders, scale included, `aj_body_get_shape`) at the pose of the last step, and put the entity's body on the ignore list.
+
+**Luau.** Scripts pass tables, so the Luau forms (`ScriptRaycastAll`, `ScriptCast`, `ScriptCastAll`, `ScriptOverlap`, `ScriptClosestPoint`, `ScriptEntitiesAt`, with `[Method(Name = ...)]` for the script's name) read them through `ScriptTable`, and return `ScriptRecord`s
+(a table the engine makes) or lists of them. A shape description with a vector or a `Quat` in it needed `ScriptTable.GetValueAt`, which reads what `GetAt` does and vectors and quaternions too (`GetAt` stays scalar, which the UI data models rely on).
+The forms are separate C# methods because a method's script name must be unique and the typed overloads would clash with them.
+
+**Debug.** With `DebugQueries` on, each query makes a small `DebugDraw` of what it asked and found (a shape's outline comes from `aj_shape_draw_debug`), the last 64 are kept, and the host calls `DrawQueryDebug` once a frame (`WorldView`, and the
+editor's play view), which adds them to the frame's `DebugDraw` and forgets them.
+
 ## Joints
 
 `Joint` (`Weft.Physics`) is a component of data like the other two; its manual page is [Joints](../../manual/physics/joints.md). `JointSync` (internal, owned by `PhysicsWorld` like `PhysicsSync`) makes the Jolt constraints, `JointFrame` (public) is the one

@@ -24,6 +24,7 @@
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollidePointResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
@@ -187,6 +188,112 @@ namespace
     private:
         AjBodyId mIgnore;
     };
+
+    // The full form's filters: the layers asked for (sensors only when triggers count), and any number of ignored bodies.
+    class FilterLayers final : public ObjectLayerFilter
+    {
+    public:
+        FilterLayers(uint32 mask, bool triggers) : mMask(mask & AJ_LAYER_BITS), mTriggers(triggers) {}
+
+        bool ShouldCollide(ObjectLayer layer) const override
+        {
+            uint32 group = uint32(layer) & cGroupMask;
+            return ((group & cSensorBit) == 0 || mTriggers) && (group & mMask) != 0;
+        }
+
+    private:
+        uint32 mMask;
+        bool mTriggers;
+    };
+
+    class IgnoreBodies final : public BodyFilter
+    {
+    public:
+        IgnoreBodies(const AjBodyId* ids, uint32 count) : mIds(ids), mCount(ids != nullptr ? count : 0) {}
+
+        bool ShouldCollide(const BodyID& id) const override
+        {
+            uint32 value = id.GetIndexAndSequenceNumber();
+            for (uint32 i = 0; i < mCount; i++)
+            {
+                if (mIds[i] == value)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+    private:
+        const AjBodyId* mIds;
+        uint32 mCount;
+    };
+
+    // What a null AjQueryFilter means: every layer, nothing ignored, no triggers, no back faces.
+    struct QueryFilters
+    {
+        explicit QueryFilters(const AjQueryFilter* filter)
+            : layers(filter != nullptr ? filter->mask : AJ_LAYER_BITS, filter != nullptr && (filter->flags & AJ_QUERY_TRIGGERS) != 0),
+              bodies(filter != nullptr ? filter->ignore : nullptr, filter != nullptr ? filter->ignoreCount : 0),
+              backFaces(filter != nullptr && (filter->flags & AJ_QUERY_BACK_FACES) != 0)
+        {
+        }
+
+        FilterLayers layers;
+        IgnoreBodies bodies;
+        bool backFaces;
+    };
+
+    AjQueryHit NoHit()
+    {
+        AjQueryHit hit;
+        std::memset(&hit, 0, sizeof(hit));
+        hit.body = AJ_INVALID_BODY;
+        return hit;
+    }
+
+    inline BodyID BodyOf(const ShapeCastResult& hit) { return hit.mBodyID2; }
+    inline BodyID BodyOf(const CollideShapeResult& hit) { return hit.mBodyID2; }
+
+    // The distinct bodies of sorted hits (the first of each wins), as indices.
+    template <class Results>
+    void FirstOfEachBody(const Results& results, std::vector<size_t>& picked)
+    {
+        std::unordered_set<uint32_t> seen;
+        for (size_t i = 0; i < results.size(); i++)
+        {
+            if (seen.insert(BodyOf(results[i]).GetIndexAndSequenceNumber()).second)
+            {
+                picked.push_back(i);
+            }
+        }
+    }
+
+    AjQueryHit FromCast(const ShapeCastResult& result, RVec3Arg baseOffset)
+    {
+        AjQueryHit hit = NoHit();
+        hit.body = result.mBodyID2.GetIndexAndSequenceNumber();
+        hit.subShape = result.mSubShapeID2.GetValue();
+        hit.fraction = result.mFraction;
+        hit.penetration = std::max(result.mPenetrationDepth, 0.0f);
+        hit.point = FromJolt(baseOffset + result.mContactPointOn2);
+        hit.normal = FromJolt(-result.mPenetrationAxis.NormalizedOr(Vec3::sAxisY()));
+        return hit;
+    }
+
+    ShapeCastSettings CastSettings(const QueryFilters& filters)
+    {
+        ShapeCastSettings settings;
+        settings.mBackFaceModeTriangles = filters.backFaces ? EBackFaceMode::CollideWithBackFaces : EBackFaceMode::IgnoreBackFaces;
+        settings.mReturnDeepestPoint = true; // a shape that starts inside something gets the real contact (point, normal and depth), not an arbitrary one
+        return settings;
+    }
+
+    RShapeCast MakeCast(const AjShape* shape, AjRVec3 position, AjQuat rotation, AjVec3 direction)
+    {
+        return RShapeCast::sFromWorldTransform(ToJolt(shape), Vec3::sReplicate(1.0f), RMat44::sRotationTranslation(ToJolt(rotation), ToJolt(position)), ToJolt(direction));
+    }
 }
 
 // ---- The world ---------------------------------------------------------------------------------------------------------------------
@@ -862,6 +969,155 @@ extern "C"
         BoxShape box(ToJolt(halfExtents), 0.0f);
         box.SetEmbedded();
         return Overlap(world, &box, RMat44::sRotationTranslation(ToJolt(rotation), ToJolt(center)), ToJolt(center), mask, ignore, ids, capacity);
+    }
+
+    // ---- Queries, the full form ----------------------------------------------------------------------------------------------------
+
+    WEFT_JOLT_API uint32_t aj_raycast_all(const AjWorld* world, AjRVec3 origin, AjVec3 direction, const AjQueryFilter* filter, AjQueryHit* hits, uint32_t capacity)
+    {
+        QueryFilters filters(filter);
+        RRayCast ray(ToJolt(origin), ToJolt(direction));
+        RayCastSettings settings;
+        settings.mBackFaceModeTriangles = filters.backFaces ? EBackFaceMode::CollideWithBackFaces : EBackFaceMode::IgnoreBackFaces;
+        AllHitCollisionCollector<CastRayCollector> collector;
+        world->system.GetNarrowPhaseQuery().CastRay(ray, settings, collector, {}, filters.layers, filters.bodies);
+        collector.Sort();
+        uint32_t total = uint32_t(collector.mHits.size());
+        for (uint32_t i = 0; i < total && i < capacity; i++)
+        {
+            const RayCastResult& result = collector.mHits[i];
+            RVec3 at = ray.GetPointOnRay(result.mFraction);
+            AjQueryHit hit = NoHit();
+            hit.body = result.mBodyID.GetIndexAndSequenceNumber();
+            hit.subShape = result.mSubShapeID2.GetValue();
+            hit.fraction = result.mFraction;
+            hit.point = FromJolt(at);
+            hit.normal = AjVec3{ 0, 1, 0 };
+            BodyLockRead lock(world->system.GetBodyLockInterface(), result.mBodyID);
+            if (lock.Succeeded())
+            {
+                hit.normal = FromJolt(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, at));
+            }
+
+            hits[i] = hit;
+        }
+
+        return total;
+    }
+
+    WEFT_JOLT_API bool aj_cast_shape(const AjWorld* world, const AjShape* shape, AjRVec3 position, AjQuat rotation, AjVec3 direction, const AjQueryFilter* filter, AjQueryHit* hit)
+    {
+        QueryFilters filters(filter);
+        ClosestHitCollisionCollector<CastShapeCollector> collector;
+        world->system.GetNarrowPhaseQuery().CastShape(MakeCast(shape, position, rotation, direction), CastSettings(filters), ToJolt(position), collector, {}, filters.layers, filters.bodies);
+        if (!collector.HadHit())
+        {
+            return false;
+        }
+
+        *hit = FromCast(collector.mHit, ToJolt(position));
+        return true;
+    }
+
+    WEFT_JOLT_API uint32_t aj_cast_shape_all(const AjWorld* world, const AjShape* shape, AjRVec3 position, AjQuat rotation, AjVec3 direction, const AjQueryFilter* filter, AjQueryHit* hits, uint32_t capacity)
+    {
+        QueryFilters filters(filter);
+        AllHitCollisionCollector<CastShapeCollector> collector;
+        world->system.GetNarrowPhaseQuery().CastShape(MakeCast(shape, position, rotation, direction), CastSettings(filters), ToJolt(position), collector, {}, filters.layers, filters.bodies);
+        collector.Sort();
+        std::vector<size_t> picked;
+        FirstOfEachBody(collector.mHits, picked);
+        for (size_t i = 0; i < picked.size() && i < capacity; i++)
+        {
+            hits[i] = FromCast(collector.mHits[picked[i]], ToJolt(position));
+        }
+
+        return uint32_t(picked.size());
+    }
+
+    WEFT_JOLT_API uint32_t aj_overlap_shape(const AjWorld* world, const AjShape* shape, AjRVec3 position, AjQuat rotation, const AjQueryFilter* filter, AjQueryHit* hits, uint32_t capacity)
+    {
+        QueryFilters filters(filter);
+        CollideShapeSettings settings;
+        settings.mBackFaceMode = filters.backFaces ? EBackFaceMode::CollideWithBackFaces : EBackFaceMode::IgnoreBackFaces;
+        AllHitCollisionCollector<CollideShapeCollector> collector;
+        RVec3 base = ToJolt(position);
+        world->system.GetNarrowPhaseQuery().CollideShape(ToJolt(shape), Vec3::sReplicate(1.0f), RMat44::sRotationTranslation(ToJolt(rotation), base), settings, base, collector, {}, filters.layers, filters.bodies);
+        collector.Sort(); // the deepest first
+        std::vector<size_t> picked;
+        FirstOfEachBody(collector.mHits, picked);
+        for (size_t i = 0; i < picked.size() && i < capacity; i++)
+        {
+            const CollideShapeResult& result = collector.mHits[picked[i]];
+            AjQueryHit hit = NoHit();
+            hit.body = result.mBodyID2.GetIndexAndSequenceNumber();
+            hit.subShape = result.mSubShapeID2.GetValue();
+            hit.penetration = std::max(result.mPenetrationDepth, 0.0f);
+            hit.point = FromJolt(base + result.mContactPointOn2);
+            hit.normal = FromJolt(-result.mPenetrationAxis.NormalizedOr(Vec3::sAxisY()));
+            hits[i] = hit;
+        }
+
+        return uint32_t(picked.size());
+    }
+
+    WEFT_JOLT_API bool aj_closest_point(const AjWorld* world, AjBodyId body, AjRVec3 point, float maxDistance, AjClosestPoint* result)
+    {
+        TransformedShape transformed;
+        {
+            BodyLockRead lock(world->system.GetBodyLockInterface(), Id(body));
+            if (!lock.Succeeded())
+            {
+                return false;
+            }
+
+            transformed = lock.GetBody().GetTransformedShape();
+        }
+
+        // A tiny sphere at the point, collided with the body's shape within the range: the contact point on the body is the nearest point of its surface.
+        constexpr float cRadius = 1.0e-4f;
+        SphereShape sphere(cRadius);
+        sphere.SetEmbedded();
+        CollideShapeSettings settings;
+        settings.mMaxSeparationDistance = std::max(maxDistance, 0.0f);
+        settings.mBackFaceMode = EBackFaceMode::CollideWithBackFaces;
+        ClosestHitCollisionCollector<CollideShapeCollector> collector;
+        RVec3 base = ToJolt(point);
+        transformed.CollideShape(&sphere, Vec3::sReplicate(1.0f), RMat44::sTranslation(base), settings, base, collector);
+        if (!collector.HadHit())
+        {
+            return false;
+        }
+
+        const CollideShapeResult& hit = collector.mHit;
+        result->inside = hit.mPenetrationDepth > cRadius;
+        result->point = FromJolt(base + hit.mContactPointOn2);
+        result->normal = FromJolt(-hit.mPenetrationAxis.NormalizedOr(Vec3::sAxisY()));
+        result->distance = result->inside ? 0.0f : hit.mContactPointOn2.Length();
+        return result->inside || result->distance <= maxDistance;
+    }
+
+    WEFT_JOLT_API uint32_t aj_collide_point(const AjWorld* world, AjRVec3 point, const AjQueryFilter* filter, AjBodyId* ids, uint32_t capacity)
+    {
+        QueryFilters filters(filter);
+        AllHitCollisionCollector<CollidePointCollector> collector;
+        world->system.GetNarrowPhaseQuery().CollidePoint(ToJolt(point), collector, {}, filters.layers, filters.bodies);
+        std::vector<uint32_t> seen;
+        for (const CollidePointResult& hit : collector.mHits)
+        {
+            uint32_t id = hit.mBodyID.GetIndexAndSequenceNumber();
+            if (std::find(seen.begin(), seen.end(), id) == seen.end())
+            {
+                if (seen.size() < capacity)
+                {
+                    ids[seen.size()] = id;
+                }
+
+                seen.push_back(id);
+            }
+        }
+
+        return uint32_t(seen.size());
     }
 }
 
@@ -1887,6 +2143,14 @@ extern "C"
         }
     }
 
+    WEFT_JOLT_API void aj_shape_draw_debug(const AjShape* shape, AjRVec3 position, AjQuat rotation, uint32_t color, bool wireframe)
+    {
+        DebugCollector& collector = Collector();
+        collector.SetCameraPos(ToJolt(position));
+        RMat44 transform = RMat44::sRotationTranslation(ToJolt(rotation), ToJolt(position)) * Mat44::sTranslation(ToJolt(shape)->GetCenterOfMass());
+        ToJolt(shape)->Draw(&collector, transform, Vec3::sReplicate(1.0f), Color(color), false, wireframe);
+    }
+
     WEFT_JOLT_API void aj_character_draw_debug(const AjCharacter* character, bool wireframe)
     {
         DebugCollector& collector = Collector();
@@ -1901,6 +2165,7 @@ extern "C"
     WEFT_JOLT_API uint32_t aj_debug_triangle_count(void) { return 0; }
     WEFT_JOLT_API const AjDebugTriangle* aj_debug_triangles(void) { return nullptr; }
     WEFT_JOLT_API void aj_world_draw_debug(AjWorld*, const AjDebugSettings*, AjRVec3) {}
+    WEFT_JOLT_API void aj_shape_draw_debug(const AjShape*, AjRVec3, AjQuat, uint32_t, bool) {}
     WEFT_JOLT_API void aj_character_draw_debug(const AjCharacter*, bool) {}
 #endif
 }

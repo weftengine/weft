@@ -52,6 +52,20 @@ internal sealed unsafe class LuauTable : ScriptTable
         }
     }
 
+    public override Value GetValueAt(ReadOnlySpan<DataPathSegment> path)
+    {
+        State* L = Vm.PushPath(this, path, out int top);
+        try
+        {
+            LuaType type = (LuaType)Lua.Type(L, -1);
+            return type is LuaType.Tboolean or LuaType.Tnumber or LuaType.Tstring or LuaType.Tvector || (type == LuaType.Tuserdata && LuauVm.IsQuat(L, -1)) ? Stack.ReadValue(L, -1) : default;
+        }
+        finally
+        {
+            Lua.Settop(L, top);
+        }
+    }
+
     public override bool SetAt(ReadOnlySpan<DataPathSegment> path, Value value)
     {
         if (path.IsEmpty)

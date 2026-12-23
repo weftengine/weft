@@ -41,6 +41,11 @@ public abstract class ScriptTable : IDisposable
     /// <summary>The boolean, number or string at the path, or nil.</summary>
     public abstract Value GetAt(ReadOnlySpan<DataPathSegment> path);
 
+    /// <summary>
+    /// What <see cref="GetAt"/> reads, and a vector or a Quat as well (nil for anything else): for an engine method that takes a table of options or a description with vectors in it. The default is <see cref="GetAt"/>.
+    /// </summary>
+    public virtual Value GetValueAt(ReadOnlySpan<DataPathSegment> path) => GetAt(path);
+
     /// <summary>Writes a scalar at the path (the field must exist). False when it cannot be.</summary>
     public abstract bool SetAt(ReadOnlySpan<DataPathSegment> path, Value value);
 
