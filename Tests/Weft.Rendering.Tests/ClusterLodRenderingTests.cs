@@ -348,4 +348,43 @@ public class ClusterLodRenderingTests(GpuFixture gpu) : GpuTest(gpu)
 
         Assert.True(clustered > whole + 8, $"{clustered} colours by cluster, {whole} for the mesh whole");
     }
+
+    [Fact]
+    public void TheDebugViewKeepsEachClustersColourFromFrameToFrame()
+    {
+        // The cull pass gives the clusters' commands their places by atomic additions, in whatever order its threads come: the colours must not follow the places, or the view flickers.
+        using var rig = new Rig(Device);
+        using RenderScene scene = GridScene(rig.Renderer, s =>
+        {
+            // More grids beside the first (8 m across each), so that many workgroups list clusters at once.
+            for (int x = -2; x <= 2; x++)
+            {
+                for (int z = -2; z <= 0; z++)
+                {
+                    if (x != 0 || z != 0)
+                    {
+                        s.AddMesh(s_grid, Matrix4x4.CreateTranslation(x * 8.5f, 0f, z * 8.5f));
+                    }
+                }
+            }
+        });
+        Camera camera = Looking(30);
+        RenderSettings settings = Settings(errorPixels: 1f, cull: true, debug: DebugView.Clusters);
+
+        byte[] first = rig.Render(scene, camera, settings);
+        for (int frame = 1; frame < 8; frame++)
+        {
+            byte[] next = rig.Render(scene, camera, settings);
+            int differing = 0;
+            for (int i = 0; i < first.Length; i += 4)
+            {
+                if (first[i] != next[i] || first[i + 1] != next[i + 1] || first[i + 2] != next[i + 2])
+                {
+                    differing++;
+                }
+            }
+
+            Assert.True(differing == 0, $"frame {frame}: {differing} pixels changed colour");
+        }
+    }
 }

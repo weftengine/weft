@@ -318,7 +318,14 @@ public struct GpuFrameData
 [StructLayout(LayoutKind.Sequential)]
 public struct GpuDrawPush
 {
+    /// <summary>Device address of <see cref="GpuFrameData"/>.</summary>
     public ulong Frame;
+
+    /// <summary>
+    /// Device address of the first command of an indirect draw (0 for a direct one). The debug view of the clusters (<see cref="DebugView.Clusters"/>) reads the first index of a draw's command from it: a cluster's
+    /// first index is the same every frame, while the draw's number in the indirect draw is the place the cull pass gave its command, which changes from frame to frame.
+    /// </summary>
+    public ulong Commands;
 }
 
 /// <summary>A run of the cull pass's commands (<c>CullRange</c> in <c>cull.slang</c>): the instances of one bucket whose indices are in one block of the geometry pool.</summary>

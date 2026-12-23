@@ -794,10 +794,6 @@ public sealed unsafe partial class SceneRenderer
                 {
                     recorder.PushConstants(new GpuShadowPush { Frame = frameAddress, ViewProj = viewProjAddress });
                 }
-                else
-                {
-                    recorder.PushConstants(new GpuDrawPush { Frame = frameAddress });
-                }
 
                 bound = pipeline;
             }
@@ -809,6 +805,12 @@ public sealed unsafe partial class SceneRenderer
             }
 
             ulong offset = (commandBase + range.FirstCommand) * DrawIndexedIndirectCommand.Size;
+            if (viewProjAddress == 0)
+            {
+                // Each range's own: the debug view of the clusters finds a draw's command from its number in this indirect draw.
+                recorder.PushConstants(new GpuDrawPush { Frame = frameAddress, Commands = commands.Address + offset });
+            }
+
             if (countFromGpu)
             {
                 recorder.DrawIndexedIndirectCount(commands, offset, counts, (counterBase + (ulong)i) * sizeof(uint), range.Capacity);

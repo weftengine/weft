@@ -36,7 +36,8 @@ public class LayoutAndMathTests
         Assert.Equal(64, Unsafe.SizeOf<GpuAtmospherePush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuIblPush>());
         Assert.Equal(48, Unsafe.SizeOf<GpuSkyPush>());
-        Assert.Equal(8, Unsafe.SizeOf<GpuDrawPush>());
+        Assert.Equal(16, Unsafe.SizeOf<GpuDrawPush>());
+        Assert.Equal(8, (int)Marshal.OffsetOf<GpuDrawPush>(nameof(GpuDrawPush.Commands)));
         Assert.Equal(32, Unsafe.SizeOf<GpuTonemapPush>());
         Assert.Equal(80, Unsafe.SizeOf<GpuExposurePush>());
         Assert.Equal(40, Unsafe.SizeOf<GpuGtaoPush>());
@@ -148,7 +149,7 @@ public class LayoutAndMathTests
         Assert.Equal(32, Unsafe.SizeOf<GpuTraceResult>());
         Assert.Equal(40, Unsafe.SizeOf<GpuTracePush>());
         Assert.Equal(16, (int)Marshal.OffsetOf<GpuTracePush>(nameof(GpuTracePush.Tlas)));
-        // GpuShadowPush: the frame, the view-projection. GpuDrawPush: the frame. The instance of a draw is its first instance.
+        // GpuShadowPush: the frame, the view-projection. GpuDrawPush: the frame, the first command of an indirect draw. The instance of a draw is its first instance.
         Assert.Equal(8, (int)Marshal.OffsetOf<GpuShadowPush>(nameof(GpuShadowPush.ViewProj)));
         // cull.slang's CullData: the pointers to the views, the ranges, the commands and the counters, then the counts and the switch. CullView: a kind, then five vectors.
         Assert.Equal(8, (int)Marshal.OffsetOf<GpuCullData>(nameof(GpuCullData.Ranges)));

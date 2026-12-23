@@ -284,9 +284,11 @@ struct FrameData
 
 // The vertex shaders find their instance record by the draw's first instance (SV_VulkanInstanceID: exactly the first instance of an instance count of 1, on SPIR-V and, through Slang, on Metal, where
 // [[instance_id]] includes the base instance; SV_InstanceID would subtract it again), so that a direct draw and an indirect one, whose commands the cull pass wrote, are the same shader.
+// `commands` is the first command of an indirect draw (0 for a direct one): the debug view of the clusters reads a draw's first index from it (GpuDrawPush.Commands).
 struct DrawPush
 {
     FrameData* frame;
+    uint* commands;
 };
 
 // The material of an instance. The fragment shaders of the passes read it through the instance's index (an interpolant that does not vary), not through a pointer they are handed: a pointer would take two
