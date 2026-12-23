@@ -329,13 +329,25 @@ public sealed class AgentTests : NavigationFixture
         Frame();
         Assert.True(Navigation.SetDestination(agent, new Double3(8, 0, 0)));
         Run(30);
-        double before = PositionOf(agent).X;
 
-        BakeAndWait(volume);
+        // The agent walks on while the workers bake, for as many frames as the machine takes: what must not happen is a jump when the new mesh is swapped in, so no frame may move
+        // it farther than it walks in one (3.5 m/s at 60 frames a second is 0.06 m) by a wide margin.
+        double largestStep = 0;
+        double last = PositionOf(agent).X;
+        Navigation.Bake(volume);
+        WaitUntil(() =>
+        {
+            double now = PositionOf(agent).X;
+            largestStep = Math.Max(largestStep, Math.Abs(now - last));
+            last = now;
+            return !Navigation.IsBaking(volume);
+        });
         Run(2);
+        largestStep = Math.Max(largestStep, Math.Abs(PositionOf(agent).X - last));
 
+        Assert.True(Navigation.IsReady(volume));
         Assert.Equal(1, Navigation.AgentCount);
-        Assert.True(Math.Abs(PositionOf(agent).X - before) < 1.5);
+        Assert.True(largestStep < 0.5, $"the agent jumped {largestStep} m in one frame");
         Assert.True(RunUntil(() => Navigation.HasArrived(agent), 1500));
     }
 
