@@ -201,7 +201,7 @@ The second end's joint is on a child, because an entity has one `Joint`. `physic
 
 ## What is not here
 
-There is no ragdoll that is made from a skeleton: a ragdoll is a body per bone with swing-twist joints you place. The [hitches](vehicles.md) of a vehicle have their own joint.
+A ragdoll made from a model's skeleton is not built from these components by hand: the importer generates its bodies and joints, and the `Ragdoll` component runs them (see [Ragdolls](ragdolls.md)). The [hitches](vehicles.md) of a vehicle have their own joint.
 
 A hard limit can be overshot by a few degrees when a body arrives fast; a limit spring or a lower speed makes it settle sooner. When a joint is made again (you changed its anchor, say) the pose the bodies are in then is its new rest, so a
 hinge's 0 moves with them. *Collide connected* turned on while the two bodies already touch does not end contacts that already exist until they separate.
