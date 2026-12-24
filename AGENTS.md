@@ -30,6 +30,7 @@ Steamworks · Dear ImGui (dev tools and the editor) · RmlUi with Luau in its do
 ./build.sh docs     # the C# (DocFX) and Luau (--luau-docs) API pages, then the site with mkdocs --strict into Bin/site; `docs serve` to preview, `docs check` for the heading check alone (CI static checks)
 ./build.sh native   # CMake: the shared libraries in Native/ (Flecs, Luau) into Bin/native/<rid>
 ./build.sh aot        # NativeAOT publish of Weft.Runtime into Bin/publish, then its shaders compiled ahead of time (Shaders/imported); ./build.sh aot-viewer does the Viewer sample
+./build.sh test-shipped [--render [device]]   # test what a game ships with: the runtime that aot published, and the fixture game run, packed and exported (Tests/shipped-game.sh); the same in CI (Docs/contributing/continuous-integration.md)
 dotnet run --project Source/Weft.Editor -- <game folder> [--user <dir>]     # the ImGui editor (CoreCLR only): viewport, hierarchy, inspector, assets, play-in-editor
 ./build.sh bindings [lib…]       # regenerate Source/Weft.Native.*/Generated from the headers (needs clang installed)
 Bin/publish/runtime/Weft.Runtime --luau-test Tests/Luau     # Luau tests (also Samples/Scripting, Samples/Mods); --run <file.luau>, --luau-defs <dir>, --luau-docs <dir>

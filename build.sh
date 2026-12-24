@@ -4,6 +4,7 @@
 #   ./build.sh test       build and run the tests
 #   ./build.sh native     build the shared libraries in Native/ into Bin/native/<rid>
 #   ./build.sh aot        publish Weft.Runtime with NativeAOT, then compile its shaders ahead of time (Shaders/imported)
+#   ./build.sh test-shipped [--render [device]]   test the runtime that aot published and a game exported with it (Tests/shipped-game.sh), as CI does
 #   ./build.sh aot-viewer publish the Viewer sample (Samples/Viewer) the same way: a sample, run by hand, never by CI
 #   ./build.sh bench [filter]  run the BenchmarkDotNet measurements in Samples/Benchmarks (Release; e.g. `bench '*Culling*'`): a sample, run by hand
 #   ./build.sh docs [serve|check]   build the API reference (DocFX for C#, the runtime for Luau), then Docs/ with mkdocs --strict into Bin/site; `check` only checks the headings
@@ -24,6 +25,7 @@ case "${1:-build}" in
   aot)   dotnet publish Source/Weft.Runtime -c Release -p:PublishAot=true -o Bin/publish/runtime
          # A shipped program loads compiled shaders and never needs the Slang compiler: cook them with the runtime we just built.
          Bin/publish/runtime/Weft.Runtime --import Bin/publish/runtime/Shaders ;;
+  test-shipped) shift; Tests/shipped-game.sh ${1+"$@"} ;;
   aot-viewer) dotnet publish Samples/Viewer -c Release -p:PublishAot=true -o Bin/publish/viewer
          # Cooked by the published runtime (build it first with ./build.sh aot).
          Bin/publish/runtime/Weft.Runtime --import Bin/publish/viewer/Shaders ;;
