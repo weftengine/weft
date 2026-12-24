@@ -1385,9 +1385,7 @@ public sealed class EditorProject : IDisposable
         NoteWritten(target, Weft.Content.Terrain.TerrainMaps.HeightsOf(target));
         uint id = Session.Terrain.Load(target);
 
-        // Not named Terrain: an entity and a component with the same name cannot both be at the root of the ECS world, which would break undo (the camera has the same problem, which is why it is not named Camera).
-        string entityName = name.Replace("Terrain", "Ground", StringComparison.Ordinal);
-        return Create("Create " + name, entityName, parent, at, e => World.Set(e, new Weft.Rendering.Terrain { Asset = id }));
+        return Create("Create " + name, name, parent, at, e => World.Set(e, new Weft.Rendering.Terrain { Asset = id }));
     }
 
     /// <summary>An entity that draws the model file at <paramref name="path"/> (a virtual path), at <paramref name="at"/>.</summary>

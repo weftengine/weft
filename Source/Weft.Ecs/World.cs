@@ -31,6 +31,12 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     private Entity _quaternion;
     private readonly Entity _editorOnly;
 
+    // The parent of the engine's own entities (components, systems, the types fields are described with), so that their names are not in the index of the top level, where the user's entities are:
+    // an entity may be called Terrain whether the component Terrain is registered before it or after it. Unnamed, so it takes no name of the top level either. Flecs keeps the lookup path's pointer:
+    // the array lives as long as the world.
+    private readonly Entity _engine;
+    private readonly ulong* _lookupPath;
+
     private static readonly System.Threading.Lock s_osLock = new();
     private static bool s_osInitialized;
 
@@ -60,19 +66,38 @@ public sealed unsafe partial class World : EngineObject, IDisposable
             throw new InvalidOperationException("Flecs could not create a world.");
         }
 
+        // A lookup by name (Lookup("Health")) still finds the engine's entities: the top level first, then their scope, then Flecs's own core module as before.
+        _engine = new Entity(Flecs.New(_world));
+        ulong* path = Flecs.GetLookupPath(_world);
+        int count = 0;
+        while (path != null && path[count] != 0)
+        {
+            count++;
+        }
+
+        _lookupPath = (ulong*)NativeMemory.Alloc((nuint)(count + 2), sizeof(ulong));
+        _lookupPath[0] = _engine.Id;
+        for (int i = 0; i < count; i++)
+        {
+            _lookupPath[i + 1] = path[i];
+        }
+
+        _lookupPath[count + 1] = 0;
+        _ = Flecs.SetLookupPath(_world, _lookupPath);
+
         // A script's `vector` is three floats; Flecs needs a struct type for it to describe a component field of that kind.
-        _vector3 = CreateNamedEntity("Vector3");
+        _vector3 = CreateEngineEntity("Vector3");
         var vector = new ComponentDesc { Entity = _vector3.Id, Type = new Weft.Native.Flecs.TypeInfo { Size = 12, Alignment = 4 } };
         Flecs.ComponentInit(_world, &vector);
         DescribeFields(_vector3, [new FieldDef("x", FieldKind.Float32, 0), new FieldDef("y", FieldKind.Float32, 4), new FieldDef("z", FieldKind.Float32, 8)]);
 
         // The same for a world position (three doubles) and a rotation (four floats).
-        _double3 = CreateNamedEntity("Double3");
+        _double3 = CreateEngineEntity("Double3");
         var position = new ComponentDesc { Entity = _double3.Id, Type = new Weft.Native.Flecs.TypeInfo { Size = 24, Alignment = 8 } };
         Flecs.ComponentInit(_world, &position);
         DescribeFields(_double3, [new FieldDef("x", FieldKind.Float64, 0), new FieldDef("y", FieldKind.Float64, 8), new FieldDef("z", FieldKind.Float64, 16)]);
 
-        _quaternion = CreateNamedEntity("Quaternion");
+        _quaternion = CreateEngineEntity("Quaternion");
         var rotation = new ComponentDesc { Entity = _quaternion.Id, Type = new Weft.Native.Flecs.TypeInfo { Size = 16, Alignment = 4 } };
         Flecs.ComponentInit(_world, &rotation);
         DescribeFields(_quaternion, [new FieldDef("x", FieldKind.Float32, 0), new FieldDef("y", FieldKind.Float32, 4), new FieldDef("z", FieldKind.Float32, 8), new FieldDef("w", FieldKind.Float32, 12)]);
@@ -107,6 +132,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         }
 
         _ = Flecs.Fini(_world); // frees the contexts of systems and observers through their free callbacks
+        NativeMemory.Free(_lookupPath);
     }
 
     // ---- Entities ------------------------------------------------------------------------------------------------------
@@ -124,6 +150,12 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         NativeWorld* world = Native;
         Entity under = RequireParent(parent);
         Entity made = name is null && under.IsNull ? new Entity(Flecs.New(world)) : CreateNamedEntity(name, under);
+        if (IsEngineEntity(made))
+        {
+            // The name is one of Flecs's own at the top level (its module is called flecs): that entity is not the user's to have, so this is a new one with a free name.
+            made = CreateUniqueEntity(name, under);
+        }
+
         if (!Has<SiblingOrder>(made))
         {
             StampOrder(made);
@@ -173,6 +205,9 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         Entity under = parent ?? default;
         return under.IsNull || IsAlive(under) ? under : throw new InvalidOperationException($"{under.Id} is not a live entity: it cannot be a parent.");
     }
+
+    // One of the engine's own entities, in their scope (see _engine): the one of that name when there is one already.
+    internal Entity CreateEngineEntity(string name) => CreateNamedEntity(name, _engine);
 
     private Entity CreateNamedEntity(string? name, Entity parent = default)
     {
@@ -503,7 +538,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
             throw new NotSupportedException($"Component {info.Name} has {info.Fields.Count} fields; Flecs describes at most 32.");
         }
 
-        Entity id = CreateNamedEntity(info.Name);
+        Entity id = CreateEngineEntity(info.Name);
         if (!info.IsTag)
         {
             var desc = new ComponentDesc { Entity = id.Id, Type = new Weft.Native.Flecs.TypeInfo { Size = info.Size, Alignment = info.Alignment } };

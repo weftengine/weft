@@ -24,11 +24,9 @@ internal sealed class NameModel(World world, Random random)
         public Node Copy() => new() { Id = Id, Name = Name, Parent = Parent };
     }
 
-    // Names an editor makes, ones that look alike, one that is empty, one Flecs reads as an id, one with a dot, the engine's own entity of the module ("Empty") and two of the top level.
+    // Names an editor makes, ones that look alike, one that is empty, one Flecs reads as an id, one with a dot, the engine's own entity of the module ("Empty") and two components of the engine's
+    // (which are in their own scope, so the names are as free as any).
     private static readonly string[] Pool = ["a", "A", "a 2", "a 10", "b", "Lamp", "Lamp 2", "", "#7", "x.y", "Empty", "a (copy)", "Health", "Transform"];
-
-    // What Flecs keeps at the top level in the world of the tests: a name a user's top-level entity cannot take.
-    private static readonly HashSet<string> TopLevelOfTheEngine = ["Health", "Transform"];
 
     private Dictionary<Entity, Node> _nodes = [];
     private WorldSnapshot? _held;
@@ -37,7 +35,7 @@ internal sealed class NameModel(World world, Random random)
     private static Dictionary<Entity, Node> Copy(Dictionary<Entity, Node> nodes) => nodes.ToDictionary(p => p.Key, p => p.Value.Copy());
 
     private bool Taken(string name, Entity parent, Entity except) =>
-        _nodes.Values.Any(n => n.Id != except && n.Parent == parent && n.Name == name) || (parent.IsNull && TopLevelOfTheEngine.Contains(name));
+        _nodes.Values.Any(n => n.Id != except && n.Parent == parent && n.Name == name);
 
     // What a name asked for becomes among the children of `parent`, apart from `except`: the name, or "name 2", "name 3"… the first free; null for an empty one.
     private string? Unique(string name, Entity parent, Entity except)

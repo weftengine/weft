@@ -11,7 +11,7 @@ what the ground is made of, and the editor creates one for you.
 - `Terrain.wter`, the document;
 - `Terrain.heights.png`, a flat heightmap.
 
-A second terrain is `Terrain 2.wter`, and an existing file is never overwritten. The entity is called `Ground` (an entity cannot be named like a component, and the component is called `Terrain`). The new terrain is 256 metres square with 257
+A second terrain is `Terrain 2.wter`, and an existing file is never overwritten. The entity is called `Terrain`, like the file. The new terrain is 256 metres square with 257
 heights along each side, flat at height 0, and has no layers yet. **New > Terrain** in the Assets panel makes the same two files without an entity. Select the entity and the viewport outlines the box that holds the ground.
 You can also add the component to any entity from **Add Component**, and pick its `.wter` file in the Inspector.
 

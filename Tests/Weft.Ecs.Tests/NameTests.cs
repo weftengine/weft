@@ -72,16 +72,73 @@ public sealed class NameTests : IDisposable
     }
 
     [Fact]
-    public void AnEntityNamedLikeAnEngineEntityOfTheTopLevelGetsAnotherNameSoThatFlecsKeepsBoth()
+    public void AnEntityMayBeNamedLikeAComponentThatIsRegisteredAlready()
     {
-        // "Health" is a component of the tests, and Flecs keeps it in the index of the top level: a second entity of that name would take its place there.
+        // The engine's components and systems are not at the top level (they have a scope of their own), so the name is free there.
         Entity health = _world.Component<Health>();
         Assert.Equal("Health", _world.GetName(health));
         Entity user = Named("Health");
-        Assert.Equal("Health 2", _world.GetName(user));
-        Assert.Equal(health, _world.Lookup("Health"));
+        Assert.Equal("Health", _world.GetName(user));
+        Assert.True(_world.IsUserEntity(user));
+        Assert.Equal(user, _world.Lookup("Health")); // the top level is looked at first
+        Assert.Equal(user, _world.CreateEntity("Health")); // get-or-create gives the user's entity, never the component
+        Assert.Equal(health, _world.FindComponent("Health"));
+
         _world.Destroy(user);
-        Assert.Equal(health, _world.Lookup("Health"));
+        Assert.True(_world.IsAlive(health));
+        Assert.Equal(health, _world.Lookup("Health")); // then the engine's scope
+        Entity holder = _world.CreateEntity();
+        _world.Set(holder, new Health { Current = 3, Max = 4 });
+        Assert.Equal(3, _world.Get<Health>(holder).Current);
+    }
+
+    [Fact]
+    public void AComponentRegisteredAfterAnEntityOfItsNameDoesNotTakeThatEntity()
+    {
+        // The old fault: the component was made by name at the top level, so Flecs gave it the user's entity, which then was the component (and undo destroyed it).
+        Entity user = _world.CreateEntity("Probe");
+        Entity probe = _world.DefineComponent("Probe", [("x", FieldKind.Int32)]);
+        Assert.NotEqual(user, probe);
+        Assert.True(_world.IsUserEntity(user));
+        Assert.False(_world.IsUserEntity(probe));
+        Assert.Equal("Probe", _world.GetName(user));
+        Assert.Contains(user, _world.Roots());
+        Assert.DoesNotContain(probe, _world.Roots());
+
+        // Undo is a snapshot taken and put back: the entity comes back with its name, the component stays a component.
+        WorldSnapshot before = _world.Snapshot();
+        _world.Destroy(user);
+        Assert.True(_world.IsAlive(probe));
+        _world.Restore(before);
+        Assert.True(_world.IsAlive(user));
+        Assert.Equal("Probe", _world.GetName(user));
+        Assert.Equal(probe, _world.FindComponent("Probe"));
+        _world.Add(user, probe);
+        Assert.True(_world.Has(user, probe));
+    }
+
+    [Fact]
+    public void ANameThatFlecsHasAtTheTopLevelGivesANewEntity()
+    {
+        // Flecs's own module is a top-level entity called flecs: asking for an entity of that name makes the user's own, with a free name, and leaves the module alone.
+        Entity made = _world.CreateEntity("flecs");
+        Assert.True(_world.IsUserEntity(made));
+        Assert.Equal("flecs 2", _world.GetName(made));
+        Assert.Equal(made, _world.CreateEntity("flecs 2"));
+        _world.Destroy(made);
+        Assert.False(_world.Lookup("flecs").IsNull);
+    }
+
+    [Fact]
+    public void ASystemsNameIsFreeAtTheTopLevelToo()
+    {
+        Entity task = _world.AddTask("Ticker", Phase.OnUpdate, _ => { });
+        Entity user = _world.CreateEntity("Ticker");
+        Assert.NotEqual(task, user);
+        Assert.Equal("Ticker", _world.GetName(user));
+        _world.Destroy(user);
+        Assert.True(_world.IsAlive(task));
+        _world.Progress(1f / 60);
     }
 
     // ---- Roots and children, the same rule

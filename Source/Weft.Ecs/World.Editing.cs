@@ -80,10 +80,7 @@ public sealed unsafe partial class World
             return false;
         }
 
-        ulong id = entity.Id;
-        if (_infoById.ContainsKey(entity)
-            || Flecs.HasId(Native, id, Flecs.ComponentId) || Flecs.HasId(Native, id, Flecs.System) || Flecs.HasId(Native, id, Flecs.Observer) || Flecs.HasId(Native, id, Flecs.Module)
-            || Flecs.HasId(Native, id, _editorOnly.Id))
+        if (IsEngineEntity(entity) || Flecs.HasId(Native, entity.Id, _editorOnly.Id))
         {
             return false;
         }
@@ -91,6 +88,14 @@ public sealed unsafe partial class World
         // Flecs makes entities under a component for its fields (the reflection data) and under a module for what the module has: not the user's.
         Entity parent = GetParent(entity);
         return parent.IsNull || IsUserEntity(parent);
+    }
+
+    // One of the engine's or Flecs's own: the scope of the engine's entities, a component (or one the registry knows), a system, an observer or a module. Not the user's to have, to name or to destroy.
+    private bool IsEngineEntity(Entity entity)
+    {
+        ulong id = entity.Id;
+        return entity == _engine || _infoById.ContainsKey(entity)
+            || Flecs.HasId(Native, id, Flecs.ComponentId) || Flecs.HasId(Native, id, Flecs.System) || Flecs.HasId(Native, id, Flecs.Observer) || Flecs.HasId(Native, id, Flecs.Module);
     }
 
     /// <summary>The children of an entity in their order (<see cref="SetChildOrder"/>; for the ones nobody ordered, creation order, after the ordered ones), user entities only.</summary>
@@ -253,8 +258,9 @@ public sealed unsafe partial class World
         return candidate;
     }
 
-    // Whether a child of the parent (a top-level entity when none) has the name, apart from `except`. Any entity counts, an editor's helper or one of the engine's own that Flecs keeps at the top level
-    // (a component, a system) as much as a user's: Flecs keeps one entity of a name in a scope, and a second one would take the first's place in its index and leave it unfound.
+    // Whether a child of the parent (a top-level entity when none) has the name, apart from `except`. Any entity counts, an editor's helper or one of Flecs's own at the top level (its module, flecs)
+    // as much as a user's: Flecs keeps one entity of a name in a scope, and a second one would take the first's place in its index and leave it unfound. The engine's components and systems are not
+    // there: they have a scope of their own (see _engine).
     private bool IsNameTaken(string name, Entity parent, Entity except)
     {
         Entity found = FindChildNamed(parent, name);

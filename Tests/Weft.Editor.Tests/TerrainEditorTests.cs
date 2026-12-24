@@ -48,7 +48,7 @@ public sealed class TerrainEditorTests
         Assert.False(made.IsNull);
         Assert.True(File.Exists(rig.Full("levels/Terrain.wter")));
         Assert.True(File.Exists(rig.Full("levels/Terrain.heights.png")));
-        Assert.Equal("Ground", rig.World.GetName(made));
+        Assert.Equal("Terrain", rig.World.GetName(made)); // named like its component: the engine's components are not at the top level of the world
         Terrain terrain = rig.World.Get<Terrain>(made);
         Assert.NotEqual(0u, terrain.Asset);
         Assert.EndsWith("levels/Terrain.wter", rig.Project.Session.Terrain.PathOf(terrain.Asset), StringComparison.Ordinal);
@@ -76,7 +76,30 @@ public sealed class TerrainEditorTests
         Assert.True(File.Exists(rig.Full("Terrain 2.wter")));
         Assert.True(File.Exists(rig.Full("Terrain 2.heights.png")));
         Assert.NotEqual(rig.World.Get<Terrain>(first).Asset, rig.World.Get<Terrain>(second).Asset);
-        Assert.Equal("Ground 2", rig.World.GetName(second));
+        Assert.Equal("Terrain 2", rig.World.GetName(second));
+    }
+
+    [Fact]
+    public void ATerrainCalledTerrainIsUndoneAndRedoneAndTheComponentStaysWhole()
+    {
+        // An entity named like a component used to become that component when the component was registered after it, and undo then destroyed the component.
+        using var rig = new Rig();
+        Entity made = rig.Project.CreateTerrain();
+        Entity component = rig.World.FindComponent("Terrain");
+        Assert.NotEqual(component, made);
+        Assert.Equal("Terrain", rig.World.GetName(made));
+
+        rig.Project.History.Undo();
+        Assert.False(rig.World.IsAlive(made));
+        Assert.True(rig.World.IsAlive(component));
+        rig.Project.History.Redo();
+        Assert.True(rig.World.IsAlive(made));
+        Assert.Equal("Terrain", rig.World.GetName(made));
+        Assert.Equal(component, rig.World.FindComponent("Terrain"));
+        Assert.NotEqual(0u, rig.World.Get<Terrain>(made).Asset);
+        rig.Project.History.Undo();
+        rig.Project.History.Redo();
+        Assert.True(rig.World.Has<Terrain>(made));
     }
 
     [Fact]
