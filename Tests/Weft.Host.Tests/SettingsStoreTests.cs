@@ -528,6 +528,26 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void TheHrtfKeyDrivesTheAudioSystemFromTheStartAndOnEveryChange()
+    {
+        using var world = new Weft.Ecs.World();
+        using var audio = new AudioSystem(world, new AudioOptions { Output = AudioOutput.None });
+        File.WriteAllText(FilePath, "<settings version=\"1\">\n  <value key=\"audio.hrtf\">on</value>\n</settings>\n");
+        SettingsStore store = Open();
+        EngineSettings.Register(store, new EngineSettingDefaults());
+        EngineSettings.ConnectAudio(store, audio);
+
+        Assert.Equal(AudioHrtf.On, audio.Hrtf);
+        Assert.Equal(audio.IsActive ? "enabled" : "unavailable", audio.HrtfStatus);
+        store.Set("audio.hrtf", Value.String("off"));
+        Assert.Equal(AudioHrtf.Off, audio.Hrtf);
+        Assert.Equal(audio.IsActive ? "disabled" : "unavailable", audio.HrtfStatus);
+        _ = Assert.Throws<ValueException>(() => store.Set("audio.hrtf", Value.String("maybe")));
+        store.Reset("audio.hrtf");
+        Assert.Equal(AudioHrtf.Auto, audio.Hrtf);
+    }
+
+    [Fact]
     public void BindingsAreSavedAndAppliedWhenTheActionIsAdded()
     {
         SettingsStore store = Open();

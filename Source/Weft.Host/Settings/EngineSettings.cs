@@ -66,6 +66,9 @@ public static class EngineSettings
     /// <summary>The master volume, 0 to 1.</summary>
     public const string AudioVolume = "audio.volume";
 
+    /// <summary>Whether to render for headphones with head-related transfer functions: <c>auto</c>, <c>on</c> or <c>off</c>.</summary>
+    public const string AudioHrtfKey = "audio.hrtf";
+
     /// <summary>The start of the keys of the audio buses: <c>audio.bus.music</c> is the volume of the bus <c>music</c>.</summary>
     public const string AudioBusPrefix = "audio.bus.";
 
@@ -91,6 +94,7 @@ public static class EngineSettings
         store.Define(SettingDef.OfBool(GraphicsTaa, true, help: "Temporal Anti-Aliasing."));
         store.Define(SettingDef.OfBool(GraphicsBloom, true, help: "Physically based HDR bloom."));
         store.Define(SettingDef.OfNumber(AudioVolume, 1, min: 0, max: 1, help: "The master volume."));
+        store.Define(SettingDef.OfChoice(AudioHrtfKey, "auto", ["auto", "on", "off"], help: "Binaural (HRTF) rendering for headphones: auto lets OpenAL Soft decide."));
     }
 
     /// <summary>
@@ -165,7 +169,7 @@ public static class EngineSettings
     }
 
     /// <summary>
-    /// Makes the volumes of the audio system follow the settings, now and when they change: <c>audio.volume</c> is the master volume and <c>audio.bus.&lt;name&gt;</c> (a number setting that a script defines) the volume of
+    /// Makes the volumes and the HRTF choice (<c>audio.hrtf</c>) of the audio system follow the settings, now and when they change: <c>audio.volume</c> is the master volume and <c>audio.bus.&lt;name&gt;</c> (a number setting that a script defines) the volume of
     /// the bus of that name. A bus whose key is defined later is set when it is defined.
     /// </summary>
     /// <param name="store">The settings.</param>
@@ -177,6 +181,15 @@ public static class EngineSettings
             if (key == AudioVolume)
             {
                 audio.Volume = (float)store.GetNumber(key);
+            }
+            else if (key == AudioHrtfKey)
+            {
+                audio.Hrtf = store.GetString(key) switch
+                {
+                    "on" => AudioHrtf.On,
+                    "off" => AudioHrtf.Off,
+                    _ => AudioHrtf.Auto,
+                };
             }
             else if (key.StartsWith(AudioBusPrefix, StringComparison.Ordinal) && store.TryGet(key, out Weft.Reflection.Value value))
             {

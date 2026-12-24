@@ -18,7 +18,7 @@ public struct AudioListener
 
 /// <summary>
 /// A box (centered on the entity, <see cref="HalfExtents"/> in its own space, scaled by its world scale) in which the listener hears <see cref="Preset"/>'s reverb: a garage, a barn, a cave.
-/// Where zones overlap, the one with the highest <see cref="Priority"/> wins, then the smallest. Only the zone the listener is in applies; there is no crossfade.
+/// Where zones overlap, the one with the highest <see cref="Priority"/> wins, then the smallest. Only the zone the listener is in applies; a change of zone crossfades over <see cref="FadeTime"/>.
 /// </summary>
 [Component]
 public struct ReverbZone
@@ -32,6 +32,9 @@ public struct ReverbZone
 
     /// <summary>Added to the preset's wet level, in decibels: negative for less reverb.</summary>
     public float Level;
+
+    /// <summary>The seconds the reverb of this zone takes to fade in as the listener enters (and out as it leaves every zone). 0 is the default, 1 second; negative changes at once.</summary>
+    public float FadeTime;
 }
 
 #pragma warning restore CA1051

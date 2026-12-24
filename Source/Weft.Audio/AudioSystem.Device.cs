@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Weft.Core.Logging;
 using Weft.Native.OpenAL;
@@ -6,7 +7,7 @@ using AL = Weft.Native.OpenAL.OpenAL;
 
 namespace Weft.Audio;
 
-// The device, the context, the render loop of a device that is not real, and the one reverb effect.
+// The device, the context, the render loop of a device that is not real, and the filter.
 public sealed unsafe partial class AudioSystem
 {
     private const int BlockFrames = 1024;
@@ -18,13 +19,60 @@ public sealed unsafe partial class AudioSystem
     private double _renderCarry;
     private float[] _block = new float[BlockFrames * 2];
     private WavWriter? _wav;
-    private uint _effect;
-    private uint _slot;
+    private int _sends;
+    private uint _filter;
 
-    /// <summary>Whether reverb and occlusion work (OpenAL Soft's EFX extension).</summary>
-    internal bool HasEfx => _slot != 0;
+    // The auxiliary sends of every source: two for the reverb zones' slots, one for the chain of its bus, one for the chain of the master bus.
+    internal const int ReverbSends = 2;
+    internal const int BusSend = 2;
+    internal const int MasterSend = 3;
+    private const int SendCount = 4;
 
-    internal uint ReverbSlot => _slot;
+    /// <summary>Whether reverb, filters and occlusion work (OpenAL Soft's EFX extension).</summary>
+    internal bool HasEfx { get; private set; }
+
+    /// <summary>The auxiliary sends a source has (4 unless the user's OpenAL configuration says less).</summary>
+    internal int Sends => _sends;
+
+    /// <summary>The OpenAL filter objects the system has made (one, shared by every voice, once something is filtered).</summary>
+    internal int FilterCount => _filter == 0 ? 0 : 1;
+
+    /// <summary>The effect slots the buses' chains hold.</summary>
+    internal int ChainSlotCount
+    {
+        get
+        {
+            int count = 0;
+            foreach (AudioBus bus in _buses.Values)
+            {
+                count += bus.Chain?.Slots.Length ?? 0;
+            }
+
+            return count;
+        }
+    }
+
+    private bool CanChain(AudioBus bus) => HasEfx && _sends > (bus.IsMaster ? MasterSend : BusSend);
+
+    internal uint ReverbSlotAt(int send) => send < _reverbs.Length ? _reverbs[send].Slot : 0;
+
+    private int[] ContextAttributes()
+    {
+        var attributes = new List<int>(12);
+        if (_offline)
+        {
+            attributes.AddRange([AL.AlcFormatChannelsSoft, AL.AlcStereoSoft, AL.AlcFormatTypeSoft, AL.AlcFloatSoft]);
+        }
+
+        attributes.AddRange([AL.AlcFrequency, _rate, AL.AlcMaxAuxiliarySends, SendCount]);
+        if (_hrtf != AudioHrtf.Auto)
+        {
+            attributes.AddRange([AL.AlcHrtfSoft, _hrtf == AudioHrtf.On ? 1 : 0]);
+        }
+
+        attributes.Add(0);
+        return [.. attributes];
+    }
 
     private void OpenDevice()
     {
@@ -47,11 +95,8 @@ public sealed unsafe partial class AudioSystem
             }
         }
 
-        int[] attributes = _offline
-            ? [AL.AlcFormatChannelsSoft, AL.AlcStereoSoft, AL.AlcFormatTypeSoft, AL.AlcFloatSoft, AL.AlcFrequency, _rate, AL.AlcMaxAuxiliarySends, 1, 0]
-            : [AL.AlcFrequency, _rate, AL.AlcMaxAuxiliarySends, 1, 0];
         ALCcontext* context;
-        fixed (int* a = attributes)
+        fixed (int* a = ContextAttributes())
         {
             context = AL.AlcCreateContext(device, a);
         }
@@ -79,11 +124,16 @@ public sealed unsafe partial class AudioSystem
             _wav = new WavWriter(wavPath, _rate);
         }
 
-        CreateReverb();
+        fixed (byte* name = "ALC_SOFT_HRTF\0"u8)
+        {
+            _hasHrtf = AL.AlcIsExtensionPresent(device, name) != 0;
+        }
+
+        SetUpEfx();
         _ = AL.AlGetError(); // whatever the setup left
     }
 
-    private void CreateReverb()
+    private void SetUpEfx()
     {
         bool efx;
         fixed (byte* name = "ALC_EXT_EFX\0"u8)
@@ -93,49 +143,15 @@ public sealed unsafe partial class AudioSystem
 
         if (!efx)
         {
-            Log.Warn("Audio", "This OpenAL has no EFX extension: no reverb zones and no occlusion.");
+            Log.Warn("Audio", "This OpenAL has no EFX extension: no reverb zones, no effects, no filters and no occlusion.");
             return;
         }
 
-        uint effect;
-        uint slot;
-        AL.AlGenEffects(1, &effect);
-        AL.AlEffecti(effect, AL.AlEffectType, AL.AlEffectEaxreverb);
-        AL.AlGenAuxiliaryEffectSlots(1, &slot);
-        if (!Ok("make the reverb"))
-        {
-            AL.AlDeleteEffects(1, &effect);
-            AL.AlDeleteAuxiliaryEffectSlots(1, &slot);
-            return;
-        }
-
-        _effect = effect;
-        _slot = slot;
-        SetReverb(ReverbPresets.Of(ReverbPreset.Off, 0));
-    }
-
-    private void SetReverb(EfxReverb r)
-    {
-        if (_slot == 0)
-        {
-            return;
-        }
-
-        AL.AlEffectf(_effect, AL.AlEaxreverbDensity, r.Density);
-        AL.AlEffectf(_effect, AL.AlEaxreverbDiffusion, r.Diffusion);
-        AL.AlEffectf(_effect, AL.AlEaxreverbGain, r.Gain);
-        AL.AlEffectf(_effect, AL.AlEaxreverbGainhf, r.GainHf);
-        AL.AlEffectf(_effect, AL.AlEaxreverbDecayTime, r.DecayTime);
-        AL.AlEffectf(_effect, AL.AlEaxreverbDecayHfratio, r.DecayHfRatio);
-        AL.AlEffectf(_effect, AL.AlEaxreverbReflectionsGain, r.ReflectionsGain);
-        AL.AlEffectf(_effect, AL.AlEaxreverbReflectionsDelay, r.ReflectionsDelay);
-        AL.AlEffectf(_effect, AL.AlEaxreverbLateReverbGain, r.LateReverbGain);
-        AL.AlEffectf(_effect, AL.AlEaxreverbLateReverbDelay, r.LateReverbDelay);
-        AL.AlEffectf(_effect, AL.AlEaxreverbAirAbsorptionGainhf, r.AirAbsorptionGainHf);
-        AL.AlEffectf(_effect, AL.AlEaxreverbRoomRolloffFactor, r.RoomRolloffFactor);
-        AL.AlAuxiliaryEffectSloti(_slot, AL.AlEffectslotEffect, (int)_effect); // attached again so the new values apply
-        AL.AlAuxiliaryEffectSlotf(_slot, AL.AlEffectslotGain, r.WetGain);
-        Ok("set the reverb");
+        int sends = 0;
+        AL.AlcGetIntegerv(_device, AL.AlcMaxAuxiliarySends, 1, &sends);
+        _sends = Math.Min(sends, SendCount);
+        HasEfx = true;
+        CreateReverbs(Math.Clamp(_sends, 0, ReverbSends));
     }
 
     /// <summary>Mixes <paramref name="dt"/> seconds of the game into nowhere (or the WAV file), a block at a time with the streams topped up between blocks.</summary>
@@ -159,29 +175,67 @@ public sealed unsafe partial class AudioSystem
         }
     }
 
-    internal uint MakeFilter()
+    /// <summary>
+    /// The one filter object, set to these gains, or no filter when they are all 1. OpenAL copies a filter's values when it is put on a source, so one object serves every voice.
+    /// </summary>
+    internal int Filter(FilterGains gains)
     {
-        if (!HasEfx)
+        if (!HasEfx || gains == FilterGains.One)
         {
-            return 0;
+            return AL.AlFilterNull;
         }
 
-        uint filter;
-        AL.AlGenFilters(1, &filter);
-        AL.AlFilteri(filter, AL.AlFilterType, AL.AlFilterLowpass);
-        return Ok("make a filter") ? filter : 0;
+        if (_filter == 0)
+        {
+            uint filter;
+            AL.AlGenFilters(1, &filter);
+            if (!Ok("make a filter"))
+            {
+                return AL.AlFilterNull;
+            }
+
+            _filter = filter;
+        }
+
+        float gain = Math.Clamp(gains.Gain, 0, 1);
+        float lf = Math.Clamp(gains.Lf, 0, 1);
+        float hf = Math.Clamp(gains.Hf, 0, 1);
+        if (lf < 1 && hf < 1)
+        {
+            AL.AlFilteri(_filter, AL.AlFilterType, AL.AlFilterBandpass);
+            AL.AlFilterf(_filter, AL.AlBandpassGain, gain);
+            AL.AlFilterf(_filter, AL.AlBandpassGainlf, lf);
+            AL.AlFilterf(_filter, AL.AlBandpassGainhf, hf);
+        }
+        else if (lf < 1)
+        {
+            AL.AlFilteri(_filter, AL.AlFilterType, AL.AlFilterHighpass);
+            AL.AlFilterf(_filter, AL.AlHighpassGain, gain);
+            AL.AlFilterf(_filter, AL.AlHighpassGainlf, lf);
+        }
+        else
+        {
+            AL.AlFilteri(_filter, AL.AlFilterType, AL.AlFilterLowpass);
+            AL.AlFilterf(_filter, AL.AlLowpassGain, gain);
+            AL.AlFilterf(_filter, AL.AlLowpassGainhf, hf);
+        }
+
+        return (int)_filter;
     }
 
     private void CloseDevice()
     {
-        if (_slot != 0)
+        foreach (ReverbSlot reverb in _reverbs)
         {
-            uint slot = _slot;
-            uint effect = _effect;
-            AL.AlAuxiliaryEffectSloti(slot, AL.AlEffectslotEffect, AL.AlEffectNull);
-            AL.AlDeleteAuxiliaryEffectSlots(1, &slot);
-            AL.AlDeleteEffects(1, &effect);
-            _slot = 0;
+            DeleteReverb(reverb);
+        }
+
+        _reverbs = [];
+        if (_filter != 0)
+        {
+            uint filter = _filter;
+            _filter = 0;
+            AL.AlDeleteFilters(1, &filter);
         }
 
         if (AL.AlcGetCurrentContext() == _context)

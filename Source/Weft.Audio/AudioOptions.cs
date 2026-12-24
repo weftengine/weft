@@ -16,10 +16,26 @@ public enum AudioOutput
     WavFile,
 }
 
+/// <summary>Whether to render for headphones with head-related transfer functions (see <see cref="AudioSystem.Hrtf"/>).</summary>
+public enum AudioHrtf
+{
+    /// <summary>OpenAL Soft's own choice.</summary>
+    Auto,
+
+    /// <summary>Asked for.</summary>
+    On,
+
+    /// <summary>Asked not to.</summary>
+    Off,
+}
+
 /// <summary>How an <see cref="AudioSystem"/> is made.</summary>
 public sealed class AudioOptions
 {
     public AudioOutput Output { get; init; } = AudioOutput.Default;
+
+    /// <summary>Whether to ask for HRTF at the start.</summary>
+    public AudioHrtf Hrtf { get; init; }
 
     /// <summary>The WAV file for <see cref="AudioOutput.WavFile"/>.</summary>
     public string? WavPath { get; init; }

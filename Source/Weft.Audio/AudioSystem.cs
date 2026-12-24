@@ -40,7 +40,6 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
     private readonly Query<ReverbZone, WorldTransform> _zones;
     private readonly Dictionary<byte, Double3> _lastListenerPositions = [];
     private readonly List<ListenerState> _listeners = [];
-    private int _reverbKey = -1;
     private bool _disposed;
     private PhysicsWorld? _physics;
     private float _masterVolume = 1;
@@ -62,6 +61,7 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
     {
         _ecs = ecs;
         _options = options ?? new AudioOptions();
+        _hrtf = _options.Hrtf;
         Files = files;
         _ecs.Component<AudioListener>();
         _ecs.Component<ReverbZone>();
@@ -163,7 +163,8 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
         }
 
         UpdateListeners(deltaSeconds);
-        UpdateReverb();
+        UpdateReverb(deltaSeconds);
+        UpdateMix(deltaSeconds);
         if (_offline)
         {
             // The sources are placed once, then the time is mixed in blocks, with the streams topped up between them.
@@ -198,10 +199,6 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
             playback.Pump();
         }
     }
-
-    /// <summary>The reverb the listener hears now: the preset of the zone it is in, or <see cref="ReverbPreset.Off"/>.</summary>
-    [Property]
-    public ReverbPreset CurrentReverb { get; private set; }
 
     internal readonly record struct ListenerState(byte Index, Double3 Position, Quaternion Rotation, Vector3 Velocity);
 
@@ -250,44 +247,6 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
         }
     }
 
-    private void UpdateReverb()
-    {
-        if (_listeners.Count == 0)
-        {
-            return;
-        }
-
-        // The zone the first listener is in: highest priority, then smallest.
-        int bestPriority = int.MinValue;
-        float bestVolume = float.MaxValue;
-        ReverbPreset bestPreset = ReverbPreset.Off;
-        float bestLevel = 0;
-        Double3 at = _listeners[0].Position;
-        _zones.Each((Entity _, ref ReverbZone zone, ref WorldTransform transform) =>
-        {
-            Vector3 local = Vector3.Transform((Vector3)(at - transform.Position), Quaternion.Inverse(transform.Rotation)) / transform.Scale;
-            Vector3 half = zone.HalfExtents;
-            if (MathF.Abs(local.X) > half.X || MathF.Abs(local.Y) > half.Y || MathF.Abs(local.Z) > half.Z)
-            {
-                return;
-            }
-
-            float volume = half.X * half.Y * half.Z * transform.Scale.X * transform.Scale.Y * transform.Scale.Z;
-            if (zone.Priority > bestPriority || (zone.Priority == bestPriority && volume < bestVolume))
-            {
-                (bestPriority, bestVolume, bestPreset, bestLevel) = (zone.Priority, volume, (ReverbPreset)zone.Preset, zone.Level);
-            }
-        });
-
-        CurrentReverb = bestPreset;
-        int key = ((int)bestPreset << 16) ^ BitConverter.SingleToInt32Bits(bestLevel);
-        if (key != _reverbKey)
-        {
-            _reverbKey = key;
-            SetReverb(ReverbPresets.Of(bestPreset, bestLevel));
-        }
-    }
-
     internal void Track(Playback playback) => _playbacks.Add(playback);
 
     // ---- Buses ------------------------------------------------------------------------------------------------------------------
@@ -325,6 +284,47 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
             {
                 playback.Apply();
             }
+        }
+    }
+
+    /// <summary>Replaces a bus's effect chain: the new one is made, the voices move to it, then the old one is deleted.</summary>
+    internal void SetEffects(AudioBus bus, IReadOnlyList<AudioEffect> effects)
+    {
+        EffectChain? next = null;
+        if (effects.Count > 0 && IsActive)
+        {
+            if (CanChain(bus))
+            {
+                next = EffectChain.Create(effects);
+            }
+            else
+            {
+                Log.Warn("Audio", "This OpenAL cannot give the buses effects (no EFX, or too few auxiliary sends).");
+            }
+        }
+
+        EffectChain? old = bus.Chain;
+        bus.Effects = effects;
+        bus.Chain = next;
+        if (old is not null)
+        {
+            BusChanged(bus);
+            old.Delete();
+        }
+        else if (next is not null)
+        {
+            BusChanged(bus);
+        }
+    }
+
+    /// <summary>A destroyed bus gives its OpenAL objects back.</summary>
+    internal void ForgetBus(AudioBus bus)
+    {
+        if (!_disposed)
+        {
+            SetEffects(bus, []);
+            _duckCount -= bus.Ducks.Count;
+            bus.Ducks.Clear();
         }
     }
 
@@ -627,6 +627,12 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
         }
 
         _playbacks.Clear();
+        foreach (AudioBus bus in _buses.Values)
+        {
+            bus.Chain?.Delete();
+            bus.Chain = null;
+        }
+
         _disposed = true;
         CloseDevice();
     }

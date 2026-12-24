@@ -95,7 +95,39 @@ public sealed class WavFile
     public double Seconds => (double)Frames / SampleRate;
 
     /// <summary>A mono 16-bit sine at <paramref name="hertz"/>, <paramref name="seconds"/> long, as a WAV file's bytes.</summary>
-    public static byte[] Tone(double hertz, double seconds, double amplitude = 0.5, int rate = 48000)
+    public static byte[] Tone(double hertz, double seconds, double amplitude = 0.5, int rate = 48000) =>
+        Mono(seconds, rate, i => Math.Sin(2 * Math.PI * hertz * i / rate) * amplitude);
+
+    /// <summary>White noise, the same every time, as a WAV file's bytes.</summary>
+    public static byte[] Noise(double seconds, double amplitude = 0.3, int rate = 48000)
+    {
+        var random = new Random(1);
+        return Mono(seconds, rate, _ => ((random.NextDouble() * 2) - 1) * amplitude);
+    }
+
+    /// <summary>A burst of noise of 5 ms, then silence.</summary>
+    public static byte[] Click(double seconds = 1, int rate = 48000)
+    {
+        var random = new Random(2);
+        return Mono(seconds, rate, i => i < rate / 200 ? ((random.NextDouble() * 2) - 1) * 0.8 : 0);
+    }
+
+    /// <summary>The root mean square of the sample-to-sample differences over seconds [from, to): mostly the high frequencies.</summary>
+    public double HighRms(int channel, double from, double to)
+    {
+        int start = Math.Clamp((int)(from * SampleRate), 1, Frames);
+        int end = Math.Clamp((int)(to * SampleRate), start, Frames);
+        double sum = 0;
+        for (int i = start; i < end; i++)
+        {
+            double d = Samples[channel][i] - Samples[channel][i - 1];
+            sum += d * d;
+        }
+
+        return end == start ? 0 : Math.Sqrt(sum / (end - start));
+    }
+
+    private static byte[] Mono(double seconds, int rate, Func<int, double> sample)
     {
         int frames = (int)(seconds * rate);
         using var stream = new MemoryStream();
@@ -114,7 +146,7 @@ public sealed class WavFile
         writer.Write(frames * 2);
         for (int i = 0; i < frames; i++)
         {
-            writer.Write((short)(Math.Sin(2 * Math.PI * hertz * i / rate) * amplitude * 32767));
+            writer.Write((short)(sample(i) * 32767));
         }
 
         return stream.ToArray();

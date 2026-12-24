@@ -138,8 +138,11 @@ internal sealed unsafe class Playback
     private readonly AudioSystem _system;
     private readonly AudioSound _sound;
     private uint _source;
-    private uint _filter;
-    private bool _filterApplied;
+    private float _distance;
+    private FilterGains _direct = FilterGains.One;
+    private FilterGains _reverb = FilterGains.One;
+    private (uint Slot, FilterGains Gains) _busSend = (0, FilterGains.One);
+    private (uint Slot, FilterGains Gains) _masterSend = (0, FilterGains.One);
     private AudioStream? _stream;
     private bool _finished;
     private bool _detached;
@@ -189,9 +192,12 @@ internal sealed unsafe class Playback
         AL.AlSourcei(source, AL.AlSourceRelative, sound.Is3D ? 0 : 1);
         AL.AlSourcef(source, AL.AlRolloffFactor, sound.Is3D ? system.Options.RolloffScale : 0);
         playback.ApplyDistances();
-        if (system.HasEfx)
+        for (int send = 0; send < AudioSystem.ReverbSends; send++)
         {
-            AL.AlSource3i(source, AL.AlAuxiliarySendFilter, (int)system.ReverbSlot, 0, AL.AlFilterNull);
+            if (system.ReverbSlotAt(send) is uint slot and not 0)
+            {
+                AL.AlSource3i(source, AL.AlAuxiliarySendFilter, (int)slot, send, AL.AlFilterNull);
+            }
         }
 
         if (sound.IsStream)
@@ -327,7 +333,7 @@ internal sealed unsafe class Playback
         return state;
     }
 
-    /// <summary>The gain from the voice and its bus, and playing or pausing as the voice and the bus say.</summary>
+    /// <summary>The gain from the voice and its bus, its filters and sends, and playing or pausing as the voice and the bus say.</summary>
     public void Apply()
     {
         if (_source == 0 || _finished)
@@ -336,7 +342,8 @@ internal sealed unsafe class Playback
         }
 
         AudioBus master = _system.GetBus("master");
-        AL.AlSourcef(_source, AL.AlGain, _volume * Bus.EffectiveGain * (Bus == master ? 1 : master.EffectiveGain));
+        AL.AlSourcef(_source, AL.AlGain, AudioSystem.MixGain(_volume, Bus, master));
+        Route(master);
         bool shouldPlay = !_paused && !Bus.Paused && !master.Paused;
         int state = State();
         if (shouldPlay && (state == AL.AlPaused || state == AL.AlInitial))
@@ -348,6 +355,81 @@ internal sealed unsafe class Playback
             AL.AlSourcePause(_source);
         }
     }
+
+    /// <summary>
+    /// What the voice's paths go through: the dry path its bus's (and the master's) dry level and filters, the sends to the reverbs and to the chains the levels of the buses. Occlusion muffles them all.
+    /// Only what differs from what the source has is set, so a voice on a plain bus costs nothing.
+    /// </summary>
+    private void Route(AudioBus master)
+    {
+        if (!_system.HasEfx)
+        {
+            return;
+        }
+
+        // A low-pass and an attenuation, quieter and duller the more it is muffled.
+        FilterGains muffled = Muffling < 0.002f ? FilterGains.One : new FilterGains(1 - (0.5f * Muffling), 1, 1 - (0.95f * Muffling));
+
+        FilterGains direct = muffled * new FilterGains(Bus.Dry, 1, 1) * (Bus.Filter?.Gains ?? FilterGains.One) * Bus.ModFilter;
+        if (Bus != master)
+        {
+            direct *= new FilterGains(master.Dry, 1, 1) * (master.Filter?.Gains ?? FilterGains.One) * master.ModFilter;
+        }
+
+        if (direct != _direct)
+        {
+            _direct = direct;
+            AL.AlSourcei(_source, AL.AlDirectFilter, _system.Filter(direct));
+        }
+
+        if (muffled != _reverb)
+        {
+            _reverb = muffled;
+            for (int send = 0; send < AudioSystem.ReverbSends; send++)
+            {
+                if (_system.ReverbSlotAt(send) is uint slot and not 0)
+                {
+                    AL.AlSource3i(_source, AL.AlAuxiliarySendFilter, (int)slot, send, _system.Filter(muffled));
+                }
+            }
+        }
+
+        if (Bus != master)
+        {
+            Send(AudioSystem.BusSend, Bus, muffled, ref _busSend);
+        }
+
+        Send(AudioSystem.MasterSend, master, muffled, ref _masterSend);
+    }
+
+    /// <summary>The send to a bus's chain, at its wet level and, like the dry sound, quieter with distance (OpenAL does not do that for an effect's send).</summary>
+    private void Send(int send, AudioBus bus, FilterGains muffled, ref (uint Slot, FilterGains Gains) applied)
+    {
+        uint slot = bus.Chain?.Input ?? 0;
+        FilterGains gains = slot == 0 ? FilterGains.One : muffled * new FilterGains(bus.Wet * Attenuation(), 1, 1);
+        if ((slot, gains) != applied)
+        {
+            applied = (slot, gains);
+            AL.AlSource3i(_source, AL.AlAuxiliarySendFilter, (int)slot, send, _system.Filter(gains));
+        }
+    }
+
+    /// <summary>OpenAL's clamped inverse-distance rolloff, as the dry path of a positional mono sound has it.</summary>
+    private float Attenuation()
+    {
+        if (!_sound.Is3D || _sound.Channels != 1)
+        {
+            return 1;
+        }
+
+        float reference = Math.Max(_minDistance, 1e-3f);
+        float distance = Math.Clamp(_distance, reference, Math.Max(_maxDistance, reference));
+        return reference / (reference + (_system.Options.RolloffScale * (distance - reference)));
+    }
+
+    /// <summary>Whether it is making sound: what ducking follows.</summary>
+    public bool IsSounding(AudioBus master) =>
+        _source != 0 && !_finished && !_paused && !Bus.Paused && !master.Paused && !(State() == AL.AlStopped && (_stream is null || _stream.Ended));
 
     /// <summary>Tops up a stream's buffers, and starts it again if it ran dry before the next block.</summary>
     public void Pump()
@@ -432,6 +514,7 @@ internal sealed unsafe class Playback
             relative = Vector3.Normalize(relative) * MaxRelativeSpeed;
         }
 
+        _distance = position.Length();
         AL.AlSource3f(_source, AL.AlPosition, position.X, position.Y, position.Z);
         AL.AlSource3f(_source, AL.AlVelocity, relative.X, relative.Y, relative.Z);
 
@@ -447,49 +530,11 @@ internal sealed unsafe class Playback
             }
 
             Muffling += (target - Muffling) * Math.Min(1, dt * 8);
-            ApplyOcclusion();
         }
-        else if (Muffling != 0)
+        else
         {
             Muffling = 0;
-            ApplyOcclusion();
         }
-    }
-
-    /// <summary>A low-pass filter on the direct sound and the reverb send: quieter and duller the more it is muffled.</summary>
-    private void ApplyOcclusion()
-    {
-        if (!_system.HasEfx)
-        {
-            return;
-        }
-
-        if (Muffling < 0.002f)
-        {
-            if (_filterApplied)
-            {
-                AL.AlSourcei(_source, AL.AlDirectFilter, AL.AlFilterNull);
-                AL.AlSource3i(_source, AL.AlAuxiliarySendFilter, (int)_system.ReverbSlot, 0, AL.AlFilterNull);
-                _filterApplied = false;
-            }
-
-            return;
-        }
-
-        if (_filter == 0)
-        {
-            _filter = _system.MakeFilter();
-            if (_filter == 0)
-            {
-                return;
-            }
-        }
-
-        AL.AlFilterf(_filter, AL.AlLowpassGain, 1 - (0.5f * Muffling));
-        AL.AlFilterf(_filter, AL.AlLowpassGainhf, 1 - (0.95f * Muffling));
-        AL.AlSourcei(_source, AL.AlDirectFilter, (int)_filter); // a filter's values are copied when it is set on the source: again each time
-        AL.AlSource3i(_source, AL.AlAuxiliarySendFilter, (int)_system.ReverbSlot, 0, (int)_filter);
-        _filterApplied = true;
     }
 
     public void Stop()
@@ -521,13 +566,6 @@ internal sealed unsafe class Playback
             AL.AlSourceStop(source);
             AL.AlSourcei(source, AL.AlBuffer, 0); // detaches the buffer, or the queue of a stream
             AL.AlDeleteSources(1, &source);
-        }
-
-        if (_filter != 0)
-        {
-            uint filter = _filter;
-            _filter = 0;
-            AL.AlDeleteFilters(1, &filter);
         }
 
         _stream?.Dispose();
