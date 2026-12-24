@@ -1,9 +1,12 @@
 name: Set up
-description: The Git LFS objects of one platform (cached by object id), the .NET SDK and the native libraries (Flecs, Luau, ...) in Bin/native-build.
+description: What a job that builds the engine needs - the Git LFS objects of its platform, the .NET SDK, the native libraries of Native/ (built once per change of their sources, then cached) and, for the jobs that draw, a software Vulkan device.
 inputs:
-  lfs:
-    description: Comma separated paths of the Git LFS objects to pull (this platform's binaries, sample assets).
+  rid:
+    description: The platform's runtime identifier (linux-x64, win-x64, osx-arm64, osx-x64).
     required: true
+  vulkan:
+    description: "'true' installs lavapipe (Mesa's software Vulkan) and the Khronos validation layer. Linux only."
+    default: "false"
 runs:
   using: composite
   steps:
@@ -11,19 +14,46 @@ runs:
     - name: Git LFS object list
       shell: bash
       run: git lfs ls-files -l | cut -d' ' -f1 | sort > .lfs-assets-id
-    - uses: actions/cache@v4
+    - uses: actions/cache@v6
       with:
         path: .git/lfs
         key: lfs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.lfs-assets-id') }}
         restore-keys: lfs-${{ runner.os }}-${{ runner.arch }}-
     - name: Git LFS pull
       shell: bash
-      run: git lfs pull --include="${{ inputs.lfs }}"
-    - uses: actions/setup-dotnet@v4
+      run: git lfs pull --include="ThirdParty/*/lib/${{ inputs.rid }}/*,ThirdParty/*/lib/osx-universal/*"
+
+    - uses: actions/setup-dotnet@v6
       with:
         dotnet-version: 10.0.x
+
+    # Flecs, Luau, Jolt, RmlUi...: minutes of C++ that change rarely. The key is everything that goes into them: the git trees of the sources, the version they are stamped with, this recipe, and the runner's image, which is the
+    # compiler and the SDK. There are no restore-keys on purpose: another key's libraries are never used.
+    - name: Key of the native libraries
+      id: native
+      shell: bash
+      run: echo "key=native-${{ inputs.rid }}-$ImageOS-$ImageVersion-$(git rev-parse HEAD:Native HEAD:ThirdParty HEAD:Engine.props HEAD:.github/actions/setup | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v6
+      id: native-cache
+      with:
+        path: Bin/native
+        key: ${{ steps.native.outputs.key }}
     - name: Native libraries (Flecs, Luau, ...)
+      if: steps.native-cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
         cmake -S Native -B Bin/native-build -DCMAKE_BUILD_TYPE=Release
-        cmake --build Bin/native-build --config Release
+        if [ "$RUNNER_OS" = Windows ]; then
+          # MSBuild builds the projects one after another; -MP makes the compiler build the files of each on every core.
+          CL=-MP cmake --build Bin/native-build --config Release
+        else
+          cmake --build Bin/native-build --parallel "$(getconf _NPROCESSORS_ONLN)"
+        fi
+
+    - name: Vulkan (lavapipe, validation layer)
+      if: inputs.vulkan == 'true'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libvulkan1 mesa-vulkan-drivers vulkan-validationlayers
+        ls /usr/share/vulkan/icd.d /usr/share/vulkan/explicit_layer.d

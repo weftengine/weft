@@ -2,22 +2,51 @@ name: Static checks
 
 # Fast checks that need no build of the engine: every commit of a pull request is signed off (the DCO), text files have no CRLF or trailing whitespace, LFS files are pointers where they should be, the workflows are valid,
 # the engine's version is written in one place only (Engine.props), which on a release tag is the tag, and no documentation heading ends in a `#` (which Markdown drops: "From C#" would be published as "From C").
+# It also says whether anything but the documentation changed (the output `engine`): the builds do not run when nothing did.
 on:
   workflow_call:
+    outputs:
+      engine:
+        description: "'false' when only documentation changed since the last commit that CI has built and tested."
+        value: ${{ jobs.static.outputs.engine }}
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   static:
     name: Static checks
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 15
+    outputs:
+      engine: ${{ steps.changes.outputs.engine }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # A pull request is compared with its base; a push to main with the last commit of main whose whole run was green, not with the push before it, which may have failed or never run. Everything else (a tag, a run
+      # by hand, no green run to compare with) builds. The list is of what no build or test reads: anything that is not on it is the engine.
+      - name: What changed
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          engine=true
+          base=""
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            base=$(git merge-base "$PULL_REQUEST_BASE" HEAD)
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            base=$(gh run list --workflow runner.yml --branch main --event push --status success --limit 1 --json headSha --jq '.[0].headSha // ""' || true)
+          fi
+          if [ -n "$base" ] && git merge-base --is-ancestor "$base" HEAD; then
+            changed=$(git diff --name-only "$base" HEAD -- . ':!Docs' ':!mkdocs.yml' ':(exclude,glob)*.md' ':!LICENSE' ':!cliff.toml' ':!.github/ISSUE_TEMPLATE' ':!.github/PULL_REQUEST_TEMPLATE.md')
+            [ -n "$changed" ] || engine=false
+          fi
+          echo "Compared with ${base:-nothing}: engine=$engine"
+          echo "engine=$engine" >> "$GITHUB_OUTPUT"
       # CONTRIBUTING.md: git commit -s adds "Signed-off-by: Name <email>", the Developer Certificate of Origin.
       - name: DCO sign-off
         if: github.event_name == 'pull_request'
@@ -49,7 +78,7 @@ jobs:
           bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
           ./actionlint -color -shellcheck=
       # Engine.props parses, the builds read it, nothing else sets a version, and on a tag (v0.2.0) the tag is v and the version of Engine.props (Docs/contributing/releases.md).
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - name: Engine version
@@ -61,6 +90,14 @@ jobs:
           else
             ./build.sh version check
           fi
+      # When to release is a rule (Docs/contributing/releases.md), and this is what says that the time has come. It never fails the run.
+      - name: Release due?
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          status=0
+          message=$(./build.sh version due) || status=$?
+          echo "$message" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ $status = 1 ]; then echo "::warning title=Release due::$message"; fi
       # Python-Markdown drops the trailing # of a heading (Docs/contributing/writing-docs.md): write C\# in a heading.
       - name: Documentation headings
         run: ./build.sh docs check

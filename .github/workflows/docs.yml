@@ -16,16 +16,16 @@ jobs:
   docs:
     name: Build and publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 45
     env:
       NO_MKDOCS_2_WARNING: "1"
       WEFT_BUILD_NUMBER: ${{ github.run_number }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
         with:
-          lfs: ThirdParty/*/lib/linux-x64/*
-      - uses: actions/setup-python@v5
+          rid: linux-x64
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - run: pip install mkdocs==1.6.1 mkdocs-material==9.8.0

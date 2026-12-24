@@ -1,0 +1,131 @@
+name: Platform
+
+# One operating system, in two jobs that do not wait for each other. Tests: the solution in Release, and every test project in it. NativeAOT: the runtime built the way a developer does (./build.sh aot), and what a game ships
+# with tested in it (./build.sh test-shipped: Tests/shipped-game.sh). They share the native libraries (the cache of .github/actions/setup) and nothing else: a NativeAOT publish compiles the C# again whatever was
+# built before it, and the outputs of the test projects take longer to hand from job to job than to build. Docs/contributing/continuous-integration.md has the numbers.
+on:
+  workflow_call:
+    inputs:
+      rid:
+        description: The runtime identifier (linux-x64, win-x64, osx-arm64, osx-x64).
+        type: string
+        required: true
+      os:
+        description: The runner's label.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  # The number of the run: the last part of the file version of every assembly and EngineVersion.Build (Docs/engine/core/versions.md).
+  WEFT_BUILD_NUMBER: ${{ github.run_number }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: Tests (${{ inputs.rid }})
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    env:
+      # What must be there: a test that lacks one of these fails instead of skipping. The GPU tests run on Linux (lavapipe with the validation layer), the bindings generator's need libclang, which is also set up there only.
+      WEFT_REQUIRE_NATIVE: SDL3,flecs,luau,cimgui,vma,meshoptimizer,cgltf,stb_image,audio_decode,openal,weft_net,zstd,freetype,ktx,slang_c,jolt,vhacd,recast,weft_tracy${{ inputs.rid == 'linux-x64' && ',vulkan' || '' }}${{ startsWith(inputs.rid, 'osx-') && ',metal_c' || '' }}
+      WEFT_REQUIRE_VULKAN: ${{ inputs.rid == 'linux-x64' && '1' || '' }}
+      WEFT_REQUIRE_CLANG: ${{ inputs.rid == 'linux-x64' && '1' || '' }}
+      WEFT_REQUIRE_METAL_COMPILER: ${{ startsWith(inputs.rid, 'osx-') && '1' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          rid: ${{ inputs.rid }}
+          vulkan: ${{ inputs.rid == 'linux-x64' }}
+      - name: libclang
+        if: inputs.rid == 'linux-x64'
+        run: |
+          sudo apt-get install -y clang libclang-dev
+          lib=$(ldconfig -p | awk '/libclang(-[0-9.]+)?\.so/ {print $NF; exit}')
+          echo "libclang: $lib"
+          # ClangSharp.Interop loads "libclang" (libclang.so); Ubuntu only ships libclang-<major>.so.<major>. ldconfig ignores a symlink whose name is not the library's soname: use the loader's own search path.
+          sudo ln -sf "$lib" /usr/local/lib/libclang.so
+          clang -print-resource-dir
+          echo "LIBCLANG_PATH=$lib" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=/usr/local/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+      - name: Build
+        run: dotnet build Weft.slnx -c Release
+      # Next to the test binary is the first place .NET looks for the library.
+      - name: libclang next to the generator tests
+        if: inputs.rid == 'linux-x64'
+        run: cp "$LIBCLANG_PATH" Bin/Weft.Build.Tests/Release/net10.0/libclang.so
+      # Whether the runner's (paravirtual) GPU meets the Metal baseline. If it does the GPU tests must run on it, else they skip with this reason in the log.
+      - name: Metal probe
+        if: startsWith(inputs.rid, 'osx-')
+        run: |
+          dotnet run --no-build -c Release --project Source/Weft.Runtime -- --gpu-info | tee gpu-info.txt
+          if grep -Eq '^metal: .* ok$' gpu-info.txt; then
+            echo "WEFT_REQUIRE_METAL=1" >> "$GITHUB_ENV"
+            echo "A Metal GPU that meets the baseline is here: the Metal tests are required."
+          else
+            echo "::notice::No Metal GPU that meets the baseline on this runner: the Metal GPU tests skip."
+          fi
+      # A run takes a few minutes: one that hangs fails here instead of holding the runner until the job times out.
+      - name: Test
+        run: dotnet test --solution Weft.slnx -c Release --no-build
+        timeout-minutes: 20
+      # The system's crash reports (the faulting thread's frames), when a test program dies: it leaves only an exit code otherwise.
+      - name: Crash diagnostics
+        if: failure() && startsWith(inputs.rid, 'osx-')
+        run: |
+          python3 - <<'PY'
+          import glob, json, os
+          for path in glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/*.ips')):
+              report = json.loads(open(path).read().split('\n', 1)[1])
+              images = report['usedImages']
+              thread = report['threads'][report['faultingThread']]
+              print('==', path, report.get('exception'), thread.get('queue'), thread.get('name'))
+              for frame in thread['frames'][:40]:
+                  print(hex(frame['imageOffset']), images[frame['imageIndex']].get('name'), frame.get('symbol'), frame.get('symbolLocation'))
+          PY
+
+  aot:
+    name: NativeAOT (${{ inputs.rid }})
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          rid: ${{ inputs.rid }}
+          vulkan: ${{ inputs.rid == 'linux-x64' }}
+      # Publishes the runtime with NativeAOT and compiles its shaders ahead of time (Shaders/imported).
+      - name: Publish
+        run: ./build.sh aot
+      # The Luau tests, the fixture game from its folder, from a pack and exported; on Linux drawn on lavapipe too. A step here that hangs fails instead of holding the runner.
+      - name: Test what ships
+        run: ./build.sh test-shipped ${{ inputs.rid == 'linux-x64' && '--render llvmpipe' || '' }}
+        timeout-minutes: 15
+      # luau-lsp type-checks the engine's own Luau modules against the generated definitions; any error fails the step. Pinned to the release the editor extension was checked with, and to its checksum.
+      - name: Luau definitions, checked with luau-lsp
+        if: inputs.rid == 'linux-x64'
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/luau-lsp.zip" https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.70.1/luau-lsp-linux-x86_64.zip
+          echo "1a2ea1ae4f98f8946cefd970a4b54853e11ab4775e6932faa7f60cf920346567  $RUNNER_TEMP/luau-lsp.zip" | sha256sum -c -
+          unzip -q -o "$RUNNER_TEMP/luau-lsp.zip" -d "$RUNNER_TEMP/luau-lsp"
+          chmod +x "$RUNNER_TEMP/luau-lsp/luau-lsp"
+          "$RUNNER_TEMP/luau-lsp/luau-lsp" analyze --platform=standard --definitions=@weft=Bin/shipped/defs/weft.d.luau Bin/shipped/defs/engine
+      # For people, not for other jobs: the runtime, to export for this platform from another one (--runtime <dir>, Docs/manual/export/index.md) or to try on a Mac, and the exported game.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: weft-${{ inputs.rid }}
+          path: Bin/publish/runtime
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: export-${{ inputs.rid }}
+          path: |
+            Bin/shipped/export
+            Bin/shipped/*.png
+          retention-days: 14

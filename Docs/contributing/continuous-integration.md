@@ -1,25 +1,92 @@
 # Continuous integration
 
-GitHub Actions builds, tests and publishes every push to `main`, every release tag (`v0.2.0`) and every pull request. Each workflow sets `WEFT_BUILD_NUMBER` to the run number, the last part of the file version of the assemblies ([Versions](../engine/core/versions.md)). The layout follows the habit of large open-source engines: `runner.yml` is the entry point and calls one workflow per concern, and each of those can also be started by hand from the Actions tab.
+GitHub Actions builds and tests every pull request, every push to `main` and every release tag (`v0.2.0`), and runs the long checks every night. This page is the map: what runs when, which job owns which tests, and what is reused.
 
-| Workflow | What it does |
+## What runs when
+
+| | Pull request | Push to `main` | Every night | Release tag |
+| --- | --- | --- | --- | --- |
+| Static checks | yes | yes, and whether a [release is due](releases.md#when-to-release) | | yes, and that the tag is the version |
+| Linux, Windows, macOS (Apple silicon): tests and NativeAOT | when the engine changed | when the engine changed | | yes |
+| Docs | built | built and published | | built |
+| Prefab fuzz with every seed; macOS (Intel) | | | yes | yes |
+
+```text
+Static checks ─┬─ Linux ───┬─ Tests ─────┐
+               │           └─ NativeAOT ─┤
+               ├─ Windows ─┬─ Tests ─────┤
+               │           └─ NativeAOT ─┤
+               ├─ macOS ───┬─ Tests ─────┼─ CI passed
+               │           └─ NativeAOT ─┤
+               ├─ Docs ──────────────────┤
+               └─ Nightly checks ────────┘   (in this run on a release tag only)
+```
+
+| Workflow | What it is |
 | --- | --- |
-| `runner.yml` | the entry point: static checks first, then the three platforms and the docs in parallel |
-| `static_checks.yml` | the DCO sign-off of every commit of a pull request, no CRLF or trailing whitespace, Git LFS pointers (`git lfs fsck --pointers`), [actionlint](https://github.com/rhysd/actionlint) on the workflows, and `./build.sh version check` (`Engine.props` is valid, nothing else sets a version, a release tag is `v` and the version: [Releases](releases.md)) |
-| `linux_builds.yml` | **Tests:** Release build and every test project, GPU tests on lavapipe (Mesa's software Vulkan) with the validation layer, the bindings generator's tests with libclang. **NativeAOT:** `./build.sh aot`, the Luau tests and a fixture game from the published binary, rendered offscreen, shipped as a pack and without the shader compiler |
-| `windows_builds.yml` | **Tests:** Release build and every test project. **NativeAOT:** the publish, the Luau tests and the fixture game, with no GPU |
-| `macos_builds.yml` | Apple silicon and Intel: Release build, the tests (the Metal GPU tests skip unless the runner's GPU qualifies), the NativeAOT publish and the fixture game, uploaded as artifacts. The Intel job is experimental while a rare crash is investigated (see [Help wanted](help-wanted.md)) |
-| `docs.yml` | `./build.sh docs` (the API reference, then `mkdocs build --strict`); on a push to `main`, publishes the site to the [`weftengine/docs`](https://github.com/weftengine/docs) repository's GitHub Pages |
-| `thirdparty_*.yml` | manual workflows that build the vendored binaries we cannot take from upstream (GameNetworkingSockets, OpenAL Soft, SDL for Linux). Their recipes and the checksums are in `ThirdParty/README.md` |
+| `runner.yml` | *CI*, the entry point: calls the ones below. **CI passed** is its last job and the only check that a branch rule needs: it fails when any job failed or was cancelled |
+| `static_checks.yml` | what needs no build: the DCO sign-off of a pull request's commits, line endings, Git LFS pointers, [actionlint](https://github.com/rhysd/actionlint), `./build.sh version check`, the documentation's headings. It also finds out whether the engine changed |
+| `platform.yml` | one platform, in two parallel jobs: **Tests** and **NativeAOT** |
+| `docs.yml` | `./build.sh docs`; on `main` it publishes the site to the [`weftengine/docs`](https://github.com/weftengine/docs) repository's GitHub Pages |
+| `nightly.yml` | what is too long for every push, and the Intel Mac. A release tag runs it too, and it can be started by hand |
+| `thirdparty_*.yml` | started by hand: they build the vendored binaries we cannot take from upstream. Their recipes and the checksums are in `ThirdParty/README.md` |
 
-`.github/actions/setup` is the part the build workflows share: the Git LFS objects of the platform (cached by object id, so a push does not spend the repository's LFS bandwidth), the .NET SDK and the native libraries (Flecs, Luau, and so on).
+**Whether the engine changed** is decided by a list of what no build or test reads (`Docs/`, `mkdocs.yml`, the Markdown files at the root, the issue templates): anything else is the engine. A pull request is compared with its base, and a push to `main` with the last commit whose whole run was green, so a change whose run failed or was skipped over is still tested by the next one.
 
-## Rules the workflows hold to
+## Which job owns which tests
 
-- **Tests are not samples.** CI runs `Tests/` and the fixture game in `Tests/Fixtures`; nothing runs `Samples/`, no test depends on one, and there are no reference screenshots of samples.
-- **Required natives fail, they do not skip.** `WEFT_REQUIRE_NATIVE` lists the native libraries that must load on each platform; `WEFT_REQUIRE_VULKAN`, `WEFT_REQUIRE_CLANG` and `WEFT_REQUIRE_METAL_COMPILER` do the same for the GPU, libclang and Apple's shader compiler.
-- **Run what CI runs.** `./build.sh test` is `dotnet test`, and `./build.sh aot` is the publish step: the same commands a developer uses.
+Every test has one owner, and the same command runs it on your machine.
+
+| Tests | Owner | By hand |
+| --- | --- | --- |
+| Every project in `Tests/` | *Tests*, on each platform | `./build.sh test` |
+| What ships: the Luau tests in the native runtime, the fixture game (`Tests/Fixtures/ShippedGame`) from its folder, from a pack and exported | *NativeAOT*, on each platform | `./build.sh aot`, then `./build.sh test-shipped` (`--render` to draw too) |
+| All 600 seeds of the prefab fuzz | *Nightly* | `WEFT_FUZZ_SEEDS=600 Bin/Weft.Ecs.Tests/Debug/net10.0/Weft.Ecs.Tests -class "*FuzzTests"` |
+
+- **The solution is the list of test projects.** `dotnet test --solution Weft.slnx` runs what is in it, and a test (`SolutionTests`) fails when a project in `Tests/` is not.
+- **The Luau tests run twice on purpose**: `Weft.Scripting.Tests` runs `Tests/Luau` on the JIT, `test-shipped` in the NativeAOT runtime that games ship with, where different things break.
+- **Tests are not samples.** Nothing runs `Samples/` and no test depends on one; the solution only builds them.
+
+### What a platform must have
+
+A missing library or device skips a test on your machine. In CI it fails, wherever the job is meant to have it:
+
+| Variable | Set on | Without it |
+| --- | --- | --- |
+| `WEFT_REQUIRE_NATIVE` | every platform, with the libraries it must load | the tests of a missing library skip |
+| `WEFT_REQUIRE_VULKAN` | Linux: lavapipe, Mesa's software Vulkan, with the validation layer | the GPU tests skip (Windows and macOS runners have no usable device) |
+| `WEFT_REQUIRE_CLANG` | Linux | the bindings generator's tests skip |
+| `WEFT_REQUIRE_METAL_COMPILER` | macOS | the engine's shaders are not compiled by Apple's compiler |
+| `WEFT_REQUIRE_METAL` | macOS, when the runner's GPU meets the Metal baseline | the Metal GPU tests skip |
+
+Two groups run nowhere in CI and are started by hand: the tests against a running Steam client (`WEFT_STEAM_TESTS=1`) and those that open a window (`WEFT_WINDOW_TESTS=1`).
+
+### The prefab fuzz
+
+A normal run takes 120 seeds, spread evenly over the 600; the nightly run takes them all. `FuzzSeeds.Regressions` (`Tests/Weft.Ecs.Tests/FuzzSeeds.cs`) holds every seed that has found a bug, and those run always. When a seed fails, the
+test's name has it (`(seed: 326)`):
+
+1. `WEFT_FUZZ_SEED=326 Bin/Weft.Ecs.Tests/Debug/net10.0/Weft.Ecs.Tests -class "*FuzzTests"` replays it alone.
+2. Fix the bug, with a test of its own for the case: a seed replays the same edits only until the generator changes.
+3. Add the seed to `FuzzSeeds.Regressions`.
+
+## What is built once, and what is not
+
+- **The native libraries** (`Native/`: Jolt, RmlUi, Luau...) are cached. The key is the git trees of `Native/` and `ThirdParty/`, `Engine.props`, the setup recipe and the runner's image (its compiler and SDK); only an exact match is used, and a new image or a changed source builds them again.
+- **Git LFS objects** are cached by object id, so a push does not spend the repository's bandwidth.
+- **The C# is built by each job**, on purpose. A NativeAOT publish compiles it again even straight after a build of the solution (it is another configuration), so *Tests* and *NativeAOT* have nothing to share and run side by side. The
+  outputs of the test projects are over a gigabyte compressed: handing them from job to job costs more than building them.
+- **The artifacts** of a run (`weft-<rid>`, `export-<rid>`, kept 14 days) are for people, and no job reads them.
+
+`.github/actions/setup` is all of that preparation; every job that builds uses it.
+
+## Changing it
+
+- A new test project goes into `Weft.slnx`, and that is all.
+- A new check of what ships goes into `Tests/shipped-game.sh`, not into a workflow: all the platforms then have it, and so do you.
+- A check that takes minutes, or that may fail for reasons outside the change, goes into `nightly.yml`.
+- To require CI on a branch, require **CI passed** only. The other jobs may be skipped, and their names may change.
 
 ## Reproducing a failure
 
-Linux needs `mesa-vulkan-drivers` and `vulkan-validationlayers` for the GPU tests (lavapipe is the software device). Windows and macOS runners have no usable Vulkan or Metal device: a GPU test that skips there ran on Linux.
+Linux needs `mesa-vulkan-drivers` and `vulkan-validationlayers` for the GPU tests; `WEFT_GPU=llvmpipe` picks lavapipe on a machine that has a GPU too, and `WEFT_REQUIRE_VULKAN=1` makes a missing device an error. A GPU test that skips on Windows or macOS ran on Linux.

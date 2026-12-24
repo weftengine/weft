@@ -1,0 +1,38 @@
+name: Nightly
+
+# What is too long for every push, or on a platform that fewer people have: every seed of the prefab fuzz, and the Intel Mac. Runs every night on main, on a release tag (runner.yml calls it) and by hand. GitHub sends the failure of a
+# scheduled run to whoever last changed this file.
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # A normal run takes 120 of the 600 seeds (Tests/Weft.Ecs.Tests/FuzzSeeds.cs). A failure names its seed: WEFT_FUZZ_SEED=<seed> replays it alone; add it to FuzzSeeds.Regressions with the fix.
+  fuzz:
+    name: Prefab fuzz, every seed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          rid: linux-x64
+      - run: dotnet build Tests/Weft.Ecs.Tests -c Release
+      - name: Fuzz
+        env:
+          WEFT_FUZZ_SEEDS: "600"
+          WEFT_REQUIRE_NATIVE: flecs
+        run: Bin/Weft.Ecs.Tests/Release/net10.0/Weft.Ecs.Tests -class "*FuzzTests"
+
+  # The whole of a platform, as in runner.yml. Its runners are the slowest there are.
+  macos-intel:
+    name: macOS (Intel)
+    uses: ./.github/workflows/platform.yml
+    with:
+      rid: osx-x64
+      os: macos-15-intel

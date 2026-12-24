@@ -10,11 +10,11 @@ that meets the baseline can check the rest. This page is for whoever has one, an
 - Builds `metal_c` (the Objective-C shim), the bindings and the backend, and runs the native binding tests (`Tests/Weft.Native.Tests`) against the real library.
 - Compiles every engine shader's Metal shading language with Apple's own compiler (`xcrun metal -c`; `AppleCompilesEveryEngineShaderToMetal`).
 - Runs `Weft.Runtime --gpu-info`. If the runner's GPU meets the baseline (the line `metal: … ok`), the GPU tests are required to run on it (`WEFT_REQUIRE_METAL=1`); if not, they skip and the log says why.
-- Does all of this on an Apple-silicon runner and an Intel one, and uploads each NativeAOT build as the artifact `weft-osx-arm64` / `weft-osx-x64`. When the probe finds a qualifying GPU it also renders the fixture game on Metal (uploaded as `metal-screenshots-*`).
+- Does all of this on an Apple-silicon runner for every change of the engine, and on an Intel one every night, and uploads each NativeAOT build as the artifact `weft-osx-arm64` / `weft-osx-x64`. When the probe finds a qualifying GPU it also draws the fixture game on Metal (the images are in the `export-*` artifact).
 
 ## Checking on a Mac
 
-Clone the repository, download the artifact for your Mac (`weft-osx-arm64` or `weft-osx-x64`) from the CI run and unzip it into `Bin/publish` (so that `Bin/publish/runtime` exists). A downloaded binary needs
+Clone the repository, download the artifact for your Mac (`weft-osx-arm64` or `weft-osx-x64`) from a CI run (the Intel one from a *Nightly* run) and unzip it into `Bin/publish` (so that `Bin/publish/runtime` exists). A downloaded binary needs
 `chmod +x Bin/publish/runtime/Weft.Runtime` and `xattr -dr com.apple.quarantine Bin/publish` first. Then, from the repository's root:
 
 ```sh

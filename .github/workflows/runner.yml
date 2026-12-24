@@ -1,7 +1,8 @@
 name: CI
 
-# The entry point: what runs on a push to main or of a release tag (v0.2.0: Docs/contributing/releases.md), on a pull request and when started by hand. Static checks run first (cheap, Linux); then one workflow per operating system builds, tests and publishes with NativeAOT,
-# and the docs build. Each is also callable by hand from the Actions tab. Samples (Samples/) are demos people run by hand: nothing here runs one.
+# The entry point: what runs on a push to main or of a release tag (v0.2.0: Docs/contributing/releases.md), on a pull request and when started by hand. The static checks come first (cheap, and they say whether the engine
+# changed at all); then each platform and the docs, in parallel. "CI passed" is the one check a branch rule has to require. What takes long runs at night (nightly.yml), and on a release tag.
+# Docs/contributing/continuous-integration.md is the map.
 on:
   push:
     branches: [main]
@@ -12,6 +13,7 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run of the one before. On main a run is never cut short: the pushes that arrive meanwhile wait, and only the newest of them runs.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -19,25 +21,62 @@ concurrency:
 jobs:
   static-checks:
     name: Static checks
+    permissions:
+      contents: read
+      actions: read # the last green run of main, to see what changed since
     uses: ./.github/workflows/static_checks.yml
 
   linux:
     name: Linux
     needs: static-checks
-    uses: ./.github/workflows/linux_builds.yml
+    if: needs.static-checks.outputs.engine == 'true'
+    uses: ./.github/workflows/platform.yml
+    with:
+      rid: linux-x64
+      os: ubuntu-24.04
 
   windows:
     name: Windows
     needs: static-checks
-    uses: ./.github/workflows/windows_builds.yml
+    if: needs.static-checks.outputs.engine == 'true'
+    uses: ./.github/workflows/platform.yml
+    with:
+      rid: win-x64
+      os: windows-latest
 
   macos:
     name: macOS
     needs: static-checks
-    uses: ./.github/workflows/macos_builds.yml
+    if: needs.static-checks.outputs.engine == 'true'
+    uses: ./.github/workflows/platform.yml
+    with:
+      rid: osx-arm64
+      os: macos-latest
 
   docs:
     name: Docs
     needs: static-checks
     uses: ./.github/workflows/docs.yml
     secrets: inherit
+
+  # A release has everything: what runs at night too.
+  nightly:
+    name: Nightly checks
+    needs: static-checks
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/nightly.yml
+
+  passed:
+    name: CI passed
+    needs: [static-checks, linux, windows, macos, docs, nightly]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # A job that was skipped was skipped by the conditions above; one that failed or was cancelled fails the run.
+      - name: Every job passed or was not needed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped") and .["static-checks"].result == "success"' > /dev/null
