@@ -60,6 +60,14 @@ internal sealed class Program : IDisposable
 
     public uint NetIdOf(Entity entity) => World.Get<Replicated>(entity).NetId;
 
+    /// <summary>What the program is doing, for a test that timed out: its part, its port and its connections.</summary>
+    public string Describe()
+    {
+        string part = Replication.IsServer ? "server" : Replication.IsClient ? "client " + Replication.LocalNumber : "off";
+        string peers = string.Join(", ", Replication.Connections.Select(peer => $"#{peer.Number} {peer.Address} ping {peer.Ping} ms, {peer.EntityCount} entities"));
+        return $"{part} (port {Net.ListeningPort}, {Net.Status}) with [{peers}]";
+    }
+
     /// <summary>The entity of this program that the net id names, once it has arrived.</summary>
     public Entity Find(uint netId) => Replication.ClientEntityOf(netId);
 }
@@ -72,7 +80,7 @@ internal static class ReplicationKit
         var clock = Stopwatch.StartNew();
         while (!done())
         {
-            Assert.True(clock.Elapsed.TotalSeconds < seconds, "timed out waiting");
+            Assert.True(clock.Elapsed.TotalSeconds < seconds, "timed out waiting: " + string.Join("; ", programs.Select(p => p.Describe())));
             foreach (Program program in programs)
             {
                 program.Step(dt);
