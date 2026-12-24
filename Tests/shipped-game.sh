@@ -44,8 +44,11 @@ rm -rf "$out"
 mkdir -p "$out"
 before=$(git status --porcelain "$fixture")
 
-begin "The reflected ECS under NativeAOT"
-"$runtime" --smoke
+# It ends with the version of the Vulkan loader, which the Windows and macOS runners do not have.
+if [ "$rid" = linux-x64 ]; then
+  begin "Every native library and the reflected ECS under NativeAOT"
+  "$runtime" --smoke
+fi
 
 begin "With no game next to it the runtime says so and exits with 1"
 status=0
