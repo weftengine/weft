@@ -1579,7 +1579,7 @@ public static unsafe class EditorApp
         {
             ImGuiStyle* style = ImGui.GetStyle();
             float button = IconUi.TextWidth(IconUi.Gap(IconUi.TextPoints)) + (style->FramePadding.X * 2f);
-            float total = (button * 4f) + (style->ItemSpacing.X * 3f);
+            float total = (button * 4f) + Gui.Scaled(20f) + (style->ItemSpacing.X * 4f);
             float barWidth = ImGui.GetWindowWidth();
             Gui.SameLine(0f);
             ImGui.SameLine(Math.Max(ImGui.GetCursorPosX() - style->ItemSpacing.X + 30f, (barWidth - total) * 0.5f), 0f);
@@ -1612,6 +1612,9 @@ public static unsafe class EditorApp
             });
 
             Gui.SameLine();
+            Gui.Disabled(playing || project.ImportBusy, () => DrawPlayMenu(project));
+
+            Gui.SameLine();
             Gui.Disabled(!playing || held, () =>
             {
                 if (StateButton(IconId.Pause, "pause", paused ? "Paused (click to resume)" : "Pause", null, paused ? EditorTheme.PausedAmber : null) && playing)
@@ -1637,6 +1640,59 @@ public static unsafe class EditorApp
                     TogglePlay(project);
                 }
             });
+        }
+
+        private int _networkClients = 1;
+        private float _networkLag;
+        private float _networkLoss;
+
+        // The button beside Play: a play that hosts a replication session, with clients of its own.
+        private void DrawPlayMenu(EditorProject project)
+        {
+            if (Gui.SmallButton("...##play_menu"))
+            {
+                Gui.OpenPopup("##play_network");
+            }
+
+            Gui.Tooltip("Play as a network server, with clients");
+            if (!Gui.BeginPopup("##play_network"))
+            {
+                return;
+            }
+
+            Ui.Text("Play as server with clients");
+            for (int clients = 0; clients <= NetworkPlayOptions.MaxClients; clients++)
+            {
+                if (Gui.Button((_networkClients == clients ? "[" + clients + "]" : " " + clients + " ") + "##clients" + clients))
+                {
+                    _networkClients = clients;
+                }
+
+                if (clients < NetworkPlayOptions.MaxClients)
+                {
+                    Gui.SameLine();
+                }
+            }
+
+            ImGui.SetNextItemWidth(Gui.Scaled(100f));
+            _ = Gui.DragFloat("Lag, ms one way", ref _networkLag, 1f, 0f, 500f, "%.0f");
+            ImGui.SetNextItemWidth(Gui.Scaled(100f));
+            _ = Gui.DragFloat("Loss, percent", ref _networkLoss, 0.5f, 0f, 50f, "%.0f");
+            Ui.Separator();
+            if (Gui.Button("Play as server"))
+            {
+                Gui.ClosePopup();
+                if (_export is { Busy: true })
+                {
+                    Say("An export is running: play when it has ended.");
+                }
+                else if (!project.PlayAsServer(new NetworkPlayOptions(_networkClients, (int)_networkLag, _networkLoss / 100f)) || project.PlayError is not null)
+                {
+                    Say("The game did not start as a server:\n" + project.PlayError);
+                }
+            }
+
+            Gui.EndPopup();
         }
 
         // An icon button for the menu bar that is filled with a colour while the state it shows holds (null: the ordinary button).

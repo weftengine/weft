@@ -60,6 +60,9 @@ public sealed unsafe partial class ReplicationSystem
 
         public float Relevance { get; set; }
 
+        /// <summary>Whether the entity has a step (prediction), as of the last tick.</summary>
+        public bool Simulated { get; set; }
+
         public Double3 Position { get; set; }
 
         public List<ComponentSlot?> Slots { get; } = [];
@@ -132,6 +135,24 @@ public sealed unsafe partial class ReplicationSystem
         public uint OwnerBits { get; set; }
 
         public bool OwnerAckDue { get; set; }
+
+        /// <summary>The inputs that wait, by the client's tick.</summary>
+        public Dictionary<uint, ScriptRecord> Inputs { get; } = [];
+
+        public bool InputStarted { get; set; }
+
+        /// <summary>The client tick whose input was applied last, and the newest one that arrived.</summary>
+        public uint InputApplied { get; set; }
+
+        public uint InputNewest { get; set; }
+
+        /// <summary>How many inputs may be applied: one is earned each server tick.</summary>
+        public double InputSteps { get; set; }
+
+        public ScriptRecord? LastInput { get; set; }
+
+        /// <summary>The ticks whose input never came.</summary>
+        public int MissedInputs { get; set; }
     }
 
     private sealed class ServerContext(ReplicationSystem owner) : IWireContext
@@ -206,6 +227,7 @@ public sealed unsafe partial class ReplicationSystem
     {
         _queuedCalls.Clear();
         _droppedCalls = 0;
+        ResetPrediction();
         _tick = 0;
         _accumulator = 0;
         _stamp = 0;
@@ -316,6 +338,10 @@ public sealed unsafe partial class ReplicationSystem
         else if (type == Protocol.MessageOwnerState && lane == Protocol.LaneOwner && conn.Welcomed)
         {
             ReadOwnerState(conn, ref reader);
+        }
+        else if (type == Protocol.MessageInput && lane == Protocol.LaneOwner && conn.Welcomed)
+        {
+            ReadInput(conn, ref reader);
         }
         else if (type == Protocol.MessageFocus && lane == Protocol.LaneOwner && conn.Welcomed)
         {
@@ -477,10 +503,13 @@ public sealed unsafe partial class ReplicationSystem
             _tick++;
             RunTick();
         }
+
+        ShowServerBodies((float)Math.Clamp(_accumulator / step, 0, 1));
     }
 
     private void RunTick()
     {
+        StepSimulated();
         Scan(first: false);
         foreach (ServerConn conn in _serverConns.Values)
         {
@@ -813,6 +842,14 @@ public sealed unsafe partial class ReplicationSystem
             }
 
             EntityTrack track = known.Track;
+            if (track.Simulated && track.Owner == conn.Number)
+            {
+                // What the client predicts is told every tick (with the input tick the state is after), first and whatever the bandwidth.
+                known.Priority = float.MaxValue;
+                _candidates.Add(known);
+                continue;
+            }
+
             if (track.LatestChange <= known.AckedTick)
             {
                 known.Priority = 0; // it has the latest
@@ -852,7 +889,8 @@ public sealed unsafe partial class ReplicationSystem
         int packets = 0;
         foreach (ConnEntity known in _candidates)
         {
-            if (conn.Tokens <= 0)
+            bool predicted = known.Priority == float.MaxValue;
+            if (conn.Tokens <= 0 && !predicted)
             {
                 break;
             }
@@ -870,7 +908,7 @@ public sealed unsafe partial class ReplicationSystem
                 _body.Clear();
                 included = [];
                 count = 0;
-                if (conn.Tokens <= 0)
+                if (conn.Tokens <= 0 && !predicted)
                 {
                     break;
                 }
@@ -896,16 +934,18 @@ public sealed unsafe partial class ReplicationSystem
     private static bool WriteRecord(ServerConn conn, ConnEntity known, WireWriter writer)
     {
         EntityTrack track = known.Track;
+        bool predicted = track.Simulated && track.Owner == conn.Number;
         long baseline = known.AckedTick;
+        long since = predicted ? -1 : baseline; // a predicted entity goes back to the whole state each time
         int changed = 0;
         int removed = 0;
         int withheld = 0;
 
         // The owner has its own of these, once it has confirmed news from after the entity became its own: until then it is told everything, so that it starts from the server's values.
-        bool owner = baseline >= 0 && baseline >= track.OwnerChangedTick && track.Owner == conn.Number;
+        bool owner = !predicted && baseline >= 0 && baseline >= track.OwnerChangedTick && track.Owner == conn.Number;
         foreach (ComponentSlot? slot in track.Slots)
         {
-            if (slot is null || slot.ChangedTick <= baseline)
+            if (slot is null || slot.ChangedTick <= (slot.Present ? since : baseline))
             {
                 continue;
             }
@@ -938,16 +978,21 @@ public sealed unsafe partial class ReplicationSystem
         }
 
         writer.WriteVarUInt(track.NetId);
-        writer.WriteByte(parent ? Protocol.RecordHasParent : (byte)0);
+        writer.WriteByte((byte)((parent ? Protocol.RecordHasParent : 0) | (predicted ? Protocol.RecordPredicted : 0)));
         if (parent)
         {
             writer.WriteVarUInt(conn.Entities.ContainsKey(track.ParentNetId) ? track.ParentNetId : 0);
         }
 
+        if (predicted)
+        {
+            writer.WriteVarUInt(conn.InputApplied);
+        }
+
         writer.WriteVarUInt((uint)changed);
         foreach (ComponentSlot? slot in track.Slots)
         {
-            if (slot is { Present: true } && slot.ChangedTick > baseline && !(owner && slot.OwnerWritable))
+            if (slot is { Present: true } && slot.ChangedTick > since && !(owner && slot.OwnerWritable))
             {
                 writer.WriteVarUInt((uint)slot.WireId);
                 writer.WriteVarUInt((uint)slot.Data.Length);

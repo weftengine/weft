@@ -34,6 +34,22 @@ public sealed unsafe partial class ReplicationSystem
         public Dictionary<int, OwnedSlot> Owned { get; } = [];
 
         public InterpolationBuffer Placements { get; } = new();
+
+        /// <summary>This client steps the entity itself: the server's state is where it goes back to before it runs its inputs again.</summary>
+        public bool Predicted { get; set; }
+
+        public bool Reconciled { get; set; }
+
+        public bool AuthorityDirty { get; set; }
+
+        /// <summary>The input tick the server's state is after.</summary>
+        public uint AuthorityInput { get; set; }
+
+        /// <summary>The server's newest components of a predicted entity, by wire id.</summary>
+        public Dictionary<int, byte[]> Authority { get; } = [];
+
+        /// <summary>How far the last reconciliation moved the entity, in metres.</summary>
+        public float LastCorrection { get; set; }
     }
 
     /// <summary>A component of the server, as the client resolved it to its own.</summary>
@@ -124,6 +140,7 @@ public sealed unsafe partial class ReplicationSystem
         _haveClock = false;
         _pending.Clear();
         _clientComponents.Clear();
+        ResetPrediction();
         ResetOwnerState();
     }
 
@@ -414,6 +431,7 @@ public sealed unsafe partial class ReplicationSystem
         }
 
         _ = _clientByEntity.Remove(known.Entity);
+        _ = _bodies.Remove(known.Entity);
         if (_world.IsAlive(known.Entity))
         {
             Despawned.Emit(known.Entity);
@@ -430,7 +448,7 @@ public sealed unsafe partial class ReplicationSystem
 
     private readonly record struct ParsedComponent(int WireId, int Start, int Length);
 
-    private readonly record struct ParsedRecord(uint NetId, bool HasParent, uint Parent, List<ParsedComponent> Changed, List<int> Removed);
+    private readonly record struct ParsedRecord(uint NetId, bool HasParent, uint Parent, bool Predicted, uint InputTick, List<ParsedComponent> Changed, List<int> Removed);
 
     private void ReadSnapshot(ref WireReader reader, int size)
     {
@@ -448,6 +466,8 @@ public sealed unsafe partial class ReplicationSystem
             byte flags = body.ReadByte();
             bool hasParent = (flags & Protocol.RecordHasParent) != 0;
             uint parent = hasParent ? body.ReadVarUInt32() : 0;
+            bool predicted = (flags & Protocol.RecordPredicted) != 0;
+            uint inputTick = predicted ? body.ReadVarUInt32() : 0;
             int changed = body.ReadCount(2);
             var components = new List<ParsedComponent>(changed);
             for (int c = 0; c < changed; c++)
@@ -466,7 +486,7 @@ public sealed unsafe partial class ReplicationSystem
                 removed.Add((int)body.ReadVarUInt32());
             }
 
-            records.Add(new ParsedRecord(netId, hasParent, parent, components, removed));
+            records.Add(new ParsedRecord(netId, hasParent, parent, predicted, inputTick, components, removed));
         }
 
         _ackDue = true;
@@ -562,6 +582,7 @@ public sealed unsafe partial class ReplicationSystem
                     {
                         known.Owner = value.Owner;
                         known.Owned.Clear();
+                        StopPredicting(known);
                     }
                 }
                 catch (WireFormatException problem)
@@ -570,6 +591,43 @@ public sealed unsafe partial class ReplicationSystem
                 }
             }
         }
+
+        // What this client predicts is not applied as it comes: it is kept, and the entity goes back to it and runs on from there (Reconcile).
+        bool predicted = record.Predicted && PredictedHere(known);
+        if (predicted)
+        {
+            if (!known.Predicted)
+            {
+                known.Predicted = true;
+                known.Reconciled = false;
+                known.Placements.Clear();
+            }
+
+            foreach (ParsedComponent parsed in record.Changed)
+            {
+                known.Authority[parsed.WireId] = data.Slice(parsed.Start, parsed.Length).ToArray();
+            }
+
+            foreach (int wireId in record.Removed)
+            {
+                _ = known.Authority.Remove(wireId);
+                if (ResolveComponent(wireId) is { } gone)
+                {
+                    _world.Remove(known.Entity, gone.Id);
+                }
+            }
+
+            known.AuthorityInput = record.InputTick;
+            known.AuthorityDirty = true;
+            if (record.HasParent)
+            {
+                _pending.Enqueue(new PendingUpdate(tick, known.NetId, 0, null, true, record.Parent), (tick, _pendingOrder++));
+            }
+
+            return;
+        }
+
+        StopPredicting(known);
 
         // An entity that just became this client's starts from the newest placement the server sent, not the one being shown, which is a moment old.
         bool takeOver = !wasMine && OwnedHere(known);
@@ -633,6 +691,17 @@ public sealed unsafe partial class ReplicationSystem
         }
     }
 
+    private void StopPredicting(ClientEntity known)
+    {
+        if (known.Predicted)
+        {
+            known.Predicted = false;
+            known.AuthorityDirty = false;
+            known.Authority.Clear();
+            _ = _bodies.Remove(known.Entity);
+        }
+    }
+
     private void ApplyComponent(ClientEntity known, ClientComponent component, ReadOnlySpan<byte> payload)
     {
         ComponentInfo info = component.Info!;
@@ -692,7 +761,7 @@ public sealed unsafe partial class ReplicationSystem
         }
 
         ClientComponent? component = ResolveComponent(update.WireId);
-        if (component is null)
+        if (component is null || known.Predicted)
         {
             return;
         }
@@ -754,12 +823,20 @@ public sealed unsafe partial class ReplicationSystem
             ApplyPending(next);
         }
 
+        foreach (ClientEntity known in _clientByNetId.Values)
+        {
+            if (known.AuthorityDirty && _world.IsAlive(known.Entity))
+            {
+                Reconcile(known);
+            }
+        }
+
         bool ownedTransform = OwnedTransform;
         double lead = 0;
         int leading = 0;
         foreach (ClientEntity known in _clientByNetId.Values)
         {
-            if (known.NoInterpolation || known.Placements.Count == 0 || !_world.IsAlive(known.Entity))
+            if (known.NoInterpolation || known.Predicted || known.Placements.Count == 0 || !_world.IsAlive(known.Entity))
             {
                 continue;
             }

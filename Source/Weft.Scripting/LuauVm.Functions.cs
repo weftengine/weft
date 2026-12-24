@@ -30,6 +30,12 @@ internal sealed class LuauFunction : ScriptFunction
 
     public override int Call(ReadOnlySpan<Value> arguments, Span<Value> results) => Vm.CallFunction(this, arguments, results);
 
+    public override Value CallForData(ReadOnlySpan<Value> arguments)
+    {
+        Span<Value> results = new Value[1];
+        return Vm.CallFunction(this, arguments, results, data: true) > 0 ? results[0] : default;
+    }
+
     /// <summary>Lets the registry forget the function (it is collected unless a script still holds it).</summary>
     public void Release()
     {
@@ -76,7 +82,7 @@ public sealed unsafe partial class LuauVm
         return (State*)known.Thread;
     }
 
-    internal int CallFunction(LuauFunction function, ReadOnlySpan<Value> arguments, Span<Value> results)
+    internal int CallFunction(LuauFunction function, ReadOnlySpan<Value> arguments, Span<Value> results, bool data = false)
     {
         ThrowIfDisposed();
         State* thread = CallThread(function.Owner);
@@ -98,7 +104,7 @@ public sealed unsafe partial class LuauVm
 
             for (int i = 0; i < results.Length; i++)
             {
-                results[i] = ReadValue(thread, top + 1 + i, TypeRef.Any);
+                results[i] = data ? ReadCallValue(thread, top + 1 + i, 0) : ReadValue(thread, top + 1 + i, TypeRef.Any);
             }
 
             return results.Length;

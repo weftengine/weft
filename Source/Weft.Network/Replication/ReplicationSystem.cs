@@ -70,6 +70,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
     private readonly Queue<NetEvent> _events = new();
     private Mode _mode;
     private int _tickRate;
+    private int _port;
     private int _bandwidth;
     private float _interpolationDelay;
     private float _pendingDt;
@@ -184,6 +185,14 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
     [Signal]
     public Signal<Entity> Despawned { get; } = new();
 
+    /// <summary>On a server, the UDP port it listens on; 0 otherwise.</summary>
+    [Property]
+    public int Port
+    {
+        get => _mode == Mode.Server ? _port : 0;
+        private set => _port = value;
+    }
+
     /// <summary>
     /// Starts a session as its server: listens on the UDP port (0 chooses a free one) and returns the port, or 0 when it could not be opened, the network is not installed, or a session is already running here. Entities
     /// that have <c>Replicated</c> already get their net ids now.
@@ -205,6 +214,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
         _listenOpenFor = 0;
 
         _mode = Mode.Server;
+        Port = bound;
         StartServer();
         return bound;
     }
@@ -249,6 +259,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
 
         _mode = Mode.Off;
         _events.Clear();
+        ResetPrediction();
     }
 
     // ---- The frame ----------------------------------------------------------------------------------------------------------------
@@ -297,6 +308,8 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
     /// </summary>
     public void Send()
     {
+        Simulate();
+        _simulated = false;
         float dt = _pendingDt;
         _pendingDt = 0;
         if (_mode == Mode.Server)

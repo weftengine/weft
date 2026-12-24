@@ -285,7 +285,7 @@ public sealed class EditorProject : IDisposable
 
     private ScriptSession Start(bool runScripts, string? scene, bool realAudio, DebugStart? debug = null)
     {
-        ScriptSession session = ScriptSession.StartGame(new GameStart { Folder = GameFolder, UserFolder = UserFolder, Watch = true, RealAudio = realAudio, RealSteam = false, RunScripts = runScripts, Scene = scene, Debug = debug });
+        ScriptSession session = ScriptSession.StartGame(new GameStart { Folder = GameFolder, UserFolder = UserFolder, Watch = true, RealAudio = realAudio, RealSteam = false, RunScripts = runScripts, Scene = scene, Debug = debug, HostPort = runScripts ? _hostPort : null });
 
         // What the watcher sees change is imported on a worker (see AutoImporter); a running game imports in place, as it always did.
         if (session.Reloader is { } reloader)
@@ -865,6 +865,89 @@ public sealed class EditorProject : IDisposable
 
     // ---- Play ----
 
+    private readonly List<IDisposable> _clients = [];
+    private int? _hostPort;
+
+    /// <summary>What starts a client of <see cref="PlayAsServer"/>: a runtime in a window of its own. Disposing what it returns ends the client.</summary>
+    public Func<NetworkClientStart, IDisposable> ClientLauncher { get; set; } = static start => new NetworkClientProcess(start);
+
+    /// <summary>How many clients the play has started.</summary>
+    public int ClientCount => _clients.Count;
+
+    /// <summary>
+    /// Plays with the editor's session as the server of a replication session and starts the clients, which join it over loopback from the same scene. The game's scripts see <c>game.host_port()</c> here and
+    /// <c>game.join_address()</c> in the clients; when they neither host nor join, the engine does. <see cref="Stop"/> ends the clients with the game. Returns false as <see cref="Play"/> does.
+    /// </summary>
+    public bool PlayAsServer(NetworkPlayOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (IsPlaying)
+        {
+            return false;
+        }
+
+        _hostPort = 0;
+        string scene = SceneWorld.SaveScene();
+        try
+        {
+            if (!Play())
+            {
+                return false;
+            }
+        }
+        finally
+        {
+            _hostPort = null;
+        }
+
+        if (!Session.Replication.IsServer)
+        {
+            PlayError = Session.Replication.IsClient ? "The game joined a server of its own: no clients were started." : "The game cannot host a session (is the network library installed?).";
+            Log.Error("Editor", PlayError);
+            return true;
+        }
+
+        _ = Session.Net.Simulate(options.LagMilliseconds, options.Loss);
+        int count = Math.Clamp(options.Clients, 0, NetworkPlayOptions.MaxClients);
+        string user = ScriptSession.UserDirectoryFor(GameFolder, UserFolder, Weft.Content.Packages.GameManifest.Load(GameFolder, out _));
+        try
+        {
+            Directory.CreateDirectory(user);
+            string sceneFile = Path.Combine(user, "network-play.wscn");
+            File.WriteAllText(sceneFile, scene);
+            for (int number = 1; number <= count; number++)
+            {
+                var start = new NetworkClientStart(number, GameFolder, Path.Combine(user, "network-client-" + number.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                    "127.0.0.1:" + Session.Replication.Port.ToString(System.Globalization.CultureInfo.InvariantCulture), sceneFile, options);
+                _clients.Add(ClientLauncher(start));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            PlayError = $"A client did not start: {e.Message}";
+            Log.Error("Editor", PlayError);
+        }
+
+        Log.Info("Editor", $"Hosting on port {Session.Replication.Port} with {_clients.Count} client(s)");
+        return true;
+    }
+
+    // The clients of a network play end with the game they joined.
+    private void EndClients()
+    {
+        if (Session is not null && _clients.Count > 0)
+        {
+            _ = Session.Net.Simulate(0, 0);
+        }
+
+        foreach (IDisposable client in _clients)
+        {
+            client.Dispose();
+        }
+
+        _clients.Clear();
+    }
+
     /// <summary>Runs the game's packages over a copy of the scene. Returns false (and says why in <see cref="PlayError"/>) when the game's scripts failed: the editor is back in editing, as it was.</summary>
     public bool Play()
     {
@@ -999,6 +1082,7 @@ public sealed class EditorProject : IDisposable
         _stopPending = false;
         SessionReplacing?.Invoke();
         Debugging.Forget();
+        EndClients();
         Session.Dispose();
         IsPlaying = false;
         IsPaused = false;
@@ -1785,6 +1869,7 @@ public sealed class EditorProject : IDisposable
         }
 
         _disposed = true;
+        EndClients();
         _navigationBaker?.Dispose();
         ExitPrefabMode();
         ReleaseCatalog();

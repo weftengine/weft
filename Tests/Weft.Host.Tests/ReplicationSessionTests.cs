@@ -41,6 +41,24 @@ public sealed class ReplicationSessionTests : IDisposable
             end
             return M
             """);
+        File.WriteAllText(Path.Combine(_root, "mover.luau"), """
+            local M = {}
+            M.properties = {
+                speed = 6,
+                ticks = { type = "number", default = 0, replicated = true },
+            }
+            function M.on_net_tick(self, input, dt)
+                if input.move == nil then
+                    return
+                end
+                local Transform = world:component("Transform")
+                local transform = world:get(self.entity, Transform)
+                transform.Position += input.move * self.speed * dt
+                world:set(self.entity, Transform, transform)
+                world:set(self.entity, world:component("Mover"), { ticks = self.ticks + 1 })
+            end
+            return M
+            """);
     }
 
     public void Dispose()
@@ -71,6 +89,7 @@ public sealed class ReplicationSessionTests : IDisposable
             _vm.SetGlobal("world", World);
             _vm.SetGlobal("replication", Replication);
             _behaviours = new BehaviourHost(_vm, World);
+            ScriptSession.ConnectPrediction(World, Replication, _behaviours);
             _ = _vm.Execute(_vm.BaseOwner, "=main", $$"""
                 local Transform = world:component("Transform")
                 local Replicated = world:component("Replicated")
@@ -193,6 +212,37 @@ public sealed class ReplicationSessionTests : IDisposable
         // The owner moved to 5; the server's judge clamps it to 2, and the owner is told.
         Pump(() => Field(server, "Got", "asked").ToInt32() > 0 && X(client) == 2, server, client);
         Assert.Equal(2, X(server));
+    }
+
+    [Fact]
+    public void ABehaviourStepsWithTheOwnersInputOnBothSidesAndTheyAgree()
+    {
+        using var server = new Peer(_root, $$"""
+            world:add_behaviour(gate, "{{_root}}/mover.luau")
+            replication.joined:connect(function(peer)
+                replication:set_owner(gate, peer)
+            end)
+            """);
+        using var client = new Peer(_root, $$"""
+            world:add_behaviour(gate, "{{_root}}/mover.luau")
+            local Sampled = world:component("Sampled", { moves = "i32" })
+            world:set(gate, Sampled, {})
+            replication:on_input(function()
+                local moves = world:get(gate, Sampled).moves
+                if moves >= 20 then
+                    return {}
+                end
+                world:set(gate, Sampled, { moves = moves + 1 })
+                return { move = Vector3(1, 0, 0), jump = false, say = "hi" }
+            end)
+            """);
+
+        int port = server.Replication.Host(0);
+        Assert.True(client.Replication.Join($"127.0.0.1:{port}"));
+
+        Pump(() => Field(server, "Mover", "ticks") is { IsNil: false } ticks && ticks.ToSingle() == 20f && Field(client, "Mover", "ticks").ToSingle() == 20f && Math.Abs(X(client) - 4) < 1e-4 && Math.Abs(X(server) - 4) < 1e-4, server, client);
+        Assert.Equal(6f, Field(client, "Mover", "speed").ToSingle());
+        Assert.Equal(20, Field(client, "Sampled", "moves").ToInt32());
     }
 
     private static unsafe double X(Peer session)

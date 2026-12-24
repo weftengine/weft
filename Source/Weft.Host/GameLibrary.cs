@@ -28,6 +28,8 @@ public static partial class GameLibrary
         EscapeQuits = true;
         s_timeScale = 1;
         DedicatedServer = false;
+        HostAtPort = null;
+        JoinAt = null;
     }
 
     /// <summary>Ends the run at the end of this frame (the window closes, a headless run stops).</summary>
@@ -59,6 +61,24 @@ public static partial class GameLibrary
     /// </summary>
     [Method]
     public static bool IsDedicatedServer() => DedicatedServer;
+
+    internal static int? HostAtPort { get; set; }
+
+    internal static string? JoinAt { get; set; }
+
+    /// <summary>
+    /// The port this run was asked to host a session on (<c>Weft.Runtime --host</c>, or the editor's Play as server; 0 means any free one), or nil: a game that plays alone or decides itself. Scripts call
+    /// <c>replication:host</c> with it; when none has by the time they have loaded, the engine does.
+    /// </summary>
+    [Method]
+    public static int? HostPort() => HostAtPort;
+
+    /// <summary>
+    /// The address this run was asked to join (<c>Weft.Runtime --connect</c>, or a client the editor starts), or nil. Scripts call <c>replication:join</c> with it (and do not make the world the server makes);
+    /// when none has by the time they have loaded, the engine does.
+    /// </summary>
+    [Method]
+    public static string? JoinAddress() => JoinAt;
 
     /// <summary>The time scale set by <c>set_time_scale</c> (1 by default).</summary>
     [Method]

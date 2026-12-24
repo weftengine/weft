@@ -4,7 +4,7 @@ namespace Weft.Network.Replication;
 internal static class Protocol
 {
     /// <summary>The version of the wire format. Two programs talk only when it is the same: a change to any message raises it.</summary>
-    public const ushort Version = 2;
+    public const ushort Version = 3;
 
     /// <summary>The first four bytes of a hello: <c>WREP</c>, which a program that is not a Weft game does not send.</summary>
     public const uint Magic = 0x50455257;
@@ -53,6 +53,9 @@ internal static class Protocol
     /// <summary>Client to server, <see cref="LaneOwner"/>: where a client that owns nothing looks (its relevance focus).</summary>
     public const byte MessageFocus = 34;
 
+    /// <summary>Client to server, <see cref="LaneOwner"/>: the inputs of the newest ticks of prediction.</summary>
+    public const byte MessageInput = 35;
+
     // The flags of a spawn.
     public const byte SpawnHasPrefab = 1;
 
@@ -67,6 +70,9 @@ internal static class Protocol
 
     // The flags of an entity record of a snapshot.
     public const byte RecordHasParent = 1;
+
+    /// <summary>The record is of an entity its receiver predicts: it holds the whole state and the input tick it is after.</summary>
+    public const byte RecordPredicted = 2;
 
     /// <summary>The ticks a client's acknowledgement can name beyond its newest packet: the packets before it, one bit each.</summary>
     public const int AckWindow = 32;

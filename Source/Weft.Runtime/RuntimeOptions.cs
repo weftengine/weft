@@ -72,6 +72,11 @@ internal sealed class RuntimeOptions
           --headless                           with --run or --game: no window and no GPU, n frames (default 1) of the world and the scripts' gui functions
           --server                             with --game: a dedicated server: no window, no GPU, no sound, no Steam, and no end until Ctrl+C or game.quit() (or --frames n); the game's scripts see game.is_dedicated_server() and host the session
                                                with replication:host(port) (implies --headless)
+          --host <port>                        with --game: ask the game to host a replication session on the port (0: any free one): game.host_port(); the engine hosts if no script does
+          --connect <host:port>                with --game: ask the game to join a replication server: game.join_address(); the engine joins if no script does. With --headless it runs in real time until stopped
+          --scene <file.wscn>                  with --game: start from this scene file instead of the entry scene of game.wgam
+          --net-lag <ms> / --net-loss <0-1>    with --game: delay or drop what this program sends, to try a bad network
+          --exit-on-disconnect                 with --connect: quit when the server is gone
           --screenshot <file.png>              with --headless (--run or --game): render the last frame, over the cleared background, to this image (its folder is created)
           --record <folder> [--record-every <n>]
                                                with --headless (--run or --game): render every n-th frame (default 1) as frame-000000.png, frame-000001.png and so on in this folder (created), for video or GIFs; --screenshot still writes the last frame
@@ -144,6 +149,24 @@ internal sealed class RuntimeOptions
 
     /// <summary>With --pack: the packs the game has already, for a patch pack.</summary>
     public List<string> Bases { get; } = [];
+
+    /// <summary>With --host: the port the game is asked to host on (null: not asked).</summary>
+    public int? HostPort { get; private set; }
+
+    /// <summary>With --connect: the server the game is asked to join.</summary>
+    public string? Connect { get; private set; }
+
+    /// <summary>With --scene: the scene file the game starts from.</summary>
+    public string? SceneFile { get; private set; }
+
+    /// <summary>With --net-lag: milliseconds added to what this program sends.</summary>
+    public int NetLag { get; private set; }
+
+    /// <summary>With --net-loss: the fraction of what this program sends that is dropped.</summary>
+    public float NetLoss { get; private set; }
+
+    /// <summary>With --exit-on-disconnect: quit when the server is gone.</summary>
+    public bool ExitOnDisconnect { get; private set; }
 
     /// <summary>With --game: reload files that change while the game runs.</summary>
     public bool Watch { get; private set; }
@@ -535,6 +558,67 @@ internal sealed class RuntimeOptions
 
                     options.Frames = frames;
                     break;
+                case "--host":
+                    if (!TryValue(args, ref i, out string hostPort, out problem))
+                    {
+                        return false;
+                    }
+
+                    if (!int.TryParse(hostPort, NumberStyles.None, CultureInfo.InvariantCulture, out int asked) || asked > 65535)
+                    {
+                        problem = "--host takes a port from 0 to 65535.";
+                        return false;
+                    }
+
+                    options.HostPort = asked;
+                    break;
+                case "--connect":
+                    if (!TryValue(args, ref i, out string address, out problem))
+                    {
+                        return false;
+                    }
+
+                    options.Connect = address;
+                    break;
+                case "--scene":
+                    if (!TryValue(args, ref i, out string scene, out problem))
+                    {
+                        return false;
+                    }
+
+                    options.SceneFile = scene;
+                    break;
+                case "--net-lag":
+                    if (!TryValue(args, ref i, out string lag, out problem))
+                    {
+                        return false;
+                    }
+
+                    if (!int.TryParse(lag, NumberStyles.None, CultureInfo.InvariantCulture, out int milliseconds) || milliseconds > 5000)
+                    {
+                        problem = "--net-lag takes milliseconds from 0 to 5000.";
+                        return false;
+                    }
+
+                    options.NetLag = milliseconds;
+                    break;
+                case "--net-loss":
+                    if (!TryValue(args, ref i, out string loss, out problem))
+                    {
+                        return false;
+                    }
+
+                    if (!float.TryParse(loss, NumberStyles.Float, CultureInfo.InvariantCulture, out float fraction) || fraction is not (>= 0 and <= 1))
+                    {
+                        problem = "--net-loss takes a fraction from 0 to 1.";
+                        return false;
+                    }
+
+                    options.NetLoss = fraction;
+                    break;
+                case "--exit-on-disconnect":
+                    options.ExitOnDisconnect = true;
+                    break;
                 case "--headless":
                     options.Headless = true;
                     break;
@@ -700,6 +784,13 @@ internal sealed class RuntimeOptions
             || options.WorkshopTags.Count > 0 || options.WorkshopNote is not null || options.Confirm || args.Contains("--visibility")))
         {
             problem = "--item, --title, --description, --preview, --visibility, --tags, --note and --confirm go with --workshop-upload.";
+            return false;
+        }
+
+        bool networked = options.HostPort is not null || options.Connect is not null || options.SceneFile is not null || options.NetLag != 0 || options.NetLoss != 0 || options.ExitOnDisconnect;
+        if (networked && options.Command != RuntimeCommand.Game && options.Command != RuntimeCommand.Launch)
+        {
+            problem = "--host, --connect, --scene, --net-lag, --net-loss and --exit-on-disconnect go with --game (or no command).";
             return false;
         }
 

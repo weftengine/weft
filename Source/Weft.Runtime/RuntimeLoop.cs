@@ -198,9 +198,16 @@ internal static class RuntimeLoop
         Log.Info("Runtime", pathSamples is { } samplesWanted
             ? $"path tracing {samplesWanted} sample(s) per pixel in at most {frames} frame(s) at {options.Width}x{options.Height} on {device.Name}"
             : $"{frames} frame(s) at {options.Width}x{options.Height} on {device.Name}");
+        // A run in a network session goes by the clock, as the other programs do.
+        var pace = options.Connect is not null || options.HostPort is not null ? Stopwatch.StartNew() : null;
         for (int i = 0; i < limit && !GameLibrary.QuitRequested; i++)
         {
             frames = i + 1;
+            if (pace is not null && (i / 60.0) - pace.Elapsed.TotalSeconds is > 0.001 and var early)
+            {
+                System.Threading.Thread.Sleep((int)(early * 1000));
+            }
+
             if (i < warmUp || pathSamples is null)
             {
                 Update(session, 1f / 60, frozen.Value);

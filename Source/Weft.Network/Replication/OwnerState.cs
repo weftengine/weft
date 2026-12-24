@@ -111,7 +111,7 @@ public sealed unsafe partial class ReplicationSystem
         int entities = 0;
         foreach (ClientEntity known in _clientByNetId.Values)
         {
-            if (!OwnedHere(known) || !_world.IsAlive(known.Entity))
+            if (!OwnedHere(known) || !_world.IsAlive(known.Entity) || Simulates(known.Entity))
             {
                 continue;
             }
@@ -289,7 +289,7 @@ public sealed unsafe partial class ReplicationSystem
         // Only what the connection owns now, and only the components an owner may change: everything else is dropped without a word (an owner that just lost the entity is not cheating).
         if (!_byNetId.TryGetValue(change.NetId, out EntityTrack? track) || change.WireId < 1 || change.WireId > _wireInfos.Count || change.WireId >= track.Slots.Count
             || track.Slots[change.WireId] is not { Present: true, OwnerWritable: true } slot || !_world.IsAlive(track.Entity)
-            || !_world.TryGet(track.Entity, out Replicated replicated) || replicated.Owner != conn.Number || !_world.Has(track.Entity, slot.Id))
+            || !_world.TryGet(track.Entity, out Replicated replicated) || replicated.Owner != conn.Number || !_world.Has(track.Entity, slot.Id) || Simulates(track.Entity))
         {
             return;
         }

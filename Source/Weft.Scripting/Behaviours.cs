@@ -62,6 +62,9 @@ public enum BehaviourCallback
 
     /// <summary><c>on_trigger_exit(self, other)</c>.</summary>
     TriggerExit,
+
+    /// <summary><c>on_net_tick(self, input, dt)</c>: one tick of replication for an entity, on the server with its owner's input and on the owning client as prediction.</summary>
+    NetTick,
 }
 
 /// <summary>One property of a behaviour module: what <c>Module.properties</c> declares.</summary>
@@ -190,13 +193,13 @@ public sealed unsafe class BehaviourModules
     /// <summary>The component field that says whether the behaviour is enabled.</summary>
     public const string EnabledField = "enabled";
 
-    internal const int CallbackCount = 16;
+    internal const int CallbackCount = 17;
 
     private static readonly string[] s_names =
     [
         "on_awake", "on_enable", "on_disable", "on_start", "on_fixed_update", "on_update", "on_late_update", "on_destroy",
         "on_contact_began", "on_contact_ended", "on_sensor_entered", "on_sensor_exited",
-        "on_collision_enter", "on_collision_exit", "on_trigger_enter", "on_trigger_exit",
+        "on_collision_enter", "on_collision_exit", "on_trigger_enter", "on_trigger_exit", "on_net_tick",
     ];
 
     private static readonly HashSet<string> s_reserved = new(StringComparer.Ordinal) { EnabledField, "entity", "world" };

@@ -64,7 +64,7 @@ internal static class Commands
 
         return Execute(options, game ? path : null, manifest, name,
             () => game
-                ? ScriptSession.StartGame(new GameStart { Folder = options.Path, UserFolder = options.UserFolder, Watch = options.Watch, RealAudio = !options.Headless, RealSteam = !options.Headless, DedicatedServer = options.Server, Debug = DebugStartOf(options) })
+                ? ScriptSession.StartGame(new GameStart { Folder = options.Path, UserFolder = options.UserFolder, Watch = options.Watch, RealAudio = !options.Headless, RealSteam = !options.Headless, DedicatedServer = options.Server, Debug = DebugStartOf(options), HostPort = options.HostPort, JoinAddress = options.Connect, Scene = SceneText(options) })
                 : ScriptSession.Start(path, realAudio: !options.Headless));
     }
 
@@ -99,8 +99,10 @@ internal static class Commands
         }
 
         return Execute(options, root, manifest, manifest.Name,
-            () => ScriptSession.StartGame(new GameStart { Folder = root, UserFolder = options.UserFolder, RealAudio = !options.Headless, RealSteam = !options.Headless, PacksOnly = true, Key = packKey, DedicatedServer = options.Server, Debug = DebugStartOf(options) }), shipped: true);
+            () => ScriptSession.StartGame(new GameStart { Folder = root, UserFolder = options.UserFolder, RealAudio = !options.Headless, RealSteam = !options.Headless, PacksOnly = true, Key = packKey, DedicatedServer = options.Server, Debug = DebugStartOf(options), HostPort = options.HostPort, JoinAddress = options.Connect, Scene = SceneText(options) }), shipped: true);
     }
+
+    private static string? SceneText(RuntimeOptions options) => options.SceneFile is { } file ? File.ReadAllText(file) : null;
 
     /// <summary>The debugger of a run that was asked for one (<c>--debug</c>, <c>--debug-port</c>, <c>--debug-wait</c>); null without.</summary>
     private static DebugStart? DebugStartOf(RuntimeOptions options) =>
@@ -148,9 +150,27 @@ internal static class Commands
                 return 0; // Steam starts the game again, through itself
             }
 
+            if (options.NetLag != 0 || options.NetLoss != 0)
+            {
+                _ = session.Net.Simulate(options.NetLag, options.NetLoss);
+            }
+
+            if (options.ExitOnDisconnect)
+            {
+                _ = session.Replication.Left.Connect((_, reason) =>
+                {
+                    if (!session.Replication.IsServer)
+                    {
+                        Log.Info("Runtime", $"The server is gone ({reason}): quitting.");
+                        GameLibrary.Quit();
+                    }
+                });
+            }
+
             int frames;
             int result;
-            if (options.Server)
+            bool recording = options.Screenshot is not null || options.RecordFolder is not null;
+            if (options.Server || (options.Headless && !recording && (options.Connect is not null || options.HostPort is not null)))
             {
                 result = RuntimeLoop.Server(options, session, out frames);
             }

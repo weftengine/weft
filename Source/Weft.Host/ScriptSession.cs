@@ -26,6 +26,7 @@ using Weft.Network.Replication;
 using Weft.Input;
 using Weft.Navigation;
 using Weft.Physics;
+using Weft.Reflection;
 using Weft.Rendering;
 using Weft.Rendering.Animation;
 using Weft.UI;
@@ -361,6 +362,55 @@ public sealed partial class ScriptSession : IDisposable
         return replication;
     }
 
+    /// <summary>The step of a session's prediction: the behaviours that have <c>on_net_tick</c>.</summary>
+    private sealed class BehaviourSimulation(BehaviourHost behaviours) : INetSimulation
+    {
+        public bool Simulates(Entity entity) => behaviours.HasNetTick(entity);
+
+        public void Simulate(Entity entity, ScriptRecord input, float dt) => behaviours.NetTick(entity, input, dt);
+    }
+
+    /// <summary>
+    /// Makes the behaviours of a world the step of its replication (<c>on_net_tick</c>), and the dynamic physics bodies of a client's replicated entities kinematic, so that only the server simulates them. A session
+    /// does it; a program that makes these objects itself calls it.
+    /// </summary>
+    public static void ConnectPrediction(World world, ReplicationSystem replication, BehaviourHost behaviours)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(replication);
+        ArgumentNullException.ThrowIfNull(behaviours);
+        replication.Simulation = new BehaviourSimulation(behaviours);
+        _ = replication.Spawned.Connect(entity =>
+        {
+            if (replication.IsClient && world.TryGet(entity, out Rigidbody body) && body.Motion == RigidbodyMotion.Dynamic)
+            {
+                body.Motion = RigidbodyMotion.Kinematic;
+                world.Set(entity, in body);
+            }
+        });
+    }
+
+    // A run that was asked to host or join and whose scripts did neither.
+    private static void JoinOrHost(ReplicationSystem replication, GameStart start)
+    {
+        if (!start.RunScripts || replication.IsServer || replication.IsClient)
+        {
+            return;
+        }
+
+        if (start.JoinAddress is { } address)
+        {
+            if (!replication.Join(address))
+            {
+                Log.Error("Replication", $"Cannot join {address}.");
+            }
+        }
+        else if (start.HostPort is { } port && replication.Host(port) == 0)
+        {
+            Log.Error("Replication", $"Cannot host on port {port}.");
+        }
+    }
+
     /// <summary>Makes the network system scripts see as <c>net</c> (the engine owns it: it lives until the session ends). It opens no socket until a script listens or connects.</summary>
     private static NetSystem InstallNet(LuauVm vm)
     {
@@ -650,6 +700,7 @@ public sealed partial class ScriptSession : IDisposable
             SaveSystem saves = InstallSaves(vm, nothing, world);
             settings = InstallSettings(vm, new SettingsStore(), input, audio, new EngineSettingDefaults()); // a single script keeps no settings between runs
             behaviours = StartBehaviours(vm, world, physics);
+            ConnectPrediction(world, replication, behaviours);
             vm.Execute(vm.BaseOwner, "@" + path, File.ReadAllText(path, Encoding.UTF8));
             return new ScriptSession(world, vm, input, physics, navigation, audio, steam, net, models, materials, environments, animation, effects, terrain, particles, ui, assets, localization, saves, settings) { Behaviours = behaviours, Replication = replication };
         }
@@ -728,6 +779,8 @@ public sealed partial class ScriptSession : IDisposable
         ScriptGui.Clear();
         GameLibrary.Reset();
         GameLibrary.DedicatedServer = start.DedicatedServer;
+        GameLibrary.HostAtPort = start.HostPort;
+        GameLibrary.JoinAt = start.JoinAddress;
         var files = new VirtualFileSystem();
         if (!start.PacksOnly)
         {
@@ -1013,6 +1066,13 @@ public sealed partial class ScriptSession : IDisposable
                 Log.Info("Runtime", "Watching for changes: scripts that were required, definitions and assets are reloaded when their files change.");
             }
 
+            replication.SmoothSteps = !start.DedicatedServer;
+            if (behaviours is not null)
+            {
+                ConnectPrediction(world, replication, behaviours);
+                JoinOrHost(replication, start);
+            }
+
             return new ScriptSession(world, vm, input, physics, navigation, audio, steamSystem, net, models, materials, environments, animation, effects, terrain, particles, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)], Behaviours = behaviours, DeclarationVm = declarations, DebugServer = debugServer, Replication = replication };
         }
         catch
@@ -1182,6 +1242,7 @@ public sealed partial class ScriptSession : IDisposable
             Net.Update();                   // so do the network's: connections made, messages arrived
             Replication.Receive(deltaSeconds); // and what the server showed: its entities are in the world before the systems and scripts look
             Input.Update(InputDevices.Now); // holds that came due and taps that timed out fire before the systems and scripts read the actions
+            Replication.Simulate();         // a client's prediction: its ticks with the input of now, before the systems look at where its entities are
         }
 
         _terrainPhysics.Apply();        // the ground of terrains that appeared or changed, as the bodies of colliders are made by the update

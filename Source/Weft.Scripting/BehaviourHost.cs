@@ -775,8 +775,9 @@ public sealed unsafe class BehaviourHost : IDisposable
         Invoke(instance, callback, 0, 0, 0, default, default);
     }
 
-    // mode: 0 = self only, 1 = self and dt, 2 = self and other, 3 = self, other, point and normal, 4 = self, other and a contact table (point, normal, speed, surface).
-    private bool Invoke(Instance instance, BehaviourCallback callback, int mode, float dt, ulong other, Vector3 point, Vector3 normal, float speed = 0, string? surface = null)
+    // mode: 0 = self only, 1 = self and dt, 2 = self and other, 3 = self, other, point and normal, 4 = self, other and a contact table (point, normal, speed, surface),
+    // 5 = self, the input table and dt.
+    private bool Invoke(Instance instance, BehaviourCallback callback, int mode, float dt, ulong other, Vector3 point, Vector3 normal, float speed = 0, string? surface = null, ScriptRecord? input = null)
     {
         State* L = instance.Thread;
         int top = Lua.Gettop(L);
@@ -817,6 +818,11 @@ public sealed unsafe class BehaviourHost : IDisposable
                     RawSetField(L, "speed");
                     Stack.PushString(L, surface ?? "");
                     RawSetField(L, "surface");
+                    arguments = 3;
+                    break;
+                case 5:
+                    _vm.PushValue(L, Value.Table(input!));
+                    Lua.Pushnumber(L, dt);
                     arguments = 3;
                     break;
                 default:
@@ -979,6 +985,53 @@ public sealed unsafe class BehaviourHost : IDisposable
         if (ran)
         {
             _world.PropagateTransforms();   // what on_late_update moved is in the transforms this frame is drawn with
+        }
+    }
+
+    // ---- Prediction ----------------------------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Whether an enabled behaviour of the entity has <c>on_net_tick</c>: such an entity is stepped by the server and predicted by its owner.</summary>
+    public bool HasNetTick(Entity entity)
+    {
+        if (_closed)
+        {
+            return false;
+        }
+
+        Flush();
+        if (_byEntity.TryGetValue(entity.Id, out List<Instance>? list))
+        {
+            foreach (Instance instance in list)
+            {
+                if (Runs(instance) && instance.Module.Has(BehaviourCallback.NetTick))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Calls <c>on_net_tick(self, input, dt)</c> of each enabled behaviour of the entity that has it, in the order they were added.</summary>
+    public void NetTick(Entity entity, ScriptRecord input, float dt)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        if (_closed || !_byEntity.TryGetValue(entity.Id, out List<Instance>? list))
+        {
+            return;
+        }
+
+        foreach (Instance instance in list.ToArray())
+        {
+            if (Runs(instance) && instance.Module.Has(BehaviourCallback.NetTick))
+            {
+                EnsureStarted(instance);
+                if (Runs(instance))
+                {
+                    _ = Invoke(instance, BehaviourCallback.NetTick, 5, dt, 0, default, default, input: input);
+                }
+            }
         }
     }
 
