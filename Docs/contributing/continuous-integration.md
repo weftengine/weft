@@ -44,6 +44,8 @@ Every test has one owner, and the same command runs it on your machine.
 
 - **The solution is the list of test projects.** `dotnet test --solution Weft.slnx` runs what is in it, and a test (`SolutionTests`) fails when a project in `Tests/` is not.
 - **The Luau tests run twice on purpose**: `Weft.Scripting.Tests` runs `Tests/Luau` on the JIT, `test-shipped` in the NativeAOT runtime that games ship with, where different things break.
+- **The rendering tests are three projects** (`Weft.Rendering.Tests`, `.Shaders.Tests`, `.RayTracing.Tests`) because `dotnet test` runs projects side by side, and inside one process nearly all of them wait for each other: one Vulkan device
+  serves the GPU tests one at a time, and the Slang compiler takes one caller at a time. They are the longest tests, so put a new one where its subject is. GPU tests give their `SceneRenderer` the folder `GpuFixture.ShaderCacheFolder`: without it a renderer compiles its shaders again.
 - **Tests are not samples.** Nothing runs `Samples/` and no test depends on one; the solution only builds them.
 
 ### What a platform must have

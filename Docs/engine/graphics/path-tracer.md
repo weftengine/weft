@@ -49,5 +49,5 @@ Each thread (`ptTrace(pixel)`) jitters the camera ray across the pixel using int
 
 ## Tests
 
-- **GPU (`Weft.Rendering.Tests`):** `PathTracerTests` (white furnace within 3%, Lambertian sun parity with forward within 1%, point-light falloff/penumbra, blended/masked alpha, reset hash triggers, NEE vs. BSDF-only MIS agreement, multi-bounce, unsupported-GPU fallback).
+- **GPU (`Weft.Rendering.RayTracing.Tests`):** `PathTracerTests` (white furnace within 3%, Lambertian sun parity with forward within 1%, point-light falloff/penumbra, blended/masked alpha, reset hash triggers, NEE vs. BSDF-only MIS agreement, multi-bounce, unsupported-GPU fallback).
 - **CPU / Shaders / Runtime:** `BsdfSamplingTests` (PDF integration and solid-angle chi-square across all lobes), `ShaderCompilationTests`, `LayoutAndMathTests` (`GpuPathTracePush` 80 B), runtime `--path-trace` CLI tests.

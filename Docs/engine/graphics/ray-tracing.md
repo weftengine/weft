@@ -82,5 +82,5 @@ Passes bind the TLAS by **device address** (`GpuFrameData.Tlas`, offset `392`), 
 
 ## Tests
 
-- **GPU (`Weft.Rendering.Tests`):** `RayTracingTests` (Möller–Trumbore parity, 5 km/mirrored transforms, budgets, deferred disposal), `RayTracedShadowTests` (analytic footprint, penumbra, `SourceRadius`, masked/blended/skinned casters), `RayTracedReflectionTests` (off-screen reflection, roughness ramp, masked cutouts, RT AO pass substitution, unsupported-GPU fallback).
+- **GPU (`Weft.Rendering.RayTracing.Tests`):** `RayTracingTests` (Möller–Trumbore parity, 5 km/mirrored transforms, budgets, deferred disposal), `RayTracedShadowTests` (analytic footprint, penumbra, `SourceRadius`, masked/blended/skinned casters), `RayTracedReflectionTests` (off-screen reflection, roughness ramp, masked cutouts, RT AO pass substitution, unsupported-GPU fallback).
 - **CPU / Shaders:** `LayoutAndMathTests` (`GpuFrameData` 608 B, `GpuInstance` 224 B, `GpuRtAoPush` 48 B), `ShaderCompilationTests`, `MetalShaderTests`, `ShaderImportTests` (`WEFT_RT=1` variant).

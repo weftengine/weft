@@ -17,7 +17,7 @@ Steamworks · Dear ImGui (dev tools and the editor) · RmlUi with Luau in its do
 - `Source/Weft.Host/`: what runs a game (session, world view, undo history), shared by `Weft.Runtime` and `Weft.Editor` (the ImGui editor).
 - `Source/Weft.Export/`: game export (the runtime of a platform, native libraries, packs, the embedded pack key).
 - `Tools/Weft.Build/`: build orchestration and the bindings generator (ClangSharp, written from scratch).
-- `Tests/`: one xUnit project per library. `Samples/`, `Legal/`, `Bin/` (build output).
+- `Tests/`: one xUnit project per library (three for `Weft.Rendering`, by subject). `Samples/`, `Legal/`, `Bin/` (build output).
 - `Docs/` (MkDocs): `manual/` is the Manual for game makers (Luau, data, the editor), `engine/` is Engine development for maintainers and C# users (architecture, libraries, hosting; `contributing/` is under it), and `api/` the API reference.
 
 ## Commands

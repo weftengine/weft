@@ -9,6 +9,8 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Weft.Rendering.Tests" />
+    <InternalsVisibleTo Include="Weft.Rendering.Shaders.Tests" />
+    <InternalsVisibleTo Include="Weft.Rendering.RayTracing.Tests" />
   </ItemGroup>
   <ItemGroup>
     <!-- The shaders are compiled at run time (and by the tests), so they ship next to the program in a Shaders folder. -->

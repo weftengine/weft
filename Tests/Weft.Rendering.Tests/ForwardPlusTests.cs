@@ -475,34 +475,6 @@ public class ForwardPlusTests(GpuFixture gpu) : GpuTest(gpu)
     }
 }
 
-/// <summary>The scene of the golden image: a ground, four boxes, a glass pane, an emissive block, a sun, three point lights and a spot.</summary>
-internal static class GoldenScene
-{
-    public static ModelData Build()
-    {
-        var scene = new TestScene();
-        int ground = scene.AddMaterial(new MaterialData { BaseColorFactor = new Vector4(0.45f, 0.5f, 0.42f, 1), RoughnessFactor = 0.9f, MetallicFactor = 0 });
-        int red = scene.AddMaterial(new MaterialData { BaseColorFactor = new Vector4(0.8f, 0.12f, 0.1f, 1), RoughnessFactor = 0.45f, MetallicFactor = 0 });
-        int metal = scene.AddMaterial(new MaterialData { BaseColorFactor = new Vector4(0.95f, 0.8f, 0.45f, 1), RoughnessFactor = 0.25f, MetallicFactor = 1 });
-        int blue = scene.AddMaterial(new MaterialData { BaseColorFactor = new Vector4(0.1f, 0.25f, 0.8f, 1), RoughnessFactor = 0.15f, MetallicFactor = 0 });
-        int glass = scene.AddMaterial(new MaterialData { BaseColorFactor = new Vector4(0.4f, 0.9f, 0.6f, 0.35f), RoughnessFactor = 0.2f, AlphaMode = AlphaMode.Blend, DoubleSided = true });
-        int emissive = scene.AddMaterial(new MaterialData { BaseColorFactor = new Vector4(0.1f, 0.1f, 0.1f, 1), EmissiveFactor = new Vector3(4f, 1.6f, 0.4f) });
-
-        scene.AddGround(14, ground)
-            .AddBox(new Vector3(-3.2f, 0.9f, -1f), new Vector3(1.8f, 1.8f, 1.8f), red)
-            .AddBox(new Vector3(0f, 0.6f, 0.5f), new Vector3(1.2f, 1.2f, 1.2f), metal)
-            .AddBox(new Vector3(3.0f, 1.2f, -2f), new Vector3(1.4f, 2.4f, 1.4f), blue)
-            .AddBox(new Vector3(1.5f, 0.15f, 2.2f), new Vector3(0.8f, 0.3f, 0.8f), emissive)
-            .AddWall(new Vector3(-0.5f, 1.1f, 2.8f), 1.6f, 1.1f, glass)
-            .AddLight(TestScene.Sun(new Vector3(-0.4f, -1f, -0.3f), new Vector3(1f, 0.95f, 0.85f), 1.2f))
-            .AddLight(TestScene.Point(new Vector3(-1.6f, 1.6f, 1.6f), new Vector3(1f, 0.4f, 0.25f), 30f, range: 7f))
-            .AddLight(TestScene.Point(new Vector3(2.4f, 2.6f, 0.2f), new Vector3(0.3f, 0.5f, 1f), 40f, range: 8f))
-            .AddLight(TestScene.Point(new Vector3(1.5f, 0.7f, 2.2f), new Vector3(1f, 0.5f, 0.1f), 12f, range: 4f))
-            .AddLight(TestScene.Spot(new Vector3(-4f, 4f, 3f), new Vector3(0.9f, -1f, -0.9f), new Vector3(1f, 1f, 0.9f), 180f, 0.12f, 0.35f));
-        return scene.ToModel();
-    }
-}
-
 /// <summary>A composed scene rendered offscreen and compared with a stored image.</summary>
 public class GoldenImageTests(GpuFixture gpu) : GpuTest(gpu)
 {

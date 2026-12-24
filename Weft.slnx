@@ -74,6 +74,8 @@
     <Project Path="Tests/Weft.Physics.Tests/Weft.Physics.Tests.csproj" />
     <Project Path="Tests/Weft.Platform.Tests/Weft.Platform.Tests.csproj" />
     <Project Path="Tests/Weft.Reflection.Tests/Weft.Reflection.Tests.csproj" />
+    <Project Path="Tests/Weft.Rendering.RayTracing.Tests/Weft.Rendering.RayTracing.Tests.csproj" />
+    <Project Path="Tests/Weft.Rendering.Shaders.Tests/Weft.Rendering.Shaders.Tests.csproj" />
     <Project Path="Tests/Weft.Rendering.Tests/Weft.Rendering.Tests.csproj" />
     <Project Path="Tests/Weft.Runtime.Tests/Weft.Runtime.Tests.csproj" />
     <Project Path="Tests/Weft.Scripting.Tests/Weft.Scripting.Tests.csproj" />

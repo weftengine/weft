@@ -104,5 +104,5 @@ Measured on RTX 4080 SUPER (1920×1080, Sponza, 3,588 probes × 128 rays = 459k 
 
 ## Tests
 
-- **GPU (`Weft.Rendering.Tests`):** `GlobalIlluminationTests` and `GlobalIlluminationProbesTests` (Cornell color bleed, sky/emission accuracy, path-tracer comparison within 0.75–1.25×, light-switch streak vs. stability, thin-wall Chebyshev occlusion, budget sweeps, relocation/reactivation, debug visualization, unsupported-GPU fallback).
+- **GPU (`Weft.Rendering.RayTracing.Tests`):** `GlobalIlluminationTests` and `GlobalIlluminationProbesTests` (Cornell color bleed, sky/emission accuracy, path-tracer comparison within 0.75–1.25×, light-switch streak vs. stability, thin-wall Chebyshev occlusion, budget sweeps, relocation/reactivation, debug visualization, unsupported-GPU fallback).
 - **CPU / Host / Editor:** `GlobalIlluminationMathTests`, `LayoutAndMathTests` (`GpuFrameData` 608 B, `GpuGiVolume` 112 B), `ShaderCompilationTests`, `MetalShaderTests`, `GiVolumeScriptTests`, `GiVolumeGizmoTests`.

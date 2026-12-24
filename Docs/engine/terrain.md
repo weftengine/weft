@@ -87,4 +87,4 @@ During `PrepareRayTracing`, `TerrainRayTracing` builds a coarse triangle mesh pe
 
 ## Tests
 
-`Tests/Weft.Content.Tests` (`TerrainAssetTests`, `Png16Tests`, `TerrainDataTests`), `Tests/Weft.Host.Tests/TerrainSessionTests`, `Tests/Weft.Physics.Tests`, `Tests/Weft.Editor.Tests/TerrainEditorTests`, and `Tests/Weft.Rendering.Tests` (`TerrainSelectorTests`, `TerrainRayTracingTests`, `GpuTerrainTests`, `RenderWorldTerrainTests`, `LayoutAndMathTests`, `ShaderCompilationTests`).
+`Tests/Weft.Content.Tests` (`TerrainAssetTests`, `Png16Tests`, `TerrainDataTests`), `Tests/Weft.Host.Tests/TerrainSessionTests`, `Tests/Weft.Physics.Tests`, `Tests/Weft.Editor.Tests/TerrainEditorTests`, and `Tests/Weft.Rendering.Tests` (`TerrainSelectorTests`, `GpuTerrainTests`, `RenderWorldTerrainTests`, `LayoutAndMathTests`), `Tests/Weft.Rendering.RayTracing.Tests` (`TerrainRayTracingTests`) and `Tests/Weft.Rendering.Shaders.Tests` (`ShaderCompilationTests`).

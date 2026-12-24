@@ -74,4 +74,4 @@ If no instance has non-zero `dt` or spawns, simulation passes are skipped and ex
 
 ## Tests
 
-- **CPU / GPU (`Weft.Rendering.Tests`):** Range allocator stress tests, closed-form gravity/drag trajectory accuracy, 1,000+ km world-anchor parity, sorted alive-set determinism across renderers, post-TAA ghosting checks, and MSL compilation (`MetalShaderTests`).
+- **CPU / GPU (`Weft.Rendering.Tests`):** Range allocator stress tests, closed-form gravity/drag trajectory accuracy, 1,000+ km world-anchor parity, sorted alive-set determinism across renderers, post-TAA ghosting checks, and MSL compilation (`MetalShaderTests`, in `Weft.Rendering.Shaders.Tests`).

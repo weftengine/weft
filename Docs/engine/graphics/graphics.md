@@ -101,5 +101,5 @@ Shaders are written in Slang with row-major matrices, targeting Vulkan 1.3 (SPIR
 
 ## Tests
 
-- **Seam & shaders (`Weft.Graphics.Tests`, `Weft.Rendering.Tests`):** `BackendSeamTests`, `BindlessTests`, `MetalShaderTests` (`AppleCompilesEveryEngineShaderToMetal` runs `xcrun metal -c` on macOS CI).
+- **Seam & shaders (`Weft.Graphics.Tests`, `Weft.Rendering.Shaders.Tests`):** `BackendSeamTests`, `BindlessTests`, `MetalShaderTests` (`AppleCompilesEveryEngineShaderToMetal` runs `xcrun metal -c` on macOS CI).
 - **GPU (`Weft.Graphics.Tests`):** Shared device failing on any validation error; skipped without GPU unless `WEFT_REQUIRE_VULKAN=1` or `WEFT_REQUIRE_METAL=1` (`WEFT_GPU=<name>` selects device; `WEFT_WINDOW_TESTS=1` enables window tests; `MetalBackendTests` covers Metal).

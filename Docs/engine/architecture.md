@@ -44,7 +44,7 @@ Engine classes are described with `[WeftClass]`, `[Property]`, `[Method]` and `[
 ## The rest of the repository
 
 - `Tools/Weft.Build`: the build orchestration behind `./build.sh` (build, test, docs, native, AOT, version checks) and the bindings generator.
-- `Tests/`: one xUnit project per library, plus the Luau tests (`Tests/Luau`). They run in CI. A fixture a test needs lives in `Tests/`.
+- `Tests/`: one xUnit project per library (three for `Weft.Rendering`, by subject), plus the Luau tests (`Tests/Luau`). They run in CI. A fixture a test needs lives in `Tests/`.
 - `Samples/`: demo programs and benchmarks, run by hand. No test depends on one.
 - `Docs/`: this site. `Legal/`: third-party notices and licenses. `Bin/`: build output.
 

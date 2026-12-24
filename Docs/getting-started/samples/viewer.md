@@ -46,7 +46,7 @@ Weft.Samples.Viewer --gpu llvmpipe --headless --size 640x360 --frames 4 --screen
 ```
 
 The Viewer is a sample: people run it by hand, and neither CI nor any test runs it (there is no reference image to compare with). What the
-renderer must get right is tested, with its own fixtures, in `Tests/Weft.Rendering.Tests`. `./build.sh aot-viewer` publishes it with NativeAOT.
+renderer must get right is tested, with its own fixtures, in the `Tests/Weft.Rendering*.Tests` projects. `./build.sh aot-viewer` publishes it with NativeAOT.
 
 ## Models
 

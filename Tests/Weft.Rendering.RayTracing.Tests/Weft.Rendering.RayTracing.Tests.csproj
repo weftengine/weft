@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Ray tracing, global illumination and the path tracer: the renders that take longest without a GPU. A project of its own because the GPU tests of a process run one after another: dotnet test runs the projects side by side. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <AnalysisMode>Default</AnalysisMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Source/Weft.Rendering/Weft.Rendering.csproj" />
+    <Compile Include="../Weft.Native.Tests/NativeRequirements.cs" Link="NativeRequirements.cs" />
+    <Compile Include="../Weft.Graphics.Tests/GpuFixture.cs" Link="GpuFixture.cs" />
+    <Compile Include="../Weft.Rendering.Tests/ShaderFiles.cs" Link="ShaderFiles.cs" />
+    <Compile Include="../Weft.Rendering.Tests/TestScenes.cs" Link="TestScenes.cs" />
+  </ItemGroup>
+  <Import Project="../../ThirdParty/NativeLibraries.props" />
+</Project>

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- What Weft.Rendering does with shaders: they compile, import, reload, and make custom materials. A project of its own because Slang compiles one shader at a time in a process: dotnet test runs the projects side by side. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <AnalysisMode>Default</AnalysisMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Source/Weft.Rendering/Weft.Rendering.csproj" />
+    <Compile Include="../Weft.Native.Tests/NativeRequirements.cs" Link="NativeRequirements.cs" />
+    <Compile Include="../Weft.Graphics.Tests/GpuFixture.cs" Link="GpuFixture.cs" />
+    <Compile Include="../Weft.Rendering.Tests/ShaderFiles.cs" Link="ShaderFiles.cs" />
+    <Compile Include="../Weft.Rendering.Tests/TestScenes.cs" Link="TestScenes.cs" />
+  </ItemGroup>
+  <Import Project="../../ThirdParty/NativeLibraries.props" />
+</Project>
