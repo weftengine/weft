@@ -117,11 +117,36 @@ test.describe("replication", function()
 		client.replication.left:connect(function(peer, reason)
 			left_reason = reason
 		end)
+		local to_server = client.replication.connections[1].connection
 		server.replication:leave()
 		test.expect(server.replication.is_server).toBe(false)
-		test.expect(pump({ server, client }, function()
+		-- What the client saw while it waited, for a run where the goodbye does not come.
+		local start = os.clock()
+		local frames = 0
+		local port_closed_after: number? = nil
+		local told = pump({ server, client }, function()
+			frames += 1
+			if port_closed_after == nil and server.net.listening_port == 0 then
+				port_closed_after = os.clock() - start
+			end
 			return left_reason ~= nil
-		end)).toBe(true)
+		end)
+		if not told then
+			local function state_of(connection: any): string
+				local ok, state = pcall(function()
+					return tostring(connection.state)
+				end)
+				return if ok then state else "gone"
+			end
+			local seen = string.format(
+				"no word after %.2f s, %d frames; the server's port closed after %s s; the connection is %s",
+				os.clock() - start,
+				frames,
+				tostring(port_closed_after),
+				state_of(to_server)
+			)
+			test.expect(seen).toBe("told")
+		end
 		test.expect(client.replication.is_client).toBe(false)
 	end)
 

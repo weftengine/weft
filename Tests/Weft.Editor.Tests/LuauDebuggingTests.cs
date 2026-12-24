@@ -256,14 +256,14 @@ public sealed class LuauDebuggingTests
         debugging.Port = 0;
         debugging.WaitOnPlay = true;
         debugging.SetListening(true);
+        using var limit = new CancellationTokenSource(Patience);
         int frames = 0;
         debugging.HeldFrame = () =>
         {
             _ = Interlocked.Increment(ref frames); // what the editor draws while Play waits (a window that says so)
-            return true;
+            return !limit.IsCancellationRequested; // a client that never attaches fails the test instead of holding Play for ever
         };
 
-        using var limit = new CancellationTokenSource(Patience);
         bool startedBeforeAttach = true;
         bool waiting = false;
         Task client = Task.Run(async () =>
@@ -324,15 +324,15 @@ public sealed class LuauDebuggingTests
         LuauDebugging debugging = project.Debugging;
         debugging.Port = 0;
         debugging.SetListening(true);
+        using var limit = new CancellationTokenSource(Patience);
         int frames = 0;
         debugging.HeldFrame = () =>
         {
             _ = Interlocked.Increment(ref frames);
-            return true;
+            return !limit.IsCancellationRequested; // a client that fails lets the game go on, so the test ends
         };
         Assert.True(project.Play(), project.PlayError);
 
-        using var limit = new CancellationTokenSource(Patience);
         bool pausedSeen = false;
         string status = "";
         bool holdingSeen = false;
