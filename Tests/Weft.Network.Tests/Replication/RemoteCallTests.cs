@@ -55,7 +55,8 @@ public sealed class RemoteCallTests : IDisposable
         one.Replication.CallServer("say", [Value.String("from one")]);
         two.Replication.CallServer("say", [Value.String("from two")]);
         Pump(() => onServer.Count == 2, all);
-        Assert.Equal([(one.Replication.LocalNumber, "from one"), (two.Replication.LocalNumber, "from two")], onServer.Order().ToArray());
+        (int, string)[] expected = [(one.Replication.LocalNumber, "from one"), (two.Replication.LocalNumber, "from two")]; // the clients' numbers are in the order they joined, which is either
+        Assert.Equal(expected.Order().ToArray(), onServer.Order().ToArray());
 
         ReplicationPeer first = server.Replication.Connections.Single(peer => peer.Number == one.Replication.LocalNumber);
         Entity owned = server.Spawn(Double3.Zero, "Owned");

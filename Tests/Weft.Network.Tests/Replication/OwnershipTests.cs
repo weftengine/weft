@@ -137,12 +137,13 @@ public sealed class OwnershipTests : IDisposable
         uint petId = server.NetIdOf(pet);
         Pump(() => !other.Find(petId).IsNull, With(server, owner, other));
 
+        int gone = owner.Replication.LocalNumber; // 1 or 2: the two clients join together, in either order
         owner.Replication.Leave();
         Program[] rest = With(server, other);
         Pump(() => server.Replication.Connections.Count == 1 && !server.World.IsAlive(pet) && other.Find(petId).IsNull, rest);
         Assert.Equal(0, server.World.Get<Replicated>(player).Owner);
         Pump(() => other.World.Get<Replicated>(other.Find(id)).Owner == 0, rest);
-        Assert.Throws<ValueException>(() => server.Replication.SetOwner(player, 1));
+        Assert.Throws<ValueException>(() => server.Replication.SetOwner(player, gone)); // a player who left owns nothing
         Assert.Throws<ValueException>(() => server.Replication.SetOwner(server.World.CreateEntity("Plain"), 0));
     }
 

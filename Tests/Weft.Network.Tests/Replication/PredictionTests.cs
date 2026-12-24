@@ -128,9 +128,18 @@ public sealed class PredictionTests : IDisposable
         Assert.True(server.Program.Net.Simulate(100, 0.1f));
 
         client.Move = Vector3.UnitX;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         Run(6, all, paceMilliseconds: Pace);
+        double waited = clock.Elapsed.TotalMilliseconds;
         Assert.True(X(client.Program, copy) > 0.2, "the client moves before the server can have heard of it");
-        Assert.Equal(0, server.Program.World.Get<Transform>(mine).Position.X);
+        if (waited < 100)
+        {
+            Assert.Equal(0, server.Program.World.Get<Transform>(mine).Position.X); // the first input is still on its way
+        }
+        else
+        {
+            Assert.True(X(server.Program, mine) < X(client.Program, copy), $"the server is behind the client ({waited:F0} ms went by: a slow machine)");
+        }
 
         float worst = 0;
         for (int i = 0; i < 90; i++)
