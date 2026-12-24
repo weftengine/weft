@@ -193,6 +193,11 @@ public sealed class LuauDebuggingTests
         Assert.True(await CanConnectAsync(port));
 
         using var limit = new CancellationTokenSource(Patience);
+        while (debugging.HasClient)
+        {
+            await Task.Delay(5, limit.Token); // the probe took the one client's place until the server saw it close
+        }
+
         using DapTestClient client = await DapTestClient.ConnectAsync(port, limit.Token);
         await client.SendAsync("initialize", """{"adapterID":"test"}""", limit.Token);
         Assert.NotNull(await client.WaitEventAsync("initialized", limit.Token));
