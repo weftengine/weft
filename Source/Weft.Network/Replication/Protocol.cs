@@ -4,7 +4,7 @@ namespace Weft.Network.Replication;
 internal static class Protocol
 {
     /// <summary>The version of the wire format. Two programs talk only when it is the same: a change to any message raises it.</summary>
-    public const ushort Version = 3;
+    public const ushort Version = 4;
 
     /// <summary>The first four bytes of a hello: <c>WREP</c>, which a program that is not a Weft game does not send.</summary>
     public const uint Magic = 0x50455257;
@@ -41,6 +41,10 @@ internal static class Protocol
 
     /// <summary>Server to client, control lane: the value of a component of an owned entity that the server did not take from its owner.</summary>
     public const byte MessageCorrection = 7;
+
+    /// <summary>Both ways, control lane: the sender ends the session, for the reason that follows. Its layout stays the same in later versions of the protocol, so that a refusal reaches a client of another version.</summary>
+    public const byte MessageGoodbye = 8;
+
     public const byte MessageSnapshot = 16;
 
     /// <summary>Server to client, on the snapshot lane: which packets of owner state the server has.</summary>

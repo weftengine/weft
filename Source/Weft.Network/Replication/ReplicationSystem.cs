@@ -74,7 +74,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
     private int _bandwidth;
     private float _interpolationDelay;
     private float _pendingDt;
-    private double _listenOpenFor;
+    private long _listenUntil; // after a server's Leave, when its port closes (Stopwatch timestamp; 0: it is not waiting to)
 
     /// <summary>Makes the replication of <paramref name="world"/> over <paramref name="net"/>. Nothing is opened or sent until <see cref="Host"/> or <see cref="Join"/>.</summary>
     public ReplicationSystem(World world, NetSystem net, ReplicationOptions? options = null)
@@ -211,7 +211,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
             return 0;
         }
 
-        _listenOpenFor = 0;
+        _listenUntil = 0;
 
         _mode = Mode.Server;
         Port = bound;
@@ -270,13 +270,10 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
     {
         _pendingDt += deltaSeconds;
         double dt = deltaSeconds;
-        if (_listenOpenFor > 0)
+        if (_listenUntil != 0 && System.Diagnostics.Stopwatch.GetTimestamp() >= _listenUntil)
         {
-            _listenOpenFor -= dt;
-            if (_listenOpenFor <= 0)
-            {
-                _net.StopListening();
-            }
+            _listenUntil = 0;
+            _net.StopListening();
         }
 
         while (_events.Count > 0)
@@ -368,9 +365,9 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
     protected override void OnDestroyed()
     {
         Leave();
-        if (_listenOpenFor > 0)
+        if (_listenUntil != 0)
         {
-            _listenOpenFor = 0;
+            _listenUntil = 0;
             _net.StopListening();
         }
 
@@ -424,6 +421,19 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
     }
 
     private int _damaged;
+
+    // The library's own close is one packet: when it is lost, a peer that sends nothing hears of it only with its next keep-alive, seconds later. The goodbye goes first on the
+    // reliable lane, which is sent again until it arrives (the connection lingers for it), so that the other side knows at once.
+    private const int GoodbyeBytes = 512;
+
+    private void Goodbye(NetConnection connection, string reason)
+    {
+        _control.Clear();
+        _control.WriteByte(Protocol.MessageGoodbye);
+        _control.WriteString(reason);
+        _ = connection.SendBytes(_control.Span, reliable: true, Protocol.LaneControl);
+        connection.Close(reason, linger: true);
+    }
 
     private void Damaged(string where, WireFormatException problem, ReplicationPeer? peer)
     {

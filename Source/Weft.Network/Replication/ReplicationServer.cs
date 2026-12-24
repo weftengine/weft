@@ -104,7 +104,8 @@ public sealed unsafe partial class ReplicationSystem
 
         public bool Welcomed { get; set; }
 
-        public double Age { get; set; }
+        /// <summary>When the connection was made, on the real clock (<see cref="System.Diagnostics.Stopwatch"/>): how long it has had to say hello is the network's time, not the game's.</summary>
+        public long Since { get; } = System.Diagnostics.Stopwatch.GetTimestamp();
 
         /// <summary>The number of control messages sent after the welcome: the client counts the ones it processed, and says how many.</summary>
         public uint Control { get; set; }
@@ -243,7 +244,7 @@ public sealed unsafe partial class ReplicationSystem
     {
         foreach (ServerConn conn in _serverConns.Values)
         {
-            conn.Connection.Close("The server closed the session.", linger: true);
+            Goodbye(conn.Connection, "The server closed the session.");
         }
 
         _serverConns.Clear();
@@ -257,8 +258,8 @@ public sealed unsafe partial class ReplicationSystem
         _byEntity.Clear();
         _byNetId.Clear();
 
-        // The library ends the connections that came in through a listen socket, without a word, when the socket is closed: the port stays open for a second so that the goodbyes get out.
-        _listenOpenFor = 1.0;
+        // The library ends the connections that came in through a listen socket, without a word, when the socket is closed: the port stays open for a few real seconds so that the goodbyes get out.
+        _listenUntil = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(GoodbyeSeconds * System.Diagnostics.Stopwatch.Frequency);
     }
 
     private ReplicationPeer[] ServerPeers() => [.. _serverPeers];
@@ -327,6 +328,12 @@ public sealed unsafe partial class ReplicationSystem
         {
             Hello(conn, ref reader);
         }
+        else if (type == Protocol.MessageGoodbye && lane == Protocol.LaneControl)
+        {
+            string reason = reader.ReadString(GoodbyeBytes);
+            conn.Connection.Close(reason, linger: false);
+            Gone(conn.Connection, reason);
+        }
         else if (type == Protocol.MessageAck && lane == Protocol.LaneAck && conn.Welcomed)
         {
             Ack(conn, ref reader);
@@ -394,7 +401,7 @@ public sealed unsafe partial class ReplicationSystem
     // The text of a close is at most 128 bytes in the library, and it is what the client shows.
     private void Refuse(ServerConn conn, string message)
     {
-        conn.Connection.Close(message.Length > 120 ? message[..120] : message, linger: true);
+        Goodbye(conn.Connection, message.Length > 120 ? message[..120] : message);
         _ = _serverConns.Remove(conn.Connection);
     }
 
@@ -440,6 +447,9 @@ public sealed unsafe partial class ReplicationSystem
 
     // ---- The tick ----------------------------------------------------------------------------------------------------------------
 
+    private const double HelloSeconds = 10; // how long a new connection has to say hello, in real seconds
+    private const double GoodbyeSeconds = 3; // how long the port stays open after the server left, in real seconds: a goodbye that was lost is sent again by the transport in that time
+
     private void ServerReceiveFrame(double dt)
     {
         for (int i = _serverPeers.Count - 1; i >= 0; i--)
@@ -465,12 +475,12 @@ public sealed unsafe partial class ReplicationSystem
             }
         }
 
-        // A connection that does not say hello is not a client of ours.
+        // A connection that does not say hello in ten seconds is not a client of ours. Real seconds: a game's frames may be slow or fast (a test steps far faster than the network goes, and a hello
+        // that the transport sent again after a loss came "late" in its steps), and the hello comes when the network brings it.
         List<ServerConn>? stale = null;
         foreach (ServerConn conn in _serverConns.Values)
         {
-            conn.Age += dt;
-            if (!conn.Welcomed && conn.Age > 10)
+            if (!conn.Welcomed && System.Diagnostics.Stopwatch.GetElapsedTime(conn.Since).TotalSeconds > HelloSeconds)
             {
                 (stale ??= []).Add(conn);
             }
@@ -480,7 +490,7 @@ public sealed unsafe partial class ReplicationSystem
         {
             foreach (ServerConn conn in stale)
             {
-                conn.Connection.Close("No hello was sent.", linger: false);
+                Goodbye(conn.Connection, "No hello was sent.");
                 _ = _serverConns.Remove(conn.Connection);
             }
         }
@@ -965,8 +975,10 @@ public sealed unsafe partial class ReplicationSystem
 
                 changed++;
             }
-            else if (baseline >= 0 && conn.AnnounceControl.Count >= slot.WireId && conn.AnnounceControl[slot.WireId - 1] <= conn.AckedControl)
+            else if (conn.AnnounceControl.Count >= slot.WireId && conn.AnnounceControl[slot.WireId - 1] <= conn.AckedControl)
             {
+                // With no confirmed state (baseline -1) the record is the whole entity, but the client may still hold what an earlier record it has not confirmed yet gave it: what the entity no
+                // longer has is said too, or a component removed meanwhile stays there for good once this record is confirmed. A removal of what the client never had does nothing.
                 removed++;
             }
         }
@@ -1005,7 +1017,7 @@ public sealed unsafe partial class ReplicationSystem
         {
             foreach (ComponentSlot? slot in track.Slots)
             {
-                if (slot is { Present: false } && slot.ChangedTick > baseline && baseline >= 0 && conn.AnnounceControl.Count >= slot.WireId && conn.AnnounceControl[slot.WireId - 1] <= conn.AckedControl)
+                if (slot is { Present: false } && slot.ChangedTick > baseline && conn.AnnounceControl.Count >= slot.WireId && conn.AnnounceControl[slot.WireId - 1] <= conn.AckedControl)
                 {
                     writer.WriteVarUInt((uint)slot.WireId);
                 }

@@ -196,6 +196,70 @@ public sealed class NetworkConditionsTests : IDisposable
     }
 
     [Fact]
+    public void AComponentRemovedBeforeTheClientConfirmedTheEntityIsRemovedThereToo()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        Entity entity = server.Spawn(Double3.Zero);
+        server.World.Add<Marker>(entity);
+        uint netId = server.NetIdOf(entity);
+
+        // The client takes the spawn and says so (records are sent only after that). Then the server, on its own, sends the entity whole, and again without its marker:
+        // the client has confirmed none of them, so none has a baseline, and it takes the first (with the marker) before the last.
+        Pump(() => client.Find(netId) is { IsNull: false }, With(server, client));
+        System.Threading.Thread.Sleep(20);
+        Run(10, [server]);
+        server.World.Remove<Marker>(entity);
+        Run(10, [server]);
+
+        Run(30, With(server, client));
+        Assert.False(client.World.Has<Marker>(client.Find(netId)));
+        Assert.True(client.World.Has<Health>(client.Find(netId)));
+    }
+
+    [Fact]
+    public void AClientIsNotDroppedForAHelloThatTookManySecondsOfGameTime()
+    {
+        Program server = Make();
+        Program client = Make();
+        int port = server.Replication.Host(0);
+        Assert.True(client.Replication.Join($"127.0.0.1:{port}"));
+
+        // Long frames on the server while the client has not said hello yet (a machine that is busy): only real time counts against a hello.
+        Run(30, [server], dt: 1f);
+        Pump(() => server.Replication.Connections.Count == 1 && client.Replication.Connections.Count == 1, With(server, client));
+    }
+
+    [Fact]
+    public void OnALossyNetworkTheOtherSideHearsOfALeaveAtOnce()
+    {
+        for (int round = 0; round < 8; round++)
+        {
+            bool serverLeaves = round % 2 == 0;
+            Program server = Make();
+            Program client = Make();
+            Connect(server, client);
+            string? reason = null;
+            (serverLeaves ? client : server).Replication.Left.Connect((_, text) => reason = text);
+            Assert.True(server.Net.Simulate(0, 0.3f));
+            try
+            {
+                (serverLeaves ? server : client).Replication.Leave();
+
+                // The library's close is one packet, and the side that lost it would wait for its next keep-alive (ten seconds and more): the goodbye is sent until it arrives.
+                Pump(() => reason is not null, With(server, client), seconds: 5);
+            }
+            finally
+            {
+                Assert.True(server.Net.Simulate(0, 0));
+            }
+
+            Assert.Equal(serverLeaves ? "The server closed the session." : "Left the session.", reason);
+        }
+    }
+
+    [Fact]
     public void SimulateRefusesWhatIsOutOfRange()
     {
         Program server = Make();

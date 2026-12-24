@@ -50,7 +50,9 @@ could not be queued), `configure_lanes(count)`, `close(reason, linger = true)` a
 - **Lanes.** `configure_lanes(3)` before the first message gives the connection three lanes of equal priority; each is in order on its own. Both sides configure the same number. The lane a message arrived on is the last argument of
   `message`.
 - **Closing.** `close` ends the connection and, with `linger`, sends what is still waiting first. The other side gets `disconnected` with the text and the code (1000 and up are the application's: a refused request is 1001).
-  Here no signal comes (you asked for it). A connection that ended is `closed` and destroyed a frame later.
+  Here no signal comes (you asked for it). A connection that ended is `closed` and destroyed a frame later. The close itself is one packet: if it is lost, the other side finds out only when it next sends something,
+  and a side that sends nothing waits for its next keep-alive (ten seconds or more). A game that needs the other side to know at once sends a reliable message of its own first ("bye"), then closes with `linger`;
+  [replication](replication.md) does that.
 - A connection that is not answered gives up after GNS's connect timeout (10 seconds) with a `disconnected`.
 
 ## A connection, step by step

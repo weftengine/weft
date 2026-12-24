@@ -127,7 +127,8 @@ public sealed unsafe partial class NetConnection : EngineObject
 
     /// <summary>
     /// Ends the connection. Messages still waiting are sent first when <paramref name="linger"/>. The other side gets <see cref="NetSystem.Disconnected"/> with <paramref name="reason"/>;
-    /// here no signal is emitted (we asked for it).
+    /// here no signal is emitted (we asked for it). The close is one packet: when it is lost, the other side hears of it only when it next sends (a side that sends nothing waits for its next keep-alive, ten seconds or more),
+    /// so a reliable message of the game's own, sent first with <paramref name="linger"/>, is what tells it at once.
     /// </summary>
     [Method]
     public void Close(string reason = "", bool linger = true)

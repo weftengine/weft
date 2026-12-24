@@ -33,7 +33,9 @@ The server has a tick counter (a fixed rate; `tick_rate`, default 30). At each t
    `ChangedTick` when they differ, so what did not change costs one comparison and nothing on the wire. A component that was removed keeps a slot marked absent with its `ChangedTick`. The parent's net id has its own changed tick.
 3. **Per connection.** Each client has, for each entity it knows (`ConnEntity`): `AckedTick`, the tick of the newest state of the entity that the client **confirmed** (-1 for none); `LastSentTick`; and a priority.
    The record of an entity holds every slot whose `ChangedTick` is above `AckedTick`: that is the **delta against the acknowledged baseline**. It is a delta by component (a changed component goes over whole, all of its fields).
-   Because it is against what the client confirmed, never against what was sent, a lost packet needs no resend logic: the next record simply still holds the change.
+   Because it is against what the client confirmed, never against what was sent, a lost packet needs no resend logic: the next record simply still holds the change. With nothing confirmed yet
+   (-1) the record is the whole entity, and it also lists every component the entity no longer has: the client may hold one from a record it has not confirmed yet, and once this record is
+   confirmed nothing would remove it.
 4. **Choose.** The entities whose latest change is above `AckedTick` are candidates, unless the same change is already on its way (`LastSentTick` is at or above the change, and less than about 1.5 round trips have passed). Each one's
    priority grows by `1 / (1 + distance / 10)` per tick (distance from the client's focus, the first entity it owns or else the point it reported; 1 with no focus), and by 100 more while the client has nothing of it.
 5. **Fill.** The candidates are taken in order of priority (then net id) while the client's **token bucket** has tokens: `bandwidth / tick_rate` bytes are added each tick, up to a tenth of a second of the rate plus one packet. A
@@ -105,8 +107,8 @@ All numbers are little-endian. A **varint** is LEB128 (7 bits at a time, low fir
 
 | Lane | Direction | Type | Reliable |
 | --- | --- | --- | --- |
-| 0 | client to server | 1 Hello, 6 Call | yes |
-| 0 | server to client | 2 Welcome, 3 Components, 4 Spawn, 5 Despawn, 6 Call, 7 Correction | yes |
+| 0 | client to server | 1 Hello, 6 Call, 8 Goodbye | yes |
+| 0 | server to client | 2 Welcome, 3 Components, 4 Spawn, 5 Despawn, 6 Call, 7 Correction, 8 Goodbye | yes |
 | 1 | server to client | 16 Snapshot, 17 Owner ack | no |
 | 2 | client to server | 32 Ack | no |
 | 3 | both | 6 Call | no |
@@ -121,12 +123,13 @@ peer, and a warning in the log for the first, the hundredth and the ten thousand
 | --- | --- |
 | 1 | type = 1 |
 | 4 | magic, `0x50455257` ("WREP") |
-| 2 | protocol version (`Protocol.Version`, now 3) |
+| 2 | protocol version (`Protocol.Version`, now 4) |
 | string | the engine's version text |
 | string | the game's version (the manifest's; empty for a script) |
 
-The server answers a different protocol with `Refused: the server speaks replication protocol 3 (Weft …), you 2 (Weft …).` and a different game version with `Refused: the server runs game version "a", you have "b".`, by closing the
-connection with that text (at most 120 characters), which the client gets as the reason of `left`. What comes before the hello, other than the hello, is ignored.
+The server answers a different protocol with `Refused: the server speaks replication protocol 4 (Weft …), you 3 (Weft …).` and a different game version with `Refused: the server runs game version "a", you have "b".`, with a
+[goodbye](#goodbye-8) of that text (at most 120 characters), which the client gets as the reason of `left`. What comes before the hello, other than the hello and a goodbye, is ignored. A connection that has not said hello
+after ten seconds of real time (not the game's: a slow or fast frame does not change it) is sent the goodbye `No hello was sent.`
 
 ### Welcome (2)
 
@@ -137,6 +140,18 @@ connection with that text (at most 120 characters), which the client gets as the
 | 2 | the client's number (1, 2, 3 … in the order of joining) |
 | 2 | tick rate |
 | 4 | the server's tick now |
+
+### Goodbye (8)
+
+| Bytes | Field |
+| --- | --- |
+| 1 | type = 8 |
+| string | the reason (at most 512 bytes) |
+
+Whoever ends the session sends it before closing the connection: the server when it leaves or refuses a client, a client when it leaves. The other side closes its end and emits `left` with the reason at once. The
+library's own close is a single packet: when that one is lost, a side that sends nothing would hear of the close only with its next keep-alive, ten seconds or more later. The goodbye is on the reliable lane, so it is
+sent again until it arrives, and the connection is closed with linger so that it gets out. A server that left keeps its port open for three real seconds, because the library ends the connections of a listen socket
+without a word when the socket closes. The goodbye keeps its layout in later versions, so that a refusal reaches a client of another protocol.
 
 ### Components (3)
 

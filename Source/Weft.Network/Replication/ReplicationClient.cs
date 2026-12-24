@@ -146,7 +146,11 @@ public sealed unsafe partial class ReplicationSystem
 
     private void StopClient()
     {
-        _serverConnection?.Close("Left the session.", linger: true);
+        if (_serverConnection is not null)
+        {
+            Goodbye(_serverConnection, "Left the session.");
+        }
+
         EndClient();
     }
 
@@ -213,20 +217,24 @@ public sealed unsafe partial class ReplicationSystem
                 break;
 
             case EventKind.Disconnected:
-            {
-                ReplicationPeer? peer = _serverPeer;
-                _serverPeer = null; // the signal gets it alive; it is destroyed after
-                EndClient();
-                _mode = Mode.Off;
-                _events.Clear();
-                if (peer is not null)
-                {
-                    Left.Emit(peer, e.Reason);
-                    peer.Destroy();
-                }
-
+                ServerEnded(e.Reason);
                 break;
-            }
+        }
+    }
+
+    // The server closed the connection (or said goodbye first, which is closed here).
+    private void ServerEnded(string reason)
+    {
+        ReplicationPeer? peer = _serverPeer;
+        _serverPeer = null; // the signal gets it alive; it is destroyed after
+        _serverConnection?.Close(reason, linger: false);
+        EndClient();
+        _mode = Mode.Off;
+        _events.Clear();
+        if (peer is not null)
+        {
+            Left.Emit(peer, reason);
+            peer.Destroy();
         }
     }
 
@@ -255,6 +263,9 @@ public sealed unsafe partial class ReplicationSystem
         {
             switch (type)
             {
+                case Protocol.MessageGoodbye:
+                    ServerEnded(reader.ReadString(GoodbyeBytes));
+                    return;
                 case Protocol.MessageWelcome when !_welcomed:
                     Welcome(ref reader);
                     return;
