@@ -30,7 +30,7 @@ public class RayTracedShadowTests(GpuFixture gpu) : GpuTest(gpu)
     private const uint Width = 256;
     private const uint Height = 144;
 
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     private void RequireRayQuery()
     {

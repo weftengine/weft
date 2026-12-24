@@ -24,7 +24,7 @@ public partial class GlobalIlluminationTests(GpuFixture gpu) : GpuTest(gpu)
     private const uint Width = 192;
     private const uint Height = 108;
 
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     private void RequireRayQuery()
     {

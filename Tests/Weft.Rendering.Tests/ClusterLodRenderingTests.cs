@@ -23,7 +23,7 @@ public class ClusterLodRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     private const int Quads = 100;
     private const float Spacing = 0.08f;
 
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
     private static readonly MeshData s_grid = Grid();
 
     /// <summary>A rolling heightfield of <see cref="Quads"/> by <see cref="Quads"/> quads (8 m across) with its levels of detail, centred on the origin.</summary>

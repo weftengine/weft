@@ -26,7 +26,7 @@ public sealed class TextureFeedbackTests : GpuTest, IDisposable
     private const int TextureSize = 512;
     private static readonly TimeSpan s_patience = TimeSpan.FromMinutes(2);
     private static readonly float s_tanHalf = MathF.Tan(30f * MathF.PI / 180f);
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     public TextureFeedbackTests(GpuFixture gpu)
         : base(gpu)
@@ -118,7 +118,7 @@ public sealed class TextureFeedbackTests : GpuTest, IDisposable
     [Fact]
     public void AQuadAtSeveralDistancesRecordsTheLevelTheReferenceGives()
     {
-        using var renderer = new SceneRenderer(Device) { FeedbackPixelMask = 0 };
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder) { FeedbackPixelMask = 0 };
         using FrameLoop loop = Device.CreateFrameLoop();
         float[] distances = [2f, 4f, 8f, 16f];
         float[] ndcX = [-0.75f, -0.25f, 0.25f, 0.75f];
@@ -145,7 +145,7 @@ public sealed class TextureFeedbackTests : GpuTest, IDisposable
     [Fact]
     public void ASparseSubsetOfPixelsRecordsTheSameLevelForASurfaceThatIsTheSameEverywhere()
     {
-        using var renderer = new SceneRenderer(Device);   // the default: one pixel in 16
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);   // the default: one pixel in 16
         using FrameLoop loop = Device.CreateFrameLoop();
         Quad quad = new(TextureStreamingTests.NoiseTexture("sparse", TextureSize, seed: 110), Matrix4x4.CreateTranslation(0f, 0f, -4f), Half: 1f);
         using RenderScene scene = renderer.CreateScene(Quads(quad));
@@ -161,7 +161,7 @@ public sealed class TextureFeedbackTests : GpuTest, IDisposable
     public void EveryPixelGetsItsTurnOverTheFramesAndASmallQuadIsSeenEventually()
     {
         // A quad of a few pixels: one frame's one pixel in 16 may miss it, the frames after do not (the hash changes with the frame).
-        using var renderer = new SceneRenderer(Device);
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using FrameLoop loop = Device.CreateFrameLoop();
         Quad quad = new(TextureStreamingTests.NoiseTexture("small", TextureSize, seed: 111), Matrix4x4.CreateTranslation(0f, 0f, -40f), Half: 0.5f);
         using RenderScene scene = renderer.CreateScene(Quads(quad));
@@ -179,7 +179,7 @@ public sealed class TextureFeedbackTests : GpuTest, IDisposable
     [Fact]
     public void ASlantedQuadIsRecordedAtTheLevelOfItsMinorAxisWithinTheAnisotropyLimit()
     {
-        using var renderer = new SceneRenderer(Device) { FeedbackPixelMask = 0 };
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder) { FeedbackPixelMask = 0 };
         using FrameLoop loop = Device.CreateFrameLoop();
         float angle = 80f * MathF.PI / 180f;
         Matrix4x4 rotation = Matrix4x4.CreateRotationY(angle);
@@ -239,7 +239,7 @@ public sealed class TextureFeedbackTests : GpuTest, IDisposable
     [Fact]
     public void ATextureBehindAnotherIsNotObservedAndIsTheFirstToLoseItsDetailWhenTheMemoryIsFull()
     {
-        using var renderer = new SceneRenderer(Device) { FeedbackPixelMask = 0 };
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder) { FeedbackPixelMask = 0 };
         using FrameLoop loop = Device.CreateFrameLoop();
         using RenderScene scene = renderer.CreateScene(Quads(
             new Quad(TextureStreamingTests.NoiseTexture("wall", TextureSize, seed: 130), Matrix4x4.CreateTranslation(0f, 0f, -2f), Half: 1.6f),
@@ -284,7 +284,7 @@ public sealed class TextureFeedbackTests : GpuTest, IDisposable
     [Fact]
     public void ATextureThatTheGpuSeesAtItsFullSizeIsLoadedToItsFullSize()
     {
-        using var renderer = new SceneRenderer(Device);
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using FrameLoop loop = Device.CreateFrameLoop();
         // The quad is two texels of level 0 a pixel wide at the distance where it fills the view: level 1, one finer asked for: 0.
         using RenderScene scene = renderer.CreateScene(Quads(new Quad(TextureStreamingTests.NoiseTexture("seen", TextureSize, seed: 140), Matrix4x4.CreateTranslation(0f, 0f, -1f / s_tanHalf), Half: 1f)));
@@ -339,7 +339,7 @@ public sealed class TextureFeedbackTests : GpuTest, IDisposable
     [Fact]
     public void AMaterialThatReplacesAModelsOwnCarriesItsTexturesIdsAndTheyAreRecorded()
     {
-        using var renderer = new SceneRenderer(Device) { FeedbackPixelMask = 0 };
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder) { FeedbackPixelMask = 0 };
         using FrameLoop loop = Device.CreateFrameLoop();
         TextureData texture = TextureStreamingTests.NoiseTexture("override", TextureSize, seed: 160);
         var material = new MaterialData { Name = "override", Unlit = true, BaseColorTexture = new TextureRef(0, 0, Vector2.Zero, Vector2.One, 0f) };
@@ -411,8 +411,8 @@ public sealed class TextureFeedbackTests : GpuTest, IDisposable
     [Fact]
     public void SeveralRenderersOnOneDeviceMergeTheirFeedbackAndTheFinestLevelWins()
     {
-        using var near = new SceneRenderer(Device);
-        using var far = new SceneRenderer(Device);
+        using var near = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        using var far = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using FrameLoop loop = Device.CreateFrameLoop();
         Assert.Same(near.Textures, far.Textures);
         using RenderScene scene = near.CreateScene(Quads(new Quad(TextureStreamingTests.NoiseTexture("shared", TextureSize, seed: 180), Matrix4x4.CreateTranslation(0f, 0f, -1f / s_tanHalf), Half: 1f)));

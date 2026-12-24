@@ -24,7 +24,7 @@ public partial class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     private const uint Width = 192;
     private const uint Height = 108;
 
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     /// <summary>What one instance does in the next frame; <see cref="Source.Settle"/> turns it into a step that only places the instance (no time, no spawns) for the frames after.</summary>
     private sealed record Spec(ulong Key, EffectAsset Effect)

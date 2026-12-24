@@ -17,7 +17,7 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     private const int Width = 200;
     private const int Height = 100;
 
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     /// <summary>A UI system with a renderer, and an image to draw into: black, as the frame would be before the UI goes over it.</summary>
     private sealed class Rig : IDisposable

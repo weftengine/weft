@@ -6,6 +6,7 @@ using Weft.Core.Numerics;
 using Weft.Editor.Editing;
 using Weft.Editor.Panels;
 using Weft.Graphics;
+using Weft.Graphics.Tests;
 using Weft.Rendering.Graph;
 using Weft.Rendering.Shaders;
 using Xunit;
@@ -38,7 +39,7 @@ public sealed class ViewportTests
             project.CreateCamera();
             project.World.Progress(0f);
 
-            ShaderLibrary shaders = ShaderLibrary.Standard(Path.Combine(Path.GetTempPath(), "weft-test-shader-cache"));
+            ShaderLibrary shaders = ShaderLibrary.Standard(GpuFixture.ShaderCacheFolder);
             using FrameLoop loop = device.CreateFrameLoop();
             var viewport = new ViewportRenderer(device, shaders, project.Session, loop.FramesInFlight, playing: false, () => false, () => false);
             try

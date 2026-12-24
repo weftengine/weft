@@ -21,7 +21,7 @@ public class BsdfLayerForwardTests(GpuFixture gpu) : GpuTest(gpu)
     private const int Size = 256;
     private const float Radius = 1.5f;
 
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     private static readonly Vector3 s_sun = Vector3.Normalize(new Vector3(0.5f, 0.6f, 0.7f));
 

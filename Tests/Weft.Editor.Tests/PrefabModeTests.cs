@@ -12,6 +12,7 @@ using Weft.Editor.Inspector;
 using Weft.Graphics;
 using Weft.Host.Editing;
 using Weft.Reflection;
+using Weft.Graphics.Tests;
 using Weft.Rendering;
 using Weft.Rendering.Shaders;
 using Xunit;
@@ -363,7 +364,7 @@ public sealed unsafe class PrefabModeTests
             project.CreatePointLight(default, new Double3(0, 3, 0));
             project.World.Progress(0f);
 
-            ShaderLibrary shaders = ShaderLibrary.Standard(Path.Combine(Path.GetTempPath(), "weft-test-shader-cache"));
+            ShaderLibrary shaders = ShaderLibrary.Standard(GpuFixture.ShaderCacheFolder);
             using FrameLoop loop = device.CreateFrameLoop();
             var viewport = new ViewportRenderer(device, shaders, project.Session, loop.FramesInFlight, playing: false, () => false, () => false);
             try

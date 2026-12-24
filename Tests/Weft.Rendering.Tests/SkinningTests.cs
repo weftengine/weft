@@ -103,7 +103,7 @@ public class SkinningTests(GpuFixture gpu) : GpuTest(gpu)
     [Fact]
     public void ComputeSkinningMovesSkinnedMeshVertices()
     {
-        using var renderer = new SceneRenderer(Device);
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using RenderScene scene = renderer.CreateScene(SkinnedQuadModel());
 
         // Rest pose: quad covers center -> red.
@@ -120,7 +120,7 @@ public class SkinningTests(GpuFixture gpu) : GpuTest(gpu)
     [Fact]
     public void AnimatorAndAnimationSystemDriveSkinnedEntity()
     {
-        using var renderer = new SceneRenderer(Device);
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         var files = new VirtualFileSystem();
         using var models = new ModelLibrary(files, new ContentLoader(files));
         models.Attach(renderer, new TextureCaps(Device.SupportsBc, Device.SupportsAstc));

@@ -29,7 +29,7 @@ public class ModelStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     private const uint Height = 96;
 
     private static readonly TimeSpan s_patience = TimeSpan.FromMinutes(2);
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     private static bool Hold(ManualResetEventSlim signal) => signal.Wait(s_patience, TestContext.Current.CancellationToken);
 

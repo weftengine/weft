@@ -119,8 +119,8 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     {
         TextureData full = NoiseTexture("noise", 512, seed: 1);
         TextureData tailOnly = NoiseTexture("noise tail", 512, seed: 1, firstLevel: 2); // what the tail is, as a texture of its own
-        using var renderer = new SceneRenderer(Device);
-        using var reference = new SceneRenderer(Device) { TextureStreaming = false };
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        using var reference = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder) { TextureStreaming = false };
         using FrameLoop loop = Device.CreateFrameLoop();
         using RenderScene streamed = renderer.CreateScene(Wall(full));
         using RenderScene wholeScene = reference.CreateScene(Wall(full));
@@ -152,8 +152,8 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     public void FlushingMakesTheImageTheOneOfATextureUploadedWhole()
     {
         TextureData full = NoiseTexture("noise", 512, seed: 2);
-        using var renderer = new SceneRenderer(Device);
-        using var reference = new SceneRenderer(Device) { TextureStreaming = false };
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        using var reference = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder) { TextureStreaming = false };
         using FrameLoop loop = Device.CreateFrameLoop();
         using RenderScene streamed = renderer.CreateScene(Wall(full));
         using RenderScene wholeScene = reference.CreateScene(Wall(full));
@@ -168,7 +168,7 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     [Fact]
     public void ATextureThatIsAllTailIsNotStreamed()
     {
-        using var renderer = new SceneRenderer(Device);
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using RenderScene small = renderer.CreateScene(Wall(NoiseTexture("small", 128, seed: 3)));
 
         Assert.Empty(renderer.Textures.Textures);
@@ -181,8 +181,8 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
         var uiTexture = new TextureData("ui", ui.Format, ui.Width, ui.Height, ui.Mips, srgb: false, SamplerData.Default) { Group = WtexGroup.Ui };
         var unmipped = new TextureData("unmipped", ui.Format, ui.Width, ui.Height, ui.Mips, srgb: false, SamplerData.Default with { Mipmaps = false });
         var nearest = new TextureData("nearest", ui.Format, ui.Width, ui.Height, ui.Mips, srgb: false, SamplerData.Default with { Filter = TextureFilter.Nearest });
-        using var renderer = new SceneRenderer(Device);
-        using var off = new SceneRenderer(Device) { TextureStreaming = false };
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        using var off = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder) { TextureStreaming = false };
 
         using RenderScene a = renderer.CreateScene(Wall(uiTexture, unmipped, nearest));
         using RenderScene b = off.CreateScene(Wall(ui, ui));
@@ -193,7 +193,7 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     [Fact]
     public void TheQualityCapIsTheFinestLevelAStreamedTextureReaches()
     {
-        using var renderer = new SceneRenderer(Device) { TextureQuality = TextureQuality.Medium };
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder) { TextureQuality = TextureQuality.Medium };
         using RenderScene scene = renderer.CreateScene(Wall(NoiseTexture("noise", 1024, seed: 5)));
         StreamedTexture texture = Only(renderer);
 
@@ -209,7 +209,7 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     {
         const int count = 6;
         TextureData[] textures = [.. Enumerable.Range(0, count).Select(i => NoiseTexture($"noise {i}", 256, seed: 10 + i))];
-        using var renderer = new SceneRenderer(Device);
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using FrameLoop loop = Device.CreateFrameLoop();
         using RenderScene scene = renderer.CreateScene(Wall(textures));
         TextureStreamer streamer = renderer.Textures;
@@ -240,7 +240,7 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     [Fact]
     public void ALevelBiggerThanTheCapIsSentAloneInAFrame()
     {
-        using var renderer = new SceneRenderer(Device);
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using FrameLoop loop = Device.CreateFrameLoop();
         using RenderScene scene = renderer.CreateScene(Wall(NoiseTexture("noise", 512, seed: 6)));
         TextureStreamer streamer = renderer.Textures;
@@ -263,8 +263,8 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     {
         TextureData a = NoiseTexture("a", 512, seed: 20);
         TextureData b = NoiseTexture("b", 512, seed: 21);
-        using var renderer = new SceneRenderer(Device);
-        using var reference = new SceneRenderer(Device) { TextureStreaming = false };
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        using var reference = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder) { TextureStreaming = false };
         using FrameLoop loop = Device.CreateFrameLoop();
         using RenderScene scene = renderer.CreateScene(Wall(a, b));
         using RenderScene tailScene = reference.CreateScene(Wall(NoiseTexture("a tail", 512, seed: 20, firstLevel: 2), NoiseTexture("b tail", 512, seed: 21, firstLevel: 2)));
@@ -306,7 +306,7 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     [Fact]
     public void TheImagesAndSlotsOfReplacedLevelsAreFreedOnceTheFramesInFlightAreDone()
     {
-        using var renderer = new SceneRenderer(Device);
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using FrameLoop loop = Device.CreateFrameLoop();
         RenderScene scene = renderer.CreateScene(Wall(NoiseTexture("noise", 512, seed: 30)));
         StreamedTexture texture = Only(renderer);
@@ -341,8 +341,8 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     public void AFrameThatWasSubmittedBeforeTheSlotChangedStillReadsTheOldImageAndTheNextFrameTheNew()
     {
         TextureData full = NoiseTexture("noise", 512, seed: 40);
-        using var renderer = new SceneRenderer(Device);
-        using var reference = new SceneRenderer(Device) { TextureStreaming = false };
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        using var reference = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder) { TextureStreaming = false };
         using FrameLoop referenceLoop = Device.CreateFrameLoop();
         using FrameLoop loop = Device.CreateFrameLoop(framesInFlight: 2);
         using RenderScene scene = renderer.CreateScene(Wall(full));
@@ -371,7 +371,7 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     [Fact]
     public void ACameraThatComesCloseAsksForTheFinestLevelAndOneThatMovesAwayGivesDetailUpOnlyAfterTheDelay()
     {
-        using var renderer = new SceneRenderer(Device);
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using FrameLoop loop = Device.CreateFrameLoop();
         using RenderScene scene = renderer.CreateScene(Wall(NoiseTexture("noise", 512, seed: 50)));
         StreamedTexture texture = Only(renderer);
@@ -399,7 +399,7 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     [Fact]
     public void AModelThatIsNotDrawnAnyMoreIsTheFirstToLoseItsDetailWhenTheMemoryIsFull()
     {
-        using var renderer = new SceneRenderer(Device);
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using FrameLoop loop = Device.CreateFrameLoop();
         using RenderScene kept = renderer.CreateScene(Wall(NoiseTexture("kept", 512, seed: 60)));
         using RenderScene gone = renderer.CreateScene(Wall(NoiseTexture("gone", 512, seed: 61)));
@@ -459,7 +459,7 @@ public class TextureStreamingTests(GpuFixture gpu) : GpuTest(gpu)
     [Fact]
     public void TheStatsSayWhatIsResident()
     {
-        using var renderer = new SceneRenderer(Device);
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using FrameLoop loop = Device.CreateFrameLoop();
         using RenderScene scene = renderer.CreateScene(Wall(NoiseTexture("noise", 512, seed: 80)));
         renderer.FlushTextures();

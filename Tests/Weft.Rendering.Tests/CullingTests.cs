@@ -105,7 +105,7 @@ public class CullingTests(GpuFixture gpu) : GpuTest(gpu)
     [Fact]
     public void CullingLeavesTheImageAloneAndDropsWhatIsBehindTheCamera()
     {
-        using var renderer = new SceneRenderer(Device, cacheDirectory: System.IO.Path.Combine(System.IO.Path.GetTempPath(), "weft-test-shader-cache"));
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using RenderScene scene = renderer.CreateScene(GoldenScene.Build());
         int total = scene.MeshCount;
         Assert.True(total > 3);

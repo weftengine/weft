@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading;
 using Weft.Graphics;
 using Weft.Native.Tests;
+using Weft.Graphics.Tests;
 using Weft.Rendering;
 using Weft.Rendering.Shaders;
 using Xunit;
@@ -54,7 +55,7 @@ public sealed class MaterialShaderReloadTests
         rig.Write("game/shaders/a.slang", Shader.Replace("COLOR", "1.0, 0.0, 0.0", StringComparison.Ordinal));
         rig.Write("game/materials/m.wmat", "<Material version=\"1\" shader=\"res://shaders/a.slang\"><Bool name=\"unlit\" value=\"true\"/></Material>");
         EditorProject project = rig.Project;
-        ShaderLibrary shaders = ShaderLibrary.Standard(Path.Combine(Path.GetTempPath(), "weft-test-shader-cache"));
+        ShaderLibrary shaders = ShaderLibrary.Standard(GpuFixture.ShaderCacheFolder);
         using FrameLoop loop = device.CreateFrameLoop();
         var viewport = new ViewportRenderer(device, shaders, project.Session, loop.FramesInFlight, playing: false, () => false, () => false);
         try

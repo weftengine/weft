@@ -18,7 +18,7 @@ public class BsdfForwardTests(GpuFixture gpu) : GpuTest(gpu)
 {
     private const int Size = 320;
 
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     internal static readonly Lazy<float[]> DfgTable = new(() => BsdfMath.BuildDfgTable(DfgLut.Size, DfgLut.SampleCount));
 

@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using Weft.Core.Logging;
 using Weft.Graphics.Shaders;
 using Xunit;
@@ -27,6 +28,12 @@ public sealed class GpuFixture : IDisposable
     public GraphicsDevice? Device { get; }
 
     public string? SkipReason { get; }
+
+    /// <summary>
+    /// Where the tests that draw keep the compiled shaders of the engine, between tests and between runs (an entry is used only while the shader, everything it imports and the compiler are the same). Pass it to every
+    /// renderer whose shaders are not what the test is about: compiling them takes a renderer over a second, and Slang compiles one at a time in a process, so no parallelism makes up for it.
+    /// </summary>
+    public static string ShaderCacheFolder { get; } = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
 
     public void Dispose() => Device?.Dispose();
 }

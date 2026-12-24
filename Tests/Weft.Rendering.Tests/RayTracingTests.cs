@@ -22,7 +22,7 @@ namespace Weft.Rendering.Tests;
 public unsafe class RayTracingTests(GpuFixture gpu) : GpuTest(gpu)
 {
     private static readonly string s_shaderFolder = Path.Combine(AppContext.BaseDirectory, "Shaders");
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     private void RequireRayQuery()
     {

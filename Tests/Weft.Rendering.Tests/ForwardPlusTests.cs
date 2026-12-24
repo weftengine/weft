@@ -18,7 +18,7 @@ public class ForwardPlusTests(GpuFixture gpu) : GpuTest(gpu)
     private const uint Width = 192;
     private const uint Height = 108;
 
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     private static Camera DefaultCamera()
     {
@@ -526,7 +526,7 @@ public class GoldenImageTests(GpuFixture gpu) : GpuTest(gpu)
     /// <summary>The golden scene seen by the golden camera, with both moved by <paramref name="shift"/> in the world.</summary>
     private byte[] RenderGoldenScene(Double3 shift)
     {
-        using var renderer = new SceneRenderer(Device, cacheDirectory: Path.Combine(Path.GetTempPath(), "weft-test-shader-cache"));
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using var loop = Device.CreateFrameLoop();
         using GpuImage target = Device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, Width, Height, ImageUsage.ColorAttachment), "golden target");
         using RenderScene scene = renderer.CreateScene(GoldenScene.Build(), shift);

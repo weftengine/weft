@@ -69,7 +69,7 @@ public sealed class ImGuiRenderingTests : IDisposable
         {
             _device = device;
             Host = new ImGuiHost();
-            Renderer = new ImGuiRenderer(device, shaders, cacheDirectory: System.IO.Path.Combine(System.IO.Path.GetTempPath(), "weft-test-shader-cache"));
+            Renderer = new ImGuiRenderer(device, shaders, cacheDirectory: GpuFixture.ShaderCacheFolder);
             _target = device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, Width, Height, ImageUsage.ColorAttachment), "overlay target");
             _loop = device.CreateFrameLoop();
             _pool = new TransientPool(device);
@@ -339,8 +339,8 @@ public sealed class ImGuiRenderingTests : IDisposable
     public void ASceneRendersWithTheOverlayOnTop()
     {
         using var host = new ImGuiHost();
-        using var overlay = new ImGuiRenderer(Device, cacheDirectory: System.IO.Path.Combine(System.IO.Path.GetTempPath(), "weft-test-shader-cache"));
-        using var renderer = new SceneRenderer(Device, cacheDirectory: System.IO.Path.Combine(System.IO.Path.GetTempPath(), "weft-test-shader-cache"));
+        using var overlay = new ImGuiRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using var loop = Device.CreateFrameLoop();
         using GpuImage target = Device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, Width, Height, ImageUsage.ColorAttachment), "target");
         var model = new ModelData

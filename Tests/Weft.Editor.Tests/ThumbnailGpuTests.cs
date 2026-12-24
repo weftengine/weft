@@ -12,6 +12,7 @@ using Weft.Editor.Assets;
 using Weft.Editor.Thumbnails;
 using Weft.Graphics;
 using Weft.Native.Tests;
+using Weft.Graphics.Tests;
 using Weft.Rendering;
 using Weft.Rendering.Shaders;
 using Xunit;
@@ -25,7 +26,7 @@ namespace Weft.Editor.Tests;
 [Collection("editor")]
 public sealed class ThumbnailGpuTests
 {
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     private sealed class Rig : IDisposable
     {

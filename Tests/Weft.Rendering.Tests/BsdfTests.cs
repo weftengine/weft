@@ -401,7 +401,7 @@ public class BsdfMathTests
 /// <summary>The DFG table the renderer generates on the GPU (<c>dfg.slang</c>) against its CPU twin, and how the renderers of a device share it.</summary>
 public class DfgTableGpuTests(GpuFixture gpu) : GpuTest(gpu)
 {
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     /// <summary>The table's texels as floats, A and B per texel (the red and green of the RGBA16F image).</summary>
     internal static float[] ReadTable(GraphicsDevice device, GpuImage image)

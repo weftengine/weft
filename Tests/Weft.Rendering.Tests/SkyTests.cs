@@ -28,7 +28,7 @@ public class SkyTests(GpuFixture gpu) : GpuTest(gpu)
     private const uint Size = 160;
     private const float SunLux = 100_000f;
 
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     /// <summary>A renderer that keeps its sky from one frame to the next, a scene and a target.</summary>
     private sealed class Rig : IDisposable

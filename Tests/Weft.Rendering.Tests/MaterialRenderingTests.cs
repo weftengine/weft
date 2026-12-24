@@ -114,7 +114,7 @@ public class MaterialRenderingTests(GpuFixture gpu) : GpuTest(gpu)
     [Fact]
     public void MaterialOverrideChangesRenderedColor()
     {
-        using (var renderer = new SceneRenderer(Device))
+        using (var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder))
         using (RenderScene scene = renderer.CreateScene(SingleQuadModel()))
         {
             (byte r0, byte g0, byte b0) = RenderCenterPixel(Device, renderer, scene);
@@ -148,7 +148,7 @@ public class MaterialRenderingTests(GpuFixture gpu) : GpuTest(gpu)
             <Material version="1" parent="res://materials/base.wmat"/>
             """);
 
-        using (var renderer = new SceneRenderer(Device))
+        using (var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder))
         using (var models = new ModelLibrary(project.Files, project.Content))
         using (var materials = new MaterialLibrary(project.Files, project.Content))
         using (var world = new World())

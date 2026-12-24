@@ -70,7 +70,7 @@ public class RenderWorldTerrainTests(GpuFixture gpu) : GpuTest(gpu)
         using var project = new TempProject();
         project.Write("materials/red.wmat", """<Material version="1"><Color name="baseColor" value="1 0.02 0.02 1"/><Float name="metallic" value="0"/><Float name="roughness" value="0.9"/></Material>""");
         WriteGround(project, material);
-        using var renderer = new SceneRenderer(Device, cacheDirectory: Path.Combine(Path.GetTempPath(), "weft-test-shader-cache"));
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         using var models = new ModelLibrary(project.Files, project.Content);
         using var materials = new MaterialLibrary(project.Files, project.Content);
         using var terrains = new TerrainLibrary(project.Files, project.Content);

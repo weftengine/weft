@@ -101,7 +101,7 @@ public class MaterialSlotRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         public Rig(GraphicsDevice device)
         {
             Device = device;
-            Renderer = new SceneRenderer(device);
+            Renderer = new SceneRenderer(device, cacheDirectory: GpuFixture.ShaderCacheFolder);
             var files = new VirtualFileSystem();
             var content = new ContentLoader(files);
             Models = new ModelLibrary(files, content);

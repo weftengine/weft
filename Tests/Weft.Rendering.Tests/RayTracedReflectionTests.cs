@@ -39,7 +39,7 @@ public class RayTracedReflectionTests(GpuFixture gpu) : GpuTest(gpu)
         public Rig(GraphicsDevice device)
         {
             _device = device;
-            Renderer = new SceneRenderer(device, cacheDirectory: System.IO.Path.Combine(System.IO.Path.GetTempPath(), "weft-test-shader-cache"));
+            Renderer = new SceneRenderer(device, cacheDirectory: GpuFixture.ShaderCacheFolder);
             _target = device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, Width, Height, ImageUsage.ColorAttachment), "Ray-traced reflection test target");
             _loop = device.CreateFrameLoop();
         }

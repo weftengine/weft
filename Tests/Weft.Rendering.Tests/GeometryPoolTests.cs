@@ -205,8 +205,8 @@ public class GeometryPoolTests(GpuFixture gpu) : GpuTest(gpu)
     [Fact]
     public void ARendererPoolIsSharedByTheRenderersOfADeviceAndGoesWithTheLast()
     {
-        var first = new SceneRenderer(Device);
-        var second = new SceneRenderer(Device);
+        var first = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        var second = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
         Assert.Same(first.Geometry, second.Geometry);
 
         GeometryPool pool = first.Geometry;
@@ -245,7 +245,7 @@ public class GeometryPoolTests(GpuFixture gpu) : GpuTest(gpu)
         public Rig(GraphicsDevice device)
         {
             Device = device;
-            Renderer = new SceneRenderer(device);
+            Renderer = new SceneRenderer(device, cacheDirectory: GpuFixture.ShaderCacheFolder);
             var files = new VirtualFileSystem();
             Models = new ModelLibrary(files, new ContentLoader(files));
             Models.Attach(Renderer, new TextureCaps(device.SupportsBc, device.SupportsAstc));

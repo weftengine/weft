@@ -18,7 +18,7 @@ namespace Weft.Rendering.Tests;
 /// </summary>
 public class BsdfShaderTests(GpuFixture gpu) : GpuTest(gpu)
 {
-    private static readonly string s_shaderCache = Path.Combine(Path.GetTempPath(), "weft-test-shader-cache");
+    private static readonly string s_shaderCache = GpuFixture.ShaderCacheFolder;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Push
