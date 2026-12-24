@@ -10,6 +10,7 @@ namespace Weft.Build;
 /// <summary>
 /// <c>./build.sh version</c> prints the engine's version (<c>Engine.props</c>); <c>./build.sh version check [--tag &lt;name&gt;]</c> is the check of the static checks workflow: <c>Engine.props</c> is valid, the
 /// build reads it (<c>Directory.Build.props</c>, <c>Native/CMakeLists.txt</c>), nothing else sets a version, and a release tag is <c>v</c> and the version.
+/// <c>./build.sh version due</c> says whether a release is due (<see cref="ReleaseDue"/>).
 /// </summary>
 public static partial class VersionCommand
 {
@@ -20,8 +21,8 @@ public static partial class VersionCommand
 
     private static readonly string[] s_msbuildExtensions = [".csproj", ".fsproj", ".vbproj", ".props", ".targets", ".proj"];
 
-    /// <summary>Runs <c>version</c> or <c>version check</c>; the arguments are what follows <c>version</c>.</summary>
-    /// <returns>0 fine, 1 a problem or a wrong command line.</returns>
+    /// <summary>Runs <c>version</c>, <c>version check</c> or <c>version due</c>; the arguments are what follows <c>version</c>.</summary>
+    /// <returns>0 fine, 1 a problem, a release that is due or a wrong command line.</returns>
     public static int Run(string root, string[] args)
     {
         try
@@ -32,9 +33,14 @@ public static partial class VersionCommand
                 return 0;
             }
 
+            if (args is ["due"])
+            {
+                return ReleaseDue.Run(root);
+            }
+
             if (args[0] != "check" || !(args.Length == 1 || (args.Length == 3 && args[1] == "--tag" && args[2].Length > 0)))
             {
-                Console.Error.WriteLine("Usage: ./build.sh version [check [--tag <name>]]");
+                Console.Error.WriteLine("Usage: ./build.sh version [check [--tag <name>] | due]");
                 return 1;
             }
 

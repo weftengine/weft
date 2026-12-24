@@ -26,7 +26,7 @@ Steamworks · Dear ImGui (dev tools and the editor) · RmlUi with Luau in its do
 ./build.sh          # dotnet build Weft.slnx
 ./build.sh test     # dotnet test
 ./build.sh bench [filter]   # BenchmarkDotNet over Samples/Benchmarks (a sample: run by hand; Release; see Docs/engine/core/profiling.md)
-./build.sh version [check]   # print the engine's version (Engine.props, the only place it is written); `check` is the CI check (see Docs/contributing/releases.md)
+./build.sh version [check|due]   # print the engine's version (Engine.props, the only place it is written); `check` is the CI check, `due` says whether a release is due and its number (Docs/contributing/releases.md)
 ./build.sh docs     # the C# (DocFX) and Luau (--luau-docs) API pages, then the site with mkdocs --strict into Bin/site; `docs serve` to preview, `docs check` for the heading check alone (CI static checks)
 ./build.sh native   # CMake: the shared libraries in Native/ (Flecs, Luau) into Bin/native/<rid>
 ./build.sh aot        # NativeAOT publish of Weft.Runtime into Bin/publish, then its shaders compiled ahead of time (Shaders/imported); ./build.sh aot-viewer does the Viewer sample
@@ -47,6 +47,8 @@ Bin/publish/runtime/Weft.Runtime --export <game folder> <out dir> --target <linu
 
 - **Conventional Commits** (`feat(rendering): …`, `fix(luau): …`): git-cliff builds the changelog from them. Sign off every
   commit (`git commit -s`, the DCO); a commit made with an AI assistant also carries its attribution trailer.
+- **Versions:** bump `Engine.props` only in a `chore(release): …` commit that is then tagged `v<version>`, never on its own. A release is due when a body of work is finished, when a game needs it, or after a month with
+  features or fixes: run `./build.sh version due` at the end of a body of work and tell the maintainer, who decides and tags.
 - **AOT-safe by default:** no runtime reflection, no `Reflection.Emit`, no dynamic loading of managed code in
   `Source/`; use source generators. Warnings are errors, including the trim and AOT analyzers.
 - Engine classes are described with `[WeftClass]`/`[Property]`/`[Method]`/`[Signal]`; a Roslyn source generator

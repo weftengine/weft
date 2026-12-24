@@ -15,7 +15,7 @@ switch (args.Length > 0 ? args[0] : "")
     case "version":
         return Weft.Build.VersionCommand.Run(root, args[1..]);
     default:
-        Console.Error.WriteLine($"Unknown command: {string.Join(' ', args)}\nCommands: bindings [library…], sdk steam <archive>, docs [serve|check], version [check [--tag <name>]]");
+        Console.Error.WriteLine($"Unknown command: {string.Join(' ', args)}\nCommands: bindings [library…], sdk steam <archive>, docs [serve|check], version [check [--tag <name>] | due]");
         return 1;
 }
 

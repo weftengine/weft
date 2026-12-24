@@ -272,4 +272,29 @@ public sealed class VersionCheckTests : IDisposable
         Assert.NotEmpty(props.Text);
         Assert.Matches("^[0-9]+\\.[0-9]+\\.[0-9]+(-(alpha|beta|rc[0-9]+))?$", props.Text);
     }
+
+    [Theory]
+    [InlineData("v0.2.0-alpha", 30, "feat: a", null)] // not old enough
+    [InlineData("v0.2.0-alpha", 90, "docs: a|test: b|ci: c", null)] // nothing a game sees
+    [InlineData("v0.2.0-alpha", 31, "docs: a|fix(luau): b", "The next version is 0.2.1 ")]
+    [InlineData("v0.2.0-alpha", 31, "fix: a|feat(ecs): b", "The next version is 0.3.0 ")]
+    [InlineData("v0.2.0-alpha", 31, "refactor(content)!: a", "The next version is 0.3.0 ")]
+    [InlineData("v0.1.0", 0, "docs: a", "Engine.props says 0.2.0-alpha, which has no tag")] // bumped and not tagged
+    public void AReleaseIsDueWhenTheVersionHasNoTagOrWhenChangesHaveWaitedAMonth(string tag, int days, string commits, string? message)
+    {
+        string? due = ReleaseDue.Message("0.2.0-alpha", tag, days, commits.Split('|'));
+
+        if (message is null)
+        {
+            Assert.Null(due);
+        }
+        else
+        {
+            Assert.Contains(message, due, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void FromOneZeroABreakingChangeIsAMajorVersion() =>
+        Assert.Contains("The next version is 2.0.0 ", ReleaseDue.Message("1.4.2", "v1.4.2", 40, ["fix: a\n\nBREAKING CHANGE: b"]), StringComparison.Ordinal);
 }
