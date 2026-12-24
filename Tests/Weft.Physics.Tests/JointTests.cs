@@ -268,11 +268,14 @@ public sealed class JointTests : PhysicsFixture
         Assert.True(Physics.TryGetJointState(door, out _));
     }
 
+    // The log is the whole process's: only the warnings of this test's thread count (another test, in parallel, may warn about an entity of its own world with the same id).
     private sealed class WarningSink(List<string> into) : Weft.Core.Logging.ILogSink
     {
+        private readonly int _thread = Environment.CurrentManagedThreadId;
+
         public void Write(in Weft.Core.Logging.LogEntry entry)
         {
-            if (entry.Level == Weft.Core.Logging.LogLevel.Warning)
+            if (entry.Level == Weft.Core.Logging.LogLevel.Warning && Environment.CurrentManagedThreadId == _thread)
             {
                 into.Add(entry.Message);
             }
