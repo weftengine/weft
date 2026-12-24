@@ -1,56 +1,32 @@
 # Manual
 
-For making a game with Weft. You work in the [editor](editor/index.md), write scripts and mods in Luau and data files (XML), and [export](export/index.md) the game as a folder that runs on its own. The engine itself is C#: how it is built, and how to use its libraries from C#, is in [Engine development](../engine/index.md).
+For making a game with Weft: use the [editor](editor/index.md), write scripts and mods in Luau and XML data, and [export](export/index.md) a standalone build. For engine internals and C# hosting, see [Engine development](../engine/index.md).
 
 New here? Start with [Getting started](../getting-started/index.md).
 
-## The editor
+## Editor, scenes, and assets
 
-- [The editor](editor/index.md): overview, [viewport](editor/viewport.md), [hierarchy and inspector](editor/hierarchy-and-inspector.md), [assets](editor/assets-panel.md), [materials and graphs](editor/graphs.md), [play and project settings](editor/play-and-project.md).
+- **Editor:** [Overview](editor/index.md), [viewport](editor/viewport.md), [hierarchy and inspector](editor/hierarchy-and-inspector.md), [assets](editor/assets-panel.md), [materials and graphs](editor/graphs.md), [play and project settings](editor/play-and-project.md), [appearance](editor/appearance.md).
+- **Scenes and prefabs:** [Scenes](scenes/scenes.md) and [Prefabs](scenes/prefabs.md).
+- **Assets:** [Paths and file names](assets/paths-and-files.md), [Asset import](assets/import.md), [Asset identity](assets/assets.md), [File formats](assets/formats.md), [Definitions and schemas](assets/defs.md), [Localization](assets/localization.md), [Save games](assets/saves.md).
 
-## Scenes and prefabs
+## Scripting, running, and debugging
 
-- [Scenes](scenes/scenes.md): the scene file, prefab instances and patching a scene.
-- [Prefabs](scenes/prefabs.md): reusable entity trees, overrides, nested prefabs.
-
-## Assets and import
-
-- [Paths and file names](assets/paths-and-files.md): `res://`, `user://`, `mod://` and what the extensions mean.
-- [Asset import](assets/import.md): models, textures, sounds and shaders, and when something is imported again.
-- [Asset identity](assets/assets.md): paths and UIDs, and moving files without breaking references.
-- [File formats](assets/formats.md): the reference for each format.
-- [Definitions and schemas](assets/defs.md), [Localization](assets/localization.md) and [Save games](assets/saves.md).
-
-## Scripting (Luau)
-
-- [Scripting](scripting/scripting.md): the VM, the sandbox, `require`, engine objects, the ECS from scripts.
-- [Vectors, rotations and positions](scripting/math.md), [Tasks and game time](scripting/tasks.md) and [Tweens](scripting/tweens.md).
-- The [Luau API reference](../api/luau/index.md) lists every class and library.
-
-## Running and debugging
-
-- [Running a game and testing scripts](running/runtime.md), [Hot reload](running/hot-reload.md), [Dev tools](running/devtools.md) and [Logs and crash reports](running/crashes.md).
+- **Scripting (Luau):** [Scripting](scripting/scripting.md), [Behaviours](scripting/behaviours.md), [Math](scripting/math.md), [Tasks](scripting/tasks.md), [Tweens](scripting/tweens.md), [Debugging scripts](scripting/debugging.md), and the [Luau API reference](../api/luau/index.md).
+- **Running:** [Runtime and CLI](running/runtime.md), [Hot reload](running/hot-reload.md), [Dev tools](running/devtools.md), [Logs and crashes](running/crashes.md).
 
 ## Graphics
 
-- [Graphics](graphics/index.md): models, lights and cameras, materials, custom and visual shaders, animation, shadows, sky and image-based lighting, exposure and tone mapping, post-processing, debug drawing.
+- [Graphics overview](graphics/index.md): [models, lights and cameras](graphics/models-lights-cameras.md), [materials](graphics/materials.md), [custom shaders](graphics/custom-material-shaders.md), [animation](graphics/animation.md), [particle effects](graphics/particle-effects.md), [shadows](graphics/shadows.md), [ray-traced shadows](graphics/ray-traced-shadows.md), [ray-traced reflections and AO](graphics/ray-traced-reflections.md), [global illumination](graphics/global-illumination.md), [path tracer](graphics/path-tracer.md), [sky and IBL](graphics/sky-and-ibl.md), [exposure and tone mapping](graphics/tone-mapping.md), [post-processing](graphics/post-processing.md), [debug drawing](graphics/debug-drawing.md), [texture streaming](graphics/texture-streaming.md), [model streaming](graphics/model-streaming.md).
 
-## Physics, audio, UI and input
+## Physics, terrain, navigation, audio, UI, and input
 
-- [Physics](physics/physics.md) and [Vehicles and hitches](physics/vehicles.md).
-- [Navigation](navigation/navigation.md): navigation meshes baked from the physics world, and path queries.
-- [Audio](audio/index.md) and [Sound events](audio/sound-events.md).
-- [User interface](ui/index.md): RmlUi documents with Luau.
-- [Input actions](input/index.md) and [Settings](settings/index.md).
+- **Physics:** [Physics](physics/physics.md), [Rigidbodies and colliders](physics/rigidbody-and-colliders.md), [Joints](physics/joints.md), [Ragdolls](physics/ragdolls.md), [Vehicles and hitches](physics/vehicles.md).
+- **World:** [Terrain](terrain/terrain.md) and [Navigation](navigation/navigation.md).
+- **Audio:** [Audio](audio/index.md) and [Sound events](audio/sound-events.md).
+- **UI, input, settings:** [User interface](ui/index.md), [Input](input/index.md), [Settings](settings/index.md).
 
-## Networking and Steam
+## Networking, packages, and export
 
-- [Network](network/network.md), [Replication](network/replication.md) and [Steam](network/steam.md).
-
-## Packages and mods
-
-- [Packages and mods](packages/packages.md), [The game manifest](packages/game-manifest.md) and [Packs](packages/packs.md).
-
-## Exporting a game
-
-- [Exporting a game](export/index.md): Windows, Linux and macOS, the pack key, testing an export.
+- **Networking:** [Network](network/network.md), [Replication](network/replication.md), [Steam](network/steam.md).
+- **Packages and export:** [Packages and mods](packages/packages.md), [Game manifest](packages/game-manifest.md), [Packs](packages/packs.md), [Exporting a game](export/index.md), [Made with Weft](export/made-with-weft.md).

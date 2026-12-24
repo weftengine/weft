@@ -1,14 +1,13 @@
 # Definitions and schemas
 
-A game's data is XML: *definitions* (a crate, a machine, a crop) that mods can add to, change and remove, checked against *schemas* (XSD) that say what a valid one looks
-like. `Weft.Content` reads both (`Weft.Content.Xml`) and gives code and scripts typed data, with the line of every mistake.
+Game data—items, vehicles, recipes, crops—is authored as XML **definitions** validated against XSD **schemas**. Packages load in dependency order (base game first, then mods), allowing mods to add, patch, or remove definitions while surfacing file-and-line diagnostics for any mistake.
 
 ## Definitions
 
-A definition is an element with an `id`. Its name is its *type*; type and id together identify it.
+A definition is an XML element with an `id` attribute; its element name is its **type**. A file contains either a single root definition or a wrapper element listing multiple definitions. Within each package content folder, `.xml` files load sorted by filename, then subfolders recursively.
 
 ```xml
-<!-- res://data/crates.xml: one definition, or a list of them under any root -->
+<!-- mod://base/data/crates.xml -->
 <Crates>
   <Crate id="wooden" weight="12.5">
     <Tag>fragile</Tag>
@@ -18,122 +17,68 @@ A definition is an element with an `id`. Its name is its *type*; type and id tog
 </Crates>
 ```
 
-A file holds one definition (its root has an `id`) or a list (the root's children are the definitions). `DefDatabase.Load(files, folders, schemas)` reads the `.xml` files of the
-folders you give it, **in load order**: the folders in order, in each folder its files sorted by name and then its subfolders the same way. In a game the folders come from the
-packages (base game first, then mods in dependency order).
+### Overriding, patching, and removing
 
-What a later file may do with a definition:
-
-| Written | Effect |
+| Syntax in a later file | Behavior |
 | --- | --- |
-| `<Crate id="x" …/>` again | **replaces** it (it keeps its place in the list), with a warning that names both files |
-| `<Crate id="x" patch="true" …/>` | **patches** it: see below |
-| `<Crate id="x" remove="true"/>` | **removes** it |
+| `<Crate id="x" …/>` | **Replaces** the existing definition in place (logs a warning naming both files). |
+| `<Crate id="x" patch="true" …/>` | **Patches** the definition: merges attributes, replaces text, and merges/adds/removes child elements. |
+| `<Crate id="x" remove="true"/>` | **Removes** the definition. |
 
-A patch or a removal of a definition that is not there is a warning, and does nothing. A patch merges into the definition (`DefDatabase.Merge`): its attributes replace the
-definition's (and add new ones), its text replaces the text, and its children are matched with the definition's children by name and `id`, or, with no `id`, by name and place
-(the second `<Tag/>` of a patch is the second `<Tag>` of the definition, even when the patch removed the first). A matched child is merged the same way; a child with
-`remove="true"` takes its match away; a child that matches nothing is added at the end. The `patch` and `remove` attributes are not kept.
+**Patch merge rules:** Children match existing children by name + `id`, or by name + ordinal position when un-id'd (the 2nd `<Tag>` in a patch targets the 2nd `<Tag>` even if the 1st had `remove="true"`). Unmatched children append at the end (or use `append="true"`). `patch`, `remove`, and `append` attributes are stripped after merging. Patching or removing a missing `id` logs a warning and does nothing.
 
 ```xml
-<Crate id="wooden" patch="true" weight="14"><Tag remove="true"/><Tag append="true">reinforced</Tag></Crate>
+<Crate id="wooden" patch="true" weight="14">
+  <Tag remove="true"/>
+  <Tag append="true">reinforced</Tag>
+</Crate>
 ```
 
-Every `Def` knows `Type`, `Id`, its merged `Node`, its decoded `Value`, and `Sources`: the file that defined it and each file that patched it (with package, path, line), so a mod
-that patches a definition can find the files beside the original. Comments are not read.
+**Validation problems:** Schema violations, malformed XML, and definitions missing `id` are reported as **errors** (definitions still load with fallback text values so one mistake does not crash the game); replacements, no-op patches, and untyped definitions are **warnings**. Every diagnostic records file, line, path, and message.
 
-## Problems
+## Schemas (`.xsd`)
 
-Everything wrong goes in `database.Problems`, each with a severity, the file and line, a path inside the definition, and a message:
+Packages provide `.xsd` schemas (supporting `xs:include` relative to the schema file, no XML namespaces). Unsupported XSD features report an explicit error rather than silently skipping checks.
 
-```text
-mod://base/data/crates.xml:2: Crate.weight (wooden): 'heavy' is not a number
-mod://base/data/crates.xml:4: Crate (steel): 'colour' is not an attribute of <Crate> (it has: id, weight).
-mod://mod/data/crates.xml:1: warning: Crate: replaces Crate 'wooden' defined in mod://base/data/crates.xml (package 'base').
-```
+- **Supported structure:** `element` (`ref`, `minOccurs`, `maxOccurs`), `attribute` (`type`, `default`, `fixed`, `use`), `complexType` (`sequence`, `choice`, `all`, `group`, `attributeGroup`, `complexContent`/`simpleContent` extensions, `any`, `anyAttribute`), `simpleType` restrictions (`enumeration`, numeric bounds, `pattern`, length facets, `list`), and `annotation` (`documentation`, `appinfo`).
+- **Built-in types:** `string`, `token`, `ID`, `date`, `boolean`, `decimal`, `float`, `double`, ranged integers (`int`, `long`, `byte`, `unsignedByte`, `positiveInteger`, …), plus engine types **`vector3`** (`"1 2.5 -3"` or `"1, 2.5, -3"`, decoded as a Luau `vector`) and **`assetref`** (path, `uid://…`, or `path|uid://…`; see [Assets](assets.md)).
+- **Unordered children:** Child element order is never enforced; only occurrence counts are validated.
 
-*Errors* are content that does not match its schema, a file that is not well-formed XML, a definition without an `id`. *Warnings* are things that load but are odd: a replacement,
-a patch of nothing, a type with no schema. A definition with errors is still in the database, with what could be made of it (a value that does not convert stays as text), so one
-mistake does not take a whole game down; the caller decides what to do with `HasErrors`. A problem in a patched definition names the file of the line it is on.
+### Decoding rules and `appinfo` conventions
 
-## Schemas
+- Complex types decode into tables of typed attributes (with schema defaults applied) and child fields (`{ id = "wooden", weight = 12.5, Tag = { "fragile", "stackable" } }`). Repeatable children decode as lists; wrapper elements containing a single repeatable child unwrap directly into that list. All numbers decode as IEEE doubles (exact integers up to $2^{53}$).
+- `simpleContent` decodes as `{ value = ..., <attrs> }` (or just the value if no attributes exist).
+- **`xs:annotation/xs:appinfo` tags:**
+  - `map`: decodes `<entry key="wheat" value="2.5"/>` containers into keyed tables (`{ wheat = 2.5 }`; duplicate keys error).
+  - `defaults`: populates omitted optional child elements with their defaults (and omitted lists as `{}`).
+- **Open elements (`xs:any`):** Allows mods to attach new child types. If a global element named `<openElement>.<child>` exists in any schema (e.g., `components.motor`), the child validates against it; otherwise it decodes generically.
 
-`SchemaSet` loads `.xsd` files (`LoadFile`, `LoadFolder`, `LoadText`), with the files they `xs:include` (found beside them, read once). A package brings the schema of the kinds of
-definitions it adds. The engine reads the part of XSD that content needs, and says so when a schema asks for more (`<xs:key> is not supported`, with the file and line), so a schema
-never means less than it says:
+## Single-record data assets (`.wdat`)
 
-- `element`, `attribute` (`type`, `default`, `fixed`, `use`; `minOccurs`, `maxOccurs`; elements may use `ref`), `complexType` with `sequence`, `choice`, `all`, `group`, `attributeGroup`,
-  `complexContent` and `simpleContent` extensions, `any`, `anyAttribute`;
-- `simpleType` restrictions with `enumeration`, `minInclusive`, `maxInclusive`, `minExclusive`, `maxExclusive`, `pattern` (a regular expression that must match all of the text,
-  with a time limit), `minLength`, `maxLength`, `length`, and `list`;
-- the built-in types: strings (`string`, `token`, `ID`, `date`…), `boolean`, `decimal`, `float`, `double`, and the integers with their ranges (`int`, `long`, `byte`,
-  `unsignedByte`, `positiveInteger`…), the engine's own `vector3` (three numbers, `"1 2.5 -3"` or `"1, 2.5, -3"`, decoded as a `DefVector` and a `vector` in Luau), and `assetref` (an [asset reference](assets.md): a path, a `uid://…` or `path|uid://…`, checked when it is read and kept as text);
-- `annotation` with `documentation` (kept, for tools) and `appinfo` (the two conventions below). There are no namespaces: names are plain.
-
-**Order is not checked.** Children may come in any order; each element is checked for how often it appears. The members of a `choice` have no minimum (any one may be the one
-chosen), and a repeated `choice` stands for "any order".
-
-### What a definition decodes to (`SchemaSet.Decode`)
-
-An element with a **complex type** is a record: its attributes, typed (numbers, booleans, text; a list type is a list), with the **defaults** of the attributes it leaves out, and its
-child elements by name. A child that may appear more than once is a **list**. An element that holds only one repeatable element (`<Units><Unit/><Unit/></Units>`) *is* that list. An
-element with a **simple type** is its value. `simpleContent` (text with attributes) is a record with the attributes and `value`, or just the value if it has no attributes. The
-example above decodes to:
-
-```text
-{id: "wooden", weight: 12.5, Tag: ["fragile", "stackable"]}
-```
-
-Numbers are doubles, so whole numbers beyond 2^53 lose precision. Two conventions, written in the declaration's `xs:annotation/xs:appinfo`:
-
-- **`map`**: a container of `<entry key="…">` items is a record by the keys (`<Prices><entry key="wheat" value="2.5"/></Prices>` is `{wheat: 2.5}`); an entry with nothing but `key`
-  and `value` gives the value, any other entry is its record without the `key`. A key used twice is a problem.
-- **`defaults`**: an element that is left out is decoded as an empty one, so the defaults of its attributes apply, and a list that is left out is empty (without it a missing
-  element or list is simply not there).
-
-An **open element** (one with `xs:any`) is how a package adds a kind of child to another package's definition. Each child is checked against the global element named
-`<open element>.<child>` when the schemas have one (`<components><motor power="90"/></components>` is described by an element named `components.motor`), and kept as it is otherwise:
-attributes as text, children by name (a repeated name is a list), text as `value`. `xs:anyAttribute` keeps unknown attributes as text.
-
-`patch`, `remove`, `append`, `xmlns` and `xsi:…` attributes are accepted on any element. An element the schemas have no declaration for decodes the same generic way, with no problems
-(`DecodeResult.Declared` is false), which is how a database without schemas reads everything.
-
-## Data assets
-
-A definition is a row of a merged table. When a record is **one asset** (an enemy's stats that a scene or another asset points to, with a UID that follows it when it moves), it is a typed data file, `.wdat`: its root
-element is the type's name, a global element of the same schemas, and it is read by `DataAsset` and, from a script, `assets:load_data(ref)`. The type needs no `id`, and nothing merges or patches it. See [`.wdat`](formats.md#implemented-formats).
+Use `.wdat` instead of definitions when a record is a standalone asset referenced by UID (e.g., an enemy config pointed to by a scene). Its root element matches a global schema type, requires no `id`, is never patched, and loads via `assets:load_data(ref)` ([File formats](formats.md#implemented-formats)).
 
 ## From Luau
 
-Two global libraries (hand-written natives, declared in `weft.d.luau`):
+Definition tables returned by `defs` are **deeply read-only** and shared across scripts (copy before mutating).
 
 ```lua
--- defs: the game's definitions, set with LuauVm.Defs (a game sets it when it has loaded its content)
-local crate = defs.get("Crate", "wooden")          -- a table, or nil: crate.weight, crate.Tag[1]
-for _, c in defs.all("Crate") do print(c.id) end   -- in load order
-defs.types()                                       -- {"Barrel", "Crate"}
-for _, s in defs.sources("Crate", "wooden") do print(s.package, s.path, s.line, s.role) end   -- "definition", "replacement", "patch"
-for _, p in defs.problems() do print(p.severity, p.file, p.line, p.message) end
+local crate = defs.get("Crate", "wooden") -- read-only table or nil
+for _, c in defs.all("Crate") do print(c.id) end
+local types = defs.types()                -- e.g., { "Barrel", "Crate" }
 
--- xml: XML text or files to and from tables
-local node = xml.decode('<Crate id="a"><Tag>x</Tag></Crate>')   -- { name, attrs, order, children, text, line }
+for _, s in defs.sources("Crate", "wooden") do
+	print(s.package, s.path, s.line, s.role) -- "definition" | "replacement" | "patch"
+end
+for _, p in defs.problems() do
+	print(p.severity, p.file, p.line, p.message)
+end
+
+-- Low-level XML (max 128 nesting depth)
+local node = xml.decode('<Crate id="a"><Tag>x</Tag></Crate>') -- { name, attrs, order, children, text, line }
 local text = xml.encode(node)
-local file, err = xml.load("mod://core/data/crates.xml")         -- the same table from a file, or nil and a message
+local file, err = xml.load("mod://core/data/crates.xml")      -- works on both plain & cooked XML
 ```
-
-`xml.load(path)` reads a file as `xml.decode` reads text, with the same table and the same lines, and the path rules of `fs` (a mod sees what `fs.read_text` lets it see). It takes a text file and a
-[cooked](import.md#cooking) one alike, which `fs.read_text` and `xml.decode` do not: a shipped pack holds its definitions as binary, at the same paths (below), and reading one as text gives bytes. A file that
-is missing, not allowed, not well-formed or a damaged cooked file gives `nil` and a message that names the path (and the line); `xml.decode` raises an error instead, since it has no file to name.
-Use `defs` for definitions, and `xml.load` for XML you read yourself.
 
 ## Cooked definitions
 
-`./build.sh pack … --cooked` ([Packs](../packages/packs.md)) writes the definition files of the base packages (the `.xml` files in the `Content` folders of each `packages/<id>/mod.wmod`) in the binary form of
-[cooked XML](import.md#cooking), at the paths they have in the folder, so a shipped game parses no text for them. `DefDatabase` reads every file with `XmlFile.Read`, so cooked and text definitions load,
-merge, patch and report problems alike (a cooked file keeps the lines of its source, so a problem still points at the line you wrote). The folder in development is unchanged and a mod's files are never cooked, so
-a mod can patch a cooked definition of the base game as it patches a text one. The manifests `mod.wmod` and schemas `.xsd` stay text.
-
-A definition's table is made the first time it is asked for and is **read-only all the way down** (assigning to it is an error), and it is the same table for every script, so scripts
-cannot change each other's view of the game; copy what you need to change. Setting `LuauVm.Defs` again (a reload) makes later calls see the new definitions, and tables that scripts
-already hold stay as they were. Without a database the library is there and finds nothing. `xml.encode` writes attributes in the order of `order` and then the rest sorted by name,
-so the text is the same every time; elements nest at most 128 deep, both ways.
+Packing with `--cooked` ([Packs](../packages/packs.md)) compiles base-package definition `.xml` files into binary [cooked XML](import.md#cooking) at their original paths (preserving line numbers for diagnostics; `mod.wmod` and `.xsd` remain text, and mod files are never cooked so mods can still patch cooked base definitions). Always use `defs` or `xml.load`—not `fs.read_text` + `xml.decode`—to read XML files that may be cooked.

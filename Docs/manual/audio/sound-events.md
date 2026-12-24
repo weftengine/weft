@@ -21,5 +21,4 @@ In the editor, press **+** in the Assets panel and choose **Sound event**: it wr
 
 ## Where an event sounds
 
-An event plays as a voice like any other: it goes to the bus the event names, is placed by the nearest listener when it has an entity, and is colored by the reverb zone and muffled by occlusion. See
-[the flow of a sound](index.md#the-flow-of-a-sound) for the picture.
+An event plays as a voice like any other: it goes to the bus the event names, is placed by the nearest listener when it has an entity, and is colored by the reverb zone and muffled by occlusion. See [Audio](index.md) for the signal flow.

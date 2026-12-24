@@ -1,319 +1,104 @@
 # Replication on the wire
 
-How `Weft.Network.Replication` keeps a client's world like the server's: the tick, what is kept per client, the byte layout of every message, and the client's clock. The game maker's side is
-[Replication](../manual/network/replication.md); this page is for maintainers and for C\# games.
-
-It lives in `Source/Weft.Network/Replication/` (namespace `Weft.Network.Replication`), in the library that has `NetSystem`, which therefore references `Weft.Ecs` (the world, the component registry); `Weft.Ecs` knows nothing of it.
-`ReplicationSystem` (the Luau global `replication`) is made by `ScriptSession` next to `NetSystem`.
+`Weft.Network.Replication` (`Source/Weft.Network/Replication/`) synchronizes ECS worlds between a server and clients over `NetSystem` (`Weft.Ecs` has no reverse dependency). `ScriptSession` creates `ReplicationSystem` (Luau `replication`) alongside `NetSystem`; see [Replication](../manual/network/replication.md) for the game-maker guide.
 
 ![A sequence diagram between a server and a client: hello and welcome, the component table and spawns on the reliable lane, a full snapshot, acknowledgements, a delta, a lost snapshot, a despawn and a close](../assets/diagrams/network-replication.svg){ width="760" }
 
-*A join, from the hello to the first deltas. Reliable messages are on lane 0; snapshots go on lane 1 and acknowledgements on lane 2, both unreliable. Lanes 3 (unreliable remote calls) and 4 (a client's owner state and focus) are not in the picture.*
+*Join through first deltas: lane 0 (reliable control), lane 1 (unreliable snapshots), lane 2 (unreliable acks); lanes 3 (unreliable calls) and 4 (owner state, focus, input) omitted.*
 
-## Where it runs
+## Frame lifecycle
 
-`ScriptSession.Progress` calls, in order: `Net.Update()`, then `Replication.Receive(dt)`, then the input, `Replication.Simulate()`, the world and the scripts, and at the end of the frame `Replication.Send()`.
+`ScriptSession.Progress` drives replication each frame; `NetSystem` delegates session connections via internal `INetConnectionHandler` so `net` signals never observe them.
 
-- **Receive** takes in what arrived. On a client it parses the snapshots, applies spawns and despawns, and puts the world as it is at the moment being shown (below) into the ECS, so the scripts of the frame see it.
-- **Simulate** runs the client's predicted ticks (see [Prediction](#prediction)); `Send` calls it if nothing did this frame.
-- **Send** runs on both sides after the world has stepped. On a client it sends the changes of what it owns (below). On a server it runs as many fixed ticks as the real time since the last call allows (`tick_rate`, at most 4 a frame, so that a hitch does not make a burst), and each tick it captures the replicated
-  entities and sends the queued remote calls and the snapshots. A frame with no tick sends nothing.
+| Stage | Side | Work |
+|---|---|---|
+| `Net.Update()` | Both | Polls `GameNetworkingSockets`. |
+| `Replication.Receive(dt)` | Both | Client parses snapshots, applies spawns/despawns, advances interpolation/tick queues into ECS. |
+| Input | Both | Captures frame input. |
+| `Replication.Simulate()` | Client | Runs fixed predicted ticks for owned simulated entities (`Send` invokes it if skipped). |
+| World & scripts | Both | Steps ECS, physics, navigation, and behaviours. |
+| `Replication.Send()` | Both | Client sends owner deltas; server steps up to 4 fixed ticks (`tick_rate`), captures tracks, sends queued calls and snapshots. |
 
-`ReplicationSystem.Update(dt)` does both, for tests and for scripts that drive a system by hand. `NetSystem` leaves the connections of a session to it (`INetConnectionHandler`, internal): `net`'s signals and `bytes_received` never
-see them.
+`ReplicationSystem.Update(dt)` combines receive and send for tests/manual loops. `--server` runs headless `RuntimeLoop.Server` (~60 Hz, dt capped at 0.25 s; stops on `game.quit()`, `--frames`, `SIGINT`, `SIGTERM`).
 
-`--server` runs `RuntimeLoop.Server`: no window and no GPU, a real-time loop of about 60 frames a second (the step capped at a quarter second) that stops on `game.quit()`, on `--frames`, and on SIGINT and SIGTERM.
+## Server tick, tracks and baselines
 
-## The tick, tracks and baselines
+Each server tick (`tick_rate`, default 30 Hz) runs five steps:
 
-The server has a tick counter (a fixed rate; `tick_rate`, default 30). At each tick:
+1. **Scan:** Lists `Replicated` entities. New entities get a `NetId` via observer; destroyed or un-replicated ones queue despawns.
+2. **Capture:** Each entity track stores encoded component bytes and `ChangedTick` (plus parent net ID). Unchanged components cost one compare; removals stay marked absent with `ChangedTick`.
+3. **Relevance & baseline delta:** Entities beyond `Replicated.Relevance` from client focus (first owned entity, else last `Focus`) despawn and respawn with 10% hysteresis (parents first). Per-client `ConnEntity` tracks `AckedTick` (`-1` initially) and `LastSentTick`. Records emit every whole component with `ChangedTick > AckedTick` (`-1` sends full state + removals), avoiding resend logic.
+4. **Priority:** Dirty candidates (not in flight within ~1.5 RTT) gain `1 / (1 + distance / 10)` per tick (`+100` while unacked).
+5. **Fill & acks:** Serializes by priority then net ID within the token bucket (`bandwidth / tick_rate` per tick, cap 0.1 s + 1 packet), flushing at 1100 B. Idle ticks send empty snapshots to drive the client clock. Tracks 128 `seq` records; acks advance `AckedTick = max(AckedTick, packetTick)`.
 
-1. **Scan.** The entities that have `Replicated` are listed. A new one is given a `NetId` (the observer of `Replicated` does it as soon as the component is set, so that `get` returns it right away); one that is gone, or lost the component, is a despawn.
-2. **Capture.** Each entity has an **entity track**: for every component that goes over, a slot with the component's **encoded bytes**, and the tick at which they last changed. The scan compares the new bytes with the slot's and sets
-   `ChangedTick` when they differ, so what did not change costs one comparison and nothing on the wire. A component that was removed keeps a slot marked absent with its `ChangedTick`. The parent's net id has its own changed tick.
-3. **Per connection.** Each client has, for each entity it knows (`ConnEntity`): `AckedTick`, the tick of the newest state of the entity that the client **confirmed** (-1 for none); `LastSentTick`; and a priority.
-   The record of an entity holds every slot whose `ChangedTick` is above `AckedTick`: that is the **delta against the acknowledged baseline**. It is a delta by component (a changed component goes over whole, all of its fields).
-   Because it is against what the client confirmed, never against what was sent, a lost packet needs no resend logic: the next record simply still holds the change. With nothing confirmed yet
-   (-1) the record is the whole entity, and it also lists every component the entity no longer has: the client may hold one from a record it has not confirmed yet, and once this record is
-   confirmed nothing would remove it.
-4. **Choose.** The entities whose latest change is above `AckedTick` are candidates, unless the same change is already on its way (`LastSentTick` is at or above the change, and less than about 1.5 round trips have passed). Each one's
-   priority grows by `1 / (1 + distance / 10)` per tick (distance from the client's focus, the first entity it owns or else the point it reported; 1 with no focus), and by 100 more while the client has nothing of it.
-5. **Fill.** The candidates are taken in order of priority (then net id) while the client's **token bucket** has tokens: `bandwidth / tick_rate` bytes are added each tick, up to a tenth of a second of the rate plus one packet. A
-   record is written, the packet is flushed at 1100 payload bytes, and each packet's size is taken from the bucket. A sent entity's priority returns to 0; one that did not fit keeps what it built up and goes first next tick. A tick with nothing to say
-   still sends an empty snapshot, which tells the client the tick, so that its clock keeps going.
+**Reliable gating:** Lane 0 control messages (Components, Spawn, Despawn) are numbered per connection and acknowledged in `Ack`. Snapshots never reference an entity or wire ID before its defining control message is acked (<=1 RTT spawn latency).
 
-The packets sent to a client are numbered (`seq`). The server remembers, for 128 packets, which entities of each and at which tick. When the client acknowledges a packet, each of its entities gets `AckedTick = max(AckedTick, tick of that packet's capture)`.
+## Remote calls, ownership and prediction
 
-**Reliable messages gate snapshots.** A spawn, or a component table that names a component, is a reliable control message, numbered per connection. The client says in each ack how many control messages it has processed, and the server writes no
-snapshot record about an entity before its spawn was processed, and none that holds a component before the table that names it was. So the unreliable lane never refers to what the client cannot yet understand; the cost is up to a round trip
-before a new entity's first state.
-
-### Relevance
-
-`Replicated.Relevance` and `Owner` are applied when a client's entities are synchronised (once a tick): an entity not within `Relevance` metres of the client's focus is despawned for that client (a despawn message, as if it had gone) and spawned again
-when it comes back, with a 10 percent hysteresis. A parent that is not known to the client is spawned first. The focus is the position of the first entity the connection owns, else the point of its last Focus message.
-
-## Remote calls
-
-Handlers are kept by name on each side (`ReplicationSystem.On` in C\#, `replication:on` in scripts), each with whether clients may call it. The server checks that before it reads the arguments.
-
-A client's call is sent at once. A server's call is **queued** and leaves in the next tick, after that tick's spawns for the connection, on the same reliable lane: that is what makes a call that names an entity of the same frame arrive after its spawn.
-Unreliable calls take lane 3 and have no order with anything. A call reaches the clients that had joined when it was made.
-
-Scripts' variable arguments do not fit the registry, so `call_server` and the others are native methods of the class that `Weft.Scripting` declares (`ScriptNatives`); they read the stack into `Value`s and hand them to the object
-(`IVariadicCalls`). The limits (8 tables deep, 64 KB of arguments) are checked where the call is made and again where it arrives.
-
-## Ownership
-
-`Replicated.Owner` is set by the server. The components an owner may change are `ReplicationSystem.OwnerComponents` (default `Transform`), flagged to the clients in the component table.
-
-- **On the owner**, a snapshot's copy of an owner component is not applied after the entity's first data, and its `Transform` is not interpolated. Once a server tick it encodes its owner components and sends those that differ from what
-  the server has confirmed (and not sent in the last 1.5 round trips) in an Owner state packet. The server acknowledges packets the way a client acknowledges snapshots, so a loss is repaired by the next packet.
-- **On the server**, a packet older than one already applied is only acknowledged. A change is taken only when the connection owns the entity now and the component is an owner component; then `OwnerChange`
-  (`on_owner_change`) may refuse it. A refused change is answered by a reliable **Correction** with the server's value, which the owner applies and takes as confirmed. A taken change is written into the world, and goes to the others with the
-  ordinary snapshots; the owner's own records leave owner components out.
-- An entity that is stepped (see [Prediction](#prediction)) takes no part in this: its owner sends no state for it, and the server ignores any.
-- When the owner changes, the owner components are marked changed again, so that the former owner gets the server's values. When a connection ends, its entities get `Owner` 0, or are destroyed if `DespawnWithOwner`.
-
-**Behaviour properties.** A behaviour's component goes only with the fields whose `InspectorMeta.Replicated` is set (`ComponentCodec.WireFields`); the layout hash covers those fields, and a client writes them over its own component,
-which it must already have on the entity.
-
-## Prediction
-
-`INetSimulation` (`Simulates(entity)`, `Simulate(entity, input, dt)`) is what steps an entity; `ReplicationSystem.Simulation` takes one. `ScriptSession.ConnectPrediction` gives it the behaviours' `on_net_tick` and, on a client, makes the
-dynamic `Rigidbody` of a replicated entity kinematic. `InputProvider` (`replication:on_input`) returns the input of one tick. An input is a record of at most `MaxInputBytes` (256) bytes, encoded like the arguments of a call; numbers must
-be finite and strings at most `MaxInputStringBytes` (32) bytes, and one that is not valid counts as empty.
-
-**On the client**, `Simulate` counts fixed ticks from the real time (at most 4 a frame) while it owns a stepped entity. Each tick takes an input, keeps it (the last 128), steps the owned entities with it and sends an Input packet with
-the newest 6 inputs, so that a loss of up to 5 packets in a row changes nothing.
-
-**On the server**, at each tick and before the scan, each connection's next input is applied to the entities it owns. When the newest input received is more than 2 ahead of the applied one, two are applied in that tick; a connection earns one
-step of credit per tick (at most 6 kept), so a client cannot run faster than the server. A tick whose input never came, with newer ones there, repeats the last input; with nothing newer the entity waits. A jump of more than 30 ticks
-starts again from there. Entities with `Owner` 0 are stepped once a tick with the server's own input.
-
-**The state.** A snapshot record of a stepped entity that goes to its owner has flag bit 1: the last input tick applied, and **all** of its components (not a delta, and with the owner components). It is written every tick, ahead of
-everything else and even with an empty token bucket.
-
-**Replay.** The client keeps the newest such state of each predicted entity. After a frame's snapshots it writes the state into the world and steps the inputs after the record's tick again (`replication.is_replaying` is true). This is done
-for every new state, not only for a wrong one. Predicted entities are left out of interpolation.
-
-**What is shown.** The `Transform` of a stepped entity is the simulated one only during a step. Between steps it holds a blend of the last two steps (one tick late, on the server too; `SmoothSteps` is false for a dedicated server). When a replay ends
-somewhere else than before, the difference is kept as an offset on what is shown, which decays as `exp(-12 dt)`; one of more than 2 m, or with a turn of more than 60 degrees, is dropped at once. A `Transform` that something else wrote
-between steps (a teleport by a script) becomes the simulated one.
+- **Remote calls:** Registered via `ReplicationSystem.On` / `replication:on` with a client-callable flag checked pre-decode. Client calls send immediately; server reliable calls queue until the next tick after spawns on lane 0 (preserving entity ordering), while unreliable calls use lane 3 unordered. Luau variadic calls route through `ScriptNatives` -> `IVariadicCalls` (max 8 nested tables, 64 KB payload enforced on both sides).
+- **Ownership:** `OwnerComponents` (default `Transform`) are flagged in the component table. Owners skip snapshot updates/interpolation for owned components after initial state and send dirty `Owner state` packets once per server tick (repaired via `Owner ack`). The server validates ownership and `OwnerChange` (`on_owner_change`), replying with reliable `Correction` on refusal or replicating accepted writes to other clients. Ownership transfer dirties owner components; disconnect sets `Owner = 0` (or destroys if `DespawnWithOwner`). Behaviours replicate only `InspectorMeta.Replicated` fields (`ComponentCodec.WireFields`).
+- **Prediction (`INetSimulation`):** Claimed entities (`ScriptSession.ConnectPrediction` wires `on_net_tick` and switches client dynamic `Rigidbody` to kinematic) opt out of owner-state packets. `InputProvider` (`replication:on_input`) encodes <=`MaxInputBytes` (256 B; finite numbers, strings <=32 B). Clients step <=4 fixed ticks/frame, buffer 128 inputs, and send the newest 6 per `Input` packet. Servers apply 1 input/tick (2 if >2 behind, credit 1/tick cap 6; repeat last across gaps; reset on >30-tick jump; server input for `Owner == 0`). Predicted owner snapshots set flag bit 1, send full state + last input tick, and bypass the token bucket. Clients apply the newest state and replay buffered inputs (`is_replaying == true`). Visual `Transform` blends the last two steps (`SmoothSteps = false` on dedicated servers); replay offsets decay as `exp(-12 dt)` (snapping >2 m or >60°).
 
 ## Messages
 
-All numbers are little-endian. A **varint** is LEB128 (7 bits at a time, low first, the top bit says more follows). A **string** is a varint byte count and then UTF-8 (each has a limit: versions 64 bytes, a name 256, a prefab path 1024, a component name 128). The first byte of every message is its type.
+Little-endian; **varint** is unsigned LEB128; **string** is varint length + UTF-8 (caps: version 64 B, name 256 B, prefab 1024 B, component/call name 128 B). Byte 0 is message type.
 
-| Lane | Direction | Type | Reliable |
-| --- | --- | --- | --- |
-| 0 | client to server | 1 Hello, 6 Call, 8 Goodbye | yes |
-| 0 | server to client | 2 Welcome, 3 Components, 4 Spawn, 5 Despawn, 6 Call, 7 Correction, 8 Goodbye | yes |
-| 1 | server to client | 16 Snapshot, 17 Owner ack | no |
-| 2 | client to server | 32 Ack | no |
-| 3 | both | 6 Call | no |
-| 4 | client to server | 33 Owner state, 34 Focus, 35 Input | no |
+| Lane | Direction | Message types | Reliable |
+|---|---|---|---|
+| 0 | C -> S | 1 Hello, 6 Call, 8 Goodbye | Yes |
+| 0 | S -> C | 2 Welcome, 3 Components, 4 Spawn, 5 Despawn, 6 Call, 7 Correction, 8 Goodbye | Yes |
+| 1 | S -> C | 16 Snapshot, 17 Owner ack | No |
+| 2 | C -> S | 32 Ack | No |
+| 3 | Both | 6 Call | No |
+| 4 | C -> S | 33 Owner state, 34 Focus, 35 Input | No |
 
-A message that is too short, has a value out of range (a string longer than its limit, an ack of control messages that were never sent) or a component whose bytes are not the component's is dropped and counted (`RejectedPackets` of the
-peer, and a warning in the log for the first, the hundredth and the ten thousandth) and never applied: a snapshot is read whole, and only then applied. A message of a type that does not belong to its lane, or that comes at the wrong time (a second hello), is ignored.
+Malformed, truncated, wrong-lane, or out-of-phase packets are dropped whole before application (`RejectedPackets`; logged at 1, 100, 10000).
 
-### Hello (1)
+### Wire layouts
 
-| Bytes | Field |
-| --- | --- |
-| 1 | type = 1 |
-| 4 | magic, `0x50455257` ("WREP") |
-| 2 | protocol version (`Protocol.Version`, now 4) |
-| string | the engine's version text |
-| string | the game's version (the manifest's; empty for a script) |
+| Msg (ID) | Payload after type byte | Notes |
+|---|---|---|
+| **Hello (1)** | `u32` `"WREP"` (`0x50455257`), `u16` proto (`4`), `str` engine ver, `str` game ver | 10 s real-time timeout or version mismatch -> Goodbye refusal (<=120 chars). |
+| **Welcome (2)** | `u16` proto, `u16` clientId (`1..N`), `u16` tickRate, `u32` serverTick | Begins session. |
+| **Goodbye (8)** | `str` reason (<=512 B) | Reliable + linger close; server keeps listen socket open 3 s on exit. Layout frozen. |
+| **Components (3)** | `varint` firstId (`1..`), `varint` n, `n * (str name, u32 fnv1aHash, u8 flags)` | `flags` bit 0 = owner-writable. Unknown/hash-mismatched IDs skipped. |
+| **Spawn (4)** | `varint` netId, `varint` parentId, `u8` flags (`bit 0` prefab), `str` name, `[str prefab]` | Instantiates prefab or adopts existing entity; emits `spawned`. |
+| **Despawn (5)** | `varint` netId | Emits `despawned`; destroys entity + children. |
+| **Snapshot (16)** | `u32` seq, `u32` tick, `varint` count, `records...` | <=1100 B payload target (exceeded only for one large record). |
+| **Ack (32)** | `u32` newestSeq, `u32` ackBits (`seq-1..seq-32`), `u32` controlCount | Control count tracks Components/Spawn/Despawn only. |
+| **Call (6)** | `str` name, `varint` argCount, `values...` | Lane 0 (reliable) or lane 3 (unreliable). |
+| **Correction (7)** | `varint` netId, `varint` wireId, `varint` len, `bytes` | Authoritative override on owner refusal. |
+| **Owner state (33)** | `u32` seq, `varint` count, `count * (varint netId, varint n, n * (varint wireId, varint len, bytes))` | Client owner deltas. |
+| **Owner ack (17)** | `u32` newestSeq, `u32` ackBits | Same bitmask as `Ack`. |
+| **Focus (34)** | `3 * f64` position | Relevance fallback when client owns no entities. |
+| **Input (35)** | `u32` newestTick, `u8` count (`1..16`), `count * (varint len, record)` | Oldest first; Call value encoding. |
 
-The server answers a different protocol with `Refused: the server speaks replication protocol 4 (Weft …), you 3 (Weft …).` and a different game version with `Refused: the server runs game version "a", you have "b".`, with a
-[goodbye](#goodbye-8) of that text (at most 120 characters), which the client gets as the reason of `left`. What comes before the hello, other than the hello and a goodbye, is ignored. A connection that has not said hello
-after ten seconds of real time (not the game's: a slow or fast frame does not change it) is sent the goodbye `No hello was sent.`
+**Snapshot record:** `varint netId`, `u8 flags` (`bit 0` parent, `bit 1` predicted full state), `[varint parentId]`, `[varint lastInputTick]`, `varint changedN`, `changedN * (varint wireId, varint len, bytes)`, `varint removedM`, `removedM * varint wireId`.
 
-### Welcome (2)
+### Field and value encoding
 
-| Bytes | Field |
-| --- | --- |
-| 1 | type = 2 |
-| 2 | protocol version |
-| 2 | the client's number (1, 2, 3 … in the order of joining) |
-| 2 | tick rate |
-| 4 | the server's tick now |
+Component fields pack sequentially with no names/padding (tags: 0 B):
 
-### Goodbye (8)
+| `FieldKind` | Bytes |
+|---|---|
+| `bool`/`i8`/`u8` · `i16`/`u16` · `i32`/`u32`/`f32` · `i64`/`u64`/`f64` | 1 · 2 · 4 · 8 |
+| `Vector3` / `Double3` | `3 * f32` / `3 * f64` |
+| `Quaternion` | 7 B: mode (`0..3` max component) + `3 * i16` in `[-0.7071, 0.7071]` (<5e-5 err); mode `4` + `4 * f32` non-unit |
+| `Entity` | `varint` netId (`0` = none/unreplicated; unknown arrives null) |
+| Asset handle | `u8` tag: `0` none, `1` + `u64` UID, `2` + `str` path |
 
-| Bytes | Field |
-| --- | --- |
-| 1 | type = 8 |
-| string | the reason (at most 512 bytes) |
+Call/input **Value** tags: `0` nil, `1` false, `2` true, `3` `f64`, `4` `str`, `5` `3*f32`, `6` `4*f32` `Quat`, `7` `varint` entity, `8` `varint len + bytes`, `9` `varint n + values` list, `10` `varint n + (str, value)` record, `11` zigzag `varint` int (C\# only).
 
-Whoever ends the session sends it before closing the connection: the server when it leaves or refuses a client, a client when it leaves. The other side closes its end and emits `left` with the reason at once. The
-library's own close is a single packet: when that one is lost, a side that sends nothing would hear of the close only with its next keep-alive, ten seconds or more later. The goodbye is on the reliable lane, so it is
-sent again until it arrives, and the connection is closed with linger so that it gets out. A server that left keeps its port open for three real seconds, because the library ends the connections of a listen socket
-without a word when the socket closes. The goodbye keeps its layout in later versions, so that a refusal reaches a client of another protocol.
+## Client clock and interpolation
 
-### Components (3)
-
-The names of the components that will appear on the wire, announced before the first spawn that needs them. Wire ids are numbers from 1 in the order of announcement, per connection, and never change.
-
-| Bytes | Field |
-| --- | --- |
-| 1 | type = 3 |
-| varint | the first wire id of this message |
-| varint | count |
-| count x | name (string), layout hash (4 bytes), flags (1 byte: bit 0, an owner may change it) |
-
-The **layout hash** is FNV-1a over the component's name and, for each field, its name and kind. A client that has no component of that name, or has one with another hash, skips every record of that wire id.
-(The order of fields is the order of the registry, so the same game has the same layout everywhere.)
-
-### Spawn (4) and Despawn (5)
-
-| Bytes | Field |
-| --- | --- |
-| 1 | type = 4 |
-| varint | the net id |
-| varint | the net id of the parent (0 for none, or a parent that is not replicated) |
-| 1 | flags: bit 0, a prefab follows |
-| string | the entity's name |
-| string | (with the flag) the prefab's path |
-
-A client makes the entity (from the prefab, so that its children exist, with `world.Instantiate`), or **adopts** one it has: an entity that already has `Replicated`, or is a member of a prefab instance, with the same name under the same parent. It sets
-the entity's `Replicated.NetId` and emits `spawned`. Despawn is the type byte and the net id: the client emits `despawned` and destroys the entity (and, from the hierarchy, its children).
-
-### Snapshot (16)
-
-| Bytes | Field |
-| --- | --- |
-| 1 | type = 16 |
-| 4 | `seq`, the packet's number on this connection |
-| 4 | the server's tick |
-| varint | the number of entity records |
-| records | |
-
-An **entity record**:
-
-| Bytes | Field |
-| --- | --- |
-| varint | net id |
-| 1 | flags: bit 0, the parent follows; bit 1, a predicted entity's state (see [Prediction](#prediction)) |
-| varint | (with bit 0) the parent's net id, 0 for none |
-| varint | (with bit 1) the last input tick applied |
-| varint | n, the number of components that changed |
-| n x | wire id (varint), length (varint), the component's bytes |
-| varint | m, the number of components that were removed |
-| m x | wire id (varint) |
-
-The component's bytes are its fields in order, with no names or padding (a tag has none):
-
-| Kind | Bytes |
-| --- | --- |
-| `bool`, `i8`, `u8` | 1 |
-| `i16`, `u16` | 2 |
-| `i32`, `u32`, `f32` | 4 |
-| `i64`, `u64`, `f64` | 8 |
-| `Vector3` | 3 x f32 |
-| `Double3` | 3 x f64 (a double-precision world stays so) |
-| `Quaternion` | 7: a mode byte (the index 0 to 3 of the largest component) and the other three as `i16`, over -0.7071 to 0.7071, the largest one rebuilt from them and positive by the choice of sign; mode 4 is for what is not a unit quaternion (zeroed), followed by 4 x f32 |
-| `Entity` | varint, the net id (0 for none, and for an entity that is not replicated) |
-| asset handle | 1 byte: 0 none, 1 and then the UID as u64, 2 and then the path as a string (an asset without a UID) |
-
-A rotation is off by under 5e-5 per component. A scale goes as three floats (a half float would have saved 6 bytes an entity; it is not done). The `Replicated` component goes too (its `NetId` is what the server says).
-
-A **packet** holds records up to 1100 bytes of payload (more only for one record), so that the network splits and loses nothing it does not have to; an `Entity` field that names an entity the client has not been told about arrives as null.
-
-### Ack (32)
-
-| Bytes | Field |
-| --- | --- |
-| 1 | type = 32 |
-| 4 | the newest `seq` received |
-| 4 | bit i set: `seq - i - 1` was received (32 packets back) |
-| 4 | how many reliable messages (of lane 0) the client has processed |
-
-The client sends one in each frame in which a snapshot or a control message arrived, on lane 2, unreliable: a lost ack is covered by the next, which names the same packets again in its bits.
-
-Calls, corrections and the owner's messages are not counted in the "reliable messages processed" of the Ack: only the component table, spawns and despawns are.
-
-### Call (6)
-
-| Bytes | Field |
-| --- | --- |
-| 1 | type = 6 |
-| string | the name (at most 128 bytes) |
-| varint | the number of arguments |
-| values | |
-
-A **value** is a tag byte and its data:
-
-| Tag | Value | Data |
-| --- | --- | --- |
-| 0, 1, 2 | nil, false, true | none |
-| 3 | number | f64 |
-| 4 | string | string |
-| 5 | vector | 3 x f32 |
-| 6 | `Quat` | 4 x f32 |
-| 7 | entity | varint net id; read as nil when there is no such entity |
-| 8 | buffer | varint length, bytes |
-| 9 | list | varint count, values |
-| 10 | record | varint count, then name (string) and value each |
-| 11 | integer (C\# only) | varint, zigzag |
-
-### Correction (7)
-
-| Bytes | Field |
-| --- | --- |
-| 1 | type = 7 |
-| varint | net id |
-| varint | wire id |
-| varint | length |
-| | the component's bytes, as in a snapshot |
-
-### Owner state (33), Owner ack (17) and Focus (34)
-
-| Bytes | Field |
-| --- | --- |
-| 1 | type = 33 |
-| 4 | the packet's number |
-| varint | the number of entities |
-| each | net id (varint), n (varint), then n x wire id (varint), length (varint), the component's bytes |
-
-The owner ack is the type byte, the newest owner packet number received (4 bytes) and the 32 bits of the ones before it, as in an Ack. Focus is the type byte and three f64.
-
-### Input (35)
-
-| Bytes | Field |
-| --- | --- |
-| 1 | type = 35 |
-| 4 | the tick of the newest input |
-| 1 | count, 1 to 16 |
-| count x | length (varint), the input record (values as in a call), oldest first |
-
-## The client's clock and interpolation
-
-The client estimates the server's time: each snapshot says its tick, `tick / tick_rate` is the server time of what it holds, and the **offset** (server time minus the client's clock) snaps up to the largest seen (a packet is never early)
-and drifts down at 2 percent a second, which follows a clock that runs slower and ignores packets that were late. The time shown is `clock + offset - interpolation_delay`.
-
-- **Transform** goes to an `InterpolationBuffer` per entity, of the (server time, position, rotation, scale) of the snapshots. At the time shown, it finds the two samples around it and blends: a lerp for position and scale, a slerp for
-  the rotation. If the time shown is after the newest sample (nothing newer arrived) it carries on with the velocity of the last two samples for up to 250 ms and then holds. Samples are kept in order of server time (a late
-  snapshot is put in its place, a repeated time is dropped, and the oldest of 32 goes).
-- **Other components** go in a queue ordered by server time and are applied when the time shown reaches the tick they belong to (the first data of an entity, at once). So what belongs to the same tick appears together. An entity with `NoInterpolation` has
-  its `Transform` treated this way too: it is applied at its tick, not blended.
-- A client writes `Transform` only when it differs from what it has, so that nothing is marked changed for nothing.
+- **Clock offset:** `offset = (tick / tick_rate) - localClock` snaps up on early packets and drifts down at 2%/s. Display time is `localClock + offset - interpolation_delay`.
+- **Transforms (`InterpolationBuffer`):** Keeps 32 time-ordered samples per entity; lerps position/scale and slerps rotation, extrapolating linearly up to 250 ms when starved, writing `Transform` only on change.
+- **Discrete state:** Non-`Transform` components (and `Transform` on `NoInterpolation` entities) queue by server time and apply at their tick (initial data applies immediately).
 
 ## The registry's `Local` flag
 
-`[Component(Local = true)]` (`ComponentInfo.IsLocal`) says a component is never sent: it is derived on each side, or belongs to the program that has it (a camera, the audio listener), or is made by a system that runs only on the server (physics, navigation).
-The generator carries it into the registry. The list is in [Replication](../manual/network/replication.md#what-does-not-replicate). A behaviour component (`IsBehaviour`) is sent only for its replicated properties.
-
-## Process-wide network conditions
-
-`NetSystem.Simulate(lagMs, loss)` (`net:simulate`) sets GameNetworkingSockets' fake send lag and loss, which the library has only for the whole process (the shim's `an_simulate`). The tests that use it run one at a time
-(`Tests/Weft.Network.Tests` is one collection) and reset it afterwards.
+`[Component(Local = true)]` sets `ComponentInfo.IsLocal`, excluding derived, client-only, or server-only components ([what replicates](../manual/network/replication.md#what-replicates)). `NetSystem.Simulate(lagMs, loss)` (`an_simulate`) applies process-wide fake lag/loss; tests using it run serially and reset it afterward.
 
 ## Tests
 
-`Tests/Weft.Network.Tests/Replication`: `WireTests` (a round trip of every `FieldKind`, the rotation's error, varints, truncated and corrupt input), `InterpolationTests`, `ReplicationTests` (two and three sessions in one process over the
-loopback interface: spawn, change, remove, despawn, hierarchy, late joiners, refusals), `SceneReplicationTests` (prefabs and adopted scene entities) and `NetworkConditionsTests` (20 percent loss with 100 ms of lag converging, bandwidth with nearer
-entities first, relevance, smooth interpolation that lags by the delay, the tick rate against the frame rate). `PredictionTests` covers prediction under lag and loss, corrections, smoothing and the inputs. `RemoteCallTests` and `OwnershipTests` cover calls, ownership and behaviour properties, `Tests/Weft.Host.Tests/ReplicationSessionTests` the same from scripts with a real behaviour, and
-`Tests/Luau/replication.test.luau` runs it from scripts.
+`Tests/Weft.Network.Tests/Replication` (`WireTests`, `InterpolationTests`, `ReplicationTests`, `SceneReplicationTests`, `NetworkConditionsTests`, `PredictionTests`, `RemoteCallTests`, `OwnershipTests`), `Tests/Weft.Host.Tests/ReplicationSessionTests`, and `Tests/Luau/replication.test.luau`.

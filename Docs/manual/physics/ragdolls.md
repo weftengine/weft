@@ -1,17 +1,14 @@
 # Ragdolls
 
-A **ragdoll** turns a skinned character into physics bodies: when it is hit or dies it goes limp and falls, collides with the world and is pushed around, and when a game wants it to it blends back to its animation. The bodies are made when the
-model is imported, from its skeleton and the weights of its skin, so a character needs no setup beyond one line in its import settings. At run time it is the `Ragdoll` component, so it is saved in the scene, can be part of a
-[prefab](../scenes/prefabs.md) and shows in the Inspector, and a script switches it with `physics:ragdoll`.
+A **ragdoll** turns a skinned character into physics bodies and swing-twist joints generated automatically when the model is imported. At runtime, the **`Ragdoll`** component switches between animation, limp simulation, and motor-powered poses with smooth blending.
 
 ![A character in a T pose, hit by a ball and falling, then lying on the floor](../../assets/screenshots/physics/ragdoll-fall.jpg){ width="720" }
 
-*A character with a ragdoll made by the import: standing (animation off), the moment after it was switched to simulated and a ball hit it, and at rest on the floor (a run on a real GPU).*
+*A character switching to a simulated ragdoll on impact and coming to rest.*
 
-## Making the ragdoll
+## Import setup
 
-Add a `<Ragdoll/>` element to the `.wimp` file of a skinned model (a model with a skin, from `.glb` or `.gltf`) and import it again, or tick **Make a ragdoll** in the model's import settings in the editor
-(select the model in the [Assets panel](../editor/assets-panel.md)):
+Add `<Ragdoll/>` to a skinned `.glb` or `.gltf` model's `.wimp` sidecar and reimport, or enable **Make a ragdoll** in the model's import settings via the [Assets panel](../editor/assets-panel.md):
 
 ```xml
 <Import>
@@ -19,63 +16,47 @@ Add a `<Ragdoll/>` element to the `.wimp` file of a skinned model (a model with 
 </Import>
 ```
 
-| Attribute | Default | What it says |
+| Attribute | Default | Description |
 |---|---|---|
-| `mass` | `70` | The mass of the whole ragdoll in kilograms, shared out between the parts by their volume. |
-| `radiusScale` | `1` | What the radius of every part made from the vertices is multiplied by (0.01 to 10). A smaller one keeps limbs from catching each other. |
-| `bones` | empty | The names of the joints that get a part, separated by spaces. Empty lets the import choose (below). |
+| `mass` | `70` | Total ragdoll mass in kg, distributed across parts by volume. |
+| `radiusScale` | `1` | Multiplier (`0.01`–`10`) on auto-fitted capsule radii; lower values prevent adjacent limbs from snagging. |
+| `bones` | empty | Space-separated joint names to include (up to 64). Empty enables automatic selection (up to 32). |
 
 ![The import settings of the model: a Ragdoll section with the mass, the radius scale and the bones](../../assets/screenshots/physics/ragdoll-import-settings.png){ width="262" }
 
-*The Ragdoll section of a model's import settings, and what the last import baked into the model file.*
-
-What is made, and stored in the model file, is a list of **parts**: a body for each chosen joint and a swing-twist joint between a part and the one above it in the skeleton. It is the same everywhere: the numbers come from the model alone, never
-from the machine that imported it.
+*Ragdoll import settings in the editor.*
 
 ![A character with an orange capsule for each part and a yellow cone at each joint](../../assets/screenshots/physics/ragdoll-gizmo.jpg){ width="720" }
 
-*An entity with a `Ragdoll` selected in the editor: the capsule of each part and the cone each joint swings in.*
+*Selected `Ragdoll` entity in the editor showing part capsules and joint swing cones.*
 
-### Which joints get a part
+### Automatic bone selection and joint limits
 
-With no `bones` the import takes each joint that
+- **Selection**: When `bones` is empty, the importer picks up to 32 joints that own at least 3 vertices (≥ 0.3% of the skin, heaviest weight ≥ 0.5) and span at least 4% of character height. Fingers, face bones, and helpers follow their nearest included ancestor.
+- **Shapes**: Each part defaults to a capsule along the bone, sized to the 80th-percentile vertex radius × `radiusScale` (at least 1% of character height); leaf joints extend to 95% of their vertices.
+- **Limits**: Recognized by case-insensitive common joint names (`UpperArm`, `mixamorig:LeftArm`, `Thigh.R`, `calf`, etc.) relative to bind pose (`+Z` forward, `+Y` up). `Leg` under `UpLeg` resolves as shin; `Arm` under `UpperArm` resolves as forearm.
 
-- has at least 3 of the skin's vertices, and at least 0.3 % of them, whose heaviest weight is on it (a vertex counts for the joint it is most weighted to, at least half),
-- and has a bone that is at least 4 % of the character's height long (the distance to its main child, or the length of its vertices for a joint with no child),
-
-at most 32 of them; the rest of the skeleton (fingers, twist helpers, face bones) moves with the part above it. Joints you name in `bones` are made whatever their size, up to 64.
-
-### The shape of a part
-
-A part is a capsule along its bone (a `<Bone shape="box"/>` or `shape="sphere"` changes that). The **radius** is where 80 % of the joint's vertices are, measured from the bone's line, times `radiusScale` (never under 1 % of the
-character's height); a leaf joint (a hand, a head) is as long as 95 % of its vertices reach. The **mass** is `mass` shared out by volume. Every part hangs from the part of its nearest ancestor that has one.
-
-### The limits of a joint
-
-The joints are recognised by the **name** of the joint (upper or lower case, any of the usual spellings: `UpperArm`, `upperarm_l`, `mixamorig:LeftArm`, `Thigh.R`, `calf`). The angles are in degrees, from the pose of the model's bind pose, and are
-what a person's body allows. The character is taken to face +Z with +Y up, as glTF has it, so that "forward" and "up" are the model's.
-
-| Joint (names it is found by) | Twist | Swing about the reference axis | Swing about the other |
+| Joint (matched names) | Twist (°) | Swing ref (°) | Swing other (°) |
 |---|---|---|---|
-| Pelvis (`pelvis`, `hips`, `root`) | 20 | 25 | 20 |
-| Spine (`spine`, `chest`, `abdomen`, `torso`, `waist`) | 20 | 25 | 20 |
-| Neck (`neck`) | 35 | 30 | 25 |
-| Head (`head`) | 40 | 35 | 30 |
-| Clavicle (`clavicle`, `collar`, `shoulder`) | 10 | 15 | 15 |
-| Upper arm (`upperarm`, `uparm`) | 50 | 85 | 80 |
-| Forearm (`forearm`, `lowerarm`, `elbow`): a hinge | bends 0 to 145 | 5 | 5 |
-| Hand (`hand`, `wrist`) | 20 | 40 | 30 |
-| Thigh (`thigh`, `upleg`, `upperleg`) | 35 | 80 | 45 |
-| Shin (`shin`, `calf`, `lowerleg`, `knee`): a hinge | bends 0 to 140, back | 5 | 5 |
-| Foot (`foot`, `ankle`) | 15 | 35 | 20 |
-| Toe (`toe`, `ball`) | 5 | 30 | 10 |
-| Any other | 30 | 45 | 45 |
+| Pelvis (`pelvis`, `hips`, `root`) | ±20 | 25 | 20 |
+| Spine (`spine`, `chest`, `abdomen`, `torso`, `waist`) | ±20 | 25 | 20 |
+| Neck (`neck`) | ±35 | 30 | 25 |
+| Head (`head`) | ±40 | 35 | 30 |
+| Clavicle (`clavicle`, `collar`, `shoulder`) | ±10 | 15 | 15 |
+| Upper arm (`upperarm`, `uparm`) | ±50 | 85 | 80 |
+| Forearm (`forearm`, `lowerarm`, `elbow`) — hinge | 0 to 145 | 5 | 5 |
+| Hand (`hand`, `wrist`) | ±20 | 40 | 30 |
+| Thigh (`thigh`, `upleg`, `upperleg`) | ±35 | 80 | 45 |
+| Shin (`shin`, `calf`, `lowerleg`, `knee`) — hinge | 0 to 140 (back) | 5 | 5 |
+| Foot (`foot`, `ankle`) | ±15 | 35 | 20 |
+| Toe (`toe`, `ball`) | ±5 | 30 | 10 |
+| Any other | ±30 | 45 | 45 |
 
-The twist is the range about the bone either way; the reference axis is the character's up for an arm and its side-to-side axis for the rest. A joint named `Leg` under an `UpLeg` is the shin, a joint named `Arm` under an `UpperArm` is the forearm.
+The reference swing axis is character up for arms and side-to-side for all other joints.
 
-### Overriding a bone
+### Per-bone overrides
 
-A `<Bone>` inside `<Ragdoll>` replaces what the import chose for one joint; what it leaves out stays as chosen.
+Add `<Bone>` elements inside `<Ragdoll>` in the `.wimp` file to override individual joints (preserved when editing the top-level settings in the editor):
 
 ```xml
 <Ragdoll mass="80">
@@ -84,68 +65,56 @@ A `<Bone>` inside `<Ragdoll>` replaces what the import chose for one joint; what
 </Ragdoll>
 ```
 
-| Attribute | What it says |
+| Attribute | Description |
 |---|---|
-| `name` | The joint (required). It gets a part even if the rules would have left it out. |
-| `shape` | `capsule` (default), `box` or `sphere`. |
-| `radius`, `length` | In metres: the radius (half the width of a box) and the length along the bone. |
-| `mass` | In kilograms. The ragdoll's `mass` is what is left once the named masses are taken, shared by volume among the others. |
-| `twistMin`, `twistMax` | The twist range, degrees (-180 to 180). |
-| `swing1`, `swing2` | The half angles of the swing cone, degrees (0 to 180): about the joint's reference axis and about the other. |
+| `name` | Required joint name (forces inclusion even if auto-selection would skip it). |
+| `shape` | `capsule` (default), `box`, or `sphere`. |
+| `radius`, `length` | Part radius (or half-width for boxes) and bone length in metres. |
+| `mass` | Explicit mass in kg (remaining ragdoll `mass` splits by volume across unnamed parts). |
+| `twistMin`, `twistMax` | Twist range in degrees (`-180` to `180`). |
+| `swing1`, `swing2` | Swing cone half-angles in degrees (`0` to `180`) about the reference and secondary axes. |
 
-The editor's form edits whether there is a ragdoll, its mass, `radiusScale` and `bones`; the `<Bone>` elements stay as they are and are edited in the text of the `.wimp`.
+## Ragdoll component
 
-## The component
+Attach `Ragdoll` to the entity that holds the skinned `ModelRenderer` (an idle `Animator` is added automatically if absent).
 
-Put a `Ragdoll` on the entity that has the skinned model's `ModelRenderer`.
-
-| Field | Default | What it says |
+| Property | Default | Description |
 |---|---|---|
-| `Mode` | `0` | `0` off, `1` simulated, `2` powered. |
-| `Hitboxes` | off | With the mode off: the parts are kinematic bodies that follow the animation, so shots and overlaps find the limbs. |
-| `Strength` | `0` (is 0.5) | How hard a powered ragdoll holds its pose; 0 to 1 and over. |
-| `BlendTime` | `0` (is 0.2) | The seconds the skin takes to go from the animation to the bodies and back when the mode changes. |
-| `Layer` | `0` | The [layer](rigidbody-and-colliders.md) of the parts, 0 to 13. They collide with every layer. |
+| `Mode` | `0` | `0` Off, `1` Simulated, `2` Powered. |
+| `Hitboxes` | `false` | When `Mode` is `0`, spawns kinematic limb bodies following the animation for hit detection. |
+| `Strength` | `0` (`0.5`) | Motor stiffness for `Powered` mode (`0` = `0.5`; low sags/staggers, `1+` holds rigidly). |
+| `BlendTime` | `0` (`0.2`) | Seconds to blend skinning between animation and physics on mode changes (`0` = `0.2` s). |
+| `Layer` | `0` | Collision [layer](rigidbody-and-colliders.md) (`0`–`13`); parts collide with all layers. |
 
-The entity also gets an `Animator` that plays no clip when it has none, so that its skin is made; give it one of your own to play a clip.
+- **Off (`0`)**: Animation drives the skeleton; zero physics cost unless `Hitboxes` is enabled.
+- **Simulated (`1`)**: Dynamic bodies spawn from the current animation pose and velocity; the entity's position follows the pelvis.
+- **Powered (`2`)**: Dynamic bodies with joint motors tracking the animation pose, allowing physical hit reactions.
 
-- **Off** (`0`): the animation moves the skin. Without `Hitboxes` the character has no bodies at all and costs nothing.
-- **Simulated** (`1`): limp. The parts are dynamic bodies that start from the pose of the animation and the speed each part had in it (a character that dies while running keeps running a moment), fall, collide with the world and
-  other bodies and are pushed. The entity follows the pelvis, so its position is where the body is.
-- **Powered** (`2`): the same bodies, with motors that drive each joint to the pose of the animation. A character that is hit staggers and holds its pose otherwise; `Strength` is how hard it holds (0 is 0.5: a small one sags and staggers, 1 and over hardly moves).
-
-Changing the mode blends the skin: the weight goes towards the bodies (or back to the animation) over `BlendTime`, not in a jump. While the weight is above 0 the bodies exist, so a character blending back to its animation is still collidable.
-
-Selecting an entity with a `Ragdoll` in the editor draws its parts as capsules and the swing cone of each joint over the model (when it is not simulating); the Inspector says how many parts the model's import made, or where to ask for them.
+Mode transitions blend smoothly over `BlendTime`, keeping bodies active and collidable until blend weight reaches `0`.
 
 ## From a script
 
 ```lua
 local person = world:lookup("person")
 
-physics:ragdoll(person, "simulated")                       -- "off", "simulated" or "powered"
-physics:apply_ragdoll_impulse(person, "Head", Vector3(0, 0, 40))                  -- through the part's centre of mass
-physics:apply_ragdoll_impulse(person, "Chest", Vector3(20, 0, 0), hit_point)      -- at a point: it turns the part too
+physics:ragdoll(person, "simulated") -- "off", "simulated", or "powered"
+physics:apply_ragdoll_impulse(person, "Head", Vector3(0, 0, 40))
+physics:apply_ragdoll_impulse(person, "Chest", Vector3(20, 0, 0), hit_point) -- adds torque
 
 local head = physics:get_ragdoll_part(person, "Head")
--- head.joint, head.position, head.rotation, head.linear_velocity, head.angular_velocity, head.simulated
+-- head = { joint, position, rotation, linear_velocity, angular_velocity, simulated }
 ```
 
-- `physics:ragdoll(entity, mode)` sets `Mode` on the entity's `Ragdoll` (adding the component when it has none) and refuses any other word.
-- `physics:apply_ragdoll_impulse(entity, joint, impulse, point?)` pushes the part of that joint (newton seconds); it returns false when the entity has no such part or no bodies (a kinematic part is not pushed).
-- `physics:get_ragdoll_part(entity, joint)` is the part's pose and speed in the world, or nil.
+- `physics:ragdoll(entity, mode)` sets `Mode` (adding `Ragdoll` if missing).
+- `physics:apply_ragdoll_impulse(entity, joint, impulse, point?)` applies an impulse (N·s) to a dynamic part; returns `false` if missing or kinematic.
+- `physics:get_ragdoll_part(entity, joint)` returns world pose and velocities, or `nil`.
+- **Queries & events**: Raycasts, sweeps, and overlaps report `hit.entity` as the character and `hit.part` as the hit joint name (`nil` for non-ragdoll bodies). Collision events (`on_collision_enter`) fire on the character entity as a whole, ending when the first part separates.
 
-The parts report **the ragdoll's entity**: a ray, a cast or an overlap that meets a part has the character in `hit.entity` and the name of the joint in `hit.part` (nil for other bodies), and a collision event of a part is an event of the
-character, so a behaviour of the character with `on_collision_enter` hears every part. Events are counted for the whole character against the other entity: the pair ends when the first part moves away.
+## Limits
 
-## Notes and limits
-
-- The model must be skinned (a `<Ragdoll/>` on a model without a skin fails its import with the reason), and its skeleton should be the usual humanoid or a creature with names the table above knows; any other names get the "any other" limits, which are loose.
-- Only the first skin of a model is used.
-- A ragdoll entity should not also have a dynamic `Rigidbody`: both would write its transform.
-- The entity follows the pelvis in position; its rotation stays as it was (the bodies are what turn).
-- `QueryOptions.Ignore` leaves out the entity's own body, not the bodies of its ragdoll parts.
-- A uniform scale of the entity scales the shapes; a non-uniform scale is averaged.
-- The bodies are made from the bind pose of the model and then put into the pose the animation has, so the limits of a joint are always measured from the bind pose.
-- A model imported before ragdolls existed has no ragdoll until it is imported again with the element.
-- A collision event says which character was hit, not which part: ask a ray or an overlap for the part (`hit.part`), or `get_ragdoll_part` for where each part is.
+- Requires a skinned model (only the first skin is used); models imported before ragdolls existed must be reimported.
+- Do not place a dynamic `Rigidbody` on the same entity as a `Ragdoll` (both write `Transform`).
+- The entity tracks the pelvis position only—not its rotation.
+- Query `ignore` excludes an entity's own body, not its ragdoll parts.
+- Non-uniform entity scales are averaged; joint limits always measure from bind pose.
+- Collision events report the character entity rather than which limb hit—use queries (`hit.part`) or `get_ragdoll_part` for per-limb detail.

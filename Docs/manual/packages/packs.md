@@ -1,85 +1,46 @@
 # Packs
 
-A pack is one file (or a few) that holds a game's content: compressed with zstd, optionally encrypted with AES-256-GCM, and mounted in the [file system](../../engine/content/loading.md#file-system) like a
-folder. A shipped game's `res://` is its packs; during development it is a folder. Mods are not packs: they stay folders or zips so that players can make them without tools.
+A `.wpak` pack bundles a game's content into one or more zstd-compressed, optionally AES-256-GCM-encrypted archives mounted as `res://` in shipped games. Mods remain loose folders or `.zip` files so players can create them without build tools.
 
-## Making one
+## Creating packs
+
+Use `./build.sh pack` (loads `.env`, picking up `WEFT_PACK_KEY`) or run `Weft.Runtime --pack` directly:
 
 ```sh
-./build.sh pack Samples/Mods/res Bin/data/game.wpak                      # every file under the folder (Weft.Runtime --pack, with .env loaded)
-./build.sh pack Content Bin/data/game.wpak --split-mb 1024 --level 15      # parts of about 1 GiB, a smaller (slower) compression
-./build.sh pack Content Bin/data/patch.wpak --base Bin/data/game.wpak      # a patch pack
+./build.sh pack Samples/Mods/res Bin/data/game.wpak                      # plain or encrypted pack
+./build.sh pack Content Bin/data/game.wpak --split-mb 1024 --level 15    # 1 GiB parts, higher compression
+./build.sh pack Content Bin/data/patch.wpak --base Bin/data/game.wpak    # delta patch pack
+./build.sh pack Content Bin/data/game.wpak --cooked                      # shipped/cooked pack
 ```
 
-`./build.sh pack` runs `Weft.Runtime --pack` (the engine's host program has the content library and the native libraries, and the editor and the export step use the same `PackWriter`);
-the wrapper loads `.env`, so `WEFT_PACK_KEY` applies. Run `Weft.Runtime --pack <folder> <out.wpak>` yourself to pack without the wrapper. Paths in the pack are relative to the folder (`packages/core/mod.wmod`); files and folders whose name starts with a dot are left out; every name must be valid in a virtual path (no `..`,
-no `nul`…), and the tool says which are not. From code: `GamePacker` (below), or `PackWriter` (`Add`, `AddFile`, `Remove`, `Finish`) to write the files yourself.
+Files and folders starting with `.` are skipped; all relative paths must be valid virtual paths (no `..` or reserved names).
 
-- **Compression.** Each file is compressed with zstd when it has 64 bytes or more and that saves at least 10%; the rest (PNG, KTX2, OGG…) is stored as it is. `--level` is zstd's 1 to 22
-  (default 12). Large files are compressed on several threads.
-- **Splitting.** A pack grows to `--split-mb` (default 1536) and then continues in the next part: `game.wpak`, `game_001.wpak`, `game_002.wpak`… A file is never split, so one that is
-  bigger than the limit gets a part to itself. Opening the first part finds the others; a part that is missing is an error that says which.
-- **Patch packs.** With `--base` the packs you name (in order, with the same key) are what the game has already: the new pack holds only the files that are new or different, and a *removal*
-  for each file that is gone. Mounted over the base, it replaces, adds and removes.
+| Flag | Default | Behavior |
+| --- | --- | --- |
+| `--level <1-22>` | `12` | Zstd compression level. Files >= 64 B compress only if savings are >= 10%; pre-compressed formats (PNG, KTX2, OGG) store raw. |
+| `--split-mb <MB>` | `1536` | Splits output into `game.wpak`, `game_001.wpak`, `game_002.wpak`, … (individual files are never split; missing parts fail open). |
+| `--base <pack>` | none | Creates a **patch pack** storing only added/changed files and removal tombstones relative to the base pack(s) (must share the same key). |
+| `--cooked` | off | Produces a shipped pack (requires prior `--import`). See below. |
 
-With `--cooked` the pack is what a shipped game needs: the imported artifacts instead of the sources they replace and their `.wimp` files ([Asset import](../assets/import.md#cooking)), the authored
-documents (scenes and prefabs), the definitions of the base packages (the `.xml` files in the `Content` folders of `packages/<id>/mod.wmod`) and the UID list `imported/assets.xml` as [cooked XML](../assets/import.md#cooking) at the
-same paths, everything else as it is: `mod.wmod`, schemas, `.rml` documents, scripts and mods stay text. It needs the folder to be imported first. The summary line
-says how many documents were cooked (`game.wpak: 14 files (5.5 MiB) in 1 part(s), 4.9 MiB, 2 cooked`). Files under `dev_mods/` are never cooked, and a scene or a definition file that is not well-formed XML is an error
-(exit code 1) that names its path. A script that read such a file as text with `fs.read_text` gets bytes from a cooked pack: it reads definitions with `defs`, scenes with `world:load_scene_file` and
-other XML with `xml.load`, which work on both forms (`Tests/Fixtures/ShippedGame` is packed `--cooked` and run from the pack by a test).
+### Cooked packs (`--cooked`)
 
-A cooked pack also holds the **textures that are proven to be world textures** in the form the GPU samples: a model's textures (the sub-assets of an imported model), and a standalone image whose import settings name a
-`group` (`<Import group="world"/>`). Each is rewritten at the **same path**: UASTC colour and data become BC7, a mask (`channels="r"`) BC4, and a texture of group `ui` RGBA8, with the UID, the import hash and the settings kept
-and the `Portable` flag cleared ([wtex forms](../../engine/content/binary-formats.md#wtex-texture-v1)); the game reads the blocks and uploads them with no libktx and no transcoding at load. **Every other standalone image stays portable**: it may be one the
-user interface shows, and the interface loads images as pixels, so it is packed as imported and loaded as it is in development. The transcoding is slow, so its result is kept in `imported/.cooked/` of the game folder, under a name
-made from the portable file, the target's texture profile and the transcoder's version; a second cooked pack of the same game transcodes nothing (the summary line says `n textures for the GPU (m transcoded)`). The cache is
-not in the pack (names that start with a dot never are), it writes a `.gitignore` of its own so that it is not kept in version control, and it is trusted as far as the game folder is. A pack that is not `--cooked` holds the portable
-textures. Textures under `dev_mods/` are packed as they are, and so is a texture that is not 2D (with a warning). The same game gives the same cooked files on the same build of libktx
-([Determinism](../../engine/content/binary-formats.md#wtex-texture-v1)), and a patch pack over a cooked base made on that build holds only what changed.
+A `--cooked` pack replaces raw source assets with runtime-ready binaries:
 
-**From C#:** `GamePacker` packs a folder from code: see [Manifests, hot reload, packs and export from C#](../../engine/hosting/content.md#packs).
+- **Imported assets & cooked XML:** Ships imported artifacts instead of sources and `.wimp` files; converts scenes, prefabs, base-package definitions (`Content` folders in `packages/<id>/mod.wmod`), and `imported/assets.xml` into binary [cooked XML](../assets/import.md#cooking) at the same paths. `mod.wmod`, `.xsd`, `.rml`, Luau scripts, and `dev_mods/` stay text. Scripts must read cooked XML via `defs`, `world:load_scene_file`, or `xml.load` (never `fs.read_text`).
+- **GPU-ready world textures:** Transcodes model textures and standalone images with `<Import group="world"/>` into native GPU block formats (BC7 for color/data, BC4 for `channels="r"` masks, RGBA8 for `group="ui"`) so the runtime uploads without libktx. Unclassified standalone images stay portable for UI pixel decoding. Transcoded results cache in `imported/.cooked/` (auto-gitignored, excluded from packs) so repeated packs are fast and deterministic for patch packs.
 
-## Using one
+## Mounting at runtime
 
-```csharp
-PackKey? key = PackKey.FromEnvironment();                    // null when WEFT_PACK_KEY is not set
-using var pack = PackSource.Open("data/game.wpak", key);     // the key is ignored for a pack that is not encrypted
-files.Mount("res://", pack);                                  // later mounts override earlier ones: a patch pack goes after
-```
+`Weft.Runtime --game <folder>` mounts `<folder>` as `res://`, then overlays every `<folder>/data/*.wpak` in alphabetical order (so `patch.wpak` overrides `game.wpak`). Exported builds mount only `data/*.wpak`. Reads are thread-safe; uncompressed, unencrypted entries stream directly.
 
-`Weft.Runtime --game <folder>` mounts the folder as `res://` and then every `*.wpak` in `<folder>/data`, by name (so `patch.wpak` goes over `game.wpak`), with the key from the environment,
-before it looks for packages. Reads are safe from several threads; a file is read, decrypted, decompressed and checked when it is asked for, a file that is neither compressed nor encrypted
-is streamed without being read whole (and without its hash checked).
+## Encryption (`WEFT_PACK_KEY`)
 
-## Encryption and the key
+Set `WEFT_PACK_KEY` to a 64-character hex string (32 bytes) to encrypt packs; omit it for plain packs. Put the key in gitignored `.env` (loaded by `./build.sh`) and never commit it or ship the public CI test key.
 
-If `WEFT_PACK_KEY` is set (64 hexadecimal digits: 32 bytes) the pack is encrypted; if it is not, it is not. **No key is set up for your game**: the repository has none, so packs
-are plain. (The continuous integration uses a *public* test key for its export test only, see [Testing an export](../export/index.md#testing-an-export); never ship a game with it.) When you want one, put it in `.env` (which git ignores and the `./build.sh` wrapper loads), make the same key available to everything that makes or opens packs (the editor, the
-tools, a CI secret), and never commit it or print it (a `PackKey` writes itself as `PackKey(…)`). A pack made with one key cannot be read with another, and changing the
-key means making the packs again.
+- **How it works:** Each part derives a per-part key via `HKDF-SHA256(key, random 32B salt)` and encrypts every file and index entry as authenticated **AES-256-GCM** (authenticating the file path and hiding the `WPAK` header magic). Requires OpenSSL (`libssl`) on Linux; uses OS crypto on Windows/macOS. Unencrypted packs verify integrity via zstd checksums and SHA-256 prefixes.
+- **Development vs exported builds:** Development tools (`--game`, editor, `--pack`, `--export`) read `WEFT_PACK_KEY` from the environment. `--export` masks and embeds the key directly into the exported executable, which reads the embedded key first (ignoring environment overrides).
 
-Where each program gets the key:
+!!! warning "Obfuscation, not copy protection"
+    Because a shipped executable must open its own packs, the embedded key can be extracted by a determined user from the binary or process memory. Encryption deters casual unpacking and detects tampered packs; use a unique key per game and do not treat it as DRM.
 
-- **Development runs** (`--game <folder>`, the editor, `--pack`, `--export`) read `WEFT_PACK_KEY` from the environment.
-- **An exported game** has it in its executable: [`--export`](../export/index.md#export-from-the-cli) encrypts the pack with the key it finds in the environment and writes the key, masked, into a reserved slot of the
-  copy of the runtime (`PackKeySlot`; into every copy of it, when the compiler emitted the data more than once). The game reads the slot first and the environment after it, so it needs no variable (and a variable does not override the embedded key).
-
-!!! warning "The embedded key is obfuscation, not protection"
-    The slot keeps the key out of `strings` and out of a casual look at the file: the 32 bytes are XORed with a hash of a random salt and a constant, all of which are in the file next to them, and the
-    format is documented here. Anyone who wants the key can read it from the executable or from the memory of the running game. Use a key for one game, and expect it to be found.
-
-What it does, in detail (`PackFormat` has the layout):
-
-- Each part has a random 32-byte **salt**; the key that seals a part is `HKDF-SHA256(key, salt)`, so the pack key never encrypts anything directly and two packs of the same files differ.
-- Every file and the index is its own **AES-256-GCM** blob (`nonce | tag | ciphertext`, a random nonce each time). A wrong key, or a single changed byte, fails the check instead of producing
-  garbage. The file's **path is authenticated** with it, so a file cannot be moved to another path in the pack.
-- The first four bytes of the pack are `WPAK` without a key, and with one a few bytes of a hash of the key: an encrypted pack has no signature to search for, and opening one with the
-  wrong key, or with none, is an error that says so (without the key in it).
-- Compression comes first and encryption after it (encrypted data does not compress). Without a key, damage is found by the zstd checksum of a compressed file and by a hash (the first 16
-  bytes of the SHA-256 of the file) that is checked for every file read whole.
-
-AES-GCM comes from the platform: Windows and macOS have it, and on Linux it needs OpenSSL (`libssl`), which desktops and Steam's runtime have.
-
-**What it is not.** A game has to be able to open its own packs, so the key is in the game (the embedded slot above); a determined person can get it out. The encryption keeps the content from being taken apart
-casually and makes a changed pack fail to load. It is not copy protection.
+**From C\#:** [Packs from C\#](../../engine/hosting/content.md#packs).

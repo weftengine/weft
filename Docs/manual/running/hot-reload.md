@@ -1,59 +1,48 @@
 # Hot reload
 
-While a game runs in development (and in the editor, which uses the same pieces), changing a file takes effect without a restart: a script you saved, a definition, an image.
+Run a project with `--watch` (or play inside the editor) to reload modified scripts, shaders, prefabs, definitions, and assets live without restarting:
 
 ```sh
 Weft.Runtime --game Samples/Mods --watch
 ```
 
-`--watch` goes with `--game`. It makes `res://` writable (so that a changed asset can be imported again into `res://imported`) and reloads, every frame it has something to do:
+`--watch` also makes `res://` writable for base-game scripts and re-importing changed source assets into `res://imported`. Dot-prefixed files/folders, editor temp files (`~`, `.tmp`, `.swp`), `imported/`, zips, and packs are ignored.
 
-| What changed | What happens |
+## What reloads automatically
+
+| File type | Reload behavior |
 | --- | --- |
-| a `.luau` file that a script has `require`d | the module is run again and **updated in place** (below) |
-| a definition or a schema in a package's `Content` or `Schema` folder | the definitions are read again, `LuauVm.Defs` is replaced, the `defs.on_change` listeners are called |
-| a `.glb`, `.gltf`, `.bin`, image or `.wimp` (a sidecar the importer wrote itself, whose asset is still up to date, is not a change) | imported again when the project has been imported (`imported/index.xml`), then `HotReloader.AssetsChanged` says which, for the host to load them again |
-| a `.slang` file | imported again when the project has been imported (so its `.wshd` stays current), then `HotReloader.ShadersChanged` says which. The runtime and the editor's viewport hand them to their `ShaderLibrary` (`ScriptSession.WatchShaders`), and the renderers rebuild the pipelines that use them, off the render thread and swapped in at a frame boundary ([Rendering](../../engine/graphics/rendering.md#rebuilding-pipelines-when-a-shader-changes)); a shader that does not compile keeps the old pipelines and shows its error in the dev overlay |
-| a `.wprf` file | read again; if it is a prefab that loads (and does not contain itself), the instances of it in the world follow it **in place**: the entities keep their ids and what the instances changed stays ([Prefabs](../scenes/prefabs.md#when-the-prefab-changes)). A file that is cut off or broken keeps the old version, and the error is in the log. `HotReloader.DocumentsChanged` says which scene and prefab files changed |
-| a `.vshd` file (a visual shader) | imported again first when the project has been imported (so its `.wshd` stays current: [custom material shaders](../graphics/custom-material-shaders.md#visual-shaders-stay-imported)), then listed in `HotReloader.DocumentsChanged`, and the materials that use it are reloaded |
-| a `.wmat` file | listed in `HotReloader.DocumentsChanged` with the other authored documents; nothing in the engine draws from a material document yet, so nothing else reacts ([Material documents](../assets/formats.md#implemented-formats)) |
-| a `.wdat` file | listed in `HotReloader.DocumentsChanged`; a script that wants the new record calls `assets:load_data` again ([Data records](../assets/formats.md#implemented-formats)) |
-| a `.wcur` file | listed in `HotReloader.DocumentsChanged`; a script that wants the new curve calls `assets:load_curve` again ([Curves](../assets/formats.md#implemented-formats)); a tween that is running keeps the curve it started with |
-| a `.wloc` file | listed in `HotReloader.DocumentsChanged`; a script that wants the new strings calls `assets:load_strings` again, and a game that merged the tables with `StringTables` builds them again ([String tables](../assets/formats.md#implemented-formats)) |
-| a `.wfnt` file | listed in `HotReloader.DocumentsChanged`; a script that wants the new family calls `ui:load_font_family` again, which adds the faces that are new (a face that is loaded cannot be replaced while the game runs: [Fonts](../ui/index.md#fonts)) |
-| a `.wphy` file | listed in `HotReloader.DocumentsChanged`; a script that wants the new values calls `assets:load_physics_material` again, and bodies that exist keep what they were made with ([Physics materials](../assets/formats.md#implemented-formats)) |
-| a `.wagh` file (an animation graph) | listed in `HotReloader.DocumentsChanged`; an editor that has the graph open reads it again, and the animation system reads a graph when it is assigned ([Node graphs](../assets/formats.md#implemented-formats)) |
-| a package's `mod.wmod`, or an entry script (a package's `<Script>`, which runs once) | listed as *needs a restart*, with a warning in the log |
+| **`.luau`** (`require`d modules & [behaviours](../scripting/behaviours.md#hot-reload)) | Re-executed and updated **in place** (see below). Unrequired modules are not loaded. |
+| **Definitions & schemas** (`Content/`, `Schema/`) | Reloaded; `defs.on_change` listeners are invoked. |
+| **Models & images** (`.glb`, `.gltf`, `.bin`, images, `.wimp`) | Re-imported automatically (if `imported/index.xml` exists) and reloaded by the host. |
+| **Shaders (`.slang`, `.vshd`)** | Re-imported and recompiled off-thread; pipelines swap at a frame boundary. Broken shaders keep the old pipeline and display errors in the [dev overlay](devtools.md). |
+| **Prefabs (`.wprf`)** | Live instances update **in place**, preserving entity IDs and overrides ([Prefabs](../scenes/prefabs.md#when-the-prefab-changes)). Broken/cyclic files keep the previous version. |
+| **Data/asset docs** (`.wdat`, `.wcur`, `.wloc`, `.wphy`, `.wfnt`, `.wagh`, `.wmat`) | Marked changed; scripts reload via `assets:load_*` / `ui:load_font_family` as needed (running tweens keep their original curve; loaded font faces cannot be replaced until restart; existing physics bodies keep their material). |
+| **`mod.wmod` & package entry `<Script>`** | Logged as **requires restart**. |
 
-Files and folders that start with a dot, editors' temporary files (`~`, `.tmp`, `.swp`), and `imported/` itself are ignored. Zips and packs are not watched (they do not change under a running game).
+## In-place Luau module updates
 
-## Modules are updated where they are
+When a `require`d `.luau` file changes, the engine re-runs it and swaps the fields and metatable of the existing module table in place so all callers immediately see the new functions:
 
-`LuauVm.ReloadModule` runs the changed file again and then makes the table that every script got from `require` *be* the new module: it gets the new fields and loses the ones the new code does not have (and the new metatable).
-So every script that required the module sees the new functions, without being reloaded itself.
-
-- **If the new code fails** (syntax error, runtime error, timeout) **nothing changes**: the old module stays, and so does everything it registered. Fixing the file reloads it. The error and its line are in the log and in `ReloadReport.Failures`.
-- **What a module registers while it loads is taken back and registered again** by the new run: functions given to `devtools.on_gui`, signal connections, `world:system`s, `defs.on_change` listeners. (What a script registers *later*, from an event handler, is the script's to manage.)
-  If the new run fails halfway, what it had registered is removed again and the old registrations stay.
-- **Tasks are taken back too**: what the module started with `task.spawn`, `task.delay` or `task.every` while it loaded (and what those tasks started) is cancelled, and the new run starts its own ([Tasks](../scripting/tasks.md#hot-reload)). The same goes for the tweens it started with `tween.value`, `tween.property` and `tween.field` ([Tweens](../scripting/tweens.md#lifetime-owners-and-reloading)).
-- **A function copied into a local stays the old one**: `local f = module.f` keeps the old function after a reload. Read `module.f` when you call it (or call `module.f()` directly).
-- **State**: the functions of the new module work on the *new* module table, while holders keep the *old* one, so a counter kept as a plain field (`M.count`) would split in two. Keep state in a table of its own and
-  hand it over in `on_reload(new, old)`, which the module may define and which is called before the update:
+- **Failure safety:** Syntax errors, runtime errors, or timeouts leave the previous module and all its registrations untouched.
+- **Automatic cleanup:** Registrations created while the module loaded—`world:system`, `devtools.on_gui`, signal connections, `defs.on_change`, UI documents/models, [tasks](../scripting/tasks.md#hot-reload), and [tweens](../scripting/tweens.md#lifetime-owners-and-reloading)—are automatically revoked and recreated on reload. Registrations created later inside event handlers remain your script's responsibility.
+- **Avoid local function caches:** `local f = mod.f` holds onto the old closure; call `mod.f()` through the module table instead.
+- **Preserving state:** Keep mutable state in a subtable and copy it via an optional `on_reload(new, old)` hook:
 
 ```lua
 local M = { state = { count = 0 } }
-function M.on_reload(new, old) new.state = old.state end   -- the new code carries on with the old state
+function M.on_reload(new, old) new.state = old.state end
 function M.inc() M.state.count += 1 end
 return M
 ```
 
-- A module that returns a frozen table (`table.freeze`) or something that is not a table is replaced in the cache only: scripts that already hold the old one keep it, new `require`s get the new one.
-- A module that nothing has required yet is not loaded by a change (it would run code nobody asked for).
-
-**From C#:** [Manifests, hot reload, packs and export from C#](../../engine/hosting/content.md#hot-reload).
+- Frozen (`table.freeze`) or non-table module returns update the `require` cache only (existing holders keep the old value).
 
 ## Limits
 
-- Only what `require` loaded is reloaded (a [behaviour's](../scripting/behaviours.md#hot-reload) module is one: its instances keep their fields and get the new functions); an entry script needs a restart. Entities and components a script created stay as they are.
-- Pipelines are rebuilt from shaders, not state: a pipeline that a shader edit made differently (a different push constant layout, say) still has to agree with the code that draws with it. Texture and model reloading is the host's, from `AssetsChanged`.
-- While watching, base-game scripts can write `res://` (mods still cannot: their `fs` rules do not change).
+- **Entry scripts** (declared in `mod.wmod`) require a restart; move iterative logic into `require`d modules or behaviours.
+- **Entities and components** already created in the world persist across reloads.
+- **Shader layout changes** (e.g., changed push-constant layouts) must still match the rendering code using them.
+- **Mod sandboxing:** Base-game scripts gain write access to `res://` under `--watch`, but mod `fs` restrictions remain unchanged.
+
+**From C#:** [Hot reload from C#](../../engine/hosting/content.md#hot-reload).
