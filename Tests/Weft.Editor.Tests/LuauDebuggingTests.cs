@@ -270,7 +270,15 @@ public sealed class LuauDebuggingTests
         {
             int port = await WaitForPortAsync(project, limit.Token);
             using DapTestClient dap = await DapTestClient.ConnectAsync(port, limit.Token);
-            await Task.Delay(300, limit.Token); // the game has had time to run its script if it were not held
+
+            // The port opens a moment before Play starts to wait (a slow machine took longer than a fixed delay): attach once the editor has drawn while waiting, and the game has had time to run
+            // its script if it were not held.
+            while (Volatile.Read(ref frames) == 0)
+            {
+                await Task.Delay(10, limit.Token);
+            }
+
+            await Task.Delay(300, limit.Token);
             waiting = debugging.IsWaiting;
             startedBeforeAttach = File.Exists(marker);
             await dap.AttachAsync(null, 0, limit.Token);
