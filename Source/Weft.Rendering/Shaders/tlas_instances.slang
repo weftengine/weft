@@ -69,6 +69,11 @@ void buildTlasInstances(uint3 id : SV_DispatchThreadID)
         instanceFlags = GEOMETRY_INSTANCE_CULL_DISABLE | GEOMETRY_INSTANCE_FORCE_NO_OPAQUE;
     }
 
+    if ((flags & INSTANCE_NO_SHADOW) != 0)
+    {
+        mask = RT_MASK_NO_SHADOW;
+    }
+
     if ((flags & INSTANCE_SKINNED) != 0)
     {
         mask |= RT_MASK_SKINNED;

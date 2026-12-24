@@ -122,6 +122,7 @@ static const uint INSTANCE_BLEND = 2;             // alpha-blended
 static const uint INSTANCE_DOUBLE_SIDED = 4;      // drawn without culling back faces
 static const uint INSTANCE_SKINNED = 8;           // vertices are this frame's skinned ones
 static const uint INSTANCE_CLUSTERED = 16;        // drawn by the clusters of its levels of detail (cull.slang)
+static const uint INSTANCE_NO_SHADOW = 32;        // a terrain that casts no shadows: shadow rays pass it by
 
 // Instance::range of a draw that is not culled and listed by the GPU (a blended one, or one without indices).
 static const uint NO_RANGE = 0xFFFFFFFF;

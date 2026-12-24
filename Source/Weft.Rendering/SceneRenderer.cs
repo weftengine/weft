@@ -239,7 +239,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _linearClampSampler = device.CreateSampler(SamplerDescription.LinearClamp, "Post-process sampler");
         _linearClampSamplerIndex = device.Bindless.AddSampler(_linearClampSampler);
 
-        _pipelineGroups = [_clusters, _cull, _hiz, _depth, _shadow, _forward, _forwardRt, _rtAo, _gi, _pathTracer, _customShaders, _tonemap, _exposure, _gtao, _taa, _bloom, _skinning, _debugPipelines, _particlePipelines, _terrainPipelines, _terrainRtPipelines];
+        _pipelineGroups = [_clusters, _cull, _hiz, _depth, _shadow, _forward, _forwardRt, _rtAo, _gi, _pathTracer, _customShaders, _tonemap, _exposure, _gtao, _taa, _bloom, _skinning, _debugPipelines, _particlePipelines, _terrainPipelines, _terrainRtPipelines, _terrainColorPipelines];
         if (_tlasInstances is not null)
         {
             _pipelineGroups.Add(_tlasInstances);
@@ -442,15 +442,17 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
         // Ray-traced shadows replace the shadow maps (the sun's cascades and the local lights' atlas) for the frames that have the structures and the variant of the forward pass that traces them.
         // The forward pass that traces rays is drawn for the shadows, for the reflections, or for both: one variant of its shader, which each feature switches in the frame's data.
-        bool rayShadows = rayTracing && !pathTracing && settings.RayTracedShadows && settings.Shadows && instanceCount > 0;
-        bool rayReflections = rayTracing && !pathTracing && settings.RayTracedReflections && instanceCount > 0;
+        // The terrains' tiles are instances of the structure too, after the meshes' (the cull pass does not see them: the terrain has its own draws).
+        int rayInstanceCount = instanceCount + PrepareTerrainRayTracing(frame, rayTracing);
+        bool rayShadows = rayTracing && !pathTracing && settings.RayTracedShadows && settings.Shadows && rayInstanceCount > 0;
+        bool rayReflections = rayTracing && !pathTracing && settings.RayTracedReflections && rayInstanceCount > 0;
         bool rayForward = (rayShadows || rayReflections) && EnsureRayForwardPipelines();
         rayShadows &= rayForward;
         rayReflections &= rayForward;
         LastFrameUsedRayForward = rayForward;
 
         // Global illumination: the volumes' probes are traced and blended into their atlases before the forward pass, which reads them. Without the structures (or a volume) nothing is made and the atlases are let go.
-        bool gi = asksForGi && rayTracing && instanceCount > 0 && EnsureGiPipelines();
+        bool gi = asksForGi && rayTracing && rayInstanceCount > 0 && EnsureGiPipelines();
         GiFramePlan? giPlan = gi ? PlanGi(frame, settings, camera.Position) : null;
         if (!gi)
         {
@@ -465,7 +467,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             ReleasePathTracer(frame);   // the setting is off (or the device cannot): no sum is kept
         }
 
-        FrameInstances instances = WriteInstances(frame, slot, placements, instanceCount, camera.Position, rayTracing, pathTracing, lodClusters: settings.ClusterErrorPixels > 0f, ref pathHash);
+        FrameInstances instances = WriteInstances(frame, slot, placements, rayInstanceCount, camera.Position, rayTracing, pathTracing, lodClusters: settings.ClusterErrorPixels > 0f, ref pathHash);
 
         // Lights: uploaded every frame so they can move.
         int lightCount = Math.Min(_gather.Lights.Count, MaxLights);
@@ -553,7 +555,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
         // The path tracer's sample of the frame: its sum starts again when anything that makes the picture is different from the last frame's.
         (GpuBuffer Buffer, uint SampleIndex, bool Add) pathSample = pathTracing
-            ? PlanPathTracedFrame(frame, ref pathHash, settings, width, height, view, unjitteredProjection, camera.Position, instanceCount, new ReadOnlySpan<GpuLight>(gpuLights, lightCount), toSun, sunColor, lighting)
+            ? PlanPathTracedFrame(frame, ref pathHash, settings, width, height, view, unjitteredProjection, camera.Position, rayInstanceCount, new ReadOnlySpan<GpuLight>(gpuLights, lightCount), toSun, sunColor, lighting)
             : default;
         PathTracedLastFrame = pathTracing;
 
@@ -580,7 +582,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         // Whatever traces rays reads the top-level structure through the frame's record (or, for the ambient occlusion, its push constants).
         BufferHandle tlas = default;
         ulong tlasAddress = 0;
-        if (rayTracing && instanceCount > 0)
+        if (rayTracing && rayInstanceCount > 0)
         {
             (tlas, tlasAddress) = AddRayTracingPasses(graph, frame, slot, instances, skinnedVertices);
             frameData->Tlas = tlasAddress;

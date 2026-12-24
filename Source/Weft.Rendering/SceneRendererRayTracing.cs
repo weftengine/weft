@@ -81,9 +81,14 @@ public sealed unsafe partial class SceneRenderer
             _rayTracing ??= new RayTracingScene(_device, _instanceBuffers.Length);
             _rayTracing.BeginFrame();
         }
-        else if (_rayTracing is { HasStructures: true })
+        else
         {
-            _rayTracing.Release(frame);
+            if (_rayTracing is { HasStructures: true })
+            {
+                _rayTracing.Release(frame);
+            }
+
+            ReleaseTerrainRayTracing(frame);
         }
 
         return rayTracing;
@@ -157,7 +162,7 @@ public sealed unsafe partial class SceneRenderer
             });
         });
 
-        _rayTracingStats = new RayTracingStats(built + rt.SkinnedRebuilt, rt.PendingTriangles, rt.Deferred, instanceCount, instances.RayTracingActive, _device.AccelerationStructureBytes, rt.SkinnedUpdated, skinned);
+        _rayTracingStats = new RayTracingStats(built + rt.SkinnedRebuilt, rt.PendingTriangles, rt.Deferred, instanceCount, instances.RayTracingActive, _device.AccelerationStructureBytes, rt.SkinnedUpdated, skinned, _terrainRayTracing?.LastBuilt ?? 0, _terrainRayTracing?.Instances.Count ?? 0);
         return (structure, tlas.Address);
     }
 

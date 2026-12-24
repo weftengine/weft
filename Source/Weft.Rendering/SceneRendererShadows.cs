@@ -181,19 +181,18 @@ public sealed unsafe partial class SceneRenderer
                 handles.DeclareReads(pass);
                 pass.Execute(context =>
                 {
-                    if (!handles.IsValid)
-                    {
-                        return;
-                    }
-
                     CommandRecorder recorder = context.Recorder;
-                    GpuBuffer commands = context.Buffer(handles.Commands);
-                    GpuBuffer counts = context.Buffer(handles.Counts);
                     for (int t = 0; t < tiles.Count; t++)
                     {
                         LocalShadowTile tile = tiles[t];
+                        ulong viewProj = localAddress + (ulong)(t * sizeof(GpuLocalShadow));
                         recorder.SetViewport(tile.TileX, tile.TileY, tileSize, tileSize);
-                        DrawShadow(recorder, frameAddress, commands, counts, _viewOfTile[t], localAddress + (ulong)(t * sizeof(GpuLocalShadow)));
+                        if (handles.IsValid)
+                        {
+                            DrawShadow(recorder, frameAddress, context.Buffer(handles.Commands), context.Buffer(handles.Counts), _viewOfTile[t], viewProj);
+                        }
+
+                        DrawTerrain(recorder, frameAddress, 1, LocalShadowView + t, viewProj);
                     }
                 });
             });

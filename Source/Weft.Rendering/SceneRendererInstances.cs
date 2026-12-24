@@ -249,6 +249,11 @@ public sealed unsafe partial class SceneRenderer
             }
         }
 
+        if (rayTracing)
+        {
+            rayTracingActive += WriteTerrainInstances(destination + all.Count, cameraPosition, pathTracing, ref pathHash);
+        }
+
         _ranges.Layout();
         if (rayTracing)
         {

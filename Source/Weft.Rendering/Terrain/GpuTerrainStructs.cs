@@ -107,3 +107,23 @@ public struct GpuTerrainPush
     /// <summary>Device address of the view-projection matrix of a shadow cascade, 0 for the camera's.</summary>
     public ulong ViewProj;
 }
+
+/// <summary>The push constants of the bake of a terrain's colour map (<c>terrain_colormap.slang</c>). 24 bytes.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct GpuTerrainColorPush
+{
+    /// <summary>Device address of the terrain's <see cref="GpuTerrainDraw"/>.</summary>
+    public ulong Draw;
+
+    /// <summary>The storage image of the base colour.</summary>
+    public uint Color;
+
+    /// <summary>The storage image of the roughness (green) and metalness (blue).</summary>
+    public uint Surface;
+
+    /// <summary>The width and height of the images.</summary>
+    public uint Size;
+
+    /// <summary>Unused.</summary>
+    public uint Pad;
+}

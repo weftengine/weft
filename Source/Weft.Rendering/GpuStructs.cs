@@ -39,6 +39,9 @@ public static class GpuInstanceFlags
 
     /// <summary>The mesh is drawn by its clusters (Docs/engine/graphics/cluster-lod.md): the cull pass lists the clusters its chunks choose (<see cref="GpuClusterChunk"/>), not the instance.</summary>
     public const uint Clustered = 16;
+
+    /// <summary>A terrain that casts no shadows: it is in the acceleration structure for the rays that see it, and the rays of the shadows pass it by.</summary>
+    public const uint NoShadow = 32;
 }
 
 /// <summary>

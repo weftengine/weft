@@ -14,7 +14,9 @@ namespace Weft.Rendering;
 /// <param name="StructureBytes">The memory of every acceleration structure the device has (<see cref="GraphicsDevice.AccelerationStructureBytes"/>), bottom and top level.</param>
 /// <param name="BlasUpdated">The bottom-level structures of skinned meshes that were refitted to this frame's vertices (<see cref="BlasBuild.Update"/>); the ones made or rebuilt from scratch are in <paramref name="BlasBuilt"/>.</param>
 /// <param name="SkinnedBlas">The bottom-level structures the skinned meshes of the frame have, refitted or built.</param>
-public readonly record struct RayTracingStats(int BlasBuilt, long BlasTriangles, int BlasDeferred, int TlasInstances, int TlasActive, ulong StructureBytes, int BlasUpdated = 0, int SkinnedBlas = 0);
+/// <param name="TerrainBlasBuilt">The bottom-level structures of terrain tiles built this frame (also counted in <paramref name="BlasBuilt"/>).</param>
+/// <param name="TerrainTiles">The terrain tiles that are instances of the top-level structure.</param>
+public readonly record struct RayTracingStats(int BlasBuilt, long BlasTriangles, int BlasDeferred, int TlasInstances, int TlasActive, ulong StructureBytes, int BlasUpdated = 0, int SkinnedBlas = 0, int TerrainBlasBuilt = 0, int TerrainTiles = 0);
 
 /// <summary>
 /// The ray tracing state of a <see cref="SceneRenderer"/>: the top-level acceleration structure of each frame slot, and the bottom-level structures that are to be built this frame. The bottom-level structures
@@ -208,6 +210,25 @@ internal sealed class RayTracingScene : IDisposable
         }
 
         return blas.Address;
+    }
+
+    /// <summary>Whether this frame's budget has room for a structure of <paramref name="triangles"/> triangles; when it has not, it counts as deferred. The first of a frame always has room.</summary>
+    public bool HasBudget(long triangles)
+    {
+        if (_pending.Count > 0 && _pendingTriangles + triangles > TrianglesPerFrame)
+        {
+            _deferred++;
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Queues a structure made by the caller (a terrain's tile) to be built this frame.</summary>
+    public void AddBuild(AccelerationStructure structure, in TriangleGeometry geometry)
+    {
+        _pending.Add(new BlasBuild(structure, geometry, 0));
+        _pendingTriangles += geometry.IndexCount / 3;
     }
 
     /// <summary>The scratch memory of <paramref name="builds"/> (a refit needs <see cref="AccelerationStructure.UpdateScratchBytes"/>, a build <see cref="AccelerationStructure.BuildScratchBytes"/>), each range starting at a multiple of the device's alignment, and the offset of each.</summary>

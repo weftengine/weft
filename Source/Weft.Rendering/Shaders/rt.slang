@@ -31,6 +31,7 @@ static const uint RT_MASK_OPAQUE = 1;
 static const uint RT_MASK_MASKED = 2;
 static const uint RT_MASK_BLEND = 4;
 static const uint RT_MASK_SKINNED = 8;
+static const uint RT_MASK_NO_SHADOW = 16;    // an opaque instance that casts no shadows, in place of RT_MASK_OPAQUE
 static const uint RT_MASK_ALL = 0xFF;
 
 // What a trace found.

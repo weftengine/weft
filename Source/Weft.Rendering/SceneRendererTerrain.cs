@@ -26,7 +26,10 @@ public sealed unsafe partial class SceneRenderer
     /// <summary>The patches a terrain has in one view, and where their records are in the frame's arena: the draw's (<see cref="GpuTerrainDraw"/>) and the nodes' (<see cref="GpuTerrainNode"/>).</summary>
     private readonly record struct TerrainViewPlan(ulong Draw, ulong Nodes, int Count);
 
-    private sealed record TerrainDrawPlan(bool Holes, bool CastsShadows, TerrainViewPlan Camera, TerrainViewPlan[] Cascades);
+    private sealed record TerrainDrawPlan(bool Holes, bool CastsShadows, TerrainViewPlan Camera, TerrainViewPlan[] Cascades, TerrainViewPlan[] Local);
+
+    // The view number of the local lights' shadow tile 0 (the camera is view 0, the sun's cascades 1 and up).
+    private const int LocalShadowView = 16;
 
     /// <summary>What a frame draws of the terrains, made before the graph is built (<see cref="PlanTerrain"/>).</summary>
     private sealed class TerrainFramePlan
@@ -169,6 +172,8 @@ public sealed unsafe partial class SceneRenderer
             LastTerrainSelectMilliseconds = 0;
         }
 
+        BakeTerrainColors(frame, camera.Position, pathTracing);
+
         // What no terrain drew is let go of: the ground's maps (once the frames in flight have finished with them) and the selectors' memory.
         List<TerrainData>? unused = null;
         foreach ((TerrainData data, GpuTerrain gpu) in _gpuTerrains)
@@ -205,6 +210,19 @@ public sealed unsafe partial class SceneRenderer
         return plan is { Any: true } ? plan : null;
     }
 
+    // The maps of the ground of a terrain on the GPU, brought up to date; the frame has it.
+    private GpuTerrain TerrainMapsFor(Frame frame, TerrainData data)
+    {
+        if (!_gpuTerrains.TryGetValue(data, out GpuTerrain? gpu))
+        {
+            _gpuTerrains[data] = gpu = new GpuTerrain(_device, data);
+        }
+
+        gpu.Seen = true;
+        gpu.Update(frame, data);
+        return gpu;
+    }
+
     private TerrainSelector SelectorFor(ulong key, int view)
     {
         if (!_terrainSelectors.TryGetValue((key, view), out TerrainSelector? selector))
@@ -218,13 +236,7 @@ public sealed unsafe partial class SceneRenderer
     private void PlanOneTerrain(Frame frame, Camera camera, in Frustum frustum, in ShadowPlan shadows, in TerrainPlacement terrain, TerrainFramePlan plan)
     {
         TerrainData data = terrain.Data;
-        if (!_gpuTerrains.TryGetValue(data, out GpuTerrain? gpu))
-        {
-            _gpuTerrains[data] = gpu = new GpuTerrain(_device, data);
-        }
-
-        gpu.Seen = true;
-        gpu.Update(frame, data);
+        GpuTerrain gpu = TerrainMapsFor(frame, data);
         _terrainKeysSeen.Add(terrain.Key);
 
         Vector3 origin = terrain.Position.RelativeTo(camera.Position);
@@ -257,7 +269,24 @@ public sealed unsafe partial class SceneRenderer
             }
         }
 
-        plan.Draws.Add(new TerrainDrawPlan(data.Holes is not null, terrain.CastsShadows, cameraView, cascades));
+        // The local lights' shadow tiles: the patches within a light's reach, chosen once for all of its tiles, with the camera's ranges.
+        var local = new TerrainViewPlan[terrain.CastsShadows ? shadows.LocalTiles.Count : 0];
+        for (int t = 0; t < local.Length; t++)
+        {
+            LocalShadowTile tile = shadows.LocalTiles[t];
+            if (t > 0 && shadows.LocalTiles[t - 1].LightIndex == tile.LightIndex)
+            {
+                local[t] = local[t - 1];
+                continue;
+            }
+
+            TerrainSelector lightSelector = SelectorFor(terrain.Key, LocalShadowView + tile.LightIndex);
+            lightSelector.Select(data, origin, TerrainCull.ForSphere(tile.Position, tile.Radius), rangeScale, TerrainNodeCap);
+            ulong lightDraw = Math.Abs(lightSelector.RangeScale - rangeScale) < 1e-6f ? drawAddress : WriteTerrainDraw(frame, gpu, data, terrain, origin, lightSelector.RangeScale);
+            local[t] = WriteTerrainNodes(frame, lightSelector, data, origin, lightDraw);
+        }
+
+        plan.Draws.Add(new TerrainDrawPlan(data.Holes is not null, terrain.CastsShadows, cameraView, cascades, local));
     }
 
     // The record a draw of the terrain reads (GpuTerrainDraw): where it is, its maps, its layers and the ranges its levels morph over.
@@ -333,7 +362,7 @@ public sealed unsafe partial class SceneRenderer
     }
 
     /// <summary>
-    /// Draws the terrains of the plan into the view <paramref name="view"/> (0 the camera's, 1 + c the sun's cascade c): one instanced draw of the patch grid for each, in the depth prepass (<paramref name="pass"/> 0), a cascade (1)
+    /// Draws the terrains of the plan into the view <paramref name="view"/> (0 the camera's, 1 + c the sun's cascade c, <see cref="LocalShadowView"/> + t the local lights' shadow tile t): one instanced draw of the patch grid for each, in the depth prepass (<paramref name="pass"/> 0), a cascade (1)
     /// or the forward pass (2). <paramref name="viewProjAddress"/> is the cascade's view-projection (0 for the camera's).
     /// </summary>
     private void DrawTerrain(CommandRecorder recorder, ulong frameAddress, int pass, int view, ulong viewProjAddress)
@@ -353,7 +382,9 @@ public sealed unsafe partial class SceneRenderer
                 continue;
             }
 
-            TerrainViewPlan patches = view == 0 ? draw.Camera : view - 1 < draw.Cascades.Length ? draw.Cascades[view - 1] : default;
+            TerrainViewPlan patches = view == 0 ? draw.Camera
+                : view >= LocalShadowView ? (view - LocalShadowView < draw.Local.Length ? draw.Local[view - LocalShadowView] : default)
+                : view - 1 < draw.Cascades.Length ? draw.Cascades[view - 1] : default;
             if (patches.Count == 0)
             {
                 continue;
@@ -410,6 +441,7 @@ public sealed unsafe partial class SceneRenderer
 
         _gpuTerrains.Clear();
         _terrainIndices?.Dispose();
+        _terrainRayTracing?.Dispose();
         _terrainDefaultMaterial?.DisposeAfterWaitIdle();
     }
 }

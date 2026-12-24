@@ -52,6 +52,16 @@ public readonly struct TerrainCull
     private readonly Frustum _frustum;
     private readonly CascadeData _cascade;
 
+    private readonly Vector3 _sphere;
+    private readonly float _radius;
+
+    private TerrainCull(Vector3 center, float radius)
+    {
+        _kind = 3;
+        _sphere = center;
+        _radius = radius;
+    }
+
     private TerrainCull(byte kind, Frustum frustum, CascadeData cascade)
     {
         _kind = kind;
@@ -68,11 +78,15 @@ public readonly struct TerrainCull
     /// <summary>A sun cascade's orthographic volume (which reaches back toward the sun, to what is not in the camera's view and casts into it).</summary>
     public static TerrainCull ForCascade(in CascadeData cascade) => new(2, default, cascade);
 
+    /// <summary>The reach of a point or spot light: a sphere (camera-relative centre).</summary>
+    public static TerrainCull ForSphere(Vector3 center, float radius) => new(center, radius);
+
     /// <summary>Whether a box (<paramref name="center"/> and half sizes <paramref name="extents"/>, relative to the camera) touches the volume.</summary>
     public bool Intersects(Vector3 center, Vector3 extents) => _kind switch
     {
         1 => _frustum.Intersects(center, extents),
         2 => ShadowMath.IntersectsOrtho(center, extents, _cascade),
+        3 => Vector3.DistanceSquared(_sphere, Vector3.Clamp(_sphere, center - extents, center + extents)) <= _radius * _radius,
         _ => true,
     };
 }
