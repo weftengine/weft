@@ -1,0 +1,39 @@
+name: Vendored libraries
+
+# Builds a library of ThirdParty/ that upstream does not publish in a form we can ship (ThirdParty/build.sh, which has the recipes and the versions, and checks the result). Run it by hand (Actions > Vendored libraries) after
+# changing a version there, download the artifacts and commit the files as ThirdParty/README.md says. No other workflow uses it: the binaries are in the repository.
+on:
+  workflow_dispatch:
+    inputs:
+      library:
+        description: The library to build
+        type: choice
+        options: [sdl, openal-soft, gns]
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ inputs.library }} (${{ matrix.rid }})
+    runs-on: ${{ matrix.rid == 'linux-x64' && 'ubuntu-latest' || matrix.rid == 'win-x64' && 'windows-latest' || 'macos-latest' }}
+    # The Steam Runtime's SDK, for the oldest glibc we support. No container on the other platforms.
+    container: ${{ matrix.rid == 'linux-x64' && 'registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest' || '' }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: ${{ fromJSON(inputs.library == 'gns' && '["linux-x64","osx-universal","win-x64"]' || inputs.library == 'openal-soft' && '["linux-x64","osx-universal"]' || '["linux-x64"]') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and check
+        run: ThirdParty/build.sh ${{ inputs.library }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.library }}-${{ matrix.rid }}
+          path: Bin/vendored/${{ inputs.library }}/${{ matrix.rid }}
+          if-no-files-found: error

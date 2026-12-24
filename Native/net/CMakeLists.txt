@@ -1,6 +1,6 @@
 # The C API over GameNetworkingSockets (its headers are C++). It links the GameNetworkingSockets shared library, which has to sit next to it at run
 # time: ThirdParty/NativeLibraries.props copies both into every output folder, and the rpath is relative to this library. The library is vendored as a
-# binary (ThirdParty/gns/lib/<rid>, built by .github/workflows/thirdparty_gns.yml); a developer can put a build of their own in Bin/native/<rid> and
+# binary (ThirdParty/gns/lib/<rid>, built by ThirdParty/build.sh); a developer can put a build of their own in Bin/native/<rid> and
 # it is used first. Without either the shim is not built and the engine runs without networking (the tests skip).
 set(GNS "${WEFT_THIRDPARTY}/gns")
 set(GNS_LIBS "${GNS}/lib/${WEFT_OS}-${WEFT_ARCH}")

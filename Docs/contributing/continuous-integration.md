@@ -27,8 +27,8 @@ Static checks ─┬─ Linux ───┬─ Tests ─────┐
 | `static_checks.yml` | what needs no build: the DCO sign-off of a pull request's commits, line endings, Git LFS pointers, [actionlint](https://github.com/rhysd/actionlint), `./build.sh version check`, the documentation's headings. It also finds out whether the engine changed |
 | `platform.yml` | one platform, in two parts: **Tests** and **NativeAOT**. They are two parallel jobs on Linux and Windows and one job on macOS, where GitHub has few runners: a job that waits fifteen minutes for one fails |
 | `docs.yml` | `./build.sh docs`; on `main` it publishes the site to the [`weftengine/docs`](https://github.com/weftengine/docs) repository's GitHub Pages |
-| `nightly.yml` | what is too long for every push, and the Intel Mac. A release tag runs it too, and it can be started by hand |
-| `thirdparty_*.yml` | started by hand: they build the vendored binaries we cannot take from upstream. Their recipes and the checksums are in `ThirdParty/README.md` |
+| `nightly.yml` | what is worth running but not worth waiting for on every push: all the seeds of the prefab fuzz, on Linux, and the whole suite on an Intel Mac. A release tag runs it too, and it can be started by hand |
+| `vendored_libraries.yml` | started by hand, to update SDL, OpenAL Soft or GameNetworkingSockets: it runs `ThirdParty/build.sh`, which builds the binaries that upstream does not publish in a form we can ship (`ThirdParty/README.md`) |
 
 **Whether the engine changed** is decided by a list of what no build or test reads (`Docs/`, `mkdocs.yml`, the Markdown files at the root, the issue templates): anything else is the engine. A pull request is compared with its base, and a push to `main` with the last commit whose whole run was green, so a change whose run failed or was skipped over is still tested by the next one.
 

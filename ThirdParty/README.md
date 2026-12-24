@@ -3,6 +3,10 @@
 Vendored libraries: headers (for the bindings generator) and, where noted, prebuilt binaries. Each entry says where it
 comes from and how it was built. Update one with its recipe, not by hand.
 
+Most binaries are upstream's own. The ones that upstream does not publish in a form we can ship (SDL and OpenAL Soft on Linux, OpenAL Soft on macOS, GameNetworkingSockets everywhere) are built by `ThirdParty/build.sh`, which has their
+versions and flags and checks the result. To update one: change its tag and commit there, start the workflow **Vendored libraries** (`gh workflow run vendored_libraries.yml -f library=gns`; on Linux the script also runs in a container, see
+its first lines), copy the artifacts into `<lib>/lib/<rid>/`, and update the checksums and this page.
+
 Everything under `<lib>/lib/` (the prebuilt binaries, except `SHA256SUMS`) is a Git LFS object; run `git lfs install` once
 and clone as usual. CI pulls only the files for its own platform (`git lfs pull --include=…`). Only the per-platform directories
 `lib/<os>-<arch>/` are LFS objects; a library's own `lib/` source directory is not.
@@ -38,11 +42,10 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
   - `win-x64`, `win-arm64`: `SDL3.dll` from the official `SDL3-3.4.18-win32-*.zip` release assets.
   - `osx-universal`: the arm64 + x86_64 binary of `SDL3.xcframework/macos-arm64_x86_64` from the official `SDL3-3.4.18.dmg`,
     renamed `libSDL3.dylib` (loaded by path, so its framework install name does not matter).
-  - `linux-x64`: built from the release tarball (sha256 9c75cf16…34a3) with `cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON
+  - `linux-x64`: built by `ThirdParty/build.sh sdl` with `cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON
     -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_INSTALL=OFF` in Valve's Steam Runtime "sniper" SDK (glibc 2.31; the result
     needs glibc 2.29 or newer and links only libc, libm, libdl and libpthread, the video and audio backends are loaded at runtime), then
-    stripped. Run the manual workflow `.github/workflows/thirdparty_sdl_linux.yml` (Actions > SDL for Linux), download its artifact and
-    commit it as `libSDL3.so.0`. An earlier build on Arch needed glibc 2.43 and did not load on Ubuntu or in Steam's runtime.
+    stripped. The committed file was built from the release tarball (sha256 9c75cf16…34a3) with the same flags. An earlier build on Arch needed glibc 2.43 and did not load on Ubuntu or in Steam's runtime.
   - Linux arm64 and macOS x64-only are not vendored.
 - Bound by: `Tools/Weft.Build/Bindings/Configs/sdl.json` into `Source/Weft.Native.Sdl`.
 
@@ -298,7 +301,7 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
   user can replace it (see `Legal/THIRD_PARTY_NOTICES.md`); the engine links nothing of it statically.
 - Vendored: `include/AL/{al,alc,alext,efx,efx-presets}.h` from the tag, unchanged, and `lib/<rid>/` (checksums in `lib/SHA256SUMS`):
   - `win-x64`: `soft_oal.dll` from the official `openal-soft-1.25.2-bin.zip` release asset, renamed `OpenAL32.dll` (its readme says to, to use it without the router).
-  - `linux-x64` (`libopenal.so.1`) and `osx-universal` (`libopenal.1.dylib`, arm64 + x86_64, macOS 11): built by the manual workflow `.github/workflows/thirdparty_openal.yml` (Actions > OpenAL Soft) from the tag with
+  - `linux-x64` (`libopenal.so.1`) and `osx-universal` (`libopenal.1.dylib`, arm64 + x86_64, macOS 11): built by `ThirdParty/build.sh openal-soft` from the tag with
     `-DLIBTYPE=SHARED -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF -DALSOFT_TESTS=OFF -DALSOFT_INSTALL=OFF -DALSOFT_EMBED_HRTF_DATA=ON`. On Linux it runs in Valve's Steam Runtime "sniper" SDK with its g++ 14 (OpenAL Soft is C++20; the SDK's default g++ 10 is too old),
     loads its audio backends (PipeWire, PulseAudio, ALSA, JACK) at run time, links libstdc++ statically, and the job fails if the result needs a newer glibc than 2.31 or has a `GLIBCXX` symbol (the committed build needs glibc 2.28 and links only libc, libm, libdl and libpthread). On macOS
     it passes `-DHAVE_WFUNCTION_EFFECTS=0`, because OpenAL Soft's `-Werror=function-effects` rejects its own CoreAudio callbacks under Xcode 26. The committed files are the artifacts of run 42389726417.
@@ -311,14 +314,14 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
 - Version: 1.6.1 (`v1.6.1`, 61d5da24fc933ab104cc8e5ab2beb133550f9570, 2026-10-03)
 - License: BSD-3-Clause, Valve (`gns/LICENSE`). Its build also carries protobuf (BSD-3-Clause, Google), Abseil (Apache-2.0) and, on Linux and macOS, OpenSSL (Apache-2.0); see `Legal/THIRD_PARTY_NOTICES.md`.
 - Vendored: `include/steam/*.h` from the tag, unchanged (the public headers: `steamnetworkingsockets.h`, `steamnetworkingtypes.h`, `isteamnetworking*.h`, …) and `lib/<rid>/` (checksums in `lib/SHA256SUMS`): one shared
-  `GameNetworkingSockets` per platform, built by the manual workflow `.github/workflows/thirdparty_gns.yml` (Actions > GameNetworkingSockets) from the tag with `-DBUILD_SHARED_LIB=ON -DBUILD_STATIC_LIB=OFF -DUSE_STEAMWEBRTC=OFF`
+  `GameNetworkingSockets` per platform, built by `ThirdParty/build.sh gns` from the tag with `-DBUILD_SHARED_LIB=ON -DBUILD_STATIC_LIB=OFF -DUSE_STEAMWEBRTC=OFF`
   (IP sockets only: no P2P and no WebRTC). protobuf, Abseil and the crypto library are linked statically from vcpkg, so nothing else has to be shipped: `libGameNetworkingSockets.so` (Linux, in Valve's Steam Runtime "sniper" SDK:
   glibc 2.31; libstdc++ static; the job fails on a newer glibc, a `GLIBCXX` symbol, or a dependency on protobuf, Abseil or OpenSSL), `GameNetworkingSockets.dll` and its import library `.lib` (Windows: BCrypt for the crypto) and
   `libGameNetworkingSockets.dylib` (macOS, arm64 + x86_64). The committed files are the artifacts of runs 42390932561 (Linux: needs glibc 2.30 and links only libc, libm, libdl and libpthread; macOS) and 42392721424 (Windows). A developer can put a build of their own (`cmake -S <tag> -B build -G Ninja
   -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIB=ON -DBUILD_STATIC_LIB=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DUSE_STEAMWEBRTC=OFF`, which needs protobuf, Abseil and OpenSSL installed) in `Bin/native/<rid>/`, which
   `./build.sh native` and `NativeLibraries.props` use first. Without any, the shim below is not built and networking stays off.
 - Not vendored: Windows on Arm and a macOS x64-only build.
-- The workflow's vcpkg steps use the release-only triplets (`x64-linux-release`, `arm64-osx-release`, `x64-osx-release`) and, on Windows, `x64-windows-static-md` with `-DProtobuf_USE_STATIC_LIBS=ON`.
+- vcpkg is pinned to a release in the script, and uses the release-only triplets (`x64-linux-release`, `arm64-osx-release`, `x64-osx-release`) and, on Windows, `x64-windows-static-md` with `-DProtobuf_USE_STATIC_LIBS=ON`.
 
 ## net (our own shim over GameNetworkingSockets)
 
