@@ -1,6 +1,6 @@
 # Audio
 
-`Weft.Audio` is the game's sound: **OpenAL Soft** behind one `AudioSystem`, playing WAV, FLAC, MP3 and Ogg Vorbis files in 3D around the entity that has an `AudioListener`, on buses, with reverb zones and occlusion.
+`Weft.Audio` is the game's sound: **OpenAL Soft** behind one `AudioSystem`, playing WAV, FLAC, MP3 and Ogg Vorbis files in 3D around the entity that has an `AudioListener`, on buses with effects, snapshots and ducking, with crossfading reverb zones, occlusion and binaural (HRTF) rendering.
 In a game, scripts see it as the global `audio`.
 
 > OpenAL Soft is LGPL, so it is its own shared library beside the program (`libopenal.so.1`, `OpenAL32.dll`, `libopenal.1.dylib` in `ThirdParty/openal-soft/lib`), loaded at run time and replaceable: see `Legal/THIRD_PARTY_NOTICES.md`
@@ -57,9 +57,9 @@ file that lies about its length (a header that claims more frames than it holds)
 
 A game that wants a footstep to sound a little different each time does not call `play` on a file: it makes a [sound event](sound-events.md) (**+ > Sound event** in the editor's Assets panel) and plays that.
 
-![A diagram: a sound or a .wsfx event is played as a voice, the voice goes to a bus and the buses to the master, then the output; the listener, the reverb zone and occlusion change how the voice is heard](../../assets/diagrams/audio-flow.svg){ width="760" }
+![A diagram: a sound or a .wsfx event is played as a voice; its dry signal goes through its bus and the master to the output, and it also feeds the bus's chain of effects and two reverb slots; snapshots and ducking act on bus gains; the listener, occlusion and reverb zones change how the voice is heard](../../assets/diagrams/audio-flow.svg){ width="760" }
 
-*What happens to a sound. Solid arrows carry the sound: a file is loaded as a sound, played as a voice on a bus, and the buses add up in the master. Dashed ones change how a voice is heard: the nearest listener places it in 3D, the reverb zone around the listener colors its wet signal, and a wall between listener and voice muffles it. The bus names in the picture (`music`, `vehicles`, `ui`) are the game's own: the engine defines none.*
+*What happens to a sound. Solid arrows carry the sound: a voice's dry signal goes through its bus and the master, and it also feeds the bus's effect chain and the reverb slots. Dashed ones change it: the nearest listener places the voice in 3D, a wall muffles it, the reverb zone around the listener picks the reverb, and snapshots and ducking turn bus gains. The bus names (`music`, `vehicles`, `ui`) are the game's own: the engine defines none.*
 
 A worked example you can hear (or, headless, check by what it prints): a listener, a looping 440 Hz beep 20 m to the left on a bus of its own, and changes to the voice over a second and a half. The sound is a one-second mono WAV the script's package carries as `sounds/beep.wav`.
 
@@ -122,16 +122,126 @@ Destroying a sound cuts every voice that is playing it.
 
 ## Buses
 
-`audio:get_bus(name)` returns the bus of that name (the same object each time): `master` or an empty name is the whole mix, and any other name is a bus of our own, made on first use, that sounds are played on
-(`sound:play("vehicles")`). `volume`, `muted`, `set_paused(bool)` and `stop_all()`. A voice's gain is its volume times its bus's times the master's. The old project's four buses (Music, Vehicles, Environment, UI)
-are the game's to make; the engine defines none.
+`audio:get_bus(name)` returns the bus of that name (the same object each time): `master` or an empty name is the whole mix, and any other name is a bus of your own, made on first use, that sounds are played on
+(`sound:play("vehicles")`). The engine defines no other bus.
+
+| Member | Default | |
+| --- | --- | --- |
+| `volume` | `1` | The bus's volume. On `master` it is `audio.volume`. |
+| `muted`, `set_paused(bool)`, `stop_all()` | | Silence, pause or stop everything on the bus. |
+| `dry` | `1` | Level of the unprocessed sound, 0 to 1. |
+| `wet` | `1` | Level the voices feed the effect chain at, 0 to 1. |
+| `set_effects(list)`, `clear_effects()`, `effect_count` | none | The [effect chain](#effects-on-a-bus). |
+| `set_filter(filter)` | none | A [filter](#filters) on the dry sound. |
+| `duck_when(bus, options)` | none | [Ducking](#ducking). |
+
+A voice's gain is its volume times its bus's and the master's, times what [snapshots](#snapshots) and [ducking](#ducking) make of them.
+
+## Effects on a bus
+
+A bus may have a chain of up to 8 effects. Its voices play **dry** as before and also feed the chain's first effect at the `wet` level; each effect feeds the next, and the last one is heard beside the dry sound.
+
+```lua
+-- Footsteps in a tunnel.
+local tunnel = audio:get_bus("footsteps")
+tunnel:set_effects({
+	{ type = "echo", delay = 0.18, lr_delay = 0.1, feedback = 0.45 },
+	{ type = "reverb", preset = "cave" },
+})
+tunnel.wet = 0.8
+audio:load_sound("res://sounds/step.wav"):play("footsteps")
+```
+
+- An effect gets only what the one before it made: in the example the reverb is heard on the echoes, and the echo itself is not heard apart from it. The unprocessed step is the dry sound.
+- For an effect that replaces the sound (equalizer, distortion, compressor) set `dry = 0`, so that you hear only the processed one.
+- Positional voices feed a chain less the farther they are, as their dry sound fades. An effect's output is not placed in 3D the way the voice is.
+- Setting a chain again cuts whatever the old one was still sounding.
+- The `master` bus can have a chain too: every voice feeds it (beside its own bus's chain, not after it).
+
+An effect is a table with a `type` and any of its parameters. An unknown name or a value out of range is an error that says the range. Parameters left out have OpenAL's defaults.
+
+| `type` | Parameters (range) |
+| --- | --- |
+| `echo` | `delay` (0 to 0.207 s), `lr_delay` (0 to 0.404 s), `damping` (0 to 0.99), `feedback` (0 to 1), `spread` (-1 to 1) |
+| `chorus`, `flanger` | `waveform` (0 sine, 1 triangle), `phase` (-180 to 180), `rate` (0 to 10 Hz), `depth` (0 to 1), `feedback` (-1 to 1), `delay` (chorus 0 to 0.016 s, flanger 0 to 0.004 s) |
+| `distortion` | `edge` (0 to 1), `gain` (0.01 to 1), `lowpass_cutoff`, `eq_center`, `eq_bandwidth` (80 to 24000 Hz) |
+| `equalizer` | `low_gain`, `mid1_gain`, `mid2_gain`, `high_gain` (0.126 to 7.943), `low_cutoff` (50 to 800), `mid1_center` (200 to 3000), `mid2_center` (1000 to 8000), `high_cutoff` (4000 to 16000), `mid1_width`, `mid2_width` (0.01 to 1) |
+| `compressor` | `on_off` (boolean) |
+| `reverb` | `preset` (a [reverb preset](#reverb-zones)) to start from, and `density`, `diffusion`, `gain`, `gain_hf`, `gain_lf`, `echo_depth`, `modulation_depth` (0 to 1), `decay_time` (0.1 to 20 s), `decay_hf_ratio`, `decay_lf_ratio` (0.1 to 2), `reflections_gain` (0 to 3.16), `reflections_delay` (0 to 0.3 s), `late_reverb_gain` (0 to 10), `late_reverb_delay` (0 to 0.1 s), `echo_time` (0.075 to 0.25 s), `modulation_time` (0.04 to 4 s), `air_absorption_gain_hf` (0.892 to 1), `hf_reference` (1000 to 20000 Hz), `lf_reference` (20 to 1000 Hz), `room_rolloff_factor` (0 to 10), `decay_hf_limit` (boolean) |
+
+### Filters
+
+`bus:set_filter` puts one filter on the dry sound of the bus; `nil` removes it. The `gain` is the overall level, `gain_hf` the level above about 5000 Hz, `gain_lf` below about 250 Hz, each 0 to 1.
+
+| `type` | Fields |
+| --- | --- |
+| `lowpass` | `gain`, `gain_hf` |
+| `highpass` | `gain`, `gain_lf` |
+| `bandpass` | `gain`, `gain_lf`, `gain_hf` |
+
+```lua
+-- A voice on a radio: thin at both ends.
+audio:get_bus("radio"):set_filter({ type = "bandpass", gain_lf = 0.1, gain_hf = 0.1 })
+audio:load_sound("res://sounds/dispatch.ogg", false, false):play("radio")
+```
+
+A filter does not touch the effect chain or the reverb. It multiplies with the master's filter, with a snapshot's and with [occlusion](#occlusion).
+
+## Snapshots
+
+A snapshot is a named change to the mix that a script turns on and off, such as a pause menu that muffles the game. For each bus it names, it multiplies the `volume` (the bus's own stays as it is) and may add a filter.
+
+```lua
+audio:define_snapshot("pause", {
+	buses = {
+		music = { volume = 0.3, filter = { type = "lowpass", gain_hf = 0.2 } },
+		sfx = { volume = 0 },
+	},
+})
+
+audio:push_snapshot("pause", 0.3)   -- fade in over 0.3 s (0 or left out: at once)
+audio:pop_snapshot("pause", 0.3)
+```
+
+- A fade is even in decibels, and runs on real time: it works while the game's time scale is 0.
+- Several active snapshots multiply. `audio.snapshots` lists the pushed ones.
+- A name is pushed or not: pushing twice and popping once removes it. A push during a fade out turns the fade round.
+- Snapshots are defined by scripts; there is no asset file for them.
+
+## Ducking
+
+Ducking turns one bus down while another is playing, such as music under dialogue.
+
+```lua
+local music = audio:get_bus("music")
+music:duck_when(audio:get_bus("dialogue"), { amount = 0.3, attack = 0.1, release = 0.6 })
+music:duck_when(audio:get_bus("dialogue"), nil)   -- remove it
+```
+
+While any voice plays on `dialogue` and is not paused, `music` is multiplied by `amount` (0.3), reached over `attack` (0.1 s) and let go over `release` (0.6 s), evenly in decibels. It follows voices, not how loud they
+are: a silent part of a line still ducks. A bus cannot duck itself, and the `master` bus neither ducks nor triggers ducking.
+
+## HRTF
+
+HRTF (head-related transfer functions) renders 3D sound for **headphones**: a sound to one side reaches both ears, delayed and filtered as by a head. The player's choice is the setting `audio.hrtf`:
+
+| `audio.hrtf` | |
+| --- | --- |
+| `auto` (default) | OpenAL Soft decides: on when the device reports headphones, or as the user's OpenAL configuration says. |
+| `on` | Asked for. |
+| `off` | Plain stereo panning. |
+
+It takes effect at once. `audio.hrtf_status` says what happened (`enabled`, `disabled`, `denied`, `required`, `headphones detected`, `unsupported format`, or `unavailable` without audio), and `audio.hrtf_name` the
+data set in use. The engine ships no data set of its own: OpenAL Soft has one built in, and uses one installed on the player's system when there is one.
 
 ## Reverb zones
 
-The `ReverbZone` component is a box centered on its entity (`HalfExtents`, scaled by the entity's scale) with a `Preset`, a `Priority` and a `Level` (dB added to the wet level). Where the first listener is in several, the
-highest priority wins, then the smallest. Only that zone applies; there is no crossfade (one EFX reverb effect carries it, and the change is heard at once). `audio.current_reverb` is the preset the listener hears now.
-The presets (`generic`, `room`, `hallway`, `garage`, `barn`, `hangar`, `cave`, `forest`, `plain`; `off` outside every zone) are our own approximations of those spaces, in `ReverbPresets` as OpenAL Soft's EAX reverb
-parameters, to be tuned by ear. Every voice sends to the one effect slot. Without the EFX extension (OpenAL Soft has it) there is no reverb and no occlusion filter.
+The `ReverbZone` component is a box centered on its entity (`HalfExtents`, scaled by the entity's scale) with a `Preset`, a `Priority`, a `Level` (dB added to the wet level) and a `FadeTime`. Where the first listener is in several,
+the highest priority wins, then the smallest. The presets are `generic`, `room`, `hallway`, `garage`, `barn`, `hangar`, `cave`, `forest` and `plain` (`off` outside every zone): our own approximations of those spaces, to be tuned by ear.
+
+When the zone changes, the old reverb fades out and the new one in over the new zone's `FadeTime` (seconds; `0` is the default of 1 s, a negative value switches at once). Leaving every zone uses the fade of the one left.
+`audio.current_reverb` is the preset that wins (the new one as soon as the fade starts), and `audio.reverb_fade` how far the fade is, 0 to 1. A third change during a fade lets the quieter of the two go first, so nothing jumps.
+What the listener is in when the game starts is heard at once.
 
 ## Occlusion
 
@@ -141,5 +251,7 @@ and passes the voice's own body; it is one ray, so a source behind a thin pole i
 
 ## Not done
 
-HRTF settings (OpenAL Soft's own defaults apply), the other effects (echo, chorus…) from scripts (the C bindings have all of EFX), geometry-based occlusion, crossfading between zones, more than one reverb at a time,
-loop points played as the import has them, loudness balancing, recording, sound banks, and audio in the editor's own viewport (the editor plays sound in play mode only).
+Snapshot assets and editing the mix in the editor, a sidechain that follows loudness (ducking follows voices), pan vectors of the EAX reverb, geometry-based occlusion, loop points played as the import has them, loudness balancing,
+recording, sound banks, and audio in the editor's own viewport (the editor plays sound in play mode only).
+
+For the C# side (sends, slots, how a gain is computed) see [Audio internals](../../engine/audio.md).

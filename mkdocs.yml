@@ -164,6 +164,7 @@ nav:
           - Native bindings: engine/native/bindings.md
           - Native libraries: engine/native/native-libraries.md
       - Platform: engine/platform.md
+      - Audio: engine/audio.md
       - Navigation: engine/navigation.md
       - Replication on the wire: engine/network-replication.md
       - Terrain: engine/terrain.md

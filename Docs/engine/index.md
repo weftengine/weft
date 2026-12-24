@@ -24,6 +24,7 @@ Start with the [Architecture](architecture.md): the libraries, how they depend o
 - [Platform](platform.md): windows and events over SDL3, file dialogs, dropped files.
 - [Content loading](content/loading.md): the virtual file system, the glTF and texture readers.
 - [Graphics](graphics/graphics.md): the portable GPU API, the Vulkan backend, the bindless heap, shaders and the frame loop; [Rendering](graphics/rendering.md): the render graph and Forward+; [Metal](graphics/metal.md).
+- [Audio](audio.md): the auxiliary sends and effect slots, and how a voice's gain is computed.
 - [Dev tools](devtools.md): Dear ImGui on SDL3 and Vulkan, docking, ImPlot, ImGuizmo and imnodes.
 
 ## Using the engine from C\#

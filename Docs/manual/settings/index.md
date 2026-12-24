@@ -90,6 +90,7 @@ A key is two or more words of `a-z`, `0-9` and `_` joined by dots: `audio.volume
 | `graphics.taa` | bool | `true` | Temporal Anti-Aliasing. Takes effect at once (and gates any scene `PostProcess` component). |
 | `graphics.bloom` | bool | `true` | Physically based HDR bloom. Takes effect at once (and gates any scene `PostProcess` component). |
 | `audio.volume` | number, 0 to 1 | `1` | The master volume (`audio.volume` of the audio system). |
+| `audio.hrtf` | choice (`auto`, `on`, `off`) | `auto` | Binaural rendering for headphones. Takes effect at once. See [HRTF](../audio/index.md#hrtf). |
 | `audio.bus.<name>` | number, defined by the game | | The volume of the bus `<name>`: define `audio.bus.music` as a number and `audio:get_bus("music").volume` follows it, from the start (with the saved value) and on every change. |
 
 A script cannot define these keys again. The command line wins over the settings for the window: `--size 800x600` opens the window that size and the player's saved size is left alone. `--headless` and
