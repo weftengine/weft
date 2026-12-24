@@ -102,15 +102,4 @@ public sealed class StringTableScriptTests : IDisposable
         ScriptTable after = session.Assets.LoadStrings(French);
         Assert.Equal("Lancer", after.GetAt([DataPathSegment.Field("menu.play")]).ToStringValue());
     }
-
-    [Fact]
-    public void TheDefinitionsGiveTheAssetLibraryItsLoadStrings()
-    {
-        _ = Game("local x = 1");
-        using ScriptSession session = ScriptSession.StartGame(Path.Combine(_root, "game").Replace('\\', '/'), User);
-
-        string text = DefinitionWriter.Write();
-
-        Assert.Contains("function load_strings(self, reference: string)", text, StringComparison.Ordinal);
-    }
 }

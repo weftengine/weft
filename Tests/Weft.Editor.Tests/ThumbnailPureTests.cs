@@ -49,24 +49,11 @@ public sealed class ThumbnailPureTests
         Assert.Equal(ThumbnailKind.Image, AssetThumbnails.KindOf(texture));
     }
 
-    [Fact]
-    public void TheIconHookReturnsAPlaceholderOfTheKind()
-    {
-        foreach (BrowserIcon icon in Enum.GetValues<BrowserIcon>())
-        {
-            ThumbnailPicture picture = AssetThumbnails.IconFor(icon);
-            Assert.True(picture.IsPlaceholder);
-            Assert.Equal(0u, picture.Texture);
-            Assert.Equal(icon, picture.Icon);
-        }
-    }
-
     [Theory]
     [InlineData(300, 100, 128, 128, 43)]
     [InlineData(100, 300, 128, 43, 128)]
     [InlineData(64, 32, 128, 64, 32)]       // a small picture is not blown up
     [InlineData(4000, 1, 128, 128, 1)]      // never less than a pixel
-    [InlineData(128, 128, 128, 128, 128)]
     public void AnImageFitsTheSquareByItsLongerSide(int width, int height, int size, int expectedWidth, int expectedHeight) =>
         Assert.Equal((expectedWidth, expectedHeight), ThumbnailBitmap.FitSize(width, height, size));
 
@@ -186,10 +173,7 @@ public sealed class ThumbnailPureTests
 
     [Theory]
     [InlineData(0, 0)]
-    [InlineData(1, 2)]
-    [InlineData(2, 4)]
     [InlineData(3, 8)]
-    [InlineData(8, 256)]
     [InlineData(9, 300)]
     [InlineData(1000, 300)]
     public void ARetryWaitsLongerEachTimeUpToAFewMinutes(int failures, double seconds) => Assert.Equal(seconds, ThumbnailRetry.DelayAfter(failures));

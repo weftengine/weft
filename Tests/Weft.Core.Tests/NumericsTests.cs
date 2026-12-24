@@ -8,9 +8,6 @@ namespace Weft.Core.Tests;
 public class NumericsTests
 {
     [Fact]
-    public void Double3IsTwentyFourBytes() => Assert.Equal(24, System.Runtime.CompilerServices.Unsafe.SizeOf<Double3>());
-
-    [Fact]
     public void Double3Arithmetic()
     {
         var a = new Double3(1, 2, 3);

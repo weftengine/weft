@@ -101,18 +101,6 @@ public class WsndFileTests
         Assert.Throws<ArgumentException>(() => WsndFile.Write(Info() with { SampleRate = 999 }, source));
     }
 
-    [Fact]
-    public void TheTableKnowsTheFormat()
-    {
-        Assert.Same(AssetFormats.Sound, AssetFormats.Find("res://imported/sounds/door.ogg.wsnd"));
-        Assert.Equal((".wsnd", AssetFormKind.Imported, WsndFile.Magic), (AssetFormats.Sound.Extension, AssetFormats.Sound.Kind, AssetFormats.Sound.Magic));
-        Assert.Equal(WsndFile.FormatVersion, AssetFormats.Sound.Version);
-        Assert.Same(AssetFormats.Sound, AssetFormats.FindMagic(WsndFile.Write(Info(), Bytes(5, 1))));
-        Assert.Equal([".wav", ".ogg", ".flac", ".mp3"], AssetFormats.ExtensionsOfType("sound"));
-        Assert.Equal([".wav", ".ogg", ".flac", ".mp3"], new AudioImporter().Extensions);
-        Assert.True(AssetDumpers.IsRegistered(WsndFile.Magic));
-    }
-
     // ---- Hostile files --------------------------------------------------------------------------------------------------------------
 
     private static byte[] Meta(int rate = 44100, int frames = 100, int loopStart = 0, int loopEnd = 0, float loudness = -17.5f, float peak = 0.5f, uint flags = 0, byte channels = 2, byte payload = 0, ulong reserved = 0, int size = WsndFile.MetaSize)

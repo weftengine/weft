@@ -13,22 +13,12 @@ public class WindowIconChoiceTests
     }
 
     [Fact]
-    public void AGamesOwnIconAlwaysWins()
+    public void TheGamesOwnIconWinsThenTheEngineMarkInDevelopmentAndNothingInAShippedGame()
     {
         Assert.Equal(WindowIconSource.GameFile, WindowIconChoice.Choose(Manifest(icon: true), shipped: false));
         Assert.Equal(WindowIconSource.GameFile, WindowIconChoice.Choose(Manifest(icon: true), shipped: true));
-    }
-
-    [Fact]
-    public void ADevelopmentRunWithoutAnIconShowsTheEngineMark()
-    {
         Assert.Equal(WindowIconSource.EngineMark, WindowIconChoice.Choose(Manifest(icon: false), shipped: false));
         Assert.Equal(WindowIconSource.EngineMark, WindowIconChoice.Choose(null, shipped: false)); // --run of a script, a game folder without a manifest
-    }
-
-    [Fact]
-    public void AShippedGameWithoutAnIconKeepsTheSystemDefault()
-    {
         Assert.Equal(WindowIconSource.None, WindowIconChoice.Choose(Manifest(icon: false), shipped: true));
     }
 }

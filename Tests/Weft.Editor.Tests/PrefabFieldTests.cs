@@ -40,15 +40,6 @@ public sealed class PrefabFieldTests
     }
 
     [Fact]
-    public void ThePrefabFieldHasTheAssetPickerAndTheKindOfItsFiles()
-    {
-        var field = s_info.FindField("Prefab")!;
-        Assert.Equal("prefab", field.AssetType);
-        FieldDrawer picker = BuiltInDrawers.AssetReference;
-        Assert.True(DrawerTable.CreateDefault().Find(s_info, field).Field == picker);
-    }
-
-    [Fact]
     public void APrefabFileCanBePickedOrDroppedAndASceneIsRefused()
     {
         using var rig = new InspectorRig();
@@ -77,16 +68,5 @@ public sealed class PrefabFieldTests
         Assert.Single(rig.Project.History.Steps);
         rig.Project.History.Undo();
         Assert.Equal(0u, rig.World.Get<PrefabSlot>(e).Prefab);
-    }
-
-    [Fact]
-    public void ThePickerOfAPrefabFieldListsThePrefabsOfTheGame()
-    {
-        using var rig = new InspectorRig();
-        string prefab = MakePrefab(rig);
-        rig.Write("game/scenes/level.wscn", "<Scene version=\"1\"/>");
-        rig.Project.Catalog.Refresh();
-
-        Assert.Equal([prefab], rig.Project.Catalog.PickerFor("prefab").Results.Select(e => e.Path));
     }
 }

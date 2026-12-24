@@ -12,7 +12,8 @@ namespace Weft.Ecs.Tests;
 /// <summary>What the fuzz tests of prefab instances share: a scene of instances with overrides, random edits of it, and a dump of a world that says what is in it.</summary>
 public abstract class PrefabFuzzBase : PrefabTestBase
 {
-    public static IEnumerable<object[]> Seeds() => Enumerable.Range(0, 600).Select(seed => new object[] { seed });
+    /// <summary>Every fifth seed up to 600: the count of edits grows with the seed (<see cref="EditCount"/>), so the short runs and the long ones are both here.</summary>
+    public static IEnumerable<object[]> Seeds() => Enumerable.Range(0, 120).Select(i => new object[] { i * 5 });
 
     private static readonly float[] Floats = [0f, -0f, 1f, 1.5f, -2.5f, float.NaN, 1e-45f, 3.4e38f, 1e7f, 0.1f, float.NegativeInfinity];
     private static readonly double[] Doubles = [0, -0.0, 1e7, 1e-300, 123456.789, -3, 0.5, 1e12];

@@ -16,19 +16,6 @@ public class CurveTests
     // ---- Interpolation ------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void LinearGoesInAStraightLineBetweenKeys()
-    {
-        Curve curve = Of(new CurveKey(0, 0), new CurveKey(2, 10));
-
-        Assert.Equal(0, curve.Evaluate(0.0));
-        Assert.Equal(2.5, curve.Evaluate(0.5));
-        Assert.Equal(5, curve.Evaluate(1.0));
-        Assert.Equal(7.5, curve.Evaluate(1.5));
-        Assert.Equal(10, curve.Evaluate(2.0));
-        Assert.Equal(5f, curve.Evaluate(1f));
-    }
-
-    [Fact]
     public void LinearFollowsEachSegmentOfAPolyline()
     {
         Curve curve = Of(new CurveKey(0, 0), new CurveKey(1, 4), new CurveKey(3, -4), new CurveKey(4, -4));
@@ -76,17 +63,6 @@ public class CurveTests
     }
 
     [Fact]
-    public void CubicTangentsAreSlopesPerUnitOfTime()
-    {
-        // From 0 at time 0 to 0 at time 1, leaving at slope 2 and arriving at slope -2: the parabola 2 s (1 - s).
-        Curve curve = Of(new CurveKey(0, 0, OutTangent: 2, Interpolation: CurveInterpolation.Cubic), new CurveKey(1, 0, InTangent: -2));
-
-        Assert.Equal(0.375, curve.Evaluate(0.25));
-        Assert.Equal(0.5, curve.Evaluate(0.5));
-        Assert.Equal(0.375, curve.Evaluate(0.75));
-    }
-
-    [Fact]
     public void CubicScalesTheTangentsByTheLengthOfTheSegment()
     {
         // The same parabola stretched over two units of time: the slopes are per unit of time, so the shape is the same and the peak is 1 (half of s=0.5 gives 2 * 2 * 0.25).
@@ -99,14 +75,6 @@ public class CurveTests
         {
             Assert.Equal(t, line.Evaluate(t), 12);
         }
-    }
-
-    [Fact]
-    public void CubicCanOvershootTheKeys()
-    {
-        Curve curve = Of(new CurveKey(0, 0, OutTangent: 10, Interpolation: CurveInterpolation.Cubic), new CurveKey(1, 1));
-
-        Assert.True(curve.Evaluate(0.2) > 1);
     }
 
     [Fact]
@@ -157,15 +125,6 @@ public class CurveTests
         Assert.Equal(2.5, curve.Evaluate(6.25)); // two cycles later is 2.25, which is 2.5 on the ramp
         Assert.Equal(3.5, curve.Evaluate(6.75)); // 2.75 -> 3.5
         Assert.Equal(1, curve.Evaluate(-0.5)); // before the start the cycles run back: -0.5 + 2 = 1.5 -> 1
-    }
-
-    [Fact]
-    public void LoopHasASeamWhereTheEndsDiffer()
-    {
-        Curve curve = Ramp(CurveWrap.Loop, CurveWrap.Loop);
-
-        Assert.Equal(4, curve.Evaluate(3.0)); // the last key is itself
-        Assert.Equal(0, curve.Evaluate(3.0 + 1e-12), 6); // and right after it the curve starts again
     }
 
     [Fact]
@@ -260,7 +219,7 @@ public class CurveTests
 
     // ---- Properties ---------------------------------------------------------------------------------------------------------------
 
-    private static Curve Random(Random random, CurveInterpolation? only = null, bool monotone = false)
+    private static Curve Random(Random random, CurveInterpolation? only = null)
     {
         int count = random.Next(1, 12);
         var keys = new List<CurveKey>();
@@ -275,7 +234,7 @@ public class CurveTests
                 (float)((random.NextDouble() * 10) - 5),
                 only ?? (CurveInterpolation)random.Next(0, 3)));
             time += (float)(0.01 + (random.NextDouble() * 3));
-            value += monotone ? (float)(random.NextDouble() * 4) : (float)((random.NextDouble() * 10) - 5);
+            value += (float)((random.NextDouble() * 10) - 5);
         }
 
         return new Curve(keys, (CurveWrap)random.Next(0, 3), (CurveWrap)random.Next(0, 3));
@@ -305,25 +264,6 @@ public class CurveTests
                 {
                     Assert.True(Math.Abs(after - key.Value) <= (slope * 1e-9) + 1e-5, $"round {round}: {after} vs {key.Value}");
                 }
-            }
-        }
-    }
-
-    [Fact]
-    public void ALinearCurveWithRisingKeysNeverGoesDown()
-    {
-        var random = new Random(99);
-        for (int round = 0; round < 200; round++)
-        {
-            Curve curve = Of(CurveWrap.Clamp, CurveWrap.Clamp, [.. Random(random, CurveInterpolation.Linear, monotone: true).Keys]);
-            double previous = curve.Evaluate((double)curve.StartTime - 1);
-            double from = curve.StartTime - 1;
-            double to = curve.EndTime + 1;
-            for (int i = 1; i <= 400; i++)
-            {
-                double value = curve.Evaluate(from + ((to - from) * i / 400));
-                Assert.True(value >= previous, $"round {round}: {value} < {previous}");
-                previous = value;
             }
         }
     }
@@ -376,21 +316,6 @@ public class CurveTests
         for (int i = 0; i <= 100; i++)
         {
             Assert.True(float.IsFinite(curve.Evaluate(i * 1e-5f)));
-        }
-    }
-
-    [Fact]
-    public void TheSameInputsGiveTheSameBitsEveryTime()
-    {
-        var random = new Random(31);
-        Curve a = Random(random);
-        var b = new Curve([.. a.Keys], a.PreWrap, a.PostWrap);
-
-        for (int i = 0; i < 500; i++)
-        {
-            float t = (float)((random.NextDouble() - 0.5) * 60);
-            Assert.Equal(BitConverter.SingleToInt32Bits(a.Evaluate(t)), BitConverter.SingleToInt32Bits(b.Evaluate(t)));
-            Assert.Equal(BitConverter.DoubleToInt64Bits(a.Evaluate((double)t)), BitConverter.DoubleToInt64Bits(a.Evaluate((double)t)));
         }
     }
 

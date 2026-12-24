@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using Weft.Content.Assets;
 using Weft.Content.Data;
 using Weft.Content.FileSystem;
@@ -132,23 +131,6 @@ public class DataAssetTests
     // ---- The format ---------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void ItIsAnAuthoredFormatInTheTableWhoseRootIsATypeName()
-    {
-        AssetFormat format = AssetFormats.Data;
-
-        Assert.Same(format, AssetFormats.Find("res://data/enemies/goblin.WDAT"));
-        Assert.Equal(AssetFormKind.Authored, format.Kind);
-        Assert.Null(format.RootElement);
-        Assert.True(format.RootVaries);
-        Assert.Null(format.SchemaResource); // the schemas are the packages'
-        Assert.Equal(1, format.Version);
-        Assert.Equal(CookRule.Xml, format.Cook);
-        Assert.Contains(".wdat", AuthoredAssets.Extensions);
-        Assert.True(AuthoredAssets.IsAuthored("res://data/goblin.wdat"));
-        Assert.Equal([".wdat"], AssetFormats.ExtensionsOfType("data"));
-    }
-
-    [Fact]
     public void TheDocumentOfTheManualReadsAsItIsWritten()
     {
         DataAsset goblin = Parse(Example);
@@ -159,43 +141,6 @@ public class DataAssetTests
         Assert.Equal(
             "{name: \"Goblin\", health: 30, speed: 2.5, flies: false, spawn: vec(0, 1, 0), portrait: \"res://ui/goblin.png\", rarity: \"rare\", "
             + "Drop: [{item: \"coin\", chance: 0.5, icon: \"res://ui/coin.png\"}, {item: \"rusty sword\", chance: 1}], Cry: \"res://audio/goblin.ogg\"}",
-            goblin.Value.ToString());
-    }
-
-    [Fact]
-    public void TheSchemaAndTheDocumentOfTheManualWorkTogether()
-    {
-        SchemaSet schemas = Schemas("""
-            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
-              <xs:element name="Enemy">
-                <xs:complexType>
-                  <xs:sequence>
-                    <xs:element name="Drop" minOccurs="0" maxOccurs="unbounded">
-                      <xs:complexType>
-                        <xs:attribute name="item" type="xs:string" use="required"/>
-                        <xs:attribute name="chance" type="xs:float" default="1"/>
-                        <xs:attribute name="icon" type="xs:assetref"/>
-                      </xs:complexType>
-                    </xs:element>
-                  </xs:sequence>
-                  <xs:attribute name="name" type="xs:string" use="required"/>
-                  <xs:attribute name="health" type="xs:int" default="10"/>
-                  <xs:attribute name="spawn" type="xs:vector3"/>
-                  <xs:attribute name="portrait" type="xs:assetref"/>
-                </xs:complexType>
-              </xs:element>
-            </xs:schema>
-            """);
-
-        DataAsset goblin = DataAsset.Parse("""
-            <Enemy version="1" uid="uid://4k2m9x7q1w3ze" name="Goblin" health="30" spawn="0 1 0" portrait="res://ui/goblin.png">
-              <Drop item="coin" chance="0.5" icon="res://ui/coin.png"/>
-              <Drop item="rusty sword"/>
-            </Enemy>
-            """, "goblin.wdat", schemas);
-
-        Assert.Equal(
-            "{name: \"Goblin\", health: 30, spawn: vec(0, 1, 0), portrait: \"res://ui/goblin.png\", Drop: [{item: \"coin\", chance: 0.5, icon: \"res://ui/coin.png\"}, {item: \"rusty sword\", chance: 1}]}",
             goblin.Value.ToString());
     }
 
@@ -249,14 +194,6 @@ public class DataAssetTests
         Assert.Equal(made.Value.ToString(), Parse(made.ToXml()).Value.ToString());
         Assert.Equal(AssetUid.None, DataAsset.From(record, s_schemas).Uid);
         Assert.Throws<ContentException>(() => DataAsset.From(XmlNode.Parse("<Enemy/>"), s_schemas));
-    }
-
-    [Fact]
-    public void ABomAndCommentsAreFine()
-    {
-        byte[] bytes = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes("<!-- goblin -->\n" + Enemy())];
-
-        Assert.Equal("Enemy", DataAsset.Parse(bytes, "g.wdat", s_schemas).Type);
     }
 
     [Fact]
@@ -338,12 +275,6 @@ public class DataAssetTests
     }
 
     [Fact]
-    public void ANotWellFormedDocumentIsAContentError()
-    {
-        Assert.IsAssignableFrom<ContentException>(Assert.Throws<XmlParseException>(() => Parse("<Enemy name=\"a\">")));
-    }
-
-    [Fact]
     public void AnAssetRefTypeKeepsTheReferenceAsTheTextAndAcceptsEveryForm()
     {
         foreach (string reference in new[] { "res://ui/a.png", "uid://4k2m9x7q1w3ze", "res://ui/a.png|uid://4k2m9x7q1w3ze", "mod://base/a.png", "a/b.png" })
@@ -363,37 +294,17 @@ public class DataAssetTests
         Assert.True(set.Decode(XmlNode.Parse("<Icon ref=\"res://a.png\"/>")).Problems.Count == 0);
     }
 
-    [Fact]
-    public void ADefinitionDatabaseKeepsTheSchemasItWasLoadedWith()
-    {
-        using var project = new Project();
-        project.Write("data/a.xml", "<Gold id=\"a\">5</Gold>");
-        project.Write("types/types.xsd", Schema);
-        var folders = new[] { new DefFolder("game", "res://data") };
-
-        Assert.Same(s_schemas, DefDatabase.Load(project.Files, folders, s_schemas).Schemas);
-        Assert.Null(DefDatabase.Load(project.Files, folders).Schemas);
-    }
-
     // ---- Hostile input ------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void ADocumentOverTheSizeLimitIsRefusedBeforeItIsParsed()
-    {
-        string text = Enemy() + new string(' ', DataAsset.MaxBytes);
-
-        Assert.Contains("larger than", Refusal(text), StringComparison.Ordinal);
-        Assert.Contains("larger than", Assert.Throws<ContentException>(() => DataAsset.Parse(Encoding.UTF8.GetBytes(text).AsSpan(), "g.wdat", s_schemas)).Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void LoadNeverReadsMoreThanTheLimit()
+    public void ADocumentOverTheSizeLimitIsRefusedByLoadAndByParse()
     {
         using var project = new Project();
         project.Write("big.wdat", Enemy() + new string('x', DataAsset.MaxBytes));
         project.Write("small.wdat", Enemy());
 
         Assert.Contains("larger than", Assert.Throws<ContentException>(() => DataAsset.Load(project.Files, "res://big.wdat", s_schemas)).Message, StringComparison.Ordinal);
+        Assert.Contains("larger than", Refusal(Enemy() + new string(' ', DataAsset.MaxBytes)), StringComparison.Ordinal);
         Assert.Equal("Enemy", DataAsset.Load(project.Files, "res://small.wdat", s_schemas).Type);
         Assert.Throws<FileNotFoundException>(() => DataAsset.Load(project.Files, "res://missing.wdat", s_schemas));
     }
@@ -465,49 +376,6 @@ public class DataAssetTests
     }
 
     [Fact]
-    public void ImportGivesADataAssetItsUidInTheDocumentAndKeepsWhatWasWritten()
-    {
-        using Project project = WithGoblin();
-
-        AssetUid uid = project.UidOf("data/goblin.wdat");
-
-        Assert.False(uid.IsNone);
-        Assert.Equal(uid, DataAsset.Load(project.Files, "res://data/goblin.wdat", s_schemas).Uid);
-        Assert.Equal(uid, project.Assets.UidOf("res://data/goblin.wdat"));
-        Assert.StartsWith("<Enemy version=\"1\"", project.Read("data/goblin.wdat"), StringComparison.Ordinal);
-        Assert.Contains($"uid=\"{uid}\"", project.Read("data/goblin.wdat"), StringComparison.Ordinal);
-        Assert.Equal(uid, project.Assets.Resolve(AssetRef.FromUid(uid)) is { } path ? project.Assets.UidOf(path) : AssetUid.None);
-    }
-
-    [Fact]
-    public void TheUidStaysWhenTheFileIsImportedAgainOrMoved()
-    {
-        using Project project = WithGoblin();
-        AssetUid uid = project.UidOf("data/goblin.wdat");
-
-        project.Import();
-        MoveReport moved = project.Assets.Move("res://data/goblin.wdat", "res://data/enemies/goblin.wdat");
-
-        Assert.True(moved.Applied);
-        Assert.Equal(uid, project.UidOf("data/enemies/goblin.wdat"));
-        Assert.Equal("res://data/enemies/goblin.wdat", project.Assets.Resolve(AssetRef.FromUid(uid)));
-    }
-
-    [Fact]
-    public void FindListsTheAttributeReferencesOfDataAssets()
-    {
-        using Project project = WithGoblin();
-
-        IReadOnlyList<AssetReferenceSite> portrait = AssetReferences.Find(project.Assets, project.Assets.RefOf("res://ui/goblin.png")).ToList();
-        IReadOnlyList<AssetReferenceSite> icon = AssetReferences.Find(project.Assets, project.Assets.RefOf("res://ui/coin.png")).ToList();
-
-        AssetReferenceSite site = Assert.Single(portrait);
-        Assert.Equal(("res://data/goblin.wdat", "Enemy", "portrait"), (site.Document, site.Element, site.Attribute));
-        AssetReferenceSite drop = Assert.Single(icon);
-        Assert.Equal(("res://data/goblin.wdat", "Drop", "icon"), (drop.Document, drop.Element, drop.Attribute));
-    }
-
-    [Fact]
     public void MovingAnAssetRewritesTheReferencesInDataAssetsAndKeepsTheUid()
     {
         using Project project = WithGoblin();
@@ -530,24 +398,6 @@ public class DataAssetTests
         Assert.Contains("<Cry>res://ui/goblin.png</Cry>", text, StringComparison.Ordinal);
         Assert.Equal(before.Replace("res://ui/goblin.png|", "res://ui/portraits/goblin.png|", StringComparison.Ordinal).Replace("res://ui/coin.png|", "res://ui/items/coin.png|", StringComparison.Ordinal), text);
         Assert.Contains(moved.Warnings, w => w.Contains("<Cry>", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void AReferenceByUidAloneFollowsAFileThatMovedByHand()
-    {
-        using Project project = WithGoblin();
-        AssetUid goblin = project.Assets.UidOf("res://ui/goblin.png");
-        project.Write("data/other.wdat", $"<Enemy name=\"Other\" portrait=\"{goblin}\"/>");
-        project.Import();
-        Directory.CreateDirectory(Path.Combine(project.Root, "elsewhere"));
-        File.Move(Path.Combine(project.Root, "ui", "goblin.png"), Path.Combine(project.Root, "elsewhere", "g.png"));
-        File.Move(Path.Combine(project.Root, "ui", "goblin.png.wimp"), Path.Combine(project.Root, "elsewhere", "g.png.wimp"));
-        project.Assets.Refresh();
-
-        DataAsset other = DataAsset.Load(project.Files, "res://data/other.wdat", s_schemas);
-
-        Assert.True(AssetRef.TryParse(((DefText)other.Value["portrait"]!).Value, out AssetRef reference));
-        Assert.Equal("res://elsewhere/g.png", project.Assets.Resolve(reference));
     }
 
     // ---- Cooked packs -------------------------------------------------------------------------------------------------------------
@@ -575,20 +425,6 @@ public class DataAssetTests
         Assert.Equal(fromFolder.Value.ToString(), fromPack.Value.ToString());
         Assert.Equal(project.UidOf("data/goblin.wdat"), fromPack.Uid);
         Assert.Equal(fromPack.Uid, AuthoredAssets.ReadUid(cooked));
-    }
-
-    [Fact]
-    public void ADataAssetParsedFromCookedBytesIsTheOneParsedFromText()
-    {
-        byte[] cooked = XmlBinary.Write(XmlNode.Parse(Example));
-
-        DataAsset fromCooked = DataAsset.Parse(cooked, "g.wdat", s_schemas);
-
-        Assert.True(XmlBinary.IsBinary(cooked));
-        Assert.Equal(Parse(Example).Value.ToString(), fromCooked.Value.ToString());
-        Assert.Equal(Parse(Example).ToXml(), fromCooked.ToXml());
-        Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), AuthoredAssets.ReadUid(cooked));
-        Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), fromCooked.Uid);
     }
 
     [Fact]

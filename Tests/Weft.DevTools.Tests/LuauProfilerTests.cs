@@ -27,16 +27,28 @@ public sealed class LuauProfilerTests : IDisposable
     private IReadOnlyList<Value> Run(string script) => _vm.Execute(_vm.BaseOwner, "=test", script);
 
     [Fact]
-    public void EnabledSaysWhetherTheProfilerIsBuiltIn()
+    public void EveryFunctionIsSafeWhenNothingIsRecorded()
     {
-        IReadOnlyList<Value> result = Run("return profiler.enabled()");
-        Assert.Equal(Profiler.Enabled, result[0].ToBool());
+        IReadOnlyList<Value> result = Run("""
+            local count = 0
+            profiler.zone('work', function() count = count + 1 end)
+            profiler.plot('enemies', 12)
+            profiler.plot('enemies', 13.5)
+            profiler.message('wave 3 began')
+            return count, profiler.enabled()
+            """);
+
+        Assert.Equal(1, result[0].ToDouble());
+        Assert.Equal(Profiler.Enabled, result[1].ToBool());
     }
 
     [Fact]
-    public void ZoneRunsTheFunctionOnce()
+    public void ZonesNestAndAnEndOrAFinishWithoutABeginIsAnError()
     {
-        Assert.Equal(1, Run("local count = 0; profiler.zone('work', function() count = count + 1 end); return count")[0].ToDouble());
+        Run("profiler.begin('outer'); profiler.begin('inner'); profiler['end'](); profiler.finish()"); // finish is end under a name that is not a keyword
+
+        Assert.Contains("profiler.end has no profiler.begin", Assert.Throws<ScriptException>(() => Run("profiler['end']()")).Message);
+        Assert.Contains("no profiler.begin", Assert.Throws<ScriptException>(() => Run("profiler.finish()")).Message);
     }
 
     [Fact]
@@ -53,40 +65,11 @@ public sealed class LuauProfilerTests : IDisposable
     }
 
     [Fact]
-    public void BeginAndEndNestAndPairUp()
-    {
-        Run("profiler.begin('outer'); profiler.begin('inner'); profiler['end'](); profiler['end']()");
-        IReadOnlyList<Value> result = Run("return pcall(profiler['end'])");
-        Assert.False(result[0].ToBool());
-    }
-
-    [Fact]
-    public void FinishIsEndUnderAFieldName()
-    {
-        Run("profiler.begin('outer'); profiler.finish()");
-        ScriptException error = Assert.Throws<ScriptException>(() => Run("profiler.finish()"));
-        Assert.Contains("no profiler.begin", error.Message);
-    }
-
-    [Fact]
-    public void EndWithoutBeginIsAnError()
-    {
-        ScriptException error = Assert.Throws<ScriptException>(() => Run("profiler['end']()"));
-        Assert.Contains("profiler.end has no profiler.begin", error.Message);
-    }
-
-    [Fact]
     public void AZoneLeftOpenIsEndedAtTheEndOfTheFrame()
     {
         Run("profiler.begin('left open')");
         ProfilerLibrary.EndFrame();
         ProfilerLibrary.EndFrame(); // nothing left: no second warning, no error
         Assert.Throws<ScriptException>(() => Run("profiler['end']()"));
-    }
-
-    [Fact]
-    public void PlotsAndMessagesAreSafe()
-    {
-        Run("profiler.plot('enemies', 12); profiler.plot('enemies', 13.5); profiler.message('wave 3 began')");
     }
 }

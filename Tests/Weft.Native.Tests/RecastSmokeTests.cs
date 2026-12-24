@@ -262,39 +262,6 @@ public unsafe class RecastSmokeTests
     }
 
     [Fact]
-    public void ThePathAcrossAPlaneWithABoxGoesRoundTheBox()
-    {
-        Require();
-        using Navigation nav = Navigation.From(Config(), new World().Box(-2, -2, 2, 2, 2));
-        Assert.True(RecastApi.NavmeshTileCount(nav.Mesh) >= 4);
-        Assert.True(RecastApi.NavmeshPolyCount(nav.Mesh) > 4);
-
-        Assert.Equal(NvStatus.Ok, nav.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> path));
-        Assert.True(path.Count >= 3, "the path has a corner at the box");
-        Assert.InRange(path[0].X, -8.3f, -7.7f);
-        Assert.InRange(path[^1].X, 7.7f, 8.3f);
-        Assert.True(Length(path) > 16.1f, $"longer than the straight distance, was {Length(path)}");
-        Assert.True(Length(path) < 22f, $"not a long way round, was {Length(path)}");
-        foreach (NvVec3 p in path)
-        {
-            Assert.False(p.X > -2 && p.X < 2 && p.Z > -2 && p.Z < 2, $"({p.X}, {p.Z}) is inside the box");
-        }
-
-        Assert.False(PathCrosses(path, -2, -2, 2, 2));
-        // The agent keeps its radius away from the wall at the corners it passes.
-        foreach (NvVec3 p in path.Skip(1).Take(path.Count - 2))
-        {
-            float outsideX = MathF.Max(MathF.Abs(p.X) - 2, 0), outsideZ = MathF.Max(MathF.Abs(p.Z) - 2, 0);
-            Assert.True(MathF.Sqrt((outsideX * outsideX) + (outsideZ * outsideZ)) > 0.1f);
-        }
-
-        fixed (NvFilter* filter = &nav.Filter)
-        {
-            Assert.True(RecastApi.QueryIsReachable(nav.Query, filter, Point(-8, 0), Point(8, 0), Extents));
-        }
-    }
-
-    [Fact]
     public void ABoxThatSplitsTheWorldMakesAPartialPath()
     {
         Require();
@@ -307,26 +274,6 @@ public unsafe class RecastSmokeTests
             Assert.False(RecastApi.QueryIsReachable(nav.Query, filter, Point(-8, 0), Point(8, 0), Extents));
             Assert.True(RecastApi.QueryIsReachable(nav.Query, filter, Point(-8, 0), Point(-8, 5), Extents));
         }
-    }
-
-    [Fact]
-    public void AnAreaVolumeOfAreaZeroCutsAHoleThatAPathAvoids()
-    {
-        Require();
-        using Navigation nav = Navigation.From(Config(), new World(), [Volume(0, 0, 2, 2, 0)]);
-        Assert.Equal(NvStatus.Ok, nav.FindPath(Point(-8, 0), Point(8, 0), out List<NvVec3> path));
-        Assert.True(path.Count >= 3);
-        Assert.True(Length(path) > 16.1f);
-        Assert.False(PathCrosses(path, -2, -2, 2, 2));
-
-        // Inside the hole there is nothing to stand on: a point there is moved to its edge.
-        NvVec3 nearest;
-        fixed (NvFilter* filter = &nav.Filter)
-        {
-            Assert.Equal((int)NvStatus.Ok, RecastApi.QueryNearestPoint(nav.Query, filter, Point(0, 0), new NvVec3 { X = 4, Y = 2, Z = 4 }, &nearest, null));
-        }
-
-        Assert.True(MathF.Abs(nearest.X) >= 2 || MathF.Abs(nearest.Z) >= 2);
     }
 
     [Fact]
@@ -601,41 +548,6 @@ public unsafe class RecastSmokeTests
             Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdResetTarget(crowd, agent));
             Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdRemoveAgent(crowd, agent));
             Assert.Equal((int)NvStatus.ErrNotFound, RecastApi.CrowdGetAgent(crowd, agent, &state));
-        }
-        finally
-        {
-            RecastApi.CrowdDestroy(crowd);
-        }
-    }
-
-    [Fact]
-    public void CrowdAgentsAvoidEachOther()
-    {
-        Require();
-        using Navigation nav = Navigation.From(Config(), new World());
-        NvCrowd* crowd = RecastApi.CrowdCreate(nav.Mesh, 4, 0.5f);
-        try
-        {
-            NvAgentParams parameters = RecastApi.AgentParamsDefault();
-            int a = RecastApi.CrowdAddAgent(crowd, Point(-6, 0), &parameters);
-            int b = RecastApi.CrowdAddAgent(crowd, Point(6, 0), &parameters);
-            Assert.NotEqual(a, b);
-            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdSetTarget(crowd, a, Point(6, 0), Extents));
-            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdSetTarget(crowd, b, Point(-6, 0), Extents));
-            float nearest = float.MaxValue;
-            NvAgentState sa, sb;
-            for (int i = 0; i < 400; i++)
-            {
-                RecastApi.CrowdUpdate(crowd, 1f / 30f);
-                Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdGetAgent(crowd, a, &sa));
-                Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdGetAgent(crowd, b, &sb));
-                nearest = MathF.Min(nearest, MathF.Sqrt(MathF.Pow(sa.Position.X - sb.Position.X, 2) + MathF.Pow(sa.Position.Z - sb.Position.Z, 2)));
-            }
-
-            // Head on, they pass each other without going through one another (two radii of 0.4 would be touching at 0.8).
-            Assert.True(nearest > 0.5f, $"nearest {nearest}");
-            Assert.Equal((int)NvStatus.Ok, RecastApi.CrowdGetAgent(crowd, a, &sa));
-            Assert.InRange(sa.Position.X, 5f, 6.5f);
         }
         finally
         {

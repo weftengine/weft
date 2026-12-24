@@ -143,10 +143,6 @@ public sealed class ShaderReloadTests : GpuTest, IDisposable
         rig.Render();
         byte[] after = rig.Pixels();
 
-        // The two images, for looking at (the golden test does the same).
-        File.WriteAllBytes(Path.Combine(AppContext.BaseDirectory, "shader-reload-before.png"), Png.Encode((int)Width, (int)Height, before));
-        File.WriteAllBytes(Path.Combine(AppContext.BaseDirectory, "shader-reload-after.png"), Png.Encode((int)Width, (int)Height, after));
-
         Assert.Equal((0, 0, 0, 1), rig.Renderer.ShaderRebuilds);
         Assert.True(MeanDifference(before, after) > 60, "the image changed");
         for (int i = 0; i < before.Length; i += 4)

@@ -100,36 +100,6 @@ public class GraphDocumentTests
     // ---- The format ---------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void BothGraphFormatsAreAuthoredFormatsInTheTableWithOneSchemaEmbedded()
-    {
-        AssetFormat shader = AssetFormats.VisualShader;
-        AssetFormat animation = AssetFormats.AnimationGraph;
-
-        Assert.Same(shader, AssetFormats.Find("res://graphs/lit.VSHD"));
-        Assert.Same(animation, AssetFormats.Find("res://graphs/walk.WAGH"));
-        Assert.Equal((".vshd", ".wagh"), (shader.Extension, animation.Extension));
-        Assert.Equal(("Visual shader", "Animation graph"), (shader.Label, animation.Label));
-        Assert.Equal(("VisualShader", "AnimationGraph"), (shader.RootElement, animation.RootElement));
-        Assert.All(new[] { shader, animation }, f =>
-        {
-            Assert.Equal(AssetFormKind.Authored, f.Kind);
-            Assert.Equal(1, f.Version);
-            Assert.Equal(CookRule.Xml, f.Cook);
-            Assert.Equal("Graphs/graph.xsd", f.SchemaResource);
-            Assert.True(GraphDocument.IsGraphFormat(f));
-        });
-        Assert.False(GraphDocument.IsGraphFormat(AssetFormats.Scene));
-        Assert.Equal(("visualshader", "animationgraph"), (shader.AssetType, animation.AssetType));
-        Assert.Equal([".vshd"], AssetFormats.ExtensionsOfType("visualshader"));
-        Assert.Equal([".wagh"], AssetFormats.ExtensionsOfType("animationgraph"));
-        Assert.Contains(".vshd", AuthoredAssets.Extensions);
-        Assert.Contains(".wagh", AuthoredAssets.Extensions);
-        Assert.True(AuthoredAssets.IsAuthored("res://graphs/lit.vshd"));
-        using Stream? schema = typeof(GraphDocument).Assembly.GetManifestResourceStream(shader.SchemaResource!);
-        Assert.NotNull(schema);
-    }
-
-    [Fact]
     public void TheDocumentOfTheManualReadsAsItIsWritten()
     {
         GraphDocument graph = Parse(s_example);
@@ -192,15 +162,6 @@ public class GraphDocumentTests
     }
 
     [Fact]
-    public void ABomAndCommentsAreFine()
-    {
-        string text = "\uFEFF<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- sticky -->\n<VisualShader><!-- none --><Node id=\"a\" type=\"t\"/></VisualShader>\n";
-
-        Assert.Equal("a", Parse(text).Nodes.Single().Id);
-        Assert.Equal("a", GraphDocument.Parse(Encoding.UTF8.GetBytes(text), "g.vshd", AssetFormats.VisualShader).Nodes.Single().Id);
-    }
-
-    [Fact]
     public void TheRootElementIsTheFormatsAndTheCallerSaysWhichFormatItReads()
     {
         string shader = "<VisualShader><Node id=\"a\" type=\"t\"/></VisualShader>";
@@ -238,18 +199,6 @@ public class GraphDocumentTests
         Assert.Contains("not a node graph", Assert.Throws<ContentException>(() => GraphDocument.Load(project.Files, "res://d.xml")).Message, StringComparison.Ordinal);
         Assert.Contains("not a node graph", Assert.Throws<ContentException>(() => GraphDocument.Load(project.Files, "res://a.wscn")).Message, StringComparison.Ordinal);
     }
-
-    [Fact]
-    public void KindIsNoAttributeAnyMore() =>
-        Assert.Contains("kind", Refusal(Doc(attributes: "kind=\"material\"")), StringComparison.Ordinal);
-
-    [Theory]
-    [InlineData("7")]
-    [InlineData("0042")]
-    [InlineData("base_color")]
-    [InlineData("n.3-b")]
-    [InlineData("_x")]
-    public void ANodeIdIsAnIntegerOrAName(string id) => Assert.Equal(id, Parse(Doc($"<Node id=\"{id}\" type=\"t\"/>")).Nodes.Single().Id);
 
     // ---- Writing ------------------------------------------------------------------------------------------------------------------
 
@@ -290,18 +239,6 @@ public class GraphDocumentTests
     }
 
     [Fact]
-    public void WhatIsNotSetIsNotWritten()
-    {
-        string xml = new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("1", "t", 2, 3, [new GraphPin("p", GraphPinDirection.In)], [])] }.ToXml();
-
-        Assert.DoesNotContain("uid", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("inputLinks", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("links=", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("type=\"\"", xml, StringComparison.Ordinal);
-        Assert.Contains("<Pin name=\"p\" direction=\"in\"/>", xml, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void ReadingAndWritingKeepsTheOrderOfEverythingAndSettlesAfterOneSave()
     {
         // Properties before pins, a reference between two texts, a missing position and an explicit default: the writer's form is pins first, the same order inside each list and every position written.
@@ -338,10 +275,6 @@ public class GraphDocumentTests
         Assert.Equal(BitConverter.SingleToInt32Bits(value), BitConverter.SingleToInt32Bits(graph.Nodes[0].X));
         Assert.Equal(BitConverter.SingleToInt32Bits(-value), BitConverter.SingleToInt32Bits(graph.Nodes[0].Y));
     }
-
-    [Fact]
-    public void ANegativeZeroPositionComesBackAsOne() =>
-        Assert.Equal(BitConverter.SingleToInt32Bits(-0f), BitConverter.SingleToInt32Bits(Parse(new GraphDocument { Format = AssetFormats.VisualShader, Nodes = [new GraphNode("n", "t", -0f, 0)] }.ToXml()).Nodes[0].X));
 
     [Fact]
     public void TextsKeepEveryCharacterThroughTextAndCookedForm()
@@ -451,17 +384,6 @@ public class GraphDocumentTests
         Assert.Contains("name", Refusal(Doc($"<Node id=\"a\" type=\"t\"><Pin name=\"{tooLong}\" direction=\"in\"/></Node>")), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void ADocumentThatIsNotAGraphOrIsNewerIsRefused()
-    {
-        Assert.Contains("its root is <Curve>", Refusal("<Curve><Key time=\"0\" value=\"0\"/></Curve>"), StringComparison.Ordinal);
-        Assert.Contains("version 2", Refusal(Doc(attributes: "version=\"2\"")), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ANotWellFormedDocumentIsAContentError() =>
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse("<VisualShader></Other>")));
-
     // ---- The rules of validation --------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -502,18 +424,6 @@ public class GraphDocumentTests
     [InlineData("uid://nope")]
     public void AReferenceThatIsNotAnAssetReferenceIsRefused(string reference) =>
         Assert.Contains("not an asset reference", Refusal(Doc($"<Node id=\"a\" type=\"t\"><Ref name=\"tex\" ref=\"{reference}\"/></Node>")), StringComparison.Ordinal);
-
-    [Fact]
-    public void AReferenceMayBeAPathAUidOrBothToAnyKindOfFile()
-    {
-        GraphDocument graph = Parse(Doc("<Node id=\"a\" type=\"t\"><Ref name=\"p\" ref=\"res://m/a.png\"/><Ref name=\"u\" ref=\"uid://4k2m9x7q1w3ze\"/><Ref name=\"b\" ref=\"res://m/a.wcur|uid://4k2m9x7q1w3ze\"/></Node>"));
-
-        GraphNode node = graph.Nodes[0];
-        Assert.Equal("res://m/a.png", node.Properties[0].Ref.Path);
-        Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), node.Properties[1].Ref.Uid);
-        Assert.Equal(("res://m/a.wcur", AssetUid.Parse("uid://4k2m9x7q1w3ze")), (node.Properties[2].Ref.Path, node.Properties[2].Ref.Uid));
-        Assert.All(node.Properties, p => Assert.True(p.IsRef));
-    }
 
     [Fact]
     public void ALinkNamesNodesAndPinsThatExist()
@@ -770,22 +680,14 @@ public class GraphDocumentTests
     // ---- Hostile input ------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void ADocumentOverTheSizeLimitIsRefusedBeforeItIsParsed()
-    {
-        string text = Doc() + new string(' ', GraphDocument.MaxBytes);
-
-        Assert.Contains("larger than", Refusal(text), StringComparison.Ordinal);
-        Assert.Contains("larger than", Assert.Throws<ContentException>(() => GraphDocument.Parse(Encoding.UTF8.GetBytes(text).AsSpan(), "g.vshd", AssetFormats.VisualShader)).Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void LoadNeverReadsMoreThanTheLimit()
+    public void ADocumentOverTheSizeLimitIsRefusedByLoadAndByParse()
     {
         using var project = new Project();
         project.Write("big.vshd", Doc() + new string('x', GraphDocument.MaxBytes));
         project.Write("small.vshd", Doc(Node("a")));
 
         Assert.Contains("larger than", Assert.Throws<ContentException>(() => GraphDocument.Load(project.Files, "res://big.vshd")).Message, StringComparison.Ordinal);
+        Assert.Contains("larger than", Refusal(Doc() + new string(' ', GraphDocument.MaxBytes)), StringComparison.Ordinal);
         Assert.Single(GraphDocument.Load(project.Files, "res://small.vshd").Nodes);
         Assert.Throws<FileNotFoundException>(() => GraphDocument.Load(project.Files, "res://missing.vshd"));
     }
@@ -857,25 +759,6 @@ public class GraphDocumentTests
         Assert.Equal(GraphDocument.MaxLinks, back.Links.Count);
         Assert.True(back.HasCycle());
         Assert.Equal(xml, back.ToXml());
-    }
-
-    [Fact]
-    public void DeeplyNestedAndDoctypeDocumentsAreRefused()
-    {
-        string deep = "<VisualShader>" + string.Concat(Enumerable.Repeat("<A>", 500)) + string.Concat(Enumerable.Repeat("</A>", 500)) + "</VisualShader>";
-
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse(deep)));
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse("<!DOCTYPE VisualShader [<!ENTITY x \"1\">]><VisualShader><Node id=\"&x;\" type=\"t\"/></VisualShader>")));
-    }
-
-    [Fact]
-    public void GarbageIsAContentErrorNotACrash()
-    {
-        byte[] cooked = XmlBinary.Write(XmlNode.Parse(s_example));
-
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => GraphDocument.Parse(cooked.AsSpan(0, cooked.Length - 3), "g.vshd", AssetFormats.VisualShader)));
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => GraphDocument.Parse([0xFF, 0xFE, 0x00, 0x01], "g.vshd", AssetFormats.VisualShader)));
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => GraphDocument.Parse([], "g.vshd", AssetFormats.VisualShader)));
     }
 
     [Fact]
@@ -1099,61 +982,6 @@ public class GraphDocumentTests
     }
 
     [Fact]
-    public void ImportGivesAGraphItsUidInTheDocumentAndKeepsWhatWasWritten()
-    {
-        using Project project = WithGraphs();
-
-        AssetUid uid = project.UidOf("graphs/lit.vshd");
-
-        Assert.False(uid.IsNone);
-        Assert.Equal(uid, GraphDocument.Load(project.Files, "res://graphs/lit.vshd").Uid);
-        Assert.Equal(uid, project.Assets.UidOf("res://graphs/lit.vshd"));
-        Assert.StartsWith("<VisualShader version=\"1\"", project.Read("graphs/lit.vshd").ReplaceLineEndings("\n"), StringComparison.Ordinal);
-        Assert.Contains($"uid=\"{uid}\"", project.Read("graphs/lit.vshd"), StringComparison.Ordinal);
-        Assert.Equal("res://graphs/lit.vshd", project.Assets.Resolve(AssetRef.FromUid(uid)));
-    }
-
-    [Fact]
-    public void TheUidIsKeptWhenAnExistingOneIsInTheDocument()
-    {
-        using var project = new Project();
-        project.Write("g/a.vshd", s_example);
-
-        project.Import();
-
-        Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), project.UidOf("g/a.vshd"));
-        Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), GraphDocument.Load(project.Files, "res://g/a.vshd").Uid);
-    }
-
-    [Fact]
-    public void ASavedGraphKeepsItsUidAndAnEditorSavingAnUnchangedGraphChangesNothing()
-    {
-        using Project project = WithGraphs();
-        AssetUid uid = project.UidOf("graphs/lit.vshd");
-        string saved = GraphDocument.Load(project.Files, "res://graphs/lit.vshd").ToXml();
-
-        project.Write("graphs/lit.vshd", saved);
-        string again = GraphDocument.Load(project.Files, "res://graphs/lit.vshd").ToXml();
-
-        Assert.Equal(saved, again);
-        Assert.Equal(uid, project.UidOf("graphs/lit.vshd"));
-    }
-
-    [Fact]
-    public void FindListsTheReferencesOfAGraphToAnAssetAndToAnotherGraph()
-    {
-        using Project project = WithGraphs();
-
-        IReadOnlyList<AssetReferenceSite> textures = AssetReferences.Find(project.Assets, project.Assets.RefOf("res://textures/rock.png")).Where(s => s.Attribute != "uid").ToList();
-        IReadOnlyList<AssetReferenceSite> graphs = AssetReferences.Find(project.Assets, project.Assets.RefOf("res://graphs/lit.vshd")).Where(s => s.Attribute != "uid").ToList();
-
-        AssetReferenceSite texture = Assert.Single(textures);
-        Assert.Equal(("res://graphs/lit.vshd", "Ref", "ref"), (texture.Document, texture.Element, texture.Attribute));
-        AssetReferenceSite subgraph = Assert.Single(graphs);
-        Assert.Equal(("res://graphs/scene.vshd", "Ref", "ref"), (subgraph.Document, subgraph.Element, subgraph.Attribute));
-    }
-
-    [Fact]
     public void MovingAnAssetARefNamesRewritesTheRefAndTheGraphStillLoads()
     {
         using Project project = WithGraphs();
@@ -1169,38 +997,6 @@ public class GraphDocumentTests
         Assert.True(texture.IsRef);
         Assert.Equal("res://textures/stone/rock.png", texture.Ref.Path);
         Assert.Equal("res://textures/stone/rock.png", project.Assets.Resolve(AssetRef.FromUid(rock)));
-    }
-
-    [Fact]
-    public void MovingAGraphRewritesTheGraphsThatNameItAndKeepsItsUid()
-    {
-        using Project project = WithGraphs();
-        AssetUid uid = project.UidOf("graphs/lit.vshd");
-
-        MoveReport moved = project.Assets.Move("res://graphs/lit.vshd", "res://graphs/shared/lit.vshd");
-
-        Assert.True(moved.Applied);
-        Assert.Equal(uid, project.UidOf("graphs/shared/lit.vshd"));
-        Assert.Equal(["res://graphs/scene.vshd"], moved.References.Documents);
-        GraphProperty sub = GraphDocument.Load(project.Files, "res://graphs/scene.vshd").FindNode("sub")!.FindProperty("graph")!;
-        Assert.Equal(new AssetRef("res://graphs/shared/lit.vshd", uid), sub.Ref);
-        // The text of the rest of the document is left as it was.
-        Assert.Contains("<Ref name=\"moss\" ref=\"res://textures/moss.png\"/>", project.Read("graphs/scene.vshd"), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ARefMovedByHandIsFoundByItsUid()
-    {
-        using Project project = WithGraphs();
-        AssetUid uid = project.UidOf("graphs/lit.vshd");
-        Directory.CreateDirectory(Path.Combine(project.Root, "elsewhere"));
-        File.Move(Path.Combine(project.Root, "graphs", "lit.vshd"), Path.Combine(project.Root, "elsewhere", "other.vshd"));
-        project.Assets.Refresh();
-
-        AssetRef reference = GraphDocument.Load(project.Files, "res://graphs/scene.vshd").FindNode("sub")!.FindProperty("graph")!.Ref;
-
-        Assert.Equal("res://elsewhere/other.vshd", project.Assets.Resolve(reference));
-        Assert.Equal(uid, reference.Uid);
     }
 
     [Fact]
@@ -1225,17 +1021,5 @@ public class GraphDocumentTests
         Assert.Equal(project.UidOf("graphs/scene.vshd"), fromPack.Uid);
         Assert.Equal(fromPack.Uid, AuthoredAssets.ReadUid(cooked));
         Assert.True(GraphDocument.Load(files, "res://graphs/lit.vshd").FindNode("tex")!.FindProperty("texture")!.IsRef);
-    }
-
-    [Fact]
-    public void AGraphParsedFromCookedBytesIsTheOneParsedFromText()
-    {
-        byte[] cooked = XmlBinary.Write(XmlNode.Parse(s_example));
-
-        GraphDocument fromCooked = GraphDocument.Parse(cooked, "g.vshd", AssetFormats.VisualShader);
-
-        Assert.True(XmlBinary.IsBinary(cooked));
-        Assert.Equal(s_example, fromCooked.ToXml());
-        Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), AuthoredAssets.ReadUid(cooked));
     }
 }

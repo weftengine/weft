@@ -88,20 +88,6 @@ public class SoundEventAssetTests
     }
 
     [Fact]
-    public void TheFormatIsARegisteredAuthoredOneWithASchemaAndAnAssetType()
-    {
-        AssetFormat format = AssetFormats.SoundEvent;
-        Assert.Same(format, AssetFormats.FindExtension(SoundEventAsset.Extension));
-        Assert.Same(format, AssetFormats.Find("res://sounds/step.WSFX"));
-        Assert.Equal(AssetFormKind.Authored, format.Kind);
-        Assert.Equal("SoundEvent", format.RootElement);
-        Assert.Equal("soundevent", format.AssetType);
-        Assert.Equal(CookRule.Xml, format.Cook);
-        Assert.True(AuthoredAssets.IsAuthored("res://sounds/step.wsfx"));
-        Assert.NotNull(typeof(AssetFormats).Assembly.GetManifestResourceStream(format.SchemaResource!));
-    }
-
-    [Fact]
     public void WhatTheEngineWritesMatchesTheSchemaAndKeepsItsUid()
     {
         AssetUid uid = AssetUid.New();
@@ -169,22 +155,5 @@ public class SoundEventAssetTests
         Assert.Throws<ContentException>(() => SoundEventAsset.Parse(cooked.AsSpan(0, 9), "damaged.wsfx"));
         Assert.Throws<ContentException>(() => SoundEventAsset.Parse(new byte[SoundEventAsset.MaxBytes + 1], "big.wsfx"));
         Assert.ThrowsAny<ContentException>(() => SoundEventAsset.Parse("not xml {"u8, "text.wsfx"));
-    }
-
-    [Fact]
-    public void TheImportGivesAFileWithoutAUidItsOwn()
-    {
-        using var folder = new TempFolder();
-        folder.Write("sounds/step.wsfx", "<SoundEvent bus=\"sfx\"><Clip path=\"res://a.wav\"/></SoundEvent>");
-        var files = new VirtualFileSystem();
-        files.Mount("res://", new DirectorySource(folder.Root, writable: true));
-
-        _ = new AssetImporter(files, []).Run();
-
-        string written = File.ReadAllText(Path.Combine(folder.Root, "sounds", "step.wsfx"));
-        AssetUid uid = AuthoredAssets.ReadUid(Encoding.UTF8.GetBytes(written));
-        Assert.False(uid.IsNone);
-        Assert.Equal(uid, SoundEventAsset.Load(files, "res://sounds/step.wsfx").Uid);
-        Assert.Equal("res://a.wav", Assert.Single(SoundEventAsset.Load(files, "res://sounds/step.wsfx").Clips).Path);
     }
 }

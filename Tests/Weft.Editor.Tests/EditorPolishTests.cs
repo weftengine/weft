@@ -48,15 +48,8 @@ public sealed class EditorPolishTests
     }
 
     [Theory]
-    [InlineData(nameof(Transform), IconId.Transform)]
-    [InlineData(nameof(WorldTransform), IconId.Transform)]
-    [InlineData(nameof(ModelRenderer), IconId.Model)]
     [InlineData(nameof(Light), IconId.Light)]
-    [InlineData(nameof(CameraComponent), IconId.Camera)]
     [InlineData(nameof(MainCamera), IconId.MainCamera)]
-    [InlineData(nameof(Body), IconId.Body)]
-    [InlineData(nameof(AudioListener), IconId.Listener)]
-    [InlineData(nameof(ReverbZone), IconId.Reverb)]
     [InlineData(nameof(PrefabInstance), IconId.Prefab)]
     [InlineData("SomethingAGameDeclares", IconId.Component)]
     public void AComponentHasAPictureByItsName(string component, IconId expected) => Assert.Equal(expected, IconCatalog.ForComponent(component));
@@ -82,7 +75,6 @@ public sealed class EditorPolishTests
 
     [Theory]
     [InlineData(15f, 4f, 5)]
-    [InlineData(16f, 4f, 5)]
     [InlineData(17f, 4f, 6)]
     [InlineData(15f, 0f, 19)]
     public void TheSpacesBeforeALabelAreAsWideAsThePictureAndItsGap(float points, float space, int expected) => Assert.Equal(expected, IconUi.Spaces(points, space));

@@ -133,7 +133,7 @@ public class HotReloaderTests
         File.WriteAllText(Core(game, "mod.wmod"), "<Mod id=\"core\" version=\"2.0.0\"><Script path=\"main.luau\"/></Mod>");
         var restart = new List<string>();
         DateTime end = DateTime.UtcNow.AddSeconds(10);
-        while (restart.Count < 4 && DateTime.UtcNow < end)
+        while (!(restart.Contains("mod://core/main.luau") && restart.Contains("mod://core/mod.wmod")) && DateTime.UtcNow < end)
         {
             restart.AddRange(reloader.Poll().NeedsRestart);
             Thread.Sleep(25);
@@ -356,104 +356,42 @@ public class HotReloaderTests
     }
 
     [Fact]
-    public void AChangedCurveAssetIsReportedAsADocumentForTheHostToReadAgain()
+    public void AChangedDocumentOfEveryFormatIsReportedForTheHostToReadAgain()
     {
         Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
         using var project = new Project();
-        File.WriteAllText(Path.Combine(project.Root, "ease.wcur"), "<Curve version=\"1\"><Key time=\"0\" value=\"0\"/></Curve>");
+        (string File, string Before, string After)[] documents =
+        [
+            ("ease.wcur", "<Curve version=\"1\"><Key time=\"0\" value=\"0\"/></Curve>", "<Curve version=\"1\"><Key time=\"0\" value=\"0\"/><Key time=\"1\" value=\"1\"/></Curve>"),
+            ("fr.wloc", "<Strings version=\"1\" lang=\"fr\"><String id=\"play\">Jouer</String></Strings>", "<Strings version=\"1\" lang=\"fr\"><String id=\"play\">Lancer</String></Strings>"),
+            ("game.wfnt", "<FontFamily version=\"1\" name=\"Game\"><Face file=\"res://game.ttf\"/></FontFamily>", "<FontFamily version=\"1\" name=\"Game\"><Face file=\"res://bold.ttf\" weight=\"bold\"/></FontFamily>"),
+            ("goblin.wdat", "<Enemy version=\"1\" name=\"Goblin\"/>", "<Enemy version=\"1\" name=\"Goblin\" health=\"40\"/>"),
+            ("ice.wphy", "<PhysicsMaterial version=\"1\" friction=\"0.05\"/>", "<PhysicsMaterial version=\"1\" friction=\"0.2\"/>"),
+            ("lit.vshd", "<VisualShader version=\"1\"><Node id=\"1\" type=\"output\"/></VisualShader>", "<VisualShader version=\"1\"><Node id=\"1\" type=\"output\"/><Node id=\"2\" type=\"texture\"/></VisualShader>"),
+        ];
+        foreach ((string file, string before, _) in documents)
+        {
+            File.WriteAllText(Path.Combine(project.Root, file), before);
+        }
+
         using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
-        IReadOnlyList<string>? raised = null;
-        reloader.DocumentsChanged += paths => raised = paths;
+        var raised = new SortedSet<string>(StringComparer.Ordinal);
+        reloader.DocumentsChanged += raised.UnionWith;
+        foreach ((string file, _, string after) in documents)
+        {
+            File.WriteAllText(Path.Combine(project.Root, file), after);
+        }
 
-        File.WriteAllText(Path.Combine(project.Root, "ease.wcur"), "<Curve version=\"1\"><Key time=\"0\" value=\"0\"/><Key time=\"1\" value=\"1\"/></Curve>");
-        ReloadReport report = Next(reloader);
+        // One poll may report some of the files and the next one the others.
+        var reported = new SortedSet<string>(StringComparer.Ordinal);
+        DateTime end = DateTime.UtcNow.AddSeconds(10);
+        while (reported.Count < documents.Length && DateTime.UtcNow < end)
+        {
+            reported.UnionWith(reloader.Poll().Documents ?? []);
+            Thread.Sleep(25);
+        }
 
-        Assert.Equal(["res://ease.wcur"], report.Documents);
-        Assert.Equal(["res://ease.wcur"], raised);
-    }
-
-    [Fact]
-    public void AChangedFontFamilyIsReportedAsADocumentForTheHostToReadAgain()
-    {
-        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
-        using var project = new Project();
-        File.WriteAllText(Path.Combine(project.Root, "game.wfnt"), "<FontFamily version=\"1\" name=\"Game\"><Face file=\"res://game.ttf\"/></FontFamily>");
-        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
-        IReadOnlyList<string>? raised = null;
-        reloader.DocumentsChanged += paths => raised = paths;
-
-        File.WriteAllText(Path.Combine(project.Root, "game.wfnt"), "<FontFamily version=\"1\" name=\"Game\"><Face file=\"res://game.ttf\"/><Face file=\"res://bold.ttf\" weight=\"bold\"/></FontFamily>");
-        ReloadReport report = Next(reloader);
-
-        Assert.Equal(["res://game.wfnt"], report.Documents);
-        Assert.Equal(["res://game.wfnt"], raised);
-    }
-
-    [Fact]
-    public void AChangedStringTableIsReportedAsADocumentForTheHostToReadAgain()
-    {
-        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
-        using var project = new Project();
-        File.WriteAllText(Path.Combine(project.Root, "fr.wloc"), "<Strings version=\"1\" lang=\"fr\"><String id=\"play\">Jouer</String></Strings>");
-        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
-        IReadOnlyList<string>? raised = null;
-        reloader.DocumentsChanged += paths => raised = paths;
-
-        File.WriteAllText(Path.Combine(project.Root, "fr.wloc"), "<Strings version=\"1\" lang=\"fr\"><String id=\"play\">Lancer</String></Strings>");
-        ReloadReport report = Next(reloader);
-
-        Assert.Equal(["res://fr.wloc"], report.Documents);
-        Assert.Equal(["res://fr.wloc"], raised);
-    }
-
-    [Fact]
-    public void AChangedPhysicsMaterialIsReportedAsADocumentForTheHostToReadAgain()
-    {
-        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
-        using var project = new Project();
-        File.WriteAllText(Path.Combine(project.Root, "ice.wphy"), "<PhysicsMaterial version=\"1\" friction=\"0.05\"/>");
-        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
-        IReadOnlyList<string>? raised = null;
-        reloader.DocumentsChanged += paths => raised = paths;
-
-        File.WriteAllText(Path.Combine(project.Root, "ice.wphy"), "<PhysicsMaterial version=\"1\" friction=\"0.2\"/>");
-        ReloadReport report = Next(reloader);
-
-        Assert.Equal(["res://ice.wphy"], report.Documents);
-        Assert.Equal(["res://ice.wphy"], raised);
-    }
-
-    [Fact]
-    public void AChangedVisualShaderIsReportedAsADocumentForTheHostToReadAgain()
-    {
-        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
-        using var project = new Project();
-        File.WriteAllText(Path.Combine(project.Root, "lit.vshd"), "<VisualShader version=\"1\"><Node id=\"1\" type=\"output\"/></VisualShader>");
-        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
-        IReadOnlyList<string>? raised = null;
-        reloader.DocumentsChanged += paths => raised = paths;
-
-        File.WriteAllText(Path.Combine(project.Root, "lit.vshd"), "<VisualShader version=\"1\"><Node id=\"1\" type=\"output\"/><Node id=\"2\" type=\"texture\"/></VisualShader>");
-        ReloadReport report = Next(reloader);
-
-        Assert.Equal(["res://lit.vshd"], report.Documents);
-        Assert.Equal(["res://lit.vshd"], raised);
-    }
-
-    [Fact]
-    public void AChangedDataAssetIsReportedAsADocumentForTheHostToReadAgain()
-    {
-        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
-        using var project = new Project();
-        File.WriteAllText(Path.Combine(project.Root, "goblin.wdat"), "<Enemy version=\"1\" name=\"Goblin\"/>");
-        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
-        IReadOnlyList<string>? raised = null;
-        reloader.DocumentsChanged += paths => raised = paths;
-
-        File.WriteAllText(Path.Combine(project.Root, "goblin.wdat"), "<Enemy version=\"1\" name=\"Goblin\" health=\"40\"/>");
-        ReloadReport report = Next(reloader);
-
-        Assert.Equal(["res://goblin.wdat"], report.Documents);
-        Assert.Equal(["res://goblin.wdat"], raised);
+        Assert.Equal(documents.Select(d => "res://" + d.File), reported);
+        Assert.Equal(reported, raised);
     }
 }

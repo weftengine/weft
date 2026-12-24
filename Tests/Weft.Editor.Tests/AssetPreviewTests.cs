@@ -33,6 +33,7 @@ public sealed class AssetPreviewTests
         Assert.Equal(PreviewKind.Image, PreviewKinds.Of("res://a/b.png"));
         Assert.Equal(PreviewKind.Image, PreviewKinds.Of("res://a/b.JPG"));
         Assert.Equal(PreviewKind.Model, PreviewKinds.Of("res://car.glb"));
+        Assert.Equal(PreviewKind.Material, PreviewKinds.Of("res://materials/base.wmat"));
         Assert.Equal(PreviewKind.Sound, PreviewKinds.Of("res://boom.wav"));
         Assert.Equal(PreviewKind.Sound, PreviewKinds.Of("res://music.ogg"));
         Assert.Equal(PreviewKind.None, PreviewKinds.Of("res://main.luau"));

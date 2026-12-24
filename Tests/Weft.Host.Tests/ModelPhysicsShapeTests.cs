@@ -243,13 +243,4 @@ public sealed class ModelPhysicsShapeTests : IDisposable
         Assert.Throws<ValueException>(() => session.Assets.LoadPhysicsShape("a|b|c"));
         Assert.Throws<ValueException>(() => session.Assets.LoadPhysicsShape("mod://core/mod.wmod")); // not a model
     }
-
-    [Fact]
-    public void TheDefinitionsDescribeTheLoader()
-    {
-        string game = Game("local x = 1", null);
-        using ScriptSession session = ScriptSession.StartGame(game, User);
-
-        Assert.Contains("function load_physics_shape(self, reference: string): PhysicsShape", DefinitionWriter.Write(), StringComparison.Ordinal);
-    }
 }

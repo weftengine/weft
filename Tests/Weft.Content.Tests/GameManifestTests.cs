@@ -238,9 +238,6 @@ public class GameManifestTests
     }
 
     [Fact]
-    public void TheApiLevelOfThePackagesIsTheOneInEngineProps() => Assert.Equal(Weft.Core.EngineVersion.Api, PackageManifest.EngineApiVersion);
-
-    [Fact]
     public void AnotherIconMakesACopyAndLeavesTheManifestAlone()
     {
         GameManifest game = Parse(Full);

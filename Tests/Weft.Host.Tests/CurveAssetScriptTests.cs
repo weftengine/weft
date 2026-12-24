@@ -134,7 +134,7 @@ public sealed class CurveAssetScriptTests : IDisposable
     }
 
     [Fact]
-    public void TheDefinitionsGiveTheAssetLibraryItsLoadCurve()
+    public void TheDefinitionsDeclareWhatLoadsAnAsset()
     {
         _ = Game("local x = 1");
         using ScriptSession session = ScriptSession.StartGame(Path.Combine(_root, "game").Replace('\\', '/'), User);
@@ -142,5 +142,11 @@ public sealed class CurveAssetScriptTests : IDisposable
         string text = DefinitionWriter.Write();
 
         Assert.Contains("function load_curve(self, reference: string): Curve", text, StringComparison.Ordinal);
+        Assert.Contains("function load_strings(self, reference: string)", text, StringComparison.Ordinal);
+        Assert.Contains("function load_font_family(self, reference: string): string", text, StringComparison.Ordinal);
+        Assert.Contains("function load_physics_shape(self, reference: string): PhysicsShape", text, StringComparison.Ordinal);
+        Assert.Contains("function load_physics_material(self, reference: string): PhysicsMaterial", text, StringComparison.Ordinal);
+        Assert.Contains("function get_surface(self, entity: ", text, StringComparison.Ordinal);
+        Assert.Contains("material: PhysicsMaterial?", text, StringComparison.Ordinal);
     }
 }

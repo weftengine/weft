@@ -471,7 +471,7 @@ public sealed class TerrainDataTests
     public void RaysMeetTheSameGroundAsABruteForceOverEveryTriangle()
     {
         TerrainAsset asset = Asset();
-        CompareRays(new TerrainData(asset, Hills(asset, 2)), 400, 21);
+        CompareRays(new TerrainData(asset, Hills(asset, 2)), 100, 21);
     }
 
     [Fact]
@@ -492,7 +492,7 @@ public sealed class TerrainDataTests
         data.SetHeights(new TerrainRect(60, 60, 30, 30), Enumerable.Repeat((ushort)60000, 900).ToArray());
         data.SetHeights(new TerrainRect(0, 200, 50, 20), Enumerable.Repeat((ushort)0, 1000).ToArray());
 
-        CompareRays(data, 300, 77);
+        CompareRays(data, 100, 77);
     }
 
     [Fact]

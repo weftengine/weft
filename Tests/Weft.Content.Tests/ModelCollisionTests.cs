@@ -96,12 +96,6 @@ public sealed unsafe class ModelCollisionTests
     // ---- Making the shape ----------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void ANoneSettingMakesNoShape()
-    {
-        Assert.Same(ModelCollision.None, ModelCollision.Bake(LModel(), new ImportCollision(CollisionKind.None)));
-    }
-
-    [Fact]
     public void ABoxIsTheBoundsOfTheGeometryWhereTheNodesPlaceIt()
     {
         ModelCollision box = ModelCollision.Bake(LModel(Matrix4x4.CreateTranslation(10, 0, 0)), new ImportCollision(CollisionKind.Box));

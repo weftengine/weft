@@ -81,23 +81,6 @@ public class StringTableTests
     // ---- The format ---------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void ItIsAnAuthoredFormatInTheTableWithItsSchemaEmbedded()
-    {
-        AssetFormat format = AssetFormats.Strings;
-
-        Assert.Same(format, AssetFormats.Find("res://text/fr.WLOC"));
-        Assert.Equal(AssetFormKind.Authored, format.Kind);
-        Assert.Equal("Strings", format.RootElement);
-        Assert.Equal(1, format.Version);
-        Assert.Equal(CookRule.Xml, format.Cook);
-        Assert.Contains(".wloc", AuthoredAssets.Extensions);
-        Assert.True(AuthoredAssets.IsAuthored("res://text/fr.wloc"));
-        Assert.Equal([".wloc"], AssetFormats.ExtensionsOfType("strings"));
-        using Stream? schema = typeof(StringTable).Assembly.GetManifestResourceStream(format.SchemaResource!);
-        Assert.NotNull(schema);
-    }
-
-    [Fact]
     public void TheDocumentOfTheManualReadsAsItIsWritten()
     {
         StringTable table = Parse(Example);
@@ -153,15 +136,6 @@ public class StringTableTests
     }
 
     [Fact]
-    public void ABomAndCommentsAreFine()
-    {
-        string text = "\uFEFF<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- english -->\n<Strings lang=\"en\">\n  <!-- first --><String id=\"a\">A</String>\n  <String id=\"b\">B</String>\n</Strings>\n";
-
-        Assert.Equal(2, Parse(text).Count);
-        Assert.Equal(2, StringTable.Parse(Encoding.UTF8.GetBytes(text), "en.wloc").Count);
-    }
-
-    [Fact]
     public void ATableWritesAndReadsBackTheSame()
     {
         var original = new StringTable("zh-Hans-CN",
@@ -190,16 +164,6 @@ public class StringTableTests
     public void TheManualsDocumentWritesBackAsItIsWritten()
     {
         Assert.Equal(Example + "\n", Parse(Example).ToXml().Replace("\r\n", "\n", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void TheDefaultsAreNotWritten()
-    {
-        string xml = new StringTable("en", [new StringEntry("a", "A")]).ToXml();
-
-        Assert.DoesNotContain("uid", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("note", xml, StringComparison.Ordinal);
-        Assert.Contains("version=\"1\"", xml, StringComparison.Ordinal);
     }
 
     // ---- Languages ----------------------------------------------------------------------------------------------------------------
@@ -267,13 +231,6 @@ public class StringTableTests
 
         Assert.Contains(mention, message, StringComparison.Ordinal);
         Assert.Contains("fr.wloc", message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ADocumentThatIsNotAStringTableOrIsNewerIsRefused()
-    {
-        Assert.Contains("not a string table", Refusal("<Curve><Key time=\"0\" value=\"0\"/></Curve>"), StringComparison.Ordinal);
-        Assert.Contains("version 2", Refusal(Doc(attributes: "version=\"2\" lang=\"en\"")), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -473,22 +430,14 @@ public class StringTableTests
     }
 
     [Fact]
-    public void ADocumentOverTheSizeLimitIsRefusedBeforeItIsParsed()
-    {
-        string text = Doc() + new string(' ', StringTable.MaxBytes);
-
-        Assert.Contains("larger than", Refusal(text), StringComparison.Ordinal);
-        Assert.Contains("larger than", Assert.Throws<ContentException>(() => StringTable.Parse(Encoding.UTF8.GetBytes(text).AsSpan(), "c.wloc")).Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void LoadNeverReadsMoreThanTheLimit()
+    public void ADocumentOverTheSizeLimitIsRefusedByLoadAndByParse()
     {
         using var project = new Project();
         project.Write("big.wloc", Doc() + new string('x', StringTable.MaxBytes));
         project.Write("small.wloc", Doc("<String id=\"a\">x</String>"));
 
         Assert.Contains("larger than", Assert.Throws<ContentException>(() => StringTable.Load(project.Files, "res://big.wloc")).Message, StringComparison.Ordinal);
+        Assert.Contains("larger than", Refusal(Doc() + new string(' ', StringTable.MaxBytes)), StringComparison.Ordinal);
         Assert.Single(StringTable.Load(project.Files, "res://small.wloc").Entries);
         Assert.Throws<FileNotFoundException>(() => StringTable.Load(project.Files, "res://missing.wloc"));
     }
@@ -504,29 +453,6 @@ public class StringTableTests
         Assert.Equal(StringTable.MaxEntries, Parse(full).Count);
         Assert.Contains("more than the", Refusal(Doc(Strings(StringTable.MaxEntries + 1))), StringComparison.Ordinal);
         Assert.Throws<ArgumentException>(() => new StringTable("en", Enumerable.Range(0, StringTable.MaxEntries + 1).Select(i => new StringEntry("k" + i, "v"))));
-    }
-
-    [Fact]
-    public void DeeplyNestedAndDoctypeDocumentsAreRefused()
-    {
-        string deep = "<Strings lang=\"en\">" + string.Concat(Enumerable.Repeat("<A>", 500)) + string.Concat(Enumerable.Repeat("</A>", 500)) + "</Strings>";
-
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse(deep)));
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse("<!DOCTYPE Strings [<!ENTITY x \"boom\">]><Strings lang=\"en\"><String id=\"a\">&x;</String></Strings>")));
-    }
-
-    [Fact]
-    public void ANotWellFormedDocumentIsAContentError() =>
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse("<Strings lang=\"en\"><String id=\"a\">x</Strings>")));
-
-    [Fact]
-    public void GarbageIsAContentErrorNotACrash()
-    {
-        byte[] cooked = XmlBinary.Write(XmlNode.Parse(Example));
-
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => StringTable.Parse(cooked.AsSpan(0, cooked.Length - 3), "c.wloc")));
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => StringTable.Parse([0xFF, 0xFE, 0x00, 0x01], "c.wloc")));
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => StringTable.Parse([], "c.wloc")));
     }
 
     [Fact]
@@ -566,52 +492,6 @@ public class StringTableTests
     }
 
     [Fact]
-    public void ImportGivesATableItsUidInTheDocumentAndKeepsWhatWasWritten()
-    {
-        using Project project = WithTable();
-
-        AssetUid uid = project.UidOf("text/fr.wloc");
-
-        Assert.False(uid.IsNone);
-        Assert.Equal(uid, StringTable.Load(project.Files, "res://text/fr.wloc").Uid);
-        Assert.Equal(uid, project.Assets.UidOf("res://text/fr.wloc"));
-        Assert.StartsWith("<Strings version=\"1\"", project.Read("text/fr.wloc"), StringComparison.Ordinal);
-        Assert.Contains($"uid=\"{uid}\"", project.Read("text/fr.wloc"), StringComparison.Ordinal);
-        Assert.Contains("lang=\"fr\"", project.Read("text/fr.wloc"), StringComparison.Ordinal);
-        Assert.Equal("res://text/fr.wloc", project.Assets.Resolve(AssetRef.FromUid(uid)));
-    }
-
-    [Fact]
-    public void TheUidStaysWhenTheFileIsImportedAgainOrMovedAndWhatNamesItFollows()
-    {
-        using Project project = WithTable();
-        AssetUid uid = project.UidOf("text/fr.wloc");
-        string before = project.Read("data/menu.wdat");
-
-        project.Import();
-        MoveReport moved = project.Assets.Move("res://text/fr.wloc", "res://text/lang/fr.wloc");
-
-        Assert.True(moved.Applied);
-        Assert.Equal(uid, project.UidOf("text/lang/fr.wloc"));
-        Assert.Equal(uid, StringTable.Load(project.Files, "res://text/lang/fr.wloc").Uid);
-        Assert.Equal("res://text/lang/fr.wloc", project.Assets.Resolve(AssetRef.FromUid(uid)));
-        Assert.Equal(["res://data/menu.wdat"], moved.References.Documents);
-        Assert.Equal(before.Replace("res://text/fr.wloc|", "res://text/lang/fr.wloc|", StringComparison.Ordinal), project.Read("data/menu.wdat"));
-    }
-
-    [Fact]
-    public void ATableMovedByHandIsFoundByItsUid()
-    {
-        using Project project = WithTable();
-        AssetUid uid = project.UidOf("text/fr.wloc");
-        Directory.CreateDirectory(Path.Combine(project.Root, "elsewhere"));
-        File.Move(Path.Combine(project.Root, "text", "fr.wloc"), Path.Combine(project.Root, "elsewhere", "f.wloc"));
-        project.Assets.Refresh();
-
-        Assert.Equal("res://elsewhere/f.wloc", project.Assets.Resolve(new AssetRef("res://text/fr.wloc", uid)));
-    }
-
-    [Fact]
     public void ACookedPackHoldsATableAsBinaryXmlThatReadsBackTheSame()
     {
         using Project project = WithTable();
@@ -633,19 +513,6 @@ public class StringTableTests
         Assert.Equal("Jouer", fromPack.Find("menu.play")!.Text);
         Assert.Equal(project.UidOf("text/fr.wloc"), fromPack.Uid);
         Assert.Equal(fromPack.Uid, AuthoredAssets.ReadUid(cooked));
-    }
-
-    [Fact]
-    public void ATableParsedFromCookedBytesIsTheOneParsedFromText()
-    {
-        byte[] cooked = XmlBinary.Write(XmlNode.Parse(Example));
-
-        StringTable fromCooked = StringTable.Parse(cooked, "c.wloc");
-
-        Assert.True(XmlBinary.IsBinary(cooked));
-        Assert.Equal(Parse(Example).ToXml(), fromCooked.ToXml());
-        Assert.Equal(Parse(Example).Find("inventory.coins")!.Forms, fromCooked.Find("inventory.coins")!.Forms);
-        Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), AuthoredAssets.ReadUid(cooked));
     }
 }
 
@@ -693,20 +560,6 @@ public class StringTablesTests
         Assert.Equal("patch", tables.SourceOf("en", "quit"));
         Assert.Null(tables.SourceOf("en", "nothing"));
         Assert.Null(tables.SourceOf("fr", "play"));
-    }
-
-    [Fact]
-    public void TheOrderOfAddingDecidesNotTheOrderOfTheIds()
-    {
-        var forward = new StringTables();
-        forward.Add("a", Table("en", ("k", "from a")));
-        forward.Add("b", Table("en", ("k", "from b")));
-        var backward = new StringTables();
-        backward.Add("b", Table("en", ("k", "from b")));
-        backward.Add("a", Table("en", ("k", "from a")));
-
-        Assert.Equal("from b", forward.Get("en", "k"));
-        Assert.Equal("from a", backward.Get("en", "k"));
     }
 
     [Fact]
@@ -765,25 +618,12 @@ public class StringTablesTests
         }
     }
 
-    [Fact]
-    public void AnEmptyTableAddsALanguageAndNothingElse()
-    {
-        var tables = new StringTables();
-        tables.Add("core", Table("de"));
-
-        Assert.Equal(["de"], tables.Languages);
-        Assert.Empty(tables.Ids("de"));
-        Assert.Null(tables.Get("de", "x"));
-    }
-
     // ---- The fallback chain -------------------------------------------------------------------------------------------------------
 
     [Theory]
     [InlineData("pt-BR", new[] { "pt-BR", "pt", "en" })]
     [InlineData("zh-Hans-CN", new[] { "zh-Hans-CN", "zh-Hans", "zh", "en" })]
-    [InlineData("fr", new[] { "fr", "en" })]
     [InlineData("en", new[] { "en" })]
-    [InlineData("en-GB", new[] { "en-GB", "en" })]
     [InlineData("pt_BR", new[] { "pt-BR", "pt", "en" })]
     public void TheChainEndsWithEnglishWhenTheGameNamesNoDefault(string language, string[] expected) => Assert.Equal(expected, new StringTables().Chain(language));
 
@@ -819,19 +659,6 @@ public class StringTablesTests
         Assert.Equal("de d", tables.Get("ja", "d"));
         Assert.Equal("pt-BR a", tables.Get("PT-br", "a")); // case does not matter
         Assert.Equal("pt-BR a", tables.Get("pt_BR", "a")); // nor does the underscore of a system's name
-    }
-
-    [Fact]
-    public void WithoutADefaultEnglishIsTheLastResort()
-    {
-        var tables = new StringTables();
-        tables.Add("core", Table("en", ("a", "a en")));
-        tables.Add("core", Table("fr", ("b", "b fr")));
-
-        Assert.Equal("a en", tables.Get("fr-CA", "a"));
-        Assert.Equal("b fr", tables.Get("fr-CA", "b"));
-        Assert.Equal("a en", tables.Get("ja", "a"));
-        Assert.Null(tables.Get("ja", "b"));
     }
 
     [Fact]

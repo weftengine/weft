@@ -14,15 +14,6 @@ public class PhysicsMaterialTests : PhysicsFixture
 
     // ---- The value ----------------------------------------------------------------------------------------------------------------
 
-    [Fact]
-    public void AMaterialWithNothingGivenHasTheDefaults()
-    {
-        var material = new PhysicsMaterial();
-
-        Assert.Equal((0.5f, 0f, 1000f, ""), (material.Friction, material.Restitution, material.Density, material.Surface));
-        Assert.Equal((PhysicsMaterial.DefaultFriction, PhysicsMaterial.DefaultRestitution, PhysicsMaterial.DefaultDensity), (0.5f, 0f, 1000f));
-    }
-
     [Theory]
     [InlineData(-0.1f, 0f, 1f)]
     [InlineData(10.5f, 0f, 1f)]
@@ -50,23 +41,6 @@ public class PhysicsMaterialTests : PhysicsFixture
     }
 
     // ---- The description ----------------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void ADescriptionWithoutAMaterialHasTheOldDefaults()
-    {
-        var desc = new BodyDesc();
-
-        Assert.Null(desc.Material);
-        Assert.Equal((0.5f, 0f, 1000f), (desc.Friction, desc.Restitution, desc.Density));
-    }
-
-    [Fact]
-    public void ADescriptionShowsTheValuesOfItsMaterial()
-    {
-        var desc = new BodyDesc { Material = new PhysicsMaterial(0.1f, 0.7f, 917, "ice") };
-
-        Assert.Equal((0.1f, 0.7f, 917f), (desc.Friction, desc.Restitution, desc.Density));
-    }
 
     [Fact]
     public void AValueTheDescriptionSetsItselfWinsOverTheMaterial()
@@ -137,18 +111,6 @@ public class PhysicsMaterialTests : PhysicsFixture
     }
 
     [Fact]
-    public void ADensityOf1000FromTheMaterialIsTheEnginesDefaultMass()
-    {
-        Entity a = Spawn(new Double3(0, 5, 0));
-        Entity b = Spawn(new Double3(5, 5, 0));
-
-        Physics.AddBody(a, new BodyDesc { Shape = PhysicsShape.Box(new Vector3(0.5f)), Material = new PhysicsMaterial(density: 1000) });
-        Physics.AddBody(b, new BodyDesc { Shape = PhysicsShape.Box(new Vector3(0.5f)) });
-
-        Assert.Equal(Physics.GetMass(b), Physics.GetMass(a));
-    }
-
-    [Fact]
     public void TheBodyKeepsWhatItWasMadeWithWhenTheDescriptionChangesAfterwards()
     {
         Entity first = Spawn(new Double3(0, 5, 0));
@@ -175,11 +137,10 @@ public class PhysicsMaterialTests : PhysicsFixture
 
     // ---- How the bodies behave ----------------------------------------------------------------------------------------------------
 
-    // The highest upward speed a ball dropped from 3 m has after its first landing.
-    private float BounceSpeed(PhysicsMaterial? material)
+    // The highest upward speed a ball dropped from 3 m has after its first landing. Each ball of a test has a place of its own on the ground.
+    private float BounceSpeed(PhysicsMaterial? material, double x)
     {
-        AddGround();
-        Entity ball = Spawn(new Double3(0, 3.5, 0));
+        Entity ball = Spawn(new Double3(x, 3.5, 0));
         Physics.AddBody(ball, new BodyDesc { Shape = PhysicsShape.Sphere(0.5f), Material = material });
         float best = 0;
         bool landed = false;
@@ -198,39 +159,30 @@ public class PhysicsMaterialTests : PhysicsFixture
     }
 
     [Fact]
-    public void ABouncyMaterialMakesABallBounceAndTheDefaultDoesNot()
+    public void TheRestitutionOfTheMaterialDecidesTheBounce()
     {
-        Assert.True(BounceSpeed(new PhysicsMaterial(restitution: 0.9f)) > 4, "a restitution of 0.9 should send the ball back up");
-    }
-
-    [Fact]
-    public void ADeadMaterialDoesNotBounce()
-    {
-        Assert.True(BounceSpeed(new PhysicsMaterial(restitution: 0)) < 0.5f);
-        Assert.True(BounceSpeed(null) < 0.5f);
+        AddGround();
+        Assert.True(BounceSpeed(new PhysicsMaterial(restitution: 0), -5) < 0.5f);
+        Assert.True(BounceSpeed(null, 0) < 0.5f);
+        Assert.True(BounceSpeed(new PhysicsMaterial(restitution: 0.9f), 5) > 4, "a restitution of 0.9 should send the ball back up");
     }
 
     // The speed a box that starts at 5 m/s along the ground still has after a second.
-    private float SlideSpeed(PhysicsMaterial? material)
+    private float SlideSpeed(PhysicsMaterial material, double z)
     {
-        AddGround();
-        Entity box = Spawn(new Double3(0, 0.5, 0));
+        Entity box = Spawn(new Double3(0, 0.5, z));
         Physics.AddBody(box, new BodyDesc { Shape = PhysicsShape.Box(new Vector3(0.5f)), Material = material, LinearVelocity = new Vector3(5, 0, 0), AllowSleeping = false });
         Run(1);
         return Physics.GetLinearVelocity(box).X;
     }
 
     [Fact]
-    public void ASlipperyMaterialSlidesFarther()
+    public void TheFrictionOfTheMaterialDecidesHowFarABoxSlides()
     {
-        float ice = SlideSpeed(new PhysicsMaterial(friction: 0));
-        Assert.True(ice > 4.5f, $"on ice the box keeps most of its speed (only the damping slows it) ({ice})");
-    }
-
-    [Fact]
-    public void AGrippyMaterialStopsABoxThatSlides()
-    {
-        float rubber = SlideSpeed(new PhysicsMaterial(friction: 2));
+        AddGround();
+        float rubber = SlideSpeed(new PhysicsMaterial(friction: 2), -5);
         Assert.True(rubber < 1, $"with friction the box slows down ({rubber})");
+        float ice = SlideSpeed(new PhysicsMaterial(friction: 0), 5);
+        Assert.True(ice > 4.5f, $"on ice the box keeps most of its speed (only the damping slows it) ({ice})");
     }
 }

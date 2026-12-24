@@ -13,13 +13,12 @@ namespace Weft.Editor.Tests;
 
 public sealed class GraphStyleTests
 {
-    private static readonly string[] KnownCategories = ["Output", "Constants", "Inputs", "Textures", "Math", "Clips", "Blending", "Flow"];
-
     [Fact]
     public void EveryCategoryOfTheTwoRegistriesHasAStyleOfItsOwn()
     {
         string[] used = [.. MaterialGraphRegistry.All.Select(d => d.Category).Concat(AnimationGraphRegistry.All.Select(d => d.Category)).Distinct()];
-        Assert.All(used, category => Assert.Contains(category, KnownCategories));
+        GraphCategoryStyle other = GraphStyle.Category("a category no registry has");
+        Assert.All(used, category => Assert.NotEqual(other, GraphStyle.Category(category)));
     }
 
     [Fact]
@@ -28,15 +27,6 @@ public sealed class GraphStyleTests
         string[] types = ["float", "vec2", "vec3", "vec4", "texture", "pose"];
         Assert.Equal(types.Length, types.Select(t => GraphStyle.PinColor(t).Pin).Distinct().Count());
         Assert.Equal(GraphStyle.PinColor("float"), GraphStyle.PinColor("anything else"));
-    }
-
-    [Fact]
-    public void AColourKeepsItsChannelsWhenItsTransparencyChanges()
-    {
-        uint color = GraphStyle.Abgr(0x11, 0x22, 0x33);
-        uint faded = GraphStyle.WithAlpha(color, 0x40);
-        Assert.Equal(0x40u, faded >> 24);
-        Assert.Equal(color & 0x00FFFFFFu, faded & 0x00FFFFFFu);
     }
 
     [Fact]

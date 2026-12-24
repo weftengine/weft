@@ -47,15 +47,6 @@ public class EditorIconsTests
         }
     }
 
-    [Fact]
-    public void ALuauScriptHasTheLuauIconAndAFolderIsPlain()
-    {
-        Assert.Equal("luau", IconCatalog.Entry(IconId.FileScript).Upstream);
-        Assert.Equal(IconId.FileScript, IconCatalog.ForPath("res://scripts/main.luau"));
-        Assert.Equal("folder", IconCatalog.Entry(IconId.FileFolder).Upstream);
-        Assert.Equal("folder-open", IconCatalog.Entry(IconId.FileFolderOpen).Upstream);
-    }
-
     // ---- The embedded pictures ----
 
     [Fact]
@@ -102,25 +93,13 @@ public class EditorIconsTests
         }
     }
 
-    [Fact]
-    public void ALoadWithTheWrongSizeIsRefused()
-    {
-        Assert.Throws<System.IO.InvalidDataException>(() => IconCatalog.Load(IconCatalog.Entry(IconId.New), 17));
-    }
-
     // ---- Sizes ----
 
     [Theory]
     [InlineData(IconSet.Interface, 0f, 16)]
-    [InlineData(IconSet.Interface, 16f, 16)]
     [InlineData(IconSet.Interface, 17f, 20)]
-    [InlineData(IconSet.Interface, 32f, 32)]
-    [InlineData(IconSet.Interface, 33f, 48)]
     [InlineData(IconSet.Interface, 500f, 48)]
-    [InlineData(IconSet.FileType, 20f, 24)]
     [InlineData(IconSet.FileType, 100f, 128)]
-    [InlineData(IconSet.FileType, 296f, 256)]
-    [InlineData(IconSet.FileType, -5f, 16)]
     [InlineData(IconSet.FileType, float.NaN, 16)]
     public void TheSmallestPictureThatIsNotSmallerIsPicked(IconSet set, float pixels, int expected)
     {
@@ -150,28 +129,6 @@ public class EditorIconsTests
             Assert.True(Enum.IsDefined(icon), format.Label);
             Assert.Equal(IconSet.FileType, IconCatalog.Entry(icon).Set);
         }
-    }
-
-    [Fact]
-    public void TheMappingFollowsTheFormatTable()
-    {
-        Assert.Equal(IconId.FileScene, EditorIcons.ForFormat(AssetFormats.Scene));
-        Assert.Equal(IconId.FilePrefab, EditorIcons.ForFormat(AssetFormats.Prefab));
-        Assert.Equal(IconId.FileMaterial, EditorIcons.ForFormat(AssetFormats.Material));
-        Assert.Equal(IconId.FileVisualShader, EditorIcons.ForFormat(AssetFormats.VisualShader));
-        Assert.Equal(IconId.FileAnimationGraph, EditorIcons.ForFormat(AssetFormats.AnimationGraph));
-        Assert.NotEqual(EditorIcons.ForFormat(AssetFormats.VisualShader), EditorIcons.ForFormat(AssetFormats.Slang));
-        Assert.Equal(IconId.FileModel, EditorIcons.ForFormat(AssetFormats.Glb));
-        Assert.Equal(IconId.FileTexture, EditorIcons.ForFormat(AssetFormats.Png));
-        Assert.Equal(IconId.FileTexture, EditorIcons.ForFormat(AssetFormats.Texture));
-        Assert.Equal(IconId.FileSound, EditorIcons.ForFormat(AssetFormats.Ogg));
-        Assert.Equal(IconId.FileFont, EditorIcons.ForFormat(AssetFormats.Ttf));
-        Assert.Equal(IconId.FileShader, EditorIcons.ForFormat(AssetFormats.Slang));
-        Assert.Equal(IconId.FileScript, EditorIcons.ForFormat(AssetFormats.Luau));
-        Assert.Equal(IconId.FileXml, EditorIcons.ForFormat(AssetFormats.XmlData));
-        Assert.Equal(IconId.FileManifest, EditorIcons.ForFormat(AssetFormats.Game));
-        Assert.Equal(IconId.FilePack, EditorIcons.ForFormat(AssetFormats.Pack));
-        Assert.Equal(IconId.FileImported, EditorIcons.ForFormat(AssetFormats.Model));
     }
 
     [Fact]

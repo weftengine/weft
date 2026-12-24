@@ -22,16 +22,13 @@ public class VersionResourceTests
         Regex.IsMatch(Encoding.Unicode.GetString(resource), Regex.Escape(key) + "\0\0?" + Regex.Escape(value) + "\0", RegexOptions.CultureInvariant);
 
     [Fact]
-    public void TheResourceHasAnEngineVersionStringWithTheEnginesVersion() =>
-        Assert.True(HasString(VersionResource.Build(Manifest()), "EngineVersion", Weft.Core.EngineVersion.Text));
-
-    [Fact]
-    public void TheGamesOwnVersionsAreNotTheEngines()
+    public void TheGamesOwnVersionsAndTheEnginesHaveStringsOfTheirOwn()
     {
         byte[] resource = VersionResource.Build(Manifest());
 
         Assert.True(HasString(resource, "FileVersion", "1.2.3.0"));
         Assert.True(HasString(resource, "ProductVersion", "1.2.3.0"));
+        Assert.True(HasString(resource, "EngineVersion", Weft.Core.EngineVersion.Text));
         Assert.False(HasString(resource, "FileVersion", Weft.Core.EngineVersion.Text));
     }
 }

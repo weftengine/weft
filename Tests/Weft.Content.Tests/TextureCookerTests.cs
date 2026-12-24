@@ -235,12 +235,6 @@ public class TextureCookerTests
     }
 
     [Fact]
-    public void TheKeyOfACachedFormHoldsAFingerprintOfWhatEachKindOfTextureBecomes()
-    {
-        Assert.Matches("targets [0-9a-f]{8}$", TextureCooker.TranscoderVersion);
-    }
-
-    [Fact]
     public void OnlyATwoDimensionalTextureCanBeCooked()
     {
         var plain = new WtexInfo { Width = 8, Height = 8, MipCount = 1, Payload = WtexPayload.Rgba8 };

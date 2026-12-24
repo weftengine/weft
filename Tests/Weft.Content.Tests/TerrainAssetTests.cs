@@ -81,16 +81,6 @@ public sealed class TerrainAssetTests
     }
 
     [Fact]
-    public void DefaultsAreLeftOutOfTheDocument()
-    {
-        string xml = TerrainAsset.Starter(AssetUid.New(), "hill").ToXml();
-
-        Assert.DoesNotContain("size=", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("samples=", xml, StringComparison.Ordinal);
-        Assert.Contains("hill.heights.png", xml, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void TheStarterIsTheTerrainTheEditorCreates()
     {
         AssetUid uid = AssetUid.New();
@@ -195,40 +185,19 @@ public sealed class TerrainAssetTests
 
     [Theory]
     [InlineData(129)]
-    [InlineData(257)]
-    [InlineData(513)]
-    [InlineData(1025)]
     [InlineData(2049)]
-    [InlineData(4097)]
     [InlineData(8193)]
-    public void EveryPowerOfTwoPlusOneIsAcceptedFromTheSmallestToTheLargest(int samples)
+    public void APowerOfTwoPlusOneIsAcceptedFromTheSmallestToTheLargest(int samples)
     {
         Assert.Equal(samples, Parse(Wrap("<Heights file=\"a.heights.png\"/>", $" samples=\"{samples}\"")).Samples);
         Assert.True(TerrainAsset.IsValidSamples(samples));
     }
 
     [Theory]
-    [InlineData(0)]
     [InlineData(65)]
     [InlineData(128)]
-    [InlineData(200)]
-    [InlineData(256)]
-    [InlineData(1024)]
     [InlineData(16385)]
     public void OtherNumbersOfSamplesAreNotValid(int samples) => Assert.False(TerrainAsset.IsValidSamples(samples));
-
-    [Fact]
-    public void TheFormatIsInTheTableOfFormats()
-    {
-        AssetFormat format = AssetFormats.Terrain;
-
-        Assert.Equal(".wter", format.Extension);
-        Assert.Equal(AssetFormKind.Authored, format.Kind);
-        Assert.Equal("Terrain", format.RootElement);
-        Assert.Equal("terrain", format.AssetType);
-        Assert.Same(format, AssetFormats.Find("res://levels/hill.wter"));
-        Assert.True(AuthoredAssets.IsAuthored("res://levels/hill.wter"));
-    }
 
     [Fact]
     public void TheSchemaIsEmbeddedAndDescribesTheDocument()

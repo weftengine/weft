@@ -18,6 +18,10 @@ public class ShaderCompilationTests
         NativeRequirements.Require(typeof(Weft.Native.Slang.Slang).Assembly, "slang_c");
     }
 
+    /// <summary>
+    /// The entry points the renderer asks for, no warning, the modules that passes share (the path tracer and the ray-traced reflections shade a hit with the same functions, every surface has the one BSDF), and no buffer
+    /// pointer in a variable (<see cref="PointerVariables"/>).
+    /// </summary>
     [Theory]
     [InlineData("depth.slang", new[] { "depthVs", "depthMaskFs" })]
     [InlineData("shadow.slang", new[] { "shadowVs", "shadowMaskFs" })]
@@ -25,37 +29,38 @@ public class ShaderCompilationTests
     [InlineData("light_cull.slang", new[] { "cullLights" })]
     [InlineData("cull.slang", new[] { "cullInstances", "cullOccluded" })]
     [InlineData("hiz.slang", new[] { "hizFromDepth", "hizDownsample" })]
-    [InlineData("forward.slang", new[] { "forwardVs", "forwardFs" })]
+    [InlineData("forward.slang", new[] { "forwardVs", "forwardFs" }, "gi.slang", "forward_common.slang", "bsdf.slang")]
     [InlineData("tonemap.slang", new[] { "fullscreenVs", "tonemapFs" })]
     [InlineData("exposure.slang", new[] { "buildHistogram", "resolveExposure" })]
-    [InlineData("gtao.slang", new[] { "computeGtao", "denoiseGtao" })]
+    [InlineData("gtao.slang", new[] { "computeGtao", "denoiseGtao" }, "gtao_depth.slang")]
     [InlineData("taa.slang", new[] { "resolveTaa" })]
     [InlineData("bloom.slang", new[] { "bloomDownsample", "bloomUpsample" })]
-    [InlineData("dfg.slang", new[] { "generateDfg" })]
+    [InlineData("dfg.slang", new[] { "generateDfg" }, "bsdf.slang")]
     [InlineData("atmosphere.slang", new[] { "transmittanceTable", "multiScatteringTable", "skyViewTable", "captureSky" })]
     [InlineData("ibl.slang", new[] { "downsampleFace", "prefilterFace", "projectSh" })]
     [InlineData("sky.slang", new[] { "skyVs", "skyFs" })]
     [InlineData("debug_draw.slang", new[] { "lineVs", "triangleVs", "debugFs" })]
     [InlineData("tlas_instances.slang", new[] { "buildTlasInstances" })]
     [InlineData("rt_trace.slang", new[] { "traceRays" })]
-    [InlineData("pathtrace.slang", new[] { "pathTrace" })]
-    [InlineData("rt_ao.slang", new[] { "computeRtAo" })]
-    [InlineData("gi_trace.slang", new[] { "giTrace" })]
-    [InlineData("gi_blend.slang", new[] { "giBlendIrradiance", "giBlendDistance" })]
+    [InlineData("pathtrace.slang", new[] { "pathTrace" }, "rt_material.slang")]
+    [InlineData("rt_ao.slang", new[] { "computeRtAo" }, "gtao_depth.slang")]
+    [InlineData("gi_trace.slang", new[] { "giTrace" }, "rt_lighting.slang", "gi.slang", "gi_rays.slang")]
+    [InlineData("gi_blend.slang", new[] { "giBlendIrradiance", "giBlendDistance" }, "gi_rays.slang", "gi.slang")]
     [InlineData("gi_borders.slang", new[] { "giBordersIrradiance", "giBordersDistance" })]
-    [InlineData("gi_relocate.slang", new[] { "giRelocate" })]
-    [InlineData("gi_probes.slang", new[] { "giProbesGather", "giProbesActiveVs", "giProbesInactiveVs", "giProbesActiveFs", "giProbesInactiveFs" })]
-    [InlineData("particles_sim.slang", new[] { "particlesReset", "particlesSimulate", "particlesEmit", "particlesArgs" })]
-    [InlineData("particles_draw.slang", new[] { "particlesVs", "particlesFs" })]
-    [InlineData("particles_sort.slang", new[] { "particlesSortLocal", "particlesSortStep", "particlesSortMerge" })]
-    [InlineData("terrain.slang", new[] { "terrainDepthVs", "terrainShadowVs", "terrainHolesFs", "terrainForwardVs", "terrainForwardFs" })]
-    public void AShippedShaderCompilesWithItsEntryPoints(string file, string[] entryPoints)
+    [InlineData("gi_relocate.slang", new[] { "giRelocate" }, "gi.slang")]
+    [InlineData("gi_probes.slang", new[] { "giProbesGather", "giProbesActiveVs", "giProbesInactiveVs", "giProbesActiveFs", "giProbesInactiveFs" }, "gi.slang")]
+    [InlineData("particles_sim.slang", new[] { "particlesReset", "particlesSimulate", "particlesEmit", "particlesArgs" }, "particles_common.slang", "particles_noise.slang")]
+    [InlineData("particles_draw.slang", new[] { "particlesVs", "particlesFs" }, "particles_common.slang", "shadows.slang", "gi.slang", "environment.slang")]
+    [InlineData("particles_sort.slang", new[] { "particlesSortLocal", "particlesSortStep", "particlesSortMerge" }, "particles_common.slang")]
+    [InlineData("terrain.slang", new[] { "terrainDepthVs", "terrainShadowVs", "terrainHolesFs", "terrainForwardVs", "terrainForwardFs" }, "forward_common.slang", "shadows.slang", "gi.slang", "environment.slang", "bsdf.slang")]
+    public void AShippedShaderCompilesWithItsEntryPointsAndTheModulesItShares(string file, string[] entryPoints, params string[] modules)
     {
         CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
 
         Assert.Equal(entryPoints.Order(), shader.EntryPoints.Order());
         Assert.Empty(shader.Warnings);
-        Assert.Contains(shader.Dependencies, d => d.EndsWith("common.slang", StringComparison.Ordinal));
+        Assert.All(modules.Append("common.slang"), module => Assert.Contains(shader.Dependencies, d => Path.GetFileName(d) == module));
+        Assert.All(shader.EntryPoints, entryPoint => Assert.Empty(PointerVariables(shader.Spirv(entryPoint))));
     }
 
     /// <summary>The variants the engine's import compiles ahead of time (<c>forward.slang.wimp</c>): forward.slang that traces rays, for the shadows, the reflections and the probes' hits of reflections.</summary>
@@ -79,99 +84,7 @@ public class ShaderCompilationTests
         Assert.DoesNotContain(plain.Dependencies, d => d.EndsWith("rt.slang", StringComparison.Ordinal));
         Assert.DoesNotContain(plain.Dependencies, d => d.EndsWith("rt_reflections.slang", StringComparison.Ordinal));
         Assert.Contains(plain.Dependencies, d => d.EndsWith("gi.slang", StringComparison.Ordinal));   // the light probes are read by the plain forward pass too: they need no ray queries
-    }
-
-    [Theory]
-    [MemberData(nameof(Variants))]
-    public void NoVariantKeepsABufferPointerInAVariable(string file, string define)
-    {
-        CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders], Defines = new Dictionary<string, string> { [define] = "1" } }).CompileFile(Path.Combine(s_shaders, file));
-
-        foreach (string entryPoint in shader.EntryPoints)
-        {
-            Assert.Empty(PointerVariables(shader.Spirv(entryPoint)));
-        }
-    }
-
-    /// <summary>The path tracer and the forward pass's ray-traced reflections shade a hit with the same functions (<c>rt_material.slang</c>), and the two ambient occlusion passes read the depth with the same ones (<c>gtao_depth.slang</c>).</summary>
-    [Theory]
-    [InlineData("pathtrace.slang", "rt_material.slang")]
-    [InlineData("rt_ao.slang", "gtao_depth.slang")]
-    [InlineData("gtao.slang", "gtao_depth.slang")]
-    [InlineData("gi_trace.slang", "rt_lighting.slang")]
-    [InlineData("gi_trace.slang", "gi.slang")]
-    [InlineData("gi_trace.slang", "gi_rays.slang")]
-    [InlineData("gi_blend.slang", "gi_rays.slang")]
-    [InlineData("gi_blend.slang", "gi.slang")]
-    [InlineData("gi_relocate.slang", "gi.slang")]
-    [InlineData("gi_probes.slang", "gi.slang")]
-    [InlineData("particles_sim.slang", "particles_common.slang")]
-    [InlineData("particles_draw.slang", "particles_common.slang")]
-    [InlineData("particles_sort.slang", "particles_common.slang")]
-    [InlineData("particles_sim.slang", "particles_noise.slang")]
-    [InlineData("particles_draw.slang", "shadows.slang")]
-    [InlineData("particles_draw.slang", "gi.slang")]
-    [InlineData("particles_draw.slang", "environment.slang")]
-    [InlineData("forward.slang", "gi.slang")]
-    [InlineData("forward.slang", "forward_common.slang")]
-    [InlineData("terrain.slang", "forward_common.slang")]
-    [InlineData("terrain.slang", "shadows.slang")]
-    [InlineData("terrain.slang", "gi.slang")]
-    [InlineData("terrain.slang", "environment.slang")]
-    public void ThePassesThatShareCodeAreMadeFromTheSameModule(string file, string module)
-    {
-        CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
-
-        Assert.Contains(shader.Dependencies, d => d.EndsWith(module, StringComparison.Ordinal));
-    }
-
-    [Theory]
-    [InlineData("forward.slang")]
-    [InlineData("terrain.slang")]
-    [InlineData("dfg.slang")]
-    public void TheShadersThatShadeASurfaceAreMadeFromTheOneBsdfModule(string file)
-    {
-        CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
-
-        Assert.Contains(shader.Dependencies, d => d.EndsWith("bsdf.slang", StringComparison.Ordinal));
-    }
-
-    /// <summary>
-    /// A pointer into a buffer by address (PhysicalStorageBuffer) must not be kept in a variable of its own: older SPIR-V validators (the Khronos validation layer on a CI runner) refuse an OpVariable
-    /// of that type without an Aliased or Restrict decoration, and the newer one the developers run does not. A struct that holds a pointer and is passed around makes one; read the pointer where it is used.
-    /// </summary>
-    [Theory]
-    [InlineData("depth.slang")]
-    [InlineData("shadow.slang")]
-    [InlineData("cull.slang")]
-    [InlineData("hiz.slang")]
-    [InlineData("forward.slang")]
-    [InlineData("exposure.slang")]
-    [InlineData("gtao.slang")]
-    [InlineData("taa.slang")]
-    [InlineData("sky.slang")]
-    [InlineData("debug_draw.slang")]
-    [InlineData("tlas_instances.slang")]
-    [InlineData("rt_trace.slang")]
-    [InlineData("pathtrace.slang")]
-    [InlineData("rt_ao.slang")]
-    [InlineData("gi_trace.slang")]
-    [InlineData("gi_blend.slang")]
-    [InlineData("gi_borders.slang")]
-    [InlineData("gi_relocate.slang")]
-    [InlineData("gi_probes.slang")]
-    [InlineData("particles_sim.slang")]
-    [InlineData("particles_draw.slang")]
-    [InlineData("particles_sort.slang")]
-    [InlineData("terrain.slang")]
-    public void NoShaderKeepsABufferPointerInAVariable(string file)
-    {
-        CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders] }).CompileFile(Path.Combine(s_shaders, file));
-
-        foreach (string entryPoint in shader.EntryPoints)
-        {
-            Assert.Empty(PointerVariables(shader.Spirv(entryPoint)));
-        }
+        Assert.All(variant.EntryPoints, entryPoint => Assert.Empty(PointerVariables(variant.Spirv(entryPoint))));
     }
 
     /// <summary>
@@ -237,7 +150,9 @@ public class ShaderCompilationTests
     }
 
     /// <summary>
-    /// The result ids of the Function-class OpVariables that hold a PhysicalStorageBuffer pointer: a variable of a pointer type, or of a struct or an array that contains one (a local copy of a struct that has a
+    /// A pointer into a buffer by address (PhysicalStorageBuffer) must not be kept in a variable of its own: older SPIR-V validators (the Khronos validation layer on a CI runner) refuse an OpVariable
+    /// of that type without an Aliased or Restrict decoration, and the newer one the developers run does not. A struct that holds a pointer and is passed around makes one; read the pointer where it is used.
+    /// This gives the result ids of the Function-class OpVariables that hold a PhysicalStorageBuffer pointer: a variable of a pointer type, or of a struct or an array that contains one (a local copy of a struct that has a
     /// pointer among its members, like the engine's <c>Instance</c>, is such a variable until the compiler splits it, and the validator refuses it the same way).
     /// </summary>
     private static List<uint> PointerVariables(byte[] spirv)

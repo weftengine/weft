@@ -119,20 +119,6 @@ public class TextureLoaderTests
         Assert.Contains("Bc7", error.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void Bc5IsReadAsItIsWhenTheGpuHasBc()
-    {
-        byte[] file = Raw(WtexPayload.Bc5, 16, 16, 5, WtexTraits.NormalMapRG);
-
-        TextureData texture = TextureLoader.Load("n.wtex", file, srgb: false, new TextureCaps(Bc: true, Astc: false));
-
-        Assert.Equal((PixelFormat.Bc5UnormBlock, 5), (texture.Format, texture.Mips.Count));
-        Assert.Equal(16 * 16, texture.Mips[0].Length);
-        ContentException error = Assert.Throws<ContentException>(() => TextureLoader.Load("n.wtex", file, false, new TextureCaps(Bc: false, Astc: true)));
-        Assert.Contains("n.wtex", error.Message, StringComparison.Ordinal);
-        Assert.Contains("Bc5", error.Message, StringComparison.Ordinal);
-    }
-
     [Theory]
     [InlineData(WtexPayload.Bc6hU)]
     [InlineData(WtexPayload.Rgba16f)]

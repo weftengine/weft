@@ -157,19 +157,13 @@ public class MachOSignatureTests
     }
 
     [Fact]
-    public void ANonEmptyWrapperAloneIsRefused()
+    public void ANonEmptyWrapperOrACertificateFlagAloneIsRefused()
     {
-        SyntheticMachO image = SyntheticMachO.Build(CodeLength, [s_sha256Pages4K], correctHashes: false, wrapperLength: 16);
+        SyntheticMachO wrapper = SyntheticMachO.Build(CodeLength, [s_sha256Pages4K], correctHashes: false, wrapperLength: 16);
+        SyntheticMachO flags = SyntheticMachO.Build(CodeLength, [s_sha256Pages4K], correctHashes: false, flags: 0x10000);
 
-        Assert.Contains("certificate", Assert.Throws<ExportException>(() => Rehash((byte[])image.Bytes.Clone())).Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ACertificateFlagsAloneAreRefused()
-    {
-        SyntheticMachO image = SyntheticMachO.Build(CodeLength, [s_sha256Pages4K], correctHashes: false, flags: 0x10000);
-
-        Assert.Contains("certificate", Assert.Throws<ExportException>(() => Rehash((byte[])image.Bytes.Clone())).Message, StringComparison.Ordinal);
+        Assert.Contains("certificate", Assert.Throws<ExportException>(() => Rehash((byte[])wrapper.Bytes.Clone())).Message, StringComparison.Ordinal);
+        Assert.Contains("certificate", Assert.Throws<ExportException>(() => Rehash((byte[])flags.Bytes.Clone())).Message, StringComparison.Ordinal);
     }
 
     [Fact]

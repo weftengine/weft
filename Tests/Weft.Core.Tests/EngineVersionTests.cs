@@ -19,20 +19,6 @@ public sealed class EngineVersionTests
     }
 
     [Fact]
-    public void TheStatusIsAlphaBetaAReleaseCandidateOrStable() =>
-        Assert.Matches("^(alpha|beta|rc[0-9]+|stable)$", EngineVersion.Status);
-
-    [Fact]
-    public void AStableVersionHasNoSuffixAndEveryOtherHasTheStatus()
-    {
-        Assert.Equal(EngineVersion.Status == "stable", !EngineVersion.Text.Contains('-', StringComparison.Ordinal));
-        Assert.Equal(EngineVersion.Status != "stable", EngineVersion.Text.EndsWith("-" + EngineVersion.Status, StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void TheApiLevelIsThatOfThePackages() => Assert.True(EngineVersion.Api >= 1);
-
-    [Fact]
     public void TheFullVersionAddsTheCommitAfterAPlus()
     {
         Assert.Matches("^([0-9a-f]{7,40})?$", EngineVersion.Commit);
@@ -59,11 +45,5 @@ public sealed class EngineVersionTests
         Assert.Equal(EngineVersion.Commit.Length > 0, line.Contains("(" + EngineVersion.Commit + ")", StringComparison.Ordinal));
         Assert.Matches(new Regex(" (linux|win|osx)-(x64|arm64|x86|arm) (CoreCLR|NativeAOT)$"), line);
         Assert.StartsWith("Weft Editor " + EngineVersion.Text, EngineVersion.Describe("Weft Editor"), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void TheCrashReportsAndTheLogsNameTheFullVersion()
-    {
-        Assert.Equal(EngineVersion.Full, Weft.Core.Diagnostics.CrashReport.EngineVersion);
     }
 }

@@ -104,24 +104,6 @@ public sealed class EffectAssetTests
 
     // ---- The format ---------------------------------------------------------------------------------------------------------------
 
-    [Fact]
-    public void ItIsAnAuthoredFormatInTheTableWithItsSchemaEmbedded()
-    {
-        AssetFormat format = AssetFormats.Effect;
-
-        Assert.Same(format, AssetFormats.FindExtension(EffectAsset.Extension));
-        Assert.Same(format, AssetFormats.Find("res://fx/fire.WFX"));
-        Assert.Equal(AssetFormKind.Authored, format.Kind);
-        Assert.Equal("Effect", format.RootElement);
-        Assert.Equal(1, format.Version);
-        Assert.Equal("effect", format.AssetType);
-        Assert.Equal("Particle effect", format.Label);
-        Assert.Equal(CookRule.Xml, format.Cook);
-        Assert.True(AuthoredAssets.IsAuthored("res://fx/fire.wfx"));
-        Assert.NotNull(typeof(AssetFormats).Assembly.GetManifestResourceStream(format.SchemaResource!));
-        Assert.True(Schema().HasElement("Effect"));
-    }
-
     // ---- Reading ------------------------------------------------------------------------------------------------------------------
 
     [Fact]

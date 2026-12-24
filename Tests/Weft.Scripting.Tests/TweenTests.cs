@@ -176,6 +176,9 @@ public sealed class TweenTests : IDisposable
         Assert.Contains("function cancel(self): ()", text, StringComparison.Ordinal);
         Assert.Contains("function wait(self): boolean", text, StringComparison.Ordinal);
         Assert.Contains("declare tween: {", text, StringComparison.Ordinal);
+        Assert.Contains("declare extern type Curve extends EngineObject with", text, StringComparison.Ordinal);
+        Assert.Contains("function evaluate(self, t: number): number", text, StringComparison.Ordinal);
+        Assert.Contains("ease: (ease: Ease | Curve, t: number) -> number", text, StringComparison.Ordinal);
         Assert.Contains("value: <T>(from: T, to: T, seconds: number, set: (T) -> (), options: TweenOptions?) -> Tween", text, StringComparison.Ordinal);
     }
 
@@ -523,16 +526,6 @@ public sealed class TweenTests : IDisposable
         Assert.Contains("string or Curve expected", _f.Fails("tween.ease(5, 0.5)").Message);
         Assert.Equal(0, Vm.Scheduler.TweenCount);
         mover.Destroy();
-    }
-
-    [Fact]
-    public void TheDefinitionsDeclareTheCurveClassAndLoadCurve()
-    {
-        string text = DefinitionWriter.Write();
-
-        Assert.Contains("declare extern type Curve extends EngineObject with", text, StringComparison.Ordinal);
-        Assert.Contains("function evaluate(self, t: number): number", text, StringComparison.Ordinal);
-        Assert.Contains("ease: (ease: Ease | Curve, t: number) -> number", text, StringComparison.Ordinal);
     }
 
     // ---- Properties and fields ------------------------------------------------------------------------------------------------------------------

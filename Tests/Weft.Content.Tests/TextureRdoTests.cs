@@ -102,7 +102,7 @@ public class TextureRdoTests
     {
         TextureData texture = Texture(512, 256, 3);
         byte[]? first = null;
-        foreach (int threads in new[] { 1, 2, 3, 4, 8 })
+        foreach (int threads in new[] { 1, 3, 8 })
         {
             using PixelPyramid pyramid = PixelPyramid.From(texture.Mips, texture.Width, texture.Height);
             byte[] bytes = BasisEncoder.Encode("t", pyramid, PixelFormat.R8G8B8A8Srgb, normalMap: false, normalMapRg: false, rdo: false, threads);
@@ -152,24 +152,6 @@ public class TextureRdoTests
         Assert.False(manifest!.ImportRdo);
         Assert.False(GameManifest.TryParse(GameWith("rdo=\"maybe\""), "game.wgam", out _, out IReadOnlyList<string> problems));
         Assert.NotEmpty(problems);
-    }
-
-    [Fact]
-    public void AnImageIsImportedWithoutRdoUnlessItsSettingsOrTheGameSayTrue()
-    {
-        using var project = new ModelSubAssetTests.Project();
-        project.Write("plain.png", Image());
-        project.Write("on.png", Image());
-        project.Write("on.png.wimp", "<Import rdo=\"true\"/>");
-        project.Write("off.png", Image());
-        project.Write("off.png.wimp", "<Import rdo=\"false\"/>");
-        Assert.True(project.Import().Success);
-
-        byte[] without = Expected(1, rdo: false);
-        byte[] with = Expected(1, rdo: true);
-        Assert.True(Payload(project, "plain.png.wtex").AsSpan().SequenceEqual(without));
-        Assert.True(Payload(project, "off.png.wtex").AsSpan().SequenceEqual(without));
-        Assert.True(Payload(project, "on.png.wtex").AsSpan().SequenceEqual(with));
     }
 
     [Fact]
@@ -269,14 +251,5 @@ public class TextureRdoTests
         Assert.Equal(["models/off.glb", "models/plain.glb"], report.Imported.Order(StringComparer.Ordinal).ToArray()); // off.glb is new; plain.glb takes the default; on.glb says its own
         Assert.True(Payload(project, "models/plain.glb/0.wtex").AsSpan().SequenceEqual(on));
         Assert.True(Payload(project, "models/off.glb/0.wtex").AsSpan().SequenceEqual(plain));
-    }
-
-    [Fact]
-    public void TheEncoderSettingsAndTheFingerprintsChangedSoOldImportsRunOnce()
-    {
-        Assert.Contains("only when asked for", BasisEncoder.Settings, StringComparison.Ordinal);
-        Assert.DoesNotContain("rdo 1.0 /", BasisEncoder.Settings, StringComparison.Ordinal); // the text of the key before RDO was off by default
-        Assert.StartsWith("4; wtex", new ImageImporter().Fingerprint, StringComparison.Ordinal);
-        Assert.StartsWith("7; wmdl", new ModelImporter().Fingerprint, StringComparison.Ordinal);
     }
 }

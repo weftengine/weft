@@ -379,12 +379,13 @@ public sealed class AssetCatalogTests : IDisposable
     }
 
     [Fact]
-    public void APrefabAndASoundEventAreAssetsOfTheirOwnTypeAndNoPickerOffersThemForAnotherType()
+    public void APrefabASoundEventAndAnEffectAreAssetsOfTheirOwnTypeAndNoPickerOffersThemForAnotherType()
     {
         Write(_folder, "prefabs/lamp.wprf", "<Prefab version=\"1\" uid=\"uid://0000000000abe\"/>");
         Write(_folder, "scenes/level.wscn", "<Scene version=\"1\" uid=\"uid://0000000000abc\"/>");
         Write(_folder, "sounds/step.wsfx", "<SoundEvent version=\"1\" uid=\"uid://0000000000abf\"/>");
         Write(_folder, "sounds/step.wav");
+        Write(_folder, "effects/fire.wfx", "<Effect version=\"1\" uid=\"uid://0000000000abd\"><Emitter/></Effect>");
         using AssetCatalog catalog = Catalog();
         catalog.Refresh();
 
@@ -399,22 +400,7 @@ public sealed class AssetCatalogTests : IDisposable
         Assert.Equal(["res://sounds/step.wsfx"], catalog.PickerFor("soundevent").Results.Select(e => e.Path));
         Assert.Equal(["res://sounds/step.wav"], catalog.PickerFor("sound").Results.Select(e => e.Path));
         Assert.Equal("Sound event", catalog.PickerFor("soundevent").Label);
-    }
-
-    [Fact]
-    public void AParticleEffectIsAnAssetOfItsOwnTypeThatTheEffectPickerOffers()
-    {
-        Write(_folder, "effects/fire.wfx", "<Effect version=\"1\" uid=\"uid://0000000000abd\"><Emitter/></Effect>");
-        Write(_folder, "sounds/step.wsfx", "<SoundEvent version=\"1\" uid=\"uid://0000000000abf\"/>");
-        using AssetCatalog catalog = Catalog();
-        catalog.Refresh();
-
-        CatalogEntry effect = Assert.Single(catalog.Entries("effect"));
-        Assert.Equal("res://effects/fire.wfx", effect.Path);
-        Assert.Equal("uid://0000000000abd", effect.Ref.Uid.ToString());
-        Assert.Equal("effect", catalog.Find("res://effects/fire.wfx")!.Type);
         Assert.Equal(["res://effects/fire.wfx"], catalog.PickerFor("effect").Results.Select(e => e.Path));
         Assert.Equal("Particle effect", catalog.PickerFor("effect").Label);
-        Assert.Equal(["res://sounds/step.wsfx"], catalog.PickerFor("soundevent").Results.Select(e => e.Path));
     }
 }

@@ -104,8 +104,8 @@ public class AssetFormatsTests
         Assert.Equal(2, AssetFormats.Scene.Version);
         Assert.Equal(1, AssetFormats.Prefab.Version);
 
-        // The schemas that belong to this assembly are embedded where the rows say.
-        foreach (AssetFormat format in new[] { AssetFormats.Material, AssetFormats.Sidecar, AssetFormats.Game, AssetFormats.Mod })
+        // The schemas that belong to this assembly are embedded where the rows say (those of a scene and a prefab are in Weft.Ecs).
+        foreach (AssetFormat format in AssetFormats.All.Where(f => f.SchemaResource is not null && f != AssetFormats.Scene && f != AssetFormats.Prefab))
         {
             using System.IO.Stream? stream = typeof(AssetFormats).Assembly.GetManifestResourceStream(format.SchemaResource!);
             Assert.NotNull(stream);
@@ -122,6 +122,16 @@ public class AssetFormatsTests
 
         // Only cooked XML has no extension.
         Assert.Equal([AssetFormats.CookedXml], AssetFormats.All.Where(f => f.Extension.Length == 0));
+    }
+
+    [Fact]
+    public void TheVisualShaderIsTheOneExtensionWithoutTheWPrefix()
+    {
+        // The rule: every extension the engine owns (authored, sidecar, manifest, pack, imported) starts with ".w". The visual shader is the one exception, on purpose.
+        Assert.Equal([".vshd"], AssetFormats.All
+            .Where(f => f.Extension.Length > 0 && f.Kind is AssetFormKind.Authored or AssetFormKind.Sidecar or AssetFormKind.Manifest or AssetFormKind.Pack or AssetFormKind.Imported)
+            .Select(f => f.Extension)
+            .Where(e => !e.StartsWith(".w", StringComparison.Ordinal)));
     }
 
     [Fact]

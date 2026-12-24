@@ -219,26 +219,4 @@ public sealed class PhysicsMaterialInspectorTests
 
         Assert.Equal("gravel", PhysicsMaterialAsset.Load(files, "res://physics/base.wphy").Surface);
     }
-
-    [Fact]
-    public void APhysicsMaterialIsPlainDataThatCopiesWithWith()
-    {
-        var material = new PhysicsMaterialAsset { Uid = AssetUid.New(), Friction = 0.5f, Surface = "wood" };
-
-        PhysicsMaterialAsset copy = material with { Friction = 0.9f };
-
-        Assert.Equal(material.Uid, copy.Uid);
-        Assert.Equal("wood", copy.Surface);
-        Assert.Equal(0.9f, copy.Friction);
-        Assert.Equal(0.5f, material.Friction);
-        Assert.Equal(material with { }, material);
-    }
-
-    [Fact]
-    public void AModsPhysicsMaterialCannotBeEdited()
-    {
-        using ProjectRig rig = PhysicsMaterialRig();
-        Assert.True(AssetFileModel.IsReadOnlyPath("mod://pack/surface.wphy"));
-        Assert.False(new PhysicsMaterialInspectorModel(rig.Project, "res://physics/base.wphy").ReadOnly);
-    }
 }

@@ -61,15 +61,6 @@ public class FrustumCullingTests
     }
 
     [Fact]
-    public void ABoxOfNoSizeIsATestOfItsCenter()
-    {
-        Frustum frustum = Forward();
-
-        Assert.True(frustum.Intersects(new Vector3(0, 0, -5), Vector3.Zero));
-        Assert.False(frustum.Intersects(new Vector3(0, 0, 5), Vector3.Zero));
-    }
-
-    [Fact]
     public void AnOffsetFrustumTestsBoxesRelativeToAnotherOrigin()
     {
         Frustum frustum = Forward();

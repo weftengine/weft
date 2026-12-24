@@ -42,13 +42,6 @@ public sealed class MaterialInspectorTests
     }
 
     [Fact]
-    public void PreviewKindOfWmatIsMaterial()
-    {
-        Assert.Equal(PreviewKind.Material, PreviewKinds.Of("res://materials/base.wmat"));
-        Assert.Equal(PreviewKind.Material, PreviewKinds.Of("res://materials/BASE.WMAT"));
-    }
-
-    [Fact]
     public void ModelLoadsEditsSavesAndPreservesCustomParameters()
     {
         using ProjectRig rig = MaterialRig();

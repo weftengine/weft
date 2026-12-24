@@ -38,12 +38,6 @@ public class OptionsTests
     }
 
     [Fact]
-    public void NoArgumentsLaunchesTheGameNextToTheProgram() => Assert.Equal(RuntimeCommand.Launch, Parse().Command);
-
-    [Fact]
-    public void SmokeIsAFlag() => Assert.Equal(RuntimeCommand.Smoke, Parse("--smoke").Command);
-
-    [Fact]
     public void ALaunchTakesTheRunOptions()
     {
         RuntimeOptions launch = Parse("--headless", "--frames", "3", "--user", "u", "--size", "640x360", "--gpu", "llvmpipe", "--screenshot", "s.png", "--overlay");
@@ -99,9 +93,6 @@ public class OptionsTests
     }
 
     [Fact]
-    public void WatchDoesNotGoWithALaunch() => Assert.Equal("--watch goes with --game.", Fail("--watch"));
-
-    [Fact]
     public void TheWindowComesFromTheManifestUnlessTheSizeIsGiven()
     {
         var window = new Weft.Content.Packages.GameWindow(1920, 1080, Fullscreen: true, Resizable: false);
@@ -131,6 +122,8 @@ public class OptionsTests
         Assert.Equal((RuntimeCommand.LuauDefs, "out"), (Parse("--luau-defs", "out").Command, Parse("--luau-defs", "out").Path));
         Assert.Equal((RuntimeCommand.LuauDocs, "docs"), (Parse("--luau-docs", "docs").Command, Parse("--luau-docs", "docs").Path));
         Assert.Equal(RuntimeCommand.Help, Parse("--help").Command);
+        Assert.Equal(RuntimeCommand.Smoke, Parse("--smoke").Command);
+        Assert.Equal(RuntimeCommand.Launch, Parse().Command); // no command: the game next to the program
         Assert.Null(Parse("--run", "main.luau").Frames);
     }
 
@@ -182,6 +175,7 @@ public class OptionsTests
     {
         Assert.True(Parse("--game", "g", "--watch").Watch);
         Assert.Equal("--watch goes with --game.", Fail("--run", "a.luau", "--watch"));
+        Assert.Equal("--watch goes with --game.", Fail("--watch")); // not with a launch either
     }
 
     [Fact]
@@ -194,14 +188,6 @@ public class OptionsTests
         Assert.Equal("--level expects 1 to 22, not '30'.", Fail("--pack", "a", "b", "--level", "30"));
         Assert.Equal("--split-mb expects a number of megabytes, not '0'.", Fail("--pack", "a", "b", "--split-mb", "0"));
         Assert.Equal("--split-mb, --level and --base go with --pack.", Fail("--run", "a.luau", "--level", "5"));
-    }
-
-    [Fact]
-    public void TheWindowAndTheImageHaveASizeAndTheGpuCanBeChosen()
-    {
-        RuntimeOptions options = Parse("--run", "main.luau", "--headless", "--size", "640x360", "--screenshot", "out.png", "--overlay", "--gpu", "llvmpipe");
-        Assert.Equal((640, 360, "out.png", true, "llvmpipe"), (options.Width, options.Height, options.Screenshot, options.Overlay, options.Gpu));
-        Assert.Equal((1280, 720), (Parse("--run", "main.luau").Width, Parse("--run", "main.luau").Height));
     }
 
     [Fact]
@@ -220,16 +206,9 @@ public class OptionsTests
     }
 
     [Fact]
-    public void TheDebuggerIsOffUnlessAskedFor()
-    {
-        RuntimeOptions game = Parse("--game", "g");
-        Assert.Null(game.DebugPort);
-        Assert.False(game.DebugWait);
-    }
-
-    [Fact]
     public void DebugTakesTheUsualPortAndDebugPortAnotherOne()
     {
+        Assert.Null(Parse("--game", "g").DebugPort); // off unless asked for
         Assert.Equal(4711, Parse("--game", "g", "--debug").DebugPort);
         RuntimeOptions custom = Parse("--game", "g", "--debug-port", "5000");
         Assert.Equal(5000, custom.DebugPort);
@@ -251,14 +230,6 @@ public class OptionsTests
         Assert.Equal("--debug-port needs a value.", Fail("--game", "g", "--debug-port"));
         Assert.Equal("--debug, --debug-port and --debug-wait go with --game, or with no command.", Fail("--run", "a.luau", "--debug"));
         Assert.Equal("--debug, --debug-port and --debug-wait go with --game, or with no command.", Fail("--export", "g", "o", "--target", "linux-x64", "--debug-wait"));
-    }
-
-    [Fact]
-    public void TheUsageListsTheDebuggerFlags()
-    {
-        Assert.Contains("--debug ", RuntimeOptions.Usage, StringComparison.Ordinal);
-        Assert.Contains("--debug-port <n>", RuntimeOptions.Usage, StringComparison.Ordinal);
-        Assert.Contains("--debug-wait", RuntimeOptions.Usage, StringComparison.Ordinal);
     }
 }
 

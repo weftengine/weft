@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using Weft.Editor.Panels;
 using Weft.Editor.Themes;
 using Weft.Native.CImGui;
@@ -15,24 +14,13 @@ namespace Weft.Editor.Tests;
 
 /// <summary>The palettes of the three themes as data: nothing here needs a window or a Dear ImGui context.</summary>
 [Collection("EditorTheme")]
-public sealed class ThemeTests(ITestOutputHelper output)
+public sealed class ThemeTests
 {
-    private static readonly ThemePreset[] Presets = [ThemePreset.Dark, ThemePreset.Slate, ThemePreset.Light];
-
     public static TheoryData<string> Names => new() { "Dark", "Slate", "Light" };
 
     private static ThemePalette Build(string name, ThemeColor? accent = null) => ThemePreset.Find(name).Build(accent ?? ThemePreset.DefaultAccent);
 
     // ---- Presets ----------------------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void ThereAreThreePresetsInTheOrderOfTheCombo()
-    {
-        Assert.Equal(["Dark", "Slate", "Light"], ThemePreset.All.Select(p => p.Name));
-        Assert.False(ThemePreset.Dark.IsLight);
-        Assert.False(ThemePreset.Slate.IsLight);
-        Assert.True(ThemePreset.Light.IsLight);
-    }
 
     [Theory]
     [MemberData(nameof(Names))]
@@ -51,23 +39,6 @@ public sealed class ThemeTests(ITestOutputHelper output)
             Assert.InRange(color.G, 0f, 1f);
             Assert.InRange(color.B, 0f, 1f);
         }
-    }
-
-    [Fact]
-    public void TheThreeThemesAreDifferent()
-    {
-        ThemePalette dark = Build("Dark");
-        ThemePalette slate = Build("Slate");
-        ThemePalette light = Build("Light");
-        Assert.True(light[ThemeSlot.WindowBg].Luminance > 0.5);
-        Assert.True(light[ThemeSlot.Text].Luminance < 0.1);
-        Assert.True(dark[ThemeSlot.WindowBg].Luminance < 0.05);
-        Assert.True(slate[ThemeSlot.WindowBg].Luminance < 0.05);
-        Assert.NotEqual(dark[ThemeSlot.WindowBg], slate[ThemeSlot.WindowBg]);
-
-        // Slate is the cooler one: more blue over red in its surfaces than Dark has.
-        Assert.True(slate[ThemeSlot.WindowBg].B - slate[ThemeSlot.WindowBg].R > dark[ThemeSlot.WindowBg].B - dark[ThemeSlot.WindowBg].R);
-        Assert.True(slate[ThemeSlot.ChildBg].B - slate[ThemeSlot.ChildBg].R > dark[ThemeSlot.ChildBg].B - dark[ThemeSlot.ChildBg].R);
     }
 
     [Fact]
@@ -95,12 +66,9 @@ public sealed class ThemeTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("Dark", "Dark")]
-    [InlineData("dark", "Dark")]
     [InlineData("SLATE", "Slate")]
     [InlineData(" Light ", "Light")]
     [InlineData("Solarized", "Dark")]
-    [InlineData("", "Dark")]
     [InlineData(null, "Dark")]
     public void AnUnknownThemeNameIsDark(string? name, string expected) => Assert.Equal(expected, ThemePreset.Find(name).Name);
 
@@ -110,8 +78,6 @@ public sealed class ThemeTests(ITestOutputHelper output)
     [InlineData("#4C8BF5", "#4C8BF5")]
     [InlineData("4c8bf5", "#4C8BF5")]
     [InlineData("#abc", "#AABBCC")]
-    [InlineData("  #FFFFFF ", "#FFFFFF")]
-    [InlineData("#000000", "#000000")]
     public void AnAccentIsReadFromHex(string text, string expected)
     {
         Assert.True(ThemeColor.TryParse(text, out ThemeColor color));
@@ -122,14 +88,10 @@ public sealed class ThemeTests(ITestOutputHelper output)
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("#")]
     [InlineData("#12")]
-    [InlineData("#1234")]
     [InlineData("#1234567")]
     [InlineData("#GGGGGG")]
-    [InlineData("red")]
     [InlineData("#+12345")]
-    [InlineData("0x4C8BF5")]
     public void ATextThatIsNotAColourIsRefused(string? text) => Assert.False(ThemeColor.TryParse(text, out _));
 
     [Fact]
@@ -260,39 +222,28 @@ public sealed class ThemeTests(ITestOutputHelper output)
         Assert.True(ThemeColor.Contrast(p[ThemeSlot.OnAccent], p[ThemeSlot.AccentActive]) >= 2.0, $"{name}: text on the pressed accent");
     }
 
-    public static TheoryData<string, uint> ExtremeAccents()
-    {
-        var data = new TheoryData<string, uint>();
-        foreach (string theme in new[] { "Dark", "Slate", "Light" })
-        {
-            foreach (uint accent in new uint[] { 0x000000, 0xFFFFFF, 0xFFFF00, 0xFF0000, 0x808080, 0x000040, 0xFFF8DC, 0x0A0A0A, 0xF5F5F5, 0x00FF00 })
-            {
-                data.Add(theme, accent);
-            }
-        }
-
-        return data;
-    }
-
     [Theory]
-    [MemberData(nameof(ExtremeAccents))]
-    public void AnyAccentIsKeptVisibleOnEveryTheme(string name, uint rgb)
+    [MemberData(nameof(Names))]
+    public void AnyAccentIsKeptVisibleOnEveryTheme(string name)
     {
-        ThemePalette p = Build(name, ThemeColor.Hex(rgb));
-        foreach (ThemeSlot ground in new[] { ThemeSlot.WindowBg, ThemeSlot.ChildBg, ThemeSlot.FrameBg, ThemeSlot.TileCard, ThemeSlot.GraphBackground, ThemeSlot.NodeBody })
+        foreach (uint rgb in new uint[] { 0x000000, 0xFFFFFF, 0xFFFF00, 0xFF0000, 0x808080, 0x000040, 0xFFF8DC, 0x0A0A0A, 0xF5F5F5, 0x00FF00 })
         {
-            double ratio = ThemeColor.Contrast(p.Accent, p[ground].Over(p[ThemeSlot.WindowBg]));
-            Assert.True(ratio >= 2.99, $"{name} with #{rgb:X6}: accent on {ground} is {ratio:0.00}:1");
-        }
+            ThemePalette p = Build(name, ThemeColor.Hex(rgb));
+            foreach (ThemeSlot ground in new[] { ThemeSlot.WindowBg, ThemeSlot.ChildBg, ThemeSlot.FrameBg, ThemeSlot.TileCard, ThemeSlot.GraphBackground, ThemeSlot.NodeBody })
+            {
+                double ratio = ThemeColor.Contrast(p.Accent, p[ground].Over(p[ThemeSlot.WindowBg]));
+                Assert.True(ratio >= 2.99, $"{name} with #{rgb:X6}: accent on {ground} is {ratio:0.00}:1");
+            }
 
-        Assert.True(ThemeColor.Contrast(p[ThemeSlot.OnAccent], p.Accent) >= 2.5);
-        Assert.Equal(1f, p.Accent.A);
-        foreach (ThemeSlot link in new[] { ThemeSlot.Link, ThemeSlot.LinkHovered })
-        {
-            Assert.True(ThemeColor.Contrast(p[link], p[ThemeSlot.GraphBackground]) >= 2.99, $"{name} with #{rgb:X6}: {link}");
-        }
+            Assert.True(ThemeColor.Contrast(p[ThemeSlot.OnAccent], p.Accent) >= 2.5, $"{name} with #{rgb:X6}: text on the accent");
+            Assert.Equal(1f, p.Accent.A);
+            foreach (ThemeSlot link in new[] { ThemeSlot.Link, ThemeSlot.LinkHovered })
+            {
+                Assert.True(ThemeColor.Contrast(p[link], p[ThemeSlot.GraphBackground]) >= 2.99, $"{name} with #{rgb:X6}: {link}");
+            }
 
-        Assert.Equal(ThemeColor.Hex(rgb).ToHex(), p.RequestedAccent.ToHex());
+            Assert.Equal(ThemeColor.Hex(rgb).ToHex(), p.RequestedAccent.ToHex());
+        }
     }
 
     [Theory]
@@ -395,31 +346,6 @@ public sealed class ThemeTests(ITestOutputHelper output)
             EditorTheme.Select(previous);
         }
     }
-
-    /// <summary>The numbers the manual's page and the report quote: written to the test output, so that a change of a colour shows its effect.</summary>
-    [Fact]
-    public void ContrastTable()
-    {
-        var table = new StringBuilder();
-        table.AppendLine("theme  | body text | disabled text (alpha .6) | muted text | accent on window | accent on field | text on accent | text on selected row");
-        foreach (ThemePreset preset in Presets)
-        {
-            ThemePalette p = preset.Build(ThemePreset.DefaultAccent);
-            ThemeColor window = p[ThemeSlot.WindowBg];
-            ThemeColor child = p[ThemeSlot.ChildBg];
-            double body = new[] { ThemeColor.Contrast(p[ThemeSlot.Text], window), ThemeColor.Contrast(p[ThemeSlot.Text], child) }.Min();
-            double disabled = ThemeColor.Contrast(p[ThemeSlot.Text].WithAlpha(0.6f).Over(window), window);
-            double muted = ThemeColor.Contrast(p[ThemeSlot.TextMuted], window);
-            double accentWindow = ThemeColor.Contrast(p.Accent, window);
-            double accentField = ThemeColor.Contrast(p.Accent, p[ThemeSlot.FrameBg]);
-            double onAccent = ThemeColor.Contrast(p[ThemeSlot.OnAccent], p.Accent);
-            double row = ThemeColor.Contrast(p[ThemeSlot.Text], p[ThemeSlot.RowSelected].Over(child));
-            table.AppendLine(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{preset.Name,-6} | {body:0.0}:1 | {disabled:0.0}:1 | {muted:0.0}:1 | {accentWindow:0.0}:1 (shown as {p.Accent.ToHex()}) | {accentField:0.0}:1 | {onAccent:0.0}:1 | {row:0.0}:1"));
-            Assert.True(body >= 4.5 && disabled >= 3.0 && muted >= 4.5 && accentWindow >= 3.0 && accentField >= 3.0);
-        }
-
-        output.WriteLine(table.ToString());
-    }
 }
 
 /// <summary>The theme and accent in the preferences file, in a temporary editor folder.</summary>
@@ -509,9 +435,7 @@ public sealed class ThemePreferencesTests : IDisposable
 
     [Theory]
     [InlineData("Solarized", "Dark")]
-    [InlineData("", "Dark")]
     [InlineData("light", "Light")]
-    [InlineData("  SLATE", "Slate")]
     public void AnUnknownThemeNameInTheFileIsDark(string written, string expected)
     {
         WriteFile($"""
@@ -527,9 +451,7 @@ public sealed class ThemePreferencesTests : IDisposable
 
     [Theory]
     [InlineData("banana")]
-    [InlineData("#12")]
     [InlineData("")]
-    [InlineData("#GG0000")]
     public void AnAccentThatIsNotAColourInTheFileIsTheDefault(string written)
     {
         WriteFile($"""

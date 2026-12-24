@@ -77,14 +77,6 @@ public sealed class MaterialGraphRegistryTests
     }
 
     [Fact]
-    public void TheSurfaceOutputHasANameOfItsOwn()
-    {
-        Assert.Equal("output.surface", MaterialGraphRegistry.SurfaceOutput);
-        Assert.NotNull(MaterialGraphRegistry.Find(MaterialGraphRegistry.SurfaceOutput));
-        Assert.Contains(MaterialGraphRegistry.CreateDefaultGraph(AssetUid.New()).Nodes, n => n.Type == MaterialGraphRegistry.SurfaceOutput);
-    }
-
-    [Fact]
     public void BothGraphRegistriesStartAGraphFromAUid()
     {
         AssetUid uid = AssetUid.New();

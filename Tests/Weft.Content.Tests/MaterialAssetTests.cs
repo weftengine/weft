@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Text;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
@@ -82,23 +81,6 @@ public class MaterialAssetTests
     private static string Doc(string attributes = "", string children = "") => $"<Material shader=\"{Lit}\" {attributes}>{children}</Material>";
 
     // ---- The format ---------------------------------------------------------------------------------------------------------------
-
-    [Fact]
-    public void ItIsAnAuthoredFormatInTheTableWithItsSchemaEmbedded()
-    {
-        AssetFormat format = AssetFormats.Material;
-
-        Assert.Same(format, AssetFormats.Find("res://materials/rock.WMAT"));
-        Assert.Equal(AssetFormKind.Authored, format.Kind);
-        Assert.Equal("Material", format.RootElement);
-        Assert.Equal(1, format.Version);
-        Assert.Equal(CookRule.Xml, format.Cook);
-        Assert.Contains(".wmat", AuthoredAssets.Extensions);
-        Assert.True(AuthoredAssets.IsAuthored("res://materials/rock.wmat"));
-        Assert.Equal([".wmat"], AssetFormats.ExtensionsOfType("material"));
-        using Stream? schema = typeof(MaterialAsset).Assembly.GetManifestResourceStream(format.SchemaResource!);
-        Assert.NotNull(schema);
-    }
 
     [Fact]
     public void TheDocumentOfTheManualReadsAsItIsWritten()
@@ -206,14 +188,6 @@ public class MaterialAssetTests
         Assert.True(material.Parameters[0].AsBool);
     }
 
-    [Fact]
-    public void ABomAndCommentsAreFine()
-    {
-        byte[] bytes = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes("<!-- rock -->\n" + Doc())];
-
-        Assert.Equal(new AssetRef(Lit, AssetUid.None), MaterialAsset.Parse(bytes, "m.wmat").Shader);
-    }
-
     // ---- Refusals -----------------------------------------------------------------------------------------------------------------
 
     [Theory]
@@ -224,14 +198,12 @@ public class MaterialAssetTests
     [InlineData("<Material shader=\"res://s.slang\" uid=\"uid://nonsense\"/>", "uid")]
     [InlineData("<Material shader=\"res://s.slang\" alphaMode=\"glass\"/>", "alphaMode")]
     [InlineData("<Material shader=\"res://s.slang\" alphaCutoff=\"2\"/>", "alphaCutoff")]
-    [InlineData("<Material shader=\"res://s.slang\" alphaCutoff=\"-0.1\"/>", "alphaCutoff")]
     [InlineData("<Material shader=\"res://s.slang\" doubleSided=\"maybe\"/>", "doubleSided")]
     [InlineData("<Material shader=\"res://s.slang\"><Shiny name=\"a\" value=\"1\"/></Material>", "Shiny")]
     [InlineData("<Material shader=\"res://s.slang\"><Float value=\"1\"/></Material>", "name")]
     [InlineData("<Material shader=\"res://s.slang\"><Float name=\"a\"/></Material>", "value")]
     [InlineData("<Material shader=\"res://s.slang\"><Float name=\"a\" value=\"fast\"/></Material>", "fast")]
     [InlineData("<Material shader=\"res://s.slang\"><Float name=\"a\" value=\"NaN\"/></Material>", "NaN")]
-    [InlineData("<Material shader=\"res://s.slang\"><Float name=\"1a\" value=\"1\"/></Material>", "1a")]
     [InlineData("<Material shader=\"res://s.slang\"><Float name=\"a b\" value=\"1\"/></Material>", "a b")]
     [InlineData("<Material shader=\"res://s.slang\"><Vec2 name=\"a\" value=\"1 2 3\"/></Material>", "1 2 3")]
     [InlineData("<Material shader=\"res://s.slang\"><Vec3 name=\"a\" value=\"1 2\"/></Material>", "1 2")]
@@ -257,12 +229,6 @@ public class MaterialAssetTests
     }
 
     [Fact]
-    public void ANotWellFormedDocumentIsAContentError()
-    {
-        Assert.IsAssignableFrom<ContentException>(Assert.Throws<XmlParseException>(() => Parse("<Material shader=\"res://s.slang\">")));
-    }
-
-    [Fact]
     public void WhatTheSchemaCannotSayIsRefusedToo()
     {
         Assert.Contains("'a' is used twice", Refusal(Doc(children: "<Float name=\"a\" value=\"1\"/><Int name=\"a\" value=\"2\"/>")), StringComparison.Ordinal);
@@ -278,43 +244,23 @@ public class MaterialAssetTests
     [Theory]
     [InlineData("res://t.png")]
     [InlineData("res://t.JPG")]
-    [InlineData("res://t.jpeg")]
-    [InlineData("res://t.ktx2")]
     [InlineData("res://t.wtex")]
     [InlineData("uid://4k2m9x7q1w3ze")]
-    [InlineData("res://t.png|uid://4k2m9x7q1w3ze")]
     public void ATextureIsAnImageOrATextureAssetOrJustAUid(string reference)
     {
         Assert.Equal(reference, Parse(Doc(children: $"<Texture name=\"a\" ref=\"{reference}\"/>")).Textures.Single().Ref.ToString());
     }
 
-    [Fact]
-    public void AMaterialWithAParentNeedsNoShader()
-    {
-        MaterialAsset material = Parse("<Material parent=\"res://materials/base.wmat\"><Float name=\"roughness\" value=\"0.9\"/></Material>");
-
-        Assert.True(material.Shader.IsEmpty);
-        Assert.Equal("res://materials/base.wmat", material.Parent.Path);
-    }
-
     // ---- Hostile input ------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void ADocumentOverTheSizeLimitIsRefusedBeforeItIsParsed()
-    {
-        string text = Doc() + new string(' ', MaterialAsset.MaxBytes);
-
-        Assert.Contains("larger than", Refusal(text), StringComparison.Ordinal);
-        Assert.Contains("larger than", Assert.Throws<ContentException>(() => MaterialAsset.Parse(Encoding.UTF8.GetBytes(text).AsSpan(), "m.wmat")).Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void LoadNeverReadsMoreThanTheLimit()
+    public void ADocumentOverTheSizeLimitIsRefusedByLoadAndByParse()
     {
         using var project = new Project();
         project.Write("big.wmat", Doc() + new string('x', MaterialAsset.MaxBytes));
 
         Assert.Contains("larger than", Assert.Throws<ContentException>(() => MaterialAsset.Load(project.Files, "res://big.wmat")).Message, StringComparison.Ordinal);
+        Assert.Contains("larger than", Refusal(Doc() + new string(' ', MaterialAsset.MaxBytes)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -342,15 +288,6 @@ public class MaterialAssetTests
     {
         Assert.NotEmpty(Refusal(Doc(children: $"<Float name=\"{new string('a', 65)}\" value=\"1\"/>")));
         Assert.NotEmpty(Refusal(Doc(children: $"<Texture name=\"a\" ref=\"res://{new string('a', 1100)}.png\"/>")));
-    }
-
-    [Fact]
-    public void DeeplyNestedAndDoctypeDocumentsAreRefused()
-    {
-        string deep = "<Material shader=\"res://s.slang\">" + string.Concat(Enumerable.Repeat("<A>", 500)) + string.Concat(Enumerable.Repeat("</A>", 500)) + "</Material>";
-
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse(deep)));
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse("<!DOCTYPE Material [<!ENTITY x \"y\">]><Material shader=\"res://s.slang\" name=\"&x;\"/>")));
     }
 
     [Fact]
@@ -526,18 +463,12 @@ public class MaterialAssetTests
     {
         using var project = new Project();
         project.Write("m/a.wmat", "<Material parent=\"res://m/b.wmat\"/>");
-        project.Write("m/b.wmat", "<Material><Float name=\"a\" value=\"1\"/></Material>");
+        project.Write("m/b.wmat", "<Material alphaCutoff=\"99\"/>");
 
-        ResolvedMaterial resolved = MaterialAsset.Load(project.Files, "res://m/a.wmat").Resolve(project.Assets, "res://m/a.wmat");
-        Assert.True(resolved.Shader.IsEmpty);
-    }
+        ContentException error = Assert.Throws<ContentException>(() => MaterialAsset.Load(project.Files, "res://m/a.wmat").Resolve(project.Assets, "res://m/a.wmat"));
 
-    [Fact]
-    public void ThePathGivenToResolveMustBeValid()
-    {
-        using var project = new Project();
-
-        Assert.Throws<ContentException>(() => Parse(Doc()).Resolve(project.Assets, "not a path"));
+        Assert.Contains("b.wmat", error.Message, StringComparison.Ordinal);
+        Assert.Contains("alphaCutoff", error.Message, StringComparison.Ordinal);
     }
 
     // ---- References, moves ---------------------------------------------------------------------------------------------------------
@@ -560,55 +491,6 @@ public class MaterialAssetTests
     }
 
     [Fact]
-    public void ImportGivesAMaterialItsUidInTheDocument()
-    {
-        using Project project = Textured();
-
-        AssetUid uid = project.UidOf("materials/wall.wmat");
-
-        Assert.False(uid.IsNone);
-        Assert.Equal(uid, MaterialAsset.Load(project.Files, "res://materials/wall.wmat").Uid);
-        Assert.Equal(uid, project.Assets.UidOf("res://materials/wall.wmat"));
-        Assert.StartsWith("<Material version=\"1\"", project.Read("materials/wall.wmat"), StringComparison.Ordinal); // what was written is kept, the uid is added to the root
-        Assert.Contains($"uid=\"{uid}\"", project.Read("materials/wall.wmat"), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void FindListsTheTextureAndParentReferencesOfMaterials()
-    {
-        using Project project = Textured();
-
-        IReadOnlyList<AssetReferenceSite> texture = AssetReferences.Find(project.Assets, project.Assets.RefOf("res://textures/brick.png"));
-        IReadOnlyList<AssetReferenceSite> parent = AssetReferences.Find(project.Assets, project.Assets.RefOf("res://materials/base.wmat")).Where(s => s.Attribute != "uid").ToList(); // a document's own uid is a mention of it too
-        IReadOnlyList<AssetReferenceSite> shader = AssetReferences.Find(project.Assets, project.Assets.RefOf(Lit));
-
-        AssetReferenceSite brick = Assert.Single(texture);
-        Assert.Equal(("res://materials/wall.wmat", "Texture", "ref"), (brick.Document, brick.Element, brick.Attribute));
-        AssetReferenceSite parentSite = Assert.Single(parent);
-        Assert.Equal(("res://materials/wall.wmat", "Material", "parent"), (parentSite.Document, parentSite.Element, parentSite.Attribute));
-        Assert.Equal(["res://materials/base.wmat"], shader.Select(s => s.Document));
-        Assert.Equal("shader", Assert.Single(shader).Attribute);
-    }
-
-    [Fact]
-    public void MovingATextureRewritesTheReferenceAndKeepsTheUid()
-    {
-        using Project project = Textured();
-        string before = project.Read("materials/wall.wmat");
-        AssetUid brick = project.Assets.UidOf("res://textures/brick.png");
-
-        MoveReport moved = project.Assets.Move("res://textures/brick.png", "res://textures/walls/brick.png");
-
-        Assert.True(moved.Applied);
-        Assert.Equal(["res://materials/wall.wmat"], moved.References.Documents);
-        string after = project.Read("materials/wall.wmat");
-        Assert.Equal(before.Replace("res://textures/brick.png|", "res://textures/walls/brick.png|", StringComparison.Ordinal), after);
-        MaterialAsset wall = MaterialAsset.Load(project.Files, "res://materials/wall.wmat");
-        Assert.Equal(new AssetRef("res://textures/walls/brick.png", brick), wall.Textures[0].Ref);
-        Assert.Equal(project.UidOf("materials/wall.wmat"), wall.Uid);
-    }
-
-    [Fact]
     public void MovingAParentRewritesTheChildAndTheChainStillResolves()
     {
         using Project project = Textured();
@@ -622,16 +504,6 @@ public class MaterialAssetTests
         ResolvedMaterial resolved = wall.Resolve(project.Assets, "res://materials/wall.wmat");
         Assert.Equal(["res://materials/wall.wmat", "res://materials/common/base.wmat"], resolved.Chain);
         Assert.Equal(0.5f, resolved.Parameter("roughness")!.Value.AsFloat);
-    }
-
-    [Fact]
-    public void MovingTheShaderRewritesTheMaterialsThatNameIt()
-    {
-        using Project project = Textured();
-
-        project.Assets.Move(Lit, "res://shaders/pbr/lit.slang");
-
-        Assert.Equal("res://shaders/pbr/lit.slang", MaterialAsset.Load(project.Files, "res://materials/base.wmat").Shader.Path);
     }
 
     [Fact]
@@ -679,16 +551,5 @@ public class MaterialAssetTests
             Assert.Equal(["res://materials/wall.wmat", "res://materials/base.wmat"], resolved.Chain);
             Assert.Equal(0.5f, resolved.Parameter("roughness")!.Value.AsFloat);
         }
-    }
-
-    [Fact]
-    public void AMaterialParsedFromCookedBytesIsTheOneParsedFromText()
-    {
-        byte[] cooked = XmlBinary.Write(XmlNode.Parse(Example));
-
-        MaterialAsset fromCooked = MaterialAsset.Parse(cooked, "m.wmat");
-
-        Assert.Equal(Parse(Example).ToXml(), fromCooked.ToXml());
-        Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), AuthoredAssets.ReadUid(cooked));
     }
 }

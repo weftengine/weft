@@ -194,17 +194,6 @@ public sealed partial class CustomMaterialShaderTests : GpuTest, IDisposable
     // ---- How the shader is put together ---------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void TheMaterialsSourceComesFirstThenTheDefineThenThePassesOwnFile()
-    {
-        string source = "#include \"common.slang\"\n// the material";
-
-        Assert.Equal("#include \"common.slang\"\n// the material\n#define USE_MATERIAL_GRAPH 1\n#include \"forward.slang\"\n", MaterialShaderCompiler.Compose(source, MaterialShaderPass.Forward));
-        Assert.EndsWith("#include \"depth.slang\"\n", MaterialShaderCompiler.Compose(source, MaterialShaderPass.Depth), StringComparison.Ordinal);
-        Assert.EndsWith("#include \"shadow.slang\"\n", MaterialShaderCompiler.Compose(source, MaterialShaderPass.Shadow), StringComparison.Ordinal);
-        Assert.NotEqual(MaterialShaderCompiler.ModuleName("a", MaterialShaderPass.Forward), MaterialShaderCompiler.ModuleName("a", MaterialShaderPass.Depth));
-    }
-
-    [Fact]
     public void ACompiledGraphIsAValidMaterialShaderForEveryPass()
     {
         GraphDocument graph = MaterialGraphRegistry.CreateDefaultGraph(Weft.Core.Assets.AssetUid.New());

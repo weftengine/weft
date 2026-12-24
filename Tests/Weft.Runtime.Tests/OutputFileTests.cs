@@ -9,7 +9,7 @@ namespace Weft.Runtime.Tests;
 public class OutputFileTests
 {
     [Fact]
-    public void WriteCreatesTheFoldersOfThePath()
+    public void WriteCreatesTheFoldersOfThePathAndReplacesWhatIsThere()
     {
         string root = Path.Combine(Path.GetTempPath(), "weft-output-" + Guid.NewGuid().ToString("N"));
         try
@@ -18,23 +18,7 @@ public class OutputFileTests
             OutputFile.Write(path, [1, 2, 3]);
 
             Assert.Equal([1, 2, 3], File.ReadAllBytes(path));
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void WriteReplacesAnExistingFile()
-    {
-        string root = Path.Combine(Path.GetTempPath(), "weft-output-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            string path = Path.Combine(root, "frame.png");
-            OutputFile.Write(path, [1, 2, 3, 4]);
             OutputFile.Write(path, [9]);
-
             Assert.Equal([9], File.ReadAllBytes(path));
         }
         finally

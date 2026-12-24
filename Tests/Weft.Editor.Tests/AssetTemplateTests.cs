@@ -118,50 +118,32 @@ public sealed class AssetTemplateTests
         Assert.Contains(document.Nodes, n => n.Type == "output.surface");
     }
 
+    /// <summary>The scene's and the prefab's schemas belong to the ECS library, and the data record's to the game: the editor's other tests open those.</summary>
     [Fact]
-    public void ASoundEventTemplateMatchesTheFormatsSchemaAndTheMenuOffersIt()
+    public void EveryTemplateOfAnAssetFormatIsWhatTheFormatsSchemaAcceptsAndShowsAsThatFormat()
     {
         using var rig = new ProjectRig(schema: s_schema);
         rig.Project.Browser.Navigate("res://");
         var files = rig.Project.Session.Files!;
+        AssetTemplate[] templates = [.. AssetTemplates.All.Where(t => t.Format.SchemaResource is { } name && typeof(AssetFormats).Assembly.GetManifestResourceInfo(name) is not null && !t.NeedsOption)];
+        Assert.Contains(templates, t => t.Format == AssetFormats.SoundEvent);
+        Assert.Contains(templates, t => t.Format == AssetFormats.Effect);
 
-        Assert.Contains(AssetTemplates.All, t => t.Id == "sound_event" && t.Label == "Sound event" && t.Format == AssetFormats.SoundEvent && !t.NeedsOption);
-        string path = Make(rig, "sound_event");
-        Assert.Equal("res://New Sound Event.wsfx", path);
-        Assert.Contains(rig.Project.Browser.Entries, e => e.Path == path && e.Format == AssetFormats.SoundEvent && e.Icon == BrowserIcon.SoundEvent && e.IsAuthored);
-        Assert.Equal("soundevent", AssetKinds.TypeOfPath(path));
+        foreach (AssetTemplate template in templates)
+        {
+            string path = Make(rig, template.Id);
+            Assert.Contains(rig.Project.Browser.Entries, e => e.Path == path && e.Format == template.Format && e.IsAuthored);
 
-        // The document is what the format's schema accepts, read as text or as the cooked XML a pack holds.
-        using System.IO.Stream stream = typeof(AssetFormats).Assembly.GetManifestResourceStream(AssetFormats.SoundEvent.SchemaResource!)!;
-        using var reader = new StreamReader(stream);
-        var schema = new Weft.Content.Xml.SchemaSet();
-        schema.LoadText(reader.ReadToEnd(), "sfx.xsd");
-        byte[] bytes = files.ReadAllBytes(path);
-        Assert.Equal(AssetFormats.SoundEvent.Version, AuthoredDocument.Read(bytes, AssetFormats.SoundEvent, path, schema).Version);
-        Assert.Equal(SoundEventAsset.Load(files, path).Uid, AuthoredDocument.Read(Weft.Content.Xml.XmlBinary.Write(Weft.Content.Xml.XmlFile.Read(bytes, path)), AssetFormats.SoundEvent, path, schema).Uid);
-    }
-
-    [Fact]
-    public void AParticleEffectTemplateMatchesTheFormatsSchemaAndTheMenuOffersIt()
-    {
-        using var rig = new ProjectRig(schema: s_schema);
-        rig.Project.Browser.Navigate("res://");
-        var files = rig.Project.Session.Files!;
-
-        Assert.Contains(AssetTemplates.All, t => t.Id == "effect" && t.Label == "Particle effect" && t.Format == AssetFormats.Effect && !t.NeedsOption);
-        string path = Make(rig, "effect");
-        Assert.Equal("res://New Effect.wfx", path);
-        Assert.Contains(rig.Project.Browser.Entries, e => e.Path == path && e.Format == AssetFormats.Effect && e.Icon == BrowserIcon.Effect && e.IsAuthored);
-        Assert.Equal("effect", AssetKinds.TypeOfPath(path));
-
-        // The document is what the format's schema accepts, read as text or as the cooked XML a pack holds.
-        using System.IO.Stream stream = typeof(AssetFormats).Assembly.GetManifestResourceStream(AssetFormats.Effect.SchemaResource!)!;
-        using var reader = new StreamReader(stream);
-        var schema = new Weft.Content.Xml.SchemaSet();
-        schema.LoadText(reader.ReadToEnd(), "effect.xsd");
-        byte[] bytes = files.ReadAllBytes(path);
-        Assert.Equal(AssetFormats.Effect.Version, AuthoredDocument.Read(bytes, AssetFormats.Effect, path, schema).Version);
-        Assert.Equal(EffectAsset.Load(files, path).Uid, AuthoredDocument.Read(Weft.Content.Xml.XmlBinary.Write(Weft.Content.Xml.XmlFile.Read(bytes, path)), AssetFormats.Effect, path, schema).Uid);
+            // The document is what the format's schema accepts, read as text or as the cooked XML a pack holds.
+            using System.IO.Stream stream = typeof(AssetFormats).Assembly.GetManifestResourceStream(template.Format.SchemaResource!)!;
+            using var reader = new StreamReader(stream);
+            var schema = new Weft.Content.Xml.SchemaSet();
+            schema.LoadText(reader.ReadToEnd(), "schema.xsd");
+            byte[] bytes = files.ReadAllBytes(path);
+            AuthoredDocument text = AuthoredDocument.Read(bytes, template.Format, path, schema);
+            Assert.Equal(template.Format.Version, text.Version);
+            Assert.Equal(text.Uid, AuthoredDocument.Read(Weft.Content.Xml.XmlBinary.Write(Weft.Content.Xml.XmlFile.Read(bytes, path)), template.Format, path, schema).Uid);
+        }
     }
 
     [Fact]

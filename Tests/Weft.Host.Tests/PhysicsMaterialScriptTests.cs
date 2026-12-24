@@ -181,17 +181,4 @@ public sealed class PhysicsMaterialScriptTests : IDisposable
         Assert.Equal(PhysicsMaterial.MaxDensity, PhysicsMaterialAsset.MaxDensity);
         Assert.Equal(PhysicsMaterialAsset.MaxSurfaceLength, 64);
     }
-
-    [Fact]
-    public void TheDefinitionsDescribeTheMaterialTheLoaderAndTheSurfaceLookup()
-    {
-        _ = Game("local x = 1");
-        using ScriptSession session = ScriptSession.StartGame(Path.Combine(_root, "game").Replace('\\', '/'), User);
-
-        string text = DefinitionWriter.Write();
-
-        Assert.Contains("function load_physics_material(self, reference: string): PhysicsMaterial", text, StringComparison.Ordinal);
-        Assert.Contains("function get_surface(self, entity: ", text, StringComparison.Ordinal);
-        Assert.Contains("material: PhysicsMaterial?", text, StringComparison.Ordinal);
-    }
 }

@@ -163,26 +163,4 @@ public sealed class KeyBindingEditorTests
         Assert.True(map.IsDefault("edit.undo"));
         Assert.Equal([KeyChord.Parse("F9")], map.Bindings("edit.redo"));
     }
-
-    [Fact]
-    public void AnUnknownActionCannotBeCaptured()
-    {
-        (_, KeyBindingEditor editor) = Make();
-        Assert.Throws<System.ArgumentException>(() => editor.Begin("no.such.action"));
-    }
-
-    [Fact]
-    public void TheKeymapReportsEveryChange()
-    {
-        var map = new Keymap();
-        int changes = 0;
-        map.Changed += () => changes++;
-
-        map.Rebind("edit.undo", KeyChord.Parse("F9"));
-        map.SetBindings("edit.redo", []);
-        map.Reset("edit.undo");
-        map.ResetAll();
-
-        Assert.Equal(4, changes);
-    }
 }

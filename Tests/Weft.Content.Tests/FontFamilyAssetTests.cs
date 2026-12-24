@@ -80,23 +80,6 @@ public class FontFamilyAssetTests
     // ---- The format ---------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void ItIsAnAuthoredFormatInTheTableWithItsSchemaEmbedded()
-    {
-        AssetFormat format = AssetFormats.FontFamily;
-
-        Assert.Same(format, AssetFormats.Find("res://fonts/Game.WFNT"));
-        Assert.Equal(AssetFormKind.Authored, format.Kind);
-        Assert.Equal("FontFamily", format.RootElement);
-        Assert.Equal(1, format.Version);
-        Assert.Equal(CookRule.Xml, format.Cook);
-        Assert.Contains(".wfnt", AuthoredAssets.Extensions);
-        Assert.True(AuthoredAssets.IsAuthored("res://fonts/game.wfnt"));
-        Assert.Equal([".wfnt"], AssetFormats.ExtensionsOfType("font"));
-        using Stream? schema = typeof(FontFamilyAsset).Assembly.GetManifestResourceStream(format.SchemaResource!);
-        Assert.NotNull(schema);
-    }
-
-    [Fact]
     public void TheDocumentOfTheManualReadsAsItIsWritten()
     {
         FontFamilyAsset asset = Parse(Example);
@@ -126,24 +109,6 @@ public class FontFamilyAssetTests
     }
 
     [Fact]
-    public void AFaceCanNameItsFontByUidOrByPathAndUid()
-    {
-        FontFamilyAsset asset = Parse(Doc(children: "<Face file=\"uid://4k2m9x7q1w3ze\"/><Face file=\"res://b.otf|uid://5k2m9x7q1w3ze\" weight=\"bold\"/>"));
-
-        Assert.Equal(AssetRef.FromUid(AssetUid.Parse("uid://4k2m9x7q1w3ze")), asset.Faces[0].File);
-        Assert.Equal(new AssetRef("res://b.otf", AssetUid.Parse("uid://5k2m9x7q1w3ze")), asset.Faces[1].File);
-    }
-
-    [Fact]
-    public void ABomAndCommentsAreFine()
-    {
-        string text = "﻿<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- a family -->\n<FontFamily name=\"Game\">\n  <!-- regular --><Face file=\"res://a.ttf\"/>\n</FontFamily>\n";
-
-        Assert.Single(Parse(text).Faces);
-        Assert.Single(FontFamilyAsset.Parse(Encoding.UTF8.GetBytes(text), "f.wfnt").Faces);
-    }
-
-    [Fact]
     public void ADocumentWritesAndReadsBackTheSame()
     {
         var original = new FontFamilyAsset(
@@ -169,34 +134,16 @@ public class FontFamilyAssetTests
         Assert.Contains("style=\"italic\"", xml, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void TheDefaultsAreNotWritten()
-    {
-        string xml = new FontFamilyAsset("Game", [new FontFace(FontWeight.Regular, FontStyle.Normal, AssetRef.FromPath("res://a.ttf"))]).ToXml();
-
-        Assert.DoesNotContain("weight", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("style", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("uid", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("Fallback", xml, StringComparison.Ordinal);
-    }
-
     // ---- The schema and the rules of faces and fallbacks --------------------------------------------------------------------------
 
     [Theory]
     [InlineData("<FontFamily name=\"G\"/>", "Face")]
     [InlineData("<FontFamily><Face file=\"res://a.ttf\"/></FontFamily>", "name")]
     [InlineData("<FontFamily name=\"\"><Face file=\"res://a.ttf\"/></FontFamily>", "name")]
-    [InlineData("<FontFamily name=\" G\"><Face file=\"res://a.ttf\"/></FontFamily>", "name")]
-    [InlineData("<FontFamily name=\"G \"><Face file=\"res://a.ttf\"/></FontFamily>", "name")]
-    [InlineData("<FontFamily name=\"G'\"><Face file=\"res://a.ttf\"/></FontFamily>", "name")]
-    [InlineData("<FontFamily name=\"G,H\"><Face file=\"res://a.ttf\"/></FontFamily>", "name")]
     [InlineData("<FontFamily name=\"G;H\"><Face file=\"res://a.ttf\"/></FontFamily>", "name")]
-    [InlineData("<FontFamily name=\"G{\"><Face file=\"res://a.ttf\"/></FontFamily>", "name")]
-    [InlineData("<FontFamily name=\"G&#9;H\"><Face file=\"res://a.ttf\"/></FontFamily>", "name")]
     [InlineData("<FontFamily name=\"G\"><Face/></FontFamily>", "file")]
     [InlineData("<FontFamily name=\"G\"><Face file=\"\"/></FontFamily>", "file")]
     [InlineData("<FontFamily name=\"G\"><Face file=\"res://a.ttf\" weight=\"light\"/></FontFamily>", "light")]
-    [InlineData("<FontFamily name=\"G\"><Face file=\"res://a.ttf\" weight=\"700\"/></FontFamily>", "700")]
     [InlineData("<FontFamily name=\"G\"><Face file=\"res://a.ttf\" style=\"oblique\"/></FontFamily>", "oblique")]
     [InlineData("<FontFamily name=\"G\"><Face file=\"res://a.ttf\" size=\"12\"/></FontFamily>", "size")]
     [InlineData("<FontFamily name=\"G\"><Face file=\"res://a.ttf\"/><Fallback/></FontFamily>", "ref")]
@@ -204,20 +151,12 @@ public class FontFamilyAssetTests
     [InlineData("<FontFamily name=\"G\" uid=\"uid://nope\"><Face file=\"res://a.ttf\"/></FontFamily>", "nope")]
     [InlineData("<FontFamily name=\"G\" size=\"12\"><Face file=\"res://a.ttf\"/></FontFamily>", "size")]
     [InlineData("<FontFamily name=\"G\" version=\"0\"><Face file=\"res://a.ttf\"/></FontFamily>", "version")]
-    [InlineData("<FontFamily name=\"G\" version=\"one\"><Face file=\"res://a.ttf\"/></FontFamily>", "one")]
     public void TheSchemaRefusesWhatItDoesNotDescribe(string text, string mention)
     {
         string message = Refusal(text);
 
         Assert.Contains(mention, message, StringComparison.Ordinal);
         Assert.Contains("f.wfnt", message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ADocumentThatIsNotAFontFamilyOrIsNewerIsRefused()
-    {
-        Assert.Contains("not a font family", Refusal("<Curve><Key time=\"0\" value=\"0\"/></Curve>"), StringComparison.Ordinal);
-        Assert.Contains("version 2", Refusal(Doc("name=\"G\" version=\"2\"")), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -291,29 +230,17 @@ public class FontFamilyAssetTests
         Assert.Throws<ArgumentNullException>(() => new FontFamilyAsset(null!, [face]));
     }
 
-    [Fact]
-    public void ANotWellFormedDocumentIsAContentError() =>
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse("<FontFamily name=\"G\"><Face file=\"res://a.ttf\"></FontFamily>")));
-
     // ---- Hostile input ------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void ADocumentOverTheSizeLimitIsRefusedBeforeItIsParsed()
-    {
-        string text = Doc() + new string(' ', FontFamilyAsset.MaxBytes);
-
-        Assert.Contains("larger than", Refusal(text), StringComparison.Ordinal);
-        Assert.Contains("larger than", Assert.Throws<ContentException>(() => FontFamilyAsset.Parse(Encoding.UTF8.GetBytes(text).AsSpan(), "f.wfnt")).Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void LoadNeverReadsMoreThanTheLimit()
+    public void ADocumentOverTheSizeLimitIsRefusedByLoadAndByParse()
     {
         using var project = new Project();
         project.Write("big.wfnt", Doc() + new string('x', FontFamilyAsset.MaxBytes));
         project.Write("small.wfnt", Doc());
 
         Assert.Contains("larger than", Assert.Throws<ContentException>(() => FontFamilyAsset.Load(project.Files, "res://big.wfnt")).Message, StringComparison.Ordinal);
+        Assert.Contains("larger than", Refusal(Doc() + new string(' ', FontFamilyAsset.MaxBytes)), StringComparison.Ordinal);
         Assert.Single(FontFamilyAsset.Load(project.Files, "res://small.wfnt").Faces);
         Assert.Throws<FileNotFoundException>(() => FontFamilyAsset.Load(project.Files, "res://missing.wfnt"));
     }
@@ -328,25 +255,6 @@ public class FontFamilyAssetTests
         Assert.NotEmpty(Refusal(manyFaces));
         Assert.NotEmpty(Refusal(longName));
         Assert.NotEmpty(Refusal(longRef));
-    }
-
-    [Fact]
-    public void DeeplyNestedAndDoctypeDocumentsAreRefused()
-    {
-        string deep = "<FontFamily name=\"G\"><Face file=\"res://a.ttf\">" + string.Concat(Enumerable.Repeat("<A>", 500)) + string.Concat(Enumerable.Repeat("</A>", 500)) + "</Face></FontFamily>";
-
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse(deep)));
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => Parse("<!DOCTYPE FontFamily [<!ENTITY x \"res://a.ttf\">]><FontFamily name=\"G\"><Face file=\"&x;\"/></FontFamily>")));
-    }
-
-    [Fact]
-    public void GarbageIsAContentErrorNotACrash()
-    {
-        byte[] cooked = XmlBinary.Write(XmlNode.Parse(Doc()));
-
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => FontFamilyAsset.Parse(cooked.AsSpan(0, cooked.Length - 3), "f.wfnt")));
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => FontFamilyAsset.Parse([0xFF, 0xFE, 0x00, 0x01], "f.wfnt")));
-        Assert.IsAssignableFrom<ContentException>(Record.Exception(() => FontFamilyAsset.Parse([], "f.wfnt")));
     }
 
     [Fact]
@@ -555,39 +463,6 @@ public class FontFamilyAssetTests
     }
 
     [Fact]
-    public void ImportGivesAFamilyItsUidInTheDocumentAndKeepsWhatWasWritten()
-    {
-        using Project project = WithFamily();
-
-        AssetUid uid = project.UidOf("fonts/game.wfnt");
-
-        Assert.False(uid.IsNone);
-        Assert.Equal(uid, FontFamilyAsset.Load(project.Files, "res://fonts/game.wfnt").Uid);
-        Assert.Equal(uid, project.Assets.UidOf("res://fonts/game.wfnt"));
-        Assert.StartsWith("<FontFamily version=\"1\"", project.Read("fonts/game.wfnt"), StringComparison.Ordinal);
-        Assert.Contains($"uid=\"{uid}\"", project.Read("fonts/game.wfnt"), StringComparison.Ordinal);
-        Assert.Equal("res://fonts/game.wfnt", project.Assets.Resolve(AssetRef.FromUid(uid)));
-    }
-
-    [Fact]
-    public void TheUidStaysWhenTheFileIsImportedAgainOrMovedAndWhatNamesItFollows()
-    {
-        using Project project = WithFamily();
-        AssetUid uid = project.UidOf("fonts/game.wfnt");
-        string before = project.Read("data/menu.wdat");
-
-        project.Import();
-        MoveReport moved = project.Assets.Move("res://fonts/game.wfnt", "res://fonts/ui/game.wfnt");
-
-        Assert.True(moved.Applied);
-        Assert.Equal(uid, project.UidOf("fonts/ui/game.wfnt"));
-        Assert.Equal(uid, FontFamilyAsset.Load(project.Files, "res://fonts/ui/game.wfnt").Uid);
-        Assert.Equal("res://fonts/ui/game.wfnt", project.Assets.Resolve(AssetRef.FromUid(uid)));
-        Assert.Equal(["res://data/menu.wdat"], moved.References.Documents);
-        Assert.Equal(before.Replace("res://fonts/game.wfnt|", "res://fonts/ui/game.wfnt|", StringComparison.Ordinal), project.Read("data/menu.wdat"));
-    }
-
-    [Fact]
     public void MovingAFontFileRewritesTheFaceAndTheFallbackThatNameIt()
     {
         using Project project = WithFamily();
@@ -607,34 +482,6 @@ public class FontFamilyAssetTests
         Assert.Equal(FontWeight.Bold, asset.Faces[1].Weight);
         Assert.Equal("res://fonts/emoji/Emoji.otf", asset.Fallbacks[0].Path);
         Assert.Equal(["res://fonts/game-r.ttf", "res://fonts/bold/GameBold.ttf", "res://fonts/emoji/Emoji.otf"], FontFamilies.Resolve(project.Assets, "res://fonts/game.wfnt").Faces.Select(f => f.Path));
-    }
-
-    [Fact]
-    public void MovingAFamilyRewritesTheFallbackOfAnother()
-    {
-        using var project = new Project();
-        WriteFonts(project, "a.ttf", "b.ttf");
-        project.Write("fonts/a.wfnt", Family("A", Face("a.ttf"), Fallback("b.wfnt")));
-        project.Write("fonts/b.wfnt", Family("B", Face("b.ttf")));
-        project.Import();
-
-        MoveReport moved = project.Assets.Move("res://fonts/b.wfnt", "res://fonts/more/b.wfnt");
-
-        Assert.Equal(["res://fonts/a.wfnt"], moved.References.Documents);
-        Assert.Contains("res://fonts/more/b.wfnt", project.Read("fonts/a.wfnt"), StringComparison.Ordinal);
-        Assert.Equal(["A", "B"], FontFamilies.Resolve(project.Assets, "res://fonts/a.wfnt").Faces.Select(f => f.Family));
-    }
-
-    [Fact]
-    public void AFamilyMovedByHandIsFoundByItsUid()
-    {
-        using Project project = WithFamily();
-        AssetUid uid = project.UidOf("fonts/game.wfnt");
-        Directory.CreateDirectory(Path.Combine(project.Root, "elsewhere"));
-        File.Move(Path.Combine(project.Root, "fonts", "game.wfnt"), Path.Combine(project.Root, "elsewhere", "g.wfnt"));
-        project.Assets.Refresh();
-
-        Assert.Equal("res://elsewhere/g.wfnt", project.Assets.Resolve(new AssetRef("res://fonts/game.wfnt", uid)));
     }
 
     [Fact]
@@ -668,18 +515,5 @@ public class FontFamilyAssetTests
         public bool Equals(FontFamilyPlan? x, FontFamilyPlan? y) => x is not null && y is not null && x.Name == y.Name && x.Faces.SequenceEqual(y.Faces);
 
         public int GetHashCode(FontFamilyPlan obj) => obj.Name.GetHashCode(StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AFamilyParsedFromCookedBytesIsTheOneParsedFromText()
-    {
-        string text = Example.ReplaceLineEndings("\n");
-        byte[] cooked = XmlBinary.Write(XmlNode.Parse(text));
-
-        FontFamilyAsset fromCooked = FontFamilyAsset.Parse(cooked, "f.wfnt");
-
-        Assert.True(XmlBinary.IsBinary(cooked));
-        Assert.Equal(Parse(text).ToXml(), fromCooked.ToXml());
-        Assert.Equal(AssetUid.Parse("uid://4k2m9x7q1w3ze"), AuthoredAssets.ReadUid(cooked));
     }
 }

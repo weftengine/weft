@@ -235,32 +235,7 @@ public sealed class ShaderImportTests : IDisposable
     }
 
     [Fact]
-    public void TheEnginesOwnShadersImportAndEveryRendererModuleLoadsFromItsArtifact()
-    {
-        string shaders = Path.Combine(AppContext.BaseDirectory, "Shaders");
-        foreach (string file in Directory.GetFiles(shaders, "*.slang"))
-        {
-            File.Copy(file, Path.Combine(_root, Path.GetFileName(file)));
-        }
-
-        ImportReport report = Import();
-
-        Assert.True(report.Success, string.Join("\n", report.Failed.Select(f => f.Message)));
-        Assert.DoesNotContain("common.slang", report.Imported);
-        Assert.DoesNotContain("bsdf.slang", report.Imported); // a library: it has no entry point
-        Assert.Contains("dfg.slang", report.Imported);
-        var library = new ShaderLibrary(_files, createCompiler: _ => throw new InvalidOperationException("the compiler was started"));
-        foreach (string module in s_rendererModules.Where(m => File.Exists(Path.Combine(_root, m + ".slang"))))
-        {
-            Assert.NotEmpty(library.Load($"res://{module}.slang").EntryPoints);
-        }
-
-        string forward = _files.ReadAllText("res://imported/index.xml");
-        Assert.Contains("common.slang", forward);
-    }
-
-    [Fact]
-    public void TheEnginesForwardShaderImportsWithTheVariantThatTracesRaysAndTheRayTracingLibrariesAreNotAssets()
+    public void TheEnginesOwnShadersImportWithTheirVariantsAndEveryRendererModuleLoadsFromItsArtifact()
     {
         string shaders = Path.Combine(AppContext.BaseDirectory, "Shaders");
         foreach (string file in Directory.GetFiles(shaders, "*.slang").Concat(Directory.GetFiles(shaders, "*.wimp")))
@@ -271,14 +246,23 @@ public sealed class ShaderImportTests : IDisposable
         ImportReport report = Import();
 
         Assert.True(report.Success, string.Join("\n", report.Failed.Select(f => f.Message)));
-        Assert.Contains("forward.slang", report.Imported);
+        foreach (string module in new[] { "common.slang", "bsdf.slang", "rt_material.slang", "rt_reflections.slang", "gtao_depth.slang" })
+        {
+            Assert.DoesNotContain(module, report.Imported); // a library: it has no entry point
+        }
+
         Assert.Contains("rt_ao.slang", report.Imported);
-        Assert.DoesNotContain("rt_material.slang", report.Imported);     // libraries: no entry point
-        Assert.DoesNotContain("rt_reflections.slang", report.Imported);
-        Assert.DoesNotContain("gtao_depth.slang", report.Imported);
+        var library = new ShaderLibrary(_files, createCompiler: _ => throw new InvalidOperationException("the compiler was started"));
+        foreach (string module in s_rendererModules.Where(m => File.Exists(Path.Combine(_root, m + ".slang"))))
+        {
+            Assert.NotEmpty(library.Load($"res://{module}.slang").EntryPoints);
+        }
+
+        string index = _files.ReadAllText("res://imported/index.xml");
+        Assert.Contains("common.slang", index);
+        Assert.Contains("rt_reflections.slang", index);
         byte[] bundle = _files.ReadAllBytes("res://imported/forward.slang.wshd");
         Assert.Equal(["", "WEFT_RT=1"], ShaderBundle.Variants(bundle));
         Assert.NotEqual(ShaderBundle.Read(bundle).Spirv("forwardFs"), ShaderBundle.Read(bundle, "WEFT_RT=1").Spirv("forwardFs"));
-        Assert.Contains("rt_reflections.slang", _files.ReadAllText("res://imported/index.xml"));
     }
 }

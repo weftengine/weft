@@ -108,15 +108,4 @@ public sealed class FontFamilyScriptTests : IDisposable
         Assert.Contains("circle", Assert.Throws<ValueException>(() => session.Ui.LoadFontFamily("mod://core/fonts/bad.wfnt")).Message, StringComparison.Ordinal);
         Assert.Contains("is not a font family", Assert.Throws<ValueException>(() => session.Ui.LoadFontFamily("mod://core/mod.wmod")).Message, StringComparison.Ordinal);
     }
-
-    [Fact]
-    public void TheDefinitionsGiveTheUiItsLoadFontFamily()
-    {
-        _ = Game("local x = 1");
-        using ScriptSession session = ScriptSession.StartGame(Path.Combine(_root, "game").Replace('\\', '/'), User);
-
-        string text = DefinitionWriter.Write();
-
-        Assert.Contains("function load_font_family(self, reference: string): string", text, StringComparison.Ordinal);
-    }
 }

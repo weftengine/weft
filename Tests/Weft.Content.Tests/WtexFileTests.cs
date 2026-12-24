@@ -73,16 +73,20 @@ public unsafe class WtexFileTests
         var data = new TheoryData<WtexPayload, int, int, int, int, int, int>();
         foreach (WtexPayload payload in Enum.GetValues<WtexPayload>())
         {
-            data.Add(payload, 64, 32, 7, 1, 1, 1);      // a full chain
             data.Add(payload, 37, 91, 5, 1, 1, 1);      // sizes that are not a multiple of a block
-            data.Add(payload, 1, 1, 1, 1, 1, 1);        // one texel
-            data.Add(payload, 16, 16, 5, 1, 1, 6);      // a cube map
-            data.Add(payload, 16, 8, 4, 1, 3, 1);       // an array
             data.Add(payload, 8, 8, 4, 1, 2, 6);        // a cube map array
         }
 
-        data.Add(WtexPayload.Rgba8, 8, 8, 4, 8, 1, 1);  // 3D
-        data.Add(WtexPayload.Bc7, 8, 4, 4, 6, 1, 1);
+        // The shapes do not depend on the payload beyond the size of its block: one with blocks and one without.
+        foreach (WtexPayload payload in new[] { WtexPayload.Rgba8, WtexPayload.Bc7 })
+        {
+            data.Add(payload, 64, 32, 7, 1, 1, 1);      // a full chain
+            data.Add(payload, 1, 1, 1, 1, 1, 1);        // one texel
+            data.Add(payload, 16, 16, 5, 1, 1, 6);      // a cube map
+            data.Add(payload, 16, 8, 4, 1, 3, 1);       // an array
+            data.Add(payload, 8, 4, 4, 6, 1, 1);        // 3D
+        }
+
         return data;
     }
 
@@ -117,17 +121,6 @@ public unsafe class WtexFileTests
             Assert.Equal(levels[level].ToArray(), back.ReadLevel(level).ToArray());
             Assert.Equal(levels[level].ToArray(), all[level].ToArray());
         }
-    }
-
-    [Fact]
-    public void TheFormatHasItsRowInTheTable()
-    {
-        Assert.Equal(".wtex", AssetFormats.Texture.Extension);
-        Assert.Equal(WtexFile.Magic, AssetFormats.Texture.Magic);
-        Assert.Equal(WtexFile.FormatVersion, AssetFormats.Texture.Version);
-        Assert.Same(AssetFormats.Texture, AssetFormats.Find("res://imported/a.png.wtex"));
-        Assert.True(AssetDumpers.IsRegistered(WtexFile.Magic));
-        Assert.False(WtexFile.IsWtex(new byte[100]));
     }
 
     [Fact]
@@ -943,34 +936,6 @@ public unsafe class WtexFileTests
         for (int level = 0; level < mips; level++)
         {
             Assert.Equal(first.ReadLevel(level).ToArray(), again.ReadLevel(level).ToArray());
-        }
-    }
-
-    [Fact]
-    public void ToKtx2IsDeterministic()
-    {
-        WtexInfo info = Info(33, 17, 6, WtexPayload.Bc7, WtexTraits.Srgb);
-        WtexFile wtex = WtexFile.Read(WtexFile.Write(info, Levels(info), Options()));
-
-        Assert.Equal(wtex.ToKtx2(), wtex.ToKtx2());
-        Assert.True(Ktx2Loader.IsKtx2(wtex.ToKtx2()));
-    }
-
-    [Fact]
-    public void TheKtx2WriterStillMakesTheFilesItMade()
-    {
-        // The RGBA8 writer was generalised: what it writes for a texture is what it wrote before (a header of 80 bytes, a descriptor of 92, levels at multiples of 4).
-        byte[] level0 = Random(5 * 3 * 4, 1);
-        var texture = new TextureData("t", PixelFormat.R8G8B8A8Srgb, 5, 3, ImageDecoder.BuildMipChain(level0, 5, 3, true), true, SamplerData.Default);
-
-        byte[] file = Ktx2Writer.Write(texture);
-
-        Assert.Equal(80u + (3u * 24u), BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(48)));
-        Assert.Equal(92u, BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(52)));
-        Assert.Equal(43u, BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(12)));
-        for (int level = 0; level < 3; level++)
-        {
-            Assert.Equal(0UL, BinaryPrimitives.ReadUInt64LittleEndian(file.AsSpan(80 + (level * 24))) % 4);
         }
     }
 

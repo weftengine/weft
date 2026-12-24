@@ -7,7 +7,7 @@ using JoltApi = Weft.Native.Jolt.Jolt;
 
 namespace Weft.Native.Tests;
 
-/// <summary>The ragdolls of our C API (<c>aj_ragdoll_*</c>): a tree of capsules held by swing-twist joints that falls and comes to rest, keeps its joints within their limits, does not collide with its own neighbours, and can be powered or moved as hitboxes.</summary>
+/// <summary>The ragdolls of our C API (<c>aj_ragdoll_*</c>): a tree of capsules held by swing-twist joints that goes in and out of the world, does not collide with its own neighbours, and can be read, set and switched between simulated and kinematic. How a ragdoll falls, holds a pose and follows an animation is tested through the engine, in <c>Weft.Physics.Tests</c>.</summary>
 public unsafe partial class JoltSmokeTests
 {
     // A person standing, facing +Z, 1.75 m tall, in 11 parts. The parts are in the order a parent comes before its children.
@@ -82,7 +82,7 @@ public unsafe partial class JoltSmokeTests
 
     private static AjVec3 Ajv(Vector3 v) => new() { X = v.X, Y = v.Y, Z = v.Z };
 
-    private AjRagdoll* MakeRagdoll(double lift, bool kinematic = false, bool events = false, bool allowSleeping = true, float swing = 1.2f, float twist = 0.6f)
+    private AjRagdoll* MakeRagdoll(double lift, bool kinematic = false, bool events = false, bool allowSleeping = true)
     {
         var parts = new AjRagdollPartDesc[11];
         for (int i = 0; i < parts.Length; i++)
@@ -104,10 +104,10 @@ public unsafe partial class JoltSmokeTests
                 Anchor = from,
                 TwistAxis = Ajv(direction),
                 PlaneAxis = Ajv(perpendicular),
-                TwistMin = -twist,
-                TwistMax = twist,
-                SwingNormal = swing,
-                SwingPlane = swing,
+                TwistMin = -0.6f,
+                TwistMax = 0.6f,
+                SwingNormal = 1.2f,
+                SwingPlane = 1.2f,
                 FrictionTorque = 0.5f,
             };
         }
@@ -214,62 +214,6 @@ public unsafe partial class JoltSmokeTests
     };
 
     [Fact]
-    public void ARagdollDroppedFromTwoMetersLiesOnTheFloorAndComesToRest()
-    {
-        _ = AddGround();
-        AjRagdoll* ragdoll = MakeRagdoll(2);
-        JoltApi.RagdollAdd(ragdoll, true);
-
-        Simulate(60 * 8);
-
-        AjPartPose[] poses = PoseOf(ragdoll);
-        for (int i = 0; i < poses.Length; i++)
-        {
-            Assert.True(poses[i].Position.Y > s_radii[i] - 0.03, $"part {i} is at {poses[i].Position.Y}, under the floor or in it");
-            Assert.True(poses[i].Position.Y < 1.0, $"part {i} is at {poses[i].Position.Y}: the person did not fall");
-            AjVec3 velocity = JoltApi.BodyGetLinearVelocity(_world, JoltApi.RagdollGetBody(ragdoll, (uint)i));
-            Assert.True(Math.Abs(velocity.X) + Math.Abs(velocity.Y) + Math.Abs(velocity.Z) < 0.05f, $"part {i} still moves at {velocity.X} {velocity.Y} {velocity.Z}");
-        }
-
-        Assert.False(JoltApi.RagdollIsActive(ragdoll)); // it went to sleep
-    }
-
-    [Fact]
-    public void TheJointsOfAFallingRagdollStayWithinTheirLimits()
-    {
-        _ = AddGround();
-        const float Swing = 0.7f;
-        const float Twist = 0.4f;
-        AjRagdoll* ragdoll = MakeRagdoll(1.2, allowSleeping: false, swing: Swing, twist: Twist);
-        JoltApi.RagdollAdd(ragdoll, true);
-        // A push so that the joints are used.
-        JoltApi.BodyAddImpulse(_world, JoltApi.RagdollGetBody(ragdoll, Head), new AjVec3 { X = 40, Z = 25 });
-        JoltApi.BodyAddImpulse(_world, JoltApi.RagdollGetBody(ragdoll, ForearmLeft), new AjVec3 { Y = 30, Z = -20 });
-
-        float worstTwist = 0;
-        float worstSwing = 0;
-        for (int step = 0; step < 60 * 4; step++)
-        {
-            Simulate(1);
-            for (uint part = 1; part < 11; part++)
-            {
-                AjRagdollJointState state;
-                Assert.True(JoltApi.RagdollGetJointState(ragdoll, part, &state));
-                worstTwist = Math.Max(worstTwist, Math.Abs(state.Twist));
-                worstSwing = Math.Max(worstSwing, Math.Max(Math.Abs(state.SwingNormal), Math.Abs(state.SwingPlane)));
-            }
-        }
-
-        Assert.InRange(worstTwist, 0f, Twist + 0.25f);
-        Assert.InRange(worstSwing, 0f, Swing + 0.25f);
-        Assert.True(worstSwing > 0.3f, $"the joints swung only {worstSwing}: the test did not use them");
-
-        AjRagdollJointState root;
-        Assert.False(JoltApi.RagdollGetJointState(ragdoll, 0, &root)); // the root has no joint
-        Assert.False(JoltApi.RagdollGetJointState(ragdoll, 99, &root));
-    }
-
-    [Fact]
     public void NoPartCollidesWithItsParentOrWithAPartItOverlaps()
     {
         _ = AddGround();
@@ -333,139 +277,6 @@ public unsafe partial class JoltSmokeTests
 
         Assert.True(seen, "landing on the floor reported nothing for the ragdoll's user data");
     }
-
-    [Fact]
-    public void AnImpulseOnAHandMovesTheHandMost()
-    {
-        JoltApi.WorldSetGravity(_world, default);
-        AjRagdoll* ragdoll = MakeRagdoll(0, allowSleeping: false);
-        JoltApi.RagdollAdd(ragdoll, true);
-
-        JoltApi.BodyAddImpulse(_world, JoltApi.RagdollGetBody(ragdoll, ForearmLeft), new AjVec3 { Z = 6 });
-        Simulate(6);
-
-        float hand = 0;
-        float others = 0;
-        for (int i = 0; i < 11; i++)
-        {
-            AjVec3 velocity = JoltApi.BodyGetLinearVelocity(_world, JoltApi.RagdollGetBody(ragdoll, (uint)i));
-            float speed = MathF.Sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y) + (velocity.Z * velocity.Z));
-            if (i == ForearmLeft)
-            {
-                hand = speed;
-            }
-            else
-            {
-                others = Math.Max(others, speed);
-            }
-        }
-
-        Assert.True(hand > 1.0f, $"the hand moves at {hand}");
-        Assert.True(hand > others, $"the hand moves at {hand} and another part at {others}");
-    }
-
-    [Fact]
-    public void PoweredJointsHoldAPoseAgainstGravityAndAWeakOnesSag()
-    {
-        // The pelvis is held in the air; the arms stand out sideways. The joints are driven to the pose the ragdoll was made in.
-        AjRagdoll* strong = MakeRagdoll(0, allowSleeping: false, swing: 1.8f, twist: 1.0f);
-        JoltApi.RagdollAdd(strong, true);
-        uint pelvis = JoltApi.RagdollGetBody(strong, Pelvis);
-        _ = Constrain(AjConstraintKind.Fixed, NoBody, pelvis, Joint(Pelvis, 0));
-
-        AjPartPose[] target = PoseOf(strong);
-        var rotations = new AjQuat[target.Length];
-        for (int i = 0; i < rotations.Length; i++)
-        {
-            rotations[i] = target[i].Rotation;
-        }
-
-        fixed (AjQuat* data = rotations)
-        {
-            for (int step = 0; step < 60 * 4; step++)
-            {
-                JoltApi.RagdollDrive(strong, data, 1);
-                Simulate(1);
-            }
-        }
-
-        AjPartPose[] held = PoseOf(strong);
-        foreach (int hand in new[] { ForearmLeft, ForearmRight, ShinLeft, ShinRight })
-        {
-            Assert.True(Distance(held[hand].Position, target[hand].Position) < 0.12, $"part {hand} is {Distance(held[hand].Position, target[hand].Position)} m from its pose");
-        }
-
-        // Without power (released) the same ragdoll hangs from the pelvis and the arms fall.
-        JoltApi.RagdollRelease(strong);
-        Simulate(60 * 3);
-        AjPartPose[] limp = PoseOf(strong);
-        Assert.True(limp[ForearmLeft].Position.Y < target[ForearmLeft].Position.Y - 0.2, $"the released arm is at {limp[ForearmLeft].Position.Y}, from {target[ForearmLeft].Position.Y}");
-    }
-
-    [Fact]
-    public void AWeakStrengthSagsUnderTheLoad()
-    {
-        AjRagdoll* ragdoll = MakeRagdoll(0, allowSleeping: false, swing: 1.8f, twist: 1.0f);
-        JoltApi.RagdollAdd(ragdoll, true);
-        _ = Constrain(AjConstraintKind.Fixed, NoBody, JoltApi.RagdollGetBody(ragdoll, Pelvis), Joint(Pelvis, 0));
-        AjPartPose[] target = PoseOf(ragdoll);
-        var rotations = new AjQuat[target.Length];
-        for (int i = 0; i < rotations.Length; i++)
-        {
-            rotations[i] = target[i].Rotation;
-        }
-
-        fixed (AjQuat* data = rotations)
-        {
-            for (int step = 0; step < 60 * 4; step++)
-            {
-                JoltApi.RagdollDrive(ragdoll, data, 0.03f);
-                Simulate(1);
-            }
-        }
-
-        AjPartPose[] pose = PoseOf(ragdoll);
-        Assert.True(pose[ForearmLeft].Position.Y < target[ForearmLeft].Position.Y - 0.2, $"a strength of 0.03 held the arm at {pose[ForearmLeft].Position.Y}, from {target[ForearmLeft].Position.Y}");
-    }
-
-    [Fact]
-    public void KinematicPartsFollowAPoseExactly()
-    {
-        AjRagdoll* ragdoll = MakeRagdoll(0, kinematic: true);
-        JoltApi.RagdollAdd(ragdoll, true);
-        for (uint i = 0; i < 11; i++)
-        {
-            Assert.Equal(AjMotionType.Kinematic, MotionOf(JoltApi.RagdollGetBody(ragdoll, i)));
-        }
-
-        // Walk the whole figure along +X, turning it.
-        AjPartPose[] pose = PoseOf(ragdoll);
-        for (int step = 1; step <= 30; step++)
-        {
-            var next = new AjPartPose[pose.Length];
-            for (int i = 0; i < next.Length; i++)
-            {
-                next[i] = new AjPartPose { Position = At(pose[i].Position.X + (step * 0.05), pose[i].Position.Y, pose[i].Position.Z), Rotation = pose[i].Rotation };
-            }
-
-            fixed (AjPartPose* data = next)
-            {
-                JoltApi.RagdollFollow(ragdoll, data, Step);
-            }
-
-            Simulate(1);
-            AjPartPose[] now = PoseOf(ragdoll);
-            for (int i = 0; i < now.Length; i++)
-            {
-                Assert.True(Distance(now[i].Position, next[i].Position) < 1e-3, $"step {step}: part {i} is {Distance(now[i].Position, next[i].Position)} m from where the pose put it");
-            }
-        }
-
-        // A kinematic ragdoll does not fall.
-        Assert.True(PoseOf(ragdoll)[Head].Position.Y > 1.5);
-    }
-
-    private AjMotionType MotionOf(uint body) => JoltApi.BodyGetMass(_world, body) > 0 ? AjMotionType.Dynamic : AjMotionType.Kinematic;
 
     [Fact]
     public void AKinematicRagdollBecomesASimulatedOneAndBack()

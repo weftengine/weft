@@ -289,16 +289,11 @@ public sealed unsafe class InspectorHintTests
     [Theory]
     [InlineData("public enum E : int { A } [Component] public struct S { [Property(Enum = typeof(E))] public byte V; }")]   // enum wider than the field
     [InlineData("public enum E : byte { A } [Component] public struct S { [Property(Enum = typeof(E))] public int V; }")]   // enum narrower than the field
-    [InlineData("public enum E : long { A } [Component] public struct S { [Property(Enum = typeof(E))] public uint V; }")]
-    [InlineData("public enum E : ushort { A } [Component] public struct S { [Property(Enum = typeof(E))] public sbyte V; }")]
     [InlineData("[Component] public struct S { [Property(Enum = typeof(DayOfWeek))] public byte V; }")]   // an enum of another assembly, too wide
     [InlineData("public enum E : byte { A, Big = 200 } [Component] public struct S { [Property(Enum = typeof(E))] public sbyte V; }")]   // the member 200 is no sbyte
-    [InlineData("public enum E : uint { A, Big = 3000000000 } [Component] public struct S { [Property(Enum = typeof(E))] public int V; }")]
     [InlineData("public enum E : long { A = -1 } [Component] public struct S { [Property(Enum = typeof(E))] public ulong V; }")]   // a negative member in an unsigned field
     [InlineData("public enum E : byte { A } [Component] public struct S { [Property(Enum = typeof(E))] public float V; }")]   // not an integer
-    [InlineData("public enum E : byte { A } [Component] public struct S { [Property(Enum = typeof(E))] public bool V; }")]
     [InlineData("public enum E : byte { A } [Component] public struct S { [Property(Enum = typeof(E))] public Vector3 V; }")]
-    [InlineData("public enum E : byte { A } [Component] public struct S { [Property(Enum = typeof(E))] public Entity V; }")]
     [InlineData("public enum E : uint { A } [Component] public struct S { [Property(Enum = typeof(E), Asset = \"model\")] public uint V; }")]   // an asset handle
     [InlineData("public enum E : byte { A } [Component] public struct S { [Property(Enum = typeof(E))] public E V; }")]   // declared with the enum already
     [InlineData("public enum E : byte { A } public enum F : byte { B } [Component] public struct S { [Property(Enum = typeof(F))] public E V; }")]

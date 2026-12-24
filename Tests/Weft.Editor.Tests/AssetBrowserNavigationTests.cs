@@ -236,10 +236,5 @@ public sealed class AssetBrowserNavigationTests
         uint r = scene & 0xFF, g = (scene >> 8) & 0xFF, b = (scene >> 16) & 0xFF;
         Assert.True(Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) > 20, "a scene's colour is not grey");
         Assert.Equal(scene, IconCatalog.TintOf(IconId.FileScene));   // cached
-
-        foreach (IconId id in new[] { IconId.Back, IconId.Forward })
-        {
-            Assert.NotNull(IconCatalog.Entry(id));
-        }
     }
 }

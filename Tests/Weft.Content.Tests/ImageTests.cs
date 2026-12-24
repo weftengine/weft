@@ -74,10 +74,4 @@ public class ImageTests
 
         Assert.Contains("junk.png", error.Message);
     }
-
-    [Fact]
-    public void VertexIsFortyEightBytesLikeTheShaderStruct()
-    {
-        Assert.Equal(56, System.Runtime.CompilerServices.Unsafe.SizeOf<Vertex>());
-    }
 }
