@@ -13,6 +13,9 @@
 | The `Terrain` component and `TerrainLibrary` (ids, loading, reloading, the `terrain` Luau global) | `Weft.Rendering/Terrain` |
 | The static body of a terrain (`TerrainPhysics`) | `Weft.Host` |
 | The level selection (`TerrainSelector`), the GPU maps (`GpuTerrain`), the drawing (`SceneRendererTerrain`) | `Weft.Rendering/Terrain`, `Weft.Rendering` |
+| The ray tracing tiles and colour map (`TerrainRayTracing`, `SceneRendererTerrainRayTracing`, `terrain_colormap.slang`) | `Weft.Rendering` |
+| The brushes, strokes and undo records (`TerrainBrush`, `TerrainStroke`, `TerrainEdit`), heightmap import (`TerrainHeightmaps`) | `Weft.Content/Terrain` |
+| The editor's tool (`TerrainTool`, `TerrainRows`, `ViewportPanel`) | `Weft.Editor` |
 | The terrain shader (`terrain.slang`, with `forward_common.slang` shared with the mesh forward pass) | `Weft.Rendering/Shaders` |
 
 The data is in `Weft.Content`, with no graphics and no physics, so that tools, tests and the renderer read the same object. `TerrainLibrary` hands out a `uint` id for each `.wter` path (what the component stores, and a scene
@@ -109,6 +112,7 @@ cull nodes against the cascade's box instead of the camera's frustum.
 | Depth prepass (the first) | `terrainDepthVs` (and `terrainHolesFs` for a terrain with holes). It is in the first prepass so that the **occlusion pyramid** that the second phase of the cluster culling reads has the ground in it: a model behind a hill is culled. |
 | Depth prepass 2 | No terrain: the pyramid is built from the first. |
 | Shadow cascade N | `terrainShadowVs`; the cascade's depth range includes the corners of each terrain's box (`TerrainMaxLightZ`), so a hill outside the view still casts. |
+| Local shadows | `terrainShadowVs` into each tile of a spot or point light's shadow atlas, with the patches that touch the light's sphere (`TerrainCull.ForSphere`, one selection per light, with the camera's ranges). |
 | Forward | `terrainForwardVs` and `terrainForwardFs`, after the mesh draws and before the sky. Its pipelines are made on demand, and a second set with `WEFT_RT` for the frames that trace rays. |
 
 The vertex code of the three kinds produces the same positions to the bit (the same height read, the same morph, camera-relative with `cameraPosition = 0`), so the forward pass's ordinary depth test agrees with the prepass's depth. Everything is
@@ -146,11 +150,32 @@ On an RTX 4080 SUPER (Release, 1920 by 1080, a 1 km terrain with 1025 heights an
 
 A cold GPU clock doubles or triples the forward figure, so measure after the first second. The cost is almost all in the forward pass, in the four layers' texture samples.
 
+### Editing
+
+`TerrainStroke` changes a `TerrainData` dab by dab (`SetHeights`, `SetSplat`, `SetHoles`), so the renderer sees each change as a dirty rectangle, and records the 64-sample tiles it touches before and after, deflated when
+that is smaller (`TerrainEdit`, the undo step). `TerrainTool` places dabs a quarter radius apart along the drag, picks with `TerrainData.Raycast(..., throughHoles: true)`, and at the end of a stroke puts one command in
+the history and calls `TerrainPhysics.Invalidate` once. Unsaved ground is held by `TerrainLibrary` and handed to the next session when playing starts or stops (`Preload`); `TerrainLibrary.Save` remembers a fingerprint of
+what it wrote, so the hot reloader does not read the editor's own files back.
+
+## Ray tracing
+
+While a frame traces rays (`PrepareRayTracing`), `TerrainRayTracing` keeps for each `TerrainData` a coarse mesh: every `Step`th sample (2, more past 2049 samples so that there are at most 1024 quads a side), cut into
+tiles of 64 by 64 quads with a bottom-level structure each. A tile's vertices are its own (positions from the tile's corner, normals by central differences a step apart, the terrain's UV) and a triangle whose middle is in a
+hole is left out. Each tile is an instance of the top-level structure, appended after the meshes' instances, so **no hit shader knows about terrains**: `rtLoadHit` and `rtShade` read a tile like a mesh. Its material is one
+per terrain, reading two 512 by 512 images that `terrain_colormap.slang` bakes from the splat maps and each layer's coarsest texture level times its factors (base colour, `RGBA16F`; roughness and metalness, `RGBA8`).
+The colour map is baked when the splat maps or layer materials change, and every 64 frames (a streamed layer texture may have arrived).
+
+An edit marks the tiles whose vertices or normals read the changed rectangle (holes have no record of what changed, so each tile keeps a hash of the pixels over it); those are built again, within the frame's triangle
+budget (`RayTracingScene`, shared with the meshes: a 1 km terrain takes two frames), and the old structures are freed with the frame. A tile still waiting shows what it was. The copies to the GPU are recorded into the frame,
+with no wait. `RayTracingStats` counts `TerrainTiles` and `TerrainBlasBuilt`. A terrain with `NoShadows` carries `INSTANCE_NO_SHADOW`, which gives it a mask bit the shadow rays do not look for.
+
+On an RTX 4080 SUPER (Release, a 1 km terrain of 2049 heights, 256 tiles, 2 million triangles): building everything takes about 65 ms over two frames (most of it on the CPU, making the vertices), the structures take
+148 MB (plus about 85 MB of vertex and index buffers), and an edit adds under 1 ms a frame for 1 to 4 tiles.
+
 ### Limits
 
-- A terrain is **not** in the path tracer, the ray-traced reflections and ambient occlusion, the DDGI probes or the acceleration structure. With ray-traced shadows on, the cascades are not drawn (the rays do the sun), so a terrain
-  neither casts nor shadows itself; models still shadow it. This waits for the terrain's ray-tracing work.
-- A terrain casts no shadow into the **local light** shadow tiles (it receives them).
+- The ground rays see is coarse: ray-traced shadows can differ from the raster surface by about a step, and a saw-tooth can show along a shadow that grazes a slope. Colour is 512 pixels over the whole terrain.
+- A terrain with `NoShadows` still blocks light in the path tracer, and the tiles take memory on every ray tracing frame whether or not anything near is visible.
 - No triplanar mapping, and no virtual texturing: layer textures are ordinary streamed textures.
 - Metal re-uploads a whole map on an edit (above); the Metal source of `terrain.slang` is compiled by the tests only where the Metal compiler exists.
 
@@ -158,5 +183,5 @@ A cold GPU clock doubles or triples the forward figure, so measure after the fir
 
 `Weft.Content.Tests` (`TerrainAssetTests`, `Png16Tests`, `TerrainDataTests`, the importer and packer tests), `Weft.Host.Tests` (`TerrainSessionTests`: a ball on a slope, a hole, hot reload, the navigation bake, the Luau
 queries), `Weft.Physics.Tests` (`AddBodyAt`, the hole value of a height field) and `Weft.Editor.Tests` (`TerrainEditorTests`). The drawing is tested in `Weft.Rendering.Tests`: `TerrainSelectorTests` compares the selection with a brute-force
-twin (every leaf once, balance, morph continuity, culling, the cap) and checks that the vertices of neighbours meet; `GpuTerrainTests` renders pictures (a layer at weight 1 and half, a hole, a hill's shadow, a box hidden behind a ridge, a
+twin (every leaf once, balance, morph continuity, culling, the cap) and checks that the vertices of neighbours meet; `TerrainRayTracingTests` (the ray-traced shadow against the shadow maps', a hole, the path tracer and the probes seeing the ground's colour, edits building only their tiles, a spot light's shadow tile), `GpuTerrainTests` renders pictures (a layer at weight 1 and half, a hole, a hill's shadow, a box hidden behind a ridge, a
 terrain 10 000 km away, an edit that uploads only its rectangle, the maps freed); `RenderWorldTerrainTests` goes from a `Terrain` component to the picture; `LayoutAndMathTests` and `ShaderCompilationTests` pin the structs and compile the shader.

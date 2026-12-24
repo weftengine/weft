@@ -222,4 +222,5 @@ include the shared modules; `ShaderImportTests` imports the engine's shaders and
 * Reflections are one bounce and have no denoiser or half-resolution trace; the AO has none either (GTAO's 3x3 filter and TAA only).
 * The BLAS of a mesh is never rebuilt or compacted; a model that is reloaded is a new model.
 * A BLAS is one per mesh node, with its own buffer (no pooling of the small ones).
+* A terrain is in the structure as tiles of a coarse mesh with one low-resolution colour map, not as the surface that is drawn: see [Terrain](../terrain.md#ray-tracing).
 * The consumers are the shadows, the reflections, the ambient occlusion, the [light probes](gi.md) and the [path tracer](path-tracer.md); the [global illumination](gi.md) from probes is the fifth.

@@ -15,7 +15,79 @@ A second terrain is `Terrain 2.wter`, and an existing file is never overwritten.
 heights along each side, flat at height 0, and has no layers yet. **New > Terrain** in the Assets panel makes the same two files without an entity. Select the entity and the viewport outlines the box that holds the ground.
 You can also add the component to any entity from **Add Component**, and pick its `.wter` file in the Inspector.
 
-There is no sculpting or painting yet: edit the PNG maps in an image editor, or write them from a tool. A game run with `--watch` follows when the files change (see [Hot reload](../running/hot-reload.md)).
+Shape and paint it in the viewport with the [terrain tool](#sculpting-and-painting). You can also edit the PNG maps in an image editor, or write them from a tool: a game run with `--watch` follows when the
+files change (see [Hot reload](../running/hot-reload.md)).
+
+## Sculpting and painting
+
+Select an entity with a terrain and switch on **Sculpt** in the Inspector, under *Terrain tool* (or press the terrain button in the viewport's toolbar). The brush is drawn on the ground as two rings that follow the
+slope: inside the inner one the brush works at full strength, and it fades to nothing at the outer one. **Hold the left button** and drag to paint. **Ctrl + wheel** changes the radius, **Escape** switches the tool off, and
+while it is on the move, rotate and scale handles are hidden.
+
+![The editor with the terrain tool: the brush rings on a hilly ground, and its settings in the Inspector](../../assets/screenshots/terrain/terrain-brush-tool.jpg)
+
+| Setting | Meaning |
+|---|---|
+| **Brush** | What it does (below). |
+| **Radius** | How far from the cursor it reaches, in metres. |
+| **Strength** | How much it does at full weight, 0 to 1. Holding the button still keeps working. |
+| **Falloff** | The share of the radius over which it fades out: 0 is a hard edge, 1 fades from the centre. |
+| **Layer** | For *Paint layer*: which of the terrain's layers to paint. |
+
+### Raise and lower
+
+*Raise* adds height under the brush, *Lower* takes it away. Heights stop at the terrain's `minHeight` and `maxHeight`.
+
+![The raise brush building a ridge](../../assets/screenshots/terrain/brush-raise.gif)
+*Raise: drag to build a ridge.*
+
+![The lower brush digging a trench](../../assets/screenshots/terrain/brush-lower.gif)
+*Lower: the same the other way.*
+
+### Smooth
+
+*Smooth* moves every height toward the average of its neighbours, which takes off bumps and hard edges.
+
+![The smooth brush softening a ridge](../../assets/screenshots/terrain/brush-smooth.gif)
+*Smooth: two passes over a ridge.*
+
+### Flatten
+
+*Flatten* pulls the ground toward the height under your **first click**, so a drag makes a level platform at that height.
+
+![The flatten brush making a level platform](../../assets/screenshots/terrain/brush-flatten.gif)
+*Flatten: the height of the first click is kept.*
+
+### Paint a layer
+
+*Paint layer* raises the weight of the chosen layer and lowers the others, so the four (or eight) weights of a place always add up to 1. A terrain that had no splat map gets one (`name.splat.png`) and its document
+names it.
+
+![The paint brush laying a grey rock layer](../../assets/screenshots/terrain/brush-paint.gif)
+*Paint layer: rock over grass.*
+
+### Holes
+
+*Cut holes* removes the ground where the brush's weight is at least a half (a hole has no soft edge), and *Fill holes* puts it back: the brush points at a hole as if the ground were there. A terrain that had no
+map of holes gets one (`name.holes.png`).
+
+![The hole brush cutting a round hole](../../assets/screenshots/terrain/brush-cut.gif)
+*Cut holes.*
+
+![The fill brush closing the hole](../../assets/screenshots/terrain/brush-fill.gif)
+*Fill holes.*
+
+### Undo, save and reload
+
+One **stroke**, from pressing the button to letting it go, is one step of **Edit > Undo** (and Redo). Edits are kept in memory until you save the scene: an unsaved terrain marks the scene as changed (the `*` by its
+name), and **File > Save** writes the maps that changed beside the `.wter` file (and the document itself when painting or cutting gave it a new map). Playing and stopping keeps the unsaved edits, and the game you play
+sees them; opening or creating another scene throws them away. The files the editor writes itself are not read back as changes. If another program changes a terrain that has unsaved edits, the editor keeps yours and logs a
+warning. The collision of the ground is rebuilt when a stroke ends, not while you drag.
+
+### Importing and exporting from the Inspector
+
+**Import heightmap...** replaces the heights with a greyscale PNG, 16-bit (or 8-bit, with only 256 steps), of any size: it is resampled to the terrain's `samples` with its corners kept, black being `minHeight` and
+white `maxHeight`. It is one undo step. **Export heightmap...** writes the heights, unsaved edits included, as a 16-bit PNG of `samples` by `samples`.
 
 ## The Terrain component
 
@@ -87,7 +159,7 @@ importer leaves it alone (no `.wimp` file, no imported copy), the Assets panel c
 
 ### Importing a heightmap
 
-Heightmaps from terrain tools and from public elevation data come as 16-bit greyscale PNGs, which is what `Heights` reads. To use one:
+Heightmaps from terrain tools and from public elevation data come as 16-bit greyscale PNGs, which is what `Heights` reads. The quickest way is **Import heightmap...** in the Inspector (above). To use one as the terrain's own file:
 
 1. Resample it to a size the document accepts: 129, 257, 513, 1025, 2049, 4097 or 8193 pixels square (a heightmap of any other size is refused with a message that gives its size and the size the document asks for).
 2. Save it beside the `.wter` file as `name.heights.png`, 16-bit greyscale and **not interlaced**.
@@ -116,6 +188,18 @@ engine does not draw what the hill covers. You do nothing for it. A few things w
 - **Holes:** a hole is cut out of the picture at its pixel, even if the collision is cut a height at a time (see below).
 - **The overlay:** with the dev overlay on, its Lighting section gives `terrain: N patches`, and the *Mesh clusters* view colours each patch by its level of detail. If the number of patches reaches the limit of 2048, the
   levels switch to coarser ranges and the line says "capped".
+
+## Ray tracing
+
+With [ray tracing](../../engine/graphics/ray-tracing.md) on (ray-traced shadows, reflections or ambient occlusion, the path tracer, or global illumination volumes), the terrain is part of the traced scene: hills cast
+shadows on themselves and on models, light bouncing off the ground takes its colour, and the path tracer draws it. The rays see a **coarser ground** than the screen: every second height (wider terrains use
+fewer still), with one colour image of 512 by 512 pixels over the whole terrain made from the average colour of each layer. So a reflection or a path-traced picture shows the ground without the detail of its textures.
+
+![A path-traced view of hills painted with grass, rock and sand](../../assets/screenshots/terrain/terrain-path-traced.jpg)
+*The path tracer: the layers' colours, without the texture detail.*
+
+![The same view with ray-traced shadows, reflections and ambient occlusion](../../assets/screenshots/terrain/terrain-ray-traced.jpg)
+*Ray-traced shadows, reflections and ambient occlusion over the ordinary picture.*
 
 ## Physics and navigation
 
@@ -155,6 +239,6 @@ end
 - At most 8193 by 8193 heights per terrain. A terrain that size takes 128 MB for the heights and about 270 MB while its collision is made: prefer several smaller terrains placed side by side.
 - Heightmaps are read as non-interlaced PNGs only.
 - The collision of holes is a height at a time (see above), and there is no overhang.
-- Sculpting, painting and holes are done outside the editor for now: edit the PNGs.
-- A terrain is not in the **path tracer**, in the **ray-traced** shadows and reflections, or in the **global illumination** probes yet: with ray-traced shadows on, a terrain neither casts a shadow nor is hidden by its own hills (models do shadow it). It does not cast
-  shadows from **spot and point lights** (it receives them). It has no overhang, no triplanar mapping (a cliff stretches the textures of its layer), and at most four layers per pixel.
+- The ground that rays see is coarser than the one on screen (above), so a ray-traced shadow can differ from the hill by about one step of the coarse mesh, mostly along a shadow that grazes the slope.
+- A terrain with `NoShadows` is skipped by the ray-traced shadow rays, but it still blocks light in the path tracer, where shadows are part of the light itself.
+- It has no triplanar mapping (a cliff stretches the textures of its layer), and at most four layers per pixel.
