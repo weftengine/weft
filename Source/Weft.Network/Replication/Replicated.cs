@@ -7,7 +7,8 @@ namespace Weft.Network.Replication;
 /// <summary>
 /// Marks an entity that the server shows to its clients: put it on an entity of the server's world (in a scene, a prefab or from a script) and every client of the session gets the same entity, with the components it
 /// has (<c>Docs/manual/network/replication.md</c>). Its components follow it while this one is there; when the entity dies or this component is removed, the clients' copies are destroyed. The component itself is
-/// replicated too, so a client can read <see cref="Owner"/>. On a client it is the engine's: what a client changes on a replicated entity is overwritten by the next snapshot.
+/// replicated too, so a client can read <see cref="Owner"/>. On a client it is the engine's: what a client changes on a replicated entity is overwritten by the next snapshot, except the components its owner may
+/// change (<c>ReplicationSystem.OwnerComponents</c>, by default <c>Transform</c>).
 /// </summary>
 [Component]
 public struct Replicated
@@ -16,7 +17,7 @@ public struct Replicated
     [Property(ReadOnly = true)]
     public uint NetId;
 
-    /// <summary>The connection that owns the entity (<c>ReplicationPeer.number</c>); 0 is the server. Owning is what makes an entity's surroundings matter more to a client (priority and relevance count from it).</summary>
+    /// <summary>The connection that owns the entity (<c>ReplicationPeer.number</c>); 0 is the server. An owner may change some of the entity's components (they go to the server), and what surrounds the entity matters more to it (priority and relevance count from it).</summary>
     [Property(Min = 0, Category = "Replication")]
     public int Owner;
 
@@ -27,6 +28,10 @@ public struct Replicated
     /// <summary>True shows a new placement as it arrives instead of blending between the two around the moment being shown: for what teleports or is not smooth by nature (a hit marker, a door that is either open or shut).</summary>
     [Property(Category = "Replication")]
     public bool NoInterpolation;
+
+    /// <summary>True destroys the entity (on the server, and so on every client) when the connection that owns it goes; false gives it back to the server (<see cref="Owner"/> 0) and it stays. For what only exists for a player (their character) and not for the world (a vehicle they drove).</summary>
+    [Property(Category = "Replication")]
+    public bool DespawnWithOwner;
 }
 
 #pragma warning restore CA1051

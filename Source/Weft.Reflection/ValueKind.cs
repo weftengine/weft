@@ -22,4 +22,7 @@ public enum ValueKind : byte
 
     /// <summary>A script's table, kept by reference (<see cref="ScriptTable"/>).</summary>
     Table,
+
+    /// <summary>A block of bytes: the <c>buffer</c> of scripts (<see cref="Value.ToBuffer"/>). Only a few engine calls take one (replication's remote calls); the registry has no member type for it.</summary>
+    Buffer,
 }

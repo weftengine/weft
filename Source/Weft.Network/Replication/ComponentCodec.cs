@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using Weft.Core.Numerics;
@@ -33,10 +35,22 @@ internal static unsafe class ComponentCodec
 
     private const float ComponentRange = 0.70710678f; // the largest value the three smaller components of a unit quaternion can have
 
+    private static readonly ConditionalWeakTable<ComponentInfo, FieldDef[]> s_behaviourFields = new();
+
+    /// <summary>
+    /// The fields of a component that go on the wire: every one, except for a behaviour's component, whose properties go only when the behaviour declared them <c>replicated = true</c> (its <c>enabled</c> flag and
+    /// the rest are the program's own).
+    /// </summary>
+    public static IReadOnlyList<FieldDef> WireFields(ComponentInfo info) =>
+        !info.IsBehaviour ? info.Fields : s_behaviourFields.GetValue(info, static known => [.. known.Fields.Where(static field => field.Meta is { Replicated: true })]);
+
+    /// <summary>Whether replication sends the component at all: not a local one, and a behaviour's only when it has a property that is replicated.</summary>
+    public static bool IsReplicable(ComponentInfo info) => !info.IsLocal && (!info.IsBehaviour || WireFields(info).Count > 0);
+
     /// <summary>Writes the component at <paramref name="data"/> (a tag writes nothing).</summary>
     public static void Encode(ComponentInfo info, byte* data, WireWriter writer, IWireContext context)
     {
-        foreach (FieldDef field in info.Fields)
+        foreach (FieldDef field in WireFields(info))
         {
             byte* p = data + field.Offset;
             switch (field.Kind)
@@ -79,15 +93,16 @@ internal static unsafe class ComponentCodec
 
     /// <summary>
     /// Reads a component written by <see cref="Encode"/> into <paramref name="destination"/> (<c>info.Size</c> bytes). The payload must be used up exactly: a different length means the sender's component is not
-    /// this one, and <see cref="WireFormatException"/> says so. Nothing is written when it throws.
+    /// this one, and <see cref="WireFormatException"/> says so. Nothing is written when it throws. The fields that do not go on the wire (<see cref="WireFields"/>) keep what <paramref name="destination"/> has.
     /// </summary>
     public static void Decode(ComponentInfo info, ReadOnlySpan<byte> payload, byte* destination, IWireContext context)
     {
         Span<byte> scratch = info.Size <= 512 ? stackalloc byte[info.Size] : new byte[info.Size];
+        new ReadOnlySpan<byte>(destination, info.Size).CopyTo(scratch);
         var reader = new WireReader(payload);
         fixed (byte* data = scratch)
         {
-            foreach (FieldDef field in info.Fields)
+            foreach (FieldDef field in WireFields(info))
             {
                 byte* p = data + field.Offset;
                 switch (field.Kind)
@@ -133,7 +148,7 @@ internal static unsafe class ComponentCodec
     {
         uint hash = 2166136261;
         hash = Mix(hash, info.Name);
-        foreach (FieldDef field in info.Fields)
+        foreach (FieldDef field in WireFields(info))
         {
             hash = Mix(hash, field.Name);
             hash = (hash ^ (uint)field.Kind) * 16777619;

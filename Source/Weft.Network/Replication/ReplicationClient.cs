@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Weft.Core.Assets;
 using Weft.Core.Logging;
 using Weft.Ecs;
@@ -26,6 +27,12 @@ public sealed unsafe partial class ReplicationSystem
 
         public bool NoInterpolation { get; set; }
 
+        /// <summary>The connection number that owns the entity, as the newest snapshot said.</summary>
+        public int Owner { get; set; }
+
+        /// <summary>By wire id: what was sent to the server of the components this client owns.</summary>
+        public Dictionary<int, OwnedSlot> Owned { get; } = [];
+
         public InterpolationBuffer Placements { get; } = new();
     }
 
@@ -41,6 +48,8 @@ public sealed unsafe partial class ReplicationSystem
         public Entity Id { get; set; }
 
         public bool Mismatched { get; set; }
+
+        public bool OwnerWritable { get; set; }
     }
 
     /// <summary>News of an entity that is applied when the time it was true at comes (every component but the placement, which is blended).</summary>
@@ -62,38 +71,13 @@ public sealed unsafe partial class ReplicationSystem
 
     private sealed class ClientContext(ReplicationSystem owner) : IWireContext
     {
-        public uint NetIdOf(Entity entity) => throw new InvalidOperationException("A client does not write entities.");
+        public uint NetIdOf(Entity entity) => owner._clientByEntity.TryGetValue(entity, out ClientEntity? known) ? known.NetId : 0;
 
         public Entity EntityOf(uint netId) => netId != 0 && owner._clientByNetId.TryGetValue(netId, out ClientEntity? known) ? known.Entity : default;
 
-        public void WriteAsset(WireWriter writer, FieldDef field, uint handle) => throw new InvalidOperationException("A client does not write assets.");
+        public void WriteAsset(WireWriter writer, FieldDef field, uint handle) => owner.WriteAssetField(writer, field, handle);
 
-        public uint ReadAsset(ref WireReader reader, FieldDef field)
-        {
-            byte kind = reader.ReadByte();
-            AssetRef reference;
-            switch (kind)
-            {
-                case 0:
-                    return 0;
-                case 1:
-                    reference = AssetRef.FromUid(new AssetUid(reader.ReadUInt64()));
-                    break;
-                case 2:
-                    string path = reader.ReadString();
-                    if (path.Length == 0 || path.Contains(AssetRef.Separator, StringComparison.Ordinal) || path.StartsWith(AssetUid.Scheme, StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new WireFormatException("an asset has a path that cannot be one");
-                    }
-
-                    reference = AssetRef.FromPath(path);
-                    break;
-                default:
-                    throw new WireFormatException("an asset is named in a way that is not known");
-            }
-
-            return field.AssetType is null ? 0 : owner._world.AssetHandleOf(field.AssetType, reference);
-        }
+        public uint ReadAsset(ref WireReader reader, FieldDef field) => owner.ReadAssetField(ref reader, field);
     }
 
     private readonly Dictionary<uint, ClientEntity> _clientByNetId = [];
@@ -140,6 +124,7 @@ public sealed unsafe partial class ReplicationSystem
         _haveClock = false;
         _pending.Clear();
         _clientComponents.Clear();
+        ResetOwnerState();
     }
 
     private void StopClient()
@@ -271,11 +256,25 @@ public sealed unsafe partial class ReplicationSystem
                     ReadDespawn(ref reader);
                     _ackDue = true;
                     return;
+                case Protocol.MessageCall when _welcomed:
+                    ReceiveCall(ref reader, null, _clientContext);
+                    return;
+                case Protocol.MessageCorrection when _welcomed:
+                    ReadCorrection(ref reader);
+                    return;
             }
         }
         else if (lane == Protocol.LaneSnapshot && type == Protocol.MessageSnapshot && _welcomed)
         {
             ReadSnapshot(ref reader, bytes.Length);
+        }
+        else if (lane == Protocol.LaneSnapshot && type == Protocol.MessageOwnerAck && _welcomed)
+        {
+            ReadOwnerAck(ref reader);
+        }
+        else if (lane == Protocol.LaneCall && type == Protocol.MessageCall && _welcomed)
+        {
+            ReceiveCall(ref reader, null, _clientContext);
         }
     }
 
@@ -301,12 +300,13 @@ public sealed unsafe partial class ReplicationSystem
     private void ReadComponentTable(ref WireReader reader)
     {
         uint first = reader.ReadVarUInt32();
-        int count = reader.ReadCount(5);
+        int count = reader.ReadCount(6);
         for (int i = 0; i < count; i++)
         {
             string name = reader.ReadString(128);
             uint hash = reader.ReadUInt32();
-            _clientComponents[(int)(first + i)] = new ClientComponent(name, hash);
+            byte flags = reader.ReadByte();
+            _clientComponents[(int)(first + i)] = new ClientComponent(name, hash) { OwnerWritable = (flags & Protocol.ComponentOwnerWritable) != 0 };
         }
     }
 
@@ -497,6 +497,11 @@ public sealed unsafe partial class ReplicationSystem
         _serverPeer?.Count(size);
         if (_serverPeer is not null)
         {
+            _serverPeer.SnapshotBytes = size;
+        }
+
+        if (_serverPeer is not null)
+        {
             _serverPeer.TotalSnapshotBytes += size;
         }
 
@@ -543,6 +548,7 @@ public sealed unsafe partial class ReplicationSystem
         known.LastTick = tick;
 
         // The placement options come first: they decide where a placement in this record goes.
+        bool wasMine = OwnedHere(known);
         foreach (ParsedComponent parsed in record.Changed)
         {
             if (ResolveComponent(parsed.WireId) is { Info.ClrType: { } type } component && type == typeof(Replicated))
@@ -552,12 +558,25 @@ public sealed unsafe partial class ReplicationSystem
                 {
                     ComponentCodec.Decode(component.Info!, data.Slice(parsed.Start, parsed.Length), (byte*)&value, _clientContext);
                     known.NoInterpolation = value.NoInterpolation;
+                    if (value.Owner != known.Owner)
+                    {
+                        known.Owner = value.Owner;
+                        known.Owned.Clear();
+                    }
                 }
                 catch (WireFormatException problem)
                 {
                     Damaged("component", problem, _serverPeer);
                 }
             }
+        }
+
+        // An entity that just became this client's starts from the newest placement the server sent, not the one being shown, which is a moment old.
+        bool takeOver = !wasMine && OwnedHere(known);
+        if (takeOver && !first && OwnedTransform && known.Placements.Sample(known.Placements.LastTime, _latestTickTime, out Transform newest))
+        {
+            ShowPlacement(known.Entity, in newest);
+            known.Placements.Clear();
         }
 
         foreach (ParsedComponent parsed in record.Changed)
@@ -568,9 +587,16 @@ public sealed unsafe partial class ReplicationSystem
                 continue;
             }
 
+            // What this client owns it decides itself: after the entity's first news, the server's copy of it is not applied (a correction is a message of its own).
+            bool mine = component.OwnerWritable && OwnedHere(known);
+            if (mine && !first && !takeOver)
+            {
+                continue;
+            }
+
             ReadOnlySpan<byte> payload = data.Slice(parsed.Start, parsed.Length);
             bool isPlacement = component.Info!.ClrType == typeof(Transform);
-            if (isPlacement && !known.NoInterpolation)
+            if (isPlacement && !known.NoInterpolation && !mine)
             {
                 try
                 {
@@ -586,7 +612,7 @@ public sealed unsafe partial class ReplicationSystem
                 continue;
             }
 
-            if (first)
+            if (first || mine)
             {
                 ApplyComponent(known, component, payload);
             }
@@ -619,6 +645,17 @@ public sealed unsafe partial class ReplicationSystem
             }
 
             byte[] value = new byte[info.Size];
+            if (info.IsBehaviour)
+            {
+                // Only the replicated properties travel, over what the entity has; an entity that lacks the behaviour here (it was not made from the same prefab or scene) is left alone.
+                if (!_world.Has(known.Entity, component.Id))
+                {
+                    return;
+                }
+
+                new ReadOnlySpan<byte>(_world.GetPointer(known.Entity, component.Id), info.Size).CopyTo(value);
+            }
+
             fixed (byte* p = value)
             {
                 ComponentCodec.Decode(info, payload, p, _clientContext);
@@ -666,6 +703,11 @@ public sealed unsafe partial class ReplicationSystem
             return;
         }
 
+        if (component.OwnerWritable && OwnedHere(known))
+        {
+            return; // news from before the entity was this client's
+        }
+
         if (component.Info!.ClrType == typeof(Transform))
         {
             ApplyComponent(known, component, update.Data); // a placement that is not blended (it is shown as it arrives)
@@ -676,6 +718,9 @@ public sealed unsafe partial class ReplicationSystem
     }
 
     // ---- The frame -----------------------------------------------------------------------------------------------------------------------
+
+    // Whether the server lets owners move their entities.
+    private bool OwnedTransform => _clientComponents.Values.Any(static component => component is { OwnerWritable: true, Name: nameof(Transform) });
 
     private void ClientReceiveFrame(double dt)
     {
@@ -709,10 +754,19 @@ public sealed unsafe partial class ReplicationSystem
             ApplyPending(next);
         }
 
+        bool ownedTransform = OwnedTransform;
+        double lead = 0;
+        int leading = 0;
         foreach (ClientEntity known in _clientByNetId.Values)
         {
             if (known.NoInterpolation || known.Placements.Count == 0 || !_world.IsAlive(known.Entity))
             {
+                continue;
+            }
+
+            if (ownedTransform && OwnedHere(known))
+            {
+                known.Placements.Clear();
                 continue;
             }
 
@@ -722,6 +776,13 @@ public sealed unsafe partial class ReplicationSystem
             }
 
             known.Placements.Trim(renderTime);
+            lead += Math.Max(0, known.Placements.LastTime - renderTime);
+            leading++;
+        }
+
+        if (_serverPeer is not null)
+        {
+            _serverPeer.InterpolationBufferSeconds = leading == 0 ? 0 : (float)(lead / leading);
         }
     }
 

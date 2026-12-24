@@ -423,6 +423,39 @@ public sealed class ImGuiRenderingTests : IDisposable
     }
 
     [Fact]
+    public unsafe void TheDevOverlayHasANetworkSectionWhileASessionRuns()
+    {
+        using var rig = new Rig(Device);
+        var overlay = new DevOverlay();
+        var network = new OverlayNetwork(true, 90, 30, 0.1f, [new OverlayNetworkPeer(1, 20, 1f, 1000, 4000, 300, 12, 0, 0)]);
+        var with = new DevOverlayData { CpuFrameMilliseconds = 4, Network = network };
+
+        // The test's picture is short: the window is moved up so that what is under the Frame section is in it.
+        static byte[] Picture(Rig rig, DevOverlay overlay, DevOverlayData data)
+        {
+            byte[] pixels = [];
+            for (int i = 0; i < 4; i++)
+            {
+                pixels = rig.Frame(() =>
+                {
+                    overlay.Draw(data);
+                    fixed (byte* name = "Weft\0"u8)
+                    {
+                        ImGui.SetWindowPosStr(name, new ImVec2 { X = 0, Y = -150 }, ImGuiCond.Always);
+                    }
+                });
+            }
+
+            return pixels;
+        }
+
+        byte[] without = Picture(rig, overlay, new DevOverlayData { CpuFrameMilliseconds = 4 });
+        byte[] shown = Picture(rig, overlay, with);
+
+        Assert.False(without.AsSpan().SequenceEqual(shown));
+    }
+
+    [Fact]
     public void AHiddenOverlayDrawsNothingButKeepsRecordingFrameTimes()
     {
         using var rig = new Rig(Device);

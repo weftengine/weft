@@ -25,6 +25,9 @@ public sealed unsafe partial class ReplicationSystem
 
         public bool Present { get; set; }
 
+        /// <summary>Whether the entity's owner may change it (<see cref="OwnerComponents"/>).</summary>
+        public bool OwnerWritable { get; set; }
+
         public bool Seen { get; set; }
 
         /// <summary>The tick the bytes last changed, or the tick the component was removed.</summary>
@@ -51,6 +54,9 @@ public sealed unsafe partial class ReplicationSystem
         public int Stamp { get; set; }
 
         public int Owner { get; set; }
+
+        /// <summary>The tick <see cref="Owner"/> last changed.</summary>
+        public long OwnerChangedTick { get; set; }
 
         public float Relevance { get; set; }
 
@@ -117,34 +123,26 @@ public sealed unsafe partial class ReplicationSystem
         public bool HasFocus { get; set; }
 
         public Double3 Focus { get; set; }
+
+        /// <summary>Where the client says it looks, for one that owns nothing.</summary>
+        public Double3? ReportedFocus { get; set; }
+
+        public uint OwnerHighest { get; set; }
+
+        public uint OwnerBits { get; set; }
+
+        public bool OwnerAckDue { get; set; }
     }
 
     private sealed class ServerContext(ReplicationSystem owner) : IWireContext
     {
         public uint NetIdOf(Entity entity) => owner._byEntity.TryGetValue(entity, out EntityTrack? track) ? track.NetId : 0;
 
-        public Entity EntityOf(uint netId) => throw new InvalidOperationException("The server does not read entities.");
+        public Entity EntityOf(uint netId) => netId != 0 && owner._byNetId.TryGetValue(netId, out EntityTrack? track) ? track.Entity : default;
 
-        public void WriteAsset(WireWriter writer, FieldDef field, uint handle)
-        {
-            AssetRef? reference = field.AssetType is null ? null : owner._world.AssetRefOf(field.AssetType, handle);
-            if (reference is not { } named)
-            {
-                writer.WriteByte(0);
-            }
-            else if (!named.Uid.IsNone)
-            {
-                writer.WriteByte(1);
-                writer.WriteUInt64(named.Uid.Value);
-            }
-            else
-            {
-                writer.WriteByte(2);
-                writer.WriteString(named.Path);
-            }
-        }
+        public void WriteAsset(WireWriter writer, FieldDef field, uint handle) => owner.WriteAssetField(writer, field, handle);
 
-        public uint ReadAsset(ref WireReader reader, FieldDef field) => throw new InvalidOperationException("The server does not read assets.");
+        public uint ReadAsset(ref WireReader reader, FieldDef field) => owner.ReadAssetField(ref reader, field);
     }
 
     private readonly Dictionary<Entity, EntityTrack> _byEntity = [];
@@ -206,6 +204,8 @@ public sealed unsafe partial class ReplicationSystem
 
     private void StartServer()
     {
+        _queuedCalls.Clear();
+        _droppedCalls = 0;
         _tick = 0;
         _accumulator = 0;
         _stamp = 0;
@@ -225,6 +225,7 @@ public sealed unsafe partial class ReplicationSystem
         }
 
         _serverConns.Clear();
+        _queuedCalls.Clear();
         foreach (ReplicationPeer peer in _serverPeers)
         {
             peer.Destroy();
@@ -280,17 +281,19 @@ public sealed unsafe partial class ReplicationSystem
                 break;
 
             case EventKind.Disconnected:
-                if (_serverConns.Remove(e.Connection, out ServerConn? gone))
-                {
-                    if (gone.Peer is { } peer)
-                    {
-                        _serverPeers.Remove(peer);
-                        Left.Emit(peer, e.Reason);
-                        peer.Destroy();
-                    }
-                }
-
+                Gone(e.Connection, e.Reason);
                 break;
+        }
+    }
+
+    private void Gone(NetConnection connection, string reason)
+    {
+        if (_serverConns.Remove(connection, out ServerConn? gone) && gone.Peer is { } peer)
+        {
+            _serverPeers.Remove(peer);
+            ReleaseOwned(peer.Number);
+            Left.Emit(peer, reason);
+            peer.Destroy();
         }
     }
 
@@ -305,6 +308,22 @@ public sealed unsafe partial class ReplicationSystem
         else if (type == Protocol.MessageAck && lane == Protocol.LaneAck && conn.Welcomed)
         {
             Ack(conn, ref reader);
+        }
+        else if (type == Protocol.MessageCall && lane is Protocol.LaneControl or Protocol.LaneCall && conn.Welcomed)
+        {
+            ReceiveCall(ref reader, conn.Peer, _serverContext!);
+        }
+        else if (type == Protocol.MessageOwnerState && lane == Protocol.LaneOwner && conn.Welcomed)
+        {
+            ReadOwnerState(conn, ref reader);
+        }
+        else if (type == Protocol.MessageFocus && lane == Protocol.LaneOwner && conn.Welcomed)
+        {
+            var focus = new Double3(reader.ReadDouble(), reader.ReadDouble(), reader.ReadDouble());
+            if (double.IsFinite(focus.X) && double.IsFinite(focus.Y) && double.IsFinite(focus.Z))
+            {
+                conn.ReportedFocus = focus;
+            }
         }
     }
 
@@ -402,6 +421,24 @@ public sealed unsafe partial class ReplicationSystem
             _serverPeers[i].Advance(dt);
         }
 
+        // A connection the server closed itself (a script that removes a player) has no event: it is gone all the same.
+        List<NetConnection>? closed = null;
+        foreach (ServerConn conn in _serverConns.Values)
+        {
+            if (conn.Connection.State == NetState.Closed)
+            {
+                (closed ??= []).Add(conn.Connection);
+            }
+        }
+
+        if (closed is not null)
+        {
+            foreach (NetConnection connection in closed)
+            {
+                Gone(connection, "Closed by the server.");
+            }
+        }
+
         // A connection that does not say hello is not a client of ours.
         List<ServerConn>? stale = null;
         foreach (ServerConn conn in _serverConns.Values)
@@ -454,8 +491,12 @@ public sealed unsafe partial class ReplicationSystem
 
             SyncComponentTable(conn);
             SyncEntities(conn);
+            SendQueuedCalls(conn);
+            SendOwnerAck(conn);
             SendSnapshots(conn);
         }
+
+        _queuedCalls.Clear();
     }
 
     // ---- Looking at the world --------------------------------------------------------------------------------------------------------
@@ -548,7 +589,7 @@ public sealed unsafe partial class ReplicationSystem
 
         foreach ((Entity id, ComponentInfo info) in _world.ComponentsOf(entity))
         {
-            if (info.IsLocal || info.IsBehaviour)
+            if (!ComponentCodec.IsReplicable(info))
             {
                 continue;
             }
@@ -561,6 +602,7 @@ public sealed unsafe partial class ReplicationSystem
 
             ComponentSlot slot = track.Slots[wireId] ??= new ComponentSlot(wireId, info, id);
             slot.Seen = true;
+            slot.OwnerWritable = _ownerSet.Contains(info.Name);
             _scratch.Clear();
             if (!info.IsTag)
             {
@@ -589,6 +631,24 @@ public sealed unsafe partial class ReplicationSystem
 
         if (_world.TryGet(entity, out Replicated replicated))
         {
+            if (track.Owner != replicated.Owner && track.Owner != 0)
+            {
+                // The last owner was not told these while it had the entity: they go to everyone again, so that it gets the server's.
+                foreach (ComponentSlot? slot in track.Slots)
+                {
+                    if (slot is { Present: true, OwnerWritable: true })
+                    {
+                        slot.ChangedTick = tick;
+                        track.LatestChange = Math.Max(track.LatestChange, tick);
+                    }
+                }
+            }
+
+            if (track.Owner != replicated.Owner)
+            {
+                track.OwnerChangedTick = tick;
+            }
+
             track.Owner = replicated.Owner;
             track.Relevance = replicated.Relevance;
         }
@@ -632,6 +692,7 @@ public sealed unsafe partial class ReplicationSystem
         {
             _control.WriteString(_wireInfos[i].Name);
             _control.WriteUInt32(ComponentCodec.LayoutHash(_wireInfos[i]));
+            _control.WriteByte(_ownerSet.Contains(_wireInfos[i].Name) ? Protocol.ComponentOwnerWritable : (byte)0);
         }
 
         uint control = SendControl(conn);
@@ -665,6 +726,12 @@ public sealed unsafe partial class ReplicationSystem
     private void SyncEntities(ServerConn conn)
     {
         conn.HasFocus = _foci.TryGetValue(conn.Number, out Double3 focus);
+        if (!conn.HasFocus && conn.ReportedFocus is { } reported)
+        {
+            conn.HasFocus = true;
+            focus = reported;
+        }
+
         conn.Focus = focus;
 
         // Gone, or out of reach.
@@ -778,6 +845,8 @@ public sealed unsafe partial class ReplicationSystem
         conn.Tokens = Math.Min(conn.Tokens + perTick, (_bandwidth * 0.1) + Protocol.MaxPacketPayload);
 
         _body.Clear();
+        conn.Peer!.SnapshotBytes = 0;
+        int sent = 0;
         List<(uint, long)> included = [];
         int count = 0;
         int packets = 0;
@@ -812,7 +881,10 @@ public sealed unsafe partial class ReplicationSystem
             known.LastSentTick = _tick;
             known.Priority = 0;
             count++;
+            sent++;
         }
+
+        conn.Peer.EntitiesWaiting = _candidates.Count - sent;
 
         if (count > 0 || packets == 0)
         {
@@ -827,10 +899,20 @@ public sealed unsafe partial class ReplicationSystem
         long baseline = known.AckedTick;
         int changed = 0;
         int removed = 0;
+        int withheld = 0;
+
+        // The owner has its own of these, once it has confirmed news from after the entity became its own: until then it is told everything, so that it starts from the server's values.
+        bool owner = baseline >= 0 && baseline >= track.OwnerChangedTick && track.Owner == conn.Number;
         foreach (ComponentSlot? slot in track.Slots)
         {
             if (slot is null || slot.ChangedTick <= baseline)
             {
+                continue;
+            }
+
+            if (owner && slot is { Present: true, OwnerWritable: true })
+            {
+                withheld++;
                 continue;
             }
 
@@ -850,6 +932,11 @@ public sealed unsafe partial class ReplicationSystem
         }
 
         bool parent = track.ParentChangedTick > Math.Max(baseline, known.SpawnTick);
+        if (withheld > 0 && changed == 0 && removed == 0 && !parent)
+        {
+            return false;
+        }
+
         writer.WriteVarUInt(track.NetId);
         writer.WriteByte(parent ? Protocol.RecordHasParent : (byte)0);
         if (parent)
@@ -860,7 +947,7 @@ public sealed unsafe partial class ReplicationSystem
         writer.WriteVarUInt((uint)changed);
         foreach (ComponentSlot? slot in track.Slots)
         {
-            if (slot is { Present: true } && slot.ChangedTick > baseline)
+            if (slot is { Present: true } && slot.ChangedTick > baseline && !(owner && slot.OwnerWritable))
             {
                 writer.WriteVarUInt((uint)slot.WireId);
                 writer.WriteVarUInt((uint)slot.Data.Length);
@@ -897,6 +984,7 @@ public sealed unsafe partial class ReplicationSystem
         {
             conn.Tokens -= _packet.Length;
             conn.Peer!.Count(_packet.Length);
+            conn.Peer.SnapshotBytes += _packet.Length;
             conn.Peer.TotalSnapshotBytes += _packet.Length;
         }
     }

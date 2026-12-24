@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using Weft.Content;
 using Weft.Content.Packages;
@@ -42,6 +43,15 @@ internal static class RuntimeLoop
         new OverlayToggle("Navigation", () => session.Navigation.DebugDraw, value => session.Navigation.DebugDraw = value),
         new OverlayToggle("Freeze the world", () => frozen.Value, value => frozen.Value = value),
     ];
+
+    /// <summary>The overlay's Network section: the replication session while one runs.</summary>
+    private static OverlayNetwork? NetworkOverlay(ScriptSession session) =>
+        session.Replication.Stats() is not { } stats ? null : new OverlayNetwork(
+            stats.IsServer,
+            stats.Tick,
+            stats.TickRate,
+            stats.InterpolationDelaySeconds,
+            [.. stats.Peers.Select(peer => new OverlayNetworkPeer(peer.Number, peer.PingMilliseconds, peer.Quality, peer.BytesInPerSecond, peer.BytesOutPerSecond, peer.SnapshotBytes, peer.Entities, peer.Waiting, peer.InterpolationBufferSeconds))]);
 
     /// <summary>The game's part of a frame: what changed on disk is reloaded, then the session runs <paramref name="delta"/> seconds, unless the world is <paramref name="frozen"/>.</summary>
     internal static void Update(ScriptSession session, float delta, bool frozen)
@@ -217,6 +227,7 @@ internal static class RuntimeLoop
                     Settings = view.Settings,
                     ShaderErrors = shaders.Errors,
                     Toggles = toggles,
+                    Network = NetworkOverlay(session),
                 });
             }
 
@@ -383,6 +394,7 @@ internal static class RuntimeLoop
                     Settings = view.Settings,
                     ShaderErrors = shaders.Errors,
                     Toggles = toggles,
+                    Network = NetworkOverlay(session),
                 });
                 host.EndFrame();
                 guiZone.Dispose();

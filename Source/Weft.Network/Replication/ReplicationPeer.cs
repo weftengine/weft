@@ -39,6 +39,18 @@ public sealed partial class ReplicationPeer : EngineObject
     [Property]
     public int EntityCount { get; internal set; }
 
+    /// <summary>The bytes of the snapshot of the last tick (on a server), or of the last snapshot packet from the server (on a client).</summary>
+    [Property]
+    public int SnapshotBytes { get; internal set; }
+
+    /// <summary>On a server, the entities with news that did not fit in the last tick's snapshot for this peer: a number that stays up says the bandwidth is too low.</summary>
+    [Property]
+    public int EntitiesWaiting { get; internal set; }
+
+    /// <summary>On a client, how far the placements it holds reach beyond the moment it shows, in seconds (0 on a server): near zero says the interpolation delay is too short for the connection.</summary>
+    [Property]
+    public float InterpolationBufferSeconds { get; internal set; }
+
     internal void Count(int bytes) => _windowBytes += bytes;
 
     internal void Advance(double dt)

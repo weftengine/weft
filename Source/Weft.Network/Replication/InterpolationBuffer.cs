@@ -27,6 +27,9 @@ internal sealed class InterpolationBuffer
     /// <summary>The server time of the newest sample, or negative infinity when there is none.</summary>
     public double LastTime => _samples.Count == 0 ? double.NegativeInfinity : _samples[^1].Time;
 
+    /// <summary>Forgets every sample.</summary>
+    public void Clear() => _samples.Clear();
+
     /// <summary>Adds a sample. One at or before the newest time is put in its place (a snapshot that came late) or dropped when that time is there already.</summary>
     public void Add(double time, in Transform value)
     {

@@ -14,6 +14,26 @@ namespace Weft.DevTools;
 /// <summary>A checkbox the host adds to the overlay's Debug section: it reads and writes a switch of the host's (physics debug drawing, say).</summary>
 public sealed record OverlayToggle(string Label, Func<bool> Get, Action<bool> Set);
 
+/// <summary>One connection of a replication session, as the overlay's Network section shows it.</summary>
+/// <param name="Number">The connection's number: a client's on the server, 0 for the server on a client.</param>
+/// <param name="PingMilliseconds">The round trip time, or -1 when not known yet.</param>
+/// <param name="Quality">0 to 1: the share of packets that arrive; negative when not known.</param>
+/// <param name="BytesInPerSecond">Bytes a second received.</param>
+/// <param name="BytesOutPerSecond">Bytes a second sent.</param>
+/// <param name="SnapshotBytes">The bytes of the last snapshot.</param>
+/// <param name="Entities">The entities the client has.</param>
+/// <param name="Waiting">The entities whose news did not fit in the last snapshot (a server).</param>
+/// <param name="BufferSeconds">How far the client's placements reach beyond the moment it shows (a client).</param>
+public sealed record OverlayNetworkPeer(int Number, int PingMilliseconds, float Quality, float BytesInPerSecond, float BytesOutPerSecond, int SnapshotBytes, int Entities, int Waiting, float BufferSeconds);
+
+/// <summary>A replication session, as the overlay's Network section shows it.</summary>
+/// <param name="IsServer">True for the server.</param>
+/// <param name="Tick">The newest snapshot tick.</param>
+/// <param name="TickRate">The server's ticks a second.</param>
+/// <param name="InterpolationDelaySeconds">How far behind the server a client shows the world.</param>
+/// <param name="Peers">The connections.</param>
+public sealed record OverlayNetwork(bool IsServer, long Tick, int TickRate, float InterpolationDelaySeconds, IReadOnlyList<OverlayNetworkPeer> Peers);
+
 /// <summary>What the overlay shows. Fill it each frame from whatever the game has; leave out what it does not have.</summary>
 public sealed class DevOverlayData
 {
@@ -43,6 +63,9 @@ public sealed class DevOverlayData
 
     /// <summary>Switches the host offers in a Debug section: whatever it can turn on to see what is going on.</summary>
     public IReadOnlyList<OverlayToggle> Toggles { get; set; } = [];
+
+    /// <summary>The replication session when one is running, or null: the overlay then has a Network section.</summary>
+    public OverlayNetwork? Network { get; set; }
 
     /// <summary>Shaders that were edited and did not compile (<see cref="Weft.Rendering.Shaders.ShaderLibrary.Errors"/>): the pipelines made from them are as they were before the edit. The overlay shows them in red.</summary>
     public IReadOnlyList<string> ShaderErrors { get; set; } = [];
@@ -155,6 +178,12 @@ public sealed class DevOverlay
             DrawFrame(data);
         }
 
+        // Near the top: a session is something to watch while playing, and the sections below are long.
+        if (data.Network is { } network && Ui.CollapsingHeader("Network"))
+        {
+            DrawNetwork(network);
+        }
+
         if (Ui.CollapsingHeader("GPU passes") && data.GpuTimings.Count > 0)
         {
             DrawGpuHistory();
@@ -190,6 +219,37 @@ public sealed class DevOverlay
 
         Ui.End();
     }
+
+    private static void DrawNetwork(OverlayNetwork network)
+    {
+        Ui.Text(NetworkLine(network));
+        foreach (OverlayNetworkPeer peer in network.Peers)
+        {
+            Ui.Text(NetworkPeerLine(network.IsServer, peer));
+            Ui.Text(NetworkTrafficLine(peer));
+            Ui.Text(NetworkSnapshotLine(network, peer));
+        }
+    }
+
+    /// <summary>The Network section's first line: which side this is, its connections and the tick.</summary>
+    internal static string NetworkLine(OverlayNetwork network) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"{(network.IsServer ? "server" : "client")}, {network.Peers.Count} connection(s), tick {network.Tick} at {network.TickRate} Hz");
+
+    /// <summary>A connection's first line: who, the ping and the quality.</summary>
+    internal static string NetworkPeerLine(bool isServer, OverlayNetworkPeer peer) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"{(isServer ? $"client {peer.Number}" : "server")}: ping {(peer.PingMilliseconds < 0 ? "?" : peer.PingMilliseconds.ToString(CultureInfo.InvariantCulture))} ms, quality {(peer.Quality < 0 ? "?" : (peer.Quality * 100).ToString("0", CultureInfo.InvariantCulture))}%");
+
+    /// <summary>A connection's second line: the bytes a second in and out.</summary>
+    internal static string NetworkTrafficLine(OverlayNetworkPeer peer) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"  in {peer.BytesInPerSecond / 1024f:0.0} KB/s, out {peer.BytesOutPerSecond / 1024f:0.0} KB/s");
+
+    /// <summary>A connection's third line: the snapshot, the entities, and what waits (server) or the interpolation buffer (client).</summary>
+    internal static string NetworkSnapshotLine(OverlayNetwork network, OverlayNetworkPeer peer) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"  snapshot {peer.SnapshotBytes} B, {peer.Entities} entities, {(network.IsServer ? $"{peer.Waiting} waiting" : $"buffer {peer.BufferSeconds * 1000:0} of {network.InterpolationDelaySeconds * 1000:0} ms")}");
 
     private static void DrawWatches()
     {

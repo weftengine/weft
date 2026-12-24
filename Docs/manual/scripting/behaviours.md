@@ -129,7 +129,7 @@ M.properties = {
 | `"entity"` | An entity (0 for none) | A button that takes a dropped entity |
 | `"asset"` | A file, of the `asset` kind (`"model"`, `"texture"`, ...) | The asset picker |
 
-Other entries: `min`, `max`, `step`, `category` (a heading to group under), `hidden` and `read_only`. A plain value (`speed = 90`) is the short form of a `number`, `bool` or `vector` with that default.
+Other entries: `min`, `max`, `step`, `category` (a heading to group under), `hidden`, `read_only` and `replicated` (the server's value goes to the clients: [Replication](../network/replication.md#behaviour-properties)). A plain value (`speed = 90`) is the short form of a `number`, `bool` or `vector` with that default.
 
 A string is allowed as a plain default and is a **constant of the script**: it is copied onto `self`, but it is not saved with the scene and the Inspector does not show it. A property of another kind is an error that says so, and the behaviour is not made.
 

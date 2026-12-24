@@ -70,6 +70,7 @@ public enum BehaviourCallback
 /// <param name="Default">The value a new behaviour starts with.</param>
 /// <param name="Meta">What the Inspector shows besides the value (range, step, category, a colour picker), or null.</param>
 /// <param name="AssetType">For <see cref="FieldKind.AssetRef"/>: the kind of asset (<c>model</c>).</param>
+/// <remarks>Whether replication sends the property is in <c>Meta.Replicated</c> (what a component field carries its hints in).</remarks>
 public sealed record BehaviourProperty(string Name, FieldKind Kind, Value Default, InspectorMeta? Meta, string? AssetType);
 
 /// <summary>
@@ -457,6 +458,7 @@ public sealed unsafe class BehaviourModules
         double step = double.NaN;
         bool hidden = false;
         bool readOnly = false;
+        bool replicated = false;
         int defaultAt = top;
         bool hasDefault = true;
 
@@ -501,8 +503,11 @@ public sealed unsafe class BehaviourModules
                         case "read_only":
                             readOnly = Lua.Toboolean(L, -1) != 0;
                             break;
+                        case "replicated":
+                            replicated = Lua.Toboolean(L, -1) != 0;
+                            break;
                         default:
-                            throw new ScriptException(ScriptErrorKind.Runtime, $"{path}: the property '{name}' has an unknown entry '{key}' (type, default, min, max, step, category, asset, hidden, read_only)");
+                            throw new ScriptException(ScriptErrorKind.Runtime, $"{path}: the property '{name}' has an unknown entry '{key}' (type, default, min, max, step, category, asset, hidden, read_only, replicated)");
                     }
                 }
                 finally
@@ -604,8 +609,8 @@ public sealed unsafe class BehaviourModules
             }
         }
 
-        bool any = !double.IsNaN(min) || !double.IsNaN(max) || !double.IsNaN(step) || category is not null || hidden || readOnly || color;
-        properties.Add(new BehaviourProperty(name, kind, value, any ? new InspectorMeta(min, max, step, category, hidden, readOnly, color) : null, kind == FieldKind.AssetRef ? assetType : null));
+        bool any = !double.IsNaN(min) || !double.IsNaN(max) || !double.IsNaN(step) || category is not null || hidden || readOnly || color || replicated;
+        properties.Add(new BehaviourProperty(name, kind, value, any ? new InspectorMeta(min, max, step, category, hidden, readOnly, color, replicated) : null, kind == FieldKind.AssetRef ? assetType : null));
     }
 
     private static int ReadField(State* L, int table, string field)

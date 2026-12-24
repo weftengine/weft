@@ -252,6 +252,11 @@ public sealed unsafe partial class LuauVm
                 }
 
                 break;
+            case ValueKind.Buffer:
+                byte[] bytes = value.ToBuffer();
+                byte* buffer = (byte*)Lua.Newbuffer(L, (nuint)bytes.Length);
+                bytes.AsSpan().CopyTo(new Span<byte>(buffer, bytes.Length));
+                break;
             case ValueKind.List:
                 if (depth >= MaxDepth)
                 {

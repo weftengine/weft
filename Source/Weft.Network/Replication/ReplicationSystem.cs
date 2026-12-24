@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Weft.Core.Assets;
 using Weft.Core.Logging;
 using Weft.Ecs;
 using Weft.Reflection;
@@ -25,7 +26,7 @@ public sealed class ReplicationOptions
 /// <summary>
 /// Shows the server's world to its clients: the entities marked <see cref="Replicated"/>, with their components, spawns and despawns, as the server steps (<c>Docs/manual/network/replication.md</c>; the
 /// bytes are in <c>Docs/engine/network-replication.md</c>). The server <see cref="Host"/>s and clients <see cref="Join"/>; the server is authoritative: a client's changes to replicated entities are overwritten by
-/// the next snapshot. In scripts it is the global <c>replication</c>, next to <c>net</c> (which it uses: it makes the connections of the <see cref="NetSystem"/> and owns them while they last).
+/// the next snapshot, except the components of an entity it owns (<see cref="OwnerComponents"/>), which go to the server. Both sides call each other's functions by name (<see cref="On"/>, <see cref="CallServer"/>). In scripts it is the global <c>replication</c>, next to <c>net</c> (which it uses: it makes the connections of the <see cref="NetSystem"/> and owns them while they last).
 /// </summary>
 /// <remarks>
 /// A frame calls <see cref="Receive"/> after the network system's <c>Update</c> and before the world is stepped (what arrived is in the world before scripts and systems look), and <see cref="Send"/> after the
@@ -290,7 +291,10 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
         }
     }
 
-    /// <summary>On a server: takes the snapshots that came due since the last call (a fixed number a second, however long the frames are) and sends them (after the world has stepped).</summary>
+    /// <summary>
+    /// Sends what is due (after the world has stepped): on a server the snapshots that came due since the last call (a fixed number a second, however long the frames are) with the calls that wait, on a client the changes
+    /// of what it owns.
+    /// </summary>
     public void Send()
     {
         float dt = _pendingDt;
@@ -298,6 +302,10 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
         if (_mode == Mode.Server)
         {
             ServerSend(dt);
+        }
+        else if (_mode == Mode.Client)
+        {
+            ClientSend(dt);
         }
     }
 
@@ -354,6 +362,52 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
         }
 
         UninstallServer();
+    }
+
+    private void WriteAssetField(WireWriter writer, FieldDef field, uint handle)
+    {
+        AssetRef? reference = field.AssetType is null ? null : _world.AssetRefOf(field.AssetType, handle);
+        if (reference is not { } named)
+        {
+            writer.WriteByte(0);
+        }
+        else if (!named.Uid.IsNone)
+        {
+            writer.WriteByte(1);
+            writer.WriteUInt64(named.Uid.Value);
+        }
+        else
+        {
+            writer.WriteByte(2);
+            writer.WriteString(named.Path);
+        }
+    }
+
+    private uint ReadAssetField(ref WireReader reader, FieldDef field)
+    {
+        byte kind = reader.ReadByte();
+        AssetRef reference;
+        switch (kind)
+        {
+            case 0:
+                return 0;
+            case 1:
+                reference = AssetRef.FromUid(new AssetUid(reader.ReadUInt64()));
+                break;
+            case 2:
+                string path = reader.ReadString();
+                if (path.Length == 0 || path.Contains(AssetRef.Separator, StringComparison.Ordinal) || path.StartsWith(AssetUid.Scheme, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new WireFormatException("an asset has a path that cannot be one");
+                }
+
+                reference = AssetRef.FromPath(path);
+                break;
+            default:
+                throw new WireFormatException("an asset is named in a way that is not known");
+        }
+
+        return field.AssetType is null ? 0 : _world.AssetHandleOf(field.AssetType, reference);
     }
 
     private int _damaged;

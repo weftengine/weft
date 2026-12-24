@@ -66,6 +66,7 @@ public sealed unsafe partial class LuauVm
         ScriptNatives.Register("World", "system", &WorldSystemBody,
             "function system(self, name: string, components: { Term }, callback: (entity: number, ...ComponentView) -> (), phase: Phase?): number");
         RegisterBehaviourNatives();
+        RegisterReplicationNatives();
     }
 
 

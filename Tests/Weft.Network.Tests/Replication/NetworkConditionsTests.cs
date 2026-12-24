@@ -77,6 +77,125 @@ public sealed class NetworkConditionsTests : IDisposable
     }
 
     [Fact]
+    public void UnreliableCallsOnABadNetworkArriveInPartAndNeverTwice()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        Program[] all = With(server, client);
+        var atClient = new List<long>();
+        var atServer = new List<long>();
+        var reliable = new List<long>();
+        client.Replication.On("tick", (_, arguments) => atClient.Add(arguments[0].ToInt64()));
+        client.Replication.On("done", (_, arguments) => reliable.Add(arguments[0].ToInt64()));
+        server.Replication.On("tick", (_, arguments) => atServer.Add(arguments[0].ToInt64()), fromClients: true);
+        Assert.True(server.Net.Simulate(20, 0.2f));
+        try
+        {
+            for (int i = 0; i < 200; i++)
+            {
+                server.Replication.CallAll("tick", [Value.Int(i)], reliable: false);
+                client.Replication.CallServer("tick", [Value.Int(i)], reliable: false);
+                if (i % 20 == 0)
+                {
+                    server.Replication.CallAll("done", [Value.Int(i)]);
+                }
+
+                Run(2, all, paceMilliseconds: 2);
+            }
+
+            Pump(() => reliable.Count == 10, all, seconds: 30);
+            Run(60, all, paceMilliseconds: 2);
+        }
+        finally
+        {
+            Assert.True(server.Net.Simulate(0, 0));
+        }
+
+        foreach (List<long> arrived in new[] { atClient, atServer })
+        {
+            Assert.InRange(arrived.Count, 100, 195);
+            Assert.Equal(arrived.Count, arrived.Distinct().Count());
+        }
+
+        Assert.Equal(Enumerable.Range(0, 10).Select(i => (long)i * 20), reliable);
+    }
+
+    [Fact]
+    public void AClientThatOwnsNothingSaysWhereItLooksAndWhatIsRelevantLeavesALittleLaterThanItComes()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        client.Replication.SetFocus(Double3.Zero);
+        Program[] all = With(server, client);
+        Run(30, all);
+        Entity crate = server.Spawn(new Double3(49, 0, 0), "Crate");
+        server.World.Set(crate, new Replicated { Relevance = 50 });
+        uint id = server.NetIdOf(crate);
+        Pump(() => !client.Find(id).IsNull, all);
+
+        server.World.Set(crate, Transform.At(new Double3(53, 0, 0))); // within a tenth more than the distance: it stays
+        Run(30, all);
+        Assert.False(client.Find(id).IsNull);
+        server.World.Set(crate, Transform.At(new Double3(57, 0, 0)));
+        Pump(() => client.Find(id).IsNull, all);
+        server.World.Set(crate, Transform.At(new Double3(53, 0, 0))); // not near enough to come back
+        Run(30, all);
+        Assert.True(client.Find(id).IsNull);
+        server.World.Set(crate, Transform.At(new Double3(49, 0, 0)));
+        Pump(() => !client.Find(id).IsNull, all);
+
+        client.Replication.SetFocus(new Double3(500, 0, 0));
+        Pump(() => client.Find(id).IsNull, all);
+    }
+
+    [Fact]
+    public void TheStatisticsOfASessionSayWhatItCostsAndHolds()
+    {
+        Program server = Make();
+        Program client = Make();
+        Assert.Null(server.Replication.Stats());
+        Connect(server, client);
+        Program[] all = With(server, client);
+        var entities = new List<Entity>();
+        for (int i = 0; i < 5; i++)
+        {
+            entities.Add(server.Spawn(new Double3(i, 0, 0), $"E{i}"));
+        }
+
+        int frame = 0;
+        // Until the transport has measured its rates, which takes it a few seconds.
+        Pump(() => ++frame > 90 && server.Replication.Stats()!.Peers[0].BytesOutPerSecond > 0 && client.Replication.Stats()!.Peers[0].BytesInPerSecond > 0
+            && server.Replication.Stats()!.Peers[0].SnapshotBytesPerSecond > 0 && client.Replication.Stats()!.Peers[0].SnapshotBytesPerSecond > 0, all, paceMilliseconds: 8, seconds: 40, extra: () =>
+        {
+            foreach (Entity entity in entities)
+            {
+                server.World.Set(entity, Transform.At(new Double3(frame * 0.1, 0, 0)));
+            }
+        });
+
+        ReplicationStats host = server.Replication.Stats()!;
+        ReplicationStats joined = client.Replication.Stats()!;
+        Assert.True(host.IsServer);
+        Assert.False(joined.IsServer);
+        Assert.Equal(30, joined.TickRate);
+        ReplicationPeerStats toClient = Assert.Single(host.Peers);
+        ReplicationPeerStats fromServer = Assert.Single(joined.Peers);
+        Assert.Equal(5, toClient.Entities);
+        Assert.Equal(5, fromServer.Entities);
+        Assert.InRange(toClient.SnapshotBytes, 20, 2000);
+        Assert.InRange(fromServer.SnapshotBytes, 20, 2000);
+        Assert.True(toClient.SnapshotBytesPerSecond > 100);
+        Assert.True(fromServer.SnapshotBytesPerSecond > 100);
+        Assert.True(toClient.BytesOutPerSecond > 0);
+        Assert.True(fromServer.BytesInPerSecond > 0);
+        Assert.InRange(toClient.PingMilliseconds, 0, 500);
+        Assert.InRange(fromServer.InterpolationBufferSeconds, 0.001f, 1f);
+        Assert.Equal(0, toClient.Waiting);
+    }
+
+    [Fact]
     public void SimulateRefusesWhatIsOutOfRange()
     {
         Program server = Make();

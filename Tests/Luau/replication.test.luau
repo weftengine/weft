@@ -14,13 +14,17 @@ local function program()
 	return { world = world, net = net, replication = replication }
 end
 
+-- Stepped with the time that really passes: what the sessions time (a port that stays open for the goodbyes, the ticks) goes by the same clock as the network.
 local function pump(programs: { any }, done: () -> boolean)
 	local start = os.clock()
+	local last = start
 	while not done() and os.clock() - start < 5 do
+		local now = os.clock()
 		for _, p in programs do
 			p.net:update()
-			p.replication:update(1 / 60)
+			p.replication:update(now - last)
 		end
+		last = now
 	end
 	return done()
 end
@@ -119,5 +123,146 @@ test.describe("replication", function()
 			return left_reason ~= nil
 		end)).toBe(true)
 		test.expect(client.replication.is_client).toBe(false)
+	end)
+
+	local function session()
+		local server = program()
+		local client = program()
+		local port = server.replication:host(0)
+		client.replication:join("127.0.0.1:" .. tostring(port))
+		test.expect(pump({ server, client }, function()
+			return #server.replication.connections == 1 and #client.replication.connections == 1
+		end)).toBe(true)
+		return server, client
+	end
+
+	test.it("calls functions on the other side, with any values, and only the clients' calls that are open", function()
+		local server, client = session()
+		local asked: { any } = {}
+		server.replication:on("ask", function(peer, ...)
+			table.insert(asked, { peer.number, ... })
+			server.replication:call_client(peer, "answer", "yes", 42)
+			server.replication:call_all("news", { open = true, list = { 1, 2, 3 } }, Vector3(1, 2, 3), Quat.identity)
+		end, { from_clients = true })
+		local refused = 0
+		server.replication:on("secret", function()
+			refused += 1
+		end)
+		local answers: { any } = {}
+		client.replication:on("answer", function(word, number)
+			table.insert(answers, { word, number })
+		end)
+		local news: any = nil
+		client.replication:on("news", function(state, at, turn)
+			news = { state = state, at = at, turn = turn }
+		end)
+
+		client.replication:call_server("secret")
+		client.replication:call_server("ask", "may I", true, buffer.fromstring("abc"))
+		test.expect(pump({ server, client }, function()
+			return #answers == 1 and news ~= nil
+		end)).toBe(true)
+		test.expect(refused).toBe(0)
+		test.expect(asked[1][1]).toBe(1)
+		test.expect(asked[1][2]).toBe("may I")
+		test.expect(asked[1][3]).toBe(true)
+		test.expect(buffer.tostring(asked[1][4])).toBe("abc")
+		test.expect(answers[1]).toEqual({ "yes", 42 })
+		test.expect(news.state).toEqual({ open = true, list = { 1, 2, 3 } })
+		test.expect(news.at).toBe(Vector3(1, 2, 3))
+		test.expect(news.turn).toBe(Quat.identity)
+
+		-- Mistakes are errors where the call is made.
+		local nested: any = {}
+		for _ = 1, 9 do
+			nested = { nested }
+		end
+		for _, bad in { nested, { 1, a = 2 }, function() end, { [2] = 1 }, string.rep("x", 70000) } :: { any } do
+			test.expect((pcall(function()
+				client.replication:call_server("ask", bad)
+			end))).toBe(false)
+		end
+		test.expect((pcall(function()
+			client.replication:call_all("news")
+		end))).toBe(false)
+		test.expect((pcall(function()
+			server.replication:on("x", function() end, { nonsense = true })
+		end))).toBe(false)
+		client.replication:leave()
+		server.replication:leave()
+	end)
+
+	test.it("lets the owner of an entity move it, under the server's judgement", function()
+		local server, client = session()
+		local Replicated = server.world:component("Replicated")
+		local Transform = server.world:component("Transform")
+		local player = server.world:create_entity("Player")
+		server.world:set(player, Transform, { Position = Vector3(0, 0, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+		server.world:set(player, Replicated, {})
+		server.replication:set_owner(player, server.replication.connections[1])
+		test.expect(server.world:get(player, Replicated).Owner).toBe(1)
+		local net_id = server.replication:net_id_of(player)
+		test.expect(server.replication:entity_of_net_id(net_id)).toBe(player)
+		test.expect(server.replication.owner_components).toEqual({ "Transform" })
+
+		local ClientTransform = client.world:component("Transform")
+		local ClientReplicated = client.world:component("Replicated")
+		local function copy()
+			return client.replication:entity_of_net_id(net_id)
+		end
+		test.expect(pump({ server, client }, function()
+			local c = copy()
+			return c ~= nil and client.world:has(c, ClientTransform) and client.world:get(c, ClientReplicated).Owner == 1
+		end)).toBe(true)
+		local c = copy() :: number
+
+		-- The owner is called by the entity; a call for all but it reaches nobody here.
+		local heard: { string } = {}
+		for _, name in { "mine", "others", "all" } do
+			client.replication:on(name, function()
+				table.insert(heard, name)
+			end)
+		end
+		server.replication:call_owner(player, "mine")
+		server.replication:call_all_except(server.replication.connections[1], "others")
+		server.replication:call_all_except_unreliable(server.replication.connections[1], "others")
+		server.replication:call_owner_unreliable(player, "all")
+		server.replication:call_client_unreliable(server.replication.connections[1], "all")
+		server.replication:call_all("all")
+		test.expect(pump({ server, client }, function()
+			return table.find(heard, "mine") ~= nil and table.find(heard, "all") ~= nil
+		end)).toBe(true)
+		test.expect(table.find(heard, "others")).toBe(nil)
+		local from_client = 0
+		server.replication:on("ping", function()
+			from_client += 1
+		end, { from_clients = true })
+		client.replication:call_server_unreliable("ping")
+		client.replication:call_server("ping")
+		client.replication:set_focus(Vector3(1, 0, 0))
+		test.expect(pump({ server, client }, function()
+			return from_client >= 1
+		end)).toBe(true)
+
+		local judged = 0
+		server.replication:on_owner_change(function(peer, entity, component, values)
+			judged += 1
+			return component == "Transform" and values.Position.x < 100
+		end)
+		client.world:set(c, ClientTransform, { Position = Vector3(4, 0, 0) })
+		test.expect(pump({ server, client }, function()
+			return server.world:get(player, Transform).Position.x == 4
+		end)).toBe(true)
+		client.world:set(c, ClientTransform, { Position = Vector3(400, 0, 0) })
+		test.expect(pump({ server, client }, function()
+			return client.world:get(c, ClientTransform).Position.x == 4
+		end)).toBe(true)
+		test.expect(server.world:get(player, Transform).Position.x).toBe(4)
+		test.expect(judged >= 2).toBe(true)
+
+		server.replication:set_owner(player, 0)
+		test.expect(server.world:get(player, Replicated).Owner).toBe(0)
+		client.replication:leave()
+		server.replication:leave()
 	end)
 end)

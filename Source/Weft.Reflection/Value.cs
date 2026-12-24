@@ -11,7 +11,7 @@ namespace Weft.Reflection;
 /// </summary>
 public readonly struct Value : IEquatable<Value>
 {
-    private readonly object? _reference; // string, EnumInfo, EngineObject, ScriptFunction, ScriptTable, IReadOnlyList<Value>
+    private readonly object? _reference; // string, EnumInfo, EngineObject, ScriptFunction, ScriptTable, IReadOnlyList<Value>, byte[]
     private readonly long _bits;
     private readonly float _extra; // z of a vector or a quaternion
     private readonly float _extra2; // w of a quaternion
@@ -60,6 +60,9 @@ public readonly struct Value : IEquatable<Value>
     public static Value Table(ScriptTable? value) => value is null ? default : new(ValueKind.Table, 0, value);
 
     public static Value List(IReadOnlyList<Value>? items) => items is null ? default : new(ValueKind.List, 0, items);
+
+    /// <summary>A block of bytes (kept, not copied: do not change the array afterwards); null is nil.</summary>
+    public static Value Buffer(byte[]? bytes) => bytes is null ? default : new(ValueKind.Buffer, 0, bytes);
 
     // ---- Reading -----------------------------------------------------------------------------------------------
 
@@ -152,6 +155,8 @@ public readonly struct Value : IEquatable<Value>
 
     public ScriptTable ToTable() => _kind == ValueKind.Table ? (ScriptTable)_reference! : throw Mismatch("table");
 
+    public byte[] ToBuffer() => _kind == ValueKind.Buffer ? (byte[])_reference! : throw Mismatch("buffer");
+
     public IReadOnlyList<Value> ToList() => _kind == ValueKind.List ? (IReadOnlyList<Value>)_reference! : throw Mismatch("table");
 
     // ---- Lists of typed values (used by generated code) -----------------------------------------------------------------
@@ -211,6 +216,7 @@ public readonly struct Value : IEquatable<Value>
         ValueKind.Object => ((EngineObject)_reference!).Class.Name,
         ValueKind.Function => "function",
         ValueKind.Table => "table",
+        ValueKind.Buffer => $"buffer({((byte[])_reference!).Length})",
         _ => $"list({((IReadOnlyList<Value>)_reference!).Count})",
     };
 
@@ -231,6 +237,7 @@ public readonly struct Value : IEquatable<Value>
         ValueKind.Object => "object",
         ValueKind.Entity => "entity",
         ValueKind.Function => "function",
+        ValueKind.Buffer => "buffer",
         _ => "table",
     };
 }

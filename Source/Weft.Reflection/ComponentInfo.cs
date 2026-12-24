@@ -66,7 +66,8 @@ public static class FieldKinds
 /// <param name="Hidden">An inspector does not show it.</param>
 /// <param name="ReadOnly">An inspector shows it but does not let it be edited.</param>
 /// <param name="Color">The <c>Vector3</c> is a linear RGB colour: an inspector draws a colour picker (above 1 is allowed: a light can be brighter than white). Added last so that existing positional calls keep their meaning.</param>
-public sealed record InspectorMeta(double Min = double.NaN, double Max = double.NaN, double Step = double.NaN, string? Category = null, bool Hidden = false, bool ReadOnly = false, bool Color = false)
+/// <param name="Replicated">The field of a behaviour's component is one of the properties the behaviour declared <c>replicated = true</c>: replication sends it (<c>Docs/manual/network/replication.md</c>). Not for an inspector: it rides with the hints because that is how a behaviour's field carries them.</param>
+public sealed record InspectorMeta(double Min = double.NaN, double Max = double.NaN, double Step = double.NaN, string? Category = null, bool Hidden = false, bool ReadOnly = false, bool Color = false, bool Replicated = false)
 {
     /// <summary>Whether both ends of the range are given (a slider can be drawn).</summary>
     public bool HasRange => !double.IsNaN(Min) && !double.IsNaN(Max);
