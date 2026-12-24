@@ -16,8 +16,7 @@ Static checks ─┬─ Linux ───┬─ Tests ─────┐
                │           └─ NativeAOT ─┤
                ├─ Windows ─┬─ Tests ─────┤
                │           └─ NativeAOT ─┤
-               ├─ macOS ───┬─ Tests ─────┼─ CI passed
-               │           └─ NativeAOT ─┤
+               ├─ macOS ───── both ──────┼─ CI passed
                ├─ Docs ──────────────────┤
                └─ Nightly checks ────────┘   (in this run on a release tag only)
 ```
@@ -26,7 +25,7 @@ Static checks ─┬─ Linux ───┬─ Tests ─────┐
 | --- | --- |
 | `runner.yml` | *CI*, the entry point: calls the ones below. **CI passed** is its last job and the only check that a branch rule needs: it fails when any job failed or was cancelled |
 | `static_checks.yml` | what needs no build: the DCO sign-off of a pull request's commits, line endings, Git LFS pointers, [actionlint](https://github.com/rhysd/actionlint), `./build.sh version check`, the documentation's headings. It also finds out whether the engine changed |
-| `platform.yml` | one platform, in two parallel jobs: **Tests** and **NativeAOT** |
+| `platform.yml` | one platform, in two parts: **Tests** and **NativeAOT**. They are two parallel jobs on Linux and Windows and one job on macOS, where GitHub has few runners: a job that waits fifteen minutes for one fails |
 | `docs.yml` | `./build.sh docs`; on `main` it publishes the site to the [`weftengine/docs`](https://github.com/weftengine/docs) repository's GitHub Pages |
 | `nightly.yml` | what is too long for every push, and the Intel Mac. A release tag runs it too, and it can be started by hand |
 | `thirdparty_*.yml` | started by hand: they build the vendored binaries we cannot take from upstream. Their recipes and the checksums are in `ThirdParty/README.md` |
@@ -72,9 +71,9 @@ test's name has it (`(seed: 326)`):
 
 ## What is built once, and what is not
 
-- **The native libraries** (`Native/`: Jolt, RmlUi, Luau...) are cached. The key is the git trees of `Native/` and `ThirdParty/`, `Engine.props`, the setup recipe and the runner's image (its compiler and SDK); only an exact match is used, and a new image or a changed source builds them again.
+- **The native libraries** (`Native/`: Jolt, RmlUi, Luau...) are cached. The key is the git trees of `Native/` and `ThirdParty/`, `Engine.props`, the setup recipe and the runner's image (its compiler and SDK); only an exact match is used, and a new image or a changed source builds them again. They are saved as soon as they are built, so a test that fails later does not cost the next run the build.
 - **Git LFS objects** are cached by object id, so a push does not spend the repository's bandwidth.
-- **The C# is built by each job**, on purpose. A NativeAOT publish compiles it again even straight after a build of the solution (it is another configuration), so *Tests* and *NativeAOT* have nothing to share and run side by side. The
+- **The C# is built by each job**, on purpose. A NativeAOT publish compiles it again even straight after a build of the solution (it is another configuration), so *Tests* and *NativeAOT* have nothing to share. The
   outputs of the test projects are over a gigabyte compressed: handing them from job to job costs more than building them.
 - **The artifacts** of a run (`weft-<rid>`, `export-<rid>`, kept 14 days) are for people, and no job reads them.
 

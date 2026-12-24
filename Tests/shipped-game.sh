@@ -44,8 +44,8 @@ rm -rf "$out"
 mkdir -p "$out"
 before=$(git status --porcelain "$fixture")
 
-# It ends with the version of the Vulkan loader, which the Windows and macOS runners do not have.
-if [ "$rid" = linux-x64 ]; then
+# It ends with the version of the Vulkan loader, which a Mac does not have.
+if [ "$rid" = "${rid#osx}" ]; then
   begin "Every native library and the reflected ECS under NativeAOT"
   "$runtime" --smoke
 fi

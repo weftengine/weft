@@ -33,7 +33,7 @@ runs:
       id: native
       shell: bash
       run: echo "key=native-${{ inputs.rid }}-$ImageOS-$ImageVersion-$(git rev-parse HEAD:Native HEAD:ThirdParty HEAD:Engine.props HEAD:.github/actions/setup | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@v6
+    - uses: actions/cache/restore@v6
       id: native-cache
       with:
         path: Bin/native
@@ -49,6 +49,12 @@ runs:
         else
           cmake --build Bin/native-build --parallel "$(getconf _NPROCESSORS_ONLN)"
         fi
+    # Now, not at the end of the job: a test that fails later must not cost the next run this build.
+    - uses: actions/cache/save@v6
+      if: steps.native-cache.outputs.cache-hit != 'true'
+      with:
+        path: Bin/native
+        key: ${{ steps.native.outputs.key }}
 
     - name: Vulkan (lavapipe, validation layer)
       if: inputs.vulkan == 'true'
