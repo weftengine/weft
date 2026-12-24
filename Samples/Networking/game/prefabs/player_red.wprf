@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Prefab version="1" nextId="5">
+  <Components>
+    <Component name="ArenaPlayer" module="mod://arena/player.luau">
+      <Field name="enabled" kind="Bool"/>
+      <Field name="speed" kind="Float32"/>
+      <Field name="team" kind="Float32"/>
+      <Field name="vy" kind="Float32"/>
+    </Component>
+  </Components>
+  <Entity id="1" name="Player">
+    <Transform Position="0 0.9 0" Rotation="0 0 0 1" Scale="1 1 1"/>
+    <ArenaPlayer enabled="true" speed="7" team="1" vy="0"/>
+    <Collider Shape="2" Radius="0.45" Height="1.8"/>
+    <Rigidbody Motion="1"/>
+    <Entity id="2" name="Body">
+      <Transform Position="0 0 0" Rotation="0 0 0 1" Scale="0.9 0.9 0.9"/>
+      <ModelRenderer Model="res://models/cylinder.glb" Material="res://materials/red.wmat"/>
+    </Entity>
+    <Entity id="3" name="Head">
+      <Transform Position="0 0.45 0" Rotation="0 0 0 1" Scale="0.9 0.9 0.9"/>
+      <ModelRenderer Model="res://models/sphere.glb" Material="res://materials/red.wmat"/>
+    </Entity>
+    <Entity id="4" name="Feet">
+      <Transform Position="0 -0.45 0" Rotation="0 0 0 1" Scale="0.9 0.9 0.9"/>
+      <ModelRenderer Model="res://models/sphere.glb" Material="res://materials/red.wmat"/>
+    </Entity>
+  </Entity>
+</Prefab>

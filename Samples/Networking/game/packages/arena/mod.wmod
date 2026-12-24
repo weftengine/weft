@@ -1,0 +1,3 @@
+<Mod id="arena" name="Arena" version="1.0.0" author="Weft" description="Two to four players push balls into goals." apiVersion="1">
+  <Script path="main.luau"/>
+</Mod>

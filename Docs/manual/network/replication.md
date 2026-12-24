@@ -1,7 +1,7 @@
 # Replication
 
 Replication keeps a world the same in two or more programs: one program is the **server** and owns the truth, the others are **clients** that show it. You mark an entity on the server with the `Replicated` component and
-every client gets an entity with the same components, kept up to date as they change, and destroyed when the server's one is. The programs call each other's functions by name, and a client may own an entity and move it. It is built on the [Network](network.md) library (GameNetworkingSockets), and is the
+every client gets an entity with the same components, kept up to date as they change, and destroyed when the server's one is. The programs call each other's functions by name, and a client may own an entity and move it, with prediction. It is built on the [Network](network.md) library (GameNetworkingSockets), and is the
 base game's only: `ReplicationSystem` is `ModsBlocked`, as are its peers.
 
 ```lua
@@ -237,8 +237,120 @@ end, "on_update")
 - **When the owner leaves**, its entities go back to the server (`Owner` 0) and stay. With `Replicated.DespawnWithOwner` they are destroyed instead, everywhere.
 - The changes are sent once a tick and repeated until the server has them, so a lost packet costs a moment, not the change. The server only takes them from the connection that owns the entity at that moment.
 
-The owner sees its own movement at once. The server and the other clients see it a moment later, and nothing corrects the owner's own physics: **prediction with correction is not here yet**, so an owner is trusted as far as your
-`on_owner_change` trusts it.
+The owner sees its own movement at once, and the server and the other clients see it a moment later. An owner is then trusted as far as your `on_owner_change` trusts it. For what the server must decide and the player must still
+feel at once (a character, a car), use [prediction](#prediction): the client sends what it *does*, not where it *is*.
+
+## Prediction
+
+A [behaviour](../scripting/behaviours.md) with `on_net_tick(self, input, dt)` is **the step** of its entity. The server runs it for every such entity, once a tick (`tick_rate`), with the input of the entity's owner, and what the step did
+is what everybody gets. The owning client runs the same function on the same input **at once**, without waiting for the server: that is the prediction, and the player feels no lag.
+
+```lua
+-- res://walker.luau
+local Walker = {}
+Walker.properties = {
+	speed = 7,
+	vy = { type = "number", default = 0, replicated = true },      -- the step depends on it: it must be replicated
+}
+
+function Walker.on_net_tick(self, input, dt)
+	local Transform = world:component("Transform")
+	local transform = world:get(self.entity, Transform)
+
+	local move = input.move or Vector3(0, 0, 0)                  -- an empty input before the first one
+	if vector.magnitude(move) > 1 then
+		move = vector.normalize(move)                            -- never trust what a client sends
+	end
+	local vy = self.vy
+	if input.jump and transform.Position.y <= 0 then
+		vy = 6
+	end
+	vy -= 18 * dt
+	local y = math.max(transform.Position.y + vy * dt, 0)
+	transform.Position = Vector3(transform.Position.x + move.x * self.speed * dt, y, transform.Position.z + move.z * self.speed * dt)
+
+	world:set(self.entity, Transform, transform)
+	world:set(self.entity, world:component("Walker"), { vy = if y <= 0 then 0 else vy })
+end
+
+return Walker
+```
+
+```lua
+-- in the script that starts the game, on every program that has a player
+replication:on_input(function()
+	return {
+		move = Vector3(input:get_strength("right") - input:get_strength("left"), 0, input:get_strength("back") - input:get_strength("forward")),
+		jump = input:is_held("jump"),
+	}
+end)
+```
+
+The server gives the entity to a client with `replication:set_owner`, as for [ownership](#ownership). Both sides must have the behaviour: put it in the prefab (or scene) the entity comes from.
+
+### The input
+
+`replication:on_input(fn)` sets the function that returns the input of one tick: a table of numbers, booleans, vectors and strings of at most 32 bytes, 256 bytes in all. Anything else gives an empty input, with an error in the log.
+It is called once a tick, not once a frame, so send what is **held** (`input:is_held`), or remember a press in `on_update` until the next call. A client sends its inputs with their tick numbers, each packet with the few before it,
+so that a lost packet costs nothing. The server applies them in order, one a tick; when a tick is lost for good it uses the one before it again. A client that sends faster than time passes gets no more steps than that.
+
+### What may be in the step
+
+- Change **only the entity itself**: its `Transform` and its replicated components. What the step changes on other entities is overwritten by the server's state.
+- **Everything the step depends on must be in replicated components** (component fields, or behaviour properties with `replicated = true`, written with `world:set`). A value kept only in `self` or in a local variable is not taken
+  back with the rest, and the two sides drift apart.
+- Use `dt` (always `1 / tick_rate`), not `world.delta_time`, and nothing random or clock based. The same input on the same state must give the same result.
+- The step runs **more than once** on a client for the same tick (see below). Make sounds, effects and calls only when `replication.is_replaying` is false.
+- Physics is not stepped again: predicted entities move as the step says, like a character, not like a rigid body. On a client, the dynamic `Rigidbody` of a replicated entity is made kinematic, so only the server simulates it. What the
+  step bumps into on a client is where that client shows it, a moment old.
+
+### Reconciliation
+
+Each snapshot tells the client the last input tick the server applied, and the whole state of the entities the client predicts. The client puts them back to that state and runs the inputs after it again. When both sides ran the same
+step on the same inputs, nothing moves. When the server decided something else (a wall the client did not know of, a shove by another player, a teleport), the client is **corrected**: a small difference fades away over about a fifth of
+a second, and one of more than 2 metres (or 60 degrees) is shown at once. Entities that are not predicted are [interpolated](#interpolation) as before. Between two ticks, what is shown is between the last two steps.
+
+An owned entity with `on_net_tick` is not written by its owner any more: `owner_components` and `on_owner_change` are for the entities without it. An entity with `on_net_tick` that nobody owns (`Owner` 0) is the server's, and is stepped
+with the server's own `on_input` (the player of the program that hosts and plays, or a moving platform that needs no input). When a player leaves, its entities come back to the server: give them `DespawnWithOwner`, or they follow the
+host's input.
+
+## Host or join, as asked
+
+A game does not need to know how it was started if it asks:
+
+```lua
+if game.join_address() then
+	replication:join(game.join_address())       -- --connect, or a client that the editor started
+else
+	replication:host(game.host_port() or 27020) -- --host, the editor's server, or the default
+end
+```
+
+When a run was asked to join or host and its scripts did neither by the time they loaded, the engine does it.
+
+| Option of `Weft.Runtime --game <folder>` | |
+| --- | --- |
+| `--host <port>` | `game.host_port()` is the port (0: any free one) |
+| `--connect <host:port>` | `game.join_address()` is the address; with `--headless` the program runs in real time |
+| `--server` | a dedicated server, without a window |
+| `--net-lag <ms>`, `--net-loss <0-1>` | a bad network, on what this program sends |
+| `--scene <file>` | start from this scene instead of the entry scene |
+| `--exit-on-disconnect` | quit when the server is gone |
+
+## Play in the editor with clients
+
+The **...** button beside Play opens **Play as server with clients**: choose 0 to 3 clients, the lag and the loss (one way, on every program, so a round trip has twice the lag), and press **Play as server**. The editor's own
+session is the server, and its viewport is the server's view; each client is a runtime of its own in a window (a whole program, because the game's interface can exist once per program), which joins over loopback and starts from the
+scene as the editor has it, saved or not. Their output is in the Console as `Client 1`, `Client 2`... Stop ends them all.
+
+## A sample
+
+`Samples/Networking` is a small game for two to four players who push balls into goals: predicted capsules, balls that the server simulates, a chat made of remote calls and a score that is two replicated behaviour properties. Its
+README says how to run a server and clients.
+
+![Two clients of the sample side by side with 100 ms of lag each way: each sees its own capsule move first and the other one a moment later, while the balls, the chat and the score agree](../../assets/screenshots/network/prediction.gif){ width="724" }
+
+*Two clients of a dedicated server, with 100 ms of lag each way. Each player is predicted on its own screen and interpolated on the other's.*
 
 ## Behaviour properties
 
@@ -302,7 +414,8 @@ moment it shows. Waiting that stays above zero says the `bandwidth` is too low; 
 
 ## Limits
 
-- **No prediction yet.** An owner moves its own entity at once, but the server does not replay or correct what its physics would have done, and what is not the owner's (a button press that opens a door) waits for the round trip.
+- Only an entity's own step is predicted. What is not the owner's (a button press that opens a door) waits for the round trip, and physics is never run again on a client.
+- The server's view of a stepped entity moves `tick_rate` times a second (shown between steps), and its scripts see what is shown.
 - A client only sends what it owns and its calls. Its own entities without `Replicated`, and changes to entities it does not own, stay with it (and the latter are overwritten the next time the server changes that component).
 - One session at a time per program; `replication` owns its connections, so `net`'s signals do not see them (use `net` for a connection of your own beside it).
 - A component's layout must be the same on both sides (the same game, the same version): the check above skips what differs.
@@ -317,6 +430,8 @@ moment it shows. Waiting that stays above zero says the `bandwidth` is too low; 
 - Set `Replicated.Relevance = 3` on the crate and give client 1 an entity that moves (`replication:set_owner`): the crate appears for client 1 only when that entity is near.
 - Run the door and chat above with two clients: each sees both chats and who used the door.
 - Open the overlay on a client and look at Network while the crate circles.
+- Run the sample from the editor with two clients and 100 ms of lag, and move in one window.
+- Make the server's step clamp a player to half the field, and not the client's: watch the client be corrected.
 - On a client call `net:simulate(150, 0.2)`: 150 ms of lag and 20 percent loss. The crate still reaches every place, and the game state never differs for long.
 
 See [Replication on the wire](../../engine/network-replication.md) for how it works inside, and for what a C\# game has to do.

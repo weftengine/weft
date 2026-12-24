@@ -46,7 +46,7 @@ The global `net` is the session's `NetSystem` (see [Network](../../manual/networ
 and before the input, and it is disposed before Steam.
 
 The global `replication` is the session's `ReplicationSystem` (see [Replication](../../manual/network/replication.md), and [how it works](../network-replication.md)), made next to `net` and owning its connections. `ScriptSession.Progress` calls its
-`Receive` right after `net`'s update and before the world, and its `Send` at the end of the frame; it is disposed before `net`. `GameStart.DedicatedServer` (the runtime's `--server`) sets `GameLibrary.DedicatedServer`, which scripts read as `game.is_dedicated_server()`.
+`Receive` right after `net`'s update and before the world, and its `Send` at the end of the frame; it is disposed before `net`. The editor's Play as server hosts with `GameStart.HostPort` and starts one `Weft.Runtime` process per client (`NetworkPlay.cs`): a client is a whole program because RmlUi has one state per process. `GameStart.DedicatedServer` (the runtime's `--server`) sets `GameLibrary.DedicatedServer`, which scripts read as `game.is_dedicated_server()`.
 
 ## Tests
 

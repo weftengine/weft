@@ -15,6 +15,9 @@ Weft.Runtime --run <file.luau> [--frames <n>]     a script with a `world` global
     --size <w>x<h>  --overlay  --gpu <name>       the window or image size (1280x720), the dev overlay in images, which GPU
 Weft.Runtime --game <folder> [--user <folder>]  a game: its packages and mods (see Packages and mods), then the same loops as --run
     --server                                      a dedicated server: no window and no GPU, real time, until quit (see A dedicated server)
+    --host <port>  --connect <host:port>           host or join a replication session (see Replication)
+    --net-lag <ms>  --net-loss <0-1>              a bad network on what this program sends
+    --scene <file.wscn>  --exit-on-disconnect      the first scene instead of the entry scene; quit when the server is gone
     --debug  --debug-port <n>  --debug-wait        the Luau debugger's server for an editor to attach to (see Debugging scripts)
 Weft.Runtime --export <game folder> <out> --target <rid> [--cooked]  export the game as a folder that runs on its own (see Exporting a game)
 Weft.Runtime --dump <file> [--ktx2 <out.ktx2>]    write an artifact as text: its header, UID, import hash, blocks and META; a .wtex also as a KTX 2 file (see Dumping an artifact)
@@ -58,7 +61,7 @@ The scripts' `imgui` calls do nothing outside an ImGui frame, so the same script
 
 `--server` (with `--game`, or with no command for a shipped game) runs a game as a server for [replication](../network/replication.md): like `--headless` it opens no window and uses no GPU, but it does not stop after a number of frames
 unless `--frames` says so. It runs in real time at about 60 frames a second (the step capped at a quarter second, so that a stopped process does not make a leap), and ends on `game.quit()`, on Ctrl+C and on SIGTERM. Its scripts see
-`game.is_dedicated_server()` as true, and decide for themselves to call `replication:host(port)`; there is no port option, because a game knows what port it wants. `--server` does not go with `--screenshot`, `--record`, `--overlay` or `--path-trace`.
+`game.is_dedicated_server()` as true, and decide for themselves to call `replication:host(port)`; `--host <port>` says which port, which they read as `game.host_port()` (see [Host or join, as asked](../network/replication.md#host-or-join-as-asked)). `--server` does not go with `--screenshot`, `--record`, `--overlay` or `--path-trace`.
 
 ```sh
 Weft.Runtime --game MyGame --server

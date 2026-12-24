@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Game name="Arena" organization="Weft" version="1.0.0">
+  <Window width="960" height="540"/>
+</Game>

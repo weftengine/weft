@@ -12,9 +12,10 @@ It lives in `Source/Weft.Network/Replication/` (namespace `Weft.Network.Replicat
 
 ## Where it runs
 
-`ScriptSession.Progress` calls, in order: `Net.Update()`, then `Replication.Receive(dt)`, then the input, the world and the scripts, and at the end of the frame `Replication.Send()`.
+`ScriptSession.Progress` calls, in order: `Net.Update()`, then `Replication.Receive(dt)`, then the input, `Replication.Simulate()`, the world and the scripts, and at the end of the frame `Replication.Send()`.
 
 - **Receive** takes in what arrived. On a client it parses the snapshots, applies spawns and despawns, and puts the world as it is at the moment being shown (below) into the ECS, so the scripts of the frame see it.
+- **Simulate** runs the client's predicted ticks (see [Prediction](#prediction)); `Send` calls it if nothing did this frame.
 - **Send** runs on both sides after the world has stepped. On a client it sends the changes of what it owns (below). On a server it runs as many fixed ticks as the real time since the last call allows (`tick_rate`, at most 4 a frame, so that a hitch does not make a burst), and each tick it captures the replicated
   entities and sends the queued remote calls and the snapshots. A frame with no tick sends nothing.
 
@@ -69,10 +70,34 @@ Scripts' variable arguments do not fit the registry, so `call_server` and the ot
 - **On the server**, a packet older than one already applied is only acknowledged. A change is taken only when the connection owns the entity now and the component is an owner component; then `OwnerChange`
   (`on_owner_change`) may refuse it. A refused change is answered by a reliable **Correction** with the server's value, which the owner applies and takes as confirmed. A taken change is written into the world, and goes to the others with the
   ordinary snapshots; the owner's own records leave owner components out.
+- An entity that is stepped (see [Prediction](#prediction)) takes no part in this: its owner sends no state for it, and the server ignores any.
 - When the owner changes, the owner components are marked changed again, so that the former owner gets the server's values. When a connection ends, its entities get `Owner` 0, or are destroyed if `DespawnWithOwner`.
 
 **Behaviour properties.** A behaviour's component goes only with the fields whose `InspectorMeta.Replicated` is set (`ComponentCodec.WireFields`); the layout hash covers those fields, and a client writes them over its own component,
 which it must already have on the entity.
+
+## Prediction
+
+`INetSimulation` (`Simulates(entity)`, `Simulate(entity, input, dt)`) is what steps an entity; `ReplicationSystem.Simulation` takes one. `ScriptSession.ConnectPrediction` gives it the behaviours' `on_net_tick` and, on a client, makes the
+dynamic `Rigidbody` of a replicated entity kinematic. `InputProvider` (`replication:on_input`) returns the input of one tick. An input is a record of at most `MaxInputBytes` (256) bytes, encoded like the arguments of a call; numbers must
+be finite and strings at most `MaxInputStringBytes` (32) bytes, and one that is not valid counts as empty.
+
+**On the client**, `Simulate` counts fixed ticks from the real time (at most 4 a frame) while it owns a stepped entity. Each tick takes an input, keeps it (the last 128), steps the owned entities with it and sends an Input packet with
+the newest 6 inputs, so that a loss of up to 5 packets in a row changes nothing.
+
+**On the server**, at each tick and before the scan, each connection's next input is applied to the entities it owns. When the newest input received is more than 2 ahead of the applied one, two are applied in that tick; a connection earns one
+step of credit per tick (at most 6 kept), so a client cannot run faster than the server. A tick whose input never came, with newer ones there, repeats the last input; with nothing newer the entity waits. A jump of more than 30 ticks
+starts again from there. Entities with `Owner` 0 are stepped once a tick with the server's own input.
+
+**The state.** A snapshot record of a stepped entity that goes to its owner has flag bit 1: the last input tick applied, and **all** of its components (not a delta, and with the owner components). It is written every tick, ahead of
+everything else and even with an empty token bucket.
+
+**Replay.** The client keeps the newest such state of each predicted entity. After a frame's snapshots it writes the state into the world and steps the inputs after the record's tick again (`replication.is_replaying` is true). This is done
+for every new state, not only for a wrong one. Predicted entities are left out of interpolation.
+
+**What is shown.** The `Transform` of a stepped entity is the simulated one only during a step. Between steps it holds a blend of the last two steps (one tick late, on the server too; `SmoothSteps` is false for a dedicated server). When a replay ends
+somewhere else than before, the difference is kept as an offset on what is shown, which decays as `exp(-12 dt)`; one of more than 2 m, or with a turn of more than 60 degrees, is dropped at once. A `Transform` that something else wrote
+between steps (a teleport by a script) becomes the simulated one.
 
 ## Messages
 
@@ -85,7 +110,7 @@ All numbers are little-endian. A **varint** is LEB128 (7 bits at a time, low fir
 | 1 | server to client | 16 Snapshot, 17 Owner ack | no |
 | 2 | client to server | 32 Ack | no |
 | 3 | both | 6 Call | no |
-| 4 | client to server | 33 Owner state, 34 Focus | no |
+| 4 | client to server | 33 Owner state, 34 Focus, 35 Input | no |
 
 A message that is too short, has a value out of range (a string longer than its limit, an ack of control messages that were never sent) or a component whose bytes are not the component's is dropped and counted (`RejectedPackets` of the
 peer, and a warning in the log for the first, the hundredth and the ten thousandth) and never applied: a snapshot is read whole, and only then applied. A message of a type that does not belong to its lane, or that comes at the wrong time (a second hello), is ignored.
@@ -96,11 +121,11 @@ peer, and a warning in the log for the first, the hundredth and the ten thousand
 | --- | --- |
 | 1 | type = 1 |
 | 4 | magic, `0x50455257` ("WREP") |
-| 2 | protocol version (`Protocol.Version`, now 2) |
+| 2 | protocol version (`Protocol.Version`, now 3) |
 | string | the engine's version text |
 | string | the game's version (the manifest's; empty for a script) |
 
-The server answers a different protocol with `Refused: the server speaks replication protocol 2 (Weft …), you 1 (Weft …).` and a different game version with `Refused: the server runs game version "a", you have "b".`, by closing the
+The server answers a different protocol with `Refused: the server speaks replication protocol 3 (Weft …), you 2 (Weft …).` and a different game version with `Refused: the server runs game version "a", you have "b".`, by closing the
 connection with that text (at most 120 characters), which the client gets as the reason of `left`. What comes before the hello, other than the hello, is ignored.
 
 ### Welcome (2)
@@ -156,8 +181,9 @@ An **entity record**:
 | Bytes | Field |
 | --- | --- |
 | varint | net id |
-| 1 | flags: bit 0, the parent follows |
-| varint | (with the flag) the parent's net id, 0 for none |
+| 1 | flags: bit 0, the parent follows; bit 1, a predicted entity's state (see [Prediction](#prediction)) |
+| varint | (with bit 0) the parent's net id, 0 for none |
+| varint | (with bit 1) the last input tick applied |
 | varint | n, the number of components that changed |
 | n x | wire id (varint), length (varint), the component's bytes |
 | varint | m, the number of components that were removed |
@@ -239,6 +265,15 @@ A **value** is a tag byte and its data:
 
 The owner ack is the type byte, the newest owner packet number received (4 bytes) and the 32 bits of the ones before it, as in an Ack. Focus is the type byte and three f64.
 
+### Input (35)
+
+| Bytes | Field |
+| --- | --- |
+| 1 | type = 35 |
+| 4 | the tick of the newest input |
+| 1 | count, 1 to 16 |
+| count x | length (varint), the input record (values as in a call), oldest first |
+
 ## The client's clock and interpolation
 
 The client estimates the server's time: each snapshot says its tick, `tick / tick_rate` is the server time of what it holds, and the **offset** (server time minus the client's clock) snaps up to the largest seen (a packet is never early)
@@ -265,5 +300,5 @@ The generator carries it into the registry. The list is in [Replication](../manu
 
 `Tests/Weft.Network.Tests/Replication`: `WireTests` (a round trip of every `FieldKind`, the rotation's error, varints, truncated and corrupt input), `InterpolationTests`, `ReplicationTests` (two and three sessions in one process over the
 loopback interface: spawn, change, remove, despawn, hierarchy, late joiners, refusals), `SceneReplicationTests` (prefabs and adopted scene entities) and `NetworkConditionsTests` (20 percent loss with 100 ms of lag converging, bandwidth with nearer
-entities first, relevance, smooth interpolation that lags by the delay, the tick rate against the frame rate). `RemoteCallTests` and `OwnershipTests` cover calls, ownership and behaviour properties, `Tests/Weft.Host.Tests/ReplicationSessionTests` the same from scripts with a real behaviour, and
+entities first, relevance, smooth interpolation that lags by the delay, the tick rate against the frame rate). `PredictionTests` covers prediction under lag and loss, corrections, smoothing and the inputs. `RemoteCallTests` and `OwnershipTests` cover calls, ownership and behaviour properties, `Tests/Weft.Host.Tests/ReplicationSessionTests` the same from scripts with a real behaviour, and
 `Tests/Luau/replication.test.luau` runs it from scripts.

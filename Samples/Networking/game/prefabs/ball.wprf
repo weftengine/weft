@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Prefab version="1" nextId="2">
+  <Entity id="1" name="Ball">
+    <Transform Position="0 0.5 0" Rotation="0 0 0 1" Scale="1 1 1"/>
+    <ModelRenderer Model="res://models/sphere.glb" Material="res://materials/ball.wmat"/>
+    <Collider Shape="1" Radius="0.5"/>
+    <Rigidbody Mass="0.6" LinearDamping="0.6" AngularDamping="0.4"/>
+  </Entity>
+</Prefab>

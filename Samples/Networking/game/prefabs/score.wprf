@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Prefab version="1" nextId="2">
+  <Components>
+    <Component name="ArenaScore" module="mod://arena/score.luau">
+      <Field name="enabled" kind="Bool"/>
+      <Field name="blue" kind="Float32"/>
+      <Field name="red" kind="Float32"/>
+    </Component>
+  </Components>
+  <Entity id="1" name="Score">
+    <ArenaScore enabled="true" blue="0" red="0"/>
+  </Entity>
+</Prefab>

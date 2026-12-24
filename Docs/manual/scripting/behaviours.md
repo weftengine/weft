@@ -59,6 +59,7 @@ All of them are optional. A module that has no `on_update` is never called every
 | `on_fixed_update(self, dt)` | Before each physics step, at the physics rate (`dt` is the step's length). Zero or several times in a frame. | `dt` seconds |
 | `on_update(self, dt)` | Once per frame. | `dt` seconds of game time |
 | `on_late_update(self, dt)` | Once per frame, after every `on_update` and after the transforms have been computed. | `dt` seconds |
+| `on_net_tick(self, input, dt)` | Once per network tick, on the server and on the client that owns the entity, in a [replication](../network/replication.md#prediction) session. | the owner's `input` table, `dt` = 1 / tick rate |
 | `on_disable(self)` | When the behaviour is switched off, and before `on_destroy`. | |
 | `on_destroy(self)` | When the behaviour is removed, its entity is destroyed, or the game ends. | |
 | `on_collision_enter(self, other, contact)` | The entity's body started touching another solid body. `contact` is a table with `point`, `normal` (from `self` toward `other`), `speed` (how fast they came together, m/s) and `surface` (the other's surface name). | `other` entity, `contact` table |

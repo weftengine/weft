@@ -2,11 +2,13 @@
 
 ## Play controls
 
-![The four buttons at the top: Play, Pause, Step and Stop](../../assets/screenshots/editor/play-controls.png){ width="200" }
+![The buttons at the top: Play, the ... menu for playing with clients, Pause, Step and Stop](../../assets/screenshots/editor/play-controls.png){ width="200" }
 
 Press **Play** (**F5**) to run the scene in the Viewport using the scene's main **Camera**. **Pause** and **Step** advance one frame at a time; **Stop** restores the scene to its pre-play state (edits made during Play are discarded).
 
 ![The editor while a game plays: the Viewport shows the game through its camera and the Inspector shows live values that cannot be edited](../../assets/screenshots/getting-started/first-game-play.png){ width="900" }
+
+The **...** button beside Play starts the game as a server with up to three clients, each in a window of its own, with the lag and loss you choose: see [Play in the editor with clients](../network/replication.md#play-in-the-editor-with-clients).
 
 ## Bottom dock panels
 
