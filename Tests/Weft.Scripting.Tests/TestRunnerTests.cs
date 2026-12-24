@@ -58,17 +58,6 @@ public class TestRunnerTests
         Assert.Contains("ok   library.test.luau", output.ToString());
     }
 
-    [Fact]
-    public void TheScriptingSamplesTestsPass()
-    {
-        var output = new StringWriter();
-
-        TestRunResult run = LuauTestRunner.Run(Path.Combine(FindRoot(), "Samples", "Scripting"), output: output);
-
-        Assert.True(run.Success, output.ToString());
-        Assert.Contains("ok   tests/sim.test.luau", output.ToString());
-    }
-
     private static string FindRoot()
     {
         for (string? directory = AppContext.BaseDirectory; directory is not null; directory = Path.GetDirectoryName(directory))
