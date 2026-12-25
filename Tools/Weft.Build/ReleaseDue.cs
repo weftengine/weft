@@ -10,19 +10,15 @@ using System.Text.RegularExpressions;
 namespace Weft.Build;
 
 /// <summary>
-/// <c>./build.sh version due</c>: whether a release is due, by the rule of <c>Docs/contributing/releases.md</c>. A version in <c>Engine.props</c> that has no tag is to be tagged; when the last tag is more than
-/// <see cref="Days"/> days old and the engine has changed since (a feature, a fix, a breaking change), the version is to be bumped, and the message says to which.
+/// <c>./build.sh version due</c>: whether the version is to be bumped, by the rule of <c>Docs/contributing/releases.md</c>: as soon as a feature, a fix or a breaking change is on top of the last release. A version in
+/// <c>Engine.props</c> that has no tag yet is the next release: CI makes it (the tag, the archives, the notes) once that commit is green on <c>main</c>.
 /// </summary>
 public static partial class ReleaseDue
 {
-    /// <summary>How long features and fixes may wait for a release.</summary>
-    public const int Days = 30;
-
-    /// <summary>Prints where the versions are.</summary>
-    /// <returns>0 when no release is due, 1 when one is, 2 when git cannot say.</returns>
+    /// <summary>Prints what there is to do about the version.</summary>
+    /// <returns>0 when there is nothing to do, 1 when the version is to be bumped, 2 when git cannot say.</returns>
     public static int Run(string root)
     {
-        string version = EngineProps.Load(root).Text;
         string? tag = Git(root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*")?.Trim();
         if (tag is null)
         {
@@ -30,40 +26,41 @@ public static partial class ReleaseDue
             return 2;
         }
 
-        string tagged = Git(root, "log", "-1", "--format=%ct", tag)!.Trim();
-        int days = (int)(DateTimeOffset.UtcNow - DateTimeOffset.FromUnixTimeSeconds(long.Parse(tagged, CultureInfo.InvariantCulture))).TotalDays;
-        string[] commits = Git(root, "log", "--format=%B%x00", tag + "..HEAD")!.Split('\0', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-        string? due = Message(version, tag, days, commits);
-        Console.WriteLine(due ?? $"No release is due: {version} was tagged {days} days ago, {commits.Length} commits since.");
-        return due is null ? 0 : 1;
-    }
-
-    /// <summary>What there is to do about the version, or null when nothing is.</summary>
-    /// <param name="version">The version of <c>Engine.props</c>.</param>
-    /// <param name="tag">The last release tag.</param>
-    /// <param name="days">How old the tag is.</param>
-    /// <param name="commits">The messages of the commits since the tag.</param>
-    public static string? Message(string version, string tag, int days, IReadOnlyCollection<string> commits)
-    {
+        string version = EngineProps.Load(root).Text;
         if (tag != "v" + version)
         {
-            return $"Engine.props says {version}, which has no tag; the last one is {tag}, {days} days and {commits.Count} commits ago. Tag a commit whose CI is green: git tag -s v{version}";
+            Console.WriteLine($"{version} is the next release: CI makes it when the commit is green on main. The last one is {tag}.");
+            return 0;
         }
 
-        int breaking = commits.Count(c => Breaking().IsMatch(c));
-        int features = commits.Count(c => c.StartsWith("feat", StringComparison.Ordinal));
-        int fixes = commits.Count(c => c.StartsWith("fix", StringComparison.Ordinal) || c.StartsWith("perf", StringComparison.Ordinal));
-        return days <= Days || breaking + features + fixes == 0
-            ? null
-            : $"A release is due: {tag} is {days} days old, with {features} features, {fixes} fixes and {breaking} breaking changes since. The next version is {Next(tag, breaking > 0, features > 0)} (or the next status of this one).";
+        string[] commits = Git(root, "log", "--format=%B%x00", tag + "..HEAD")!.Split('\0', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string? next = Next(version, commits);
+        Console.WriteLine(next is null
+            ? $"No release is due: nothing that a game sees has changed since {tag}."
+            : $"A release is due: features or fixes have come since {tag}. Set {EngineProps.FileName} to {next} and commit it as \"chore(release): {next}\" (Docs/contributing/releases.md).");
+        return next is null ? 0 : 1;
     }
 
-    /// <summary>The number after a tag's: before 1.0 a breaking change or a feature is a minor version, from 1.0 a breaking change is a major one; fixes alone are a patch.</summary>
-    private static string Next(string tag, bool breaking, bool features)
+    /// <summary>
+    /// The version that follows <paramref name="version"/>, or null when none of the commits since is a feature, a fix or a breaking change. Before 1.0 a breaking change is a minor version and the rest a patch; from 1.0 a
+    /// breaking change is a major version, a feature a minor one and a fix a patch. The status stays.
+    /// </summary>
+    /// <param name="version">The version of the last release, as <c>Engine.props</c> has it.</param>
+    /// <param name="commits">The messages of the commits since.</param>
+    public static string? Next(string version, IReadOnlyCollection<string> commits)
     {
-        int[] parts = [.. tag[1..].Split('-')[0].Split('.').Select(p => int.Parse(p, CultureInfo.InvariantCulture))];
-        return breaking && parts[0] > 0 ? $"{parts[0] + 1}.0.0" : breaking || features ? $"{parts[0]}.{parts[1] + 1}.0" : $"{parts[0]}.{parts[1]}.{parts[2] + 1}";
+        bool breaking = commits.Any(c => Breaking().IsMatch(c));
+        bool feature = commits.Any(c => c.StartsWith("feat", StringComparison.Ordinal));
+        if (!breaking && !feature && !commits.Any(c => c.StartsWith("fix", StringComparison.Ordinal) || c.StartsWith("perf", StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        string[] text = version.Split('-', 2);
+        int[] parts = [.. text[0].Split('.').Select(p => int.Parse(p, CultureInfo.InvariantCulture))];
+        bool stable = parts[0] > 0;
+        string number = breaking && stable ? $"{parts[0] + 1}.0.0" : breaking || (feature && stable) ? $"{parts[0]}.{parts[1] + 1}.0" : $"{parts[0]}.{parts[1]}.{parts[2] + 1}";
+        return text.Length == 1 ? number : number + "-" + text[1];
     }
 
     private static string? Git(string root, params string[] arguments)

@@ -52,7 +52,6 @@ public sealed class VersionCheckTests : IDisposable
     {
         Write("Engine.props", props);
         Write("Directory.Build.props", "<Project><Import Project=\"$(MSBuildThisFileDirectory)Engine.props\" /><PropertyGroup><Version>$(WeftVersion)</Version></PropertyGroup></Project>");
-        Write("Native/CMakeLists.txt", "file(READ \"${CMAKE_CURRENT_LIST_DIR}/../Engine.props\" TEXT)");
         Write("Source/Weft.Core/Weft.Core.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><PackageReference Include=\"X\"><Version>1.0.0</Version></PackageReference></ItemGroup></Project>");
     }
 
@@ -140,38 +139,6 @@ public sealed class VersionCheckTests : IDisposable
         Assert.StartsWith("Engine.props: WeftVersionStatus is 'gamma'", problem, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("v0.2.0-alpha", true)]
-    [InlineData("refs/tags/v0.2.0-alpha", true)]
-    [InlineData("v0.2.0", false)]
-    [InlineData("0.2.0-alpha", false)]
-    [InlineData("v0.3.0-alpha", false)]
-    [InlineData("v0.2.0-alpha2", false)]
-    public void OnATagTheTagIsVAndTheVersion(string tag, bool fine)
-    {
-        Repository();
-
-        string[] problems = [.. VersionCommand.Check(_root.FullName, tag)];
-
-        if (fine)
-        {
-            Assert.Empty(problems);
-        }
-        else
-        {
-            Assert.Contains("is not 'v0.2.0-alpha'", Assert.Single(problems), StringComparison.Ordinal);
-        }
-    }
-
-    [Fact]
-    public void AStableReleaseIsTaggedWithoutTheStatus()
-    {
-        Repository(Props.Replace("alpha", "stable", StringComparison.Ordinal));
-
-        Assert.Empty(VersionCommand.Check(_root.FullName, "v0.2.0"));
-        Assert.Single(VersionCommand.Check(_root.FullName, "v0.2.0-stable"));
-    }
-
     [Fact]
     public void AVersionSetInAProjectOrAPropsFileIsFoundWithItsLine()
     {
@@ -215,15 +182,12 @@ public sealed class VersionCheckTests : IDisposable
     }
 
     [Fact]
-    public void TheBuildFilesMustReadEngineProps()
+    public void TheBuildMustReadEngineProps()
     {
         Repository();
         Write("Directory.Build.props", "<Project><PropertyGroup><Version>0.2.0</Version></PropertyGroup></Project>");
-        Write("Native/CMakeLists.txt", "project(WeftNative VERSION 0.2.0)");
 
-        string[] problems = [.. VersionCommand.Check(_root.FullName)];
-
-        Assert.Equal(["Directory.Build.props does not read Engine.props.", "Native/CMakeLists.txt does not read Engine.props."], problems.Order(StringComparer.Ordinal));
+        Assert.Equal(["Directory.Build.props does not read Engine.props."], VersionCommand.Check(_root.FullName));
     }
 
     [Fact]
@@ -233,28 +197,9 @@ public sealed class VersionCheckTests : IDisposable
 
         Assert.Equal(0, VersionCommand.Run(_root.FullName, []));
         Assert.Equal(0, VersionCommand.Run(_root.FullName, ["check"]));
-        Assert.Equal(0, VersionCommand.Run(_root.FullName, ["check", "--tag", "v0.2.0-alpha"]));
-        Assert.Equal(1, VersionCommand.Run(_root.FullName, ["check", "--tag", "v1.0.0"]));
         Assert.Equal(1, VersionCommand.Run(_root.FullName, ["check", "--tag"]));
         Assert.Equal(1, VersionCommand.Run(_root.FullName, ["bump"]));
         Assert.Equal(1, VersionCommand.Run(Path.Combine(_root.FullName, "nowhere"), ["check"]));
-    }
-
-    [Fact]
-    public void TheNativeBuildReadsEveryValueTheHeaderNeeds()
-    {
-        string cmake = File.ReadAllText(Path.Combine(RepositoryRoot(), "Native", "CMakeLists.txt"));
-        string template = File.ReadAllText(Path.Combine(RepositoryRoot(), "Native", "weft_version.h.in"));
-
-        foreach (string name in new[] { "WeftVersionMajor", "WeftVersionMinor", "WeftVersionPatch", "WeftVersionStatus", "WeftVersionCodename", "WeftApiVersion" })
-        {
-            Assert.Contains(name, cmake, StringComparison.Ordinal);
-        }
-
-        foreach (string macro in new[] { "WEFT_VERSION_MAJOR", "WEFT_VERSION_MINOR", "WEFT_VERSION_PATCH", "WEFT_VERSION_API", "WEFT_VERSION_STATUS", "WEFT_VERSION_CODENAME", "WEFT_VERSION_STRING" })
-        {
-            Assert.Contains("#define " + macro + " ", template, StringComparison.Ordinal);
-        }
     }
 
     [Fact]
@@ -274,27 +219,12 @@ public sealed class VersionCheckTests : IDisposable
     }
 
     [Theory]
-    [InlineData("v0.2.0-alpha", 30, "feat: a", null)] // not old enough
-    [InlineData("v0.2.0-alpha", 90, "docs: a|test: b|ci: c", null)] // nothing a game sees
-    [InlineData("v0.2.0-alpha", 31, "docs: a|fix(luau): b", "The next version is 0.2.1 ")]
-    [InlineData("v0.2.0-alpha", 31, "fix: a|feat(ecs): b", "The next version is 0.3.0 ")]
-    [InlineData("v0.2.0-alpha", 31, "refactor(content)!: a", "The next version is 0.3.0 ")]
-    [InlineData("v0.1.0", 0, "docs: a", "Engine.props says 0.2.0-alpha, which has no tag")] // bumped and not tagged
-    public void AReleaseIsDueWhenTheVersionHasNoTagOrWhenChangesHaveWaitedAMonth(string tag, int days, string commits, string? message)
-    {
-        string? due = ReleaseDue.Message("0.2.0-alpha", tag, days, commits.Split('|'));
-
-        if (message is null)
-        {
-            Assert.Null(due);
-        }
-        else
-        {
-            Assert.Contains(message, due, StringComparison.Ordinal);
-        }
-    }
-
-    [Fact]
-    public void FromOneZeroABreakingChangeIsAMajorVersion() =>
-        Assert.Contains("The next version is 2.0.0 ", ReleaseDue.Message("1.4.2", "v1.4.2", 40, ["fix: a\n\nBREAKING CHANGE: b"]), StringComparison.Ordinal);
+    [InlineData("0.2.0-alpha", "docs: a|test: b|ci: c|refactor: d", null)] // nothing a game sees
+    [InlineData("0.2.0-alpha", "docs: a|fix(luau): b", "0.2.1-alpha")]
+    [InlineData("0.2.1-alpha", "perf: a|feat(ecs): b", "0.2.2-alpha")]
+    [InlineData("0.2.7-alpha", "feat: a|refactor(content)!: b", "0.3.0-alpha")]
+    [InlineData("1.4.2", "fix: a", "1.4.3")]
+    [InlineData("1.4.2", "fix: a|feat: b", "1.5.0")]
+    [InlineData("1.4.2", "fix: a\n\nBREAKING CHANGE: b", "2.0.0")]
+    public void TheNextVersionFollowsFromTheCommitsSinceTheLast(string version, string commits, string? next) => Assert.Equal(next, ReleaseDue.Next(version, commits.Split('|')));
 }

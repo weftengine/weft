@@ -32,7 +32,7 @@ runs:
     - name: Key of the native libraries
       id: native
       shell: bash
-      run: echo "key=native-${{ inputs.rid }}-$ImageOS-$ImageVersion-$(git rev-parse HEAD:Native HEAD:ThirdParty HEAD:Engine.props HEAD:.github/actions/setup | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+      run: echo "key=native-${{ inputs.rid }}-$ImageOS-$ImageVersion-$(git rev-parse HEAD:Native HEAD:ThirdParty HEAD:.github/actions/setup | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
     - uses: actions/cache/restore@v6
       id: native-cache
       with:

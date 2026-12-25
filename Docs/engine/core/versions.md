@@ -1,7 +1,6 @@
 # Versions
 
-The version of the engine is written once, in `Engine.props` at the root of the repository. Everything else is derived from it when the engine is built: the versions of the assemblies, the `EngineVersion` constants, the C
-header of the native libraries, the footer of this site, and what an exported game says about the engine it is made of.
+The version of the engine is written once, in `Engine.props` at the root of the repository. Everything else is derived from it when the engine is built: the versions of the assemblies, the `EngineVersion` constants, the footer of this site, and what an exported game says about the engine it is made of.
 
 ```xml
 <PropertyGroup>
@@ -23,7 +22,7 @@ header of the native libraries, the footer of this site, and what an exported ga
 | `WeftCopyrightYear` | the year of the copyright notice of every assembly |
 | `WeftApiVersion` | the level of the mod API: a package's `apiVersion` is checked against it ([Packages and mods](../../manual/packages/packages.md)). Raise it when a change breaks the mods written for the level before |
 
-The version as text is `0.2.0-alpha`: the three numbers, a dash and the status; a `stable` release has no suffix (`1.0.0`). It is what `EngineVersion.Text` holds and what the git tag of a release is made from
+The version as text is `0.2.0-alpha`: the three numbers, a dash and the status; a `stable` release has no suffix (`1.0.0`). It is what `EngineVersion.Text` holds and what the git tag of a [release](../../contributing/releases.md) is made from
 (`v0.2.0-alpha`). It follows [semantic versioning](https://semver.org): before 1.0 a minor version may break anything.
 
 ## What is derived
@@ -35,8 +34,7 @@ The version as text is `0.2.0-alpha`: the three numbers, a dash and the status; 
 - **`EngineVersion`** (`Weft.Core`) is a class of constants that the `WeftEngineVersion` target of `Weft.Core.csproj` writes into `obj` before the compiler runs: `Major`, `Minor`, `Patch`, `Build`, `Api`,
   `Status`, `Codename`, `Text`, and `Commit` and `Full` (`0.2.0-alpha+abc1234`; just `Text` outside a git checkout). There is no reflection, so a NativeAOT program says the same as a JIT one. The file is only
   rewritten when its text changes, so a build that changes nothing compiles nothing. `Commit` is a property, not a constant: a new commit does not change what the other projects are compiled against.
-- **Native libraries.** `Native/CMakeLists.txt` reads `Engine.props` (`file(READ)` and a regular expression per value), gives `project(WeftNative VERSION ...)` the numbers and writes `weft_version.h`
-  (`WEFT_VERSION_MAJOR`, `WEFT_VERSION_STRING`, ...) into the build folder, on the include path of every library.
+- **Not the native libraries.** The C and C++ libraries of `Native/` do not have the engine's version in them: they change with their sources only, so a release does not build them again.
 - **Documentation.** `./build.sh docs` passes the version on: the footer of the site and the namespaces page of the C# reference say `Weft Engine 0.2.0-alpha`.
 
 `./build.sh version` prints the version text; `./build.sh version check` is what the static checks of CI run (see [Releases](../../contributing/releases.md)).
