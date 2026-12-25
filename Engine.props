@@ -7,7 +7,7 @@
   <PropertyGroup>
     <WeftVersionMajor>0</WeftVersionMajor>
     <WeftVersionMinor>2</WeftVersionMinor>
-    <WeftVersionPatch>1</WeftVersionPatch>
+    <WeftVersionPatch>2</WeftVersionPatch>
     <!-- alpha, beta, rc<N> (rc1, rc2, ...) or stable: stable has no suffix in the version text. -->
     <WeftVersionStatus>alpha</WeftVersionStatus>
     <!-- A name for a release, or empty. It is shown next to the version and never part of it. -->
