@@ -72,8 +72,8 @@ public class RuntimeFolderTests
     {
         using var scratch = new Scratch();
         string made = FakeRuntime.Make(scratch, ExportTarget.Host);
-        string editor = scratch.Path("release/editor");
-        string runtime = scratch.Path("release/runtime");
+        string editor = scratch.Path(Path.Combine("release", "editor"));
+        string runtime = scratch.Path(Path.Combine("release", "runtime"));
         Directory.CreateDirectory(editor);
         Assert.Null(RuntimeFolder.Find(editor, editor));
 
