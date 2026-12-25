@@ -185,7 +185,7 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
             model.RuntimeOverride = _runtime;
         }
 
-        Gui.Tooltip("Empty: the published runtime of this checkout (./build.sh aot, Bin/publish/runtime). Or the folder of a runtime published for the target, such as the CI artifact weft-<rid>.");
+        Gui.Tooltip("Empty: the runtime that came with the editor, or in a checkout of the engine the published one (./build.sh aot, Bin/publish/runtime). For another platform, the runtime folder of the engine's release for it (weft-<version>-<rid>).");
         Gui.SameLine();
         if (IconUi.Button(Icons, IconId.FolderOpen, "Browse...##runtime"))
         {

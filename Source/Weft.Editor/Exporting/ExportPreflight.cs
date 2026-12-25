@@ -245,8 +245,8 @@ public static class ExportPreflight
         {
             return [new ExportCheck(
                 ExportCheckLevel.Error,
-                $"No published NativeAOT runtime was found for {target.Rid}. Build it with ./build.sh aot (it publishes into Bin/publish/runtime for the operating system it runs on; for another platform build it there, or take the CI artifact weft-{target.Rid}), "
-                    + "or choose the folder of a published runtime.",
+                $"No published NativeAOT runtime was found for {target.Rid}. It is in the runtime folder of the engine's release for that platform (weft-<version>-{target.Rid}); from a checkout of the engine, ./build.sh aot builds the one of the system it runs on. "
+                    + "Choose its folder.",
                 ExportCheckAction.ChooseRuntime)];
         }
 
@@ -254,7 +254,7 @@ public static class ExportPreflight
         {
             return [new ExportCheck(
                 ExportCheckLevel.Error,
-                $"{candidate} is the development build of the runtime (it needs .NET installed), not the NativeAOT runtime a shipped game is made from. Build the right one with ./build.sh aot, or choose its folder.",
+                $"{candidate} is the development build of the runtime (it needs .NET installed), not the NativeAOT runtime a shipped game is made from. Choose the runtime folder of a release of the engine, or build one with ./build.sh aot.",
                 ExportCheckAction.ChooseRuntime)];
         }
 
@@ -265,7 +265,7 @@ public static class ExportPreflight
         }
         catch (ExportException e)
         {
-            return [new ExportCheck(ExportCheckLevel.Error, e.Message + " (./build.sh aot builds a runtime.)", ExportCheckAction.ChooseRuntime)];
+            return [new ExportCheck(ExportCheckLevel.Error, e.Message, ExportCheckAction.ChooseRuntime)];
         }
     }
 

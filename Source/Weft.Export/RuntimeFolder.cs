@@ -7,7 +7,7 @@ using Weft.Content.Packages;
 namespace Weft.Export;
 
 /// <summary>
-/// The published runtime that an export is made from: a folder with the NativeAOT <c>Weft.Runtime</c> (<c>./build.sh aot</c>, or the CI artifact <c>weft-&lt;rid&gt;</c>), its native libraries and its
+/// The published runtime that an export is made from: a folder with the NativeAOT <c>Weft.Runtime</c> (<c>./build.sh aot</c>, or the <c>runtime</c> folder of a release of the engine), its native libraries and its
 /// compiled shaders. The runtime is a native program of one platform, so the folder has to be published for the target; this class finds it and checks, by reading the executable's header.
 /// </summary>
 public static class RuntimeFolder
@@ -16,8 +16,7 @@ public static class RuntimeFolder
     public const string ProgramName = "Weft.Runtime";
 
     /// <summary>
-    /// The runtime folder to export <paramref name="target"/> from: <paramref name="given"/> (<c>--runtime</c>); else the folder of the running program when that is the NativeAOT runtime itself; else the
-    /// <c>Bin/publish/runtime</c> of the nearest folder above the running program or the current folder (a checkout of the engine). Checked to be published for <paramref name="target"/>.
+    /// The runtime folder to export <paramref name="target"/> from: <paramref name="given"/> (<c>--runtime</c>); else the one that <see cref="Find()"/> finds. Checked to be published for <paramref name="target"/>.
     /// </summary>
     /// <exception cref="ExportException">There is no runtime folder, or it is for another platform.</exception>
     public static string Resolve(string? given, ExportTarget target)
@@ -25,7 +24,7 @@ public static class RuntimeFolder
         string? folder = given is not null ? Path.GetFullPath(given) : Find();
         if (folder is null)
         {
-            throw new ExportException($"No published runtime found. Publish one with ./build.sh aot (on {target.Rid}'s operating system), or pass the folder of one with --runtime <dir>; CI uploads one per platform as the artifact weft-<rid>.");
+            throw new ExportException($"No published runtime found. Pass the runtime folder of the engine's release for {target.Rid} (weft-<version>-{target.Rid}) with --runtime <dir>, or publish one with ./build.sh aot on that operating system.");
         }
 
         if (!Directory.Exists(folder))
@@ -46,7 +45,7 @@ public static class RuntimeFolder
         ExportTarget found = Detect(program);
         if (found != target)
         {
-            throw new ExportException($"{folder} holds a {found.Rid} runtime; --target {target.Rid} needs one published for {target.Rid} (./build.sh aot on that operating system, or the CI artifact weft-{target.Rid}), passed with --runtime <dir>.");
+            throw new ExportException($"{folder} holds a {found.Rid} runtime; --target {target.Rid} needs one published for {target.Rid} (the runtime folder of the engine's release weft-<version>-{target.Rid}, or ./build.sh aot on that operating system), passed with --runtime <dir>.");
         }
 
         return folder;
@@ -172,20 +171,27 @@ public static class RuntimeFolder
     }
 
     /// <summary>
-    /// The runtime folder an export looks for when none is given: the folder of the running program when that is the NativeAOT runtime itself, else the <c>Bin/publish/runtime</c> of the nearest folder above the
-    /// running program or the current folder (a checkout of the engine). Null when there is none. It is not checked to be a runtime, nor for which platform (<see cref="Resolve"/> does).
+    /// The runtime folder an export looks for when none is given: the folder of the running program when that is the NativeAOT runtime itself; else the <c>runtime</c> folder beside the program's, as in a release of
+    /// the engine (<c>editor/</c> and <c>runtime/</c>); else the <c>Bin/publish/runtime</c> of the nearest folder above the running program or the current folder (a checkout of the engine). Null when there is none. It is not checked to be a runtime, nor for which platform (<see cref="Resolve"/> does).
     /// </summary>
-    public static string? Find()
-    {
-        string own = AppContext.BaseDirectory;
+    public static string? Find() => Find(AppContext.BaseDirectory, Directory.GetCurrentDirectory());
 
+    /// <summary><see cref="Find()"/> for a program in the folder <paramref name="own"/>, started in <paramref name="current"/>.</summary>
+    internal static string? Find(string own, string current)
+    {
         // The NativeAOT runtime itself (an apphost of the CoreCLR build has its Weft.Runtime.dll beside it and is no runtime to ship).
         if (File.Exists(ProgramPath(own, OperatingSystem.IsWindows())) && !File.Exists(Path.Combine(own, ProgramName + ".dll")))
         {
             return Path.GetFullPath(own);
         }
 
-        foreach (string start in new[] { own, Directory.GetCurrentDirectory() })
+        string beside = Path.GetFullPath(Path.Combine(own, "..", "runtime"));
+        if (File.Exists(ProgramPath(beside, OperatingSystem.IsWindows())) && !File.Exists(Path.Combine(beside, ProgramName + ".dll")))
+        {
+            return beside;
+        }
+
+        foreach (string start in new[] { own, current })
         {
             for (DirectoryInfo? directory = new(start); directory is not null; directory = directory.Parent)
             {

@@ -52,10 +52,17 @@ public sealed class NetworkClientProcess : IDisposable
             throw new FileNotFoundException("The runtime is not beside the editor.", runtime);
         }
 
-        // The editor runs on the dotnet host (dotnet run, or its apphost): the client runs on the same one.
-        string host = Environment.ProcessPath is { } self && Path.GetFileNameWithoutExtension(self) == "dotnet" ? self : "dotnet";
+        // The editor of a release has .NET beside it, and so has its runtime: the program starts by itself, on a machine without .NET. Else the editor runs on the dotnet host (dotnet run, or its apphost) and the
+        // client runs on the same one.
+        bool standalone = File.Exists(Path.Combine(AppContext.BaseDirectory, "System.Private.CoreLib.dll"));
+        string host = standalone ? Path.ChangeExtension(runtime, OperatingSystem.IsWindows() ? ".exe" : null)
+            : Environment.ProcessPath is { } self && Path.GetFileNameWithoutExtension(self) == "dotnet" ? self : "dotnet";
         var info = new ProcessStartInfo(host) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        info.ArgumentList.Add(runtime);
+        if (!standalone)
+        {
+            info.ArgumentList.Add(runtime);
+        }
+
         foreach (string argument in start.Arguments)
         {
             info.ArgumentList.Add(argument);

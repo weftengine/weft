@@ -63,8 +63,25 @@ public class RuntimeFolderTests
 
         Assert.Contains("holds a linux-x64 runtime", message, StringComparison.Ordinal);
         Assert.Contains("--target win-x64 needs one published for win-x64", message, StringComparison.Ordinal);
-        Assert.Contains("weft-win-x64", message, StringComparison.Ordinal);
+        Assert.Contains("weft-<version>-win-x64", message, StringComparison.Ordinal);
         Assert.Contains("--runtime <dir>", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheRuntimeBesideTheEditorIsFoundAndADevelopmentBuildIsNot()
+    {
+        using var scratch = new Scratch();
+        string made = FakeRuntime.Make(scratch, ExportTarget.Host);
+        string editor = scratch.Path("release/editor");
+        string runtime = scratch.Path("release/runtime");
+        Directory.CreateDirectory(editor);
+        Assert.Null(RuntimeFolder.Find(editor, editor));
+
+        Directory.Move(made, runtime);
+        Assert.Equal(runtime, RuntimeFolder.Find(editor, editor));
+
+        File.WriteAllText(Path.Combine(runtime, "Weft.Runtime.dll"), "");
+        Assert.Null(RuntimeFolder.Find(editor, editor));
     }
 
     [Fact]
