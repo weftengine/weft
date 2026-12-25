@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using Weft.Native.Tests;
@@ -84,6 +86,23 @@ public sealed class NetTests : IDisposable
         Assert.Contains("wörld ✓", received); // unreliable, but not on a lossy wire
         Assert.Contains("re: hello", replies);
         Assert.InRange(client.Ping, 0, 1000);
+    }
+
+    /// <summary>Windows opens the server's port (for IPv6 and IPv4) beside a socket that has it for IPv4, and gives that one all that is sent: the server listened and never heard its clients.</summary>
+    [Theory]
+    [InlineData("0.0.0.0")]
+    [InlineData("127.0.0.1")]
+    public void APortThatAnotherProgramHasForIPv4IsNotListenedOn(string address)
+    {
+        using var other = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+        other.Bind(new IPEndPoint(IPAddress.Parse(address), 0));
+        int port = ((IPEndPoint)other.LocalEndPoint!).Port;
+
+        Assert.Equal(0, _server.Listen(port));
+        Assert.Equal(0, _server.ListeningPort);
+
+        other.Close();
+        Assert.Equal(port, _server.Listen(port));
     }
 
     [Fact]

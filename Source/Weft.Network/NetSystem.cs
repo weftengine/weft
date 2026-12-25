@@ -153,14 +153,15 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
         uint socket = 0;
         if (port != 0)
         {
-            socket = NetApi.Listen(_host, (ushort)port, &bound);
+            socket = IsPortTaken(port) ? 0 : NetApi.Listen(_host, (ushort)port, &bound);
         }
         else
         {
             // The library will not choose a port, so one is picked from the dynamic range until one is free.
             for (int attempt = 0; attempt < 64 && socket == 0; attempt++)
             {
-                socket = NetApi.Listen(_host, (ushort)Random.Shared.Next(49152, 65535), &bound);
+                int candidate = Random.Shared.Next(49152, 65535);
+                socket = IsPortTaken(candidate) ? 0 : NetApi.Listen(_host, (ushort)candidate, &bound);
             }
         }
 
@@ -172,6 +173,22 @@ public sealed unsafe partial class NetSystem : EngineObject, IDisposable
         _listenSocket = socket;
         ListeningPort = bound;
         return bound;
+    }
+
+    // The library listens on one socket for IPv6 and IPv4. Windows opens it even when a socket of another program has the port for IPv4 only (any client has one), and then gives everything that is sent over IPv4 to
+    // that program: the server would listen and never hear anybody. Asking for the port alone, for IPv4, tells.
+    private static bool IsPortTaken(int port)
+    {
+        try
+        {
+            using var probe = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp) { ExclusiveAddressUse = true };
+            probe.Bind(new IPEndPoint(IPAddress.Any, port));
+            return false;
+        }
+        catch (SocketException e)
+        {
+            return e.SocketErrorCode is SocketError.AddressAlreadyInUse or SocketError.AccessDenied; // anything else (no IPv4 here) says nothing about the port
+        }
     }
 
     /// <summary>Listens like <see cref="Listen"/> for an owner inside the engine: the connections that come in are its, and the signals of this system do not see them.</summary>
