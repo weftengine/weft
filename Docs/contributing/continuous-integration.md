@@ -29,6 +29,7 @@ Static checks ─┬─ Linux ───┬─ Tests ─────┐
 | `static_checks.yml` | what needs no build: the DCO sign-off of a pull request's commits, line endings, Git LFS pointers, [actionlint](https://github.com/rhysd/actionlint), `./build.sh version check`, the documentation's headings. It also finds out whether the engine changed |
 | `platform.yml` | one platform, in two parts: **Tests** and **NativeAOT**. They are two parallel jobs on Linux and Windows and one job on macOS, where GitHub has few runners: a job that waits fifteen minutes for one fails |
 | `release.yml` | the last job of a push to `main` whose version has no tag yet: it makes the tag and the page, with the archives of this run and the notes of `cliff.toml` ([Releases](releases.md)) |
+| `rerun.yml` | when all that went wrong in a run is that GitHub had no runner to give (it has few Macs), it runs those jobs again, up to four times |
 | `docs.yml` | `./build.sh docs`; on `main` it publishes the site to the [`weftengine/docs`](https://github.com/weftengine/docs) repository's GitHub Pages |
 | `nightly.yml` | what is worth running but not worth waiting for on every push: all the seeds of the prefab fuzz, on Linux, and the whole suite on an Intel Mac. A release runs it too, and it can be started by hand |
 | `vendored_libraries.yml` | started by hand, to update SDL, OpenAL Soft or GameNetworkingSockets: it runs `ThirdParty/build.sh`, which builds the binaries that upstream does not publish in a form we can ship (`ThirdParty/README.md`) |

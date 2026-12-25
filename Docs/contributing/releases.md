@@ -35,7 +35,7 @@ a status is published as a pre-release. `WeftApiVersion` does not wait for a rel
 
 3. Wait for the run (*CI*). A release also has the checks that otherwise run at night (`nightly.yml`), and its last job, *Release* (`release.yml`), makes the tag and the page.
 
-If a job fails, nothing is released. Fix it and push: the version has no tag yet, so that push is the release. If only the runner was missing or a download failed, `gh run rerun <id> --failed` is enough.
+If a job fails, nothing is released. Fix it and push: the version has no tag yet, so that push is the release. If a download failed, `gh run rerun <id> --failed` is enough; a job that GitHub had no runner for is run again by itself (`rerun.yml`).
 
 `git cliff --unreleased` shows the notes beforehand. They are written from the commits' first lines (`cliff.toml`): breaking changes, features, fixes and performance. So write those lines for the person who will read them there. There is no
 changelog file: the releases page is the changelog.

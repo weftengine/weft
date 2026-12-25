@@ -1,0 +1,31 @@
+name: Rerun without a runner
+
+# GitHub has few Macs to give: a job that is not given one in fifteen minutes is cancelled, though nothing is wrong with the change. When that is all that went wrong in a run of CI, this runs those jobs again, up to four times,
+# so that a release does not wait for somebody to press the button. A job that had a runner and failed is never run again.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    name: Rerun
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 5
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - run: |
+          # The jobs that did not pass, with their runner; "CI passed" only repeats what the others say.
+          gh api "repos/$GH_REPO/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | select(.name != "CI passed") | "\(.name)|\(.runner_name // "")"' | tee jobs.txt
+          if [ -s jobs.txt ] && ! grep -qv '|$' jobs.txt; then
+            gh run rerun "$RUN" --failed
+          else
+            echo "Not for want of a runner."
+          fi
