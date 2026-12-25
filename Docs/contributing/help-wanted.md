@@ -16,7 +16,7 @@ Weft is developed on Linux/Vulkan and CI-checked on Windows and macOS, leaving p
 | **Shader library cache:** Cache `newLibraryWithSource` via `MTLBinaryArchive`. | `MetalDevice.CreateComputePipeline`, `CreateGraphicsPipeline` | Second startup skips compilation |
 | **Metal GPU CI runner:** Point the macOS jobs at a self-hosted Mac (the probe already sets `WEFT_REQUIRE_METAL=1`). | `os` of `macos` in `.github/workflows/runner.yml`, "Metal probe" in `platform.yml` | Metal tests are required in CI |
 | **Ray tracing on Metal:** Add `MTLAccelerationStructure` (`BuildBlas`, `BuildTlas`) and bindless `tlas` (`rt.slang` is ready). | `Source/Weft.Graphics/Metal/`, [Ray tracing](../engine/graphics/ray-tracing.md), `RayTracingTests.cs` | `SupportsRayQuery` is `true` and `RayTracingTests` passes |
-| **Verify Intel (`osx-x64`) NativeAOT:** Built and run in CI every night, never on hardware with a Metal 3 GPU. | `weft-osx-x64` artifact | Fixture game, sample, and Luau tests run |
+| **Verify Intel (`osx-x64`) NativeAOT:** Built and run in CI every night, never on hardware with a Metal 3 GPU. | The `osx-x64` archive of a [release](https://github.com/weftengine/weft/releases) | Fixture game, sample, and Luau tests run |
 
 ## Windows testing
 

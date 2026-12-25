@@ -44,7 +44,7 @@ Open **Project > Settings...** to edit `game.wgam` (name, organization, version,
 
 ## Exporting a game
 
-Open **Project > Export...**, choose an output folder, target platform (`linux-x64`, `win-x64`, `osx-arm64`, `osx-x64`), and optionally **Cooked**, then click **Export**. Requires `./build.sh aot` first. See [Exporting a game](../export/index.md).
+Open **Project > Export...**, choose an output folder, target platform (`linux-x64`, `win-x64`, `osx-arm64`, `osx-x64`), and optionally **Cooked**, then click **Export**. A [downloaded](../../getting-started/download.md) editor exports for its own system at once; in a checkout of the engine run `./build.sh aot` first. See [Exporting a game](../export/index.md).
 
 ![The Export dialog: Platform, output folder, Cooked, the runtime folder, the state of the pack key and Export](../../assets/screenshots/export/export-dialog.png){ width="520" }
 

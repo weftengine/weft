@@ -61,7 +61,9 @@ See `ThirdParty/README.md` for build details and [`Legal/THIRD_PARTY_NOTICES.md`
 
 ## Getting started
 
-**Prerequisites:** .NET 10 SDK, Git LFS, CMake, Ninja, a Vulkan 1.3 GPU, and `clang` (only for regenerating bindings).
+**Download** the editor and the runtime for Linux, Windows or macOS from the [releases page](https://github.com/weftengine/weft/releases), unpack and start `editor/Weft.Editor` (no .NET needed; [Download](Docs/getting-started/download.md)).
+
+**Or build it from source.** You need: .NET 10 SDK, Git LFS, CMake, Ninja, a Vulkan 1.3 GPU, and `clang` (only for regenerating bindings).
 
 ```sh
 git lfs install

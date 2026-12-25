@@ -1,13 +1,14 @@
 # Building
 
-Requires the .NET 10 SDK, CMake and Ninja (native libraries), Git LFS (prebuilt binaries are LFS objects: run
+To make games you do not have to build anything: [download](download.md) the engine. To build it, you need the .NET 10 SDK, CMake and Ninja (native libraries), Git LFS (prebuilt binaries are LFS objects: run
 `git lfs install` once before cloning) and clang (only to regenerate bindings).
 
 ```sh
 ./build.sh                       # dotnet build Weft.slnx
 ./build.sh test                  # dotnet test
 ./build.sh native                # the shared libraries in Native/ (Flecs, Luau, cimgui) into Bin/native/<rid>
-./build.sh aot                   # NativeAOT publish of Weft.Runtime and Samples/Viewer into Bin/publish, then their shaders compiled ahead of time
+./build.sh aot                   # NativeAOT publish of Weft.Runtime into Bin/publish, then its shaders compiled ahead of time
+./build.sh dist                  # the archive of a release for this system, from what aot published, into Bin/dist (see Releases)
 ./build.sh docs                  # this Manual and the API reference, built with mkdocs --strict into Bin/site (see Writing docs)
 ./build.sh bindings [lib…]       # regenerate Source/Weft.Native.*/Generated
 ```

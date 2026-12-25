@@ -3,7 +3,8 @@
 `Weft.Editor` is the visual editor for a game folder: scene hierarchy, 3D viewport, inspector, asset browser, node graph editors, play-in-editor, and game export.
 
 ```sh
-dotnet run --project Source/Weft.Editor -- [game folder] [--user <folder>]
+editor/Weft.Editor [game folder] [--user <folder>]                              # a downloaded engine
+dotnet run --project Source/Weft.Editor -- [game folder] [--user <folder>]     # a checkout of it
 ```
 
 With no game folder, the editor opens the **Start screen** listing recent projects, **Open project...**, and **New project...**.

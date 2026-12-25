@@ -4,11 +4,10 @@ Exporting packages your game, its runtime binaries, and its data into a standalo
 
 ## Prerequisites
 
-Build the NativeAOT runtime once before exporting:
+An export is made from the NativeAOT runtime of the system that the game is for:
 
-```sh
-./build.sh aot
-```
+- **A [downloaded engine](../../getting-started/download.md)** has the one of its own system (`runtime/`), and the editor finds it. For another system, download that system's archive and choose its `runtime/` folder (**Runtime folder** in the dialog, `--runtime <dir>` on the command line).
+- **A checkout of the engine** builds it once with `./build.sh aot`.
 
 ## Export from the editor
 
@@ -19,6 +18,8 @@ Open **Project > Export...**, pick an output folder, target platform (`linux-x64
 ```sh
 ./build.sh export <game folder> <out dir> --target <linux-x64|win-x64|osx-arm64|osx-x64> [--cooked]
 ```
+
+With a downloaded engine: `runtime/Weft.Runtime --export <game folder> <out dir> --target <rid> [--cooked]`.
 
 `./build.sh export` loads `.env` automatically; if `WEFT_PACK_KEY` is set, `.wpak` archives are encrypted and the key is embedded in the exported executable.
 

@@ -2,7 +2,7 @@
 
 Create a small 3D scene in the editor, add a material and a spinning behaviour, test it in Play mode, and export a standalone build.
 
-**Prerequisites:** [Build the engine](building.md) and run commands from the Weft repository root.
+**Prerequisites:** [Build the engine](building.md) and run commands from the Weft repository root. With a [downloaded engine](download.md), start `editor/Weft.Editor` in place of `dotnet run --project Source/Weft.Editor --`, and bring three `.glb` models of your own (the ones below are in the repository).
 
 ## 1. Create and open a game folder
 
@@ -86,7 +86,7 @@ Press **Play** (**F5**) to run the scene in the Viewport. **Pause**, **Step**, a
 
 ## 9. Export
 
-Open **Project > Export...**, choose an output folder, target platform (`linux-x64`, `win-x64`, `osx-arm64`, `osx-x64`), and optionally **Cooked**, then click **Export** (requires `./build.sh aot` first).
+Open **Project > Export...**, choose an output folder, target platform (`linux-x64`, `win-x64`, `osx-arm64`, `osx-x64`), and optionally **Cooked**, then click **Export** (in a checkout of the engine, run `./build.sh aot` first).
 
 ![The Export dialog: output folder, target and the Cooked box](../assets/screenshots/export/export-dialog.png){ width="520" }
 
