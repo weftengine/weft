@@ -1,12 +1,12 @@
 name: CI
 
-# The entry point: what runs on a push to main or of a release tag (v0.2.0: Docs/contributing/releases.md), on a pull request and when started by hand. The static checks come first (cheap, and they say whether the engine
-# changed at all); then each platform and the docs, in parallel. "CI passed" is the one check a branch rule has to require. What takes long runs at night (nightly.yml), and on a release tag.
+# The entry point: what runs on a push to main, on a pull request and when started by hand. The static checks come first (cheap, and they say whether the engine
+# changed at all); then each platform and the docs, in parallel. "CI passed" is the one check a branch rule has to require. What takes long runs at night (nightly.yml).
+# A push to main whose version (Engine.props) has no tag yet is a release (Docs/contributing/releases.md): it has the nightly checks too, and when all is green the last job publishes it (release.yml).
 # Docs/contributing/continuous-integration.md is the map.
 on:
   push:
     branches: [main]
-    tags: ["v[0-9]*"]
   pull_request:
   workflow_dispatch:
 
@@ -59,11 +59,11 @@ jobs:
     uses: ./.github/workflows/docs.yml
     secrets: inherit
 
-  # A release has everything: what runs at night too.
+  # A release is checked by everything: what runs at night too.
   nightly:
     name: Nightly checks
     needs: static-checks
-    if: github.ref_type == 'tag'
+    if: needs.static-checks.outputs.release != ''
     uses: ./.github/workflows/nightly.yml
 
   passed:
@@ -80,3 +80,14 @@ jobs:
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped") and .["static-checks"].result == "success"' > /dev/null
+
+  release:
+    name: Release
+    needs: [static-checks, passed]
+    # Not the implicit success(): a job that was skipped further up would skip this one.
+    if: ${{ !cancelled() && needs.passed.result == 'success' && needs.static-checks.outputs.release != '' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.static-checks.outputs.release }}

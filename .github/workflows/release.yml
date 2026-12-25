@@ -1,0 +1,52 @@
+name: Release
+
+# The last job of a push to main whose version (Engine.props) has no tag yet, after everything else in the run passed (runner.yml): it tags the commit and publishes the archives that the run built and tested, with the
+# notes that git-cliff writes from the commits (cliff.toml). Docs/contributing/releases.md says when to bump the version. A tag made with the workflow's own token starts no other run.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The tag of the release, v and the version.
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish ${{ inputs.tag }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Notes
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/git-cliff.tar.gz" https://github.com/orhun/git-cliff/releases/download/v2.14.2/git-cliff-2.14.2-x86_64-unknown-linux-gnu.tar.gz
+          echo "24f397c733add5390fdceee3a2088588ab0d5f944ce00d34cb7029b888cf2db4  $RUNNER_TEMP/git-cliff.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/git-cliff.tar.gz" -C "$RUNNER_TEMP" --strip-components 1
+          {
+            echo "The editor and the runtime for your system are in the archives below: unpack one and start \`editor/Weft.Editor\`. [Getting started](https://weftengine.github.io/docs/getting-started/) has the details."
+            "$RUNNER_TEMP/git-cliff" --unreleased --tag "$TAG"
+          } | tee notes.md
+        env:
+          TAG: ${{ inputs.tag }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: weft-*
+          path: archives
+          merge-multiple: true
+      - name: Publish
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for rid in linux-x64.tar.gz win-x64.zip osx-arm64.tar.gz osx-x64.tar.gz; do
+            [ -s "archives/weft-${TAG#v}-$rid" ] || { echo "::error::the run built no archive for $rid"; exit 1; }
+          done
+          (cd archives && sha256sum -- * | tee SHA256SUMS)
+          # A version with a status (0.2.0-alpha) is a pre-release.
+          case "$TAG" in *-*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$TAG" archives/* --target "$GITHUB_SHA" --title "Weft ${TAG#v}" --notes-file notes.md $pre

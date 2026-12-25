@@ -1,7 +1,7 @@
 name: Platform
 
 # One operating system, in two parts that do not need each other. Tests: the solution in Release, and every test project in it. NativeAOT: the runtime built the way a developer does (./build.sh aot), and what a game ships
-# with tested in it (./build.sh test-shipped: Tests/shipped-game.sh). They share the native libraries (the cache of .github/actions/setup) and nothing else: a NativeAOT publish compiles the C# again whatever was
+# with tested in it (./build.sh test-shipped: Tests/shipped-game.sh), then the archive of a release made and tested (./build.sh dist, ./build.sh test-dist: Tests/release-archive.sh). They share the native libraries (the cache of .github/actions/setup) and nothing else: a NativeAOT publish compiles the C# again whatever was
 # built before it, and the outputs of the test projects take longer to hand from job to job than to build. Docs/contributing/continuous-integration.md has the numbers.
 # On Linux and Windows the parts are two jobs side by side. On a Mac they are one job: GitHub has few of those runners, and a job that is not given one in fifteen minutes fails.
 on:
@@ -118,12 +118,23 @@ jobs:
           unzip -q -o "$RUNNER_TEMP/luau-lsp.zip" -d "$RUNNER_TEMP/luau-lsp"
           chmod +x "$RUNNER_TEMP/luau-lsp/luau-lsp"
           "$RUNNER_TEMP/luau-lsp/luau-lsp" analyze --platform=standard --definitions=@weft=Bin/shipped/defs/weft.d.luau Bin/shipped/defs/engine
-      # For people, not for other jobs: the runtime, to export for this platform from another one (--runtime <dir>, Docs/manual/export/index.md) or to try on a Mac, and the exported game.
+      # What a release has for this platform, made and tested in every run, so that a release has nothing new to fail on.
+      - name: Release archive
+        if: matrix.aot
+        run: |
+          ./build.sh dist
+          ./build.sh test-dist
+        timeout-minutes: 15
+      # The archive, for the release job (release.yml) and for people: to try a commit, or to export for this platform from another one. And the exported game.
       - uses: actions/upload-artifact@v7
         if: matrix.aot
         with:
           name: weft-${{ inputs.rid }}
-          path: Bin/publish/runtime
+          path: |
+            Bin/dist/weft-*.tar.gz
+            Bin/dist/weft-*.zip
+          compression-level: 0
+          if-no-files-found: error
           retention-days: 14
       - uses: actions/upload-artifact@v7
         if: matrix.aot

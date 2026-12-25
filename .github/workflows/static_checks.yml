@@ -1,14 +1,18 @@
 name: Static checks
 
 # Fast checks that need no build of the engine: every commit of a pull request is signed off (the DCO), text files have no CRLF or trailing whitespace, LFS files are pointers where they should be, the workflows are valid,
-# the engine's version is written in one place only (Engine.props), which on a release tag is the tag, and no documentation heading ends in a `#` (which Markdown drops: "From C#" would be published as "From C").
-# It also says whether anything but the documentation changed (the output `engine`): the builds do not run when nothing did.
+# the engine's version is written in one place only (Engine.props), and no documentation heading ends in a `#` (which Markdown drops: "From C#" would be published as "From C").
+# It also says whether anything but the documentation changed (the output `engine`): the builds do not run when nothing did; and whether this push
+# is a release (the output `release`).
 on:
   workflow_call:
     outputs:
       engine:
         description: "'false' when only documentation changed since the last commit that CI has built and tested."
         value: ${{ jobs.static.outputs.engine }}
+      release:
+        description: The tag of the release that this push to main is (v and the version of Engine.props), or empty when that tag exists.
+        value: ${{ jobs.static.outputs.release }}
   workflow_dispatch:
 
 permissions:
@@ -21,12 +25,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      engine: ${{ steps.changes.outputs.engine }}
+      engine: ${{ steps.release.outputs.tag != '' && 'true' || steps.changes.outputs.engine }}
+      release: ${{ steps.release.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      # A pull request is compared with its base; a push to main with the last commit of main whose whole run was green, not with the push before it, which may have failed or never run. Everything else (a tag, a run
+      # A pull request is compared with its base; a push to main with the last commit of main whose whole run was green, not with the push before it, which may have failed or never run. Everything else (a run
       # by hand, no green run to compare with) builds. The list is of what no build or test reads: anything that is not on it is the engine.
       - name: What changed
         id: changes
@@ -77,20 +82,25 @@ jobs:
         run: |
           bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
           ./actionlint -color -shellcheck=
-      # Engine.props parses, the builds read it, nothing else sets a version, and on a tag (v0.2.0) the tag is v and the version of Engine.props (Docs/contributing/releases.md).
+      # Engine.props parses, the builds read it, and nothing else sets a version (Docs/engine/core/versions.md).
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
       - name: Engine version
-        env:
-          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: ./build.sh version check
+      # A push to main with a version that has no tag is a release (Docs/contributing/releases.md).
+      - name: A release?
+        id: release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          if [ -n "$TAG" ]; then
-            ./build.sh version check --tag "$TAG"
+          tag=v$(./build.sh version)
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "$tag is released."
           else
-            ./build.sh version check
+            echo "This push is the release $tag."
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
           fi
-      # When to release is a rule (Docs/contributing/releases.md), and this is what says that the time has come. It never fails the run.
+      # A feature or a fix that came without a new version: this says so, and which number is next. It never fails the run.
       - name: Release due?
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |

@@ -31,6 +31,7 @@ Steamworks · Dear ImGui (dev tools and the editor) · RmlUi with Luau in its do
 ./build.sh native   # CMake: the shared libraries in Native/ (Flecs, Luau) into Bin/native/<rid>
 ./build.sh aot        # NativeAOT publish of Weft.Runtime into Bin/publish, then its shaders compiled ahead of time (Shaders/imported); ./build.sh aot-viewer does the Viewer sample
 ./build.sh test-shipped [--render [device]]   # test what a game ships with: the runtime that aot published, and the fixture game run, packed and exported (Tests/shipped-game.sh); the same in CI (Docs/contributing/continuous-integration.md)
+./build.sh dist; ./build.sh test-dist     # the archive of a release for this platform (editor with .NET beside it, the runtime that aot published, licenses) into Bin/dist, and its test
 dotnet run --project Source/Weft.Editor -- <game folder> [--user <dir>]     # the ImGui editor (CoreCLR only): viewport, hierarchy, inspector, assets, play-in-editor
 ./build.sh bindings [lib…]       # regenerate Source/Weft.Native.*/Generated from the headers (needs clang installed)
 Bin/publish/runtime/Weft.Runtime --luau-test Tests/Luau     # Luau tests (also Samples/Scripting, Samples/Mods); --run <file.luau>, --luau-defs <dir>, --luau-docs <dir>
@@ -46,10 +47,11 @@ Bin/publish/runtime/Weft.Runtime --export <game folder> <out dir> --target <linu
 
 ## Conventions
 
-- **Conventional Commits** (`feat(rendering): …`, `fix(luau): …`): git-cliff builds the changelog from them. Sign off every
+- **Conventional Commits** (`feat(rendering): …`, `fix(luau): …`): git-cliff writes the release notes from them (`cliff.toml`). Sign off every
   commit (`git commit -s`, the DCO); a commit made with an AI assistant also carries its attribution trailer.
-- **Versions:** bump `Engine.props` only in a `chore(release): …` commit that is then tagged `v<version>`, never on its own. A release is due when a body of work is finished, when a game needs it, or after a month with
-  features or fixes: run `./build.sh version due` at the end of a body of work and tell the maintainer, who decides and tags.
+- **Versions: every push to `main` with a `feat`, `fix`, `perf` or breaking commit is a release.** Before pushing, run `./build.sh version due`; if it says so, set `Engine.props` to the version it names (a patch; a minor for a
+  breaking change) in a last commit of its own, `chore(release): <version>`. Do it without being asked, and never tag by hand: when CI is green on `main` it tags the commit and publishes the release (archives and notes). Follow the run to
+  the end. A push with only `docs`, `test`, `ci`, `build`, `chore` or `refactor` commits needs no bump. The first line of a `feat`, `fix` or `perf` commit is a line of the release notes: write it for people who use the engine. See `Docs/contributing/releases.md`.
 - **AOT-safe by default:** no runtime reflection, no `Reflection.Emit`, no dynamic loading of managed code in
   `Source/`; use source generators. Warnings are errors, including the trim and AOT analyzers.
 - Engine classes are described with `[WeftClass]`/`[Property]`/`[Method]`/`[Signal]`; a Roslyn source generator

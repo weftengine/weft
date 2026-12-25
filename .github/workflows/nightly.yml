@@ -1,6 +1,6 @@
 name: Nightly
 
-# What is too long for every push, or on a platform that fewer people have: every seed of the prefab fuzz, and the Intel Mac. Runs every night on main, on a release tag (runner.yml calls it) and by hand. GitHub sends the failure of a
+# What is too long for every push, or on a platform that fewer people have: every seed of the prefab fuzz, and the Intel Mac. Runs every night on main, for a release (runner.yml calls it) and by hand. GitHub sends the failure of a
 # scheduled run to whoever last changed this file.
 on:
   schedule:

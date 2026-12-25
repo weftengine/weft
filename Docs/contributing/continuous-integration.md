@@ -1,15 +1,16 @@
 # Continuous integration
 
-GitHub Actions builds and tests every pull request, every push to `main` and every release tag (`v0.2.0`), and runs the long checks every night. This page is the map: what runs when, which job owns which tests, and what is reused.
+GitHub Actions builds and tests every pull request and every push to `main`, publishes a release when the version is new, and runs the long checks every night. This page is the map: what runs when, which job owns which tests, and what is reused.
 
 ## What runs when
 
-| | Pull request | Push to `main` | Every night | Release tag |
+| | Pull request | Push to `main` | Every night | [Release](releases.md) |
 | --- | --- | --- | --- | --- |
-| Static checks | yes | yes, and whether a [release is due](releases.md#when-to-release) | | yes, and that the tag is the version |
+| Static checks | yes | yes, and whether a [release is due](releases.md#when-to-release) | | yes |
 | Linux, Windows, macOS (Apple silicon): tests and NativeAOT | when the engine changed | when the engine changed | | yes |
-| Docs | built | built and published | | built |
+| Docs | built | built and published | | built and published |
 | Prefab fuzz with every seed; macOS (Intel) | | | yes | yes |
+| The tag, the archives and the notes | | | | yes |
 
 ```text
 Static checks ─┬─ Linux ───┬─ Tests ─────┐
@@ -18,7 +19,8 @@ Static checks ─┬─ Linux ───┬─ Tests ─────┐
                │           └─ NativeAOT ─┤
                ├─ macOS ───── both ──────┼─ CI passed
                ├─ Docs ──────────────────┤
-               └─ Nightly checks ────────┘   (in this run on a release tag only)
+               └─ Nightly checks ────────┘ └─ Release
+                  (a release only)            (a release only)
 ```
 
 | Workflow | What it is |
@@ -26,8 +28,9 @@ Static checks ─┬─ Linux ───┬─ Tests ─────┐
 | `runner.yml` | *CI*, the entry point: calls the ones below. **CI passed** is its last job and the only check that a branch rule needs: it fails when any job failed or was cancelled |
 | `static_checks.yml` | what needs no build: the DCO sign-off of a pull request's commits, line endings, Git LFS pointers, [actionlint](https://github.com/rhysd/actionlint), `./build.sh version check`, the documentation's headings. It also finds out whether the engine changed |
 | `platform.yml` | one platform, in two parts: **Tests** and **NativeAOT**. They are two parallel jobs on Linux and Windows and one job on macOS, where GitHub has few runners: a job that waits fifteen minutes for one fails |
+| `release.yml` | the last job of a push to `main` whose version has no tag yet: it makes the tag and the page, with the archives of this run and the notes of `cliff.toml` ([Releases](releases.md)) |
 | `docs.yml` | `./build.sh docs`; on `main` it publishes the site to the [`weftengine/docs`](https://github.com/weftengine/docs) repository's GitHub Pages |
-| `nightly.yml` | what is worth running but not worth waiting for on every push: all the seeds of the prefab fuzz, on Linux, and the whole suite on an Intel Mac. A release tag runs it too, and it can be started by hand |
+| `nightly.yml` | what is worth running but not worth waiting for on every push: all the seeds of the prefab fuzz, on Linux, and the whole suite on an Intel Mac. A release runs it too, and it can be started by hand |
 | `vendored_libraries.yml` | started by hand, to update SDL, OpenAL Soft or GameNetworkingSockets: it runs `ThirdParty/build.sh`, which builds the binaries that upstream does not publish in a form we can ship (`ThirdParty/README.md`) |
 
 **Whether the engine changed** is decided by a list of what no build or test reads (`Docs/`, `mkdocs.yml`, the Markdown files at the root, the issue templates): anything else is the engine. A pull request is compared with its base, and a push to `main` with the last commit whose whole run was green, so a change whose run failed or was skipped over is still tested by the next one.
@@ -40,6 +43,7 @@ Every test has one owner, and the same command runs it on your machine.
 | --- | --- | --- |
 | Every project in `Tests/` | *Tests*, on each platform | `./build.sh test` |
 | What ships: the Luau tests in the native runtime, the fixture game (`Tests/Fixtures/ShippedGame`) from its folder, from a pack and exported | *NativeAOT*, on each platform | `./build.sh aot`, then `./build.sh test-shipped` (`--render` to draw too) |
+| The archive of a release: unpacked, without .NET, the editor starts, and a game runs and is exported | *NativeAOT*, on each platform | `./build.sh dist`, then `./build.sh test-dist` |
 | All 600 seeds of the prefab fuzz | *Nightly* | `WEFT_FUZZ_SEEDS=600 Bin/Weft.Ecs.Tests/Debug/net10.0/Weft.Ecs.Tests -class "*FuzzTests"` |
 
 - **The solution is the list of test projects.** `dotnet test --solution Weft.slnx` runs what is in it, and a test (`SolutionTests`) fails when a project in `Tests/` is not.
@@ -73,11 +77,11 @@ test's name has it (`(seed: 326)`):
 
 ## What is built once, and what is not
 
-- **The native libraries** (`Native/`: Jolt, RmlUi, Luau...) are cached. The key is the git trees of `Native/` and `ThirdParty/`, `Engine.props`, the setup recipe and the runner's image (its compiler and SDK); only an exact match is used, and a new image or a changed source builds them again. They are saved as soon as they are built, so a test that fails later does not cost the next run the build.
+- **The native libraries** (`Native/`: Jolt, RmlUi, Luau...) are cached. The key is the git trees of `Native/` and `ThirdParty/`, the setup recipe and the runner's image (its compiler and SDK); only an exact match is used, and a new image or a changed source builds them again. They are saved as soon as they are built, so a test that fails later does not cost the next run the build.
 - **Git LFS objects** are cached by object id, so a push does not spend the repository's bandwidth.
 - **The C# is built by each job**, on purpose. A NativeAOT publish compiles it again even straight after a build of the solution (it is another configuration), so *Tests* and *NativeAOT* have nothing to share. The
   outputs of the test projects are over a gigabyte compressed: handing them from job to job costs more than building them.
-- **The artifacts** of a run (`weft-<rid>`, `export-<rid>`, kept 14 days) are for people, and no job reads them.
+- **The artifacts** of a run (kept 14 days): `weft-<rid>` is the archive of a release, which the *Release* job publishes as it was tested and which lets people try any commit; `export-<rid>` is the exported fixture game, for people.
 
 `.github/actions/setup` is all of that preparation; every job that builds uses it.
 

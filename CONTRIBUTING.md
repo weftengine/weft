@@ -38,7 +38,7 @@ Build and test with `./build.sh` and `./build.sh test` (see [Building](Docs/gett
 
 ## Commits and sign-off
 
-- **Conventional Commits** (`feat(rendering): …`, `fix(luau): …`, `docs: …`). The changelog is built from them. Keep a pull request to one purpose.
+- **Conventional Commits** (`feat(rendering): …`, `fix(luau): …`, `docs: …`). The release notes are written from them. Leave the version alone: it is bumped on `main` ([Releases](Docs/contributing/releases.md)). Keep a pull request to one purpose.
 - **Sign off every commit** with `git commit -s`. That adds a `Signed-off-by:` line, which means you agree to the [Developer Certificate of Origin](https://developercertificate.org/): you wrote the change, or have the right to submit it, under the project's license (Apache-2.0). CI checks it.
 
 ## AI-assisted contributions
