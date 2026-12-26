@@ -62,6 +62,32 @@ public unsafe class WorldTests
     }
 
     [Fact]
+    public void AFrameIsNotRunInsideAnother()
+    {
+        using var world = new World();
+        world.Set(world.CreateEntity(), new Transform());
+        int runs = 0;
+        void Nested(in TableView view)
+        {
+            runs++;
+            if (runs < 10)
+            {
+                world.Progress(1);
+            }
+        }
+
+        Entity system = world.AddSystem("Nested", [new QueryTerm(world.Component<Transform>())], Phase.OnUpdate, Nested);
+        Assert.Throws<InvalidOperationException>(() => world.Progress(0.5f));
+        Assert.Equal((1, 1L, 0.5f), (runs, world.Frame, world.DeltaTime));
+
+        world.Destroy(system);
+        using Query<Transform> query = world.Query<Transform>();
+        Assert.Throws<InvalidOperationException>(() => query.ForEachTable(Nested));
+        world.Progress(0.25f);
+        Assert.Equal(2, world.Frame);
+    }
+
+    [Fact]
     public void WorldsCanBeMadeOnManyThreadsAtOnce()
     {
         // Flecs sets up its clock the first time a world is made; threads that race to make the first ones used to divide by an unset timebase (SIGFPE on Intel Macs).

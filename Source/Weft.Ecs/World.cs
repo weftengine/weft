@@ -832,20 +832,33 @@ public sealed unsafe partial class World : EngineObject, IDisposable
 
     // ---- Running ---------------------------------------------------------------------------------------------------------------------------------
 
+    private static readonly ProfilerSite s_progressZone = Profiler.Site("ECS Progress");
+    private bool _progressing;
+
     /// <summary>
     /// Runs the systems of one frame in their phases. A system or observer that throws does not stop the others: the exceptions are
     /// collected and thrown together when the frame is done (a single one as itself, several as an <see cref="AggregateException"/>).
+    /// What runs in the frame, or iterates a query, cannot call it.
     /// </summary>
-    private static readonly ProfilerSite s_progressZone = Profiler.Site("ECS Progress");
-
     [Method]
     public void Progress(float deltaTime)
     {
+        if (_progressing || Flecs.IsDeferred(Native))
+        {
+            throw new InvalidOperationException("the world is in the middle of a frame or a query: progress cannot be called from a system, a behaviour or an iteration");
+        }
+
         DeltaTime = deltaTime;
         Frame++;
-        using (Profiler.Zone(s_progressZone))
+        _progressing = true;
+        try
         {
+            using ProfilerZone zone = Profiler.Zone(s_progressZone);
             Flecs.Progress(Native, deltaTime);
+        }
+        finally
+        {
+            _progressing = false;
         }
 
         ThrowFailures();
