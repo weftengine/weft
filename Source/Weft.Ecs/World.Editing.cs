@@ -526,6 +526,14 @@ public sealed unsafe partial class World
     private void RestoreEntitiesCore(WorldSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
+        foreach (EntityState state in snapshot.Entities)
+        {
+            // Flecs would go on and give two entities one record.
+            if (Flecs.GetAlive(Native, (uint)state.Id) is var taken && taken != 0 && taken != state.Id)
+            {
+                throw new InvalidOperationException($"{state.Name ?? "An entity"} cannot come back: another entity has its number ({(uint)state.Id}) now.");
+            }
+        }
 
         // Alive again, with the names cleared first (a name has to be unique among siblings, and two entities may have swapped theirs) and taken out of their parents: the parents are set one by one after, and
         // two entities that swapped places (A under B before, B under A in the snapshot) would be each other's parent for a moment, which Flecs does not survive.
@@ -595,7 +603,7 @@ public sealed unsafe partial class World
 
         foreach (EntityState state in snapshot.Entities)
         {
-            SetParent(new Entity(state.Id), new Entity(state.Parent));
+            SetParent(new Entity(state.Id), IsAlive(new Entity(state.Parent)) ? new Entity(state.Parent) : default);
             // The move above gave an entity that changed parents the last place there: it comes back with the one it had (an entity of a snapshot that has none is made the last).
             byte[]? placed = null;
             foreach (CapturedComponent captured in state.Components)

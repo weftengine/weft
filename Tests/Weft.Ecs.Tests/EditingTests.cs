@@ -34,6 +34,47 @@ public sealed class EditingTests : IDisposable
     // ---- The hierarchy and what an entity has ----
 
     [Fact]
+    public void ADeletedEntityComesBackAfterTheEngineMadeEntitiesOfItsOwn()
+    {
+        using var world = new World();
+        Entity parent = world.CreateEntity("parent");
+        Entity gone = world.CreateEntity("gone", parent);
+        world.Set(gone, Transform.At(new Double3(1, 2, 3)));
+        WorldSnapshot branch = world.SnapshotTree(gone);
+        world.Destroy(gone);
+
+        Entity component = world.DefineComponent("Late", [("A", FieldKind.Float32), ("B", FieldKind.Float32)]);
+        Entity system = world.AddTask("LateTask", Phase.OnUpdate, _ => { });
+        Entity observer = world.AddObserver("LateObserver", [new QueryTerm(component)], ObserverEvent.OnAdd, (in TableView _) => { });
+        Assert.All(new[] { component, system, observer }, made => Assert.NotEqual((uint)gone.Id, (uint)made.Id));
+        world.RestoreEntities(branch);
+
+        Assert.True(world.IsAlive(gone));
+        Assert.Equal("gone", world.GetName(gone));
+        Assert.Equal(parent, world.GetParent(gone));
+        Assert.Equal(new Double3(1, 2, 3), world.Get<Transform>(gone).Position);
+        world.Add(gone, component);
+        world.Progress(0.1f);
+        Assert.True(world.Has(gone, component));
+    }
+
+    [Fact]
+    public void AnEntityWhoseNumberIsTakenDoesNotComeBackAndNothingChanges()
+    {
+        using var world = new World();
+        Entity gone = world.CreateEntity("gone");
+        WorldSnapshot branch = world.SnapshotTree(gone);
+        world.Destroy(gone);
+        Entity other = world.CreateEntity("other");
+        Assert.Equal((uint)gone.Id, (uint)other.Id);        // Flecs uses the number again
+
+        Assert.Throws<InvalidOperationException>(() => world.RestoreEntities(branch));
+
+        Assert.Equal("other", world.GetName(other));
+        Assert.Equal([other], world.Roots());
+    }
+
+    [Fact]
     public void TheEnginesOwnEntitiesAreNotUserEntities()
     {
         Assert.Empty(_world.Roots());

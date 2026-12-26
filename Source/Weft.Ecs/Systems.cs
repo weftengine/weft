@@ -86,6 +86,7 @@ public sealed unsafe partial class World
         FillTerms(ref desc.Query, terms);
 
         // On failure Flecs may or may not have called the free callback already, so the handle is left alone: a leak beats a double free.
+        using var ids = new EngineIds(this);
         Entity entity = CreateEngineEntity(name);
         desc.Entity = entity.Id;
         if (Flecs.SystemInit(Native, &desc) == 0)
@@ -113,6 +114,7 @@ public sealed unsafe partial class World
             CtxFree = &FreeContext,
         };
 
+        using var ids = new EngineIds(this);
         Entity entity = CreateEngineEntity(name);
         desc.Entity = entity.Id;
         if (Flecs.SystemInit(Native, &desc) == 0)
@@ -240,6 +242,7 @@ public sealed unsafe partial class World
         };
         FillTerms(ref desc.Query, terms);
 
+        using var ids = new EngineIds(this);
         Entity entity = CreateEngineEntity(name);
         desc.Entity = entity.Id;
         if (Flecs.ObserverInit(Native, &desc) == 0)

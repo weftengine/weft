@@ -435,15 +435,17 @@ public sealed class ProjectTests
     {
         using var rig = new ProjectRig();
         EditorProject project = rig.Project;
+        Entity deleted = project.CreateEmpty();
         Entity a = project.CreateEmpty();
         Entity parent = project.CreateEmpty();
         Entity child = rig.World.CreateEntity("Child", parent);
+        rig.World.Destroy(deleted);
         project.Selected.Set([child, a], active: child);
         string? aName = rig.World.GetName(a);
         string? parentName = rig.World.GetName(parent);
 
         Assert.True(project.Play(), project.PlayError);
-        // The play world is made from the scene file (the engine makes entities of its own first), so the ids differ: the selection names the same entities there.
+        // The play world is made from the scene file, where the deleted entity is not, so the ids differ: the selection names the same entities there.
         Assert.Equal(2, project.Selected.Count);
         Entity playChild = project.Selection!.Value;
         Assert.Equal("Child", rig.World.GetName(playChild));

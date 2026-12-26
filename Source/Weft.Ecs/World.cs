@@ -37,6 +37,13 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     private readonly Entity _engine;
     private readonly ulong* _lookupPath;
 
+    // The entities of the engine (and those Flecs makes for them, like the fields of a component) have the numbers up to LastEngineId and everyone else's the ones after, so that a component registered or a system added after an
+    // entity was destroyed does not take its number: the undo of the deletion, or a restored snapshot, brings the entity back under it.
+    internal const uint LastEngineId = 0xFFFF;
+    private readonly EntityRange* _engineIds;
+    private readonly EntityRange* _userIds;
+    private int _makingEngine;
+
     private static readonly System.Threading.Lock s_osLock = new();
     private static bool s_osInitialized;
 
@@ -65,6 +72,9 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         {
             throw new InvalidOperationException("Flecs could not create a world.");
         }
+
+        _engineIds = Flecs.EntityRangeNew(_world, 1, LastEngineId);
+        _userIds = Flecs.EntityRangeNew(_world, LastEngineId + 1, 0);
 
         // A lookup by name (Lookup("Health")) still finds the engine's entities: the top level first, then their scope, then Flecs's own core module as before.
         _engine = new Entity(Flecs.New(_world));
@@ -109,6 +119,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         Component<SiblingOrder>();
 
         RegisterPrefabAssetType();
+        Flecs.EntityRangeSet(_world, _userIds);
     }
 
     /// <summary>The time step of the current <see cref="Progress"/>; what systems read for their delta time.</summary>
@@ -220,8 +231,41 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         }
     }
 
-    // One of the engine's own entities, in their scope (see _engine): the one of that name when there is one already.
-    internal Entity CreateEngineEntity(string name) => CreateNamedEntity(name, _engine);
+    // While it lives, entities that are made get the numbers of the engine's own (see LastEngineId).
+    private readonly ref struct EngineIds : IDisposable
+    {
+        private readonly World _world;
+
+        public EngineIds(World world)
+        {
+            _world = world;
+            if (world._makingEngine++ == 0)
+            {
+                Flecs.EntityRangeSet(world.Native, world._engineIds);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (--_world._makingEngine == 0)
+            {
+                Flecs.EntityRangeSet(_world.Native, _world._userIds);
+            }
+        }
+    }
+
+    // One of the engine's own entities, in their scope (see _engine): the one of that name when there is one already. Made inside an EngineIds.
+    internal Entity CreateEngineEntity(string name)
+    {
+        Entity made = CreateNamedEntity(name, _engine);
+        if ((uint)made.Id > LastEngineId - 64)      // room for what Flecs makes for one of them: a component has at most 32 fields
+        {
+            Flecs.Delete(Native, made.Id);
+            throw new InvalidOperationException($"{name} is one component, system or observer too many for this world.");
+        }
+
+        return made;
+    }
 
     private Entity CreateNamedEntity(string? name, Entity parent = default)
     {
@@ -584,6 +628,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
             throw new NotSupportedException($"Component {info.Name} has {info.Fields.Count} fields; Flecs describes at most 32.");
         }
 
+        using var ids = new EngineIds(this);
         Entity id = CreateEngineEntity(info.Name);
         if (!info.IsTag)
         {
