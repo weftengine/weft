@@ -1054,18 +1054,46 @@ public sealed class PrefabExpanderTests : IDisposable
     // ---- Work that is quadratic in a list ---------------------------------------------------------------------------------------------
 
     [Fact]
-    public void ManySiblingsWithOneNameAreCountedAsWork()
+    public void ManySiblingsWithOneNameAreNumberedInLinearTime()
     {
-        string Parts(int count) => $"<Prefab version=\"1\" nextId=\"{count + 5}\"><Entity id=\"1\" name=\"Parts\">{string.Concat(Enumerable.Range(2, count).Select(i => $"<Entity id=\"{i}\" name=\"x\"/>"))}</Entity></Prefab>";
+        Add("res://prefabs/parts.wprf", $"<Prefab version=\"1\" nextId=\"100010\"><Entity id=\"1\" name=\"Parts\">{string.Concat(Enumerable.Range(2, 100_000).Select(i => $"<Entity id=\"{i}\" name=\"{(i == 5 ? "x 3" : "x")}\"/>"))}</Entity></Prefab>");
 
-        Add("res://prefabs/parts.wprf", Parts(300));
-        ExpandedEntity[] fine = [.. Expand(Instance("res://prefabs/parts.wprf")).Root.Children];
-        Assert.Equal("x 300", fine[^1].Name);
-
-        Add("res://prefabs/parts.wprf", Parts(20_000));
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        Assert.Throws<FormatException>(() => Expand(Instance("res://prefabs/parts.wprf"), budget: new ExpansionBudget(30_000))); // 2*10^8 names tried, if it were allowed
+        ExpandedEntity[] parts = [.. Expand(Instance("res://prefabs/parts.wprf")).Root.Children];
+
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), watch.Elapsed.ToString());
+        Assert.Equal(["x", "x 2", "x 3", "x 3 2", "x 4", "x 5"], parts.Take(6).Select(p => p.Name));
+        Assert.Equal("x 99999", parts[^1].Name);
+        Assert.Equal(parts.Length, parts.Select(p => p.Name).Distinct().Count());
+    }
+
+    [Fact]
+    public void ALongNameIsPaidForByItsLengthInEveryInstance()
+    {
+        // A small file with a long name, and another small file that has a thousand instances of it: every one of them needs a name of its own.
+        Add("res://prefabs/long.wprf", $"<Prefab version=\"1\" nextId=\"2\"><Entity id=\"1\" name=\"{new string('x', 100_000)}\"/></Prefab>");
+        Add("res://prefabs/crowd.wprf", $"<Prefab version=\"1\" nextId=\"2000\"><Entity id=\"1\" name=\"Crowd\">{string.Concat(Enumerable.Range(2, 1000).Select(i => $"<Entity id=\"{i}\" prefab=\"res://prefabs/long.wprf\"/>"))}</Entity></Prefab>");
+        Expand(Instance("res://prefabs/long.wprf")); // one is fine
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<FormatException>(() => Expand(Instance("res://prefabs/crowd.wprf")));
+
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(allocated < 200_000_000, $"{allocated} bytes");
+    }
+
+    [Theory]
+    [InlineData("<Note Text=\"{0}\"/>")]
+    [InlineData("<Note Text=\"a\"><Inner Text=\"b\"/>{0}</Note>")]
+    [InlineData("<Entity id=\"2\" name=\"Bad\" prefab=\"res://prefabs/lamp.wprf\"><Override entity=\"{0}\"/></Entity>")]
+    public void LongTextIsPaidForInEveryInstance(string content)
+    {
+        // Whoever reads the entities reads the text again for each of them.
+        Add("res://prefabs/text.wprf", $"<Prefab version=\"1\" nextId=\"3\"><Entity id=\"1\" name=\"Text\">{content.Replace("{0}", new string('x', 1_000_000), StringComparison.Ordinal)}</Entity></Prefab>");
+        Add("res://prefabs/crowd.wprf", $"<Prefab version=\"1\" nextId=\"2000\"><Entity id=\"1\" name=\"Crowd\">{string.Concat(Enumerable.Range(2, 1000).Select(i => $"<Entity id=\"{i}\" name=\"t{i}\" prefab=\"res://prefabs/text.wprf\"/>"))}</Entity></Prefab>");
+        Expand(Instance("res://prefabs/text.wprf"));
+
+        Assert.Throws<FormatException>(() => Expand(Instance("res://prefabs/crowd.wprf")));
     }
 
     [Fact]

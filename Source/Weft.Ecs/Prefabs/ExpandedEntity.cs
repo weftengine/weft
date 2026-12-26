@@ -265,7 +265,7 @@ internal sealed class Expansion
 
 /// <summary>
 /// What expansions may spend, shared by the expansions of one load (a scene with a thousand instances spends one budget): <see cref="Limit"/> entities, and <see cref="WorkLimit"/> units of other work
-/// (every component element handled, override applied, attribute copied, node merged or cloned, name tried). Both are counted as the thing is about to be done, so an expansion that is too big
+/// (every component element handled, override applied, attribute copied, node merged or cloned, 16 characters of the text of any of these, character of a name made up). Both are counted as the thing is about to be done, so an expansion that is too big
 /// stops with a <see cref="FormatException"/> having built at most that much, whatever its documents say and however they nest. A budget is spent, not refilled: a load (or each
 /// <c>Instantiate</c>) takes a new one, and an expansion that failed leaves it spent.
 /// </summary>

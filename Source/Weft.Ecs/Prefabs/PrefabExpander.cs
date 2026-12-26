@@ -23,7 +23,7 @@ namespace Weft.Ecs;
 //      applied anyway and never thrown away. Merge only ever sees a component both sides have.
 //   5. Sibling names are made unique in tree order as World.TrySetName will do when the entities are created.
 //   6. Everything is counted against the budget just before it is done (ExpansionBudget): each entity, and each unit of other work (a component or override handled, an attribute copied, a node merged,
-//      a name tried). An expansion over a limit stops with FormatException having done at most that much, however the files nest: a prefab file's content is repeated for every instance of it, so
+//      the text of all these, a name made up). An expansion over a limit stops with FormatException having done at most that much, however the files nest: a prefab file's content is repeated for every instance of it, so
 //      counting entities alone would not bound the time or memory of a load.
 //
 // Scopes: an Entity-typed field means an entity of the document that holds it. In a prefab file that is an id of the file, which becomes an address under wherever the file was instanced; in a scene it
@@ -226,10 +226,25 @@ internal sealed class PrefabExpander
         Log.Warn(Category, $"{Where(node)}: {message}");
     }
 
-    // How much a Merge or a Clone of the node costs: the node, its attributes and everything below it.
+    // How many characters of a file's text cost as much as an attribute.
+    private const int CharactersPerUnit = 16;
+
+    // How much reading the node costs, without what is below it: the node, its attributes, and all their text, which whoever makes the entities reads again for each of them.
+    private static long Cost(XmlNode node)
+    {
+        long cost = 1 + (((long)node.Name.Length + node.Text.Length) / CharactersPerUnit);
+        foreach (XmlProperty attribute in node.Attributes)
+        {
+            cost += 1 + (((long)attribute.Name.Length + attribute.Value.Length) / CharactersPerUnit);
+        }
+
+        return cost;
+    }
+
+    // How much a Merge or a Clone of the node costs: the node and everything below it.
     private static long Size(XmlNode node)
     {
-        long size = 1 + node.Attributes.Count;
+        long size = Cost(node);
         foreach (XmlNode child in node.Children)
         {
             size += Size(child);
@@ -418,6 +433,7 @@ internal sealed class PrefabExpander
         private ExpandedEntity Make(XmlNode element, string address, int? memberId, string? memberPrefab, int depth, string? missing)
         {
             owner._budget.Take();
+            Work(Cost(element));
             var entity = new ExpandedEntity
             {
                 Address = address,
@@ -456,7 +472,7 @@ internal sealed class PrefabExpander
         // A component element of a document, as the entity has it: rescoped, and written whole. Two with one name: the later wins, as when a scene is loaded.
         private void AddComponent(ExpandedEntity entity, XmlNode component, Scope scope)
         {
-            Work(1 + component.Attributes.Count);
+            Work(Cost(component));
             if (IsEngineMade(component))
             {
                 return;
@@ -572,7 +588,7 @@ internal sealed class PrefabExpander
                         ApplyOverride(root, child, scope);
                         break;
                     default:
-                        Work(1 + child.Attributes.Count);
+                        Work(Cost(child));
                         if (!IsEngineMade(child) && ApplyComponent(root, child, scope) is { } problem)
                         {
                             Keep(root, child, problem);
@@ -586,7 +602,7 @@ internal sealed class PrefabExpander
         // One <Override entity="…">: all of it applies to the entity it addresses, or the part that cannot is kept (the whole element when the address or an attribute is the problem).
         private void ApplyOverride(ExpandedEntity root, XmlNode over, Scope scope)
         {
-            Work(1 + over.Attributes.Count);
+            Work(Cost(over));
             string? problem = OverrideProblem(over);
             ExpandedEntity? target = problem is null ? FindTarget(root, over.Attribute("entity")!, out problem) : null;
             if (target is null)
@@ -615,7 +631,7 @@ internal sealed class PrefabExpander
                     continue;
                 }
 
-                Work(1 + child.Attributes.Count);
+                Work(Cost(child));
                 if (!IsEngineMade(child) && ApplyComponent(target, child, scope) is { } why)
                 {
                     Warn(child, $"{why}: the override is kept as written but not applied");
@@ -762,12 +778,13 @@ internal sealed class PrefabExpander
         // ---- Names
 
         // Siblings get unique names in the order a loader creates them (members first, then added), by the rule of World.TrySetName: a taken name gets " 2", " 3"… The root is left as it is: its siblings
-        // are the loader's. Every name tried is counted: many siblings with one name are quadratic, as they are in the loader.
+        // are the loader's. A name made up here is new text in every instance, so each of its characters is counted (the names files give are counted with their elements).
         public void MakeNamesUnique(ExpandedEntity entity)
         {
             var taken = new HashSet<string>(StringComparer.Ordinal);
-            NameInOrder(entity.Children, taken);
-            NameInOrder(entity.Added, taken);
+            var next = new Dictionary<string, int>(StringComparer.Ordinal);
+            NameInOrder(entity.Children, taken, next);
+            NameInOrder(entity.Added, taken, next);
             foreach (ExpandedEntity child in entity.Children)
             {
                 MakeNamesUnique(child);
@@ -779,26 +796,35 @@ internal sealed class PrefabExpander
             }
         }
 
-        private void NameInOrder(List<ExpandedEntity> siblings, HashSet<string> taken)
+        private void NameInOrder(List<ExpandedEntity> siblings, HashSet<string> taken, Dictionary<string, int> next)
         {
             foreach (ExpandedEntity child in siblings)
             {
                 if (child.Name is { } name)
                 {
-                    child.Name = FreeName(taken, name);
+                    child.Name = FreeName(taken, next, name);
                 }
             }
         }
 
-        private string FreeName(HashSet<string> taken, string name)
+        // `next` is where the search left off for each name: no name is given back, so the suffixes before it are all taken.
+        private string FreeName(HashSet<string> taken, Dictionary<string, int> next, string name)
         {
-            string candidate = name;
-            for (int n = 2; !taken.Add(candidate); n++)
+            if (taken.Add(name))
             {
-                Work(1);
-                candidate = $"{name} {n}";
+                return name;
             }
 
+            int n = next.GetValueOrDefault(name, 2);
+            string candidate;
+            do
+            {
+                Work(name.Length + 2);
+                candidate = $"{name} {n++}";
+            }
+            while (!taken.Add(candidate));
+
+            next[name] = n;
             return candidate;
         }
     }
