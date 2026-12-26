@@ -29,6 +29,17 @@ public class GamePackerTests
         public ImportResult? Import(ImportContext context) => new(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(context.Bytes).ToUpperInvariant()), ".up");
     }
 
+    private sealed class PngImporter : IAssetImporter
+    {
+        public string Name => "png";
+
+        public IReadOnlyList<string> Extensions { get; } = [".png"];
+
+        public string Fingerprint => "1";
+
+        public ImportResult? Import(ImportContext context) => new(context.Bytes, ".tex");
+    }
+
     private const string Scene = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- kept in the source, not in the pack -->\n<Scene version=\"1\">\n  <Entity id=\"1\" name=\"ground\">\n    <Transform Position=\"0 -0.5 0\"/>\n    <Entity id=\"2\"/>\n  </Entity>\n</Scene>\n";
 
     private sealed class Game : IDisposable
@@ -151,6 +162,28 @@ public class GamePackerTests
         Assert.StartsWith("<Terrain", Mount(plainPack).ReadAllText("res://levels/hill.wter"), StringComparison.Ordinal);
         Assert.True(XmlBinary.IsBinary(Mount(cookedPack).ReadAllBytes("res://levels/hill.wter")));
         Assert.Equal(["res://levels/hill.heights.png"], Weft.Content.Terrain.TerrainAsset.Parse(Mount(cookedPack).ReadAllBytes("res://levels/hill.wter"), "hill.wter").MapPaths("res://levels/hill.wter"));
+    }
+
+    [Fact]
+    public void ACookedPackKeepsTheMapsATerrainNamesWhateverTheyAreCalled()
+    {
+        using var game = new Game();
+        game.Populate();
+        // A terrain that was renamed: its document names the map it was made with. And one whose map is in another folder.
+        game.Write("levels/hills.wter", Weft.Content.Terrain.TerrainAsset.Starter(Weft.Core.Assets.AssetUid.New(), "New Terrain").ToXml());
+        game.Write("levels/far.wter", Weft.Content.Terrain.TerrainAsset.Starter(Weft.Core.Assets.AssetUid.New(), "../maps/far").ToXml());
+        string[] maps = ["levels/New Terrain.heights.png", "maps/far.heights.png"];
+        foreach (string map in maps)
+        {
+            game.Write(map, "pixels of " + map);
+        }
+
+        ImportReport import = new AssetImporter(game.Files, [new DatImporter(), new PngImporter()]).Run();
+        Assert.DoesNotContain("levels/New Terrain.heights.png", import.Imported);
+        PackReport cooked = GamePacker.Pack(game.Request(cooked: true));
+
+        using var pack = PackSource.Open(cooked.Parts[0]);
+        Assert.All(maps, map => Assert.Equal("pixels of " + map, Mount(pack).ReadAllText("res://" + map)));
     }
 
     [Fact]

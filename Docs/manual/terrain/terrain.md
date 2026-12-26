@@ -108,7 +108,7 @@ Elements must appear in the order above; document max size is 64 KB.
 | `*.splat.png`, `*.splat2.png` | 8-bit RGBA, any size | R/G/B/A = weights for 4 layers. |
 | `*.holes.png` | Greyscale (8-bit on save), any size | `0` (black) = hole; non-zero = solid ground. |
 
-PNGs named like terrain maps next to a `.wter` are treated as **Terrain maps** (skipped by the texture importer and texture pickers) and packed as-is on export.
+PNGs that a `.wter` beside them names (or that are named like its maps) are **Terrain maps**: skipped by the texture importer and texture pickers. An export packs every map a `.wter` names as it is. In the Assets panel the maps go where their terrain goes: moving or deleting a `.wter` moves or deletes them too, and renaming it keeps their names.
 
 ## Rendering and layers
 

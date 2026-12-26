@@ -202,6 +202,65 @@ public sealed class TerrainEditorTests
         Assert.False(Weft.Content.Terrain.TerrainMaps.IsMapOf("res://loose.png", rig.Project.Session.Files!));
     }
 
+    // New > Terrain writes two files and opens the name for editing: the document gets the name typed, and goes on naming the map it was made with.
+    private static AssetBrowserModel RenamedTerrain(Rig rig)
+    {
+        AssetBrowserModel browser = rig.Project.Browser;
+        Assert.Equal("res://New Terrain.wter", browser.Create(AssetTemplates.Find("terrain")!));
+        browser.Prompt!.Text = "hills";
+        Assert.True(browser.AcceptRename(), browser.Notice);
+        Assert.True(File.Exists(rig.Full("hills.wter")), browser.Notice);
+        Assert.True(File.Exists(rig.Full("New Terrain.heights.png")));
+        return browser;
+    }
+
+    [Fact]
+    public void ANewTerrainThatIsRenamedKeepsItsMapAndLeavesTheNameToTheNextOne()
+    {
+        using var rig = new Rig();
+        AssetBrowserModel browser = RenamedTerrain(rig);
+
+        Assert.True(TerrainMaps.IsMapOf("res://New Terrain.heights.png", rig.Project.Session.Files!));
+        Assert.Equal("Terrain map", browser.Entries.Single(e => e.Name == "New Terrain.heights.png").KindLabel);
+        Assert.Equal("res://New Terrain 2.wter", browser.Create(AssetTemplates.Find("terrain")!));
+        Assert.True(File.Exists(rig.Full("New Terrain 2.heights.png")));
+    }
+
+    [Fact]
+    public void ATerrainTakesItsMapsAlongWhenItMovesToAnotherFolder()
+    {
+        using var rig = new Rig();
+        _ = RenamedTerrain(rig);
+
+        MoveResult alone = new MoveDialogModel(rig.Project, [("res://New Terrain.heights.png", "res://levels/New Terrain.heights.png")]) { Consent = true }.Apply();
+        Assert.Equal(MoveOutcome.Refused, alone.Outcome);
+        Assert.Contains("a map of hills.wter", alone.Message, StringComparison.Ordinal);
+
+        MoveResult moved = new MoveDialogModel(rig.Project, [("res://hills.wter", "res://levels/hills.wter")]) { Consent = true }.Apply();
+
+        Assert.Equal(MoveOutcome.Moved, moved.Outcome);
+        Assert.Equal(257, TerrainData.Load(rig.Project.Session.Files!, "res://levels/hills.wter").Samples);
+        Assert.False(File.Exists(rig.Full("New Terrain.heights.png")));
+    }
+
+    [Fact]
+    public void DeletingATerrainDeletesItsMapsUnlessAnotherTerrainNamesThem()
+    {
+        using var rig = new Rig();
+        AssetBrowserModel browser = RenamedTerrain(rig);
+        File.Copy(rig.Full("hills.wter"), rig.Full("copy.wter"));
+
+        Assert.Equal(["res://hills.wter"], browser.PlanDelete(["res://hills.wter"]).Files);
+        Assert.Contains(browser.PlanDelete(["res://New Terrain.heights.png"]).Warnings, w => w.Contains("is a map of res://", StringComparison.Ordinal));
+
+        File.Delete(rig.Full("copy.wter"));
+        DeletePlan plan = browser.PlanDelete(["res://hills.wter"]);
+        Assert.Equal(["res://New Terrain.heights.png", "res://hills.wter"], plan.Files);
+        Assert.Empty(plan.Warnings);
+        Assert.True(browser.Delete(plan).Success);
+        Assert.False(File.Exists(rig.Full("New Terrain.heights.png")));
+    }
+
     // ---- The terrain tool ----
 
     private static Entity Selected(Rig rig, out TerrainData data)

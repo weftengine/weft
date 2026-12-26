@@ -173,8 +173,9 @@ public sealed partial class AssetBrowserModel
 
         string folder = Folder;
         string suffix = template.Format.Extension;
-        Prompt = new NamePrompt(PromptKind.NewAsset, $"New {template.Label.ToLowerInvariant()}", UniqueName(folder, template.DefaultName, suffix), suffix, folder,
-            name => name.Trim().Length == 0 ? "Type a name." : ProblemWith(folder, name.Trim().EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? name.Trim() : name.Trim() + suffix), template, option);
+        string? Problem(string file) => ProblemWith(folder, file) ?? (template.Beside is { } beside ? ProblemWith(folder, beside(file)) : null);
+        Prompt = new NamePrompt(PromptKind.NewAsset, $"New {template.Label.ToLowerInvariant()}", UniqueName(template.DefaultName, suffix, Problem), suffix, folder,
+            name => name.Trim().Length == 0 ? "Type a name." : Problem(name.Trim().EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? name.Trim() : name.Trim() + suffix), template, option);
         return true;
     }
 
@@ -373,12 +374,14 @@ public sealed partial class AssetBrowserModel
     }
 
     /// <summary>A name that nothing in <paramref name="folder"/> has: <paramref name="baseName"/> with <paramref name="suffix"/>, then <c>baseName 2</c>, <c>baseName 3</c>…; the text returned is without the suffix.</summary>
-    public string UniqueName(string folder, string baseName, string suffix)
+    public string UniqueName(string folder, string baseName, string suffix) => UniqueName(baseName, suffix, file => ProblemWith(folder, file));
+
+    private static string UniqueName(string baseName, string suffix, Func<string, string?> problemWith)
     {
         for (int i = 1; i < 10_000; i++)
         {
             string name = i == 1 ? baseName : $"{baseName} {i}";
-            if (ProblemWith(folder, name + suffix) is null)
+            if (problemWith(name + suffix) is null)
             {
                 return name;
             }

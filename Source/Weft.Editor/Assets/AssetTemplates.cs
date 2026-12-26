@@ -121,6 +121,7 @@ public sealed class TemplateContext(EditorProject project)
 /// <param name="Options">Lists the candidates for the choice; null when the template needs none.</param>
 /// <param name="Write">Writes the document at the path (which does not exist) with the option chosen (null when the template has none).</param>
 /// <param name="InPackage">The file is only of use in a package (a behaviour is a module of one: scripts load only from packages), so making it in a folder that is not in a package asks which package first.</param>
+/// <param name="Beside">The path of the second file <paramref name="Write"/> makes for a document at a path (the heightmap of a terrain), or null when it makes only the document.</param>
 public sealed record AssetTemplate(
     string Id,
     string Label,
@@ -130,7 +131,8 @@ public sealed record AssetTemplate(
     string? MissingOption,
     Func<TemplateContext, IReadOnlyList<TemplateOption>>? Options,
     Action<TemplateContext, string, TemplateOption?> Write,
-    bool InPackage = false)
+    bool InPackage = false,
+    Func<string, string>? Beside = null)
 {
     /// <summary>The template asks for a choice (<see cref="OptionTitle"/>) before it writes.</summary>
     public bool NeedsOption => Options is not null;
@@ -229,7 +231,7 @@ public static class AssetTemplates
         new("animation_graph", "Animation graph", AssetFormats.AnimationGraph, "New Animation Graph", null, null, null, WriteAnimationGraph),
         new("sound_event", "Sound event", AssetFormats.SoundEvent, "New Sound Event", null, null, null, WriteSoundEvent),
         new("effect", "Particle effect", AssetFormats.Effect, "New Effect", null, null, null, WriteEffect),
-        new("terrain", "Terrain", AssetFormats.Terrain, "New Terrain", null, null, null, WriteTerrain),
+        new("terrain", "Terrain", AssetFormats.Terrain, "New Terrain", null, null, null, WriteTerrain, Beside: TerrainMaps.HeightsOf),
     ];
 
     /// <summary>The template with this id, or null.</summary>

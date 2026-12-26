@@ -7,6 +7,7 @@ using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Content.Packages;
+using Weft.Content.Terrain;
 using Weft.Core.Logging;
 using Weft.Host;
 
@@ -125,7 +126,7 @@ public sealed partial class AssetBrowserModel
     }
 
     /// <summary>
-    /// Works out what deleting <paramref name="paths"/> would do, without doing it. A folder is every file in it and every folder inside it, but a link to a folder is only the link; a file brings its <c>.wimp</c> settings and what the importer made from it. Refused,
+    /// Works out what deleting <paramref name="paths"/> would do, without doing it. A folder is every file in it and every folder inside it, but a link to a folder is only the link; a file brings its <c>.wimp</c> settings and what the importer made from it, and a terrain its maps. Refused,
     /// with the reason: the import cache and what is in it (<c>imported/</c>: the importer owns it), a sub-asset (it goes with the asset it was made from), a manifest (<c>game.wgam</c>, <c>mod.wmod</c>), the open scene or a
     /// folder that holds it (close it first: <c>New scene</c> or open another), a part of the game that is read-only, and a folder with more than <see cref="MaxFilesPerDelete"/> files.
     /// </summary>
@@ -170,6 +171,7 @@ public sealed partial class AssetBrowserModel
             }
         }
 
+        AddTerrainMaps(vfs, files, warnings);
         if (open is not null && Goes(open, files, folders))
         {
             refused.Add(new DeleteRefusal(open, "It is the open scene: open another one or start a new one first, then delete it."));
@@ -338,6 +340,27 @@ public sealed partial class AssetBrowserModel
 
     // Whether a file goes: it is one of the files, or it is reached through a link to a folder that goes (whose files are not listed).
     private static bool Goes(string path, IReadOnlyList<string> files, IReadOnlyList<string> folders) => files.Contains(path) || folders.Any(folder => VfsPath.IsUnder(path, folder));
+
+    // The maps of a terrain go with it, unless another terrain names them; a map that goes while its terrain stays is said.
+    private static void AddTerrainMaps(VirtualFileSystem vfs, List<string> files, List<string> warnings)
+    {
+        var finder = new TerrainMapFinder(vfs);
+        foreach (string map in files.Where(AssetFormats.Terrain.Matches).SelectMany(terrain => TerrainMapFinder.MapsOf(vfs, terrain)).Distinct().ToList())
+        {
+            if (!files.Contains(map) && vfs.FileExists(map) && finder.TerrainsOf(map).All(files.Contains))
+            {
+                files.Add(map);
+            }
+        }
+
+        foreach (string file in files)
+        {
+            if (finder.TerrainsOf(file).FirstOrDefault(terrain => !files.Contains(terrain)) is { } left)
+            {
+                warnings.Add($"{file} is a map of {left}, which cannot be loaded without it.");
+            }
+        }
+    }
 
     // A folder is deleted with all that is in it, so it has to be empty by then: a file may have been added since the plan was made, or have a name that the engine does not list.
     private bool IsEmpty(string folder)

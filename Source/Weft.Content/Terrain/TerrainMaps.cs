@@ -6,7 +6,7 @@ namespace Weft.Content.Terrain;
 
 /// <summary>
 /// The names of the map files of a terrain. A terrain <c>hills.wter</c> keeps its maps beside it as <c>hills.heights.png</c> (16-bit grey), <c>hills.splat.png</c> and <c>hills.splat2.png</c> (RGBA layer weights) and
-/// <c>hills.holes.png</c> (grey): what the editor writes and what a new terrain names (the document may name other files). A PNG with one of these names and a <c>.wter</c> of the same stem beside it is part of the terrain: the
+/// <c>hills.holes.png</c> (grey): what the editor writes and what a new terrain names. The document may name other files, as one that was renamed does: <see cref="TerrainMapFinder"/> knows those too. A map is part of the terrain: the
 /// importer does not take it as a texture (it has no <c>.wimp</c> and no artifact), the editor lists it as a terrain map and not as a texture to pick, and a pack holds it as it is.
 /// </summary>
 public static class TerrainMaps
@@ -61,11 +61,11 @@ public static class TerrainMaps
         return TryGetStem(path, out string stem) && exists(stem + AssetFormats.Terrain.Extension);
     }
 
-    /// <summary>Whether <paramref name="path"/> is a map of a terrain in <paramref name="files"/> (see <see cref="IsMapOf(string, Func{string, bool})"/>).</summary>
+    /// <summary>Whether <paramref name="path"/> is a map of a terrain in <paramref name="files"/>, by its name or because a <c>.wter</c> beside it names it. For more than a few files, use one <see cref="TerrainMapFinder"/>.</summary>
     public static bool IsMapOf(string path, VirtualFileSystem files)
     {
         ArgumentNullException.ThrowIfNull(files);
-        return IsMapOf(path, files.FileExists);
+        return new TerrainMapFinder(files).IsMap(path);
     }
 
     /// <summary>The name of the heightmap of the terrain whose document is <paramref name="terrainPath"/> (<c>hills.wter</c> gives <c>hills.heights.png</c>), in the same folder.</summary>

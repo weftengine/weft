@@ -6,6 +6,7 @@ using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Content.Packages;
+using Weft.Content.Terrain;
 using Weft.Content.Textures;
 using Weft.Content.Xml;
 
@@ -345,6 +346,12 @@ public static class GamePacker
                     wanted.Add(entry.Artifact);
                     wanted.UnionWith(entry.SubAssets.Select(s => s.Path));
                     missing.AddRange(new[] { entry.Artifact }.Concat(entry.SubAssets.Select(s => s.Path)).Where(f => !present.Contains(f)));
+                }
+
+                // The maps of a terrain are read as they are, wherever they are and whatever else was made from them.
+                foreach (string terrain in paths.Where(AssetFormats.Terrain.Matches))
+                {
+                    replaced.ExceptWith(TerrainMapFinder.MapsOf(project, Root + terrain).Select(map => map[Root.Length..]));
                 }
 
                 worldTextures = WorldTexturesOf(folder, entries, paths);

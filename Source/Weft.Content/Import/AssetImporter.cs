@@ -112,9 +112,10 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         var kept = new Dictionary<string, ImportEntry>(StringComparer.Ordinal);
         var consumed = new HashSet<string>(StringComparer.Ordinal);
 
+        var terrainMaps = new Terrain.TerrainMapFinder(files);
         List<string> sources = [.. files.EnumerateFiles("res://", "*", recursive: true)
             .Select(p => p["res://".Length..])
-            .Where(p => !p.StartsWith(CacheFolder + "/", StringComparison.Ordinal) && !p.Split('/').Any(segment => segment.StartsWith('.')) && !IsTerrainMap(p))];
+            .Where(p => !p.StartsWith(CacheFolder + "/", StringComparison.Ordinal) && !p.Split('/').Any(segment => segment.StartsWith('.')) && !terrainMaps.IsMap("res://" + p))];
 
         // Copies of an asset and its sidecar are told apart before anything is imported, so that a copy is imported once, with the UIDs it keeps.
         List<(string, AssetUid, AssetUid)> reassigned = PreassignCopies(sources, index, uids);
@@ -361,7 +362,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
     private IAssetImporter? ImporterOf(string source) =>
         source.StartsWith(CacheFolder + "/", StringComparison.Ordinal) || source.Split('/').Any(segment => segment.StartsWith('.')) || IsTerrainMap(source) ? null : _importers.FirstOrDefault(i => Has(source, i.Extensions));
 
-    // A PNG that a terrain keeps its heights, layer weights or holes in (hills.heights.png beside hills.wter) is a file of the terrain, not a texture: nothing imports it.
+    // A PNG that a terrain keeps its heights, layer weights or holes in is a file of the terrain, not a texture: nothing imports it.
     private bool IsTerrainMap(string source) => Terrain.TerrainMaps.IsMapOf("res://" + source, files);
 
     private void Import(IAssetImporter importer, string source, ImportIndex index, bool force, List<string> imported, List<string> upToDate, List<(string, string)> failed, Dictionary<string, ImportEntry> kept, HashSet<string> consumed, UidRun uids)

@@ -6,6 +6,7 @@ using Weft.Content;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Content.Terrain;
 
 namespace Weft.Editor.Assets;
 
@@ -376,10 +377,51 @@ public sealed partial class MoveDialogModel
             _pending.Add((from, to));
         }
 
+        // A terrain names its maps relative to itself: they go where it goes, and one that has to stay with a terrain is not moved away from it.
+        private void AddTerrainMaps()
+        {
+            var finder = new TerrainMapFinder(_files);
+            foreach ((string from, string to) in _pending.Where(p => AssetFormats.Terrain.Matches(p.From)).ToList())
+            {
+                TerrainAsset terrain;
+                try
+                {
+                    terrain = TerrainAsset.Load(_files, from);
+                }
+                catch (Exception e) when (e is IOException or ContentException or UnauthorizedAccessException)
+                {
+                    continue;   // a document that cannot be read is reported by the search of the references
+                }
+
+                foreach (string file in new[] { terrain.HeightsFile }.Concat(terrain.SplatFiles).Concat(terrain.HolesFile is { } holes ? [holes] : []).Distinct())
+                {
+                    string map = TerrainAsset.MapPath(from, file);
+                    if (TerrainAsset.MapPath(to, file) is { } target && target != map && _files.FileExists(map) && !_sources.Contains(map))
+                    {
+                        AddFile(map, target);
+                    }
+                }
+            }
+
+            foreach ((string from, string to) in _pending)
+            {
+                foreach (string terrain in finder.TerrainsOf(from))
+                {
+                    string now = _pending.Find(p => p.From == terrain) is { To: { } moved } ? moved : terrain;
+                    if (TerrainAsset.MapPath(now, VfsPath.FileName(from)) != to)
+                    {
+                        _refused.Add(new MoveRefusal(from, $"It is a map of {VfsPath.FileName(terrain)}, which finds it beside itself by its name: move the terrain, and its maps go with it."));
+                    }
+                }
+            }
+        }
+
         // ---- The answers -----------------------------------------------------------------------------------------------------------
 
         public MovePreview Build(IReadOnlyList<(string From, string To)> requested)
         {
+            AddTerrainMaps();
+
             // A name that one move takes and another gives up (a chain, a swap) is not something one run can do safely.
             foreach ((string from, string to) in _pending.Where(p => _sources.Contains(p.To)))
             {

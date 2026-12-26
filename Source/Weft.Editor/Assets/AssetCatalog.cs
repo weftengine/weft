@@ -528,6 +528,7 @@ public sealed class AssetCatalog : IDisposable
             var pending = new Stack<(string Folder, int Depth)>();
             pending.Push((root, 0));
             var inRoot = new List<CatalogEntry>();
+            var terrainMaps = new Weft.Content.Terrain.TerrainMapFinder(_files);
             while (pending.Count > 0 && !truncated)
             {
                 token.ThrowIfCancellationRequested();
@@ -547,7 +548,7 @@ public sealed class AssetCatalog : IDisposable
                     }
 
                     // The maps of a terrain (hill.heights.png beside hill.wter) are data of that terrain, not textures to pick.
-                    if (Weft.Content.Terrain.TerrainMaps.IsMapOf(file, _files))
+                    if (terrainMaps.IsMap(file))
                     {
                         continue;
                     }

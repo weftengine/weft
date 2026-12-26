@@ -464,6 +464,7 @@ public sealed partial class AssetBrowserModel(EditorProject project)
         }
 
         var found = new List<BrowserEntry>();
+        var terrainMaps = new Weft.Content.Terrain.TerrainMapFinder(files);
         foreach (string file in names)
         {
             string name = VfsPath.FileName(file);
@@ -473,7 +474,7 @@ public sealed partial class AssetBrowserModel(EditorProject project)
             }
 
             AssetFormat? format = AssetFormats.Find(file);
-            bool terrainMap = Weft.Content.Terrain.TerrainMaps.IsMapOf(file, names.Contains);   // a map of a terrain is a PNG that no importer takes
+            bool terrainMap = terrainMaps.IsMap(file);   // a map of a terrain is a PNG that no importer takes
             found.Add(new BrowserEntry(file, name, BrowserRowKind.File, format, terrainMap ? "Terrain map" : BrowserEntry.KindLabelOf(format, name), BrowserEntry.IconOf(format), SizeOf(files, file), CanWriteAt(file)) { Modified = ModifiedOf(file) });
         }
 
