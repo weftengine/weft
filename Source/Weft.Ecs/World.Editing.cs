@@ -24,6 +24,27 @@ public struct EditorOnly;
 internal readonly record struct CapturedComponent(ComponentInfo Info, byte[]? Data, AssetRef?[]? Assets);
 
 /// <summary>
+/// The value of a component as it was, for an undo step that outlives the world it was made in (<see cref="World.CaptureValue"/>, <see cref="World.SetValue"/>): like a <see cref="WorldSnapshot"/> it names the component by its
+/// description and the assets by their references, and not by the numbers one world gave them.
+/// </summary>
+public sealed class ComponentValue
+{
+    internal ComponentValue(CapturedComponent captured, object origin)
+    {
+        Captured = captured;
+        Origin = origin;
+    }
+
+    /// <summary>The component's name, which is the same in every world.</summary>
+    public string Component => Captured.Info.Name;
+
+    internal CapturedComponent Captured { get; }
+
+    /// <summary>Identifies the world the value was taken from (see <c>World._origin</c>).</summary>
+    internal object Origin { get; }
+}
+
+/// <summary>
 /// One entity as it was: its id (the generation too), name, parent and its components, and, for the root of a prefab instance, what its element held that could not be applied (kept as written, never
 /// changed: the nodes may be shared with the world and other snapshots).
 /// </summary>
@@ -417,10 +438,106 @@ public sealed unsafe partial class World
                 new ReadOnlySpan<byte>(GetPointer(entity, id), info.Size).CopyTo(data);
             }
 
-            captured[i] = new CapturedComponent(info, data, data is null ? null : CaptureAssets(info, data));
+            captured[i] = Capture(info, data);
         }
 
         return new EntityState(entity.Id, GetName(entity), GetParent(entity).Id, captured, _kept.GetValueOrDefault(entity.Id));
+    }
+
+    private CapturedComponent Capture(ComponentInfo info, byte[]? data) => new(info, data, data is null ? null : CaptureAssets(info, data));
+
+    /// <summary>Keeps <paramref name="data"/> (the bytes of a value of <paramref name="component"/> in this world; empty for a tag) in a form that <see cref="SetValue"/> of this or another world takes.</summary>
+    public ComponentValue CaptureValue(Entity component, ReadOnlySpan<byte> data)
+    {
+        ComponentInfo info = _infoById.GetValueOrDefault(component) ?? throw new ArgumentException("not a registered component", nameof(component));
+        if (!info.IsTag && data.Length != info.Size)
+        {
+            throw new ArgumentException($"{data.Length} bytes are not a value of {info.Name} ({info.Size} bytes).", nameof(data));
+        }
+
+        return new ComponentValue(Capture(info, info.IsTag ? null : data.ToArray()), _origin);
+    }
+
+    /// <summary>
+    /// Gives the entity the component with the value, whichever world the value was taken from: the component is found by its name, its assets are this world's, and when its fields are not the same any more (a script changed
+    /// them) the ones both have are set and the others stay as they are.
+    /// </summary>
+    public void SetValue(Entity entity, ComponentValue value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        RequireAlive(entity);
+        _ = Put(entity, value.Captured, ReferenceEquals(value.Origin, _origin));
+    }
+
+    private Entity Put(Entity entity, in CapturedComponent captured, bool sameWorld)
+    {
+        ComponentInfo info = captured.Info;
+        byte[]? data = captured.Data;
+        Entity id = _componentsByName.TryGetValue(info.Name, out Entity known) ? known : RegisterComponent(info);
+
+        // Another world has other handles: its own for the assets the fields named (what was captured keeps its bytes, so a copy is changed).
+        if (!sameWorld && data is not null && captured.Assets is not null)
+        {
+            data = (byte[])data.Clone();
+            RebindAssets(info, data, captured.Assets);
+        }
+
+        ComponentInfo now = _infoById[id];
+        if (!SameLayout(info, now))
+        {
+            data = InLayoutOf(now, id, entity, info, data);
+        }
+
+        if (data is null)
+        {
+            Add(entity, id);
+        }
+        else
+        {
+            fixed (byte* bytes = data)
+            {
+                SetPointer(entity, id, data.Length, bytes);
+            }
+        }
+
+        return id;
+    }
+
+    // A value of a component that has other fields now: the fields both have, over what the entity has (or a new one of the module would have).
+    private byte[]? InLayoutOf(ComponentInfo now, Entity id, Entity entity, ComponentInfo info, byte[]? data)
+    {
+        if (now.IsTag)
+        {
+            return null;
+        }
+
+        byte[] result = new byte[now.Size];
+        if (GetPointer(entity, id) is var current && current is not null)
+        {
+            new ReadOnlySpan<byte>(current, now.Size).CopyTo(result);
+        }
+        else if (_behaviourDefaults.TryGetValue(now.Name, out byte[]? defaults) && defaults.Length == result.Length)
+        {
+            defaults.CopyTo(result, 0);
+        }
+
+        if (data is not null)
+        {
+            CopyFields(info, data, now, result);
+        }
+
+        return result;
+    }
+
+    private static void CopyFields(ComponentInfo from, byte[] old, ComponentInfo to, byte[] data)
+    {
+        foreach (FieldDef field in to.Fields)
+        {
+            if (from.FindField(field.Name) is { } before && before.Kind == field.Kind)
+            {
+                System.Array.Copy(old, before.Offset, data, field.Offset, field.Kind.SizeOf());
+            }
+        }
     }
 
     // The references the asset fields of one component's bytes name (null when it has none of those fields), for restoring into another world.
@@ -559,28 +676,7 @@ public sealed unsafe partial class World
             var wanted = new HashSet<Entity>();
             foreach (CapturedComponent captured in state.Components)
             {
-                ComponentInfo info = captured.Info;
-                byte[]? data = captured.Data;
-                Entity id = RegisterComponent(info);   // the same id when this world has it, a new component of the same layout when it has not
-                wanted.Add(id);
-                if (data is null)
-                {
-                    Add(entity, id);
-                }
-                else
-                {
-                    // Another world has other handles: its own for the assets the fields named (the snapshot keeps its bytes, so a copy is changed).
-                    if (!sameWorld && captured.Assets is not null)
-                    {
-                        data = (byte[])data.Clone();
-                        RebindAssets(info, data, captured.Assets);
-                    }
-
-                    fixed (byte* bytes = data)
-                    {
-                        SetPointer(entity, id, data.Length, bytes);
-                    }
-                }
+                wanted.Add(Put(entity, captured, sameWorld));
             }
 
             foreach ((Entity id, _) in ComponentsOf(entity))

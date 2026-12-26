@@ -14,6 +14,9 @@ public sealed unsafe partial class World
 {
     private int _replaced;
 
+    // The default values of each behaviour component, by its name (see UpdateBehaviourComponent).
+    private readonly Dictionary<string, byte[]> _behaviourDefaults = new(StringComparer.Ordinal);
+
     /// <summary>Raised when a behaviour component (<see cref="ComponentInfo.IsBehaviour"/>) is registered in this world: defined by a script, by a scene that uses it, or by the editor.</summary>
     public event Action<Entity, ComponentInfo>? BehaviourComponentDefined;
 
@@ -38,6 +41,7 @@ public sealed unsafe partial class World
     public Entity UpdateBehaviourComponent(string name, IReadOnlyList<(string Name, FieldKind Kind)> fields, IReadOnlyDictionary<string, InspectorMeta>? meta, IReadOnlyDictionary<string, string>? assetTypes, string module, ReadOnlySpan<byte> defaults)
     {
         ComponentInfo wanted = LayOut(name, fields, meta, assetTypes, module);
+        _behaviourDefaults[name] = defaults.ToArray();
         if (!_componentsByName.TryGetValue(name, out Entity existing))
         {
             return RegisterComponent(wanted);
@@ -97,15 +101,7 @@ public sealed unsafe partial class World
                 defaults[..wanted.Size].CopyTo(data);
             }
 
-            foreach (FieldDef field in wanted.Fields)
-            {
-                FieldDef? before = known.FindField(field.Name);
-                if (before is not null && before.Kind == field.Kind)
-                {
-                    Array.Copy(oldData, before.Offset, data, field.Offset, field.Kind.SizeOf());
-                }
-            }
-
+            CopyFields(known, oldData, wanted, data);
             fixed (byte* bytes = data)
             {
                 SetPointer(holder, replacement, wanted.Size, bytes);

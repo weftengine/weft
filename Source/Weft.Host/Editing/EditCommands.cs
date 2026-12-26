@@ -18,8 +18,9 @@ public sealed class WorldRef(Func<World> get)
     public static implicit operator WorldRef(World world) => new(() => world);
 }
 
-// The edits an editor makes to a world, as commands. Each keeps what it needs to undo itself: component bytes before and after, or a snapshot of an entity and its branch (which brings it back under
-// the same id, so the selection and the other commands in the history still point at it).
+// The edits an editor makes to a world, as commands. Each keeps what it needs to undo itself: component values before and after, or a snapshot of an entity and its branch (which brings it back under
+// the same id, so the selection and the other commands in the history still point at it). The world may be another one by then (Play and Stop make new ones), or a script may have given its component other fields: a command
+// keeps the ids of entities, which are the same there, but never the id of a component or the handle of an asset, which are not (see ComponentValue).
 
 /// <summary>
 /// Several commands that are one step. A composite made only of <see cref="SetComponentCommand"/>s (an inspector edit of several entities) merges with a following one that sets the same components
@@ -53,7 +54,7 @@ public sealed class CompositeCommand(string name, IReadOnlyList<IEditCommand> co
             return false;
         }
 
-        var mine = new Dictionary<(Entity, Entity), SetComponentCommand>(commands.Count);
+        var mine = new Dictionary<(Entity, string), SetComponentCommand>(commands.Count);
         foreach (IEditCommand command in commands)
         {
             if (command is not SetComponentCommand set || !mine.TryAdd((set.Entity, set.Component), set))
@@ -63,7 +64,7 @@ public sealed class CompositeCommand(string name, IReadOnlyList<IEditCommand> co
         }
 
         var pairs = new List<(SetComponentCommand Mine, SetComponentCommand Theirs)>(commands.Count);
-        var used = new HashSet<(Entity, Entity)>();
+        var used = new HashSet<(Entity, string)>();
         foreach (IEditCommand command in other.Parts)
         {
             if (command is not SetComponentCommand theirs || !mine.TryGetValue((theirs.Entity, theirs.Component), out SetComponentCommand? own) || !used.Add((theirs.Entity, theirs.Component)))
@@ -87,19 +88,17 @@ public sealed class CompositeCommand(string name, IReadOnlyList<IEditCommand> co
 }
 
 /// <summary>Changes the value of a component on an entity (an inspector field). The changes of one gesture merge: the command keeps the first "before" and the last "after".</summary>
-public sealed class SetComponentCommand(WorldRef worldRef, Entity entity, Entity component, byte[] before, byte[] after, string name) : IEditCommand
+public sealed class SetComponentCommand(WorldRef worldRef, Entity entity, ComponentValue before, ComponentValue after, string name) : IEditCommand
 {
-    private World world => worldRef.Current;
-
-    private byte[] _after = after;
+    private ComponentValue _after = after;
 
     public string Name => name;
 
     /// <summary>The entity this command changes.</summary>
     public Entity Entity => entity;
 
-    /// <summary>The component this command changes.</summary>
-    public Entity Component => component;
+    /// <summary>The name of the component this command changes.</summary>
+    public string Component => before.Component;
 
     /// <summary>The command for what is there now becoming <paramref name="after"/>; null when nothing changed.</summary>
     public static SetComponentCommand? Create(WorldRef worldRef, Entity entity, Entity component, ReadOnlySpan<byte> after, string name)
@@ -107,7 +106,7 @@ public sealed class SetComponentCommand(WorldRef worldRef, Entity entity, Entity
         World world = worldRef.Current;
         ComponentInfo info = world.GetComponentInfo(component) ?? throw new ArgumentException("not a registered component", nameof(component));
         byte[] before = Read(world, entity, component, info.Size);
-        return before.AsSpan().SequenceEqual(after) ? null : new SetComponentCommand(worldRef, entity, component, before, after.ToArray(), name);
+        return before.AsSpan().SequenceEqual(after) ? null : new SetComponentCommand(worldRef, entity, world.CaptureValue(component, before), world.CaptureValue(component, after), name);
     }
 
     internal static unsafe byte[] Read(World world, Entity entity, Entity component, int size)
@@ -122,21 +121,13 @@ public sealed class SetComponentCommand(WorldRef worldRef, Entity entity, Entity
         return bytes;
     }
 
-    private unsafe void Write(byte[] bytes)
-    {
-        fixed (byte* data = bytes)
-        {
-            world.SetPointer(entity, component, bytes.Length, data);
-        }
-    }
+    public void Apply() => worldRef.Current.SetValue(entity, _after);
 
-    public void Apply() => Write(_after);
-
-    public void Undo() => Write(before);
+    public void Undo() => worldRef.Current.SetValue(entity, before);
 
     public bool TryMerge(IEditCommand following)
     {
-        if (following is SetComponentCommand other && other.Targets(entity, component))
+        if (following is SetComponentCommand other && other.Entity == entity && other.Component == Component)
         {
             _after = other._after;
             return true;
@@ -144,67 +135,75 @@ public sealed class SetComponentCommand(WorldRef worldRef, Entity entity, Entity
 
         return false;
     }
-
-    private bool Targets(Entity otherEntity, Entity otherComponent) => entity == otherEntity && component == otherComponent;
 }
 
 /// <summary>Adds a component (zeroed, or with the given initial bytes; a tag has none).</summary>
-public sealed class AddComponentCommand(WorldRef worldRef, Entity entity, Entity component, byte[]? initial = null) : IEditCommand
+public sealed class AddComponentCommand : IEditCommand
 {
-    private World world => worldRef.Current;
+    private readonly WorldRef _worldRef;
+    private readonly Entity _entity;
+    private readonly ComponentValue _value;
 
-    public string Name => $"Add {world.GetComponentInfo(component)?.Name}";
-
-    public unsafe void Apply()
+    /// <summary>The command that gives <paramref name="entity"/> the component <paramref name="component"/> (its id in the world of now).</summary>
+    public AddComponentCommand(WorldRef worldRef, Entity entity, Entity component, byte[]? initial = null)
     {
-        ComponentInfo info = world.GetComponentInfo(component)!;
-        if (info.IsTag)
-        {
-            world.Add(entity, component);
-        }
-        else
-        {
-            byte[] bytes = initial ?? new byte[info.Size];
-            fixed (byte* data = bytes)
-            {
-                world.SetPointer(entity, component, info.Size, data);
-            }
-        }
+        ArgumentNullException.ThrowIfNull(worldRef);
+        World world = worldRef.Current;
+        _worldRef = worldRef;
+        _entity = entity;
+        _value = world.CaptureValue(component, initial ?? new byte[world.GetComponentInfo(component)?.Size ?? 0]);
     }
 
-    public void Undo() => world.Remove(entity, component);
+    public string Name => $"Add {_value.Component}";
+
+    public void Apply() => _worldRef.Current.SetValue(_entity, _value);
+
+    public void Undo() => RemoveComponentCommand.Remove(_worldRef.Current, _entity, _value.Component);
 
     public bool TryMerge(IEditCommand following) => false;
 }
 
 /// <summary>Removes a component, keeping its value for the undo.</summary>
-public sealed class RemoveComponentCommand(WorldRef worldRef, Entity entity, Entity component) : IEditCommand
+public sealed class RemoveComponentCommand : IEditCommand
 {
-    private World world => worldRef.Current;
+    private readonly WorldRef _worldRef;
+    private readonly Entity _entity;
+    private readonly string _component;
+    private ComponentValue? _value;
 
-    private byte[]? _value;
-
-    public string Name => $"Remove {world.GetComponentInfo(component)?.Name}";
-
-    public unsafe void Apply()
+    /// <summary>The command that takes the component <paramref name="component"/> (its id in the world of now) from <paramref name="entity"/>.</summary>
+    public RemoveComponentCommand(WorldRef worldRef, Entity entity, Entity component)
     {
-        ComponentInfo info = world.GetComponentInfo(component)!;
-        _value = info.IsTag ? null : SetComponentCommand.Read(world, entity, component, info.Size);
-        world.Remove(entity, component);
+        ArgumentNullException.ThrowIfNull(worldRef);
+        _worldRef = worldRef;
+        _entity = entity;
+        _component = worldRef.Current.GetComponentInfo(component)?.Name ?? throw new ArgumentException("not a registered component", nameof(component));
     }
 
-    public unsafe void Undo()
-    {
-        ComponentInfo info = world.GetComponentInfo(component)!;
-        if (_value is null)
-        {
-            world.Add(entity, component);
-            return;
-        }
+    public string Name => $"Remove {_component}";
 
-        fixed (byte* data = _value)
+    public void Apply()
+    {
+        World world = _worldRef.Current;
+        Entity id = world.FindComponent(_component);
+        _value = !id.IsNull && world.Has(_entity, id) ? world.CaptureValue(id, SetComponentCommand.Read(world, _entity, id, world.GetComponentInfo(id)!.Size)) : null;
+        Remove(world, _entity, _component);
+    }
+
+    public void Undo()
+    {
+        if (_value is { } value)
         {
-            world.SetPointer(entity, component, info.Size, data);
+            _worldRef.Current.SetValue(_entity, value);
+        }
+    }
+
+    // A world that has not registered the component has no entity with it.
+    internal static void Remove(World world, Entity entity, string component)
+    {
+        if (world.FindComponent(component) is { IsNull: false } id)
+        {
+            world.Remove(entity, id);
         }
     }
 

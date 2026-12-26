@@ -52,7 +52,7 @@ public static class FieldEditCommands
             }
 
             changed |= !before.AsSpan().SequenceEqual(after);
-            parts.Add(new SetComponentCommand(worldRef, entity, component, before, after, name));
+            parts.Add(new SetComponentCommand(worldRef, entity, world.CaptureValue(component, before), world.CaptureValue(component, after), name));
         }
 
         if (!changed)
