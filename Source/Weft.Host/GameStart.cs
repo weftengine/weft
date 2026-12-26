@@ -1,3 +1,4 @@
+using Weft.Content.Packages;
 using Weft.Content.Packs;
 
 namespace Weft.Host;
@@ -22,6 +23,15 @@ public sealed record GameStart
 
     /// <summary>False makes everything a game has without running the packages' scripts (or loading the entry scene): what an editor edits before Play.</summary>
     public bool RunScripts { get; init; } = true;
+
+    /// <summary>
+    /// The session follows one of the same game that ended, and what is wrong on disk now must not keep it from starting: a <c>game.wgam</c> that cannot be read is replaced by <see cref="LastManifest"/>, a pack that does
+    /// not open is left out, and both are logged as errors. For an editor, which holds work that is not saved.
+    /// </summary>
+    public bool Resume { get; init; }
+
+    /// <summary>The manifest of the session before (<see cref="ScriptSession.Manifest"/>), for <see cref="Resume"/>.</summary>
+    public GameManifest? LastManifest { get; init; }
 
     /// <summary>Scene text loaded into the world before the scripts run (what Play starts from). Null: the entry scene of <c>game.wgam</c>, if it has one.</summary>
     public string? Scene { get; init; }

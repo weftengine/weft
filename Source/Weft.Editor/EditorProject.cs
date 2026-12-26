@@ -35,6 +35,7 @@ namespace Weft.Editor;
 public sealed class EditorProject : IDisposable
 {
     private WorldSnapshot? _beforePlay;
+    private string? _sceneBeforePlay; // the same scene as text: what is left of it if no editing session can be started again
     private (List<Entity> Items, Entity? Active) _selectedBeforePlay = ([], null); // the selection as it was in the edited world: Stop gives it back, ids and all
     private readonly WorldRef _sceneWorldRef;
     private readonly EditHistory _sceneHistory = new();
@@ -352,9 +353,51 @@ public sealed class EditorProject : IDisposable
     /// <summary>The Luau debugger of the play session: whether it listens for a client, its port, and what the editor does while a script is stopped (see <see cref="LuauDebugging"/>).</summary>
     public LuauDebugging Debugging { get; }
 
-    private ScriptSession Start(bool runScripts, string? scene, bool realAudio, DebugStart? debug = null)
+    // The game.wgam of the last session that started.
+    private GameManifest? _manifest;
+
+    /// <summary>What a session can fail to start with: a script, a wrong file, a file or a port that is not to be had.</summary>
+    private static bool IsStartProblem(Exception e) => e is ScriptException or SocketException || IsFileProblem(e);
+
+    // Why no session can be started from the game's files as they are now, before the one that runs is given up for it.
+    private string? WhyNotStart()
     {
-        ScriptSession session = ScriptSession.StartGame(new GameStart { Folder = GameFolder, UserFolder = UserFolder, Watch = true, RealAudio = realAudio, RealSteam = false, RunScripts = runScripts, Scene = scene, Debug = debug, HostPort = runScripts ? _hostPort : null });
+        try
+        {
+            _ = GameManifest.Load(GameFolder, out IReadOnlyList<string> problems);
+            return problems.Count == 0 ? null : $"{GameManifest.FileName} is wrong:\n{string.Join('\n', problems)}";
+        }
+        catch (Exception e) when (IsFileProblem(e))
+        {
+            return $"{GameManifest.FileName} cannot be read: {e.Message}";
+        }
+    }
+
+    // The editing session after another one has ended, with the world and the selection that were being edited. What is wrong in the game's files is logged and does not keep it from starting; when it does not start all the
+    // same, the scene that would be lost with the editor is written to a file of the game.
+    private void ResumeEditing(WorldSnapshot world, (List<Entity> Items, Entity? Active) selected, string? scene)
+    {
+        try
+        {
+            Session = Start(runScripts: false, scene: null, realAudio: false, resume: true);
+        }
+        catch (Exception e) when (IsStartProblem(e) && SceneDirty && scene is not null)
+        {
+            string file = Path.Combine(GameFolder, $"recovered-{DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)}{AssetFormats.Scene.Extension}");
+            File.WriteAllText(file, scene);
+            throw new IOException($"The editor cannot go on: {e.Message}\nThe scene that was open, with its unsaved changes, was written to {file}.", e);
+        }
+
+        Session.World.Restore(world);
+        Selected.Set(selected.Items, selected.Active);
+        SessionReplaced?.Invoke();
+    }
+
+    private ScriptSession Start(bool runScripts, string? scene, bool realAudio, DebugStart? debug = null, bool resume = false)
+    {
+        ScriptSession session = ScriptSession.StartGame(new GameStart { Resume = resume, LastManifest = _manifest, Folder = GameFolder, UserFolder = UserFolder, Watch = true, RealAudio = realAudio, RealSteam = false, RunScripts = runScripts, Scene = scene, Debug = debug, HostPort = runScripts ? _hostPort : null });
+
+        _manifest = session.Manifest;
 
         // What the watcher sees change is imported on a worker (see AutoImporter); a running game imports in place, as it always did.
         if (session.Reloader is { } reloader)
@@ -956,7 +999,6 @@ public sealed class EditorProject : IDisposable
         }
 
         _hostPort = 0;
-        string scene = SceneWorld.SaveScene();
         try
         {
             if (!Play())
@@ -983,7 +1025,7 @@ public sealed class EditorProject : IDisposable
         {
             Directory.CreateDirectory(user);
             string sceneFile = Path.Combine(user, "network-play.wscn");
-            File.WriteAllText(sceneFile, scene);
+            File.WriteAllText(sceneFile, _sceneBeforePlay);
             for (int number = 1; number <= count; number++)
             {
                 var start = new NetworkClientStart(number, GameFolder, Path.Combine(user, "network-client-" + number.ToString(System.Globalization.CultureInfo.InvariantCulture)),
@@ -1038,6 +1080,24 @@ public sealed class EditorProject : IDisposable
             return false;
         }
 
+        string scene;
+        try
+        {
+            scene = SceneWorld.SaveScene();
+            PlayError = WhyNotStart();
+        }
+        catch (ContentException e)
+        {
+            scene = "";
+            PlayError = $"The scene cannot be written: {e.Message}";
+        }
+
+        if (PlayError is not null)
+        {
+            Log.Error("Editor", $"Play failed: {PlayError}");
+            return false;
+        }
+
         ExitPrefabMode();
 
         // The play world is made from the scene file, so its entities have other ids than the edited ones (a script or the engine can make entities before the scene loads): the selection follows its
@@ -1046,7 +1106,7 @@ public sealed class EditorProject : IDisposable
         _selectedBeforePlay = ([.. Selected.Items], Selected.Active);
         List<List<string>?> selectedPaths = [.. _selectedBeforePlay.Items.Select(e => NamePath(SceneWorld, e))];
         List<string>? activePath = _selectedBeforePlay.Active is { } active ? NamePath(SceneWorld, active) : null;
-        string scene = SceneWorld.SaveScene();
+        _sceneBeforePlay = scene;
         SessionReplacing?.Invoke();
         Session.Dispose();
         _stopPending = false;
@@ -1055,16 +1115,13 @@ public sealed class EditorProject : IDisposable
         {
             Session = Start(runScripts: true, scene: scene, realAudio: true, debug);
         }
-        catch (Exception e) when (e is ScriptException or ContentException or IOException or SocketException)
+        catch (Exception e) when (IsStartProblem(e))
         {
             PlayError = e is SocketException ? $"The Luau debugger could not listen on port {Debugging.Port}: {e.Message}" : e.Message;
             Log.Error("Editor", $"Play failed: {PlayError}");
             Debugging.Forget();
-            Session = Start(runScripts: false, scene: null, realAudio: false);
-            Session.World.Restore(_beforePlay);
+            ResumeEditing(_beforePlay, _selectedBeforePlay, scene);
             _beforePlay = null;
-            Selected.Set(_selectedBeforePlay.Items, _selectedBeforePlay.Active);
-            SessionReplaced?.Invoke();
             return false;
         }
         finally
@@ -1105,30 +1162,30 @@ public sealed class EditorProject : IDisposable
             return false;
         }
 
-        ExitPrefabMode();
-        WorldSnapshot snapshot = SceneWorld.Snapshot();
-        (List<Entity> Items, Entity? Active) selected = ([.. Selected.Items], Selected.Active);
-        SessionReplacing?.Invoke();
-        Session.Dispose();
-        try
+        error = WhyNotStart();
+        if (error is not null)
         {
-            Session = Start(runScripts: false, scene: null, realAudio: false);
-        }
-        catch (Exception e) when (e is ScriptException or ContentException or IOException)
-        {
-            Log.Error("Editor", $"The packages could not be read again: {e.Message}");
-            error = e.Message;
-            Session = Start(runScripts: false, scene: null, realAudio: false);
-            Session.World.Restore(snapshot);
-            SessionReplaced?.Invoke();
+            Log.Error("Editor", $"The packages could not be read again: {error}");
             return false;
         }
 
-        Session.World.Restore(snapshot);
-        Selected.Set(selected.Items, selected.Active);
+        ExitPrefabMode();
+        WorldSnapshot snapshot = SceneWorld.Snapshot();
+        (List<Entity> Items, Entity? Active) selected = ([.. Selected.Items], Selected.Active);
+        string? scene = null;
+        try
+        {
+            scene = SceneWorld.SaveScene();
+        }
+        catch (ContentException e)
+        {
+            Log.Warn("Editor", $"The scene cannot be written: {e.Message}");
+        }
+
+        SessionReplacing?.Invoke();
+        Session.Dispose();
+        ResumeEditing(snapshot, selected, scene);
         Log.Info("Editor", "The packages were read again");
-        SessionReplaced?.Invoke();
-        error = null;
         return true;
     }
 
@@ -1155,12 +1212,10 @@ public sealed class EditorProject : IDisposable
         Session.Dispose();
         IsPlaying = false;
         IsPaused = false;
-        Session = Start(runScripts: false, scene: null, realAudio: false);
-        Session.World.Restore(_beforePlay!);
+        ResumeEditing(_beforePlay!, _selectedBeforePlay, _sceneBeforePlay);
         _beforePlay = null;
-        Selected.Set(_selectedBeforePlay.Items, _selectedBeforePlay.Active);
+        _sceneBeforePlay = null;
         Log.Info("Editor", "Stopped");
-        SessionReplaced?.Invoke();
     }
 
     // The names from the top-level entity down to this one (siblings have different names), or null when one of them has none.

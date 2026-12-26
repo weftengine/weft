@@ -511,6 +511,9 @@ public sealed partial class ScriptSession : IDisposable
     /// <summary>The game's files (<c>res://</c>, <c>mod://</c>, the engine's shaders as <c>shaders://</c>), or null for a single script.</summary>
     public VirtualFileSystem? Files { get; private init; }
 
+    /// <summary>The game's <c>game.wgam</c> as it was when the session started, or null for a game without one.</summary>
+    public GameManifest? Manifest { get; private init; }
+
     /// <summary>The scripts the loaded packages run once at start (their manifests' <c>Script</c> entries), at their <c>mod://</c> addresses: not modules, so not behaviours.</summary>
     public IReadOnlyList<string> EntryScripts { get; private init; } = [];
 
@@ -769,10 +772,19 @@ public sealed partial class ScriptSession : IDisposable
             throw new ArgumentException("A game that is only its packs cannot be watched: there are no loose files to watch.", nameof(start));
         }
 
-        GameManifest? manifest = GameManifest.Load(folder, out IReadOnlyList<string> manifestProblems);
-        if (manifestProblems.Count > 0)
+        GameManifest? manifest;
+        try
         {
-            throw new ContentException($"{GameManifest.FileName} of {folder} is wrong:{Environment.NewLine}{string.Join(Environment.NewLine, manifestProblems)}");
+            manifest = GameManifest.Load(folder, out IReadOnlyList<string> manifestProblems);
+            if (manifestProblems.Count > 0)
+            {
+                throw new ContentException($"{GameManifest.FileName} of {folder} is wrong:{Environment.NewLine}{string.Join(Environment.NewLine, manifestProblems)}");
+            }
+        }
+        catch (Exception e) when (start.Resume && e is ContentException or IOException or UnauthorizedAccessException)
+        {
+            Log.Error("Runtime", $"{e.Message}{Environment.NewLine}The game goes on with what the file said before.");
+            manifest = start.LastManifest;
         }
 
         RegisterLibraries();
@@ -792,7 +804,17 @@ public sealed partial class ScriptSession : IDisposable
         PackKey? key = start.Key ?? PackKey.FromEnvironment();
         foreach (string pack in FindPacks(folder))
         {
-            PackSource source = PackSource.Open(pack, key);
+            PackSource source;
+            try
+            {
+                source = PackSource.Open(pack, key);
+            }
+            catch (Exception e) when (start.Resume && e is ContentException or IOException or UnauthorizedAccessException)
+            {
+                Log.Error("Packs", $"{Path.GetFileName(pack)} is left out: {e.Message}");
+                continue;
+            }
+
             packs.Add(source);
             files.Mount("res://", source);
             Log.Info("Packs", $"{Path.GetFileName(pack)}: {source.FileCount} files in {source.PartCount} part(s){(source.IsEncrypted ? ", encrypted" : "")}");
@@ -1073,7 +1095,7 @@ public sealed partial class ScriptSession : IDisposable
                 JoinOrHost(replication, start);
             }
 
-            return new ScriptSession(world, vm, input, physics, navigation, audio, steamSystem, net, models, materials, environments, animation, effects, terrain, particles, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)], Behaviours = behaviours, DeclarationVm = declarations, DebugServer = debugServer, Replication = replication };
+            return new ScriptSession(world, vm, input, physics, navigation, audio, steamSystem, net, models, materials, environments, animation, effects, terrain, particles, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, Manifest = manifest, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)], Behaviours = behaviours, DeclarationVm = declarations, DebugServer = debugServer, Replication = replication };
         }
         catch
         {

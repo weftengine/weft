@@ -300,6 +300,70 @@ public sealed class ProjectTests
     }
 
     [Fact]
+    public void AManifestThatIsWrongOnDiskStopsPlayAndNotTheEditor()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/game.wgam", "<Game name=\"G\" organization=\"T\" version=\"1.0.0\" identifier=\"g.g\"/>");
+        Assert.True(rig.Project.TryReloadPackages(out string? error), error);
+        EditorProject project = rig.Project;
+        Entity a = project.CreateEmpty();
+
+        rig.Write("game/game.wgam", "<Game name=\"G\"");                  // half saved in another program
+        Assert.False(project.Play());
+        Assert.Contains("game.wgam", project.PlayError, StringComparison.Ordinal);
+        Assert.False(project.TryReloadPackages(out error));
+        Assert.Contains("game.wgam", error, StringComparison.Ordinal);
+        Assert.True(rig.World.IsAlive(a));
+
+        rig.Write("game/game.wgam", "<Game name=\"G\" organization=\"T\" version=\"1.0.0\" identifier=\"g.g\"/>");
+        Assert.True(project.Play(), project.PlayError);
+        rig.Write("game/game.wgam", "<Game name=\"G\"");
+        rig.Write("game/data/new.wpak", "not a pack");
+        project.Stop();
+
+        Assert.False(project.IsPlaying);
+        Assert.True(rig.World.IsAlive(a));
+        Assert.True(project.Dirty);
+        project.History.Undo();
+        Assert.False(rig.World.IsAlive(a));
+    }
+
+    [Fact]
+    public void ASceneThatCannotBeWrittenForPlayIsAMessage()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        Entity at = project.CreateEmpty();
+        for (int i = 0; i < 130; i++)
+        {
+            Entity child = rig.World.CreateEntity("Link");
+            rig.World.SetParent(child, at);
+            at = child;
+        }
+
+        Assert.False(project.Play());
+        Assert.Contains("nested", project.PlayError, StringComparison.Ordinal);
+        Assert.True(rig.World.IsAlive(at));
+    }
+
+    [Fact]
+    public void WhenNoSessionCanStartAfterPlayTheUnsavedSceneIsWrittenToAFile()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        project.Rename(project.CreateEmpty(), "Precious");
+        Assert.True(project.Play(), project.PlayError);
+        Directory.Delete(Path.Combine(rig.Root, "user"), recursive: true);
+        rig.Write("user", "a file where the folder of the player's files has to be");
+
+        IOException error = Assert.ThrowsAny<IOException>(project.Stop);
+
+        string saved = Assert.Single(Directory.GetFiles(Path.Combine(rig.Root, "game"), "recovered-*.wscn"));
+        Assert.Contains(Path.GetFileName(saved), error.Message, StringComparison.Ordinal);
+        Assert.Contains("Precious", File.ReadAllText(saved), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void DeletingSeveralIsOneStep()
     {
         using var rig = new ProjectRig();
