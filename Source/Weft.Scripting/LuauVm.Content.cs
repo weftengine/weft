@@ -183,12 +183,12 @@ public sealed unsafe partial class LuauVm
 
     private static int XmlEncodeBody(State* L)
     {
-        XmlNode node = ReadXmlElement(L, 1, 0);
+        XmlNode node = VmOf(L).ReadXmlElement(L, 1, 0);
         Stack.PushString(L, node.ToXml());
         return 1;
     }
 
-    private static XmlNode ReadXmlElement(State* L, int index, int depth)
+    private XmlNode ReadXmlElement(State* L, int index, int depth)
     {
         if (!Stack.Is(L, index, LuaType.Ttable))
         {
@@ -211,7 +211,7 @@ public sealed unsafe partial class LuauVm
             int attrs = Lua.Gettop(L);
             for (int iterator = 0; (iterator = Lua.Rawiter(L, attrs, iterator)) >= 0;)
             {
-                string name = Stack.Is(L, -2, LuaType.Tstring) ? Stack.ReadString(L, -2) : throw new ValueException("attributes are named by strings");
+                string name = Stack.Is(L, -2, LuaType.Tstring) ? Stack.ReadText(L, -2) : throw new ValueException("attributes are named by strings");
                 attributes[CheckedName(name, "attribute")] = AttributeText(L, -1, name);
                 Lua.Settop(L, -3);
             }
@@ -259,7 +259,7 @@ public sealed unsafe partial class LuauVm
 
     private static string AttributeText(State* L, int index, string name) => (LuaType)Lua.Type(L, index) switch
     {
-        LuaType.Tstring => Stack.ReadString(L, index),
+        LuaType.Tstring => Stack.ReadText(L, index),
         LuaType.Tnumber => Stack.FormatNumber(Lua.Tonumberx(L, index, null)),
         LuaType.Tboolean => Lua.Toboolean(L, index) != 0 ? "true" : "false",
         _ => throw new ValueException($"the attribute '{name}' must be text, a number or a boolean, got {Stack.TypeName(L, index)}"),
@@ -288,7 +288,7 @@ public sealed unsafe partial class LuauVm
 
     private static string? ReadStringField(State* L, int table, string field)
     {
-        string? value = GetField(L, table, field) == (int)LuaType.Tstring ? Stack.ReadString(L, -1) : null;
+        string? value = GetField(L, table, field) == (int)LuaType.Tstring ? Stack.ReadText(L, -1) : null;
         Lua.Settop(L, -2);
         return value;
     }

@@ -35,7 +35,7 @@ public sealed unsafe partial class LuauVm
             case ValueKind.Float:
                 return luaType == (int)LuaType.Tnumber ? Value.Float(Lua.Tonumberx(L, index, null)) : throw Mismatch(type, L, index);
             case ValueKind.String:
-                return luaType == (int)LuaType.Tstring ? Value.String(Stack.ReadString(L, index)) : throw Mismatch(type, L, index);
+                return luaType == (int)LuaType.Tstring ? Value.String(Stack.ReadText(L, index)) : throw Mismatch(type, L, index);
             case ValueKind.Vector3:
                 return luaType == (int)LuaType.Tvector ? Stack.ReadValue(L, index) : throw Mismatch(type, L, index);
             case ValueKind.Quaternion:

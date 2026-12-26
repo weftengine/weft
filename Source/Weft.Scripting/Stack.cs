@@ -26,6 +26,17 @@ internal static unsafe class Stack
         return text is null ? "" : Encoding.UTF8.GetString(text, (int)length);
     }
 
+    /// <summary>The string as text for the engine. Bytes that are not UTF-8 are an error: <see cref="ReadString"/>, for messages and names, would put other characters in their place.</summary>
+    public static string ReadText(State* L, int index)
+    {
+        nuint length;
+        byte* text = Lua.Tolstring(L, index, &length);
+        var bytes = new ReadOnlySpan<byte>(text, (int)length);
+        return System.Text.Unicode.Utf8.IsValid(bytes)
+            ? Encoding.UTF8.GetString(bytes)
+            : throw new ValueException("the string is not UTF-8 text (string.pack and buffers make bytes: keep those in a file with fs.write_bytes)");
+    }
+
     // Above it (MAXSSIZE) Luau raises an error, which would jump over the managed code that is calling.
     private const long MaxStringBytes = 1L << 30;
 
@@ -99,7 +110,7 @@ internal static unsafe class Stack
             case LuaType.Tnil: return default;
             case LuaType.Tboolean: return Value.Bool(Lua.Toboolean(L, index) != 0);
             case LuaType.Tnumber: return Value.Float(Lua.Tonumberx(L, index, null));
-            case LuaType.Tstring: return Value.String(ReadString(L, index));
+            case LuaType.Tstring: return Value.String(ReadText(L, index));
             case LuaType.Tvector:
                 float* v = Lua.Tovector(L, index);
                 return Value.Vector(new System.Numerics.Vector3(v[0], v[1], v[2]));

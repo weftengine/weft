@@ -43,6 +43,7 @@ conn:disconnect()
 - **Mod restrictions:** Base-game-only APIs (such as Steamworks) raise an error when called by a mod.
 - **Entities and pairs:** Entities are numbers (`0` means no entity—compare with `== 0`, since `0` is truthy in Luau). Relationship pairs are two-element tables: `world:add(e, { likes, apple })`.
 - **Optional arguments:** `nil` for an optional argument gives its default, so a later one can be set alone: `physics:raycast(from, dir, 100, nil, car)`.
+- **Text is UTF-8:** A string given to the engine must be text. Bytes that are not (`string.pack`, `buffer.tostring`) raise an error; keep them with `fs.write_bytes` / `fs.read_bytes`.
 - **Vector methods:** `v:length()`, `v:normalized()`, `v:dot(w)`, `v:cross(w)` are available alongside Luau's `vector` operators.
 
 ## ECS from scripts

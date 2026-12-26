@@ -415,6 +415,21 @@ public class BridgeTests
     // ---- What scripts hand over ----------------------------------------------------------------------------------------------------------------
 
     [Fact]
+    public void BytesThatAreNotTextAreRefusedInsteadOfChanged()
+    {
+        using var f = new VmFixture();
+        var animal = new Animal();
+        f.Vm.SetGlobal("pet", animal);
+
+        Assert.Contains("not UTF-8 text", f.Fails("pet:speak('\\255')").Message);
+        Assert.Contains("not UTF-8 text", f.Fails("pet.name = string.pack('<d', 1.1)").Message);
+        Assert.Contains("not UTF-8 text", f.Fails("pet.tags = { 'fine', '\\xC3' }").Message);
+        Assert.Equal("animal", animal.Name);
+        Assert.Equal("animal: h\u00e9\U0001F600", f.Run("return pet:speak('h\u00e9\U0001F600')")[0].ToStringValue());
+        f.Run("print('\\255')"); // a message shows what it can
+    }
+
+    [Fact]
     public void AnErrorThatQuotesAVeryLongStringIsCut()
     {
         using var f = new VmFixture();

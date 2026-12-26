@@ -120,7 +120,7 @@ public sealed unsafe partial class LuauVm
                 if (Stack.Is(L, -2, LuaType.Tstring))
                 {
                     record ??= new ScriptRecord();
-                    _ = record.With(Stack.ReadString(L, -2), ReadCallValue(L, -1, depth + 1) is { IsNil: false } field ? field : throw new ValueException("a record in a remote call cannot hold nil"));
+                    _ = record.With(Stack.ReadText(L, -2), ReadCallValue(L, -1, depth + 1) is { IsNil: false } field ? field : throw new ValueException("a record in a remote call cannot hold nil"));
                 }
                 else if (!Stack.Is(L, -2, LuaType.Tnumber))
                 {
