@@ -42,6 +42,8 @@ jobs:
       WEFT_REQUIRE_VULKAN: ${{ inputs.rid == 'linux-x64' && '1' || '' }}
       WEFT_REQUIRE_CLANG: ${{ inputs.rid == 'linux-x64' && '1' || '' }}
       WEFT_REQUIRE_METAL_COMPILER: ${{ startsWith(inputs.rid, 'osx-') && '1' || '' }}
+      # The runners have no audio device: OpenAL Soft plays to its own, which nobody hears.
+      ALSOFT_DRIVERS: 'null'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup

@@ -389,6 +389,27 @@ public class AudioFileTests : AudioFixture
     }
 
     [Fact]
+    public void WhatPlaysGoesOnWhenTheDefaultDeviceChanges()
+    {
+        using var audio = new AudioSystem(Ecs, new AudioOptions { Output = AudioOutput.Default }, Files) { Volume = 0 };
+        Assert.SkipUnless(audio.HasDevice, "There is no audio device here (ALSOFT_DRIVERS=null gives one that plays to nobody).");
+        AudioVoice voice = audio.LoadSound(Write("tone.wav", WavFile.Tone(440, 1)), is3D: false).Play(loop: true);
+        audio.Update(0.016f);
+        int before = audio.DeviceChanges;
+
+        AudioSystem.DefaultDeviceChanged();
+        audio.Update(0.016f);
+
+        Assert.True(audio.IsActive);
+        Assert.Equal(before + 1, audio.DeviceChanges);
+        Assert.True(voice.IsPlaying);
+        float at = voice.Position;
+        Assert.True(System.Threading.SpinWait.SpinUntil(() => voice.Position != at, 5000), "it stands still");
+        audio.Update(0.016f);
+        Assert.Equal(before + 1, audio.DeviceChanges);
+    }
+
+    [Fact]
     public void TwoSystemsDoNotGetIntoEachOther()
     {
         string tone = Write("tone.wav", WavFile.Tone(440, 3));

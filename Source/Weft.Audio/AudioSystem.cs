@@ -173,6 +173,7 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
         }
 
         MakeCurrent();
+        WatchDevice(deltaSeconds);
         UpdateListeners(deltaSeconds);
         UpdateReverb(deltaSeconds);
         UpdateMix(deltaSeconds);

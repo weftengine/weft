@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Threading;
 using Weft.Core.Logging;
 using Weft.Native.OpenAL;
 using AL = Weft.Native.OpenAL.OpenAL;
@@ -21,6 +24,17 @@ public sealed unsafe partial class AudioSystem
     private WavWriter? _wav;
     private int _sends;
     private uint _filter;
+
+    /// <summary>AL_STOP_SOURCES_ON_DISCONNECT_SOFT, of OpenAL Soft's AL_SOFTX_hold_on_disconnect (its headers do not have it yet).</summary>
+    private const int StopSourcesOnDisconnect = 0x19AB;
+
+    /// <summary>How often a lost device is looked for, in seconds.</summary>
+    private const float ReopenInterval = 1;
+
+    private static int s_defaultChanges;
+    private delegate* unmanaged[Cdecl]<ALCdevice*, byte*, int*, byte> _reopen;
+    private int _defaultSeen;
+    private float _untilReopen;
 
     // The auxiliary sends of every source: two for the reverb zones' slots, one for the chain of its bus, one for the chain of the master bus.
     internal const int ReverbSends = 2;
@@ -130,7 +144,100 @@ public sealed unsafe partial class AudioSystem
         }
 
         SetUpEfx();
+        if (!_offline)
+        {
+            SetUpReopening();
+        }
+
         _ = AL.AlGetError(); // whatever the setup left
+    }
+
+    // The library has the functions but does not export them.
+    private void SetUpReopening()
+    {
+        fixed (byte* extension = "ALC_SOFT_reopen_device\0"u8, name = "alcReopenDeviceSOFT\0"u8)
+        {
+            if (AL.AlcIsExtensionPresent(_device, extension) == 0)
+            {
+                return;
+            }
+
+            _reopen = (delegate* unmanaged[Cdecl]<ALCdevice*, byte*, int*, byte>)AL.AlcGetProcAddress(_device, name);
+        }
+
+        // What plays when the device goes stands still and goes on with the next one, or every sound would be over.
+        AL.AlDisable(StopSourcesOnDisconnect);
+        _defaultSeen = Volatile.Read(ref s_defaultChanges);
+        fixed (byte* extension = "ALC_SOFT_system_events\0"u8, callbackName = "alcEventCallbackSOFT\0"u8, controlName = "alcEventControlSOFT\0"u8)
+        {
+            if (AL.AlcIsExtensionPresent(_device, extension) != 0)
+            {
+                var setCallback = (delegate* unmanaged[Cdecl]<delegate* unmanaged[Cdecl]<int, int, ALCdevice*, int, byte*, void*, void>, void*, void>)AL.AlcGetProcAddress(_device, callbackName);
+                var control = (delegate* unmanaged[Cdecl]<int, int*, byte, byte>)AL.AlcGetProcAddress(_device, controlName);
+                int type = AL.AlcEventTypeDefaultDeviceChangedSoft;
+                setCallback(&OnDeviceEvent, null);
+                _ = control(1, &type, 1);
+            }
+        }
+    }
+
+    // Called on a thread of OpenAL's: the next update of each system sees it.
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnDeviceEvent(int type, int deviceType, ALCdevice* device, int length, byte* message, void* user)
+    {
+        if (type == AL.AlcEventTypeDefaultDeviceChangedSoft && deviceType == AL.AlcPlaybackDeviceSoft)
+        {
+            DefaultDeviceChanged();
+        }
+    }
+
+    /// <summary>The user made another device the default one: every system with a device moves to it in its next update.</summary>
+    internal static void DefaultDeviceChanged() => Interlocked.Increment(ref s_defaultChanges);
+
+    /// <summary>Whether it plays on a device, and not into nowhere or a file.</summary>
+    internal bool HasDevice => IsActive && !_offline;
+
+    /// <summary>How often the system went to another device (or to the same one, when it came back).</summary>
+    internal int DeviceChanges { get; private set; }
+
+    private bool IsConnected()
+    {
+        int connected = 1;
+        AL.AlcGetIntegerv(_device, AL.AlcConnected, 1, &connected);
+        return connected != 0;
+    }
+
+    /// <summary>Moves to the default device when there is another one, or when the one in use is gone (unplugged): the context, and all that plays in it, goes along.</summary>
+    private void WatchDevice(float dt)
+    {
+        if (_reopen == null)
+        {
+            return;
+        }
+
+        bool connected = IsConnected();
+        int changes = Volatile.Read(ref s_defaultChanges);
+        _untilReopen -= dt;
+        if (connected ? changes == _defaultSeen : _untilReopen > 0)
+        {
+            return;
+        }
+
+        _defaultSeen = changes;
+        _untilReopen = ReopenInterval;
+        fixed (int* a = ContextAttributes())
+        {
+            // A sound server that is only starting may give a device that fails at once.
+            if (_reopen(_device, null, a) != 0 && IsConnected())
+            {
+                DeviceChanges++;
+                Log.Info("Audio", connected ? "The sound moved to the new default device." : "The audio device went away: the sound goes on with the default one.");
+            }
+            else
+            {
+                _ = AL.AlcGetError(_device); // there is no device now: looked for again in a while
+            }
+        }
     }
 
     private void SetUpEfx()

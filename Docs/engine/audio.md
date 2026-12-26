@@ -18,6 +18,14 @@ audio.PushSnapshot("pause", fade: 0.3f);
 `AudioOptions.Hrtf` asks for HRTF when the context is made; `AudioSystem.Hrtf` changes it later with `alcResetDeviceSOFT`, which keeps sources and effect slots. `EngineSettings.ConnectAudio` sets it from the `audio.hrtf`
 setting, which wins over the option.
 
+## The device
+
+The system plays on the default device. It asks for `ALC_CONNECTED` once a frame, and OpenAL Soft tells it when the user makes another device the default (`ALC_SOFT_system_events`). In both cases
+`alcReopenDeviceSOFT` moves the device to the default one with its context, so voices, buses and effects go on as they were. With no device left the voices stand still, and a device is looked for once a second.
+A game that starts on a machine without a device mixes into nowhere until it is started again.
+
+Several systems can exist at once (a script makes its own with `AudioSystem.create`): OpenAL has one current context in the process, so each makes its own current (`MakeCurrent`) before it calls OpenAL.
+
 ## Sends
 
 The context asks for four auxiliary sends (`ALC_MAX_AUXILIARY_SENDS`). Every source uses them the same way:

@@ -11,7 +11,7 @@ audio:get_bus("music").volume = 0.5
 music:play("music")
 ```
 
-> **Note:** OpenAL Soft is LGPL and ships as a replaceable shared library beside the executable (see `Legal/THIRD_PARTY_NOTICES.md`). If missing, `audio.is_active` is `false` and calls silently no-op. In `--headless` runs, a silent loopback mixer still advances playback time and voice state accurately.
+> **Note:** OpenAL Soft is LGPL and ships as a replaceable shared library beside the executable (see `Legal/THIRD_PARTY_NOTICES.md`). If missing, `audio.is_active` is `false` and calls silently no-op. Sound follows the system's default output device; when a device is unplugged, voices go on with the next one, and pause while there is none. In `--headless` runs, a silent loopback mixer still advances playback time and voice state accurately.
 
 ![A diagram: a sound or a .wsfx event is played as a voice; its dry signal goes through its bus and the master to the output, and it also feeds the bus's chain of effects and two reverb slots; snapshots and ducking act on bus gains; the listener, occlusion and reverb zones change how the voice is heard](../../assets/diagrams/audio-flow.svg){ width="760" }
 
