@@ -197,7 +197,7 @@ public sealed class PackageLoader
             string path = PackageSet.Address(package, script);
             try
             {
-                vm.Execute(owner, "@" + path, _files.ReadAllText(path));
+                vm.Run(owner, "@" + path, _files.ReadAllText(path));
             }
             catch (ScriptException e)
             {

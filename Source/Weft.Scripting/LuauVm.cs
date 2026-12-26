@@ -152,7 +152,12 @@ public sealed unsafe partial class LuauVm : IDisposable, IScriptEnvironments
     /// Compiles and runs a chunk as <paramref name="owner"/> and returns what it returns. A chunk name that starts with <c>@</c> is a path
     /// (relative requires start from its folder); <c>=name</c> is a name for messages only. Failures are <see cref="ScriptException"/>s.
     /// </summary>
-    public IReadOnlyList<Value> Execute(ScriptOwner owner, string chunkName, string source)
+    public IReadOnlyList<Value> Execute(ScriptOwner owner, string chunkName, string source) => Execute(owner, chunkName, source, Lua.Multret);
+
+    /// <summary>Compiles and runs a chunk like <see cref="Execute(ScriptOwner, string, string)"/>, without looking at what it returns (which may be nothing the engine can read).</summary>
+    internal void Run(ScriptOwner owner, string chunkName, string source) => _ = Execute(owner, chunkName, source, 0);
+
+    private Value[] Execute(ScriptOwner owner, string chunkName, string source, int resultCount)
     {
         ThrowIfDisposed();
         CheckOwner(owner);
@@ -168,7 +173,7 @@ public sealed unsafe partial class LuauVm : IDisposable, IScriptEnvironments
         try
         {
             Load(thread, chunkName, source);
-            ThrowIfFailed(Lua.ProtectedCall(thread, 0, Lua.Multret, owner.TimeBudgetMilliseconds), thread);
+            ThrowIfFailed(Lua.ProtectedCall(thread, 0, resultCount, owner.TimeBudgetMilliseconds), thread);
 
             int count = Lua.Gettop(thread);
             var results = new Value[count];

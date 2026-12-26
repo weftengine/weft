@@ -385,6 +385,22 @@ public class PackageLoaderTests
         Assert.Contains("fine: fine ran", game.Lines);
     }
 
+    [Theory]
+    [InlineData("return coroutine.running()")]
+    [InlineData("return buffer.create(4)")]
+    [InlineData("local t = {} t[1] = t return t")]
+    [InlineData("return '\\255'")]
+    public void WhatAMainScriptReturnsIsNotLookedAt(string script)
+    {
+        using var game = new GameFixture();
+        game.Base("core", "");
+        game.Mod("odd", Dep + "<Script path=\"main.luau\"/>", ("main.luau", "print('ran') " + script));
+        game.Mod("after", Dep + "<Script path=\"main.luau\"/>", ("main.luau", "print('ran')"));
+
+        Assert.All(game.Start(), r => Assert.True(r.Ran, r.Error));
+        Assert.Equal(["odd: ran", "after: ran"], game.Lines.Order().Reverse());
+    }
+
     [Fact]
     public void AModThatLoopsForeverIsStoppedByItsTimeBudget()
     {
