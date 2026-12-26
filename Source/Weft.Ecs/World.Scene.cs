@@ -471,6 +471,12 @@ public sealed unsafe partial class World
             node.Children.Add(WriteComponent(entity, id, info, plan));
         }
 
+        if (KeptOf(entity).Unknown is { Count: > 0 } unknown)
+        {
+            node.Children.AddRange(unknown.Where(kept => FindComponent(kept.Name).IsNull).Select(static kept => kept.Clone()));
+            node.Children.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+        }
+
         foreach (Entity child in plan.Kids[entity.Id])
         {
             node.Children.Add(WriteNumbered(plan, child, scripts));
@@ -586,6 +592,14 @@ public sealed unsafe partial class World
                 {
                     component.SetAttribute(field.Name, text);
                 }
+            }
+        }
+
+        foreach (XmlProperty attribute in KeptOf(entity).UnknownOf(info.Name)?.Attributes ?? [])
+        {
+            if (info.FindField(attribute.Name) is null)
+            {
+                component.SetAttribute(attribute.Name, attribute.Value);
             }
         }
 
@@ -1185,14 +1199,8 @@ public sealed unsafe partial class World
             }
         }
 
-        if (unapplied is not null || item.RawPrefab is not null || notes.Assets is not null || notes.Refs is not null)
-        {
-            _kept[entity.Id] = new KeptData { Unapplied = unapplied ?? [], RawPrefab = item.RawPrefab, Assets = notes.Assets, Refs = notes.Refs };
-        }
-        else
-        {
-            _kept.Remove(entity.Id); // an entity that is updated in place had what its old document said; this one says none of it
-        }
+        // An entity that is updated in place had what its old document said: it has what this one says now.
+        SetKept(entity, new KeptData { Unapplied = unapplied ?? [], RawPrefab = item.RawPrefab, Assets = notes.Assets, Refs = notes.Refs, Unknown = notes.Unknown ?? [] });
     }
 
     /// <summary>What reading the components of one entity found that its fields cannot hold (see <see cref="KeptData"/>).</summary>
@@ -1202,13 +1210,34 @@ public sealed unsafe partial class World
 
         public Dictionary<(string, string), DanglingRef>? Refs { get; private set; }
 
+        public List<XmlNode>? Unknown { get; private set; }
+
         public void Clear()
         {
+            Unknown = null;
             Assets = null;
             Refs = null;
         }
 
         public void Asset(string component, string field, string text) => (Assets ??= [])[(component, field)] = text;
+
+        public void Component(XmlNode element)
+        {
+            Unknown ??= [];
+            Unknown.RemoveAll(node => node.Name == element.Name); // written twice: the last one counts, as for a component the world knows
+            Unknown.Add(element.Clone());
+        }
+
+        public void Field(string component, XmlProperty attribute)
+        {
+            Unknown ??= [];
+            if (Unknown.Find(node => node.Name == component) is not { } element)
+            {
+                Unknown.Add(element = new XmlNode(component));
+            }
+
+            element.SetAttribute(attribute.Name, attribute.Value);
+        }
 
         public void Ref(string component, string field, DanglingRef named) => (Refs ??= [])[(component, field)] = named;
     }
@@ -1392,7 +1421,12 @@ public sealed unsafe partial class World
 
         if (id.IsNull || !_infoById.TryGetValue(id, out ComponentInfo? info))
         {
-            Log.Warn("Scene", $"{node.Origin}:{node.Line}: the scene has a component '{name}' that this world does not have: skipped");
+            Log.Warn("Scene", $"{node.Origin}:{node.Line}: the scene has a component '{name}' that this world does not have: the entity goes without it, and saving writes it back");
+            if (!IsSceneSkipped(name))
+            {
+                notes.Component(node);
+            }
+
             return;
         }
 
@@ -1411,7 +1445,14 @@ public sealed unsafe partial class World
                 FieldDef? def = info.FindField(attribute.Name);
                 if (def is null)
                 {
-                    Log.Warn("Scene", $"{node.Origin}:{node.Line}: component {name} has no field '{attribute.Name}': skipped");
+                    // A behaviour's fields are its module's: one that the module has dropped is gone.
+                    bool isKept = info.Module is null;
+                    Log.Warn("Scene", $"{node.Origin}:{node.Line}: component {name} has no field '{attribute.Name}': {(isKept ? "not used, and saving writes it back" : "skipped")}");
+                    if (isKept)
+                    {
+                        notes.Field(name, attribute);
+                    }
+
                     continue;
                 }
 

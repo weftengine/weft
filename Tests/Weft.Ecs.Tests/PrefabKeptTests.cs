@@ -42,6 +42,52 @@ public sealed class PrefabKeptTests : PrefabTestBase
         .Replace("<Entity id=\"3\" name=\"Base\">", "<Entity id=\"9\" name=\"Ninth\"><Flicker speed=\"1\" lamp=\"1\"/></Entity><Entity id=\"3\" name=\"Base\">", StringComparison.Ordinal)
         .Replace("nextId=\"4\"", "nextId=\"10\"", StringComparison.Ordinal);
 
+    // ---- Components and fields the world does not know (a package that is missing, a newer engine)
+
+    [Fact]
+    public void WhatTheWorldDoesNotKnowIsWrittenBack()
+    {
+        World.LoadScene("""
+            <Scene version="1">
+              <Entity id="1" name="Player"><Aura Color="1 0 0" power="3"/><Health Max="30" Shield="7"/><Zeal/></Entity>
+            </Scene>
+            """);
+        Entity player = World.Lookup("Player");
+        World.Set(player, new Health { Max = 5 });
+
+        XmlNode saved = Element(SavesTheSameAfterALoad(World), "Player");
+
+        Assert.Equal(["Aura", "Health", "Zeal"], saved.Children.Select(c => c.Name));
+        Assert.Equal(("1 0 0", "3"), (saved.Children[0].Attribute("Color"), saved.Children[0].Attribute("power")));
+        Assert.Equal(("5", "7"), (saved.Children[1].Attribute("Max"), saved.Children[1].Attribute("Shield")));
+
+        // It goes with the entity: into a copy, and back with it.
+        Assert.Contains("<Aura", World.SaveScene(World.Clone(player)), StringComparison.Ordinal);
+        WorldSnapshot before = World.SnapshotTree(player);
+        World.Destroy(player);
+        Assert.DoesNotContain("name=\"Player\"", World.SaveScene(), StringComparison.Ordinal);
+        World.RestoreEntities(before);
+        Assert.Contains("Shield=\"7\"", World.SaveScene(player), StringComparison.Ordinal);
+
+        // A component that is taken off the entity takes what was not known of it along.
+        World.Remove<Health>(player);
+        Assert.DoesNotContain("Shield", World.SaveScene(player), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("")]                                                                                     // as the prefab: not an override
+    [InlineData("<Aura power=\"4\"/>")]
+    [InlineData("<Aura remove=\"true\"/>")]
+    [InlineData("<Zeal append=\"true\"/>")]
+    [InlineData("<Override entity=\"3\"><Zeal deep=\"1\" append=\"true\"/></Override>")]
+    public void AnInstanceKeepsTheChangesToWhatTheWorldDoesNotKnow(string body)
+    {
+        Write("prefabs/lamp.wprf", Read("prefabs/lamp.wprf").Replace("<Entity id=\"3\"", "<Aura power=\"3\" size=\"1\"/><Entity id=\"3\"", StringComparison.Ordinal));
+        World.LoadScene(LampScene(body));
+
+        Assert.Equal(body, string.Concat(Element(SavesTheSameAfterALoad(World), "Lamp").Children.Select(c => string.Concat(c.ToXml().Split('\n').Select(line => line.Trim())))));
+    }
+
     // ---- A kept element does not win over what was done since
 
     [Fact]

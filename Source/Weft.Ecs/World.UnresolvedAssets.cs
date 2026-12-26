@@ -32,8 +32,8 @@ public sealed unsafe partial class World
             return false;
         }
 
-        _kept.TryGetValue(entity.Id, out KeptData? kept);
-        Dictionary<(string Component, string Field), string> assets = kept?.Assets is { } existing ? new(existing) : [];
+        KeptData kept = KeptOf(entity);
+        Dictionary<(string Component, string Field), string> assets = kept.Assets is { } existing ? new(existing) : [];
         if (text is null)
         {
             assets.Remove((component, field));
@@ -44,22 +44,7 @@ public sealed unsafe partial class World
         }
 
         // KeptData is never changed once made (a snapshot or a clone shares it), so the entity gets a new one that holds everything else as it was.
-        var next = new KeptData
-        {
-            Unapplied = kept?.Unapplied ?? [],
-            RawPrefab = kept?.RawPrefab,
-            Assets = assets.Count == 0 ? null : assets,
-            Refs = kept?.Refs,
-        };
-        if (next.IsEmpty)
-        {
-            _kept.Remove(entity.Id);
-        }
-        else
-        {
-            _kept[entity.Id] = next;
-        }
-
+        SetKept(entity, kept with { Assets = assets.Count == 0 ? null : assets });
         return true;
     }
 }

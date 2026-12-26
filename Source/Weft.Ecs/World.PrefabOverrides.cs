@@ -190,7 +190,7 @@ public sealed unsafe partial class World
         _kept.TryGetValue(root.Id, out KeptData? before);
         if (unapplied.Count > 0 && before is not null)
         {
-            SetKept(root, With(before, [.. before.Unapplied.Where((_, at) => !unapplied.Contains(at))]));
+            SetKept(root, before with { Unapplied = [.. before.Unapplied.Where((_, at) => !unapplied.Contains(at))] });
         }
 
         try
@@ -235,7 +235,7 @@ public sealed unsafe partial class World
         RequireInstance(root);
         if (_kept.TryGetValue(root.Id, out KeptData? kept) && kept.Unapplied.Count > 0)
         {
-            SetKept(root, With(kept, []));
+            SetKept(root, kept with { Unapplied = [] });
         }
     }
 
@@ -252,8 +252,7 @@ public sealed unsafe partial class World
         }
     }
 
-    private static KeptData With(KeptData kept, IReadOnlyList<XmlNode> unapplied) =>
-        new() { Unapplied = unapplied, RawPrefab = kept.RawPrefab, Assets = kept.Assets, Refs = kept.Refs };
+    internal KeptData KeptOf(Entity entity) => _kept.GetValueOrDefault(entity.Id) ?? KeptData.None;
 
     // Updates one instance in place from its saved form changed by `edit`; throws (the instance is as it was) when it cannot.
     private void UpdateOne(Entity root, Action<CaptureEdit> edit)
@@ -1016,7 +1015,7 @@ public sealed unsafe partial class World
                     }
                 }
 
-                SetKept(unlink, new KeptData { Assets = kept.Assets, Refs = kept.Refs });
+                SetKept(unlink, kept with { Unapplied = [], RawPrefab = null });
             }
 
             Remove<PrefabInstance>(unlink);
@@ -1024,8 +1023,8 @@ public sealed unsafe partial class World
 
         foreach ((Entity instance, List<XmlNode> elements) in rehomed)
         {
-            KeptData? held = _kept.GetValueOrDefault(instance.Id);
-            _kept[instance.Id] = new KeptData { Unapplied = [.. held?.Unapplied ?? [], .. elements], RawPrefab = held?.RawPrefab, Assets = held?.Assets, Refs = held?.Refs };
+            KeptData held = KeptOf(instance);
+            _kept[instance.Id] = held with { Unapplied = [.. held.Unapplied, .. elements] };
         }
 
         // What named a place in an instance that is not one any more names nothing: a member is tagged only while the instance it belongs to (below the root) is there.

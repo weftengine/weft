@@ -752,7 +752,7 @@ public sealed unsafe partial class World
 
             if (changed is not null)
             {
-                _kept[owner] = new KeptData { Unapplied = changed, RawPrefab = held.RawPrefab, Assets = held.Assets, Refs = held.Refs };
+                _kept[owner] = held with { Unapplied = changed };
             }
         }
     }
@@ -823,9 +823,9 @@ public sealed unsafe partial class World
 
     private void RememberReference(Entity entity, string component, string field, DanglingRef reference)
     {
-        _kept.TryGetValue(entity.Id, out KeptData? held);
-        var refs = new Dictionary<(string Component, string Field), DanglingRef>(held?.Refs ?? new Dictionary<(string, string), DanglingRef>()) { [(component, field)] = reference };
-        _kept[entity.Id] = new KeptData { Unapplied = held?.Unapplied ?? [], RawPrefab = held?.RawPrefab, Assets = held?.Assets, Refs = refs };
+        KeptData held = KeptOf(entity);
+        var refs = new Dictionary<(string Component, string Field), DanglingRef>(held.Refs ?? new Dictionary<(string, string), DanglingRef>()) { [(component, field)] = reference };
+        _kept[entity.Id] = held with { Refs = refs };
     }
 
     // A field that waits for an entity (it is empty, and remembers what it named) when the update has made that entity: it is tied to it, as a load of the saved scene would have done.
@@ -852,15 +852,7 @@ public sealed unsafe partial class World
 
             if (left is not null)
             {
-                var rest = new KeptData { Unapplied = held.Unapplied, RawPrefab = held.RawPrefab, Assets = held.Assets, Refs = left.Count > 0 ? left : null };
-                if (rest.IsEmpty)
-                {
-                    _kept.Remove(owner);
-                }
-                else
-                {
-                    _kept[owner] = rest;
-                }
+                SetKept(new Entity(owner), held with { Refs = left.Count > 0 ? left : null });
             }
         }
     }

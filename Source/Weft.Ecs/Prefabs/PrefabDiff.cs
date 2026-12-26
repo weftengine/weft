@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Weft.Content.Assets;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
@@ -54,7 +55,7 @@ internal sealed unsafe class PrefabDiff
     /// <summary>
     /// The component elements that turn the expected entity into the live one, in a fixed order so that saving twice writes the same text: for each component the prefab has, <c>remove="true"</c> when
     /// the live entity lost it or an element with only the fields that differ; then, by name, each component the live entity has and the prefab does not, written whole with <c>append="true"</c>.
-    /// Components the world does not describe and the ones scenes leave out are never compared.
+    /// The ones scenes leave out are never compared. A component or a field the world does not know is what the entity was loaded with (<see cref="KeptData.Unknown"/>), compared as text.
     /// </summary>
     public List<XmlNode> ComponentPatches(Entity live, ExpandedEntity expected)
     {
@@ -67,16 +68,23 @@ internal sealed unsafe class PrefabDiff
             }
         }
 
+        var unknownByName = _world.KeptOf(live).Unknown.Where(node => _world.FindComponent(node.Name).IsNull).ToDictionary(static node => node.Name, StringComparer.Ordinal);
         var patches = new List<XmlNode>();
         foreach (XmlNode component in expected.Components)
         {
-            // A component this world cannot describe was skipped when the entity was made: not having it says nothing.
-            if (_world.IsSceneSkipped(component.Name) || _world.InfoByName(component.Name) is null)
+            if (_world.IsSceneSkipped(component.Name))
             {
                 continue;
             }
 
-            if (!liveByName.Remove(component.Name, out (Entity Id, ComponentInfo Info) have))
+            if (unknownByName.Remove(component.Name, out XmlNode? unknown))
+            {
+                if (PatchUnknown(null, unknown, component) is { } change)
+                {
+                    patches.Add(change);
+                }
+            }
+            else if (!liveByName.Remove(component.Name, out (Entity Id, ComponentInfo Info) have))
             {
                 var removed = new XmlNode(component.Name);
                 removed.SetAttribute("remove", "true");
@@ -88,8 +96,16 @@ internal sealed unsafe class PrefabDiff
             }
         }
 
-        foreach (string name in new SortedSet<string>(liveByName.Keys, StringComparer.Ordinal))
+        foreach (string name in new SortedSet<string>(liveByName.Keys.Concat(unknownByName.Keys), StringComparer.Ordinal))
         {
+            if (unknownByName.TryGetValue(name, out XmlNode? unknown))
+            {
+                XmlNode added = unknown.Clone();
+                added.SetAttribute("append", "true");
+                patches.Add(added);
+                continue;
+            }
+
             (Entity id, ComponentInfo info) = liveByName[name];
             if (info.ClrType is null)
             {
@@ -124,6 +140,21 @@ internal sealed unsafe class PrefabDiff
         }
 
         // A component the prefab has is defined by the prefab's file, so a patch of it does not carry its schema: the scene's would pin the layout the component had when the scene was saved.
+        return _world.KeptOf(live).UnknownOf(info.Name) is { } unknown ? PatchUnknown(patch, unknown, expected) : patch;
+    }
+
+    // The patch with the attributes of an unknown component, or the unknown ones of a known component, that are not the prefab's.
+    private static XmlNode? PatchUnknown(XmlNode? patch, XmlNode unknown, XmlNode expected)
+    {
+        foreach (XmlProperty attribute in unknown.Attributes)
+        {
+            if (expected.Attribute(attribute.Name) != attribute.Value)
+            {
+                patch ??= new XmlNode(unknown.Name);
+                patch.SetAttribute(attribute.Name, attribute.Value);
+            }
+        }
+
         return patch;
     }
 

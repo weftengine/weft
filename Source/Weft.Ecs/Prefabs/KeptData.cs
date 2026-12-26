@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Weft.Content.Xml;
 
 namespace Weft.Ecs;
@@ -14,10 +15,12 @@ internal sealed record DanglingRef(ulong Root, string Text);
 /// <summary>
 /// What the world remembers about an entity because of the document it came from, though the entity itself cannot show it, and which saving must give back: the elements of an instance that could not be
 /// applied, the reference text of an instance whose prefab attribute was no reference at all, the references of asset fields that did not load (the field is 0, and it is not an override of the prefab
-/// to be so) and the references of entity fields to entities that were never made. Values are never changed once made, so a snapshot or a clone shares them.
+/// to be so), the references of entity fields to entities that were never made, and the components and fields that this world does not know (a package that is missing, a newer engine). Values are never changed once made, so a snapshot or a clone shares them.
 /// </summary>
-internal sealed class KeptData
+internal sealed record KeptData
 {
+    public static readonly KeptData None = new();
+
     /// <summary>The elements the instance element held that could not be applied. Entity fields in them name entities by <see cref="Token"/> where they named one that exists; the nodes are the world's own copies.</summary>
     public IReadOnlyList<XmlNode> Unapplied { get; init; } = [];
 
@@ -30,8 +33,17 @@ internal sealed class KeptData
     /// <summary>What each entity field (component, field) that names no entity was written as.</summary>
     public IReadOnlyDictionary<(string Component, string Field), DanglingRef>? Refs { get; init; }
 
+    /// <summary>
+    /// The components the world does not know, as they were read, and for the ones it knows but for a field, that component with only the attributes it does not know. An entity number in them stays as it was read:
+    /// which attributes name an entity is not known either.
+    /// </summary>
+    public IReadOnlyList<XmlNode> Unknown { get; init; } = [];
+
+    /// <summary>What is kept of the component; null for nothing.</summary>
+    public XmlNode? UnknownOf(string component) => Unknown.FirstOrDefault(node => node.Name == component);
+
     /// <summary>Whether there is nothing to remember.</summary>
-    public bool IsEmpty => Unapplied.Count == 0 && RawPrefab is null && Assets is null && Refs is null;
+    public bool IsEmpty => Unapplied.Count == 0 && RawPrefab is null && Assets is null && Refs is null && Unknown.Count == 0;
 
     /// <summary>Starts an entity field's text inside kept elements that names an existing entity: this character, the entity id, and what follows its address (<c>/2/3</c>). No document can spell it.</summary>
     public const char Token = '\uE000';
