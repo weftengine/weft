@@ -125,7 +125,7 @@ public sealed partial class AssetBrowserModel
     }
 
     /// <summary>
-    /// Works out what deleting <paramref name="paths"/> would do, without doing it. A folder is every file in it and every folder inside it; a file brings its <c>.wimp</c> settings and what the importer made from it. Refused,
+    /// Works out what deleting <paramref name="paths"/> would do, without doing it. A folder is every file in it and every folder inside it, but a link to a folder is only the link; a file brings its <c>.wimp</c> settings and what the importer made from it. Refused,
     /// with the reason: the import cache and what is in it (<c>imported/</c>: the importer owns it), a sub-asset (it goes with the asset it was made from), a manifest (<c>game.wgam</c>, <c>mod.wmod</c>), the open scene or a
     /// folder that holds it (close it first: <c>New scene</c> or open another), a part of the game that is read-only, and a folder with more than <see cref="MaxFilesPerDelete"/> files.
     /// </summary>
@@ -170,14 +170,14 @@ public sealed partial class AssetBrowserModel
             }
         }
 
-        if (open is not null && files.Contains(open))
+        if (open is not null && Goes(open, files, folders))
         {
             refused.Add(new DeleteRefusal(open, "It is the open scene: open another one or start a new one first, then delete it."));
         }
 
         foreach (Editing.PrefabStageEntry stage in _project.PrefabStages)
         {
-            if (files.Contains(stage.Path))
+            if (Goes(stage.Path, files, folders))
             {
                 refused.Add(new DeleteRefusal(stage.Path, "It is open in prefab mode: close prefab mode first, then delete it."));
             }
@@ -220,14 +220,14 @@ public sealed partial class AssetBrowserModel
             return Done(new DeleteResult([], [], 0, "Nothing was deleted: the game has no file system."));
         }
 
-        if (OpenScene() is { } open && plan.Files.Contains(open))
+        if (OpenScene() is { } open && Goes(open, plan.Files, plan.Folders))
         {
             return Done(new DeleteResult([], [], 0, $"Nothing was deleted: {open} is the open scene."));
         }
 
         foreach (Editing.PrefabStageEntry stage in _project.PrefabStages)
         {
-            if (plan.Files.Contains(stage.Path))
+            if (Goes(stage.Path, plan.Files, plan.Folders))
             {
                 return Done(new DeleteResult([], [], 0, $"Nothing was deleted: {stage.Path} is open in prefab mode."));
             }
@@ -270,7 +270,16 @@ public sealed partial class AssetBrowserModel
             foreach (string folder in plan.Folders)
             {
                 // A folder with something left in it (a file that could not be deleted) stays.
-                if (files.DirectoryExists(folder) && !failed.Any(f => VfsPath.IsUnder(f.Item1, folder)) && TryDelete(files, folder, failed))
+                if (!files.DirectoryExists(folder) || failed.Any(f => VfsPath.IsUnder(f.Item1, folder)))
+                {
+                    continue;
+                }
+
+                if (!IsFolderLink(folder) && !IsEmpty(folder))
+                {
+                    failed.Add((folder, "it holds files that were not in the list of what goes: look at them, then delete it again"));
+                }
+                else if (TryDelete(files, folder, failed))
                 {
                     deleted.Add(folder);
                 }
@@ -312,6 +321,22 @@ public sealed partial class AssetBrowserModel
     {
         string files = Plural.Of(plan.Files.Count, "file");
         return plan.Folders.Count == 0 ? files : $"{files} and {Plural.Of(plan.Folders.Count, "folder")}";
+    }
+
+    // Whether a file goes: it is one of the files, or it is reached through a link to a folder that goes (whose files are not listed).
+    private static bool Goes(string path, IReadOnlyList<string> files, IReadOnlyList<string> folders) => files.Contains(path) || folders.Any(folder => VfsPath.IsUnder(path, folder));
+
+    // A folder is deleted with all that is in it, so it has to be empty by then: a file may have been added since the plan was made, or have a name that the engine does not list.
+    private bool IsEmpty(string folder)
+    {
+        try
+        {
+            return PhysicalPathOf(folder) is { } physical && !Directory.EnumerateFileSystemEntries(physical).Any();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static bool TryDelete(VirtualFileSystem files, string path, List<(string, string)> failed)
@@ -389,7 +414,10 @@ public sealed partial class AssetBrowserModel
         return null;
     }
 
-    private static void CollectFolder(VirtualFileSystem files, string folder, List<string> found, List<string> sidecars, List<string> folders, List<DeleteRefusal> refused, List<string> warnings)
+    // A link in the game folder, to a folder that may be anywhere (a library that several games share): it is one thing to delete, and what it leads to is not the game's to delete.
+    private bool IsFolderLink(string folder) => PhysicalPathOf(folder) is { } physical && DropPlan.IsLink(physical);
+
+    private void CollectFolder(VirtualFileSystem files, string folder, List<string> found, List<string> sidecars, List<string> folders, List<DeleteRefusal> refused, List<string> warnings)
     {
         var pending = new Stack<string>();
         pending.Push(folder);
@@ -398,6 +426,12 @@ public sealed partial class AssetBrowserModel
         {
             string current = pending.Pop();
             folders.Add(current);
+            if (IsFolderLink(current))
+            {
+                warnings.Add($"{current} is a link to a folder: only the link is deleted, and the files it leads to stay where they are. What names a file through the link will not find it.");
+                continue;
+            }
+
             foreach (string file in Safe(() => files.EnumerateFiles(current)))
             {
                 if (++count > MaxFilesPerDelete)

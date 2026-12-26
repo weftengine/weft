@@ -340,4 +340,51 @@ public sealed class AssetDeleteTests
         Assert.True(plan.CanDelete);                                            // a warning, not a reason to refuse
         Assert.Contains("res://scenes/broken.wscn", Assert.Single(plan.NotChecked), StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("res://shared")]
+    [InlineData("res://art")]
+    public void DeletingALinkToAFolderLeavesWhatItLeadsTo(string target)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a symbolic link needs a privilege on Windows.");
+        using var rig = new ProjectRig();
+        string library = Path.Combine(rig.Root, "library");
+        Directory.CreateDirectory(Path.Combine(library, "deep"));
+        File.WriteAllText(Path.Combine(library, "a.txt"), "a");
+        File.WriteAllText(Path.Combine(library, "deep", "b.txt"), "b");
+        rig.Write("game/art/own.txt", "own");
+        string link = target == "res://art" ? Path.Combine(Game(rig), "art", "shared") : Path.Combine(Game(rig), "shared");
+        Directory.CreateSymbolicLink(link, library);
+        AssetBrowserModel browser = rig.Project.Browser;
+
+        DeletePlan plan = browser.PlanDelete([target]);
+        DeleteResult result = browser.Delete(plan);
+
+        Assert.True(result.Success, result.Message);
+        Assert.DoesNotContain(plan.Files, f => f.Contains("shared", StringComparison.Ordinal));
+        Assert.Contains(plan.Warnings, w => w.Contains("shared is a link", StringComparison.Ordinal));
+        Assert.False(Directory.Exists(link));
+        Assert.True(File.Exists(Path.Combine(library, "a.txt")));
+        Assert.True(File.Exists(Path.Combine(library, "deep", "b.txt")));
+        Assert.Equal(target == "res://shared", Directory.Exists(Path.Combine(Game(rig), "art")));
+    }
+
+    [Fact]
+    public void AFileThatWasNotInTheListStaysWithItsFolder()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/dir/a.txt", "a");
+        rig.Write("game/dir/deep/b.txt", "b");
+        AssetBrowserModel browser = rig.Project.Browser;
+        DeletePlan plan = browser.PlanDelete(["res://dir"]);
+        rig.Write("game/dir/deep/later.txt", "made while the question was open");
+
+        DeleteResult result = browser.Delete(plan);
+
+        Assert.False(result.Success);
+        Assert.True(File.Exists(Physical(rig, "res://dir/deep/later.txt")));
+        Assert.False(File.Exists(Physical(rig, "res://dir/a.txt")));
+        Assert.Equal("res://dir/deep", Assert.Single(result.Failed).Path);
+        Assert.Contains("not in the list", result.Failed[0].Message, StringComparison.Ordinal);
+    }
 }
