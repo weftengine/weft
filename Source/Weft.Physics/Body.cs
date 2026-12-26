@@ -56,6 +56,10 @@ internal sealed class BodyRecord
     public bool Events;
     public bool Authored;
 
+    /// <summary>The entities of the joints that hold this body (<see cref="JointSync"/>), and the pairs of bodies it touches somebody in whose start was delivered: a body that goes ends its own, without a look at all of them.</summary>
+    public System.Collections.Generic.HashSet<Entity>? Joints;
+    public System.Collections.Generic.HashSet<(uint, uint)>? Contacts;
+
     /// <summary>For a body that is a part of a ragdoll: the part's index (its <see cref="Entity"/> is the ragdoll's, and the entity has no other record for it); -1 for every other body.</summary>
     public int Part = -1;
 

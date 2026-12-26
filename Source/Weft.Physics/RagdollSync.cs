@@ -32,6 +32,7 @@ internal sealed unsafe class RagdollSync
     private readonly List<Entity> _observers = [];
     private readonly HashSet<ulong> _dirty = [];
     private readonly SortedDictionary<ulong, Instance> _instances = [];
+    private Instance[]? _stepped; // the instances in their order, for a frame; null when they changed since
     private readonly HashSet<ulong> _warned = [];
 
     private enum State : byte
@@ -69,6 +70,10 @@ internal sealed unsafe class RagdollSync
 
         // Where the parts were after the last step, and the pelvis then and now (the entity follows it).
         public Pose[] Current = [];
+
+        // What goes to Jolt and comes from it each frame.
+        public AjPartPose[] Poses = [];
+        public AjQuat[] Targets = [];
         public Double3 Pelvis;
     }
 
@@ -130,6 +135,7 @@ internal sealed unsafe class RagdollSync
         }
 
         _instances.Clear();
+        _stepped = null;
     }
 
     // ---- Making and changing -----------------------------------------------------------------------------------------------------
@@ -199,13 +205,17 @@ internal sealed unsafe class RagdollSync
         instance.Latest = new Pose[count];
         instance.Previous = new Pose[count];
         instance.Current = new Pose[count];
+        instance.Poses = new AjPartPose[count];
+        instance.Targets = new AjQuat[count];
         _instances[entity.Id] = instance;
+        _stepped = null;
     }
 
     private void Drop(ulong id)
     {
         if (_instances.Remove(id, out Instance? instance))
         {
+            _stepped = null;
             DestroyBodies(instance);
         }
     }
@@ -220,11 +230,12 @@ internal sealed unsafe class RagdollSync
     /// </summary>
     public void Update(float frameSeconds, float stepSeconds)
     {
-        foreach (Instance instance in new List<Instance>(_instances.Values))
+        foreach (Instance instance in _stepped ??= [.. _instances.Values])
         {
             if (!_ecs.IsAlive(instance.Entity))
             {
                 _ = _instances.Remove(instance.Entity.Id);
+                _stepped = null;
                 DestroyBodies(instance);
                 continue;
             }
@@ -385,7 +396,7 @@ internal sealed unsafe class RagdollSync
         }
 
         int count = instance.Records.Length;
-        var poses = new AjPartPose[count];
+        AjPartPose[] poses = instance.Poses;
         for (int i = 0; i < count; i++)
         {
             poses[i] = new AjPartPose { Position = Convert.ToJolt(instance.Latest[i].Position), Rotation = Convert.ToJolt(instance.Latest[i].Rotation) };
@@ -410,7 +421,7 @@ internal sealed unsafe class RagdollSync
         }
 
         int count = instance.Records.Length;
-        var targets = new AjQuat[count];
+        AjQuat[] targets = instance.Targets;
         for (int i = 0; i < count; i++)
         {
             targets[i] = Convert.ToJolt(instance.Latest[i].Rotation);
@@ -427,7 +438,7 @@ internal sealed unsafe class RagdollSync
     /// <summary>After the world stepped: reads where the parts are, and moves the entity with the pelvis while they are simulated.</summary>
     public void AfterStep()
     {
-        foreach (Instance instance in _instances.Values)
+        foreach (Instance instance in _stepped ??= [.. _instances.Values])
         {
             if (instance.Native == null || instance.State == State.None)
             {
@@ -435,7 +446,7 @@ internal sealed unsafe class RagdollSync
             }
 
             int count = instance.Records.Length;
-            var poses = new AjPartPose[count];
+            AjPartPose[] poses = instance.Poses;
             fixed (AjPartPose* p = poses)
             {
                 JoltApi.RagdollGetPose(instance.Native, p);

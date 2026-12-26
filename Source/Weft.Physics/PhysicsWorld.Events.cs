@@ -256,6 +256,9 @@ public sealed unsafe partial class PhysicsWorld
             return false;
         }
 
+        _ = (_byBodyId[e.Bodies.Item1].Contacts ??= []).Add(e.Bodies);
+        _ = (_byBodyId[e.Bodies.Item2].Contacts ??= []).Add(e.Bodies);
+
         bool known = _touching.TryGetValue(key, out Touching touching);
         _touching[key] = known ? touching with { Count = touching.Count + 1 } : new Touching(e.First, e.Second, 1);
         return !known;
@@ -270,6 +273,8 @@ public sealed unsafe partial class PhysicsWorld
             return false; // an end is told only for a start that was
         }
 
+        _ = _byBodyId[bodies.Item1].Contacts!.Remove(bodies);
+        _ = _byBodyId[bodies.Item2].Contacts!.Remove(bodies);
         touching = _touching[key];
         if (touching.Count > 1)
         {
@@ -284,18 +289,15 @@ public sealed unsafe partial class PhysicsWorld
     // yet delivered is dropped at DispatchEvents, because its body is gone.
     private void EndContactsOf(BodyRecord record)
     {
-        List<((uint, uint) Bodies, (ulong, ulong, bool) Entities)>? ended = null;
-        foreach (((uint, uint) bodies, (ulong, ulong, bool) entities) in _contacts)
-        {
-            if (bodies.Item1 == record.BodyId || bodies.Item2 == record.BodyId)
-            {
-                (ended ??= []).Add((bodies, entities));
-            }
-        }
-
-        if (ended is null)
+        if (record.Contacts is not { Count: > 0 } contacts)
         {
             return;
+        }
+
+        List<((uint, uint) Bodies, (ulong, ulong, bool) Entities)> ended = [];
+        foreach ((uint, uint) bodies in contacts)
+        {
+            ended.Add((bodies, _contacts[bodies]));
         }
 
         ended.Sort(static (a, b) => a.Entities.CompareTo(b.Entities) is not 0 and int order ? order : a.Bodies.CompareTo(b.Bodies));

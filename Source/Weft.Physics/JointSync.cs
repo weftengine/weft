@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Weft.Core.Logging;
 using Weft.Core.Numerics;
@@ -26,6 +27,7 @@ internal sealed unsafe class JointSync
     private readonly List<Entity> _observers = [];
     private readonly HashSet<ulong> _dirty = [];
     private readonly SortedDictionary<ulong, JointRecord> _records = [];
+    private JointRecord[]? _stepped; // the records in their order, for a step; null when they changed since
     private readonly SortedSet<ulong> _waiting = [];
     private readonly HashSet<ulong> _warned = [];
     private readonly List<Entity> _broken = [];
@@ -98,15 +100,17 @@ internal sealed unsafe class JointSync
     /// <summary>A body is about to be destroyed: the joints that hold it go first, and wait for the body to come back.</summary>
     public void BodyGone(BodyRecord body)
     {
-        foreach (JointRecord record in new List<JointRecord>(_records.Values))
+        if (body.Joints is not { Count: > 0 } joints)
         {
-            if (ReferenceEquals(record.Self, body) || ReferenceEquals(record.Other, body))
-            {
-                _ = _records.Remove(record.Entity.Id);
-                Remove(record);
-                _ = _waiting.Add(record.Entity.Id);
-                _ = _warned.Add(record.Entity.Id); // it was made once: no complaint while the body is made again
-            }
+            return;
+        }
+
+        ulong[] ids = [.. joints.Select(joint => joint.Id).Order()];
+        foreach (ulong id in ids)
+        {
+            DropRecord(id);
+            _ = _waiting.Add(id);
+            _ = _warned.Add(id); // it was made once: no complaint while the body is made again
         }
     }
 
@@ -190,6 +194,10 @@ internal sealed unsafe class JointSync
             _physics.AllowCollisions(record.Self, record.Other);
             record.Ignored = false;
         }
+
+        _ = record.Self.Joints?.Remove(record.Entity);
+        _ = record.Other?.Joints?.Remove(record.Entity);
+        _stepped = null;
     }
 
     private string Describe(Entity entity) => _ecs.GetName(entity) is { Length: > 0 } name ? $"'{name}' ({entity.Id})" : $"entity {entity.Id}";
@@ -310,6 +318,13 @@ internal sealed unsafe class JointSync
 
         var record = new JointRecord { Entity = entity, Applied = joint, Native = native, Self = self, Other = other };
         _records[entity.Id] = record;
+        _ = (self.Joints ??= []).Add(entity);
+        if (other is not null)
+        {
+            _ = (other.Joints ??= []).Add(entity);
+        }
+
+        _stepped = null;
         _ = _warned.Remove(entity.Id);
         if (!joint.CollideConnected && other is not null)
         {
@@ -455,7 +470,7 @@ internal sealed unsafe class JointSync
             return;
         }
 
-        foreach (JointRecord record in _records.Values)
+        foreach (JointRecord record in _stepped ??= [.. _records.Values])
         {
             Joint joint = record.Applied;
             if (!record.Enabled || (joint.BreakForce <= 0 && joint.BreakTorque <= 0))

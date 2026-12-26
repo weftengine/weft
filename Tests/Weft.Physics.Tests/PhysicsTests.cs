@@ -695,6 +695,39 @@ public class ShapeTests : PhysicsFixture
     }
 
     [Fact]
+    public void AFrameMakesNoGarbage()
+    {
+        // Two vehicles, a hitch and bodies that move and touch: what a game has every frame.
+        AddGround();
+        for (int i = 0; i < 2; i++)
+        {
+            Entity chassis = Spawn(new Double3(i * 6, 1.2, 0));
+            Physics.AddBody(chassis, new BodyDesc { Shape = PhysicsShape.Box(new Vector3(1, 0.4f, 2)), Mass = 1500, AllowSleeping = false });
+            Physics.CreateVehicle(chassis, new VehicleDesc { Wheels = [.. new[] { (0.9f, 1.4f), (-0.9f, 1.4f), (0.9f, -1.4f), (-0.9f, -1.4f) }.Select(p => new WheelDesc { Position = new Vector3(p.Item1, -0.4f, p.Item2), Radius = 0.4f })] });
+        }
+
+        for (int i = 0; i < 20; i++)
+        {
+            Entity ball = Spawn(new Double3(i * 2, 4, 10));
+            Physics.AddBody(ball, new BodyDesc { Shape = PhysicsShape.Sphere(0.5f), Restitution = 0.9f, Events = true, AllowSleeping = false });
+            Ecs.Set(ball, Joint.Default with { Kind = JointKind.Slider, Axis = Vector3.UnitY, BreakForce = 1e9f });
+        }
+
+        for (int i = 0; i < 100; i++)
+        {
+            Physics.Update(Step);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            Physics.Update(Step);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
     public void AHeightOf1e30IsAHoleAndTheOtherHeightsKeepTheirPrecision()
     {
         int size = 9;

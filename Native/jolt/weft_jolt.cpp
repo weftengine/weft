@@ -611,14 +611,15 @@ extern "C"
 
     WEFT_JOLT_API uint32_t aj_world_get_active_bodies(const AjWorld* world, AjBodyId* ids, uint32_t capacity)
     {
-        BodyIDVector active;
-        world->system.GetActiveBodies(EBodyType::RigidBody, active);
-        for (uint32_t i = 0; i < capacity && i < active.size(); i++)
+        // Without a lock or a copy: no step runs while this is called.
+        uint32 count = world->system.GetNumActiveBodies(EBodyType::RigidBody);
+        const BodyID* active = world->system.GetActiveBodiesUnsafe(EBodyType::RigidBody);
+        for (uint32 i = 0; i < capacity && i < count; i++)
         {
             ids[i] = active[i].GetIndexAndSequenceNumber();
         }
 
-        return uint32_t(active.size());
+        return count;
     }
 
     // ---- Events ----------------------------------------------------------------------------------------------------------------

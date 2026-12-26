@@ -36,6 +36,8 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     private readonly List<Vehicle> _vehicles = [];
     private readonly List<Hitch> _hitches = [];
     private readonly List<Hitch> _attached = [];
+    private Vehicle[]? _steppedVehicles; // copies of the two lists for a step, whose callbacks may change them; null when the list changed since
+    private Hitch[]? _steppedHitches;
     private readonly Dictionary<BodyRecord, MountedBody> _mounted = [];
     private readonly Dictionary<uint, BodyRecord> _byBodyId = [];
     private readonly Dictionary<ulong, BodyRecord> _byEntity = [];
@@ -608,12 +610,12 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             for (int i = 0; i < steps; i++)
             {
                 Stepping.Emit(_step);
-                foreach (Hitch hitch in _attached.ToArray())
+                foreach (Hitch hitch in _steppedHitches ??= [.. _attached])
                 {
                     hitch.Prepare(); // a mounted attachment follows its hitch
                 }
 
-                foreach (Vehicle vehicle in _vehicles.ToArray())
+                foreach (Vehicle vehicle in _steppedVehicles ??= [.. _vehicles])
                 {
                     vehicle.Prepare(_step); // the vehicle's own stepping signal, then its inputs reach Jolt
                 }
@@ -842,7 +844,11 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
     internal void ForgetCharacter(CharacterController character) => _characters.Remove(character);
 
-    internal void ForgetVehicle(Vehicle vehicle) => _vehicles.Remove(vehicle);
+    internal void ForgetVehicle(Vehicle vehicle)
+    {
+        _vehicles.Remove(vehicle);
+        _steppedVehicles = null;
+    }
 
     internal bool IsVehicle(BodyRecord record) => _vehicles.Exists(v => v.UsesBody(record));
 
@@ -851,10 +857,15 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         if (!_attached.Contains(hitch))
         {
             _attached.Add(hitch);
+            _steppedHitches = null;
         }
     }
 
-    internal void Unregister(Hitch hitch) => _attached.Remove(hitch);
+    internal void Unregister(Hitch hitch)
+    {
+        _attached.Remove(hitch);
+        _steppedHitches = null;
+    }
 
     internal void AdoptAuthored(Entity entity) => _sync.Adopt(entity);
 
@@ -863,7 +874,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
     internal void ForgetHitch(Hitch hitch)
     {
-        _attached.Remove(hitch);
+        Unregister(hitch);
         _hitches.Remove(hitch);
     }
 
@@ -942,6 +953,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
         var vehicle = new Vehicle(this, record, desc);
         _vehicles.Add(vehicle);
+        _steppedVehicles = null;
         return vehicle;
     }
 

@@ -426,6 +426,24 @@ public sealed class RagdollTests : PhysicsFixture
         Assert.Equal(["in", "out", "in", "out"], log);
     }
 
+    [Theory]
+    [InlineData(RagdollMode.Powered, false)]
+    [InlineData(RagdollMode.Off, true)]
+    public void AFrameWithARagdollMakesNoGarbage(RagdollMode mode, bool hitboxes)
+    {
+        Entity person = Person(new Ragdoll { Mode = mode, Hitboxes = hitboxes }, new Double3(0, 0.02, 0), ground: true);
+        Matrix4x4[] pose = BindPose();
+        long before = 0;
+        for (int i = 0; i < 100; i++)
+        {
+            before = i == 50 ? GC.GetAllocatedBytesForCurrentThread() : before;
+            Physics.SetRagdollAnimationPose(person, pose, Step);
+            Physics.Update(Step);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
     [Fact]
     public void AnInterestInContactsThatComesLaterReachesTheParts()
     {
