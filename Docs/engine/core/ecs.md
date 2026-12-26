@@ -63,7 +63,7 @@ moving.Each((Entity e, ref Position p, ref Velocity v) => p.Value += v.Value);
 int count = moving.Count();
 ```
 
-Queries match all listed components (up to 4 typed; use `CreateQuery` with `QueryTerm` and `QueryOperator.Not` for arbitrary terms) and are cached by Flecs. Structural changes during iteration are **deferred** until iteration ends. Reads give the state before them, but names and parents asked for earlier in the same callback already count: `CreateEntity` gives back the entity it made a moment ago, names stay unique, and moves that would make a cycle together are refused. `ForEachTable` yields a `TableView` (`Entities`, `Count`, `Field<T>(index)`). Dispose queries when done.
+Queries match all listed components (up to 4 typed; use `CreateQuery` with `QueryTerm` and `QueryOperator.Not` for arbitrary terms). What matches is looked up at each iteration, not cached, so a query is cheap to make; only the queries of systems are cached by Flecs. Structural changes during iteration are **deferred** until iteration ends. Reads give the state before them, but names and parents asked for earlier in the same callback already count: `CreateEntity` gives back the entity it made a moment ago, names stay unique, and moves that would make a cycle together are refused. `ForEachTable` yields a `TableView` (`Entities`, `Count`, `Field<T>(index)`). Dispose queries when done.
 
 ## Systems and observers
 

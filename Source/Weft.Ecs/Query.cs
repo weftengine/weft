@@ -32,7 +32,7 @@ public enum QuerySource
 public readonly record struct QueryTerm(Entity Id, QueryOperator Operator = QueryOperator.And, QuerySource Source = QuerySource.Self);
 
 /// <summary>
-/// Entities that match a list of terms, cached by Flecs. Iterating defers structural changes (adding or removing components,
+/// Entities that match a list of terms. What matches is looked up at each iteration (not cached: a query is cheap to make and to keep). Iterating defers structural changes (adding or removing components,
 /// deleting entities) until the iteration is done. Dispose it when it is not needed; the world disposes the rest.
 /// </summary>
 public unsafe class Query : IDisposable
