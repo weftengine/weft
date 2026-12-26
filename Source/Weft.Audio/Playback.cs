@@ -439,13 +439,13 @@ internal sealed unsafe class Playback
     /// <summary>Tops up a stream's buffers, and starts it again if it ran dry before the next block.</summary>
     public void Pump()
     {
-        if (_source == 0 || _stream is null || _finished)
+        if (_source == 0 || _stream is null || _finished || _paused || Bus.Paused || _system.GetBus("master").Paused)
         {
-            return;
+            return; // a source that ran dry has the buffers it is given now only once it is started again
         }
 
         _stream.Service(_source);
-        if (!_stream.Ended && State() == AL.AlStopped && !_paused && !Bus.Paused && !_system.GetBus("master").Paused)
+        if (State() == AL.AlStopped)
         {
             int queued;
             AL.AlGetSourcei(_source, AL.AlBuffersQueued, &queued);

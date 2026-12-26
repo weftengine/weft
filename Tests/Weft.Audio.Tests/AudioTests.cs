@@ -2,7 +2,9 @@ using System;
 using System.IO;
 using Weft.Core.Numerics;
 using Weft.Ecs;
+using Weft.Native.OpenAL;
 using Weft.Reflection;
+using AL = Weft.Native.OpenAL.OpenAL;
 using Entity = Weft.Reflection.Entity;
 using Xunit;
 
@@ -449,6 +451,44 @@ public class AudioFileTests : AudioFixture
         Run(0.1);
 
         Assert.Equal(0, Audio.PlayingCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public unsafe void AStreamThatRanDryInALongFrameStillPlaysItsEnd(bool paused)
+    {
+        AudioVoice voice = Audio.LoadSound(Write("tone.wav", WavFile.Tone(440, 2.9)), stream: true, is3D: false).Play();
+        Run(1.2);
+
+        // The game stands still for longer than the second that is queued, while the device plays on: what comes after is the rest of the file, 0.9 seconds.
+        ALCdevice* device = AL.AlcGetContextsDevice(AL.AlcGetCurrentContext());
+        var lost = new float[4800 * 2];
+        fixed (float* block = lost)
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                AL.AlcRenderSamplesSOFT(device, block, 4800);
+            }
+        }
+
+        double silent = 0;
+        if (paused)
+        {
+            voice.Paused = true;
+            Run(silent = 0.5);
+            Assert.True(voice.IsPlaying);
+            voice.Paused = false;
+        }
+
+        Run(0.6);
+        Assert.True(voice.IsPlaying);
+        Assert.Equal(2.6f, voice.Position, 0.1f);
+        Run(0.6);
+        Assert.False(voice.IsPlaying);
+
+        WavFile wav = Finish();
+        Assert.True(wav.Rms(0, 1.3 + silent, 1.8 + silent) > 0.2, "the end is missing");
     }
 
     [Fact]
