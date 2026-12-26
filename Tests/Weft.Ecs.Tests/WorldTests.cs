@@ -370,6 +370,44 @@ public unsafe class WorldTests
     }
 
     [Fact]
+    public void StructuralChangesInsideAnIterationOfATaskAreAppliedAfterItAndThoseOfTheTaskAtOnce()
+    {
+        using World world = NewWorld();
+        for (int i = 0; i < 100; i++)
+        {
+            Entity e = world.CreateEntity();
+            world.Set(e, new Position { Value = new Vector3(i) });
+            world.Set(e, new Velocity());
+        }
+
+        using Query<Position, Velocity> query = world.Query<Position, Velocity>();
+        var seen = new List<float>();
+        int left = -1;
+        bool atOnce = false;
+        _ = world.AddTask("Remover", Phase.OnUpdate, _ =>
+        {
+            query.Each((Entity e, ref Position p, ref Velocity v) =>
+            {
+                seen.Add(p.Value.X);
+                world.Remove<Velocity>(e);
+                Assert.True(world.Has<Velocity>(e));       // not yet
+            });
+            left = query.Count();                          // the iteration is over: they are gone
+            Entity made = world.CreateEntity();
+            world.Set(made, new Position { Value = new Vector3(-1f) });
+            atOnce = world.Get<Position>(made).Value.X == -1f;
+        });
+
+        world.Progress(0.1f);
+
+        Assert.Equal(Enumerable.Range(0, 100).Select(i => (float)i), seen.Order());
+        Assert.Equal(0, left);
+        Assert.True(atOnce);
+        world.Progress(0.1f);
+        Assert.Equal(100, seen.Count);
+    }
+
+    [Fact]
     public void AnExceptionInAnIterationEndsItCleanly()
     {
         using World world = NewWorld();

@@ -137,12 +137,14 @@ public sealed unsafe partial class World
     {
         var data = (TaskData)GCHandle.FromIntPtr((IntPtr)it->Ctx).Target!;
 
-        // An immediate system still runs deferred (the commands wait for the end of it); a task's callback is script code that changes the world and reads what it changed, so it runs with that suspended.
+        // An immediate system still runs deferred (the commands wait for the end of it); a task's callback is script code that changes the world and reads what it changed, so it runs with that ended. Suspending it instead would
+        // also suspend the deferral of the iterations inside the callback, which would then move the rows they are at.
         Weft.Native.Flecs.World* native = data.World.Native;
-        bool suspended = Flecs.IsDeferred(native) && !Flecs.IsDeferSuspended(native);
-        if (suspended)
+        int deferred = 0;
+        while (Flecs.IsDeferred(native))
         {
-            Flecs.DeferSuspend(native);
+            _ = Flecs.DeferEnd(native);
+            deferred++;
         }
 
         try
@@ -158,9 +160,9 @@ public sealed unsafe partial class World
         }
         finally
         {
-            if (suspended)
+            for (; deferred > 0; deferred--)
             {
-                Flecs.DeferResume(native);
+                _ = Flecs.DeferBegin(native);
             }
         }
     }
