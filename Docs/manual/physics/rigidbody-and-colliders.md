@@ -67,7 +67,7 @@ Place colliders on child entities under a `Rigidbody` for multi-part shapes (chi
 | `on_collision_exit(self, other)` | Solid contact ends | `other`. |
 | `on_trigger_enter(self, other)` / `exit` | Body enters / exits trigger | `other` (both entities notified). |
 
-- **Opt-in & semantics**: Solid collisions report only when a behaviour defines a collision callback (or scripted `events = true`); triggers always report (also emitting `physics.sensor_entered` / `sensor_exited`). One enter/exit per body pair (no `stay`); sleeping keeps contacts.
+- **Opt-in & semantics**: Solid collisions report only when a behaviour defines a collision callback (or scripted `events = true`); triggers always report (also emitting `physics.sensor_entered` / `sensor_exited`). One enter/exit per body pair (no `stay`); a body that falls asleep is still in the trigger, or on what it lies on.
 - **Determinism & cleanup**: Callbacks run deterministically after each step. Removing/destroying a body sends exit to surviving partners (check `world:is_alive(other)`). Overflow past 4096 events/step increments `physics.dropped_events`.
 
 ```lua

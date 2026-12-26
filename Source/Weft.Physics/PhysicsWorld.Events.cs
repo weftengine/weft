@@ -78,6 +78,9 @@ public sealed unsafe partial class PhysicsWorld
         }
     }
 
+    // By body ids: how many steps one of the two has been awake since.
+    private readonly Dictionary<(uint, uint), int> _dormant = [];
+
     // ---- Queue -----------------------------------------------------------------------------------------------------------------
 
     // Takes what Jolt queued during the step, puts it in an order that does not depend on its threads (by the two entities, the smaller id first, then as reported), and keeps it for DispatchEvents.
@@ -109,6 +112,7 @@ public sealed unsafe partial class PhysicsWorld
             while (count == EventBatch);
         }
 
+        EndDormant();
         if (_stepEvents.Count > 1)
         {
             _stepEvents.Sort(static (a, b) =>
@@ -134,6 +138,7 @@ public sealed unsafe partial class PhysicsWorld
             case AjEventKind.ContactAdded:
                 if (_byBodyId.TryGetValue(e.Body1, out BodyRecord? a) && _byBodyId.TryGetValue(e.Body2, out BodyRecord? b))
                 {
+                    _ = _dormant.Remove(PairOf(a, b));
                     bool swap = !a.Sensor && b.Sensor; // a sensor is named first
                     BodyRecord first = swap ? b : a;
                     BodyRecord second = swap ? a : b;
@@ -142,10 +147,16 @@ public sealed unsafe partial class PhysicsWorld
 
                 break;
             case AjEventKind.ContactRemoved:
-                // Jolt ends the contacts of a body that falls asleep, and starts them again when it wakes: neither is a change of who touches whom, so the end is not reported (the start that follows is, then, a pair that is
-                // known already and is not reported either).
-                if (_byBodyId.TryGetValue(e.Body1, out BodyRecord? c) && _byBodyId.TryGetValue(e.Body2, out BodyRecord? d) && !IsAsleep(c) && !IsAsleep(d))
+                if (_byBodyId.TryGetValue(e.Body1, out BodyRecord? c) && _byBodyId.TryGetValue(e.Body2, out BodyRecord? d))
                 {
+                    // Jolt ends the contacts of a body that falls asleep, and starts them again when it wakes: neither is a change of who touches whom, so the end is not reported (the start that follows is, then, a pair that
+                    // is known already and is not reported either) unless the start does not come, see EndDormant. A sensor never sleeps, and keeps what sleeps in it.
+                    if (!c.Sensor && !d.Sensor && (IsAsleep(c) || IsAsleep(d)))
+                    {
+                        _dormant[PairOf(c, d)] = 0;
+                        break;
+                    }
+
                     bool swap = !c.Sensor && d.Sensor;
                     Add(c.Sensor || d.Sensor ? EventKind.TriggerExit : EventKind.CollisionExit, swap ? d : c, swap ? c : d, default, default, 0);
                 }
@@ -165,6 +176,37 @@ public sealed unsafe partial class PhysicsWorld
                 }
 
                 break;
+        }
+    }
+
+    private static (uint, uint) PairOf(BodyRecord a, BodyRecord b) => a.BodyId < b.BodyId ? (a.BodyId, b.BodyId) : (b.BodyId, a.BodyId);
+
+    // The pairs whose contact ended because a body fell asleep: when one of the two has been awake for two steps (Jolt finds the contacts of a body in the step it wakes in, or in the next) and the contact did not start again,
+    // it is over: the body was moved away in its sleep, or what it lay on was.
+    private void EndDormant()
+    {
+        if (_dormant.Count == 0)
+        {
+            return;
+        }
+
+        foreach (((uint, uint) pair, int awake) in _dormant) // a dictionary may be changed so (a value, or a removal) while it is walked
+        {
+            if (!_byBodyId.TryGetValue(pair.Item1, out BodyRecord? a) || !_byBodyId.TryGetValue(pair.Item2, out BodyRecord? b))
+            {
+                _ = _dormant.Remove(pair);
+            }
+            else if (JoltApi.BodyIsActive(_native, a.BodyId) || JoltApi.BodyIsActive(_native, b.BodyId))
+            {
+                if (awake == 0)
+                {
+                    _dormant[pair] = 1;
+                    continue;
+                }
+
+                _ = _dormant.Remove(pair);
+                Add(EventKind.CollisionExit, a, b, default, default, 0);
+            }
         }
     }
 

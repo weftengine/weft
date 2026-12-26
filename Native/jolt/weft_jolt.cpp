@@ -96,8 +96,8 @@ namespace
 
     // ---- Collision layers --------------------------------------------------------------------------------------------------------
 
-    // An object layer is 32 bits: the low 16 are the body's group (its layers, 14 bits, with 0x4000 for a static body and 0x8000 for a sensor, which only choose the broad
-    // phase tree), the high 16 its mask. Two bodies collide when each is in a layer the other's mask holds.
+    // An object layer is 32 bits: the low 16 are the body's group (its layers, 14 bits, with 0x4000 for a static body and 0x8000 for a sensor, which choose the broad phase
+    // tree), the high 16 its mask. Two bodies collide when each is in a layer the other's mask holds, and they are not both static.
     constexpr uint32 cStaticBit = 0x4000u;
     constexpr uint32 cSensorBit = 0x8000u;
     constexpr uint32 cGroupMask = 0xFFFFu;
@@ -109,7 +109,8 @@ namespace
         {
             group |= cSensorBit;
         }
-        else if (motion == AJ_MOTION_STATIC)
+
+        if (motion == AJ_MOTION_STATIC)
         {
             group |= cStaticBit;
         }
@@ -125,12 +126,12 @@ namespace
         BroadPhaseLayer GetBroadPhaseLayer(ObjectLayer layer) const override
         {
             uint32 group = uint32(layer) & cGroupMask;
-            if (group & cStaticBit)
+            if (group & cSensorBit)
             {
-                return BroadPhaseLayer(0);
+                return BroadPhaseLayer(1);
             }
 
-            return BroadPhaseLayer((group & cSensorBit) ? 1 : 2);
+            return BroadPhaseLayer((group & cStaticBit) ? 0 : 2);
         }
 
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
@@ -151,7 +152,7 @@ namespace
             uint32 groupB = uint32(b) & AJ_LAYER_BITS;
             uint32 maskA = (uint32(a) >> 16) & AJ_LAYER_BITS;
             uint32 maskB = (uint32(b) >> 16) & AJ_LAYER_BITS;
-            return (groupA & maskB) != 0 && (groupB & maskA) != 0;
+            return (groupA & maskB) != 0 && (groupB & maskA) != 0 && (uint32(a) & uint32(b) & cStaticBit) == 0;
         }
     };
 
@@ -511,6 +512,9 @@ namespace
     const BodyInterface& Bodies(const AjWorld* world) { return world->system.GetBodyInterface(); }
 
     inline BodyID Id(AjBodyId id) { return BodyID(id); }
+
+    // Whether the body was asked for as a static one (a static sensor is a kinematic body to Jolt, see aj_body_create).
+    bool IsStanding(const AjWorld* world, AjBodyId body) { return (uint32(Bodies(world).GetObjectLayer(Id(body))) & cStaticBit) != 0; }
 }
 
 #ifdef JPH_DEBUG_RENDERER
@@ -778,7 +782,9 @@ extern "C"
 
     WEFT_JOLT_API AjBodyId aj_body_create(AjWorld* world, const AjBodyDesc* desc)
     {
-        EMotionType motion = desc->motion == AJ_MOTION_STATIC ? EMotionType::Static : desc->motion == AJ_MOTION_KINEMATIC ? EMotionType::Kinematic : EMotionType::Dynamic;
+        // A static sensor sees only bodies that are awake, and loses the ones that fall asleep in it. An active kinematic one sees both, and a sensor never falls asleep: so that is what it is for Jolt.
+        bool standing = desc->sensor && desc->motion == AJ_MOTION_STATIC;
+        EMotionType motion = standing ? EMotionType::Kinematic : desc->motion == AJ_MOTION_STATIC ? EMotionType::Static : desc->motion == AJ_MOTION_KINEMATIC ? EMotionType::Kinematic : EMotionType::Dynamic;
         BodyCreationSettings settings(ToJolt(desc->shape), ToJolt(desc->position), ToJolt(desc->rotation), motion, MakeObjectLayer(desc->layers, desc->mask, desc->motion, desc->sensor));
         settings.mUserData = (desc->userData & ~cEventsBit) | (desc->events ? cEventsBit : 0);
         settings.mFriction = desc->friction;
@@ -799,7 +805,16 @@ extern "C"
             settings.mMassPropertiesOverride.mMass = std::max(desc->mass, 0.001f);
         }
 
-        BodyID id = Bodies(world).CreateAndAddBody(settings, desc->motion == AJ_MOTION_STATIC || desc->startAsleep ? EActivation::DontActivate : EActivation::Activate);
+        if (standing)
+        {
+            settings.mLinearVelocity = settings.mAngularVelocity = Vec3::sZero();
+            settings.mOverrideMassProperties = EOverrideMassProperties::MassAndInertiaProvided; // nothing pushes it, and a mesh has no mass of its own
+            settings.mMassPropertiesOverride.mMass = 1.0f;
+            settings.mMassPropertiesOverride.mInertia = Mat44::sIdentity();
+        }
+
+        bool asleep = motion == EMotionType::Static || (desc->startAsleep && !desc->sensor);
+        BodyID id = Bodies(world).CreateAndAddBody(settings, asleep ? EActivation::DontActivate : EActivation::Activate);
         return id.IsInvalid() ? AJ_INVALID_BODY : id.GetIndexAndSequenceNumber();
     }
 
@@ -842,11 +857,23 @@ extern "C"
 
     WEFT_JOLT_API AjVec3 aj_body_get_linear_velocity(const AjWorld* world, AjBodyId body) { return FromJolt(Bodies(world).GetLinearVelocity(Id(body))); }
 
-    WEFT_JOLT_API void aj_body_set_linear_velocity(AjWorld* world, AjBodyId body, AjVec3 velocity) { Bodies(world).SetLinearVelocity(Id(body), ToJolt(velocity)); }
+    WEFT_JOLT_API void aj_body_set_linear_velocity(AjWorld* world, AjBodyId body, AjVec3 velocity)
+    {
+        if (!IsStanding(world, body))
+        {
+            Bodies(world).SetLinearVelocity(Id(body), ToJolt(velocity));
+        }
+    }
 
     WEFT_JOLT_API AjVec3 aj_body_get_angular_velocity(const AjWorld* world, AjBodyId body) { return FromJolt(Bodies(world).GetAngularVelocity(Id(body))); }
 
-    WEFT_JOLT_API void aj_body_set_angular_velocity(AjWorld* world, AjBodyId body, AjVec3 velocity) { Bodies(world).SetAngularVelocity(Id(body), ToJolt(velocity)); }
+    WEFT_JOLT_API void aj_body_set_angular_velocity(AjWorld* world, AjBodyId body, AjVec3 velocity)
+    {
+        if (!IsStanding(world, body))
+        {
+            Bodies(world).SetAngularVelocity(Id(body), ToJolt(velocity));
+        }
+    }
 
     WEFT_JOLT_API void aj_body_add_force(AjWorld* world, AjBodyId body, AjVec3 force) { Bodies(world).AddForce(Id(body), ToJolt(force)); }
 

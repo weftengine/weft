@@ -271,4 +271,142 @@ public class CollisionEventTests : PhysicsFixture
         Assert.True(physics.DroppedEvents >= 10, $"dropped {physics.DroppedEvents}");
         Assert.InRange(collided, 1, 2);
     }
+
+    // ---- Bodies that sleep
+
+    private List<string> LogOf(Entity zone, Entity body)
+    {
+        var log = new List<string>();
+        _ = Physics.SensorEntered.Connect((s, o) => log.Add(s == zone && o == body ? "enter" : "?"));
+        _ = Physics.SensorExited.Connect((s, o) => log.Add(s == zone && o == body ? "exit" : "?"));
+        return log;
+    }
+
+    private Entity Zone(Double3 position, float size = 4)
+    {
+        Entity zone = Spawn(position);
+        Ecs.Set(zone, new Collider { Size = new Vector3(size), IsTrigger = true });
+        return zone;
+    }
+
+    [Fact]
+    public void AKinematicBodyThatStandsStillInATriggerStaysInIt()
+    {
+        Physics.Gravity = Vector3.Zero;
+        Entity zone = Zone(default);
+        Entity platform = Crate(default, new Rigidbody { Motion = RigidbodyMotion.Kinematic });
+        List<string> log = LogOf(zone, platform);
+
+        Run(2);
+        Assert.Equal(["enter"], log);
+
+        Ecs.Set(platform, new Transform(new Double3(10, 0, 0), Quaternion.Identity, Vector3.One));
+        Run(0.5);
+        Assert.Equal(["enter", "exit"], log);
+    }
+
+    [Fact]
+    public void ATriggerThatMovesAwayFromASleepingBodyReportsTheExit()
+    {
+        Physics.Gravity = Vector3.Zero;
+        Entity crate = Crate(default);
+        Entity zone = Spawn(new Double3(-10, 0, 0));
+        Ecs.Set(zone, new Collider { Size = new Vector3(4), IsTrigger = true });
+        Ecs.Set(zone, new Rigidbody { Motion = RigidbodyMotion.Kinematic });
+        Run(1);
+        Assert.False(Physics.IsAwake(crate));
+        List<string> log = LogOf(zone, crate);
+
+        for (int round = 0; round < 2; round++)
+        {
+            Ecs.Set(zone, new Transform(default(Double3), Quaternion.Identity, Vector3.One));
+            Run(1);
+            Ecs.Set(zone, new Transform(new Double3(10, 0, 0), Quaternion.Identity, Vector3.One));
+            Run(1);
+        }
+
+        Assert.False(Physics.IsAwake(crate));
+        Assert.Equal(["enter", "exit", "enter", "exit"], log);
+    }
+
+    [Fact]
+    public void ABodyThatSleptInATriggerLeavesItWhenItIsTeleported()
+    {
+        Physics.Gravity = Vector3.Zero;
+        Entity zone = Zone(default);
+        Entity crate = Crate(default);
+        List<string> log = LogOf(zone, crate);
+        Run(2);
+        Assert.False(Physics.IsAwake(crate));
+        Assert.Equal(["enter"], log);
+
+        Physics.Teleport(crate, new Double3(20, 0, 0), Quaternion.Identity);
+        Run(0.25);
+        Physics.Teleport(crate, default, Quaternion.Identity);
+        Run(0.25);
+
+        Assert.Equal(["enter", "exit", "enter"], log);
+    }
+
+    [Fact]
+    public void ATriggerThatIsPutElsewhereFindsTheBodiesThatSleepThere()
+    {
+        Physics.Gravity = Vector3.Zero;
+        Entity crate = Crate(new Double3(20, 0, 0));
+        Entity zone = Zone(default);
+        Run(1);
+        Assert.False(Physics.IsAwake(crate));
+        List<string> log = LogOf(zone, crate);
+
+        Physics.Teleport(zone, new Double3(20, 0, 0), Quaternion.Identity);
+        Run(0.25);
+        Physics.Teleport(zone, default, Quaternion.Identity);
+        Run(0.25);
+
+        Assert.Equal(["enter", "exit"], log);
+    }
+
+    [Fact]
+    public void AStandingTriggerStaysWhereItIsAndReportsNeitherWallsNorOtherTriggers()
+    {
+        Entity ground = Ground();
+        Entity zone = Zone(default);
+        Entity other = Zone(new Double3(1, 0, 0));
+        int events = 0;
+        _ = Physics.SensorEntered.Connect((_, _) => events++);
+        Run(0.1);
+
+        Physics.SetLinearVelocity(zone, new Vector3(5, 0, 0));
+        Physics.AddImpulse(zone, new Vector3(1e6f, 0, 0));
+        Run(1);
+
+        Assert.Equal(0, events);
+        Assert.Equal(default, Physics.Pose(zone).Position);
+        Assert.True(Ecs.IsAlive(ground) && Ecs.IsAlive(other));
+    }
+
+    [Fact]
+    public void ACollisionThatEndedWhileTheBodySleptIsReportedWhenItWakes()
+    {
+        Entity plate = Spawn(new Double3(0, -0.5, 0));
+        Ecs.Set(plate, new Collider { Size = new Vector3(4, 1, 4) });
+        Entity crate = Crate(new Double3(0, 0.5, 0));
+        Physics.EventInterest = entity => entity == crate;
+        var log = new List<string>();
+        _ = Physics.Collided.Connect((_, _, _) => log.Add("enter"));
+        _ = Physics.ContactEnded.Connect((_, _) => log.Add("exit"));
+        Run(2);
+        Assert.False(Physics.IsAwake(crate));
+
+        Physics.Wake(crate); // wakes where it is: nothing ended
+        Run(2);
+        Assert.Equal(["enter"], log);
+        Assert.False(Physics.IsAwake(crate));
+
+        Physics.Teleport(crate, new Double3(0, 5, 0), Quaternion.Identity);
+        Run(0.25);
+        Assert.Equal(["enter", "exit"], log);
+        Run(2);
+        Assert.Equal(["enter", "exit", "enter"], log[..3]); // it fell on the plate again
+    }
 }
