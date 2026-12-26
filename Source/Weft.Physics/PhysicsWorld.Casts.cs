@@ -42,6 +42,9 @@ public sealed unsafe partial class PhysicsWorld
     // One buffer of native hits for all the queries of the world, on the pinned heap so that its address is stable; it only grows.
     private AjQueryHit[]? _hitBuffer;
 
+    // The ignored bodies of a query that has more than fit the stack, the same way. In a field, not only behind the filter's pointer: pinned memory with no reference to it is collected all the same.
+    private uint[]? _ignoreBuffer;
+
     // The shapes that queries made from a size ("a box of this size") are cached by it, so that asking the same thing every frame makes no shape every frame.
     private readonly Dictionary<QueryShapeKey, PhysicsShape> _queryShapes = [];
 
@@ -55,7 +58,7 @@ public sealed unsafe partial class PhysicsWorld
         return (AjQueryHit*)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(_hitBuffer));
     }
 
-    // The native filter of the options (and one more body to pass through, or NoBody). Up to IgnoreStack ignored bodies go in `stack`, more in a pinned array.
+    // The native filter of the options (and one more body to pass through, or NoBody). Up to IgnoreStack ignored bodies go in `stack`, more in _ignoreBuffer.
     private AjQueryFilter MakeFilter(in QueryOptions options, uint extraIgnore, uint* stack)
     {
         IReadOnlyList<Entity>? ignore = options.Ignore;
@@ -64,8 +67,12 @@ public sealed unsafe partial class PhysicsWorld
         int wanted = (ignore?.Count ?? 0) + 1;
         if (wanted > IgnoreStack)
         {
-            uint[] heap = GC.AllocateUninitializedArray<uint>(wanted, pinned: true);
-            ids = (uint*)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(heap));
+            if (_ignoreBuffer is null || _ignoreBuffer.Length < wanted)
+            {
+                _ignoreBuffer = GC.AllocateUninitializedArray<uint>(wanted, pinned: true);
+            }
+
+            ids = (uint*)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(_ignoreBuffer));
         }
 
         if (extraIgnore != NoBody)

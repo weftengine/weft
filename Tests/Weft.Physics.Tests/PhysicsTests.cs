@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Native.Tests;
@@ -635,6 +637,47 @@ public class ShapeTests : PhysicsFixture
     }
 
     [Fact]
+    [Fact]
+    public void ALongIgnoreListStaysAliveWhileTheQueryRuns()
+    {
+        // 400 bodies in a row, all ignored; meanwhile the garbage collector runs and whatever it freed is written over.
+        var row = new List<Entity>();
+        for (int i = 0; i < 400; i++)
+        {
+            row.Add(AddBox(new Double3(i * 2, 0, 0), motion: MotionKind.Static));
+        }
+
+        using var stop = new CancellationTokenSource();
+        var collector = new Thread(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                GC.Collect(2, GCCollectionMode.Forced, blocking: true);
+                for (int i = 0; i < 8; i++)
+                {
+                    GC.AllocateUninitializedArray<uint>(row.Count + 1, pinned: true).AsSpan().Fill(uint.MaxValue - 1);
+                }
+            }
+        });
+        collector.Start();
+        try
+        {
+            var hits = new List<PhysicsHit>();
+            var options = new QueryOptions { Ignore = row };
+            var time = Stopwatch.StartNew();
+            while (time.ElapsedMilliseconds < 1000)
+            {
+                Physics.RaycastAll(new Double3(-5, 0, 0), new Vector3(1, 0, 0), 1000, hits, options);
+                Assert.Empty(hits);
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            collector.Join();
+        }
+    }
+
     public void ShapeFunctionsCheckTheirArguments()
     {
         Assert.Throws<ValueException>(() => PhysicsShape.Sphere(0));
