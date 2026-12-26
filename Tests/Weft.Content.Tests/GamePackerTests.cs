@@ -300,6 +300,38 @@ public class GamePackerTests
         Assert.Equal("res://models/a.dat", database.PathOf(assetUid)); // from the cooked list: the sidecar and the source are not there
         Assert.Equal("res://scenes/start.wscn", database.PathOf(sceneUid));
         Assert.Equal("res://models/a.dat", database.ResolvePath(assetUid.ToString()));
+
+        // Both ways, and still after a UID that nothing has made the database look at every file.
+        Assert.Equal(assetUid, database.UidOf("res://models/a.dat"));
+        Assert.Equal(new AssetRef("res://models/a.dat", assetUid), new AssetDatabase(files).RefOf("res://models/a.dat"));
+        Assert.True(database.UidOf("res://models/never.dat").IsNone);
+        Assert.Null(database.PathOf(new AssetUid(0x1234)));
+        Assert.Equal("res://models/a.dat", database.PathOf(assetUid));
+        Assert.Equal("res://scenes/start.wscn", database.PathOf(sceneUid));
+        Assert.Equal("res://models/a.dat", database.Resolve(new AssetRef("res://models/old.dat", assetUid))); // an old save after an update moved it
+        Assert.Empty(database.Duplicates);
+    }
+
+    [Fact]
+    public void ACookedPackKnowsTheImportedAssetsOfItsPackagesByTheirModAddress()
+    {
+        using var game = new Game();
+        game.Populate();
+        game.Write("packages/core/b.dat", "two");
+        game.Import();
+        AssetUid uid = ImportSidecar.ReadUid(File.ReadAllText(Path.Combine(game.Root, "packages", "core", "b.dat.wimp")));
+        PackReport report = GamePacker.Pack(game.Request(cooked: true));
+
+        using var pack = PackSource.Open(report.Parts[0]);
+        VirtualFileSystem files = Mount(pack);
+        files.Mount("mod://core", new VfsSubtreeSource(files, "res://packages/core"));
+        var database = new AssetDatabase(files);
+        database.Roots.Add("mod://core/");
+        Assert.Equal(uid, database.UidOf("mod://core/b.dat"));
+        Assert.Equal("mod://core/b.dat", database.PathOf(uid));
+        Assert.Null(database.PathOf(new AssetUid(0x1234)));
+        Assert.Equal("mod://core/b.dat", database.PathOf(uid));
+        Assert.Empty(database.Duplicates);
     }
 
     [Fact]

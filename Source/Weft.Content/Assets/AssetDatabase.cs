@@ -40,7 +40,7 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
     private readonly Dictionary<AssetUid, string> _pathOfUid = [];
     private readonly Dictionary<AssetUid, string> _listed = [];
     private readonly Dictionary<string, HashSet<string>> _shippedSources = new(StringComparer.Ordinal); // per root: the sources a cooked root's index names (empty for a root that is not cooked)
-    private readonly HashSet<AssetUid> _shipped = []; // listed by a cooked list: the sources are not in the pack, so the files cannot vouch for them
+    private readonly Dictionary<string, AssetUid> _shipped = new(StringComparer.Ordinal); // what a cooked list says of the files that are not in its pack (the sources of imported assets): the list is the only record of their UIDs
     private List<(AssetUid Uid, IReadOnlyList<string> Paths)> _duplicates = [];
     private bool _seeded;
     private bool _scanned;
@@ -83,7 +83,7 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
         }
     }
 
-    /// <summary>The UID of the file at <paramref name="path"/>, read from its <c>.wimp</c> or, for an authored file, its root, or, for an imported artifact on the common container with no sidecar (a sub-asset), its header; <see cref="AssetUid.None"/> when the file does not exist or has none.</summary>
+    /// <summary>The UID of the file at <paramref name="path"/>, read from its <c>.wimp</c> or, for an authored file, its root, or, for an imported artifact on the common container with no sidecar (a sub-asset), its header; <see cref="AssetUid.None"/> when the file does not exist or has none. The source of an imported asset of a cooked pack, which holds its artifact only, has the one the pack's list says.</summary>
     public AssetUid UidOf(string path)
     {
         if (!TryCanonical(path, out string canonical))
@@ -114,7 +114,7 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
         lock (_lock)
         {
             Seed();
-            if (_pathOfUid.TryGetValue(uid, out string? listed) && (Verified(listed, uid) || _shipped.Contains(uid)))
+            if (_pathOfUid.TryGetValue(uid, out string? listed) && Verified(listed, uid))
             {
                 return Preferred(listed);
             }
@@ -240,19 +240,21 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
         }
 
         _seeded = true;
-        foreach (string root in RootList())
+        List<string> roots = RootList();
+        foreach (string root in roots)
         {
-            // A shipped game's list is cooked (GamePacker), and its imported assets have lost their sources and sidecars: the list is the only record of their UIDs, so it is believed.
+            // A shipped game's list is cooked (GamePacker), and its imported assets have lost their sources and sidecars: the list is believed about those.
             bool cooked = IsCooked(root);
             foreach ((string path, AssetUid uid) in Load(files, root))
             {
                 if (_listed.TryAdd(uid, path)) // the first root in the list wins
                 {
                     _pathOfUid.TryAdd(uid, path);
-                    if (cooked)
-                    {
-                        _shipped.Add(uid);
-                    }
+                }
+
+                if (cooked && !files.FileExists(path))
+                {
+                    _shipped.TryAdd(ModAddressOf(path, roots) ?? path, uid);
                 }
             }
         }
@@ -292,7 +294,13 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
     }
 
     /// <summary>Whether the file the list names is still there and still has that UID.</summary>
-    private bool Verified(string path, AssetUid uid) => files.FileExists(path) && UidOfCanonical(path) == uid;
+    private bool Verified(string path, AssetUid uid) => files.FileExists(path) ? UidOfCanonical(path) == uid : ShippedUid(path) == uid;
+
+    private AssetUid ShippedUid(string path)
+    {
+        Seed();
+        return _shipped.GetValueOrDefault(Preferred(path));
+    }
 
     private AssetUid UidOfCanonical(string path)
     {
@@ -328,6 +336,10 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
                 }
             }
         }
+        else
+        {
+            uid = ShippedUid(path);
+        }
 
         _uidOfPath[path] = uid;
         return uid;
@@ -346,6 +358,16 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
         _pathOfUid.Clear(); // the list was only a guess; what is found below replaces it
         var groups = new Dictionary<AssetUid, List<string>>();
         List<string> roots = RootList();
+        foreach ((string path, AssetUid uid) in _shipped)
+        {
+            if (!groups.TryGetValue(uid, out List<string>? group))
+            {
+                groups[uid] = group = [];
+            }
+
+            group.Add(path);
+        }
+
         foreach (string file in EnumerateRootFiles())
         {
             string asset = file.EndsWith(ImportSidecar.Suffix, StringComparison.Ordinal) ? file[..^ImportSidecar.Suffix.Length] : AuthoredAssets.IsAuthored(file) ? file : "";
