@@ -559,11 +559,29 @@ public unsafe class DeviceTests : IDisposable
         e = default;
         e.Type = (uint)EventType.MouseWheel;
         e.Wheel.Y = 1;
+        e.Wheel.IntegerY = 1;
         Push(e);
         PlatformHost.PumpEvents();
 
         Assert.Equal(["Mouse Right"], _router.GetDown());
         Assert.Equal(["zoom"], _router.Poll(0));
+    }
+
+    [Theory]
+    [InlineData(0.1f, 0, 0)] // a touchpad: part of a step, SDL adds them up
+    [InlineData(0.3f, 1, 1)]
+    [InlineData(3f, 3, 3)]
+    [InlineData(-2f, -2, 0)]
+    public void TheWheelGivesOnePressForEachWholeStep(float amount, int steps, int zooms)
+    {
+        Event e = default;
+        e.Type = (uint)EventType.MouseWheel;
+        e.Wheel.Y = amount;
+        e.Wheel.IntegerY = steps;
+        Push(e);
+        PlatformHost.PumpEvents();
+
+        Assert.Equal(zooms, _router.Poll(0).Count(action => action == "zoom"));
     }
 
     [Fact]

@@ -89,10 +89,14 @@ public sealed unsafe class InputDevices : IDisposable
                 _router.Axis("Mouse X", e.Motion.Xrel, now);
                 _router.Axis("Mouse Y", e.Motion.Yrel, now);
                 break;
-            case EventType.MouseWheel when !(MouseCaptured?.Invoke() ?? false) && e.Wheel.Y != 0:
-                string wheel = e.Wheel.Y > 0 ? "Mouse Wheel Up" : "Mouse Wheel Down";
-                _router.Press(wheel, Held(), now); // a step of the wheel is a press and a release at once
-                _router.Release(wheel, now);
+            case EventType.MouseWheel when !(MouseCaptured?.Invoke() ?? false):
+                string wheel = e.Wheel.IntegerY > 0 ? "Mouse Wheel Up" : "Mouse Wheel Down";
+                for (int step = Math.Abs(e.Wheel.IntegerY); step > 0; step--) // whole steps: a touchpad or a fine wheel sends many events for one, and a fast turn has several in one event
+                {
+                    _router.Press(wheel, Held(), now); // a step of the wheel is a press and a release at once
+                    _router.Release(wheel, now);
+                }
+
                 break;
             case EventType.GamepadAdded:
                 OpenGamepad(e.Gdevice.Which);
