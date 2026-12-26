@@ -145,7 +145,6 @@ internal sealed unsafe class Playback
     private (uint Slot, FilterGains Gains) _masterSend = (0, FilterGains.One);
     private AudioStream? _stream;
     private bool _finished;
-    private bool _detached;
     private bool _haveLast;
     private Double3 _lastPosition;
     private float _volume = 1;
@@ -488,11 +487,7 @@ internal sealed unsafe class Playback
             return false;
         }
 
-        if (!_detached)
-        {
-            Place(dt);
-        }
-
+        Place(dt);
         Apply();
         Pump();
         return !Poll();
@@ -500,19 +495,34 @@ internal sealed unsafe class Playback
 
     private void Place(float dt)
     {
+        if (!_sound.Is3D)
+        {
+            return;
+        }
+
+        // Where its entity is. A sound whose entity is gone stays at the place in the world where it was.
         Entity entity = Entity;
-        if (!_sound.Is3D || entity.Id == 0 || !_system.Ecs.IsAlive(entity) || !_system.Ecs.TryGet(entity, out WorldTransform transform))
+        Double3 place;
+        if (entity.Id != 0 && _system.Ecs.IsAlive(entity) && _system.Ecs.TryGet(entity, out WorldTransform transform))
+        {
+            place = transform.Position;
+        }
+        else if (_haveLast)
+        {
+            place = _lastPosition;
+        }
+        else
         {
             return;
         }
 
         // Relative to the nearest listener and in its frame (the OpenAL listener is at the origin, looking along -Z), with the velocity the Doppler effect needs.
-        AudioSystem.ListenerState listener = _system.NearestListener(transform.Position);
+        AudioSystem.ListenerState listener = _system.NearestListener(place);
         Quaternion inverse = Quaternion.Inverse(listener.Rotation);
-        Vector3 offset = (Vector3)(transform.Position - listener.Position);
+        Vector3 offset = (Vector3)(place - listener.Position);
         Vector3 position = Vector3.Transform(offset, inverse);
-        Vector3 velocity = _haveLast && dt > 1e-6f ? (Vector3)(transform.Position - _lastPosition) / dt : Vector3.Zero;
-        _lastPosition = transform.Position;
+        Vector3 velocity = _haveLast && dt > 1e-6f ? (Vector3)(place - _lastPosition) / dt : Vector3.Zero;
+        _lastPosition = place;
         _haveLast = true;
         Vector3 relative = Vector3.Transform(velocity - listener.Velocity, inverse);
         if (relative.Length() > MaxRelativeSpeed)
@@ -551,10 +561,9 @@ internal sealed unsafe class Playback
         }
     }
 
-    /// <summary>The voice is gone: a loop is stopped (nobody could), anything else plays out on its own and stops following its entity.</summary>
+    /// <summary>The voice is gone: a loop is stopped (nobody could), anything else plays out as it would have.</summary>
     public void Detach()
     {
-        _detached = true;
         if (Looping)
         {
             Stop();

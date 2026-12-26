@@ -409,6 +409,34 @@ public class AudioFileTests : AudioFixture
         Assert.Equal(before + 1, audio.DeviceChanges);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASoundStaysWhereItWasInTheWorldWhenItsEntityGoesAndGoesOnWithoutItsVoice(bool entityGoes)
+    {
+        Entity ear = Listener();
+        Entity source = Emitter(new Double3(-3, 0, 0));
+        AudioVoice voice = Audio.LoadSound(Write("tone.wav", WavFile.Tone(440, 3))).Play(entity: source);
+        Run(0.5);
+        if (entityGoes)
+        {
+            Ecs.Destroy(source);
+        }
+        else
+        {
+            // What the collector does to a voice that a script did not keep.
+            voice.Destroy();
+        }
+
+        // The listener walks to the other side: the sound is on its right now.
+        Ecs.Set(ear, new Transform(new Double3(-6, 0, 0), System.Numerics.Quaternion.Identity, System.Numerics.Vector3.One));
+        Run(1);
+
+        WavFile wav = Finish();
+        Assert.True(wav.Rms(0, 0.2, 0.45) > 1.2 * wav.Rms(1, 0.2, 0.45), "it began on the left");
+        Assert.True(wav.Rms(1, 0.8, 1.4) > 1.2 * wav.Rms(0, 0.8, 1.4), $"left {wav.Rms(0, 0.8, 1.4)}, right {wav.Rms(1, 0.8, 1.4)}");
+    }
+
     [Fact]
     public void TwoSystemsDoNotGetIntoEachOther()
     {
