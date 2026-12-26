@@ -23,7 +23,7 @@ music:play("music")
 
 - **Streaming:** `stream = false` decodes the whole file into memory; `stream = true` decodes on the fly (ideal for music/ambience). Multi-channel files (>2 channels, up to 32) fold down to stereo.
 - **Imported sounds:** If a sound was [imported](../assets/import.md) as `.wsnd`, `load_sound` transparently loads the artifact (honouring `preload="pcm"` and `stream="true"` import settings).
-- **Voice lifetime:** `sound:play(bus?, volume?, pitch?, loop?, entity?)` returns an `AudioVoice`. Non-looping voices play to completion even if you drop the handle; **looping voices stop when their handle is garbage-collected**, so keep a reference. Destroying a sound stops all its voices.
+- **Voice lifetime:** `sound:play(bus?, volume?, pitch?, loop?, entity?)` returns an `AudioVoice`. Non-looping voices play to completion even if you drop the handle; **looping and paused voices stop when their handle is garbage-collected**, so keep a reference. Destroying a sound stops all its voices.
 
 | `AudioVoice` member | Description |
 | --- | --- |

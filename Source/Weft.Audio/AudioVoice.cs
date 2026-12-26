@@ -8,7 +8,7 @@ namespace Weft.Audio;
 /// for Doppler, and is set relative to the nearest listener in double precision. A voice from an inactive audio system (no OpenAL) is inert: it never plays.
 /// </summary>
 /// <remarks>
-/// Letting go of the voice: a sound that does not loop plays on to its end, following its entity; a looping sound is stopped when its voice is destroyed, which a script's voice is when the script drops it. Keep the voice of
+/// Letting go of the voice: a sound that does not loop plays on to its end, following its entity; a looping sound, and one that is paused, is stopped when its voice is destroyed, which a script's voice is when the script drops it. Keep the voice of
 /// something that loops.
 /// </remarks>
 [WeftClass]

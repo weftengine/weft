@@ -259,6 +259,9 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
         }
     }
 
+    /// <summary>The sounds that have a source now, paused ones too.</summary>
+    internal int PlayingCount => _playbacks.Count;
+
     internal void Track(Playback playback) => _playbacks.Add(playback);
 
     // ---- Buses ------------------------------------------------------------------------------------------------------------------

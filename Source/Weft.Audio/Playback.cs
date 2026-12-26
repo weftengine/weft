@@ -561,10 +561,10 @@ internal sealed unsafe class Playback
         }
     }
 
-    /// <summary>The voice is gone: a loop is stopped (nobody could), anything else plays out as it would have.</summary>
+    /// <summary>The voice is gone: a loop and a sound that is paused are stopped (nobody could stop or resume them), anything else plays out as it would have.</summary>
     public void Detach()
     {
-        if (Looping)
+        if (Looping || _paused)
         {
             Stop();
         }

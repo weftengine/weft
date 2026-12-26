@@ -438,6 +438,20 @@ public class AudioFileTests : AudioFixture
     }
 
     [Fact]
+    public void APausedSoundWithoutItsVoiceIsStopped()
+    {
+        AudioVoice voice = Audio.LoadSound(Write("tone.wav", WavFile.Tone(440, 1)), is3D: false).Play();
+        Run(0.1);
+        Assert.Equal(1, Audio.PlayingCount);
+        voice.Paused = true;
+
+        voice.Destroy();
+        Run(0.1);
+
+        Assert.Equal(0, Audio.PlayingCount);
+    }
+
+    [Fact]
     public void TwoSystemsDoNotGetIntoEachOther()
     {
         string tone = Write("tone.wav", WavFile.Tone(440, 3));
