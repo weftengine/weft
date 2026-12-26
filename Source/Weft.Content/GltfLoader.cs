@@ -1049,7 +1049,14 @@ public static class GltfLoader
                     throw new ContentException($"'{_name}': image '{name}' has a data URI that is not base64.");
                 }
 
-                return Convert.FromBase64String(uri[(comma + 1)..]);
+                try
+                {
+                    return Convert.FromBase64String(uri[(comma + 1)..]);
+                }
+                catch (FormatException e)
+                {
+                    throw new ContentException($"'{_name}': image '{name}' has base64 data that is not valid.", e);
+                }
             }
 
             string path = Resolve(Uri.UnescapeDataString(uri));

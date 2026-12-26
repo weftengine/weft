@@ -129,6 +129,67 @@ public class ModelImportHardeningTests
 
     // ---- One asset's failure is its own ----------------------------------------------------------------------------------------------
 
+    [Fact]
+    public void AModelThatIsBrokenInAWayNobodyThoughtOfIsOneFailure()
+    {
+        using var project = new Project();
+        string json = Encoding.UTF8.GetString(Crate());
+        int start = json.IndexOf("data:image/png;base64,", StringComparison.Ordinal);
+        project.Write("models/a_broken.gltf", json.Insert(start + "data:image/png;base64,".Length, "@@@"));
+        project.Write("models/b_good.glb", Crate());
+        project.Write("textures/good.png", Png.Encode(2, 2, new byte[16]));
+
+        ImportReport report = project.Import();
+
+        (string source, string message) = Assert.Single(report.Failed);
+        Assert.Equal("models/a_broken.gltf", source);
+        Assert.Contains("base64", message, StringComparison.Ordinal);
+        Assert.Equal(["models/b_good.glb", "textures/good.png"], report.Imported);
+        Assert.Empty(project.Import().Imported);
+    }
+
+    private sealed class Thrower(Func<string, Exception?> failure) : IAssetImporter
+    {
+        public string Name => "thrower";
+
+        public IReadOnlyList<string> Extensions { get; } = [".thr"];
+
+        public string Fingerprint => "1";
+
+        public ImportResult? Import(ImportContext context) => failure(context.Source) is { } e ? throw e : new ImportResult([1, 2, 3], ".out");
+    }
+
+    [Fact]
+    public void WhatAnImporterThrowsIsTheFailureOfItsAsset()
+    {
+        using var project = new Project();
+        project.Write("a.thr", "a");
+        project.Write("b.thr", "b");
+
+        ImportReport report = new AssetImporter(project.Files, [new Thrower(s => s == "a.thr" ? new InvalidOperationException("no such luck") : null)]).Run();
+
+        Assert.Equal([("a.thr", "InvalidOperationException: no such luck")], report.Failed);
+        Assert.Equal(["b.thr"], report.Imported);
+    }
+
+    [Theory]
+    [InlineData(typeof(OperationCanceledException))]
+    [InlineData(typeof(OutOfMemoryException))]
+    public void ARunThatIsStoppedKeepsWhatItHasDone(Type stop)
+    {
+        using var project = new Project();
+        project.Write("a.thr", "a");
+        project.Write("b.thr", "b");
+        project.Write("c.thr", "c");
+        Assert.Equal(3, new AssetImporter(project.Files, [new Thrower(_ => null)]).Run().Imported.Count);
+        project.Write("a.thr", "a2");
+        project.Write("b.thr", "b2");
+
+        Assert.Throws(stop, () => new AssetImporter(project.Files, [new Thrower(s => s == "b.thr" ? (Exception)Activator.CreateInstance(stop)! : null)]).Run());
+
+        Assert.Equal(["b.thr"], new AssetImporter(project.Files, [new Thrower(_ => null)]).Run().Imported);
+    }
+
     private static byte[] ManyPrimitives(int count)
     {
         var builder = new GltfBuilder { Materials = "[{\"name\":\"flat\"}]", Nodes = "[" + string.Join(',', Enumerable.Range(0, count).Select(i => $"{{\"mesh\":{i}}}")) + "]", Scenes = "[{\"nodes\":[" + string.Join(',', Enumerable.Range(0, count)) + "]}]" };

@@ -120,11 +120,25 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         List<(string, AssetUid, AssetUid)> reassigned = PreassignCopies(sources, index, uids);
 
         // In the order of the list: what an importer reads is part of its asset, and is not imported on its own by a later one.
-        foreach (IAssetImporter importer in _importers)
+        bool finished = false;
+        try
         {
-            foreach (string source in sources.Where(s => Has(s, importer.Extensions) && !consumed.Contains(s)))
+            foreach (IAssetImporter importer in _importers)
             {
-                Import(importer, source, index, force, imported, upToDate, failed, kept, consumed, uids);
+                foreach (string source in sources.Where(s => Has(s, importer.Extensions) && !consumed.Contains(s)))
+                {
+                    Import(importer, source, index, force, imported, upToDate, failed, kept, consumed, uids);
+                }
+            }
+
+            finished = true;
+        }
+        finally
+        {
+            if (!finished)
+            {
+                // Stopped halfway (cancelled, out of memory): what is done is not done again by the next run.
+                ImportIndex.Save(files, kept.Values.Concat(index.Entries.Where(e => !kept.ContainsKey(e.Source))).OrderBy(e => e.Source, StringComparer.Ordinal));
             }
         }
 
@@ -453,6 +467,11 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
         catch (Exception e) when (e is ContentException or System.IO.IOException or UnauthorizedAccessException)
         {
             failed.Add((source, e.Message));
+        }
+        catch (Exception e) when (e is not (OutOfMemoryException or OperationCanceledException))
+        {
+            // An importer that did not foresee what is wrong with its file: still the failure of this asset, and not of the run.
+            failed.Add((source, $"{e.GetType().Name}: {e.Message}"));
         }
     }
 
