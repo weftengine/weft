@@ -194,10 +194,10 @@ public sealed unsafe class InspectorHintTests
     public void AnUnboundGenericEnumHintIsADiagnosticOrHarmlessButNeverACrash()
     {
         GeneratedCode code = GeneratedCode.Run(Header + """
-            public class Box<T> { public enum Slot : byte { A, B } }
+            public class Box<T> { public enum LooseSlot : byte { A, B } }
 
             [Component]
-            public struct Unbound { [Property(Enum = typeof(Box<>.Slot))] public byte V; }
+            public struct Unbound { [Property(Enum = typeof(Box<>.LooseSlot))] public byte V; }
             """, "FxUnbound");
 
         // Either the generator refuses it (WFT007) or it describes the enum by name like any other: what it must not do is throw.
@@ -205,7 +205,7 @@ public sealed unsafe class InspectorHintTests
         if (code.Diagnostics.IsEmpty)
         {
             code.Load();
-            Assert.Equal("Slot", TypeRegistry.FindComponent("Unbound")!.FindField("V")!.Enum);
+            Assert.Equal("LooseSlot", TypeRegistry.FindComponent("Unbound")!.FindField("V")!.Enum);
         }
     }
 

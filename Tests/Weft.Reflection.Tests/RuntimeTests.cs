@@ -301,7 +301,13 @@ public class RegistryTests
     {
         var first = new EnumInfo("RegistryShared", false, [new("a", 0)]);
         TypeRegistry.RegisterIfMissing(first);
-        TypeRegistry.RegisterIfMissing(new EnumInfo("RegistryShared", false, [new("b", 1)]));
+        TypeRegistry.RegisterIfMissing(new EnumInfo("RegistryShared", false, [new("a", 0)]));
+        Assert.Same(first, TypeRegistry.GetEnum("RegistryShared"));
+
+        // Two that only share the name would show each other's members.
+        InvalidOperationException clash = Assert.Throws<InvalidOperationException>(() => TypeRegistry.RegisterIfMissing(new EnumInfo("RegistryShared", false, [new("b", 1)])));
+        Assert.Contains("RegistryShared", clash.Message, StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => TypeRegistry.RegisterIfMissing(new EnumInfo("RegistryShared", true, [new("a", 0)])));
         Assert.Same(first, TypeRegistry.GetEnum("RegistryShared"));
     }
 

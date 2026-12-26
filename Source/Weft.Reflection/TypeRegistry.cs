@@ -35,12 +35,16 @@ public static class TypeRegistry
 
     public static void Register(EnumInfo info) => Add(s_enums, info.Name, info, "enum");
 
-    /// <summary>Registers the enum unless one of that name is there: every assembly registers the enums its classes use, including ones another assembly declares.</summary>
+    /// <summary>Registers the enum unless it is there: every assembly registers the enums its classes use, including ones another assembly declares.</summary>
+    /// <exception cref="InvalidOperationException">Another enum of that name is registered, with other members: the registry knows an enum by its name.</exception>
     public static void RegisterIfMissing(EnumInfo info)
     {
         lock (s_lock)
         {
-            s_enums.TryAdd(info.Name, info);
+            if (!s_enums.TryAdd(info.Name, info) && s_enums[info.Name] is var known && (known.IsFlags != info.IsFlags || !known.Members.SequenceEqual(info.Members)))
+            {
+                throw new InvalidOperationException($"Two enums named {info.Name} have different members: the registry knows an enum by its name, so one of them needs another.");
+            }
         }
     }
 
