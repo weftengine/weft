@@ -269,9 +269,10 @@ public sealed unsafe partial class Hitch : EngineObject
         BodyRecord? restored = null;
         if (restoreBody && _world.Ecs.IsAlive(attachment))
         {
-            // Where the attachment is now, in the world: the hitch chain composed, with the vehicle's exact pose at the bottom.
-            Trs world = _world.Ecs.ComputeWorldTransform(attachment);
-            Vector3 offset = (Vector3)(world.Position - _parent.CurrentPosition);
+            // Where the attachment is now, in the world: its place in the vehicle's shape, with the vehicle's exact pose (the entities may show a blend between two steps).
+            (Double3 position, Quaternion rotation) = Combine(_parent.CurrentPosition, _parent.CurrentRotation, (Double3)part.Position, part.Rotation);
+            var world = new Trs(position, rotation, _world.Ecs.ComputeWorldTransform(attachment).Scale);
+            var offset = (Vector3)(position - _parent.CurrentPosition);
             Vector3 velocity = _world.GetLinearVelocity(_parent.Entity);
             Vector3 spin = _world.GetAngularVelocity(_parent.Entity);
 
@@ -281,7 +282,8 @@ public sealed unsafe partial class Hitch : EngineObject
             transform.Rotation = world.Rotation;
             transform.Scale = world.Scale;
             // The new body is made while the shape is still in the vehicle's compound, which holds the reference.
-            restored = _world.CreateBody(attachment, _attachmentSettings!, part.Shape, world, velocity + Vector3.Cross(spin, offset), spin);
+            _attachmentSettings!.StartAsleep = false;
+            restored = _world.CreateBody(attachment, _attachmentSettings, part.Shape, world, velocity + Vector3.Cross(spin, offset), spin);
         }
 
         part.Owner.Remove(part);

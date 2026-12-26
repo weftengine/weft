@@ -214,4 +214,26 @@ public class HitchTests : VehicleFixture
         hitch.Detach(); // nothing attached: nothing happens
         Assert.False(hitch.IsAttached);
     }
+
+    [Fact]
+    public void ADetachedAttachmentGoesOnFromWhereTheVehicleHasItAndIsAwake()
+    {
+        Physics.Interpolate = true;
+        Physics.Gravity = Vector3.Zero;
+        Truck(new Double3(0, 5, 0), out Entity truckEntity);
+        Entity hitchEntity = HitchEntity(truckEntity, new Vector3(0, 0.6f, -1.4f));
+        Hitch hitch = Physics.CreateHitch(hitchEntity, HitchKind.Mount);
+        Entity attachment = Spawn(new Double3(0, 5, -3));
+        Physics.AddBody(attachment, new BodyDesc { Shape = PhysicsShape.Box(new Vector3(0.5f)), Mass = 100, StartAsleep = true });
+        Assert.True(hitch.Attach(attachment, new Vector3(0, 0, 0.6f), Quaternion.Identity));
+        Physics.SetLinearVelocity(truckEntity, new Vector3(0, 0, 20));
+        Run(0.5);
+        Physics.Update((float)Step * 0.5f); // half a step: what is shown is behind the bodies
+
+        hitch.Detach();
+
+        Double3 truck = Physics.Pose(truckEntity).Position;
+        Assert.Equal(truck.Z - 2, Physics.Pose(attachment).Position.Z, 0.001); // 1.4 behind the truck, and its point 0.6 ahead of its middle
+        Assert.True(Physics.IsAwake(attachment));
+    }
 }
