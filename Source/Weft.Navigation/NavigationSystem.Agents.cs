@@ -253,7 +253,7 @@ public sealed partial class NavigationSystem
                 state.Settings = agent;
                 if (state.Index >= 0)
                 {
-                    state.Mesh!.Crowd!.UpdateAgent(state.Index, ParamsOf(state));
+                    state.Mesh!.Crowd!.UpdateAgent(state.Index, ParamsOf(state, state.Volume!));
                 }
             }
 
@@ -402,7 +402,7 @@ public sealed partial class NavigationSystem
             volume.CrowdCosts = null;
         }
 
-        int index = mesh.Crowd.AddAgent(position, ParamsOf(state));
+        int index = mesh.Crowd.AddAgent(position, ParamsOf(state, volume));
         if (index == (int)NvStatus.ErrFull)
         {
             if (!GrowCrowd(volume, mesh))
@@ -415,7 +415,7 @@ public sealed partial class NavigationSystem
                 return -1;
             }
 
-            index = mesh.Crowd.AddAgent(position, ParamsOf(state));
+            index = mesh.Crowd.AddAgent(position, ParamsOf(state, volume));
         }
 
         return index;
@@ -446,7 +446,7 @@ public sealed partial class NavigationSystem
             }
 
             NavAgentSnapshot now = old.Get(agent.Index);
-            int index = bigger.AddAgent(now.Position, ParamsOf(agent));
+            int index = bigger.AddAgent(now.Position, ParamsOf(agent, volume));
             if (index < 0)
             {
                 // It stood on ground that the new crowd does not find (it cannot happen on the same mesh): it joins again next frame.
@@ -469,13 +469,17 @@ public sealed partial class NavigationSystem
         return true;
     }
 
-    private static NvAgentParams ParamsOf(AgentState state)
+    // The radius an agent has in a volume: its own, or the one the volume was baked for.
+    private static float RadiusOf(AgentState state, VolumeState volume) => Positive(state.Settings.Radius, volume.Settings.AgentRadius);
+
+    private static float Positive(float value, float fallback) => float.IsFinite(value) && value > 0 ? value : fallback;
+
+    private static NvAgentParams ParamsOf(AgentState state, VolumeState volume)
     {
         NavAgent agent = state.Settings;
-        NavBakeSettings volume = state.Volume?.Settings ?? default;
         NvAgentParams p = RecastApi.AgentParamsDefault();
-        p.Radius = Positive(agent.Radius, volume.AgentRadius > 0 ? volume.AgentRadius : NavBakeSettings.DefaultRadius);
-        p.Height = Positive(agent.Height, volume.AgentHeight > 0 ? volume.AgentHeight : NavBakeSettings.DefaultHeight);
+        p.Radius = RadiusOf(state, volume);
+        p.Height = Positive(agent.Height, volume.Settings.AgentHeight);
         p.MaxSpeed = Positive(agent.MaxSpeed, NavAgent.DefaultMaxSpeed);
         p.MaxAcceleration = Positive(agent.MaxAcceleration, NavAgent.DefaultMaxAcceleration);
         p.SeparationWeight = Positive(agent.SeparationWeight, NavAgent.DefaultSeparationWeight);
@@ -494,8 +498,6 @@ public sealed partial class NavigationSystem
         p.ObstacleAvoidanceType = slot;
         p.UpdateFlags = (uint)(RecastApi.AgentAnticipateTurns | RecastApi.AgentSeparation | RecastApi.AgentOptimizeVis | RecastApi.AgentOptimizeTopo | (avoid ? RecastApi.AgentObstacleAvoidance : 0));
         return p;
-
-        static float Positive(float value, float fallback) => float.IsFinite(value) && value > 0 ? value : fallback;
     }
 
     // Writes where the crowd put an agent into its entity, and notes that it got to its destination.
@@ -538,7 +540,7 @@ public sealed partial class NavigationSystem
 
         if (state.Walk == Walk.Moving && now.HasTarget)
         {
-            float radius = Math.Max(Positive(state.Settings.Radius, volume.Settings.AgentRadius), 0.1f);
+            float radius = Math.Max(RadiusOf(state, volume), 0.1f);
             float top = Positive(state.Settings.MaxSpeed, NavAgent.DefaultMaxSpeed);
             if (now.DistanceToTarget <= radius && speed <= Math.Max(ArrivalSpeed, top * 0.1f))
             {
@@ -547,8 +549,6 @@ public sealed partial class NavigationSystem
                 arrived.Add(state.Entity);
             }
         }
-
-        static float Positive(float value, float fallback) => float.IsFinite(value) && value > 0 ? value : fallback;
     }
 
     // The rotation that is turned about the up axis from `current` toward facing `yaw` (+Z is forward, as in glTF), by at most the turn speed for `time` seconds.

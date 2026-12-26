@@ -122,6 +122,21 @@ public sealed class AgentTests : NavigationFixture
     }
 
     [Fact]
+    public void AnAgentWithoutARadiusHasTheOneOfItsVolumeFromTheStart()
+    {
+        AddFloor();
+        _ = BakeToFile(AddVolume(settings: Volume() with { AgentRadius = 1 }));
+        Entity a = AddAgent(new Double3(-0.6, 0, 0)), b = AddAgent(new Double3(0.6, 0, 0));
+
+        Run(240);
+
+        // They stood 1.2 metres apart, which is too near for two that are 2 metres wide.
+        Assert.True(Ground(PositionOf(a), PositionOf(b)) > 1.8, $"they are {Ground(PositionOf(a), PositionOf(b))} apart");
+    }
+
+    }
+
+    [Fact]
     public void AnEntityWithoutAnAgentCannotBeSentAnywhere()
     {
         _ = Level();
