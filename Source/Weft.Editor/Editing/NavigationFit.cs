@@ -110,8 +110,8 @@ public static class NavigationFit
             Trs now = world.ComputeWorldTransform(target);
             Trs there = new(centre, now.Rotation, now.Scale);
             Entity parent = world.GetParent(target);
-            Trs local = parent.IsNull ? there : there.InLocalOf(world.ComputeWorldTransform(parent));
             Transform own = world.TryGet(target, out Transform transform) ? transform : Transform.Identity;
+            Trs local = parent.IsNull ? there : there.InLocalOf(world.ComputeWorldTransform(parent), own.ToTrs());
             own.Position = local.Position;
             if (FieldEditCommands.SetBytes(project.WorldRef, [target], transformId, 0, MemoryMarshal.AsBytes(new ReadOnlySpan<Transform>(in own)), "Fit navigation volume") is { } move)
             {

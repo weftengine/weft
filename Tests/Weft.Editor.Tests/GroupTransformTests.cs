@@ -417,6 +417,19 @@ public sealed class GroupTransformTests : IDisposable
     }
 
     [Fact]
+    public void AGestureUnderAParentThatIsFlatLeavesTheFlatAxisAsItWas()
+    {
+        Entity flat = Make("flat", new Double3(5, 0, 0), Quaternion.Identity, new Vector3(1, 0, 1));
+        Entity child = Make("child", new Double3(1, 2, 3), Quaternion.Identity, new Vector3(2, 3, 4), flat);
+
+        TransformGesture gesture = Begin([child], child, PivotMode.Center);
+        (_, Transform local) = Assert.Single(gesture.Evaluate(At(gesture.Pivot.Position + new Double3(1, 1, 1), Quaternion.Identity)));
+
+        Assert.Equal(new Double3(2, 2, 4), local.Position);
+        Assert.Equal(new Vector3(2, 3, 4), local.Scale);
+    }
+
+    [Fact]
     public void AMirroredParentCarriesAGroupTurnTheWayItLooks()
     {
         // The parent mirrors X: its children at local x = 1 and 3 are at world x = -1 and -3. Their middle is (-2, 0, 0); a quarter turn about Y puts the first, which is +1 from it, at z = -1 and the other at z = +1.

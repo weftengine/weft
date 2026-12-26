@@ -88,6 +88,23 @@ public class NumericsTests
     }
 
     [Fact]
+    public void InsideAParentThatIsFlatAPlacementKeepsWhatItHasOnThatAxis()
+    {
+        var parent = new Trs(new Double3(10, 5, 0), Quaternion.Identity, new Vector3(2, 0, 1e-45f));
+        var world = new Trs(new Double3(14, 8, 3), Quaternion.Identity, new Vector3(4, 0, 0));
+        var now = new Trs(new Double3(1, 7, 8), Quaternion.Identity, new Vector3(1, 6, 9));
+
+        Trs local = world.InLocalOf(parent, now);
+        Trs without = world.InLocalOf(parent);
+
+        Assert.Equal(new Double3(2, 7, 8), local.Position);
+        Assert.Equal(new Vector3(2, 6, 0), local.Scale);
+        Assert.Equal(new Double3(2, 0, 0), without.Position);
+        Assert.Equal(new Vector3(2, 0, 0), without.Scale);
+        Assert.Equal(new Vector3(2, 0, 0), parent.InverseTransformPoint(world.Position));
+    }
+
+    [Fact]
     public void ANonUniformParentScaleWithoutRotationComposesExactly()
     {
         var parent = new Trs(new Double3(10, 0, 0), Quaternion.Identity, new Vector3(2, 1, 4));

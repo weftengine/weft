@@ -406,11 +406,11 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         }
 
         Transform? local = null;
-        if (keepWorldTransform && ParentToBe(entity) != under && TryGet(entity, out Transform _))
+        if (keepWorldTransform && ParentToBe(entity) != under && TryGet(entity, out Transform now))
         {
             Trs placed = ComputeWorldTransform(entity);
             Trs inParent = under.IsNull ? Trs.Identity : ComputeWorldTransform(under);
-            local = Transform.From(placed.InLocalOf(inParent));
+            local = Transform.From(placed.InLocalOf(inParent, now.ToTrs()));
         }
 
         SetParent(entity, under);

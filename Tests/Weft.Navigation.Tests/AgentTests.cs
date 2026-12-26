@@ -281,6 +281,23 @@ public sealed class AgentTests : NavigationFixture
     }
 
     [Fact]
+    public void AnAgentUnderAParentThatIsScaledToNothingKeepsATransform()
+    {
+        _ = Level();
+        Entity parent = Spawn(new Double3(-8, 0, 0));
+        Entity agent = AddAgent(new Double3(1, 0, 2));
+        Ecs.SetParent(agent, parent);
+        Frame();
+        Assert.True(Navigation.SetDestination(agent, new Double3(8, 0, 0)));
+
+        Ecs.Set(parent, new Transform(new Double3(-8, 0, 0), Quaternion.Identity, Vector3.Zero));
+        Run(30);
+
+        Transform at = Ecs.Get<Transform>(agent);
+        Assert.True(double.IsFinite(at.Position.X + at.Position.Y + at.Position.Z) && float.IsFinite(at.Rotation.Length()), $"{at.Position} {at.Rotation}");
+    }
+
+    [Fact]
     public void AnAgentThatIsTeleportedIsPlacedInTheCrowdAgainAndKeepsGoing()
     {
         _ = Level();

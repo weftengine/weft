@@ -98,7 +98,7 @@ public sealed class TransformGesture
 
             Trs placed = GroupTransform.Apply(Pivot, pivotAfter, _startWorlds[i], _mode);
             Entity parent = _world.GetParent(entity);
-            Trs local = parent.IsNull ? placed : placed.InLocalOf(_world.ComputeWorldTransform(parent));
+            Trs local = parent.IsNull ? placed : placed.InLocalOf(_world.ComputeWorldTransform(parent), _world.Get<Transform>(entity).ToTrs());
             result.Add((entity, Transform.From(local)));
         }
 

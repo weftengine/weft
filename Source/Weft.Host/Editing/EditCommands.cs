@@ -334,7 +334,7 @@ public sealed class ReparentCommand(WorldRef worldRef, Entity entity, Entity new
             {
                 Trs placed = world.ComputeWorldTransform(entity);
                 Trs inParent = newParent.IsNull ? Trs.Identity : world.ComputeWorldTransform(newParent);
-                var local = Transform.From(placed.InLocalOf(inParent));
+                var local = Transform.From(placed.InLocalOf(inParent, world.Get<Transform>(entity).ToTrs()));
                 _newTransform = new byte[sizeof(Transform)];
                 new ReadOnlySpan<byte>(&local, sizeof(Transform)).CopyTo(_newTransform);
             }
