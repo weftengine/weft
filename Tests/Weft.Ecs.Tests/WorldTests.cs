@@ -62,6 +62,25 @@ public unsafe class WorldTests
     }
 
     [Fact]
+    public void AFieldTakenFromTheParentIsOneElement()
+    {
+        using var world = new World();
+        Entity parent = world.CreateEntity();
+        world.Set(parent, new Transform());
+        for (int i = 0; i < 3; i++)
+        {
+            world.Set(world.CreateEntity(null, parent), new Transform());
+        }
+
+        Entity transform = world.Component<Transform>();
+        using Query query = world.CreateQuery([new QueryTerm(transform), new QueryTerm(transform, QueryOperator.Optional, QuerySource.ParentCascade)]);
+        var seen = new List<(int Own, int Parents)>();
+        query.ForEachTable((in TableView view) => seen.Add((view.Field<Transform>(0).Length, view.Field<Transform>(1).Length)));
+
+        Assert.Equal([(1, 0), (3, 1)], seen);
+    }
+
+    [Fact]
     public void AFrameIsNotRunInsideAnother()
     {
         using var world = new World();

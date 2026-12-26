@@ -47,10 +47,11 @@ public readonly unsafe ref struct TableView
     /// <summary>The memory of the component of the term with this index, or null when the table has none (a <c>Not</c> or absent optional term).</summary>
     public byte* FieldPointer(int index, int size) => (byte*)Flecs.FieldWSize(_it, (nuint)size, (sbyte)index);
 
+    /// <summary>The components of the term with this index: one for each entity, only one when it is taken from elsewhere (<see cref="QuerySource.ParentCascade"/>), or none when the table has none.</summary>
     public Span<T> Field<T>(int index)
         where T : unmanaged
     {
         byte* data = FieldPointer(index, sizeof(T));
-        return data is null ? default : new Span<T>(data, _it->Count);
+        return data is null ? default : new Span<T>(data, Flecs.FieldIsSelf(_it, (sbyte)index) ? _it->Count : 1);
     }
 }
