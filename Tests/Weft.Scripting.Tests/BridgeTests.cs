@@ -415,6 +415,18 @@ public class BridgeTests
     // ---- What scripts hand over ----------------------------------------------------------------------------------------------------------------
 
     [Fact]
+    public void AnErrorThatQuotesAVeryLongStringIsCut()
+    {
+        using var f = new VmFixture();
+        f.Vm.SetGlobal("pet", new Animal());
+
+        string message = f.Run("local _, message = pcall(function() pet.mood = string.rep('x', 1000000) end) return message")[0].ToStringValue();
+
+        Assert.Contains("xxx", message);
+        Assert.InRange(message.Length, 1, 20_000);
+    }
+
+    [Fact]
     public void LookingAfterTheConnectionsMakesNoGarbage()
     {
         using var f = new VmFixture();

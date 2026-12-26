@@ -113,12 +113,7 @@ public sealed unsafe partial class LuauVm
 
         try
         {
-            byte[] bytes = files.ReadAllBytes(path);
-            fixed (byte* data = bytes)
-            {
-                Lua.Pushlstring(L, data, (nuint)bytes.Length);
-            }
-
+            Stack.PushBytes(L, files.ReadAllBytes(path));
             return 1;
         }
         catch (IOException e)

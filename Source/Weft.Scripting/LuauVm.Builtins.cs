@@ -39,9 +39,11 @@ public sealed unsafe partial class LuauVm
 
     private static int Fail(State* L, string message)
     {
+        // A message often quotes what the script gave, which can be of any length.
+        const int MaxMessage = 16 * 1024;
         if (Stack.Reserve(L, 2))
         {
-            Stack.PushString(L, message);
+            Stack.PushString(L, message.Length > MaxMessage ? message[..MaxMessage] + "..." : message);
         }
 
         return Lua.Raise;

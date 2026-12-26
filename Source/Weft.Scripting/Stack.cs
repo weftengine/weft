@@ -26,26 +26,40 @@ internal static unsafe class Stack
         return text is null ? "" : Encoding.UTF8.GetString(text, (int)length);
     }
 
+    // Above it (MAXSSIZE) Luau raises an error, which would jump over the managed code that is calling.
+    private const long MaxStringBytes = 1L << 30;
+
+    public static void PushBytes(State* L, ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length > MaxStringBytes)
+        {
+            throw new ValueException("a string cannot be longer than 1 GiB");
+        }
+
+        fixed (byte* data = bytes)
+        {
+            Lua.Pushlstring(L, data, (nuint)bytes.Length);
+        }
+    }
+
     public static void PushString(State* L, string text)
     {
-        int max = Encoding.UTF8.GetMaxByteCount(text.Length);
-        if (max <= 512)
+        if (text.Length <= 160)
         {
-            Span<byte> buffer = stackalloc byte[Math.Max(max, 1)];
+            Span<byte> buffer = stackalloc byte[512];
             int length = Encoding.UTF8.GetBytes(text, buffer);
-            fixed (byte* bytes = buffer)
-            {
-                Lua.Pushlstring(L, bytes, (nuint)length);
-            }
-
+            PushBytes(L, buffer[..length]);
             return;
         }
 
-        byte[] encoded = Encoding.UTF8.GetBytes(text);
-        fixed (byte* bytes = encoded)
+        // Up to 3 bytes for a character, so the length in bytes of a very long text does not fit an int.
+        if (text.Length > MaxStringBytes / 3
+            && (long)Encoding.UTF8.GetByteCount(text.AsSpan(0, text.Length / 2)) + Encoding.UTF8.GetByteCount(text.AsSpan(text.Length / 2)) > MaxStringBytes)
         {
-            Lua.Pushlstring(L, bytes, (nuint)encoded.Length);
+            throw new ValueException("a string cannot be longer than 1 GiB");
         }
+
+        PushBytes(L, Encoding.UTF8.GetBytes(text));
     }
 
     /// <summary>Makes sure <paramref name="extra"/> more values fit; false when the stack cannot grow (it never raises an error).</summary>
