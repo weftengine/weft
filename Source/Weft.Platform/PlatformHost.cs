@@ -170,6 +170,19 @@ public static unsafe class PlatformHost
 
     public static void ClearQuitRequest() => QuitRequested = false;
 
+    /// <summary>
+    /// Whether <paramref name="window"/> was asked to close or the application to quit since this was last asked. For an application that may stay open (to ask about unsaved work): closing the last window sends
+    /// both requests, so both are taken here.
+    /// </summary>
+    public static bool TakeQuitRequest(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        bool asked = window.CloseRequested || QuitRequested;
+        window.ClearCloseRequest();
+        ClearQuitRequest();
+        return asked;
+    }
+
     internal static void Register(Window window) => s_windows.Add(window.Id, window);
 
     internal static void Unregister(Window window) => s_windows.Remove(window.Id);

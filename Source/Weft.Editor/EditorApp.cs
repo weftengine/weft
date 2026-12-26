@@ -547,7 +547,7 @@ public static unsafe class EditorApp
         public void Loop()
         {
             _previous = 0;
-            while (!PlatformHost.QuitRequested && !_quit)
+            while (!_quit)
             {
                 double now = _clock.Elapsed.TotalSeconds;
                 float delta = Math.Min((float)(now - _previous), 0.25f);
@@ -574,32 +574,12 @@ public static unsafe class EditorApp
                 }
 
                 project?.ApplyPendingStop();
-                if (_window.CloseRequested)
-                {
-                    _window.ClearCloseRequest();
-                    if (_export is { Busy: true })
-                    {
-                        _openQuitExport = true;
-                    }
-                    else if (project is { Dirty: true })
-                    {
-                        _openQuit = true;
-                    }
-                    else
-                    {
-                        break;
-                    }
-                }
-
-                // The export that was cancelled to quit has ended: the quit goes on as it would have (the question about unsaved changes first).
-                if (_quitWhenExportEnds && _export is not { Busy: true })
+                // The close button of the window, the system or a signal that ends the application, or an export that was cancelled to quit and has ended.
+                if (PlatformHost.TakeQuitRequest(_window) || (_quitWhenExportEnds && _export is not { Busy: true }))
                 {
                     _quitWhenExportEnds = false;
-                    if (project is { Dirty: true })
-                    {
-                        _openQuit = true;
-                    }
-                    else
+                    RequestQuit(project);
+                    if (_quit)
                     {
                         break;
                     }
@@ -623,6 +603,23 @@ public static unsafe class EditorApp
                     Profiler.FrameMark();
                     Profiler.Plot(s_frameTimePlot, _cpuMilliseconds);
                 }
+            }
+        }
+
+        /// <summary>Every way to quit ends here: after an export that runs has been cancelled and the question about unsaved changes answered.</summary>
+        private void RequestQuit(EditorProject? project)
+        {
+            if (_export is { Busy: true })
+            {
+                _openQuitExport = true;
+            }
+            else if (project is { Dirty: true })
+            {
+                _openQuit = true;
+            }
+            else
+            {
+                _quit = true;
             }
         }
 
@@ -1284,18 +1281,7 @@ public static unsafe class EditorApp
                 Ui.Separator();
                 if (IconUi.MenuItem(_icons, IconId.Quit, "Quit"))
                 {
-                    if (_export is { Busy: true })
-                    {
-                        _openQuitExport = true;
-                    }
-                    else if (project.Dirty)
-                    {
-                        _openQuit = true;
-                    }
-                    else
-                    {
-                        _quit = true;
-                    }
+                    RequestQuit(project);
                 }
 
                 Gui.EndMenu();

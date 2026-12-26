@@ -142,6 +142,25 @@ public unsafe class PlatformTests : IDisposable
     }
 
     [Fact]
+    public void ClosingTheLastWindowIsOneQuitRequest()
+    {
+        using var window = new Window("only", 64, 64);
+        Assert.False(PlatformHost.TakeQuitRequest(window));
+
+        Push(EventType.WindowCloseRequested, window.Id); // what SDL sends for the close button of the last window
+        Push(EventType.Quit);
+        PlatformHost.PumpEvents();
+        Assert.True(PlatformHost.TakeQuitRequest(window));
+        Assert.False(PlatformHost.QuitRequested);
+        Assert.False(window.CloseRequested);
+
+        Push(EventType.Quit); // a signal, or Cmd+Q
+        PlatformHost.PumpEvents();
+        Assert.True(PlatformHost.TakeQuitRequest(window));
+        Assert.False(PlatformHost.TakeQuitRequest(window));
+    }
+
+    [Fact]
     public void RawEventsSeeEveryEventBeforeTheyAreHandled()
     {
         var seen = new System.Collections.Generic.List<uint>();
