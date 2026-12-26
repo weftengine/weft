@@ -63,8 +63,12 @@ public sealed unsafe partial class LuauVm
 
     internal void DropReference(int reference) => _droppedReferences.Enqueue(reference);
 
-    /// <summary>A reference to the function at <paramref name="index"/>, owned by the owner of the running script.</summary>
-    internal LuauFunction CreateFunction(State* L, int index) => new(this, OwnerOf(L), Lua.Ref(L, index));
+    /// <summary>A reference to the function at <paramref name="index"/>, owned by whoever its code belongs to; a native function by the script that gives it.</summary>
+    internal LuauFunction CreateFunction(State* L, int index)
+    {
+        int owner = Lua.FunctionOwner(L, index);
+        return new LuauFunction(this, owner == 0 ? CallerOf(L) : _owners[owner - 1], Lua.Ref(L, index));
+    }
 
     /// <summary>
     /// The thread the engine calls an owner's functions on. It stays below the stack top of whatever is running, so a function that

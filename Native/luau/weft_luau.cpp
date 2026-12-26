@@ -9,8 +9,10 @@
 
 #include "lualib.h"
 #include "luacode.h"
+#include "lapi.h"
 #include "ldo.h"
 #include "lstate.h"
+#include "ltable.h"
 #include "Luau/CodeGen.h"
 
 namespace
@@ -204,6 +206,18 @@ void leave(Vm* vm, bool outermost)
     }
 }
 
+// Where the metatable of an environment keeps the owner.
+constexpr int kOwnerSlot = 1;
+
+int ownerOf(const Closure* function)
+{
+    const LuaTable* metatable = function->isC ? nullptr : function->env->metatable;
+    if (!metatable)
+        return 0;
+    const TValue* owner = luaH_getnum(const_cast<LuaTable*>(metatable), kOwnerSlot);
+    return ttisnumber(owner) ? int(nvalue(owner)) : 0;
+}
+
 } // namespace
 
 lua_State* weft_luau_newstate(size_t memory_limit)
@@ -346,6 +360,38 @@ weft_luau_result weft_luau_load(lua_State* L, const char* chunk_name, const char
         Luau::CodeGen::compile(L, -1, Luau::CodeGen::CodeGen_OnlyNativeModules);
 
     return WEFT_LUAU_OK;
+}
+
+void weft_luau_set_environment_owner(lua_State* L, int index, int owner)
+{
+    if (!lua_getmetatable(L, index))
+        return;
+    // A read-only metatable is kept with a cache of its metamethods, which only lua_setreadonly takes away and puts back.
+    lua_setreadonly(L, -1, 0);
+    lua_pushnumber(L, owner);
+    lua_rawseti(L, -2, kOwnerSlot);
+    lua_setreadonly(L, -1, 1);
+    lua_pop(L, 1);
+}
+
+int weft_luau_function_owner(lua_State* L, int index)
+{
+    const TValue* value = luaA_toobject(L, index);
+    return value && ttisfunction(value) ? ownerOf(clvalue(value)) : 0;
+}
+
+int weft_luau_caller_owner(lua_State* L)
+{
+    for (const CallInfo* ci = L->ci; ci > L->base_ci; ci--)
+    {
+        if (ttisfunction(ci->func) && !clvalue(ci->func)->isC)
+        {
+            if (int owner = ownerOf(clvalue(ci->func)))
+                return owner;
+            break;
+        }
+    }
+    return int(reinterpret_cast<intptr_t>(lua_getthreaddata(L)));
 }
 
 void weft_luau_free(void* memory)

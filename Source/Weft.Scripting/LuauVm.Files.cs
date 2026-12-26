@@ -46,7 +46,7 @@ public sealed unsafe partial class LuauVm
             return false;
         }
 
-        if (_options.CanAccessFile is { } can && !can(OwnerOf(L), path, write))
+        if (_options.CanAccessFile is { } can && !can(CallerOf(L), path, write))
         {
             error = $"{path}: access denied";
             return false;

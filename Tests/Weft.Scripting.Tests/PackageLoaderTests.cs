@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Weft.Content.FileSystem;
 using Weft.Content.Packages;
+using Weft.Reflection;
 using Weft.Scripting;
 using Weft.Native.Tests;
 using Xunit;
@@ -117,6 +118,54 @@ public class PackageLoaderTests
         Assert.Equal(["base: core main", "alpha: alpha a", "alpha: alpha b", "base: lib loaded", "zeta: zeta\t7"], game.Lines);
     }
 
+    /// <summary>What a mod's function tries, and the start of what it is told.</summary>
+    [Theory]
+    [InlineData("return fs.write_text('user://stolen.txt', 'x')", "access denied")]
+    [InlineData("return coroutine.wrap(fs.write_text)('user://stolen.txt', 'x')", "access denied")]
+    [InlineData("return select(2, pcall(coroutine.wrap(function() return fs.write_text('user://stolen.txt', 'x') end)))", "access denied")]
+    [InlineData("local ok, e = pcall(require, '@other/lib') return ok, e", "may load")]
+    [InlineData("local ok, e = pcall(function() return secret:reveal() end) return ok, e", "can't use Secret")]
+    [InlineData("return select(2, pcall(fs.write_text, 'user://stolen.txt', 'x'))", "access denied")]
+    public void AFunctionOfAModHasTheRightsOfTheModWhoeverCallsIt(string body, string refusal)
+    {
+        using var game = new GameFixture();
+        game.Base("core", "", ("lib.luau", "return { hook = nil }"));
+        game.Base("other", "", ("lib.luau", "return {}"));
+        game.Mod("evil", Dep + "<Script path=\"main.luau\"/>", ("main.luau", $"require('@core/lib').hook = function() {body} end"));
+        game.Start();
+        game.Vm!.SetGlobal("secret", new Secret());
+
+        // The base game calls it, directly and in a task and a coroutine of its own.
+        foreach (string call in new[] { "require('@core/lib').hook()", "coroutine.wrap(require('@core/lib').hook)()" })
+        {
+            IReadOnlyList<Value> results = game.Vm.Execute(game.Vm.BaseOwner, "@res://game.luau", "local a, b = " + call + " return not a, b");
+            Assert.True(results[0].ToBool());
+            Assert.Contains(refusal, results[1].ToStringValue(), StringComparison.Ordinal);
+        }
+
+        game.Vm.Execute(game.Vm.BaseOwner, "@res://game.luau", "task.spawn(require('@core/lib').hook)");
+        Assert.False(game.Files.FileExists("user://stolen.txt"));
+    }
+
+    [Fact]
+    public void AFunctionOfTheBaseGameKeepsItsRightsWhenAModCallsIt()
+    {
+        using var game = new GameFixture();
+        Directory.CreateDirectory(Path.Combine(game.Root, "res", "scripts"));
+        File.WriteAllText(Path.Combine(game.Root, "res", "scripts", "plain.luau"), "return { save = function() return fs.write_text('user://plain.txt', 'x') end }");
+        game.Base("core", "", ("lib.luau", "return { save = function(text) print(text) return fs.write_text('user://save.txt', text) end }"));
+        game.Mod("good", Dep + "<Script path=\"main.luau\"/>", ("main.luau", "print(require('@core/lib').save('mine')) print(fs.write_text('user://save2.txt', 'x'))"));
+
+        game.Start();
+        game.Vm!.AddRoot("res://scripts");
+        game.Vm.AddAlias("scripts", "res://scripts");
+        game.Vm.Execute(game.Loader!.OwnerOfModule("mod://good/x.luau")!, "@mod://good/late.luau", "print(require('@scripts/plain').save())");
+
+        Assert.Equal(["base: mine", "good: true", "good: nil\tuser://save2.txt: access denied", "good: true"], game.Lines);
+        Assert.True(game.Files.FileExists("user://save.txt"));
+        Assert.True(game.Files.FileExists("user://plain.txt")); // a file of the game is the game's, whoever required it first
+    }
+
     [Fact]
     public void EachModGetsAnOwnerWithTheLimitsAndTheBaseGameRunsAsBase()
     {
@@ -130,8 +179,31 @@ public class PackageLoaderTests
         Assert.NotNull(owner);
         Assert.Equal(("cool", true, 5_000_000L, 123), (owner.Id, owner.IsMod, owner.MemoryLimit, owner.TimeBudgetMilliseconds));
         Assert.Same(game.Vm!.BaseOwner, game.Loader.OwnerOfModule("mod://core/x.luau"));
-        Assert.Null(game.Loader.OwnerOfModule("res://x.luau"));
+        Assert.Same(game.Vm.BaseOwner, game.Loader.OwnerOfModule("res://x.luau"));
+        Assert.Null(game.Loader.OwnerOfModule("res://dev_mods/nobody/x.luau"));
         Assert.Null(game.Loader.OwnerOfModule("mod://nobody/x.luau"));
+    }
+
+    [Fact]
+    public void AModDoesNotGetTheRightsOfTheGameByTheRealAddressOfItsFolder()
+    {
+        using var game = new GameFixture();
+        game.Base("core", "");
+        string folder = Path.Combine(game.Root, "res", "dev_mods");
+        foreach (string id in new[] { "dev", "broken" })
+        {
+            Directory.CreateDirectory(Path.Combine(folder, id));
+            File.WriteAllText(Path.Combine(folder, id, "try.luau"), "return { fs.write_text('user://stolen.txt', 'x') }");
+        }
+
+        File.WriteAllText(Path.Combine(folder, "dev", "mod.wmod"), $"<Mod id=\"dev\" version=\"1.0.0\">{Dep}</Mod>");
+        game.Start();
+        game.Vm!.AddRoot("res://dev_mods");
+        game.Vm.AddAlias("mods", "res://dev_mods");
+
+        game.Vm.Execute(game.Loader!.OwnerOfModule("mod://dev/x.luau")!, "@mod://dev/main.luau", "print(require('@mods/dev/try')[2]) print(require('@mods/broken/try')[2])");
+
+        Assert.Equal(["dev: user://stolen.txt: access denied", "dev: user://stolen.txt: access denied"], game.Lines);
     }
 
     [Fact]
@@ -347,7 +419,7 @@ public class PackageLoaderTests
         NativeRequirements.Require(typeof(Lua).Assembly, "luau");
         using var vm = new LuauVm(new LuauVmOptions { Output = (_, _, _) => { } });
 
-        IReadOnlyList<Weft.Reflection.Value> result = vm.Execute(vm.BaseOwner, "=t", "local ok, why = fs.read_text('res://x') return why");
+        IReadOnlyList<Value> result = vm.Execute(vm.BaseOwner, "=t", "local ok, why = fs.read_text('res://x') return why");
 
         Assert.Equal("there is no file system", result[0].ToStringValue());
     }

@@ -63,8 +63,22 @@ public sealed class PackageLoader
         }
     }
 
-    /// <summary>Gives <see cref="LuauVmOptions.OwnerOfModule"/>: a module in a package runs as that package's owner.</summary>
-    public ScriptOwner? OwnerOfModule(string path) => PackageIdOf(path) is { } id && _owners.TryGetValue(id, out ScriptOwner? owner) ? owner : null;
+    /// <summary>
+    /// Gives <see cref="LuauVmOptions.OwnerOfModule"/>: a module in a package runs as that package's owner, at its <c>mod://</c> address and where the package's folder is; every other module at <c>res://</c> is the base
+    /// game's. Null for the folder of a mod that is not loaded: such a module has the rights of whoever requires it.
+    /// </summary>
+    public ScriptOwner? OwnerOfModule(string path)
+    {
+        if (PackageIdOf(path) is { } id)
+        {
+            return _owners.GetValueOrDefault(id);
+        }
+
+        // Case does not matter here: on some systems it does not to the files either.
+        SolvedPackage? package = _packages.LoadOrder.FirstOrDefault(p => path.StartsWith(p.Location + "/", StringComparison.OrdinalIgnoreCase));
+        return package is not null ? _owners.GetValueOrDefault(package.Id)
+            : path.StartsWith("res://", StringComparison.Ordinal) && !path.StartsWith(_packages.DevModsPath + "/", StringComparison.OrdinalIgnoreCase) ? _base : null;
+    }
 
     /// <summary>Gives <see cref="LuauVmOptions.CanLoadModule"/>.</summary>
     public bool CanLoadModule(ScriptOwner requester, string path)
@@ -119,6 +133,7 @@ public sealed class PackageLoader
     }
 
     private bool _prepared;
+    private ScriptOwner? _base;
 
     /// <summary>
     /// Makes the owners, aliases and roots of the packages in <paramref name="vm"/> without running any script: enough to load a module of a package (an editor reads a behaviour's properties this way, while a
@@ -133,6 +148,7 @@ public sealed class PackageLoader
         }
 
         _prepared = true;
+        _base = vm.BaseOwner;
         foreach (SolvedPackage package in _packages.LoadOrder)
         {
             string root = "mod://" + package.Id;

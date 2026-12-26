@@ -58,7 +58,7 @@ public sealed unsafe partial class LuauVm : IDisposable, IScriptEnvironments
     private readonly List<ScriptOwner> _owners = [];
     private readonly ModuleResolver _resolver;
     private readonly HashSet<string> _loading = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, ReloadScope> _scopes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (ReloadScope Scope, ScriptOwner Owner)> _scopes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, nint> _nativeNames = new(StringComparer.Ordinal);
     private int _nextCategory = 1;
     private bool _disposed;
@@ -239,6 +239,7 @@ public sealed unsafe partial class LuauVm : IDisposable, IScriptEnvironments
 
         Lua.Setthreaddata(thread, (void*)(nint)(owner.Index + 1));
         Lua.LuaLSandboxthread(thread);
+        MarkEnvironment(thread, Lua.Globalsindex, owner);
         return thread;
     }
 
@@ -277,7 +278,17 @@ public sealed unsafe partial class LuauVm : IDisposable, IScriptEnvironments
 
     internal State* Main => _main;
 
+    /// <summary>The owner a thread was made for: who its memory and its time count for. What code may do depends on whose code it is instead (<see cref="CallerOf"/>).</summary>
     internal ScriptOwner OwnerOf(State* thread) => _owners[(int)(nint)Lua.Getthreaddata(thread) - 1];
+
+    /// <summary>
+    /// Whose code is calling the engine: the owner of the nearest Luau function, whatever thread it runs on. A mod's callback has the rights of the mod when the base game calls it, and a function of the base game keeps
+    /// its own when a mod does. Everything that asks what a script may do asks this.
+    /// </summary>
+    internal ScriptOwner CallerOf(State* L) => _owners[Lua.CallerOwner(L) - 1];
+
+    /// <summary>Makes the functions loaded with the environment at <paramref name="index"/> the code of <paramref name="owner"/>.</summary>
+    internal static void MarkEnvironment(State* L, int index, ScriptOwner owner) => Lua.SetEnvironmentOwner(L, index, owner.Index + 1);
 
     internal nint StateAddress => (nint)_main;
 
@@ -302,13 +313,13 @@ public sealed unsafe partial class LuauVm : IDisposable, IScriptEnvironments
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 
-    /// <summary>A thread made by a script (a coroutine) belongs to the owner of the script that made it.</summary>
+    /// <summary>A thread made by a script (a coroutine) belongs to the owner of the code that made it.</summary>
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void UserThread(State* parent, State* child)
     {
         if (parent is not null)
         {
-            Lua.Setthreaddata(child, Lua.Getthreaddata(parent));
+            Lua.Setthreaddata(child, (void*)(nint)Lua.CallerOwner(parent));
         }
     }
 }

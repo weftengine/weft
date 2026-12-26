@@ -358,7 +358,7 @@ public sealed unsafe class ScriptScheduler
         }
         else
         {
-            ScriptOwner owner = _vm.OwnerOf(L);
+            ScriptOwner owner = _vm.CallerOf(L);
             State* thread = _vm.NewThread(owner, out int reference);
             entry.Thread = thread;
             entry.Owner = owner;

@@ -124,7 +124,7 @@ public sealed unsafe partial class LuauVm
             text.Append(Stack.Describe(L, i));
         }
 
-        ScriptOwner owner = vm.OwnerOf(L);
+        ScriptOwner owner = vm.CallerOf(L);
         if (vm._options.Output is { } output)
         {
             output(owner, text.ToString(), warning);
@@ -185,7 +185,7 @@ public sealed unsafe partial class LuauVm
 
         string request = Stack.ReadString(L, 1);
         ResolvedModule module = vm._resolver.Resolve(CallerChunk(L), request);
-        if (module.Path is not null && vm._options.CanLoadModule is { } canLoad && !canLoad(vm.OwnerOf(L), module.Path))
+        if (module.Path is not null && vm._options.CanLoadModule is { } canLoad && !canLoad(vm.CallerOf(L), module.Path))
         {
             throw new ValueException($"module '{request}' is not one that this script may load");
         }
@@ -217,17 +217,19 @@ public sealed unsafe partial class LuauVm
                 throw new ValueException($"cyclic require: {module.Key} is already being loaded");
             }
 
+            // The engine's own modules (@engine/…) are the base game's.
+            ScriptOwner owner = module.Path is null ? BaseOwner : _options.OwnerOfModule?.Invoke(module.Key) ?? CallerOf(L);
             var scope = new ReloadScope();
             try
             {
                 using (ScriptScope.Enter(scope))
                 {
-                    vm.RunModule(L, module);
+                    vm.RunModule(L, module, owner);
                 }
 
                 if (module.Path is not null)
                 {
-                    vm._scopes[module.Key] = scope; // what the module registered, for ReloadModule
+                    vm._scopes[module.Key] = (scope, owner); // what the module registered, for ReloadModule
                 }
             }
             catch
@@ -247,9 +249,8 @@ public sealed unsafe partial class LuauVm
     }
 
     /// <summary>Runs the module in a thread of its own (so it cannot yield into the requirer) and leaves its single result on top of <paramref name="requester"/>.</summary>
-    private void RunModule(State* requester, ResolvedModule module)
+    private void RunModule(State* requester, ResolvedModule module, ScriptOwner owner)
     {
-        ScriptOwner owner = _options.OwnerOfModule?.Invoke(module.Key) ?? OwnerOf(requester);
         string source = module.EmbeddedSource ?? _options.Files.ReadAllText(module.Path!);
 
         State* thread = NewThread(owner, out int reference);

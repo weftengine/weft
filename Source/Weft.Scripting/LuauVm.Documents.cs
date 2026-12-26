@@ -205,6 +205,7 @@ internal sealed unsafe class LuauScriptEnvironment : ScriptEnvironment
             }
 
             _ = Lua.Setmetatable(L, -2);
+            LuauVm.MarkEnvironment(L, -1, owner);
             _table = Lua.Ref(L, -1);
         }
         finally
@@ -300,7 +301,7 @@ internal sealed unsafe class LuauScriptEnvironment : ScriptEnvironment
 public sealed unsafe partial class LuauVm
 {
     /// <summary>A reference to the table at <paramref name="index"/>, owned by the owner of the running script.</summary>
-    internal LuauTable CreateTable(State* L, int index) => new(this, OwnerOf(L), Lua.Ref(L, index));
+    internal LuauTable CreateTable(State* L, int index) => new(this, CallerOf(L), Lua.Ref(L, index));
 
     /// <summary>A new environment for the script that is calling the engine (<see cref="ScriptCaller.Current"/>); the base game's when none is.</summary>
     public ScriptEnvironment Create()

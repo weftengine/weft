@@ -282,7 +282,7 @@ public sealed unsafe partial class LuauVm
             throw new ValueException("attempt to use a destroyed object");
         }
 
-        ScriptOwner owner = OwnerOf(L);
+        ScriptOwner owner = CallerOf(L);
         if (owner.IsMod && IsModsBlocked(obj.Class))
         {
             throw new ValueException($"mod \"{owner.Id}\" can't use {obj.Class.Name}: it is the base game's");
@@ -465,7 +465,7 @@ public sealed unsafe partial class LuauVm
                 }
             }
 
-            using (ScriptCaller.Enter(OwnerOf(L)))
+            using (ScriptCaller.Enter(CallerOf(L)))
             {
                 method.Invoke(target, arguments.AsSpan(0, count), results.AsSpan(0, method.Results.Length));
             }
@@ -569,7 +569,7 @@ public sealed unsafe partial class LuauVm
             throw new ValueException($"bad value for {obj.Class.Name}.{member.Name}: {e.Message}");
         }
 
-        using (ScriptCaller.Enter(vm.OwnerOf(L)))
+        using (ScriptCaller.Enter(vm.CallerOf(L)))
         {
             property.Setter!(obj, in value);
         }

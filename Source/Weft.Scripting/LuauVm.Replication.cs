@@ -67,7 +67,7 @@ public sealed unsafe partial class LuauVm
             arguments[i] = vm.ReadCallValue(L, i + 2, 0);
         }
 
-        using (ScriptCaller.Enter(vm.OwnerOf(L)))
+        using (ScriptCaller.Enter(vm.CallerOf(L)))
         {
             calls.CallVariadic(method, arguments);
         }

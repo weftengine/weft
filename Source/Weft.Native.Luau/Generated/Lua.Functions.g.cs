@@ -33,6 +33,9 @@ public static unsafe partial class Lua
     [DllImport(LibraryName, EntryPoint = "lua_callbacks", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern Callbacks* Callbacks(State* L);
 
+    [DllImport(LibraryName, EntryPoint = "weft_luau_caller_owner", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int CallerOwner(State* L);
+
     [DllImport(LibraryName, EntryPoint = "lua_callhook", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void Callhook(State* L, delegate* unmanaged[Cdecl]<State*, Debug*, void> hook, void* userdata);
 
@@ -71,6 +74,9 @@ public static unsafe partial class Lua
 
     [DllImport(LibraryName, EntryPoint = "weft_luau_free", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void Free(void* memory);
+
+    [DllImport(LibraryName, EntryPoint = "weft_luau_function_owner", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int FunctionOwner(State* L, int index);
 
     [DllImport(LibraryName, EntryPoint = "lua_gc", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int Gc(State* L, int what, int data);
@@ -428,6 +434,9 @@ public static unsafe partial class Lua
 
     [DllImport(LibraryName, EntryPoint = "weft_luau_set_category_limit", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void SetCategoryLimit(State* L, int category, nuint bytes);
+
+    [DllImport(LibraryName, EntryPoint = "weft_luau_set_environment_owner", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void SetEnvironmentOwner(State* L, int index, int owner);
 
     [DllImport(LibraryName, EntryPoint = "weft_luau_set_error_hook", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void SetErrorHook(State* L, delegate* unmanaged[Cdecl]<State*, int, void> hook);

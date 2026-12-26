@@ -89,9 +89,10 @@ public sealed class PackageSet : IDisposable
     private readonly List<SolvedPackage> _mounted = [];
     private readonly List<string> _problems;
 
-    private PackageSet(VirtualFileSystem files, SolveResult result, List<string> problems)
+    private PackageSet(VirtualFileSystem files, SolveResult result, List<string> problems, string devModsPath)
     {
         _files = files;
+        DevModsPath = devModsPath;
         Packages = result.Packages;
         LoadOrder = result.LoadOrder;
         _problems = problems;
@@ -105,6 +106,9 @@ public sealed class PackageSet : IDisposable
     public IReadOnlyList<SolvedPackage> LoadOrder { get; }
 
     public IReadOnlyList<string> Problems => _problems;
+
+    /// <summary>The folder the mods of a development build were looked for in (<see cref="PackageOptions.DevModsPath"/>).</summary>
+    public string DevModsPath { get; }
 
     public SolvedPackage? Find(string id) => Packages.FirstOrDefault(p => p.Id == id);
 
@@ -140,7 +144,7 @@ public sealed class PackageSet : IDisposable
         }
 
         SolveResult result = PackageSolver.Solve(candidates, new SolveOptions(options.ApiVersion, options.GameVersion, UserModSettings.LoadDisabled(files, options.UserSettingsPath)));
-        var set = new PackageSet(files, result, problems);
+        var set = new PackageSet(files, result, problems, options.DevModsPath);
         foreach (SolvedPackage package in result.LoadOrder)
         {
             package.Source = package.Candidate.OpenSource();

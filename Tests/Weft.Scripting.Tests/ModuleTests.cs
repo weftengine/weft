@@ -270,5 +270,9 @@ public class ModuleTests
 
         // The owner that prints shows who ran each module: the mod's own file runs as the mod, the one the host assigned as the base game.
         Assert.Equal([("themod", "mod lib", false), ("base", "base lib", false)], f.Output);
+
+        // And a reload of the mod's file does not make it the base game's.
+        Assert.True(f.Vm.ReloadModule(folder.Root + "/mod_lib.luau").Success);
+        Assert.Equal(("themod", "mod lib", false), f.Output[^1]);
     }
 }

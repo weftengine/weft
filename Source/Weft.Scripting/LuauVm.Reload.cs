@@ -35,7 +35,7 @@ public sealed unsafe partial class LuauVm
     {
         ThrowIfDisposed();
         string key = ModuleResolver.Normalize(path);
-        if (!_scopes.TryGetValue(key, out ReloadScope? old))
+        if (!_scopes.TryGetValue(key, out (ReloadScope Scope, ScriptOwner Owner) old))
         {
             return new ModuleReload(false, $"{key} is not a loaded module.");
         }
@@ -48,7 +48,7 @@ public sealed unsafe partial class LuauVm
         {
             using (ScriptScope.Enter(scope))
             {
-                RunModule(L, new ResolvedModule(key, "@" + key, key, null));
+                RunModule(L, new ResolvedModule(key, "@" + key, key, null), old.Owner);
             }
         }
         catch (Exception e) when (e is ScriptException or ValueException or IOException)
@@ -67,7 +67,7 @@ public sealed unsafe partial class LuauVm
             int previous = Lua.Rawgetfield(L, cache, cacheKey); // top + 3
             if (previous == (int)LuaType.Ttable && Lua.Type(L, fresh) == (int)LuaType.Ttable && Lua.Rawequal(L, top + 3, fresh) == 0 && Lua.Getreadonly(L, top + 3) == 0)
             {
-                CallOnReload(L, fresh, top + 3, key);
+                CallOnReload(L, fresh, top + 3, key, old.Owner);
                 PatchTable(L, top + 3, fresh);
                 patched = true;
             }
@@ -80,8 +80,8 @@ public sealed unsafe partial class LuauVm
         }
 
         Lua.Settop(L, top);
-        old.Cleanup();
-        _scopes[key] = scope;
+        old.Scope.Cleanup();
+        _scopes[key] = (scope, old.Owner);
         ModuleReloaded?.Invoke(key);
         return new ModuleReload(true, patched ? "updated in place" : "replaced");
     }
@@ -113,7 +113,7 @@ public sealed unsafe partial class LuauVm
     }
 
     /// <summary>Calls <c>new.on_reload(new, old)</c> if the new module has it, as the module's own owner. A failure is logged: the update goes on.</summary>
-    private void CallOnReload(State* L, int newIndex, int oldIndex, string key)
+    private void CallOnReload(State* L, int newIndex, int oldIndex, string key, ScriptOwner owner)
     {
         if (GetField(L, newIndex, "on_reload") != (int)LuaType.Tfunction)
         {
@@ -121,7 +121,6 @@ public sealed unsafe partial class LuauVm
             return;
         }
 
-        ScriptOwner owner = _options.OwnerOfModule?.Invoke(key) ?? BaseOwner;
         State* thread = NewThread(owner, out int reference);
         try
         {

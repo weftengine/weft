@@ -99,6 +99,19 @@ WEFT_LUAU_API weft_luau_result weft_luau_resume(lua_State* L, lua_State* from, i
  * of the function's environment, 0 for the globals. */
 WEFT_LUAU_API weft_luau_result weft_luau_load(lua_State* L, const char* chunk_name, const char* source, size_t size, int env);
 
+/* Whose code is whose. The environment of a function says who its code belongs to, whoever calls it and on whatever thread: the owner
+ * (a number the host chooses, not 0) is kept in the metatable of the environment, which no script can reach. */
+
+/* Marks the table at index, which must have a metatable, as the environment of an owner's code. */
+WEFT_LUAU_API void weft_luau_set_environment_owner(lua_State* L, int index, int owner);
+
+/* The owner of the Luau function at index: 0 for a native function, for another value, and when its environment has no owner. */
+WEFT_LUAU_API int weft_luau_function_owner(lua_State* L, int index);
+
+/* The owner of the Luau code that is calling the managed function that runs: the nearest function that is not a native one, so that
+ * pcall(fs.write_text, ...) is the caller's. A thread with only native functions (coroutine.wrap(fs.write_text)) has its thread data. */
+WEFT_LUAU_API int weft_luau_caller_owner(lua_State* L);
+
 /* Frees memory that luau_compile returned (it comes from this library's C runtime, which is not necessarily the caller's). */
 WEFT_LUAU_API void weft_luau_free(void* memory);
 

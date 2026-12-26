@@ -218,7 +218,7 @@ public sealed unsafe partial class LuauVm
 
         TweenSettings settings = ReadTweenOptions(L, 5, seconds, "value");
         LuauFunction setter = vm.CreateFunction(L, 4);
-        var tween = new Tween(vm.Scheduler.Tweens, vm.OwnerOf(L), kind, Tween.TargetKind.Setter, settings, setter, null, null, null, default, default, null);
+        var tween = new Tween(vm.Scheduler.Tweens, vm.CallerOf(L), kind, Tween.TargetKind.Setter, settings, setter, null, null, null, default, default, null);
         tween.SetNumbers(fromNumber, toNumber);
         tween.SetVectors(fromVector, toVector);
         tween.SetQuats(fromQuat, toQuat);
@@ -247,7 +247,7 @@ public sealed unsafe partial class LuauVm
         double seconds = TweenSeconds(L, 4, "property");
         TweenSettings settings = ReadTweenOptions(L, 5, seconds, "property");
 
-        var tween = new Tween(vm.Scheduler.Tweens, vm.OwnerOf(L), kind, Tween.TargetKind.Property, settings, null, subject, property, null, default, default, null)
+        var tween = new Tween(vm.Scheduler.Tweens, vm.CallerOf(L), kind, Tween.TargetKind.Property, settings, null, subject, property, null, default, default, null)
         {
             Integer = property.Type.Kind == ValueKind.Int,
         };
@@ -289,7 +289,7 @@ public sealed unsafe partial class LuauVm
         double seconds = TweenSeconds(L, 6, "field");
         TweenSettings settings = ReadTweenOptions(L, 7, seconds, "field");
 
-        var tween = new Tween(vm.Scheduler.Tweens, vm.OwnerOf(L), kind, Tween.TargetKind.Field, settings, null, null, null, world, entity, component, field)
+        var tween = new Tween(vm.Scheduler.Tweens, vm.CallerOf(L), kind, Tween.TargetKind.Field, settings, null, null, null, world, entity, component, field)
         {
             Integer = field.Kind is not (FieldKind.Float32 or FieldKind.Float64),
         };
