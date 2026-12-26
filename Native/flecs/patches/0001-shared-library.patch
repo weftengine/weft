@@ -1,0 +1,13 @@
+flecs: export the API from a shared library
+
+The distribution is set up for a static build. Without this line its functions are declared with FLECS_API, which exports them.
+
+diff --git a/include/flecs.h b/include/flecs.h
+--- a/include/flecs.h
++++ b/include/flecs.h
+@@ -1,5 +1,4 @@
+ // Comment out this line when using as DLL
+-#define flecs_STATIC
+ 
+ #ifndef FLECS_H
+ #define FLECS_H

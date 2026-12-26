@@ -58,7 +58,7 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
 - License: MIT (`flecs/LICENSE.txt`)
 - Vendored: the amalgamated distribution, `distr/flecs.h` → `include/flecs.h` and `distr/flecs.c` → `source/flecs.c`, unchanged.
 - Built: `./build.sh native` (`Native/flecs/CMakeLists.txt`) as a shared library into `Bin/native/<rid>`. The distribution's
-  header starts with `#define flecs_STATIC`; the build compiles against a copy without that line so that `FLECS_API` exports.
+  header starts with `#define flecs_STATIC`; the build compiles against a copy without that line (`Native/flecs/patches/`) so that `FLECS_API` exports.
 - Bound by: `Tools/Weft.Build/Bindings/Configs/flecs.json` into `Source/Weft.Native.Flecs`.
 
 ## luau

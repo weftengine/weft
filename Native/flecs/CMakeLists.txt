@@ -1,13 +1,9 @@
-# Flecs, from the amalgamated distribution in ThirdParty/flecs. The distribution's header starts with
-# `#define flecs_STATIC` (a static build); a shared build exports through FLECS_API instead, so the library is compiled
-# against a copy of the header without that line. ThirdParty/flecs/include/flecs.h itself stays as upstream shipped it.
-set(FLECS_SHARED_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/include")
-file(READ "${WEFT_THIRDPARTY}/flecs/include/flecs.h" FLECS_HEADER)
-string(REPLACE "#define flecs_STATIC\n" "" FLECS_HEADER "${FLECS_HEADER}")
-file(WRITE "${FLECS_SHARED_INCLUDE}/flecs.h" "${FLECS_HEADER}")
+# Flecs, from the amalgamated distribution in ThirdParty/flecs, against a copy of its header with patches/ applied.
+set(FLECS_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/patched")
+weft_patched_sources("${WEFT_THIRDPARTY}/flecs" "${CMAKE_CURRENT_LIST_DIR}/patches" "${FLECS_PATCHED}" include/flecs.h)
 
 add_library(flecs SHARED "${WEFT_THIRDPARTY}/flecs/source/flecs.c")
-target_include_directories(flecs PRIVATE "${FLECS_SHARED_INCLUDE}")
+target_include_directories(flecs PRIVATE "${FLECS_PATCHED}/include")
 # FLECS_NDEBUG in every configuration: debug builds of Flecs have other struct layouts (ecs_ref_t, ecs_map_t…), and the
 # bindings are generated against this one (Tools/Weft.Build/Bindings/Configs/flecs.json).
 target_compile_definitions(flecs PRIVATE flecs_EXPORTS FLECS_NDEBUG)
