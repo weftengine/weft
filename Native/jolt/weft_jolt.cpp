@@ -711,6 +711,14 @@ extern "C"
     WEFT_JOLT_API AjShape* aj_shape_height_field(const float* heights, uint32_t size, AjVec3 offset, AjVec3 scale)
     {
         HeightFieldShapeSettings settings(heights, ToJolt(offset), ToJolt(scale), size);
+        for (float& height : settings.mHeightSamples)
+        {
+            if (height >= 1e30f)
+            {
+                height = HeightFieldShapeConstants::cNoCollisionValue; // Jolt's hole is this value only: any other counts as a height, and the highest one sets the precision of all
+            }
+        }
+
         return Own(settings.Create());
     }
 

@@ -637,6 +637,41 @@ public class ShapeTests : PhysicsFixture
     }
 
     [Fact]
+    public void AHeightOf1e30IsAHoleAndTheOtherHeightsKeepTheirPrecision()
+    {
+        int size = 9;
+        var heights = new float[size * size];
+        Array.Fill(heights, 2f);
+        heights[0] = 1e30f;
+        heights[size + 1] = 1.25f;
+        Entity field = Spawn(new Double3(0, 0, 0));
+        Physics.AddBody(field, new BodyDesc { Shape = PhysicsShape.HeightField(heights, size, Vector3.Zero, Vector3.One), Motion = MotionKind.Static });
+
+        Assert.False(Physics.Raycast(new Double3(0.3, 10, 0.3), new Vector3(0, -1, 0), 100).Hit, "no ground at the hole");
+        Assert.Equal(2, Physics.Raycast(new Double3(5.5, 10, 5.5), new Vector3(0, -1, 0), 100).Point.Y, 0.001);
+        Assert.Equal(1.26, Physics.Raycast(new Double3(1.01, 10, 1.01), new Vector3(0, -1, 0), 100).Point.Y, 0.02);
+    }
+
+    [Fact]
+    public void ADynamicBodyCannotHaveAMeshInsideAnotherShape()
+    {
+        PhysicsShape mesh = PhysicsShape.Mesh([new Vector3(-1, 0, -1), new Vector3(1, 0, -1), new Vector3(0, 0, 1)], [0, 1, 2]);
+        PhysicsShape field = PhysicsShape.HeightField(new float[9], 3, Vector3.Zero, Vector3.One);
+        PhysicsShape[] shapes =
+        [
+            PhysicsShape.Offset(mesh, Vector3.One, Quaternion.Identity),
+            PhysicsShape.Scaled(mesh, new Vector3(2)),
+            PhysicsShape.Scaled(field, new Vector3(2)),
+            PhysicsShape.Compound([PhysicsShape.Sphere(1), PhysicsShape.Offset(mesh, Vector3.One, Quaternion.Identity)], [Vector3.Zero, Vector3.One], []),
+        ];
+        foreach (PhysicsShape shape in shapes)
+        {
+            Entity e = Spawn(Double3.Zero);
+            Assert.Throws<ValueException>(() => Physics.AddBody(e, new BodyDesc { Shape = shape, Motion = MotionKind.Dynamic }));
+            Physics.AddBody(e, new BodyDesc { Shape = shape, Motion = MotionKind.Kinematic });
+        }
+    }
+
     [Fact]
     public void ALongIgnoreListStaysAliveWhileTheQueryRuns()
     {
