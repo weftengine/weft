@@ -117,6 +117,23 @@ public sealed class MaterialDropTests
         Assert.Null(Picking.HitPart(new PickRay(new Double3(1.4, 1.4, 5), Vector3.UnitZ), here, part));           // looking away from it
     }
 
+    [Theory]
+    [InlineData(0, 1, 1)]
+    [InlineData(1, 0, 1)]
+    [InlineData(1, 1, 1e-45f)]
+    [InlineData(0, 0, 0)]
+    public void AModelScaledToNothingTakesNoDrop(float x, float y, float z)
+    {
+        using var rig = new Rig();
+        Entity flat = rig.Car(new Double3(-1, 0, 0));
+        rig.World.Set(flat, new Transform(new Double3(-1, 0, 0), Quaternion.Identity, new Vector3(x, y, z)));
+        Entity car = rig.Car();
+        rig.World.Progress(0f);
+
+        Assert.Equal(car, rig.Pick(Rig.Ray(2.2f, 0.2f))!.Value.Entity);
+        Assert.Null(rig.Pick(Rig.Ray(40f, 40f)));
+    }
+
     [Fact]
     public void WithoutAModelTheEntityIsAMarkerAndNothingIsNothing()
     {

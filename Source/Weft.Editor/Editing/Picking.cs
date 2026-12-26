@@ -187,6 +187,11 @@ public static class Picking
         Vector3 origin = Vector3.Transform(placement.InverseTransformPoint(ray.Origin), inverse);
         Vector3 toLocal = Vector3.Transform(ray.Direction, Quaternion.Inverse(placement.Rotation)) / placement.Scale;
         Vector3 direction = Vector3.TransformNormal(toLocal, inverse);
+        if (!float.IsFinite(direction.X + direction.Y + direction.Z))
+        {
+            return null; // the model is scaled to nothing on an axis
+        }
+
         Vector3 pad = Vector3.Max(part.Max - part.Min, Vector3.Zero) * 0.005f + new Vector3(1e-5f);
 
         double near = 0;
