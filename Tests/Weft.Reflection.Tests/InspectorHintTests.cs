@@ -224,7 +224,7 @@ public sealed unsafe class InspectorHintTests
             """, "FxClash2");
         Diagnostic diagnostic = Assert.Single(code.Diagnostics);
         Assert.Equal("WFT003", diagnostic.Id);
-        Assert.True(diagnostic.Location.IsInSource);   // it points at an enum, not nowhere
+        Assert.Equal("Mode2", code.Compilation.SyntaxTrees.First().ToString().Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length));   // it points at an enum, not nowhere
         Assert.Empty(code.Generated);
     }
 

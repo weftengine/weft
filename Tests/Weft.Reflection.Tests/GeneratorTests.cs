@@ -572,6 +572,30 @@ public class GeneratorTests
     }
 
     [Fact]
+    public void AnEditThatDescribesNothingNewWritesNothingAgain()
+    {
+        const string Described = Header + """
+            namespace Fx.Again;
+            public enum Mood { Calm, Angry }
+            [Component] public struct Pulse { [Property(Min = 0, Max = 9)] public float Rate; public Mood Mood; }
+            [WeftClass] public partial class Heart : EngineObject
+            {
+                /// <summary>How fast.</summary>
+                [Property] public float Rate { get; set; }
+                [Method] public int Beat(string how, Mood mood = Mood.Calm) => 1;
+                [Signal] public Signal<float> Beaten { get; } = new();
+            }
+            """;
+        const string Other = "class Other { int M() => 1; }";
+
+        Assert.All(GeneratedCode.RunAgain([Other, Described], Other.Replace("1", "2", System.StringComparison.Ordinal)), reason => Assert.Equal(IncrementalStepRunReason.Cached, reason));
+        // An edit further down in the file of the declarations.
+        Assert.All(GeneratedCode.RunAgain([Described], Described + "\nclass More;"), reason => Assert.Equal(IncrementalStepRunReason.Cached, reason));
+        // And a change of what is described is seen.
+        Assert.Contains(IncrementalStepRunReason.Modified, GeneratedCode.RunAgain([Described], Described.Replace("float Rate; public", "float Rate; public int Beats; public", System.StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public void AnAssetRefPropertyOfAClassIsAStringToScripts()
     {
         GeneratedCode code = GeneratedCode.Run(Header + """

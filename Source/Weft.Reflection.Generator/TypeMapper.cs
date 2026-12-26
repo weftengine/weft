@@ -175,7 +175,8 @@ internal static class TypeMapper
     internal static EnumModel Describe(INamedTypeSymbol type, Described described)
     {
         string key = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        if (!described.Enums.TryGetValue(key, out EnumModel? info))
+        EnumModel? info = described.Enums.Find(known => known.Key == key);
+        if (info is null)
         {
             info = new EnumModel
             {
@@ -183,7 +184,7 @@ internal static class TypeMapper
                 Name = type.Name,
                 IsFlags = type.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "System.FlagsAttribute"),
                 Doc = Analyzer.Summary(type),
-                Location = type.Locations.FirstOrDefault(l => l.IsInSource),
+                Location = Place.Of(type.Locations.FirstOrDefault(l => l.IsInSource)),
             };
             foreach (IFieldSymbol member in type.GetMembers().OfType<IFieldSymbol>().Where(f => f.IsConst && f.ConstantValue is not null))
             {
@@ -193,7 +194,7 @@ internal static class TypeMapper
                     member.ConstantValue is ulong unsignedValue ? unchecked((long)unsignedValue) : Convert.ToInt64(member.ConstantValue, System.Globalization.CultureInfo.InvariantCulture)));
             }
 
-            described.Enums[key] = info;
+            described.Enums.Add(info);
         }
 
         return info;

@@ -56,6 +56,18 @@ internal sealed class GeneratedCode
         return new GeneratedCode(updated, diagnostics, driver.GetRunResult().GeneratedTrees);
     }
 
+    /// <summary>Runs the generator on the files, then again after <paramref name="edited"/> takes the place of the first, and gives why each output of the second run was made (or that it was cached).</summary>
+    public static IncrementalStepRunReason[] RunAgain(string[] files, string edited)
+    {
+        CSharpParseOptions parse = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
+        SyntaxTree[] trees = [.. files.Select((text, i) => CSharpSyntaxTree.ParseText(text, parse, $"File{i}.cs"))];
+        CSharpCompilation compilation = CSharpCompilation.Create("FxAgain", trees, s_references, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create([new ReflectionGenerator().AsSourceGenerator()], parseOptions: parse, driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+        driver = driver.RunGenerators(compilation);
+        driver = driver.RunGenerators(compilation.ReplaceSyntaxTree(trees[0], CSharpSyntaxTree.ParseText(edited, parse, "File0.cs")));
+        return [.. driver.GetRunResult().Results.Single().TrackedOutputSteps.SelectMany(step => step.Value).SelectMany(step => step.Outputs).Select(output => output.Reason)];
+    }
+
     /// <summary>The errors of the compilation including the generated code.</summary>
     public string[] CompileErrors() =>
         [.. Compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString())];

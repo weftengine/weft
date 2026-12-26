@@ -517,7 +517,9 @@ internal static class Analyzer
     internal static void Error(Described described, DiagnosticDescriptor descriptor, ISymbol where, params object[] arguments)
     {
         described.HasErrors = true;
-        described.Diagnostics.Add(Diagnostic.Create(descriptor, where.Locations.FirstOrDefault(), arguments));
+        var problem = new Problem { Descriptor = descriptor, Where = Place.Of(where.Locations.FirstOrDefault()) };
+        problem.Arguments.AddRange(arguments);
+        described.Diagnostics.Add(problem);
     }
 
     private static bool IsPartial(INamedTypeSymbol symbol) =>

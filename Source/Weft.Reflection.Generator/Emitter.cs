@@ -18,9 +18,9 @@ internal static class Emitter
     {
         foreach (Described described in all)
         {
-            foreach (Diagnostic diagnostic in described.Diagnostics)
+            foreach (Problem problem in described.Diagnostics)
             {
-                context.ReportDiagnostic(diagnostic);
+                context.ReportDiagnostic(problem.ToDiagnostic());
             }
         }
 
@@ -47,9 +47,9 @@ internal static class Emitter
         Dictionary<string, EnumModel> enums = new(StringComparer.Ordinal);
         foreach (Described described in valid)
         {
-            foreach (KeyValuePair<string, EnumModel> pair in described.Enums)
+            foreach (EnumModel used in described.Enums)
             {
-                enums[pair.Key] = pair.Value;
+                enums[used.Key] = used;
             }
         }
 
@@ -64,7 +64,7 @@ internal static class Emitter
             {
                 if (other.IsFlags != first.IsFlags || !other.Members.SequenceEqual(first.Members))
                 {
-                    context.ReportDiagnostic(Diagnostic.Create(Diagnostics.DuplicateName, other.Location ?? Location.None, $"The enums {first.Key} and {other.Key} have the same name, {first.Name}, and different members: the registry knows an enum by its name."));
+                    context.ReportDiagnostic(Diagnostic.Create(Diagnostics.DuplicateName, other.Location?.ToLocation() ?? Location.None, $"The enums {first.Key} and {other.Key} have the same name, {first.Name}, and different members: the registry knows an enum by its name."));
                     return;
                 }
             }

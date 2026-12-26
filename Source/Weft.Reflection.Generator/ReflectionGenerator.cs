@@ -25,14 +25,14 @@ public sealed class ReflectionGenerator : IIncrementalGenerator
             .ForAttributeWithMetadataName(Ns + "ScriptLibraryAttribute", static (node, _) => node is ClassDeclarationSyntax, static (ctx, ct) => Analyzer.Library(ctx, ct))
             .Collect();
 
-        var input = classes.Combine(components).Combine(libraries).Combine(context.CompilationProvider);
+        var input = classes.Combine(components).Combine(libraries).Combine(context.CompilationProvider.Select(static (compilation, _) => compilation.AssemblyName));
         context.RegisterSourceOutput(input, static (production, data) =>
         {
             var all = new System.Collections.Generic.List<Described>();
             all.AddRange(data.Left.Left.Left);
             all.AddRange(data.Left.Left.Right);
             all.AddRange(data.Left.Right);
-            Emitter.Emit(production, all, data.Right.AssemblyName ?? "Assembly");
+            Emitter.Emit(production, all, data.Right ?? "Assembly");
         });
     }
 }
