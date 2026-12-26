@@ -281,6 +281,36 @@ public sealed class AgentTests : NavigationFixture
     }
 
     [Fact]
+    public void AHandlerOfBakedMaySendAgentsAndMakeAndBakeVolumes()
+    {
+        Entity volume = Level();
+        Entity agent = AddAgent(new Double3(-8, 0, 0));
+        Frame();
+        Assert.True(Navigation.SetDestination(agent, new Double3(-8, 0, 8)));
+        Entity second = default;
+        bool? sent = null;
+        using var log = new LogCapture();
+        _ = Navigation.Baked.Connect(entity =>
+        {
+            if (entity == volume)
+            {
+                Navigation.Stop(agent);
+                sent = Navigation.SetDestination(agent, new Double3(8, 0, 0));
+                second = AddVolume(x: 1);
+                Navigation.Bake(second);
+            }
+        });
+        Ecs.Ensure<NavMeshVolume>(volume).NavMesh = 0;
+        Navigation.Bake(volume);
+
+        WaitUntil(() => second.Id != 0 && Navigation.IsReady(second));
+
+        Assert.True(sent);
+        Assert.Equal(0, log.Count(Weft.Core.Logging.LogLevel.Error, string.Empty));
+        Assert.True(RunUntil(() => Navigation.HasArrived(agent), 1500));
+    }
+
+    [Fact]
     public void AnAgentUnderAParentThatIsScaledToNothingKeepsATransform()
     {
         _ = Level();

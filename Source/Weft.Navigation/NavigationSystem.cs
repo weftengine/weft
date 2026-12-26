@@ -41,6 +41,7 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
     private readonly List<VolumeState> _ordered = [];
     private readonly Dictionary<string, uint> _idByPath = new(StringComparer.Ordinal);
     private readonly Dictionary<uint, MeshFile> _meshFiles = [];
+    private readonly List<Entity> _baked = [];
     private Random _random = new();
     private uint _nextId = 1;
     private bool _costsDirty = true;
@@ -269,17 +270,12 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
     {
         ThrowIfDisposed();
         SyncVolumes();
-        foreach (VolumeState volume in _ordered)
-        {
-            if (volume.Pending is { Task.IsCompleted: true })
-            {
-                TakeBake(volume);
-            }
-        }
+        TakeBakes();
 
         _costsDirty = true;
         SyncObstacles();
         UpdateAgents(scaledDelta);
+        EmitBaked();
     }
 
     /// <summary>
@@ -290,11 +286,36 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
     {
         ThrowIfDisposed();
         SyncVolumes();
+        TakeBakes();
+        EmitBaked();
+    }
+
+    private void TakeBakes()
+    {
         foreach (VolumeState volume in _ordered)
         {
-            if (volume.Pending is { Task.IsCompleted: true })
+            if (volume.Pending is { Task.IsCompleted: true } && TakeBake(volume))
             {
-                TakeBake(volume);
+                _baked.Add(volume.Entity);
+            }
+        }
+    }
+
+    // Once the volumes and the agents are up to date: a handler may bake, send agents and make volumes.
+    private void EmitBaked()
+    {
+        if (_baked.Count == 0)
+        {
+            return;
+        }
+
+        Entity[] baked = [.. _baked];
+        _baked.Clear();
+        foreach (Entity volume in baked)
+        {
+            if (_ecs.IsAlive(volume))
+            {
+                Baked.Emit(volume);
             }
         }
     }
@@ -534,7 +555,8 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
         }
     }
 
-    private void TakeBake(VolumeState state)
+    // True when the volume has the mesh of its bake now.
+    private static bool TakeBake(VolumeState state)
     {
         PendingBake pending = state.Pending!;
         state.Pending = null;
@@ -543,12 +565,12 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
             if (pending.Task.IsFaulted)
             {
                 Log.Error("Navigation", $"the bake of the volume {state.Entity.Id} failed: {pending.Task.Exception?.GetBaseException().Message}");
-                return;
+                return false;
             }
 
             if (pending.Task.IsCanceled)
             {
-                return;
+                return false;
             }
 
             NavMeshInstance mesh = pending.Task.Result.Mesh;
@@ -559,7 +581,7 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
 
             state.Mesh?.Dispose();
             state.Mesh = mesh;
-            Baked.Emit(state.Entity);
+            return true;
         }
         finally
         {

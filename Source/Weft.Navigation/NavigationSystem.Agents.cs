@@ -101,12 +101,12 @@ public sealed partial class NavigationSystem
     {
         ThrowIfDisposed();
         AgentState state = AgentOf(entity);
-        if (state.Index < 0 || state.Volume is null)
+        if (state.Index < 0 || state.Volume is null || state.Mesh?.Crowd is not { } crowd)
         {
             return false;
         }
 
-        if (!state.Mesh!.Crowd!.SetTarget(state.Index, Local(state.Volume, position), QueryExtents))
+        if (!crowd.SetTarget(state.Index, Local(state.Volume, position), QueryExtents))
         {
             return false;
         }
@@ -126,7 +126,7 @@ public sealed partial class NavigationSystem
         state.Walk = Walk.None;
         if (state.Index >= 0)
         {
-            state.Mesh!.Crowd!.ResetTarget(state.Index);
+            state.Mesh?.Crowd?.ResetTarget(state.Index);
         }
     }
 
