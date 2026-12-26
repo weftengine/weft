@@ -22,12 +22,7 @@ public static class BindingsCommand
         foreach (BindingConfig config in selected)
         {
             Console.WriteLine($"{config.Name}: parsing…");
-            ApiModel model = config.Kind switch
-            {
-                "vulkan" => new VulkanRegistryParser(config, repositoryRoot).Parse(),
-                "steam" => new SteamApiParser(config, repositoryRoot).Parse(),
-                _ => new HeaderParser(config, repositoryRoot).Parse(),
-            };
+            ApiModel model = Parse(config, repositoryRoot);
 
             string output = Path.Combine(repositoryRoot, config.Project, "Generated");
             Directory.CreateDirectory(output);
@@ -44,4 +39,12 @@ public static class BindingsCommand
 
         return 0;
     }
+
+    /// <summary>Reads the API a config describes, with the parser of its kind.</summary>
+    public static ApiModel Parse(BindingConfig config, string repositoryRoot) => config.Kind switch
+    {
+        "vulkan" => new VulkanRegistryParser(config, repositoryRoot).Parse(),
+        "steam" => new SteamApiParser(config, repositoryRoot).Parse(),
+        _ => new HeaderParser(config, repositoryRoot).Parse(),
+    };
 }

@@ -234,18 +234,27 @@ public class BindingsGeneratorTests
         Assert.DoesNotContain("public VkExtent2D()", types);
     }
 
-    [Fact]
-    public void CommittedVulkanBindingsAreCurrent()
+    /// <summary>Every binding but Steam's, whose headers may not be in the repository.</summary>
+    public static TheoryData<string> CommittedBindings() =>
+        [.. Directory.GetFiles(Path.Combine(s_root, "Tools/Weft.Build/Bindings/Configs"), "*.json").Select(f => Path.GetFileNameWithoutExtension(f)).Where(name => name != "steam").Order(StringComparer.Ordinal)];
+
+    /// <summary>A header or a config that changed without <c>./build.sh bindings</c> leaves the C# declarations with the parameters and fields of before: the call then passes the wrong bytes, and nothing else notices.</summary>
+    [Theory]
+    [MemberData(nameof(CommittedBindings))]
+    public void CommittedBindingsAreCurrent(string name)
     {
         RequireClang();
 
-        (BindingConfig config, ApiModel model) = ParseVulkan();
-        foreach ((string file, string contents) in CSharpEmitter.Emit(config, model))
+        BindingConfig config = BindingConfig.Load(Path.Combine(s_root, "Tools/Weft.Build/Bindings/Configs", name + ".json"));
+        string generated = Path.Combine(s_root, config.Project, "Generated");
+        Dictionary<string, string> files = CSharpEmitter.Emit(config, BindingsCommand.Parse(config, s_root));
+        Assert.Equal(files.Keys.Order(StringComparer.Ordinal), Directory.GetFiles(generated).Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal));
+        foreach ((string file, string contents) in files)
         {
-            string committed = File.ReadAllText(Path.Combine(s_root, config.Project, "Generated", file));
+            string committed = File.ReadAllText(Path.Combine(generated, file));
             Assert.True(
                 committed.ReplaceLineEndings("\n") == contents.ReplaceLineEndings("\n"),
-                $"{file} differs from what the generator writes: run ./build.sh bindings vulkan.");
+                $"{file} differs from what the generator writes: run ./build.sh bindings {name}.");
         }
     }
 }
