@@ -21,7 +21,7 @@ PlatformHost.Shutdown();
 |---|---|
 | `PlatformHost.PumpEvents()` | Drains SDL's queue once per frame, invoking `RawEvent` first (used by `ImGuiHost` and `InputDevices`) and dispatching completed file dialogs and drops. |
 | `QuitRequested` / `CloseRequested` | Platform quit vs. per-window close; `CloseRequested` persists until `ClearCloseRequest()`. |
-| `PixelSize` / `LogicalSize` / `PixelDensity` | Drawable swapchain pixels vs. window/mouse points (differ under `HighPixelDensity`). `ConsumeResize()` returns `true` once after a pixel-size change. |
+| `PixelSize` / `LogicalSize` / `PixelDensity` | Drawable swapchain pixels vs. window/mouse points (differ under `HighPixelDensity`). `PixelSize` is empty while the window is minimized. `ConsumeResize()` returns `true` once after a pixel-size change. |
 | `GraphicsDevice.RequiredWindowOptions()` | Supplies `WindowOptions.Vulkan` or `Metal`; graphics backends consume `window.NativeHandle` (`SDL_Window*`) and `PixelSize` ([Graphics](graphics/graphics.md)). |
 | `SetAppMetadata` | Must precede `Initialize`; sets display name, version, and reverse-DNS ID (Wayland app-id and audio stream ID, populated from `game.wgam`). |
 | `window.SetIcon(...)` | Accepts single RGBA8 buffer or `WindowIconImage[]` (largest base + `SDL_AddSurfaceAlternateImage` alternates). Used on Linux for `<Icon>` and in editor/dev runs for `EngineIcon` (not shipped games; see [game manifest](../manual/packages/game-manifest.md)); Windows/macOS use executable/bundle icons. |

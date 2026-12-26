@@ -119,12 +119,14 @@ public unsafe class PlatformTests : IDisposable
         Push(EventType.WindowFocusLost, window.Id);
         PlatformHost.PumpEvents();
         Assert.True(window.IsMinimized);
+        Assert.True(window.PixelSize.IsEmpty); // on every platform: SDL itself says the last size on Windows
         Assert.False(window.HasFocus);
 
         Push(EventType.WindowRestored, window.Id);
         Push(EventType.WindowFocusGained, window.Id);
         PlatformHost.PumpEvents();
         Assert.False(window.IsMinimized);
+        Assert.Equal(new PixelSize(64, 64), window.PixelSize);
         Assert.True(window.HasFocus);
     }
 

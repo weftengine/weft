@@ -72,14 +72,15 @@ public sealed unsafe class Window : IDisposable
     /// <summary>The window has keyboard focus.</summary>
     public bool HasFocus { get; private set; } = true;
 
-    /// <summary>The size of the window's drawable area in pixels: the swapchain's size. Empty while minimized on some platforms.</summary>
+    /// <summary>The size of the window's drawable area in pixels: the swapchain's size. Empty while the window is minimized.</summary>
     public PixelSize PixelSize
     {
         get
         {
+            // SDL goes on giving the last size of a minimized window on Windows, where there is nothing to draw to then.
             int width;
             int height;
-            return SDL.GetWindowSizeInPixels(NativeHandle, &width, &height) ? new PixelSize(width, height) : default;
+            return !IsMinimized && SDL.GetWindowSizeInPixels(NativeHandle, &width, &height) ? new PixelSize(width, height) : default;
         }
     }
 
@@ -265,6 +266,7 @@ public sealed unsafe class Window : IDisposable
                 IsMinimized = true;
                 break;
             case EventType.WindowRestored:
+            case EventType.WindowMaximized:
                 IsMinimized = false;
                 break;
             case EventType.WindowFocusGained:

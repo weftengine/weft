@@ -96,6 +96,10 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
             if (swapchain.IsStale)
             {
                 swapchain.Recreate();
+                if (swapchain.IsWaitingForArea)
+                {
+                    return null;
+                }
             }
 
             if (swapchain.Acquire(slot.AcquireSemaphore, out imageIndex) == AcquireStatus.OutOfDate)

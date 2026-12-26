@@ -3,6 +3,7 @@ using System.Numerics;
 using Weft.Native.Tests;
 using Weft.Platform;
 using Xunit;
+using EventType = Weft.Native.Sdl.EventType;
 using SDL = Weft.Native.Sdl.SDL;
 
 namespace Weft.Graphics.Tests;
@@ -10,6 +11,14 @@ namespace Weft.Graphics.Tests;
 /// <summary>Opens a real window, so it only runs with <c>WEFT_WINDOW_TESTS=1</c> on a machine with a display.</summary>
 public sealed unsafe class SwapchainTests
 {
+    private static void Send(EventType type, uint windowId)
+    {
+        Weft.Native.Sdl.Event sdlEvent = default;
+        sdlEvent.Type = (uint)type;
+        sdlEvent.Window.WindowID = windowId;
+        Assert.True(SDL.PushEvent(&sdlEvent));
+    }
+
     [Fact]
     public void FramesAreRenderedToAWindowThroughResizes()
     {
@@ -59,6 +68,16 @@ public sealed unsafe class SwapchainTests
                 Run(30);
                 Assert.Equal(window.PixelSize, new PixelSize((int)swapchain.Width, (int)swapchain.Height));
                 Assert.True(rendered > 20);
+
+                // Minimized: there is nothing to draw to until the window is back.
+                Send(EventType.WindowMinimized, window.Id);
+                PlatformHost.PumpEvents();
+                int before = rendered;
+                Run(5);
+                Assert.Equal(before, rendered);
+                Send(EventType.WindowRestored, window.Id);
+                Run(5);
+                Assert.True(rendered > before);
 
                 loop.WaitIdle();
             }

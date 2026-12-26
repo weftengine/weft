@@ -46,7 +46,13 @@ public sealed unsafe class VulkanSwapchain : Swapchain
         _surface = surface;
         _sizeSource = sizeSource;
         VSync = vsync;
-        Create(default);
+        VkSurfaceCapabilitiesKHR capabilities = Capabilities();
+        if (!HasArea(capabilities))
+        {
+            throw new VulkanException("The surface has no area to present to.");
+        }
+
+        Create(default, capabilities);
     }
 
     public override bool VSync { get; }
@@ -69,12 +75,15 @@ public sealed unsafe class VulkanSwapchain : Swapchain
     /// <summary>The semaphore the present of image <paramref name="index"/> waits on: one per image, so a semaphore is never signalled while an earlier present may still be waiting on it.</summary>
     public VkSemaphore PresentSemaphore(uint index) => _presentSemaphores[index];
 
+    /// <summary>The surface had no area when the images had to be made again: there is nothing to draw to until it has one, and they still have to be made.</summary>
+    internal bool IsWaitingForArea { get; private set; }
+
     public override bool IsStale
     {
         get
         {
             PixelSize size = _sizeSource();
-            return !size.IsEmpty && (size.Width != Width || size.Height != Height);
+            return IsWaitingForArea || (!size.IsEmpty && (size.Width != Width || size.Height != Height));
         }
     }
 
@@ -119,25 +128,39 @@ public sealed unsafe class VulkanSwapchain : Swapchain
         };
     }
 
+    /// <summary>Makes the images again for what the surface is now. A surface without an area (a minimized window on Windows) can have none: the swapchain stays as it is, and stale.</summary>
     public override void Recreate()
     {
         _device.WaitIdle();
+        VkSurfaceCapabilitiesKHR capabilities = Capabilities();
+        IsWaitingForArea = !HasArea(capabilities);
+        if (IsWaitingForArea)
+        {
+            return;
+        }
+
         VkSwapchainKHR old = _handle;
         DestroyImages();
-        Create(old);
+        Create(old, capabilities);
         if (old.Value != 0)
         {
             _device.Commands.DestroySwapchainKHR(_device.Handle, old, null);
         }
     }
 
-    private void Create(VkSwapchainKHR old)
+    private VkSurfaceCapabilitiesKHR Capabilities()
+    {
+        VkSurfaceCapabilitiesKHR capabilities;
+        VulkanException.Check(_device.Instance.Commands.GetPhysicalDeviceSurfaceCapabilitiesKHR(_device.Physical.Handle, _surface, &capabilities), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+        return capabilities;
+    }
+
+    private static bool HasArea(in VkSurfaceCapabilitiesKHR capabilities) => capabilities.CurrentExtent is { Width: > 0, Height: > 0 };
+
+    private void Create(VkSwapchainKHR old, in VkSurfaceCapabilitiesKHR capabilities)
     {
         VkInstanceCommands instance = _device.Instance.Commands;
         VkPhysicalDevice physical = _device.Physical.Handle;
-
-        VkSurfaceCapabilitiesKHR capabilities;
-        VulkanException.Check(instance.GetPhysicalDeviceSurfaceCapabilitiesKHR(physical, _surface, &capabilities), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
 
         uint formatCount;
         VulkanException.Check(instance.GetPhysicalDeviceSurfaceFormatsKHR(physical, _surface, &formatCount, null), "vkGetPhysicalDeviceSurfaceFormatsKHR");
@@ -177,11 +200,6 @@ public sealed unsafe class VulkanSwapchain : Swapchain
         PixelSize wanted = _sizeSource();
         uint width = capabilities.CurrentExtent.Width != uint.MaxValue ? capabilities.CurrentExtent.Width : Math.Clamp((uint)wanted.Width, capabilities.MinImageExtent.Width, capabilities.MaxImageExtent.Width);
         uint height = capabilities.CurrentExtent.Height != uint.MaxValue ? capabilities.CurrentExtent.Height : Math.Clamp((uint)wanted.Height, capabilities.MinImageExtent.Height, capabilities.MaxImageExtent.Height);
-        if (width == 0 || height == 0)
-        {
-            throw new VulkanException("The surface has no area to present to.");
-        }
-
         uint imageCount = capabilities.MinImageCount + 1;
         if (capabilities.MaxImageCount != 0)
         {

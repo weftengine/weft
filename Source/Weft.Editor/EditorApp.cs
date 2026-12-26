@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Diagnostics;
 using System.IO;
 using System.Numerics;
@@ -675,6 +676,11 @@ public static unsafe class EditorApp
                 _inFrame = false;
             }
 
+            if (frame is null)
+            {
+                Thread.Sleep(10); // a minimized window: nothing waits for the screen
+            }
+
             if (!held)
             {
                 project?.Session.EndFrame();
@@ -737,6 +743,11 @@ public static unsafe class EditorApp
             finally
             {
                 _inFrame = false;
+            }
+
+            if (frame is null)
+            {
+                Thread.Sleep(10); // a minimized window: nothing waits for the screen
             }
         }
 

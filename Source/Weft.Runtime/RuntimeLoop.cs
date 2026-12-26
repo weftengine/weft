@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using Weft.Content;
 using Weft.Content.Packages;
 using Weft.Core;
@@ -418,6 +419,10 @@ internal static class RuntimeLoop
 
                         loop.EndFrame(frame);
                         frames++;
+                    }
+                    else
+                    {
+                        Thread.Sleep(10); // nothing to draw to (a minimized window), so nothing that waits for the screen: the game goes on, at up to 100 steps a second
                     }
                 }
 
