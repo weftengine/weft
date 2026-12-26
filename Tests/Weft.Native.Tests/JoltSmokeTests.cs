@@ -272,6 +272,90 @@ public unsafe partial class JoltSmokeTests : IDisposable
         Assert.Equal(ExpectedHash, hash);
     }
 
+    [Fact]
+    public void AVehicleAndAJointAreTheSameOnEveryPlatform()
+    {
+        // The same for what the bodies above do not reach: the engine, tires and suspension of a vehicle, the limits of a joint, friction that turns, and convex hulls. A compiler that fuses a multiplication
+        // and an addition where the others do not gives another number here.
+        AddGround();
+        uint car = AddBody(Box(0.9f, 0.4f, 2f), 0, 1.2, 0);
+        AjWheelDesc* wheels = stackalloc AjWheelDesc[4];
+        for (int i = 0; i < 4; i++)
+        {
+            wheels[i] = new AjWheelDesc
+            {
+                Position = V(i % 2 == 0 ? 0.8f : -0.8f, -0.1f, i < 2 ? 1.4f : -1.4f), Radius = 0.35f, Width = 0.2f, SuspensionMaxLength = 0.3f, SpringFrequency = 1.7f, SpringDamping = 0.6f,
+                MaxSteer = i < 2 ? 0.5f : 0f, MaxBrakeTorque = 900, MaxHandbrakeTorque = 1500, Inertia = 1.3f, Friction = 0.9f,
+            };
+        }
+
+        AjDifferentialDesc differential = new() { LeftWheel = 2, RightWheel = 3, Ratio = 3.42f, EngineTorqueRatio = 1 };
+        var desc = new AjVehicleDesc { Wheels = wheels, WheelCount = 4, MaxPitchRollRadians = 1.1f, EngineMaxTorque = 420, EngineMinRpm = 900, EngineMaxRpm = 6100, EngineInertia = 0.45f, ClutchStrength = 11, Differentials = &differential, DifferentialCount = 1 };
+        for (int i = 0; i < 17; i++)
+        {
+            desc.TorqueCurve[i] = 0.7f + (i * 0.019f);
+        }
+
+        AjVehicle* vehicle = JoltApi.VehicleCreate(_world, car, &desc);
+        Assert.True(vehicle != null);
+
+        // Three links of a chain, held by swing-twist joints with narrow limits, swing over the road and are hit by nothing.
+        var joints = new List<nint>();
+        uint above = unchecked((uint)JoltApi.InvalidBody);
+        for (int i = 0; i < 3; i++)
+        {
+            uint link = AddBody(Box(0.5f, 0.1f, 0.15f), 10.5 + i, 6, 3, velocity: V(0.3f, 0, 1.7f + i));
+            var at = new AjRVec3 { X = 10 + i, Y = 6, Z = 3 };
+            var joint = new AjConstraintDesc
+            {
+                Kind = (int)AjConstraintKind.SwingTwist, BodyA = above, BodyB = link, PositionA = at, PositionB = at, AxisXA = V(1, 0, 0), AxisYA = V(0, 1, 0), AxisXB = V(1, 0, 0), AxisYB = V(0, 1, 0),
+                Limits = new AjConstraintLimits { Min = -0.35f, Max = 0.4f, SwingNormal = 0.9f, SwingPlane = 0.7f },
+            };
+            joints.Add((nint)JoltApi.ConstraintCreate(_world, &joint));
+            Assert.NotEqual(0, joints[^1]);
+            above = link;
+        }
+
+        JoltApi.VehicleSetGearbox(vehicle, 2.66f, 1);
+        for (int step = 0; step < 360; step++)
+        {
+            float steer = ((step / 60 % 3) - 1) * 0.31f;
+            JoltApi.VehicleSetWheelSteer(vehicle, 0, steer);
+            JoltApi.VehicleSetWheelSteer(vehicle, 1, steer);
+            JoltApi.VehicleDriveWheeled(vehicle, step < 260 ? 0.85f : 0, step < 260 ? 0 : 0.4f, 0);
+            Simulate(1);
+        }
+
+        Assert.True(Math.Abs(PositionOf(car).Z) > 5, "the car did not drive");
+        ulong hash = 14695981039346656037UL;
+        void Add(double v) => hash = (hash ^ (ulong)BitConverter.DoubleToInt64Bits(v)) * 1099511628211UL;
+        for (uint id = 1; id < 5; id++)
+        {
+            AjRVec3 position;
+            AjQuat rotation;
+            JoltApi.BodyGetPose(_world, id, &position, &rotation);
+            Array.ForEach([position.X, position.Y, position.Z, rotation.X, rotation.Y, rotation.Z, rotation.W], Add);
+        }
+
+        Add(JoltApi.VehicleGetEngineRpm(vehicle));
+        for (uint i = 0; i < 4; i++)
+        {
+            AjWheelState wheel;
+            Assert.True(JoltApi.VehicleGetWheelState(vehicle, i, &wheel));
+            Array.ForEach([wheel.AngularVelocity, wheel.SuspensionLength, wheel.SuspensionLambda], v => Add(v));
+        }
+
+        foreach (nint joint in joints)
+        {
+            AjConstraintState state;
+            Assert.True(JoltApi.ConstraintGetState((AjConstraint*)joint, &state));
+            Array.ForEach([state.Velocity, state.PositionImpulse, state.RotationImpulse], v => Add(v)); // not the angle: it is read with the system's atan2
+        }
+
+        JoltApi.VehicleDestroy(vehicle);
+        Assert.Equal(ExpectedVehicleHash, hash);
+    }
+
     private uint AddStatic(AjShape* shape, AjRVec3 position, AjQuat rotation)
     {
         var desc = new AjBodyDesc { Shape = shape, Position = position, Rotation = rotation, Motion = AjMotionType.Static, Layers = 1, Mask = (uint)JoltApi.LayerBits, Friction = 0.2f, GravityFactor = 1, AllowSleeping = true };
@@ -462,4 +546,6 @@ public unsafe partial class JoltSmokeTests : IDisposable
     }
 
     private const ulong ExpectedHash = 4701856666363133479UL; // recorded on Linux (GCC) with SSE 4.2 and unchanged by the move from JoltC to our own C API; the same on AVX2 and with 1, 2 or 7 threads
+
+    private const ulong ExpectedVehicleHash = 16700784683781290413UL; // recorded on Linux (GCC); clang gives the same, and another one when it may fuse
 }

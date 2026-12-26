@@ -33,10 +33,9 @@ if(MSVC)
   # Strict floating point for determinism; Jolt's own build sets the same.
   target_compile_options(jolt PRIVATE /Zc:__cplusplus /fp:precise /GR- /wd4577)
 else()
+  # Not -ffp-model=precise as well: it turns fused multiply-add on again (since LLVM 14), and is what a compiler does anyway without -ffast-math.
   target_compile_options(jolt PRIVATE -fno-rtti -fno-exceptions -ffp-contract=off -pthread)
-  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    target_compile_options(jolt PRIVATE -ffp-model=precise)
-  else()
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(jolt PRIVATE -Wno-stringop-overflow -Wno-psabi)
   endif()
   if(APPLE)
