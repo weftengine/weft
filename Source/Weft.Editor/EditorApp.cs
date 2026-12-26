@@ -418,6 +418,9 @@ public static unsafe class EditorApp
             _context.RequestExitPrefabStages = targetCount => RequestExitPrefabStages(project, targetCount);
             _context.RequestSaveActiveStage = () => _ = SaveActiveStage(project);
             _context.RequestCreatePrefab = entity => OpenCreatePrefab(project, entity);
+            _context.OpenMaterialGraph = path => _materialGraph.OpenGraph(project, path);   // like the ones above: for this project, not the first one of the run
+            _context.OpenAnimationGraph = path => _animationGraph.OpenGraph(project, path);
+            _context.OpenExternally = path => _ = SystemOpen.Open(path);
             project.SessionReplacing += () =>
             {
                 ctx.Viewport?.Dispose();
@@ -888,9 +891,6 @@ public static unsafe class EditorApp
 
             _console.Draw(ctx);
             ProfilerPanel.Draw(ctx);
-            ctx.OpenMaterialGraph ??= path => _materialGraph.OpenGraph(project, path);
-            ctx.OpenAnimationGraph ??= path => _animationGraph.OpenGraph(project, path);
-            ctx.OpenExternally ??= path => _ = SystemOpen.Open(path);
             _graph.Draw(ctx);
             _materialGraph.Draw(ctx);
             _animationGraph.Draw(ctx);
