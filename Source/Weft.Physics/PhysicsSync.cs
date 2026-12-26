@@ -564,7 +564,7 @@ internal sealed class PhysicsSync
                     }
 
                     shape = Assets.ModelShape(model); // the host's, shared: not ours to destroy
-                    if (dynamic && shape.Kind == "mesh")
+                    if (dynamic && shape.MustBeStatic)
                     {
                         Log.Warn("Physics", $"{Describe(entity)}: the model's collision shape is a triangle mesh, which only a static or kinematic Rigidbody (or none) can have; import it as 'decomposed' or 'convex_hull' to use it on a dynamic one");
                         return null;

@@ -154,6 +154,11 @@ public sealed unsafe partial class Hitch : EngineObject
             throw new ValueException("the vehicle a mount hitch is on must be a dynamic body");
         }
 
+        if (JoltApi.ShapeMustBeStatic(JoltApi.BodyGetShape(_world.Native, body.BodyId)))
+        {
+            throw new ValueException("a body with a mesh or a height_field in its shape cannot be mounted: the shape becomes a part of the vehicle's, which is dynamic");
+        }
+
         float mass = body.Motion == MotionKind.Dynamic ? _world.GetMass(attachment) : 0;
         (Vector3 position, Quaternion rotation) = AttachmentInParent();
         _ = (Convert.ToJolt(position, "the hitch's position"), Convert.ToJolt(rotation, "the hitch's rotation")); // before the vehicle's shape changes

@@ -242,9 +242,11 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         }
 
         PhysicsShape shape = desc.Shape ?? throw new ValueException("a body needs a shape");
-        if (desc.Motion == MotionKind.Dynamic && shape.Kind is "mesh" or "height_field")
+        if (desc.Motion == MotionKind.Dynamic && shape.MustBeStatic)
         {
-            throw new ValueException($"a {shape.Kind} can only be the shape of a static or kinematic body");
+            throw new ValueException(shape.Kind is "mesh" or "height_field"
+                ? $"a {shape.Kind} can only be the shape of a static or kinematic body"
+                : $"a {shape.Kind} with a mesh or a height_field in it can only be the shape of a static or kinematic body");
         }
 
         if (!(desc.Mass >= 0) || !(desc.Density > 0) || !float.IsFinite(desc.Mass) || !float.IsFinite(desc.Density))

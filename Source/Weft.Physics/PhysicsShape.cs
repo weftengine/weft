@@ -37,6 +37,9 @@ public sealed unsafe partial class PhysicsShape : EngineObject
         get => Convert.FromJolt(JoltApi.ShapeCenterOfMass(Native));
     }
 
+    /// <summary>Whether it is a mesh or a height field, or has one in it (moved, scaled, or in a compound): these have no mass, so a dynamic body cannot have it.</summary>
+    internal bool MustBeStatic => JoltApi.ShapeMustBeStatic(Native);
+
     internal AjShape* Native => _shape != null ? _shape : throw new ObjectDisposedException(nameof(PhysicsShape));
 
     /// <summary>Whether the shape can be scaled by this much (a sphere only evenly, a mesh by anything).</summary>

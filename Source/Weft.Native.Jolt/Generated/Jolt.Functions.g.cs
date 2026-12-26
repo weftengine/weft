@@ -345,6 +345,10 @@ public static unsafe partial class Jolt
     [DllImport(LibraryName, EntryPoint = "aj_shape_mesh", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern AjShape* ShapeMesh(AjVec3* vertices, uint vertexCount, uint* indices, uint triangleCount);
 
+    /// <summary>A mesh or a height field, or a shape with one in it: it has no mass, so a dynamic body cannot have it.</summary>
+    [DllImport(LibraryName, EntryPoint = "aj_shape_must_be_static", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool ShapeMustBeStatic(AjShape* shape);
+
     /// <summary>The shape moved and turned inside its own space.</summary>
     [DllImport(LibraryName, EntryPoint = "aj_shape_offset", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern AjShape* ShapeOffset(AjShape* shape, AjVec3 position, AjQuat rotation);

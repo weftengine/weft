@@ -713,6 +713,7 @@ public class ShapeTests : PhysicsFixture
         }
     }
 
+    [Fact]
     public void ShapeFunctionsCheckTheirArguments()
     {
         Assert.Throws<ValueException>(() => PhysicsShape.Sphere(0));

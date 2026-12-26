@@ -39,6 +39,20 @@ public class HitchTests : VehicleFixture
     private Entity HitchEntity(Entity truck, Vector3 at) => Spawn((Double3)at, parent: truck);
 
     [Fact]
+    public void AMeshCannotBeMountedBecauseItWouldBeAPartOfADynamicBody()
+    {
+        Truck(new Double3(0, 0.2, 0), out Entity truckEntity);
+        Hitch rear = Physics.CreateHitch(HitchEntity(truckEntity, new Vector3(0, 0.6f, -1.4f)), HitchKind.Mount);
+        PhysicsShape mesh = PhysicsShape.Mesh([new Vector3(-1, 0, -1), new Vector3(1, 0, -1), new Vector3(0, 0, 1)], [0, 1, 2]);
+        Entity blade = Spawn(new Double3(0, 0.5, -3));
+        Physics.AddBody(blade, new BodyDesc { Shape = PhysicsShape.Scaled(mesh, new Vector3(2)), Motion = MotionKind.Kinematic });
+
+        Assert.Throws<ValueException>(() => rear.Attach(blade, Vector3.Zero, Quaternion.Identity));
+        Assert.True(Physics.HasBody(blade));
+        Assert.False(rear.IsAttached);
+    }
+
+    [Fact]
     public void AMountedAttachmentIsLiftedRidesOnTheHitchAndGoesFreeAgain()
     {
         AddGround();

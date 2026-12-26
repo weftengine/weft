@@ -166,6 +166,8 @@ WEFT_JOLT_API void aj_shape_release(AjShape* shape);
 WEFT_JOLT_API float aj_shape_volume(const AjShape* shape);
 WEFT_JOLT_API AjVec3 aj_shape_center_of_mass(const AjShape* shape);
 WEFT_JOLT_API bool aj_shape_is_valid_scale(const AjShape* shape, AjVec3 scale);
+/** A mesh or a height field, or a shape with one in it: it has no mass, so a dynamic body cannot have it. */
+WEFT_JOLT_API bool aj_shape_must_be_static(const AjShape* shape);
 
 /* ---- Bodies ---- */
 

@@ -786,6 +786,8 @@ extern "C"
 
     WEFT_JOLT_API bool aj_shape_is_valid_scale(const AjShape* shape, AjVec3 scale) { return ToJolt(shape)->IsValidScale(ToJolt(scale)); }
 
+    WEFT_JOLT_API bool aj_shape_must_be_static(const AjShape* shape) { return ToJolt(shape)->MustBeStatic(); }
+
     // ---- Bodies ----------------------------------------------------------------------------------------------------------------
 
     WEFT_JOLT_API AjBodyId aj_body_create(AjWorld* world, const AjBodyDesc* desc)
