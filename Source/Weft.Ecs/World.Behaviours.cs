@@ -58,26 +58,18 @@ public sealed unsafe partial class World
 
         // The entities that have it, with their values, before anything moves.
         var holders = new List<(Entity Entity, byte[] Data)>();
-        if (!known.IsTag)
+        int oldSize = known.Size;
+        using (Query query = CreateQuery([new QueryTerm(existing)]))
         {
-            Query query = CreateQuery([new QueryTerm(existing)]);
-            try
+            query.ForEachTable((in TableView view) =>
             {
-                int oldSize = known.Size;
-                query.ForEachTable((in TableView view) =>
+                byte* data = known.IsTag ? null : view.FieldPointer(0, oldSize);
+                ReadOnlySpan<Entity> entities = view.Entities;
+                for (int i = 0; i < entities.Length; i++)
                 {
-                    byte* data = view.FieldPointer(0, oldSize);
-                    ReadOnlySpan<Entity> entities = view.Entities;
-                    for (int i = 0; i < entities.Length; i++)
-                    {
-                        holders.Add((entities[i], new ReadOnlySpan<byte>(data + ((long)i * oldSize), oldSize).ToArray()));
-                    }
-                });
-            }
-            finally
-            {
-                query.Dispose();
-            }
+                    holders.Add((entities[i], known.IsTag ? [] : new ReadOnlySpan<byte>(data + ((long)i * oldSize), oldSize).ToArray()));
+                }
+            });
         }
 
         // The old component keeps living under another name until the entities have left it.
@@ -95,16 +87,23 @@ public sealed unsafe partial class World
                 continue;
             }
 
-            byte[] data = new byte[Math.Max(wanted.Size, 1)];
-            if (defaults.Length >= wanted.Size)
+            if (wanted.IsTag)
             {
-                defaults[..wanted.Size].CopyTo(data);
+                Add(holder, replacement);
             }
-
-            CopyFields(known, oldData, wanted, data);
-            fixed (byte* bytes = data)
+            else
             {
-                SetPointer(holder, replacement, wanted.Size, bytes);
+                byte[] data = new byte[wanted.Size];
+                if (defaults.Length >= wanted.Size)
+                {
+                    defaults[..wanted.Size].CopyTo(data);
+                }
+
+                CopyFields(known, oldData, wanted, data);
+                fixed (byte* bytes = data)
+                {
+                    SetPointer(holder, replacement, wanted.Size, bytes);
+                }
             }
 
             Flecs.RemoveId(Native, holder.Id, existing.Id);

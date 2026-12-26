@@ -103,6 +103,22 @@ public sealed class BehaviourComponentTests : PrefabTestBase
     }
 
     [Fact]
+    public void ABehaviourKeepsItsEntitiesWhenItGetsItsFirstPropertyAndLosesItsLast()
+    {
+        Entity bare = World.UpdateBehaviourComponent("DoorsDoor", [], null, null, Module, []);
+        Entity a = World.CreateEntity("a");
+        World.Add(a, bare);
+
+        Entity wider = World.UpdateBehaviourComponent("DoorsDoor", s_fields, null, null, Module, Defaults(2f, false));
+        Assert.True(World.Has(a, wider));
+        Assert.Equal(2f, ReadSpeed(a, wider, World.GetComponentInfo(wider)!));
+
+        Entity bareAgain = World.UpdateBehaviourComponent("DoorsDoor", [], null, null, Module, []);
+        Assert.True(World.Has(a, bareAgain));
+        Assert.Equal(["DoorsDoor"], World.ComponentsOf(a).Select(c => c.Info.Name).Where(name => name != nameof(SiblingOrder)));
+    }
+
+    [Fact]
     public void AnUnchangedLayoutKeepsTheComponentAndOnlyTakesTheNewHints()
     {
         Entity first = World.UpdateBehaviourComponent("DoorsDoor", s_fields, null, null, Module, Defaults(2f, false));
