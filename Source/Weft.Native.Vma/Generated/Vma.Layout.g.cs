@@ -6,27 +6,27 @@ namespace Weft.Native.Vma;
 
 public static class VmaLayout
 {
-    /// <summary>Struct types and their size in bytes in C on a 64-bit target.</summary>
-    public static readonly (global::System.Type Type, int Size)[] Sizes =
+    /// <summary>The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.</summary>
+    public static readonly (global::System.Type Type, int Size, int[] Offsets)[] Layouts =
     [
-        (typeof(AllocationCreateInfo), 56),
-        (typeof(AllocationInfo), 56),
-        (typeof(AllocationInfo2), 72),
-        (typeof(AllocatorCreateInfo), 88),
-        (typeof(AllocatorInfo), 24),
-        (typeof(Budget), 40),
-        (typeof(DefragmentationInfo), 48),
-        (typeof(DefragmentationMove), 24),
-        (typeof(DefragmentationPassMoveInfo), 16),
-        (typeof(DefragmentationStats), 24),
-        (typeof(DetailedStatistics), 64),
-        (typeof(DeviceMemoryCallbacks), 24),
-        (typeof(PoolCreateInfo), 56),
-        (typeof(Statistics), 24),
-        (typeof(TotalStatistics), 3136),
-        (typeof(VirtualAllocationCreateInfo), 32),
-        (typeof(VirtualAllocationInfo), 24),
-        (typeof(VirtualBlockCreateInfo), 24),
-        (typeof(VulkanFunctions), 224),
+        (typeof(AllocationCreateInfo), 56, [0, 4, 8, 12, 16, 24, 32, 40, 48]),
+        (typeof(AllocationInfo), 56, [0, 8, 16, 24, 32, 40, 48]),
+        (typeof(AllocationInfo2), 72, [0, 56, 64]),
+        (typeof(AllocatorCreateInfo), 88, [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80]),
+        (typeof(AllocatorInfo), 24, [0, 8, 16]),
+        (typeof(Budget), 40, [0, 24, 32]),
+        (typeof(DefragmentationInfo), 48, [0, 8, 16, 24, 32, 40]),
+        (typeof(DefragmentationMove), 24, [0, 8, 16]),
+        (typeof(DefragmentationPassMoveInfo), 16, [0, 8]),
+        (typeof(DefragmentationStats), 24, [0, 8, 16, 20]),
+        (typeof(DetailedStatistics), 64, [0, 24, 32, 40, 48, 56]),
+        (typeof(DeviceMemoryCallbacks), 24, [0, 8, 16]),
+        (typeof(PoolCreateInfo), 56, [0, 4, 8, 16, 24, 32, 40, 48]),
+        (typeof(Statistics), 24, [0, 4, 8, 16]),
+        (typeof(TotalStatistics), 3136, [0, 2048, 3072]),
+        (typeof(VirtualAllocationCreateInfo), 32, [0, 8, 16, 24]),
+        (typeof(VirtualAllocationInfo), 24, [0, 8, 16]),
+        (typeof(VirtualBlockCreateInfo), 24, [0, 8, 16]),
+        (typeof(VulkanFunctions), 224, [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216]),
     ];
 }

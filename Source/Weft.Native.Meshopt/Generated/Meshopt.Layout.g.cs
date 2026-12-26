@@ -6,15 +6,15 @@ namespace Weft.Native.Meshopt;
 
 public static class MeshoptLayout
 {
-    /// <summary>Struct types and their size in bytes in C on a 64-bit target.</summary>
-    public static readonly (global::System.Type Type, int Size)[] Sizes =
+    /// <summary>The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.</summary>
+    public static readonly (global::System.Type Type, int Size, int[] Offsets)[] Layouts =
     [
-        (typeof(Bounds), 48),
-        (typeof(CoverageStatistics), 16),
-        (typeof(Meshlet), 16),
-        (typeof(OverdrawStatistics), 12),
-        (typeof(Stream), 24),
-        (typeof(VertexCacheStatistics), 16),
-        (typeof(VertexFetchStatistics), 8),
+        (typeof(Bounds), 48, [0, 12, 16, 28, 40, 44, 47]),
+        (typeof(CoverageStatistics), 16, [0, 12]),
+        (typeof(Meshlet), 16, [0, 4, 8, 12]),
+        (typeof(OverdrawStatistics), 12, [0, 4, 8]),
+        (typeof(Stream), 24, [0, 8, 16]),
+        (typeof(VertexCacheStatistics), 16, [0, 4, 8, 12]),
+        (typeof(VertexFetchStatistics), 8, [0, 4]),
     ];
 }

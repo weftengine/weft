@@ -215,7 +215,7 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
 - Version: `vulkan-sdk-1.4.363.0` (6802bb4733b63ed5efd3adb308a6c885ef180ea1)
 - License: Apache-2.0 OR MIT (`vulkan/LICENSE.md`, `vulkan/LICENSES/`)
 - Vendored: `registry/vk.xml` (the source of the bindings), and `include/vulkan/vulkan_core.h`, `vk_platform.h` and `vulkan.h`
-  (to read the C struct sizes for the layout test, and as the include of libraries such as VMA that are written against Vulkan's C
+  (to read the C struct layouts for the layout test, and as the include of libraries such as VMA that are written against Vulkan's C
   headers), and `include/vk_video/*` (which `vulkan_core.h` includes). No window-system headers: `vulkan.h` includes none
   without a `VK_USE_PLATFORM_*` define. Build with only these include paths: a system Vulkan-Headers install hides a missing file.
 - Bound by: `Tools/Weft.Build/Bindings/Configs/vulkan.json` into `Source/Weft.Native.Vulkan`, from the registry (`kind:

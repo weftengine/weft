@@ -6,11 +6,11 @@ namespace Weft.Native.Zstd;
 
 public static class ZstdLayout
 {
-    /// <summary>Struct types and their size in bytes in C on a 64-bit target.</summary>
-    public static readonly (global::System.Type Type, int Size)[] Sizes =
+    /// <summary>The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.</summary>
+    public static readonly (global::System.Type Type, int Size, int[] Offsets)[] Layouts =
     [
-        (typeof(Bounds), 16),
-        (typeof(InBuffer), 24),
-        (typeof(OutBuffer), 24),
+        (typeof(Bounds), 16, [0, 8, 12]),
+        (typeof(InBuffer), 24, [0, 8, 16]),
+        (typeof(OutBuffer), 24, [0, 8, 16]),
     ];
 }

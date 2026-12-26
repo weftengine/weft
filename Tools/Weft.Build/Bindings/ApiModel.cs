@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Weft.Build.Bindings;
 
@@ -69,17 +70,17 @@ public sealed class StructModel
     /// <summary>True for unions and structs with an anonymous union: fields then carry explicit offsets.</summary>
     public bool HasOverlap { get; set; }
 
-    /// <summary>Size clang computed on the host (a 64-bit target), used by the layout test; -1 when incomplete.</summary>
+    /// <summary>Size clang computed for Linux and macOS (a 64-bit target), used by the layout test; -1 when incomplete.</summary>
     public long Size { get; set; }
+
+    /// <summary>The layout clang computed for Windows, where C's long has 4 bytes and Steam packs its callbacks to 8; null when it is the same.</summary>
+    public StructLayout? Windows { get; set; }
 
     /// <summary>Steam: the struct's layout depends on the platform's callback packing (4 on Linux and macOS, 8 on Windows); it is declared with <c>Pack = SteamPack.Callback</c>.</summary>
     public bool PackDependent { get; set; }
 
     /// <summary>Steam: the struct is declared inside a <c>#pragma pack</c> on every platform (4, or 2 for a few), so it says <c>Pack = n</c>: a plain C# struct would align its 8-byte members to 8. 0 when not packed.</summary>
     public int FixedPack { get; set; }
-
-    /// <summary>Steam: the size where the packing is 8 (Windows), when it differs from <see cref="Size"/>.</summary>
-    public long LargePackSize { get; set; }
 
     /// <summary>For a Vulkan struct that starts with <c>sType</c>: the <c>VkStructureType</c> member that identifies it, so that <c>new T()</c> sets it.</summary>
     public string? StructureType { get; set; }
@@ -89,7 +90,13 @@ public sealed class StructModel
     public string? Doc { get; init; }
 }
 
-/// <param name="Offset">Byte offset; only written out for unions.</param>
+/// <summary>The size of a C struct and the byte offsets of its fields, in the order of <see cref="StructModel.Fields"/>.</summary>
+public sealed record StructLayout(long Size, IReadOnlyList<long> Offsets)
+{
+    public bool Matches(StructModel structure) => Size == structure.Size && Offsets.SequenceEqual(structure.Fields.Select(f => f.Offset));
+}
+
+/// <param name="Offset">Byte offset in C; an attribute in C# only for unions, and in the layout table for all.</param>
 /// <param name="FixedLength">Length of a <c>fixed</c> buffer, or 0 when the field is not one.</param>
 public sealed record FieldModel(string Name, string Type, long Offset, int FixedLength);
 

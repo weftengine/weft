@@ -55,12 +55,42 @@ public sealed class HeaderParser
 
     public ApiModel Parse()
     {
+        Parse(windows: false);
+
+        // The same headers as a compiler for Windows reads them: C's long has 4 bytes there, and a header may choose other types.
+        var windows = new HeaderParser(_config, _root);
+        windows.Parse(windows: true);
+        var layouts = windows._model.Structs.ToDictionary(s => s.Name, s => new StructLayout(s.Size, [.. s.Fields.Select(f => f.Offset)]));
+        foreach (StructModel structure in _model.Structs.Where(s => s.Size > 0))
+        {
+            if (!layouts.TryGetValue(structure.Name, out StructLayout? layout) || layout.Offsets.Count != structure.Fields.Count)
+            {
+                throw new InvalidOperationException($"struct {structure.Name} has other fields on Windows: one C# struct cannot be both");
+            }
+
+            structure.Windows = layout.Matches(structure) ? null : layout;
+            if (structure.HasOverlap && !layout.Offsets.SequenceEqual(structure.Fields.Select(f => f.Offset)))
+            {
+                throw new InvalidOperationException($"struct {structure.Name} has a union and other offsets on Windows: its field offsets are written out in C#, once for every platform");
+            }
+        }
+
+        return _model;
+    }
+
+    private void Parse(bool windows)
+    {
         string directory = Path.Combine(_root, "Bin", "bindings");
         Directory.CreateDirectory(directory);
         string umbrella = Path.Combine(directory, _config.Name + ".h");
         File.WriteAllLines(umbrella, _config.Includes.Select(i => $"#include <{i}>"));
 
         var args = new List<string> { "-x", "c", "-std=c11", "-resource-dir", ClangResourceDirectory() };
+        if (windows)
+        {
+            args.AddRange(["-target", "x86_64-pc-windows-msvc", "-nostdlibinc", "-isystem", WindowsHeaders.Write(directory), .. WindowsHeaders.Defines.Select(d => "-D" + d)]);
+        }
+
         args.AddRange(_config.IncludeDirs.Select(d => "-I" + Path.GetFullPath(Path.Combine(_root, d))));
         args.AddRange(_config.Defines.Select(d => "-D" + d));
 
@@ -79,8 +109,6 @@ public sealed class HeaderParser
             ThrowOnErrors(unit);
             Visit(unit);
         }
-
-        return _model;
     }
 
     /// <summary>libclang from NuGet ships without its builtin headers (stdarg.h, stddef.h…), so take them from the installed clang.</summary>

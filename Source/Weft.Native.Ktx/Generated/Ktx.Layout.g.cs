@@ -6,24 +6,19 @@ namespace Weft.Native.Ktx;
 
 public static class KtxLayout
 {
-    /// <summary>Struct types and their size in bytes in C on a 64-bit target.</summary>
-    public static readonly (global::System.Type Type, int Size)[] Sizes =
+    /// <summary>The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.</summary>
+    public static readonly (global::System.Type Type, int Size, int[] Offsets)[] Layouts =
     [
-        (typeof(AstcParams), 32),
-        (typeof(BasisParams), 76),
-        (typeof(Orientation), 12),
-        (typeof(StreamData), 24),
-        (typeof(StreamDataCustomPtr), 24),
-        (typeof(Texture), 120),
-        (typeof(Texture1), 144),
-        (typeof(Texture2), 168),
-        (typeof(TextureCreateInfo), 48),
-        (typeof(TextureVtbl), 120),
-    ];
-
-    /// <summary>Structs that contain a C long, with their size where long is 8 bytes (not Windows).</summary>
-    public static readonly (global::System.Type Type, int Size)[] LongDependentSizes =
-    [
-        (typeof(Stream), 104),
+        (typeof(AstcParams), 32, [0, 4, 8, 12, 16, 20, 24, 25, 26]),
+        (typeof(BasisParams), 76, [0, 4, 5, 6, 8, 12, 16, 20, 24, 28, 32, 36, 40, 41, 42, 43, 44, 48, 52, 56, 60, 64, 68, 72, 73]),
+        (typeof(Orientation), 12, [0, 4, 8]),
+        (typeof(Stream), 104, [0, 8, 16, 24, 32, 40, 48, 56, 64, 88, 96]),
+        (typeof(StreamData), 24, [0, 0, 0]),
+        (typeof(StreamDataCustomPtr), 24, [0, 8, 16]),
+        (typeof(Texture), 120, [0, 8, 16, 24, 32, 33, 34, 35, 36, 40, 44, 48, 52, 56, 60, 64, 80, 88, 96, 104, 112]),
+        (typeof(Texture1), 144, [0, 8, 16, 24, 32, 33, 34, 35, 36, 40, 44, 48, 52, 56, 60, 64, 80, 88, 96, 104, 112, 120, 124, 128, 132, 136]),
+        (typeof(Texture2), 168, [0, 8, 16, 24, 32, 33, 34, 35, 36, 40, 44, 48, 52, 56, 60, 64, 80, 88, 96, 104, 112, 120, 128, 136, 140, 144, 148, 152, 160]),
+        (typeof(TextureCreateInfo), 48, [0, 4, 8, 16, 20, 24, 28, 32, 36, 40, 44, 45]),
+        (typeof(TextureVtbl), 120, [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112]),
     ];
 }

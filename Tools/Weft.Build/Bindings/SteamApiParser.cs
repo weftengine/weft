@@ -610,26 +610,36 @@ public sealed partial class SteamApiParser
 
     // ---- Layout -----------------------------------------------------------------------------------------------------------------
 
-    /// <summary>The size of every bound struct, as clang lays it out in C++ with Linux's callback packing and with Windows'.</summary>
+    /// <summary>The size and the field offsets of every bound struct, as clang lays it out in C++ with Linux's callback packing and with Windows'.</summary>
     private void MeasureLayouts()
     {
-        Dictionary<string, (long Size, long Align)> small = Measure(windows: false);
-        Dictionary<string, (long Size, long Align)> large = Measure(windows: true);
+        Dictionary<string, (StructLayout Layout, long Align)> small = Measure(windows: false);
+        Dictionary<string, (StructLayout Layout, long Align)> large = Measure(windows: true);
         var cNames = _structs.Keys.ToDictionary(TypeName, k => k, StringComparer.Ordinal);
         foreach (StructModel structure in _model.Structs.Where(s => s.Fields.Count > 0))
         {
             string cName = cNames.GetValueOrDefault(structure.Name, structure.Name);
-            if (!small.TryGetValue(cName, out (long Size, long Align) measured))
+            if (!small.TryGetValue(cName, out (StructLayout Layout, long Align) measured))
             {
                 _model.Skipped.Add($"struct {cName}: its size could not be measured");
                 continue;
             }
 
-            structure.Size = measured.Size;
-            if (large.TryGetValue(cName, out (long Size, long Align) other) && other.Size != measured.Size)
+            if (measured.Layout.Offsets.Count != structure.Fields.Count)
+            {
+                throw new InvalidOperationException($"struct {cName} has {measured.Layout.Offsets.Count} fields in the headers and {structure.Fields.Count} in steam_api.json");
+            }
+
+            structure.Size = measured.Layout.Size;
+            for (int i = 0; i < structure.Fields.Count; i++)
+            {
+                structure.Fields[i] = structure.Fields[i] with { Offset = measured.Layout.Offsets[i] };
+            }
+
+            if (large.TryGetValue(cName, out (StructLayout Layout, long Align) other) && !other.Layout.Matches(structure))
             {
                 structure.PackDependent = true;
-                structure.LargePackSize = other.Size;
+                structure.Windows = other.Layout;
             }
             else if (measured.Align is 1 or 2 or 4 && structure.Fields.Any(f => NaturalAlignment(f.Type) > measured.Align))
             {
@@ -648,7 +658,7 @@ public sealed partial class SteamApiParser
         _ => 8,
     };
 
-    private Dictionary<string, (long Size, long Align)> Measure(bool windows)
+    private Dictionary<string, (StructLayout Layout, long Align)> Measure(bool windows)
     {
         string include = Path.GetFullPath(Path.Combine(_root, Path.GetDirectoryName(_config.FlatHeader)!, ".."));
         string directory = Path.Combine(_root, "Bin", "bindings");
@@ -669,7 +679,7 @@ public sealed partial class SteamApiParser
 
         using (unit)
         {
-            var sizes = new Dictionary<string, (long Size, long Align)>(StringComparer.Ordinal);
+            var layouts = new Dictionary<string, (StructLayout Layout, long Align)>(StringComparer.Ordinal);
             foreach (CXCursor cursor in unit.Cursor.Children())
             {
                 if (cursor.Kind is CXCursorKind.CXCursor_StructDecl or CXCursorKind.CXCursor_ClassDecl && cursor.IsDefinition)
@@ -677,12 +687,12 @@ public sealed partial class SteamApiParser
                     string name = cursor.Spelling.ToString();
                     if (_structs.ContainsKey(name))
                     {
-                        sizes[name] = (cursor.Type.SizeOf, cursor.Type.AlignOf);
+                        layouts[name] = (new StructLayout(cursor.Type.SizeOf, [.. cursor.Type.Fields().Select(f => f.OffsetOfField / 8)]), cursor.Type.AlignOf);
                     }
                 }
             }
 
-            return sizes;
+            return layouts;
         }
     }
 }

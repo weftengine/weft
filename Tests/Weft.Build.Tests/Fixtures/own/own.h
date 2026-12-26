@@ -1,4 +1,5 @@
 #pragma once
+#include <stdint.h>
 #include "other.h"
 
 typedef enum OwnUsageFlagBits
@@ -18,9 +19,11 @@ typedef struct OwnCreateInfo
     OwnUsageFlags usage;
 } OwnCreateInfo;
 
-/* C's long is 8 bytes on Linux and macOS and 4 on Windows: these structs' sizes depend on the platform. */
+/* C's long is 8 bytes on Linux and macOS and 4 on Windows: these structs' layouts depend on the platform. */
 typedef struct OwnStream { long position; int flags; } OwnStream;
 typedef struct OwnHolder { OwnStream stream; int other; } OwnHolder;
+typedef struct OwnClock { int flags; int64_t ticks; } OwnClock;
+void own_seek(OwnHolder* holder, OwnClock* clock);
 
 /* The pointer's typedef comes before the struct is defined, and the struct's own typedef after it (as FreeType writes them): one struct, whichever way it is reached. */
 typedef struct OwnFace_* OwnFacePtr;

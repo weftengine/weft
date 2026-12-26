@@ -58,7 +58,7 @@ Bin/publish/runtime/Weft.Runtime --export <game folder> <out dir> --target <linu
   writes the registry (Luau glue, serialization, inspectors, `.d.luau`).
 - **Bindings** come only from our own generator (`Tools/Weft.Build/Bindings`, one JSON config per library in `Configs/`);
   `Generated/` is committed. `Tests/Weft.Native.Tests` checks that every entry point resolves in the native library, that
-  struct sizes match clang's, and calls into each library. Never copy code from a proprietary or non-free source.
+  struct sizes and field offsets match clang's, and calls into each library. Never copy code from a proprietary or non-free source.
 - Everything is always compiled: no feature toggles. Options are build modes and dev tools only.
 - Plain and direct: link libraries, vendor prebuilt binaries (README says how they were built), no abstraction layers or
   one-off tooling nobody asked for. Removing a feature games might use needs the maintainer's OK.

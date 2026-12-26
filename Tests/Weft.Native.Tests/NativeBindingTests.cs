@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Weft.Interop;
@@ -104,11 +105,11 @@ public class NativeBindingTests
 
     [Theory]
     [MemberData(nameof(Bindings))]
-    public void StructSizesMatchC(string binding)
+    public void StructLayoutsMatchC(string binding)
     {
         Assembly assembly = BindingAssemblies[binding];
-        Type layout = assembly.GetTypes().First(t => t.GetField("Sizes", BindingFlags.Public | BindingFlags.Static)?.FieldType == typeof((Type, int)[]));
-        var expected = ((Type Type, int Size)[])layout.GetField("Sizes")!.GetValue(null)!;
+        Type layout = assembly.GetTypes().First(t => t.GetField("Layouts", BindingFlags.Public | BindingFlags.Static)?.FieldType == typeof((Type, int, int[])[]));
+        var expected = ((Type Type, int Size, int[] Offsets)[])layout.GetField("Layouts")!.GetValue(null)!;
 
         // A binding whose structs are all opaque handles (or that has none) has no layout to check.
         if (expected.Length == 0)
@@ -117,25 +118,55 @@ public class NativeBindingTests
             return;
         }
 
-        // Structs with a C long have the size the generator saw (long = 8 bytes) everywhere but on Windows.
-        if (!OperatingSystem.IsWindows() && layout.GetField("LongDependentSizes") is { } longDependent)
+        // C's long and the packing of Steam's callbacks are different on Windows, and with them these structs.
+        if (OperatingSystem.IsWindows() && layout.GetField("WindowsLayouts") is { } windows)
         {
-            expected = [.. expected, .. (IEnumerable<(Type, int)>)longDependent.GetValue(null)!];
+            var there = ((Type Type, int Size, int[] Offsets)[])windows.GetValue(null)!;
+            expected = [.. expected.ExceptBy(there.Select(e => e.Type), e => e.Type), .. there];
         }
 
-        // Steam's callback structs are packed to 4 bytes except on Windows, where the packing is 8.
-        if (layout.GetField("CallbackPackSizes") is { } packed)
+        var wrong = new List<string>();
+        foreach ((Type type, int size, int[] offsets) in expected)
         {
-            bool windows = OperatingSystem.IsWindows();
-            expected = [.. expected, .. ((IEnumerable<(Type Type, int Pack4, int Pack8)>)packed.GetValue(null)!).Select(e => (e.Type, windows ? e.Pack8 : e.Pack4))];
+            (int actualSize, int[] actualOffsets) = LayoutOf(type);
+            if (size != actualSize || !offsets.SequenceEqual(actualOffsets))
+            {
+                wrong.Add($"{type.Name}: C {size} [{string.Join(", ", offsets)}], C# {actualSize} [{string.Join(", ", actualOffsets)}]");
+            }
         }
 
-        MethodInfo sizeOf = typeof(Unsafe).GetMethod(nameof(Unsafe.SizeOf))!;
-        List<string> wrong = expected
-            .Select(e => (e.Type, e.Size, Actual: (int)sizeOf.MakeGenericMethod(e.Type).Invoke(null, null)!))
-            .Where(x => x.Size != x.Actual)
-            .Select(x => $"{x.Type.Name}: C {x.Size}, C# {x.Actual}")
-            .ToList();
         Assert.True(wrong.Count == 0, $"{wrong.Count} struct layouts differ: {string.Join("; ", wrong.Take(20))}");
+    }
+
+    /// <summary>The size of a struct and the offsets of its fields, in the order they are declared, as the runtime lays them out in memory (<see cref="Marshal.OffsetOf(Type, string)"/> is about marshalling).</summary>
+    private static (int Size, int[] Offsets) LayoutOf(Type type)
+    {
+        FieldInfo[] fields = [.. type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).OrderBy(f => f.MetadataToken)];
+        var method = new DynamicMethod("LayoutOf", typeof(void), [typeof(int[])], typeof(NativeBindingTests).Module, skipVisibility: true);
+        ILGenerator il = method.GetILGenerator();
+        il.DeclareLocal(type);
+        for (int i = 0; i < fields.Length; i++)
+        {
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldc_I4, i);
+            il.Emit(OpCodes.Ldloca_S, (byte)0);
+            il.Emit(OpCodes.Ldflda, fields[i]);
+            il.Emit(OpCodes.Conv_U);
+            il.Emit(OpCodes.Ldloca_S, (byte)0);
+            il.Emit(OpCodes.Conv_U);
+            il.Emit(OpCodes.Sub);
+            il.Emit(OpCodes.Conv_I4);
+            il.Emit(OpCodes.Stelem_I4);
+        }
+
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldc_I4, fields.Length);
+        il.Emit(OpCodes.Sizeof, type);
+        il.Emit(OpCodes.Stelem_I4);
+        il.Emit(OpCodes.Ret);
+
+        int[] layout = new int[fields.Length + 1];
+        method.Invoke(null, [layout]);
+        return (layout[^1], layout[..^1]);
     }
 }

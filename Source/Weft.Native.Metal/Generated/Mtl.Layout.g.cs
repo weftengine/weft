@@ -6,14 +6,14 @@ namespace Weft.Native.Metal;
 
 public static class MtlLayout
 {
-    /// <summary>Struct types and their size in bytes in C on a 64-bit target.</summary>
-    public static readonly (global::System.Type Type, int Size)[] Sizes =
+    /// <summary>The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.</summary>
+    public static readonly (global::System.Type Type, int Size, int[] Offsets)[] Layouts =
     [
-        (typeof(ColorAttachment), 32),
-        (typeof(DepthAttachment), 24),
-        (typeof(DeviceInfo), 192),
-        (typeof(RenderPipelineDesc), 56),
-        (typeof(SamplerDesc), 20),
-        (typeof(TextureDesc), 36),
+        (typeof(ColorAttachment), 32, [0, 8, 12, 16]),
+        (typeof(DepthAttachment), 24, [0, 8, 12, 16]),
+        (typeof(DeviceInfo), 192, [0, 128, 136, 144, 152, 156, 160, 164, 168, 172, 176, 180, 184, 188]),
+        (typeof(RenderPipelineDesc), 56, [0, 32, 36, 40, 44, 48, 52]),
+        (typeof(SamplerDesc), 20, [0, 4, 8, 12, 16]),
+        (typeof(TextureDesc), 36, [0, 4, 8, 12, 16, 20, 24, 28, 32]),
     ];
 }

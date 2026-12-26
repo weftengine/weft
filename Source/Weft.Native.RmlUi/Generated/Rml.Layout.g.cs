@@ -6,15 +6,15 @@ namespace Weft.Native.RmlUi;
 
 public static class RmlLayout
 {
-    /// <summary>Struct types and their size in bytes in C on a 64-bit target.</summary>
-    public static readonly (global::System.Type Type, int Size)[] Sizes =
+    /// <summary>The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.</summary>
+    public static readonly (global::System.Type Type, int Size, int[] Offsets)[] Layouts =
     [
-        (typeof(ArColorStop), 8),
-        (typeof(ArFilterDesc), 100),
-        (typeof(ArHost), 336),
-        (typeof(ArRect), 16),
-        (typeof(ArShaderDesc), 64),
-        (typeof(ArVariant), 32),
-        (typeof(ArVertex), 20),
+        (typeof(ArColorStop), 8, [0, 1, 2, 3, 4]),
+        (typeof(ArFilterDesc), 100, [0, 4, 8, 12, 16, 20]),
+        (typeof(ArHost), 336, [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 264, 272, 280, 288, 296, 304, 312, 320, 328]),
+        (typeof(ArRect), 16, [0, 4, 8, 12]),
+        (typeof(ArShaderDesc), 64, [0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 56]),
+        (typeof(ArVariant), 32, [0, 4, 8, 16, 24]),
+        (typeof(ArVertex), 20, [0, 4, 8, 9, 10, 11, 12, 16]),
     ];
 }

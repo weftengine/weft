@@ -6,9 +6,9 @@ namespace Weft.Native.Vhacd;
 
 public static class VhacdLayout
 {
-    /// <summary>Struct types and their size in bytes in C on a 64-bit target.</summary>
-    public static readonly (global::System.Type Type, int Size)[] Sizes =
+    /// <summary>The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.</summary>
+    public static readonly (global::System.Type Type, int Size, int[] Offsets)[] Layouts =
     [
-        (typeof(VhSettings), 40),
+        (typeof(VhSettings), 40, [0, 4, 8, 16, 24, 28, 32, 36]),
     ];
 }

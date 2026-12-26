@@ -280,7 +280,7 @@ public static class CSharpEmitter
         return text.ToString();
     }
 
-    /// <summary>The sizes clang computed, so a test can check that the C# layouts match the C ones.</summary>
+    /// <summary>The sizes and field offsets clang computed, so a test can check that the C# layouts match the C ones.</summary>
     private static string EmitLayout(BindingConfig config, ApiModel model)
     {
         var text = new StringBuilder(Header);
@@ -304,77 +304,31 @@ public static class CSharpEmitter
             text.AppendLine();
         }
 
-        HashSet<string> longDependent = StructsDependingOnLong(model);
         var sized = model.Structs.Where(s => s.Size > 0 && s.Fields.Count > 0).ToList();
-        AppendSizes(text, "Sizes", "Struct types and their size in bytes in C on a 64-bit target.", sized.Where(s => !longDependent.Contains(s.Name) && !s.PackDependent));
-
-        // C's long is 8 bytes on Linux and macOS and 4 on Windows, where these structs have another (correct) size.
-        var dependent = sized.Where(s => longDependent.Contains(s.Name)).ToList();
-        if (dependent.Count > 0)
+        AppendLayouts(text, "Layouts", "The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.",
+            sized.Select(s => (s.Name, new StructLayout(s.Size, [.. s.Fields.Select(f => f.Offset)]))));
+        if (sized.Any(s => s.Windows is not null))
         {
             text.AppendLine();
-            AppendSizes(text, "LongDependentSizes", "Structs that contain a C long, with their size where long is 8 bytes (not Windows).", dependent);
-        }
-
-        // Steam's callback structs are packed to 4 bytes on Linux and macOS and to 8 on Windows (steamclientpublic.h): a size for each.
-        var packed = sized.Where(s => s.PackDependent).ToList();
-        if (packed.Count > 0)
-        {
-            text.AppendLine();
-            text.AppendLine("    /// <summary>Structs whose layout depends on Steam's callback packing: the size with 4-byte packing (Linux and macOS) and with 8-byte packing (Windows).</summary>");
-            text.AppendLine("    public static readonly (global::System.Type Type, int Pack4, int Pack8)[] CallbackPackSizes =");
-            text.AppendLine("    [");
-            foreach (StructModel structure in packed)
-            {
-                text.AppendLine($"        (typeof({structure.Name}), {structure.Size.ToString(CultureInfo.InvariantCulture)}, {structure.LargePackSize.ToString(CultureInfo.InvariantCulture)}),");
-            }
-
-            text.AppendLine("    ];");
+            AppendLayouts(text, "WindowsLayouts", "The structs that are laid out differently on Windows, as they are there: C's long has 4 bytes, not 8, and Steam's callbacks are packed to 8 bytes, not 4.",
+                sized.Where(s => s.Windows is not null).Select(s => (s.Name, s.Windows!)));
         }
 
         text.AppendLine("}");
         return text.ToString();
     }
 
-    private static void AppendSizes(StringBuilder text, string name, string summary, IEnumerable<StructModel> structs)
+    private static void AppendLayouts(StringBuilder text, string name, string summary, IEnumerable<(string Name, StructLayout Layout)> structs)
     {
         text.AppendLine($"    /// <summary>{summary}</summary>");
-        text.AppendLine($"    public static readonly (global::System.Type Type, int Size)[] {name} =");
+        text.AppendLine($"    public static readonly (global::System.Type Type, int Size, int[] Offsets)[] {name} =");
         text.AppendLine("    [");
-        foreach (StructModel structure in structs)
+        foreach ((string structure, StructLayout layout) in structs)
         {
-            text.AppendLine($"        (typeof({structure.Name}), {structure.Size.ToString(CultureInfo.InvariantCulture)}),");
+            text.AppendLine(string.Create(CultureInfo.InvariantCulture, $"        (typeof({structure}), {layout.Size}, [{string.Join(", ", layout.Offsets)}]),"));
         }
 
         text.AppendLine("    ];");
-    }
-
-    /// <summary>The structs whose size depends on the size of C's long: they contain a <c>CLong</c> or <c>CULong</c> by value, directly or through another struct or inline array.</summary>
-    private static HashSet<string> StructsDependingOnLong(ApiModel model)
-    {
-        var types = new HashSet<string> { "CLong", "CULong" };
-        foreach (InlineArrayModel array in model.InlineArrays.Values.Where(a => types.Contains(a.ElementType)))
-        {
-            types.Add(array.Name);
-        }
-
-        int count;
-        do
-        {
-            count = types.Count;
-            foreach (StructModel structure in model.Structs.Where(s => s.Fields.Any(f => types.Contains(f.Type))))
-            {
-                types.Add(structure.Name);
-            }
-
-            foreach (InlineArrayModel array in model.InlineArrays.Values.Where(a => types.Contains(a.ElementType)))
-            {
-                types.Add(array.Name);
-            }
-        }
-        while (types.Count != count);
-
-        return model.Structs.Select(s => s.Name).Where(types.Contains).ToHashSet();
     }
 
     private static void AppendDoc(StringBuilder text, string? doc, string indent)

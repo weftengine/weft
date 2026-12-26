@@ -6,10 +6,10 @@ namespace Weft.Native.Net;
 
 public static class NetLayout
 {
-    /// <summary>Struct types and their size in bytes in C on a 64-bit target.</summary>
-    public static readonly (global::System.Type Type, int Size)[] Sizes =
+    /// <summary>The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.</summary>
+    public static readonly (global::System.Type Type, int Size, int[] Offsets)[] Layouts =
     [
-        (typeof(AnConnectionInfo), 24),
-        (typeof(AnEvent), 48),
+        (typeof(AnConnectionInfo), 24, [0, 4, 8, 12, 16, 20]),
+        (typeof(AnEvent), 48, [0, 4, 8, 12, 16, 24, 32, 40]),
     ];
 }

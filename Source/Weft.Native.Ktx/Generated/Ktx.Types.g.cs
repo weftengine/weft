@@ -729,13 +729,13 @@ public unsafe partial struct Stream
     public delegate* unmanaged[Cdecl]<Stream*, void*, nuint, Result> Read;
     public delegate* unmanaged[Cdecl]<Stream*, nuint, Result> Skip;
     public delegate* unmanaged[Cdecl]<Stream*, void*, nuint, nuint, Result> Write;
-    public delegate* unmanaged[Cdecl]<Stream*, CLong*, Result> Getpos;
-    public delegate* unmanaged[Cdecl]<Stream*, CLong, Result> Setpos;
+    public delegate* unmanaged[Cdecl]<Stream*, long*, Result> Getpos;
+    public delegate* unmanaged[Cdecl]<Stream*, long, Result> Setpos;
     public delegate* unmanaged[Cdecl]<Stream*, nuint*, Result> Getsize;
     public delegate* unmanaged[Cdecl]<Stream*, void> Destruct;
     public StreamType Type;
     public StreamData Data;
-    public CLong Readpos;
+    public long Readpos;
     public CBool CloseOnDestruct;
 }
 

@@ -6,9 +6,9 @@ namespace Weft.Native.Tracy;
 
 public static class TracyLayout
 {
-    /// <summary>Struct types and their size in bytes in C on a 64-bit target.</summary>
-    public static readonly (global::System.Type Type, int Size)[] Sizes =
+    /// <summary>The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.</summary>
+    public static readonly (global::System.Type Type, int Size, int[] Offsets)[] Layouts =
     [
-        (typeof(TrZone), 16),
+        (typeof(TrZone), 16, [0, 4, 8]),
     ];
 }

@@ -421,7 +421,7 @@ public sealed class VulkanRegistryParser
         }
         while (_failed.Count != failures);
 
-        ApplyClangSizes();
+        ApplyClangLayouts();
     }
 
     private StructModel BuildStruct(XElement type)
@@ -430,7 +430,6 @@ public sealed class VulkanRegistryParser
         bool isUnion = (string?)type.Attribute("category") == "union";
         var model = new StructModel { Name = name, HasOverlap = isUnion };
 
-        long offset = 0;
         int bitsInUnit = 0;
         int bitUnits = 0;
         foreach (XElement member in type.Elements("member").Where(m => SupportsVulkan((string?)m.Attribute("api"))))
@@ -441,7 +440,7 @@ public sealed class VulkanRegistryParser
                 bitsInUnit += declaration.Bits;
                 if (bitsInUnit % 32 == 0)
                 {
-                    model.Fields.Add(new FieldModel("BitField" + bitUnits++, "uint", offset, 0));
+                    model.Fields.Add(new FieldModel("BitField" + bitUnits++, "uint", 0, 0));
                     bitsInUnit = 0;
                 }
 
@@ -469,7 +468,7 @@ public sealed class VulkanRegistryParser
             }
 
             (string csType, int fixedLength) = MapFieldType(declaration);
-            model.Fields.Add(new FieldModel(fieldName, csType, isUnion ? 0 : offset, fixedLength));
+            model.Fields.Add(new FieldModel(fieldName, csType, 0, fixedLength));
         }
 
         if (bitsInUnit != 0)
@@ -703,8 +702,8 @@ public sealed class VulkanRegistryParser
 
     // ---- Layout ------------------------------------------------------------------------------------------------
 
-    /// <summary>The sizes clang computes for the structs in vulkan_core.h, for the layout test.</summary>
-    private void ApplyClangSizes()
+    /// <summary>The sizes and field offsets clang computes for the structs in vulkan_core.h, for the layout test. They are the same on every 64-bit platform.</summary>
+    private void ApplyClangLayouts()
     {
         string header = Path.Combine(_root, "ThirdParty", "vulkan", "include", "vulkan", "vulkan_core.h");
         using CXIndex index = CXIndex.Create();
@@ -718,18 +717,31 @@ public sealed class VulkanRegistryParser
 
         using (unit)
         {
-            var sizes = new Dictionary<string, long>();
+            var types = new Dictionary<string, CXType>();
             foreach (CXCursor cursor in unit.Cursor.Children())
             {
                 if (cursor.Kind is CXCursorKind.CXCursor_StructDecl or CXCursorKind.CXCursor_UnionDecl && cursor.IsDefinition)
                 {
-                    sizes[cursor.Spelling.ToString()] = cursor.Type.SizeOf;
+                    types[cursor.Spelling.ToString()] = cursor.Type;
                 }
             }
 
-            foreach (StructModel structure in _model.Structs.Where(s => sizes.ContainsKey(s.Name)))
+            foreach (StructModel structure in _model.Structs.Where(s => types.ContainsKey(s.Name)))
             {
-                structure.Size = sizes[structure.Name];
+                CXType type = types[structure.Name];
+                structure.Size = type.SizeOf;
+
+                // Bit fields are one uint per 32 bits in C#.
+                long[] offsets = [.. type.Fields().Where(f => !f.IsBitField || f.OffsetOfField % 32 == 0).Select(f => f.OffsetOfField / 8)];
+                if (offsets.Length != structure.Fields.Count)
+                {
+                    throw new InvalidOperationException($"struct {structure.Name} has {offsets.Length} fields in vulkan_core.h and {structure.Fields.Count} in the registry");
+                }
+
+                for (int i = 0; i < offsets.Length; i++)
+                {
+                    structure.Fields[i] = structure.Fields[i] with { Offset = offsets[i] };
+                }
             }
         }
     }

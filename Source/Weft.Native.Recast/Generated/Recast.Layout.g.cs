@@ -6,21 +6,21 @@ namespace Weft.Native.Recast;
 
 public static class RecastLayout
 {
-    /// <summary>Struct types and their size in bytes in C on a 64-bit target.</summary>
-    public static readonly (global::System.Type Type, int Size)[] Sizes =
+    /// <summary>The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.</summary>
+    public static readonly (global::System.Type Type, int Size, int[] Offsets)[] Layouts =
     [
-        (typeof(NvAgentParams), 40),
-        (typeof(NvAgentState), 72),
-        (typeof(NvAreaVolume), 32),
-        (typeof(NvAvoidanceParams), 40),
-        (typeof(NvBakeConfig), 208),
-        (typeof(NvDebugEdge), 28),
-        (typeof(NvDebugTriangle), 44),
-        (typeof(NvFilter), 260),
-        (typeof(NvGeometry), 40),
-        (typeof(NvNavMeshDesc), 28),
-        (typeof(NvRaycastHit), 32),
-        (typeof(NvTileInfo), 40),
-        (typeof(NvVec3), 12),
+        (typeof(NvAgentParams), 40, [0, 4, 8, 12, 16, 20, 24, 28, 32, 36]),
+        (typeof(NvAgentState), 72, [0, 4, 8, 12, 16, 28, 40, 52, 64, 68]),
+        (typeof(NvAreaVolume), 32, [0, 12, 24, 28]),
+        (typeof(NvAvoidanceParams), 40, [0, 4, 8, 12, 16, 20, 24, 28, 32, 36]),
+        (typeof(NvBakeConfig), 208, [0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 68, 80]),
+        (typeof(NvDebugEdge), 28, [0, 12, 24]),
+        (typeof(NvDebugTriangle), 44, [0, 12, 24, 36, 40]),
+        (typeof(NvFilter), 260, [0, 2, 4]),
+        (typeof(NvGeometry), 40, [0, 8, 16, 24, 32]),
+        (typeof(NvNavMeshDesc), 28, [0, 12, 16, 20, 24]),
+        (typeof(NvRaycastHit), 32, [0, 4, 8, 20]),
+        (typeof(NvTileInfo), 40, [0, 4, 8, 12, 16, 28]),
+        (typeof(NvVec3), 12, [0, 4, 8]),
     ];
 }

@@ -22,20 +22,22 @@ Vulkan is generated from the Khronos registry (`"kind": "vulkan"`) rather than h
 `vkGetInstanceProcAddr` into `VkGlobalCommands`, `VkInstanceCommands` and `VkDeviceCommands`.
 
 Steamworks (`"kind": "steam"`) is generated from Valve's `steam_api.json` and the `S_API` declarations of its flat API, because the headers are C++: the config names the interfaces to bind (`interfaces`) and the core functions (`includeFunctions`).
-libclang parses the headers only to measure the structs, once with Linux's 4-byte callback packing and once as Windows (8), and the structs whose size differs are emitted with `Pack = SteamPack.Callback`
+libclang parses the headers only to measure the structs, once with Linux's 4-byte callback packing and once as Windows (8), and the structs whose layout differs are emitted with `Pack = SteamPack.Callback`
 ([Native libraries](native-libraries.md#steamworks-weftnativesteam)).
 
 ## What is generated
 
 Blittable structs, unmanaged function pointers for callbacks, opaque handles as `readonly struct`s, `DllImport`s with
 `ExactSpelling` (runtime marshalling is disabled in every binding assembly), a module initializer that registers the
-library with `NativeLibraries`, and a `Sizes` table of every struct's C size.
+library with `NativeLibraries`, and a `Layouts` table with the size of every C struct and the offsets of its fields. The headers are also parsed for Windows
+(`x86_64-pc-windows-msvc`), where C's `long` has 4 bytes: the structs that are laid out differently there are in a second table, `WindowsLayouts`. That parse does not read the C library of the machine,
+whose headers are for another platform; the few headers it needs are in `WindowsHeaders.cs`. A header that includes one more fails with `file not found`: add it there.
 
 ## Build defines
 
 The headers are read with the defines the native library is built with (`"defines"` in the config, and the same ones in
 `Native/<lib>/CMakeLists.txt`). Struct layouts can depend on them: Flecs has more fields in `ecs_ref_t` and `ecs_map_t` in a
-debug build, so its binding is generated with `FLECS_NDEBUG` and the library is always compiled with it. The struct size
+debug build, so its binding is generated with `FLECS_NDEBUG` and the library is always compiled with it. The layout
 test cannot catch this, because it compares with what clang saw, not with the compiled library; `FlecsRefsHaveTheLayoutOfTheCompiledLibrary`
 calls a function that returns such a struct by value.
 
@@ -90,7 +92,7 @@ var rendering = new VkRenderingInfo { LayerCount = 1, RenderArea = area };   // 
 Vulkan bindings are what the generator writes now (it needs clang; the tests skip without it).
 
 `Tests/Weft.Native.Tests` checks, for every binding assembly, that every entry point resolves in the native library,
-that every exported variable is found, that every struct size equals the one clang computed, and calls into each library. Library assemblies are skipped, with a
+that every exported variable is found, that every struct has the size and the field offsets clang computed, and calls into each library. Library assemblies are skipped, with a
 message, when the native library is not installed.
 
 ## Not bound

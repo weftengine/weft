@@ -6,14 +6,14 @@ namespace Weft.Native.Luau;
 
 public static class LuaLayout
 {
-    /// <summary>Struct types and their size in bytes in C on a 64-bit target.</summary>
-    public static readonly (global::System.Type Type, int Size)[] Sizes =
+    /// <summary>The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.</summary>
+    public static readonly (global::System.Type Type, int Size, int[] Offsets)[] Layouts =
     [
-        (typeof(Callbacks), 112),
-        (typeof(CompileOptions), 96),
-        (typeof(Debug), 320),
-        (typeof(LuaLBuffer), 544),
-        (typeof(LuaLReg), 16),
-        (typeof(Suspension), 16),
+        (typeof(Callbacks), 112, [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104]),
+        (typeof(CompileOptions), 96, [0, 4, 8, 12, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88]),
+        (typeof(Debug), 320, [0, 8, 16, 24, 32, 36, 40, 44, 48, 49, 50, 56, 64]),
+        (typeof(LuaLBuffer), 544, [0, 8, 16, 24, 32]),
+        (typeof(LuaLReg), 16, [0, 8]),
+        (typeof(Suspension), 16, [0, 8, 12]),
     ];
 }

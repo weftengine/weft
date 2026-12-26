@@ -145,21 +145,24 @@ public class BindingsGeneratorTests
     }
 
     [Fact]
-    public void StructsWithALongHaveTheirOwnSizeTable()
+    public void TheLayoutTableHasSizesAndOffsetsAndWhatDiffersOnWindows()
     {
         RequireClang();
 
         BindingConfig config = FixtureConfig();
         string layout = CSharpEmitter.Emit(config, new HeaderParser(config, s_root).Parse())["Fixture.Layout.g.cs"];
+        string all = layout[..layout.IndexOf("WindowsLayouts", StringComparison.Ordinal)];
+        string windows = layout[layout.IndexOf("WindowsLayouts", StringComparison.Ordinal)..];
 
-        // OwnStream has a long; OwnHolder contains an OwnStream, so it depends on it too. OwnCreateInfo does not.
-        string sizes = layout[..layout.IndexOf("LongDependentSizes", StringComparison.Ordinal)];
-        string longDependent = layout[layout.IndexOf("LongDependentSizes", StringComparison.Ordinal)..];
-        Assert.Contains("typeof(OwnCreateInfo)", sizes);
-        Assert.DoesNotContain("typeof(OwnStream)", sizes);
-        Assert.Contains("typeof(OwnStream), 16", longDependent);
-        Assert.Contains("typeof(OwnHolder), 24", longDependent);
-        Assert.DoesNotContain("typeof(OwnCreateInfo)", longDependent);
+        // OwnStream has a long, which has 4 bytes on Windows; OwnHolder contains an OwnStream. OwnCreateInfo and OwnClock (an int64_t) are the same everywhere.
+        Assert.Contains("(typeof(OwnCreateInfo), 32, [0, 8, 16, 20, 24])", all);
+        Assert.Contains("(typeof(OwnClock), 16, [0, 8])", all);
+        Assert.Contains("(typeof(OwnStream), 16, [0, 8])", all);
+        Assert.Contains("(typeof(OwnHolder), 24, [0, 16])", all);
+        Assert.Contains("(typeof(OwnStream), 8, [0, 4])", windows);
+        Assert.Contains("(typeof(OwnHolder), 12, [0, 8])", windows);
+        Assert.DoesNotContain("typeof(OwnCreateInfo)", windows);
+        Assert.DoesNotContain("typeof(OwnClock)", windows);
     }
 
     [Fact]

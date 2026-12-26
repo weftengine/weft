@@ -6,9 +6,9 @@ namespace Weft.Native.AudioDecode;
 
 public static class AudioDecodeLayout
 {
-    /// <summary>Struct types and their size in bytes in C on a 64-bit target.</summary>
-    public static readonly (global::System.Type Type, int Size)[] Sizes =
+    /// <summary>The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.</summary>
+    public static readonly (global::System.Type Type, int Size, int[] Offsets)[] Layouts =
     [
-        (typeof(AaInfo), 16),
+        (typeof(AaInfo), 16, [0, 4, 8]),
     ];
 }
