@@ -35,5 +35,5 @@ indexer and `AsSpan()`. Dispose it.
 ## Jobs
 
 `JobSystem` is a worker pool: `Schedule(group, job)` queues a job on a `JobGroup`, `group.Wait()` returns when all of its
-jobs ran and rethrows the first failure. `ParallelFor(count, batchSize, body)` splits a range across the workers and
+jobs ran and rethrows the first failure. The thread that waits runs jobs of the group too, so a job may schedule others and wait for them. `ParallelFor(count, batchSize, body)` splits a range across the workers and
 waits.

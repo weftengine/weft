@@ -8,10 +8,11 @@ namespace Weft.Core.Concurrency;
 /// <summary>A fixed pool of worker threads that runs jobs in the order they were scheduled.</summary>
 public sealed class JobSystem : IDisposable
 {
-    private readonly BlockingCollection<(Action Job, JobGroup Group)> _queue = [];
+    private readonly BlockingCollection<JobGroup> _queue = []; // one entry for each job: the group whose next one is to be run
     private readonly Thread[] _workers;
+    private bool _disposed;
 
-    /// <param name="workerCount">Number of threads; by default one fewer than the logical processors (the caller's thread is the other).</param>
+    /// <param name="workerCount">Number of threads; by default one fewer than the logical processors (the thread that waits for the jobs runs them too).</param>
     public JobSystem(int workerCount = 0)
     {
         if (workerCount <= 0)
@@ -29,10 +30,12 @@ public sealed class JobSystem : IDisposable
 
     public int WorkerCount => _workers.Length;
 
+    /// <summary>Queues a job, for a worker or for the thread that waits for <paramref name="group"/>, whichever is free first.</summary>
     public void Schedule(JobGroup group, Action job)
     {
-        group.Add();
-        _queue.Add((job, group));
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        group.Add(job);
+        _queue.Add(group);
     }
 
     /// <summary>Runs <paramref name="body"/> over [0, <paramref name="count"/>) in batches, and returns when all of it has run.</summary>
@@ -43,11 +46,12 @@ public sealed class JobSystem : IDisposable
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
 
         using var group = new JobGroup();
-        for (int start = 0; start < count; start += batchSize)
+        for (int start = 0; start < count;)
         {
             int begin = start;
-            int end = Math.Min(count, start + batchSize);
+            int end = begin + Math.Min(batchSize, count - begin);
             Schedule(group, () => body(begin, end));
+            start = end;
         }
 
         group.Wait();
@@ -56,25 +60,21 @@ public sealed class JobSystem : IDisposable
     private void Work()
     {
         Profiler.ThreadName(Thread.CurrentThread.Name ?? "Weft job worker");
-        foreach ((Action job, JobGroup group) in _queue.GetConsumingEnumerable())
+        foreach (JobGroup group in _queue.GetConsumingEnumerable())
         {
-            Exception? failure = null;
-            try
-            {
-                using ProfilerZone zone = Profiler.Zone("Job");
-                job();
-            }
-            catch (Exception e)
-            {
-                failure = e;
-            }
-
-            group.Complete(failure);
+            group.RunNext(); // none is left when the thread that waits took it
         }
     }
 
+    /// <summary>Runs what is queued and ends the workers.</summary>
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
         _queue.CompleteAdding();
         foreach (Thread worker in _workers)
         {

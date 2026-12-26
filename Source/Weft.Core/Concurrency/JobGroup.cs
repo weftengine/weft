@@ -1,43 +1,100 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
 using System.Threading;
+using Weft.Core.Diagnostics;
 
 namespace Weft.Core.Concurrency;
 
-/// <summary>The jobs scheduled together on a <see cref="JobSystem"/>; <see cref="Wait"/> returns when all of them have run.</summary>
+/// <summary>The jobs scheduled together on a <see cref="JobSystem"/>; <see cref="Wait"/> returns when all of them have run. It can be used again after that.</summary>
 public sealed class JobGroup : IDisposable
 {
-    private readonly ManualResetEventSlim _done = new(initialState: true);
-    private int _pending;
-    private ExceptionDispatchInfo? _failure;
+    private readonly object _lock = new(); // for all the fields; signalled when a job is added and when the last one ends
+    private readonly Queue<Action> _queued = [];
+    private int _running;
+    private Exception? _failure;
 
-    internal void Add()
+    internal void Add(Action job)
     {
-        if (Interlocked.Increment(ref _pending) == 1)
+        lock (_lock)
         {
-            _done.Reset();
+            _queued.Enqueue(job);
+            Monitor.PulseAll(_lock);
         }
     }
 
-    internal void Complete(Exception? failure)
+    /// <summary>Runs the next job on this thread; false when all of them have been taken.</summary>
+    internal bool RunNext()
     {
-        if (failure is not null)
+        Action? job;
+        lock (_lock)
         {
-            Interlocked.CompareExchange(ref _failure, ExceptionDispatchInfo.Capture(failure), null);
+            if (!_queued.TryDequeue(out job))
+            {
+                return false;
+            }
+
+            _running++;
         }
 
-        if (Interlocked.Decrement(ref _pending) == 0)
+        Exception? failure = null;
+        try
         {
-            _done.Set();
+            using ProfilerZone zone = Profiler.Zone("Job");
+            job();
         }
+        catch (Exception e)
+        {
+            failure = e;
+        }
+
+        lock (_lock)
+        {
+            _failure ??= failure;
+            if (--_running == 0)
+            {
+                Monitor.PulseAll(_lock);
+            }
+        }
+
+        return true;
     }
 
-    /// <summary>Blocks until every job has run, then rethrows the first exception a job threw.</summary>
+    /// <summary>Runs the jobs that no worker has taken yet, blocks until the others have run, then rethrows the first exception a job threw. A job may wait for a group of its own, not for the one it is in.</summary>
     public void Wait()
     {
-        _done.Wait();
-        _failure?.Throw();
+        Exception? failure = Finish();
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Throw(failure);
+        }
     }
 
-    public void Dispose() => _done.Dispose();
+    /// <summary>Waits for the jobs that have not run, so that none outlives what it works on. An exception that <see cref="Wait"/> did not rethrow is dropped.</summary>
+    public void Dispose() => Finish();
+
+    private Exception? Finish()
+    {
+        while (true)
+        {
+            while (RunNext())
+            {
+            }
+
+            lock (_lock)
+            {
+                while (_running > 0 && _queued.Count == 0)
+                {
+                    Monitor.Wait(_lock);
+                }
+
+                if (_queued.Count == 0)
+                {
+                    Exception? failure = _failure;
+                    _failure = null;
+                    return failure;
+                }
+            }
+        }
+    }
 }
