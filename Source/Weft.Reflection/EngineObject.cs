@@ -12,6 +12,7 @@ public abstract class EngineObject
 {
     private static readonly SlotTable<EngineObject> s_objects = new();
     private static readonly Lock s_lock = new();
+    private static long s_destroyed;
 
     protected EngineObject()
     {
@@ -47,6 +48,9 @@ public abstract class EngineObject
         }
     }
 
+    // How many objects were destroyed so far: what keeps handles need only look through them when it changed.
+    internal static long TotalDestroyed => Interlocked.Read(ref s_destroyed);
+
     // How many objects are not destroyed: the table keeps each of them, with all it refers to, until it is.
     internal static int LiveCount
     {
@@ -71,6 +75,7 @@ public abstract class EngineObject
 
             s_objects.Remove(Handle);
             Handle = default;
+            s_destroyed++;
         }
 
         OnDestroyed();

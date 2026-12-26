@@ -322,6 +322,7 @@ public sealed unsafe partial class LuauVm
         Lua.Setsafeenv(_main, Lua.Globalsindex, 1);
     }
 
+    private long _destroyedSeen = -1;
     private static readonly ProfilerSite s_pendingZone = Profiler.Site("Script object cleanup");
 
     /// <summary>Destroys the objects scripts made and let go of, and releases function references that were dropped. Called after every <see cref="Execute"/>; a game loop can call it too.</summary>
@@ -338,9 +339,10 @@ public sealed unsafe partial class LuauVm
         }
 
         // A connection to an object that is gone can never fire again: let the registry forget its handler.
-        if (_connections.Count > 0)
+        long destroyed = EngineObject.TotalDestroyed;
+        if (_connections.Count > 0 && destroyed != _destroyedSeen)
         {
-            foreach ((int id, ConnectionEntry entry) in new List<KeyValuePair<int, ConnectionEntry>>(_connections))
+            foreach ((int id, ConnectionEntry entry) in _connections) // a dictionary lets the loop over it remove from it
             {
                 if (!EngineObject.TryGet(entry.Target, out _) && _connections.Remove(id))
                 {
@@ -349,6 +351,7 @@ public sealed unsafe partial class LuauVm
             }
         }
 
+        _destroyedSeen = destroyed;
         while (_droppedReferences.TryDequeue(out int reference))
         {
             _ = Lua.Unref(_main, reference);

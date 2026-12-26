@@ -411,4 +411,24 @@ public class BridgeTests
         Assert.Equal(new Vector3(0.6f, 0.8f, 0), f.Run("local v = Vector3(3, 4, 0) return v:normalized()")[0].ToVector3());
         Assert.Equal(new Vector3(5, 7, 9), f.Run("local a, b = Vector3(1, 2, 3), Vector3(4, 5, 6) return a + b")[0].ToVector3()); // arithmetic is native
     }
+
+    // ---- What scripts hand over ----------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void LookingAfterTheConnectionsMakesNoGarbage()
+    {
+        using var f = new VmFixture();
+        f.Vm.SetGlobal("pet", new Animal());
+        f.Run("for i = 1, 1000 do pet.died:connect(function() end) end");
+        f.Vm.ProcessPending();
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            f.Vm.ProcessPending();
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(1000, f.Vm.ConnectionCount);
+    }
 }
