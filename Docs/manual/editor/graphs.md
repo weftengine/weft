@@ -21,8 +21,12 @@ Double-click a `.vshd` file (or click **Edit Visual Shader** in a material using
 ![The visual shader editor, a tab next to the Viewport: a canvas with Color, Sample Texture and Surface Output nodes, a preview sphere and the status "Compiles"](../../assets/screenshots/graphics/vshd-new.png){ width="900" }
 
 - Add nodes (`const.*`, `input.*`, `texture.sample`, `math.*` → `output.surface`) and connect pins.
-- Saving compiles deterministic Slang (`evaluateMaterialGraph`) alongside the `.vshd` and hot-reloads any materials using it. See [Custom material shaders](../graphics/custom-material-shaders.md).
+- Saving writes the `.vshd` and hot-reloads any materials using it. See [Custom material shaders](../graphics/custom-material-shaders.md).
 
 ## Animation graph editor (`.wagh`)
 
 Double-click a `.wagh` file to open the Animation Graph Editor tab for authoring animation clips, blends, and state machines. See [Animation](../graphics/animation.md).
+
+## When the file changes outside the editor
+
+Both graph editors follow the file: a graph without unsaved changes is read again. If you have unsaved changes, the toolbar says **The file changed on disk** and Save does nothing until you choose **Reload** (your changes are lost) or **Overwrite** (the file's are).

@@ -7,6 +7,7 @@ using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
 using Weft.Content.Materials;
+using Weft.Editor.Editing;
 
 namespace Weft.Editor.Graphs;
 
@@ -17,6 +18,7 @@ namespace Weft.Editor.Graphs;
 public sealed class GraphEditorModel
 {
     private readonly VirtualFileSystem _files;
+    private readonly DiskCopy _disk = new();
     private readonly Func<string, string, float, float, GraphNode> _nodeFactory;
     private readonly Stack<GraphDocument> _undo = new();
     private readonly Stack<GraphDocument> _redo = new();
@@ -65,6 +67,12 @@ public sealed class GraphEditorModel
     /// <summary>Error message if saving failed; null when clean.</summary>
     public string? SaveProblem { get; private set; }
 
+    /// <summary>
+    /// True when the file was changed or deleted by something else while the graph has unsaved changes: <see cref="Save"/> refuses until one of the two is chosen, the file (<see cref="Reload"/>) or the graph that is open
+    /// (<see cref="Save"/> with <c>overwrite</c>).
+    /// </summary>
+    public bool ChangedOnDisk { get; private set; }
+
     /// <summary>The current graph document.</summary>
     public GraphDocument Document { get; private set; }
 
@@ -79,6 +87,8 @@ public sealed class GraphEditorModel
     {
         LoadProblem = null;
         SaveProblem = null;
+        ChangedOnDisk = false;
+        _disk.Read(_files, Path);
         _undo.Clear();
         _redo.Clear();
         _gesture = null;
@@ -95,6 +105,23 @@ public sealed class GraphEditorModel
             LoadProblem = e.Message;
             LastCompile = null;
         }
+    }
+
+    /// <summary>
+    /// Looks whether something else changed the file. A graph without unsaved changes is read again; one that has some keeps them and says so (<see cref="ChangedOnDisk"/>). Call it when files of the project have changed.
+    /// </summary>
+    /// <returns>True when the graph was read again.</returns>
+    public bool FollowDisk()
+    {
+        bool stale = _disk.IsStale(_files, Path);
+        if (stale && !Dirty)
+        {
+            Reload();
+            return true;
+        }
+
+        ChangedOnDisk = stale;
+        return false;
     }
 
     /// <summary>Adds a new node of <paramref name="type"/> at (<paramref name="x"/>, <paramref name="y"/>).</summary>
@@ -553,9 +580,10 @@ public sealed class GraphEditorModel
 
     /// <summary>
     /// Writes the graph XML to disk. Nothing else is written: a visual shader is compiled from the <c>.vshd</c> itself, by the importer and by everything that reads a material's shader, so a generated <c>.slang</c>
-    /// beside it would only be a second shader in the asset browser and the shader pickers (<see cref="GeneratedCode"/> shows the code).
+    /// beside it would only be a second shader in the asset browser and the shader pickers (<see cref="GeneratedCode"/> shows the code). A file that something else changed or deleted since it was read is left as it is
+    /// (<see cref="ChangedOnDisk"/>), unless <paramref name="overwrite"/> says to write over it.
     /// </summary>
-    public bool Save()
+    public bool Save(bool overwrite = false)
     {
         if (ReadOnly)
         {
@@ -564,9 +592,16 @@ public sealed class GraphEditorModel
         }
 
         SaveProblem = null;
+        ChangedOnDisk = !overwrite && _disk.IsStale(_files, Path);
+        if (ChangedOnDisk)
+        {
+            SaveProblem = $"{VfsPath.FileName(Path)} was changed or deleted on disk since it was opened, so it was not saved: choose Reload (your changes are lost) or Overwrite in its editor.";
+            return false;
+        }
+
         try
         {
-            _files.WriteAllText(Path, Document.ToXml());
+            _disk.Write(_files, Path, Document.ToXml());
             Compile();
             Dirty = false;
             return true;

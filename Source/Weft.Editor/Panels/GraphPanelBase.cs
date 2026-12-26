@@ -25,6 +25,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     private GraphEditorModel? _model;
     private EditorProject? _project;
     private GraphCanvas? _canvas;
+    private int _seenAssets;
     private bool _dockNext;
     private bool _focusNext;
     private float _sideWidth = 320f;
@@ -149,6 +150,15 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
 
         Ctx = ctx;
         GraphEditorModel? model = _model;
+        if (model is not null && _seenAssets != ctx.Project.AssetsVersion)
+        {
+            _seenAssets = ctx.Project.AssetsVersion;
+            if (model.FollowDisk())
+            {
+                _canvas?.PlaceAll();
+            }
+        }
+
         string file = model is null ? "" : $" - {VfsPath.FileName(model.Path)}{(model.Dirty ? " *" : "")}";
         bool docking = false;
         if (_dockNext)
@@ -296,12 +306,40 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
 
         Gui.Tooltip("Shows a small map of the whole graph in the bottom-left corner of the canvas. It is off by default: it is drawn over the nodes under it.");
         DrawToolbarExtras(ctx, model);
+        if (model.ChangedOnDisk)
+        {
+            DrawChangedOnDisk(ctx, model, canvas);
+        }
+
         if (model.ReadOnly)
         {
             Ui.SameLine();
             IconUi.Inline(icons, IconId.Locked);
             Ui.Text("Read-only: this graph comes from a package or a mod");
         }
+    }
+
+    // Something else changed the file while the graph has unsaved changes: which of the two is kept is for the person to say.
+    private static void DrawChangedOnDisk(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
+    {
+        ImGui.PushStyleColorU32(ImGuiCol.Text, GraphStyle.Bad);
+        Ui.Text("The file changed on disk.");
+        ImGui.PopStyleColor(1);
+        Ui.SameLine();
+        if (Gui.Button("Reload"))
+        {
+            model.Reload();
+            canvas.PlaceAll();
+        }
+
+        Gui.Tooltip("Reads the file again. The changes made here are lost.");
+        Ui.SameLine();
+        if (Gui.Button("Overwrite"))
+        {
+            _ = ctx.Project.SaveGraph(model, overwrite: true);
+        }
+
+        Gui.Tooltip("Writes the graph as it is here over what the file says now.");
     }
 
     // The canvas on the left, a splitter, the side panel on the right.

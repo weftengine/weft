@@ -199,6 +199,67 @@ public sealed class MaterialInspectorTests
         Assert.Equal(new Vector4(1f, 0f, 0f, 1f), MaterialAsset.Load(files, "res://materials/base.wmat").Parameters.Single(p => p.Name == "baseColor").Value);
     }
 
+    private static void Replace(ProjectRig rig, string file, string old, string with)
+    {
+        string path = Path.Combine(rig.Root, "game", "materials", file);
+        string text = File.ReadAllText(path);
+        Assert.Contains(old, text, StringComparison.Ordinal);
+        File.WriteAllText(path, text.Replace(old, with, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnEditGoesOnTopOfWhatAnotherProgramWroteToTheFile()
+    {
+        using ProjectRig rig = MaterialRig();
+        var model = new MaterialInspectorModel(rig.Project, "res://materials/base.wmat");
+        Replace(rig, "base.wmat", "value=\"42\"", "value=\"43\"");
+
+        model.SetFloat("roughness", 0.75f);
+
+        Assert.Null(model.SaveProblem);
+        MaterialAsset written = MaterialAsset.Load(rig.Project.Session.World.Files!, "res://materials/base.wmat");
+        Assert.Equal(43f, written.Parameters.Single(p => p.Name == "customTag").AsFloat);
+        Assert.Equal(0.75f, written.Parameters.Single(p => p.Name == "roughness").AsFloat);
+    }
+
+    [Fact]
+    public void AFileThatChangesDuringADragIsNotOverwrittenByIt()
+    {
+        using ProjectRig rig = MaterialRig();
+        var model = new MaterialInspectorModel(rig.Project, "res://materials/base.wmat");
+        model.Preview(() => model.SetFloat("roughness", 0.5f));
+        Replace(rig, "base.wmat", "value=\"42\"", "value=\"43\"");
+        string outside = File.ReadAllText(Path.Combine(rig.Root, "game", "materials", "base.wmat"));
+
+        rig.Project.NotifyAssetsChanged();
+        model.Update();                                                                                    // the drag goes on
+        Assert.Equal(0.5f, model.GetFloat("roughness", 0f));
+        model.Commit();
+
+        Assert.Contains("changed on disk", model.SaveProblem, StringComparison.Ordinal);
+        Assert.Equal(outside, rig.Project.Session.World.Files!.ReadAllText("res://materials/base.wmat"));
+        Assert.Equal(43f, model.GetFloat("customTag", 0f));
+        Assert.Equal(0.35f, model.GetFloat("roughness", 0f));
+        rig.Project.NotifyAssetsChanged();
+        model.Update();
+        Assert.NotNull(model.SaveProblem);                                                                 // still said after the project noticed the change
+    }
+
+    [Fact]
+    public void TheInspectorFollowsTheFileAndItsParent()
+    {
+        using ProjectRig rig = MaterialRig();
+        var child = new MaterialInspectorModel(rig.Project, "res://materials/child.wmat");
+        Replace(rig, "child.wmat", "0.8", "0.25");
+        Replace(rig, "base.wmat", "0.35", "0.45");
+
+        rig.Project.NotifyAssetsChanged();
+        child.Update();
+
+        Assert.Equal(0.25f, child.GetFloat("metallic", 0f));
+        Assert.Equal(0.45f, child.GetFloat("roughness", 0f));
+    }
+
     [Fact]
     public void ARejectedEditIsNotKeptNorWritten()
     {

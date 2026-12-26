@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using Weft.Content;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
@@ -14,16 +13,10 @@ namespace Weft.Editor.Inspector;
 /// </summary>
 public sealed class PhysicsMaterialInspectorModel : AssetFileModel
 {
-    private readonly VirtualFileSystem _files;
-    private readonly AssetDatabase? _assets;
-
     /// <summary>Creates a model for the <c>.wphy</c> file at <paramref name="path"/>.</summary>
     public PhysicsMaterialInspectorModel(EditorProject project, string path)
-        : base(path)
+        : base(project, path)
     {
-        ArgumentNullException.ThrowIfNull(project);
-        _files = project.Session.World.Files ?? throw new InvalidOperationException("The project has no virtual file system.");
-        _assets = project.Session.World.Assets;
         Reload();
     }
 
@@ -66,32 +59,6 @@ public sealed class PhysicsMaterialInspectorModel : AssetFileModel
     /// <summary>True when this document explicitly sets <c>surface</c>.</summary>
     public bool IsSurfaceOverridden => Document?.Surface is not null;
 
-    /// <summary>Re-reads the <c>.wphy</c> file from disk and re-resolves its parent chain.</summary>
-    public void Reload()
-    {
-        LoadProblem = null;
-        SaveProblem = null;
-        DiscardPendingEdit();
-        try
-        {
-            if (_assets is null)
-            {
-                throw new ContentException("The project has no asset database.");
-            }
-
-            PhysicsMaterialAsset doc = PhysicsMaterialAsset.Load(_files, Path);
-            ResolvedPhysicsMaterial resolved = doc.Resolve(_assets, Path);
-            Document = doc;
-            Resolved = resolved;
-        }
-        catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
-        {
-            Document = null;
-            Resolved = null;
-            LoadProblem = e.Message;
-        }
-    }
-
     /// <summary>Sets the parent physics material reference.</summary>
     public void SetParent(AssetRef parent) =>
         TryApply(doc => doc with { Parent = parent });
@@ -129,35 +96,34 @@ public sealed class PhysicsMaterialInspectorModel : AssetFileModel
         TryApply(doc => doc with { Surface = null });
 
     /// <inheritdoc />
-    protected override void Write()
+    protected override void Read(VirtualFileSystem files, AssetDatabase assets)
     {
-        if (Document is null)
-        {
-            return;
-        }
-
-        try
-        {
-            _files.WriteAllText(Path, AssetTemplates.Declaration + Document.ToXml());
-        }
-        catch (Exception e) when (e is IOException or VfsException or UnauthorizedAccessException)
-        {
-            SaveProblem = e.Message;
-        }
+        PhysicsMaterialAsset doc = PhysicsMaterialAsset.Load(files, Path);
+        Resolved = doc.Resolve(assets, Path);
+        Document = doc;
     }
+
+    /// <inheritdoc />
+    protected override void Forget()
+    {
+        Document = null;
+        Resolved = null;
+    }
+
+    /// <inheritdoc />
+    protected override string ToText() => AssetTemplates.Declaration + Document!.ToXml();
 
     private void TryApply(Func<PhysicsMaterialAsset, PhysicsMaterialAsset> mutate)
     {
-        if (ReadOnly || Document is null || _assets is null)
+        if (!CanEdit() || Document is null || Assets is not { } assets)
         {
             return;
         }
 
-        SaveProblem = null;
         try
         {
             PhysicsMaterialAsset candidate = mutate(Document);
-            ResolvedPhysicsMaterial resolved = candidate.Resolve(_assets, Path);
+            ResolvedPhysicsMaterial resolved = candidate.Resolve(assets, Path);
             _ = PhysicsMaterialAsset.Parse(AssetTemplates.Declaration + candidate.ToXml(), Path);   // what is written must read back
             Document = candidate;
             Resolved = resolved;

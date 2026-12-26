@@ -259,11 +259,12 @@ public sealed class EditorProject : IDisposable
     /// <summary>The graph is no longer open; its unsaved changes are gone.</summary>
     public void CloseGraph(GraphEditorModel graph) => _graphs.Remove(graph);
 
-    /// <summary>Writes a graph that is open in a graph editor. The materials that use a visual shader are read again, and it is imported in the background.</summary>
-    public bool SaveGraph(GraphEditorModel graph)
+    /// <summary>Writes a graph that is open in a graph editor. The materials that use a visual shader are read again, and it is imported in the background. A file that something else
+    /// changed is written over only with <paramref name="overwrite"/>.</summary>
+    public bool SaveGraph(GraphEditorModel graph, bool overwrite = false)
     {
         ArgumentNullException.ThrowIfNull(graph);
-        if (!graph.Save())
+        if (!graph.Save(overwrite))
         {
             return false;
         }

@@ -63,6 +63,7 @@ public sealed unsafe class AssetInspectorPanel
                 _materialModel = new MaterialInspectorModel(project, path);
             }
 
+            _materialModel.Update();
             ImGui.PushTextWrapPos(0f);
             DrawPreview(ctx, path, row);
             if (!_materialModel.Shader.IsEmpty && _materialModel.Shader.HasPath && AssetFormats.VisualShader.Matches(_materialModel.Shader.Path))
@@ -87,6 +88,7 @@ public sealed unsafe class AssetInspectorPanel
                 _physicsMaterialModel = new PhysicsMaterialInspectorModel(project, path);
             }
 
+            _physicsMaterialModel.Update();
             ImGui.PushTextWrapPos(0f);
             PhysicsMaterialInspectorView.Draw(_ui, _physicsMaterialModel, project.Catalog, project.Session.World.Assets, target => project.Browser.Select([target]));
             ImGui.PopTextWrapPos();

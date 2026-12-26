@@ -28,6 +28,69 @@ public sealed class GraphEditorModelTests : IDisposable
         }
     }
 
+    private (VirtualFileSystem Files, GraphEditorModel Model) Open()
+    {
+        var files = new VirtualFileSystem();
+        files.Mount("res://", new DirectorySource(_root, writable: true));
+        files.WriteAllText("res://materials/test.vshd", MaterialGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
+        return (files, new GraphEditorModel(files, "res://materials/test.vshd"));
+    }
+
+    [Fact]
+    public void SaveDoesNotOverwriteWhatSomethingElseWroteUntilToldTo()
+    {
+        (VirtualFileSystem files, GraphEditorModel model) = Open();
+        string theirs = MaterialGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml();
+        model.AddNode("math.add", 200f, 120f);
+        files.WriteAllText(model.Path, theirs);
+
+        Assert.False(model.Save());
+
+        Assert.True(model.ChangedOnDisk);
+        Assert.True(model.Dirty);
+        Assert.Contains("changed or deleted on disk", model.SaveProblem, StringComparison.Ordinal);
+        Assert.Equal(theirs, files.ReadAllText(model.Path));
+
+        Assert.True(model.Save(overwrite: true));
+        Assert.False(model.ChangedOnDisk);
+        Assert.Equal(model.Document.ToXml(), files.ReadAllText(model.Path));
+        model.AddNode("math.add", 300f, 120f);
+        Assert.True(model.Save());                                                         // its own write is not somebody else's
+    }
+
+    [Fact]
+    public void SaveDoesNotBringADeletedFileBack()
+    {
+        (VirtualFileSystem files, GraphEditorModel model) = Open();
+        model.AddNode("math.add", 200f, 120f);
+        files.Delete(model.Path);
+
+        Assert.False(model.Save());
+        Assert.False(files.FileExists(model.Path));
+    }
+
+    [Fact]
+    public void AGraphFollowsItsFileUnlessItHasChangesOfItsOwn()
+    {
+        (VirtualFileSystem files, GraphEditorModel model) = Open();
+        Assert.False(model.FollowDisk());
+        AssetUid theirs = AssetUid.New();
+        files.WriteAllText(model.Path, MaterialGraphRegistry.CreateDefaultGraph(theirs).ToXml());
+
+        Assert.True(model.FollowDisk());
+        Assert.Equal(theirs, model.Document.Uid);
+
+        model.AddNode("math.add", 200f, 120f);
+        files.WriteAllText(model.Path, MaterialGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
+        Assert.False(model.FollowDisk());
+        Assert.True(model.ChangedOnDisk);
+        Assert.Equal(theirs, model.Document.Uid);
+
+        model.Reload();
+        Assert.False(model.ChangedOnDisk);
+        Assert.NotEqual(theirs, model.Document.Uid);
+    }
+
     [Fact]
     public void EditsUndoRedoRejectsCyclesAndSavesOnlyTheGraph()
     {

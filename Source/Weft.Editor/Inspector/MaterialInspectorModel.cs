@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Numerics;
 using Weft.Content;
 using Weft.Content.Assets;
@@ -16,18 +15,10 @@ namespace Weft.Editor.Inspector;
 /// </summary>
 public sealed class MaterialInspectorModel : AssetFileModel
 {
-    private readonly EditorProject _project;
-    private readonly VirtualFileSystem _files;
-    private readonly AssetDatabase? _assets;
-
     /// <summary>Creates a model for the <c>.wmat</c> file at <paramref name="path"/>.</summary>
     public MaterialInspectorModel(EditorProject project, string path)
-        : base(path)
+        : base(project, path)
     {
-        ArgumentNullException.ThrowIfNull(project);
-        _project = project;
-        _files = project.Session.World.Files ?? throw new InvalidOperationException("The project has no virtual file system.");
-        _assets = project.Session.World.Assets;
         Reload();
     }
 
@@ -66,32 +57,6 @@ public sealed class MaterialInspectorModel : AssetFileModel
 
     /// <summary>True when this document explicitly sets <c>doubleSided</c>.</summary>
     public bool IsDoubleSidedOverridden => Document?.DoubleSided is not null;
-
-    /// <summary>Re-reads the <c>.wmat</c> file from disk and re-resolves its parent chain.</summary>
-    public void Reload()
-    {
-        LoadProblem = null;
-        SaveProblem = null;
-        DiscardPendingEdit();
-        try
-        {
-            if (_assets is null)
-            {
-                throw new ContentException("The project has no asset database.");
-            }
-
-            MaterialAsset doc = MaterialAsset.Load(_files, Path);
-            ResolvedMaterial resolved = doc.Resolve(_assets, Path);
-            Document = doc;
-            Resolved = resolved;
-        }
-        catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
-        {
-            Document = null;
-            Resolved = null;
-            LoadProblem = e.Message;
-        }
-    }
 
     /// <summary>True when this document explicitly defines or overrides the parameter <paramref name="name"/>.</summary>
     public bool HasOwnParameter(string name)
@@ -295,36 +260,37 @@ public sealed class MaterialInspectorModel : AssetFileModel
         });
 
     /// <inheritdoc />
-    protected override void Write()
+    protected override void Read(VirtualFileSystem files, AssetDatabase assets)
     {
-        if (Document is null)
-        {
-            return;
-        }
-
-        try
-        {
-            _files.WriteAllText(Path, Document.ToXml());
-            _project.Session.Materials.Reload(Path);
-        }
-        catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException)
-        {
-            SaveProblem = e.Message;
-        }
+        MaterialAsset doc = MaterialAsset.Load(files, Path);
+        Resolved = doc.Resolve(assets, Path);
+        Document = doc;
     }
+
+    /// <inheritdoc />
+    protected override void Forget()
+    {
+        Document = null;
+        Resolved = null;
+    }
+
+    /// <inheritdoc />
+    protected override string ToText() => Document!.ToXml();
+
+    /// <inheritdoc />
+    protected override void OnWritten() => Project.Session.Materials.Reload(Path);
 
     private void TryApply(Func<MaterialAsset, MaterialAsset> mutate)
     {
-        if (ReadOnly || Document is null || _assets is null)
+        if (!CanEdit() || Document is null || Assets is not { } assets)
         {
             return;
         }
 
-        SaveProblem = null;
         try
         {
             MaterialAsset candidate = mutate(Document);
-            ResolvedMaterial resolved = candidate.Resolve(_assets, Path);
+            ResolvedMaterial resolved = candidate.Resolve(assets, Path);
             _ = candidate.ToXml();   // what is written must serialize
             Document = candidate;
             Resolved = resolved;
