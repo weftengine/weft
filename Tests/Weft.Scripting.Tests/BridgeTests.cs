@@ -281,6 +281,30 @@ public class BridgeTests
         Assert.Contains("can't use Secret", f.Fails("return secret.x", mod).Message);
     }
 
+    [Theory]
+    [InlineData("Vector3(1, 2, 3)")]
+    [InlineData("Quat.identity")]
+    [InlineData("'text'")]
+    [InlineData("secret")]
+    public void NoScriptChangesWhatATypeDoesForTheOthers(string value)
+    {
+        using var f = new VmFixture();
+        f.Vm.SetGlobal("secret", new Secret());
+        ScriptOwner mod = f.Vm.CreateOwner("evilmod", isMod: true);
+        string script = $$"""
+            local mt = getmetatable({{value}})
+            if type(mt) ~= "table" then return "locked" end
+            assert(not pcall(function() mt.__index = {} end), "metatable")
+            if type(mt.__index) == "table" then
+                assert(not pcall(function() mt.__index.length = function() return 1 end end), "methods")
+            end
+            return "read-only"
+            """;
+
+        Assert.Equal(value == "'text'" ? "read-only" : "locked", f.Run(script, mod)[0].ToStringValue());
+        Assert.Equal(5.0, f.Run("return Vector3(3, 4, 0):length()")[0].ToDouble());
+    }
+
     [Fact]
     public void ClassesNotForScriptsAreNilThere()
     {

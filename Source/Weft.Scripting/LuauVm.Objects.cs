@@ -753,9 +753,12 @@ public sealed unsafe partial class LuauVm
             Lua.Settop(_main, -2); // the vector library
         }
 
+        // Every script of the VM has these two tables: read-only, like the built-in libraries. (No other metamethod: arithmetic is native.)
+        Lua.Setreadonly(_main, -1, 1);
         SetField("__index");
-        Lua.Pushnumber(_main, 0); // (no other metamethod: arithmetic is native)
-        Lua.Settop(_main, -2);
+        Stack.PushString(_main, "The metatable is locked");
+        SetField("__metatable");
+        Lua.Setreadonly(_main, -1, 1);
         _ = Lua.Setmetatable(_main, -2);
         Lua.Settop(_main, -2);
     }

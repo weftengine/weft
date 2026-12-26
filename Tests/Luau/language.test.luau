@@ -7,6 +7,7 @@ test.describe("the sandbox", function()
 		test.expect(function()
 			string.len = nil
 		end).toThrow("readonly")
+		test.expect(getmetatable(Vector3(1, 2, 3))).toBe("The metatable is locked")
 	end)
 
 	test.it("has no dynamic code", function()
