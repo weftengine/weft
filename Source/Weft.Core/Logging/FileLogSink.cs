@@ -123,19 +123,36 @@ public sealed class FileLogSink : ILogSink, IDisposable
             // Two sinks of one process in one second (a test, a restarted session) get names of their own.
             string name = attempt == 0 ? stem : stem + "-" + attempt.ToString("00", CultureInfo.InvariantCulture);
             string path = System.IO.Path.Combine(directory, name + LogExtension);
+            FileStream stream;
             try
             {
                 // Shared for reading, writing and deleting: whoever tails the log, reads it for a report or prunes it while the run goes on must not be locked out (Windows refuses otherwise).
-                var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-                _writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
-                Path = path;
-                _markerPath = System.IO.Path.Combine(directory, name + MarkerExtension);
-                File.WriteAllText(_markerPath, MarkerText(name + LogExtension));
-                return;
+                stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
             }
             catch (IOException) when (File.Exists(path) && attempt < 100)
             {
+                continue;
             }
+
+            _writer = new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
+            Path = path;
+            WriteMarker(System.IO.Path.Combine(directory, name + MarkerExtension), name + LogExtension);
+            return;
+        }
+    }
+
+    // A run without a marker has its log all the same: only the next run cannot tell that this one ended badly.
+    private void WriteMarker(string path, string logName)
+    {
+        _markerPath = path;
+        try
+        {
+            File.WriteAllText(path, MarkerText(logName));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"The marker {path} could not be written: {e.Message}");
+            DeleteMarker();
         }
     }
 

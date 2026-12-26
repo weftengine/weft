@@ -99,6 +99,31 @@ public sealed class FileLogSinkTests : IDisposable
     }
 
     [Fact]
+    public void AMarkerThatCannotBeWrittenLeavesOneLogThatWorks()
+    {
+        // Something that cannot be written is in the place of the marker, whichever of the next seconds the sink is made in.
+        for (int second = 0; second < 30; second++)
+        {
+            string marker = System.IO.Path.Combine(_dir.FullName, $"{DateTime.UtcNow.AddSeconds(second):yyyyMMdd-HHmmss}-{Environment.ProcessId}{FileLogSink.MarkerExtension}");
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(marker);
+            }
+            else
+            {
+                File.CreateSymbolicLink(marker, System.IO.Path.Combine(_dir.FullName, "missing", "file"));
+            }
+        }
+
+        using var sink = new FileLogSink(_dir.FullName, "Fixture");
+        sink.Write(Entry("hello"));
+
+        Assert.True(sink.IsActive);
+        Assert.Equal([sink.Path], Logs());
+        Assert.EndsWith("hello", ReadLines(sink.Path!)[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TruncatesPastMaxBytesWithOneLine()
     {
         using var sink = new FileLogSink(_dir.FullName, "Fixture", maxBytes: 20_000);
