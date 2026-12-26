@@ -771,7 +771,37 @@ public sealed unsafe partial class World
             }
         }
 
+        OrderAsPlanned(update.Target, bound);
         return dropped;
+    }
+
+    // The children of each entity in the plan's order, which is the prefab's, with what the instance added after it.
+    private void OrderAsPlanned(ScenePlan plan, List<Entity> bound)
+    {
+        var children = new Dictionary<int, List<Entity>>();
+        for (int i = 0; i < bound.Count; i++)
+        {
+            int parent = plan.Items[i].Parent;
+            if (parent < 0)
+            {
+                continue;
+            }
+
+            if (!children.TryGetValue(parent, out List<Entity>? list))
+            {
+                children[parent] = list = [];
+            }
+
+            list.Add(bound[i]);
+        }
+
+        foreach ((int parent, List<Entity> order) in children)
+        {
+            if (order.Count > 1 && !order.SequenceEqual(Children(bound[parent])))
+            {
+                SetChildOrder(bound[parent], order);
+            }
+        }
     }
 
     // ---- What is left to do to the rest of the world, once

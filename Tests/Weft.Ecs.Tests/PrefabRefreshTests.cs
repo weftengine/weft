@@ -61,7 +61,7 @@ public sealed class PrefabRefreshTests : PrefabTestBase
         Assert.Equal([lamp, lamp2], update.Updated);
         foreach (Entity instance in new[] { lamp, lamp2 })
         {
-            Assert.Equal(["Bulb", "Shade"], NamesBelow(World, instance));                                           // Base is gone, Shade is new
+            Assert.Equal(["Shade", "Bulb"], NamesBelow(World, instance));                                           // Base is gone, Shade is new
             Entity bulb = Child(instance, "Bulb");
             Assert.Equal(8, World.Get<Health>(bulb).Current);
             Assert.Equal(4f, World.Get<Health>(bulb).Regen);
@@ -189,7 +189,7 @@ public sealed class PrefabRefreshTests : PrefabTestBase
         // An edit of the corner itself works the same way.
         PrefabUpdate again = Change(World, "prefabs/corner.wprf", text => Replace(text, "<Entity id=\"4\" name=\"Bench\">", "<Entity id=\"5\" name=\"Stool\"/><Entity id=\"4\" name=\"Bench\">"));
         Assert.Equal([corner], again.Updated);
-        Assert.Equal(["Lamp", "Lamp 2", "Bench", "Stool"], NamesBelow(World, corner));
+        Assert.Equal(["Lamp", "Lamp 2", "Stool", "Bench"], NamesBelow(World, corner));
     }
 
     [Fact]
@@ -339,6 +339,22 @@ public sealed class PrefabRefreshTests : PrefabTestBase
     }
 
     [Fact]
+    public void MembersFollowTheOrderOfThePrefabAndAddedEntitiesComeAfterThem()
+    {
+        World.LoadScene(TwoLamps("<Entity id=\"5\" name=\"Cord\"/><Entity id=\"6\" name=\"Plug\"/>"));
+        Entity lamp = World.Lookup("Lamp");
+        World.SetChildOrder(lamp, [Child(lamp, "Bulb"), Child(lamp, "Base"), Child(lamp, "Plug"), Child(lamp, "Cord")]);
+
+        // Base before Bulb, and a new one at the front.
+        ChangeLamp(text => Replace(Replace(text, BaseLamp, ""), "<Entity id=\"2\" name=\"Bulb\">", "<Entity id=\"4\" name=\"Plate\"/>" + BaseLamp + "<Entity id=\"2\" name=\"Bulb\">"));
+
+        Assert.Equal(["Plate", "Base", "Bulb", "Plug", "Cord"], NamesBelow(World, lamp));
+        using World loaded = OtherWorld();
+        loaded.LoadScene(World.SaveScene());
+        Assert.Equal(NamesBelow(World, lamp), NamesBelow(loaded, loaded.Lookup("Lamp")));
+    }
+
+    [Fact]
     public void SeveralChangesAreOneUpdate()
     {
         World.LoadScene($"<Scene version=\"2\"><Entity id=\"1\" name=\"Corner\" prefab=\"{Corner}\"/><Entity id=\"2\" name=\"Lamp\" prefab=\"{Lamp}\"/></Scene>");
@@ -362,7 +378,7 @@ public sealed class PrefabRefreshTests : PrefabTestBase
         Assert.Equal(2, update.Updated.Count);                                                    // the corner once, though two files changed under it
         Assert.Equal([LampPath, CornerPath], signalled);
         Assert.Equal(31, World.Get<Health>(Child(Child(World.Lookup("Corner"), "Lamp 2"), "Bulb")).Max);
-        Assert.Equal(["Lamp", "Lamp 2", "Bench", "Stool"], NamesBelow(World, World.Lookup("Corner")));
+        Assert.Equal(["Lamp", "Lamp 2", "Stool", "Bench"], NamesBelow(World, World.Lookup("Corner")));
         Assert.Null(World.ApplyPrefabUpdates());
     }
 

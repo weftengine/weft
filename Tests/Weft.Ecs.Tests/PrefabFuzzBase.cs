@@ -190,11 +190,11 @@ public abstract class PrefabFuzzBase : PrefabTestBase
         return string.Join('/', names);
     }
 
-    // Every entity by its place in the hierarchy (siblings by name: their order is not something a scene keeps), with its components and every field as text; an entity field is the path of what it names.
+    // Every entity by its place in the hierarchy (siblings in their order), with its components and every field as text; an entity field is the path of what it names.
     protected static string Dump(World world)
     {
         var text = new StringBuilder();
-        foreach (Entity root in world.Roots().OrderBy(e => world.GetName(e), StringComparer.Ordinal))
+        foreach (Entity root in world.Roots())
         {
             WriteTree(world, text, root, 0);
         }
@@ -202,11 +202,11 @@ public abstract class PrefabFuzzBase : PrefabTestBase
         return text.ToString();
     }
 
-    /// <summary>The same for one entity and what is below it.</summary>
-    public static string DumpTree(World world, Entity root)
+    /// <summary>The same for one entity and what is below it; with <paramref name="byName"/>, siblings by name.</summary>
+    public static string DumpTree(World world, Entity root, bool byName = false)
     {
         var text = new StringBuilder();
-        WriteTree(world, text, root, 0, relative: true);
+        WriteTree(world, text, root, 0, relative: true, byName);
         return text.ToString();
     }
 
@@ -226,7 +226,7 @@ public abstract class PrefabFuzzBase : PrefabTestBase
         return "outside";
     }
 
-    private static unsafe void WriteTree(World world, StringBuilder text, Entity top, int topDepth, bool relative = false)
+    private static unsafe void WriteTree(World world, StringBuilder text, Entity top, int topDepth, bool relative = false, bool byName = false)
     {
         void Write(Entity entity, int depth)
         {
@@ -258,7 +258,7 @@ public abstract class PrefabFuzzBase : PrefabTestBase
                 text.Append('\n');
             }
 
-            foreach (Entity child in world.Children(entity).OrderBy(c => world.GetName(c), StringComparer.Ordinal))
+            foreach (Entity child in byName ? world.Children(entity).OrderBy(c => world.GetName(c), StringComparer.Ordinal) : world.Children(entity).AsEnumerable())
             {
                 Write(child, depth + 1);
             }

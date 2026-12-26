@@ -179,7 +179,8 @@ public sealed class PrefabOverrideFuzzTests : PrefabFuzzBase
                 chosen.Add(applicable[0]);
             }
 
-            string looks = DumpTree(World, root);
+            // (An added entity that becomes one of the prefab's goes before the ones that stay added: the order is not compared.)
+            string looks = DumpTree(World, root, byName: true);
             string sceneBefore = World.SaveScene();
             string filesBefore = Files2();
                 try
@@ -199,9 +200,9 @@ public sealed class PrefabOverrideFuzzTests : PrefabFuzzBase
             // It looks as it did, unless the file is also the prefab of something it holds (an instance of the same prefab it added, which follows the file), it is held by another instance (which follows
             // the file and may lose what it holds), or it names entities of other instances (that follow it too).
             bool alone = !World.Subtree(root).Any(e => e != root && World.IsPrefabInstance(e) && !World.IsPrefabMember(e)) && !Ancestors(root).Any(e => World.IsPrefabInstance(e) || World.Has<PrefabMember>(e)) && !looks.Contains("=outside", StringComparison.Ordinal);
-            if (alone && DumpTree(World, root) != looks)
+            if (alone && DumpTree(World, root, byName: true) != looks)
             {
-                Assert.Fail($"applied {string.Join("; ", chosen.Select(Key))}\n{sceneBefore}\n{filesBefore}\n--- before\n{looks}\n--- after\n{DumpTree(World, root)}");
+                Assert.Fail($"applied {string.Join("; ", chosen.Select(Key))}\n{sceneBefore}\n{filesBefore}\n--- before\n{looks}\n--- after\n{DumpTree(World, root, byName: true)}");
             }
 
             var now = new HashSet<string>(World.PrefabOverrides(root).Select(Key));
