@@ -346,6 +346,9 @@ public sealed partial class SteamApiParser
         return element + new string('*', pointers);
     }
 
+    /// <summary>The type of a struct's field: <see cref="MapType"/>, but the classes for ids, which are packed to 1 byte, keep that alignment (<c>PackedId.cs</c>).</summary>
+    private string? MapFieldType(string spelling) => spelling is "CSteamID" or "CGameID" ? "PackedId" : MapType(spelling);
+
     private void NeedInterface(string name)
     {
         if (_bound.Add(name))
@@ -510,7 +513,7 @@ public sealed partial class SteamApiParser
                 Match array = Regex.Match(fieldType, @"^(?<element>.+?)\s*\[(?<length>\d+)\]$");
                 if (array.Success)
                 {
-                    string? elementType = MapType(array.Groups["element"].Value);
+                    string? elementType = MapFieldType(array.Groups["element"].Value);
                     int length = int.Parse(array.Groups["length"].Value, CultureInfo.InvariantCulture);
                     if (elementType is null || elementType.Contains('*', StringComparison.Ordinal))
                     {
@@ -533,7 +536,7 @@ public sealed partial class SteamApiParser
                     continue;
                 }
 
-                string? type = MapType(fieldType);
+                string? type = MapFieldType(fieldType);
                 if (type is null)
                 {
                     ok = false;
@@ -652,7 +655,7 @@ public sealed partial class SteamApiParser
     /// <summary>The alignment of a field's type in an unpacked struct: exact for the primitives, 8 for everything else (the wide ones, and structs and enums that may contain them).</summary>
     private static int NaturalAlignment(string type) => type switch
     {
-        "byte" or "sbyte" or "bool" => 1,
+        "byte" or "sbyte" or "bool" or "PackedId" => 1,
         "short" or "ushort" => 2,
         "int" or "uint" or "float" => 4,
         _ => 8,

@@ -3029,14 +3029,14 @@ public unsafe partial struct SteamNetworkingIdentity
     public fixed byte UnknownRawString[128];
 }
 
-[StructLayout(LayoutKind.Sequential, Pack = 4)]
+[StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct FriendGameInfo
 {
-    public ulong ID;
+    public PackedId ID;
     public uint GameIP;
     public ushort GamePort;
     public ushort QueryPort;
-    public ulong IDLobby;
+    public PackedId IDLobby;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = SteamPack.Callback)]
@@ -3049,7 +3049,7 @@ public unsafe partial struct SteamParamStringArray
 [StructLayout(LayoutKind.Sequential, Pack = SteamPack.Callback)]
 public unsafe partial struct LeaderboardEntry
 {
-    public ulong IDUser;
+    public PackedId IDUser;
     public int GlobalRank;
     public int Score;
     public int Details;
@@ -3139,9 +3139,9 @@ public unsafe partial struct LicensesUpdated
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public unsafe partial struct ValidateAuthTicketResponse
 {
-    public ulong SteamID;
+    public PackedId SteamID;
     public EAuthSessionResponse AuthSessionResponse;
-    public ulong OwnerSteamID;
+    public PackedId OwnerSteamID;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = SteamPack.Callback)]
@@ -3232,64 +3232,64 @@ public unsafe partial struct GameServerChangeRequested
     public fixed byte Password[64];
 }
 
-[StructLayout(LayoutKind.Sequential, Pack = 1)]
+[StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct GameLobbyJoinRequested
 {
-    public ulong IDLobby;
-    public ulong IDFriend;
+    public PackedId IDLobby;
+    public PackedId IDFriend;
 }
 
-[StructLayout(LayoutKind.Sequential, Pack = 4)]
+[StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct AvatarImageLoaded
 {
-    public ulong ID;
+    public PackedId ID;
     public int Image;
     public int Wide;
     public int Tall;
 }
 
-[StructLayout(LayoutKind.Sequential, Pack = 4)]
+[StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct ClanOfficerListResponse
 {
-    public ulong IDClan;
+    public PackedId IDClan;
     public int Officers;
     public byte Success;
 }
 
-[StructLayout(LayoutKind.Sequential, Pack = 4)]
+[StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct FriendRichPresenceUpdate
 {
-    public ulong IDFriend;
+    public PackedId IDFriend;
     public uint AppID;
 }
 
-[StructLayout(LayoutKind.Sequential, Pack = 1)]
+[StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct GameRichPresenceJoinRequested
 {
-    public ulong IDFriend;
+    public PackedId IDFriend;
     public fixed byte Connect[256];
 }
 
-[StructLayout(LayoutKind.Sequential, Pack = 4)]
+[StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct GameConnectedClanChatMsg
 {
-    public ulong IDClanChat;
-    public ulong IDUser;
+    public PackedId IDClanChat;
+    public PackedId IDUser;
     public int MessageID;
 }
 
-[StructLayout(LayoutKind.Sequential, Pack = 1)]
+[StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct GameConnectedChatJoin
 {
-    public ulong IDClanChat;
-    public ulong IDUser;
+    public PackedId IDClanChat;
+    public PackedId IDUser;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
 public unsafe partial struct GameConnectedChatLeave
 {
-    public ulong IDClanChat;
-    public ulong IDUser;
+    public PackedId IDClanChat;
+    public PackedId IDUser;
     public CBool Kicked;
     public CBool Dropped;
 }
@@ -3303,14 +3303,14 @@ public unsafe partial struct DownloadClanActivityCountsResult
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public unsafe partial struct JoinClanChatRoomCompletionResult
 {
-    public ulong IDClanChat;
+    public PackedId IDClanChat;
     public EChatRoomEnterResponse ChatRoomEnterResponse;
 }
 
-[StructLayout(LayoutKind.Sequential, Pack = 4)]
+[StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct GameConnectedFriendChatMsg
 {
-    public ulong IDUser;
+    public PackedId IDUser;
     public int MessageID;
 }
 
@@ -3318,7 +3318,7 @@ public unsafe partial struct GameConnectedFriendChatMsg
 public unsafe partial struct FriendsGetFollowerCount
 {
     public EResult Result;
-    public ulong ID;
+    public PackedId ID;
     public int Count;
 }
 
@@ -3326,7 +3326,7 @@ public unsafe partial struct FriendsGetFollowerCount
 public unsafe partial struct FriendsIsFollowing
 {
     public EResult Result;
-    public ulong ID;
+    public PackedId ID;
     public CBool IsFollowing;
 }
 
@@ -3334,7 +3334,7 @@ public unsafe partial struct FriendsIsFollowing
 public unsafe partial struct FriendsEnumerateFollowingList
 {
     public EResult Result;
-    public fixed ulong SteamID[50];
+    public InlineArray50_PackedId SteamID;
     public int ResultsReturned;
     public int TotalResultCount;
 }
@@ -3350,17 +3350,17 @@ public unsafe partial struct OverlayBrowserProtocolNavigation
     public fixed byte URI[1024];
 }
 
-[StructLayout(LayoutKind.Sequential, Pack = 1)]
+[StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct EquippedProfileItemsChanged
 {
-    public ulong ID;
+    public PackedId ID;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public unsafe partial struct EquippedProfileItems
 {
     public EResult Result;
-    public ulong ID;
+    public PackedId ID;
     public CBool HasAnimatedAvatar;
     public CBool HasAvatarFrame;
     public CBool HasProfileModifier;
@@ -3641,7 +3641,7 @@ public unsafe partial struct UserStatsReceived
 {
     public ulong GameID;
     public EResult Result;
-    public ulong IDUser;
+    public PackedId IDUser;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = SteamPack.Callback)]
@@ -3694,16 +3694,16 @@ public unsafe partial struct NumberOfCurrentPlayers
     public int Players;
 }
 
-[StructLayout(LayoutKind.Sequential, Pack = 1)]
+[StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct UserStatsUnloaded
 {
-    public ulong IDUser;
+    public PackedId IDUser;
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public unsafe partial struct UserAchievementIconFetched
 {
-    public ulong GameID;
+    public PackedId GameID;
     public fixed byte AchievementName[128];
     public CBool Achieved;
     public int IconHandle;
@@ -3950,4 +3950,10 @@ public unsafe partial struct SteamTimelineEventRecordingExists
 {
     public ulong EventID;
     public CBool RecordingExists;
+}
+
+[InlineArray(50)]
+public unsafe struct InlineArray50_PackedId
+{
+    private PackedId _element0;
 }

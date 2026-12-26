@@ -335,7 +335,7 @@ if (Steam.InitFlat(msg) == ESteamAPIInitResult.OK) {
 
 - **Redistribution & generation:** Only Valve's `redistributable_bin` and committed generated bindings are in the repo; regenerate locally after `./build.sh sdk steam <zip>` via `./build.sh bindings steam` (parsed from `steam_api.json` + flat headers via `SteamApiParser`). Missing library disables Steam cleanly.
 - **Interfaces & callbacks:** Versioned getters return Steam-owned opaque pointers (`ISteamUser*`); covers user, friends, utils, apps, user stats, remote storage, UGC, screenshots, and timeline (excludes networking, matchmaking, Steam Input, game server). Always use manual dispatch (`ManualDispatchRunFrame`/`GetNextCallback`/`GetAPICallResult`) so nothing runs on Steam threads.
-- **Platform packing:** Callback structs pack to 4 bytes on Linux/macOS and 8 on Windows (`Pack = SteamPack.Callback`, controlled by `WEFT_STEAM_PACK8`); always build for the target OS. Hungarian member prefixes are stripped (`m_unAppID` -> `AppID`).
+- **Platform packing:** Callback structs pack to 4 bytes on Linux/macOS and 8 on Windows (`Pack = SteamPack.Callback`, controlled by `WEFT_STEAM_PACK8`); always build for the target OS. A `CSteamID` or `CGameID` field is a `PackedId` (aligned to 1 byte, as the C++ classes are), which converts to and from `ulong`. Hungarian member prefixes are stripped (`m_unAppID` -> `AppID`).
 
 ## Tests
 
