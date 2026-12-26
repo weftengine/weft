@@ -107,7 +107,7 @@ Documents support inline `<script>`, `<script src="...">`, and `on*` attributes 
 
 - **Execution timing:** `<script>` blocks run in `<head>` before `<body>` is parsed—define functions and open data models there, and use `document:listen("load", ...)` for post-load DOM work.
 - **Scope:** Each document has isolated globals (`document` is the root `UiElement`). Inline `on*` attributes receive `element` (`event.current`) and `event`. Share state across documents via `require`.
-- **Mod sandboxing:** `<script>` and `on*` handlers run under the memory/time budget and VFS permissions of the script that loaded the document (or injected the markup via `inner_rml`/`set_attribute`), so mods injecting panels into a HUD cannot access base-game globals.
+- **Mod sandboxing:** Code and files belong to whoever wrote the markup, not to the document it is in. `<script>` and `on*` handlers run under the memory/time budget and VFS permissions of the script that loaded the document or, for markup that another script put in with `inner_rml` or `set_attribute`, of that script, also when the UI makes the elements later (`data-for`, `data-rml`). A mod that injects a panel into a HUD cannot reach the HUD document's globals. If the element and the data model it is bound to are of different packages, the mod's rights apply; between two mods nothing runs. Documents, stylesheets, templates, images and fonts are refused, with an error in the log, when the script they are for may not read them.
 
 ## Data models
 

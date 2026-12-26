@@ -408,15 +408,23 @@ typedef struct ArHost
     void (*load_inline_script)(void* user, uint64_t documentId, ArElement document, const char* source, const char* content, int32_t line);
     /** A `<script src="...">`; `path` is resolved against the document's. */
     void (*load_external_script)(void* user, uint64_t documentId, ArElement document, const char* path);
-    /** An on* attribute was read (by a document being parsed or by a script setting RML): its listener is `token`, and the host can note who is running now. Compiled later, by compile_inline_handler. */
-    void (*instance_inline_handler)(void* user, uint64_t token);
     /**
      * An `onclick="code"` attribute (or any on* one) on an element of the document: compile `code`, when the first such event happens; it and the later ones reach `on_event` with `token`. `document` is a new handle
-     * the host owns. Returns 0 when it cannot run. The listener goes with its element, as ar_element_add_listener's does.
+     * the host owns; `writer` is who wrote the attribute (current_writer). Returns 0 when it cannot run. The listener goes with its element, as ar_element_add_listener's does.
      */
-    int32_t (*compile_inline_handler)(void* user, uint64_t documentId, ArElement document, uint64_t token, const char* code);
+    int32_t (*compile_inline_handler)(void* user, uint64_t documentId, ArElement document, uint64_t token, const char* code, uint32_t writer);
     /** The document is gone: everything the host kept for its id can go. */
     void (*document_closed)(void* user, uint64_t documentId);
+
+    /* Who writes. Scripts with different rights write into one document; each is a number of the host's, 0 for the game itself. An element remembers who made it (ar_element_writer), and what RmlUi makes from it
+     * later (the rows of a data-for) is by the same one. UINT32_MAX is nobody: what two scripts that are not the game's wrote together. */
+
+    /** The number of the script that is calling, 0 for none. */
+    uint32_t (*current_writer)(void* user);
+    /** RmlUi works for this writer until the next call, which gives back the previous one: what it makes is that writer's (current_writer says so), and so are the files it asks for. Returns the previous. */
+    uint32_t (*set_writer)(void* user, uint32_t writer);
+    /** Whether the current writer may read the file at `path` (a stylesheet, a template, an image), which RmlUi may have loaded for another one already. */
+    int32_t (*can_read)(void* user, const char* path);
 
     /* Data models (ar_data_model_*). A `ref` names a variable of the host's, such as the field of a table: RmlUi hands them back to ask for values; 0 is none. */
 
@@ -500,6 +508,9 @@ WEFT_RMLUI_API ArElement ar_context_load_document_text(ArContext* context, const
 
 /** Loads a document from a file, read through ArHost.read_file. */
 WEFT_RMLUI_API ArElement ar_context_load_document(ArContext* context, const char* path);
+
+/** Who made the element, or, when others had a part in what RmlUi makes from it, the one with fewer rights (ArHost.current_writer). A document's writer is the script that loaded it. 0 for an element that is gone. */
+WEFT_RMLUI_API uint32_t ar_element_writer(ArElement element);
 
 /** Unloads the document and everything in it; its handle and those of its elements become invalid. */
 WEFT_RMLUI_API void ar_context_unload_document(ArContext* context, ArElement document);

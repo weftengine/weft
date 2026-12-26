@@ -92,9 +92,11 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
             OnEvent = &HostOnEvent,
             LoadInlineScript = &HostLoadInlineScript,
             LoadExternalScript = &HostLoadExternalScript,
-            InstanceInlineHandler = &HostInstanceInlineHandler,
             CompileInlineHandler = &HostCompileInlineHandler,
             DocumentClosed = &HostDocumentClosed,
+            CurrentWriter = &HostCurrentWriter,
+            SetWriter = &HostSetWriter,
+            CanRead = &HostCanRead,
             DataGet = &HostDataGet,
             DataSet = &HostDataSet,
             DataSize = &HostDataSize,
@@ -377,6 +379,11 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     [Method]
     public bool LoadFont(string path, string family, bool bold = false, bool italic = false, bool fallback = false)
     {
+        if (!CanCallerRead(path))
+        {
+            return false;
+        }
+
         byte[] data;
         try
         {
@@ -518,14 +525,6 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
             foreach (ulong token in gone)
             {
                 _listeners.Remove(token);
-            }
-        }
-
-        foreach (ulong token in new List<ulong>(_inlineCallers.Keys))
-        {
-            if (!Rml.ListenerExists(token))
-            {
-                _inlineCallers.Remove(token);
             }
         }
     }
@@ -760,7 +759,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     {
         UiSystem? ui = s_active;
         string name = Utf8.FromPointer(path) ?? "";
-        if (ui is null)
+        if (ui is null || !ui.CanCallerRead(name))
         {
             return 0;
         }

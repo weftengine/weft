@@ -1,0 +1,271 @@
+RmlUi: an element knows who wrote it
+
+Scripts of several packages, with different rights, write into one document. What RmlUi makes later from what they wrote (the rows of data-for, the markup of data-rml, the images of a style) was made
+while no script was running, so the host could not tell whose code and files it is. Elements and data models now remember their writer, which the host knows by a number (weft_scripts.h), and RmlUi says for whom
+it makes markup and asks before it uses a file, also one that it has in a cache.
+
+diff --git a/Include/RmlUi/Core/Element.h b/Include/RmlUi/Core/Element.h
+index 8ad5316..2f774b6 100644
+--- a/Include/RmlUi/Core/Element.h
++++ b/Include/RmlUi/Core/Element.h
+@@ -5,6 +5,7 @@
+ #include "Event.h"
+ #include "Header.h"
+ #include "ObserverPtr.h"
++#include "weft_scripts.h"
+ #include "Property.h"
+ #include "RenderBox.h"
+ #include "ScriptInterface.h"
+@@ -590,6 +591,9 @@ public:
+ 	/// Return the computed values of the element's properties. These values are updated as appropriate on every Context::Update.
+ 	const ComputedValues& GetComputedValues() const;
+ 
++	/// Who wrote this element: whose code it runs and whose files it shows.
++	weft::Writers writers;
++
+ protected:
+ 	void Update(float dp_ratio, Vector2f vp_dimensions);
+ 	void Render();
+diff --git a/Source/Core/DataModel.h b/Source/Core/DataModel.h
+index 54b6936..5ea1ca0 100644
+--- a/Source/Core/DataModel.h
++++ b/Source/Core/DataModel.h
+@@ -5,6 +5,7 @@
+ #include "../../Include/RmlUi/Core/Header.h"
+ #include "../../Include/RmlUi/Core/Traits.h"
+ #include "../../Include/RmlUi/Core/Types.h"
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -55,6 +56,9 @@ public:
+ 	bool AllowMissingVariables() const { return allow_missing_variables; }
+ 	const UnorderedMap<String, DataVariable>& GetAllVariables() const { return variables; }
+ 
++	/// Who made this model: the data its views turn into markup is theirs.
++	const uint32_t writer = weft::CurrentWriter();
++
+ private:
+ 	UniquePtr<DataViews> views;
+ 	UniquePtr<DataControllers> controllers;
+diff --git a/Source/Core/DataView.cpp b/Source/Core/DataView.cpp
+index c4b9ff0..e423fa8 100644
+--- a/Source/Core/DataView.cpp
++++ b/Source/Core/DataView.cpp
+@@ -1,4 +1,5 @@
+ #include "DataView.h"
++#include "DataModel.h"
+ #include "../../Include/RmlUi/Core/Element.h"
+ #include <algorithm>
+ #include "weft_scripts.h"
+@@ -116,7 +117,11 @@ bool DataViews::Update(DataModel& model, const DirtyVariables& dirty_variables)
+ 
+ 			// The update of a view before this one may have run a script that took this one's element out of the model.
+ 			if (view->IsValid() && view->GetElement()->GetDataModel() == &model)
++			{
++				// What the view writes is by whoever wrote its element and by whoever made the model, not by the script that happens to update the context.
++				weft::WriterScope scope(weft::BothWriters(view->GetElement()->writers.code, model.writer));
+ 				result |= view->Update(model);
++			}
+ 		}
+ 
+ 		// Destroy views marked for destruction
+diff --git a/Source/Core/ElementDocument.cpp b/Source/Core/ElementDocument.cpp
+index 40e2c03..28eeded 100644
+--- a/Source/Core/ElementDocument.cpp
++++ b/Source/Core/ElementDocument.cpp
+@@ -17,6 +17,7 @@
+ #include "TemplateCache.h"
+ #include "XMLParseTools.h"
+ #include <limits.h>
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -150,6 +151,9 @@ void ElementDocument::ProcessHeader(const DocumentHeader* document_header)
+ {
+ 	RMLUI_ZoneScoped;
+ 
++	// A header in the inner RML of an element replaces the styles of the document: the files they name are the writer's.
++	writers.TouchFiles();
++
+ 	// Store the source address that we came from
+ 	source_url = document_header->source;
+ 
+diff --git a/Source/Core/ElementEffects.cpp b/Source/Core/ElementEffects.cpp
+index bac382b..da172f9 100644
+--- a/Source/Core/ElementEffects.cpp
++++ b/Source/Core/ElementEffects.cpp
+@@ -8,6 +8,7 @@
+ #include "../../Include/RmlUi/Core/Profiling.h"
+ #include "../../Include/RmlUi/Core/StyleSheet.h"
+ #include "ElementStyle.h"
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -66,6 +67,9 @@ void ElementEffects::InstanceEffects()
+ 				}
+ 			}
+ 
++			// A decorator of a style sheet shows the files of the document's writer, one in a style attribute those of the element's.
++			ElementDocument* style_document = property->source ? element->GetOwnerDocument() : nullptr;
++			weft::WriterScope scope(style_document ? style_document->writers.files : element->writers.files);
+ 			const DecoratorPtrList& decorator_list = style_sheet->InstanceDecorators(*render_manager, *decorators_ptr, source);
+ 			RMLUI_ASSERT(decorator_list.empty() || decorator_list.size() == decorators_ptr->list.size());
+ 
+diff --git a/Source/Core/Elements/ElementImage.cpp b/Source/Core/Elements/ElementImage.cpp
+index 90b754f..60c9c49 100644
+--- a/Source/Core/Elements/ElementImage.cpp
++++ b/Source/Core/Elements/ElementImage.cpp
+@@ -8,6 +8,7 @@
+ #include "../../../Include/RmlUi/Core/Texture.h"
+ #include "../../../Include/RmlUi/Core/URL.h"
+ #include "../TextureDatabase.h"
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -201,6 +202,7 @@ bool ElementImage::LoadTexture()
+ 		return false;
+ 	}
+ 
++	weft::WriterScope scope(writers.files);
+ 	const float dp_ratio = ElementUtilities::GetDensityIndependentPixelRatio(this);
+ 
+ 	// Check for a sprite first, this takes precedence.
+diff --git a/Source/Core/Elements/ElementProgress.cpp b/Source/Core/Elements/ElementProgress.cpp
+index fe3b2b6..dae9dee 100644
+--- a/Source/Core/Elements/ElementProgress.cpp
++++ b/Source/Core/Elements/ElementProgress.cpp
+@@ -10,6 +10,7 @@
+ #include "../../../Include/RmlUi/Core/URL.h"
+ #include "../ElementStyle.h"
+ #include <algorithm>
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -319,8 +320,14 @@ bool ElementProgress::LoadTexture()
+ 
+ 	String name;
+ 
++	uint32_t writer = writers.files;
+ 	if (const Property* property = GetStyle()->GetLocalPropertyWithResolvedVariables(PropertyId::FillImage))
++	{
+ 		name = property->Get<String>();
++		if (property->source && GetOwnerDocument())
++			writer = GetOwnerDocument()->writers.files;
++	}
++	weft::WriterScope scope(writer);
+ 
+ 	RenderManager* render_manager = GetRenderManager();
+ 	if (!render_manager)
+diff --git a/Source/Core/RenderManager.cpp b/Source/Core/RenderManager.cpp
+index 4beea1e..4cd6c69 100644
+--- a/Source/Core/RenderManager.cpp
++++ b/Source/Core/RenderManager.cpp
+@@ -5,6 +5,7 @@
+ #include "../../Include/RmlUi/Core/RenderInterface.h"
+ #include "../../Include/RmlUi/Core/SystemInterface.h"
+ #include "TextureDatabase.h"
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -77,7 +78,11 @@ Texture RenderManager::LoadTexture(const String& source, const String& document_
+ 	if (source.size() > 0 && source[0] == '?')
+ 		path = source;
+ 	else
++	{
+ 		GetSystemInterface()->JoinPath(path, StringUtilities::Replace(document_path, '|', ':'), source);
++		if (!weft::CanRead(path))
++			return Texture();
++	}
+ 
+ 	return Texture(this, texture_database->file_database.InsertTexture(path));
+ }
+diff --git a/Source/Core/StyleSheet.cpp b/Source/Core/StyleSheet.cpp
+index 95249ca..5f56066 100644
+--- a/Source/Core/StyleSheet.cpp
++++ b/Source/Core/StyleSheet.cpp
+@@ -8,6 +8,7 @@
+ #include "ElementStyle.h"
+ #include "StyleSheetNode.h"
+ #include <algorithm>
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -105,6 +106,9 @@ const DecoratorPtrList& StyleSheet::InstanceDecorators(RenderManager& render_man
+ 		key += ';';
+ 		if (source)
+ 			key += source->path;
++		// Who may read the texture is part of the answer.
++		key += ';';
++		key += ToString(weft::CurrentWriter());
+ 
+ 		auto it_cache = decorator_cache.find(key);
+ 		if (it_cache != decorator_cache.end())
+diff --git a/Source/Core/StyleSheetFactory.cpp b/Source/Core/StyleSheetFactory.cpp
+index 7e04fc2..44572a2 100644
+--- a/Source/Core/StyleSheetFactory.cpp
++++ b/Source/Core/StyleSheetFactory.cpp
+@@ -5,6 +5,7 @@
+ #include "StyleSheetNode.h"
+ #include "StyleSheetParser.h"
+ #include "StyleSheetSelector.h"
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -44,6 +45,10 @@ void StyleSheetFactory::Shutdown()
+ 
+ const StyleSheetContainer* StyleSheetFactory::GetStyleSheetContainer(const String& sheet_name)
+ {
++	// Another document may have loaded what this one's writer may not read.
++	if (!weft::CanRead(sheet_name))
++		return nullptr;
++
+ 	// Look up the sheet definition in the cache
+ 	auto it = instance->stylesheets.find(sheet_name);
+ 	if (it != instance->stylesheets.end())
+diff --git a/Source/Core/TemplateCache.cpp b/Source/Core/TemplateCache.cpp
+index cbc5214..2fb2558 100644
+--- a/Source/Core/TemplateCache.cpp
++++ b/Source/Core/TemplateCache.cpp
+@@ -2,6 +2,7 @@
+ #include "../../Include/RmlUi/Core/Log.h"
+ #include "StreamFile.h"
+ #include "Template.h"
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -37,6 +38,10 @@ void TemplateCache::Shutdown()
+ 
+ Template* TemplateCache::LoadTemplate(const String& name)
+ {
++	// Another document may have loaded what this one's writer may not read.
++	if (!weft::CanRead(name))
++		return nullptr;
++
+ 	// Check if the template is already loaded
+ 	Templates::iterator itr = instance->templates.find(name);
+ 	if (itr != instance->templates.end())
+@@ -79,7 +84,15 @@ Template* TemplateCache::GetTemplate(const String& name)
+ 	// Check if the template is already loaded
+ 	Templates::iterator itr = instance->template_ids.find(name);
+ 	if (itr != instance->template_ids.end())
++	{
++		// A document can name a template that it did not link to.
++		for (const auto& file : instance->templates)
++		{
++			if (file.second == itr->second && !weft::CanRead(file.first))
++				return nullptr;
++		}
+ 		return (*itr).second;
++	}
+ 
+ 	return nullptr;
+ }

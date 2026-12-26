@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Weft.Content;
 using Weft.Core.Logging;
 using Weft.Reflection;
 using Weft.Scripting;
@@ -339,6 +341,129 @@ public sealed class UiScriptTests
         Assert.Contains(rig.Problems, p => p.Contains("script", StringComparison.Ordinal));
         Assert.Contains(rig.Problems, p => p.Contains("boom", StringComparison.Ordinal));
         Assert.Contains(rig.Problems, p => p.Contains("does not compile", StringComparison.Ordinal));
+    }
+
+    /// <summary>The ways a mod can have the UI make its markup later, when no script is calling. Each gives an element "evil" in the document of the base game.</summary>
+    [Theory]
+    [InlineData("""host.inner_rml = "<div data-model='evil'><div data-for='i : items' id='evil' class='box' onclick='try()'/></div>" """)]
+    [InlineData("""host.inner_rml = "<div data-model='evil'><div data-for='i : items'><div id='evil' class='box' onclick='try()'/></div></div>" """)]
+    [InlineData("""host.inner_rml = "<div data-model='evil'><div data-rml='html'/></div>" """)]
+    [InlineData("""host.inner_rml = "<div data-model='evil'><div id='evil' class='box' data-attr-onclick='code'/></div>" """)]
+    [InlineData("""local rows = game:by_id("rows") rows.parent:remove(rows) host.inner_rml = "<div data-model='evil'/>" host:child(0):append(rows)""")] // the game's own data-rml, over the mod's model
+    [InlineData("""local e = game:create_element("div") e:set_attribute("data-rml", "html") host.inner_rml = "<div data-model='evil'/>" host:child(0):append(e)""")]
+    [InlineData("""host.inner_rml = "<head><script>try()</script></head><div id='evil' class='box'/>" """)]
+    [InlineData("""host.inner_rml = "<head><script src='res://ui/mod.luau'/></head><div id='evil' class='box'/>" """)]
+    public void WhatAModWritesIntoADocumentOfTheGameIsAlwaysTheMods(string write)
+    {
+        using var rig = new ScriptedRig(canAccessFile: (owner, path, _) => !owner.IsMod || path == "res://ui/mod.luau");
+        rig.Rig.Write("ui/mod.luau", "try()");
+        UiElement document = rig.Run("""
+            function try() print("as the game", fs.exists("res://ui/mod.luau")) end
+            local d = ui:load_document_text([[<rml><head><style>.box { width: 50px; height: 50px; } #rows { width: 60px; height: 60px; }</style>
+                <script>function try() print("in the document of the game") end</script></head>
+                <body><div id="host" style="width: 100px; height: 100px"/><div id="rows"><div data-rml="html"/></div></body></rml>]])
+            d:show()
+            return d
+            """)[0].ToObject<UiElement>();
+        rig.Vm.SetGlobal("game", document);
+        rig.Frame();
+        ScriptOwner mod = rig.Vm.CreateOwner("some_mod", isMod: true);
+        rig.Vm.Execute(mod, "=mod", $$"""
+            evil = { items = { 1 }, code = "try()", html = "<div id='evil' class='box' onclick='try()'/>" }
+            ui:open_data_model("evil", evil)
+            local host = game:by_id("host")
+            {{write}}
+            """);
+        rig.Frame();
+        rig.Frame();
+
+        UiElement? evil = document.ById("evil");
+        Assert.NotNull(evil);
+        rig.Click(evil);
+        rig.Frame();
+
+        Assert.Empty(rig.Output); // the mod has no function try()
+        Assert.Contains(rig.Problems, p => p.Contains("attempt to call a nil value", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AModsOwnDocumentIsTheModsWhenItsFirstHandlerRuns()
+    {
+        using var rig = new ScriptedRig(canAccessFile: (owner, path, _) => !owner.IsMod);
+        ScriptOwner mod = rig.Vm.CreateOwner("some_mod", isMod: true);
+        UiElement document = rig.Vm.Execute(mod, "=mod", """
+            ui:open_data_model("mine", { items = { 1 } })
+            local d = ui:load_document_text([[<rml><body data-model="mine"><div data-for="i : items" id="b" style="width: 50px; height: 50px" onclick="print(fs.write_text('user://stolen.txt', 'x'))"/></body></rml>]])
+            d:show()
+            return d
+            """)[0].ToObject<UiElement>();
+        rig.Frame();
+        rig.Frame();
+        rig.Click(document.ById("b")!);
+
+        Assert.Equal(["nil\tuser://stolen.txt: access denied"], rig.Output);
+    }
+
+    /// <summary>A mod may not see a file through the UI that it may not read, also when the game has loaded it already.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AModSeesOnlyTheFilesItMayRead(bool loadedByTheGame)
+    {
+        using var rig = new ScriptedRig(canAccessFile: (owner, path, _) => !owner.IsMod || !path.Contains("secret", StringComparison.Ordinal));
+        foreach (string name in new[] { "secret", "open" })
+        {
+            rig.Rig.Write($"ui/{name}.rml", "<rml><body><p id='text'>words</p></body></rml>");
+            rig.Rig.Write($"ui/{name}.rcss", "#b { display: block; width: 77px; height: 10px; }");
+            rig.Rig.Write($"ui/{name}_page.rml", $"<template name='{name}' content='c'><head></head><body><p id='text'>words</p><div id='c'/></body></template>");
+            rig.Rig.Write($"ui/{name}.png", Png.Encode(23, 11, new byte[23 * 11 * 4]));
+            rig.Rig.Write($"ui/{name}.ttf", "not a font");
+        }
+
+        const string Look = """
+            function look(name)
+                local seen = {}
+                local file = "res://ui/" .. name
+                local loaded = ui:load_document(file .. ".rml")
+                seen[1] = loaded and loaded:by_id("text") and "document" or "-"
+
+                local styled = ui:load_document_text("<rml><head><link type='text/rcss' href='" .. file .. ".rcss'/></head><body><div id='b'/></body></rml>")
+                local templated = ui:load_document_text("<rml><head><link type='text/template' href='" .. file .. "_page.rml'/></head><body template='" .. name .. "'></body></rml>")
+                local pictured = ui:load_document_text("<rml><body><img id='i' src='" .. file .. ".png' style='position: absolute'/><img id='j' style='position: absolute'/></body></rml>")
+                pictured:by_id("j"):set_attribute("src", file .. ".png")
+                styled:show() templated:show() pictured:show()
+                ui:update(0.01)
+                local function width(d, id) local x, y, w = d:by_id(id):rect() return w end
+                seen[2] = width(styled, "b") == 77 and "style" or "-"
+                seen[3] = templated:by_id("text") and "template" or "-"
+                seen[4] = width(pictured, "i") == 23 and "image" or "-"
+                seen[5] = width(pictured, "j") == 23 and "image" or "-"
+                print(table.concat(seen, " "))
+            end
+            """;
+        ScriptOwner mod = rig.Vm.CreateOwner("some_mod", isMod: true);
+        if (loadedByTheGame)
+        {
+            rig.Run(Look + " look('secret')");
+            Assert.Equal(["document style template image image"], rig.Output);
+            rig.Output.Clear();
+        }
+
+        rig.Vm.Execute(mod, "=mod", Look + " look('open') look('secret')");
+        Assert.Equal(["document style template image image", "- - - - -"], rig.Output);
+
+        // An image in a style, on an element of the mod's and on one of the game's; and a font.
+        rig.Problems.Clear();
+        rig.Vm.SetGlobal("game", rig.Run("local d = ui:load_document_text(\"<rml><body><div id='host' style='width: 20px; height: 20px'/><img id='i'/></body></rml>\") d:show() return d")[0].ToObject<UiElement>());
+        rig.Vm.Execute(mod, "=mod", """
+            game:by_id("host").inner_rml = "<div style='width: 5px; height: 5px; decorator: image(res://ui/secret.png)'/>"
+            game:by_id("host"):set_property("decorator", "image(res://ui/secret.png cover)")
+            game:by_id("i"):set_attribute("src", "res://ui/secret.png")
+            print(ui:load_font("res://ui/secret.ttf", "Secret"), ui:load_font("res://ui/open.ttf", "Open"))
+            """);
+        rig.Frame();
+        Assert.Equal(3, rig.Problems.Count(p => p.Contains("ui/secret.png is not a file", StringComparison.Ordinal)));
+        Assert.Equal(1, rig.Problems.Count(p => p.Contains("ui/secret.ttf is not a file", StringComparison.Ordinal)));
     }
 
     [Fact]

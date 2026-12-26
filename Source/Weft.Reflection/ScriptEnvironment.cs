@@ -56,4 +56,10 @@ public interface IScriptEnvironments
 {
     /// <summary>A new environment for the script that is calling (<see cref="ScriptCaller.Current"/>), or the base game's when none is.</summary>
     ScriptEnvironment Create();
+
+    /// <summary>Who the base game's scripts run as, as <see cref="ScriptCaller.Current"/> says it.</summary>
+    object BaseOwner { get; }
+
+    /// <summary>Whether <paramref name="owner"/>, someone <see cref="ScriptCaller.Current"/> named, may read the file.</summary>
+    bool CanRead(object owner, string path);
 }

@@ -244,6 +244,10 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_element_tag", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int ElementTag(ulong element, byte* buffer, int capacity);
 
+    /// <summary>Who made the element, or, when others had a part in what RmlUi makes from it, the one with fewer rights (ArHost.current_writer). A document's writer is the script that loaded it. 0 for an element that is gone.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_element_writer", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern uint ElementWriter(ulong element);
+
     [DllImport(LibraryName, EntryPoint = "ar_event_current", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern ulong EventCurrent(ArEvent* @event);
 

@@ -311,6 +311,10 @@ public sealed unsafe partial class LuauVm
         return new LuauScriptEnvironment(this, owner);
     }
 
+    object IScriptEnvironments.BaseOwner => BaseOwner;
+
+    bool IScriptEnvironments.CanRead(object owner, string path) => owner is ScriptOwner known && known.Vm == this && CanAccess(known, path);
+
     internal bool CanAccess(ScriptOwner owner, string path) => _options.CanAccessFile?.Invoke(owner, path, false) ?? true;
 
     /// <summary>Pushes what is at <paramref name="path"/> in the table (nil when there is nothing) on its owner's call thread, and says where the stack was before so the caller can restore it.</summary>

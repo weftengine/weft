@@ -322,9 +322,11 @@ public unsafe partial struct ArHost
     public delegate* unmanaged[Cdecl]<void*, ulong, ArEvent*, void> OnEvent;
     public delegate* unmanaged[Cdecl]<void*, ulong, ulong, byte*, byte*, int, void> LoadInlineScript;
     public delegate* unmanaged[Cdecl]<void*, ulong, ulong, byte*, void> LoadExternalScript;
-    public delegate* unmanaged[Cdecl]<void*, ulong, void> InstanceInlineHandler;
-    public delegate* unmanaged[Cdecl]<void*, ulong, ulong, ulong, byte*, int> CompileInlineHandler;
+    public delegate* unmanaged[Cdecl]<void*, ulong, ulong, ulong, byte*, uint, int> CompileInlineHandler;
     public delegate* unmanaged[Cdecl]<void*, ulong, void> DocumentClosed;
+    public delegate* unmanaged[Cdecl]<void*, uint> CurrentWriter;
+    public delegate* unmanaged[Cdecl]<void*, uint, uint> SetWriter;
+    public delegate* unmanaged[Cdecl]<void*, byte*, int> CanRead;
     public delegate* unmanaged[Cdecl]<void*, ulong, ArVariant*, int> DataGet;
     public delegate* unmanaged[Cdecl]<void*, ulong, ArVariant*, int> DataSet;
     public delegate* unmanaged[Cdecl]<void*, ulong, int> DataSize;

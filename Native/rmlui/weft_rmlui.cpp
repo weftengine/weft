@@ -252,6 +252,20 @@ namespace
     ArHost g_host = {};
     bool g_initialized = false;
 
+    uint32_t SetWriter(uint32_t writer) { return g_host.set_writer != nullptr ? g_host.set_writer(g_host.user, writer) : 0; }
+}
+
+uint32_t weft::CurrentWriter() { return g_host.current_writer != nullptr ? g_host.current_writer(g_host.user) : 0; }
+
+bool weft::CanRead(const std::string& path) { return g_host.can_read == nullptr || g_host.can_read(g_host.user, path.c_str()) != 0; }
+
+weft::WriterScope::WriterScope(uint32_t writer) : previous(SetWriter(writer)) {}
+
+weft::WriterScope::~WriterScope() { SetWriter(previous); }
+
+namespace
+{
+
     struct Sink
     {
         std::vector<uint8_t>* bytes;
@@ -743,6 +757,7 @@ namespace
         Rml::ObserverPtr<Rml::Element> element;
         // The code of an on* attribute that the host has not compiled yet (see ArEventListenerInstancer).
         Rml::String pendingCode;
+        uint32_t pendingWriter = 0;
         bool pending = false;
 
         void ProcessEvent(Rml::Event& event) override;
@@ -763,7 +778,7 @@ namespace
             Rml::Element* current = event.GetCurrentElement();
             Rml::ElementDocument* document = current != nullptr ? current->GetOwnerDocument() : nullptr;
             if (document == nullptr || g_host.compile_inline_handler == nullptr
-                || g_host.compile_inline_handler(g_host.user, DocumentId(document), Allocate(document), token, pendingCode.c_str()) == 0)
+                || g_host.compile_inline_handler(g_host.user, DocumentId(document), Allocate(document), token, pendingCode.c_str(), pendingWriter) == 0)
                 return;
         }
         if (g_host.on_event == nullptr)
@@ -842,9 +857,8 @@ namespace
             listener->capture = false;
             listener->element = element->GetObserverPtr();
             listener->pendingCode = value;
+            listener->pendingWriter = weft::CurrentWriter();
             listener->pending = true;
-            if (g_host.instance_inline_handler != nullptr)
-                g_host.instance_inline_handler(g_host.user, listener->token);
             Listener* raw = listener.get();
             g_listeners[raw->token] = std::move(listener);
             return raw;
@@ -1233,6 +1247,12 @@ extern "C"
             FreeSlot(*slot);
     }
 
+    WEFT_RMLUI_API uint32_t ar_element_writer(ArElement element)
+    {
+        Rml::Element* e = Get(element);
+        return e != nullptr ? e->writers.code : 0;
+    }
+
     WEFT_RMLUI_API bool ar_element_is_alive(ArElement element) { return Get(element) != nullptr; }
 
     WEFT_RMLUI_API bool ar_element_append_child(ArElement parent, ArElement child)
@@ -1387,7 +1407,14 @@ extern "C"
         Rml::Element* e = Get(element);
         if (e == nullptr || name == nullptr || value == nullptr)
             return false;
-        e->SetAttribute(name, Rml::String(value));
+        // What RmlUi makes later from these is by this script too.
+        Rml::String attribute = name;
+        bool made = attribute.compare(0, 5, "data-") == 0 || attribute.compare(0, 6, "rmlui-") == 0;
+        if (made)
+            e->writers.TouchCode();
+        if (made || attribute == "src" || attribute == "sprite" || attribute == "style")
+            e->writers.TouchFiles();
+        e->SetAttribute(attribute, Rml::String(value));
         return true;
     }
 
@@ -1409,7 +1436,12 @@ extern "C"
     WEFT_RMLUI_API bool ar_element_set_property(ArElement element, const char* name, const char* value)
     {
         Rml::Element* e = Get(element);
-        return e != nullptr && name != nullptr && value != nullptr && e->SetProperty(name, value);
+        if (e == nullptr || name == nullptr || value == nullptr)
+            return false;
+        Rml::String property = name;
+        if (property == "decorator" || property == "mask-image" || property == "fill-image" || property.compare(0, 2, "--") == 0)
+            e->writers.TouchFiles();
+        return e->SetProperty(property, value);
     }
 
     WEFT_RMLUI_API bool ar_element_remove_property(ArElement element, const char* name)

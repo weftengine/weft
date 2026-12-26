@@ -11,7 +11,7 @@ public static class RmlLayout
     [
         (typeof(ArColorStop), 8),
         (typeof(ArFilterDesc), 100),
-        (typeof(ArHost), 320),
+        (typeof(ArHost), 336),
         (typeof(ArRect), 16),
         (typeof(ArShaderDesc), 64),
         (typeof(ArVariant), 32),

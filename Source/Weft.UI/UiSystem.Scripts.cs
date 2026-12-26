@@ -17,7 +17,6 @@ namespace Weft.UI;
 public sealed unsafe partial class UiSystem
 {
     private readonly Dictionary<ulong, ScriptEnvironment> _documentScripts = [];
-    private readonly Dictionary<ulong, object?> _inlineCallers = [];
     private bool _warnedNoScripts;
 
     /// <summary>The scripting layer that runs the code in documents. Without it a <c>&lt;script&gt;</c> or an <c>onclick</c> is ignored, with a warning.</summary>
@@ -26,15 +25,15 @@ public sealed unsafe partial class UiSystem
     /// <summary>The number of documents that have scripts running (they have an environment of their own).</summary>
     public int ScriptedDocuments => _documentScripts.Count;
 
-    /// <summary>The environment of a document, made when it is first needed. The caller keeps <paramref name="documentHandle"/> (the environment takes a handle of its own for <c>document</c>) and releases it.</summary>
-    private ScriptEnvironment? EnvironmentOf(ulong documentId, ulong documentHandle)
+    /// <summary>
+    /// The environment for code that <paramref name="writer"/> wrote in a document: the document's own, made when it is first needed, for the script that loaded it, and one of its own for any other (something another
+    /// script put in the document's elements), which does not get the document's globals, and with them the rights of the first. That one goes in <paramref name="own"/>, for the caller to dispose of: the functions made
+    /// in it keep it alive. The caller keeps <paramref name="documentHandle"/> (an environment takes a handle of its own for <c>document</c>) and releases it. Null when there is no scripting, or nobody to run it as.
+    /// </summary>
+    private ScriptEnvironment? EnvironmentOf(ulong documentId, ulong documentHandle, uint writer, out ScriptEnvironment? own)
     {
-        if (_documentScripts.TryGetValue(documentId, out ScriptEnvironment? known))
-        {
-            return known;
-        }
-
-        if (ScriptEnvironments is null)
+        own = null;
+        if (ScriptEnvironments is not { } environments)
         {
             if (!_warnedNoScripts)
             {
@@ -45,17 +44,110 @@ public sealed unsafe partial class UiSystem
             return null;
         }
 
-        ScriptEnvironment environment = ScriptEnvironments.Create();
+        if (WriterOf(writer) is not { } author)
+        {
+            Log.Error("UI", "code in a document that two mods wrote together is not run: neither may run as the other");
+            return null;
+        }
+
+        if (_documentScripts.TryGetValue(documentId, out ScriptEnvironment? known) && ReferenceEquals(known.Owner, author))
+        {
+            return known;
+        }
+
+        bool isLoader = known is null && Rml.ElementWriter(documentHandle) == writer;
+        ScriptEnvironment environment;
+        using (ScriptCaller.Enter(author))
+        {
+            environment = environments.Create();
+        }
+
         environment.SetGlobal("document", Value.Object(new UiElement(this, Rml.ElementDocument(documentHandle))));
-        _documentScripts[documentId] = environment;
+        if (isLoader)
+        {
+            _documentScripts[documentId] = environment;
+        }
+        else
+        {
+            own = environment;
+        }
+
         return environment;
+    }
+
+    // ---- Who writes: RmlUi remembers for each element which script made it, by a number ----
+
+    private readonly List<object?> _writers = [null]; // 0 is the game: its scripts, and the host when no script calls
+    private object? _lastWriter;
+    private uint _lastWriterId;
+
+    /// <summary>The number of the script that is calling.</summary>
+    private uint CurrentWriter()
+    {
+        object? caller = ScriptCaller.Current;
+        if (caller is null || ReferenceEquals(caller, ScriptEnvironments?.BaseOwner))
+        {
+            return 0;
+        }
+
+        if (ReferenceEquals(caller, s_nobody))
+        {
+            return uint.MaxValue;
+        }
+
+        if (!ReferenceEquals(caller, _lastWriter))
+        {
+            int known = _writers.IndexOf(caller);
+            if (known < 0)
+            {
+                known = _writers.Count;
+                _writers.Add(caller);
+            }
+
+            _lastWriter = caller;
+            _lastWriterId = (uint)known;
+        }
+
+        return _lastWriterId;
+    }
+
+    private static readonly object s_nobody = new();
+
+    /// <summary>Who a number stands for; null for nobody.</summary>
+    private object? WriterOf(uint writer) => writer == 0 ? ScriptEnvironments?.BaseOwner : writer < _writers.Count ? _writers[(int)writer] : null;
+
+    /// <summary>Whether the script that is calling, or the one RmlUi is making something for, may read a file. Says so in the log when not.</summary>
+    private bool CanCallerRead(string path)
+    {
+        if (ScriptEnvironments is not { } environments || ScriptCaller.Current is not { } caller || ReferenceEquals(caller, environments.BaseOwner))
+        {
+            return true;
+        }
+
+        // RmlUi writes the colon of a scheme as '|' in the paths it resolves.
+        if (VfsPath.TryParse(path.Replace('|', ':'), out string normalized, out _) && !ReferenceEquals(caller, s_nobody) && environments.CanRead(caller, normalized))
+        {
+            return true;
+        }
+
+        Log.Error("UI", $"{path} is not a file that the script which asks for it may read");
+        return false;
+    }
+
+    private void EnsureCallerCanRead(string path)
+    {
+        if (!CanCallerRead(path))
+        {
+            throw new ValueException($"{path}: access denied");
+        }
     }
 
     private void RunInlineScript(ulong documentId, ulong documentHandle, string source, string content, int line)
     {
+        ScriptEnvironment? own = null;
         try
         {
-            if (EnvironmentOf(documentId, documentHandle) is not { } environment)
+            if (EnvironmentOf(documentId, documentHandle, CurrentWriter(), out own) is not { } environment)
             {
                 return;
             }
@@ -67,14 +159,20 @@ public sealed unsafe partial class UiSystem
         {
             Log.Error("UI", $"a script in {source} failed: {failure.Message}");
         }
+        finally
+        {
+            own?.Dispose();
+        }
     }
 
     private void RunExternalScript(ulong documentId, ulong documentHandle, string path)
     {
-        if (EnvironmentOf(documentId, documentHandle) is not { } environment)
+        if (EnvironmentOf(documentId, documentHandle, CurrentWriter(), out ScriptEnvironment? own) is not { } environment)
         {
             return;
         }
+
+        using ScriptEnvironment? _ = own;
 
         // RmlUi writes the colon of a scheme as '|' in the paths it resolves.
         path = path.Replace('|', ':');
@@ -111,28 +209,14 @@ public sealed unsafe partial class UiSystem
         }
     }
 
-    private bool CompileInlineHandler(ulong documentId, ulong documentHandle, ulong token, string code)
+    private bool CompileInlineHandler(ulong documentId, ulong documentHandle, ulong token, string code, uint writer)
     {
-        if (EnvironmentOf(documentId, documentHandle) is not { } environment)
-        {
-            return false;
-        }
-
-        // The attribute runs as whoever wrote it: the script that loaded the document, or another one that put an onclick in the document's elements with inner_rml or set_attribute. The second does not get the
-        // document's globals (and with them the first one's rights): it has an environment of its own, as itself.
-        _inlineCallers.Remove(token, out object? writer);
         ScriptEnvironment? own = null;
         try
         {
-            if (writer is not null && !ReferenceEquals(writer, environment.Owner) && ScriptEnvironments is { } environments)
+            if (EnvironmentOf(documentId, documentHandle, writer, out own) is not { } environment)
             {
-                using (ScriptCaller.Enter(writer))
-                {
-                    own = environments.Create();
-                }
-
-                own.SetGlobal("document", Value.Object(new UiElement(this, Rml.ElementDocument(documentHandle))));
-                environment = own;
+                return false;
             }
 
             // `event` is the parameter, `element` the element the handler is on, `document` a global of the document.
@@ -198,11 +282,11 @@ public sealed unsafe partial class UiSystem
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int HostCompileInlineHandler(void* user, ulong documentId, ulong document, ulong token, byte* code)
+    private static int HostCompileInlineHandler(void* user, ulong documentId, ulong document, ulong token, byte* code, uint writer)
     {
         try
         {
-            return s_active is { } ui && ui.CompileInlineHandler(documentId, document, token, Utf8.FromPointer(code) ?? "") ? 1 : 0;
+            return s_active is { } ui && ui.CompileInlineHandler(documentId, document, token, Utf8.FromPointer(code) ?? "", writer) ? 1 : 0;
         }
         finally
         {
@@ -211,13 +295,23 @@ public sealed unsafe partial class UiSystem
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void HostInstanceInlineHandler(void* user, ulong token)
+    private static uint HostCurrentWriter(void* user) => s_active?.CurrentWriter() ?? 0;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint HostSetWriter(void* user, uint writer)
     {
-        if (s_active is { } ui)
+        if (s_active is not { } ui)
         {
-            ui._inlineCallers[token] = ScriptCaller.Current;
+            return 0;
         }
+
+        uint previous = ui.CurrentWriter();
+        _ = ScriptCaller.Enter(writer == 0 ? null : ui.WriterOf(writer) ?? s_nobody);
+        return previous;
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int HostCanRead(void* user, byte* path) => s_active is not { } ui || ui.CanCallerRead(Utf8.FromPointer(path) ?? "") ? 1 : 0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void HostDocumentClosed(void* user, ulong documentId) => s_active?.CloseDocumentScripts(documentId);

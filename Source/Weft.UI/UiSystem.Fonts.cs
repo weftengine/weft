@@ -45,6 +45,7 @@ public sealed unsafe partial class UiSystem
             throw new ValueException($"{path} is not a font family: its name ends in {Weft.Content.Assets.AssetFormats.FontFamily.Extension}");
         }
 
+        EnsureCallerCanRead(path);
         FontFamilyPlan plan;
         var fonts = new List<byte[]>();
         try
@@ -52,6 +53,7 @@ public sealed unsafe partial class UiSystem
             plan = FontFamilies.Resolve(_content.Assets, path);
             foreach (PlannedFace face in plan.Faces)
             {
+                EnsureCallerCanRead(face.Path);
                 fonts.Add(_files.ReadAllBytes(face.Path));
             }
         }
