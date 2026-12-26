@@ -37,8 +37,6 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     private readonly List<Hitch> _hitches = [];
     private readonly List<Hitch> _attached = [];
     private readonly Dictionary<BodyRecord, MountedBody> _mounted = [];
-    private readonly List<BodyRecord?> _records = [];
-    private readonly Stack<int> _freeSlots = new();
     private readonly Dictionary<uint, BodyRecord> _byBodyId = [];
     private readonly Dictionary<ulong, BodyRecord> _byEntity = [];
     private readonly AjEvent[] _eventBuffer = new AjEvent[EventBatch];
@@ -51,7 +49,6 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     private readonly HashSet<uint> _rested = [];    // the ones that fell asleep since the last write back
     private uint[] _activeIds = new uint[64];
     private double _accumulator;
-    private uint _generation;
     private bool _disposed;
     private long _steps;
     private uint _dropped;
@@ -86,7 +83,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         Interpolate = _options.Interpolate;
 
         _ecs.Component<Body>();
-        _removeObserver = _ecs.AddObserver<Body>("PhysicsBodyRemoved", ObserverEvent.OnRemove, (Entity entity, ref Body body) => OnBodyRemoved(entity, body));
+        _removeObserver = _ecs.AddObserver<Body>("PhysicsBodyRemoved", ObserverEvent.OnRemove, (Entity entity, ref Body _) => OnBodyRemoved(entity));
         _sync = new PhysicsSync(this, _ecs);
         _joints = new JointSync(this, _ecs);
         _ragdolls = new RagdollSync(this, _ecs);
@@ -335,22 +332,14 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     // Makes the Jolt body, its record and the entity's Body component. `shape` is final (scaled, centered): the body takes its own reference.
     internal BodyRecord CreateBody(Entity entity, BodySettings settings, AjShape* shape, Trs pose, Vector3 linearVelocity, Vector3 angularVelocity)
     {
-        // Before a slot is taken: these refuse numbers that are not finite.
         AjRVec3 position = Convert.ToJolt(pose.Position, "the entity's position");
         AjQuat rotation = Convert.ToJolt(pose.Rotation, "the entity's rotation");
         AjVec3 linear = Convert.ToJolt(linearVelocity);
         AjVec3 angular = Convert.ToJolt(angularVelocity);
 
-        int slot = _freeSlots.Count > 0 ? _freeSlots.Pop() : _records.Count;
-        if (slot == _records.Count)
-        {
-            _records.Add(null);
-        }
-
         var record = new BodyRecord
         {
             Entity = entity,
-            Generation = ++_generation & 0x7FFFFFFF,
             Motion = settings.Motion,
             Sensor = settings.Sensor,
             Events = settings.Events,
@@ -370,7 +359,6 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             Motion = (AjMotionType)settings.Motion,
             Layers = settings.Layers,
             Mask = settings.Mask,
-            UserData = ((ulong)record.Generation << 32) | (uint)slot,
             Friction = settings.Friction,
             Restitution = settings.Restitution,
             LinearDamping = settings.LinearDamping,
@@ -389,15 +377,13 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         uint id = JoltApi.BodyCreate(_native, &desc);
         if (id == unchecked((uint)JoltApi.InvalidBody))
         {
-            _freeSlots.Push(slot);
             throw new PhysicsException("Jolt could not create the body (the world is full: PhysicsOptions.MaxBodies).");
         }
 
         record.BodyId = id;
-        _records[slot] = record;
         _byBodyId[record.BodyId] = record;
         _byEntity[entity.Id] = record;
-        _ecs.Set(entity, new Body { Id = record.BodyId, Slot = (uint)slot, Motion = (byte)settings.Motion });
+        _ecs.Set(entity, new Body { Id = record.BodyId, Motion = (byte)settings.Motion });
         return record;
     }
 
@@ -426,7 +412,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     }
 
     // Runs when the Body component goes: removed, or its entity deleted.
-    private void OnBodyRemoved(Entity entity, Body body)
+    private void OnBodyRemoved(Entity entity)
     {
         if (_disposed || !_byEntity.TryGetValue(entity.Id, out BodyRecord? record))
         {
@@ -446,7 +432,6 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         }
 
         _joints.BodyGone(record); // the constraints that hold the body go before it does
-        OnBodyGone?.Invoke(record);
         foreach (Vehicle vehicle in _vehicles.ToArray())
         {
             if (vehicle.UsesBody(record))
@@ -458,13 +443,8 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         _byEntity.Remove(entity.Id);
         _byBodyId.Remove(record.BodyId);
         _moving.Remove(record.BodyId);
-        _records[(int)body.Slot] = null;
-        _freeSlots.Push((int)body.Slot);
         JoltApi.BodyDestroy(_native, record.BodyId);
     }
-
-    /// <summary>Raised when a body is destroyed, before Jolt forgets it: the library's other parts (vehicles) drop what they hold for it.</summary>
-    internal event Action<BodyRecord>? OnBodyGone;
 
     // ---- Joints -----------------------------------------------------------------------------------------------------------------
 

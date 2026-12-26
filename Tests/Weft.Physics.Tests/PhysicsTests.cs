@@ -637,6 +637,29 @@ public class ShapeTests : PhysicsFixture
     }
 
     [Fact]
+    public void ABodyGoesWithItsComponentWhateverWasWrittenInIt()
+    {
+        // Another physics world of the same entities writes the component too, and a script may.
+        using var other = new PhysicsWorld(Ecs, new PhysicsOptions { ThreadCount = 1, TempBufferBytes = 1024 * 1024, MaxBodies = 64 });
+        for (int i = 0; i < 3; i++)
+        {
+            other.AddBody(Spawn(new Double3(i, 50, 0)), new BodyDesc { Shape = PhysicsShape.Sphere(0.1f), Motion = MotionKind.Static });
+        }
+
+        Entity both = Spawn(new Double3(0, 0, 0));
+        Physics.AddBody(both, new BodyDesc { Shape = PhysicsShape.Sphere(1), Motion = MotionKind.Static });
+        other.AddBody(both, new BodyDesc { Shape = PhysicsShape.Sphere(1), Motion = MotionKind.Static });
+
+        Physics.RemoveBody(both);
+        Ecs.Progress(Step);
+
+        Assert.False(Physics.HasBody(both));
+        Assert.False(other.HasBody(both));
+        Assert.False(Physics.Raycast(new Double3(0, 5, 0), new Vector3(0, -1, 0), 10).Hit, "no body is left behind");
+        Assert.False(other.Raycast(new Double3(0, 5, 0), new Vector3(0, -1, 0), 10).Hit);
+    }
+
+    [Fact]
     public void AHeightOf1e30IsAHoleAndTheOtherHeightsKeepTheirPrecision()
     {
         int size = 9;

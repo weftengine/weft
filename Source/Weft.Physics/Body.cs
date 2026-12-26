@@ -16,10 +16,6 @@ public struct Body
     [Property(Hidden = true)]
     public uint Id;
 
-    /// <summary>The world's record of it.</summary>
-    [Property(Hidden = true)]
-    public uint Slot;
-
     /// <summary>A <see cref="MotionKind"/>.</summary>
     [Property(ReadOnly = true)]
     public byte Motion;
@@ -55,7 +51,6 @@ internal sealed class BodyRecord
     public BodySettings Settings = new();
     public Entity Entity;
     public uint BodyId;
-    public uint Generation;
     public MotionKind Motion;
     public bool Sensor;
     public bool Events;
