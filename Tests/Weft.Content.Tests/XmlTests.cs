@@ -1,4 +1,6 @@
+using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Weft.Content.Xml;
 using Xunit;
 
@@ -542,6 +544,73 @@ public class SchemaTests
         Assert.Equal(["the schemas have no element 'Nowhere'."], Messages(Decode(set, "<C><Nowhere/></C>")));
         Assert.Contains("restricts itself", Messages(Decode(set, "<D v=\"1\"/>")).Single());
         Assert.Contains("not a valid regular expression", Messages(Decode(set, "<E v=\"1\"/>")).Single());
+    }
+
+    [Fact]
+    public void AnElementFilledInWithItselfIsAProblemAndNotAnEndlessRecursion()
+    {
+        const string Defaults = "<xs:annotation><xs:appinfo>defaults</xs:appinfo></xs:annotation>";
+        SchemaSet set = Schema($"""
+            <xs:complexType name="NodeType"><xs:sequence><xs:element name="child" type="NodeType" minOccurs="0">{Defaults}</xs:element></xs:sequence></xs:complexType>
+            <xs:element name="Node" type="NodeType"/>
+            <xs:complexType name="Tree"><xs:sequence><xs:element name="child" type="Tree" minOccurs="0"/></xs:sequence><xs:attribute name="v" type="xs:int" default="1"/></xs:complexType>
+            <xs:element name="Tree" type="Tree"/>
+            """);
+
+        SchemaProblem problem = Assert.Single(Decode(set, "<Node/>").Problems);
+
+        Assert.Contains("the type 'NodeType' is filled in with itself", problem.Message);
+        Assert.Equal("{v: 1, child: {v: 1}}", Decode(set, "<Tree><child/></Tree>").Value.ToString()); // a tree without the convention is fine
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task ATypeThatStandsForTooMuchIsAProblemAndDoesNotTakeForever()
+    {
+        const string Defaults = "<xs:annotation><xs:appinfo>defaults</xs:appinfo></xs:annotation>";
+        string groups = "";
+        for (int i = 0; i < 28; i++)
+        {
+            groups += $"<xs:group name=\"g{i}\"><xs:sequence><xs:group ref=\"g{i + 1}\"/><xs:group ref=\"g{i + 1}\"/></xs:sequence></xs:group>"
+                + $"<xs:attributeGroup name=\"a{i}\"><xs:attributeGroup ref=\"a{i + 1}\"/><xs:attributeGroup ref=\"a{i + 1}\"/></xs:attributeGroup>"
+                + $"<xs:complexType name=\"t{i}\"><xs:sequence><xs:element name=\"l\" type=\"t{i + 1}\">{Defaults}</xs:element><xs:element name=\"r\" type=\"t{i + 1}\">{Defaults}</xs:element></xs:sequence></xs:complexType>";
+        }
+
+        SchemaSet set = Schema(groups + """
+            <xs:group name="g28"><xs:sequence/></xs:group>
+            <xs:attributeGroup name="a28"/>
+            <xs:complexType name="t28"/>
+            <xs:element name="Groups"><xs:complexType><xs:group ref="g0"/></xs:complexType></xs:element>
+            <xs:element name="Attributes"><xs:complexType><xs:attributeGroup ref="a0"/></xs:complexType></xs:element>
+            <xs:element name="Defaults" type="t0"/>
+            """);
+
+        string elements = await Problem("<Groups/>");
+        string attributes = await Problem("<Attributes/>");
+        string defaults = await Problem("<Defaults/>");
+
+        Assert.Contains("more than 4000 elements and attributes", elements);
+        Assert.Contains("more than 4000 elements and attributes", attributes);
+        Assert.Contains("fills in more than 1000 elements", defaults);
+
+        Task<string> Problem(string xml) => Task.Run(() => Messages(Decode(set, xml)).Single(), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public void PatternsThatTakeTooLongHaveOneBudgetTogether()
+    {
+        string types = string.Concat(Enumerable.Range(0, 40).Select(i => $"<xs:attribute name=\"a{i}\"><xs:simpleType><xs:restriction base=\"xs:string\"><xs:pattern value=\"(a+)+{(char)('b' + i % 20)}\"/></xs:restriction></xs:simpleType></xs:attribute>"));
+        SchemaSet set = Schema($"<xs:element name=\"Slow\"><xs:complexType>{types}</xs:complexType></xs:element>");
+        string xml = "<Slow " + string.Join(' ', Enumerable.Range(0, 40).Select(i => $"a{i}=\"{new string('a', 60)}!\"")) + "/>";
+
+        long start = Environment.TickCount64;
+        DecodeResult first = Decode(set, xml);
+        DecodeResult second = Decode(set, xml);
+
+        Assert.Equal(40, first.Problems.Count);
+        Assert.Equal(40, second.Problems.Count);
+        Assert.Contains("took too long", first.Problems[0].Message);
+        Assert.Contains("was not checked", second.Problems[^1].Message);
+        Assert.InRange(Environment.TickCount64 - start, 0, 30_000); // 160 s without the budget
     }
 
     [Fact]

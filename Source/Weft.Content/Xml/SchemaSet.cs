@@ -27,6 +27,7 @@ public sealed partial class SchemaSet
     private readonly Dictionary<string, GroupDef> _attributeGroups = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _origins = new(StringComparer.Ordinal);
     private readonly HashSet<string> _loaded = new(StringComparer.Ordinal);
+    private readonly PatternBudget _patterns = new();
     private List<Action>? _undo; // while a schema loads: what takes back each thing it added
 
     /// <summary>The names of the global elements, sorted: the kinds of definition and open-content children the schemas describe.</summary>

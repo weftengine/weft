@@ -151,4 +151,10 @@ internal sealed class TypeShape
     public bool Open { get; set; }
 
     public bool AnyAttribute { get; set; }
+
+    /// <summary>How many group references, elements and attributes were laid out to make it.</summary>
+    public int Members { get; set; }
+
+    /// <summary>How many elements an empty element of the type is filled in with (the <c>defaults</c> convention), with those inside them; -1 until they are counted.</summary>
+    public int FilledIn { get; set; } = -1;
 }

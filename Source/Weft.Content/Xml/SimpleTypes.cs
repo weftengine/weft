@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Weft.Core.Assets;
 
 namespace Weft.Content.Xml;
@@ -53,6 +55,31 @@ internal sealed class SimpleTypeDef
     public ResolvedSimple? Resolved { get; set; }
 }
 
+/// <summary>
+/// The time that the patterns of a schema set may take together. The patterns come from schemas that mods may bring, and each of a thousand values may have one that takes the longest a match may
+/// take; when the budget is spent no pattern is matched any more, and the values that have one are reported.
+/// </summary>
+internal sealed class PatternBudget
+{
+    private static readonly TimeSpan s_total = TimeSpan.FromSeconds(5);
+
+    // An honest match takes microseconds: only the ones that are slow count, so that a set that is used for days does not spend its budget on them.
+    private static readonly TimeSpan s_slow = TimeSpan.FromMilliseconds(1);
+
+    private long _spent;
+
+    /// <summary>The pattern that took the last of the budget.</summary>
+    public string? SpentBy { get; private set; }
+
+    public void Add(TimeSpan time, string pattern)
+    {
+        if (time > s_slow && Interlocked.Add(ref _spent, time.Ticks) > s_total.Ticks)
+        {
+            SpentBy ??= pattern;
+        }
+    }
+}
+
 /// <summary>A simple type with all it inherits: converts the text of an attribute or an element to a <see cref="DefValue"/>, or says why it cannot.</summary>
 internal sealed class ResolvedSimple
 {
@@ -76,6 +103,9 @@ internal sealed class ResolvedSimple
     public bool MaxExclusive { get; init; }
 
     public Regex[] Patterns { get; init; } = [];
+
+    /// <summary>What the patterns may take, shared with the other types of the schema set.</summary>
+    public PatternBudget? Budget { get; init; }
 
     public int MinLength { get; init; } = -1;
 
@@ -228,16 +258,27 @@ internal sealed class ResolvedSimple
 
         foreach (Regex pattern in Patterns)
         {
+            string written = pattern.ToString()[4..^2];
+            if (Budget?.SpentBy is { } slow)
+            {
+                return $"'{text}' was not checked against the pattern '{written}': the patterns of the schemas took too long, the last of them '{slow}'";
+            }
+
+            long start = Stopwatch.GetTimestamp();
             try
             {
                 if (!pattern.IsMatch(text))
                 {
-                    return $"'{text}' does not match the pattern '{pattern.ToString()[4..^2]}'";
+                    return $"'{text}' does not match the pattern '{written}'";
                 }
             }
             catch (RegexMatchTimeoutException)
             {
-                return $"'{text}' took too long to check against the pattern '{pattern.ToString()[4..^2]}'";
+                return $"'{text}' took too long to check against the pattern '{written}'";
+            }
+            finally
+            {
+                Budget?.Add(Stopwatch.GetElapsedTime(start), written);
             }
         }
 
@@ -332,7 +373,7 @@ internal sealed class ResolvedSimple
     }
 
     /// <summary>A type with the facets of <paramref name="baseType"/> and then those of <paramref name="own"/> laid over them.</summary>
-    public static ResolvedSimple Restrict(ResolvedSimple baseType, SimpleTypeDef own)
+    public static ResolvedSimple Restrict(ResolvedSimple baseType, SimpleTypeDef own, PatternBudget budget)
     {
         Regex[] ownPatterns = [.. own.Patterns.Select(AnchoredPattern)];
         return new ResolvedSimple
@@ -345,6 +386,7 @@ internal sealed class ResolvedSimple
             Max = own.Max ?? baseType.Max,
             MaxExclusive = own.Max is not null ? own.MaxExclusive : baseType.MaxExclusive,
             Patterns = [.. baseType.Patterns, .. ownPatterns],
+            Budget = budget,
             MinLength = own.MinLength >= 0 ? own.MinLength : baseType.MinLength,
             MaxLength = own.MaxLength >= 0 ? own.MaxLength : baseType.MaxLength,
             Length = own.Length >= 0 ? own.Length : baseType.Length,

@@ -40,7 +40,7 @@ A definition is an XML element with an `id` attribute; its element name is its *
 
 Packages provide `.xsd` schemas (supporting `xs:include` relative to the schema file, no XML namespaces). Unsupported XSD features report an explicit error rather than silently skipping checks.
 
-- **Supported structure:** `element` (`ref`, `minOccurs`, `maxOccurs`), `attribute` (`type`, `default`, `fixed`, `use`), `complexType` (`sequence`, `choice`, `all`, `group`, `attributeGroup`, `complexContent`/`simpleContent` extensions, `any`, `anyAttribute`), `simpleType` restrictions (`enumeration`, numeric bounds, `pattern`, length facets, `list`), and `annotation` (`documentation`, `appinfo`).
+- **Supported structure:** `element` (`ref`, `minOccurs`, `maxOccurs`), `attribute` (`type`, `default`, `fixed`, `use`), `complexType` (`sequence`, `choice`, `all`, `group`, `attributeGroup`, `complexContent`/`simpleContent` extensions, `any`, `anyAttribute`), `simpleType` restrictions (`enumeration`, numeric bounds, `pattern`, length facets, `list`), and `annotation` (`documentation`, `appinfo`). Limits: 4000 elements and attributes in a type, 1000 elements filled in by `defaults`, and 5 s for all slow `pattern` checks together.
 - **Built-in types:** `string`, `token`, `ID`, `date`, `boolean`, `decimal`, `float`, `double`, ranged integers (`int`, `long`, `byte`, `unsignedByte`, `positiveInteger`, …), plus engine types **`vector3`** (`"1 2.5 -3"` or `"1, 2.5, -3"`, decoded as a Luau `vector`) and **`assetref`** (path, `uid://…`, or `path|uid://…`; see [Assets](assets.md)).
 - **Unordered children:** Child element order is never enforced; only occurrence counts are validated.
 
@@ -50,7 +50,7 @@ Packages provide `.xsd` schemas (supporting `xs:include` relative to the schema 
 - `simpleContent` decodes as `{ value = ..., <attrs> }` (or just the value if no attributes exist).
 - **`xs:annotation/xs:appinfo` tags:**
   - `map`: decodes `<entry key="wheat" value="2.5"/>` containers into keyed tables (`{ wheat = 2.5 }`; duplicate keys error).
-  - `defaults`: populates omitted optional child elements with their defaults (and omitted lists as `{}`).
+  - `defaults`: populates omitted optional child elements with their defaults (and omitted lists as `{}`). An element cannot fill in another of its own type this way: the tree would have no end.
 - **Open elements (`xs:any`):** Allows mods to attach new child types. If a global element named `<openElement>.<child>` exists in any schema (e.g., `components.motor`), the child validates against it; otherwise it decodes generically.
 
 ## Single-record data assets (`.wdat`)

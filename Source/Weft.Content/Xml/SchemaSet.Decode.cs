@@ -104,7 +104,9 @@ public sealed partial class SchemaSet
             }
 
             bool map = declaration.Map || resolved.Map;
-            return DecodeComplexElement(node, ShapeOf(complex!), map, path, context);
+            TypeShape shape = ShapeOf(complex!);
+            CountFilledIn(complex!, shape);
+            return DecodeComplexElement(node, shape, map, path, context);
         }
         catch (SchemaException e)
         {
@@ -444,7 +446,7 @@ public sealed partial class SchemaSet
 
         try
         {
-            return definition.Resolved = ResolvedSimple.Restrict(baseType, definition);
+            return definition.Resolved = ResolvedSimple.Restrict(baseType, definition, _patterns);
         }
         catch (ArgumentException e)
         {
@@ -488,6 +490,7 @@ public sealed partial class SchemaSet
             shape.Text = ResolveSimpleName(type.TextTypeName!) ?? throw new SchemaException(type.Origin, type.Line, $"the text type '{type.TextTypeName}' is not defined.");
         }
 
+        CountMembers(shape, type.Attributes.Count, type);
         shape.Attributes.AddRange(type.Attributes);
         foreach (string group in type.AttributeGroupRefs)
         {
@@ -502,6 +505,52 @@ public sealed partial class SchemaSet
         return type.Shape = shape;
     }
 
+    // Schemas come from mods too, and what a schema stands for can be exponentially larger than its text: thirty groups that each use the next one twice are a thousand million.
+    private const int MaxMembers = 4000;
+    private const int MaxFilledIn = 1000;
+
+    private static void CountMembers(TypeShape shape, int more, ComplexTypeDef type)
+    {
+        shape.Members += more;
+        if (shape.Members > MaxMembers)
+        {
+            throw new SchemaException(type.Origin, type.Line, $"the type '{type.Name}' has more than {MaxMembers} elements and attributes, with those of the groups it uses.");
+        }
+    }
+
+    /// <summary>Counts what an empty element of the type is filled in with, and refuses the type when that has no end or is too much.</summary>
+    private int CountFilledIn(ComplexTypeDef type, TypeShape shape, int depth = 0)
+    {
+        if (shape.FilledIn >= 0)
+        {
+            return shape.FilledIn;
+        }
+
+        if (depth > 32)
+        {
+            throw new SchemaException(type.Origin, type.Line, $"the type '{type.Name}' is filled in with itself: an element with the 'defaults' convention may not hold, by default, another of its own type.");
+        }
+
+        int count = 0;
+        foreach (ElementSlot slot in shape.Slots)
+        {
+            if (slot.Repeats || !IsDefaults(slot.Declaration))
+            {
+                continue;
+            }
+
+            ParticleDecl? element = slot.Declaration.Ref is { } reference ? _elements.GetValueOrDefault(reference) : slot.Declaration;
+            ComplexTypeDef? inner = element?.InlineComplex ?? (element?.TypeName is { } name ? FindComplexType(name) : null);
+            count += 1 + (inner is null ? 0 : CountFilledIn(inner, ShapeOf(inner), depth + 1));
+            if (count > MaxFilledIn)
+            {
+                throw new SchemaException(type.Origin, type.Line, $"an empty element of the type '{type.Name}' fills in more than {MaxFilledIn} elements with the 'defaults' convention.");
+            }
+        }
+
+        return shape.FilledIn = count;
+    }
+
     private void AddAttributeGroup(TypeShape shape, string name, ComplexTypeDef owner, int depth)
     {
         if (depth > 32)
@@ -510,6 +559,7 @@ public sealed partial class SchemaSet
         }
 
         GroupDef group = _attributeGroups.GetValueOrDefault(Local(name)) ?? throw new SchemaException(owner.Origin, owner.Line, $"the attributeGroup '{name}' is not defined.");
+        CountMembers(shape, 1 + group.Attributes.Count, owner);
         shape.Attributes.AddRange(group.Attributes);
         foreach (string inner in group.AttributeGroupRefs)
         {
@@ -524,6 +574,7 @@ public sealed partial class SchemaSet
             throw new SchemaException(owner.Origin, owner.Line, $"a group of the type '{owner.Name}' uses itself.");
         }
 
+        CountMembers(shape, 1, owner);
         (int min, int max) = Combine((particle.Min, particle.Max), outerMin, outerMax, inChoice: false);
         if (particle.IsAny)
         {
