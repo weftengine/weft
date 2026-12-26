@@ -24,7 +24,7 @@ namespace Weft.Audio;
 /// </summary>
 /// <remarks>
 /// Call <see cref="Update"/> once a frame, after the world has progressed (it reads the entities' world transforms). Files are read through <see cref="Files"/>, so sounds live in <c>res://</c>, mods and packs.
-/// One audio system per process: OpenAL's current context is process-wide. The OpenAL listener stays at the origin; every voice is placed relative to the nearest <see cref="AudioListener"/>, in double
+/// OpenAL has one current context in the process: a system makes its own current before it calls OpenAL, so several (each on the thread that runs them all) do not get into each other. The OpenAL listener stays at the origin; every voice is placed relative to the nearest <see cref="AudioListener"/>, in double
 /// precision, so sound stays exact far from the world's origin. To use another audio middleware, replace this library (the engine has no backend layer).
 /// </remarks>
 [WeftClass]
@@ -111,8 +111,18 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
             _masterVolume = Math.Max(0, value);
             if (IsActive)
             {
+                MakeCurrent();
                 AL.AlListenerf(AL.AlGain, _masterVolume);
             }
+        }
+    }
+
+    /// <summary>Makes this system's context the one that OpenAL calls go to; another system may have run since. Everything that calls OpenAL for this system starts with it.</summary>
+    internal void MakeCurrent()
+    {
+        if (AL.AlcGetCurrentContext() != _context)
+        {
+            _ = AL.AlcMakeContextCurrent(_context);
         }
     }
 
@@ -162,6 +172,7 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
             _elapsedTime += deltaSeconds;
         }
 
+        MakeCurrent();
         UpdateListeners(deltaSeconds);
         UpdateReverb(deltaSeconds);
         UpdateMix(deltaSeconds);
@@ -291,6 +302,11 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
     internal void SetEffects(AudioBus bus, IReadOnlyList<AudioEffect> effects)
     {
         EffectChain? next = null;
+        if (IsActive)
+        {
+            MakeCurrent();
+        }
+
         if (effects.Count > 0 && IsActive)
         {
             if (CanChain(bus))
@@ -586,8 +602,9 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
 
     internal static int FormatOf(int channels) => channels == 1 ? AL.AlFormatMonoFloat32 : AL.AlFormatStereoFloat32;
 
-    internal static uint MakeBuffer(ReadOnlySpan<float> samples, int channels, int rate)
+    private uint MakeBuffer(ReadOnlySpan<float> samples, int channels, int rate)
     {
+        MakeCurrent();
         uint buffer;
         AL.AlGenBuffers(1, &buffer);
         fixed (float* data = samples)
@@ -602,6 +619,16 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
         }
 
         return buffer;
+    }
+
+    /// <summary>Deletes the buffer of a sound; one that outlives the system has lost it with the device.</summary>
+    internal void DeleteBuffer(uint buffer)
+    {
+        if (IsActive)
+        {
+            MakeCurrent();
+            AL.AlDeleteBuffers(1, &buffer);
+        }
     }
 
     // ---- Lifetime ---------------------------------------------------------------------------------------------------------------
@@ -621,6 +648,7 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
             return;
         }
 
+        MakeCurrent();
         foreach (Playback playback in _playbacks.ToArray())
         {
             playback.Release();

@@ -180,6 +180,7 @@ internal sealed unsafe class Playback
     public static Playback? Start(AudioSystem system, AudioSound sound, AudioBus bus, float volume, float pitch, bool loop, Entity entity)
     {
         var playback = new Playback(system, sound, bus, loop) { Entity = entity, _volume = Math.Max(0, volume), _pitch = Math.Max(0.01f, pitch) };
+        system.MakeCurrent();
         uint source;
         AL.AlGenSources(1, &source);
         if (!AudioSystem.Ok("make a source"))
@@ -248,6 +249,7 @@ internal sealed unsafe class Playback
             _pitch = Math.Max(0.01f, value);
             if (_source != 0)
             {
+                _system.MakeCurrent();
                 AL.AlSourcef(_source, AL.AlPitch, _pitch);
             }
         }
@@ -296,6 +298,7 @@ internal sealed unsafe class Playback
                 return 0;
             }
 
+            _system.MakeCurrent();
             if (_stream is null)
             {
                 float seconds;
@@ -322,12 +325,14 @@ internal sealed unsafe class Playback
             return;
         }
 
+        _system.MakeCurrent();
         AL.AlSourcef(_source, AL.AlReferenceDistance, Math.Max(_minDistance, 1e-3f));
         AL.AlSourcef(_source, AL.AlMaxDistance, Math.Max(_maxDistance, _minDistance));
     }
 
     private int State()
     {
+        _system.MakeCurrent();
         int state;
         AL.AlGetSourcei(_source, AL.AlSourceState, &state);
         return state;
@@ -341,6 +346,7 @@ internal sealed unsafe class Playback
             return;
         }
 
+        _system.MakeCurrent();
         AudioBus master = _system.GetBus("master");
         AL.AlSourcef(_source, AL.AlGain, AudioSystem.MixGain(_volume, Bus, master));
         Route(master);
@@ -563,6 +569,7 @@ internal sealed unsafe class Playback
         {
             uint source = _source;
             _source = 0;
+            _system.MakeCurrent();
             AL.AlSourceStop(source);
             AL.AlSourcei(source, AL.AlBuffer, 0); // detaches the buffer, or the queue of a stream
             AL.AlDeleteSources(1, &source);

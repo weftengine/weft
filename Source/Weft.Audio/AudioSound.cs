@@ -1,14 +1,12 @@
 using System;
 using Weft.Content.Audio;
-using Weft.Native.OpenAL;
 using Weft.Reflection;
-using AL = Weft.Native.OpenAL.OpenAL;
 
 namespace Weft.Audio;
 
 /// <summary>A sound file loaded by <see cref="AudioSystem.LoadSound"/>: play it any number of times, on any bus.</summary>
 [WeftClass]
-public sealed unsafe partial class AudioSound : EngineObject
+public sealed partial class AudioSound : EngineObject
 {
     private readonly AudioSystem _system;
     private uint _buffer;
@@ -90,7 +88,7 @@ public sealed unsafe partial class AudioSound : EngineObject
         {
             uint buffer = _buffer;
             _buffer = 0;
-            AL.AlDeleteBuffers(1, &buffer);
+            _system.DeleteBuffer(buffer);
         }
 
         Pinned?.Dispose();

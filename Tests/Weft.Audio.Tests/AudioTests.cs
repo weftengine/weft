@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using Weft.Core.Numerics;
+using Weft.Ecs;
 using Weft.Reflection;
 using Entity = Weft.Reflection.Entity;
 using Xunit;
@@ -385,6 +386,40 @@ public class AudioFileTests : AudioFixture
         double right = wav.Rms(1, 0.2, 0.5);
         Assert.True(left > right * 6, $"left {left}, right {right}");
         Assert.True(wav.Rms(0, 0.6, 1.0) < 0.001, "muted");
+    }
+
+    [Fact]
+    public void TwoSystemsDoNotGetIntoEachOther()
+    {
+        string tone = Write("tone.wav", WavFile.Tone(440, 3));
+        AudioSound mine = Audio.LoadSound(tone, is3D: false);
+        AudioVoice voice = mine.Play();
+        Run(0.2);
+
+        using (var world = new World())
+        {
+            var other = new AudioSystem(world, new AudioOptions { Output = AudioOutput.None }, Files);
+            Assert.True(other.IsActive);
+            AudioSound theirs = other.LoadSound(tone, is3D: false);
+            AudioVoice another = theirs.Play();
+            Run(0.2);
+            Assert.True(voice.IsPlaying);
+            Assert.Equal(0.43f, voice.Position, 0.01f);
+            Assert.Equal(0, another.Position);
+
+            // A sound that outlives its system takes nothing from this one.
+            other.Dispose();
+            theirs.Destroy();
+        }
+
+        Run(0.2);
+        Assert.Equal(0.64f, voice.Position, 0.01f);
+        AudioVoice again = mine.Play(volume: 0.5f);
+        Run(0.2);
+        Assert.True(again.IsPlaying);
+
+        WavFile wav = Finish();
+        Assert.True(wav.Rms(0, 0.45, 0.6) > 0.1, "it was silent once the other system had gone");
     }
 
     [Fact]
