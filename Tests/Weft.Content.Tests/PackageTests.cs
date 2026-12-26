@@ -338,6 +338,8 @@ public class PackageSetTests
 
         public void User(string path, string text) => _user.Write(path, text);
 
+        public void UserBytes(string path, byte[] bytes) => File.WriteAllBytes(_user.Write(path, ""), bytes);
+
         public string UserFolder => _user.Root;
 
         public void Dispose()
@@ -412,6 +414,179 @@ public class PackageSetTests
         Assert.Contains(set.Problems, p => p.Contains("the id 'something_else' must be the name of the package's folder", StringComparison.Ordinal) && p.Contains("'wrong_name'", StringComparison.Ordinal));
         Assert.Contains(set.Problems, p => p.StartsWith("res://packages/broken/mod.wmod:", StringComparison.Ordinal));
         Assert.Contains(set.Problems, p => p.Contains("junk.zip", StringComparison.Ordinal) && p.Contains("not a valid zip", StringComparison.Ordinal));
+    }
+
+    private static byte[] Zip(params (string Name, string Text)[] entries)
+    {
+        using var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+        {
+            foreach ((string name, string text) in entries)
+            {
+                using var writer = new StreamWriter(archive.CreateEntry(name).Open());
+                writer.Write(text);
+            }
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>The offsets at which a record of the zip format with this signature starts.</summary>
+    private static IEnumerable<int> Records(byte[] zip, uint signature) => Enumerable.Range(0, zip.Length - 4).Where(i => BitConverter.ToUInt32(zip, i) == signature);
+
+    private const uint LocalHeader = 0x04034b50, CentralHeader = 0x02014b50, EndOfDirectory = 0x06054b50;
+
+    [Fact]
+    public void ADamagedZipIsAProblemOfItsOwnAndTheGameStarts()
+    {
+        using var game = new Game();
+        game.Res("packages/core/mod.wmod", Mod("core"));
+        byte[] whole = Zip(("mod.wmod", Mod("whole")));
+        game.UserBytes("mods/whole.zip", whole);
+
+        byte[] count = Zip(("mod.wmod", Mod("count")));
+        int end = Records(count, EndOfDirectory).Single();
+        (count[end + 8], count[end + 10]) = (7, 7); // it says that it has seven entries
+        game.UserBytes("mods/count.zip", count);
+
+        byte[] method = Zip(("mod.wmod", Mod("method"))); // LZMA, which 7-Zip can write and .NET does not read
+        method[Records(method, LocalHeader).Single() + 8] = 14;
+        method[Records(method, CentralHeader).Single() + 10] = 14;
+        game.UserBytes("mods/method.zip", method);
+
+        byte[] data = Zip(("mod.wmod", Mod("data")));
+        int local = Records(data, LocalHeader).Single();
+        data.AsSpan(local + 30 + "mod.wmod".Length, 12).Fill(0xff);
+        game.UserBytes("mods/data.zip", data);
+
+        byte[] size = Zip(("mod.wmod", Mod("size")));
+        BitConverter.TryWriteBytes(size.AsSpan(Records(size, CentralHeader).Single() + 24), 0x7fff0000); // two gigabytes, in a hundred bytes
+        game.UserBytes("mods/size.zip", size);
+
+        using PackageSet set = PackageSet.Load(game.Files);
+
+        Assert.Equal(["core", "whole"], set.LoadOrder.Select(p => p.Id));
+        foreach (string name in new[] { "count", "method", "data", "size" })
+        {
+            Assert.Contains(set.Problems, p => p.Contains(name + ".zip", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void AFileOfAZipThatCannotBeReadIsTheProblemOfThatFile()
+    {
+        using var game = new Game();
+        byte[] zip = Zip(("mod.wmod", Mod("cool", "<Content path=\"data\"/><Schema path=\"schemas\"/>")), ("data/good.xml", "<Item id=\"good\"/>"), ("data/lzma.xml", "<Item id=\"lzma\"/>"), ("schemas/item.xsd", "<schema/>"), ("lang/de.wloc", "x"));
+        foreach (int entry in Records(zip, CentralHeader).Skip(2)) // all but the manifest and the first definition
+        {
+            zip[entry + 10] = 14;
+        }
+
+        foreach (int entry in Records(zip, LocalHeader).Skip(2))
+        {
+            zip[entry + 8] = 14;
+        }
+
+        game.UserBytes("mods/cool.zip", zip);
+        using PackageSet set = PackageSet.Load(game.Files);
+
+        DefDatabase defs = set.LoadDefs();
+        Weft.Content.Localization.StringTables strings = Weft.Content.Localization.StringTables.Load(game.Files, set);
+
+        Assert.NotNull(defs.Get("Item", "good"));
+        Assert.Contains(defs.Problems, p => p.File!.EndsWith("lzma.xml", StringComparison.Ordinal));
+        Assert.Contains(set.Problems, p => p.Contains("item.xsd", StringComparison.Ordinal));
+        Assert.Contains(strings.Problems, p => p.Contains("de.wloc", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("aux")]
+    [InlineData("what?")]
+    [InlineData("12:30")]
+    [InlineData("dot.")]
+    public void ANameThatNoPathCanHaveIsNotListed(string name)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no such names.");
+        using var game = new Game();
+        game.Res("packages/core/mod.wmod", Mod("core"));
+        game.User($"mods/{name}/mod.wmod", Mod("bad"));
+        game.User("mods/cool/mod.wmod", Mod("cool", "<Content path=\"data\"/><Schema path=\"schemas\"/>"));
+        game.User("mods/cool/data/good.xml", "<Item id=\"good\"/>");
+        foreach (string folder in new[] { "", "data/", "schemas/" })
+        {
+            game.User($"mods/cool/{folder}{name}/inside.xml", "<Item id=\"inside\"/>");
+        }
+
+        using PackageSet set = PackageSet.Load(game.Files);
+
+        Assert.Equal(["core", "cool"], set.LoadOrder.Select(p => p.Id));
+        Assert.Equal(["good"], set.LoadDefs().All.Select(d => d.Id));
+        Assert.Empty(Weft.Content.Localization.StringTables.Load(game.Files, set).Problems);
+    }
+
+    [Theory]
+    [InlineData("a:b.xsd")]
+    [InlineData("types")]
+    [InlineData("aux.xsd")]
+    public void ASchemaThatIncludesWhatIsNoFileIsAProblem(string location)
+    {
+        using var game = new Game();
+        game.User("mods/cool/mod.wmod", Mod("cool", "<Schema path=\"schemas\"/>"));
+        game.User("mods/cool/schemas/types/more.txt", "");
+        game.User("mods/cool/schemas/a.xsd", $"<schema><element name=\"First\"/><include schemaLocation=\"{location}\"/></schema>");
+        game.User("mods/tidy/mod.wmod", Mod("tidy", "<Schema path=\"schemas\"/>"));
+        game.User("mods/tidy/schemas/b.xsd", "<schema><element name=\"First\"/><element name=\"Second\"/></schema>");
+        using PackageSet set = PackageSet.Load(game.Files);
+
+        SchemaSet schemas = set.LoadSchemas();
+
+        Assert.Single(set.Problems, p => p.Contains("a.xsd", StringComparison.Ordinal));
+        Assert.Equal(["First", "Second"], schemas.ElementNames); // nothing of the package with the mistake is left to be "declared twice"
+    }
+
+    [Fact]
+    public void AFileOrFolderThatMayNotBeReadIsAProblem()
+    {
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess)
+        {
+            Assert.Skip("Needs file modes, and a user that they bind.");
+            return;
+        }
+
+        using var game = new Game();
+        game.Res("packages/core/mod.wmod", Mod("core"));
+        game.User("mods/locked/mod.wmod", Mod("locked"));
+        game.User("mods/cool/mod.wmod", Mod("cool", "<Content path=\"data\"/><Schema path=\"schemas\"/>"));
+        game.User("mods/cool/data/good.xml", "<Item id=\"good\"/>");
+        game.User("mods/cool/data/locked.xml", "<Item id=\"locked\"/>");
+        game.User("mods/cool/schemas/item.xsd", "<schema/>");
+        string user = game.UserFolder;
+        string[] locked = [user + "/mods/locked/mod.wmod", user + "/mods/cool/data/locked.xml", user + "/mods/cool/schemas"];
+        foreach (string path in locked)
+        {
+            File.SetUnixFileMode(path, UnixFileMode.None);
+        }
+
+        try
+        {
+            using PackageSet set = PackageSet.Load(game.Files);
+            DefDatabase defs = set.LoadDefs();
+            Weft.Content.Localization.StringTables strings = Weft.Content.Localization.StringTables.Load(game.Files, set);
+
+            Assert.Equal(["core", "cool"], set.LoadOrder.Select(p => p.Id));
+            Assert.Contains(set.Problems, p => p.Contains("mods/locked", StringComparison.Ordinal));
+            Assert.Contains(set.Problems, p => p.Contains("schemas", StringComparison.Ordinal));
+            Assert.Contains(defs.Problems, p => p.File!.EndsWith("locked.xml", StringComparison.Ordinal));
+            Assert.Equal(["good"], defs.All.Select(d => d.Id));
+            Assert.Single(strings.Problems);
+        }
+        finally
+        {
+            foreach (string path in locked)
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
     }
 
     [Fact]

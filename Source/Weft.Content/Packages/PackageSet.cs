@@ -55,7 +55,7 @@ public static class UserModSettings
                 }
             }
         }
-        catch (XmlParseException)
+        catch (Exception e) when (e is XmlParseException or IOException or UnauthorizedAccessException)
         {
             // A damaged list switches nothing off.
         }
@@ -168,52 +168,60 @@ public sealed class PackageSet : IDisposable
             return;
         }
 
-        foreach (string folder in files.EnumerateDirectories(path))
+        // A package that cannot be read is a problem of its own: the others load, and the game starts.
+        Try(path, problems, () =>
         {
-            string manifestPath = folder + "/" + PackageManifest.FileName;
-            if (!files.FileExists(manifestPath))
+            foreach (string folder in files.EnumerateDirectories(path))
             {
-                problems.Add($"{folder} has no {PackageManifest.FileName}, so it is not a package.");
-                continue;
+                Try(folder, problems, () => ScanFolder(files, kind, folder, candidates, problems));
             }
 
-            if (Check(files.ReadAllText(manifestPath), manifestPath, VfsPath.FileName(folder), problems) is { } manifest)
+            foreach (string file in zipsToo ? files.EnumerateFiles(path, "*.zip") : [])
             {
-                string location = folder;
-                candidates.Add(new PackageCandidate(manifest, kind, location, () => new VfsSubtreeSource(files, location)));
+                Try(file, problems, () => ScanZip(files, kind, file, candidates, zips, problems));
             }
+        });
+    }
+
+    private static void Try(string path, List<string> problems, Action read)
+    {
+        try
+        {
+            read();
         }
-
-        if (!zipsToo)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
+            problems.Add($"{path}: {e.Message}");
+        }
+    }
+
+    private static void ScanFolder(VirtualFileSystem files, PackageKind kind, string folder, List<PackageCandidate> candidates, List<string> problems)
+    {
+        string manifestPath = folder + "/" + PackageManifest.FileName;
+        if (!files.FileExists(manifestPath))
+        {
+            problems.Add($"{folder} has no {PackageManifest.FileName}, so it is not a package.");
+        }
+        else if (Check(files.ReadAllText(manifestPath), manifestPath, VfsPath.FileName(folder), problems) is { } manifest)
+        {
+            candidates.Add(new PackageCandidate(manifest, kind, folder, () => new VfsSubtreeSource(files, folder)));
+        }
+    }
+
+    private static void ScanZip(VirtualFileSystem files, PackageKind kind, string file, List<PackageCandidate> candidates, List<ZipSource> zips, List<string> problems)
+    {
+        var zip = new ZipSource(files.OpenRead(file), VfsPath.FileName(file));
+        zips.Add(zip);
+        if (((IFileSource)zip).Kind(PackageManifest.FileName) != FileKind.File)
+        {
+            problems.Add($"{file} has no {PackageManifest.FileName} at its root, so it is not a package.");
             return;
         }
 
-        foreach (string file in files.EnumerateFiles(path, "*.zip"))
+        string name = VfsPath.FileName(file)[..^".zip".Length];
+        if (Check(System.Text.Encoding.UTF8.GetString(zip.ReadAllBytes(PackageManifest.FileName)), file + "!" + PackageManifest.FileName, name, problems) is { } manifest)
         {
-            ZipSource zip;
-            try
-            {
-                zip = new ZipSource(files.OpenRead(file), VfsPath.FileName(file));
-            }
-            catch (IOException e)
-            {
-                problems.Add($"{file}: {e.Message}");
-                continue;
-            }
-
-            zips.Add(zip);
-            if (((IFileSource)zip).Kind(PackageManifest.FileName) != FileKind.File)
-            {
-                problems.Add($"{file} has no {PackageManifest.FileName} at its root, so it is not a package.");
-                continue;
-            }
-
-            string name = VfsPath.FileName(file)[..^".zip".Length];
-            if (Check(System.Text.Encoding.UTF8.GetString(zip.ReadAllBytes(PackageManifest.FileName)), file + "!" + PackageManifest.FileName, name, problems) is { } manifest)
-            {
-                candidates.Add(new PackageCandidate(manifest, kind, file, () => zip));
-            }
+            candidates.Add(new PackageCandidate(manifest, kind, file, () => zip));
         }
     }
 
@@ -248,6 +256,10 @@ public sealed class PackageSet : IDisposable
             catch (ContentException e)
             {
                 _problems.Add(e.Message);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _problems.Add($"{folder}: {e.Message}");
             }
         }
 

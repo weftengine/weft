@@ -30,12 +30,14 @@ public interface IFileSource
     FileKind Kind(string path);
 
     /// <exception cref="FileNotFoundException">There is no such file.</exception>
+    /// <exception cref="IOException">The file cannot be read (it is damaged, say).</exception>
+    /// <exception cref="UnauthorizedAccessException">The player may not read it.</exception>
     byte[] ReadAllBytes(string path);
 
     /// <exception cref="FileNotFoundException">There is no such file.</exception>
     Stream OpenRead(string path);
 
-    /// <summary>Adds the entries directly inside <paramref name="directory"/> to <paramref name="into"/>: their names and kinds, in any order (a source may list <see cref="FileKind.Removed"/> entries).</summary>
+    /// <summary>Adds the entries directly inside <paramref name="directory"/> to <paramref name="into"/>: their names and kinds, in any order (a source may list <see cref="FileKind.Removed"/> entries). What it lists has a name that a path can have (<see cref="VfsPath.IsValidSegment"/>).</summary>
     void List(string directory, List<(string Name, FileKind Kind)> into);
 
     /// <summary>The path in the real file system, when there is one: for watching a file or handing it to a library that wants a path.</summary>

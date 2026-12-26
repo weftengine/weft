@@ -27,6 +27,7 @@ public sealed partial class SchemaSet
     private readonly Dictionary<string, GroupDef> _attributeGroups = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _origins = new(StringComparer.Ordinal);
     private readonly HashSet<string> _loaded = new(StringComparer.Ordinal);
+    private List<Action>? _undo; // while a schema loads: what takes back each thing it added
 
     /// <summary>The names of the global elements, sorted: the kinds of definition and open-content children the schemas describe.</summary>
     public IReadOnlyList<string> ElementNames => [.. _elements.Keys.Order(StringComparer.Ordinal)];
@@ -44,25 +45,59 @@ public sealed partial class SchemaSet
     public void LoadFile(VirtualFileSystem files, string path)
     {
         string canonical = VfsPath.Parse(path);
-        if (!_loaded.Add(canonical))
+        if (_loaded.Contains(canonical))
         {
             return;
         }
 
-        ParseDocument(XmlNode.Parse(files.ReadAllText(canonical), canonical), canonical, files);
+        Whole(() =>
+        {
+            _loaded.Add(canonical);
+            _undo!.Add(() => _loaded.Remove(canonical));
+            ParseDocument(XmlNode.Parse(files.ReadAllText(canonical), canonical), canonical, files);
+        });
     }
 
-    /// <summary>Loads every <c>.xsd</c> under a folder (sorted, folders last-in-first-out as <see cref="VirtualFileSystem.EnumerateFiles"/> lists them).</summary>
-    public void LoadFolder(VirtualFileSystem files, string folder)
+    /// <summary>Loads every <c>.xsd</c> under a folder (sorted by path). When one of them fails, nothing of the folder is in the set.</summary>
+    public void LoadFolder(VirtualFileSystem files, string folder) => Whole(() =>
     {
         foreach (string path in files.EnumerateFiles(folder, "*.xsd", recursive: true))
         {
             LoadFile(files, path);
         }
-    }
+    });
 
     /// <summary>Loads a schema from text. <paramref name="files"/> is where its includes are looked for (none: an include is an error).</summary>
-    public void LoadText(string xsd, string origin = "schema.xsd", VirtualFileSystem? files = null) => ParseDocument(XmlNode.Parse(xsd, origin), origin, files);
+    public void LoadText(string xsd, string origin = "schema.xsd", VirtualFileSystem? files = null) => Whole(() => ParseDocument(XmlNode.Parse(xsd, origin), origin, files));
+
+    /// <summary>Runs a load so that it adds all it declares, or, when it fails, nothing: half a schema would have the next one's declarations refused as declared twice.</summary>
+    private void Whole(Action load)
+    {
+        if (_undo is not null)
+        {
+            load(); // part of a load that is whole already
+            return;
+        }
+
+        _undo = [];
+        try
+        {
+            load();
+        }
+        catch
+        {
+            foreach (Action undo in _undo)
+            {
+                undo();
+            }
+
+            throw;
+        }
+        finally
+        {
+            _undo = null;
+        }
+    }
 
     private void ParseDocument(XmlNode root, string origin, VirtualFileSystem? files)
     {
@@ -124,14 +159,19 @@ public sealed partial class SchemaSet
             throw new SchemaException(origin, node.Line, $"cannot include '{location}': this schema was not loaded from a file system.");
         }
 
-        string target = VfsPath.Normalize(VfsPath.Combine(VfsPath.DirectoryOf(origin), location));
+        string target = VfsPath.Combine(VfsPath.DirectoryOf(origin), location);
         try
         {
+            target = VfsPath.Normalize(target);
             LoadFile(files, target);
         }
         catch (System.IO.FileNotFoundException)
         {
             throw new SchemaException(origin, node.Line, $"the included schema '{location}' is not there (looked for {target}).");
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            throw new SchemaException(origin, node.Line, $"the included schema '{location}' cannot be read: {e.Message}");
         }
     }
 
@@ -145,6 +185,11 @@ public sealed partial class SchemaSet
 
         _origins[key] = origin;
         table[name] = value;
+        _undo?.Add(() =>
+        {
+            _origins.Remove(key);
+            table.Remove(name);
+        });
     }
 
     private static string RequireName(XmlNode node, string origin) =>

@@ -134,7 +134,19 @@ public sealed class StringTables
                 continue;
             }
 
-            foreach (string path in files.EnumerateFiles(folder, "*", recursive: true).Where(Assets.AssetFormats.Strings.Matches).Order(StringComparer.Ordinal))
+            List<string> found;
+            try
+            {
+                found = files.EnumerateFiles(folder, "*", recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                tables._problems.Add($"{folder}: {e.Message}");
+                Log.Warn(LogCategory, $"the strings of {source} are left out: {e.Message}");
+                continue;
+            }
+
+            foreach (string path in found.Where(Assets.AssetFormats.Strings.Matches).Order(StringComparer.Ordinal))
             {
                 try
                 {

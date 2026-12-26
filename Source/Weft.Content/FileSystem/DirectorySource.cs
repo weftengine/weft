@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using Weft.Core.Logging;
 
 namespace Weft.Content.FileSystem;
 
@@ -16,6 +18,7 @@ namespace Weft.Content.FileSystem;
 public sealed class DirectorySource : IFileSource
 {
     private readonly string _root;
+    private readonly ConcurrentDictionary<string, byte> _refused = new(StringComparer.Ordinal); // the names already warned about
 
     public DirectorySource(string root, bool writable = false)
     {
@@ -65,6 +68,17 @@ public sealed class DirectorySource : IFileSource
         {
             foreach (FileSystemInfo entry in new DirectoryInfo(full).EnumerateFileSystemInfos())
             {
+                if (!VfsPath.IsValidSegment(entry.Name, out string? problem))
+                {
+                    // Nothing could open it: a caller that walks the folder must not trip over it.
+                    if (_refused.TryAdd(entry.FullName, 0))
+                    {
+                        Log.Warn("Content", $"{entry.FullName} is skipped: {problem}.");
+                    }
+
+                    continue;
+                }
+
                 into.Add((entry.Name, entry is DirectoryInfo ? FileKind.Directory : FileKind.File));
             }
         }

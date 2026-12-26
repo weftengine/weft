@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Weft.Content.FileSystem;
 
@@ -97,9 +98,16 @@ public sealed class DefDatabase
         var database = new DefDatabase();
         foreach (DefFolder folder in folders)
         {
-            foreach (string path in FilesInOrder(files, folder.Path))
+            try
             {
-                database.ReadFile(files, folder, path);
+                foreach (string path in FilesInOrder(files, folder.Path))
+                {
+                    database.ReadFile(files, folder, path);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                database._problems.Add(new SchemaProblem(ProblemSeverity.Error, "", folder.Path, 0, "the folder cannot be read: " + e.Message));
             }
         }
 
@@ -139,6 +147,11 @@ public sealed class DefDatabase
         catch (ContentException e)
         {
             _problems.Add(new SchemaProblem(ProblemSeverity.Error, "", path, 0, "the cooked file cannot be read: " + e.Message));
+            return;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _problems.Add(new SchemaProblem(ProblemSeverity.Error, "", path, 0, "the file cannot be read: " + e.Message));
             return;
         }
 

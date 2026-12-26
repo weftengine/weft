@@ -203,7 +203,7 @@ public sealed class PackageLoader
             {
                 return $"failed in {script}: {e.Message}";
             }
-            catch (IOException e)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 return $"could not read {script}: {e.Message}";
             }

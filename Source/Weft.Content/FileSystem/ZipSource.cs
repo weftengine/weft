@@ -9,7 +9,8 @@ namespace Weft.Content.FileSystem;
 
 /// <summary>
 /// A zip file, for mods that ship as one. The directory is read when it is opened; entries whose names are not valid paths (<c>..</c>, absolute, a backslash that does not
-/// make a valid path) are skipped with a warning, so that no entry can name a place outside the zip. Files are inflated on read, whole.
+/// make a valid path) are skipped with a warning, so that no entry can name a place outside the zip. Files are inflated on read, whole. A zip that is damaged, or packed in a way that .NET
+/// does not read (LZMA, Zstandard, a password), gives an <see cref="IOException"/>, here or when the file is read.
 /// </summary>
 public sealed class ZipSource : IFileSource, IDisposable
 {
@@ -17,6 +18,7 @@ public sealed class ZipSource : IFileSource, IDisposable
 
     private readonly ZipArchive _archive;
     private readonly string _description;
+    private readonly long _length;
     private readonly Dictionary<string, ZipArchiveEntry> _files = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<(string Name, FileKind Kind)>> _directories = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
@@ -31,18 +33,22 @@ public sealed class ZipSource : IFileSource, IDisposable
     public ZipSource(Stream stream, string description)
     {
         _description = description;
+        IReadOnlyCollection<ZipArchiveEntry> entries;
         try
         {
+            _length = stream.CanSeek ? stream.Length : Array.MaxLength;
             _archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
+            entries = _archive.Entries; // the directory of the zip is read now
         }
         catch (InvalidDataException e)
         {
+            _archive?.Dispose();
             stream.Dispose();
             throw new IOException($"'{description}' is not a valid zip file: {e.Message}", e);
         }
 
         _directories[""] = [];
-        foreach (ZipArchiveEntry entry in _archive.Entries)
+        foreach (ZipArchiveEntry entry in entries)
         {
             string name = entry.FullName.Replace('\\', '/');
             bool isDirectory = name.EndsWith('/');
@@ -122,10 +128,23 @@ public sealed class ZipSource : IFileSource, IDisposable
 
         lock (_lock)
         {
-            using Stream stream = entry.Open();
-            byte[] bytes = new byte[entry.Length];
-            stream.ReadExactly(bytes);
-            return bytes;
+            // The sizes are what the zip says. No more than 1032 bytes come out of one that was deflated, so a size past that is a lie, which must not be given memory.
+            if (entry.Length > Array.MaxLength || entry.Length > (Math.Min(entry.CompressedLength, _length) * 1032) + 64)
+            {
+                throw new IOException($"'{path}' in {_description} is damaged: it says that it is {entry.Length} bytes long.");
+            }
+
+            try
+            {
+                using Stream stream = entry.Open();
+                byte[] bytes = new byte[entry.Length];
+                stream.ReadExactly(bytes);
+                return bytes;
+            }
+            catch (Exception e) when (e is InvalidDataException or NotSupportedException)
+            {
+                throw new IOException($"'{path}' in {_description} cannot be read: {e.Message}", e);
+            }
         }
     }
 
