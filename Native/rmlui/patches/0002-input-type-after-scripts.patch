@@ -1,0 +1,33 @@
+RmlUi: change the type of an input after the event handler that asked for it
+
+The control behind the old type may be the one that sent the event.
+
+diff --git a/Source/Core/Elements/ElementFormControlInput.cpp b/Source/Core/Elements/ElementFormControlInput.cpp
+index 3550269..57bc33b 100644
+--- a/Source/Core/Elements/ElementFormControlInput.cpp
++++ b/Source/Core/Elements/ElementFormControlInput.cpp
+@@ -6,6 +6,7 @@
+ #include "InputTypeRange.h"
+ #include "InputTypeSubmit.h"
+ #include "InputTypeText.h"
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -97,7 +98,15 @@ void ElementFormControlInput::OnAttributeChange(const ElementAttributes& changed
+ 		new_type_name = it_type->second.Get<String>("text");
+ 	}
+ 
+-	if (!type || (!new_type_name.empty() && new_type_name != type_name))
++	if (type && !new_type_name.empty() && new_type_name != type_name && weft::IsScriptOnStack())
++	{
++		// The script may be a handler of an event that the type there is now has sent, and has not finished with.
++		weft::AfterScripts([input = GetObserverPtr()] {
++			if (input)
++				static_cast<ElementFormControlInput*>(input.get())->OnAttributeChange(input->GetAttributes());
++		});
++	}
++	else if (!type || (!new_type_name.empty() && new_type_name != type_name))
+ 	{
+ 		// Reset the existing type before constructing a new one. This ensures the old type removes properties and event
+ 		// listeners attached to this element, so it does not interfere with new ones being attached by the new type.

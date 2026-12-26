@@ -1,0 +1,75 @@
+RmlUi: data views whose element, or whose rows, a script has removed
+
+data-for kept plain pointers to its rows. A view was still updated, or added, after its element had been taken out of the model.
+
+diff --git a/Source/Core/DataView.cpp b/Source/Core/DataView.cpp
+index cc44ab3..c4b9ff0 100644
+--- a/Source/Core/DataView.cpp
++++ b/Source/Core/DataView.cpp
+@@ -47,6 +47,10 @@ void DataViews::Add(DataViewPtr view)
+ 
+ void DataViews::OnElementRemove(Element* element)
+ {
++	views_to_add.erase(
++		std::remove_if(views_to_add.begin(), views_to_add.end(), [element](const DataViewPtr& view) { return view->GetElement() == element; }),
++		views_to_add.end());
++
+ 	for (auto it = views.begin(); it != views.end();)
+ 	{
+ 		auto& view = *it;
+@@ -110,7 +114,8 @@ bool DataViews::Update(DataModel& model, const DirtyVariables& dirty_variables)
+ 			if (!view)
+ 				continue;
+ 
+-			if (view->IsValid())
++			// The update of a view before this one may have run a script that took this one's element out of the model.
++			if (view->IsValid() && view->GetElement()->GetDataModel() == &model)
+ 				result |= view->Update(model);
+ 		}
+ 
+diff --git a/Source/Core/DataViewDefault.cpp b/Source/Core/DataViewDefault.cpp
+index e54fb41..c469558 100644
+--- a/Source/Core/DataViewDefault.cpp
++++ b/Source/Core/DataViewDefault.cpp
+@@ -521,18 +521,22 @@ bool DataViewFor::Update(DataModel& model)
+ 			model.InsertAlias(new_element_ptr.get(), iterator_index_name, std::move(iterator_index_address));
+ 
+ 			Element* new_element = element->GetParentNode()->InsertBefore(std::move(new_element_ptr), element);
+-			elements.push_back(new_element);
++			elements.push_back(new_element->GetObserverPtr());
+ 
+ 			const String* rml_contents = RMLContents();
+-			elements[i]->SetInnerRML(rml_contents ? *rml_contents : "");
++			new_element->SetInnerRML(rml_contents ? *rml_contents : "");
+ 
+ 			RMLUI_ASSERT(i < (int)elements.size());
+ 		}
+ 		if (i >= size)
+ 		{
+-			model.EraseAliases(elements[i]);
+-			elements[i]->GetParentNode()->RemoveChild(elements[i]).reset();
+-			elements[i] = nullptr;
++			if (Element* removed = elements[i].get())
++			{
++				model.EraseAliases(removed);
++				if (Element* parent = removed->GetParentNode())
++					parent->RemoveChild(removed).reset();
++			}
++			elements[i].reset();
+ 		}
+ 	}
+ 
+diff --git a/Source/Core/DataViewDefault.h b/Source/Core/DataViewDefault.h
+index 1dcefac..4c12dc3 100644
+--- a/Source/Core/DataViewDefault.h
++++ b/Source/Core/DataViewDefault.h
+@@ -141,7 +141,8 @@ private:
+ 	String iterator_index_name;
+ 	ElementAttributes attributes;
+ 
+-	ElementList elements;
++	// A script may have removed any of them.
++	Vector<ObserverPtr<Element>> elements;
+ };
+ 
+ class DataViewAlias final : public DataView {

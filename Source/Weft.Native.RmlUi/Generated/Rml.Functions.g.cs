@@ -67,7 +67,7 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_context_unload_document", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void ContextUnloadDocument(ArContext* context, ulong document);
 
-    /// <summary>Lays out what changed and runs animations; call it once a frame before ar_context_render. Returns true when something changed.</summary>
+    /// <summary>Lays out what changed and runs animations; call it once a frame before ar_context_render. Returns true when something changed. It also frees what was removed while the host ran a script (an element that removed itself in a handler), so from inside such a call it does nothing and returns false.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_context_update", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ContextUpdate(ArContext* context);
 
@@ -272,6 +272,10 @@ public static unsafe partial class Rml
     /// <summary>Sets the host and starts RmlUi. Once, before anything else; false if it failed. `host` is copied.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_initialize", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool Initialize(ArHost* host);
+
+    /// <summary>Whether the host is now in one of the calls that may run a script (ArHost: an event, a data event, a script of a document, a document that closed).</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_is_script_running", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern CBool IsScriptRunning();
 
     /// <summary>Whether the listener still exists (it is gone when its element is destroyed or ar_element_remove_listener removed it).</summary>
     [DllImport(LibraryName, EntryPoint = "ar_listener_exists", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]

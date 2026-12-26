@@ -486,8 +486,11 @@ WEFT_RMLUI_API void ar_context_destroy(ArContext* context);
 WEFT_RMLUI_API void ar_context_set_size(ArContext* context, int32_t width, int32_t height);
 WEFT_RMLUI_API void ar_context_set_density(ArContext* context, float pixelsPerDp);
 
-/** Lays out what changed and runs animations; call it once a frame before ar_context_render. Returns true when something changed. */
+/** Lays out what changed and runs animations; call it once a frame before ar_context_render. Returns true when something changed.
+    It also frees what was removed while the host ran a script (an element that removed itself in a handler), so from inside such a call it does nothing and returns false. */
 WEFT_RMLUI_API bool ar_context_update(ArContext* context);
+/** Whether the host is now in one of the calls that may run a script (ArHost: an event, a data event, a script of a document, a document that closed). */
+WEFT_RMLUI_API bool ar_is_script_running(void);
 
 /** Hands the host the geometry of every visible document, in order, through the ArHost drawing functions. */
 WEFT_RMLUI_API bool ar_context_render(ArContext* context);

@@ -1,6 +1,16 @@
 # RmlUi (ThirdParty/rmlui: the core, the FreeType font engine and the debugger) with our C API over it, as one shared library, `rmlui`. RmlUi is built as a static library would be
 # (RMLUI_STATIC_LIB: its own API is not exported) and the symbols are hidden, so what the library exports is weft_rmlui.h and nothing else. The glyphs come from our freetype.
-set(RMLUI "${WEFT_THIRDPARTY}/rmlui")
+# The whole tree is copied for the patches (patches/): its files include each other by their place in it.
+set(RMLUI_UPSTREAM "${WEFT_THIRDPARTY}/rmlui")
+set(RMLUI_PATTERNS)
+foreach(folder Include Source)
+  foreach(kind h hpp inl cpp)
+    list(APPEND RMLUI_PATTERNS "${RMLUI_UPSTREAM}/${folder}/*.${kind}")
+  endforeach()
+endforeach()
+file(GLOB_RECURSE RMLUI_FILES RELATIVE "${RMLUI_UPSTREAM}" CONFIGURE_DEPENDS ${RMLUI_PATTERNS})
+set(RMLUI "${CMAKE_CURRENT_BINARY_DIR}/patched")
+weft_patched_sources("${RMLUI_UPSTREAM}" "${CMAKE_CURRENT_SOURCE_DIR}/patches" "${RMLUI}" ${RMLUI_FILES})
 file(GLOB RMLUI_SOURCES CONFIGURE_DEPENDS
   "${RMLUI}/Source/Core/*.cpp" "${RMLUI}/Source/Core/Elements/*.cpp" "${RMLUI}/Source/Core/FontEngineDefault/*.cpp" "${RMLUI}/Source/Core/Layout/*.cpp"
   "${RMLUI}/Source/Debugger/*.cpp")

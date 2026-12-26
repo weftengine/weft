@@ -1,6 +1,7 @@
 // Our C API over RmlUi: see weft_rmlui.h.
 
 #include "weft_rmlui.h"
+#include "weft_scripts.h"
 
 #include <algorithm>
 #include <chrono>
@@ -212,6 +213,37 @@ struct ArEvent
 {
     Rml::Event* event;
 };
+
+namespace
+{
+    // ---- What scripts remove ---------------------------------------------------------------------------------------------------------
+
+    int g_scriptsOnStack = 0;
+    std::vector<std::function<void()>> g_later;
+
+    // Around every call of the host that may run a script.
+    struct ScriptCall
+    {
+        ScriptCall() { g_scriptsOnStack++; }
+        ~ScriptCall() { g_scriptsOnStack--; }
+    };
+
+    // Freeing an element can run a script again (its document is gone), which removes more.
+    void RunAfterScripts()
+    {
+        while (!g_later.empty())
+        {
+            std::vector<std::function<void()>> now = std::move(g_later);
+            g_later.clear();
+            for (std::function<void()>& free : now)
+                free();
+        }
+    }
+}
+
+bool weft::IsScriptOnStack() { return g_scriptsOnStack > 0; }
+
+void weft::AfterScripts(std::function<void()> free) { g_later.push_back(std::move(free)); }
 
 namespace
 {
@@ -668,22 +700,20 @@ namespace
     void FreeSlot(Slot& slot)
     {
         uint32_t index = (uint32_t)(&slot - g_slots.data());
-        slot.owned.reset();
+        Rml::ElementPtr owned = std::move(slot.owned);
         slot.observer.reset();
         slot.used = false;
         slot.generation++;
         if (slot.generation == 0)
             slot.generation = 1;
         g_freeSlots.push_back(index);
+        // Last: destroying a document runs a script, and then g_slots may have grown.
+        owned.reset();
     }
 
     void FreeAllSlots()
     {
-        for (Slot& slot : g_slots)
-        {
-            slot.owned.reset();
-            slot.observer.reset();
-        }
+        std::vector<Slot> slots = std::move(g_slots);
         g_slots.clear();
         g_freeSlots.clear();
     }
@@ -725,6 +755,7 @@ namespace
 
     void Listener::ProcessEvent(Rml::Event& event)
     {
+        ScriptCall call;
         if (pending)
         {
             // The attribute is set while the element is being parsed, before it is in the document: the host compiles the code now, with the document it is in.
@@ -771,18 +802,21 @@ namespace
 
         ~ArDocument() override
         {
+            ScriptCall call;
             if (g_host.document_closed != nullptr)
                 g_host.document_closed(g_host.user, DocumentId(this));
         }
 
         void LoadInlineScript(const Rml::String& content, const Rml::String& source, int line) override
         {
+            ScriptCall call;
             if (g_host.load_inline_script != nullptr)
                 g_host.load_inline_script(g_host.user, DocumentId(this), Allocate(this), source.c_str(), content.c_str(), (int32_t)line);
         }
 
         void LoadExternalScript(const Rml::String& path) override
         {
+            ScriptCall call;
             if (g_host.load_external_script != nullptr)
                 g_host.load_external_script(g_host.user, DocumentId(this), Allocate(this), path.c_str());
         }
@@ -993,7 +1027,10 @@ extern "C"
         if (!g_initialized)
             return;
         // Listeners die with their elements (OnDetach); the slots hold no element alive that a context still owns.
+        while (Rml::GetNumContexts() > 0)
+            Rml::RemoveContext(Rml::GetContext(0)->GetName());
         FreeAllSlots();
+        RunAfterScripts();
         g_baseSheet = nullptr;
         Rml::Shutdown();
         g_listeners.clear();
@@ -1043,13 +1080,24 @@ extern "C"
     {
         if (context != nullptr)
             Rml::RemoveContext(ContextOf(context)->GetName());
+        if (g_scriptsOnStack == 0)
+            RunAfterScripts();
     }
 
     WEFT_RMLUI_API void ar_context_set_size(ArContext* context, int32_t width, int32_t height) { ContextOf(context)->SetDimensions(Rml::Vector2i(width, height)); }
 
     WEFT_RMLUI_API void ar_context_set_density(ArContext* context, float pixelsPerDp) { ContextOf(context)->SetDensityIndependentPixelRatio(pixelsPerDp); }
 
-    WEFT_RMLUI_API bool ar_context_update(ArContext* context) { return ContextOf(context)->Update(); }
+    WEFT_RMLUI_API bool ar_context_update(ArContext* context)
+    {
+        if (g_scriptsOnStack > 0)
+            return false;
+        bool changed = ContextOf(context)->Update();
+        RunAfterScripts();
+        return changed;
+    }
+
+    WEFT_RMLUI_API bool ar_is_script_running(void) { return g_scriptsOnStack > 0; }
 
     WEFT_RMLUI_API bool ar_context_render(ArContext* context) { return ContextOf(context)->Render(); }
 
@@ -1114,6 +1162,9 @@ extern "C"
             return 0;
         Rml::ElementPtr element = doc->CreateElement(tag);
         Rml::Element* raw = element.get();
+        // A document (a "body") is a child of its context and of nothing else.
+        if (raw == nullptr || rmlui_dynamic_cast<Rml::ElementDocument*>(raw) != nullptr)
+            return 0;
         return Allocate(raw, std::move(element));
     }
 
@@ -1203,8 +1254,10 @@ extern "C"
         Rml::ElementPtr taken = parentElement->RemoveChild(childElement);
         if (!taken)
             return false;
-        childSlot->owned = std::move(taken);
-        return true;
+        // The handlers of the events that this sent may have taken or freed slots: find the child's again. Without one, the element goes now.
+        if (childSlot = SlotOf(child); childSlot != nullptr)
+            childSlot->owned = std::move(taken);
+        return childSlot != nullptr;
     }
 
     WEFT_RMLUI_API void ar_element_destroy(ArElement handle)
@@ -1215,14 +1268,17 @@ extern "C"
             return;
         if (slot->owned)
         {
-            slot->owned.reset();
+            Rml::ElementPtr owned = std::move(slot->owned);
             return;
         }
-        if (Rml::Element* parent = element->GetParentNode())
-        {
-            Rml::ElementPtr taken = parent->RemoveChild(element);
-            taken.reset();
-        }
+        Rml::Element* parent = element->GetParentNode();
+        if (parent == nullptr)
+            return;
+        // A document is closed: its context has pointers into it, and clears them then.
+        if (Rml::ElementDocument* document = IsContextRoot(parent) ? rmlui_dynamic_cast<Rml::ElementDocument*>(element) : nullptr)
+            document->GetContext()->UnloadDocument(document);
+        else
+            parent->RemoveChild(element);
     }
 
     WEFT_RMLUI_API ArElement ar_element_parent(ArElement element)
@@ -1536,6 +1592,7 @@ extern "C"
             for (size_t i = 0; i < arguments.size(); i++)
                 FromVariant(arguments[i], values[i], texts[i]);
             ArEvent wrapper{ &event };
+            ScriptCall call;
             g_host.data_event(g_host.user, token, &wrapper, values.data(), (int32_t)values.size());
         });
     }

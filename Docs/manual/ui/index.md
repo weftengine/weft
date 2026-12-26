@@ -50,6 +50,7 @@ Every document automatically receives a base stylesheet (`box-sizing: border-box
 *Pause card layered over the active HUD with a translucent scrim.*
 
 - **Element handles:** Elements held in Luau are weak handles (`el.is_alive`). Unattached elements created via `create_element`/`create_text` are destroyed when garbage-collected or via `el:destroy_element()`; `doc:close()` unloads a document and all its elements.
+- **In a handler:** A handler of an event may remove the element it is on, close its document or replace the form it is in: the elements are gone at once. `ui:update()` does nothing there. An input whose `type` a handler changes has the new one from the next frame.
 - **Hot reload:** Reloading a script module automatically closes documents and removes listeners created while that module loaded.
 - **Inspector:** Set `ui.debugger = true` to toggle RmlUi's live element and style inspector over the viewport.
 
@@ -133,7 +134,7 @@ model = ui:open_data_model("game", state)
 - **Dirty tracking:** Notify RmlUi after mutations via `model:dirty("field")` (dirty the top-level field for nested table/list changes), `model:dirty()` (all fields), or `model:set("field", value)`.
 - **Schema stability:** Top-level keys must exist when `open_data_model` runs and keep their type (number, string, bool, struct table, or array list—empty `{}` binds as a list).
 - **Two-way & events:** `data-value` writes user edits back into the table; functions on the table handle `data-event-*` (`(event, ...args)`).
-- **Lifecycle:** `model:close()` releases a model (close bound documents first); hot reload closes models opened by the reloaded module. Duplicate names return `nil`.
+- **Lifecycle:** `model:close()` releases a model, also from a handler of its own events; a document that is still open keeps what it shows and no longer follows the model. Hot reload closes models opened by the reloaded module. Duplicate names return `nil`.
 
 ![A game view with a panel of speed numbers in the top left, an fps counter in the top right, a minimap square in the bottom left and a Crate Panel from a mod with a Boost button](../../assets/screenshots/ui/hud.png){ width="720" }
 

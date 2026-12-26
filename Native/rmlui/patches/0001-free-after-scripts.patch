@@ -1,0 +1,233 @@
+RmlUi: keep the memory of what an event handler removes until no function of RmlUi uses it
+
+A handler may remove the element it is on, close its document or the data model it is bound to. The function that sent the event goes on with them afterwards.
+They still leave their tree and their model at once, and observer pointers to them are null at once; only the memory is freed later (weft_scripts.h).
+A handler may also open and close data models while the models are updated, and change the children of an element while it is taken out of its document.
+
+diff --git a/Include/RmlUi/Core/Context.h b/Include/RmlUi/Core/Context.h
+index bf73811..291cdbc 100644
+--- a/Include/RmlUi/Core/Context.h
++++ b/Include/RmlUi/Core/Context.h
+@@ -390,6 +390,8 @@ private:
+ 	// See RequestNextUpdate() and NextUpdateRequested() for details.
+ 	double next_update_timeout = 0;
+ 
++	// Updates the data models there are now.
++	void UpdateDataModels(bool clear_dirty_variables);
+ 	// Internal callback for when an element is detached or removed from the hierarchy.
+ 	void OnElementDetach(Element* element);
+ 	// Internal callback for when a new element gains focus.
+diff --git a/Include/RmlUi/Core/Element.h b/Include/RmlUi/Core/Element.h
+index e0e9572..8ad5316 100644
+--- a/Include/RmlUi/Core/Element.h
++++ b/Include/RmlUi/Core/Element.h
+@@ -657,6 +657,9 @@ protected:
+ 	void Release() override;
+ 
+ private:
++	// The observer pointers to this element and to everything in it see them as destroyed from now on.
++	void ExpireObservers();
++
+ 	void SetParent(Element* parent);
+ 
+ 	void SetDataModel(DataModel* new_data_model);
+diff --git a/Include/RmlUi/Core/ObserverPtr.h b/Include/RmlUi/Core/ObserverPtr.h
+index 142f8c0..a971905 100644
+--- a/Include/RmlUi/Core/ObserverPtr.h
++++ b/Include/RmlUi/Core/ObserverPtr.h
+@@ -121,12 +121,16 @@ public:
+ protected:
+ 	EnableObserverPtr() noexcept { static_assert(std::is_base_of<EnableObserverPtr<T>, T>::value, "T must derive from EnableObserverPtr<T>."); }
+ 
+-	~EnableObserverPtr() noexcept
++	~EnableObserverPtr() noexcept { ExpireObserverPtrs(); }
++
++	// The observer pointers there are see the object as destroyed from now on.
++	void ExpireObserverPtrs() noexcept
+ 	{
+ 		if (block)
+ 		{
+ 			block->pointed_to_object = nullptr;
+ 			Detail::DeallocateObserverPtrBlockIfEmpty(block);
++			block = nullptr;
+ 		}
+ 	}
+ 
+diff --git a/Source/Core/Context.cpp b/Source/Core/Context.cpp
+index 6af67fb..65d59fe 100644
+--- a/Source/Core/Context.cpp
++++ b/Source/Core/Context.cpp
+@@ -20,6 +20,7 @@
+ #include <clocale>
+ #include <iterator>
+ #include <limits>
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -193,8 +194,7 @@ bool Context::Update()
+ 		UpdateHoverChain(mouse_position);
+ 
+ 	// Update all the data models before updating properties and layout.
+-	for (auto& data_model : data_models)
+-		data_model.second->Update(true);
++	UpdateDataModels(true);
+ 
+ 	// The style definition of each document should be independent of each other. By manually resetting these flags we avoid unnecessary definition
+ 	// lookups in unrelated documents, such as when adding a new document. Adding an element dirties the parent definition, which in this case is the
+@@ -302,8 +302,7 @@ ElementDocument* Context::LoadDocument(Stream* stream)
+ 	// Data models are updated after the 'load' event so that the user has a chance to change
+ 	// any data variables first. We do not clear dirty variables here, since users may need to
+ 	// retrieve whether or not eg. a data variable has changed in a controller.
+-	for (auto& data_model : data_models)
+-		data_model.second->Update(false);
++	UpdateDataModels(false);
+ 
+ 	document->UpdateDocument();
+ 
+@@ -1094,6 +1093,17 @@ UnorderedMap<String, DataModelConstructor> Context::GetDataModels() const
+ 	return result;
+ }
+ 
++void Context::UpdateDataModels(bool clear_dirty_variables)
++{
++	// An update can run a script (a control that shows a value of the model says that it changed), which may open or close models.
++	Vector<DataModel*> models;
++	models.reserve(data_models.size());
++	for (auto& data_model : data_models)
++		models.push_back(data_model.second.get());
++	for (DataModel* model : models)
++		model->Update(clear_dirty_variables);
++}
++
+ bool Context::RemoveDataModel(const String& name)
+ {
+ 	auto it = data_models.find(name);
+@@ -1108,6 +1118,8 @@ bool Context::RemoveDataModel(const String& name)
+ 
+ 	PluginRegistry::NotifyDataModelDestroy(this, it->first);
+ 
++	if (weft::IsScriptOnStack())
++		weft::AfterScripts([model = it->second.release()] { delete model; });
+ 	data_models.erase(it);
+ 
+ 	return true;
+diff --git a/Source/Core/DataControllerDefault.cpp b/Source/Core/DataControllerDefault.cpp
+index 69953ae..3c1e529 100644
+--- a/Source/Core/DataControllerDefault.cpp
++++ b/Source/Core/DataControllerDefault.cpp
+@@ -4,6 +4,7 @@
+ #include "DataExpression.h"
+ #include "DataModel.h"
+ #include "EventSpecification.h"
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -61,6 +62,14 @@ void DataControllerValue::ProcessEvent(Event& event)
+ 
+ void DataControllerValue::Release()
+ {
++	if (weft::IsScriptOnStack())
++	{
++		if (Element* element = GetElement())
++			element->RemoveEventListener(EventId::Change, this);
++		EventListener::ExpireObserverPtrs();
++		weft::AfterScripts([this] { delete this; });
++		return;
++	}
+ 	delete this;
+ }
+ 
+@@ -114,6 +123,14 @@ void DataControllerEvent::ProcessEvent(Event& event)
+ 
+ void DataControllerEvent::Release()
+ {
++	if (weft::IsScriptOnStack())
++	{
++		if (Element* element = GetElement(); element && id != EventId::Invalid)
++			element->RemoveEventListener(id, this);
++		EventListener::ExpireObserverPtrs();
++		weft::AfterScripts([this] { delete this; });
++		return;
++	}
+ 	delete this;
+ }
+ 
+diff --git a/Source/Core/DataView.cpp b/Source/Core/DataView.cpp
+index 13791e6..cc44ab3 100644
+--- a/Source/Core/DataView.cpp
++++ b/Source/Core/DataView.cpp
+@@ -1,6 +1,7 @@
+ #include "DataView.h"
+ #include "../../Include/RmlUi/Core/Element.h"
+ #include <algorithm>
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -128,6 +129,9 @@ bool DataViews::Update(DataModel& model, const DirtyVariables& dirty_variables)
+ 				}
+ 			}
+ 
++			// The update that a script of this update asked for must leave this one its views.
++			if (weft::IsScriptOnStack())
++				weft::AfterScripts([removed = MakeShared<Vector<DataViewPtr>>(std::move(views_to_remove))] {});
+ 			views_to_remove.clear();
+ 		}
+ 	}
+diff --git a/Source/Core/Element.cpp b/Source/Core/Element.cpp
+index fa087f9..99e0c35 100644
+--- a/Source/Core/Element.cpp
++++ b/Source/Core/Element.cpp
+@@ -37,6 +37,7 @@
+ #include "XMLParseTools.h"
+ #include <algorithm>
+ #include <cmath>
++#include "weft_scripts.h"
+ 
+ namespace Rml {
+ 
+@@ -2139,8 +2140,13 @@ void Element::SetOwnerDocument(ElementDocument* document, bool force_set)
+ 	if (owner_document != this || force_set)
+ 	{
+ 		owner_document = document;
+-		for (ElementPtr& child : children)
++		// A handler of the event that detaching sends can change the children: then again from the first one, which costs nothing for those done.
++		for (size_t i = 0; i < children.size();)
++		{
++			Element* child = children[i].get();
+ 			child->SetOwnerDocument(document, false);
++			i = (i < children.size() && children[i].get() == child) ? i + 1 : 0;
++		}
+ 	}
+ }
+ 
+@@ -2167,8 +2173,27 @@ void Element::SetDataModel(DataModel* new_data_model)
+ 		child->SetDataModel(new_data_model);
+ }
+ 
++void Element::ExpireObservers()
++{
++	// The views and controllers of a model find their element by an observer pointer: first.
++	if (data_model)
++		SetDataModel(nullptr);
++	ExpireObserverPtrs();
++	for (ElementPtr& child : children)
++		child->ExpireObservers();
++}
++
+ void Element::Release()
+ {
++	if (weft::IsScriptOnStack())
++	{
++		// Its listeners may be freed before it.
++		GetEventDispatcher()->DetachAllEvents();
++		ExpireObservers();
++		weft::AfterScripts([this] { Release(); });
++		return;
++	}
++
+ 	if (instancer)
+ 		instancer->ReleaseElement(this);
+ 	else

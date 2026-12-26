@@ -38,6 +38,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
     private ArContext* _context;
     private UiRenderer? _renderer;
     private double _time;
+    private bool _updating;
     private int _width;
     private int _height;
     private float _density = 1f;
@@ -227,13 +228,32 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         }
     }
 
-    /// <summary>Lays out what changed and runs animations, <paramref name="deltaSeconds"/> after the last call. Returns whether anything changed.</summary>
+    /// <summary>
+    /// Lays out what changed and runs animations, <paramref name="deltaSeconds"/> after the last call. Returns whether anything changed. The runtime calls it once a frame; from a handler of an event or of
+    /// <see cref="OnUpdate"/> it does nothing and returns false, because the UI is at work then.
+    /// </summary>
     [Method]
     public bool Update(float deltaSeconds)
     {
-        _time += Math.Max(deltaSeconds, 0f);
-        RunUpdateHandlers(deltaSeconds);
-        bool changed = Rml.ContextUpdate(Context);
+        if (_updating || Rml.IsScriptRunning())
+        {
+            Log.Error("UI", "update was called from a handler of the UI: it does nothing there");
+            return false;
+        }
+
+        bool changed;
+        _updating = true;
+        try
+        {
+            _time += Math.Max(deltaSeconds, 0f);
+            RunUpdateHandlers(deltaSeconds);
+            changed = Rml.ContextUpdate(Context);
+        }
+        finally
+        {
+            _updating = false;
+        }
+
         if (++_framesSincePrune >= 120)
         {
             _framesSincePrune = 0;

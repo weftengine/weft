@@ -65,7 +65,7 @@ public sealed partial class UiDataModel : EngineObject
     [Method]
     public bool IsDirty(string name) => !_closed && _system.IsModelDirty(this, name);
 
-    /// <summary>Removes the model. Close the documents that use it first.</summary>
+    /// <summary>Removes the model. A document that is still open keeps what it shows and no longer follows the model. A handler of the model's own events may call it.</summary>
     [Method]
     public void Close()
     {

@@ -1,0 +1,197 @@
+RmlUi: a context does not keep an element that an event handler has removed
+
+The hover, active, drag and focus elements and their chains were set from what was there before the events were sent. An element could also be in the active chain twice, and stay the
+element that a finished drag was over.
+
+diff --git a/Include/RmlUi/Core/Context.h b/Include/RmlUi/Core/Context.h
+index 291cdbc..b7d35cb 100644
+--- a/Include/RmlUi/Core/Context.h
++++ b/Include/RmlUi/Core/Context.h
+@@ -392,6 +392,9 @@ private:
+ 
+ 	// Updates the data models there are now.
+ 	void UpdateDataModels(bool clear_dirty_variables);
++	// For what a handler of an event just sent may have removed: false for an element that is no longer in this context.
++	bool IsInTree(const Element* element) const;
++	void KeepElementsInTree(ElementSet& elements) const;
+ 	// Internal callback for when an element is detached or removed from the hierarchy.
+ 	void OnElementDetach(Element* element);
+ 	// Internal callback for when a new element gains focus.
+diff --git a/Source/Core/Context.cpp b/Source/Core/Context.cpp
+index 65d59fe..b985a38 100644
+--- a/Source/Core/Context.cpp
++++ b/Source/Core/Context.cpp
+@@ -340,7 +340,8 @@ void Context::UnloadDocument(ElementDocument* _document)
+ 		PluginRegistry::NotifyDocumentUnload(document);
+ 
+ 		// Move document to a temporary location to be released later.
+-		unloaded_documents.push_back(root->RemoveChild(document));
++		if (ElementPtr removed = root->RemoveChild(document))
++			unloaded_documents.push_back(std::move(removed));
+ 	}
+ 
+ 	// Remove the item from the focus history.
+@@ -352,7 +353,8 @@ void Context::UnloadDocument(ElementDocument* _document)
+ 	if (focus && focus->GetOwnerDocument() == document)
+ 	{
+ 		focus = nullptr;
+-		document_focus_history.back()->GetFocusLeafNode()->Focus();
++		if (!document_focus_history.empty())
++			document_focus_history.back()->GetFocusLeafNode()->Focus();
+ 	}
+ 
+ 	// Clear the active element if the old document is the active element.
+@@ -714,7 +716,7 @@ bool Context::ProcessMouseButtonDown(int button_index, int key_modifier_state)
+ 		scroll_parameters["autoscroll"] = true;
+ 
+ 		// Dispatch a mouse scroll event, this gives elements an opportunity to block autoscroll from being initialized.
+-		if (hover->DispatchEvent(EventId::Mousescroll, scroll_parameters))
++		if (hover->DispatchEvent(EventId::Mousescroll, scroll_parameters) && hover)
+ 			scroll_controller->ActivateAutoscroll(hover->GetClosestScrollableContainer(), mouse_position);
+ 	}
+ 
+@@ -823,6 +825,9 @@ bool Context::ProcessMouseWheel(Vector2f wheel_delta, int key_modifier_state)
+ 	if (!hover->DispatchEvent(EventId::Mousescroll, scroll_parameters))
+ 		return false;
+ 
++	if (!hover)
++		return true;
++
+ 	const float unit_scroll_length = UNIT_SCROLL_LENGTH * density_independent_pixel_ratio;
+ 	const Vector2f scroll_length = wheel_delta * unit_scroll_length;
+ 	Element* target = hover->GetClosestScrollableContainer();
+@@ -1130,36 +1135,28 @@ void Context::OnElementDetach(Element* element)
+ 	auto it_hover = hover_chain.find(element);
+ 	if (it_hover != hover_chain.end())
+ 	{
++		// First: a handler of the event can change the chain.
++		hover_chain.erase(it_hover);
++
+ 		Dictionary parameters;
+ 		GenerateMouseEventParameters(parameters, -1);
+ 		element->DispatchEvent(EventId::Mouseout, parameters);
+-
+-		hover_chain.erase(it_hover);
+-
+-		if (hover == element)
+-			hover = nullptr;
+ 	}
++	if (hover == element)
++		hover = nullptr;
+ 
+-	auto it_active = std::find(active_chain.begin(), active_chain.end(), element);
+-	if (it_active != active_chain.end())
+-	{
+-		active_chain.erase(it_active);
++	// It is there more than once after the button was pressed again without having been released.
++	active_chain.erase(std::remove(active_chain.begin(), active_chain.end(), element), active_chain.end());
++	if (active == element)
++		active = nullptr;
+ 
+-		if (active == element)
+-			active = nullptr;
+-	}
++	// These outlive a drag that was cancelled.
++	drag_hover_chain.erase(element);
++	if (drag_hover == element)
++		drag_hover = nullptr;
+ 
+ 	if (drag)
+ 	{
+-		auto it = drag_hover_chain.find(element);
+-		if (it != drag_hover_chain.end())
+-		{
+-			drag_hover_chain.erase(it);
+-
+-			if (drag_hover == element)
+-				drag_hover = nullptr;
+-		}
+-
+ 		if (drag == element)
+ 		{
+ 			// The dragged element is being removed, silently cancel the drag operation
+@@ -1246,6 +1243,10 @@ bool Context::OnFocusChange(Element* new_focus, bool focus_visible)
+ 
+ 	SendEvents(new_chain, old_chain, EventId::Focus, parameters);
+ 
++	// A handler of these events may have removed the element.
++	if (!IsInTree(new_focus))
++		return false;
++
+ 	focus = new_focus;
+ 
+ 	// Raise the element's document to the front, if desired.
+@@ -1280,6 +1281,24 @@ void Context::GenerateClickEvent(Element* element)
+ 	element->DispatchEvent(EventId::Click, parameters);
+ }
+ 
++bool Context::IsInTree(const Element* element) const
++{
++	while (const Element* parent = element->GetParentNode())
++		element = parent;
++	return element == root.get();
++}
++
++void Context::KeepElementsInTree(ElementSet& elements) const
++{
++	for (auto it = elements.begin(); it != elements.end();)
++	{
++		if (IsInTree(*it))
++			++it;
++		else
++			it = elements.erase(it);
++	}
++}
++
+ void Context::UpdateHoverChain(Vector2i old_mouse_position, int key_modifier_state, Dictionary* out_parameters, Dictionary* out_drag_parameters)
+ {
+ 	const Vector2f position(mouse_position);
+@@ -1309,14 +1328,15 @@ void Context::UpdateHoverChain(Vector2i old_mouse_position, int key_modifier_sta
+ 				drag->DispatchEvent(EventId::Dragstart, drag_start_parameters);
+ 				drag_started = true;
+ 
+-				if (drag->GetComputedValues().drag() == Style::Drag::Clone)
++				if (drag && drag->GetComputedValues().drag() == Style::Drag::Clone)
+ 				{
+ 					// Clone the element and attach it to the mouse cursor.
+ 					CreateDragClone(drag);
+ 				}
+ 			}
+ 
+-			drag->DispatchEvent(EventId::Drag, drag_parameters);
++			if (drag)
++				drag->DispatchEvent(EventId::Drag, drag_parameters);
+ 		}
+ 	}
+ 
+@@ -1373,10 +1393,16 @@ void Context::UpdateHoverChain(Vector2i old_mouse_position, int key_modifier_sta
+ 			SendEvents(new_drag_hover_chain, drag_hover_chain, EventId::Dragover, drag_parameters);
+ 		}
+ 
++		KeepElementsInTree(new_drag_hover_chain);
++		if (drag_hover && !IsInTree(drag_hover))
++			drag_hover = nullptr;
+ 		drag_hover_chain.swap(new_drag_hover_chain);
+ 	}
+ 
+ 	// Swap the new chain in.
++	KeepElementsInTree(new_hover_chain);
++	if (hover && !IsInTree(hover))
++		hover = nullptr;
+ 	hover_chain.swap(new_hover_chain);
+ }
+ 
+diff --git a/Source/Core/ElementDocument.cpp b/Source/Core/ElementDocument.cpp
+index 381e4c8..40e2c03 100644
+--- a/Source/Core/ElementDocument.cpp
++++ b/Source/Core/ElementDocument.cpp
+@@ -675,6 +675,9 @@ Element* ElementDocument::FindNextTabElement(Element* current_element, bool forw
+ 	// tree in a clockwise or anticlock wise direction depending if you're searching forward or backward respectively.
+ 
+ 	Element* document = current_element->GetOwnerDocument();
++	// A handler of the event has removed the element.
++	if (!document)
++		return nullptr;
+ 
+ 	// If we're searching forward, check the immediate children of this node first off. If we're searching backward we
+ 	// only want to consider children if we are the document root.

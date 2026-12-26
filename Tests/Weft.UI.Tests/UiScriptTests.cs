@@ -78,6 +78,133 @@ internal sealed class ScriptedRig : IDisposable
 public sealed class UiScriptTests
 {
     [Fact]
+    public void AModelIsClosedByAHandlerOfItsOwnEvent()
+    {
+        using var rig = new ScriptedRig();
+        UiElement document = rig.Run("""
+            local model
+            model = ui:open_data_model("m", { n = 1, go = function() model:close() end })
+            local d = ui:load_document_text("<rml><body data-model='m'><div id='b' style='width: 50px; height: 50px' data-event-click='go(); n = n + 1; go()'>{{n}}</div></body></rml>")
+            d:show()
+            return d
+            """)[0].ToObject<UiElement>();
+        rig.Frame();
+        rig.Click(document.ById("b")!);
+        rig.Frame();
+        rig.Click(document.ById("b")!);
+        rig.Frame();
+        Assert.Equal("1", document.ById("b")!.InnerRml);
+        rig.Run("print(ui:open_data_model('m', { n = 2 }) ~= nil)");
+        Assert.Equal(["true"], rig.Output);
+    }
+
+    [Fact]
+    public void AChangeHandlerReplacesTheFormItIsIn()
+    {
+        using var rig = new ScriptedRig();
+        UiElement document = rig.Run("""
+            local d = ui:load_document_text("<rml><body><div id='form'><input id='f' type='text' style='width: 100px; height: 20px'/></div></body></rml>")
+            d:show()
+            field = d:by_id("f")
+            field:listen("change", function() d:by_id("form").inner_rml = "<p id='done'>done</p>" print(field.is_alive, d:by_id("done").is_alive) end)
+            return d
+            """)[0].ToObject<UiElement>();
+        rig.Frame();
+        document.ById("f")!.Focus();
+        rig.Ui.Text("x");
+        rig.Frame();
+        rig.Ui.Text("y");
+        rig.Frame();
+        Assert.Equal(["false\ttrue"], rig.Output);
+        Assert.Equal("done", document.ById("done")!.InnerRml);
+    }
+
+    [Fact]
+    public void AnElementDestroysItselfWhenItsTransitionEnds()
+    {
+        using var rig = new ScriptedRig();
+        UiElement document = rig.Run("""
+            local d = ui:load_document_text("<rml><head><style>#t { width: 10px; height: 10px; transition: width 0.05s linear-in; } #t.on { width: 90px; }</style></head><body><div id='t'></div></body></rml>")
+            d:show()
+            ui:update(0.016)
+            local t = d:by_id("t")
+            t:listen("transitionend", function() t:destroy_element() print("ended") end)
+            t.class_name = "on"
+            return d
+            """)[0].ToObject<UiElement>();
+        for (int i = 0; i < 10; i++)
+        {
+            rig.Frame();
+        }
+
+        Assert.Equal(["ended"], rig.Output);
+        Assert.Null(document.ById("t"));
+    }
+
+    [Fact]
+    public void AnInputChangesItsTypeInItsOwnChangeHandler()
+    {
+        using var rig = new ScriptedRig();
+        UiElement document = rig.Run("""
+            local d = ui:load_document_text("<rml><body><input id='f' type='text' value='4' style='width: 100px; height: 20px'/></body></rml>")
+            d:show()
+            local f = d:by_id("f")
+            f:listen("change", function() f:set_attribute("type", "range") end)
+            return d
+            """)[0].ToObject<UiElement>();
+        rig.Frame();
+        document.ById("f")!.Focus();
+        rig.Ui.Text("2");
+        rig.Frame();
+        rig.Frame();
+        Assert.Contains("range", document.ById("f")!.ClassName);
+    }
+
+    [Fact]
+    public void AScriptRemovesARowOfALoop()
+    {
+        using var rig = new ScriptedRig();
+        UiElement document = rig.Run("""
+            local items = { "a", "b", "c" }
+            local model = ui:open_data_model("m", { items = items })
+            local d = ui:load_document_text("<rml><body data-model='m'><div id='host'><p data-for='i : items'>{{i}}</p></div></body></rml>")
+            d:show()
+            d:by_id("host"):listen("click", function()
+                if #items == 3 then table.remove(items) table.remove(items) else table.insert(items, "z") end
+                model:dirty("items")
+            end)
+            return d
+            """)[0].ToObject<UiElement>();
+        rig.Frame();
+        UiElement host = document.ById("host")!;
+        host.Child(1)!.DestroyElement();
+        host.Click();
+        rig.Frame();
+        Assert.Equal("a", host.Child(0)!.InnerRml);
+        host.Click();
+        rig.Frame();
+        Assert.Equal("z", host.Child(1)!.InnerRml);
+    }
+
+    [Fact]
+    public void AnUpdateInsideAHandlerDoesNothing()
+    {
+        using var rig = new ScriptedRig();
+        UiElement document = rig.Run("""
+            local d = ui:load_document_text("<rml><body><div id='b' style='width: 50px; height: 50px'></div></body></rml>")
+            d:show()
+            d:by_id("b"):listen("click", function() print("click", ui:update(1)) end)
+            ui:on_update(function() print("update", ui:update(1)) end)
+            return d
+            """)[0].ToObject<UiElement>();
+        rig.Frame();
+        rig.Click(document.ById("b")!);
+        Assert.Equal(["update\tfalse", "click\tfalse"], rig.Output);
+        Assert.Equal(0.016, rig.Ui.Time, 5);
+        Assert.Equal(2, rig.Problems.Count);
+    }
+
+    [Fact]
     public void AScriptInTheHeadDefinesFunctionsThatTheDocumentsAttributesCall()
     {
         using var rig = new ScriptedRig();

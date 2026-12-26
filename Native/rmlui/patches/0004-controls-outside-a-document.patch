@@ -1,0 +1,98 @@
+RmlUi: a control that is taken out of its document lets go of it
+
+An open select left its scroll listener on the document. An element kept the element that it was laid out in. A text field needed the renderer of its context.
+
+diff --git a/Source/Core/Element.cpp b/Source/Core/Element.cpp
+index 99e0c35..8053d65 100644
+--- a/Source/Core/Element.cpp
++++ b/Source/Core/Element.cpp
+@@ -2139,6 +2139,9 @@ void Element::SetOwnerDocument(ElementDocument* document, bool force_set)
+ 	// If this element is a document, then never change owner_document, except if forced.
+ 	if (owner_document != this || force_set)
+ 	{
++		// Layout sets it again. Until then the element it was laid out in may go, and this one stay.
++		offset_parent = nullptr;
++
+ 		owner_document = document;
+ 		// A handler of the event that detaching sends can change the children: then again from the first one, which costs nothing for those done.
+ 		for (size_t i = 0; i < children.size();)
+diff --git a/Source/Core/Elements/WidgetDropDown.cpp b/Source/Core/Elements/WidgetDropDown.cpp
+index 678c0f1..fc90313 100644
+--- a/Source/Core/Elements/WidgetDropDown.cpp
++++ b/Source/Core/Elements/WidgetDropDown.cpp
+@@ -450,16 +450,26 @@ void WidgetDropDown::OnChildRemove(Element* element)
+ 	box_layout_dirty = true;
+ }
+ 
++void WidgetDropDown::OnDetach(Element* element)
++{
++	if (element == scroll_document.get())
++		scroll_document.reset();
++}
++
+ void WidgetDropDown::AttachScrollEvent()
+ {
+ 	if (ElementDocument* document = parent_element->GetOwnerDocument())
++	{
++		scroll_document = document->GetObserverPtr();
+ 		document->AddEventListener(EventId::Scroll, this, true);
++	}
+ }
+ 
+ void WidgetDropDown::DetachScrollEvent()
+ {
+-	if (ElementDocument* document = parent_element->GetOwnerDocument())
+-		document->RemoveEventListener(EventId::Scroll, this, true);
++	if (scroll_document)
++		scroll_document->RemoveEventListener(EventId::Scroll, this, true);
++	scroll_document.reset();
+ }
+ 
+ void WidgetDropDown::ProcessEvent(Event& event)
+diff --git a/Source/Core/Elements/WidgetDropDown.h b/Source/Core/Elements/WidgetDropDown.h
+index 828d90c..85e2288 100644
+--- a/Source/Core/Elements/WidgetDropDown.h
++++ b/Source/Core/Elements/WidgetDropDown.h
+@@ -69,6 +69,7 @@ public:
+ 
+ 	/// Processes the incoming event.
+ 	void ProcessEvent(Event& event) override;
++	void OnDetach(Element* element) override;
+ 
+ 	/// Shows the selection box.
+ 	void ShowSelectBox();
+@@ -83,6 +84,9 @@ private:
+ 	void AttachScrollEvent();
+ 	void DetachScrollEvent();
+ 
++	// The document that the scroll listener is on: the control may be in another one, or in none, by the time it is taken off.
++	ObserverPtr<Element> scroll_document;
++
+ 	// Parent element that holds this widget
+ 	ElementFormControl* parent_element;
+ 
+diff --git a/Source/Core/Elements/WidgetTextInput.cpp b/Source/Core/Elements/WidgetTextInput.cpp
+index 1ff0750..ba06931 100644
+--- a/Source/Core/Elements/WidgetTextInput.cpp
++++ b/Source/Core/Elements/WidgetTextInput.cpp
+@@ -1408,7 +1408,9 @@ Vector2f WidgetTextInput::FormatText(float height_constraint)
+ 	// Clamp the cursor to a valid range.
+ 	absolute_cursor_index = Math::Min(absolute_cursor_index, (int)GetValue().size());
+ 
+-	selection_composition_geometry = parent->GetRenderManager()->MakeGeometry(std::move(selection_composition_mesh));
++	// There is none when the control is in no document, such as after a handler of the event it is handling has removed it.
++	if (RenderManager* render_manager = parent->GetRenderManager())
++		selection_composition_geometry = render_manager->MakeGeometry(std::move(selection_composition_mesh));
+ 
+ 	// Overflow is automatically caught by any text overflowing the content area. However, sometimes it is possible that
+ 	// the selection box extends beyond the text and outside the content area. This can even overflow the element
+@@ -1440,7 +1442,8 @@ void WidgetTextInput::GenerateCursor()
+ 
+ 	Mesh mesh = cursor_geometry.Release(Geometry::ReleaseMode::ClearMesh);
+ 	MeshUtilities::GenerateQuad(mesh, Vector2f(0, 0), cursor_size, color.ToPremultiplied());
+-	cursor_geometry = parent->GetRenderManager()->MakeGeometry(std::move(mesh));
++	if (RenderManager* render_manager = parent->GetRenderManager())
++		cursor_geometry = render_manager->MakeGeometry(std::move(mesh));
+ }
+ 
+ void WidgetTextInput::ForceFormattingOnNextLayout()
