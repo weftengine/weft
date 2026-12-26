@@ -1,0 +1,17 @@
+Detour: limit the polygons that one ray passes
+
+A ray goes from polygon to polygon. In a damaged navmesh polygons can overlap, and it went round for ever.
+
+diff --git a/Detour/Source/DetourNavMeshQuery.cpp b/Detour/Source/DetourNavMeshQuery.cpp
+index cebe26b..3d97535 100644
+--- a/Detour/Source/DetourNavMeshQuery.cpp
++++ b/Detour/Source/DetourNavMeshQuery.cpp
+@@ -2510,7 +2510,7 @@ dtStatus dtNavMeshQuery::raycast(dtPolyRef startRef, const float* startPos, cons
+ 	if (prevRef)
+ 		m_nav->getTileAndPolyByRefUnsafe(prevRef, &prevTile, &prevPoly);
+ 
+-	while (curRef)
++	for (int steps = 0; curRef && steps < 65536; steps++)
+ 	{
+ 		// Cast ray against current polygon.
+ 		

@@ -70,7 +70,7 @@ Little-endian binary file (`AssetFormats.NavMesh`, `AssetFormKind.Plain`—commi
 | 72 | `u32` mesh byte length + `NVMS` payload ([Recast](native/native-libraries.md#recast-navigation-weftnativerecast)); may be `0` in v2 |
 | After mesh | *(v2 only)* `u32` layer count, then `count * (u32 size, layer bytes)` for `nv_tilecache_add_layer` |
 
-`NavMeshData.Parse` validates magic, version (`1..2`), lengths, finite settings, and layer framing (`ContentException` on error); `nv_navmesh_deserialize` validates mesh contents. Static volumes still write v1; mismatched volume settings log a warning once and still load the file.
+`NavMeshData.Parse` validates magic, version (`1..2`), lengths, finite settings, and layer framing (`ContentException` on error); `nv_navmesh_deserialize` and `nv_tilecache_add_layer` validate the contents (every index, count, coordinate and cell connection: Detour uses them unchecked, and the file may be a mod's) and refuse the file with `NV_ERR_DATA`. Off-mesh connections are refused: no bake makes them. Static volumes still write v1; mismatched volume settings log a warning once and still load the file.
 
 ## Tests
 

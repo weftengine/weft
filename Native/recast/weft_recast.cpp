@@ -707,6 +707,86 @@ bool TileDataValid(const uint8_t* data, size_t size, dtMeshHeader& copy)
     return total == size;
 }
 
+// Coordinates of a file further out than this are not from a bake (a volume is at most some kilometres wide, about its own centre), and their squares would leave the range of a float.
+constexpr float kMaxCoordinate = 1e6f;
+
+bool Coordinates(const float* v, int count)
+{
+    for (int i = 0; i < count; i++)
+        if (!(v[i] >= -kMaxCoordinate && v[i] <= kMaxCoordinate))
+            return false;
+    return true;
+}
+
+// Detour uses the indices in a tile as they are, and a tile may come from the file of a mod: every index has to be inside the array it is for. `data` is aligned and TileDataValid.
+// Off-mesh connections are refused: no bake of ours makes them.
+bool TileContentValid(const uint8_t* data, const dtMeshHeader& h)
+{
+    if (h.polyCount < 1 || h.maxLinkCount < 1 || h.offMeshConCount != 0 || h.detailMeshCount != h.polyCount)
+        return false;
+    if (!Coordinates(h.bmin, 3) || !Coordinates(h.bmax, 3) || !Coordinates(&h.walkableHeight, 1) || !Coordinates(&h.walkableRadius, 1) || !Coordinates(&h.walkableClimb, 1) ||
+        !Coordinates(&h.bvQuantFactor, 1))
+        return false;
+
+    // The arrays, in the order and with the padding of dtNavMesh::addTile.
+    size_t at = dtAlign4(sizeof(dtMeshHeader));
+    auto next = [&](size_t bytes) {
+        const uint8_t* start = data + at;
+        at += (bytes + 3) & ~static_cast<size_t>(3);
+        return start;
+    };
+    const float* verts = reinterpret_cast<const float*>(next(sizeof(float) * 3 * h.vertCount));
+    const dtPoly* polys = reinterpret_cast<const dtPoly*>(next(sizeof(dtPoly) * h.polyCount));
+    next(sizeof(dtLink) * h.maxLinkCount); // Detour writes the links itself
+    const dtPolyDetail* details = reinterpret_cast<const dtPolyDetail*>(next(sizeof(dtPolyDetail) * h.detailMeshCount));
+    const float* detailVerts = reinterpret_cast<const float*>(next(sizeof(float) * 3 * h.detailVertCount));
+    const uint8_t* detailTris = next(4 * static_cast<size_t>(h.detailTriCount));
+    const dtBVNode* nodes = reinterpret_cast<const dtBVNode*>(next(sizeof(dtBVNode) * h.bvNodeCount));
+
+    if (!Coordinates(verts, h.vertCount * 3) || !Coordinates(detailVerts, h.detailVertCount * 3))
+        return false;
+    for (int i = 0; i < h.polyCount; i++)
+    {
+        const dtPoly& poly = polys[i];
+        if (poly.getType() != DT_POLYTYPE_GROUND || poly.vertCount < 3 || poly.vertCount > DT_VERTS_PER_POLYGON)
+            return false;
+        for (int j = 0; j < poly.vertCount; j++)
+        {
+            if (poly.verts[j] >= h.vertCount)
+                return false;
+            if (!(poly.neis[j] & DT_EXT_LINK) && poly.neis[j] > h.polyCount)
+                return false;
+        }
+
+        // The nearest point on a polygon is looked for along the edges of its triangles: there has to be an edge, and one that is on the outside.
+        const dtPolyDetail& detail = details[i];
+        if (detail.triCount < 1 || static_cast<uint64_t>(detail.triBase) + detail.triCount > static_cast<uint64_t>(h.detailTriCount))
+            return false;
+        bool boundary = false;
+        for (int j = 0; j < detail.triCount; j++)
+        {
+            const uint8_t* tri = &detailTris[(static_cast<size_t>(detail.triBase) + j) * 4];
+            for (int k = 0; k < 3; k++)
+            {
+                if (tri[k] >= poly.vertCount && static_cast<uint64_t>(detail.vertBase) + (tri[k] - poly.vertCount) >= static_cast<uint64_t>(h.detailVertCount))
+                    return false;
+                boundary |= (dtGetDetailTriEdgeFlags(tri[3], k) & DT_DETAIL_EDGE_BOUNDARY) != 0;
+            }
+        }
+        if (!boundary)
+            return false;
+    }
+
+    // A node is a leaf with its polygon, or says how many nodes to skip.
+    for (int i = 0; i < h.bvNodeCount; i++)
+    {
+        const int64_t value = nodes[i].i;
+        if (value >= h.polyCount || i - value > h.bvNodeCount)
+            return false;
+    }
+    return true;
+}
+
 int32_t AddTileData(dtNavMesh* mesh, const uint8_t* data, size_t size)
 {
     dtMeshHeader header;
@@ -715,13 +795,18 @@ int32_t AddTileData(dtNavMesh* mesh, const uint8_t* data, size_t size)
     if (header.polyCount > mesh->getParams()->maxPolys)
         return NV_ERR_DATA;
 
-    if (dtTileRef old = mesh->getTileRefAt(header.x, header.y, header.layer))
-        mesh->removeTile(old, nullptr, nullptr);
-
     unsigned char* copy = static_cast<unsigned char*>(dtAlloc(size, DT_ALLOC_PERM));
     if (!copy)
         return NV_ERR_MEMORY;
     std::memcpy(copy, data, size);
+    if (!TileContentValid(copy, header))
+    {
+        dtFree(copy);
+        return NV_ERR_DATA;
+    }
+
+    if (dtTileRef old = mesh->getTileRefAt(header.x, header.y, header.layer))
+        mesh->removeTile(old, nullptr, nullptr);
     dtStatus status = mesh->addTile(copy, static_cast<int>(size), DT_TILE_FREE_DATA, 0, nullptr);
     if (dtStatusFailed(status))
     {
@@ -1560,6 +1645,30 @@ int32_t ObstacleStatus(dtStatus status)
     return NV_ERR_NOT_FOUND;
 }
 
+// The grids of a layer: area numbers that exist, and connections that stay inside the grid and that both cells have (Detour walks round a region along them, and trusts them).
+bool LayerContentValid(const uint8_t* grids, int width, int height)
+{
+    const int cells = width * height;
+    const uint8_t* areas = grids + cells;
+    const uint8_t* cons = areas + cells;
+    for (int z = 0; z < height; z++)
+    {
+        for (int x = 0; x < width; x++)
+        {
+            const int i = x + z * width;
+            if (areas[i] >= NV_AREA_COUNT)
+                return false;
+            // Directions: 0 is -x, 1 is +z, 2 is +x, 3 is -z.
+            if ((x == 0 && (cons[i] & 1)) || (z == 0 && (cons[i] & 8)))
+                return false;
+            const bool right = x + 1 < width && (cons[i + 1] & 1), down = z + 1 < height && (cons[i + width] & 8);
+            if (((cons[i] & 4) != 0) != right || ((cons[i] & 2) != 0) != down)
+                return false;
+        }
+    }
+    return true;
+}
+
 void RemoveNavMeshTilesAt(dtNavMesh* mesh, int tx, int ty, int& removed)
 {
     const dtMeshTile* tiles[32];
@@ -1626,6 +1735,9 @@ int32_t nv_tilecache_add_layer(NvTileCache* cache, const uint8_t* data, uint32_t
         return NV_ERR_DATA;
 
     dtTileCache* tc = cache->cache;
+    if (header.width != tc->getParams()->width || header.height != tc->getParams()->height || !Coordinates(header.bmin, 3) || !Coordinates(header.bmax, 3) ||
+        !LayerContentValid(data + headerSize, header.width, header.height))
+        return NV_ERR_DATA;
     if (dtCompressedTile* old = tc->getTileAt(header.tx, header.ty, header.tlayer))
         tc->removeTile(tc->getTileRef(old), nullptr, nullptr);
 

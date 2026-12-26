@@ -822,4 +822,141 @@ public unsafe class RecastSmokeTests
             RecastApi.NavmeshDestroy(mesh);
         }
     }
+
+    // Where things are in Detour's tile data: a header of 100 bytes with the counts, the vertices (12 bytes each), the polygons (32 bytes each: vertices at 4, neighbours at 16, the vertex count at 30).
+    private const int PolygonCountAt = 24, VertexCountAt = 28, LinkCountAt = 32, HeaderBytes = 100;
+
+    /// <summary>Damage to the first tile that leaves its sizes as they were, and that Detour itself would use as an index or a coordinate.</summary>
+    public static TheoryData<string> TileDamage => ["neighbour", "vertex", "vertex count", "coordinate", "detail", "tree"];
+
+    [Theory]
+    [MemberData(nameof(TileDamage))]
+    public void ATileWithAnIndexOutsideItsArraysIsRefused(string damage)
+    {
+        Require();
+        byte[] tile = BakeTiles(Config(), new World().Box(-2, -2, 2, 2, 2)).First(t => t is not null)!;
+        int vertices = BitConverter.ToInt32(tile, VertexCountAt), polygons = BitConverter.ToInt32(tile, PolygonCountAt), links = BitConverter.ToInt32(tile, LinkCountAt);
+        int polygon = HeaderBytes + (vertices * 12), details = polygon + (polygons * 32) + (links * 12);
+        int treeNodes = BitConverter.ToInt32(tile, 48);
+        switch (damage)
+        {
+            case "neighbour":
+                BitConverter.TryWriteBytes(tile.AsSpan(polygon + 16), (ushort)(polygons + 1));
+                break;
+            case "vertex":
+                BitConverter.TryWriteBytes(tile.AsSpan(polygon + 4), (ushort)vertices);
+                break;
+            case "vertex count":
+                tile[polygon + 30] = 7;
+                break;
+            case "coordinate":
+                BitConverter.TryWriteBytes(tile.AsSpan(HeaderBytes), float.NaN);
+                break;
+            case "detail":
+                BitConverter.TryWriteBytes(tile.AsSpan(details + 4), 1_000_000);
+                break;
+            case "tree":
+                Assert.True(treeNodes > 0);
+                BitConverter.TryWriteBytes(tile.AsSpan(tile.Length - (treeNodes * 16) + 12), -1_000_000);
+                break;
+        }
+
+        NvBakeConfig config = Config();
+        NvNavMeshDesc desc;
+        Assert.Equal((int)NvStatus.Ok, RecastApi.NavmeshDesc(&config, 1, &desc));
+        NvNavMesh* mesh = RecastApi.NavmeshCreate(&desc);
+        fixed (byte* data = tile)
+        {
+            Assert.Equal((int)NvStatus.ErrData, RecastApi.NavmeshAddTile(mesh, data, (uint)tile.Length));
+        }
+
+        Assert.Equal(0u, RecastApi.NavmeshTileCount(mesh));
+        RecastApi.NavmeshDestroy(mesh);
+    }
+
+    [Fact]
+    public void ADamagedNavmeshDoesNotEndTheProcess()
+    {
+        Require();
+        byte[] good;
+        using (Navigation nav = Navigation.From(Config(), new World().Box(-2, -2, 2, 2, 2)))
+        {
+            NvBlob* blob = RecastApi.NavmeshSerialize(nav.Mesh);
+            good = new ReadOnlySpan<byte>(RecastApi.BlobData(blob), (int)RecastApi.BlobSize(blob)).ToArray();
+            RecastApi.BlobFree(blob);
+        }
+
+        var random = new Random(11);
+        for (int run = 0; run < 1500; run++)
+        {
+            byte[] bytes = [.. good];
+            for (int i = random.Next(1, 4); i > 0; i--)
+            {
+                bytes[random.Next(40, bytes.Length)] = (byte)(random.Next(3) == 0 ? 0xFF : random.Next(256));
+            }
+
+            int status;
+            NvNavMesh* mesh;
+            fixed (byte* data = bytes)
+            {
+                mesh = RecastApi.NavmeshDeserialize(data, (uint)bytes.Length, &status);
+            }
+
+            if (mesh == null)
+            {
+                Assert.Equal((int)NvStatus.ErrData, status);
+                continue;
+            }
+
+            using var damaged = new Navigation(mesh);
+            damaged.FindPath(Point(-8, 0), Point(8, 0), out _);
+        }
+    }
+
+    [Theory]
+    [InlineData("area")]
+    [InlineData("connection")]
+    public void ALayerThatLeavesItsGridIsRefused(string damage)
+    {
+        Require();
+        NvBakeConfig config = Config();
+        var world = new World();
+        byte[] layer;
+        float[] vertices = [.. world.Vertices];
+        int[] indices = [.. world.Indices];
+        fixed (float* v = vertices)
+        fixed (int* i = indices)
+        {
+            var geometry = new NvGeometry { Vertices = v, VertexCount = (uint)(vertices.Length / 3), Indices = i, TriangleCount = (uint)(indices.Length / 3) };
+            int status;
+            NvBlobList* list = RecastApi.BakeTileLayers(&config, &geometry, null, 0, 1, 1, &status);
+            Assert.True(list != null);
+            layer = new ReadOnlySpan<byte>(RecastApi.BloblistData(list, 0), (int)RecastApi.BloblistSize(list, 0)).ToArray();
+            RecastApi.BloblistFree(list);
+        }
+
+        NvTileCache* cache = RecastApi.TilecacheCreate(&config, 16, 16);
+        fixed (byte* data = layer)
+        {
+            Assert.Equal((int)NvStatus.Ok, RecastApi.TilecacheAddLayer(cache, data, (uint)layer.Length));
+        }
+
+        // The grids are the end of the layer: heights, areas and connections, a byte for each cell.
+        int cells = config.TileSize * config.TileSize;
+        if (damage == "area")
+        {
+            layer[^(2 * cells)] = 200;
+        }
+        else
+        {
+            layer[^cells] |= 1; // the first cell is connected to the one before it
+        }
+
+        fixed (byte* data = layer)
+        {
+            Assert.Equal((int)NvStatus.ErrData, RecastApi.TilecacheAddLayer(cache, data, (uint)layer.Length));
+        }
+
+        RecastApi.TilecacheDestroy(cache);
+    }
 }

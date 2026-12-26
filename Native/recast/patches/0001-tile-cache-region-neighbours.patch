@@ -1,0 +1,17 @@
+DetourTileCache: room for every neighbour of a region
+
+The neighbours of a region went into an array of 16, and the 17th past its end. Their count is a byte, so 256 are always enough.
+
+diff --git a/DetourTileCache/Source/DetourTileCacheBuilder.cpp b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+index dbc09eb..5c064b6 100644
+--- a/DetourTileCache/Source/DetourTileCacheBuilder.cpp
++++ b/DetourTileCache/Source/DetourTileCacheBuilder.cpp
+@@ -113,7 +113,7 @@ struct dtLayerSweepSpan
+ 	unsigned char nei;	// neighbour id
+ };
+ 
+-static const int DT_LAYER_MAX_NEIS = 16;
++static const int DT_LAYER_MAX_NEIS = 256;
+ 
+ struct dtLayerMonotoneRegion
+ {

@@ -194,7 +194,7 @@ WEFT_RECAST_API void nv_navmesh_destroy(NvNavMesh* mesh);
 
 /**
  * Adds tile data from nv_bake_tile (copied: the bytes stay the caller's). A tile at the same place is replaced. Queries and crowds on the mesh see the change at once.
- * NV_ERR_DATA when the bytes are not tile data of this version, NV_ERR_FULL when the mesh has no room.
+ * NV_ERR_DATA when the bytes are not tile data of this version or are damaged (an index outside its array, an off-mesh connection), NV_ERR_FULL when the mesh has no room.
  */
 WEFT_RECAST_API int32_t nv_navmesh_add_tile(NvNavMesh* mesh, const uint8_t* data, uint32_t size);
 

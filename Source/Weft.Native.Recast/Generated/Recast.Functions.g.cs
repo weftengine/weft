@@ -115,7 +115,7 @@ public static unsafe partial class Recast
     [DllImport(LibraryName, EntryPoint = "nv_filter_default", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern NvFilter FilterDefault();
 
-    /// <summary>Adds tile data from nv_bake_tile (copied: the bytes stay the caller's). A tile at the same place is replaced. Queries and crowds on the mesh see the change at once. NV_ERR_DATA when the bytes are not tile data of this version, NV_ERR_FULL when the mesh has no room.</summary>
+    /// <summary>Adds tile data from nv_bake_tile (copied: the bytes stay the caller's). A tile at the same place is replaced. Queries and crowds on the mesh see the change at once. NV_ERR_DATA when the bytes are not tile data of this version or are damaged (an index outside its array, an off-mesh connection), NV_ERR_FULL when the mesh has no room.</summary>
     [DllImport(LibraryName, EntryPoint = "nv_navmesh_add_tile", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int NavmeshAddTile(NvNavMesh* mesh, byte* data, uint size);
 
