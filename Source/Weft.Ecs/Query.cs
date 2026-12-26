@@ -63,33 +63,41 @@ public unsafe class Query : IDisposable
     public void ForEachTable(TableAction action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        NativeQuery* query = _query is null ? throw new ObjectDisposedException(nameof(Query)) : _query;
-        Weft.Native.Flecs.World* world = _world.Native;
-
-        Iter it = Flecs.QueryIter(world, query);
-        bool finished = false;
-        _ = Flecs.DeferBegin(world);
+        Iter it = Begin();
+        bool more = true;
         try
         {
-            while (Flecs.QueryNext(&it))
+            while (more = Flecs.QueryNext(&it))
             {
                 var view = new TableView(&it);
                 action(in view);
             }
-
-            finished = true; // the iterator cleans up after itself when it runs out
         }
         finally
         {
-            if (!finished)
-            {
-                Flecs.IterFini(&it);
-            }
+            End(&it, more);
+        }
+    }
 
-            if (Flecs.DeferEnd(world))
-            {
-                _world.ForgetHeldChanges();
-            }
+    // An iteration: Begin, QueryNext until there is no more, End whatever happened. Each has the loop itself: an action given to ForEachTable that calls another one is garbage for each call.
+    private protected Iter Begin()
+    {
+        NativeQuery* query = _query is null ? throw new ObjectDisposedException(nameof(Query)) : _query;
+        Iter it = Flecs.QueryIter(_world.Native, query);
+        _ = Flecs.DeferBegin(_world.Native);
+        return it;
+    }
+
+    private protected void End(Iter* it, bool more)
+    {
+        if (more)
+        {
+            Flecs.IterFini(it); // the iterator cleans up after itself when it runs out
+        }
+
+        if (Flecs.DeferEnd(_world.Native))
+        {
+            _world.ForgetHeldChanges();
         }
     }
 
@@ -115,7 +123,7 @@ public unsafe class Query : IDisposable
     }
 }
 
-public sealed class Query<T1> : Query
+public sealed unsafe class Query<T1> : Query
     where T1 : unmanaged
 {
     internal Query(World world, Entity a)
@@ -126,19 +134,29 @@ public sealed class Query<T1> : Query
     public void Each(EachAction<T1> action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        ForEachTable((in TableView view) =>
+        Iter it = Begin();
+        bool more = true;
+        try
         {
-            Span<T1> a = view.Field<T1>(0);
-            ReadOnlySpan<Entity> entities = view.Entities;
-            for (int i = 0; i < entities.Length; i++)
+            while (more = Flecs.QueryNext(&it))
             {
-                action(entities[i], ref a[i]);
+                var view = new TableView(&it);
+                Span<T1> a = view.Field<T1>(0);
+                ReadOnlySpan<Entity> entities = view.Entities;
+                for (int i = 0; i < entities.Length; i++)
+                {
+                    action(entities[i], ref a[i]);
+                }
             }
-        });
+        }
+        finally
+        {
+            End(&it, more);
+        }
     }
 }
 
-public sealed class Query<T1, T2> : Query
+public sealed unsafe class Query<T1, T2> : Query
     where T1 : unmanaged
     where T2 : unmanaged
 {
@@ -150,20 +168,30 @@ public sealed class Query<T1, T2> : Query
     public void Each(EachAction<T1, T2> action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        ForEachTable((in TableView view) =>
+        Iter it = Begin();
+        bool more = true;
+        try
         {
-            Span<T1> a = view.Field<T1>(0);
-            Span<T2> b = view.Field<T2>(1);
-            ReadOnlySpan<Entity> entities = view.Entities;
-            for (int i = 0; i < entities.Length; i++)
+            while (more = Flecs.QueryNext(&it))
             {
-                action(entities[i], ref a[i], ref b[i]);
+                var view = new TableView(&it);
+                Span<T1> a = view.Field<T1>(0);
+                Span<T2> b = view.Field<T2>(1);
+                ReadOnlySpan<Entity> entities = view.Entities;
+                for (int i = 0; i < entities.Length; i++)
+                {
+                    action(entities[i], ref a[i], ref b[i]);
+                }
             }
-        });
+        }
+        finally
+        {
+            End(&it, more);
+        }
     }
 }
 
-public sealed class Query<T1, T2, T3> : Query
+public sealed unsafe class Query<T1, T2, T3> : Query
     where T1 : unmanaged
     where T2 : unmanaged
     where T3 : unmanaged
@@ -176,21 +204,31 @@ public sealed class Query<T1, T2, T3> : Query
     public void Each(EachAction<T1, T2, T3> action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        ForEachTable((in TableView view) =>
+        Iter it = Begin();
+        bool more = true;
+        try
         {
-            Span<T1> a = view.Field<T1>(0);
-            Span<T2> b = view.Field<T2>(1);
-            Span<T3> c = view.Field<T3>(2);
-            ReadOnlySpan<Entity> entities = view.Entities;
-            for (int i = 0; i < entities.Length; i++)
+            while (more = Flecs.QueryNext(&it))
             {
-                action(entities[i], ref a[i], ref b[i], ref c[i]);
+                var view = new TableView(&it);
+                Span<T1> a = view.Field<T1>(0);
+                Span<T2> b = view.Field<T2>(1);
+                Span<T3> c = view.Field<T3>(2);
+                ReadOnlySpan<Entity> entities = view.Entities;
+                for (int i = 0; i < entities.Length; i++)
+                {
+                    action(entities[i], ref a[i], ref b[i], ref c[i]);
+                }
             }
-        });
+        }
+        finally
+        {
+            End(&it, more);
+        }
     }
 }
 
-public sealed class Query<T1, T2, T3, T4> : Query
+public sealed unsafe class Query<T1, T2, T3, T4> : Query
     where T1 : unmanaged
     where T2 : unmanaged
     where T3 : unmanaged
@@ -204,17 +242,27 @@ public sealed class Query<T1, T2, T3, T4> : Query
     public void Each(EachAction<T1, T2, T3, T4> action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        ForEachTable((in TableView view) =>
+        Iter it = Begin();
+        bool more = true;
+        try
         {
-            Span<T1> a = view.Field<T1>(0);
-            Span<T2> b = view.Field<T2>(1);
-            Span<T3> c = view.Field<T3>(2);
-            Span<T4> d = view.Field<T4>(3);
-            ReadOnlySpan<Entity> entities = view.Entities;
-            for (int i = 0; i < entities.Length; i++)
+            while (more = Flecs.QueryNext(&it))
             {
-                action(entities[i], ref a[i], ref b[i], ref c[i], ref d[i]);
+                var view = new TableView(&it);
+                Span<T1> a = view.Field<T1>(0);
+                Span<T2> b = view.Field<T2>(1);
+                Span<T3> c = view.Field<T3>(2);
+                Span<T4> d = view.Field<T4>(3);
+                ReadOnlySpan<Entity> entities = view.Entities;
+                for (int i = 0; i < entities.Length; i++)
+                {
+                    action(entities[i], ref a[i], ref b[i], ref c[i], ref d[i]);
+                }
             }
-        });
+        }
+        finally
+        {
+            End(&it, more);
+        }
     }
 }

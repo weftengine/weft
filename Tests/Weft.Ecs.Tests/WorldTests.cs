@@ -453,6 +453,36 @@ public unsafe class WorldTests
     }
 
     [Fact]
+    public void EachMakesNoGarbage()
+    {
+        using var world = new World();
+        for (int i = 0; i < 10; i++)
+        {
+            Entity entity = world.CreateEntity();
+            world.Set(entity, new Position());
+            world.Set(entity, new Velocity());
+        }
+
+        Query<Position> one = world.Query<Position>();
+        Query<Position, Velocity> two = world.Query<Position, Velocity>();
+        int seen = 0;
+        EachAction<Position> each = (Entity _, ref Position _) => seen++;
+        EachAction<Position, Velocity> both = (Entity _, ref Position _, ref Velocity _) => seen++;
+        one.Each(each);
+        two.Each(both);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            one.Each(each);
+            two.Each(both);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(2020, seen);
+    }
+
+    [Fact]
     public void AnExceptionInAnIterationEndsItCleanly()
     {
         using World world = NewWorld();
