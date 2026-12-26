@@ -859,6 +859,44 @@ public sealed class PrefabRefreshTests : PrefabTestBase
     }
 
     [Fact]
+    public void FilesThatChangeTogetherAreCheckedTogether()
+    {
+        const string A = "res://prefabs/a.wprf";
+        const string B = "res://prefabs/b.wprf";
+        const string C = "res://prefabs/c.wprf";
+        static string Holding(string name, string? prefab) => $"<Prefab version=\"1\" nextId=\"3\"><Entity id=\"1\" name=\"{name}\">{(prefab is null ? "" : $"<Entity id=\"2\" name=\"held\" prefab=\"{prefab}\"/>")}</Entity></Prefab>";
+        Write("prefabs/a.wprf", Holding("A", B));
+        Write("prefabs/b.wprf", Holding("B", null));
+        Write("prefabs/c.wprf", Holding("C", null));
+        Entity a = World.Instantiate(A);
+        Entity b = World.Instantiate(B);
+        Entity c = World.Instantiate(C);
+
+        // "A holds B" becomes "B holds A": whatever the order they are told in, each is only wrong with the old version of the other.
+        Write("prefabs/a.wprf", Holding("A", null));
+        Write("prefabs/b.wprf", Holding("B", A));
+        Assert.All(World.Prefabs.Reload([B, A], World.MaxLoadEntities), r => Assert.Equal((PrefabReloadStatus.Reloaded, null), (r.Status, r.Error)));
+        World.ApplyPrefabUpdates();
+        Assert.Empty(NamesBelow(World, a));
+        Assert.Equal(["held"], NamesBelow(World, b));
+
+        // One that is wrong whatever the others say stays as it was, and does not take the others with it: C holds the new A, which holds itself, and is fine with the old one.
+        Write("prefabs/a.wprf", Holding("A", A));
+        Write("prefabs/c.wprf", Holding("C", A));
+        IReadOnlyList<PrefabReload> second = World.Prefabs.Reload([C, A, "res://prefabs/gone.wprf"], World.MaxLoadEntities);
+        Assert.Equal([PrefabReloadStatus.Reloaded, PrefabReloadStatus.Failed, PrefabReloadStatus.Failed], second.Select(r => r.Status));
+        Assert.Contains("contains itself", second[1].Error, StringComparison.Ordinal);
+        World.ApplyPrefabUpdates();
+        Assert.Equal(["held"], NamesBelow(World, c));
+        Assert.Empty(NamesBelow(World, a));
+        Assert.Equal(["held"], NamesBelow(World, b));
+
+        // Two that hold each other are both refused.
+        Write("prefabs/a.wprf", Holding("A", C));
+        Assert.Equal([PrefabReloadStatus.Failed, PrefabReloadStatus.Unchanged], World.Prefabs.Reload([A, C], World.MaxLoadEntities).Select(r => r.Status));
+    }
+
+    [Fact]
     public void ManyInstancesAndReferrersAreUpdatedInOnePassOverTheWorld()
     {
         const int Count = 2000;

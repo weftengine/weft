@@ -670,28 +670,17 @@ public sealed partial class ScriptSession : IDisposable
     /// </summary>
     private static void ReloadPrefabs(World world, IReadOnlyList<string> paths)
     {
-        foreach (string path in paths)
+        string[] changed = [.. paths.Where(AssetFormats.Prefab.Matches)];
+        IReadOnlyList<PrefabReload> results = world.Prefabs.Reload(changed, world.MaxLoadEntities);
+        for (int i = 0; i < changed.Length; i++)
         {
-            if (!AssetFormats.Prefab.Matches(path))
+            if (results[i].Status == PrefabReloadStatus.Failed)
             {
-                continue;
+                Log.Error("HotReload", $"prefab {changed[i]} not reloaded, the old version stays: {results[i].Error}");
             }
-
-            try
+            else if (results[i].Status == PrefabReloadStatus.Reloaded)
             {
-                PrefabReload result = world.Prefabs.Reload(path, world.MaxLoadEntities);
-                if (result.Status == PrefabReloadStatus.Failed)
-                {
-                    Log.Error("HotReload", $"prefab {path} not reloaded, the old version stays: {result.Error}");
-                }
-                else if (result.Status == PrefabReloadStatus.Reloaded)
-                {
-                    Log.Info("HotReload", $"prefab {path} reloaded");
-                }
-            }
-            catch (Exception e) when (e is FormatException or InvalidOperationException)
-            {
-                Log.Error("HotReload", $"prefab {path} not reloaded: {e.Message}");
+                Log.Info("HotReload", $"prefab {changed[i]} reloaded");
             }
         }
 

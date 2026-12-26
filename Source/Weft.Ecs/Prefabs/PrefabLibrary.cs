@@ -220,22 +220,79 @@ public sealed class PrefabLibrary(VirtualFileSystem files, AssetDatabase? assets
             throw new FormatException("an empty text names no prefab");
         }
 
-        PrefabReload result;
-        lock (_lock)
-        {
-            result = ReloadLocked(Load(reference), maxEntities);
-        }
-
-        if (result.Status == PrefabReloadStatus.Reloaded)
-        {
-            Announce(result.Handle);
-        }
-
-        return result;
+        return Reload([reference], maxEntities)[0];
     }
 
-    // Reads the file of a handle and, when it is usable and different, makes it the handle's document (the old one stays in Previous until Announce is done).
-    private PrefabReload ReloadLocked(uint handle, int maxEntities)
+    /// <summary>
+    /// <see cref="Reload(string, int)"/> for files that changed together (a branch that was switched, an edit of several prefabs): each is checked with the others as they are now, so that a set that is
+    /// right is adopted whatever the order. One that cannot be used keeps the version it had, and the others are checked with that.
+    /// </summary>
+    /// <param name="pathsOrRefs">The prefabs: paths, <c>uid://…</c>, or <c>path|uid://…</c>.</param>
+    /// <param name="maxEntities">The most entities each prefab may expand to, checked before a new file is adopted.</param>
+    /// <returns>What happened to each, in the order they were given; a text that names no prefab is <see cref="PrefabReloadStatus.Failed"/>.</returns>
+    public IReadOnlyList<PrefabReload> Reload(IReadOnlyList<string> pathsOrRefs, int maxEntities = ExpansionBudget.DefaultLimit)
+    {
+        ArgumentNullException.ThrowIfNull(pathsOrRefs);
+        return Reload([.. pathsOrRefs.Select(static text => AssetRef.TryParse(text, out AssetRef reference) ? reference : default)], maxEntities);
+    }
+
+    private PrefabReload[] Reload(AssetRef[] references, int maxEntities)
+    {
+        var results = new PrefabReload[references.Length];
+        lock (_lock)
+        {
+            // The new documents, by handle, with the file each was read from and the place of its result.
+            var fresh = new Dictionary<uint, (XmlNode Document, string Path, int At)>();
+            for (int i = 0; i < references.Length; i++)
+            {
+                results[i] = references[i].IsEmpty ? new PrefabReload(0, null, PrefabReloadStatus.Failed, "the text names no prefab") : ReadChanged(Load(references[i]), i, fresh);
+            }
+
+            // Those that are right when all are adopted together, less those that are not, until that holds; then those that were left out one by one, each with what the library has by now.
+            var together = fresh.ToDictionary(static file => file.Key, static file => file.Value.Document);
+            while (together.Keys.Where(handle => NestingProblem(handle, together[handle], maxEntities, together) is not null).ToList() is { Count: > 0 } wrong)
+            {
+                wrong.ForEach(handle => together.Remove(handle));
+            }
+
+            foreach (uint handle in together.Keys)
+            {
+                results[fresh[handle].At] = Adopt(handle, fresh[handle].Document, fresh[handle].Path);
+            }
+
+            List<uint> left = [.. fresh.Keys.Where(handle => !together.ContainsKey(handle))];
+            for (bool more = true; more;)
+            {
+                more = false;
+                foreach (uint handle in left.ToList())
+                {
+                    (XmlNode document, string path, int at) = fresh[handle];
+                    if (NestingProblem(handle, document, maxEntities) is { } problem)
+                    {
+                        results[at] = new PrefabReload(handle, path, PrefabReloadStatus.Failed, problem);
+                        continue;
+                    }
+
+                    results[at] = Adopt(handle, document, path);
+                    left.Remove(handle);
+                    more = left.Count > 0;
+                }
+            }
+        }
+
+        foreach (PrefabReload result in results)
+        {
+            if (result.Status == PrefabReloadStatus.Reloaded)
+            {
+                Announce(result.Handle);
+            }
+        }
+
+        return results;
+    }
+
+    // Reads the file of a handle, and puts it in `fresh` when it is a prefab and says something else than what the library has. What it returns is the result unless it is there.
+    private PrefabReload ReadChanged(uint handle, int at, Dictionary<uint, (XmlNode Document, string Path, int At)> fresh)
     {
         Entry entry = Get(handle)!;
         if (Resolved(entry, handle) is not { } path)
@@ -243,28 +300,31 @@ public sealed class PrefabLibrary(VirtualFileSystem files, AssetDatabase? assets
             return new PrefabReload(handle, null, PrefabReloadStatus.Failed, $"there is no prefab at {entry.Named}: its instances keep the version they were made from");
         }
 
-        XmlNode fresh;
+        XmlNode document;
         try
         {
-            fresh = Read(path);
-            PrefabDocument.Check(fresh, path);
-            if (NestingProblem(handle, fresh, maxEntities) is { } problem)
-            {
-                return new PrefabReload(handle, path, PrefabReloadStatus.Failed, problem);
-            }
+            document = Read(path);
+            PrefabDocument.Check(document, path);
         }
         catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException)
         {
             return new PrefabReload(handle, path, PrefabReloadStatus.Failed, e.Message);
         }
 
-        if (entry.Document is { } current && current.ToXml() == fresh.ToXml())
+        if (entry.Document is not { } current || current.ToXml() != document.ToXml())
         {
-            return new PrefabReload(handle, path, PrefabReloadStatus.Unchanged);
+            fresh.TryAdd(handle, (document, path, at)); // named twice: once is enough
         }
 
+        return new PrefabReload(handle, path, PrefabReloadStatus.Unchanged);
+    }
+
+    // Makes a document the one of its prefab (the old one stays in Previous until Announce is done).
+    private PrefabReload Adopt(uint handle, XmlNode document, string path)
+    {
+        Entry entry = Get(handle)!;
         entry.Previous = entry.Document;
-        entry.Document = fresh;
+        entry.Document = document;
         entry.Checked = true;
         return new PrefabReload(handle, path, PrefabReloadStatus.Reloaded);
     }

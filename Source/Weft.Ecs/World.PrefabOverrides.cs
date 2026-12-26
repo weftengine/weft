@@ -557,12 +557,13 @@ public sealed unsafe partial class World
                     }
                 }
 
-                foreach (PrefabEditFile file in prepared.Changed)
+                IReadOnlyList<PrefabReload> results = library.Reload([.. prepared.Changed.Select(static file => file.Path)], MaxLoadEntities);
+                for (int i = 0; i < results.Count; i++)
                 {
-                    PrefabReload result = library.Reload(file.Path, MaxLoadEntities);
-                    if (result.Status == PrefabReloadStatus.Failed)
+                    PrefabEditFile file = prepared.Changed[i];
+                    if (results[i].Status == PrefabReloadStatus.Failed)
                     {
-                        throw new InvalidOperationException($"{file.Path} was written but cannot be read back as a prefab ({result.Error}): it was put back");
+                        throw new InvalidOperationException($"{file.Path} was written but cannot be read back as a prefab ({results[i].Error}): it was put back");
                     }
 
                     if (library.Document(file.Handle)?.ToXml() != file.Document.ToXml())
@@ -733,18 +734,22 @@ public sealed unsafe partial class World
             }
         }
 
-        foreach (PrefabEditFile file in written)
+        // The library follows what the disk says; one that cannot be read keeps its document.
+        try
         {
-            try
+            foreach (PrefabReload result in library.Reload([.. written.Select(static file => file.Path)], MaxLoadEntities))
             {
-                library.Reload(file.Path, MaxLoadEntities);
+                if (result.Status == PrefabReloadStatus.Failed)
+                {
+                    Log.Error("Prefab", $"{result.Path} could not be read again: {result.Error}");
+                }
             }
-#pragma warning disable CA1031 // The library follows what the disk says; one that cannot be read keeps its document.
-            catch (Exception e) when (e is not OutOfMemoryException)
+        }
+#pragma warning disable CA1031 // Whoever is putting a change back goes on with it.
+        catch (Exception e) when (e is not OutOfMemoryException)
 #pragma warning restore CA1031
-            {
-                Log.Error("Prefab", $"{file.Path} could not be read again: {e.Message}");
-            }
+        {
+            Log.Error("Prefab", $"the prefabs that were put back could not be read again: {e.Message}");
         }
 
         return notBack;
