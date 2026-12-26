@@ -8,5 +8,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Weft.Reflection.Tests" />
+    <InternalsVisibleTo Include="Weft.Host.Tests" />
   </ItemGroup>
 </Project>

@@ -155,32 +155,98 @@ public sealed partial class ScriptSession : IDisposable
     /// <summary>Everything a session can import: models, images and shaders.</summary>
     public static IReadOnlyList<IAssetImporter> Importers { get; } = [.. AssetImporter.Defaults, new ShaderImporter()];
 
-    private ScriptSession(World world, LuauVm vm, InputActionRouter input, PhysicsWorld physics, NavigationSystem navigation, AudioSystem audio, SteamSystem steam, NetSystem net, ModelLibrary models, MaterialLibrary materials, EnvironmentLibrary environments, AnimationSystem animation, EffectLibrary effects, TerrainLibrary terrain, ParticleSystem particles, UiSystem ui, AssetLibrary assets, LocalizationLibrary localization, SaveSystem saves, SettingsStore settings, IDisposable? owned = null)
+    /// <summary>What a session is made of, filled in one by one while it starts, and ended in one place whether the session ran or did not get that far.</summary>
+    private sealed class Parts : IDisposable
     {
-        World = world;
-        Settings = settings;
-        Ui = ui;
-        Models = models;
-        Materials = materials;
-        Environments = environments;
-        Animation = animation;
-        Effects = effects;
-        Terrain = terrain;
-        _terrainPhysics = new TerrainPhysics(world, physics, terrain);
-        Particles = particles;
-        Assets = assets;
-        Localization = localization;
-        Saves = saves;
+        public World? World;
+        public LuauVm? Vm;
+        public LuauVm? DeclarationVm;
+        public DapServer? DebugServer;
+        public BehaviourHost? Behaviours;
+        public SettingsStore? Settings;
+        public InputActionRouter? Input;
+        public ReplicationSystem? Replication;
+        public NetSystem? Net;
+        public SteamSystem? Steam;
+        public UiSystem? Ui;
+        public AnimationSystem? Animation;
+        public ParticleSystem? Particles;
+        public TerrainPhysics? TerrainPhysics;
+        public TerrainLibrary? Terrain;
+        public EffectLibrary? Effects;
+        public ModelLibrary? Models;
+        public MaterialLibrary? Materials;
+        public EnvironmentLibrary? Environments;
+        public LocalizationLibrary? Localization;
+        public SaveSystem? Saves;
+        public AssetLibrary? Assets;
+        public AudioSystem? Audio;
+        public NavigationSystem? Navigation;
+        public PhysicsWorld? Physics;
 
-        DebugDrawLibrary.Target = DebugDraw;
-        _vm = vm;
-        Input = input;
-        Physics = physics;
-        Navigation = navigation;
-        Audio = audio;
-        Steam = steam;
-        Net = net;
+        public void Dispose()
+        {
+            DebugServer?.Dispose();
+            Behaviours?.Dispose(); // on_destroy for what is still alive, while the scripts and the world are
+            DeclarationVm?.Dispose();
+            Vm?.Dispose();
+            Settings?.Destroy();
+            Input?.Map?.Destroy();
+            Input?.Destroy();
+            Replication?.Dispose(); // before the network (it says goodbye on its connections) and the world (it has an observer and a query in it)
+            Net?.Dispose();
+            Steam?.Dispose();
+            Ui?.Dispose();      // after the scripts (their elements are handles into it), before RmlUi's files go
+            Animation?.Dispose();
+            Particles?.Dispose(); // before the world: it holds a query on it
+            TerrainPhysics?.Dispose();
+            Terrain?.Dispose();
+            Effects?.Dispose();
+            Models?.Dispose();
+            Materials?.Dispose();
+            Environments?.Dispose();
+            Localization?.Destroy();
+            Saves?.Destroy();
+            Assets?.Destroy();
+            Audio?.Dispose();   // before the world: it holds queries on it
+            Navigation?.Dispose(); // before the world and the physics: it holds queries on the first and bakes from the second
+            Physics?.Dispose(); // before the world: it has an observer in it
+            World?.Dispose();
+        }
+    }
+
+    private readonly Parts _parts;
+
+    private ScriptSession(Parts parts, IDisposable? owned = null)
+    {
+        _parts = parts;
         _owned = owned;
+        World = parts.World!;
+        _vm = parts.Vm!;
+        Settings = parts.Settings!;
+        Ui = parts.Ui!;
+        Models = parts.Models!;
+        Materials = parts.Materials!;
+        Environments = parts.Environments!;
+        Animation = parts.Animation!;
+        Effects = parts.Effects!;
+        Terrain = parts.Terrain!;
+        Particles = parts.Particles!;
+        Assets = parts.Assets!;
+        Localization = parts.Localization!;
+        Saves = parts.Saves!;
+        Input = parts.Input!;
+        Physics = parts.Physics!;
+        Navigation = parts.Navigation!;
+        Audio = parts.Audio!;
+        Steam = parts.Steam!;
+        Net = parts.Net!;
+        Replication = parts.Replication!;
+        Behaviours = parts.Behaviours;
+        DeclarationVm = parts.DeclarationVm;
+        DebugServer = parts.DebugServer;
+        parts.TerrainPhysics = _terrainPhysics = new TerrainPhysics(World, Physics, Terrain);
+        DebugDrawLibrary.Target = DebugDraw;
     }
 
     /// <summary>
@@ -351,7 +417,7 @@ public sealed partial class ScriptSession : IDisposable
     public NetSystem Net { get; }
 
     /// <summary>The game's replication, the scripts' <c>replication</c> global: the server's world shown to its clients. It takes what arrived into the world before the world steps and sends the server's snapshots after.</summary>
-    public ReplicationSystem Replication { get; private set; } = null!;
+    public ReplicationSystem Replication { get; }
 
     /// <summary>Makes the replication scripts see as <c>replication</c> (the engine owns it: it lives until the session ends). It opens nothing until a script hosts or joins.</summary>
     private static ReplicationSystem InstallReplication(LuauVm vm, World world, NetSystem net, string gameVersion)
@@ -439,7 +505,7 @@ public sealed partial class ScriptSession : IDisposable
     /// <summary>
     /// Runs the behaviours (the script modules attached to entities) of <see cref="World"/>; null for a session that only edits (<c>runScripts: false</c>): nothing runs while a scene is edited.
     /// </summary>
-    public BehaviourHost? Behaviours { get; private set; }
+    public BehaviourHost? Behaviours { get; }
 
     /// <summary>Starts the behaviours of the world and connects them to the physics: <c>on_fixed_update</c> before each step, the contact and sensor callbacks as they are reported.</summary>
     private static BehaviourHost StartBehaviours(LuauVm vm, World world, PhysicsWorld physics)
@@ -470,7 +536,7 @@ public sealed partial class ScriptSession : IDisposable
     public BehaviourModules BehaviourModules => DeclarationVm?.Behaviours ?? _vm.Behaviours;
 
     /// <summary>The VM that reads behaviour declarations in a session that only edits, or null (the game's own VM reads them when scripts run).</summary>
-    internal LuauVm? DeclarationVm { get; private init; }
+    internal LuauVm? DeclarationVm { get; }
 
     /// <summary>The physics of <see cref="World"/>, the scripts' <c>physics</c> global.</summary>
     public PhysicsWorld Physics { get; }
@@ -658,73 +724,44 @@ public sealed partial class ScriptSession : IDisposable
     {
         ScriptGui.Clear();
         GameLibrary.Reset();
-        var world = new World();
-        var vm = new LuauVm(new LuauVmOptions { TimeBudgetMilliseconds = 5000 });
-        PhysicsWorld? physics = null;
-        NavigationSystem? navigation = null;
-        AudioSystem? audio = null;
-        SteamSystem? steam = null;
-        NetSystem? net = null;
-        ReplicationSystem? replication = null;
-        ModelLibrary? models = null;
-        MaterialLibrary? materials = null;
-        EnvironmentLibrary? environments = null;
-        EffectLibrary? effects = null;
-        TerrainLibrary? terrain = null;
-        ParticleSystem? particles = null;
-        UiSystem? ui = null;
-        SettingsStore? settings = null;
-        BehaviourHost? behaviours = null;
+        var parts = new Parts();
         try
         {
+            World world = parts.World = new World();
+            LuauVm vm = parts.Vm = new LuauVm(new LuauVmOptions { TimeBudgetMilliseconds = 5000 });
             vm.AddRoot(Path.GetDirectoryName(path)!.Replace('\\', '/'));
             vm.SetGlobal("world", world);
-            InputActionRouter input = InstallInput(vm);
-            physics = InstallPhysics(vm, world);
-            audio = InstallAudio(vm, world, physics, null, realAudio);
-            steam = InstallSteam(vm, new SteamOptions { Enabled = false });
-            net = InstallNet(vm);
-            replication = InstallReplication(vm, world, net, "");
+            InputActionRouter input = parts.Input = InstallInput(vm);
+            PhysicsWorld physics = parts.Physics = InstallPhysics(vm, world);
+            AudioSystem audio = parts.Audio = InstallAudio(vm, world, physics, null, realAudio);
+            parts.Steam = InstallSteam(vm, new SteamOptions { Enabled = false });
+            NetSystem net = parts.Net = InstallNet(vm);
+            ReplicationSystem replication = parts.Replication = InstallReplication(vm, world, net, "");
             var nothing = new VirtualFileSystem(); // a single script has no game folder, so there are no model files for it to name
             var nothingContent = new ContentLoader(nothing);
-            navigation = InstallNavigation(vm, world, physics, nothing, nothingContent);
-            models = InstallModels(vm, nothing, nothingContent);
-            environments = InstallEnvironments(vm, nothing, nothingContent);
-            materials = InstallMaterials(vm, nothing, nothingContent);
-            AnimationSystem animation = InstallAnimation(vm, world, models, nothing);
-            effects = InstallEffects(vm, nothing, nothingContent);
-            terrain = InstallTerrain(vm, world, nothing, nothingContent);
-            particles = InstallParticles(world, effects);
-            ui = InstallUi(vm, nothing, nothingContent);
+            NavigationSystem navigation = parts.Navigation = InstallNavigation(vm, world, physics, nothing, nothingContent);
+            ModelLibrary models = parts.Models = InstallModels(vm, nothing, nothingContent);
+            EnvironmentLibrary environments = parts.Environments = InstallEnvironments(vm, nothing, nothingContent);
+            MaterialLibrary materials = parts.Materials = InstallMaterials(vm, nothing, nothingContent);
+            AnimationSystem animation = parts.Animation = InstallAnimation(vm, world, models, nothing);
+            EffectLibrary effects = parts.Effects = InstallEffects(vm, nothing, nothingContent);
+            TerrainLibrary terrain = parts.Terrain = InstallTerrain(vm, world, nothing, nothingContent);
+            ParticleSystem particles = parts.Particles = InstallParticles(world, effects);
+            parts.Ui = InstallUi(vm, nothing, nothingContent);
             RegisterSceneSupport(world, nothing, models, materials, environments, effects, terrain, navigation, nothingContent.Assets);
-            AssetLibrary assets = InstallAssets(vm, nothingContent);
+            AssetLibrary assets = parts.Assets = InstallAssets(vm, nothingContent);
             InstallPhysicsAssets(world, physics, models, assets, animation);
-            LocalizationLibrary localization = InstallLocalization(vm, new StringTables());
-            SaveSystem saves = InstallSaves(vm, nothing, world);
-            settings = InstallSettings(vm, new SettingsStore(), input, audio, new EngineSettingDefaults()); // a single script keeps no settings between runs
-            behaviours = StartBehaviours(vm, world, physics);
+            parts.Localization = InstallLocalization(vm, new StringTables());
+            parts.Saves = InstallSaves(vm, nothing, world);
+            parts.Settings = InstallSettings(vm, new SettingsStore(), input, audio, new EngineSettingDefaults()); // a single script keeps no settings between runs
+            BehaviourHost behaviours = parts.Behaviours = StartBehaviours(vm, world, physics);
             ConnectPrediction(world, replication, behaviours);
             vm.Execute(vm.BaseOwner, "@" + path, File.ReadAllText(path, Encoding.UTF8));
-            return new ScriptSession(world, vm, input, physics, navigation, audio, steam, net, models, materials, environments, animation, effects, terrain, particles, ui, assets, localization, saves, settings) { Behaviours = behaviours, Replication = replication };
+            return new ScriptSession(parts);
         }
         catch
         {
-            behaviours?.Dispose();
-            vm.Dispose();
-            settings?.Destroy();
-            ui?.Dispose();
-            particles?.Dispose();
-            terrain?.Dispose();
-            effects?.Dispose();
-            models?.Dispose();
-            environments?.Dispose();
-            replication?.Dispose();
-            net?.Dispose();
-            steam?.Dispose();
-            audio?.Dispose();
-            navigation?.Dispose();
-            physics?.Dispose();
-            world.Dispose();
+            parts.Dispose();
             throw;
         }
     }
@@ -800,47 +837,47 @@ public sealed partial class ScriptSession : IDisposable
         }
 
         ShaderLibrary.MountEngineShaders(files, sources: watch); // the engine's shaders: compiled next to the program, or when watching the source files, so that editing them rebuilds the pipelines
-        var packs = new List<PackSource>();
-        PackKey? key = start.Key ?? PackKey.FromEnvironment();
-        foreach (string pack in FindPacks(folder))
-        {
-            PackSource source;
-            try
-            {
-                source = PackSource.Open(pack, key);
-            }
-            catch (Exception e) when (start.Resume && e is ContentException or IOException or UnauthorizedAccessException)
-            {
-                Log.Error("Packs", $"{Path.GetFileName(pack)} is left out: {e.Message}");
-                continue;
-            }
-
-            packs.Add(source);
-            files.Mount("res://", source);
-            Log.Info("Packs", $"{Path.GetFileName(pack)}: {source.FileCount} files in {source.PartCount} part(s){(source.IsEncrypted ? ", encrypted" : "")}");
-        }
-
-        string user = UserDirectoryFor(folder, start.UserFolder, manifest);
-        if (start.UserFolder is null && manifest is null)
-        {
-            Log.Info("Runtime", $"No {GameManifest.FileName} in {folder}: the player's files go in {user}, named after the folder.");
-        }
-
-        Directory.CreateDirectory(user);
-        files.Mount("user://", new DirectorySource(user, writable: true, noLinksIn: "mods/*"));
-
-        // Steam first: the cloud and the Workshop's mods are file sources, and the mods are found with the others. A game that Steam relaunches (SteamSystem.RestartRequested) stops here.
-        uint appId = SteamAppIdFor(manifest, folder, out string? appIdWarning);
-        if (appIdWarning is not null)
-        {
-            Log.Warn("Steam", appIdWarning);
-        }
-
-        var steamOptions = new SteamOptions { Enabled = start.RealSteam, AppId = appId, RestartIfNecessary = !watch };
-        var steamSystem = new SteamSystem(steamOptions);
-        PackageSet packages;
+        var owned = new Owned();
+        var parts = new Parts();
         try
         {
+            PackKey? key = start.Key ?? PackKey.FromEnvironment();
+            foreach (string pack in FindPacks(folder))
+            {
+                PackSource source;
+                try
+                {
+                    source = PackSource.Open(pack, key);
+                }
+                catch (Exception e) when (start.Resume && e is ContentException or IOException or UnauthorizedAccessException)
+                {
+                    Log.Error("Packs", $"{Path.GetFileName(pack)} is left out: {e.Message}");
+                    continue;
+                }
+
+                owned.Packs.Add(source);
+                files.Mount("res://", source);
+                Log.Info("Packs", $"{Path.GetFileName(pack)}: {source.FileCount} files in {source.PartCount} part(s){(source.IsEncrypted ? ", encrypted" : "")}");
+            }
+
+            string user = UserDirectoryFor(folder, start.UserFolder, manifest);
+            if (start.UserFolder is null && manifest is null)
+            {
+                Log.Info("Runtime", $"No {GameManifest.FileName} in {folder}: the player's files go in {user}, named after the folder.");
+            }
+
+            Directory.CreateDirectory(user);
+            files.Mount("user://", new DirectorySource(user, writable: true, noLinksIn: "mods/*"));
+
+            // Steam first: the cloud and the Workshop's mods are file sources, and the mods are found with the others. A game that Steam relaunches (SteamSystem.RestartRequested) stops here.
+            uint appId = SteamAppIdFor(manifest, folder, out string? appIdWarning);
+            if (appIdWarning is not null)
+            {
+                Log.Warn("Steam", appIdWarning);
+            }
+
+            var steamOptions = new SteamOptions { Enabled = start.RealSteam, AppId = appId, RestartIfNecessary = !watch };
+            SteamSystem steamSystem = parts.Steam = new SteamSystem(steamOptions);
             files.Mount("cloud://", steamSystem.CreateCloudSource(Path.Combine(user, "cloud")));
             var packageOptions = new PackageOptions { GameVersion = manifest?.Version };
             if (steamSystem.IsActive)
@@ -849,40 +886,8 @@ public sealed partial class ScriptSession : IDisposable
                 packageOptions = packageOptions with { ExtraUserModsPaths = ["workshop://"] };
             }
 
-            packages = PackageSet.Load(files, packageOptions);
-        }
-        catch
-        {
-            steamSystem.Dispose();
-            throw;
-        }
+            PackageSet packages = owned.Packages = PackageSet.Load(files, packageOptions);
 
-        var owned = new Owned(packages, packs);
-        LuauVm? vm = null;
-        World? world = null;
-        PhysicsWorld? physics = null;
-        NavigationSystem? navigation = null;
-        AudioSystem? audio = null;
-        NetSystem? net = null;
-        ReplicationSystem? replication = null;
-        ModelLibrary? models = null;
-        MaterialLibrary? materials = null;
-        EnvironmentLibrary? environments = null;
-        AnimationSystem? animation = null;
-        EffectLibrary? effects = null;
-        TerrainLibrary? terrain = null;
-        ParticleSystem? particles = null;
-        UiSystem? uiSystem = null;
-        AssetLibrary? assets = null;
-        LocalizationLibrary? localization = null;
-        SaveSystem? saves = null;
-        SettingsStore? settings = null;
-        HotReloader? reloader = null;
-        BehaviourHost? behaviours = null;
-        LuauVm? declarations = null;
-        DapServer? debugServer = null;
-        try
-        {
             foreach (SolvedPackage package in packages.Packages)
             {
                 Log.Info("Packages", package.Enabled ? $"{package.Id} {package.Manifest.Version} ({package.Kind.ToString().ToLowerInvariant()}, {package.Location})" : $"{package.Id} {package.Manifest.Version} does not load: {package.Reason}");
@@ -907,8 +912,8 @@ public sealed partial class ScriptSession : IDisposable
             }
 
             var loader = new PackageLoader(files, packages);
-            world = new World();
-            vm = new LuauVm(new LuauVmOptions
+            World world = parts.World = new World();
+            LuauVm vm = parts.Vm = new LuauVm(new LuauVmOptions
             {
                 TimeBudgetMilliseconds = 5000,
                 Files = new VfsScriptFiles(files),
@@ -919,38 +924,39 @@ public sealed partial class ScriptSession : IDisposable
             });
             vm.Defs = defs;
             vm.SetGlobal("world", world);
-            debugServer = StartDebugging(vm, files, start.Debug);
-            InputActionRouter input = InstallInput(vm);
-            physics = InstallPhysics(vm, world);
-            audio = InstallAudio(vm, world, physics, files, start.RealAudio);
+            parts.DebugServer = StartDebugging(vm, files, start.Debug);
+            InputActionRouter input = parts.Input = InstallInput(vm);
+            PhysicsWorld physics = parts.Physics = InstallPhysics(vm, world);
+            AudioSystem audio = parts.Audio = InstallAudio(vm, world, physics, files, start.RealAudio);
             steamSystem.Adopt();
             vm.SetGlobal("steam", steamSystem);
-            net = InstallNet(vm);
-            replication = InstallReplication(vm, world, net, manifest?.Version.ToString() ?? "");
+            NetSystem net = parts.Net = InstallNet(vm);
+            ReplicationSystem replication = parts.Replication = InstallReplication(vm, world, net, manifest?.Version.ToString() ?? "");
             var content = new ContentLoader(files);
-            navigation = InstallNavigation(vm, world, physics, files, content);
+            NavigationSystem navigation = parts.Navigation = InstallNavigation(vm, world, physics, files, content);
             navigation.AutoBake = start.RunScripts; // a session that only edits bakes nothing by itself
             audio.Content = content; // a sound loads from its imported artifact when it has one
-            models = InstallModels(vm, files, content);
-            environments = InstallEnvironments(vm, files, content);
-            materials = InstallMaterials(vm, files, content);
-            animation = InstallAnimation(vm, world, models, files);
-            effects = InstallEffects(vm, files, content);
-            terrain = InstallTerrain(vm, world, files, content);
-            particles = InstallParticles(world, effects);
-            uiSystem = InstallUi(vm, files, content);
+            ModelLibrary models = parts.Models = InstallModels(vm, files, content);
+            EnvironmentLibrary environments = parts.Environments = InstallEnvironments(vm, files, content);
+            MaterialLibrary materials = parts.Materials = InstallMaterials(vm, files, content);
+            AnimationSystem animation = parts.Animation = InstallAnimation(vm, world, models, files);
+            EffectLibrary effects = parts.Effects = InstallEffects(vm, files, content);
+            TerrainLibrary terrain = parts.Terrain = InstallTerrain(vm, world, files, content);
+            ParticleSystem particles = parts.Particles = InstallParticles(world, effects);
+            parts.Ui = InstallUi(vm, files, content);
             RegisterSceneSupport(world, files, models, materials, environments, effects, terrain, navigation, content.Assets);
-            assets = InstallAssets(vm, content, packages);
+            AssetLibrary assets = parts.Assets = InstallAssets(vm, content, packages);
             InstallPhysicsAssets(world, physics, models, assets, animation);
-            localization = InstallLocalization(vm, StringTables.Load(files, packages));
-            saves = InstallSaves(vm, files, world, [.. packages.LoadOrder.Select(p => p.Id)]);
+            parts.Localization = InstallLocalization(vm, StringTables.Load(files, packages));
+            parts.Saves = InstallSaves(vm, files, world, [.. packages.LoadOrder.Select(p => p.Id)]);
 
             // The player's settings before any script runs: scripts define their keys at load and find the saved values waiting. The window of game.wgam is what the engine's window keys default to.
             GameWindow window = manifest?.Window ?? GameWindow.Default;
-            settings = InstallSettings(vm, SettingsStore.Open(files), input, audio, new EngineSettingDefaults(window.Width, window.Height, window.Fullscreen));
+            parts.Settings = InstallSettings(vm, SettingsStore.Open(files), input, audio, new EngineSettingDefaults(window.Width, window.Height, window.Fullscreen));
+            BehaviourHost? behaviours = null;
             if (start.RunScripts)
             {
-                behaviours = StartBehaviours(vm, world, physics);   // before the scene loads, so that the behaviours it holds are seen
+                behaviours = parts.Behaviours = StartBehaviours(vm, world, physics);   // before the scene loads, so that the behaviours it holds are seen
             }
 
             if (start.Scene is not null)
@@ -968,12 +974,13 @@ public sealed partial class ScriptSession : IDisposable
                 world.LoadSceneFile(entryPath);
             }
 
+            LuauVm? declarations = null;
             if (!start.RunScripts)
             {
                 // Nothing runs, but a behaviour's properties are read by running its module's top level: in a VM of its own with the packages' roots and owners and no world, physics, audio, UI or saves,
                 // so that what a module does at its top level cannot reach what is being edited.
                 var declarationLoader = new PackageLoader(files, packages);
-                declarations = new LuauVm(new LuauVmOptions
+                declarations = parts.DeclarationVm = new LuauVm(new LuauVmOptions
                 {
                     TimeBudgetMilliseconds = 5000,
                     Files = new VfsScriptFiles(files),
@@ -995,6 +1002,7 @@ public sealed partial class ScriptSession : IDisposable
                 }
             }
 
+            HotReloader? reloader = null;
             if (watch)
             {
                 reloader = new HotReloader(files, vm, packages, importers: Importers);
@@ -1047,7 +1055,7 @@ public sealed partial class ScriptSession : IDisposable
                         }
 
                         ReloadEffect(effects, changed);
-                        ReloadTerrain(terrain!, changed);
+                        ReloadTerrain(terrain, changed);
                         try
                         {
                             int updatedMaterials = materials.ReloadByTexture(changed);
@@ -1071,7 +1079,7 @@ public sealed partial class ScriptSession : IDisposable
                     foreach (string changed in paths)
                     {
                         ReloadEffect(effects, changed);
-                        ReloadTerrain(terrain!, changed);
+                        ReloadTerrain(terrain, changed);
                         try
                         {
                             if (materials.Reload(changed))
@@ -1095,29 +1103,11 @@ public sealed partial class ScriptSession : IDisposable
                 JoinOrHost(replication, start);
             }
 
-            return new ScriptSession(world, vm, input, physics, navigation, audio, steamSystem, net, models, materials, environments, animation, effects, terrain, particles, uiSystem, assets, localization, saves, settings, owned) { Reloader = reloader, Files = files, Manifest = manifest, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)], Behaviours = behaviours, DeclarationVm = declarations, DebugServer = debugServer, Replication = replication };
+            return new ScriptSession(parts, owned) { Reloader = reloader, Files = files, Manifest = manifest, DefFolders = [.. packages.ContentFolders.Select(f => f.Path)], EntryScripts = [.. packages.Scripts.Select(script => script.Path)] };
         }
         catch
         {
-            debugServer?.Dispose();
-            behaviours?.Dispose();
-            declarations?.Dispose();
-            vm?.Dispose();
-            settings?.Destroy();
-            uiSystem?.Dispose();
-            particles?.Dispose();
-            terrain?.Dispose();
-            effects?.Dispose();
-            models?.Dispose();
-            environments?.Dispose();
-            assets?.Destroy();
-            replication?.Dispose();
-            net?.Dispose();
-            steamSystem.Dispose();
-            audio?.Dispose();
-            navigation?.Dispose();
-            physics?.Dispose();
-            world?.Dispose();
+            parts.Dispose();
             owned.Dispose();
             throw;
         }
@@ -1184,9 +1174,13 @@ public sealed partial class ScriptSession : IDisposable
     }
 
     /// <summary>What a game session has to close: its packages (and their mounts) and its packs.</summary>
-    private sealed class Owned(PackageSet packages, List<PackSource> packs) : IDisposable
+    private sealed class Owned : IDisposable
     {
         private readonly List<IDisposable> _more = [];
+
+        public List<PackSource> Packs { get; } = [];
+
+        public PackageSet? Packages { get; set; }
 
         public void Add(IDisposable disposable) => _more.Add(disposable);
 
@@ -1197,8 +1191,8 @@ public sealed partial class ScriptSession : IDisposable
                 disposable.Dispose();
             }
 
-            packages.Dispose();
-            foreach (PackSource pack in packs)
+            Packages?.Dispose();
+            foreach (PackSource pack in Packs)
             {
                 pack.Dispose();
             }
@@ -1368,32 +1362,8 @@ public sealed partial class ScriptSession : IDisposable
         if (DebugServer is { } debugServer)
         {
             debugServer.Terminate(); // the client is told the game ended; a game that is stopped at a breakpoint goes on to its end
-            debugServer.Dispose();
         }
 
-        Behaviours?.Dispose(); // on_destroy for what is still alive, while the scripts and the world are
-        DeclarationVm?.Dispose();
-        _vm.Dispose();
-        Settings.Destroy();
-        Input.Map?.Destroy();
-        Input.Destroy();
-        Replication.Dispose(); // before the network (it says goodbye on its connections) and the world (it has an observer and a query in it)
-        Net.Dispose();
-        Steam.Dispose();
-        Ui.Dispose();      // after the scripts (their elements are handles into it), before RmlUi's files go
-        Animation.Dispose();
-        Particles.Dispose(); // before the world: it holds a query on it
-        _terrainPhysics.Dispose();
-        Terrain.Dispose();
-        Effects.Dispose();
-        Models.Dispose();
-        Environments.Dispose();
-        Localization.Destroy();
-        Saves.Destroy();
-        Assets.Destroy();
-        Audio.Dispose();   // before the world: it holds queries on it
-        Navigation.Dispose(); // before the world and the physics: it holds queries on the first and bakes from the second
-        Physics.Dispose(); // before the world: it has an observer in it
-        World.Dispose();
+        _parts.Dispose();
     }
 }

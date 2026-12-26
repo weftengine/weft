@@ -47,6 +47,18 @@ public abstract class EngineObject
         }
     }
 
+    // How many objects are not destroyed: the table keeps each of them, with all it refers to, until it is.
+    internal static int LiveCount
+    {
+        get
+        {
+            lock (s_lock)
+            {
+                return s_objects.Count;
+            }
+        }
+    }
+
     /// <summary>Ends the object's life: its handle stops resolving, in scripts too. Does nothing when it is already destroyed.</summary>
     public void Destroy()
     {
