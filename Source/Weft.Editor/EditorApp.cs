@@ -1358,7 +1358,7 @@ public static unsafe class EditorApp
 
             if (Gui.BeginMenu("Entity", !project.IsPlaying && !held))
             {
-                HierarchyPanel.CreateMenu(_icons, project, default);
+                HierarchyPanel.CreateMenu(_icons, project, default)?.Invoke();
                 Gui.EndMenu();
             }
 

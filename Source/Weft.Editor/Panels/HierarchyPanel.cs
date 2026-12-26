@@ -29,7 +29,7 @@ public sealed unsafe class HierarchyPanel
     private List<Entity> _drawnBefore = [];   // and last frame's, which the requests ImGui makes at the start of a frame refer to
     private Entity? _clicked;
     private World? _lastWorld;
-    private string? _pendingOpenPrefab;
+    private Action? _afterTree;               // what a menu item or a drop asked for: the rows are drawn from lists read before, so the world changes only once they are all drawn
 
     public void Draw(EditorContext ctx)
     {
@@ -76,7 +76,7 @@ public sealed unsafe class HierarchyPanel
 
             if (Gui.BeginPopup("create_root"))
             {
-                CreateMenu(ctx.Icons, project, default);
+                CreateMenu(ctx.Icons, project, default)?.Invoke();
                 Gui.EndPopup();
             }
         });
@@ -93,7 +93,7 @@ public sealed unsafe class HierarchyPanel
         ApplyRequests(io, selection, _drawnBefore);
         _visible.Clear();
         _clicked = null;
-        _pendingOpenPrefab = null;
+        _afterTree = null;
 
         // ImGui draws the keyboard cursor on the focused row of a multi-select whatever the mouse does (it is how it shows the last row clicked); only a person who navigates with the keyboard gets to see it.
         bool hideCursor = !Gui.KeyboardNavigation;
@@ -141,14 +141,8 @@ public sealed unsafe class HierarchyPanel
             }
         }
 
-        if (_pendingOpenPrefab is { } openPrefab)
-        {
-            _pendingOpenPrefab = null;
-            if (!project.TryOpenPrefab(openPrefab, out string? error) && error is not null)
-            {
-                ctx.Message = error;
-            }
-        }
+        _afterTree?.Invoke();
+        _afterTree = null;
 
         Ui.End();
     }
@@ -257,7 +251,7 @@ public sealed unsafe class HierarchyPanel
     }
 
     // A drag of entities over a row: shows where it would land (or why it cannot), and moves them when it is let go.
-    private static void DropOnRow(EditorContext ctx, Entity row, bool isStageRoot, List<Entity> children, bool showsChildren)
+    private void DropOnRow(EditorContext ctx, Entity row, bool isStageRoot, List<Entity> children, bool showsChildren)
     {
         EditorProject project = ctx.Project;
         if (PeekEntities(out bool dropped) is { } carried)
@@ -279,10 +273,13 @@ public sealed unsafe class HierarchyPanel
 
             if (dropped)
             {
-                if (!project.Move(carried, parent, before, out string? refusal) && refusal is not null)
+                _afterTree = () =>
                 {
-                    ctx.Message = refusal;
-                }
+                    if (!project.Move(carried, parent, before, out string? refusal) && refusal is not null)
+                    {
+                        ctx.Message = refusal;
+                    }
+                };
             }
 
             return;
@@ -290,20 +287,26 @@ public sealed unsafe class HierarchyPanel
 
         if (Gui.AcceptText("ASSET") is { } assetPath && AssetFormats.Prefab.Matches(assetPath))
         {
-            if (!project.TryInstantiatePrefab(assetPath, row, null, out _, out string? error) && error is not null)
+            _afterTree = () =>
             {
-                ctx.Message = error;
-            }
+                if (!project.TryInstantiatePrefab(assetPath, row, null, out _, out string? error) && error is not null)
+                {
+                    ctx.Message = error;
+                }
+            };
         }
         else if (Gui.AcceptText("ASSET") is { } scriptPath && AssetFormats.Luau.Matches(scriptPath))
         {
             // A script dropped on a node is a behaviour of that entity (of the selection too, when it is part of it).
             Selection selection = project.Selected;
             IReadOnlyList<Entity> onto = selection.Contains(row) ? selection.Items : [row];
-            if (!new Inspector.InspectorEditor(project).AddBehaviour(onto, scriptPath, out string? error) && error is not null)
+            _afterTree = () =>
             {
-                ctx.Message = error;
-            }
+                if (!new Inspector.InspectorEditor(project).AddBehaviour(onto, scriptPath, out string? error) && error is not null)
+                {
+                    ctx.Message = error;
+                }
+            };
         }
     }
 
@@ -369,8 +372,24 @@ public sealed unsafe class HierarchyPanel
         }
 
         Ui.Separator();
-        CreateMenu(ctx.Icons, ctx.Project, default);
+        CreateMenu(ctx.Icons, ctx.Project, default)?.Invoke();
         Gui.EndPopup();
+    }
+
+    private static void OpenPrefab(EditorContext ctx, string path)
+    {
+        if (!ctx.Project.TryOpenPrefab(path, out string? error) && error is not null)
+        {
+            ctx.Message = error;
+        }
+    }
+
+    private static void Unpack(EditorContext ctx, Entity root, bool completely)
+    {
+        if (!ctx.Project.TryUnpackPrefab(root, completely, out _, out string? error) && error is not null)
+        {
+            ctx.Message = error;
+        }
     }
 
     private void BeginRename(World world, Entity entity)
@@ -380,27 +399,28 @@ public sealed unsafe class HierarchyPanel
         _focusRename = true;
     }
 
-    /// <summary>The entities the editor can create, as menu items: the <i>Create</i> button, the context menus and the <i>Entity</i> menu have the same ones.</summary>
-    internal static void CreateMenu(EditorIcons? icons, EditorProject project, Entity parent)
+    /// <summary>The entities the editor can create, as menu items: the <i>Create</i> button, the context menus and the <i>Entity</i> menu have the same ones. Returns what makes the chosen one, for the caller to run when nothing is drawing the world any more; null when nothing was chosen.</summary>
+    internal static Action? CreateMenu(EditorIcons? icons, EditorProject project, Entity parent)
     {
+        Action? chosen = null;
         if (IconUi.MenuItem(icons, IconId.EntityEmpty, "Empty"))
         {
-            project.CreateEmpty(parent);
+            chosen = () => project.CreateEmpty(parent);
         }
 
         if (IconUi.MenuItem(icons, IconId.Light, "Point light"))
         {
-            project.CreatePointLight(parent);
+            chosen = () => project.CreatePointLight(parent);
         }
 
         if (IconUi.MenuItem(icons, IconId.Sun, "Sun"))
         {
-            project.CreateSun(parent);
+            chosen = () => project.CreateSun(parent);
         }
 
         if (IconUi.MenuItem(icons, IconId.Camera, "Camera"))
         {
-            project.CreateCamera(parent);
+            chosen = () => project.CreateCamera(parent);
         }
 
         if (IconUi.BeginMenu(icons, IconId.Body, "Physics"))
@@ -409,7 +429,7 @@ public sealed unsafe class HierarchyPanel
             {
                 if (IconUi.MenuItem(icons, IconId.Body, PhysicsPresets.LabelOf(preset)))
                 {
-                    project.CreatePhysics(preset, parent);
+                    chosen = () => project.CreatePhysics(preset, parent);
                 }
             }
 
@@ -420,17 +440,17 @@ public sealed unsafe class HierarchyPanel
         {
             if (IconUi.MenuItem(icons, IconId.Forward, "Navigation volume"))
             {
-                project.CreateNavigationVolume(parent);
+                chosen = () => project.CreateNavigationVolume(parent);
             }
 
             if (IconUi.MenuItem(icons, IconId.Forward, "Navigation area"))
             {
-                project.CreateNavigationArea(parent);
+                chosen = () => project.CreateNavigationArea(parent);
             }
 
             if (IconUi.MenuItem(icons, IconId.Forward, "Navigation obstacle"))
             {
-                project.CreateNavigationObstacle(parent);
+                chosen = () => project.CreateNavigationObstacle(parent);
             }
 
             Gui.EndMenu();
@@ -438,7 +458,7 @@ public sealed unsafe class HierarchyPanel
 
         if (IconUi.MenuItem(icons, IconId.Body, "Terrain"))
         {
-            project.CreateTerrain(parent);
+            chosen = () => project.CreateTerrain(parent);
         }
 
         if (IconUi.BeginMenu(icons, IconId.FileEffect, "Effects"))
@@ -447,7 +467,7 @@ public sealed unsafe class HierarchyPanel
             string label = effect is null ? "Particle emitter" : $"Particle emitter ({VfsPath.FileName(effect)})";
             if (IconUi.MenuItem(icons, IconId.FileEffect, label))
             {
-                project.CreateEffectEmitter(effect, parent);
+                chosen = () => project.CreateEffectEmitter(effect, parent);
             }
 
             if (effect is null)
@@ -457,6 +477,8 @@ public sealed unsafe class HierarchyPanel
 
             Gui.EndMenu();
         }
+
+        return chosen;
     }
 
     private void DrawNode(EditorContext ctx, Entity entity, bool locked)
@@ -579,7 +601,7 @@ public sealed unsafe class HierarchyPanel
                 bool canMutateSelection = top.Any(e => e != stageRoot);
                 if (IconUi.MenuItem(ctx.Icons, IconId.Cut, "Cut", ctx.Shortcut("edit.cut"), canMutateSelection))
                 {
-                    project.Cut(ctx.Clipboard);
+                    _afterTree = () => project.Cut(ctx.Clipboard);
                 }
 
                 if (IconUi.MenuItem(ctx.Icons, IconId.Copy, "Copy", ctx.Shortcut("edit.copy")))
@@ -589,24 +611,24 @@ public sealed unsafe class HierarchyPanel
 
                 if (IconUi.MenuItem(ctx.Icons, IconId.Paste, "Paste", ctx.Shortcut("edit.paste"), canPaste))
                 {
-                    project.Paste(ctx.Clipboard, world.GetParent(entity));
+                    _afterTree = () => project.Paste(ctx.Clipboard, world.GetParent(entity));
                 }
 
                 if (IconUi.MenuItem(ctx.Icons, IconId.PasteChild, "Paste as child", ctx.Shortcut("edit.paste_child"), canPaste))
                 {
-                    project.Paste(ctx.Clipboard, entity);
+                    _afterTree = () => project.Paste(ctx.Clipboard, entity);
                 }
 
                 if (IconUi.MenuItem(ctx.Icons, IconId.Duplicate, "Duplicate", ctx.Shortcut("edit.duplicate"), canMutateSelection))
                 {
-                    project.Duplicate(top);
+                    _afterTree = () => project.Duplicate(top);
                 }
 
                 Ui.Separator();
 
                 if (IconUi.MenuItem(ctx.Icons, IconId.Delete, selection.Count > 1 ? $"Delete {selection.Count} entities" : "Delete", ctx.Shortcut("edit.delete"), canMutateSelection))
                 {
-                    project.Delete(top);
+                    _afterTree = () => project.Delete(top);
                 }
 
                 Ui.Separator();
@@ -615,26 +637,20 @@ public sealed unsafe class HierarchyPanel
                     string? prefabPath = world.Prefabs.PathOf(world.Get<PrefabInstance>(entity).Prefab);
                     if (IconUi.MenuItem(ctx.Icons, IconId.OpenExternal, "Open prefab", null, prefabPath is not null))
                     {
-                        _pendingOpenPrefab = prefabPath;
+                        _afterTree = () => OpenPrefab(ctx, prefabPath!);
                     }
 
                     if (!isMember)
                     {
                         if (IconUi.MenuItem(ctx.Icons, IconId.Prefab, "Unpack prefab"))
                         {
-                            if (!project.TryUnpackPrefab(entity, completely: false, out _, out string? error) && error is not null)
-                            {
-                                ctx.Message = error;
-                            }
+                            _afterTree = () => Unpack(ctx, entity, completely: false);
                         }
 
                         bool hasNested = world.Subtree(entity).Any(e => e != entity && world.IsPrefabInstance(e));
                         if (hasNested && IconUi.MenuItem(ctx.Icons, IconId.Prefab, "Unpack completely"))
                         {
-                            if (!project.TryUnpackPrefab(entity, completely: true, out _, out string? error) && error is not null)
-                            {
-                                ctx.Message = error;
-                            }
+                            _afterTree = () => Unpack(ctx, entity, completely: true);
                         }
                     }
 
@@ -646,7 +662,7 @@ public sealed unsafe class HierarchyPanel
                     string? prefabPath = !owner.IsNull && world.TryGet(owner, out PrefabInstance ownerInst) ? world.Prefabs.PathOf(ownerInst.Prefab) : null;
                     if (IconUi.MenuItem(ctx.Icons, IconId.OpenExternal, "Open prefab", null, prefabPath is not null))
                     {
-                        _pendingOpenPrefab = prefabPath;
+                        _afterTree = () => OpenPrefab(ctx, prefabPath!);
                     }
 
                     if (!owner.IsNull && IconUi.MenuItem(ctx.Icons, IconId.Prefab, "Select prefab root"))
@@ -663,7 +679,7 @@ public sealed unsafe class HierarchyPanel
 
                 if (IconUi.BeginMenu(ctx.Icons, IconId.New, "Create child"))
                 {
-                    CreateMenu(ctx.Icons, project, entity);
+                    _afterTree ??= CreateMenu(ctx.Icons, project, entity);
                     Gui.EndMenu();
                 }
 
