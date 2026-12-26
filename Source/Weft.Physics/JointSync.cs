@@ -143,7 +143,15 @@ internal sealed unsafe class JointSync
         {
             if (JoltApi.ConstraintIsAlive(record.Native) && record.Applied.SameStructure(in joint))
             {
-                UpdateInPlace(record, in joint);
+                try
+                {
+                    UpdateInPlace(record, in joint);
+                }
+                catch (ValueException e)
+                {
+                    Log.Warn("Physics", $"{Describe(entity)}: its Joint keeps its limits and motor: {e.Message}");
+                }
+
                 return;
             }
 
@@ -151,7 +159,14 @@ internal sealed unsafe class JointSync
         }
 
         _ = _waiting.Remove(entity.Id);
-        Make(entity, in joint);
+        try
+        {
+            Make(entity, in joint);
+        }
+        catch (ValueException e)
+        {
+            Log.Warn("Physics", $"{Describe(entity)}: no Joint: {e.Message}");
+        }
     }
 
     private void DropRecord(ulong id)
@@ -359,10 +374,10 @@ internal sealed unsafe class JointSync
         {
             Min = -pi,
             Max = pi,
-            SwingNormal = Math.Clamp(joint.SwingLimit, 0, 180) * DegToRad,
-            SwingPlane = Math.Clamp(joint.SwingLimit2, 0, 180) * DegToRad,
-            SpringFrequency = Math.Max(joint.LimitSpring, 0),
-            SpringDamping = Math.Max(joint.LimitDamping, 0),
+            SwingNormal = Math.Clamp(Convert.Limit(joint.SwingLimit), 0, 180) * DegToRad,
+            SwingPlane = Math.Clamp(Convert.Limit(joint.SwingLimit2), 0, 180) * DegToRad,
+            SpringFrequency = Math.Max(Convert.Limit(joint.LimitSpring), 0),
+            SpringDamping = Math.Max(Convert.Limit(joint.LimitDamping), 0),
         };
         bool unlimited = joint.LowerLimit == 0 && joint.UpperLimit == 0;
         switch (joint.Kind)
@@ -371,8 +386,8 @@ internal sealed unsafe class JointSync
             case JointKind.SwingTwist:
                 if (!unlimited)
                 {
-                    limits.Min = Math.Clamp(joint.LowerLimit, -180, 180) * DegToRad;
-                    limits.Max = Math.Clamp(joint.UpperLimit, -180, 180) * DegToRad;
+                    limits.Min = Math.Clamp(Convert.Limit(joint.LowerLimit), -180, 180) * DegToRad;
+                    limits.Max = Math.Clamp(Convert.Limit(joint.UpperLimit), -180, 180) * DegToRad;
                 }
 
                 break;
@@ -382,15 +397,15 @@ internal sealed unsafe class JointSync
                 limits.Max = 1e30f;
                 if (!unlimited)
                 {
-                    limits.Min = joint.LowerLimit;
-                    limits.Max = joint.UpperLimit;
+                    limits.Min = Convert.Limit(joint.LowerLimit);
+                    limits.Max = Convert.Limit(joint.UpperLimit);
                 }
 
                 break;
 
             case JointKind.Distance:
-                limits.Min = unlimited ? 0 : Math.Max(joint.LowerLimit, 0);
-                limits.Max = unlimited || joint.UpperLimit <= 0 ? -1 : Math.Max(joint.UpperLimit, limits.Min);
+                limits.Min = unlimited ? 0 : Math.Max(Convert.Limit(joint.LowerLimit), 0);
+                limits.Max = unlimited || joint.UpperLimit <= 0 ? -1 : Math.Max(Convert.Limit(joint.UpperLimit), limits.Min);
                 break;
 
             case JointKind.SixDof:
@@ -412,8 +427,8 @@ internal sealed unsafe class JointSync
     private static void SetAxis(ref AjConstraintLimits limits, int axis, JointAxisMode mode, float lower, float upper, float unit)
     {
         limits.AxisMode[axis] = (byte)mode;
-        limits.AxisMin[axis] = lower * unit;
-        limits.AxisMax[axis] = upper * unit;
+        limits.AxisMin[axis] = Convert.Limit(lower) * unit;
+        limits.AxisMax[axis] = Convert.Limit(upper) * unit;
     }
 
     private static AjConstraintMotor MotorOf(in Joint joint)
@@ -423,10 +438,10 @@ internal sealed unsafe class JointSync
         return new AjConstraintMotor
         {
             Mode = joint.Kind is JointKind.Hinge or JointKind.Slider or JointKind.SwingTwist ? (int)joint.MotorMode : 0,
-            Target = joint.MotorTarget * unit,
-            MaxForce = Math.Max(joint.MotorMaxForce, 0),
-            SpringFrequency = Math.Max(joint.MotorFrequency, 0),
-            SpringDamping = Math.Max(joint.MotorDamping, 0),
+            Target = Convert.Limit(joint.MotorTarget) * unit,
+            MaxForce = Math.Max(Convert.Limit(joint.MotorMaxForce), 0),
+            SpringFrequency = Math.Max(Convert.Limit(joint.MotorFrequency), 0),
+            SpringDamping = Math.Max(Convert.Limit(joint.MotorDamping), 0),
         };
     }
 

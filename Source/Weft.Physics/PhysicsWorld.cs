@@ -245,7 +245,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             throw new ValueException($"a {shape.Kind} can only be the shape of a static or kinematic body");
         }
 
-        if (desc.Mass < 0 || desc.Density <= 0)
+        if (!(desc.Mass >= 0) || !(desc.Density > 0) || !float.IsFinite(desc.Mass) || !float.IsFinite(desc.Density))
         {
             throw new ValueException("mass cannot be negative and density must be positive");
         }
@@ -291,11 +291,11 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             {
                 Motion = desc.Motion,
                 Mass = desc.Mass,
-                Friction = desc.Friction,
-                Restitution = desc.Restitution,
-                LinearDamping = desc.LinearDamping,
-                AngularDamping = desc.AngularDamping,
-                GravityFactor = desc.GravityFactor,
+                Friction = Convert.Finite(desc.Friction),
+                Restitution = Convert.Finite(desc.Restitution),
+                LinearDamping = Convert.Finite(desc.LinearDamping),
+                AngularDamping = Convert.Finite(desc.AngularDamping),
+                GravityFactor = Convert.Finite(desc.GravityFactor),
                 Layers = desc.Layers,
                 Mask = desc.Mask,
                 Sensor = desc.IsSensor,
@@ -330,6 +330,12 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     // Makes the Jolt body, its record and the entity's Body component. `shape` is final (scaled, centered): the body takes its own reference.
     internal BodyRecord CreateBody(Entity entity, BodySettings settings, AjShape* shape, Trs pose, Vector3 linearVelocity, Vector3 angularVelocity)
     {
+        // Before a slot is taken: these refuse numbers that are not finite.
+        AjRVec3 position = Convert.ToJolt(pose.Position, "the entity's position");
+        AjQuat rotation = Convert.ToJolt(pose.Rotation, "the entity's rotation");
+        AjVec3 linear = Convert.ToJolt(linearVelocity);
+        AjVec3 angular = Convert.ToJolt(angularVelocity);
+
         int slot = _freeSlots.Count > 0 ? _freeSlots.Pop() : _records.Count;
         if (slot == _records.Count)
         {
@@ -354,8 +360,8 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         var desc = new AjBodyDesc
         {
             Shape = shape,
-            Position = Convert.ToJolt(pose.Position),
-            Rotation = Convert.ToJolt(pose.Rotation),
+            Position = position,
+            Rotation = rotation,
             Motion = (AjMotionType)settings.Motion,
             Layers = settings.Layers,
             Mask = settings.Mask,
@@ -370,8 +376,8 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             Events = settings.Events,
             AllowSleeping = settings.AllowSleeping,
             Bullet = settings.Bullet,
-            LinearVelocity = Convert.ToJolt(linearVelocity),
-            AngularVelocity = Convert.ToJolt(angularVelocity),
+            LinearVelocity = linear,
+            AngularVelocity = angular,
             LockedAxes = settings.LockedAxes,
             StartAsleep = settings.StartAsleep,
         };
@@ -588,7 +594,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         }
 
         double maxTime = _step * _options.MaxSubsteps;
-        _accumulator = Math.Min(_accumulator + Math.Max(deltaSeconds, 0), maxTime + (_step * 0.001));
+        _accumulator = Math.Min(_accumulator + (deltaSeconds > 0 ? deltaSeconds : 0), maxTime + (_step * 0.001));
         int steps = (int)(_accumulator / _step);
         _accumulator -= steps * (double)_step;
 
@@ -679,6 +685,11 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             }
 
             Trs pose = _ecs.ComputeWorldTransform(record.Entity);
+            if (!Convert.IsFinite(pose.Position) || !Convert.IsFinite(pose.Rotation))
+            {
+                continue; // the body stays where it is until its entity is somewhere again
+            }
+
             JoltApi.BodyMoveKinematic(_native, record.BodyId, Convert.ToJolt(pose.Position), Convert.ToJolt(pose.Rotation), time);
         }
     }

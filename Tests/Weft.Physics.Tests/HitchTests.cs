@@ -116,6 +116,25 @@ public class HitchTests : VehicleFixture
     }
 
     [Fact]
+    public void AHitchThatIsNowhereMovesNothing()
+    {
+        AddGround();
+        Truck(new Double3(0, 0.2, 0), out Entity truckEntity);
+        Entity hitchEntity = HitchEntity(truckEntity, new Vector3(0, 0.6f, -1.4f));
+        Hitch hitch = Physics.CreateHitch(hitchEntity, HitchKind.Mount);
+        Entity attachment = Attachment(new Double3(0, 0.5, -3), 300, new Vector3(1, 0.5f, 1));
+        Assert.Throws<ValueException>(() => hitch.Attach(attachment, new Vector3(0, float.NaN, 0), Quaternion.Identity));
+        Assert.False(hitch.IsAttached);
+        Assert.True(Physics.HasBody(attachment));
+
+        Assert.True(hitch.Attach(attachment, Vector3.Zero, Quaternion.Identity));
+        Ecs.Set(hitchEntity, Transform.At(new Double3(double.NaN, 0, 0)));
+        Run(0.5);
+        Assert.True(double.IsFinite(WorldOf(truckEntity).Position.Y));
+        Assert.Equal(6300f, Physics.GetMass(truckEntity), 1f);
+    }
+
+    [Fact]
     public void ADestroyedAttachmentOrTruckLetsGo()
     {
         AddGround();

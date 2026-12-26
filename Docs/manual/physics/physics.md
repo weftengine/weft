@@ -167,6 +167,8 @@ local zones = physics:entities_at(player_pos, { triggers = true })
 
 `get_linear_velocity`, `set_linear_velocity`, `get_angular_velocity`, `set_angular_velocity`, `add_force` (N, next step only), `add_torque`, `add_impulse` (N·s), `wake`, `is_awake`, `get_mass`, `pose`, and `teleport(entity, pos, rot)` (no interpolation).
 
+Numbers have to be finite: a NaN or infinite velocity, force, position or shape size (the result of `0/0`, say) is a script error and leaves the body as it was.
+
 ## Character controller
 
 `physics:create_character(entity, height, radius, layers?, mask?)` creates a capsule controller (feet at entity origin) that slides along walls, climbs steps up to `0.4 m` and slopes up to `max_slope_degrees` (`50°`, read-only), sticks to downhill slopes, rides moving platforms, and pushes dynamic bodies without being pushed.

@@ -685,6 +685,132 @@ public class DeterminismTests
     }
 }
 
+/// <summary>Numbers that are not numbers: a script can compute one (0/0) and give it to anything.</summary>
+public class NotFiniteTests : PhysicsFixture
+{
+    private const float NaN = float.NaN;
+    private const float Inf = float.PositiveInfinity;
+    private static readonly Vector3 Bad = new(NaN, 0, 0);
+
+    [Fact]
+    public void AShapeOfNumbersThatAreNotFiniteIsRefused()
+    {
+        Vector3[] square = [new(0, 0, 0), new(1, 0, 0), new(1, 1, 0), new(0, 1, 0)];
+        foreach (Vector3 odd in new[] { new Vector3(NaN, NaN, NaN), new Vector3(Inf, 0, 1), new Vector3(0, -Inf, 1) })
+        {
+            Assert.Throws<ValueException>(() => PhysicsShape.ConvexHull([.. square, odd]));
+            Assert.Throws<ValueException>(() => PhysicsShape.Mesh([.. square, odd], [0, 1, 4]));
+            Assert.Throws<ValueException>(() => PhysicsShape.Compound([PhysicsShape.Sphere(1)], [odd], []));
+            Assert.Throws<ValueException>(() => PhysicsShape.Offset(PhysicsShape.Sphere(1), odd, Quaternion.Identity));
+            Assert.Throws<ValueException>(() => PhysicsShape.HeightField([0, 0, 0, 0], 2, odd, Vector3.One));
+        }
+
+        Assert.Throws<ValueException>(() => PhysicsShape.HeightField([0, 0, NaN, 0], 2, Vector3.Zero, Vector3.One));
+        Assert.Throws<ValueException>(() => PhysicsShape.HeightField([], 65536, Vector3.Zero, Vector3.One)); // 65536 x 65536 is 0 in 32 bits
+        Assert.Throws<ValueException>(() => PhysicsShape.ConvexHull([new(0, 0, 0), new(1e20f, 0, 0), new(0, 1e20f, 0), new(0, 0, 1e20f)]));
+        Assert.Throws<ValueException>(() => PhysicsShape.Sphere(1e20f));
+    }
+
+    [Fact]
+    public void ABodyRefusesThemAndGoesOnAsItWas()
+    {
+        AddGround();
+        Entity box = AddBox(new Double3(0, 0.5, 0));
+        Assert.Throws<ValueException>(() => Physics.SetLinearVelocity(box, Bad));
+        Assert.Throws<ValueException>(() => Physics.SetAngularVelocity(box, Bad));
+        Assert.Throws<ValueException>(() => Physics.AddForce(box, Bad));
+        Assert.Throws<ValueException>(() => Physics.AddTorque(box, Bad));
+        Assert.Throws<ValueException>(() => Physics.AddImpulse(box, Bad));
+        Assert.Throws<ValueException>(() => Physics.Teleport(box, new Double3(double.NaN, 0, 0), Quaternion.Identity));
+        Assert.Throws<ValueException>(() => Physics.Teleport(box, Double3.Zero, new Quaternion(0, NaN, 0, 1)));
+        Assert.Throws<ValueException>(() => Physics.Gravity = Bad);
+
+        Entity other = Spawn(new Double3(3, 0, 0));
+        int bodies = Physics.BodyCount;
+        foreach (Action<BodyDesc> spoil in new Action<BodyDesc>[]
+        {
+            d => d.Mass = NaN, d => d.Density = NaN, d => d.Friction = NaN, d => d.Restitution = Inf, d => d.LinearDamping = NaN, d => d.AngularDamping = NaN, d => d.GravityFactor = NaN, d => d.LinearVelocity = Bad,
+        })
+        {
+            var desc = new BodyDesc { Shape = PhysicsShape.Sphere(1), Motion = MotionKind.Dynamic };
+            spoil(desc);
+            Assert.Throws<ValueException>(() => Physics.AddBody(other, desc));
+        }
+
+        Ecs.Set(other, Transform.At(new Double3(double.NaN, 0, 0)));
+        Assert.Throws<ValueException>(() => Physics.AddBody(other, new BodyDesc { Shape = PhysicsShape.Sphere(1), Motion = MotionKind.Dynamic }));
+        Assert.Equal(bodies, Physics.BodyCount);
+
+        Run(0.5);
+        Assert.Equal(0.5, WorldOf(box).Position.Y, 0.03);
+    }
+
+    [Fact]
+    public void AnUpdateByATimeThatIsNotANumberChangesNothing()
+    {
+        AddGround();
+        Entity box = AddBox(new Double3(0, 5, 0));
+        Physics.Update(NaN);
+        Run(4);
+        Assert.Equal(0.5, WorldOf(box).Position.Y, 0.03);
+    }
+
+    [Fact]
+    public void AKinematicBodyStaysWhileItsEntityIsNowhere()
+    {
+        Entity lift = AddBox(new Double3(0, 1, 0));
+        Physics.RemoveBody(lift);
+        Physics.AddBody(lift, new BodyDesc { Shape = PhysicsShape.Sphere(1), Motion = MotionKind.Kinematic });
+        Entity box = AddBox(new Double3(20, 5, 0));
+        Ecs.Set(lift, Transform.At(new Double3(double.NaN, 0, 0)));
+        Run(0.2);
+        Ecs.Set(lift, Transform.At(new Double3(2, 1, 0)));
+        Run(0.2);
+        Assert.Equal(1, Physics.Raycast(new Double3(2, 10, 0), -Vector3.UnitY, 20).Hit ? 1 : 0);
+        Assert.True(WorldOf(box).Position.Y < 5);
+    }
+
+    [Fact]
+    public void ACharacterRefusesThem()
+    {
+        AddGround();
+        CharacterController walker = Physics.CreateCharacter(Spawn(new Double3(0, 0.1, 0)), 1.8f, 0.4f);
+        Assert.Throws<ValueException>(() => walker.DesiredVelocity = Bad);
+        Assert.Throws<ValueException>(() => walker.Jump(NaN));
+        Assert.Throws<ValueException>(() => walker.Teleport(new Double3(0, double.PositiveInfinity, 0)));
+        walker.DesiredVelocity = new Vector3(1, 0, 0);
+        Run(1);
+        Assert.Equal(1, WorldOf(walker.Entity).Position.X, 0.1);
+    }
+
+    [Fact]
+    public void AVehicleRefusesThem()
+    {
+        AddGround();
+        Entity truck = AddBox(new Double3(0, 1, 0));
+        WheelDesc[] Wheels(Action<WheelDesc>? spoil = null)
+        {
+            var wheels = new WheelDesc[] { new() { Position = new(1, 0, 1), Powered = true }, new() { Position = new(-1, 0, 1), Powered = true }, new() { Position = new(1, 0, -1) }, new() { Position = new(-1, 0, -1) } };
+            spoil?.Invoke(wheels[0]);
+            return wheels;
+        }
+
+        foreach (Action<WheelDesc> spoil in new Action<WheelDesc>[] { w => w.Radius = NaN, w => w.Radius = 0, w => w.Width = Inf, w => w.Friction = NaN, w => w.Position = Bad, w => w.SuspensionLength = NaN, w => w.TorqueShare = NaN })
+        {
+            Assert.Throws<ValueException>(() => Physics.CreateVehicle(truck, new VehicleDesc { Wheels = Wheels(spoil) }));
+        }
+
+        Assert.Throws<ValueException>(() => Physics.CreateVehicle(truck, new VehicleDesc { Wheels = Wheels(), EngineTorqueCurve = [0, NaN] }));
+        Vehicle vehicle = Physics.CreateVehicle(truck, new VehicleDesc { Wheels = Wheels() });
+        Assert.Throws<ValueException>(() => vehicle.Forward = NaN);
+        Assert.Throws<ValueException>(() => vehicle.Steering = NaN);
+        Assert.Throws<ValueException>(() => vehicle.DriveRatio = Inf);
+        Assert.Throws<ValueException>(() => vehicle.SetBrakeFactor(0, NaN));
+        Run(0.5);
+        Assert.True(double.IsFinite(WorldOf(truck).Position.Y));
+    }
+}
+
 public class CharacterTests : PhysicsFixture
 {
     public CharacterTests()

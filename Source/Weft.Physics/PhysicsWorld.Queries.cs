@@ -50,7 +50,7 @@ public sealed unsafe partial class PhysicsWorld
         }
 
         AjCastHit hit;
-        if (!JoltApi.CastSphere(_native, Convert.ToJolt(origin), Convert.ToJolt(direction / length * maxDistance), radius, mask, IgnoredBody(ignore), &hit) || RecordOfBody(hit.Body) is not { } record)
+        if (!JoltApi.CastSphere(_native, Convert.ToJolt(origin), Convert.ToJolt(direction / length * maxDistance), Convert.Finite(radius), mask, IgnoredBody(ignore), &hit) || RecordOfBody(hit.Body) is not { } record)
         {
             return default;
         }
@@ -68,7 +68,7 @@ public sealed unsafe partial class PhysicsWorld
             return [];
         }
 
-        return Overlapping((ids, capacity) => JoltApi.OverlapSphere(_native, Convert.ToJolt(center), radius, mask, IgnoredBody(ignore), ids, capacity));
+        return Overlapping((ids, capacity) => JoltApi.OverlapSphere(_native, Convert.ToJolt(center), Convert.Finite(radius), mask, IgnoredBody(ignore), ids, capacity));
     }
 
     /// <summary>The entities of the bodies that touch this box (centered on <paramref name="center"/>, turned by <paramref name="rotation"/>), each once.</summary>

@@ -491,6 +491,12 @@ internal sealed unsafe class RagdollSync
                 pose = new Pose(world.TransformPoint(part.Position), Quaternion.Normalize(world.Rotation * part.Rotation));
             }
 
+            if (!Convert.IsFinite(pose.Position) || !Convert.IsFinite(pose.Rotation))
+            {
+                (instance.Previous, instance.Latest) = (instance.Latest, instance.Previous); // the entity is nowhere: the last pose it had stays
+                return;
+            }
+
             instance.Latest[i] = pose;
         }
 

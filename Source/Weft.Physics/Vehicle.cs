@@ -63,15 +63,20 @@ public sealed unsafe partial class Vehicle : EngineObject
         for (int i = 0; i < wheels.Length; i++)
         {
             WheelDesc wheel = wheels[i];
-            float travel = Math.Max(0.01f, wheel.SuspensionLength);
+            if (!(wheel.Radius > 0) || !(wheel.Width > 0))
+            {
+                throw new ValueException($"wheel {i} needs a radius and a width above zero, got {wheel.Radius} and {wheel.Width}");
+            }
+
+            float travel = Math.Max(0.01f, Convert.Finite(wheel.SuspensionLength));
             _wheels[i] = new WheelState
             {
                 Rest = wheel.Position,
                 // A wheel that does not steer is the fixed axle the others pivot about.
-                SteerRatio = wheel.MaxSteerAngle == 0 ? 0 : wheel.SteerRatio,
-                MaxSteerRadians = wheel.MaxSteerAngle * MathF.PI / 180,
-                BrakeTorque = wheel.MaxBrakeTorque,
-                BrakeFactor = wheel.BrakeFactor,
+                SteerRatio = wheel.MaxSteerAngle == 0 ? 0 : Convert.Finite(wheel.SteerRatio),
+                MaxSteerRadians = Convert.Finite(wheel.MaxSteerAngle) * MathF.PI / 180,
+                BrakeTorque = Convert.Finite(wheel.MaxBrakeTorque),
+                BrakeFactor = Convert.Finite(wheel.BrakeFactor),
                 IsTire = _drive == DriveKind.Wheels,
                 Entity = wheel.Entity,
                 Travel = travel,
@@ -81,17 +86,17 @@ public sealed unsafe partial class Vehicle : EngineObject
             native[i] = new AjWheelDesc
             {
                 Position = Convert.ToJolt(wheel.Position + new Vector3(0, travel, 0)),
-                Radius = wheel.Radius,
-                Width = wheel.Width,
+                Radius = Convert.Finite(wheel.Radius),
+                Width = Convert.Finite(wheel.Width),
                 SuspensionMaxLength = travel,
-                SpringFrequency = wheel.SuspensionFrequency,
-                SpringDamping = wheel.SuspensionDamping,
+                SpringFrequency = Convert.Finite(wheel.SuspensionFrequency),
+                SpringDamping = Convert.Finite(wheel.SuspensionDamping),
                 MaxSteer = _wheels[i].MaxSteerRadians,
                 MaxBrakeTorque = wheel.MaxBrakeTorque * wheel.BrakeFactor,
-                MaxHandbrakeTorque = wheel.MaxHandbrakeTorque,
+                MaxHandbrakeTorque = Convert.Finite(wheel.MaxHandbrakeTorque),
                 // A heavier wheel than Jolt's car default: 0.5 · m · r² for a wheel of about 250 kg per meter of radius (a truck's, rim and tire). A light one is stopped by the brakes in one step.
                 Inertia = 0.5f * 250f * wheel.Radius * wheel.Radius * wheel.Radius,
-                Friction = wheel.Friction,
+                Friction = Convert.Finite(wheel.Friction),
             };
         }
 
@@ -100,13 +105,13 @@ public sealed unsafe partial class Vehicle : EngineObject
             Tracked = _drive == DriveKind.Tracks,
             Wheels = null,
             WheelCount = (uint)wheels.Length,
-            MaxPitchRollRadians = desc.MaxPitchRollAngle * MathF.PI / 180,
-            EngineMaxTorque = desc.EngineMaxTorque,
-            EngineMinRpm = desc.EngineMinRpm,
-            EngineMaxRpm = Math.Max(desc.EngineMaxRpm, desc.EngineMinRpm + 1),
-            EngineInertia = Math.Max(0.01f, desc.EngineInertia),
+            MaxPitchRollRadians = Convert.Finite(desc.MaxPitchRollAngle) * MathF.PI / 180,
+            EngineMaxTorque = Convert.Finite(desc.EngineMaxTorque),
+            EngineMinRpm = Convert.Finite(desc.EngineMinRpm),
+            EngineMaxRpm = Math.Max(Convert.Finite(desc.EngineMaxRpm), desc.EngineMinRpm + 1),
+            EngineInertia = Math.Max(0.01f, Convert.Finite(desc.EngineInertia)),
             // The clutch's strength: the torque it carries for each rad/s it slips.
-            ClutchStrength = Math.Max(1f, desc.EngineMaxTorque / (Math.Max(1f, desc.ClutchSlipRpm) * MathF.Tau / 60f)),
+            ClutchStrength = Math.Max(1f, desc.EngineMaxTorque / (Math.Max(1f, Convert.Finite(desc.ClutchSlipRpm)) * MathF.Tau / 60f)),
         };
         _peakPowerRpm = FillTorque(desc, ref vehicle);
         _trailer = false;
@@ -179,7 +184,7 @@ public sealed unsafe partial class Vehicle : EngineObject
 
         for (int i = 0; i <= 16; i++)
         {
-            vehicle.TorqueCurve[i] = Share(i / 16f);
+            vehicle.TorqueCurve[i] = Convert.Finite(Share(i / 16f), nameof(desc.EngineTorqueCurve));
         }
 
         float peak = vehicle.EngineMaxRpm;
@@ -234,7 +239,7 @@ public sealed unsafe partial class Vehicle : EngineObject
             }
 
             float radius = b >= 0 ? (wheels[a].Radius + wheels[b].Radius) * 0.5f : wheels[a].Radius;
-            var differential = new AjDifferentialDesc { Ratio = desc.DifferentialRatio * (largest > 0 ? radius / largest : 1f), LeftWheel = a, RightWheel = -1 };
+            var differential = new AjDifferentialDesc { Ratio = Convert.Finite(desc.DifferentialRatio) * (largest > 0 ? radius / largest : 1f), LeftWheel = a, RightWheel = -1 };
             if (b >= 0)
             {
                 paired[b] = true;
@@ -260,7 +265,7 @@ public sealed unsafe partial class Vehicle : EngineObject
         float total = 0;
         foreach (int left in leftWheels)
         {
-            total += wheels[left].TorqueShare;
+            total += Convert.Finite(wheels[left].TorqueShare);
         }
 
         for (int i = 0; i < differentials.Count; i++)
@@ -306,8 +311,8 @@ public sealed unsafe partial class Vehicle : EngineObject
             result[side] = [.. onSide];
             vehicle.Tracks[side].WheelCount = (uint)onSide.Count;
             vehicle.Tracks[side].DrivenWheel = (uint)driven;
-            vehicle.Tracks[side].Ratio = desc.DifferentialRatio;
-            vehicle.Tracks[side].MaxBrakeTorque = desc.TrackBrakeTorque;
+            vehicle.Tracks[side].Ratio = Convert.Finite(desc.DifferentialRatio);
+            vehicle.Tracks[side].MaxBrakeTorque = Convert.Finite(desc.TrackBrakeTorque);
         }
 
         return result;
@@ -317,25 +322,25 @@ public sealed unsafe partial class Vehicle : EngineObject
 
     /// <summary>Throttle: -1 to 1 (negative backs up in a gearbox that reverses by throttle; the usual gearbox uses <see cref="DriveRatio"/>'s sign).</summary>
     [Property]
-    public float Forward { get; set; }
+    public float Forward { get; set => field = Convert.Finite(value, nameof(Forward)); }
 
     /// <summary>-1 to 1: positive turns toward +X (the vehicle's left, in its +Z-forward space), negative toward -X.</summary>
     [Property]
-    public float Steering { get; set; }
+    public float Steering { get; set => field = Convert.Finite(value, nameof(Steering)); }
 
     [Property]
-    public float Brake { get; set; }
+    public float Brake { get; set => field = Convert.Finite(value, nameof(Brake)); }
 
     [Property]
-    public float Handbrake { get; set; }
+    public float Handbrake { get; set => field = Convert.Finite(value, nameof(Handbrake)); }
 
     /// <summary>The overall ratio between engine and wheels the game drives through, signed: negative reverses; 0 is neutral. Set it in <see cref="Stepping"/>.</summary>
     [Property]
-    public float DriveRatio { get; set; }
+    public float DriveRatio { get; set => field = Convert.Finite(value, nameof(DriveRatio)); }
 
     /// <summary>How far the clutch is engaged: 0 drives nothing, 1 is fully engaged. Set it in <see cref="Stepping"/>.</summary>
     [Property]
-    public float Clutch { get; set; }
+    public float Clutch { get; set => field = Convert.Finite(value, nameof(Clutch)); }
 
     /// <summary>Emitted before each fixed step with its length, before the inputs reach Jolt: the game's driving logic (its gearbox, assists, ABS) belongs here.</summary>
     [Signal]
@@ -475,7 +480,7 @@ public sealed unsafe partial class Vehicle : EngineObject
             throw new ValueException($"wheel {index} does not exist (the vehicle has {_wheels.Length})");
         }
 
-        _wheels[index].BrakeFactor = Math.Max(0, factor);
+        _wheels[index].BrakeFactor = Math.Max(0, Convert.Finite(factor));
     }
 
     [Method]

@@ -99,8 +99,10 @@ public sealed unsafe partial class Hitch : EngineObject
             throw new ValueException("a static body cannot be hitched");
         }
 
-        _attachPosition = point;
+        _ = Convert.ToJolt(point);
         _attachRotation = Quaternion.Normalize(pointRotation);
+        _ = Convert.ToJolt(_attachRotation, nameof(pointRotation));
+        _attachPosition = point;
         if (Kind == HitchKind.Mount)
         {
             AttachMounted(attachment, body);
@@ -154,6 +156,7 @@ public sealed unsafe partial class Hitch : EngineObject
 
         float mass = body.Motion == MotionKind.Dynamic ? _world.GetMass(attachment) : 0;
         (Vector3 position, Quaternion rotation) = AttachmentInParent();
+        _ = (Convert.ToJolt(position, "the hitch's position"), Convert.ToJolt(rotation, "the hitch's rotation")); // before the vehicle's shape changes
         MountedBody mounted = _world.MountedOf(_parent);
         _attachmentSettings = body.Settings;
         _part = mounted.Add(this, JoltApi.BodyGetShape(_world.Native, body.BodyId), position, rotation, mass);
@@ -223,7 +226,10 @@ public sealed unsafe partial class Hitch : EngineObject
         }
 
         (Vector3 position, Quaternion rotation) = AttachmentInParent();
-        _part.Owner.Move(_part, position, rotation);
+        if (Convert.IsFinite(position) && Convert.IsFinite(rotation))
+        {
+            _part.Owner.Move(_part, position, rotation);
+        }
     }
 
     // ---- Detaching --------------------------------------------------------------------------------------------------------------

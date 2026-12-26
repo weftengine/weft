@@ -40,7 +40,15 @@ public sealed unsafe partial class CharacterController : EngineObject
 
     /// <summary>The velocity the character tries to have, in meters per second, in world space. Only the horizontal part matters: gravity and jumps decide the vertical one.</summary>
     [Property]
-    public Vector3 DesiredVelocity { get; set; }
+    public Vector3 DesiredVelocity
+    {
+        get;
+        set
+        {
+            _ = Convert.ToJolt(value, "desired velocity");
+            field = value;
+        }
+    }
 
     /// <summary>Whether the character stands on something that holds it (not a slope too steep to stand on).</summary>
     [Property]
@@ -76,8 +84,8 @@ public sealed unsafe partial class CharacterController : EngineObject
     [Method]
     public void Jump(float speed)
     {
+        _jumpSpeed = Convert.Finite(speed);
         _jumpRequested = true;
-        _jumpSpeed = speed;
     }
 
     /// <summary>Puts the character (its feet) here at once; its entity follows with no blend.</summary>
@@ -119,7 +127,8 @@ public sealed unsafe partial class CharacterController : EngineObject
         _jumpRequested = false;
         _verticalSpeed = grounded && _verticalSpeed <= 0 ? 0 : _verticalSpeed + (gravity.Y * dt);
 
-        JoltApi.CharacterStep(Native, dt, Convert.ToJolt(new Vector3(DesiredVelocity.X + ground.X, _verticalSpeed + ground.Y, DesiredVelocity.Z + ground.Z)));
+        var velocity = new Vector3(DesiredVelocity.X + ground.X, _verticalSpeed + ground.Y, DesiredVelocity.Z + ground.Z);
+        JoltApi.CharacterStep(Native, dt, Convert.ToJolt(Convert.IsFinite(velocity) ? velocity : Vector3.Zero));
 
         CurrentPosition = Convert.FromJolt(JoltApi.CharacterGetPosition(Native));
         if (!IsOnGround)

@@ -56,7 +56,21 @@ public sealed unsafe partial class PhysicsShape : EngineObject
     }
 
     /// <summary>Takes over a shape Jolt made (with one reference, ours).</summary>
-    internal static PhysicsShape Own(AjShape* shape, string kind) => shape != null ? new PhysicsShape(shape, kind) : throw new PhysicsException($"Jolt could not make the {kind} shape.");
+    internal static PhysicsShape Own(AjShape* shape, string kind)
+    {
+        if (shape == null)
+        {
+            throw new PhysicsException($"Jolt could not make the {kind} shape.");
+        }
+
+        if (!float.IsFinite(JoltApi.ShapeVolume(shape)))
+        {
+            JoltApi.ShapeRelease(shape);
+            throw new ValueException($"the {kind} shape is too large");
+        }
+
+        return new PhysicsShape(shape, kind);
+    }
 
     private static void Check(float value, string name)
     {
@@ -76,7 +90,7 @@ public sealed unsafe partial class PhysicsShape : EngineObject
         Check(halfExtents.X, "half extent x");
         Check(halfExtents.Y, "half extent y");
         Check(halfExtents.Z, "half extent z");
-        return Own(JoltApi.ShapeBox(Convert.ToJolt(halfExtents), convexRadius), "box");
+        return Own(JoltApi.ShapeBox(Convert.ToJolt(halfExtents), Convert.Finite(convexRadius)), "box");
     }
 
     [Method]
@@ -176,9 +190,14 @@ public sealed unsafe partial class PhysicsShape : EngineObject
     public static PhysicsShape HeightField(float[] heights, int size, Vector3 offset, Vector3 scale)
     {
         PhysicsLibrary.EnsureInitialized();
-        if (size < 2 || heights.Length != size * size)
+        if (size < 2 || heights.Length != (long)size * size)
         {
             throw new ValueException($"a height field of size {size} needs {size}x{size} heights, got {heights.Length}");
+        }
+
+        foreach (float height in heights)
+        {
+            _ = Convert.Finite(height);
         }
 
         fixed (float* data = heights)

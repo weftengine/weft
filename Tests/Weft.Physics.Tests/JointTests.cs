@@ -58,6 +58,26 @@ public sealed class JointTests : PhysicsFixture
     }
 
     [Fact]
+    public void AJointWhoseNumbersAreNotFiniteIsNotMadeOrKeepsWhatItHad()
+    {
+        (Entity door, _) = Door(new Joint { LowerLimit = float.NaN, UpperLimit = 90 });
+        Run(0.1);
+        Assert.Equal(0, Physics.JointCount);
+
+        Joint joint = Ecs.Get<Joint>(door);
+        joint.LowerLimit = 0;
+        Ecs.Set(door, joint);
+        Run(0.1);
+        Assert.Equal(1, Physics.JointCount);
+
+        joint.UpperLimit = float.NaN;
+        Ecs.Set(door, joint);
+        Run(0.5);
+        Assert.Equal(1, Physics.JointCount);
+        Assert.InRange(StateOf(door).Value, -2, 92);
+    }
+
+    [Fact]
     public void ADoorWithLimitsFromZeroToNinetyDegreesStaysWithinThemWhicheverWayItIsPushed()
     {
         (Entity door, _) = Door(new Joint { LowerLimit = 0, UpperLimit = 90 });
