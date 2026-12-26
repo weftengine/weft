@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Weft.Content;
 using Weft.Content.FileSystem;
@@ -69,6 +70,33 @@ public sealed record PrefabEntityInfo(
 /// </summary>
 public sealed class PrefabInspectorModel(EditorProject project)
 {
+    // What Watch gave last: for which entity of which world, in which state of the history, when, and how long it took to work out.
+    private (World World, Entity Entity, long Revision, long At, TimeSpan Took, PrefabEntityInfo? Info)? _watched;
+
+    /// <summary>
+    /// What <see cref="Inspect"/> says, for a panel that asks every frame. The whole instance is worked out for it, so the answer is kept: after a change (and while the game runs) it is worked out
+    /// again as often as takes a tenth of the time, which is every frame for a small instance and a few times a second for one of thousands of entities. When the history says nothing changed it takes a
+    /// hundredth (a file may have become read-only). Another entity, or something this model did, is looked at at once.
+    /// </summary>
+    public PrefabEntityInfo? Watch(Entity entity)
+    {
+        World world = project.World;
+        long revision = project.History.Revision;
+        if (_watched is { } last && ReferenceEquals(last.World, world) && last.Entity == entity && world.IsAlive(entity))
+        {
+            bool changed = project.IsPlaying || last.Revision != revision;
+            if (Stopwatch.GetElapsedTime(last.At) < last.Took * (changed ? 10 : 100))
+            {
+                return last.Info;
+            }
+        }
+
+        long start = Stopwatch.GetTimestamp();
+        PrefabEntityInfo? info = Inspect(entity);
+        _watched = (world, entity, revision, Stopwatch.GetTimestamp(), Stopwatch.GetElapsedTime(start), info);
+        return info;
+    }
+
     /// <summary>Inspects <paramref name="entity"/> in <see cref="EditorProject.World"/>; returns null when it is not part of a prefab instance.</summary>
     public PrefabEntityInfo? Inspect(Entity entity)
     {
@@ -164,6 +192,7 @@ public sealed class PrefabInspectorModel(EditorProject project)
 
         try
         {
+            _watched = null;
             project.History.Execute(PrefabCommands.Revert(project.WorldRef, info.OutermostRoot, chosen));
             project.History.Seal();
             error = null;
@@ -189,6 +218,7 @@ public sealed class PrefabInspectorModel(EditorProject project)
 
         try
         {
+            _watched = null;
             project.History.Execute(PrefabCommands.RevertAll(project.WorldRef, info.OutermostRoot));
             project.History.Seal();
             error = null;
@@ -241,6 +271,7 @@ public sealed class PrefabInspectorModel(EditorProject project)
 
         try
         {
+            _watched = null;
             _ = project.World.ApplyOverrides(info.OutermostRoot, chosen, target);
             project.ApplyPrefabUpdatesToAllWorlds();
             project.NotifyAssetsChanged();
@@ -267,6 +298,7 @@ public sealed class PrefabInspectorModel(EditorProject project)
 
         try
         {
+            _watched = null;
             _ = project.World.ApplyAllOverrides(info.OutermostRoot, target);
             project.ApplyPrefabUpdatesToAllWorlds();
             project.NotifyAssetsChanged();

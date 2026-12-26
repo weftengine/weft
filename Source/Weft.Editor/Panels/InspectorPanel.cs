@@ -82,7 +82,7 @@ public sealed unsafe class InspectorPanel
             _nameText = world.GetName(entity) ?? "";
         }
 
-        PrefabEntityInfo? prefab = targets.Count == 1 ? _prefabModel.Inspect(entity) : null;
+        PrefabEntityInfo? prefab = targets.Count == 1 ? _prefabModel.Watch(entity) : null;
         if (prefab is not null)
         {
             if (DrawPrefabBanner(ctx, project, prefab, locked))

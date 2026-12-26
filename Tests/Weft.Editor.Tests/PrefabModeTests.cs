@@ -290,6 +290,39 @@ public sealed unsafe class PrefabModeTests
     }
 
     [Fact]
+    public void ThePanelDoesNotWorkOutALargeInstanceEveryFrame()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        rig.Write("game/prefabs/big.wprf", $"<Prefab version=\"1\" nextId=\"2005\"><Entity id=\"1\" name=\"Big\">{string.Concat(Enumerable.Range(2, 2000).Select(i => $"<Entity id=\"{i}\" name=\"p{i}\"><Transform Position=\"{i} 0 0\"/></Entity>"))}</Entity></Prefab>");
+        Entity root = project.World.Instantiate("res://prefabs/big.wprf");
+        Entity part = project.World.Children(root)[0];
+        var model = new PrefabInspectorModel(project);
+
+        Assert.Equal(root, model.Watch(root)!.Entity);
+        PrefabEntityInfo first = model.Watch(part)!; // another entity: at once
+        Assert.Equal(part, first.Entity);
+        Assert.False(first.IsNameOverridden);
+        Assert.Same(first, model.Watch(part)); // the next frame
+
+        // A change is seen, though not in the same frame.
+        Assert.True(project.Rename(part, "Renamed"));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        PrefabEntityInfo seen = first;
+        while (!seen.IsNameOverridden && watch.Elapsed < TimeSpan.FromSeconds(30))
+        {
+            System.Threading.Thread.Sleep(5);
+            seen = model.Watch(part)!;
+        }
+
+        Assert.True(seen.IsNameOverridden);
+
+        // What the model itself did is seen at once.
+        Assert.True(model.TryRevert(seen, [seen.EntityOverrides.Single(static o => o.Kind == PrefabOverrideKind.Name)], out string? error), error);
+        Assert.False(model.Watch(part)!.IsNameOverridden);
+    }
+
+    [Fact]
     public void CreatePrefabAndUnpackPrefabAreUndoable()
     {
         using var rig = new ProjectRig();

@@ -63,7 +63,8 @@ public sealed class EditHistory
     /// </summary>
     public bool IsAtSavePoint => Revision == _savedRevision;
 
-    private long Revision => _undo.Count > 0 ? _undo[^1].Revision : _baseRevision;
+    /// <summary>A number for the state the steps have brought the world to: another one after every step, undo, redo and <see cref="Clear"/>, and the same one again when the world is back in a state.</summary>
+    public long Revision => _undo.Count > 0 ? _undo[^1].Revision : _baseRevision;
 
     /// <summary>Raised when the history changed (a command ran, undo, redo, clear): the editor marks the scene as modified.</summary>
     public event Action? Changed;
