@@ -44,6 +44,45 @@ function(weft_library target)
   endforeach()
 endfunction()
 
+# Copies vendored source files into `out` (at the same paths as under `root`) and applies the library's patches to the copies, in the order of their names. ThirdParty/ stays as upstream shipped it.
+# A patch that does not apply exactly stops the build: after an update of the library it has to be made again, or removed because upstream has the fix. Native/README.md says how.
+function(weft_patched_sources root patches out)
+  find_package(Git REQUIRED QUIET)
+  file(GLOB patch_files CONFIGURE_DEPENDS "${patches}/*.patch")
+  list(SORT patch_files)
+  if(NOT patch_files)
+    message(FATAL_ERROR "No patches in ${patches}.")
+  endif()
+
+  set(work "${out}.work")
+  file(REMOVE_RECURSE "${work}")
+  foreach(source IN LISTS ARGN)
+    file(READ "${root}/${source}" text)
+    string(REPLACE "\r\n" "\n" text "${text}")
+    file(WRITE "${work}/${source}" "${text}")
+  endforeach()
+
+  # Without the ceiling, git finds the engine's repository above the build directory, and skips every file of the patch without an error.
+  get_filename_component(ceiling "${work}" DIRECTORY)
+  foreach(patch IN LISTS patch_files)
+    execute_process(
+      COMMAND "${CMAKE_COMMAND}" -E env --unset=GIT_DIR --unset=GIT_WORK_TREE "GIT_CEILING_DIRECTORIES=${ceiling}"
+              "${GIT_EXECUTABLE}" -c core.autocrlf=false apply --whitespace=nowarn "${patch}"
+      WORKING_DIRECTORY "${work}"
+      RESULT_VARIABLE result
+      ERROR_VARIABLE error)
+    if(NOT result EQUAL 0)
+      message(FATAL_ERROR "The patch ${patch} does not apply to ${root}:\n${error}\nIf the library was updated, make the patch again or remove it (Native/README.md).")
+    endif()
+  endforeach()
+
+  foreach(source IN LISTS ARGN)
+    configure_file("${work}/${source}" "${out}/${source}" COPYONLY) # a copy that did not change keeps its time, and is not compiled again
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${root}/${source}")
+  endforeach()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${patch_files})
+endfunction()
+
 add_subdirectory(flecs)
 add_subdirectory(luau)
 add_subdirectory(freetype)

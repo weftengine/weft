@@ -7,6 +7,8 @@ Most binaries are upstream's own. The ones that upstream does not publish in a f
 versions and flags and checks the result. To update one: change its tag and commit there, start the workflow **Vendored libraries** (`gh workflow run vendored_libraries.yml -f library=gns`; on Linux the script also runs in a container, see
 its first lines), copy the artifacts into `<lib>/lib/<rid>/`, and update the checksums and this page.
 
+The sources here stay as upstream shipped them. What we have to change in one is a patch in `Native/<lib>/patches/`, applied to a copy when the native libraries are built; a patch that no longer applies stops the build (`Native/README.md`).
+
 Everything under `<lib>/lib/` (the prebuilt binaries, except `SHA256SUMS`) is a Git LFS object; run `git lfs install` once
 and clone as usual. CI pulls only the files for its own platform (`git lfs pull --include=…`). Only the per-platform directories
 `lib/<os>-<arch>/` are LFS objects; a library's own `lib/` source directory is not.
@@ -278,6 +280,7 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
 - License: MIT or public domain, your choice (`stb/LICENSE.txt` has the same two alternatives as the end of the file)
 - Vendored: `stb/stb_vorbis.c`, unchanged (next to `stb_image.h`).
 - Built: into `audio_decode` (see below), with `STB_VORBIS_NO_STDIO` and `STB_VORBIS_NO_PUSHDATA_API`: decoding from memory only.
+  Compiled from a copy in the build directory with `Native/audio_decode/patches/` applied (checks of the sizes a file claims: sound files come from mods). See `Native/README.md`.
 
 ## dr_libs
 

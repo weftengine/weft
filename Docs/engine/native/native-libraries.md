@@ -1,6 +1,6 @@
 # Native libraries
 
-Raw C\# bindings over third-party libraries and internal C shims. Provenance and build instructions live in `ThirdParty/README.md`.
+Raw C\# bindings over third-party libraries and internal C shims. Provenance and build instructions live in `ThirdParty/README.md`. Vendored sources are never edited: what we change is a patch file in `Native/<library>/patches/`, applied to a copy in the build directory (`Native/README.md`).
 
 ## Luau (`Weft.Native.Luau`)
 
@@ -302,6 +302,7 @@ AudioDecode.Close(dec);
 ```
 
 - **Memory & I/O:** Detects format from magic bytes; outputs interleaved 32-bit floats at source channels/sample rate; supports `Rewind`. Never touches disk—caller must keep input memory alive until `Close`.
+- **Damaged files:** Sound files come from mods, so a damaged one is refused (`Open` returns null) or ends early. `stb_vorbis` does not check the sizes a file claims; the checks are patches in `Native/audio_decode/patches/`.
 
 ## GameNetworkingSockets (`Weft.Native.Net`)
 

@@ -11,6 +11,9 @@ indent_size = 4
 [*.{json,yml,yaml,props,targets,csproj,slnx,md,xml,wscn,wprf,wimp,wgam,wmod}]
 indent_size = 2
 
+[*.patch]
+trim_trailing_whitespace = false
+
 [*.{ps1,cmd}]
 end_of_line = crlf
 

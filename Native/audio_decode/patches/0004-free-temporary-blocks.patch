@@ -1,0 +1,65 @@
+stb_vorbis: free the temporary blocks of a file that is refused halfway
+
+Every early return of start_decoder leaked them, up to 16 MB for each file. They are remembered in the decoder (at most four are in use at once), and what is left goes with it.
+
+diff --git a/stb_vorbis.c b/stb_vorbis.c
+index 6d63559..5511e87 100644
+--- a/stb_vorbis.c
++++ b/stb_vorbis.c
+@@ -784,6 +784,7 @@ typedef struct
+ 
+ struct stb_vorbis
+ {
++   void *weft_temp[4]; // the temporary blocks that are not freed yet
+   // user-accessible info
+    unsigned int sample_rate;
+    int channels;
+@@ -964,14 +965,23 @@ static void *setup_malloc(vorb *f, size_t sz)
+    return sz ? malloc(sz) : NULL;
+ }
+ 
++static void weft_forget_temp(vorb *f, void *p)
++{
++   int i;
++   for (i=0; i < 4; ++i)
++      if (f->weft_temp[i] == p) f->weft_temp[i] = NULL;
++}
++
+ static void setup_free(vorb *f, void *p)
+ {
++   weft_forget_temp(f, p);
+    if (f->alloc.alloc_buffer) return; // do nothing; setup mem is a stack
+    free(p);
+ }
+ 
+ static void *setup_temp_malloc(vorb *f, size_t sz)
+ {
++   int i;
+    if (sz > WEFT_MAX_SETUP) return NULL;
+    sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
+    if (f->alloc.alloc_buffer) {
+@@ -979,11 +989,14 @@ static void *setup_temp_malloc(vorb *f, size_t sz)
+       f->temp_offset -= sz;
+       return (char *) f->alloc.alloc_buffer + f->temp_offset;
+    }
+-   return malloc(sz);
++   for (i=0; i < 4; ++i)
++      if (f->weft_temp[i] == NULL) return f->weft_temp[i] = malloc(sz);
++   return NULL;
+ }
+ 
+ static void setup_temp_free(vorb *f, void *p, int sz)
+ {
++   weft_forget_temp(f, p);
+    if (f->alloc.alloc_buffer) {
+       f->temp_offset += (sz+7)&~7;
+       return;
+@@ -4279,6 +4292,8 @@ static void vorbis_deinit(stb_vorbis *p)
+       setup_free(p, p->window[i]);
+       setup_free(p, p->bit_reverse[i]);
+    }
++   for (i=0; i < 4; ++i)
++      free(p->weft_temp[i]);
+    #ifndef STB_VORBIS_NO_STDIO
+    if (p->close_on_free) fclose(p->f);
+    #endif

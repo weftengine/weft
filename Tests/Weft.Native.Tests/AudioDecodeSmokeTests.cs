@@ -115,4 +115,75 @@ public unsafe class AudioDecodeSmokeTests
             Assert.True(DecodeApi.Open(data, 2, &info) == null);
         }
     }
+
+    /// <summary>Opens a file and reads what it gives. What a damaged file sounds like does not matter: it is refused or decoded, and the process goes on.</summary>
+    private static bool Survives(byte[] bytes)
+    {
+        fixed (byte* data = bytes)
+        {
+            AaInfo info;
+            AaDecoder* decoder = DecodeApi.Open(data, (nuint)bytes.Length, &info);
+            if (decoder == null)
+            {
+                return false;
+            }
+
+            if (info.Channels <= 32)
+            {
+                float[] block = new float[512 * (int)info.Channels];
+                fixed (float* buffer = block)
+                {
+                    for (int i = 0; i < 64 && DecodeApi.Read(decoder, buffer, 512) > 0; i++)
+                    {
+                    }
+                }
+            }
+
+            DecodeApi.Close(decoder);
+            return true;
+        }
+    }
+
+    [Theory]
+    [InlineData(0x20000001)] // 8 bytes for each does not fit in 32 bits
+    [InlineData(0x10000000)]
+    [InlineData(-1)]
+    [InlineData(100_000)] // more than the file can hold
+    public void AnOggFileThatClaimsMoreCommentsThanItHasIsRefused(int count)
+    {
+        Require();
+        byte[] bytes = File.ReadAllBytes(Fixture("tone.ogg"));
+        int vendor = bytes.AsSpan().IndexOf("\u0003vorbis"u8) + 7;
+        int comments = vendor + 4 + BitConverter.ToInt32(bytes, vendor);
+        BitConverter.TryWriteBytes(bytes.AsSpan(comments), count);
+        Assert.False(Survives(bytes));
+
+        bytes = File.ReadAllBytes(Fixture("tone.ogg"));
+        BitConverter.TryWriteBytes(bytes.AsSpan(vendor), count);
+        Assert.False(Survives(bytes));
+    }
+
+    [Theory]
+    [InlineData("tone.wav")]
+    [InlineData("tone.flac")]
+    [InlineData("tone.ogg")]
+    [InlineData("tone.mp3")]
+    public void ADamagedFileDoesNotEndTheProcess(string file)
+    {
+        Require();
+        byte[] good = File.ReadAllBytes(Fixture(file));
+        var random = new Random(7);
+        for (int run = 0; run < 1500; run++)
+        {
+            byte[] bytes = good.AsSpan(0, run % 4 == 0 ? random.Next(4, good.Length) : good.Length).ToArray();
+            for (int i = random.Next(1, 6); i > 0; i--)
+            {
+                // Most of what a decoder trusts is in the headers.
+                int at = random.Next(random.Next(2) == 0 ? Math.Min(400, bytes.Length) : bytes.Length);
+                bytes[at] = (byte)(random.Next(3) == 0 ? 0xFF : random.Next(256));
+            }
+
+            Survives(bytes);
+        }
+    }
 }

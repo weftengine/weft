@@ -1,0 +1,28 @@
+stb_vorbis: keep the submaps and unknown codes inside their arrays
+
+A mapping has up to 16 submaps and there was room for 15. A code that is not in a sparse codebook gives -1, which is not an index.
+
+diff --git a/stb_vorbis.c b/stb_vorbis.c
+index f3fd51f..6d63559 100644
+--- a/stb_vorbis.c
++++ b/stb_vorbis.c
+@@ -755,8 +755,8 @@ typedef struct
+    uint16 coupling_steps;
+    MappingChannel *chan;
+    uint8  submaps;
+-   uint8  submap_floor[15]; // varies
+-   uint8  submap_residue[15]; // varies
++   uint8  submap_floor[16]; // varies
++   uint8  submap_residue[16]; // varies
+ } Mapping;
+ 
+ typedef struct
+@@ -1758,7 +1758,7 @@ static int codebook_decode_scalar(vorb *f, Codebook *c)
+ 
+ #define DECODE(var,f,c)                                       \
+    DECODE_RAW(var,f,c)                                        \
+-   if (c->sparse) var = c->sorted_values[var];
++   if (c->sparse && var >= 0) var = c->sorted_values[var];
+ 
+ #ifndef STB_VORBIS_DIVIDES_IN_CODEBOOK
+   #define DECODE_VQ(var,f,c)   DECODE_RAW(var,f,c)

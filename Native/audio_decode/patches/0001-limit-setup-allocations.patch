@@ -1,0 +1,42 @@
+stb_vorbis: do not cut allocation sizes to 32 bits, and limit what one file may allocate
+
+The allocation functions took the size as an int, so the size of a large table became a small number and the table was written past its end.
+Real files need well under a megabyte for their setup; 64 MB in all is refused.
+
+diff --git a/stb_vorbis.c b/stb_vorbis.c
+index 3e5c250..0311833 100644
+--- a/stb_vorbis.c
++++ b/stb_vorbis.c
+@@ -947,8 +947,12 @@ static void *make_block_array(void *mem, int count, int size)
+    return p;
+ }
+ 
+-static void *setup_malloc(vorb *f, int sz)
++// the most memory the setup of a file may ask for, in bytes
++#define WEFT_MAX_SETUP (64u << 20)
++
++static void *setup_malloc(vorb *f, size_t sz)
+ {
++   if (sz > WEFT_MAX_SETUP || f->setup_memory_required > WEFT_MAX_SETUP) return NULL;
+    sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
+    f->setup_memory_required += sz;
+    if (f->alloc.alloc_buffer) {
+@@ -966,8 +970,9 @@ static void setup_free(vorb *f, void *p)
+    free(p);
+ }
+ 
+-static void *setup_temp_malloc(vorb *f, int sz)
++static void *setup_temp_malloc(vorb *f, size_t sz)
+ {
++   if (sz > WEFT_MAX_SETUP) return NULL;
+    sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
+    if (f->alloc.alloc_buffer) {
+       if (f->temp_offset - sz < f->setup_offset) return NULL;
+@@ -3857,6 +3862,7 @@ static int start_decoder(vorb *f)
+             if (values < 0) return error(f, VORBIS_invalid_setup);
+             c->lookup_values = (uint32) values;
+          } else {
++            if ((size_t) c->entries * c->dimensions > WEFT_MAX_SETUP) return error(f, VORBIS_invalid_setup);
+             c->lookup_values = c->entries * c->dimensions;
+          }
+          if (c->lookup_values == 0) return error(f, VORBIS_invalid_setup);
