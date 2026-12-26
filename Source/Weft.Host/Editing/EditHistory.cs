@@ -103,6 +103,7 @@ public sealed class EditHistory
         _sealed = true;
     }
 
+    /// <summary>Takes the last step back; false when there is none. When the command throws, the step stays, and can be tried again.</summary>
     public bool Undo()
     {
         if (_undo.Count == 0)
@@ -111,14 +112,15 @@ public sealed class EditHistory
         }
 
         (IEditCommand command, long revision) = _undo[^1];
-        _undo.RemoveAt(_undo.Count - 1);
         command.Undo();
+        _undo.RemoveAt(_undo.Count - 1);
         _redo.Add((command, revision));
         _sealed = true;
         Changed?.Invoke();
         return true;
     }
 
+    /// <summary>Does the last undone step again; false when there is none. When the command throws, the step stays, and can be tried again.</summary>
     public bool Redo()
     {
         if (_redo.Count == 0)
@@ -127,8 +129,8 @@ public sealed class EditHistory
         }
 
         (IEditCommand command, long revision) = _redo[^1];
-        _redo.RemoveAt(_redo.Count - 1);
         command.Apply();
+        _redo.RemoveAt(_redo.Count - 1);
         _undo.Add((command, revision));
         _sealed = true;
         Changed?.Invoke();

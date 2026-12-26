@@ -51,6 +51,45 @@ public sealed class EditHistoryTests : IDisposable
         return bytes;
     }
 
+    private sealed class Stubborn : IEditCommand
+    {
+        public bool Refuses { get; set; }
+
+        public string Name => "Stubborn";
+
+        public void Apply() => Run();
+
+        public void Undo() => Run();
+
+        public bool TryMerge(IEditCommand following) => false;
+
+        private void Run()
+        {
+            if (Refuses)
+            {
+                throw new InvalidOperationException("not now");
+            }
+        }
+    }
+
+    [Fact]
+    public void AStepThatFailsStaysInTheHistory()
+    {
+        var command = new Stubborn();
+        _history.Execute(command);
+        command.Refuses = true;
+        Assert.Throws<InvalidOperationException>(() => _history.Undo());
+        Assert.True(_history.CanUndo);
+        Assert.False(_history.CanRedo);
+
+        command.Refuses = false;
+        Assert.True(_history.Undo());
+        command.Refuses = true;
+        Assert.Throws<InvalidOperationException>(() => _history.Redo());
+        Assert.True(_history.CanRedo);
+        Assert.False(_history.CanUndo);
+    }
+
     [Fact]
     public void ACommandIsUndoneAndRedoneAndANewOneDropsTheRedoList()
     {

@@ -222,11 +222,24 @@ public sealed class EditorProject : IDisposable
     /// <summary>What <see cref="Redo"/> does again, or null when there is nothing.</summary>
     public string? RedoName => RedoFrom?.RedoName;
 
-    /// <summary>Takes back the last edit, of the active world or of an asset file, whichever was later.</summary>
-    public bool Undo() => UndoFrom.Undo();
+    /// <summary>Takes back the last edit, of the active world or of an asset file, whichever was later. False when there is none, or when it could not be taken back (the log says why, and the step stays).</summary>
+    public bool Undo() => Try(UndoFrom.Undo, "undone", UndoName);
 
-    /// <summary>Does the edit again that <see cref="Undo"/> took back last.</summary>
-    public bool Redo() => RedoFrom?.Redo() ?? false;
+    /// <summary>Does the edit again that <see cref="Undo"/> took back last. False like <see cref="Undo"/>.</summary>
+    public bool Redo() => RedoFrom is { } history && Try(history.Redo, "done again", RedoName);
+
+    private static bool Try(Func<bool> step, string what, string? name)
+    {
+        try
+        {
+            return step();
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException || IsFileProblem(e))
+        {
+            Log.Error("Editor", $"{name} could not be {what}: {e.Message}");
+            return false;
+        }
+    }
 
     /// <summary>The selected entities in the active world (the active prefab stage's in prefab mode, otherwise the scene's). See <see cref="Editing.Selection"/>.</summary>
     public Selection Selected => ActiveStage is { } stage ? stage.Selected : _sceneSelected;

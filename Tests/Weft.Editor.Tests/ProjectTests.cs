@@ -459,6 +459,24 @@ public sealed class ProjectTests
     }
 
     [Fact]
+    public void AStepThatCannotBeUndoneIsReportedAndStays()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        Entity gone = project.CreateEmpty();
+        project.Delete(gone);
+        Entity taker = rig.World.CreateEntity("taker");                   // made behind the history's back: it gets the number of the deleted one
+        string? name = project.UndoName;
+
+        Assert.False(project.Undo());
+        Assert.Equal(name, project.UndoName);
+
+        rig.World.Destroy(taker);
+        Assert.True(project.Undo());
+        Assert.True(rig.World.IsAlive(gone));
+    }
+
+    [Fact]
     public void SeveralSelectedEntitiesSurvivePlayAndStop()
     {
         using var rig = new ProjectRig();
