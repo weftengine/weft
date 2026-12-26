@@ -283,6 +283,30 @@ public class RouterTests
     }
 
     [Fact]
+    public void MotionAndTheEndOfAFrameAllocateNothing()
+    {
+        InputActionRouter router = Router(["on_foot", "menu"]);
+        void Frame()
+        {
+            router.Axis("Mouse X", 3f, 0);
+            router.Axis("Mouse Y", -2f, 0);
+            router.Axis("Joy LX", 0.2f, 0);
+            router.Axis("Joy LT", 0.1f, 0);
+            _ = router.InContext("lights");
+            router.EndFrame();
+        }
+
+        Frame();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+        {
+            Frame();
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
     public void TheMostSpecificModifiersWin()
     {
         InputActionRouter r = Router(s_driving);

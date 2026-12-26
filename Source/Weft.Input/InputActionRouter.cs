@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Weft.Native.Sdl;
 using Weft.Platform;
 using Weft.Reflection;
@@ -129,7 +130,7 @@ public sealed partial class InputActionRouter : EngineObject
     public bool InContext(string action)
     {
         InputAction? found = _map?.Find(action);
-        return found is not null && Array.Exists(found.ContextArray, c => Array.IndexOf(_contexts, c) >= 0);
+        return found is not null && _contexts.AsSpan().IndexOfAny(found.ContextArray) >= 0;
     }
 
     /// <summary>
@@ -286,8 +287,9 @@ public sealed partial class InputActionRouter : EngineObject
     {
         if (Binding.DeviceOf(axis) == InputDevice.Mouse)
         {
-            _axes[axis + "+"] = _axes.GetValueOrDefault(axis + "+") + Math.Max(value, 0f);
-            _axes[axis + "-"] = _axes.GetValueOrDefault(axis + "-") + Math.Max(-value, 0f);
+            (string up, string down) = Directions(axis);
+            CollectionsMarshal.GetValueRefOrAddDefault(_axes, up, out _) += Math.Max(value, 0f);
+            CollectionsMarshal.GetValueRefOrAddDefault(_axes, down, out _) += Math.Max(-value, 0f);
         }
         else if (Binding.IsTrigger(axis))
         {
@@ -295,20 +297,33 @@ public sealed partial class InputActionRouter : EngineObject
         }
         else
         {
-            SetAxis(axis + "+", Math.Max(value, 0f), time);
-            SetAxis(axis + "-", Math.Max(-value, 0f), time);
+            (string up, string down) = Directions(axis);
+            SetAxis(up, Math.Max(value, 0f), time);
+            SetAxis(down, Math.Max(-value, 0f), time);
         }
     }
+
+    // The two inputs an axis is: a mouse can move thousands of times a second, so their names are not made each time.
+    private static (string Up, string Down) Directions(string axis) => axis switch
+    {
+        "Mouse X" => ("Mouse X+", "Mouse X-"),
+        "Mouse Y" => ("Mouse Y+", "Mouse Y-"),
+        "Joy LX" => ("Joy LX+", "Joy LX-"),
+        "Joy LY" => ("Joy LY+", "Joy LY-"),
+        "Joy RX" => ("Joy RX+", "Joy RX-"),
+        "Joy RY" => ("Joy RY+", "Joy RY-"),
+        _ => (axis + "+", axis + "-"),
+    };
 
     /// <summary>The frame's logic has read the mouse's motion: it starts again from zero.</summary>
     [Method]
     public void EndFrame()
     {
-        foreach (string key in new List<string>(_axes.Keys))
+        foreach (string key in _axes.Keys)
         {
             if (Binding.DeviceOf(key) == InputDevice.Mouse)
             {
-                _axes[key] = 0;
+                CollectionsMarshal.GetValueRefOrNullRef(_axes, key) = 0;
             }
         }
     }
