@@ -492,6 +492,42 @@ public class AudioFileTests : AudioFixture
     }
 
     [Fact]
+    public void NumbersThatAreNoneNeitherReachOpenAlNorStopTheNextSound()
+    {
+        Entity ear = Listener();
+        Entity source = Emitter(new Double3(-2, 0, 0));
+        AudioSound tone = Audio.LoadSound(Write("tone.wav", WavFile.Tone(440, 2)));
+        using var log = new LogCapture();
+        AudioVoice voice = tone.Play(entity: source);
+        Run(0.1);
+
+        voice.Volume = float.NaN;
+        voice.Volume = float.PositiveInfinity;
+        voice.Pitch = float.NaN;
+        voice.Pitch = float.PositiveInfinity;
+        voice.MinDistance = float.NaN;
+        voice.MaxDistance = float.NaN;
+        voice.MaxDistance = float.PositiveInfinity;
+        Audio.GetBus("fx").Volume = float.NaN;
+        Audio.Volume = float.NaN;
+        Audio.Volume = 1;
+        Run(0.1);
+        foreach (Entity entity in new[] { source, ear })
+        {
+            Ecs.Set(entity, new Transform(new Double3(double.NaN, 0, 0), System.Numerics.Quaternion.Identity, System.Numerics.Vector3.One));
+            Run(0.1);
+            Ecs.Set(entity, new Transform(new Double3(1e300, 0, 0), System.Numerics.Quaternion.Identity, System.Numerics.Vector3.One));
+            Run(0.1);
+        }
+
+        AudioVoice next = tone.Play("fx", float.NaN, float.NaN, entity: source);
+        Assert.True(next.IsPlaying);
+        Assert.Equal(1, next.Pitch);
+        Assert.Equal(0, next.Volume);
+        Assert.Empty(log.Lines("Audio"));
+    }
+
+    [Fact]
     public void TwoSystemsDoNotGetIntoEachOther()
     {
         string tone = Write("tone.wav", WavFile.Tone(440, 3));

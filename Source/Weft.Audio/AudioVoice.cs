@@ -72,7 +72,7 @@ public sealed partial class AudioVoice : EngineObject
         get => _volume;
         set
         {
-            _volume = Math.Max(0, value);
+            _volume = AudioSystem.GainOf(value);
             if (_playback is not null)
             {
                 _playback.Volume = _volume;
@@ -87,7 +87,7 @@ public sealed partial class AudioVoice : EngineObject
         get => _pitch;
         set
         {
-            _pitch = Math.Max(0.01f, value);
+            _pitch = AudioSystem.PitchOf(value);
             if (_playback is not null)
             {
                 _playback.Pitch = _pitch;

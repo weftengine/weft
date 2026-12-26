@@ -64,7 +64,7 @@ public sealed partial class AudioBus : EngineObject
                 return;
             }
 
-            _volume = Math.Max(0, value);
+            _volume = AudioSystem.GainOf(value);
             _system.BusChanged(this);
         }
     }

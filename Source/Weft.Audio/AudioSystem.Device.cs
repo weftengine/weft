@@ -295,6 +295,7 @@ public sealed unsafe partial class AudioSystem
         if (_filter == 0)
         {
             uint filter;
+            _ = AL.AlGetError();
             AL.AlGenFilters(1, &filter);
             if (!Ok("make a filter"))
             {

@@ -1,13 +1,42 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using Weft.Content.FileSystem;
+using Weft.Core.Logging;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Native.Tests;
 using Weft.Reflection;
 
 namespace Weft.Audio.Tests;
+
+/// <summary>Collects the lines of the log while it is installed.</summary>
+internal sealed class LogCapture : ILogSink, IDisposable
+{
+    private readonly List<LogEntry> _entries = [];
+
+    public LogCapture() => Log.AddSink(this);
+
+    public void Write(in LogEntry entry)
+    {
+        lock (_entries)
+        {
+            _entries.Add(entry);
+        }
+    }
+
+    public string[] Lines(string category)
+    {
+        lock (_entries)
+        {
+            return [.. _entries.Where(e => e.Category == category).Select(e => e.Message)];
+        }
+    }
+
+    public void Dispose() => Log.RemoveSink(this);
+}
 
 /// <summary>
 /// An ECS world and an audio system that mixes the game's time into a WAV file, which <see cref="Finish"/> closes and reads. The tests skip without OpenAL Soft installed.

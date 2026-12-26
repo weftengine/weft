@@ -108,7 +108,7 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
         get => _masterVolume;
         set
         {
-            _masterVolume = Math.Max(0, value);
+            _masterVolume = GainOf(value);
             if (IsActive)
             {
                 MakeCurrent();
@@ -139,6 +139,12 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
             Log.Warn("Audio", message);
         }
     }
+
+    /// <summary>A volume that OpenAL takes: 0 for one that is negative or not a number.</summary>
+    internal static float GainOf(float value) => value > 0 ? Math.Min(value, 1000) : 0;
+
+    /// <summary>A pitch that OpenAL takes: 1 for one that is not a number.</summary>
+    internal static float PitchOf(float value) => float.IsNaN(value) ? 1 : Math.Clamp(value, 0.01f, 100);
 
     /// <summary>Logs an OpenAL error left by the calls since the last check; true when there was none.</summary>
     internal static bool Ok(string what)
@@ -609,6 +615,7 @@ public sealed unsafe partial class AudioSystem : EngineObject, IDisposable
     private uint MakeBuffer(ReadOnlySpan<float> samples, int channels, int rate)
     {
         MakeCurrent();
+        _ = AL.AlGetError(); // what others left is not this one's
         uint buffer;
         AL.AlGenBuffers(1, &buffer);
         fixed (float* data = samples)

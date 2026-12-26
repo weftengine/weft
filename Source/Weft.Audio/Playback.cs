@@ -159,8 +159,8 @@ internal sealed unsafe class Playback
         _sound = sound;
         Bus = bus;
         Looping = looping;
-        _minDistance = sound.MinDistance;
-        _maxDistance = sound.MaxDistance;
+        _minDistance = Distance(sound.MinDistance, 1);
+        _maxDistance = Distance(sound.MaxDistance, 10000);
     }
 
     public AudioBus Bus { get; }
@@ -178,8 +178,9 @@ internal sealed unsafe class Playback
 
     public static Playback? Start(AudioSystem system, AudioSound sound, AudioBus bus, float volume, float pitch, bool loop, Entity entity)
     {
-        var playback = new Playback(system, sound, bus, loop) { Entity = entity, _volume = Math.Max(0, volume), _pitch = Math.Max(0.01f, pitch) };
+        var playback = new Playback(system, sound, bus, loop) { Entity = entity, _volume = AudioSystem.GainOf(volume), _pitch = AudioSystem.PitchOf(pitch) };
         system.MakeCurrent();
+        _ = AL.AlGetError(); // what others left is not this one's
         uint source;
         AL.AlGenSources(1, &source);
         if (!AudioSystem.Ok("make a source"))
@@ -235,7 +236,7 @@ internal sealed unsafe class Playback
         get => _volume;
         set
         {
-            _volume = Math.Max(0, value);
+            _volume = AudioSystem.GainOf(value);
             Apply();
         }
     }
@@ -245,7 +246,7 @@ internal sealed unsafe class Playback
         get => _pitch;
         set
         {
-            _pitch = Math.Max(0.01f, value);
+            _pitch = AudioSystem.PitchOf(value);
             if (_source != 0)
             {
                 _system.MakeCurrent();
@@ -259,7 +260,7 @@ internal sealed unsafe class Playback
         get => _minDistance;
         set
         {
-            _minDistance = value;
+            _minDistance = Distance(value, 1);
             ApplyDistances();
         }
     }
@@ -269,7 +270,7 @@ internal sealed unsafe class Playback
         get => _maxDistance;
         set
         {
-            _maxDistance = value;
+            _maxDistance = Distance(value, 10000);
             ApplyDistances();
         }
     }
@@ -316,6 +317,8 @@ internal sealed unsafe class Playback
             return frames / (float)_sound.SampleRate;
         }
     }
+
+    private static float Distance(float value, float fallback) => value >= 0 ? Math.Min(value, float.MaxValue) : fallback;
 
     private void ApplyDistances()
     {
@@ -521,13 +524,19 @@ internal sealed unsafe class Playback
         Quaternion inverse = Quaternion.Inverse(listener.Rotation);
         Vector3 offset = (Vector3)(place - listener.Position);
         Vector3 position = Vector3.Transform(offset, inverse);
+        if (!float.IsFinite(position.X + position.Y + position.Z))
+        {
+            return; // its transform, or the listener's, is not a place: it stays where it is
+        }
+
         Vector3 velocity = _haveLast && dt > 1e-6f ? (Vector3)(place - _lastPosition) / dt : Vector3.Zero;
         _lastPosition = place;
         _haveLast = true;
         Vector3 relative = Vector3.Transform(velocity - listener.Velocity, inverse);
-        if (relative.Length() > MaxRelativeSpeed)
+        float speed = relative.Length();
+        if (speed > MaxRelativeSpeed)
         {
-            relative = Vector3.Normalize(relative) * MaxRelativeSpeed;
+            relative = float.IsFinite(speed) ? relative / speed * MaxRelativeSpeed : Vector3.Zero;
         }
 
         _distance = position.Length();
