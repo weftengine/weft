@@ -608,6 +608,17 @@ public class GeneratorTests
     }
 
     [Fact]
+    public void ARecordStructIsAComponentToo()
+    {
+        GeneratedCode code = GeneratedCode.Run(Header + "[Component] public record struct FxRecorded { public float X; public int N; }", "FxRecord");
+        Assert.Empty(code.Diagnostics);
+        code.Load();
+        Assert.Equal(["X", "N"], TypeRegistry.FindComponent("FxRecorded")!.Fields.Select(f => f.Name));
+
+        Assert.Equal(["WFT004"], DiagnosticIds("[Component] public record struct E(int Count);", "FxRecord2")); // its properties are no fields
+    }
+
+    [Fact]
     public void AnAssetRefPropertyOfAClassIsAStringToScripts()
     {
         GeneratedCode code = GeneratedCode.Run(Header + """

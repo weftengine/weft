@@ -19,7 +19,7 @@ public sealed class ReflectionGenerator : IIncrementalGenerator
             .ForAttributeWithMetadataName(Ns + "WeftClassAttribute", static (node, _) => node is ClassDeclarationSyntax, static (ctx, ct) => Analyzer.Class(ctx, ct))
             .Collect();
         IncrementalValueProvider<ImmutableArray<Described>> components = context.SyntaxProvider
-            .ForAttributeWithMetadataName(Ns + "ComponentAttribute", static (node, _) => node is StructDeclarationSyntax, static (ctx, ct) => Analyzer.Component(ctx, ct))
+            .ForAttributeWithMetadataName(Ns + "ComponentAttribute", static (node, _) => node is StructDeclarationSyntax or RecordDeclarationSyntax, static (ctx, ct) => Analyzer.Component(ctx, ct))
             .Collect();
         IncrementalValueProvider<ImmutableArray<Described>> libraries = context.SyntaxProvider
             .ForAttributeWithMetadataName(Ns + "ScriptLibraryAttribute", static (node, _) => node is ClassDeclarationSyntax, static (ctx, ct) => Analyzer.Library(ctx, ct))
