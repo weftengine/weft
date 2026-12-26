@@ -231,6 +231,49 @@ public sealed class NameTests : IDisposable
         Assert.Equal(["#5", "#5 2", "a.b", "a.b 2"], Names([a, b, dotted, again]));
     }
 
+    [Theory]
+    [InlineData("#5")]
+    [InlineData("#70000")]
+    [InlineData("#0")]
+    [InlineData("a.b")]
+    [InlineData("*")]
+    [InlineData("_")]
+    [InlineData("$")]
+    [InlineData(".")]
+    [InlineData("this")]
+    [InlineData("flecs")]
+    public void AnEntityMadeWithSuchANameIsANewOneOfThatName(string name)
+    {
+        Entity parent = _world.CreateEntity("parent");
+        Entity made = _world.CreateEntity(name, parent);
+
+        Assert.True(_world.IsUserEntity(made));
+        Assert.Equal(name, _world.GetName(made));
+        Assert.Equal(parent, _world.GetParent(made));
+        Assert.Equal(made, _world.CreateEntity(name, parent));
+        Assert.Equal(made, _world.FindChild(parent, name));
+        Assert.Equal([made], _world.Children(parent));
+        Assert.Equal([parent], _world.Roots());
+    }
+
+    [Theory]
+    [InlineData("#70000")]
+    [InlineData("a.b")]
+    [InlineData("*")]
+    public void AComponentWithSuchANameIsANewOne(string name)
+    {
+        Entity bystander = _world.CreateEntity("a");
+        Entity component = _world.DefineComponent(name, [("x", FieldKind.Float64)]);
+        Entity holder = _world.CreateEntity("holder");
+        _world.Add(holder, component);
+
+        Assert.Equal(component, _world.FindComponent(name));
+        Assert.True((uint)component.Id <= World.LastEngineId);
+        Assert.NotEqual(_world.GetComponentInfo(component), _world.GetComponentInfo(bystander));
+        Assert.Equal([bystander, holder], _world.Roots());
+        Assert.Equal([component], _world.ComponentsOf(holder).Select(c => c.Id).Where(id => id != _world.Component<SiblingOrder>()));
+    }
+
     // ---- Moving and copying
 
     [Fact]

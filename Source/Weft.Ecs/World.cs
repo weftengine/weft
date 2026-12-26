@@ -158,13 +158,11 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     [Method]
     public Entity CreateEntity(string? name = null, Entity? parent = null)
     {
-        NativeWorld* world = Native;
         Entity under = RequireParent(parent);
-        Entity made = name is null && under.IsNull ? new Entity(Flecs.New(world)) : CreateNamedEntity(name, under);
-        if (IsEngineEntity(made))
+        Entity made = string.IsNullOrEmpty(name) ? default : FindChildNamed(under, name);
+        if (made.IsNull || IsEngineEntity(made)) // Flecs's own module is at the top level, and called flecs: not the user's to have, so this is a new one with a free name
         {
-            // The name is one of Flecs's own at the top level (its module is called flecs): that entity is not the user's to have, so this is a new one with a free name.
-            made = CreateUniqueEntity(name, under);
+            made = MakeEntity(name, under);
         }
 
         if (!Has<SiblingOrder>(made))
@@ -257,7 +255,12 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     // One of the engine's own entities, in their scope (see _engine): the one of that name when there is one already. Made inside an EngineIds.
     internal Entity CreateEngineEntity(string name)
     {
-        Entity made = CreateNamedEntity(name, _engine);
+        Entity made = FindChildNamed(_engine, name);
+        if (made.IsNull)
+        {
+            made = MakeEntity(name, _engine);
+        }
+
         if ((uint)made.Id > LastEngineId - 64)      // room for what Flecs makes for one of them: a component has at most 32 fields
         {
             Flecs.Delete(Native, made.Id);
@@ -267,14 +270,22 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         return made;
     }
 
-    private Entity CreateNamedEntity(string? name, Entity parent = default)
+    // A new entity under the parent (none: at the top level). The name is given as SetName does, as plain text and free among the siblings: ecs_entity_init reads one as an id ("#700" is entity 700), a path ("a.b") or one of
+    // Flecs's own ("*").
+    private Entity MakeEntity(string? name, Entity parent)
     {
-        byte[]? utf8 = name is null ? null : Utf8.ToZeroTerminated(name);
-        fixed (byte* text = utf8)
+        var made = new Entity(Flecs.New(Native));
+        if (!parent.IsNull)
         {
-            var desc = new EntityDesc { Name = text, Parent = parent.Id };
-            return new Entity(Flecs.EntityInit(Native, &desc));
+            Flecs.AddId(Native, made.Id, Flecs.MakePair(Flecs.ChildOf, parent.Id));
         }
+
+        if (!string.IsNullOrEmpty(name))
+        {
+            SetName(made, name);
+        }
+
+        return made;
     }
 
     [Method]
