@@ -311,14 +311,25 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
         }
     }
 
-    internal void Attach(UiRenderer renderer) => _renderer = renderer;
+    internal void Attach(UiRenderer renderer) => ChangeRenderer(renderer);
 
     internal void Detach(UiRenderer renderer)
     {
         if (ReferenceEquals(_renderer, renderer))
         {
-            _renderer = null;
+            ChangeRenderer(null);
         }
+    }
+
+    // A handle means something only to the renderer that gave it (or, without one, to nobody): RmlUi lets go of all of them and asks the next one for what it draws.
+    private void ChangeRenderer(UiRenderer? renderer)
+    {
+        if (ReferenceEquals(s_active, this))
+        {
+            Rml.ReleaseDrawn();
+        }
+
+        _renderer = renderer;
     }
 
     // ---- Documents ----

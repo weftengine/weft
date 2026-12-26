@@ -27,10 +27,11 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         private readonly FrameLoop _loop;
         private readonly TransientPool _pool;
 
-        public Rig(GraphicsDevice device)
+        public Rig(GraphicsDevice device, Action<UiRig>? beforeRenderer = null)
         {
             _device = device;
             Files = new UiRig(Width, Height);
+            beforeRenderer?.Invoke(Files);
             Renderer = new UiRenderer(device, Files.Ui, cacheDirectory: s_shaderCache);
             _target = device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, Width, Height, ImageUsage.ColorAttachment), "UI target");
             _loop = device.CreateFrameLoop();
@@ -41,7 +42,14 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
 
         public UiSystem Ui => Files.Ui;
 
-        public UiRenderer Renderer { get; }
+        public UiRenderer Renderer { get; private set; }
+
+        /// <summary>Another renderer takes the place of the one there is, as when the window's is made again.</summary>
+        public void ReplaceRenderer()
+        {
+            Renderer.Dispose();
+            Renderer = new UiRenderer(_device, Files.Ui, cacheDirectory: s_shaderCache);
+        }
 
         /// <summary>One frame: clear to <paramref name="background"/>, then the UI. The image is RGBA bytes, row by row.</summary>
         public byte[] Frame(Vector4? background = null)
@@ -414,5 +422,29 @@ public sealed class UiRenderingTests(GpuFixture gpu) : GpuTest(gpu)
 
         Near(At(image, 40, 40), 255, 0, 0);
         Near(At(image, 80, 40), 0, 255, 0, 6);
+    }
+
+    [Fact]
+    public void ADocumentThatWasThereBeforeTheRendererHasItsOwnImagesTextAndShadows()
+    {
+        // The layout of the first frame reads the images, before the first draw makes the renderer: what they were called then must not be taken for something of the renderer's.
+        byte[] red = [.. Enumerable.Repeat(new byte[] { 255, 0, 0, 255 }, 4).SelectMany(p => p)];
+        using var rig = new Rig(Device, files =>
+        {
+            files.Write("red.png", Png.Encode(2, 2, red));
+            files.Show("""
+                <rml><head><style>img { width: 100px; height: 60px; } p { position: absolute; left: 110px; top: 0px; font-size: 30px; color: #00ff00; }</style></head>
+                <body><img src="res://red.png"/><p>MMM</p></body></rml>
+                """);
+        });
+
+        for (int round = 0; round < 2; round++)
+        {
+            byte[] image = rig.Frame();
+            Near(At(image, 50, 30), 255, 0, 0);
+            Assert.True(Count(image, p => p.G > 200 && p.R < 50) > 100);
+            Assert.True(rig.Renderer.TextureCount >= 2);
+            rig.ReplaceRenderer();
+        }
     }
 }

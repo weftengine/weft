@@ -289,6 +289,10 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_load_font", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool LoadFont(byte* data, nuint size, byte* family, CBool italic, CBool bold, CBool fallback);
 
+    /// <summary>Gives back every texture and geometry the host made (ArHost releaseTexture, releaseGeometry); what is still shown is asked for again when it is drawn. For a host that draws with something else from now on.</summary>
+    [DllImport(LibraryName, EntryPoint = "ar_release_drawn", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void ReleaseDrawn();
+
     /// <summary>The stylesheet (RCSS text) that goes under the rules of every document loaded afterwards with ar_context_load_document*: RmlUi has no user-agent stylesheet, so a host gives it one. A document's own rules win. NULL or empty removes it. False if the text does not parse.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_set_base_style", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool SetBaseStyle(byte* rcss);

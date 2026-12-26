@@ -503,6 +503,9 @@ WEFT_RMLUI_API bool ar_is_script_running(void);
 /** Hands the host the geometry of every visible document, in order, through the ArHost drawing functions. */
 WEFT_RMLUI_API bool ar_context_render(ArContext* context);
 
+/** Gives back every texture and geometry the host made (ArHost releaseTexture, releaseGeometry); what is still shown is asked for again when it is drawn. For a host that draws with something else from now on. */
+WEFT_RMLUI_API void ar_release_drawn(void);
+
 /** Loads a document from RML text; `sourceUrl` is what relative paths in it resolve against. 0 on failure (the log says why). */
 WEFT_RMLUI_API ArElement ar_context_load_document_text(ArContext* context, const char* rml, const char* sourceUrl);
 

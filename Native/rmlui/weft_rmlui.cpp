@@ -1132,6 +1132,14 @@ extern "C"
 
     WEFT_RMLUI_API bool ar_context_render(ArContext* context) { return ContextOf(context)->Render(); }
 
+    WEFT_RMLUI_API void ar_release_drawn(void)
+    {
+        if (!g_initialized)
+            return;
+        Rml::ReleaseCompiledGeometry();
+        Rml::ReleaseTextures();
+    }
+
     WEFT_RMLUI_API ArElement ar_context_load_document_text(ArContext* context, const char* rml, const char* sourceUrl)
     {
         if (context == nullptr || rml == nullptr)
