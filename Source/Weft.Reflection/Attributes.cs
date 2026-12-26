@@ -83,7 +83,7 @@ public sealed class SignalAttribute : Attribute
 
 /// <summary>
 /// An unmanaged struct that is an ECS component. Every public instance field is a field of the component (bool, integers,
-/// <c>float</c>, <c>double</c>, <c>Vector3</c>, <see cref="Entity"/>, or an enum, which is stored as its integer type); a struct with no fields is a tag. A field may carry <see cref="PropertyAttribute"/> for what an inspector shows
+/// <c>float</c>, <c>double</c>, <c>Vector3</c>, <c>Double3</c>, <c>Quaternion</c>, <see cref="Entity"/>, or an enum, which is stored as its integer type); a struct with no fields is a tag. A field may carry <see cref="PropertyAttribute"/> for what an inspector shows
 /// (a range, a category, hidden, read-only).
 /// </summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]

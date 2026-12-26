@@ -100,7 +100,7 @@ Scripts read/write a `uint`; scenes and editors map handles to path+UID referenc
 
 ## Using the registry
 
-`TypeRegistry.GetClass("Actor")` returns `ClassInfo`, with `FindProperty`/`FindMethod`/`FindSignal` searching inherited members by script name. All calls marshal through `Value` (24-byte non-boxing struct):
+`TypeRegistry.GetClass("Actor")` returns `ClassInfo`, with `FindProperty`/`FindMethod`/`FindSignal` searching inherited members by script name. All calls marshal through `Value` (32-byte non-boxing struct):
 
 ```csharp
 var results = new Value[1];
