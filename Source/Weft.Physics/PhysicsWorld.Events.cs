@@ -108,7 +108,7 @@ public sealed unsafe partial class PhysicsWorld
             if (!_warnedDropped)
             {
                 _warnedDropped = true;
-                Log.Warn("Physics", $"{lost} collision events did not fit the queue and were dropped (this is said once; PhysicsWorld.DroppedEvents counts them): raise PhysicsOptions.EventCapacity or give fewer bodies Events");
+                Log.Warn("Physics", $"{lost} bodies woke or fell asleep in a step with too many events and were not reported (this is said once; PhysicsWorld.DroppedEvents counts them): raise PhysicsOptions.EventCapacity or give fewer bodies Events");
             }
         }
 

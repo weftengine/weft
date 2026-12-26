@@ -138,7 +138,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     [Property]
     public int JointCount => _joints.Count;
 
-    /// <summary>Events that did not fit the queue and were lost (see <see cref="PhysicsOptions.EventCapacity"/>).</summary>
+    /// <summary>Bodies that woke or fell asleep and were not reported, because a step had too many events (see <see cref="PhysicsOptions.EventCapacity"/>). No start or end of a contact is ever lost.</summary>
     [Property]
     public long DroppedEvents => _dropped;
 

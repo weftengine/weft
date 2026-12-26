@@ -71,7 +71,7 @@ typedef struct AjWorldDesc
     uint32_t tempBufferBytes;
     /** Worker threads of the job system (at least 1). The results do not depend on it. */
     int32_t threads;
-    /** Events that can wait between two aj_events_take calls; the rest are dropped and counted. */
+    /** Events that can wait between two aj_events_take calls before activations are dropped and counted; contacts are always kept. */
     uint32_t eventCapacity;
     uint32_t velocitySteps;
     uint32_t positionSteps;

@@ -244,7 +244,7 @@ public class CollisionEventTests : PhysicsFixture
     }
 
     [Fact]
-    public void WhatDoesNotFitTheQueueIsCountedAndWarnedAboutOnce()
+    public void AStepWithTooManyEventsLosesOnlyWhoWokeAndSleptAndCountsIt()
     {
         NativeRequirements.Require(typeof(Weft.Native.Jolt.Jolt).Assembly, "jolt");
         using var ecs = new World();
@@ -268,8 +268,8 @@ public class CollisionEventTests : PhysicsFixture
             physics.Update(1f / 64);
         }
 
-        Assert.True(physics.DroppedEvents >= 10, $"dropped {physics.DroppedEvents}");
-        Assert.InRange(collided, 1, 2);
+        Assert.Equal(12, collided); // a start or an end that is lost would leave what counts them wrong for good
+        Assert.True(physics.DroppedEvents >= 10, $"dropped {physics.DroppedEvents}"); // the bodies woke when they were made
     }
 
     // ---- Bodies that sleep

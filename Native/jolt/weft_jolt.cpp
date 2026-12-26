@@ -399,9 +399,11 @@ struct AjWorld final : public ContactListener, public BodyActivationListener
         return a * 0x9E3779B97F4A7C15ULL ^ (b + 0x7F4A7C15ULL + (a << 6) + (a >> 2));
     }
 
-    void Push(const AjEvent& event) // with eventsMutex held
+    // With eventsMutex held. The starts and ends of contacts are always kept: whoever counts what is in a zone never gets over one that is missing, and there are no more than pairs of bodies that touch.
+    void Push(const AjEvent& event)
     {
-        if (events.size() >= eventCapacity)
+        bool contact = event.kind == AJ_EVENT_CONTACT_ADDED || event.kind == AJ_EVENT_CONTACT_REMOVED;
+        if (!contact && events.size() >= eventCapacity)
         {
             dropped++;
             return;

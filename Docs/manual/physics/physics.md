@@ -131,7 +131,7 @@ Bodies with `events = true` and all sensors fire main-thread signals after each 
 | `physics.sensor_entered` / `sensor_exited` | `sensor, other` |
 | `physics.body_woke` / `body_slept` | `entity` |
 
-For authored bodies, prefer behaviour callbacks ([Collision and trigger events](rigidbody-and-colliders.md#collision-and-trigger-events)). Removing a body ends its active pairs; overflows above 4096 events/step increment `physics.dropped_events`.
+For authored bodies, prefer behaviour callbacks ([Collision and trigger events](rigidbody-and-colliders.md#collision-and-trigger-events)). Removing a body ends its active pairs; no contact is ever lost, however many there are in a step (`physics.dropped_events` counts bodies that woke or fell asleep and were not reported, past 4096 events in a step).
 
 ## Queries
 

@@ -36,7 +36,9 @@ public sealed class PhysicsOptions
     /// <summary>Position solver iterations per step (Jolt's default is 2).</summary>
     public int PositionSteps { get; init; } = 2;
 
-    /// <summary>How many contact and activation events one step can queue before the rest is dropped (counted in <see cref="PhysicsWorld.DroppedEvents"/>).</summary>
+    /// <summary>
+    /// How many events one step can queue before bodies that wake or fall asleep are not reported any more (counted in <see cref="PhysicsWorld.DroppedEvents"/>). The starts and ends of contacts are always reported.
+    /// </summary>
     public int EventCapacity { get; init; } = 4096;
 
     /// <summary>Show the bodies between the last two steps instead of at the last one, so motion is smooth at any frame rate (see <see cref="PhysicsWorld.Interpolate"/>).</summary>
