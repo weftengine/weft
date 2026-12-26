@@ -585,6 +585,33 @@ public unsafe class DeviceTests : IDisposable
     }
 
     [Fact]
+    public void AGamepadThatIsAlreadyThereIsOpened()
+    {
+        VirtualJoystickDesc pad = default;
+        pad.Version = (uint)sizeof(VirtualJoystickDesc);
+        pad.Type = (ushort)JoystickType.Gamepad;
+        pad.Naxes = 6;
+        pad.Nbuttons = 15;
+        uint id = SDL.AttachVirtualJoystick(&pad);
+        Assert.NotEqual(0u, id);
+        PlatformHost.PumpEvents(); // SDL says once that it is there
+
+        using (var second = new InputDevices(_router)) // as the editor makes them at each Play
+        {
+            Assert.Equal(1, second.GamepadCount);
+        }
+
+        using (var third = new InputDevices(_router))
+        {
+            Assert.Equal(1, third.GamepadCount);
+        }
+
+        SDL.DetachVirtualJoystick(id);
+        PlatformHost.PumpEvents();
+        Assert.Equal(0, _devices.GamepadCount);
+    }
+
+    [Fact]
     public void GamepadButtonsAndAxes()
     {
         Event e = default;

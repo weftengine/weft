@@ -9,7 +9,7 @@ namespace Weft.Input;
 
 /// <summary>
 /// Feeds an <see cref="InputActionRouter"/> from SDL's keyboard, mouse and gamepad events (through <see cref="PlatformHost.RawEvent"/>, so create it after
-/// <see cref="PlatformHost.Initialize"/>). Gamepads are opened as they are plugged in and let go when they are removed or the window loses focus.
+/// <see cref="PlatformHost.Initialize"/>). Gamepads are opened when they are plugged in, or at once when they already are, and closed when they are removed; their buttons are let go when the window loses focus.
 /// While a text field or a panel has the keyboard or the mouse (<see cref="KeyboardCaptured"/>, <see cref="MouseCaptured"/>), new presses and the mouse's motion are not routed;
 /// releases always are, so nothing stays down.
 /// </summary>
@@ -28,6 +28,16 @@ public sealed unsafe class InputDevices : IDisposable
     {
         _router = router;
         PlatformHost.RawEvent += OnEvent;
+
+        // SDL announces a pad once, which may be long ago: the editor makes these at each Play.
+        int count;
+        uint* pads = SDL.GetGamepads(&count);
+        for (int i = 0; pads is not null && i < count; i++)
+        {
+            OpenGamepad(pads[i]);
+        }
+
+        SDL.Free(pads);
     }
 
     /// <summary>The seconds since the program started, which is the clock of the router's times.</summary>
