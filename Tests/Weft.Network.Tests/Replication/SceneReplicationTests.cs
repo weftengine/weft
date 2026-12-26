@@ -116,4 +116,62 @@ public sealed class SceneReplicationTests : IDisposable
         Pump(() => !client.World.IsAlive(clientDoor), With(server, client));
         Assert.True(client.World.IsAlive(clientWall));
     }
+
+    [Fact]
+    public void AnEntityOfTheSceneThatWasOutOfReachComesBackWhole()
+    {
+        (Program server, Program client) = Pair();
+        const string scene = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <Scene version="1">
+              <Entity name="Door">
+                <Transform Position="1 0 0" Rotation="0 0 0 1" Scale="1 1 1"/><Replicated Relevance="50"/><Health Current="1" Max="2"/><LocalNote Value="7"/>
+                <Entity name="Handle"><Transform Position="0 1 0" Rotation="0 0 0 1" Scale="1 1 1"/></Entity>
+              </Entity>
+            </Scene>
+            """;
+        _ = client.World.LoadScene(scene);
+        _ = server.World.LoadScene(scene);
+        uint id = server.NetIdOf(server.World.Lookup("Door"));
+        client.Replication.SetFocus(Double3.Zero);
+        Program[] all = With(server, client);
+        Pump(() => !client.Find(id).IsNull, all);
+
+        for (int round = 0; round < 2; round++)
+        {
+            client.Replication.SetFocus(new Double3(500, 0, 0));
+            Pump(() => client.Find(id).IsNull, all);
+            Assert.Empty(client.World.Roots());
+
+            client.Replication.SetFocus(Double3.Zero);
+            Pump(() => !client.Find(id).IsNull, all);
+            Entity door = client.Find(id);
+            Assert.Equal("Door", client.World.GetName(door));
+            Assert.Equal(7, client.World.Get<LocalNote>(door).Value); // what does not go over the network is there too
+            Assert.NotNull(client.World.FindChild(door, "Handle"));
+        }
+
+        client.Replication.Leave();
+        Assert.Single(client.World.Roots()); // it is still the scene's, not the session's
+    }
+
+    [Fact]
+    public void APrefabInstanceBothWorldsLoadFromTheSameSceneIsNotMadeTwice()
+    {
+        (Program server, Program client) = Pair();
+        const string scene = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <Scene version="1"><Entity name="Lamp" prefab="res://prefabs/lamp.wprf"/></Scene>
+            """;
+        _ = client.World.LoadScene(scene);
+        Entity own = client.World.Lookup("Lamp");
+        Assert.True(client.World.IsPrefabInstance(own));
+        _ = server.World.LoadScene(scene);
+        uint id = server.NetIdOf(server.World.Lookup("Lamp"));
+
+        Pump(() => !client.Find(id).IsNull, With(server, client));
+
+        Assert.Equal(own, client.Find(id));
+        Assert.Single(client.World.Roots());
+    }
 }

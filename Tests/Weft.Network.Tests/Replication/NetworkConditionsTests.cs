@@ -486,4 +486,116 @@ public sealed class NetworkConditionsTests : IDisposable
         uint id = server.NetIdOf(far);
         Pump(() => !one.Find(id).IsNull && !two.Find(id).IsNull, With(server, one, two));
     }
+
+    // ---- Relevance and hierarchies
+
+    // A client that looks at the origin, a car that is out of its reach (or not) and a turret on it that says nothing of its own.
+    private (Program Server, Program Client, Program[] All, Entity Car, Entity Turret) CarAndTurret(double at, float turretRelevance = 0)
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        client.Replication.SetFocus(Double3.Zero);
+        Program[] all = With(server, client);
+        Run(30, all);
+        Entity car = server.Spawn(new Double3(at, 0, 0), "Car");
+        server.World.Set(car, new Replicated { Relevance = 50 });
+        Entity turret = server.Spawn(new Double3(0, 1, 0), "Turret", parent: car);
+        server.World.Set(turret, new Replicated { Relevance = turretRelevance });
+        return (server, client, all, car, turret);
+    }
+
+    [Fact]
+    public void WhatIsOnAnEntityThatIsOutOfReachIsOutOfReachWithIt()
+    {
+        (Program server, Program client, Program[] all, Entity car, Entity turret) = CarAndTurret(80);
+        uint carId = server.NetIdOf(car);
+        uint turretId = server.NetIdOf(turret);
+        Run(60, all);
+        Assert.True(client.Find(carId).IsNull);
+        Assert.True(client.Find(turretId).IsNull);
+
+        for (int round = 0; round < 2; round++)
+        {
+            server.World.Set(car, Transform.At(new Double3(40, 0, 0)));
+            Pump(() => !client.Find(turretId).IsNull && client.World.TryGet(client.Find(turretId), out Health _), all);
+            Assert.Equal(client.Find(carId), client.World.GetParent(client.Find(turretId)));
+            server.World.Set(turret, new Health { Current = 60 + round });
+            Pump(() => client.World.Get<Health>(client.Find(turretId)).Current == 60 + round, all);
+
+            server.World.Set(car, Transform.At(new Double3(80, 0, 0)));
+            Pump(() => client.Find(carId).IsNull && client.Find(turretId).IsNull, all);
+            Assert.Empty(client.World.UserEntities());
+        }
+    }
+
+    [Fact]
+    public void ADetailMayBeOutOfReachWhileWhatItIsOnIsNot()
+    {
+        (Program server, Program client, Program[] all, Entity car, Entity turret) = CarAndTurret(40, turretRelevance: 20);
+        uint carId = server.NetIdOf(car);
+        uint turretId = server.NetIdOf(turret);
+        Pump(() => !client.Find(carId).IsNull, all);
+        Run(30, all);
+        Assert.True(client.Find(turretId).IsNull);
+
+        server.World.Set(car, Transform.At(new Double3(10, 0, 0)));
+        Pump(() => !client.Find(turretId).IsNull, all);
+        Assert.Equal(client.Find(carId), client.World.GetParent(client.Find(turretId)));
+    }
+
+    [Fact]
+    public void WhatAClientOwnsBringsWhatItIsOn()
+    {
+        (Program server, Program client, Program[] all, Entity car, Entity turret) = CarAndTurret(80);
+        server.Replication.SetOwner(turret, client.Replication.LocalNumber);
+        // The client owns something now, which is what its reach is measured from: another thing it owns stays at the origin.
+        Entity body = server.World.CreateEntity("Body");
+        server.World.Set(body, Transform.At(Double3.Zero));
+        server.World.Set(body, new Replicated { Owner = client.Replication.LocalNumber });
+
+        Pump(() => !client.Find(server.NetIdOf(turret)).IsNull, all);
+        Assert.Equal(client.Find(server.NetIdOf(car)), client.World.GetParent(client.Find(server.NetIdOf(turret))));
+        Assert.False(client.Find(server.NetIdOf(car)).IsNull);
+    }
+
+    [Fact]
+    public void AnEntityTakenOffAnotherThatIsDestroyedRightAfterStays()
+    {
+        (Program server, Program client, Program[] all, Entity car, Entity turret) = CarAndTurret(40);
+        uint turretId = server.NetIdOf(turret);
+        Pump(() => !client.Find(turretId).IsNull && client.World.TryGet(client.Find(turretId), out Health _), all);
+
+        server.World.Reparent(turret, null, keepWorldTransform: true);
+        server.World.Destroy(car);
+        Pump(() => client.World.UserEntities().Count == 1, all);
+        server.World.Set(turret, new Health { Current = 33 });
+        Pump(() => client.World.IsAlive(client.Find(turretId)) && client.World.Get<Health>(client.Find(turretId)).Current == 33, all);
+
+        Assert.True(client.World.GetParent(client.Find(turretId)).IsNull);
+        Assert.Equal(40, client.World.Get<Transform>(client.Find(turretId)).Position.X, 1e-3);
+    }
+
+    [Fact]
+    public void AReferenceToAnEntityOutOfReachIsThereWhenTheEntityIs()
+    {
+        (Program server, Program client, Program[] all, Entity car, _) = CarAndTurret(80);
+        Entity radar = server.Spawn(Double3.Zero, "Radar");
+        server.World.Set(radar, new Everything { Target = car, Int32 = 2 });
+        uint carId = server.NetIdOf(car);
+        uint radarId = server.NetIdOf(radar);
+        Pump(() => !client.Find(radarId).IsNull && client.World.TryGet(client.Find(radarId), out Everything _), all);
+        Assert.True(client.World.Get<Everything>(client.Find(radarId)).Target.IsNull);
+
+        for (int round = 0; round < 2; round++)
+        {
+            server.World.Set(car, Transform.At(new Double3(40, 0, 0)));
+            Pump(() => !client.Find(carId).IsNull, all);
+            Run(30, all);
+            Assert.Equal(client.Find(carId), client.World.Get<Everything>(client.Find(radarId)).Target);
+            Assert.Equal(2, client.World.Get<Everything>(client.Find(radarId)).Int32);
+            server.World.Set(car, Transform.At(new Double3(80, 0, 0)));
+            Pump(() => client.Find(carId).IsNull, all);
+        }
+    }
 }

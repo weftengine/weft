@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Weft.Content.Xml;
 using Weft.Core.Assets;
 using Weft.Core.Logging;
 using Weft.Ecs;
@@ -50,6 +51,9 @@ public sealed unsafe partial class ReplicationSystem
 
         /// <summary>How far the last reconciliation moved the entity, in metres.</summary>
         public float LastCorrection { get; set; }
+
+        /// <summary>By wire id: the newest bytes of a component that names other entities, and the net ids it names (see <see cref="FillReferences"/>).</summary>
+        public Dictionary<int, (byte[] Data, uint[] Named)> References { get; } = [];
     }
 
     /// <summary>A component of the server, as the client resolved it to its own.</summary>
@@ -87,9 +91,21 @@ public sealed unsafe partial class ReplicationSystem
 
     private sealed class ClientContext(ReplicationSystem owner) : IWireContext
     {
+        /// <summary>Where the net ids that are read are noted, when somebody wants to know.</summary>
+        public List<uint>? Named { get; set; }
+
         public uint NetIdOf(Entity entity) => owner._clientByEntity.TryGetValue(entity, out ClientEntity? known) ? known.NetId : 0;
 
-        public Entity EntityOf(uint netId) => netId != 0 && owner._clientByNetId.TryGetValue(netId, out ClientEntity? known) ? known.Entity : default;
+        public Entity EntityOf(uint netId)
+        {
+            if (netId == 0)
+            {
+                return default;
+            }
+
+            Named?.Add(netId);
+            return owner._clientByNetId.TryGetValue(netId, out ClientEntity? known) ? known.Entity : default;
+        }
 
         public void WriteAsset(WireWriter writer, FieldDef field, uint handle) => owner.WriteAssetField(writer, field, handle);
 
@@ -99,6 +115,8 @@ public sealed unsafe partial class ReplicationSystem
     private readonly Dictionary<uint, ClientEntity> _clientByNetId = [];
     private readonly Dictionary<Entity, ClientEntity> _clientByEntity = [];
     private readonly Dictionary<int, ClientComponent> _clientComponents = [];
+    private readonly Dictionary<uint, HashSet<(ClientEntity Holder, int WireId)>> _namedBy = []; // by net id: the components whose fields name that entity
+    private readonly Dictionary<uint, XmlNode> _sceneCopies = []; // by net id: the entities of the scene that the server took away, which may be out of reach only
     private readonly PriorityQueue<PendingUpdate, (long Tick, long Order)> _pending = new();
     private readonly WireWriter _ack = new(32);
     private readonly ClientContext _clientContext;
@@ -176,6 +194,8 @@ public sealed unsafe partial class ReplicationSystem
 
         _clientByNetId.Clear();
         _clientByEntity.Clear();
+        _namedBy.Clear();
+        _sceneCopies.Clear();
         _pending.Clear();
         _serverPeer?.Destroy();
         _serverPeer = null;
@@ -391,7 +411,28 @@ public sealed unsafe partial class ReplicationSystem
         Entity parent = parentNetId != 0 && _clientByNetId.TryGetValue(parentNetId, out ClientEntity? parentKnown) && _world.IsAlive(parentKnown.Entity) ? parentKnown.Entity : default;
         Entity entity = default;
         bool created = true;
-        if (prefab.Length > 0)
+        if (name.Length > 0 && _world.FindChild(parent.IsNull ? null : parent, name) is { } found && _world.IsAlive(found) && !_clientByEntity.ContainsKey(found) && IsWaitingForServer(found)
+            && (prefab.Length == 0 || _world.PrefabOf(found) == prefab))
+        {
+            // A scene (or the prefab of its parent) has the same entity under the same name: the spawn names it.
+            entity = found;
+            created = false;
+        }
+        else if (_sceneCopies.Remove(netId, out XmlNode? copy))
+        {
+            // It was in the scene and out of reach until now: it comes back with what the server does not send.
+            try
+            {
+                entity = _world.LoadScene(copy, parent)[0];
+                created = false;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Log.Warn("Replication", $"The scene's entity {name} could not be made again ({e.Message}): it is made as one that the scene does not have.");
+            }
+        }
+
+        if (entity.IsNull && prefab.Length > 0)
         {
             try
             {
@@ -400,17 +441,6 @@ public sealed unsafe partial class ReplicationSystem
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 Log.Warn("Replication", $"The prefab {prefab} of a spawned entity could not be made here ({e.Message}): a bare entity stands in.");
-            }
-        }
-
-        if (entity.IsNull && name.Length > 0)
-        {
-            // A scene (or the prefab of its parent) has the same entity under the same name: the spawn names it.
-            Entity? candidate = _world.FindChild(parent.IsNull ? null : parent, name);
-            if (candidate is { } found && _world.IsAlive(found) && !_clientByEntity.ContainsKey(found) && IsWaitingForServer(found))
-            {
-                entity = found;
-                created = false;
             }
         }
 
@@ -423,6 +453,7 @@ public sealed unsafe partial class ReplicationSystem
         var known = new ClientEntity(netId, entity, created);
         _clientByNetId[netId] = known;
         _clientByEntity[entity] = known;
+        FillReferences(known);
         if (_serverPeer is not null)
         {
             _serverPeer.EntityCount = _clientByNetId.Count;
@@ -444,15 +475,125 @@ public sealed unsafe partial class ReplicationSystem
 
         _ = _clientByEntity.Remove(known.Entity);
         _ = _bodies.Remove(known.Entity);
+        foreach (int wireId in known.References.Keys)
+        {
+            ForgetReferences(known, wireId);
+        }
+
         if (_world.IsAlive(known.Entity))
         {
+            LetGoOfReplicated(known.Entity);
+            if (!known.Created)
+            {
+                _sceneCopies[netId] = _world.SaveSceneDocument([known.Entity]);
+            }
+
             Despawned.Emit(known.Entity);
-            _world.Destroy(known.Entity);
+            if (_world.IsAlive(known.Entity))
+            {
+                _world.Destroy(known.Entity);
+            }
         }
 
         if (_serverPeer is not null)
         {
             _serverPeer.EntityCount = _clientByNetId.Count;
+        }
+    }
+
+    // The server ends what is on an entity before the entity. What is still on it stays, then: it was taken off (which a snapshot tells a moment later), and must not go with it.
+    private void LetGoOfReplicated(Entity entity)
+    {
+        foreach (Entity child in _world.Children(entity))
+        {
+            if (_clientByEntity.ContainsKey(child))
+            {
+                _world.Reparent(child, null, keepWorldTransform: true);
+            }
+            else
+            {
+                LetGoOfReplicated(child);
+            }
+        }
+    }
+
+    // ---- References ---------------------------------------------------------------------------------------------------------------------
+
+    // A field may name an entity that this client does not have (yet, or for now: it is out of reach). What the component said is kept, for when the entity comes.
+    private void KeepReferences(ClientEntity known, int wireId, ReadOnlySpan<byte> data, List<uint> named)
+    {
+        ForgetReferences(known, wireId);
+        if (named.Count == 0)
+        {
+            return;
+        }
+
+        known.References[wireId] = (data.ToArray(), [.. named]);
+        foreach (uint netId in named)
+        {
+            if (!_namedBy.TryGetValue(netId, out HashSet<(ClientEntity, int)>? holders))
+            {
+                _namedBy[netId] = holders = [];
+            }
+
+            _ = holders.Add((known, wireId));
+        }
+    }
+
+    private void ForgetReferences(ClientEntity known, int wireId)
+    {
+        if (!known.References.Remove(wireId, out (byte[] Data, uint[] Named) kept))
+        {
+            return;
+        }
+
+        foreach (uint netId in kept.Named)
+        {
+            if (_namedBy.TryGetValue(netId, out HashSet<(ClientEntity, int)>? holders) && holders.Remove((known, wireId)) && holders.Count == 0)
+            {
+                _ = _namedBy.Remove(netId);
+            }
+        }
+    }
+
+    // The entity came: the fields that name it, and hold nothing (or what it was before it went), hold it now.
+    private void FillReferences(ClientEntity arrived)
+    {
+        if (!_namedBy.TryGetValue(arrived.NetId, out HashSet<(ClientEntity Holder, int WireId)>? holders))
+        {
+            return;
+        }
+
+        foreach ((ClientEntity holder, int wireId) in holders)
+        {
+            if (!_world.IsAlive(holder.Entity) || ResolveComponent(wireId) is not { Info: { } info } component || !_world.Has(holder.Entity, component.Id))
+            {
+                continue;
+            }
+
+            byte[] said = new byte[info.Size];
+            byte[] value = new ReadOnlySpan<byte>(_world.GetPointer(holder.Entity, component.Id), info.Size).ToArray();
+            bool filled = false;
+            fixed (byte* p = said)
+            {
+                ComponentCodec.Decode(info, holder.References[wireId].Data, p, _clientContext);
+            }
+
+            foreach (FieldDef field in ComponentCodec.WireFields(info))
+            {
+                if (field.Kind == FieldKind.Entity && BitConverter.ToUInt64(said, field.Offset) == arrived.Entity.Id && !_world.IsAlive(new Entity(BitConverter.ToUInt64(value, field.Offset))))
+                {
+                    filled |= BitConverter.TryWriteBytes(value.AsSpan(field.Offset), arrived.Entity.Id);
+                }
+            }
+
+            if (filled)
+            {
+                fixed (byte* p = value)
+                {
+                    _world.SetPointer(holder.Entity, component.Id, info.Size, p);
+                }
+            }
         }
     }
 
@@ -623,6 +764,7 @@ public sealed unsafe partial class ReplicationSystem
             foreach (int wireId in record.Removed)
             {
                 _ = known.Authority.Remove(wireId);
+                ForgetReferences(known, wireId);
                 if (ResolveComponent(wireId) is { } gone)
                 {
                     _world.Remove(known.Entity, gone.Id);
@@ -684,7 +826,7 @@ public sealed unsafe partial class ReplicationSystem
 
             if (first || mine)
             {
-                ApplyComponent(known, component, payload);
+                ApplyComponent(known, parsed.WireId, component, payload);
             }
             else
             {
@@ -714,7 +856,7 @@ public sealed unsafe partial class ReplicationSystem
         }
     }
 
-    private void ApplyComponent(ClientEntity known, ClientComponent component, ReadOnlySpan<byte> payload)
+    private void ApplyComponent(ClientEntity known, int wireId, ClientComponent component, ReadOnlySpan<byte> payload)
     {
         ComponentInfo info = component.Info!;
         try
@@ -739,7 +881,10 @@ public sealed unsafe partial class ReplicationSystem
 
             fixed (byte* p = value)
             {
+                List<uint> named = [];
+                _clientContext.Named = named;
                 ComponentCodec.Decode(info, payload, p, _clientContext);
+                KeepReferences(known, wireId, payload, named);
                 if (info.ClrType == typeof(Replicated))
                 {
                     ((Replicated*)p)->NetId = known.NetId; // the entity's number is the server's and never changes here
@@ -751,6 +896,10 @@ public sealed unsafe partial class ReplicationSystem
         catch (WireFormatException problem)
         {
             Damaged("component", problem, _serverPeer);
+        }
+        finally
+        {
+            _clientContext.Named = null;
         }
     }
 
@@ -780,6 +929,7 @@ public sealed unsafe partial class ReplicationSystem
 
         if (update.Data is null)
         {
+            ForgetReferences(known, update.WireId);
             _world.Remove(known.Entity, component.Id);
             return;
         }
@@ -789,13 +939,7 @@ public sealed unsafe partial class ReplicationSystem
             return; // news from before the entity was this client's
         }
 
-        if (component.Info!.ClrType == typeof(Transform))
-        {
-            ApplyComponent(known, component, update.Data); // a placement that is not blended (it is shown as it arrives)
-            return;
-        }
-
-        ApplyComponent(known, component, update.Data);
+        ApplyComponent(known, update.WireId, component, update.Data);
     }
 
     // ---- The frame -----------------------------------------------------------------------------------------------------------------------

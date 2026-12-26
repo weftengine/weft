@@ -432,7 +432,7 @@ public sealed partial class ReplicationSystem
         {
             if (ResolveComponent(wireId) is { } component)
             {
-                ApplyComponent(known, component, data);
+                ApplyComponent(known, wireId, component, data);
             }
         }
 

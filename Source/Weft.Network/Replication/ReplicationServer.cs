@@ -178,6 +178,7 @@ public sealed unsafe partial class ReplicationSystem
     private List<EntityTrack> _arrived = [];
     private List<EntityTrack> _announced = [];
     private readonly List<ConnEntity> _candidates = [];
+    private readonly HashSet<EntityTrack> _ownedOrAbove = []; // what the connection that is told now owns, and what that is on
     private readonly WireWriter _scratch = new(512);
     private readonly WireWriter _record = new(512);
     private readonly WireWriter _body = new(2048);
@@ -787,15 +788,41 @@ public sealed unsafe partial class ReplicationSystem
         return conn.Control;
     }
 
-    private static bool IsRelevant(ServerConn conn, EntityTrack track, bool known)
+    // An entity goes with what it is on: it is within reach when its own Relevance and that of every replicated entity above it say so. What the client owns is always there, and so is what that is on.
+    private bool IsRelevant(ServerConn conn, EntityTrack track)
     {
-        if (track.Relevance <= 0 || !conn.HasFocus || track.Owner == conn.Number)
+        for (EntityTrack? at = track; at is not null && !_ownedOrAbove.Contains(at); at = _byNetId.GetValueOrDefault(at.ParentNetId))
+        {
+            if (!IsInReach(conn, at))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsInReach(ServerConn conn, EntityTrack track)
+    {
+        if (track.Relevance <= 0 || !conn.HasFocus)
         {
             return true;
         }
 
-        double limit = track.Relevance * (known ? 1.1 : 1.0); // a little more to leave than to come, so that the edge does not flicker
+        double limit = track.Relevance * (conn.Entities.ContainsKey(track.NetId) ? 1.1 : 1.0); // a little more to leave than to come, so that the edge does not flicker
         return Double3.DistanceSquared(conn.Focus, track.Position) <= limit * limit;
+    }
+
+    // How many of the entities the connection knows are above one of them.
+    private static int DepthOf(ServerConn conn, ConnEntity known)
+    {
+        int depth = 0;
+        for (ConnEntity? at = known; conn.Entities.TryGetValue(at.Track.ParentNetId, out at) && depth < conn.Entities.Count;)
+        {
+            depth++;
+        }
+
+        return depth;
     }
 
     private void SyncEntities(ServerConn conn)
@@ -808,20 +835,32 @@ public sealed unsafe partial class ReplicationSystem
         }
 
         conn.Focus = focus;
+        _ownedOrAbove.Clear();
+        foreach (EntityTrack track in _byNetId.Values)
+        {
+            if (track.Owner == conn.Number)
+            {
+                for (EntityTrack? at = track; at is not null && _ownedOrAbove.Add(at); at = _byNetId.GetValueOrDefault(at.ParentNetId))
+                {
+                }
+            }
+        }
 
         // Gone, or out of reach.
-        List<uint>? leaving = null;
+        List<(uint NetId, int Depth)>? leaving = null;
         foreach ((uint netId, ConnEntity known) in conn.Entities)
         {
-            if (!_byNetId.TryGetValue(netId, out EntityTrack? track) || !ReferenceEquals(track, known.Track) || !IsRelevant(conn, track, known: true))
+            if (!_byNetId.TryGetValue(netId, out EntityTrack? track) || !ReferenceEquals(track, known.Track) || !IsRelevant(conn, track))
             {
-                (leaving ??= []).Add(netId);
+                (leaving ??= []).Add((netId, DepthOf(conn, known)));
             }
         }
 
         if (leaving is not null)
         {
-            foreach (uint netId in leaving)
+            // From the leaves up: a client that is told of the end of an entity while it has a replicated one on it knows that this one stays.
+            leaving.Sort(static (a, b) => b.Depth.CompareTo(a.Depth));
+            foreach ((uint netId, _) in leaving)
             {
                 _ = conn.Entities.Remove(netId);
                 _control.Clear();
@@ -833,7 +872,7 @@ public sealed unsafe partial class ReplicationSystem
 
         foreach (EntityTrack track in _byNetId.Values)
         {
-            if (!conn.Entities.ContainsKey(track.NetId) && IsRelevant(conn, track, known: false))
+            if (!conn.Entities.ContainsKey(track.NetId) && IsRelevant(conn, track))
             {
                 Spawn(conn, track);
             }
@@ -842,20 +881,13 @@ public sealed unsafe partial class ReplicationSystem
         conn.Peer!.EntityCount = conn.Entities.Count;
     }
 
-    // Tells the connection about the entity, its parent first (a client needs the parent to put the child under).
+    // Tells the connection about the entity, its parent first (a client needs the parent to put the child under): it is within reach when the child is.
     private void Spawn(ServerConn conn, EntityTrack track)
     {
         uint parent = track.ParentNetId;
         if (parent != 0 && !conn.Entities.ContainsKey(parent))
         {
-            if (_byNetId.TryGetValue(parent, out EntityTrack? parentTrack) && IsRelevant(conn, parentTrack, known: false))
-            {
-                Spawn(conn, parentTrack);
-            }
-            else
-            {
-                parent = 0;
-            }
+            Spawn(conn, _byNetId[parent]);
         }
 
         _control.Clear();

@@ -21,7 +21,7 @@ public struct Replicated
     [Property(Min = 0, Category = "Replication")]
     public int Owner;
 
-    /// <summary>In metres: a client whose owned entity is farther than this from the entity does not get it. 0 sends it to every client. A client that owns nothing gets everything.</summary>
+    /// <summary>In metres: a client whose own entity (or, when it owns nothing, the focus it set) is farther than this from the entity does not get it; with neither it gets everything. 0 sets no limit of its own. An entity below another replicated one is never sent without it: the nearer limit counts, so leave a part at 0 to have it come and go with the whole. What a client owns, and what that is on, it always gets.</summary>
     [Property(Min = 0, Step = 1, Category = "Replication")]
     public float Relevance;
 

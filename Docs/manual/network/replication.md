@@ -148,11 +148,13 @@ Mark behaviour properties `replicated = true` using the table form (`open = { ty
 | --- | --- | --- |
 | `Owner` | `0` | Owning peer number (`0` = server). |
 | `DespawnWithOwner` | `false` | Destroys entity when owner disconnects. |
-| `Relevance` | `0` | Max distance (m) from client focus (`0` = always relevant; 10% hysteresis prevents edge flicker; owner always receives). |
+| `Relevance` | `0` | Max distance (m) from client focus (`0` = no limit; 10% hysteresis prevents edge flicker; owner always receives). |
 | `NoInterpolation` | `false` | Snaps `Transform` directly instead of blending (teleports, instant toggles). |
 | `NetId` | read-only | Unique session wire ID assigned by server. |
 
 - **Priority & focus:** Snapshots stay within `bandwidth`, prioritizing entities nearest the client's focus (its first owned entity, or `replication:set_focus(pos)`) plus age weighting to prevent starvation.
+- **Relevance and hierarchies:** An entity is only sent together with the replicated entity it is on. Leave a turret at `0` and it comes and goes with its car; give it a smaller `Relevance` and it goes sooner. An entity the client owns also brings what it is on.
+- **Out of reach:** The entity is destroyed on the client and made again when it is near, so `replication.spawned` and `replication.despawned` run each time and an entity ID a script kept is no longer valid. Entity fields of replicated components that name it are empty meanwhile and are filled in again. An entity of the client's own scene comes back with everything it had, including children and components that are not replicated.
 - **Interpolation:** Clients render `interpolation_delay` (`0.1` s) behind the latest snapshot, blending `Transform` smoothly and extrapolating up to `250` ms on packet loss before holding.
 - **Monitoring:** Open the `F1` dev overlay (*Network*) to watch ping, loss, bandwidth, server `waiting` entities (increase `bandwidth` if consistently > 0), and client interpolation `buffer` (increase `interpolation_delay` if near 0).
 

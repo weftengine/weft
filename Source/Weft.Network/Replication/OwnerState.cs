@@ -224,7 +224,7 @@ public sealed unsafe partial class ReplicationSystem
             return;
         }
 
-        ApplyComponent(known, component, data);
+        ApplyComponent(known, wireId, component, data);
         known.Placements.Clear();
         if (!known.Owned.TryGetValue(wireId, out OwnedSlot? slot))
         {
