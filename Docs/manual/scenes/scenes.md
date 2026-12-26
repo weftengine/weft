@@ -54,7 +54,7 @@ Use the [editor](../editor/index.md) to author scenes:
 
 - **Reserved component names:** `Entity` and `Override` cannot be used as component names.
 - **Deterministic output:** Components are sorted alphabetically and entities are written in hierarchy order, so re-saving produces identical diffs.
-- **Omitted at save:** Derived components (`WorldTransform`), transient runtime components (such as physics `Body`), and unresolved entity/asset references.
+- **Omitted at save:** Derived components (`WorldTransform`), transient runtime components (such as physics `Body`), and references to entities that are not in the scene. A reference to an asset that could not be loaded is kept as it was written.
 - **Forgiving loader:** Components and attributes this game does not know (a package that is missing, a scene of a newer version) log a warning and have no effect; saving writes them back as they were, with one exception: a property that a behaviour's script no longer has is dropped. A malformed field value logs a warning and the field stays zero. Duplicate sibling names automatically receive suffixes (`crate 2`, `crate 3`). Only malformed XML, wrong root tags, or unsupported versions fail loading.
 
 ### Field text
