@@ -134,6 +134,21 @@ public sealed class AgentTests : NavigationFixture
         Assert.True(Ground(PositionOf(a), PositionOf(b)) > 1.8, $"they are {Ground(PositionOf(a), PositionOf(b))} apart");
     }
 
+    [Theory]
+    [InlineData(1e30f, 0, 0)]
+    [InlineData(20000, 0, 0)]
+    [InlineData(0, 1e30f, 1e30f)]
+    public void AnAgentWithAbsurdNumbersNeitherStopsTheGameNorLeavesTheMesh(float radius, float speed, float acceleration)
+    {
+        _ = Level();
+        Entity agent = AddAgent(new Double3(-8, 0, 0), new NavAgent { Radius = radius, MaxSpeed = speed, MaxAcceleration = acceleration });
+        Frame();
+        _ = Navigation.SetDestination(agent, new Double3(8, 0, 0));
+
+        Run(60);
+
+        Double3 at = PositionOf(agent);
+        Assert.True(Math.Abs(at.X) <= 21 && Math.Abs(at.Y) <= 1 && Math.Abs(at.Z) <= 21, $"it is at {at}");
     }
 
     [Fact]

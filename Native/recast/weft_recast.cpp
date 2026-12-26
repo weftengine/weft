@@ -108,6 +108,18 @@ using DtBuffer = std::unique_ptr<unsigned char, DtFree>;
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // The bake: config, geometry, the heightfield up to the compact one
 
+// Coordinates further out than this are not on a mesh and not from a bake (a volume is at most some kilometres wide, about its own centre): their squares would leave the range of a float, and their tiles the
+// range of an int.
+constexpr float kMaxCoordinate = 1e6f;
+
+bool Coordinates(const float* v, int count)
+{
+    for (int i = 0; i < count; i++)
+        if (!(v[i] >= -kMaxCoordinate && v[i] <= kMaxCoordinate))
+            return false;
+    return true;
+}
+
 struct Grid
 {
     int tilesX, tilesZ;
@@ -118,6 +130,9 @@ int32_t ValidateConfig(const NvBakeConfig& c)
     if (!(c.cellSize > 0.0f && Finite(c.cellSize) && c.cellHeight > 0.0f && Finite(c.cellHeight)))
         return NV_ERR_ARGUMENT;
     if (!(c.agentHeight > 0.0f && Finite(c.agentHeight) && c.agentRadius >= 0.0f && Finite(c.agentRadius) && c.agentMaxClimb >= 0.0f && Finite(c.agentMaxClimb)))
+        return NV_ERR_ARGUMENT;
+    // The distance to the border that the erosion works with is a byte, in half cells.
+    if (c.agentRadius / c.cellSize > 127.0f)
         return NV_ERR_ARGUMENT;
     if (!(c.agentMaxSlope >= 0.0f && c.agentMaxSlope < 90.0f))
         return NV_ERR_ARGUMENT;
@@ -189,8 +204,9 @@ rcConfig TileConfig(const NvBakeConfig& c, int tx, int ty)
     cfg.cs = c.cellSize;
     cfg.ch = c.cellHeight;
     cfg.walkableSlopeAngle = c.agentMaxSlope;
-    cfg.walkableHeight = static_cast<int>(std::ceil(c.agentHeight / c.cellHeight));
-    cfg.walkableClimb = static_cast<int>(std::floor(c.agentMaxClimb / c.cellHeight));
+    // Higher than the highest column is as good as endless, and would not fit an int.
+    cfg.walkableHeight = static_cast<int>(std::min(std::ceil(c.agentHeight / c.cellHeight), static_cast<float>(RC_SPAN_MAX_HEIGHT)));
+    cfg.walkableClimb = static_cast<int>(std::min(std::floor(c.agentMaxClimb / c.cellHeight), static_cast<float>(RC_SPAN_MAX_HEIGHT)));
     cfg.walkableRadius = static_cast<int>(std::ceil(c.agentRadius / c.cellSize));
     cfg.maxEdgeLen = static_cast<int>(c.edgeMaxLen / c.cellSize);
     cfg.maxSimplificationError = c.edgeMaxError;
@@ -707,17 +723,6 @@ bool TileDataValid(const uint8_t* data, size_t size, dtMeshHeader& copy)
     return total == size;
 }
 
-// Coordinates of a file further out than this are not from a bake (a volume is at most some kilometres wide, about its own centre), and their squares would leave the range of a float.
-constexpr float kMaxCoordinate = 1e6f;
-
-bool Coordinates(const float* v, int count)
-{
-    for (int i = 0; i < count; i++)
-        if (!(v[i] >= -kMaxCoordinate && v[i] <= kMaxCoordinate))
-            return false;
-    return true;
-}
-
 // Detour uses the indices in a tile as they are, and a tile may come from the file of a mod: every index has to be inside the array it is for. `data` is aligned and TileDataValid.
 // Off-mesh connections are refused: no bake of ours makes them.
 bool TileContentValid(const uint8_t* data, const dtMeshHeader& h)
@@ -955,7 +960,8 @@ int32_t nv_navmesh_desc(const NvBakeConfig* config, uint32_t layersPerTile, NvNa
 
 NvNavMesh* nv_navmesh_create(const NvNavMeshDesc* desc)
 {
-    if (!desc || !Finite(desc->origin) || !(desc->tileWidth > 0.0f && Finite(desc->tileWidth)) || !(desc->tileHeight > 0.0f && Finite(desc->tileHeight)) || desc->maxTiles == 0 ||
+    // A tile is not smaller than a centimetre: the number of a tile kMaxCoordinate away has to fit an int.
+    if (!desc || !Coordinates(&desc->origin.x, 3) || !(desc->tileWidth >= 0.01f && Finite(desc->tileWidth)) || !(desc->tileHeight >= 0.01f && Finite(desc->tileHeight)) || desc->maxTiles == 0 ||
         desc->maxPolysPerTile == 0 || desc->maxTiles > (1u << 20) || desc->maxPolysPerTile > (1u << 20))
         return nullptr;
     if (CeilLog2(desc->maxTiles) + CeilLog2(desc->maxPolysPerTile) > 22)
@@ -1171,7 +1177,10 @@ bool ExtentsValid(const NvVec3& e) { return Finite(e) && e.x >= 0 && e.y >= 0 &&
 int32_t Snap(const dtNavMeshQuery* q, const dtQueryFilter& filter, const NvVec3& position, const NvVec3& halfExtents, dtPolyRef& ref, float* point)
 {
     ref = 0;
-    dtStatus status = q->findNearestPoly(P(position), P(halfExtents), &filter, &ref, point);
+    if (!Coordinates(&position.x, 3))
+        return NV_ERR_NO_POLY;
+    const float extents[3] = {std::min(halfExtents.x, kMaxCoordinate), std::min(halfExtents.y, kMaxCoordinate), std::min(halfExtents.z, kMaxCoordinate)};
+    dtStatus status = q->findNearestPoly(P(position), extents, &filter, &ref, point);
     if (dtStatusFailed(status) || ref == 0)
         return NV_ERR_NO_POLY;
     return NV_OK;
@@ -1515,7 +1524,7 @@ int32_t nv_crowd_set_filter(NvCrowd* crowd, int32_t type, const NvFilter* filter
 
 int32_t nv_crowd_add_agent(NvCrowd* crowd, NvVec3 position, const NvAgentParams* params)
 {
-    if (!crowd || !params || !Finite(position) || !AgentParamsValid(*params))
+    if (!crowd || !params || !Coordinates(&position.x, 3) || !AgentParamsValid(*params))
         return NV_ERR_ARGUMENT;
     dtCrowdAgentParams p = ToDt(*params);
     int index = crowd->crowd->addAgent(P(position), &p);
@@ -1560,8 +1569,8 @@ int32_t nv_crowd_set_target(NvCrowd* crowd, int32_t agent, NvVec3 target, NvVec3
         return NV_ERR_NOT_FOUND;
     dtPolyRef ref = 0;
     float point[3];
-    if (dtStatusFailed(crowd->crowd->getNavMeshQuery()->findNearestPoly(P(target), P(halfExtents), crowd->crowd->getFilter(a->params.queryFilterType), &ref, point)) || ref == 0)
-        return NV_ERR_NO_POLY;
+    if (int32_t status = Snap(crowd->crowd->getNavMeshQuery(), *crowd->crowd->getFilter(a->params.queryFilterType), target, halfExtents, ref, point); status < 0)
+        return status;
     return crowd->crowd->requestMoveTarget(agent, ref, point) ? NV_OK : NV_ERR_ARGUMENT;
 }
 
@@ -1794,7 +1803,7 @@ uint32_t nv_tilecache_layer_count(const NvTileCache* cache)
 
 int32_t nv_tilecache_add_cylinder(NvTileCache* cache, NvVec3 position, float radius, float height, uint32_t* outId)
 {
-    if (!cache || !outId || !Finite(position) || !(radius > 0.0f && Finite(radius)) || !(height > 0.0f && Finite(height)))
+    if (!cache || !outId || !Coordinates(&position.x, 3) || !(radius > 0.0f && radius <= kMaxCoordinate) || !(height > 0.0f && height <= kMaxCoordinate))
         return NV_ERR_ARGUMENT;
     dtObstacleRef ref = 0;
     int32_t status = ObstacleStatus(cache->cache->addObstacle(P(position), radius, height, &ref));
@@ -1805,7 +1814,7 @@ int32_t nv_tilecache_add_cylinder(NvTileCache* cache, NvVec3 position, float rad
 
 int32_t nv_tilecache_add_box(NvTileCache* cache, NvVec3 center, NvVec3 halfExtents, float yaw, uint32_t* outId)
 {
-    if (!cache || !outId || !Finite(center) || !Finite(halfExtents) || halfExtents.x <= 0 || halfExtents.y <= 0 || halfExtents.z <= 0 || !Finite(yaw))
+    if (!cache || !outId || !Coordinates(&center.x, 3) || !Coordinates(&halfExtents.x, 3) || halfExtents.x <= 0 || halfExtents.y <= 0 || halfExtents.z <= 0 || !Finite(yaw))
         return NV_ERR_ARGUMENT;
     dtObstacleRef ref = 0;
     int32_t status = ObstacleStatus(cache->cache->addBoxObstacle(P(center), P(halfExtents), yaw, &ref));

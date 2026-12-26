@@ -1,5 +1,5 @@
 # Recast Navigation (Recast, Detour, DetourCrowd, DetourTileCache from ThirdParty/recastnavigation) behind our C API (weft_recast.h), as one shared library, `recast`.
-# Games ship it: it bakes navigation meshes and answers path queries and crowds. The vendored sources are compiled as they are, but for two (below).
+# Games ship it: it bakes navigation meshes and answers path queries and crowds. The vendored sources are compiled as they are, but for three (below).
 # Strict floating point, as Jolt's and V-HACD's builds have it: the same input bakes the same bytes on every compiler and OS (no fused multiply-add, no fast math).
 set(WEFT_RECAST_DIR "${WEFT_THIRDPARTY}/recastnavigation")
 file(GLOB WEFT_RECAST_SOURCES CONFIGURE_DEPENDS
@@ -7,8 +7,8 @@ file(GLOB WEFT_RECAST_SOURCES CONFIGURE_DEPENDS
   "${WEFT_RECAST_DIR}/Detour/Source/*.cpp"
   "${WEFT_RECAST_DIR}/DetourCrowd/Source/*.cpp"
   "${WEFT_RECAST_DIR}/DetourTileCache/Source/*.cpp")
-# Two files are compiled from copies with our changes (patches/).
-set(WEFT_RECAST_PATCHED DetourTileCache/Source/DetourTileCacheBuilder.cpp Detour/Source/DetourNavMeshQuery.cpp)
+# Three files are compiled from copies with our changes (patches/).
+set(WEFT_RECAST_PATCHED DetourTileCache/Source/DetourTileCacheBuilder.cpp DetourTileCache/Source/DetourTileCache.cpp Detour/Source/DetourNavMeshQuery.cpp)
 weft_patched_sources("${WEFT_RECAST_DIR}" "${CMAKE_CURRENT_LIST_DIR}/patches" "${CMAKE_CURRENT_BINARY_DIR}/patched" ${WEFT_RECAST_PATCHED})
 foreach(source IN LISTS WEFT_RECAST_PATCHED)
   list(REMOVE_ITEM WEFT_RECAST_SOURCES "${WEFT_RECAST_DIR}/${source}")

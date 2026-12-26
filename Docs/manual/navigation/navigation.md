@@ -9,9 +9,9 @@ Add **`NavMeshVolume`** to an entity to define an axis-aligned box (rotation and
 | Property | Default | Description |
 |---|---|---|
 | `Size` | `20 10 20` | Box dimensions in metres (max `4000` m/side). |
-| `AgentRadius`, `AgentHeight` | `0.4`, `1.8` | Wall clearance radius and overhead clearance (m). |
+| `AgentRadius`, `AgentHeight` | `0.4`, `1.8` | Wall clearance radius (max `50`) and overhead clearance (m). |
 | `MaxClimb`, `MaxSlope` | `0.4`, `45` | Max step height (m) and walkable slope (deg, max `89`). |
-| `CellSize`, `CellHeight` | `r/2`, `cell/2` | Horizontal (`0.05`–`1` m) and vertical voxel size. |
+| `CellSize`, `CellHeight` | `r/2`, `cell/2` | Horizontal (`0.05`–`1` m, at least `r/120`) and vertical voxel size. |
 | `TileSize` | `64` | Tile side in cells (`8`–`255`) for multithreaded baking. |
 | `NavMesh` | none | Pre-baked [`.wnav` file](#the-mesh-file). |
 | `BakeOnStart`, `Dynamic`, `Disabled` | `false` | Runtime bake if no file / enable `NavObstacle` carving / disable volume. |

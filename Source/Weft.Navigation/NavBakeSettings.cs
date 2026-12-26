@@ -39,6 +39,9 @@ public readonly record struct NavBakeSettings(float AgentRadius, float AgentHeig
     /// <summary>The longest side of a volume, in metres.</summary>
     public const float MaxSide = 4000f;
 
+    /// <summary>The widest agent, in metres of radius: of a volume, and of a crowd.</summary>
+    public const float MaxRadius = 50f;
+
     /// <summary>The most tiles one volume may have.</summary>
     public const int MaxTiles = 16384;
 
@@ -51,14 +54,17 @@ public readonly record struct NavBakeSettings(float AgentRadius, float AgentHeig
     /// <summary>The most voxels a column of the box may have: the height of a Recast span has 13 bits, and a bake needs room to spare.</summary>
     private const float MaxColumnCells = 6000f;
 
+    /// <summary>The most voxels an agent's radius may have: Recast keeps the distance to a wall in a byte, and reads more cells round each tile the wider the agent is.</summary>
+    private const float MaxRadiusCells = 120f;
+
     /// <summary>The settings of <paramref name="volume"/>: a 0 or a number that is not finite is the default, the rest is kept in range.</summary>
     public static NavBakeSettings Resolve(in NavMeshVolume volume)
     {
-        float radius = Positive(volume.AgentRadius, DefaultRadius);
+        float radius = Math.Min(Positive(volume.AgentRadius, DefaultRadius), MaxRadius);
         float height = Positive(volume.AgentHeight, DefaultHeight);
         float climb = Positive(volume.MaxClimb, DefaultClimb);
         float slope = Math.Min(Positive(volume.MaxSlope, DefaultSlope), MaxSlopeDegrees);
-        float cell = Math.Clamp(Positive(volume.CellSize, radius / 2), MinCell, MaxCell);
+        float cell = Math.Max(Math.Clamp(Positive(volume.CellSize, radius / 2), MinCell, MaxCell), radius / MaxRadiusCells);
         var size = new Vector3(Side(volume.Size.X, DefaultSize.X), Side(volume.Size.Y, DefaultSize.Y), Side(volume.Size.Z, DefaultSize.Z));
         float cellHeight = Math.Max(Positive(volume.CellHeight, cell / 2), size.Y / MaxColumnCells);
         int tile = volume.TileSize == 0 ? DefaultTileSize : Math.Clamp(volume.TileSize, MinTile, MaxTile);

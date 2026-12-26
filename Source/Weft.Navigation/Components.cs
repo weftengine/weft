@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using Weft.Reflection;
 
@@ -18,7 +19,7 @@ public struct NavMeshVolume
     [Property(Min = 0, Step = 0.5, Category = "Volume")]
     public Vector3 Size;
 
-    /// <summary>The radius of the agents that walk this mesh, in metres: the mesh keeps this far from walls and ledges. 0 is 0.4.</summary>
+    /// <summary>The radius of the agents that walk this mesh, in metres: the mesh keeps this far from walls and ledges. 0 is 0.4, and 50 is the most.</summary>
     [Property(Min = 0, Step = 0.05, Category = "Agent")]
     public float AgentRadius;
 
@@ -153,15 +154,16 @@ public struct NavObstacle
     public static readonly Vector3 DefaultSize = new(1, 2, 1);
 
     /// <summary>The radius of a cylinder as the system uses it: 0, a negative number or one that is not finite is <see cref="DefaultRadius"/>.</summary>
-    public readonly float ResolvedRadius => float.IsFinite(Radius) && Radius > 0 ? Radius : DefaultRadius;
+    public readonly float ResolvedRadius => Side(Radius, DefaultRadius);
 
     /// <summary>The height of a cylinder as the system uses it: 0, a negative number or one that is not finite is <see cref="DefaultHeight"/>.</summary>
-    public readonly float ResolvedHeight => float.IsFinite(Height) && Height > 0 ? Height : DefaultHeight;
+    public readonly float ResolvedHeight => Side(Height, DefaultHeight);
 
     /// <summary>The size of a box as the system uses it: each side that is 0, negative or not finite is the side of <see cref="DefaultSize"/>.</summary>
     public readonly Vector3 ResolvedSize => new(Side(Size.X, DefaultSize.X), Side(Size.Y, DefaultSize.Y), Side(Size.Z, DefaultSize.Z));
 
-    private static float Side(float value, float fallback) => float.IsFinite(value) && value > 0 ? value : fallback;
+    // An obstacle that covers the biggest volume from anywhere in it is as big as it gets.
+    private static float Side(float value, float fallback) => float.IsFinite(value) && value > 0 ? MathF.Min(value, 2 * NavBakeSettings.MaxSide) : fallback;
 
     /// <summary>The usual obstacle with its numbers written out: a cylinder of 0.5 metres radius and 2 metres height.</summary>
     public static NavObstacle Default => new() { Radius = DefaultRadius, Height = DefaultHeight, Size = DefaultSize };
@@ -194,7 +196,7 @@ public enum NavAvoidance : byte
 [Component(Local = true)]
 public struct NavAgent
 {
-    /// <summary>The radius of the agent, in metres. 0 is the volume's agent radius. An agent wider than its volume's radius can touch walls (the mesh keeps only the volume's radius from them): give wide agents a volume of their own.</summary>
+    /// <summary>The radius of the agent, in metres. 0 is the volume's agent radius, and 50 is the most. An agent wider than its volume's radius can touch walls (the mesh keeps only the volume's radius from them): give wide agents a volume of their own.</summary>
     [Property(Min = 0, Step = 0.05, Category = "Agent")]
     public float Radius;
 

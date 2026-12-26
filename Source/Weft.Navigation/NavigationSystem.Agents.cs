@@ -30,6 +30,9 @@ public sealed partial class NavigationSystem
     /// <summary>How fast a <see cref="NavAgent.FaceMovement"/> agent turns, in radians per second (720 degrees).</summary>
     private const float TurnSpeed = 4 * MathF.PI;
 
+    /// <summary>How far an agent looks for others at most, in metres: the crowd looks at every cell of its grid in that range, for each agent.</summary>
+    private const float MaxCrowdRange = 100f;
+
     private readonly Dictionary<ulong, AgentState> _agents = [];
     private readonly List<AgentState> _agentList = [];
     private readonly HashSet<ulong> _unsupportedAgents = [];
@@ -470,7 +473,7 @@ public sealed partial class NavigationSystem
     }
 
     // The radius an agent has in a volume: its own, or the one the volume was baked for.
-    private static float RadiusOf(AgentState state, VolumeState volume) => Positive(state.Settings.Radius, volume.Settings.AgentRadius);
+    private static float RadiusOf(AgentState state, VolumeState volume) => Math.Min(Positive(state.Settings.Radius, volume.Settings.AgentRadius), NavBakeSettings.MaxRadius);
 
     private static float Positive(float value, float fallback) => float.IsFinite(value) && value > 0 ? value : fallback;
 
@@ -483,7 +486,7 @@ public sealed partial class NavigationSystem
         p.MaxSpeed = Positive(agent.MaxSpeed, NavAgent.DefaultMaxSpeed);
         p.MaxAcceleration = Positive(agent.MaxAcceleration, NavAgent.DefaultMaxAcceleration);
         p.SeparationWeight = Positive(agent.SeparationWeight, NavAgent.DefaultSeparationWeight);
-        p.CollisionQueryRange = p.Radius * 12;
+        p.CollisionQueryRange = Math.Min(p.Radius * 12, MaxCrowdRange);
         p.PathOptimizationRange = p.Radius * 30;
 
         // The presets of the crowd: slot 0 is the cheapest quality, 3 the best.

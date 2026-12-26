@@ -53,6 +53,52 @@ public sealed class SystemTests : NavigationFixture
         Assert.Single(baked);
     }
 
+    [Theory]
+    [InlineData(1e5f)]
+    [InlineData(1e9f)]
+    [InlineData(1e30f)]
+    public void AQueryThatLooksAnyDistanceAwayIsAnsweredAtOnce(float reach)
+    {
+        AddFloor();
+        _ = BakeToFile(AddVolume());
+        var far = new Double3(11, 3, 11);
+
+        Assert.True(Navigation.TryNearestPoint(far, out Double3 near));
+        Assert.True(Navigation.TryNearestPoint(far, out Double3 point, new Vector3(reach)));
+        Assert.Equal(near, point);
+
+        Navigation.QueryExtents = new Vector3(reach);
+        Assert.True(Find(West, East, out List<Double3> path, out bool partial));
+        Assert.False(partial);
+        Assert.Equal(2, path.Count);
+        Assert.True(Navigation.TryNearestPoint(new Double3(5000, 0, 0), out point, volume: VolumeOf()));
+        Assert.True(point.X > 10);
+        Assert.False(Navigation.TryNearestPoint(new Double3(1e30, 0, 0), out _, volume: VolumeOf()));
+
+        Entity VolumeOf()
+        {
+            Entity found = default;
+            Ecs.Query<NavMeshVolume>().Each((Entity entity, ref NavMeshVolume _) => found = entity);
+            return found;
+        }
+    }
+
+    [Theory]
+    [InlineData(1e30f, 0.05f)]
+    [InlineData(1e9f, 0)]
+    [InlineData(60, 0.05f)]
+    public void AVolumeForAgentsOfAnyRadiusBakes(float radius, float cell)
+    {
+        AddFloor();
+        Entity volume = AddVolume(settings: Volume() with { AgentRadius = radius, CellSize = cell, AgentHeight = 1e30f, MaxClimb = 1e30f });
+
+        BakeAndWait(volume);
+
+        // No place on a floor of 40 metres is 50 metres from its edge.
+        Assert.Equal(NavBakeSettings.MaxRadius, Ecs.Get<NavMeshVolume>(volume).Resolve().AgentRadius);
+        Assert.Null(Navigation.NearestPoint(default));
+    }
+
     [Fact]
     public void AVolumeThatAppearsLaterBakesWhenItDoesAndOneThatIsNotAskedToWaits()
     {

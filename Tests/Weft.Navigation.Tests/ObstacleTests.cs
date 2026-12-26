@@ -242,6 +242,23 @@ public sealed class ObstacleTests : NavigationFixture
         Assert.True(PathLength(West, East) > 16.6);
     }
 
+    [Theory]
+    [InlineData(NavObstacleShape.Box)]
+    [InlineData(NavObstacleShape.Cylinder)]
+    public void AnObstacleBiggerThanTheVolumeTakesTheWholeMesh(NavObstacleShape shape)
+    {
+        AddFloor();
+        Entity volume = AddVolume(settings: Volume() with { Dynamic = true, TileSize = 48 });
+        BakeAndWait(volume);
+        Assert.NotNull(Navigation.NearestPoint(default));
+        Entity obstacle = Spawn(default);
+        Ecs.Set(obstacle, new NavObstacle { Shape = shape, Size = new Vector3(1e30f), Radius = 1e30f, Height = 1e30f });
+
+        WaitUntil(() => Navigation.ObstacleCount(volume) == 1 && Navigation.ObstaclesUpToDate(volume));
+
+        Assert.Null(Navigation.NearestPoint(default));
+    }
+
     [Fact]
     public void AnObstacleFarFromTheVolumeIsNotInIt()
     {

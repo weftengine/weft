@@ -1,0 +1,55 @@
+Detour, DetourTileCache: a box never costs more than looking at every tile
+
+Every place of the grid that the box covers was looked up, tile or not: a box of a million metres did not come back.
+
+diff --git a/Detour/Source/DetourNavMeshQuery.cpp b/Detour/Source/DetourNavMeshQuery.cpp
+index 3d97535..f0d0a17 100644
+--- a/Detour/Source/DetourNavMeshQuery.cpp
++++ b/Detour/Source/DetourNavMeshQuery.cpp
+@@ -943,6 +943,18 @@ dtStatus dtNavMeshQuery::queryPolygons(const float* center, const float* halfExt
+ 
+ 	static const int MAX_NEIS = 32;
+ 	const dtMeshTile* neis[MAX_NEIS];
++
++	// A box over more places than there are tiles: look at the tiles.
++	if (((double)maxx - minx + 1) * ((double)maxy - miny + 1) > m_nav->getMaxTiles())
++	{
++		for (int i = 0; i < m_nav->getMaxTiles(); ++i)
++		{
++			const dtMeshTile* tile = m_nav->getTile(i);
++			if (tile->header && tile->header->x >= minx && tile->header->x <= maxx && tile->header->y >= miny && tile->header->y <= maxy)
++				queryPolygonsInTile(tile, bmin, bmax, filter, query);
++		}
++		return DT_SUCCESS;
++	}
+ 	
+ 	for (int y = miny; y <= maxy; ++y)
+ 	{
+diff --git a/DetourTileCache/Source/DetourTileCache.cpp b/DetourTileCache/Source/DetourTileCache.cpp
+index 6f97ab5..bbc2e7f 100644
+--- a/DetourTileCache/Source/DetourTileCache.cpp
++++ b/DetourTileCache/Source/DetourTileCache.cpp
+@@ -493,6 +493,23 @@ dtStatus dtTileCache::queryTiles(const float* bmin, const float* bmax,
+ 	const int tx1 = (int)dtMathFloorf((bmax[0]-m_params.orig[0]) / tw);
+ 	const int ty0 = (int)dtMathFloorf((bmin[2]-m_params.orig[2]) / th);
+ 	const int ty1 = (int)dtMathFloorf((bmax[2]-m_params.orig[2]) / th);
++
++	// A box over more places than there are tiles: look at the tiles.
++	if (((double)tx1 - tx0 + 1) * ((double)ty1 - ty0 + 1) > m_params.maxTiles)
++	{
++		for (int i = 0; i < m_params.maxTiles && n < maxResults; ++i)
++		{
++			const dtCompressedTile* tile = &m_tiles[i];
++			if (!tile->header || tile->header->tx < tx0 || tile->header->tx > tx1 || tile->header->ty < ty0 || tile->header->ty > ty1)
++				continue;
++			float tbmin[3], tbmax[3];
++			calcTightTileBounds(tile->header, tbmin, tbmax);
++			if (dtOverlapBounds(bmin,bmax, tbmin,tbmax))
++				results[n++] = getTileRef(tile);
++		}
++		*resultCount = n;
++		return DT_SUCCESS;
++	}
+ 	
+ 	for (int ty = ty0; ty <= ty1; ++ty)
+ 	{
