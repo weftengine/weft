@@ -29,7 +29,7 @@ Every container includes a `META` chunk for key-value metadata (`u32` string len
 
 The reader checks every count against the limits and the bytes left before it allocates, the blocks against the sizes the counts imply, and, when the geometry is decoded, every index and the clusters (the levels go up from 0, level 0 tiles the mesh's indices, the others lie after them, no cluster has more than 128 triangles, every number is finite but a parent's error, and no error is larger than its parent's). Version 5 files (no `SKIN` or `RAGD` and none of their three counts) are read as models without a skin or a ragdoll (the importer of version 5 did not keep a model's skin, weights or clips: a model has to be imported again to be animated or to have a ragdoll). Version 4 files (no cluster counts in `META`, no `CLUS`) are read as meshes without hierarchies, version 3 also without a collision shape.
 
-The reader checks a `SKIN` and a `RAGD` block as it checks the rest: the sizes against the counts, every joint index against the skin's joints, every parent against the joints before it, and every number for finiteness; the writer reads the block back before it writes the file. The textures are not in the file: each is a sibling sub-asset at `imported/<model>/<n>.wtex`.
+The reader checks a `SKIN` and a `RAGD` block as it checks the rest: the sizes against the counts, every joint index against the skin's joints, every parent (the joints are in any order, not in a loop, and at most 1,024 deep; a part of a ragdoll comes after its parent), and every number for finiteness; the writer reads the block back before it writes the file. The textures are not in the file: each is a sibling sub-asset at `imported/<model>/<n>.wtex`.
 
 ## `WTEX` (Texture, v1)
 

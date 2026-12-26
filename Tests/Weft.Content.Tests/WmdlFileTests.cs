@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using Weft.Content.Animation;
 using Weft.Content.Formats;
 using Weft.Content.Import;
 using Weft.Content.Models;
@@ -703,5 +704,31 @@ public class WmdlFileTests
 
         Assert.Contains("invalid = ", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("V000", output.ToString(), StringComparison.Ordinal);
+    }
+
+    private static ModelData Skeleton(params int[] parents) => new()
+    {
+        Name = "skeleton",
+        Meshes = SampleModel().Meshes,
+        Instances = SampleModel().Instances,
+        Materials = SampleModel().Materials,
+        Textures = SampleModel().Textures,
+        Lights = [],
+        BoundsMin = SampleModel().BoundsMin,
+        BoundsMax = SampleModel().BoundsMax,
+        Skins = [new SkinData("skin", [.. parents.Select((p, i) => new SkeletonJoint("j" + i, p, Matrix4x4.Identity, Vector3.UnitY, Quaternion.Identity, Vector3.One))])],
+    };
+
+    [Fact]
+    public void JointsAreInAnyOrderButNotInALoopNorDeeperThanTheLimit()
+    {
+        Assert.Equal([2, 0, -1], Load(WmdlFile.Write(Skeleton(2, 0, -1), SampleOptions())).Skins[0].Joints.Select(j => j.ParentIndex));
+
+        // Listed from the tip.
+        int[] deepest = [.. Enumerable.Range(1, ModelData.MaxDepth - 1), -1];
+        WmdlFile.Write(Skeleton(deepest), SampleOptions());
+        Assert.ThrowsAny<Exception>(() => WmdlFile.Write(Skeleton([1, .. deepest.Select(p => p < 0 ? p : p + 1)]), SampleOptions()));
+        Assert.ThrowsAny<Exception>(() => WmdlFile.Write(Skeleton([.. Enumerable.Range(1, 65534), -1]), SampleOptions()));
+        Assert.ThrowsAny<Exception>(() => WmdlFile.Write(Skeleton(1, 2, 0), SampleOptions()));
     }
 }

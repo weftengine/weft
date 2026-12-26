@@ -33,6 +33,24 @@ public sealed class SkinData(string name, SkeletonJoint[] joints)
     /// <summary>Ordered joints referenced by <see cref="SkinVertex"/> indices.</summary>
     public SkeletonJoint[] Joints { get; } = joints;
 
+    /// <summary>Whether a joint is its own ancestor, or has <see cref="ModelData.MaxDepth"/> ancestors or more.</summary>
+    internal bool IsLoopedOrTooDeep()
+    {
+        for (int i = 0; i < Joints.Length; i++)
+        {
+            int depth = 0;
+            for (int up = Joints[i].ParentIndex; up >= 0; up = Joints[up].ParentIndex)
+            {
+                if (++depth >= ModelData.MaxDepth)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Returns the index of the joint named <paramref name="name"/>, or <c>-1</c>.</summary>
     public int FindJoint(string name)
     {

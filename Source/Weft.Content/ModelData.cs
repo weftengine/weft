@@ -222,6 +222,9 @@ public sealed record LightData(string Name, LightKind Kind, Vector3 Color, float
 /// <summary>A glTF file, flattened: the meshes the default scene uses, where they are, their materials and textures, and its lights.</summary>
 public sealed class ModelData
 {
+    /// <summary>How deep the nodes of a model, and so the joints of a skeleton, may be inside each other. What goes through them does it by recursion.</summary>
+    public const int MaxDepth = 1024;
+
     public required string Name { get; init; }
 
     public required IReadOnlyList<MeshData> Meshes { get; init; }

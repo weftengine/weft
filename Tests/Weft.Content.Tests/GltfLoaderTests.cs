@@ -434,6 +434,35 @@ public class GltfLoaderTests
         Assert.Contains("2147483647", error.Message, StringComparison.Ordinal);
     }
 
+    private static byte[] Chain(int nodes)
+    {
+        var json = new StringBuilder("{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[");
+        for (int i = 0; i < nodes - 1; i++)
+        {
+            json.Append("{\"children\":[").Append(i + 1).Append("]},");
+        }
+
+        return Encoding.UTF8.GetBytes(json.Append("{}]}").ToString());
+    }
+
+    [Fact]
+    public void NodesTooDeepInsideEachOtherAreRefused()
+    {
+        Assert.Empty(GltfLoader.Load(Chain(ModelData.MaxDepth), "", null, "deep").Instances);
+
+        ContentException error = Assert.Throws<ContentException>(() => GltfLoader.Load(Chain(ModelData.MaxDepth + 1), "", null, "deeper"));
+        Assert.Contains("1024", error.Message, StringComparison.Ordinal);
+        Assert.Throws<ContentException>(() => GltfLoader.Load(Chain(200_000), "", null, "deepest"));
+    }
+
+    [Fact]
+    public void ANodeInsideItselfIsRefused()
+    {
+        string json = "{\"asset\":{\"version\":\"2.0\"},\"scene\":0,\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"children\":[1]},{\"children\":[2]},{\"children\":[1]}]}";
+
+        Assert.Throws<ContentException>(() => GltfLoader.Load(Encoding.UTF8.GetBytes(json), "", null, "loop"));
+    }
+
     [Fact]
     public void AnImageWhoseHeaderClaimsTooManyPixelsIsNotDecoded()
     {

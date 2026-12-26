@@ -218,6 +218,10 @@ public sealed partial class WmdlFile
             }
 
             skins[i] = new SkinData(skinName, joints);
+            if (skins[i].IsLoopedOrTooDeep())
+            {
+                throw Wrong(Name, $"has skin {i} with joints in a loop, or more than {ModelData.MaxDepth} of them inside each other");
+            }
         }
 
         block.Need((long)_instances.Length * 4, "node skins");

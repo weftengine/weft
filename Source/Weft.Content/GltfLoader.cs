@@ -191,6 +191,7 @@ public static class GltfLoader
             try
             {
                 CheckSizes();
+                CheckDepth();
 
                 // External .bin files are found relative to this path; embedded buffers need none.
                 string reference = Resolve(_name + Assets.AssetFormats.Gltf.Extension);
@@ -249,6 +250,22 @@ public static class GltfLoader
                 if (accessor->IsSparse != 0)
                 {
                     CheckSize("accessor", i, Math.Max(Math.Max(accessor->Sparse.Count, accessor->Sparse.IndicesByteOffset), accessor->Sparse.ValuesByteOffset));
+                }
+            }
+        }
+
+        /// <summary>Refuses nodes that are too deep inside each other, or in a loop. Also before cgltf's checks, which walk up from every node to its root.</summary>
+        private void CheckDepth()
+        {
+            for (nuint i = 0; i < _data->NodesCount; i++)
+            {
+                int depth = 0;
+                for (Gltf.Node* up = _data->Nodes[i].Parent; up != null; up = up->Parent)
+                {
+                    if (++depth >= ModelData.MaxDepth)
+                    {
+                        throw new ContentException($"'{_name}' has more than {ModelData.MaxDepth} nodes inside each other, or nodes in a loop.");
+                    }
                 }
             }
         }
