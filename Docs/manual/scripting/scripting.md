@@ -67,7 +67,7 @@ end, "on_update")
 - **Views vs. copies:** `world:get` returns a copy. Callbacks in `world:each` and `world:system` receive live memory views valid only during the call; writing a view does not trigger observers (`world:set` does).
 - **Dead entities:** `world:has` answers `false` and `world:get` `nil` for an entity that is not alive; `add`, `remove` and `set` raise an error, and `destroy` does nothing. `world:is_alive(entity)` tells.
 - **Engine entities:** Components, the engine's systems and the built-in ids cannot be changed or destroyed by a script. A system your script made can: `world:destroy(system)` ends it.
-- **Errors:** Structural changes inside `each` defer until it finishes. A failing system logs its traceback and is skipped for the rest of that frame while other systems continue.
+- **Errors:** Structural changes inside `each` and `world:system` callbacks are done when it finishes: `world:get`, `get_name` and `get_parent` show the state before them, while names stay unique and `create_entity` finds what the same callback made. A failing system logs its traceback and is skipped for the rest of that frame while other systems continue.
 
 ### Building a hierarchy
 

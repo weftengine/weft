@@ -86,7 +86,10 @@ public unsafe class Query : IDisposable
                 Flecs.IterFini(&it);
             }
 
-            _ = Flecs.DeferEnd(world);
+            if (Flecs.DeferEnd(world))
+            {
+                _world.ForgetHeldChanges();
+            }
         }
     }
 

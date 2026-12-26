@@ -150,6 +150,8 @@ public sealed unsafe partial class World
             deferred++;
         }
 
+        data.World.ForgetHeldChanges();
+
         try
         {
             using ProfilerZone zone = Profiler.Zone(data.Site);

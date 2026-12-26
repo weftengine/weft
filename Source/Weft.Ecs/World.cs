@@ -164,7 +164,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     public Entity CreateEntity(string? name = null, Entity? parent = null)
     {
         Entity under = RequireParent(parent);
-        Entity made = string.IsNullOrEmpty(name) ? default : FindChildNamed(under, name);
+        Entity made = string.IsNullOrEmpty(name) ? default : ChildToBe(under, name);
         if (made.IsNull || IsEngineEntity(made)) // Flecs's own module is at the top level, and called flecs: not the user's to have, so this is a new one with a free name
         {
             made = MakeEntity(name, under);
@@ -278,6 +278,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         if (!parent.IsNull)
         {
             Flecs.AddId(Native, made.Id, Flecs.MakePair(Flecs.ChildOf, parent.Id));
+            HoldParent(made, parent);
         }
 
         if (!string.IsNullOrEmpty(name))
@@ -292,7 +293,15 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     public bool IsAlive(Entity entity) => Flecs.IsAlive(Native, entity.Id);
 
     /// <summary>Deletes the entity with its components; its id is never alive again, even when Flecs reuses the number. Nothing happens when it is not alive.</summary>
-    public void Destroy(Entity entity) => Flecs.Delete(Native, entity.Id);
+    public void Destroy(Entity entity)
+    {
+        if (HoldsChangesBack())
+        {
+            _heldDestroyed.Add(entity);
+        }
+
+        Flecs.Delete(Native, entity.Id);
+    }
 
     /// <summary>Finds an entity by name or path (<c>"parent.child"</c>); the null entity (id 0, which scripts see as the number 0) when there is none.</summary>
     [Method]
@@ -321,13 +330,16 @@ public sealed unsafe partial class World : EngineObject, IDisposable
             return;
         }
 
+        Entity parent = ParentToBe(entity);
+        name = UniqueName(name, parent, entity);
+        HoldName(entity, parent, name);
         if (name.Length == 0)
         {
             Flecs.RemoveId(Native, entity.Id, Flecs.MakePair(Flecs.IdentifierId, Flecs.Name));
             return;
         }
 
-        fixed (byte* text = Utf8.ToZeroTerminated(UniqueName(name, GetParent(entity), entity)))
+        fixed (byte* text = Utf8.ToZeroTerminated(name))
         {
             Flecs.SetName(Native, entity.Id, text);
         }
@@ -371,15 +383,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
             return $"{parent.Id} is not a live entity of the world's: it cannot be a parent.";
         }
 
-        for (Entity current = parent; !current.IsNull; current = GetParent(current))
-        {
-            if (current == entity)
-            {
-                return "An entity cannot become a child of itself or of one of its descendants (that would be a cycle).";
-            }
-        }
-
-        return null;
+        return IsOrWillBeAbove(entity, parent) ? "An entity cannot become a child of itself or of one of its descendants (that would be a cycle)." : null;
     }
 
     /// <summary>
@@ -400,7 +404,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         }
 
         Transform? local = null;
-        if (keepWorldTransform && GetParent(entity) != under && TryGet(entity, out Transform _))
+        if (keepWorldTransform && ParentToBe(entity) != under && TryGet(entity, out Transform _))
         {
             Trs placed = ComputeWorldTransform(entity);
             Trs inParent = under.IsNull ? Trs.Identity : ComputeWorldTransform(under);
@@ -426,7 +430,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
             RequireAlive(parent);
         }
 
-        Entity current = GetParent(entity);
+        Entity current = ParentToBe(entity);
         if (current.Id == parent.Id)
         {
             return;
@@ -434,8 +438,8 @@ public sealed unsafe partial class World : EngineObject, IDisposable
 
         // The name is given up for the move and taken again after it: on the way the entity is a top-level one, and if one of its name is there, Flecs would take that one's place in its name index and
         // lose it when the entity goes on (two entities of one name in a scope are one entry). It gets a free name under the new parent if that has its name.
-        string? name = GetName(entity);
-        if (name is not null)
+        string? name = NameToBe(entity);
+        if (!string.IsNullOrEmpty(name))
         {
             Flecs.RemoveId(Native, entity.Id, Flecs.MakePair(Flecs.IdentifierId, Flecs.Name));
         }
@@ -456,7 +460,8 @@ public sealed unsafe partial class World : EngineObject, IDisposable
             Flecs.AddId(Native, entity.Id, Flecs.MakePair(Flecs.ChildOf, parent.Id));
         }
 
-        if (name is not null)
+        HoldParent(entity, parent);
+        if (!string.IsNullOrEmpty(name))
         {
             SetName(entity, name);
         }

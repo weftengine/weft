@@ -285,7 +285,7 @@ public sealed unsafe partial class World
     private bool IsNameTaken(string name, Entity parent, Entity except)
     {
         Entity found = FindChildNamed(parent, name);
-        return !found.IsNull && found != except;
+        return (!found.IsNull && found != except) || (HoldsChangesBack() && _heldByName.TryGetValue((parent, name), out Entity given) && given != except);
     }
 
     // The child of the parent (the top level when none) that has the name, from the name index Flecs keeps for that one scope: not ecs_lookup, which also searches the engine's modules (where "Empty"
