@@ -34,6 +34,59 @@ public sealed class HierarchyScriptApiTests : PrefabTestBase
         Assert.Throws<InvalidOperationException>(() => World.CreateUniqueEntity("a", gone));
     }
 
+    // A chain of entities, each under the one before: the top and the last.
+    private (Entity Top, Entity Last) Chain(int levels)
+    {
+        Entity top = World.CreateEntity();
+        Entity last = top;
+        for (int i = 1; i < levels; i++)
+        {
+            last = World.CreateEntity(null, last);
+        }
+
+        return (top, last);
+    }
+
+    [Fact]
+    public void EntitiesAreInsideEachOtherToALimit()
+    {
+        (Entity top, Entity last) = Chain(World.MaxDepth);
+        World.Set(top, new Transform(new Double3(1, 0, 0), Quaternion.Identity, Vector3.One));
+        Assert.Throws<InvalidOperationException>(() => World.CreateEntity("one too many", last));
+        Assert.True(World.IsUserEntity(last));
+        Assert.Equal(1, World.ComputeWorldTransform(last).Position.X);
+
+        (Entity other, Entity otherLast) = Chain(2);
+        Assert.NotNull(World.ReparentProblem(top, otherLast));
+        Assert.Throws<InvalidOperationException>(() => World.SetParent(top, otherLast));
+        Assert.Throws<InvalidOperationException>(() => World.Reparent(other, World.GetParent(last)));
+        Assert.Throws<InvalidOperationException>(() => World.LoadScene("<Scene version=\"2\"><Entity id=\"1\" name=\"a\"><Entity id=\"2\" name=\"b\"/></Entity></Scene>", World.GetParent(last)));
+        Assert.Empty(World.Children(otherLast));
+        Assert.Single(World.Children(World.GetParent(last)));
+        World.Progress(0.1f);
+        World.Destroy(top);
+        Assert.False(World.IsAlive(last));
+    }
+
+    [Fact]
+    public void TheLimitHoldsForWhatIsMadeAndMovedInsideAnIteration()
+    {
+        World.Set(World.CreateEntity("one"), new Transform(default, Quaternion.Identity, Vector3.One));
+        Entity first = default;
+        Entity second = default;
+        using Query<Transform> query = World.Query<Transform>();
+        query.Each((Entity _, ref Transform _) =>
+        {
+            (first, Entity firstLast) = Chain(700);
+            (second, _) = Chain(700);
+            Assert.NotNull(World.ReparentProblem(second, firstLast));
+            Assert.Throws<InvalidOperationException>(() => World.SetParent(second, firstLast));
+        });
+
+        Assert.Equal(700, World.Subtree(first).Count);
+        Assert.Equal(700, World.Subtree(second).Count);
+    }
+
     [Fact]
     public void CreateEntityGivesBackTheChildOfThatName()
     {

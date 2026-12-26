@@ -222,6 +222,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
             throw new InvalidOperationException(IsAlive(under) ? $"{problem}: it cannot be a parent." : $"{under.Id} is not a live entity: it cannot be a parent.");
         }
 
+        RequireDepth(under, 1);
         return under;
     }
 
@@ -383,12 +384,13 @@ public sealed unsafe partial class World : EngineObject, IDisposable
             return $"{parent.Id} is not a live entity of the world's: it cannot be a parent.";
         }
 
-        return IsOrWillBeAbove(entity, parent) ? "An entity cannot become a child of itself or of one of its descendants (that would be a cycle)." : null;
+        return IsOrWillBeAbove(entity, parent) ? "An entity cannot become a child of itself or of one of its descendants (that would be a cycle)."
+            : FitsUnder(parent, Levels(entity)) ? null : s_tooDeep;
     }
 
     /// <summary>
     /// Makes <paramref name="parent"/> the parent of <paramref name="entity"/> (nil or null: a root; the entity becomes the last of the new siblings, and gets a free name, "name 2"…, when a child of the
-    /// parent has its name). Throws when it may not (see <see cref="ReparentProblem"/>: a cycle, or an entity that is not alive). The <see cref="Transform"/> is the entity's local one, so by default
+    /// parent has its name). Throws when it may not (see <see cref="ReparentProblem"/>: a cycle, or an entity that is not alive, or more than <see cref="MaxDepth"/> levels). The <see cref="Transform"/> is the entity's local one, so by default
     /// it stays as it is and the entity moves in the world with its new parent; <paramref name="keepWorldTransform"/> changes the Transform so that the entity stays where it is in the world.
     /// </summary>
     /// <param name="entity">The entity to move.</param>
@@ -434,6 +436,11 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         if (current.Id == parent.Id)
         {
             return;
+        }
+
+        if (!parent.IsNull)
+        {
+            RequireDepth(parent, Levels(entity));
         }
 
         // The name is given up for the move and taken again after it: on the way the entity is a top-level one, and if one of its name is there, Flecs would take that one's place in its name index and

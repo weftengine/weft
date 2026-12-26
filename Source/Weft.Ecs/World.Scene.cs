@@ -955,12 +955,24 @@ public sealed unsafe partial class World
     private List<Entity> Create(ScenePlan plan, Entity parent)
     {
         parent = RequireParent(parent);
+        RequireDepth(parent, LevelsOf(plan));
         DefinePlanned(plan);
         List<Entity> created = Bind(plan, null, null);
         Reparent(plan, created, parent);
         Fill(plan, created, null, null);
         NoteMadeWhileUpdatesWait(created);
         return created;
+    }
+
+    private static int LevelsOf(ScenePlan plan)
+    {
+        var levels = new int[plan.Items.Count]; // a parent is before what is below it
+        for (int i = 0; i < levels.Length; i++)
+        {
+            levels[i] = plan.Items[i].Parent >= 0 ? levels[plan.Items[i].Parent] + 1 : 1;
+        }
+
+        return levels.Length == 0 ? 0 : levels.Max();
     }
 
     // The components the scripts defined in the documents of a plan, defined before any field is read.

@@ -96,19 +96,21 @@ public sealed unsafe partial class World
     /// </summary>
     public bool IsUserEntity(Entity entity)
     {
-        if (entity.IsNull || (entity.Id & 0xFFFFFFFFul) < Flecs.FirstUserEntityId || !IsAlive(entity))
-        {
-            return false;
-        }
-
-        if (IsEngineEntity(entity) || Flecs.HasId(Native, entity.Id, _editorOnly.Id))
+        if (!IsAlive(entity))
         {
             return false;
         }
 
         // Flecs makes entities under a component for its fields (the reflection data) and under a module for what the module has: not the user's.
-        Entity parent = GetParent(entity);
-        return parent.IsNull || IsUserEntity(parent);
+        for (Entity current = entity; !current.IsNull; current = GetParent(current))
+        {
+            if ((uint)current.Id < Flecs.FirstUserEntityId || IsEngineEntity(current) || Flecs.HasId(Native, current.Id, _editorOnly.Id))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // One of the engine's or Flecs's own: the scope of the engine's entities, a component (or one the registry knows), a system, an observer or a module. Not the user's to have, to name or to destroy.
@@ -319,6 +321,7 @@ public sealed unsafe partial class World
     public Entity Clone(Entity source, Entity? parent = null)
     {
         Entity under = parent ?? GetParent(source);
+        RequireDepth(under, Levels(source));
 
         // A member's id means something only inside the instance it is a member of: a copy keeps it only when that instance is copied too.
         var branch = new HashSet<ulong>(Subtree(source).Select(entity => entity.Id));

@@ -9,6 +9,7 @@ namespace Weft.Ecs;
 public sealed unsafe partial class World
 {
     private readonly Dictionary<Entity, List<Entity>> _heldParents = [];                    // every parent asked for, the last one last
+    private readonly Dictionary<Entity, HashSet<Entity>> _heldChildren = [];                // the entities that a parent was asked for, by that parent
     private readonly Dictionary<Entity, string> _heldNames = [];                            // the last name asked for
     private readonly Dictionary<(Entity Parent, string Name), Entity> _heldByName = [];     // every name that was given, also one that was changed again
     private readonly HashSet<Entity> _heldDestroyed = [];
@@ -37,6 +38,7 @@ public sealed unsafe partial class World
     internal void ForgetHeldChanges()
     {
         _heldParents.Clear();
+        _heldChildren.Clear();
         _heldNames.Clear();
         _heldByName.Clear();
         _heldDestroyed.Clear();
@@ -52,6 +54,12 @@ public sealed unsafe partial class World
             }
 
             parents.Add(parent);
+            if (!_heldChildren.TryGetValue(parent, out HashSet<Entity>? children))
+            {
+                _heldChildren[parent] = children = [];
+            }
+
+            children.Add(entity);
         }
     }
 

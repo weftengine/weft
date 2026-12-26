@@ -78,7 +78,7 @@ end, "on_update")
 | `world:create_unique_entity(name?, parent?)` | Always creates a new entity, appending ` 2`, ` 3`... if the name is taken. |
 | `world:find_child(parent, name)` | Direct child of `parent` (`nil` for roots) with `name`, or `nil`. Use `world:lookup("a.b")` for paths (returns `0` if missing). |
 | `world:get_parent(entity)` | Parent entity, or `nil` for a root. |
-| `world:set_parent(entity, parent?, keep_world_transform?)` | Reparents as the last child (auto-renaming on collision). Set `keep_world_transform = true` to preserve world pose. Errors on cycles or dead entities. |
+| `world:set_parent(entity, parent?, keep_world_transform?)` | Reparents as the last child (auto-renaming on collision). Set `keep_world_transform = true` to preserve world pose. Errors on cycles, dead entities, or more than 1024 entities inside each other. |
 | `world:children(entity)`, `world:roots()` | Lists children or top-level entities in [sibling order](../scenes/scenes.md#the-order-of-entities). |
 
 ```lua
