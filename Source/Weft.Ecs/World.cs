@@ -35,6 +35,9 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     // an entity may be called Terrain whether the component Terrain is registered before it or after it. Unnamed, so it takes no name of the top level either. Flecs keeps the lookup path's pointer:
     // the array lives as long as the world.
     private readonly Entity _engine;
+
+    // Inside it, the parent of what only the engine refers to by name (the systems and observers, the types fields are described with), so that a component may have one of those names too. Looked in after the components.
+    private readonly Entity _internals;
     private readonly ulong* _lookupPath;
 
     // The entities of the engine (and those Flecs makes for them, like the fields of a component) have the numbers up to LastEngineId and everyone else's the ones after, so that a component registered or a system added after an
@@ -76,8 +79,9 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         _engineIds = Flecs.EntityRangeNew(_world, 1, LastEngineId);
         _userIds = Flecs.EntityRangeNew(_world, LastEngineId + 1, 0);
 
-        // A lookup by name (Lookup("Health")) still finds the engine's entities: the top level first, then their scope, then Flecs's own core module as before.
-        _engine = new Entity(Flecs.New(_world));
+        // A lookup by name (Lookup("Health")) still finds the engine's entities: after the top level, Flecs reads the array from its end: its own core module as before, the components, then the internals.
+        _engine = MakeEntity(null, default);
+        _internals = MakeEntity(null, _engine);
         ulong* path = Flecs.GetLookupPath(_world);
         int count = 0;
         while (path != null && path[count] != 0)
@@ -85,29 +89,30 @@ public sealed unsafe partial class World : EngineObject, IDisposable
             count++;
         }
 
-        _lookupPath = (ulong*)NativeMemory.Alloc((nuint)(count + 2), sizeof(ulong));
-        _lookupPath[0] = _engine.Id;
+        _lookupPath = (ulong*)NativeMemory.Alloc((nuint)(count + 3), sizeof(ulong));
+        _lookupPath[0] = _internals.Id;
+        _lookupPath[1] = _engine.Id;
         for (int i = 0; i < count; i++)
         {
-            _lookupPath[i + 1] = path[i];
+            _lookupPath[i + 2] = path[i];
         }
 
-        _lookupPath[count + 1] = 0;
+        _lookupPath[count + 2] = 0;
         _ = Flecs.SetLookupPath(_world, _lookupPath);
 
         // A script's `vector` is three floats; Flecs needs a struct type for it to describe a component field of that kind.
-        _vector3 = CreateEngineEntity("Vector3");
+        _vector3 = CreateEngineEntity("Vector3", _internals);
         var vector = new ComponentDesc { Entity = _vector3.Id, Type = new Weft.Native.Flecs.TypeInfo { Size = 12, Alignment = 4 } };
         Flecs.ComponentInit(_world, &vector);
         DescribeFields(_vector3, [new FieldDef("x", FieldKind.Float32, 0), new FieldDef("y", FieldKind.Float32, 4), new FieldDef("z", FieldKind.Float32, 8)]);
 
         // The same for a world position (three doubles) and a rotation (four floats).
-        _double3 = CreateEngineEntity("Double3");
+        _double3 = CreateEngineEntity("Double3", _internals);
         var position = new ComponentDesc { Entity = _double3.Id, Type = new Weft.Native.Flecs.TypeInfo { Size = 24, Alignment = 8 } };
         Flecs.ComponentInit(_world, &position);
         DescribeFields(_double3, [new FieldDef("x", FieldKind.Float64, 0), new FieldDef("y", FieldKind.Float64, 8), new FieldDef("z", FieldKind.Float64, 16)]);
 
-        _quaternion = CreateEngineEntity("Quaternion");
+        _quaternion = CreateEngineEntity("Quaternion", _internals);
         var rotation = new ComponentDesc { Entity = _quaternion.Id, Type = new Weft.Native.Flecs.TypeInfo { Size = 16, Alignment = 4 } };
         Flecs.ComponentInit(_world, &rotation);
         DescribeFields(_quaternion, [new FieldDef("x", FieldKind.Float32, 0), new FieldDef("y", FieldKind.Float32, 4), new FieldDef("z", FieldKind.Float32, 8), new FieldDef("w", FieldKind.Float32, 12)]);
@@ -252,15 +257,10 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         }
     }
 
-    // One of the engine's own entities, in their scope (see _engine): the one of that name when there is one already. Made inside an EngineIds.
-    internal Entity CreateEngineEntity(string name)
+    // One of the engine's own entities, always a new one, in one of their two scopes (see _engine and _internals); a second system of a name is "name 2". Made inside an EngineIds.
+    private Entity CreateEngineEntity(string name, Entity scope)
     {
-        Entity made = FindChildNamed(_engine, name);
-        if (made.IsNull)
-        {
-            made = MakeEntity(name, _engine);
-        }
-
+        Entity made = MakeEntity(name, scope);
         if ((uint)made.Id > LastEngineId - 64)      // room for what Flecs makes for one of them: a component has at most 32 fields
         {
             Flecs.Delete(Native, made.Id);
@@ -640,7 +640,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         }
 
         using var ids = new EngineIds(this);
-        Entity id = CreateEngineEntity(info.Name);
+        Entity id = CreateEngineEntity(info.Name, _engine);
         if (!info.IsTag)
         {
             var desc = new ComponentDesc { Entity = id.Id, Type = new Weft.Native.Flecs.TypeInfo { Size = info.Size, Alignment = info.Alignment } };

@@ -629,4 +629,56 @@ public unsafe class WorldTests
             }
         }
     }
+
+    [Fact]
+    public void SystemsAndObserversOfOneNameAreSeparate()
+    {
+        using var world = new World();
+        Entity mark = world.DefineComponent("Mark", []);
+        var calls = new List<string>();
+        Entity a = world.AddTask("Tick", Phase.OnUpdate, _ => calls.Add("a"));
+        Entity b = world.AddTask("Tick", Phase.OnUpdate, _ => calls.Add("b"));
+        Entity c = world.AddSystem("Tick", [new QueryTerm(mark)], Phase.OnUpdate, (in TableView _) => calls.Add("c"));
+        Entity d = world.AddObserver("Tick", [new QueryTerm(mark)], ObserverEvent.OnAdd, (in TableView _) => calls.Add("d"));
+        Entity e = world.AddObserver("Tick", [new QueryTerm(mark)], ObserverEvent.OnAdd, (in TableView _) => calls.Add("e"));
+        Assert.Equal(5, new HashSet<Entity> { a, b, c, d, e }.Count);
+
+        world.Add(world.CreateEntity(), mark);
+        world.Progress(0.1f);
+        Assert.Equal(["d", "e", "a", "b", "c"], calls);
+
+        calls.Clear();
+        world.Destroy(a);
+        world.Destroy(d);
+        world.Add(world.CreateEntity(), mark);
+        world.Progress(0.1f);
+        Assert.Equal(["e", "b", "c"], calls);
+    }
+
+    [Fact]
+    public void ASystemMayHaveTheNameOfAComponentWhicheverComesFirst()
+    {
+        using var world = new World();
+        int runs = 0;
+        Entity orbit = world.DefineComponent("Orbit", [("radius", FieldKind.Float32)]);
+        Entity after = world.AddSystem("Orbit", [new QueryTerm(orbit)], Phase.OnUpdate, (in TableView _) => runs++);
+        Entity before = world.AddTask("Spin", Phase.OnUpdate, _ => runs++);
+        Entity spin = world.DefineComponent("Spin", [("speed", FieldKind.Float32)]);
+
+        Assert.NotEqual(orbit, after);
+        Assert.NotEqual(spin, before);
+        Assert.Equal(orbit, world.Lookup("Orbit"));
+        Assert.Equal(spin, world.Lookup("Spin"));
+
+        world.Add(world.CreateEntity(), orbit);
+        world.Progress(0.1f);
+        Assert.Equal(2, runs);
+
+        world.Destroy(after);
+        world.Destroy(before);
+        Assert.True(world.IsAlive(orbit));
+        Assert.True(world.IsAlive(spin));
+        world.Progress(0.1f);
+        Assert.Equal(2, runs);
+    }
 }

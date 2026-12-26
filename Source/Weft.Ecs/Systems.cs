@@ -71,6 +71,7 @@ public sealed unsafe partial class World
     /// <summary>
     /// Adds a system: <paramref name="action"/> runs once per matching table in every <see cref="Progress"/>, in its phase. An exception
     /// it throws is held until the frame is done (see <see cref="Progress"/>). Destroy the returned entity to remove the system.
+    /// The name is for messages and the profiler: two systems, or a system and a component, may have the same one.
     /// </summary>
     public Entity AddSystem(string name, ReadOnlySpan<QueryTerm> terms, Phase phase, TableAction action)
     {
@@ -87,7 +88,7 @@ public sealed unsafe partial class World
 
         // On failure Flecs may or may not have called the free callback already, so the handle is left alone: a leak beats a double free.
         using var ids = new EngineIds(this);
-        Entity entity = CreateEngineEntity(name);
+        Entity entity = CreateEngineEntity(name, _internals);
         desc.Entity = entity.Id;
         if (Flecs.SystemInit(Native, &desc) == 0)
         {
@@ -115,7 +116,7 @@ public sealed unsafe partial class World
         };
 
         using var ids = new EngineIds(this);
-        Entity entity = CreateEngineEntity(name);
+        Entity entity = CreateEngineEntity(name, _internals);
         desc.Entity = entity.Id;
         if (Flecs.SystemInit(Native, &desc) == 0)
         {
@@ -243,7 +244,7 @@ public sealed unsafe partial class World
         FillTerms(ref desc.Query, terms);
 
         using var ids = new EngineIds(this);
-        Entity entity = CreateEngineEntity(name);
+        Entity entity = CreateEngineEntity(name, _internals);
         desc.Entity = entity.Id;
         if (Flecs.ObserverInit(Native, &desc) == 0)
         {

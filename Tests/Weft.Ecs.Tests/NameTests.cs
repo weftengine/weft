@@ -260,6 +260,7 @@ public sealed class NameTests : IDisposable
     [InlineData("#70000")]
     [InlineData("a.b")]
     [InlineData("*")]
+    [InlineData("Vector3")] // the type of a field, which the engine describes for Flecs
     public void AComponentWithSuchANameIsANewOne(string name)
     {
         Entity bystander = _world.CreateEntity("a");

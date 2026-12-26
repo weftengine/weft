@@ -210,4 +210,33 @@ public class ModuleReloadTests
         Assert.Empty(f.Output);
         Assert.False(f.Vm.IsModuleLoaded(folder.Root + "/lib.luau"));
     }
+
+    [Fact]
+    public void TheSystemsOfAReloadedModuleAreTheNewOnes()
+    {
+        using var f = new VmFixture();
+        using var world = new Weft.Ecs.World();
+        f.Vm.SetGlobal("world", world);
+        using var folder = new ScriptFolder(f);
+        // The component and the system have one name, as in the manual's example.
+        static string Version(string text) => $$"""
+            local Orbit = world:component("Orbit", { angle = "f32" })
+            world:system("Orbit", { Orbit }, function() print("{{text}}") end)
+            return { Orbit = Orbit }
+            """;
+        folder.Write("lib.luau", Version("one"));
+        folder.Write("main.luau", "local lib = require('./lib') world:add(world:create_entity(), lib.Orbit)");
+        folder.RunMain();
+        world.Progress(0.1f);
+
+        folder.Write("lib.luau", Version("two"));
+        Assert.True(Reload(folder, "lib.luau").Success);
+        world.Progress(0.1f);
+        folder.Write("lib.luau", Version("three"));
+        Assert.True(Reload(folder, "lib.luau").Success);
+        world.Progress(0.1f);
+
+        Assert.Equal(["one", "two", "three"], f.Output.Select(o => o.Text));
+        Assert.True(world.IsAlive(world.FindComponent("Orbit")));
+    }
 }
