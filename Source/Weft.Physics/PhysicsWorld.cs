@@ -45,7 +45,9 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     private readonly List<QueuedEvent> _stepEvents = [];
     private readonly List<QueuedEvent> _queue = [];
     private readonly Dictionary<(ulong, ulong), Touching> _touching = [];
-    private HashSet<uint> _lastActive = [];
+    private HashSet<uint> _moving = [];             // the bodies that were awake after the last step
+    private HashSet<uint> _movingBefore = [];
+    private readonly HashSet<uint> _rested = [];    // the ones that fell asleep since the last write back
     private uint[] _activeIds = new uint[64];
     private double _accumulator;
     private uint _generation;
@@ -452,7 +454,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
         _byEntity.Remove(entity.Id);
         _byBodyId.Remove(record.BodyId);
-        _lastActive.Remove(record.BodyId);
+        _moving.Remove(record.BodyId);
         _records[(int)body.Slot] = null;
         _freeSlots.Push((int)body.Slot);
         JoltApi.BodyDestroy(_native, record.BodyId);
@@ -606,11 +608,6 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             for (int i = 0; i < steps; i++)
             {
                 Stepping.Emit(_step);
-                if (i == steps - 1)
-                {
-                    CapturePrevious();
-                }
-
                 foreach (Hitch hitch in _attached.ToArray())
                 {
                     hitch.Prepare(); // a mounted attachment follows its hitch
@@ -639,6 +636,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
                 }
 
                 _steps++;
+                ReadPoses();
                 using (Profiler.Zone(s_drainZone))
                 {
                     DrainEvents();
@@ -651,7 +649,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         using (Profiler.Zone(s_writeBackZone))
         {
             _ragdolls.AfterStep();
-            WriteBack(steps > 0, (float)(_accumulator / _step));
+            WriteBack((float)(_accumulator / _step));
         }
 
         using (Profiler.Zone(s_dispatchZone))
@@ -714,33 +712,44 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         return _activeIds.AsSpan(0, (int)count);
     }
 
-    // The pose of every dynamic body that is moving now, before the last step of the frame: the other end of the interpolation.
-    private void CapturePrevious()
+    // After every step: where each body that moves was (one end of the interpolation) and is now (the other end, and what the next step's callbacks, vehicles, hitches and joints read).
+    private void ReadPoses()
     {
+        (_moving, _movingBefore) = (_movingBefore, _moving);
+        _moving.Clear();
         foreach (uint id in ActiveBodies())
         {
-            if (_byBodyId.TryGetValue(id, out BodyRecord? record) && record.Motion == MotionKind.Dynamic && record.Part < 0)
+            if (_byBodyId.TryGetValue(id, out BodyRecord? record) && record.Motion != MotionKind.Static && record.Part < 0)
             {
+                _moving.Add(id);
+                _rested.Remove(id);
                 record.PreviousPosition = record.CurrentPosition;
                 record.PreviousRotation = record.CurrentRotation;
+                ReadPose(record);
+            }
+        }
+
+        // A body that stopped moving is exactly where it came to rest, not in a blend.
+        foreach (uint id in _movingBefore)
+        {
+            if (!_moving.Contains(id) && _byBodyId.TryGetValue(id, out BodyRecord? asleep))
+            {
+                _rested.Add(id);
+                ReadPose(asleep);
+                asleep.PreviousPosition = asleep.CurrentPosition;
+                asleep.PreviousRotation = asleep.CurrentRotation;
             }
         }
     }
 
-    private void WriteBack(bool stepped, float alpha)
+    // The entities of the dynamic bodies that move, or did until now, go where their bodies are (a kinematic body follows its entity instead).
+    private void WriteBack(float alpha)
     {
-        var active = new HashSet<uint>();
-        foreach (uint id in ActiveBodies())
+        foreach (uint id in _moving)
         {
-            if (!_byBodyId.TryGetValue(id, out BodyRecord? record) || record.Motion != MotionKind.Dynamic || record.Part >= 0)
+            if (!_byBodyId.TryGetValue(id, out BodyRecord? record) || record.Motion != MotionKind.Dynamic)
             {
                 continue;
-            }
-
-            active.Add(id);
-            if (stepped)
-            {
-                ReadPose(record);
             }
 
             if (Interpolate)
@@ -753,19 +762,15 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             }
         }
 
-        // A body that stopped moving shows exactly where it came to rest, not a blend.
-        foreach (uint id in _lastActive)
+        foreach (uint id in _rested)
         {
-            if (!active.Contains(id) && _byBodyId.TryGetValue(id, out BodyRecord? asleep) && asleep.Part < 0)
+            if (_byBodyId.TryGetValue(id, out BodyRecord? asleep) && asleep.Motion == MotionKind.Dynamic)
             {
-                ReadPose(asleep);
-                asleep.PreviousPosition = asleep.CurrentPosition;
-                asleep.PreviousRotation = asleep.CurrentRotation;
                 WriteTransform(asleep.Entity, asleep.CurrentPosition, asleep.CurrentRotation);
             }
         }
 
-        _lastActive = active;
+        _rested.Clear();
 
         foreach (Vehicle vehicle in _vehicles)
         {

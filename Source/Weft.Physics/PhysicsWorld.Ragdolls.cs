@@ -24,7 +24,7 @@ public sealed unsafe partial class PhysicsWorld
     internal void UnregisterPart(BodyRecord record)
     {
         _byBodyId.Remove(record.BodyId);
-        _lastActive.Remove(record.BodyId);
+        _moving.Remove(record.BodyId);
     }
 
     // The bodies of an entity's ragdoll went: the contacts of it that were told of end, unless the entity has a body that still touches.

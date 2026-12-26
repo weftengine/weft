@@ -327,6 +327,45 @@ public class InterpolationTests : PhysicsFixture
         Assert.False(Physics.IsAwake(box));
         Assert.Equal(Physics.Pose(box).Position.Y, WorldOf(box).Position.Y);
     }
+
+    [Theory]
+    [InlineData(1.5f, 0.5)]
+    [InlineData(2.5f, 1.5)]
+    [InlineData(3.25f, 2.25)]
+    public void TheBlendIsBetweenTheLastTwoStepsHoweverManyAFrameHas(float steps, double shown)
+    {
+        Entity box = Drifting(out _);
+
+        Physics.Update(Step * steps);
+        Ecs.Progress(Step);
+
+        Assert.Equal(shown, WorldOf(box).Position.X, 1e-4);
+    }
+
+    [Fact]
+    public void ThePoseIsTheOneAfterTheLastStepInEveryStepOfAFrame()
+    {
+        Entity box = Drifting(out Entity lift);
+        var seen = new System.Collections.Generic.List<(double, double)>();
+        _ = Physics.Stepping.Connect(_ => seen.Add((Math.Round(Physics.Pose(box).Position.X, 4), Math.Round(Physics.Pose(lift).Position.Y, 4))));
+
+        Ecs.Set(lift, new Transform(new Double3(0, 8, 0), Quaternion.Identity, Vector3.One));
+        Physics.Update(Step * 4);
+
+        Assert.Equal([(0, 0), (1, 2), (2, 4), (3, 6)], seen);
+        Assert.Equal(8, Physics.Pose(lift).Position.Y, 1e-4); // a kinematic body too
+    }
+
+    // A box that goes one metre along X in every step, and a kinematic body.
+    private Entity Drifting(out Entity lift)
+    {
+        Physics.Gravity = Vector3.Zero;
+        Entity box = Spawn(default);
+        Physics.AddBody(box, new BodyDesc { Shape = PhysicsShape.Box(new Vector3(0.5f)), LinearVelocity = new Vector3(64, 0, 0), LinearDamping = 0 });
+        lift = AddBox(default, motion: MotionKind.Kinematic);
+        Physics.Teleport(lift, new Double3(0, 0, 50), Quaternion.Identity);
+        return box;
+    }
 }
 
 public class QueryTests : PhysicsFixture
