@@ -156,6 +156,49 @@ public sealed class LeaveGateTests
         Assert.Equal([panel.Model!], rig.Project.Graphs);
     }
 
+    [Theory]
+    [InlineData("res://shaders/water.vshd", "res://shaders/sea.vshd", "res://shaders/sea.vshd")]
+    [InlineData("res://shaders/water.vshd", "res://shaders/Water.vshd", "res://shaders/Water.vshd")]
+    [InlineData("res://shaders", "res://looks", "res://looks/water.vshd")]
+    public void AnOpenGraphFollowsItsFileWhenItMoves(string from, string to, string now)
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        rig.Write("game/shaders/water.vshd", Graph);
+        project.NotifyAssetsChanged();
+        using var panel = new MaterialGraphPanel();
+        panel.OpenGraph(project, "res://shaders/water.vshd");
+        _ = panel.Model!.AddNode("math.add", 0f, 0f);
+
+        MoveResult moved = new MoveDialogModel(project, [(from, to)]) { Consent = true, SaveSceneConsent = true }.Apply();
+
+        Assert.Equal(MoveOutcome.Moved, moved.Outcome);
+        Assert.Equal(now, panel.CurrentPath);
+        Assert.True(project.SaveGraph(panel.Model), panel.Model.SaveProblem);
+        Assert.Contains("math.add", project.Session.World.Files!.ReadAllText(now), StringComparison.Ordinal);
+        Assert.Equal([now], project.Session.World.Files!.EnumerateFiles("res://", "*.vshd", recursive: true));
+    }
+
+    [Fact]
+    public void DeletingTheFileOfAnOpenGraphSaysSoAndClosesIt()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        rig.Write("game/shaders/water.vshd", Graph);
+        project.NotifyAssetsChanged();
+        using var panel = new MaterialGraphPanel();
+        panel.OpenGraph(project, "res://shaders/water.vshd");
+        _ = panel.Model!.AddNode("math.add", 0f, 0f);
+
+        DeletePlan plan = project.Browser.PlanDelete(["res://shaders"]);
+        Assert.Contains(plan.Warnings, w => w.Contains("res://shaders/water.vshd is open in a graph editor", StringComparison.Ordinal) && w.Contains("unsaved changes are lost", StringComparison.Ordinal));
+        Assert.True(project.Browser.Delete(plan).Success);
+
+        Assert.Empty(project.Graphs);
+        Assert.Empty(project.Unsaved());
+        Assert.False(panel.Shows("res://shaders/water.vshd"));
+    }
+
     [Fact]
     public void OpeningASceneFromTheAssetsPanelDoesNotDropTheOpenOne()
     {

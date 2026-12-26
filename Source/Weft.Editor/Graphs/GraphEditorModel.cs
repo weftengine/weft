@@ -43,8 +43,8 @@ public sealed class GraphEditorModel
         Reload();
     }
 
-    /// <summary>Normalized virtual path of the graph document.</summary>
-    public string Path { get; }
+    /// <summary>Normalized virtual path of the graph document; a move of the file changes it (<see cref="FollowMove"/>).</summary>
+    public string Path { get; private set; }
 
     /// <summary>Whether links that introduce a cycle are rejected.</summary>
     public bool DisallowCycles { get; }
@@ -106,6 +106,9 @@ public sealed class GraphEditorModel
             LastCompile = null;
         }
     }
+
+    /// <summary>The file was moved to <paramref name="path"/>: the graph is saved there from now on.</summary>
+    public void FollowMove(string path) => Path = VfsPath.Normalize(path);
 
     /// <summary>
     /// Looks whether something else changed the file. A graph without unsaved changes is read again; one that has some keeps them and says so (<see cref="ChangedOnDisk"/>). Call it when files of the project have changed.

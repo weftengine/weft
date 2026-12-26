@@ -71,7 +71,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     }
 
     /// <summary>Whether the graph at <paramref name="path"/> is the one that is open here (the window may be closed: the graph and its changes are kept).</summary>
-    public bool Shows(string path) => _model is { LoadProblem: null } model && VfsPath.TryParse(path, out string canonical, out _) && model.Path == canonical;
+    public bool Shows(string path) => _model is { LoadProblem: null } model && _project!.Graphs.Contains(model) && VfsPath.TryParse(path, out string canonical, out _) && model.Path == canonical;
 
     // The graph that is open is one of the project's documents (EditorProject.Graphs).
     private void SetModel(EditorProject? project, GraphEditorModel? model)
@@ -143,6 +143,11 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     /// <summary>Draws the window when <see cref="Open"/> is true.</summary>
     public void Draw(EditorContext ctx)
     {
+        if (_model is { } closed && !_project!.Graphs.Contains(closed))
+        {
+            Close();    // its file was deleted
+        }
+
         if (!Open)
         {
             return;

@@ -29,4 +29,4 @@ Double-click a `.wagh` file to open the Animation Graph Editor tab for authoring
 
 ## When the file changes outside the editor
 
-Both graph editors follow the file: a graph without unsaved changes is read again. If you have unsaved changes, the toolbar says **The file changed on disk** and Save does nothing until you choose **Reload** (your changes are lost) or **Overwrite** (the file's are).
+Both graph editors follow the file: a graph without unsaved changes is read again. If you have unsaved changes, the toolbar says **The file changed on disk** and Save does nothing until you choose **Reload** (your changes are lost) or **Overwrite** (the file's are). Renaming or moving the file in the [Assets panel](assets-panel.md) keeps the graph open at its new path; deleting it closes the graph.

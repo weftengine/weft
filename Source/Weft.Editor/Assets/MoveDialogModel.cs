@@ -330,6 +330,7 @@ public sealed partial class MoveDialogModel
 
         AfterMove?.Invoke();
         List<(string From, string To)> moved = ok ? [.. state.Moved.Select(m => (m.From, Final(preview, m.To)))] : [.. state.Moved];
+        _project.FollowGraphs(moved);
         string sceneMessage = FinishScene(assets.Files, sceneBefore, sceneFile, state, out bool reloaded);
         if (state.Moved.Count > 0)
         {

@@ -183,6 +183,14 @@ public sealed partial class AssetBrowserModel
             }
         }
 
+        foreach (Graphs.GraphEditorModel graph in _project.Graphs)
+        {
+            if (Goes(graph.Path, files, folders))
+            {
+                warnings.Add($"{graph.Path} is open in a graph editor: the graph is closed" + (graph.Dirty ? ", and its unsaved changes are lost." : "."));
+            }
+        }
+
         files.Sort(StringComparer.Ordinal);
         folders.Sort((a, b) => string.CompareOrdinal(b, a)); // "res://a/b" after "res://a": deepest first
         HashSet<string> gone = [.. files, .. sidecars];
@@ -293,6 +301,11 @@ public sealed partial class AssetBrowserModel
         finally
         {
             _project.ImportGate.Exit();
+        }
+
+        foreach (Graphs.GraphEditorModel graph in _project.Graphs.Where(graph => !files.FileExists(graph.Path) && Goes(graph.Path, plan.Files, plan.Folders)).ToList())
+        {
+            _project.CloseGraph(graph);
         }
 
         _project.NotifyAssetsChanged();

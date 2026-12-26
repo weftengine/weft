@@ -256,8 +256,17 @@ public sealed class EditorProject : IDisposable
     /// <summary>A graph editor opened <paramref name="graph"/>: it is one of the project's documents until <see cref="CloseGraph"/>.</summary>
     public void AddGraph(GraphEditorModel graph) => _graphs.Add(graph);
 
-    /// <summary>The graph is no longer open; its unsaved changes are gone.</summary>
+    /// <summary>The graph is no longer open (its editor went on to another one, or its file was deleted); its unsaved changes are gone.</summary>
     public void CloseGraph(GraphEditorModel graph) => _graphs.Remove(graph);
+
+    /// <summary>Files moved: a graph that is open is the one at the new path, with its unsaved changes.</summary>
+    internal void FollowGraphs(IReadOnlyList<(string From, string To)> moved)
+    {
+        foreach ((string from, string to) in moved)
+        {
+            _graphs.Find(graph => graph.Path == from)?.FollowMove(to);
+        }
+    }
 
     /// <summary>Writes a graph that is open in a graph editor. The materials that use a visual shader are read again, and it is imported in the background. A file that something else
     /// changed is written over only with <paramref name="overwrite"/>.</summary>
