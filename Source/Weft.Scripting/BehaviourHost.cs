@@ -674,9 +674,9 @@ public sealed unsafe class BehaviourHost : IDisposable
             throw new ValueException("the behaviours of this world have ended");
         }
 
-        if (!_world.IsAlive(entity))
+        if (_world.ChangeProblem(entity) is { } problem)
         {
-            throw new ValueException($"entity {entity.Id} does not exist");
+            throw new ValueException(problem);
         }
 
         Flush();

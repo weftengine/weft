@@ -44,7 +44,7 @@ public unsafe class Query : IDisposable
     {
         _world = world;
         var desc = new QueryDesc();
-        World.FillTerms(ref desc, terms);
+        world.FillTerms(ref desc, terms);
         _query = Flecs.QueryInit(world.Native, &desc);
         if (_query is null)
         {

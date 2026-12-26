@@ -65,6 +65,8 @@ end, "on_update")
 
 - **Field types:** `bool`, `i8`..`u64`, `f32`, `f64`, `vec3`, `dvec3`, `quat`, `entity`.
 - **Views vs. copies:** `world:get` returns a copy. Callbacks in `world:each` and `world:system` receive live memory views valid only during the call; writing a view does not trigger observers (`world:set` does).
+- **Dead entities:** `world:has` answers `false` and `world:get` `nil` for an entity that is not alive; `add`, `remove` and `set` raise an error, and `destroy` does nothing. `world:is_alive(entity)` tells.
+- **Engine entities:** Components, the engine's systems and the built-in ids cannot be changed or destroyed by a script. A system your script made can: `world:destroy(system)` ends it.
 - **Errors:** Structural changes inside `each` defer until it finishes. A failing system logs its traceback and is skipped for the rest of that frame while other systems continue.
 
 ### Building a hierarchy

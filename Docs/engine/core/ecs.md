@@ -49,7 +49,7 @@ Implemented in `World.Editing.cs` and `World.Scene.cs`. **User entities** (`IsUs
 - **Copies:** `Clone(entity, parent?)` copies components and descendants as `name (copy)`, `name (copy 2)`. Cloning a [prefab instance](../../manual/scenes/prefabs.md) yields another instance; cloning an interior branch without its root yields plain entities.
 - **Snapshots:** `Snapshot()` / `SnapshotTree(entity)` capture user entities (IDs, generations, names, parents, component bytes). `Restore(snapshot)` destroys unlisted user entities and revives listed ones *under their original IDs* (`ecs_make_alive`), preserving selection and undo history across play runs; `RestoreEntities(snapshot)` restores/overwrites without destroying. Asset fields carry `AssetRef` so cross-world restores re-resolve handles (unresolvable -> `0` + warning); non-asset runtime handles (e.g. physics body IDs) stay raw bytes. Unapplied [prefab overrides](../../manual/scenes/prefabs.md#overrides) travel with the instance root.
 - **Scenes (`.wscn`):** `SaveScene()`, `SaveScene(entity)`, `LoadScene(text, parent?)`, `SaveSceneDocument(roots)`, and `LoadScene(node, parent?)` read/write AOT-safe XML (component = element, field = attribute, `<Entity>` = child) without reflection or engine internals. Script component schemas round-trip; unknown components/fields log and skip; name clashes deduplicate; invalid text throws `FormatException`. `WorldTransform` is never saved; `IgnoreInScenes(name)` excludes other derived components (e.g. physics `Body`). See [Scenes](../../manual/scenes/scenes.md).
-- **Script API:** `world:save_scene()`, `world:load_scene(text, parent?)`, `world:roots()`, `world:children(entity)`, `get_parent`, `set_parent` (calls C# `Reparent`, checking cycles/dead entities unlike `SetParent`), `create_unique_entity`, and `find_child`. Scripts do file I/O via `fs.read_text`/`fs.write_text` to keep mod confinement ([Building a hierarchy](../../manual/scripting/scripting.md#building-a-hierarchy)).
+- **Script API:** `world:save_scene()`, `world:load_scene(text, parent?)`, `world:roots()`, `world:children(entity)`, `get_parent`, `set_parent` (calls C# `Reparent`, checking cycles, which `SetParent` does not), `create_unique_entity`, and `find_child`. Scripts do file I/O via `fs.read_text`/`fs.write_text` to keep mod confinement ([Building a hierarchy](../../manual/scripting/scripting.md#building-a-hierarchy)).
 
 ### Transforms
 
@@ -80,6 +80,7 @@ world.Progress(1f / 60);
 ## Notes
 
 - Flecs copies entity/member names; system callbacks are pinned via `GCHandle` and freed on system/world destruction (verified under NativeAOT in CI).
+- Flecs is built without its own checks, so `World` makes them: an entity that is not alive has nothing (`Has`, `TryGet`, `GetPointer`, `GetParent`), and changing it, or adding an id that is not alive, throws `InvalidOperationException`. Scripts get stricter versions of `Add`, `Remove` and `Destroy` (`World.Scripts.cs`) that refuse the engine's own entities (`ChangeProblem`).
 - Create pairs with `World.Pair(first, second)`; built-ins (`Ecs.ChildOf`, etc.) live in `Weft.Native.Flecs`.
 
 ## Tests

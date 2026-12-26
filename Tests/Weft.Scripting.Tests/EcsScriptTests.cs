@@ -336,4 +336,101 @@ public class EcsScriptTests
         Assert.Equal(42.0, results[0].ToDouble());
         Assert.Equal(1.0, results[1].ToDouble());
     }
+
+    // What a script can pass by mistake (an entity it destroyed, the 0 of a lookup that found nothing) or on purpose (any number). Flecs checks none of it and reads memory that is not there.
+    [Theory]
+    [InlineData("return world:has(gone, Pos)")]
+    [InlineData("return world:has(gone, tag)")]
+    [InlineData("return world:has(0, Pos)")]
+    [InlineData("return world:has(4000000000, Pos)")]
+    [InlineData("return world:get(gone, tag)")]
+    [InlineData("return world:get(4000000000, Pos) ~= nil")]
+    [InlineData("return world:get(gone, Pos) ~= nil")]
+    [InlineData("return world:has(e, 4000000000)")]
+    [InlineData("return world:has(e, { gone, tag })")]
+    public void AskingAboutAnEntityThatIsNotAliveAnswersNo(string script)
+    {
+        var (f, _) = WithWorld();
+        using (f)
+        {
+            Assert.False(f.Run(Setup + Gone + script)[0].ToBool());
+        }
+    }
+
+    [Theory]
+    [InlineData("world:add(gone, tag)", "is not alive")]
+    [InlineData("world:add(gone, Pos)", "is not alive")]
+    [InlineData("world:add(0, tag)", "is not alive")]
+    [InlineData("world:add(4000000000, tag)", "is not alive")]
+    [InlineData("world:remove(gone, Pos)", "is not alive")]
+    [InlineData("world:remove(4000000000, Pos)", "is not alive")]
+    [InlineData("world:set(4000000000, Pos, {})", "is not alive")]
+    [InlineData("world:add(e, gone)", "is not a component")]
+    [InlineData("world:add(e, 0)", "is not a component")]
+    [InlineData("world:add(e, 4000000000)", "is not a component")]
+    [InlineData("world:set(e, 4000000000)", "is not a component")]
+    [InlineData("world:remove(e, 4000000000)", "is not a component")]
+    [InlineData("world:add(e, { tag, 4000000000 })", "is not a component")]
+    [InlineData("world:add(e, { 4000000000, tag })", "is not a component")]
+    [InlineData("world:load_scene('<Scene><Entity/></Scene>', gone)", "cannot be a parent")]
+    [InlineData("world:load_scene('<Scene><Entity/></Scene>', 4000000000)", "cannot be a parent")]
+    [InlineData("world:count({ 4000000000 })", "is not a component")]
+    [InlineData("world:count({ gone })", "is not a component")]
+    [InlineData("world:each({ Pos, { gone, 'not' } }, function() end)", "is not a component")]
+    [InlineData("world:system('S', { gone }, function() end)", "is not a component")]
+    public void AnIdThatIsNotAliveIsAScriptError(string script, string message)
+    {
+        var (f, world) = WithWorld();
+        using (f)
+        {
+            Assert.Contains(message, f.Fails(Setup + Gone + script).Message);
+            world.Progress(0.016f);
+        }
+    }
+
+    [Theory]
+    [InlineData("world:destroy(Pos)")]
+    [InlineData("world:destroy(world:lookup('TransformSystem'))")]
+    [InlineData("world:destroy(world:get_parent(Pos) or Pos)")]
+    [InlineData("world:destroy(1)")]
+    [InlineData("world:add(Pos, tag)")]
+    [InlineData("world:remove(Pos, 1)")]
+    [InlineData("world:set(Pos, Pos, {})")]
+    [InlineData("world:add(e, 1)")]
+    [InlineData("world:add(e, { world:lookup('flecs.core.ChildOf'), e })")]
+    [InlineData("world:create_entity('x', Pos)")]
+    public void AScriptCannotChangeWhatTheEngineMade(string script)
+    {
+        var (f, world) = WithWorld();
+        using (f)
+        {
+            Assert.Contains("engine", f.Fails(Setup + Gone + script).Message);
+            f.Run("local e = world:create_entity() world:set(e, world:component('Pos'), { on = true })");
+            world.Progress(0.016f);
+        }
+    }
+
+    [Fact]
+    public void AScriptMayDestroyTheSystemItMade()
+    {
+        var (f, world) = WithWorld();
+        using (f)
+        {
+            f.Run(Setup + "world:set(world:create_entity(), Pos, {}) local s = world:system('Mine', { Pos }, function() print('ran') end) world:progress(0.016) world:destroy(s)");
+            world.Progress(0.016f);
+            Assert.Single(f.Output, line => line.Text == "ran");
+        }
+    }
+
+    [Fact]
+    public void DestroyingWhatIsGoneDoesNothing()
+    {
+        var (f, _) = WithWorld();
+        using (f)
+        {
+            f.Run(Setup + Gone + "world:destroy(gone) world:destroy(0) world:destroy(4000000000)");
+        }
+    }
+
+    private const string Gone = "local e, tag, gone = world:create_entity(), world:create_entity(), world:create_entity() world:add(gone, Pos) world:destroy(gone)\n";
 }

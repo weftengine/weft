@@ -199,11 +199,25 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         return IsUserEntity(found) ? found : null;
     }
 
-    // The parent given to CreateEntity: none for null or the null entity, or an alive entity. A dead one would be a crash in Flecs.
+    // The parent given for a new entity, a scene or a prefab: none for null or the null entity, or an alive entity that is not the engine's.
     private Entity RequireParent(Entity? parent)
     {
         Entity under = parent ?? default;
-        return under.IsNull || IsAlive(under) ? under : throw new InvalidOperationException($"{under.Id} is not a live entity: it cannot be a parent.");
+        if (!under.IsNull && ChangeProblem(under) is { } problem)
+        {
+            throw new InvalidOperationException(IsAlive(under) ? $"{problem}: it cannot be a parent." : $"{under.Id} is not a live entity: it cannot be a parent.");
+        }
+
+        return under;
+    }
+
+    // Flecs is built without its own checks: given an entity that is not alive it reads memory that is not there. Everything here that reads an entity asks IsAlive first, and what changes one asks this.
+    private void RequireAlive(Entity entity)
+    {
+        if (!IsAlive(entity))
+        {
+            throw new InvalidOperationException($"entity {entity} is not alive");
+        }
     }
 
     // One of the engine's own entities, in their scope (see _engine): the one of that name when there is one already.
@@ -222,8 +236,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     [Method]
     public bool IsAlive(Entity entity) => Flecs.IsAlive(Native, entity.Id);
 
-    /// <summary>Deletes the entity with its components; its id is never alive again, even when Flecs reuses the number.</summary>
-    [Method]
+    /// <summary>Deletes the entity with its components; its id is never alive again, even when Flecs reuses the number. Nothing happens when it is not alive.</summary>
     public void Destroy(Entity entity) => Flecs.Delete(Native, entity.Id);
 
     /// <summary>Finds an entity by name or path (<c>"parent.child"</c>); the null entity (id 0, which scripts see as the number 0) when there is none.</summary>
@@ -266,7 +279,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     }
 
     /// <summary>The parent of the entity, or the null entity (<see cref="Entity.IsNull"/>) when it has none.</summary>
-    public Entity GetParent(Entity entity) => new(Flecs.GetParent(Native, entity.Id));
+    public Entity GetParent(Entity entity) => IsAlive(entity) ? new(Flecs.GetParent(Native, entity.Id)) : default;
 
     /// <summary>The parent of the entity; nil when it is a root (it has none) or is not alive. The id 0 means nothing in a script, where every number is true: this is why it is nil.</summary>
     [Method(Name = "get_parent")]
@@ -284,7 +297,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     /// <summary>
     /// Why <paramref name="entity"/> may not go under <paramref name="parent"/> (none: a root), or null when it may: both have to be user entities, and not under itself or one of its own descendants. What
     /// <see cref="Reparent"/> checks. The editor's move also keeps the members of a prefab instance where their prefab puts them (<see cref="IsPrefabMember"/>); a script may move one, and a scene that is
-    /// saved afterwards holds it as removed from the instance and added where it went. <see cref="SetParent"/> checks nothing.
+    /// saved afterwards holds it as removed from the instance and added where it went. <see cref="SetParent"/> checks only that both are alive.
     /// </summary>
     public string? ReparentProblem(Entity entity, Entity parent)
     {
@@ -352,6 +365,12 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     /// </summary>
     public void SetParent(Entity entity, Entity parent)
     {
+        RequireAlive(entity);
+        if (!parent.IsNull)
+        {
+            RequireAlive(parent);
+        }
+
         Entity current = GetParent(entity);
         if (current.Id == parent.Id)
         {
@@ -396,30 +415,56 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     /// <summary>The id that says "<paramref name="first"/> with <paramref name="second"/>": a relationship such as <c>(ChildOf, parent)</c>.</summary>
     public static Entity Pair(Entity first, Entity second) => new(Flecs.MakePair(first.Id, second.Id));
 
-    // ---- Components, by id: what scripts use ---------------------------------------------------------------------------------------
+    // ---- Components, by id ----------------------------------------------------------------------------------------------------------
+    // Here and in the typed ones below, an entity that is not alive has nothing (Has, TryGet, GetPointer), and changing it throws InvalidOperationException.
 
-    [Method]
-    public void Add(Entity entity, Entity id) => Flecs.AddId(Native, entity.Id, id.Id);
+    /// <summary>Adds a component (zeroed), a tag or a <see cref="Pair"/> to the entity.</summary>
+    /// <exception cref="InvalidOperationException">The entity is not alive, or the id is not one that can be added.</exception>
+    public void Add(Entity entity, Entity id)
+    {
+        RequireAlive(entity);
+        RequireId(id);
+        Flecs.AddId(Native, entity.Id, id.Id);
+    }
 
-    [Method]
-    public void Remove(Entity entity, Entity id) => Flecs.RemoveId(Native, entity.Id, id.Id);
+    /// <summary>Removes a component, a tag or a <see cref="Pair"/> from the entity; nothing happens when it does not have it.</summary>
+    /// <exception cref="InvalidOperationException">The entity is not alive, or the id is not one an entity can have.</exception>
+    public void Remove(Entity entity, Entity id)
+    {
+        RequireAlive(entity);
+        RequireId(id);
+        Flecs.RemoveId(Native, entity.Id, id.Id);
+    }
 
+    /// <summary>Whether the entity has the component, tag or <see cref="Pair"/>; false when it is not alive.</summary>
     [Method]
-    public bool Has(Entity entity, Entity id) => Flecs.HasId(Native, entity.Id, id.Id);
+    public bool Has(Entity entity, Entity id) => IsAlive(entity) && Flecs.HasId(Native, entity.Id, id.Id);
 
     /// <summary>The component's memory on the entity, or null; valid until the next structural change.</summary>
-    public byte* GetPointer(Entity entity, Entity component) => (byte*)Flecs.GetId(Native, entity.Id, component.Id);
+    public byte* GetPointer(Entity entity, Entity component) => IsAlive(entity) ? (byte*)Flecs.GetId(Native, entity.Id, component.Id) : null;
 
     /// <summary>The component's memory on the entity, added (zeroed) when missing. Call <see cref="Modified"/> after writing.</summary>
-    public byte* EnsurePointer(Entity entity, Entity component, int size) => (byte*)Flecs.EnsureId(Native, entity.Id, component.Id, (nuint)size);
+    public byte* EnsurePointer(Entity entity, Entity component, int size)
+    {
+        RequireAlive(entity);
+        return (byte*)Flecs.EnsureId(Native, entity.Id, component.Id, (nuint)size);
+    }
 
-    public void Modified(Entity entity, Entity component) => Flecs.ModifiedId(Native, entity.Id, component.Id);
+    public void Modified(Entity entity, Entity component)
+    {
+        RequireAlive(entity);
+        Flecs.ModifiedId(Native, entity.Id, component.Id);
+    }
 
     /// <summary>
     /// Sets the component from <paramref name="data"/> (copied) and adds it when missing. The data must not be a pointer into a component of this world (<see cref="GetPointer"/>): adding the component
     /// moves the entity to another table, which can move that memory before it is read; copy the bytes out first.
     /// </summary>
-    public void SetPointer(Entity entity, Entity component, int size, void* data) => Flecs.SetId(Native, entity.Id, component.Id, (nuint)size, data);
+    public void SetPointer(Entity entity, Entity component, int size, void* data)
+    {
+        RequireAlive(entity);
+        Flecs.SetId(Native, entity.Id, component.Id, (nuint)size, data);
+    }
 
     // ---- Components, typed -------------------------------------------------------------------------------------------------------------
 
@@ -451,6 +496,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
         where T : unmanaged
     {
         Entity id = Component<T>();
+        RequireAlive(entity);
         fixed (T* data = &value)
         {
             Flecs.SetId(Native, entity.Id, id.Id, (nuint)sizeof(T), data);
@@ -461,7 +507,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     public ref readonly T Get<T>(Entity entity)
         where T : unmanaged
     {
-        void* data = Flecs.GetId(Native, entity.Id, Component<T>().Id);
+        void* data = GetPointer(entity, Component<T>());
         if (data is null)
         {
             throw new KeyNotFoundException($"Entity {entity} has no {typeof(T).Name}.");
@@ -473,7 +519,7 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     public bool TryGet<T>(Entity entity, out T value)
         where T : unmanaged
     {
-        void* data = Flecs.GetId(Native, entity.Id, Component<T>().Id);
+        void* data = GetPointer(entity, Component<T>());
         value = data is null ? default : *(T*)data;
         return data is not null;
     }
@@ -481,23 +527,23 @@ public sealed unsafe partial class World : EngineObject, IDisposable
     /// <summary>A writable reference to the component, added (zeroed) when missing. Call <see cref="Modified{T}"/> after writing for observers to see it.</summary>
     public ref T Ensure<T>(Entity entity)
         where T : unmanaged =>
-        ref *(T*)Flecs.EnsureId(Native, entity.Id, Component<T>().Id, (nuint)sizeof(T));
+        ref *(T*)EnsurePointer(entity, Component<T>(), sizeof(T));
 
     public void Modified<T>(Entity entity)
         where T : unmanaged =>
-        Flecs.ModifiedId(Native, entity.Id, Component<T>().Id);
+        Modified(entity, Component<T>());
 
     public void Add<T>(Entity entity)
         where T : unmanaged =>
-        Flecs.AddId(Native, entity.Id, Component<T>().Id);
+        Add(entity, Component<T>());
 
     public void Remove<T>(Entity entity)
         where T : unmanaged =>
-        Flecs.RemoveId(Native, entity.Id, Component<T>().Id);
+        Remove(entity, Component<T>());
 
     public bool Has<T>(Entity entity)
         where T : unmanaged =>
-        Flecs.HasId(Native, entity.Id, Component<T>().Id);
+        Has(entity, Component<T>());
 
     // ---- Registering components ---------------------------------------------------------------------------------------------------------
 

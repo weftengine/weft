@@ -429,9 +429,9 @@ public sealed unsafe partial class LuauVm
         ComponentInfo? info = world.GetComponentInfo(component);
         bool hasValues = Stack.Is(L, 4, LuaType.Ttable);
 
-        if (!world.IsAlive(entity))
+        if (world.ChangeProblem(entity) is { } problem)
         {
-            throw new ValueException($"entity {entity} is not alive");
+            throw new ValueException(problem);
         }
 
         if (info is null || info.IsTag)
@@ -441,7 +441,7 @@ public sealed unsafe partial class LuauVm
                 throw new ValueException("a tag has no fields to set");
             }
 
-            world.Add(entity, component);
+            world.AddFromScript(entity, component);
             return 0;
         }
 
@@ -575,6 +575,7 @@ public sealed unsafe partial class LuauVm
         ViewPlan plan = vm.PlanViews(world, terms);
 
         Entity system = world.AddSystem(name, terms.ToArray(), phase, (in TableView table) => vm.RunSystem(world, function, plan, name, in table));
+        world.MarkScriptSystem(system);
         ScriptScope.OnReload(() =>
         {
             if (world.IsAlive(system))

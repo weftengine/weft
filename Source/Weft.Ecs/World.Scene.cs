@@ -938,6 +938,7 @@ public sealed unsafe partial class World
     // free), then the names and components, and last the links to prefabs.
     private List<Entity> Create(ScenePlan plan, Entity parent)
     {
+        parent = RequireParent(parent);
         DefinePlanned(plan);
         List<Entity> created = Bind(plan, null, null);
         Reparent(plan, created, parent);

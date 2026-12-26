@@ -559,4 +559,36 @@ public unsafe class WorldTests
         Assert.Equal(0.5f, info.FindProperty("delta_time")!.Getter(world).ToSingle());
         Assert.Null(info.FindProperty("delta_time")!.Setter);
     }
+
+    [Fact]
+    public void AnEntityThatIsNotAliveHasNothingAndCannotBeChanged()
+    {
+        using World world = NewWorld();
+        Entity gone = world.CreateEntity("gone");
+        world.Set(gone, new Health { Current = 1 });
+        Entity health = world.Component<Health>();
+        world.Destroy(gone);
+
+        foreach (Entity entity in new[] { gone, default, new Entity(4_000_000_000) })
+        {
+            Assert.False(world.Has<Health>(entity));
+            Assert.False(world.Has(entity, health));
+            Assert.False(world.TryGet(entity, out Health _));
+            Assert.True(world.GetPointer(entity, health) is null);
+            Assert.True(world.GetParent(entity).IsNull);
+            Assert.Throws<KeyNotFoundException>(() => world.Get<Health>(entity));
+            Assert.Throws<InvalidOperationException>(() => world.Set(entity, new Health()));
+            Assert.Throws<InvalidOperationException>(() => world.Ensure<Health>(entity).Max = 1);
+            Assert.Throws<InvalidOperationException>(() => world.Add<Frozen>(entity));
+            Assert.Throws<InvalidOperationException>(() => world.Add(entity, health));
+            Assert.Throws<InvalidOperationException>(() => world.Remove<Health>(entity));
+            Assert.Throws<InvalidOperationException>(() => world.Modified<Health>(entity));
+            Assert.Throws<InvalidOperationException>(() => world.SetParent(entity, world.CreateEntity()));
+            if (!entity.IsNull)
+            {
+                Assert.Throws<InvalidOperationException>(() => world.SetParent(world.CreateEntity(), entity));
+                Assert.Throws<InvalidOperationException>(() => world.LoadScene("<Scene><Entity/></Scene>", entity));
+            }
+        }
+    }
 }

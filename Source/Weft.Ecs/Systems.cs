@@ -47,7 +47,7 @@ public sealed unsafe partial class World
         public ProfilerSite Site { get; } = site;
     }
 
-    internal static void FillTerms(ref QueryDesc desc, ReadOnlySpan<QueryTerm> terms)
+    internal void FillTerms(ref QueryDesc desc, ReadOnlySpan<QueryTerm> terms)
     {
         if (terms.Length is 0 or > 32)
         {
@@ -56,6 +56,7 @@ public sealed unsafe partial class World
 
         for (int i = 0; i < terms.Length; i++)
         {
+            RequireId(terms[i].Id, wildcards: true);
             desc.Terms[i].Id = terms[i].Id.Id;
             desc.Terms[i].Oper = (short)terms[i].Operator;
             if (terms[i].Source == QuerySource.ParentCascade)
