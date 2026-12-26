@@ -1,18 +1,27 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Weft.Content.Animation;
 using Weft.Content.Assets;
 using Weft.Core.Assets;
+using Weft.Core.Logging;
 using Xunit;
 
 namespace Weft.Content.Tests;
 
 public class AnimationImportTests
 {
-    internal static byte[] BuildSkinnedMorphAnimatedGlb()
+    private const string PlainNodes = """
+        { "name": "MeshNode", "mesh": 0, "skin": 0 },
+        { "name": "RootJoint", "children": [2], "translation": [0, 1, 0] },
+        { "name": "ChildJoint", "translation": [0, 1, 0] }
+        """;
+
+    internal static byte[] BuildSkinnedMorphAnimatedGlb(string nodes = PlainNodes, string roots = "0, 1", string joints = "1, 2", Matrix4x4[]? inverseBinds = null)
     {
         // Build binary buffer:
         // 0: positions (3 * vec3 = 36 bytes)
@@ -43,9 +52,9 @@ public class AnimationImportTests
             // Indices (3 ushorts + 2 bytes padding)
             WriteUShorts(bw, [0, 1, 2, 0]);
             // IBMs (2 identity matrices)
-            for (int m = 0; m < 2; m++)
+            foreach (Matrix4x4 m in inverseBinds ?? [Matrix4x4.Identity, Matrix4x4.Identity])
             {
-                WriteFloats(bw, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+                WriteFloats(bw, [m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44]);
             }
 
             // Anim times
@@ -63,14 +72,10 @@ public class AnimationImportTests
             {
               "asset": { "version": "2.0" },
               "scene": 0,
-              "scenes": [{ "nodes": [0, 1] }],
-              "nodes": [
-                { "name": "MeshNode", "mesh": 0, "skin": 0 },
-                { "name": "RootJoint", "children": [2], "translation": [0, 1, 0] },
-                { "name": "ChildJoint", "translation": [0, 1, 0] }
-              ],
+              "scenes": [{ "nodes": [ROOT_LIST] }],
+              "nodes": [NODE_LIST],
               "skins": [
-                { "name": "Armature", "joints": [1, 2], "inverseBindMatrices": 6 }
+                { "name": "Armature", "joints": [JOINT_LIST], "inverseBindMatrices": 6 }
               ],
               "meshes": [
                 {
@@ -126,7 +131,7 @@ public class AnimationImportTests
                 { "bufferView": 10, "componentType": 5126, "count": 2, "type": "SCALAR" }
               ]
             }
-            """;
+            """.Replace("NODE_LIST", nodes, StringComparison.Ordinal).Replace("ROOT_LIST", roots, StringComparison.Ordinal).Replace("JOINT_LIST", joints, StringComparison.Ordinal);
 
         byte[] jsonBytes = Encoding.UTF8.GetBytes(json);
         int jsonPad = (4 - (jsonBytes.Length % 4)) % 4;
@@ -213,6 +218,90 @@ public class AnimationImportTests
         Assert.Equal(AnimationTargetPath.Rotation, clip.Channels[1].Path);
         Assert.Equal(AnimationTargetPath.Weights, clip.Channels[2].Path);
         Assert.Equal(AnimationInterpolation.Step, clip.Channels[2].Interpolation);
+    }
+
+    // What most converters write: the skeleton under a node that turns and scales it, and here a plain node between the two joints as well.
+    private const string NestedNodes = """
+        { "name": "MeshNode", "mesh": 0, "skin": 0 },
+        { "name": "RootJoint", "children": [3], "translation": [0, 100, 0] },
+        { "name": "ChildJoint", "translation": [0, 100, 0] },
+        { "name": "Between", "children": [2], "translation": [50, 0, 0], "rotation": [0, 0, 0.70710678, 0.70710678] },
+        { "name": "Armature", "children": [1], "translation": [1, 2, 3], "rotation": [-0.70710678, 0, 0, 0.70710678], "scale": [0.01, 0.01, 0.01] }
+        """;
+
+    private static Matrix4x4 RestWorld(SkinData skin, int joint)
+    {
+        SkeletonJoint j = skin.Joints[joint];
+        Matrix4x4 local = Matrix4x4.CreateScale(j.RestScale) * Matrix4x4.CreateFromQuaternion(j.RestRotation) * Matrix4x4.CreateTranslation(j.RestTranslation);
+        return local * j.ParentTransform * (j.ParentIndex >= 0 ? RestWorld(skin, j.ParentIndex) : Matrix4x4.Identity);
+    }
+
+    private static void Same(Matrix4x4 expected, Matrix4x4 actual)
+    {
+        for (int row = 0; row < 4; row++)
+        {
+            Assert.True(Vector4.Distance(expected.GetRow(row), actual.GetRow(row)) < 1e-4f, $"expected {expected}, got {actual}");
+        }
+    }
+
+    [Fact]
+    public void TheNodesAboveASkeletonAndBetweenItsJointsPlaceItsJoints()
+    {
+        Matrix4x4 armature = Matrix4x4.CreateScale(0.01f) * Matrix4x4.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2) * Matrix4x4.CreateTranslation(1, 2, 3);
+        Matrix4x4 root = Matrix4x4.CreateTranslation(0, 100, 0) * armature;
+        Matrix4x4 child = Matrix4x4.CreateTranslation(0, 100, 0) * Matrix4x4.CreateRotationZ(MathF.PI / 2) * Matrix4x4.CreateTranslation(50, 0, 0) * root;
+        foreach (Matrix4x4 meshToModel in new[] { Matrix4x4.Identity, armature }) // a mesh that is in the model's space, and one that is in the armature's
+        {
+            Matrix4x4[] inverse = [.. new[] { root, child }.Select(world => Matrix4x4.Invert(world, out Matrix4x4 i) ? meshToModel * i : default)];
+            byte[] glb = BuildSkinnedMorphAnimatedGlb(NestedNodes, "0, 4", "1, 2", inverse);
+            ModelData model = GltfLoader.Load(glb, "", new ContentOptions(), "rig");
+            ModelData back = Weft.Content.Models.WmdlFile.Read(Weft.Content.Models.WmdlFile.Write(model, new()), "rig.wmdl").ToModelData([]);
+            foreach (SkinData skin in new[] { model.Skins[0], back.Skins[0] })
+            {
+                Assert.Equal(0, skin.Joints[1].ParentIndex); // the node between them is no joint, and the hierarchy goes past it
+                Same(root, RestWorld(skin, 0));
+                Same(child, RestWorld(skin, 1));
+                Same(meshToModel, skin.MeshToModel);
+                Same(skin.MeshToModel, skin.Joints[1].InverseBindMatrix * RestWorld(skin, 1)); // at rest the mesh is where it is without the skeleton
+            }
+        }
+    }
+
+    private sealed class Warnings(string file) : ILogSink
+    {
+        public List<string> About { get; } = [];
+
+        public void Write(in LogEntry entry)
+        {
+            if (entry.Message.Contains($"'{file}'", StringComparison.Ordinal))
+            {
+                About.Add(entry.Message);
+            }
+        }
+    }
+
+    [Fact]
+    public void AClipThatMovesANodeTheSkeletonIsOnSaysThatItIsLeftOut()
+    {
+        // Node 1, which the first channel moves, is above the joints here and not one of them.
+        const string nodes = """
+            { "name": "MeshNode", "mesh": 0, "skin": 0 },
+            { "name": "Rig", "children": [3] },
+            { "name": "ChildJoint", "translation": [0, 1, 0] },
+            { "name": "RootJoint", "children": [2] }
+            """;
+        var log = new Warnings("moved-rig");
+        Log.AddSink(log);
+        try
+        {
+            _ = GltfLoader.Load(BuildSkinnedMorphAnimatedGlb(nodes, "0, 1", "3, 2"), "", new ContentOptions(), "moved-rig");
+        }
+        finally
+        {
+            Log.RemoveSink(log);
+        }
+
+        Assert.Contains("'Rig'", Assert.Single(log.About), StringComparison.Ordinal);
     }
 
     [Fact]

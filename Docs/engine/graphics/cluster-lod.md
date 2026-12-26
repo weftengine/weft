@@ -19,7 +19,7 @@ The build is deterministic and monotonic (`Error <= ParentError`, child sphere i
 
 - **`ClusterData`:** `FirstIndex`, `IndexCount` (offset into base indices + `LodIndices`), `Level`, `Bounds` (mesh-space sphere `xyz, r`), `Error`, `ParentBounds`, `ParentError` (`+inf` at roots).
 - **Validation (`ClusterHierarchy.Problem`):** Checked on write and read—monotonic levels from 0, exact level-0 index coverage, valid `LodIndices` ranges, 1–128 triangles/cluster, finite values (except `+inf` parent error), non-negative radii/errors, `Error <= ParentError`.
-- **File format:** `.wmdl` v5+ ([Binary formats](../content/binary-formats.md#wmdl-model-v6)) appends LOD indices to each mesh's index block and stores cluster metadata in a `CLUS` block. Version 4 files load without LOD; importer fingerprinting automatically re-imports models on version bumps.
+- **File format:** `.wmdl` v5+ ([Binary formats](../content/binary-formats.md#wmdl-model-v7)) appends LOD indices to each mesh's index block and stores cluster metadata in a `CLUS` block. Version 4 files load without LOD; importer fingerprinting automatically re-imports models on version bumps.
 
 ## How the renderer draws them
 

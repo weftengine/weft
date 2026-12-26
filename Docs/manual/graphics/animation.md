@@ -4,7 +4,7 @@ Weft imports skeletal skins, morph targets (blend shapes), and keyframed animati
 
 ## Importing from glTF
 
-- **Skins:** Joint hierarchies, inverse bind matrices, rest poses, and 4-influence vertex weights (`JOINTS_0`, `WEIGHTS_0`).
+- **Skins:** Joint hierarchies, inverse bind matrices, rest poses, and 4-influence vertex weights (`JOINTS_0`, `WEIGHTS_0`). Nodes above or between the joints that are not joints themselves (a scaled and turned `Armature`) are kept as fixed transforms; a clip that moves such a node logs a warning and that movement is left out.
 - **Morph targets:** Per-primitive `POSITION` and `NORMAL` deltas with default weights.
 - **Clips:** Translation, rotation, scale, and morph-weight channels with `Linear`, `Step`, and `CubicSpline` interpolation. Standalone clips use the compressed `.wanim` binary format.
 

@@ -160,18 +160,12 @@ public sealed class AnimationPose
                 continue;
             }
 
-            int parent = skin.Joints[i].ParentIndex;
-            Matrix4x4 local = finalWorld[i];
-            if (parent >= 0 && parent < n)
+            if (!Matrix4x4.Invert(skin.ParentWorld(i, finalWorld), out Matrix4x4 inverse))
             {
-                if (!Matrix4x4.Invert(finalWorld[parent], out Matrix4x4 inverse))
-                {
-                    continue;
-                }
-
-                local = finalWorld[i] * inverse;
+                continue;
             }
 
+            Matrix4x4 local = finalWorld[i] * inverse;
             if (Matrix4x4.Decompose(local, out Vector3 scale, out Quaternion rotation, out Vector3 translation))
             {
                 Translations[i] = translation;
@@ -190,15 +184,14 @@ public sealed class AnimationPose
 
         if (state[index] == 1)
         {
-            finalWorld[index] = LocalMatrix(index); // a cycle: as ComputeWorldMatrix breaks it
+            finalWorld[index] = LocalMatrix(index) * skin.Joints[index].ParentTransform; // a cycle: as ComputeWorldMatrix breaks it
             state[index] = 2;
             return;
         }
 
         state[index] = 1;
         int parent = skin.Joints[index].ParentIndex;
-        bool hasParent = parent >= 0 && parent < skin.Joints.Length;
-        if (hasParent)
+        if (parent >= 0 && parent < skin.Joints.Length)
         {
             FinalWorld(parent, skin, overrides, slot, weight, animationWorld, finalWorld, state);
         }
@@ -217,8 +210,7 @@ public sealed class AnimationPose
         }
         else
         {
-            Matrix4x4 local = LocalMatrix(index);
-            finalWorld[index] = hasParent ? local * finalWorld[parent] : local;
+            finalWorld[index] = LocalMatrix(index) * skin.ParentWorld(index, finalWorld);
         }
 
         state[index] = 2;
@@ -254,24 +246,19 @@ public sealed class AnimationPose
         if (state[index] == 1)
         {
             // Cycle detected: break by treating this joint as root-local.
-            worldScratch[index] = LocalMatrix(index);
+            worldScratch[index] = LocalMatrix(index) * skin.Joints[index].ParentTransform;
             state[index] = 2;
             return;
         }
 
         state[index] = 1;
-        Matrix4x4 local = LocalMatrix(index);
         int parent = skin.Joints[index].ParentIndex;
         if (parent >= 0 && parent < skin.Joints.Length)
         {
             ComputeWorldMatrix(parent, skin, worldScratch, state);
-            worldScratch[index] = local * worldScratch[parent];
-        }
-        else
-        {
-            worldScratch[index] = local;
         }
 
+        worldScratch[index] = LocalMatrix(index) * skin.ParentWorld(index, worldScratch);
         state[index] = 2;
     }
 

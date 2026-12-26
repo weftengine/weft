@@ -22,7 +22,14 @@ public sealed record SkeletonJoint(
     Matrix4x4 InverseBindMatrix,
     Vector3 RestTranslation,
     Quaternion RestRotation,
-    Vector3 RestScale);
+    Vector3 RestScale)
+{
+    /// <summary>
+    /// The transform of the nodes between the joint and its parent joint (or the model's root, for a joint without one) that are not joints themselves, such as the scaled and turned <c>Armature</c> many exporters put
+    /// above a skeleton. The joint's world matrix is <c>local * ParentTransform * parent's world</c>.
+    /// </summary>
+    public Matrix4x4 ParentTransform { get; init; } = Matrix4x4.Identity;
+}
 
 /// <summary>A skeletal skin imported from a model.</summary>
 public sealed class SkinData(string name, SkeletonJoint[] joints)
@@ -32,6 +39,16 @@ public sealed class SkinData(string name, SkeletonJoint[] joints)
 
     /// <summary>Ordered joints referenced by <see cref="SkinVertex"/> indices.</summary>
     public SkeletonJoint[] Joints { get; } = joints;
+
+    /// <summary>Takes the space the mesh's vertices and the inverse bind matrices are in to the model's: the identity for most files, and a scale or a turn for those that leave the mesh in the units and axes of the tool it was made in.</summary>
+    public Matrix4x4 MeshToModel { get; init; } = Matrix4x4.Identity;
+
+    /// <summary>What the local transform of joint <paramref name="index"/> is relative to, when the joints' world matrices are <paramref name="world"/>.</summary>
+    public Matrix4x4 ParentWorld(int index, ReadOnlySpan<Matrix4x4> world)
+    {
+        SkeletonJoint joint = Joints[index];
+        return joint.ParentIndex >= 0 && joint.ParentIndex < Joints.Length ? joint.ParentTransform * world[joint.ParentIndex] : joint.ParentTransform;
+    }
 
     /// <summary>Whether a joint is its own ancestor, or has <see cref="ModelData.MaxDepth"/> ancestors or more.</summary>
     internal bool IsLoopedOrTooDeep()

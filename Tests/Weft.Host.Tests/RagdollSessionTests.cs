@@ -4,8 +4,10 @@ using System.Linq;
 using System.Numerics;
 using System.Text;
 using Weft.Content;
+using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Content.Models;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Native.Tests;
@@ -44,6 +46,22 @@ public sealed class RagdollSessionTests : IDisposable
         {
             // a scratch folder
         }
+    }
+
+    [Fact]
+    public void TheTemplateHasTheJointsInTheModelsSpace()
+    {
+        // A mesh in centimetres that lies on its back, stood up by the skin: the joint is a metre up in the model.
+        Matrix4x4 meshToModel = Matrix4x4.CreateScale(0.01f) * Matrix4x4.CreateRotationX(-MathF.PI / 2);
+        Quaternion turned = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f);
+        Matrix4x4 bind = Matrix4x4.CreateFromQuaternion(turned) * Matrix4x4.CreateTranslation(0, 1, 0);
+        Assert.True(Matrix4x4.Invert(bind, out Matrix4x4 inverse));
+        var skin = new SkinData("skin", [new SkeletonJoint("Hips", -1, meshToModel * inverse, Vector3.Zero, Quaternion.Identity, Vector3.One)]) { MeshToModel = meshToModel };
+        ModelRagdoll ragdoll = ModelRagdoll.FromParts([new RagdollPart("Hips", 0, -1, RagdollShape.Capsule, 0.1f, 0.3f, 10, new Vector3(0, 1, 0), Quaternion.Identity, new Vector3(0, 1, 0), Vector3.UnitY, Vector3.UnitX, 0, 0, 0, 0)]);
+
+        RagdollPartTemplate part = Assert.Single(ModelPhysics.CreateRagdoll(ragdoll, skin).Parts);
+        Assert.True(Vector3.Distance(new Vector3(0, 1, 0), part.JointPosition) < 1e-4f, part.JointPosition.ToString());
+        Assert.Equal(1f, MathF.Abs(Quaternion.Dot(turned, part.JointRotation)), 1e-4f);
     }
 
     private string Package => Path.Combine(_root, "game", "packages", "core");

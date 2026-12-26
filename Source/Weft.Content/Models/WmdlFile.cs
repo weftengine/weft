@@ -72,8 +72,8 @@ public sealed partial class WmdlFile
     /// <summary>The magic of the format, <c>WMDL</c>.</summary>
     public static readonly uint Magic = BinaryAsset.Fourcc("WMDL");
 
-    /// <summary>The version of the format that is written. Version 5 added the meshes' cluster hierarchies (two counts a mesh at the end of <c>META</c>, their indices after the mesh's in its index block, and the <c>CLUS</c> block). Version 4 added the collision shape (a kind in <c>META</c> and the <c>COLL</c> block). Version 3 added the materials' glTF layers (clearcoat, sheen, specular, index of refraction, anisotropy) and the second set of texture coordinates of the vertex.</summary>
-    public const int FormatVersion = 6;
+    /// <summary>The version of the format that is written. Version 7 added the matrices that place a skeleton and its mesh in the model (<c>SKIN</c>). Version 6 added the skin and the ragdoll. Version 5 added the meshes' cluster hierarchies (two counts a mesh at the end of <c>META</c>, their indices after the mesh's in its index block, and the <c>CLUS</c> block). Version 4 added the collision shape (a kind in <c>META</c> and the <c>COLL</c> block). Version 3 added the materials' glTF layers (clearcoat, sheen, specular, index of refraction, anisotropy) and the second set of texture coordinates of the vertex.</summary>
+    public const int FormatVersion = 7;
 
     /// <summary>The oldest version that is read: version 4 is read as a model with no cluster hierarchy, version 3 also with no collision shape. There is no reader for version 2: it is imported again.</summary>
     public const int OldestReadVersion = 3;

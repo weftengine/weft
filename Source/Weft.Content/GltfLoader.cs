@@ -149,6 +149,7 @@ public static class GltfLoader
         private readonly List<SkinData> _skins = [];
         private readonly Dictionary<nint, int> _skinByPointer = [];
         private readonly Dictionary<nint, int> _nodeToJointIndex = [];
+        private readonly HashSet<nint> _aboveJoints = []; // the nodes that are not joints and have some below them
         private readonly List<AnimationClipData> _animations = [];
         private Gltf.Data* _data;
         private int _defaultMaterial = -1;
@@ -403,6 +404,13 @@ public static class GltfLoader
             {
                 VisitNode(node->Children[c]);
             }
+        }
+
+        private static Matrix4x4 LocalMatrix(Gltf.Node* node)
+        {
+            float* m = stackalloc float[16];
+            CgltfApi.NodeTransformLocal(node, m);
+            return new Matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
         }
 
         private static Matrix4x4 WorldMatrix(Gltf.Node* node)
@@ -1152,7 +1160,21 @@ public static class GltfLoader
                         throw new ContentException($"'{_name}': skin '{skinName}' has a null joint at index {j}.");
                     }
                     string jointName = Utf8.FromPointer(node->Name) ?? $"joint_{j}";
-                    int parentIndex = node->Parent != null && jointIndexByPtr.TryGetValue((nint)node->Parent, out int pi) ? pi : -1;
+
+                    // Up to the next joint: what is between them is not part of the skeleton, but it places it.
+                    int parentIndex = -1;
+                    Matrix4x4 between = Matrix4x4.Identity;
+                    for (Gltf.Node* up = node->Parent; up != null; up = up->Parent)
+                    {
+                        if (jointIndexByPtr.TryGetValue((nint)up, out int found))
+                        {
+                            parentIndex = found;
+                            break;
+                        }
+
+                        between *= LocalMatrix(up);
+                        _aboveJoints.Add((nint)up);
+                    }
 
                     Matrix4x4 ibm = Matrix4x4.Identity;
                     if (ibmFloats is not null && (j * 16) + 15 < ibmFloats.Length)
@@ -1195,12 +1217,25 @@ public static class GltfLoader
                         }
                     }
 
-                    joints[j] = new SkeletonJoint(jointName, parentIndex, ibm, t, r, sc);
+                    joints[j] = new SkeletonJoint(jointName, parentIndex, ibm, t, r, sc) { ParentTransform = between };
                 }
 
                 _skinByPointer[(nint)skin] = _skins.Count;
-                _skins.Add(new SkinData(skinName, joints));
+                _skins.Add(new SkinData(skinName, joints) { MeshToModel = MeshToModel(skin, joints) });
             }
+        }
+
+        // Where the skeleton at rest puts the mesh, by its topmost joint.
+        private static Matrix4x4 MeshToModel(Gltf.Skin* skin, SkeletonJoint[] joints)
+        {
+            int root = Array.FindIndex(joints, joint => joint.ParentIndex < 0);
+            if (root < 0)
+            {
+                return Matrix4x4.Identity;
+            }
+
+            Matrix4x4 rest = joints[root].InverseBindMatrix * WorldMatrix(skin->Joints[root]);
+            return Matrix4x4.Decompose(rest, out Vector3 scale, out _, out Vector3 at) && float.IsFinite(at.LengthSquared()) && MathF.Abs(scale.X * scale.Y * scale.Z) > 0 ? rest : Matrix4x4.Identity;
         }
 
         private static SkinVertex[]? ReadSkinVertices(Gltf.Accessor* joints0, Gltf.Accessor* weights0, int count)
@@ -1309,6 +1344,26 @@ public static class GltfLoader
             return targets;
         }
 
+        // Whether the keyframes are not all the same value.
+        private static bool Moves(float[] values, int keys, AnimationInterpolation interpolation)
+        {
+            int stride = values.Length / Math.Max(keys, 1);
+            int first = interpolation == AnimationInterpolation.CubicSpline ? stride / 3 : 0;
+            int count = interpolation == AnimationInterpolation.CubicSpline ? stride / 3 : stride;
+            for (int key = 1; key < keys; key++)
+            {
+                for (int c = first; c < first + count; c++)
+                {
+                    if (MathF.Abs(values[(key * stride) + c] - values[c]) > 1e-5f)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         private void LoadAnimations()
         {
             for (nuint a = 0; a < _data->AnimationsCount; a++)
@@ -1367,6 +1422,10 @@ public static class GltfLoader
                     float[] values = ReadFloats(ch->Sampler->Output, scalarComponents);
                     int targetIndex = _nodeToJointIndex.TryGetValue((nint)ch->TargetNode, out int ji) ? ji : -1;
                     string targetName = Utf8.FromPointer(ch->TargetNode->Name) ?? "";
+                    if (targetIndex < 0 && path != AnimationTargetPath.Weights && _aboveJoints.Contains((nint)ch->TargetNode) && Moves(values, times.Length, interp))
+                    {
+                        Log.Warn("Content", $"'{_name}': animation '{clipName}' moves the node '{targetName}', which the skeleton is on and which is not a joint of it: that movement is left out. Animate the root joint, or make the node a joint.");
+                    }
 
                     channels.Add(new AnimationChannelData(targetIndex, targetName, path.Value, interp, times, values, components));
                 }

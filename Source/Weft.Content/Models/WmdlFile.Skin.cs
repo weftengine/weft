@@ -8,7 +8,7 @@ using Weft.Content.Formats;
 namespace Weft.Content.Models;
 
 /// <summary>
-/// The skeleton of a model and its ragdoll in a model file (version 6): three numbers at the end of <c>META</c> (the bytes of the two blocks and the number of ragdoll parts), the <c>SKIN</c> block (the skins with their joints,
+/// The skeleton of a model and its ragdoll in a model file (from version 6 on): three numbers at the end of <c>META</c> (the bytes of the two blocks and the number of ragdoll parts), the <c>SKIN</c> block (the skins with their joints,
 /// the weights of the vertices of each skinned mesh, the skin each node uses and the animation clips; morph targets are not stored) and the <c>RAGD</c> block (the parts of <see cref="ModelRagdoll"/>). Both are zstd.
 /// </summary>
 public sealed partial class WmdlFile
@@ -120,6 +120,7 @@ public sealed partial class WmdlFile
         foreach (SkinData skin in model.Skins)
         {
             block.String(skin.Name);
+            block.Mat(skin.MeshToModel);
             block.U32((uint)skin.Joints.Length);
             foreach (SkeletonJoint joint in skin.Joints)
             {
@@ -129,6 +130,7 @@ public sealed partial class WmdlFile
                 block.V3(joint.RestTranslation);
                 block.V4(new Vector4(joint.RestRotation.X, joint.RestRotation.Y, joint.RestRotation.Z, joint.RestRotation.W));
                 block.V3(joint.RestScale);
+                block.Mat(joint.ParentTransform);
             }
         }
 
@@ -194,12 +196,19 @@ public sealed partial class WmdlFile
         }
 
         var block = new MetaReader(_asset.ReadBlock(SkinKindId), Name, "SKIN block");
+        bool placed = _asset.FormatVersion >= 7; // the matrices that place the skeleton and the mesh in the model
         int skinCount = block.Count(MaxSkins, 8, "skins");
         var skins = new SkinData[skinCount];
         for (int i = 0; i < skins.Length; i++)
         {
             string skinName = block.String();
-            int jointCount = block.Count(MaxJoints, 4 + 4 + 64 + 12 + 16 + 12, "joints");
+            Matrix4x4 meshToModel = placed ? block.Mat() : Matrix4x4.Identity;
+            if (!IsFinite(meshToModel))
+            {
+                throw Wrong(Name, $"has skin {i} with a number that is not valid");
+            }
+
+            int jointCount = block.Count(MaxJoints, 4 + 4 + 64 + 12 + 16 + 12 + (placed ? 64 : 0), "joints");
             var joints = new SkeletonJoint[jointCount];
             for (int j = 0; j < joints.Length; j++)
             {
@@ -209,15 +218,16 @@ public sealed partial class WmdlFile
                 Vector3 translation = block.V3();
                 Vector4 rotation = block.V4();
                 Vector3 scale = block.V3();
-                if (parent < -1 || parent >= jointCount || parent == j || !IsFinite(inverse) || !IsFinite(translation) || !IsFinite(rotation) || !IsFinite(scale))
+                Matrix4x4 between = placed ? block.Mat() : Matrix4x4.Identity;
+                if (parent < -1 || parent >= jointCount || parent == j || !IsFinite(inverse) || !IsFinite(between) || !IsFinite(translation) || !IsFinite(rotation) || !IsFinite(scale))
                 {
                     throw Wrong(Name, $"has joint '{Clean(jointName)}' of skin {i} with a parent or a number that is not valid");
                 }
 
-                joints[j] = new SkeletonJoint(jointName, parent, inverse, translation, new Quaternion(rotation.X, rotation.Y, rotation.Z, rotation.W), scale);
+                joints[j] = new SkeletonJoint(jointName, parent, inverse, translation, new Quaternion(rotation.X, rotation.Y, rotation.Z, rotation.W), scale) { ParentTransform = between };
             }
 
-            skins[i] = new SkinData(skinName, joints);
+            skins[i] = new SkinData(skinName, joints) { MeshToModel = meshToModel };
             if (skins[i].IsLoopedOrTooDeep())
             {
                 throw Wrong(Name, $"has skin {i} with joints in a loop, or more than {ModelData.MaxDepth} of them inside each other");

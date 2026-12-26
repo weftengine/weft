@@ -121,8 +121,7 @@ public static class IkSolver
         Vector3 desiredB = a + (dir * (l1 * MathF.Cos(alpha))) + (bendDir * (l1 * MathF.Sin(alpha)));
         Vector3 desiredC = a + (dir * d);
 
-        int rootParent = skin.Joints[rootIndex].ParentIndex;
-        Quaternion qRootParent = rootParent >= 0 && rootParent < n ? ExtractRotation(world[rootParent]) : Quaternion.Identity;
+        Quaternion qRootParent = ExtractRotation(skin.ParentWorld(rootIndex, world));
         Quaternion qRootWorld = ExtractRotation(world[rootIndex]);
         Quaternion qMidWorld = ExtractRotation(world[midIndex]);
 
@@ -134,7 +133,8 @@ public static class IkSolver
         Quaternion qMidDelta = FromToRotation(curMidToTip, desiredC - desiredB);
         Quaternion qMidWorldAfterRoot = AnimationPose.NormalizeSafe(qRootDelta * qMidWorld);
         Quaternion qMidWorldNew = AnimationPose.NormalizeSafe(qMidDelta * qMidWorldAfterRoot);
-        Quaternion qMidLocalNew = AnimationPose.NormalizeSafe(Quaternion.Inverse(qRootWorldNew) * qMidWorldNew);
+        Quaternion qMidParentNew = qRootWorldNew * ExtractRotation(skin.Joints[midIndex].ParentTransform);
+        Quaternion qMidLocalNew = AnimationPose.NormalizeSafe(Quaternion.Inverse(qMidParentNew) * qMidWorldNew);
 
         pose.Rotations[rootIndex] = SlerpShortest(pose.Rotations[rootIndex], qRootLocalNew, w);
         pose.Rotations[midIndex] = SlerpShortest(pose.Rotations[midIndex], qMidLocalNew, w);
@@ -184,8 +184,7 @@ public static class IkSolver
             return false;
         }
 
-        int parent = skin.Joints[jointIndex].ParentIndex;
-        Quaternion qParent = parent >= 0 && parent < n ? ExtractRotation(world[parent]) : Quaternion.Identity;
+        Quaternion qParent = ExtractRotation(skin.ParentWorld(jointIndex, world));
         Quaternion qWorld = ExtractRotation(world[jointIndex]);
 
         Vector3 curFwd = Vector3.Transform(Vector3.Normalize(localForward), qWorld);

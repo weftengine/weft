@@ -49,7 +49,7 @@ public sealed class AnimationGraphInstance
     /// <summary>Joint index used for root-motion extraction (default 0).</summary>
     public int RootJointIndex { get; set; }
 
-    /// <summary>Root-joint translation delta extracted during the most recent <see cref="Evaluate"/> call.</summary>
+    /// <summary>Root-joint translation delta, in the model's space, extracted during the most recent <see cref="Evaluate"/> call.</summary>
     public Vector3 LastRootMotionDelta { get; private set; }
 
     /// <summary>Sets a float parameter used by blend nodes and state-machine transitions.</summary>
@@ -124,7 +124,7 @@ public sealed class AnimationGraphInstance
         if (RootMotion && RootJointIndex >= 0 && RootJointIndex < output.JointCount)
         {
             Vector3 current = output.Translations[RootJointIndex];
-            LastRootMotionDelta = _hasPrevRoot ? (current - _prevRoot) : Vector3.Zero;
+            LastRootMotionDelta = _hasPrevRoot ? Vector3.TransformNormal(current - _prevRoot, skin.Joints[RootJointIndex].ParentTransform) : Vector3.Zero;
             _prevRoot = current;
             _hasPrevRoot = true;
             output.Translations[RootJointIndex] = Vector3.Zero;

@@ -278,7 +278,7 @@ public sealed class ModelRagdollTests
         byte[] file = WmdlFile.Write(model, new WmdlWriteOptions { Ragdoll = ragdoll });
 
         WmdlFile read = WmdlFile.Read(file, "person.wmdl");
-        Assert.Equal(6, read.Container.FormatVersion);
+        Assert.Equal(WmdlFile.FormatVersion, read.Container.FormatVersion);
         Assert.True(read.HasSkin);
         Assert.Equal(17, read.RagdollPartCount);
         Assert.Equal(["META", "V000", "I000", "SKIN", "RAGD"], read.Container.Blocks.Select(b => b.KindName));
@@ -354,6 +354,76 @@ public sealed class ModelRagdollTests
     }
 
     [Fact]
+    public void AVersion6FileIsReadWithNothingBetweenItsJoints()
+    {
+        ModelData model = Skinned(Person(), withClip: true);
+        byte[] v7 = WmdlFile.Write(model, new WmdlWriteOptions { Ragdoll = ModelRagdoll.Generate(model, Settings()) });
+
+        // Version 7 added a matrix after the skin's name and one at the end of each joint.
+        byte[] skin = [];
+        _ = Rewrap(v7, 7, m => m, (kind, raw) => kind == WmdlFile.SkinKindId ? skin = raw : raw);
+        var old = new List<byte>(skin);
+        int at = 4 + 4 + "armature".Length;
+        old.RemoveRange(at, 64);
+        at += 4;
+        foreach (Bone bone in Person())
+        {
+            at += 4 + bone.Name.Length + 4 + 64 + 12 + 16 + 12;
+            old.RemoveRange(at, 64);
+        }
+
+        byte[] v6 = Rewrap(v7, 6, meta => [.. meta[..^12], .. BitConverter.GetBytes(old.Count), .. meta[^8..]], (kind, raw) => kind == WmdlFile.SkinKindId ? [.. old] : raw);
+        WmdlFile read = WmdlFile.Read(v6, "old.wmdl");
+        ModelData back = read.ToModelData([]);
+
+        Assert.Equal(6, read.Container.FormatVersion);
+        Assert.Equal(model.Skins[0].Joints, back.Skins[0].Joints);
+        Assert.Equal(Matrix4x4.Identity, back.Skins[0].MeshToModel);
+        Assert.Equal(model.Meshes[0].SkinVertices, back.Meshes[0].SkinVertices);
+        Assert.Single(back.Animations);
+        Assert.Equal(17, read.ReadRagdoll().Parts.Count);
+    }
+
+    [Fact]
+    public void AMeshInOtherUnitsAndAxesThanTheModelHasTheRagdollOfTheModel()
+    {
+        // The same person, in centimetres and lying on the back, as a converted FBX file has it: the skin says how it is put in the model.
+        ModelData model = Skinned(Person());
+        ModelRagdoll expected = ModelRagdoll.Generate(model, Settings());
+        Matrix4x4 meshToModel = Matrix4x4.CreateScale(0.01f) * Matrix4x4.CreateRotationX(-MathF.PI / 2);
+        Assert.True(Matrix4x4.Invert(meshToModel, out Matrix4x4 modelToMesh));
+        MeshData mesh = model.Meshes[0];
+        for (int v = 0; v < mesh.Vertices.Length; v++)
+        {
+            mesh.Vertices[v].Position = Vector3.Transform(mesh.Vertices[v].Position, modelToMesh);
+        }
+
+        SkinData skin = model.Skins[0];
+        ModelRagdoll ragdoll = ModelRagdoll.Generate(new ModelData
+        {
+            Name = model.Name,
+            Meshes = model.Meshes,
+            Instances = model.Instances,
+            Materials = [],
+            Textures = [],
+            Lights = [],
+            BoundsMin = model.BoundsMin,
+            BoundsMax = model.BoundsMax,
+            Skins = [new SkinData(skin.Name, [.. skin.Joints.Select(j => j with { InverseBindMatrix = meshToModel * j.InverseBindMatrix })]) { MeshToModel = meshToModel }],
+        }, Settings());
+
+        Assert.Equal(expected.Parts.Count, ragdoll.Parts.Count);
+        foreach ((RagdollPart want, RagdollPart got) in expected.Parts.Zip(ragdoll.Parts))
+        {
+            Assert.Equal((want.Name, want.Joint, want.Parent), (got.Name, got.Joint, got.Parent));
+            Assert.Equal(want.Position, got.Position, new Vector3Comparer(0.001f));
+            Assert.Equal(want.Anchor, got.Anchor, new Vector3Comparer(0.001f));
+            Assert.Equal(want.Radius, got.Radius, 0.001f);
+            Assert.Equal(want.Length, got.Length, 0.001f);
+        }
+    }
+
+    [Fact]
     public void AFileThatLiesAboutItsSkinOrItsRagdollIsRefused()
     {
         ModelData model = Skinned(Person(), withClip: true);
@@ -362,23 +432,23 @@ public sealed class ModelRagdollTests
         static void Refuses(Action read, string reason) => Assert.Contains(reason, Assert.Throws<ContentException>(read).Message, StringComparison.Ordinal);
 
         // A block that META does not ask for, or one it asks for and that is not there.
-        Refuses(() => WmdlFile.Read(Rewrap(file, 6, m => m, (kind, raw) => kind == WmdlFile.RagdollKindId ? null : raw), "x.wmdl"), "blocks");
-        Refuses(() => WmdlFile.Read(Rewrap(file, 6, m => m, (kind, raw) => kind == WmdlFile.SkinKindId ? null : raw), "x.wmdl"), "blocks");
+        Refuses(() => WmdlFile.Read(Rewrap(file, WmdlFile.FormatVersion, m => m, (kind, raw) => kind == WmdlFile.RagdollKindId ? null : raw), "x.wmdl"), "blocks");
+        Refuses(() => WmdlFile.Read(Rewrap(file, WmdlFile.FormatVersion, m => m, (kind, raw) => kind == WmdlFile.SkinKindId ? null : raw), "x.wmdl"), "blocks");
 
         // META counts that cannot be true.
-        Refuses(() => WmdlFile.Read(Rewrap(file, 6, m => [.. m[..^8], 0, 0, 0, 0, .. m[^4..]]), "x.wmdl"), "0 parts"); // 0 parts, with bytes
-        Refuses(() => WmdlFile.Read(Rewrap(file, 6, m => [.. m[..^8], 65, 0, 0, 0, .. m[^4..]]), "x.wmdl"), "65 parts");
-        Refuses(() => WmdlFile.Read(Rewrap(file, 6, m => [.. m[..^12], 255, 255, 255, 255, .. m[^8..]]), "x.wmdl"), "skin");
+        Refuses(() => WmdlFile.Read(Rewrap(file, WmdlFile.FormatVersion, m => [.. m[..^8], 0, 0, 0, 0, .. m[^4..]]), "x.wmdl"), "0 parts"); // 0 parts, with bytes
+        Refuses(() => WmdlFile.Read(Rewrap(file, WmdlFile.FormatVersion, m => [.. m[..^8], 65, 0, 0, 0, .. m[^4..]]), "x.wmdl"), "65 parts");
+        Refuses(() => WmdlFile.Read(Rewrap(file, WmdlFile.FormatVersion, m => [.. m[..^12], 255, 255, 255, 255, .. m[^8..]]), "x.wmdl"), "skin");
 
         // A block that says what the file does not allow.
-        byte[] Skin(Func<byte[], byte[]> change) => Rewrap(file, 6, m => m, (kind, raw) => kind == WmdlFile.SkinKindId ? change(raw) : raw);
+        byte[] Skin(Func<byte[], byte[]> change) => Rewrap(file, WmdlFile.FormatVersion, m => m, (kind, raw) => kind == WmdlFile.SkinKindId ? change(raw) : raw);
         Refuses(() => WmdlFile.Read(Skin(raw => raw[..^1]), "x.wmdl"), "bytes");
         Refuses(() => WmdlFile.Read(file.AsMemory(0, file.Length - 1), "x.wmdl"), "x.wmdl"); // a damaged container is the container's to refuse
 
         // The weights of a vertex name a joint the skin does not have: the vertex block comes after the skins (4 + the skin's name and joints) and the nodes' skins.
         byte[] raw = BinaryAsset.Read(file, "x").ReadBlock(BinaryAsset.Read(file, "x").Blocks.ToList().FindIndex(b => b.Kind == WmdlFile.SkinKindId)).ToArray();
         int joints = Person().Length;
-        int offset = 4 + 4 + "armature".Length + 4 + Person().Sum(b => 4 + b.Name.Length + 4 + 64 + 12 + 16 + 12) + 4 + 1; // the skin count, the skin, the node's skin, the first mesh's flag
+        int offset = 4 + 4 + "armature".Length + 64 + 4 + Person().Sum(b => 4 + b.Name.Length + 4 + 64 + 12 + 16 + 12 + 64) + 4 + 1; // the skin count, the skin, the node's skin, the first mesh's flag
         Assert.Equal(1, raw[offset - 1]);
         Refuses(() => WmdlFile.Read(Skin(r => { byte[] c = [.. r]; c[offset] = (byte)joints; return c; }), "x.wmdl").ToModelData([]), "weights or joints");
         Refuses(() => WmdlFile.Read(Skin(r => { byte[] c = [.. r]; c[offset - 1 - 4] = 9; return c; }), "x.wmdl").ToModelData([]), "the skin 9");
@@ -393,7 +463,7 @@ public sealed class ModelRagdollTests
         int refused = 0;
         for (int round = 0; round < 60; round++)
         {
-            byte[] changed = Rewrap(file, 6, m => m, (kind, raw) =>
+            byte[] changed = Rewrap(file, WmdlFile.FormatVersion, m => m, (kind, raw) =>
             {
                 if (kind != WmdlFile.RagdollKindId)
                 {

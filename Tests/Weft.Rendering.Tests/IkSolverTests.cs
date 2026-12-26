@@ -68,6 +68,55 @@ public class IkSolverTests
         Assert.True((world[3].Translation - target).Length() < 1e-3f, $"Tip at {world[3].Translation}, expected {target}");
     }
 
+    // The arm under a node that is no joint and turns and scales it, with another one at the elbow.
+    private static SkinData PlacedArm()
+    {
+        SkeletonJoint[] joints = ArmSkin().Joints;
+        joints[0] = joints[0] with { ParentTransform = Matrix4x4.CreateScale(0.5f) * Matrix4x4.CreateRotationX(-MathF.PI / 2) * Matrix4x4.CreateTranslation(0.25f, 0, 0) };
+        joints[1] = joints[1] with { ParentTransform = Matrix4x4.CreateRotationZ(MathF.PI / 3) };
+        return new SkinData("PlacedArm", joints);
+    }
+
+    [Fact]
+    public void ThePoseAndTheIkGoThroughTheNodesThatAreNoJoints()
+    {
+        SkinData skin = PlacedArm();
+        AnimationPose pose = AnimationPose.FromRestPose(skin);
+        var world = new Matrix4x4[3];
+        pose.ComputeWorldMatrices(skin, world);
+        Assert.True(Vector3.Distance(world[0].Translation, new Vector3(0.25f, 0, 0)) < 1e-4f);
+        Assert.Equal(0.5f, Vector3.Distance(world[2].Translation, world[1].Translation), 1e-4f);
+
+        var target = new Vector3(0.6f, 0.4f, -0.3f);
+        Assert.True(IkSolver.SolveTwoBone(pose, skin, 0, 1, 2, target, new Vector3(0f, 1f, 2f), 1f));
+        pose.ComputeWorldMatrices(skin, world);
+        Assert.True(Vector3.Distance(world[2].Translation, target) < 1e-3f, $"Tip at {world[2].Translation}, expected {target}");
+
+        Assert.True(IkSolver.SolveLookAt(pose, skin, 1, new Vector3(3, 2, 1), Vector3.UnitZ));
+        pose.ComputeWorldMatrices(skin, world);
+        Vector3 forward = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitZ, world[1]));
+        Assert.True(Vector3.Distance(forward, Vector3.Normalize(new Vector3(3, 2, 1) - world[1].Translation)) < 1e-3f);
+    }
+
+    [Fact]
+    public void AnOverrideLandsWhereItSaysUnderNodesThatAreNoJoints()
+    {
+        SkinData skin = PlacedArm();
+        AnimationPose pose = AnimationPose.FromRestPose(skin);
+        var world = new Matrix4x4[3];
+        pose.ComputeWorldMatrices(skin, world);
+        var at = new Vector3(1, 2, 3);
+        Quaternion turned = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.7f);
+        var final = new Matrix4x4[3];
+        pose.ApplyWorldOverrides(skin, [new JointWorldOverride(0, Vector3.Zero, Quaternion.Identity), new JointWorldOverride(1, at, turned)], 1f, world, final);
+        pose.ComputeWorldMatrices(skin, world);
+        Assert.True(Vector3.Distance(at, world[1].Translation) < 1e-4f);
+        Assert.True(Matrix4x4.Decompose(world[1], out Vector3 scale, out Quaternion rotation, out _));
+        Assert.Equal(1f, MathF.Abs(Quaternion.Dot(rotation, turned)), 1e-4f);
+        Assert.Equal(0.5f, scale.X, 1e-4f);
+        Assert.True(Vector3.Distance(final[2].Translation, world[2].Translation) < 1e-4f);
+    }
+
     [Fact]
     public void TwoBoneIkUnreachableTargetAndZeroWeight()
     {

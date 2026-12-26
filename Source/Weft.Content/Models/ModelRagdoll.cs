@@ -212,7 +212,7 @@ public sealed class ModelRagdoll
             SkeletonJoint[] joints = _skin.Joints;
             for (int j = 0; j < _count; j++)
             {
-                _position[j] = Matrix4x4.Invert(joints[j].InverseBindMatrix, out Matrix4x4 bind) && IsFinite(bind.Translation) ? bind.Translation : Vector3.Zero;
+                _position[j] = Matrix4x4.Invert(joints[j].InverseBindMatrix, out Matrix4x4 bind) && IsFinite(bind.Translation) ? Vector3.Transform(bind.Translation, _skin.MeshToModel) : Vector3.Zero;
                 int parent = joints[j].ParentIndex;
                 if (parent >= 0 && parent < _count && parent != j)
                 {
@@ -364,7 +364,7 @@ public sealed class ModelRagdoll
                 for (int v = 0; v < weights.Length && v < mesh.Vertices.Length; v++)
                 {
                     SkinVertex skin = weights[v];
-                    Vector3 position = mesh.Vertices[v].Position;
+                    Vector3 position = Vector3.Transform(mesh.Vertices[v].Position, _skin.MeshToModel);
                     skinned++;
                     min = Vector3.Min(min, position);
                     max = Vector3.Max(max, position);
