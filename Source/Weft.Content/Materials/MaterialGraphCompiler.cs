@@ -209,7 +209,8 @@ public static class MaterialGraphCompiler
             }
         }
 
-        return new MaterialGraphCompileResult(true, sb.ToString(), [], textures);
+        // The same text on every system: its hash is what a compiled shader is found by, and a game may be exported on Windows and played on Linux.
+        return new MaterialGraphCompileResult(true, sb.ToString().ReplaceLineEndings("\n"), [], textures);
     }
 
     // What an input pin with no link is: the value the author gave it (the node's property "default.<pin>", read as many numbers as the pin's type has, the pin's own default for a missing or unreadable one), or the pin's default.

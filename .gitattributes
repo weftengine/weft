@@ -8,6 +8,8 @@ Samples/**/Assets/**/*.md !filter !diff !merge text
 
 # The engine's XML formats (scene, prefab, import settings, game and package manifests): text with LF endings, shown and diffed as XML.
 # Its binary formats (imported models, compiled shaders, packs) are binary.
+# Shaders too: a hash of the engine's says which of them a compiled material shader was made with, and it must be the same wherever it is made.
+*.slang text eol=lf
 *.wscn text eol=lf linguist-language=XML diff
 *.wprf text eol=lf linguist-language=XML diff
 *.wmat text eol=lf linguist-language=XML diff

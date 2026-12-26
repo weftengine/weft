@@ -19,6 +19,7 @@ public class MaterialGraphCompilerTests
         Assert.True(a.Success);
         Assert.Empty(a.Diagnostics);
         Assert.Equal(a.SlangSource, b.SlangSource);
+        Assert.DoesNotContain('\r', a.SlangSource); // the same on Windows: an exported game compares a hash of it with one made where it was exported
         Assert.Contains("evaluateMaterialGraph(", a.SlangSource);
         Assert.Contains("output.baseColor = n_color_rgb;", a.SlangSource);
     }
