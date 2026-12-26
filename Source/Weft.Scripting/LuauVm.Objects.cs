@@ -455,6 +455,11 @@ public sealed unsafe partial class LuauVm
         {
             for (int i = 0; i < count && i < parameters; i++)
             {
+                if (method.Parameters[i].Optional && Lua.Type(L, firstArgument + i) == (int)LuaType.Tnil)
+                {
+                    continue; // nil: the default
+                }
+
                 try
                 {
                     arguments[i] = ReadValue(L, firstArgument + i, method.Parameters[i].Type);

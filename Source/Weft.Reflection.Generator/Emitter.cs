@@ -162,7 +162,8 @@ internal static class Emitter
             ParameterModel parameter = method.Parameters[i];
             string index = i.ToString(CultureInfo.InvariantCulture);
             string converted = FromValue(parameter.Type, $"arguments[{index}]", 0);
-            arguments.Add(parameter.Default is null ? converted : $"arguments.Length > {index} ? {converted} : {parameter.Default}");
+            string isGiven = parameter.Type.Nullable || parameter.Type.Shape == Shape.Any ? "" : $" && !arguments[{index}].IsNil"; // nil is a value of those types, and "not given" for the others
+            arguments.Add(parameter.Default is null ? converted : $"arguments.Length > {index}{isGiven} ? {converted} : {parameter.Default}");
         }
 
         string target = method.IsStatic ? owner.FullName : $"(({owner.FullName})target!)";

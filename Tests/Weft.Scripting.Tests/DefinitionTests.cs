@@ -47,6 +47,7 @@ public class DefinitionTests
                 hurt: Signal<number, string>
                 died: Signal<()>
                 function speak(self, word: string?): string
+                function command(self, word: string, times: number?, loud: boolean?, mood: Mood?, then_: string?): string
                 function pair(self): (number, string)
                 function move(self, by: Vector3): Vector3
                 function sum(self, numbers: { number }): number

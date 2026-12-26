@@ -14,6 +14,7 @@ public delegate void ScriptHandler(ReadOnlySpan<Value> arguments);
 
 public delegate Connection SignalConnector(object target, ScriptHandler handler);
 
+/// <param name="Optional">It may be left out, or be nil: the method then gets its default.</param>
 public sealed record ParameterDef(string Name, TypeRef Type, bool Optional = false);
 
 /// <summary>A property: the setter is null for a read-only one.</summary>

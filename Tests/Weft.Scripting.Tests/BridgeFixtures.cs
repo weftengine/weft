@@ -66,6 +66,9 @@ public partial class Animal : EngineObject
     public string Speak(string word = "...") => $"{Name}: {word}";
 
     [Method]
+    public string Command(string word, int times = 2, bool loud = false, Mood mood = Mood.Angry, string? then = null) => $"{word} {times} {loud} {mood} {then ?? "stop"}";
+
+    [Method]
     public (int, string) Pair() => (1, "one");
 
     [Method]

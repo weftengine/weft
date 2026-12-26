@@ -27,6 +27,7 @@ public partial class Actor : EngineObject
 - **Naming & docs:** Members convert to `snake_case` in scripts (`TryMove` -> `try_move`, `FastMove` -> `"fast_move"`; override via `Name = "..."`); classes keep their C# name unless overridden. `<summary>` XML comments feed `.d.luau` and inspectors.
 - **Options:** `Scriptable = false` hides from scripts; `ModsBlocked = true` blocks mods; `Creatable = true` exposes `new()` (needs parameterless constructor).
 - **Supported types:** `bool`, integers, `float`, `double`, `string`, `Vector3`, `Double3`, `Quaternion`, enums (`[Flags]` -> name list in scripts), `Entity`, `AssetRef` (string in scripts), `Value`, `ScriptFunction`, `EngineObject` subclasses, `T[]`, `List<T>`, `IReadOnlyList<T>`, and `T?`.
+- **Default values** of parameters work in scripts: an argument that is left out, or `nil` for a type that has no `nil`, is the default.
 
 | Code | Diagnostic (emits no code for the type) |
 | --- | --- |

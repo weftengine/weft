@@ -134,6 +134,22 @@ public class BridgeTests
         }
     }
 
+    [Theory]
+    [InlineData("'sit'", "sit 2 False Angry stop")]
+    [InlineData("'sit', nil", "sit 2 False Angry stop")]
+    [InlineData("'sit', nil, true", "sit 2 True Angry stop")]
+    [InlineData("'sit', 5, nil, nil, 'roll'", "sit 5 False Angry roll")]
+    [InlineData("'sit', nil, nil, 'calm', nil", "sit 2 False Calm stop")]
+    public void NilForAnOptionalArgumentIsItsDefault(string arguments, string expected)
+    {
+        var (f, _) = WithAnimal();
+        using (f)
+        {
+            Assert.Equal(expected, f.Run($"return pet:command({arguments})")[0].ToStringValue());
+            Assert.Contains("bad argument #1 (word) to 'command': expected string, got nil", f.Fails("pet:command(nil)").Message);
+        }
+    }
+
     [Fact]
     public void AMethodCanBeKeptAsAFunctionValue()
     {
