@@ -42,6 +42,17 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
     private readonly Dictionary<string, uint> _idByPath = new(StringComparer.Ordinal);
     private readonly Dictionary<uint, MeshFile> _meshFiles = [];
     private readonly List<Entity> _baked = [];
+
+    // What a frame finds with its queries, and the actions that find it: kept, so that a frame makes no garbage.
+    private readonly List<(Entity Entity, NavMeshVolume Volume)> _foundVolumes = [];
+    private readonly List<(NavArea Area, Double3 Position)> _foundAreas = [];
+    private readonly List<(Entity Entity, NavObstacle Obstacle, Trs World)> _foundObstacles = [];
+    private readonly List<(Entity Entity, NavAgent Agent)> _foundAgents = [];
+    private readonly HashSet<ulong> _seen = [];
+    private readonly EachAction<NavMeshVolume> _findVolume;
+    private readonly EachAction<NavArea> _findArea;
+    private readonly EachAction<NavObstacle> _findObstacle;
+    private readonly EachAction<NavAgent> _findAgent;
     private Random _random = new();
     private uint _nextId = 1;
     private bool _costsDirty = true;
@@ -136,6 +147,22 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
         _areaQuery = _ecs.Query<NavArea>();
         _obstacleQuery = _ecs.Query<NavObstacle>();
         _agentQuery = _ecs.Query<NavAgent>();
+        _findVolume = (Entity entity, ref NavMeshVolume volume) =>
+        {
+            if (!volume.Disabled)
+            {
+                _foundVolumes.Add((entity, volume));
+            }
+        };
+        _findArea = (Entity entity, ref NavArea area) => _foundAreas.Add((area, _ecs.ComputeWorldTransform(entity).Position));
+        _findObstacle = (Entity entity, ref NavObstacle obstacle) => _foundObstacles.Add((entity, obstacle, _ecs.ComputeWorldTransform(entity)));
+        _findAgent = (Entity entity, ref NavAgent agent) =>
+        {
+            if (!agent.Disabled && _ecs.Has<Transform>(entity))
+            {
+                _foundAgents.Add((entity, agent));
+            }
+        };
     }
 
     /// <summary>Makes the navigation of an ECS world and its physics world from a script, with no files (a game's own is the global <c>navigation</c>, which the session keeps up to date). Destroy it, or let the script drop it, before the two worlds go.</summary>
@@ -322,20 +349,13 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
 
     private void SyncVolumes()
     {
-        var found = new List<(Entity Entity, NavMeshVolume Volume)>();
-        _volumeQuery.Each((Entity entity, ref NavMeshVolume volume) =>
-        {
-            if (!volume.Disabled)
-            {
-                found.Add((entity, volume));
-            }
-        });
-
-        var seen = new HashSet<ulong>();
+        _foundVolumes.Clear();
+        _volumeQuery.Each(_findVolume);
+        _seen.Clear();
         bool changed = false;
-        foreach ((Entity entity, NavMeshVolume volume) in found)
+        foreach ((Entity entity, NavMeshVolume volume) in _foundVolumes)
         {
-            seen.Add(entity.Id);
+            _seen.Add(entity.Id);
             if (!_volumes.TryGetValue(entity.Id, out VolumeState? state))
             {
                 state = new VolumeState(entity);
@@ -349,11 +369,11 @@ public sealed partial class NavigationSystem : EngineObject, IDisposable
             SyncMesh(state);
         }
 
-        foreach (ulong id in new List<ulong>(_volumes.Keys))
+        foreach ((ulong id, VolumeState gone) in _volumes)
         {
-            if (!seen.Contains(id))
+            if (!_seen.Contains(id))
             {
-                Forget(_volumes[id]);
+                Forget(gone);
                 _ = _volumes.Remove(id);
                 changed = true;
             }

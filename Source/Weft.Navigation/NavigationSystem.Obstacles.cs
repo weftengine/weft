@@ -60,8 +60,9 @@ public sealed partial class NavigationSystem
     private void SyncObstacles()
     {
         TilesRebuilt = 0;
-        var found = new List<(Entity Entity, NavObstacle Obstacle, Trs World)>();
-        _obstacleQuery.Each((Entity entity, ref NavObstacle obstacle) => found.Add((entity, obstacle, _ecs.ComputeWorldTransform(entity))));
+        List<(Entity Entity, NavObstacle Obstacle, Trs World)> found = _foundObstacles;
+        found.Clear();
+        _obstacleQuery.Each(_findObstacle);
         found.Sort(static (a, b) => a.Entity.Id.CompareTo(b.Entity.Id));
 
         foreach (VolumeState volume in _ordered)
@@ -111,9 +112,9 @@ public sealed partial class NavigationSystem
     }
 
     // Compares what the components say with what the tile cache holds, and queues what differs.
-    private static void Track(VolumeState volume, List<(Entity Entity, NavObstacle Obstacle, Trs World)> found)
+    private void Track(VolumeState volume, List<(Entity Entity, NavObstacle Obstacle, Trs World)> found)
     {
-        var seen = new HashSet<ulong>();
+        _seen.Clear();
         foreach ((Entity entity, NavObstacle obstacle, Trs world) in found)
         {
             if (!Contains(volume, world.Position))
@@ -121,7 +122,7 @@ public sealed partial class NavigationSystem
                 continue;
             }
 
-            seen.Add(entity.Id);
+            _seen.Add(entity.Id);
             ObstacleShape wanted = ShapeOf(volume, obstacle, world);
             if (!volume.Obstacles.TryGetValue(entity.Id, out ObstacleState? held))
             {
@@ -143,14 +144,13 @@ public sealed partial class NavigationSystem
             }
         }
 
-        foreach (ulong id in new List<ulong>(volume.Obstacles.Keys))
+        foreach ((ulong id, ObstacleState gone) in volume.Obstacles)
         {
-            if (seen.Contains(id))
+            if (_seen.Contains(id))
             {
                 continue;
             }
 
-            ObstacleState gone = volume.Obstacles[id];
             gone.Gone = true;
             if (gone.Id != 0)
             {

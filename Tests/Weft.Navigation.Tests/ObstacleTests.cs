@@ -260,6 +260,37 @@ public sealed class ObstacleTests : NavigationFixture
     }
 
     [Fact]
+    public void AFrameWithAgentsObstaclesAndAreasMakesNoGarbage()
+    {
+        AddFloor();
+        Entity volume = AddVolume(settings: Volume() with { Dynamic = true });
+        BakeAndWait(volume);
+        AddArea(new Double3(5, 0, 5), new Vector3(2), 3, cost: 4);
+        for (int i = 0; i < 5; i++)
+        {
+            Ecs.Set(Spawn(new Double3(-8 + i, 0, 8)), new NavObstacle());
+            Entity agent = Spawn(new Double3(-8, 0, (2 * i) - 6));
+            Ecs.Set(agent, default(NavAgent));
+            Frame();
+            Assert.True(Navigation.SetDestination(agent, new Double3(8, 0, (2 * i) - 6)));
+        }
+
+        WaitUntil(() => Navigation.ObstaclesUpToDate(volume));
+        for (int i = 0; i < 30; i++)
+        {
+            Navigation.Update(1f / 60);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            Navigation.Update(1f / 60);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
     public void AnObstacleFarFromTheVolumeIsNotInIt()
     {
         Entity volume = Level();

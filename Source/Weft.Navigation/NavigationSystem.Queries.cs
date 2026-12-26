@@ -56,28 +56,31 @@ public sealed partial class NavigationSystem
         }
 
         _costsDirty = false;
+        _foundAreas.Clear();
+        _areaQuery.Each(_findArea);
+        Span<bool> set = stackalloc bool[Weft.Native.Recast.Recast.AreaCount];
         foreach (VolumeState state in _ordered)
         {
             Array.Fill(state.Costs, 1f);
-            var set = new bool[state.Costs.Length];
+            set.Clear();
             Vector3 half = state.Settings.Size / 2;
-            _areaQuery.Each((Entity entity, ref NavArea area) =>
+            foreach ((NavArea area, Double3 position) in _foundAreas)
             {
                 if (area.Area == 0 || !(area.Cost > 0) || !float.IsFinite(area.Cost) || area.Area >= state.Costs.Length)
                 {
-                    return;
+                    continue;
                 }
 
-                var at = (Vector3)(_ecs.ComputeWorldTransform(entity).Position - state.Centre);
+                var at = (Vector3)(position - state.Centre);
                 if (MathF.Abs(at.X) > half.X || MathF.Abs(at.Y) > half.Y || MathF.Abs(at.Z) > half.Z)
                 {
-                    return;
+                    continue;
                 }
 
                 // Two boxes of one area with different costs: the dearer wins, whichever was found first.
                 state.Costs[area.Area] = set[area.Area] ? MathF.Max(state.Costs[area.Area], area.Cost) : area.Cost;
                 set[area.Area] = true;
-            });
+            }
         }
     }
 

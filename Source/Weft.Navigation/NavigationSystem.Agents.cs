@@ -193,13 +193,18 @@ public sealed partial class NavigationSystem
             }
         }
 
-        var arrived = new List<Entity>();
+        List<Entity>? arrived = null;
         foreach (AgentState state in _agentList)
         {
-            if (state.Index >= 0)
+            if (state.Index >= 0 && Follow(state, time))
             {
-                Follow(state, time, arrived);
+                (arrived ??= []).Add(state.Entity);
             }
+        }
+
+        if (arrived is null)
+        {
+            return;
         }
 
         // Handlers run when every agent has moved: they may send agents elsewhere or change the world.
@@ -228,21 +233,16 @@ public sealed partial class NavigationSystem
     // Finds the agents that appeared or went, puts them in or takes them out of their crowds, and notices an entity that something else moved.
     private void SyncAgents()
     {
-        var found = new List<(Entity Entity, NavAgent Agent)>();
-        _agentQuery.Each((Entity entity, ref NavAgent agent) =>
-        {
-            if (!agent.Disabled && _ecs.Has<Transform>(entity))
-            {
-                found.Add((entity, agent));
-            }
-        });
+        List<(Entity Entity, NavAgent Agent)> found = _foundAgents;
+        found.Clear();
+        _agentQuery.Each(_findAgent);
 
         // In the order of the entities: the order agents are added to a crowd in decides its numbers, and so the result.
         found.Sort(static (a, b) => a.Entity.Id.CompareTo(b.Entity.Id));
-        var seen = new HashSet<ulong>();
+        _seen.Clear();
         foreach ((Entity entity, NavAgent agent) in found)
         {
-            seen.Add(entity.Id);
+            _seen.Add(entity.Id);
             if (!_agents.TryGetValue(entity.Id, out AgentState? state))
             {
                 // The list is in the order of the entities at every moment: a crowd that grows in the middle of this loop adds the agents it has again in that order.
@@ -273,11 +273,11 @@ public sealed partial class NavigationSystem
             }
         }
 
-        if (seen.Count != _agentList.Count)
+        if (_seen.Count != _agentList.Count)
         {
             foreach (AgentState state in _agentList.ToArray())
             {
-                if (!seen.Contains(state.Entity.Id))
+                if (!_seen.Contains(state.Entity.Id))
                 {
                     Leave(state);
                     _ = _agents.Remove(state.Entity.Id);
@@ -503,22 +503,22 @@ public sealed partial class NavigationSystem
         return p;
     }
 
-    // Writes where the crowd put an agent into its entity, and notes that it got to its destination.
-    private void Follow(AgentState state, float time, List<Entity> arrived)
+    // Writes where the crowd put an agent into its entity. True when it got to its destination.
+    private bool Follow(AgentState state, float time)
     {
         NavCrowd crowd = state.Mesh!.Crowd!;
         NavAgentSnapshot now = crowd.Get(state.Index);
         VolumeState volume = state.Volume!;
         if (!now.Active || !now.Walking)
         {
-            return;
+            return false;
         }
 
         state.Velocity = now.Velocity;
         Double3 position = World(volume, now.Position);
         if (!_ecs.TryGet(state.Entity, out Transform transform))
         {
-            return;
+            return false;
         }
 
         Entity parent = _ecs.GetParent(state.Entity);
@@ -549,9 +549,11 @@ public sealed partial class NavigationSystem
             {
                 state.Walk = Walk.Arrived;
                 crowd.ResetTarget(state.Index);
-                arrived.Add(state.Entity);
+                return true;
             }
         }
+
+        return false;
     }
 
     // The rotation that is turned about the up axis from `current` toward facing `yaw` (+Z is forward, as in glTF), by at most the turn speed for `time` seconds.
