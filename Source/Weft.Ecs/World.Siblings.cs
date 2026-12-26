@@ -64,11 +64,12 @@ public sealed unsafe partial class World
     {
         ArgumentNullException.ThrowIfNull(order);
         List<Entity> current = SiblingsOf(parent);
+        var children = new HashSet<Entity>(current);
         var listed = new HashSet<Entity>(order.Count);
         var full = new List<Entity>(current.Count);
         foreach (Entity entity in order)
         {
-            if (!current.Contains(entity))
+            if (!children.Contains(entity))
             {
                 throw new ArgumentException($"Entity {entity.Id} is not a child of entity {parent.Id}.", nameof(order));
             }
