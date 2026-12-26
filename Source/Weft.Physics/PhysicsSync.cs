@@ -90,6 +90,21 @@ internal sealed class PhysicsSync
         }
     }
 
+    /// <summary>
+    /// A body that a hitch took from this system is back: it is this system's again. At the next update it is made anew from the components, which may have changed since, and keeps its velocity.
+    /// </summary>
+    public void Adopt(Entity entity)
+    {
+        _ = _owned.Add(entity.Id);
+        if (!_groups.TryGetValue(entity.Id, out Group? group))
+        {
+            _groups[entity.Id] = group = new Group();
+        }
+
+        group.Bodies.Add(entity);
+        _ = _dirty.Add(entity.Id);
+    }
+
     public void Destroy()
     {
         _ecs.ParentChanged -= _onParentChanged;
@@ -324,7 +339,8 @@ internal sealed class PhysicsSync
                 _ecs.Set(entity, Transform.Identity);
             }
 
-            if (MakeBodyShape(entity, main, motion == MotionKind.Dynamic, temporaries, out PhysicsShape? shape, out List<Entity>? used) && shape is not null)
+            // Mounted on a hitch, the entity has no body of its own until it is released (Adopt); its triggers follow it as before.
+            if (!_physics.IsMounted(entity) && MakeBodyShape(entity, main, motion == MotionKind.Dynamic, temporaries, out PhysicsShape? shape, out List<Entity>? used) && shape is not null)
             {
                 BodyDesc desc = MakeDesc(rigidbody, hasRigidbody, motion, used!, shape, _ecs.ComputeWorldTransform(entity).Scale);
                 if (motion == MotionKind.Dynamic)

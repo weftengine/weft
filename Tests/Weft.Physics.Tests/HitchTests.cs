@@ -38,6 +38,44 @@ public class HitchTests : VehicleFixture
 
     private Entity HitchEntity(Entity truck, Vector3 at) => Spawn((Double3)at, parent: truck);
 
+    [Theory]
+    [InlineData(RigidbodyMotion.Dynamic)]
+    [InlineData(RigidbodyMotion.Kinematic)]
+    public void ARigidbodyIsMountedAndIsItsComponentsAgainWhenItIsReleased(RigidbodyMotion motion)
+    {
+        AddGround();
+        Truck(new Double3(0, 0.2, 0), out Entity truckEntity);
+        Hitch rear = Physics.CreateHitch(HitchEntity(truckEntity, new Vector3(0, 0.6f, -1.4f)), HitchKind.Mount);
+        Entity blade = Spawn(new Double3(0, 0.5, -3));
+        Ecs.Set(blade, new Rigidbody { Motion = motion, Mass = 300 });
+        Ecs.Set(blade, new Collider { Shape = ColliderShape.Box, Size = new Vector3(3, 0.6f, 1.2f) });
+        Entity probe = Spawn(new Double3(0, 0, -1), parent: blade);
+        Ecs.Set(probe, new Collider { Shape = ColliderShape.Sphere, Radius = 0.3f, IsTrigger = true });
+        Run(0.1);
+        Assert.Equal(2, Physics.AuthoredBodyCount);
+
+        Assert.True(rear.Attach(blade, new Vector3(0, 0.3f, 0.6f), Quaternion.Identity));
+        Run(0.5);
+        Assert.False(Physics.HasBody(blade)); // its shape is the truck's: not a second one in the same place
+        Assert.True(Physics.HasBody(probe));
+        Assert.Equal(motion == RigidbodyMotion.Dynamic ? 6300 : 6000, Physics.GetMass(truckEntity), 1f);
+
+        rear.Detach();
+        Run(0.1);
+        Assert.True(Physics.HasBody(blade));
+        Assert.Equal(2, Physics.AuthoredBodyCount);
+        Assert.Equal(6000f, Physics.GetMass(truckEntity), 1f);
+
+        // The components are what the body follows again.
+        Ecs.Set(blade, new Rigidbody { Motion = RigidbodyMotion.Dynamic, Mass = 450 });
+        Run(0.1);
+        Assert.Equal(450f, Physics.GetMass(blade), 0.5f);
+        Ecs.Remove<Rigidbody>(blade);
+        Ecs.Remove<Collider>(blade);
+        Run(0.1);
+        Assert.False(Physics.HasBody(blade));
+    }
+
     [Fact]
     public void AMeshCannotBeMountedBecauseItWouldBeAPartOfADynamicBody()
     {

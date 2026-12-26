@@ -277,7 +277,6 @@ public sealed unsafe partial class Hitch : EngineObject
 
         MountedBody.Part part = _part;
         _part = null;
-        BodyRecord? restored = null;
         if (restoreBody && _world.Ecs.IsAlive(attachment))
         {
             // Where the attachment is now, in the world: its place in the vehicle's shape, with the vehicle's exact pose (the entities may show a blend between two steps).
@@ -294,11 +293,14 @@ public sealed unsafe partial class Hitch : EngineObject
             transform.Scale = world.Scale;
             // The new body is made while the shape is still in the vehicle's compound, which holds the reference.
             _attachmentSettings!.StartAsleep = false;
-            restored = _world.CreateBody(attachment, _attachmentSettings, part.Shape, world, velocity + Vector3.Cross(spin, offset), spin);
+            _world.CreateBody(attachment, _attachmentSettings, part.Shape, world, velocity + Vector3.Cross(spin, offset), spin);
+            if (_attachmentSettings.Authored)
+            {
+                _world.AdoptAuthored(attachment); // it is its Rigidbody's again, as before
+            }
         }
 
         part.Owner.Remove(part);
-        _ = restored;
     }
 
     internal bool Involves(BodyRecord record) => ReferenceEquals(record, _parent) || ReferenceEquals(record, _attachmentBody);

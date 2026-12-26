@@ -99,7 +99,7 @@ Place a hitch entity anywhere under the vehicle hierarchy; its transform defines
 
 | Mode | Behavior |
 |---|---|
-| `"mount"` (loader, crane, blade) | Merges a dynamic/kinematic non-vehicle attachment's shape and mass into the truck's compound body, removes the attachment's body, and reparents its entity under the hitch entity. **Move the hitch entity to lift/tilt** (updates shape and center of mass each step). `detach()` restores the body with point velocity `v + ω × r` and reparents to root. Destroying the truck destroys mounted children; destroying the attachment detaches it. |
+| `"mount"` (loader, crane, blade) | Merges a dynamic/kinematic non-vehicle attachment's shape and mass into the truck's compound body, removes the attachment's body, and reparents its entity under the hitch entity. **Move the hitch entity to lift/tilt** (updates shape and center of mass each step). `detach()` restores the body with point velocity `v + ω × r` and reparents to root. The attachment's `Rigidbody` and `Collider` are not used while it is mounted (its triggers are); changes to them take effect when it is released. Destroying the truck destroys mounted children; destroying the attachment detaches it. |
 | `"trailer"` (drawbar, fifth wheel) | Keeps the trailer's own body (including wheeled trailers) and joins it via a 6-DOF constraint with locked translation and `angular_limits` (default `25, 75, 15` deg for pitch, yaw, roll). Place the trailer behind the truck before attaching. |
 
 ## Limitations

@@ -859,6 +859,11 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
     internal void Unregister(Hitch hitch) => _attached.Remove(hitch);
 
+    internal void AdoptAuthored(Entity entity) => _sync.Adopt(entity);
+
+    // Whether the entity is mounted on a hitch: its shape is a part of the vehicle's body, and it has none of its own.
+    internal bool IsMounted(Entity entity) => _attached.Exists(hitch => hitch.Kind == HitchKind.Mount && hitch.Attached == entity);
+
     internal void ForgetHitch(Hitch hitch)
     {
         _attached.Remove(hitch);
