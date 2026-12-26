@@ -161,6 +161,22 @@ public sealed class UiScriptTests
     }
 
     [Fact]
+    public void ThePartsThatAControlIsMadeOfStay()
+    {
+        using var rig = new ScriptedRig();
+        UiElement document = rig.Run("""
+            local d = ui:load_document_text("<rml><body><select id='s' style='display: block; width: 100px; height: 20px'><option value='1'>one</option><option id='two' value='2'>two</option></select></body></rml>")
+            d:show()
+            d:by_id("s"):listen("click", function(e) if e.target.tag ~= "option" then local part = e.target part:destroy_element() part.inner_rml = "x" print(part.tag, part.is_alive, part.inner_rml == "x") end end)
+            return d
+            """)[0].ToObject<UiElement>();
+        rig.Frame();
+        rig.Click(document.ById("s")!);
+        rig.Frame();
+        Assert.Equal(["selectarrow\ttrue\tfalse"], rig.Output);
+    }
+
+    [Fact]
     public void AScriptRemovesARowOfALoop()
     {
         using var rig = new ScriptedRig();

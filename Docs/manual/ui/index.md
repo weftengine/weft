@@ -51,6 +51,7 @@ Every document automatically receives a base stylesheet (`box-sizing: border-box
 
 - **Element handles:** Elements held in Luau are weak handles (`el.is_alive`). Unattached elements created via `create_element`/`create_text` are destroyed when garbage-collected or via `el:destroy_element()`; `doc:close()` unloads a document and all its elements.
 - **In a handler:** A handler of an event may remove the element it is on, close its document or replace the form it is in: the elements are gone at once. `ui:update()` does nothing there. An input whose `type` a handler changes has the new one from the next frame.
+- **Parts of a control:** The elements that a control or a scrollbar is made of (the arrow of a select, the bar of a slider) can be styled and be the target of an event, but scripts cannot move, fill or remove them.
 - **Hot reload:** Reloading a script module automatically closes documents and removes listeners created while that module loaded.
 - **Inspector:** Set `ui.debugger = true` to toggle RmlUi's live element and style inspector over the viewport.
 

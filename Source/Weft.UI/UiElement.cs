@@ -68,7 +68,7 @@ public sealed unsafe partial class UiElement : EngineObject
         }
     }
 
-    /// <summary>The RML of what is inside the element; setting it replaces the children.</summary>
+    /// <summary>The RML of what is inside the element; setting it replaces the children. The parts that a control is made of (the arrow of a select, the bar of a slider or of a scrollbar) are not elements to fill, move or destroy: that does nothing.</summary>
     [Property]
     public string InnerRml
     {

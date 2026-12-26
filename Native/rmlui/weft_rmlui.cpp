@@ -981,8 +981,25 @@ namespace
         return document;
     }
 
+    // Whether an element is one that a control or a scrollbar is made of (the arrow of a select, the bar of a slider): the control keeps pointers to them, so
+    // they are not to be removed, nor given other content. The options of a select, in its selectbox, are the document's own.
+    bool IsPartOfControl(const Rml::Element* element)
+    {
+        for (const Rml::Element* parent; (parent = element->GetParentNode()) != nullptr; element = parent)
+        {
+            if (parent->GetTagName() == "selectbox")
+                return false;
+            for (int i = parent->GetNumChildren(); i < parent->GetNumChildren(true); i++)
+                if (parent->GetChild(i) == element)
+                    return true;
+        }
+        return false;
+    }
+
+    bool CanChangeChildren(const Rml::Element* element) { return element->GetTagName() == "selectbox" || !IsPartOfControl(element); }
+
     // The child is its handle's to give, and is not the parent or an element the parent is in: that would close the tree into a ring, and RmlUi walks up it to the end.
-    bool CanAdopt(Rml::Element* parent, const Slot& child) { return child.owned && child.observer.get() != nullptr && !child.owned->Contains(parent); }
+    bool CanAdopt(Rml::Element* parent, const Slot& child) { return child.owned && child.observer.get() != nullptr && !child.owned->Contains(parent) && CanChangeChildren(parent); }
 
     Rml::ElementDocument* DocumentOf(ArElement handle)
     {
@@ -1249,7 +1266,7 @@ extern "C"
         Rml::Element* parentElement = Get(parent);
         Slot* childSlot = SlotOf(child);
         Rml::Element* childElement = childSlot != nullptr ? childSlot->observer.get() : nullptr;
-        if (parentElement == nullptr || childElement == nullptr || childElement->GetParentNode() != parentElement)
+        if (parentElement == nullptr || childElement == nullptr || childElement->GetParentNode() != parentElement || IsPartOfControl(childElement))
             return false;
         Rml::ElementPtr taken = parentElement->RemoveChild(childElement);
         if (!taken)
@@ -1272,7 +1289,7 @@ extern "C"
             return;
         }
         Rml::Element* parent = element->GetParentNode();
-        if (parent == nullptr)
+        if (parent == nullptr || IsPartOfControl(element))
             return;
         // A document is closed: its context has pointers into it, and clears them then.
         if (Rml::ElementDocument* document = IsContextRoot(parent) ? rmlui_dynamic_cast<Rml::ElementDocument*>(element) : nullptr)
@@ -1413,7 +1430,7 @@ extern "C"
     WEFT_RMLUI_API bool ar_element_set_inner_rml(ArElement element, const char* rml)
     {
         Rml::Element* e = Get(element);
-        if (e == nullptr || rml == nullptr)
+        if (e == nullptr || rml == nullptr || !CanChangeChildren(e))
             return false;
         e->SetInnerRML(rml);
         return true;
