@@ -18,7 +18,7 @@ Lua.CloseVm(state);
 
 - **Longjmp boundary:** Built with `LUA_USE_LONGJMP`; longjmp must never cross a managed frame. Error-raising APIs (`lua_error`, `lua_call`, `luaL_check*`/`opt*`, metamethod table ops, `lua_yield`, `lua_pushcclosurek`) are excluded.
 - **Managed callbacks:** Return result count, or `Lua.Raise` with the error on top of the stack (the C wrapper calls `lua_error` after managed return). Upvalues start at index 2 (`Globalsindex - 2`).
-- **Memory limits:** Hard `NewVm`/`SetMemoryLimit` caps fail allocations only while Luau is topmost; allocations during managed callbacks or host calls succeed and raise on return. `SetCategoryLimit` enforces per-owner soft caps (`Setmemcat`) at call/loop boundaries.
+- **Memory limits:** Hard `NewVm`/`SetMemoryLimit` caps fail allocations only while Luau is topmost; allocations during managed callbacks or host calls succeed and raise on return. `SetCategoryLimit` enforces per-owner soft caps (`Setmemcat`) at call/loop boundaries, at each one until a collection frees enough or the outermost call returns.
 - **Time budget & bytecode:** `ProtectedCall`/`ProtectedResume`/`SetTimeBudget` arm an interrupt watchdog checked on calls and loop back-edges (unswallowable by `pcall`, cannot interrupt long C builtins like `string.rep`). Free `LuauCompile` bytecode with `Lua.Free` (`LoadSource` handles it internally).
 - **Codegen & threading:** `--!native` (`Luau::CodeGen`) is active on x64/arm64 (`NativeEnabled`); hardened macOS builds require `allow-jit`. One `State*` per thread.
 

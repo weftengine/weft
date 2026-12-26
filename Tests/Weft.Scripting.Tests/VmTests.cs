@@ -198,6 +198,20 @@ public class VmTests
     }
 
     [Fact]
+    public void CatchingTheMemoryErrorDoesNotGiveAnOwnerMoreMemory()
+    {
+        using var f = new VmFixture(memoryLimit: 128L * 1024 * 1024); // ends the test when the owner's limit does not
+        const long Limit = 4 * 1024 * 1024;
+        ScriptOwner greedy = f.Vm.CreateOwner("greedy", isMod: true, memoryLimit: Limit);
+
+        ScriptException error = f.Fails("local t, n = {}, 0 local function grow() while true do n += 1 t[n] = { n } end end while true do pcall(grow) end", greedy);
+
+        Assert.Equal(ScriptErrorKind.Memory, error.Kind);
+        Assert.InRange(greedy.MemoryUsed, Limit, 3 * Limit); // the table may have doubled in the last step
+        Assert.Equal(2.0, f.Run("return 1 + 1", greedy)[0].ToDouble());
+    }
+
+    [Fact]
     public void ACoroutineBelongsToTheOwnerThatMadeIt()
     {
         using var f = new VmFixture();

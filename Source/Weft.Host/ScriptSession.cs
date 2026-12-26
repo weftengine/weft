@@ -42,6 +42,9 @@ namespace Weft.Host;
 public sealed partial class ScriptSession : IDisposable
 {
     private readonly LuauVm _vm;
+
+    // What the scripts of a game and its mods may take together: each mod has a limit of its own, but one operation may go far past it (a string of a gigabyte), and running the machine out of memory ends the process.
+    private const long ScriptMemoryLimit = 4L * 1024 * 1024 * 1024;
     private readonly IDisposable? _owned;
 
     /// <summary>Makes sure the libraries scripts see are registered: they register from their assemblies' module initializers, at startup under NativeAOT and on first use otherwise.</summary>
@@ -716,7 +719,7 @@ public sealed partial class ScriptSession : IDisposable
         try
         {
             World world = parts.World = new World();
-            LuauVm vm = parts.Vm = new LuauVm(new LuauVmOptions { TimeBudgetMilliseconds = 5000 });
+            LuauVm vm = parts.Vm = new LuauVm(new LuauVmOptions { TimeBudgetMilliseconds = 5000, MemoryLimit = ScriptMemoryLimit });
             vm.AddRoot(Path.GetDirectoryName(path)!.Replace('\\', '/'));
             vm.SetGlobal("world", world);
             InputActionRouter input = parts.Input = InstallInput(vm);
@@ -904,6 +907,7 @@ public sealed partial class ScriptSession : IDisposable
             LuauVm vm = parts.Vm = new LuauVm(new LuauVmOptions
             {
                 TimeBudgetMilliseconds = 5000,
+                MemoryLimit = ScriptMemoryLimit,
                 Files = new VfsScriptFiles(files),
                 FileSystem = files,
                 OwnerOfModule = loader.OwnerOfModule,
@@ -971,6 +975,7 @@ public sealed partial class ScriptSession : IDisposable
                 declarations = parts.DeclarationVm = new LuauVm(new LuauVmOptions
                 {
                     TimeBudgetMilliseconds = 5000,
+                    MemoryLimit = ScriptMemoryLimit,
                     Files = new VfsScriptFiles(files),
                     OwnerOfModule = declarationLoader.OwnerOfModule,
                     CanLoadModule = declarationLoader.CanLoadModule,

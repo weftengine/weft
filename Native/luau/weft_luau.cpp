@@ -107,11 +107,10 @@ void interrupt(lua_State* L, int gc)
 
     if (vm->categoryOver >= 0 && L->activememcat == vm->categoryOver)
     {
-        // The flag is set by an allocation and may be old: only a category that is over its limit now raises.
-        int category = vm->categoryOver;
-        vm->categoryOver = -1;
-        if (lua_totalbytes(L, category) > vm->categoryLimit[category])
+        // The flag stays while the category is over its limit, so a script's own pcall cannot swallow the error; a collection that gave the memory back ends it.
+        if (lua_totalbytes(L, vm->categoryOver) > vm->categoryLimit[vm->categoryOver])
             luaD_throw(L, LUA_ERRMEM);
+        vm->categoryOver = -1;
     }
 
     if (vm->deadline == 0)

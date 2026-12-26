@@ -69,8 +69,8 @@ WEFT_LUAU_API void weft_luau_set_memory_limit(lua_State* L, size_t bytes);
 WEFT_LUAU_API size_t weft_luau_memory_used(lua_State* L);
 
 /* A soft limit on a memory category (lua_setmemcat), in bytes, 0 for none. Going over it raises a memory error in code of that
- * category at its next function call or loop iteration, so it can be exceeded by what one operation allocates; the hard limit
- * of weft_luau_newstate cannot. */
+ * category at every function call or loop iteration until a collection brings it below the limit or the outermost call returns, so a
+ * script cannot get past it with pcall. It can be exceeded by what one operation allocates; the hard limit of weft_luau_newstate cannot. */
 WEFT_LUAU_API void weft_luau_set_category_limit(lua_State* L, int category, size_t bytes);
 
 /* The time budget of a protected call or resume that is not given one, in milliseconds (0: none). */

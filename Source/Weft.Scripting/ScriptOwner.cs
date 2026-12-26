@@ -30,7 +30,7 @@ public sealed class ScriptOwner
     /// <summary>The memory category (1 to 255) of this owner's objects; the base game's is 0.</summary>
     public int Category { get; }
 
-    /// <summary>A soft limit in bytes (0: none): going over it is a memory error in this owner's code, at its next call or loop iteration.</summary>
+    /// <summary>A soft limit in bytes (0: none): going over it is a memory error in this owner's code, at every call or loop iteration until a collection frees enough (so <c>pcall</c> does not get past it).</summary>
     public long MemoryLimit { get; }
 
     /// <summary>The time one call of this owner's code may take, in milliseconds (0: the VM's default).</summary>
