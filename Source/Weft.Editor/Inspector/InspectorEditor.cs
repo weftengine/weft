@@ -82,21 +82,35 @@ public sealed unsafe class InspectorEditor(EditorProject project)
     public bool WriteField(IReadOnlyList<Entity> targets, Entity component, ComponentInfo info, FieldDef field, ReadOnlySpan<byte> value, string? stepName = null)
     {
         string name = stepName ?? $"Edit {info.Name}.{field.Name}";
-        IEditCommand? set = FieldEditCommands.SetBytes(project.WorldRef, targets, component, field.Offset, value, name);
-        if (field.Kind != FieldKind.AssetRef)
-        {
-            return Execute(set);
-        }
+        return ExecuteForgetting(FieldEditCommands.SetBytes(project.WorldRef, targets, component, field.Offset, value, name), targets, component, info, [field], name);
+    }
 
-        // An asset field that a loaded scene could not fill is 0 and still has the text the scene named, which a save writes again. Whoever edits the field replaces that text, so it goes in the same step
-        // (and comes back with undo): clearing a broken reference has to survive a save.
+    /// <summary>Writes several fields of the component (each by its offset) on every target as one step: what a drawer of a whole component changed. False when nothing changed.</summary>
+    public bool WriteRegions(IReadOnlyList<Entity> targets, Entity component, ComponentInfo info, IReadOnlyList<(int Offset, byte[] Value)> regions)
+    {
+        string name = $"Edit {info.Name}";
+        return ExecuteForgetting(FieldEditCommands.SetRegions(project.WorldRef, targets, component, regions, name), targets, component, info, [.. info.Fields.Where(field => regions.Any(region => region.Offset == field.Offset))], name);
+    }
+
+    // An asset or entity field that a loaded scene could not fill is 0 and still has what the scene named, which a save writes again. Whoever edits the field replaces that, so it goes in the same step
+    // (and comes back with undo): clearing a broken reference has to survive a save.
+    private bool ExecuteForgetting(IEditCommand? set, IReadOnlyList<Entity> targets, Entity component, ComponentInfo info, IReadOnlyList<FieldDef> fields, string name)
+    {
         World world = project.World;
         List<IEditCommand> parts = set is null ? [] : [set];
-        foreach (Entity target in targets)
+        foreach (FieldDef field in fields)
         {
-            if (world.IsAlive(target) && world.Has(target, component) && UnresolvedAssetCommand.Forget(project.WorldRef, target, info.Name, field.Name, name) is { } forget)
+            if (field.Kind is not (FieldKind.AssetRef or FieldKind.Entity))
             {
-                parts.Add(forget);
+                continue;
+            }
+
+            foreach (Entity target in targets)
+            {
+                if (world.IsAlive(target) && world.Has(target, component) && UnresolvedAssetCommand.Forget(project.WorldRef, target, info.Name, field.Name, name) is { } forget)
+                {
+                    parts.Add(forget);
+                }
             }
         }
 
@@ -107,10 +121,6 @@ public sealed unsafe class InspectorEditor(EditorProject project)
             _ => Execute(new CompositeCommand(name, parts)),
         };
     }
-
-    /// <summary>Writes several places of the component on every target as one step: what a drawer of a whole component changed. False when nothing changed.</summary>
-    public bool WriteRegions(IReadOnlyList<Entity> targets, Entity component, ComponentInfo info, IReadOnlyList<(int Offset, byte[] Value)> regions) =>
-        Execute(FieldEditCommands.SetRegions(project.WorldRef, targets, component, regions, $"Edit {info.Name}"));
 
     /// <summary>Ends the gesture: the next edit is a step of its own.</summary>
     public void Seal() => project.History.Seal();

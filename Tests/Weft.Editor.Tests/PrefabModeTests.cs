@@ -289,6 +289,50 @@ public sealed unsafe class PrefabModeTests
         Assert.Contains("Intensity=\"240\"", File.ReadAllText(Path.Combine(rig.Root, "game/prefabs/lamp.wprf")), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClearingAnEntityFieldThatNamedSomethingGoneSurvivesASave(bool wholeComponent)
+    {
+        using var rig = new ProjectRig();
+        SeedPrefabs(rig);
+        EditorProject project = rig.Project;
+        World world = project.World;
+
+        // The door names an entity the lamp does not have (any more).
+        world.LoadScene($"""
+            <Scene version="2">
+              <Components><Component name="Door"><Field name="Opener" kind="Entity"/><Field name="Width" kind="Float32"/></Component></Components>
+              <Entity id="1" name="Door"><Door Opener="2/9" Width="1"/></Entity>
+              <Entity id="2" name="Lamp" prefab="{LampPath}"/>
+            </Scene>
+            """);
+        Entity door = world.Lookup("Door");
+        Entity lamp = world.Lookup("Lamp");
+        ComponentInfo info = world.Components.Single(c => c.Name == "Door");
+        Entity component = world.ComponentId(info);
+        FieldDef opener = info.FindField("Opener")!;
+        Assert.Contains("Opener=\"2/9\"", world.SaveScene(), StringComparison.Ordinal);
+        var editor = new InspectorEditor(project);
+
+        bool Point(Entity at)
+        {
+            ulong id = at.Id;
+            var bytes = new ReadOnlySpan<byte>(&id, sizeof(ulong));
+            bool done = wholeComponent ? editor.WriteRegions([door], component, info, [(opener.Offset, bytes.ToArray())]) : editor.WriteField([door], component, info, opener, bytes);
+            editor.Seal();
+            return done;
+        }
+
+        Assert.True(Point(lamp));
+        Assert.True(Point(default));
+        Assert.DoesNotContain("Opener=\"2", world.SaveScene(), StringComparison.Ordinal);
+
+        project.History.Undo();
+        project.History.Undo();
+        Assert.Contains("Opener=\"2/9\"", world.SaveScene(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ThePanelDoesNotWorkOutALargeInstanceEveryFrame()
     {

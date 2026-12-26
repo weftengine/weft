@@ -800,6 +800,31 @@ public sealed class PrefabRefreshTests : PrefabTestBase
     }
 
     [Fact]
+    public void WhatAnEntityFieldWaitsForCanBeForgottenAndPutBack()
+    {
+        World.LoadScene(TwoLamps());
+        Entity switchEntity = World.Lookup("Switch");
+        World.Set(switchEntity, World.Get<Marks>(switchEntity) with { Target = Child(World.Lookup("Lamp"), "Base") });
+        string whole = Read("prefabs/lamp.wprf");
+        ChangeLamp(text => Replace(text, BaseLamp, ""));
+        string? Written() => XmlNode.Parse(World.SaveScene()).Children.Single(c => c.Attribute("name") == "Switch").Child("Marks")!.Attribute("Target");
+        string waiting = World.UnresolvedEntityOf(switchEntity, "Marks", "Target")!;
+        string? written = Written();
+        Assert.False(string.IsNullOrEmpty(written));
+
+        Assert.True(World.SetUnresolvedEntity(switchEntity, "Marks", "Target", null));
+        Assert.False(World.SetUnresolvedEntity(switchEntity, "Marks", "Target", null));
+        Assert.Null(World.UnresolvedEntityOf(switchEntity, "Marks", "Target"));
+        Assert.True(string.IsNullOrEmpty(Written()));
+
+        Assert.Throws<FormatException>(() => World.SetUnresolvedEntity(switchEntity, "Marks", "Target", "2/3"));
+        Assert.True(World.SetUnresolvedEntity(switchEntity, "Marks", "Target", waiting));
+        Assert.Equal(written, Written());
+        Change(World, "prefabs/lamp.wprf", _ => whole);
+        Assert.Equal(Child(World.Lookup("Lamp"), "Base"), World.Get<Marks>(switchEntity).Target);
+    }
+
+    [Fact]
     public void ManyInstancesAndReferrersAreUpdatedInOnePassOverTheWorld()
     {
         const int Count = 2000;
