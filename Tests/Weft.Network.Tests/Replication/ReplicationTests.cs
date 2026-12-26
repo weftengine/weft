@@ -376,4 +376,112 @@ public sealed class ReplicationTests : IDisposable
         Pump(() => client.World.Get<Health>(client.Find(id)).Current == 4, With(server, client), extra: raw.Update);
         Assert.True(server.Replication.DamagedPackets > 0);
     }
+
+    // ---- Handlers that change what is replicated, in the middle of a tick
+
+    private Program Hosting()
+    {
+        Program server = Make();
+        Assert.NotEqual(0, server.Replication.Host(0));
+        return server;
+    }
+
+    private static void Ticks(Program server, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            server.Step(1f / 30);
+        }
+    }
+
+    [Fact]
+    public void ASpawnedHandlerMaySpawnAnotherEntityWhichIsToldNext()
+    {
+        Program server = Hosting();
+        var told = new List<string?>();
+        server.Replication.Spawned.Connect(entity =>
+        {
+            told.Add(server.World.GetName(entity));
+            if (told.Count == 1)
+            {
+                server.Spawn(Double3.Zero, "Weapon");
+            }
+        });
+
+        server.Spawn(Double3.Zero, "Player");
+        Ticks(server, 5);
+
+        Assert.Equal(["Player", "Weapon"], told);
+    }
+
+    [Fact]
+    public void ADespawnedHandlerMaySpawnAnotherEntityWhichIsToldToo()
+    {
+        Program server = Hosting();
+        var told = new List<string?>();
+        server.Replication.Spawned.Connect(entity => told.Add(server.World.GetName(entity)));
+        server.Replication.Despawned.Connect(_ =>
+        {
+            told.Add("gone");
+            server.Spawn(Double3.Zero, "Wreck");
+        });
+        Entity car = server.Spawn(Double3.Zero, "Car");
+        Ticks(server, 2);
+
+        server.World.Destroy(car);
+        Ticks(server, 5);
+
+        Assert.Equal(["Car", "gone", "Wreck"], told);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AHandlerOnTheServerMayLeaveTheSessionAndHostAnother(bool again)
+    {
+        Program server = Hosting();
+        int spawned = 0;
+        server.Replication.Spawned.Connect(_ =>
+        {
+            if (++spawned == 1)
+            {
+                Restart();
+            }
+        });
+        int gone = 0;
+        server.Replication.Despawned.Connect(_ =>
+        {
+            if (++gone == 1)
+            {
+                Restart();
+            }
+        });
+
+        Entity a = server.Spawn(Double3.Zero, "A");
+        server.Spawn(Double3.Zero, "B");
+        Ticks(server, 3);
+        Assert.Equal(again, server.Replication.IsServer);
+        Assert.Equal(again ? 3 : 1, spawned); // the first, and in the new session both
+
+        if (!again)
+        {
+            Assert.NotEqual(0, server.Replication.Host(0));
+        }
+
+        Ticks(server, 3);
+        server.World.Destroy(a);
+        server.World.Destroy(server.World.FindChild(null, "B")!.Value);
+        Ticks(server, 3);
+        Assert.Equal(1, gone);
+        Assert.Equal(again, server.Replication.IsServer);
+
+        void Restart()
+        {
+            server.Replication.Leave();
+            if (again)
+            {
+                Assert.NotEqual(0, server.Replication.Host(0));
+            }
+        }
+    }
 }

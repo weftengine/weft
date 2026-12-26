@@ -39,7 +39,7 @@ replication:join("192.168.1.20:27020")
 | --- | --- |
 | `joined(peer)` | Client joined (server) or connection accepted (client). |
 | `left(peer, reason)` | Peer disconnected, timed out, or refused (including game/protocol version mismatch from `game.wgam`). |
-| `spawned(entity)` / `despawned(entity)` | Replicated entity arrived or is about to be removed on a client. |
+| `spawned(entity)` / `despawned(entity)` | A replicated entity arrived or goes: on a client when its spawn or despawn is applied (it is destroyed right after `despawned`), on the server at the end of the tick that took it in or found it gone. What a handler marks there is told with the next tick. |
 
 Simulate poor connections process-wide with `net:simulate(lag_ms, loss)` (`0, 0` disables).
 

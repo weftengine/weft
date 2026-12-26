@@ -28,9 +28,12 @@ public sealed class PredictionTests : IDisposable
 
         public bool Simulates(Entity entity) => world.Has<Counter>(entity);
 
+        public Action? Stepped { get; set; }
+
         public void Simulate(Entity entity, ScriptRecord input, float dt)
         {
             Replays += Replication!.IsReplaying ? 1 : 0;
+            Stepped?.Invoke();
             Vector3 move = default;
             foreach ((string name, Value value) in input.Fields)
             {
@@ -272,5 +275,62 @@ public sealed class PredictionTests : IDisposable
         int before = server.Program.World.Get<Counter>(mine).Value;
         Run(20, [server.Program], paceMilliseconds: 0);
         Assert.Equal(before, server.Program.World.Get<Counter>(mine).Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStepMayLeaveTheSession(bool onServer)
+    {
+        Player server = Make();
+        Player client = Make();
+        Player other = Make();
+        Connect(server.Program, client.Program, other.Program);
+        Program[] all = With(server.Program, client.Program, other.Program);
+        int number = client.Program.Replication.LocalNumber;
+        Entity a = Owned(server, number, "A", default);
+        Entity b = Owned(server, number, "B", new Double3(5, 0, 0));
+        _ = Arrive(server, client, a, all);
+        _ = Arrive(server, client, b, all);
+        client.Move = Vector3.UnitX;
+
+        Player leaving = onServer ? server : client;
+        int at = 0;
+        leaving.Mover.Stepped = () =>
+        {
+            // Anywhere: in a tick of prediction, in a replay, in the server's tick.
+            if (++at == 5)
+            {
+                leaving.Program.Replication.Leave();
+            }
+        };
+        Run(60, all, paceMilliseconds: Pace);
+
+        Assert.True(at >= 5);
+        Assert.False(leaving.Program.Replication.IsServer || leaving.Program.Replication.IsClient);
+    }
+
+    [Fact]
+    public void AStepOfAReplayMayLeaveTheSession()
+    {
+        Player server = Make();
+        Player client = Make();
+        Connect(server.Program, client.Program);
+        Program[] all = With(server.Program, client.Program);
+        int number = client.Program.Replication.LocalNumber;
+        Entity a = Owned(server, number, "A", default);
+        Entity b = Owned(server, number, "B", new Double3(5, 0, 0));
+        _ = Arrive(server, client, a, all);
+        _ = Arrive(server, client, b, all);
+        client.Move = Vector3.UnitX;
+        client.Mover.Stepped = () =>
+        {
+            if (client.Program.Replication.IsReplaying)
+            {
+                client.Program.Replication.Leave();
+            }
+        };
+
+        Pump(() => !client.Program.Replication.IsClient, all, paceMilliseconds: Pace);
     }
 }

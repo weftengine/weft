@@ -230,6 +230,7 @@ public sealed unsafe partial class ReplicationSystem
         _serverConnection?.Close(reason, linger: false);
         EndClient();
         _mode = Mode.Off;
+        _session++;
         _events.Clear();
         if (peer is not null)
         {
@@ -834,11 +835,16 @@ public sealed unsafe partial class ReplicationSystem
             ApplyPending(next);
         }
 
+        int session = _session;
         foreach (ClientEntity known in _clientByNetId.Values)
         {
             if (known.AuthorityDirty && _world.IsAlive(known.Entity))
             {
-                Reconcile(known);
+                Reconcile(known); // runs the game's step
+                if (session != _session)
+                {
+                    return;
+                }
             }
         }
 

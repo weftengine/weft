@@ -175,7 +175,8 @@ public sealed unsafe partial class ReplicationSystem
     private readonly Dictionary<string, int> _wireByName = new(StringComparer.Ordinal);
     private readonly List<Entity> _scan = [];
     private readonly List<EntityTrack> _gone = [];
-    private readonly List<EntityTrack> _arrived = [];
+    private List<EntityTrack> _arrived = [];
+    private List<EntityTrack> _announced = [];
     private readonly List<ConnEntity> _candidates = [];
     private readonly WireWriter _scratch = new(512);
     private readonly WireWriter _record = new(512);
@@ -257,6 +258,8 @@ public sealed unsafe partial class ReplicationSystem
         _serverPeers.Clear();
         _byEntity.Clear();
         _byNetId.Clear();
+        _arrived.Clear();
+        _announced = []; // it may be the one being told now
 
         // The library ends the connections that came in through a listen socket, without a word, when the socket is closed: the port stays open for a few real seconds so that the goodbyes get out.
         _listenUntil = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(GoodbyeSeconds * System.Diagnostics.Stopwatch.Frequency);
@@ -501,6 +504,7 @@ public sealed unsafe partial class ReplicationSystem
         double step = 1.0 / _tickRate;
         _accumulator += dt;
         int ticks = 0;
+        int session = _session;
         while (_accumulator >= step)
         {
             _accumulator -= step;
@@ -512,6 +516,10 @@ public sealed unsafe partial class ReplicationSystem
 
             _tick++;
             RunTick();
+            if (session != _session)
+            {
+                return;
+            }
         }
 
         ShowServerBodies((float)Math.Clamp(_accumulator / step, 0, 1));
@@ -519,8 +527,18 @@ public sealed unsafe partial class ReplicationSystem
 
     private void RunTick()
     {
+        int session = _session;
         StepSimulated();
-        Scan(first: false);
+        if (session == _session)
+        {
+            Scan(first: false);
+        }
+
+        if (session != _session)
+        {
+            return; // a script ended it, and may have started another
+        }
+
         foreach (ServerConn conn in _serverConns.Values)
         {
             if (!conn.Welcomed || conn.Connection.State != NetState.Connected)
@@ -570,7 +588,6 @@ public sealed unsafe partial class ReplicationSystem
         {
             _ = _byEntity.Remove(track.Entity);
             _ = _byNetId.Remove(track.NetId);
-            Despawned.Emit(track.Entity);
         }
 
         _foci.Clear();
@@ -584,15 +601,34 @@ public sealed unsafe partial class ReplicationSystem
             }
         }
 
-        foreach (EntityTrack arrived in _arrived)
+        // The handlers run when all of it is up to date: what they mark or destroy is news of the next tick (so it goes into the other list), and they may even leave the session and host another.
+        (_arrived, _announced) = (_announced, _arrived);
+        int session = _session;
+        int stamp = _stamp;
+        foreach (EntityTrack track in _gone)
         {
-            if (arrived.Stamp == _stamp)
+            Despawned.Emit(track.Entity);
+            if (session != _session)
             {
-                Spawned.Emit(arrived.Entity);
+                return;
             }
         }
 
-        _arrived.Clear();
+        foreach (EntityTrack arrived in _announced)
+        {
+            if (arrived.Stamp != stamp)
+            {
+                continue;
+            }
+
+            Spawned.Emit(arrived.Entity);
+            if (session != _session)
+            {
+                return;
+            }
+        }
+
+        _announced.Clear();
     }
 
     // Brings the track up to what the entity is now: the components that changed (in wire form), the ones that went, the parent.

@@ -327,6 +327,7 @@ public sealed partial class ReplicationSystem
 
         _inputAccumulator = Math.Min(_inputAccumulator + dt, step * 4);
         int ticks = 0;
+        int session = _session;
         while (_inputAccumulator >= step)
         {
             _inputAccumulator -= step;
@@ -339,6 +340,11 @@ public sealed partial class ReplicationSystem
             }
 
             ScriptRecord input = SampleInput(_clientContext);
+            if (session != _session)
+            {
+                return;
+            }
+
             _inputTick++;
             _inputs[_inputTick % InputHistory] = (_inputTick, input);
             foreach (Entity entity in _stepping)
@@ -351,6 +357,11 @@ public sealed partial class ReplicationSystem
                 SimBody body = BodyOf(entity);
                 body.Previous = body.Current;
                 RunStep(entity, input, _serverTickRate);
+                if (session != _session)
+                {
+                    return;
+                }
+
                 if (_world.TryGet(entity, out Transform after))
                 {
                     body.Current = body.Shown = after;
@@ -437,6 +448,7 @@ public sealed partial class ReplicationSystem
             first = Math.Max(first, _inputTick - InputHistory + 1);
         }
 
+        int session = _session;
         IsReplaying = true;
         try
         {
@@ -451,6 +463,11 @@ public sealed partial class ReplicationSystem
                 body.Previous = body.Current;
                 replayed++;
                 RunStep(known.Entity, input, _serverTickRate);
+                if (session != _session)
+                {
+                    return;
+                }
+
                 if (_world.TryGet(known.Entity, out Transform after))
                 {
                     body.Current = body.Shown = after;
@@ -580,6 +597,7 @@ public sealed partial class ReplicationSystem
             Unshow(entity, BodyOf(entity));
         }
 
+        int session = _session;
         foreach (ServerConn conn in _serverConns.Values)
         {
             conn.InputSteps = Math.Min(conn.InputSteps + 1, InputCredit);
@@ -603,6 +621,10 @@ public sealed partial class ReplicationSystem
                 }
 
                 StepOwned(conn.Number, conn.LastInput ?? _noInput);
+                if (session != _session)
+                {
+                    return;
+                }
             }
         }
 
@@ -620,6 +642,7 @@ public sealed partial class ReplicationSystem
 
     private void StepOwned(int owner, ScriptRecord input)
     {
+        int session = _session;
         foreach (Entity entity in _stepping)
         {
             if (!_world.IsAlive(entity) || !_world.TryGet(entity, out Replicated replicated) || replicated.Owner != owner || !Simulates(entity))
@@ -630,6 +653,11 @@ public sealed partial class ReplicationSystem
             SimBody body = BodyOf(entity);
             body.Previous = body.Current;
             RunStep(entity, input, _tickRate);
+            if (session != _session)
+            {
+                return;
+            }
+
             if (_world.TryGet(entity, out Transform after))
             {
                 body.Current = body.Shown = after;

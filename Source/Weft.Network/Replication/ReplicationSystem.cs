@@ -69,6 +69,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
     private readonly string _gameVersion;
     private readonly Queue<NetEvent> _events = new();
     private Mode _mode;
+    private int _session; // another number whenever one ends: a script that runs in the middle of a tick may end it
     private int _tickRate;
     private int _port;
     private int _bandwidth;
@@ -177,7 +178,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
     [Signal]
     public Signal<ReplicationPeer, string> Left { get; } = new();
 
-    /// <summary>A replicated entity now exists here: on a server when it was given its net id, on a client when its spawn was applied (the entity is made, with its components coming in the first snapshots).</summary>
+    /// <summary>A replicated entity now exists here: on a server at the end of the tick that took it in (what a handler makes comes with the next tick), on a client when its spawn was applied (the entity is made, with its components coming in the first snapshots).</summary>
     [Signal]
     public Signal<Entity> Spawned { get; } = new();
 
@@ -258,6 +259,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
         }
 
         _mode = Mode.Off;
+        _session++;
         _events.Clear();
         ResetPrediction();
     }
