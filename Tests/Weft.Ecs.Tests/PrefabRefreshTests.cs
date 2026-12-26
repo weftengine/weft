@@ -825,6 +825,40 @@ public sealed class PrefabRefreshTests : PrefabTestBase
     }
 
     [Fact]
+    public void SpawningAPrefabWithAMissingAssetCostsTheSameHoweverManyThereAre()
+    {
+        World.RegisterAssetType("model", _ => null, _ => 0);
+        Write("prefabs/lamp.wprf", Replace(Read("prefabs/lamp.wprf"), "<Entity id=\"2\" name=\"Bulb\">", "<Entity id=\"2\" name=\"Bulb\"><Furnished Count=\"1\" Model=\"res://models/gone.glb\"/>"));
+
+        long Spawn(int count)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < count; i++)
+            {
+                World.Instantiate(LampPath, World.CreateEntity()); // each under a parent of its own: finding a free name among thousands has a cost of its own
+            }
+
+            return (GC.GetAllocatedBytesForCurrentThread() - before) / count;
+        }
+
+        Spawn(100);
+        long few = Spawn(100);
+        Spawn(4000);
+        long many = Spawn(100);
+        Assert.True(many < few * 1.5, $"{few} bytes an instance at first, {many} with thousands in the world");
+
+        // What is kept for entities that are gone does not pile up either.
+        foreach (Entity root in World.Roots())
+        {
+            World.Destroy(root);
+        }
+
+        Spawn(100);
+        World.SaveScene();
+        Assert.Equal(100, World.KeptCount);
+    }
+
+    [Fact]
     public void ManyInstancesAndReferrersAreUpdatedInOnePassOverTheWorld()
     {
         const int Count = 2000;

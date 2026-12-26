@@ -722,7 +722,23 @@ public sealed unsafe partial class World
                 _kept.Remove(id);
             }
         }
+
+        _keptAtPrune = _kept.Count;
     }
+
+    private int _keptAtPrune;
+
+    // The same for whoever makes entities, now and then: a pass looks at all that is kept, so it waits until there is twice as much as the last one left.
+    private void PruneKeptIfGrown()
+    {
+        if (_kept.Count > (2 * _keptAtPrune) + 64)
+        {
+            PruneKept();
+        }
+    }
+
+    /// <summary>How many entities something is kept for (for tests).</summary>
+    internal int KeptCount => _kept.Count;
 
     // The elements each instance of the plan could not apply, copied for this document: the entities they add are numbered after everything the document has (they are not made, so they only need
     // numbers nothing else has), and the entity fields in them are written as what they named, through the numbers of this save. Without this a kept element would keep the numbering of the save that
@@ -1065,7 +1081,7 @@ public sealed unsafe partial class World
             }
         }
 
-        PruneKept();
+        PruneKeptIfGrown();
         if (living is not null)
         {
             ClearNamesThatChange(items, bound, living); // two entities may swap names: none may be in the way of the other
