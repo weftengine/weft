@@ -381,6 +381,37 @@ public class GltfLoaderTests
     }
 
     [Fact]
+    public void ABufferFileShorterThanTheModelSaysIsRefused()
+    {
+        string json = """
+            {"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"buffers":[{"byteLength":12000,"uri":"short.bin"}],
+             "bufferViews":[{"buffer":0,"byteLength":12000}],"accessors":[{"bufferView":0,"componentType":5126,"count":1000,"type":"VEC3"}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]}
+            """;
+        ModelData Read(int length) => GltfLoader.Load(Encoding.UTF8.GetBytes(json), "res://models", new ContentOptions { ReadFile = _ => new byte[length] }, "short");
+
+        ContentException error = Assert.Throws<ContentException>(() => Read(12));
+        Assert.Contains("12 bytes", error.Message, StringComparison.Ordinal);
+        Assert.Throws<ContentException>(() => Read(11_999));
+        Assert.Single(Read(12_000).Meshes);
+        Assert.Single(Read(12_001).Meshes); // more than it needs is no fault
+    }
+
+    [Fact]
+    public void AnImageInABufferWithoutDataIsRefused()
+    {
+        string json = """
+            {"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+             "buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"},{"byteLength":4000}],
+             "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":1,"byteOffset":1000,"byteLength":3000}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],
+             "images":[{"bufferView":1,"mimeType":"image/png"}],"textures":[{"source":0}],"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
+             "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}]}
+            """;
+
+        ContentException error = Assert.Throws<ContentException>(() => GltfLoader.Load(Encoding.UTF8.GetBytes(json), "", null, "empty"));
+        Assert.Contains("no data", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AnImageWhoseHeaderClaimsTooManyPixelsIsNotDecoded()
     {
         GltfBuilder Textured(int side) => new GltfBuilder

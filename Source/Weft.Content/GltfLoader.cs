@@ -87,6 +87,13 @@ public static class GltfLoader
             {
                 string name = Utf8.FromPointer(path) ?? "";
                 byte[] bytes = reader!.Read(VfsPath.IsVirtual(name) ? VfsPath.Normalize(name) : name);
+                // cgltf says how much it needs (0: all there is) and does not look at what it got.
+                if ((nuint)bytes.Length < *size)
+                {
+                    reader.LastError = $"'{name}' has {bytes.Length} bytes and {*size} are needed";
+                    return Gltf.Result.DataTooShort;
+                }
+
                 void* buffer = memory->AllocFunc(memory->UserData, (nuint)Math.Max(bytes.Length, 1));
                 if (buffer == null)
                 {
@@ -970,7 +977,13 @@ public static class GltfLoader
         {
             if (image->BufferView != null)
             {
-                return new ReadOnlySpan<byte>(CgltfApi.BufferViewData(image->BufferView), checked((int)image->BufferView->Size)).ToArray();
+                byte* data = CgltfApi.BufferViewData(image->BufferView);
+                if (data == null)
+                {
+                    throw new ContentException($"'{_name}': image '{name}' is in a buffer that has no data.");
+                }
+
+                return new ReadOnlySpan<byte>(data, checked((int)image->BufferView->Size)).ToArray();
             }
 
             string uri = Utf8.FromPointer(image->Uri) ?? throw new ContentException($"'{_name}': image '{name}' has neither a URI nor a buffer view.");
