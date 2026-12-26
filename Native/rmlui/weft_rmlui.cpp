@@ -619,9 +619,18 @@ namespace
     std::vector<Slot> g_slots;
     std::vector<uint32_t> g_freeSlots;
 
+    // The element of a context that its documents are in. It is RmlUi's own: a context counts on documents, and nothing else, being in it.
+    bool IsContextRoot(const Rml::Element* element)
+    {
+        for (int i = 0; i < Rml::GetNumContexts(); i++)
+            if (Rml::GetContext(i)->GetRootElement() == element)
+                return true;
+        return false;
+    }
+
     ArElement Allocate(Rml::Element* element, Rml::ElementPtr owned = nullptr)
     {
-        if (element == nullptr)
+        if (element == nullptr || IsContextRoot(element))
             return 0;
         uint32_t index;
         if (!g_freeSlots.empty())

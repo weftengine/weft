@@ -552,6 +552,7 @@ WEFT_RMLUI_API bool ar_element_remove_child(ArElement parent, ArElement child);
 /** Destroys the element: out of its tree if it is in one, with all its children. Its handle (and every other for it) is dead afterwards. */
 WEFT_RMLUI_API void ar_element_destroy(ArElement element);
 
+/** The element it is in, or 0 for a document and for an element in no tree. No function gives a handle to the root that a context keeps its documents in. */
 WEFT_RMLUI_API ArElement ar_element_parent(ArElement element);
 WEFT_RMLUI_API int32_t ar_element_child_count(ArElement element);
 WEFT_RMLUI_API ArElement ar_element_child(ArElement element, int32_t index);

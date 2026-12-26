@@ -198,6 +198,7 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_element_is_visible", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ElementIsVisible(ulong element);
 
+    /// <summary>The element it is in, or 0 for a document and for an element in no tree. No function gives a handle to the root that a context keeps its documents in.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_element_parent", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern ulong ElementParent(ulong element);
 

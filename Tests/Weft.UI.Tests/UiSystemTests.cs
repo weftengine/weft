@@ -207,6 +207,16 @@ public sealed class UiSystemTests
     }
 
     [Fact]
+    public void ADocumentHasNoParent()
+    {
+        using var rig = new UiRig();
+        UiElement body = rig.Show("<rml><body><div id=\"d\"></div></body></rml>");
+
+        Assert.Null(body.Parent);
+        Assert.Null(body.ById("d")!.Parent!.Parent);
+    }
+
+    [Fact]
     public void AttributesStylesAndPseudoClassesAreThereForScripts()
     {
         using var rig = new UiRig();
