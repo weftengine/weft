@@ -191,7 +191,6 @@ public sealed partial class ScriptSession : IDisposable
             DeclarationVm?.Dispose();
             Vm?.Dispose();
             Settings?.Destroy();
-            Input?.Map?.Destroy();
             Input?.Destroy();
             Replication?.Dispose(); // before the network (it says goodbye on its connections) and the world (it has an observer and a query in it)
             Net?.Dispose();

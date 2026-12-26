@@ -268,6 +268,21 @@ public class RouterTests
     private static readonly string[] s_menu = ["menu"];
 
     [Fact]
+    public void TheMapsTheRouterWasGivenEndWithIt()
+    {
+        InputActionMap first = ActionMapTests.Catalog();
+        InputActionMap second = ActionMapTests.Catalog();
+        InputActionRouter router = Router([], first);
+        router.Map = second;
+        Assert.False(first.IsDestroyed); // a game may put it back
+        router.Map = first;
+
+        router.Destroy();
+        Assert.True(first.IsDestroyed);
+        Assert.True(second.IsDestroyed);
+    }
+
+    [Fact]
     public void TheMostSpecificModifiersWin()
     {
         InputActionRouter r = Router(s_driving);

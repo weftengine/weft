@@ -59,6 +59,7 @@ public sealed partial class InputActionRouter : EngineObject
     }
 
     private InputActionMap? _map;
+    private readonly HashSet<InputActionMap> _taken = [];
     private string[] _contexts = [];
     private readonly HashSet<string> _down = new(StringComparer.Ordinal);
     private readonly Dictionary<string, float> _axes = new(StringComparer.Ordinal);
@@ -68,7 +69,7 @@ public sealed partial class InputActionRouter : EngineObject
     private readonly List<string> _captured = [];
     private bool _listening;
 
-    /// <summary>The actions to route. The router takes the map over: it lives as long as the router does.</summary>
+    /// <summary>The actions to route. The router takes the map over: it lives as long as the router does, also when another one takes its place (it can be put back).</summary>
     [Property]
     public InputActionMap? Map
     {
@@ -76,8 +77,23 @@ public sealed partial class InputActionRouter : EngineObject
         set
         {
             _map = value;
-            value?.Adopt();
+            if (value is not null && _taken.Add(value))
+            {
+                value.Adopt();
+            }
         }
+    }
+
+    /// <inheritdoc />
+    protected override void OnDestroyed()
+    {
+        foreach (InputActionMap map in _taken)
+        {
+            map.Destroy();
+        }
+
+        _taken.Clear();
+        base.OnDestroyed();
     }
 
     /// <summary>The active contexts (a situation); none ignores every input. A game sets them every frame from what the player is doing.</summary>
