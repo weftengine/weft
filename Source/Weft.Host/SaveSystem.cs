@@ -6,11 +6,13 @@ using Weft.Content.FileSystem;
 using Weft.Content.Saves;
 using Weft.Ecs;
 using Weft.Reflection;
+using Weft.Scripting;
 
 namespace Weft.Host;
 
 /// <summary>
-/// Save-game slot manager (<c>.wsav</c> files under <c>user://saves/</c>), exposed to Luau scripts as the <c>saves</c> global.
+/// Save-game slot manager (<c>.wsav</c> files under <c>user://saves/</c>), exposed to Luau scripts as the <c>saves</c> global. The saves are the game's: a mod reads them and stages values of its own
+/// (<c>mod.&lt;its id&gt;.…</c>), which the game's saves then carry, but only the base game writes, loads and deletes slots; a mod that tries gets an error.
 /// </summary>
 [WeftClass]
 public sealed partial class SaveSystem : EngineObject
@@ -64,10 +66,11 @@ public sealed partial class SaveSystem : EngineObject
         return true;
     }
 
-    /// <summary>Sets a key-value entry in the staged save state.</summary>
+    /// <summary>Sets a key-value entry in the staged save state. A mod sets the ones whose key starts with <c>mod.&lt;its id&gt;.</c>.</summary>
     [Method]
     public void Set(string key, string value)
     {
+        RequireOwn(key);
         if (!string.IsNullOrEmpty(key))
         {
             _values[key] = value ?? string.Empty;
@@ -83,18 +86,27 @@ public sealed partial class SaveSystem : EngineObject
     [Method]
     public bool Has(string key) => !string.IsNullOrEmpty(key) && _values.ContainsKey(key);
 
-    /// <summary>Removes <paramref name="key"/> from the staged save state.</summary>
+    /// <summary>Removes <paramref name="key"/> from the staged save state. A mod removes the ones whose key starts with <c>mod.&lt;its id&gt;.</c>.</summary>
     [Method]
-    public bool Remove(string key) => !string.IsNullOrEmpty(key) && _values.Remove(key);
+    public bool Remove(string key)
+    {
+        RequireOwn(key);
+        return !string.IsNullOrEmpty(key) && _values.Remove(key);
+    }
 
-    /// <summary>Clears all staged key-value entries.</summary>
+    /// <summary>Clears all staged key-value entries. Only for the base game.</summary>
     [Method]
-    public void ClearValues() => _values.Clear();
+    public void ClearValues()
+    {
+        RequireGame();
+        _values.Clear();
+    }
 
-    /// <summary>Writes the staged key-value state and (optionally) the ECS world to <paramref name="slot"/>.</summary>
+    /// <summary>Writes the staged key-value state and (optionally) the ECS world to <paramref name="slot"/>. Only for the base game.</summary>
     [Method]
     public bool Save(string slot, string title = "", int schemaVersion = 1, double playTimeSeconds = 0, bool includeWorld = true)
     {
+        RequireGame();
         if (!IsValidSlotName(slot))
         {
             return false;
@@ -114,10 +126,11 @@ public sealed partial class SaveSystem : EngineObject
         return true;
     }
 
-    /// <summary>Loads <paramref name="slot"/> into the staged key-value state and (optionally) replaces the ECS world.</summary>
+    /// <summary>Loads <paramref name="slot"/> into the staged key-value state and (optionally) replaces the ECS world. Only for the base game.</summary>
     [Method]
     public bool Load(string slot, bool loadWorld = true)
     {
+        RequireGame();
         if (!IsValidSlotName(slot))
         {
             return false;
@@ -155,10 +168,11 @@ public sealed partial class SaveSystem : EngineObject
     [Method]
     public bool Exists(string slot) => IsValidSlotName(slot) && _files.FileExists(SlotPath(slot));
 
-    /// <summary>Deletes <paramref name="slot"/> from disk if it exists.</summary>
+    /// <summary>Deletes <paramref name="slot"/> from disk if it exists. Only for the base game.</summary>
     [Method]
     public bool Delete(string slot)
     {
+        RequireGame();
         if (!IsValidSlotName(slot))
         {
             return false;
@@ -197,6 +211,25 @@ public sealed partial class SaveSystem : EngineObject
     /// <summary>Reads only the schema version from <paramref name="slot"/>'s metadata.</summary>
     [Method]
     public int SlotSchemaVersion(string slot) => TryReadMeta(slot)?.SchemaVersion ?? 0;
+
+    /// <summary>The script that is calling, when it is a mod's.</summary>
+    private static ScriptOwner? CallingMod => ScriptCaller.Current is ScriptOwner { IsMod: true } mod ? mod : null;
+
+    private static void RequireGame()
+    {
+        if (CallingMod is { } mod)
+        {
+            throw new ValueException($"the saves are the game's: the mod '{mod.Id}' can only read them");
+        }
+    }
+
+    private static void RequireOwn(string key)
+    {
+        if (CallingMod is { } mod && key?.StartsWith($"mod.{mod.Id}.", StringComparison.Ordinal) != true)
+        {
+            throw new ValueException($"a mod can only change its own values in a save (mod.{mod.Id}.…)");
+        }
+    }
 
     private SaveMetadata? TryReadMeta(string slot)
     {

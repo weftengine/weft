@@ -2,6 +2,8 @@ using System;
 using System.IO;
 using Weft.Content.FileSystem;
 using Weft.Ecs;
+using Weft.Reflection;
+using Weft.Scripting;
 using Xunit;
 using Entity = Weft.Reflection.Entity;
 
@@ -56,6 +58,54 @@ public class SaveSystemTests
 
             Assert.True(saves.Delete("slot_1"));
             Assert.False(saves.Exists("slot_1"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AModReadsTheSavesOfTheGameAndStagesOnlyItsOwnValues()
+    {
+        string dir = Directory.CreateTempSubdirectory("weft-saves").FullName;
+        try
+        {
+            var files = new VirtualFileSystem();
+            files.Mount("user://", new DirectorySource(dir, writable: true));
+            using var world = new World();
+            world.CreateEntity("Player");
+            var saves = new SaveSystem(files, world);
+            saves.Set("coins", "99");
+            Assert.True(saves.Save("slot_1", "Forest"));
+            using var vm = new LuauVm();
+
+            using (ScriptCaller.Enter(vm.CreateOwner("coolmod", isMod: true)))
+            {
+                Assert.Equal("99", saves.Get("coins"));
+                Assert.Equal("Forest", saves.SlotTitle("slot_1"));
+                saves.Set("mod.coolmod.seen", "1");
+                saves.Set("mod.coolmod.old", "1");
+                Assert.True(saves.Remove("mod.coolmod.old"));
+
+                foreach (Action refused in new Action[]
+                {
+                    () => saves.Set("coins", "0"), () => saves.Set("mod.other.seen", "0"), () => saves.Remove("coins"), saves.ClearValues,
+                    () => saves.Save("slot_1"), () => saves.Save("slot_2"), () => saves.Load("slot_1"), () => saves.Delete("slot_1"),
+                })
+                {
+                    Assert.Contains("coolmod", Assert.Throws<ValueException>(refused).Message, StringComparison.Ordinal);
+                }
+            }
+
+            using (ScriptCaller.Enter(vm.BaseOwner))
+            {
+                Assert.True(saves.Save("slot_1", "Forest"));
+                saves.ClearValues();
+                Assert.True(saves.Load("slot_1"));
+            }
+
+            Assert.Equal(("99", "1"), (saves.Get("coins"), saves.Get("mod.coolmod.seen")));
         }
         finally
         {
