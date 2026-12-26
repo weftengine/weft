@@ -649,6 +649,13 @@ public unsafe class DeviceTests : IDisposable
     }
 
     [Fact]
+    public void NoKeyHasALabelThatCannotBeRead()
+    {
+        Assert.All(KeyNames.All, name => Assert.DoesNotContain(InputActionRouter.LabelBinding(name), char.IsControl));
+        Assert.Equal("Delete", InputActionRouter.LabelBinding("Delete"));
+    }
+
+    [Fact]
     public void KeyLabelsFollowTheKeyboardLayout()
     {
         // On the dummy driver's keymap (US) the key in W's place types a "w".

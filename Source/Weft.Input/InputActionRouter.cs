@@ -482,8 +482,8 @@ internal static unsafe class Labels
             return input;
         }
 
-        // A key that types a sign goes by it ("&", "-", "ù"), not by its name.
-        if (code > ' ' && code < 0x20000000)
+        // A key that types a sign goes by it ("&", "-", "ù"), not by its name. Delete "types" a control character.
+        if (code > ' ' && code < 0x20000000 && code is not (>= 0x7F and <= 0x9F))
         {
             return char.ConvertFromUtf32((int)code).ToUpperInvariant();
         }
