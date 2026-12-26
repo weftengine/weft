@@ -6,10 +6,13 @@ set(CIMGUI "${WEFT_THIRDPARTY}/cimgui")
 set(IMGUIZMO "${WEFT_THIRDPARTY}/imguizmo")
 set(IMPLOT "${WEFT_THIRDPARTY}/implot")
 set(IMNODES "${WEFT_THIRDPARTY}/imnodes")
+# Scripts call ImGui, and a wrong call must not end the game: three files are compiled from copies with our checks (patches/).
+set(IMGUI_PATCHED "${CMAKE_CURRENT_BINARY_DIR}/patched")
+weft_patched_sources("${CIMGUI}/imgui" "${CMAKE_CURRENT_LIST_DIR}/patches" "${IMGUI_PATCHED}" imgui.cpp imgui_tables.cpp imgui_widgets.cpp)
 add_library(cimgui SHARED
   "${CIMGUI}/cimgui.cpp"
-  "${CIMGUI}/imgui/imgui.cpp" "${CIMGUI}/imgui/imgui_demo.cpp" "${CIMGUI}/imgui/imgui_draw.cpp"
-  "${CIMGUI}/imgui/imgui_tables.cpp" "${CIMGUI}/imgui/imgui_widgets.cpp"
+  "${IMGUI_PATCHED}/imgui.cpp" "${CIMGUI}/imgui/imgui_demo.cpp" "${CIMGUI}/imgui/imgui_draw.cpp"
+  "${IMGUI_PATCHED}/imgui_tables.cpp" "${IMGUI_PATCHED}/imgui_widgets.cpp"
   "${CIMGUI}/imgui/misc/freetype/imgui_freetype.cpp"
   "${IMGUIZMO}/ImGuizmo.cpp" "${IMPLOT}/implot.cpp" "${IMPLOT}/implot_items.cpp" "${IMNODES}/imnodes.cpp"
   weft_imguizmo.cpp weft_implot.cpp weft_imnodes.cpp)

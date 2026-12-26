@@ -10,6 +10,7 @@ the build directory, applies the patches to the copies in the order of their nam
 | Library | Patches |
 |---|---|
 | `audio_decode` (stb_vorbis) | `audio_decode/patches/` |
+| `imgui` (Dear ImGui) | `imgui/patches/` |
 | `recast` (Detour, DetourTileCache) | `recast/patches/` |
 
 To add a patch, or to make one again after an update of the library:

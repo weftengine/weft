@@ -1,0 +1,44 @@
+Dear ImGui: End() and EndChild() in a scrolling table end the table first
+
+The scrolling region of a table is a window of its own. The recovery in End() ended the table while it was ending that window, and so ended the window twice.
+
+diff --git a/imgui.cpp b/imgui.cpp
+index 8294cf3..553ca4f 100644
+--- a/imgui.cpp
++++ b/imgui.cpp
+@@ -7012,9 +7012,27 @@ bool ImGui::BeginChildEx(const char* name, ImGuiID id, const ImVec2& size_arg, I
+     return ret;
+ }
+ 
++// The scrolling region of a table is a child window of its own, which only EndTable() may end: with End() or EndChild() called before it, the recovery in End() would end that window a second time.
++static void EndScrollingTableOfCurrentWindow()
++{
++    ImGuiContext& g = *GImGui;
++    for (int n = g.TablesTempDataStacked - 1; n >= 0; n--)
++    {
++        ImGuiTable* table = g.Tables.GetByIndex(g.TablesTempData[n].TableIndex);
++        if (table->InnerWindow != g.CurrentWindow || table->InnerWindow == table->OuterWindow)
++            continue;
++        while (g.CurrentTable != NULL && g.CurrentWindow == table->InnerWindow)
++        {
++            IM_ASSERT_USER_ERROR(0, "Missing EndTable()");
++            ImGui::EndTable();
++        }
++    }
++}
++
+ void ImGui::EndChild()
+ {
+     ImGuiContext& g = *GImGui;
++    EndScrollingTableOfCurrentWindow();
+     ImGuiWindow* child_window = g.CurrentWindow;
+ 
+     const ImGuiID backup_within_end_child_id = g.WithinEndChildID;
+@@ -8984,6 +9002,7 @@ bool ImGui::Begin(const char* name, bool* p_open, ImGuiWindowFlags flags)
+ void ImGui::End()
+ {
+     ImGuiContext& g = *GImGui;
++    EndScrollingTableOfCurrentWindow();
+     ImGuiWindow* window = g.CurrentWindow;
+ 
+     // Error checking: verify that user hasn't called End() too many times!

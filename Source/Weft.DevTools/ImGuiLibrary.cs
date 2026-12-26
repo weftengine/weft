@@ -31,6 +31,12 @@ public static unsafe partial class ImGuiLibrary
         _ => throw new ValueException("a color is a table of 3 or 4 numbers (red, green, blue, alpha), from 0 to 1"),
     };
 
+    private const ImGuiWindowFlags InternalWindowFlags = ImGuiWindowFlags.DockNodeHost | ImGuiWindowFlags.ChildWindow | ImGuiWindowFlags.Tooltip | ImGuiWindowFlags.Popup | ImGuiWindowFlags.Modal | ImGuiWindowFlags.ChildMenu;
+
+    /// <summary>The title is the window's id, and ImGui has no window without one.</summary>
+    private static byte[] Title(string title)
+        => title.Length > 0 && title[0] != '\0' ? Utf8.ToZeroTerminated(title) : throw new ValueException("a window needs a title (one that starts with ## is not shown)");
+
     // ---- Windows ---------------------------------------------------------------------------------------------------------------------
 
     /// <summary>Begins a window. Pass <c>true</c> for <c>open</c> to give it a close button; the second result is whether it is still open. Always call <c>end_window</c>.</summary>
@@ -43,7 +49,12 @@ public static unsafe partial class ImGuiLibrary
             return (false, isOpen);
         }
 
-        fixed (byte* name = Utf8.ToZeroTerminated(title))
+        if ((flags & InternalWindowFlags) != 0)
+        {
+            throw new ValueException("the flags dock_node_host, child_window, tooltip, popup, modal and child_menu are set by ImGui itself: use begin_child, begin_popup or begin_menu");
+        }
+
+        fixed (byte* name = Title(title))
         {
             if (open.Kind != ValueKind.Bool)
             {
@@ -486,10 +497,17 @@ public static unsafe partial class ImGuiLibrary
         }
     }
 
-    /// <summary>A table; when it returns true, fill it and call <c>end_table</c>.</summary>
+    /// <summary>A table of 1 to 511 columns; when it returns true, fill it and call <c>end_table</c>. When it returns false (the window is collapsed, or the table is scrolled out of sight), do neither.</summary>
     [Method]
     public static bool BeginTable(string id, int columns, ImGuiTableFlags flags = Weft.Native.CImGui.ImGuiTableFlags.RowBg | Weft.Native.CImGui.ImGuiTableFlags.BordersInnerH | Weft.Native.CImGui.ImGuiTableFlags.SizingStretchProp)
-        => ImGuiState.FrameOpen && Ui.BeginTable(id, columns, flags);
+    {
+        if (!ImGuiState.FrameOpen)
+        {
+            return false;
+        }
+
+        return columns is >= 1 and <= 511 ? Ui.BeginTable(id, columns, flags) : throw new ValueException($"a table has 1 to 511 columns, not {columns}");
+    }
 
     [Method]
     public static void EndTable()
@@ -668,7 +686,7 @@ public static unsafe partial class ImGuiLibrary
             return false;
         }
 
-        fixed (byte* text = Utf8.ToZeroTerminated(title))
+        fixed (byte* text = Title(title))
         {
             return ImGui.BeginPopupModal(text, null, ImGuiWindowFlags.None);
         }
@@ -734,7 +752,8 @@ public static unsafe partial class ImGuiLibrary
     {
         if (ImGuiState.FrameOpen)
         {
-            ImGui.PushStyleColorVec4(color, Color(value));
+            // `count` is a name of the enum too, and not a color.
+            ImGui.PushStyleColorVec4(color is >= 0 and < ImGuiCol.Count ? color : throw new ValueException("this is not the name of a color"), Color(value));
         }
     }
 
@@ -752,7 +771,7 @@ public static unsafe partial class ImGuiLibrary
     {
         if (ImGuiState.FrameOpen)
         {
-            ImGui.PushStyleVarFloat(variable, value);
+            ImGui.PushStyleVarFloat(variable is >= 0 and < ImGuiStyleVar.Count ? variable : throw new ValueException("this is not the name of a style variable"), value);
         }
     }
 

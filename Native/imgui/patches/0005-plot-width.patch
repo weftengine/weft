@@ -1,0 +1,15 @@
+Dear ImGui: a plot of a width that does not fit an int draws nothing or every value, and not two billion lines
+
+diff --git a/imgui_widgets.cpp b/imgui_widgets.cpp
+index 9e81d2a..ff047c6 100644
+--- a/imgui_widgets.cpp
++++ b/imgui_widgets.cpp
+@@ -9113,7 +9113,7 @@ int ImGui::PlotEx(ImGuiPlotType plot_type, const char* label, float (*values_get
+     int idx_hovered = -1;
+     if (values_count >= values_count_min)
+     {
+-        int res_w = ImMin((int)frame_size.x, values_count) + ((plot_type == ImGuiPlotType_Lines) ? -1 : 0);
++        int res_w = (frame_size.x >= (float)values_count ? values_count : frame_size.x > 0.0f ? (int)frame_size.x : 0) + ((plot_type == ImGuiPlotType_Lines) ? -1 : 0);
+         int item_count = values_count + ((plot_type == ImGuiPlotType_Lines) ? -1 : 0);
+ 
+         // Tooltip on hover

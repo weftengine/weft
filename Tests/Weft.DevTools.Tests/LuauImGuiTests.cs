@@ -180,6 +180,67 @@ public sealed unsafe class LuauImGuiTests : IDisposable
         Assert.True(VertexCount() > 0);
     }
 
+    [Theory]
+    [InlineData("imgui.table_next_row()")]
+    [InlineData("imgui.table_next_column() imgui.table_headers_row() imgui.table_setup_column('a') imgui.end_table()")]
+    [InlineData("imgui.end_tab_item() if imgui.begin_tab_bar('bar') then imgui.end_tab_item() imgui.end_tab_bar() end")]
+    [InlineData("imgui.end_child() imgui.end_popup() imgui.end_menu() imgui.end_main_menu_bar() imgui.tree_pop() imgui.pop_id() imgui.end_disabled()")]
+    [InlineData("imgui.begin_main_menu_bar() imgui.begin_main_menu_bar() imgui.end_main_menu_bar()")]
+    public void ACallOutsideItsScopeDoesNothing(string calls) => DoesNotBreakTheFrames(calls);
+
+    [Theory]
+    [InlineData("imgui.begin_table('t', 2, { 'scroll_y' }) imgui.text('x')")]
+    [InlineData("imgui.begin_table('t', 2, { 'scroll_y' }) imgui.table_next_column() imgui.begin_table('inner', 2) imgui.table_next_column()")]
+    [InlineData("imgui.begin_child('c', 100, 100) imgui.begin_table('t', 2, { 'scroll_x' }) imgui.end_child()")]
+    [InlineData("imgui.begin_table('t', 2) imgui.table_next_column() imgui.begin_table('t', 3) imgui.table_next_column() imgui.end_table() imgui.table_next_column()")]
+    [InlineData("imgui.begin_table('t', 5) imgui.table_next_column() imgui.end_table() imgui.begin_table('t', 40) for i = 1, 41 do imgui.table_next_column() end")]
+    [InlineData(@"imgui.begin_table('t', 2) imgui.table_next_column() imgui.begin_window('Other') imgui.begin_table('u', 40) imgui.table_next_column()
+                  imgui.begin_window('Calls') imgui.begin_table('v', 3) imgui.table_next_column() imgui.end_table() imgui.end_window() imgui.table_next_column()")]
+    public void ATableThatIsNotEndedWhereItWasBegunDoesNotBreakTheFrames(string calls) => DoesNotBreakTheFrames(calls);
+
+    [Fact]
+    public void ATabBarLeftOpenInATableWithoutRoomIsClosedAtTheEndOfTheFrame()
+    {
+        InFrame("imgui.set_next_window_pos(800, 0 / 0) imgui.begin_table('t', 2, { 'scroll_x' }) imgui.table_next_row() imgui.table_next_column() imgui.begin_tab_bar('bar') imgui.button('b')");
+        DoesNotBreakTheFrames("");
+    }
+
+    [Theory]
+    [InlineData("0 / 0")]
+    [InlineData("-1e30")]
+    [InlineData("1e30")]
+    public void APlotOfNoRealWidthIsNotDrawnForever(string width) 
+    {
+        InFrame($"imgui.set_next_item_width({width}) imgui.plot_lines('p', {{ 1, 2, 3 }})");
+        DoesNotBreakTheFrames("");
+    }
+
+    [Theory]
+    [InlineData("imgui.begin_table('t', 0)", "a table has 1 to 511 columns, not 0")]
+    [InlineData("imgui.begin_table('t', -1)", "a table has 1 to 511 columns, not -1")]
+    [InlineData("imgui.begin_table('t', 40000)", "a table has 1 to 511 columns, not 40000")]
+    [InlineData("imgui.push_style_color('count', { 1, 1, 1 })", "not the name of a color")]
+    [InlineData("imgui.push_style_var('count', 1)", "not the name of a style variable")]
+    [InlineData("imgui.begin_window('')", "a window needs a title")]
+    [InlineData("imgui.begin_window('\\0x')", "a window needs a title")]
+    [InlineData("imgui.open_popup('') imgui.begin_popup_modal('')", "a window needs a title")]
+    [InlineData("imgui.begin_window('w', nil, { 'popup' })", "are set by ImGui itself")]
+    [InlineData("imgui.begin_window('w', nil, { 'child_menu', 'no_resize' })", "are set by ImGui itself")]
+    public void AnArgumentThatImGuiCannotTakeIsAnError(string call, string message)
+        => Assert.Contains(message, Assert.Throws<ScriptException>(() => InFrame(call)).Message);
+
+    /// <summary>Runs the calls in a window for a few frames, then a correct window, which must still be drawn.</summary>
+    private void DoesNotBreakTheFrames(string calls)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            InFrame($"imgui.begin_window('Calls') {calls} imgui.end_window()");
+        }
+
+        InTwoFrames("imgui.begin_window('Fine') if imgui.begin_table('t', 2) then imgui.table_next_row() imgui.table_next_column() imgui.text('x') imgui.end_table() end imgui.end_window()");
+        Assert.True(VertexCount() > 0);
+    }
+
     [Fact]
     public void FlagsAreListsOfNamesAndAMistakeNamesTheChoices()
     {

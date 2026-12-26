@@ -37,7 +37,7 @@ devtools.on_gui(function()
 end)
 ```
 
-- **Conventions:** Functions are `snake_case`; widgets return `changed, value`; `begin_*` returns open state and must pair with `end_*` (mismatches are recovered at frame end). Colors are `{ r, g, b }` or `{ r, g, b, a }` in `[0, 1]`, combo indices are 1-based, and flags/conditions use enum strings (`{ "no_title_bar", "no_resize" }`, `"always"`).
+- **Conventions:** Functions are `snake_case`; widgets return `changed, value`; `begin_*` returns open state and must pair with `end_*`: always for windows and children, and only when `begin_*` returned true for everything else. A missing `end_*` is made up for at the end of the frame, and a call outside its scope (`table_next_row` without a table) does nothing. Colors are `{ r, g, b }` or `{ r, g, b, a }` in `[0, 1]`, combo indices are 1-based, and flags/conditions use enum strings (`{ "no_title_bar", "no_resize" }`, `"always"`).
 - **Available surface:** Windows, text, widgets, layout, IDs (`##`/`###`), trees, tables, menus, tabs, popups, tooltips, style, and `imgui.show_demo_window()`. (`devtools.frame_open()` checks whether an ImGui frame is active; ImPlot, ImGuizmo, and imnodes are C#-only.)
 
 ## Profiling a script

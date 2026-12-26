@@ -1,0 +1,25 @@
+Dear ImGui: the recovery of a tab bar ends in a window that skips its items
+
+EndTabBar() does nothing in such a window (a hidden table column makes one), and the recovery called it until it worked.
+
+diff --git a/imgui.cpp b/imgui.cpp
+index 4fa05fd..023be15 100644
+--- a/imgui.cpp
++++ b/imgui.cpp
+@@ -12056,6 +12056,8 @@ void    ImGui::ErrorRecoveryTryToRecoverWindowState(const ImGuiErrorRecoveryStat
+     ImGuiWindow* window = g.CurrentWindow;
+ 
+     // FIXME: Can't recover from inside BeginTabItem/EndTabItem yet.
++    const bool backup_skip_items = window->SkipItems;
++    window->SkipItems = false; // EndTabBar() and EndMenuBar() do nothing in a window that skips its items (e.g. in a hidden table column): the loop would never end.
+     while (g.CurrentTabBar != NULL && g.CurrentTabBar->Window == window) //-V1044
+     {
+         IM_ASSERT_USER_ERROR(0, "Missing EndTabBar()");
+@@ -12071,6 +12073,7 @@ void    ImGui::ErrorRecoveryTryToRecoverWindowState(const ImGuiErrorRecoveryStat
+         IM_ASSERT_USER_ERROR(0, "Missing EndMenuBar()");
+         EndMenuBar();
+     }
++    window->SkipItems = backup_skip_items;
+     while (window->DC.TreeDepth > state_in->SizeOfTreeStack) //-V1044
+     {
+         IM_ASSERT_USER_ERROR(0, "Missing TreePop()");

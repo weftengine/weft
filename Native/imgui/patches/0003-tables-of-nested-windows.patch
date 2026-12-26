@@ -1,0 +1,56 @@
+Dear ImGui: keep the stack of open tables right across windows
+
+A table could be begun inside itself, or again with other columns in the same frame. A window that was begun again went on with its table while the table of another window was open.
+The data of an open table was not found again after the tables of another window had made the buffer grow.
+
+diff --git a/imgui.cpp b/imgui.cpp
+index 553ca4f..4fa05fd 100644
+--- a/imgui.cpp
++++ b/imgui.cpp
+@@ -4887,7 +4887,19 @@ static void SetCurrentWindow(ImGuiWindow* window)
+     ImGuiContext& g = *GImGui;
+     g.CurrentWindow = window;
+     g.StackSizesInBeginForCurrentWindow = g.CurrentWindow ? &g.CurrentWindowStack.back().StackSizesInBegin : NULL;
+-    g.CurrentTable = window && window->DC.CurrentTableIdx != -1 ? g.Tables.GetByIndex(window->DC.CurrentTableIdx) : NULL;
++    g.CurrentTable = NULL;
++    if (window && window->DC.CurrentTableIdx != -1 && g.TablesTempDataStacked > 0)
++    {
++        // Only the last table that was begun can go on: tables end in the reverse order, and the window may have been begun again inside a table of another one.
++        // The tables of other windows may have grown the buffer since, which moves the data of this one.
++        ImGuiTableTempData* temp_data = &g.TablesTempData[g.TablesTempDataStacked - 1];
++        if (temp_data->TableIndex == window->DC.CurrentTableIdx)
++        {
++            g.CurrentTable = g.Tables.GetByIndex(temp_data->TableIndex);
++            g.CurrentTable->TempData = temp_data;
++            g.CurrentTable->DrawSplitter = &temp_data->DrawSplitter;
++        }
++    }
+     if (window)
+     {
+         if (g.IO.BackendFlags & ImGuiBackendFlags_RendererHasTextures)
+diff --git a/imgui_tables.cpp b/imgui_tables.cpp
+index 5f55b06..0f662e3 100644
+--- a/imgui_tables.cpp
++++ b/imgui_tables.cpp
+@@ -359,6 +359,9 @@ bool    ImGui::BeginTableEx(const char* name, ImGuiID id, int columns_count, ImG
+ 
+     // Acquire temporary buffers
+     const int table_idx = g.Tables.GetIndex(table);
++    for (int n = 0; n < g.TablesTempDataStacked; n++)
++        IM_ASSERT_USER_ERROR_RETV(g.TablesTempData[n].TableIndex != table_idx, false, "BeginTable() inside the table of the same ID!");
++    IM_ASSERT_USER_ERROR_RETV(table->LastFrameActive != g.FrameCount || table->ColumnsCount == columns_count, false, "BeginTable(): Cannot change columns count mid-frame while preserving same ID");
+     if (++g.TablesTempDataStacked > g.TablesTempData.Size)
+         g.TablesTempData.resize(g.TablesTempDataStacked, ImGuiTableTempData());
+     ImGuiTableTempData* temp_data = table->TempData = &g.TablesTempData[g.TablesTempDataStacked - 1];
+@@ -1674,7 +1677,10 @@ void    ImGui::EndTable()
+         g.CurrentTable->TempData = temp_data;
+         g.CurrentTable->DrawSplitter = &temp_data->DrawSplitter;
+     }
+-    outer_window->DC.CurrentTableIdx = g.CurrentTable ? g.Tables.GetIndex(g.CurrentTable) : -1;
++    outer_window->DC.CurrentTableIdx = -1;
++    for (int n = g.TablesTempDataStacked - 1; n >= 0 && outer_window->DC.CurrentTableIdx == -1; n--) // Not always the last one: the window may have been begun again inside a table of another window.
++        if (g.TablesTempData[n].WindowID == outer_window->ID)
++            outer_window->DC.CurrentTableIdx = g.TablesTempData[n].TableIndex;
+     NavUpdateCurrentWindowIsScrollPushableX();
+ }
+ 

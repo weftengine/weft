@@ -1,0 +1,73 @@
+Dear ImGui: a call outside its scope is a recoverable error, not only an assert
+
+These calls checked with IM_ASSERT, which a release build leaves out, and went on through a null pointer or past an array. They say it as the calls next to them do, and do nothing.
+
+diff --git a/imgui.cpp b/imgui.cpp
+index 003eb9d..8294cf3 100644
+--- a/imgui.cpp
++++ b/imgui.cpp
+@@ -7018,7 +7018,7 @@ void ImGui::EndChild()
+     ImGuiWindow* child_window = g.CurrentWindow;
+ 
+     const ImGuiID backup_within_end_child_id = g.WithinEndChildID;
+-    IM_ASSERT(child_window->Flags & ImGuiWindowFlags_ChildWindow);   // Mismatched BeginChild()/EndChild() calls
++    IM_ASSERT_USER_ERROR_RET(child_window->Flags & ImGuiWindowFlags_ChildWindow, "Calling EndChild() in wrong window!");   // Mismatched BeginChild()/EndChild() calls
+ 
+     g.WithinEndChildID = child_window->ID;
+     ImVec2 child_size = child_window->Size;
+diff --git a/imgui_tables.cpp b/imgui_tables.cpp
+index a1757ed..5f55b06 100644
+--- a/imgui_tables.cpp
++++ b/imgui_tables.cpp
+@@ -326,7 +326,7 @@ bool    ImGui::BeginTableEx(const char* name, ImGuiID id, int columns_count, ImG
+         return false;
+ 
+     // Sanity checks
+-    IM_ASSERT(columns_count > 0 && columns_count < IMGUI_TABLE_MAX_COLUMNS);
++    IM_ASSERT_USER_ERROR_RETV(columns_count > 0 && columns_count < IMGUI_TABLE_MAX_COLUMNS, false, "BeginTable() needs between 1 and 511 columns!");
+     if (flags & ImGuiTableFlags_ScrollX)
+         IM_ASSERT(inner_width >= 0.0f);
+ 
+@@ -2060,6 +2060,7 @@ void ImGui::TableNextRow(ImGuiTableRowFlags row_flags, float row_min_height)
+ {
+     ImGuiContext& g = *GImGui;
+     ImGuiTable* table = g.CurrentTable;
++    IM_ASSERT_USER_ERROR_RET(table != NULL, "Call should only be done while in BeginTable() scope!");
+ 
+     if (!table->IsLayoutLocked)
+         TableUpdateLayout(table);
+diff --git a/imgui_widgets.cpp b/imgui_widgets.cpp
+index 16c2c82..9e81d2a 100644
+--- a/imgui_widgets.cpp
++++ b/imgui_widgets.cpp
+@@ -9328,7 +9328,7 @@ bool ImGui::BeginMenuBar()
+     if (!(window->Flags & ImGuiWindowFlags_MenuBar))
+         return false;
+ 
+-    IM_ASSERT(!window->DC.MenuBarAppending);
++    IM_ASSERT_USER_ERROR_RETV(!window->DC.MenuBarAppending, false, "Calling BeginMenuBar() inside the same menu-bar!");
+     BeginGroup(); // Backup position on layer 0 // FIXME: Misleading to use a group for that backup/restore
+     PushID("##MenuBar");
+ 
+@@ -9473,7 +9473,11 @@ bool ImGui::BeginMainMenuBar()
+ 
+     // Temporarily disable _NoSavedSettings, in the off-chance that tables or child windows submitted within the menu-bar may want to use settings. (#8356)
+     g.CurrentWindow->Flags &= ~ImGuiWindowFlags_NoSavedSettings;
+-    BeginMenuBar();
++    if (!BeginMenuBar())
++    {
++        End();
++        return false;
++    }
+     return is_open;
+ }
+ 
+@@ -10791,7 +10795,7 @@ void    ImGui::EndTabItem()
+ 
+     ImGuiTabBar* tab_bar = g.CurrentTabBar;
+     IM_ASSERT_USER_ERROR_RET(tab_bar != NULL, "Needs to be called between BeginTabBar() and EndTabBar()!");
+-    IM_ASSERT(tab_bar->LastTabItemIdx >= 0);
++    IM_ASSERT_USER_ERROR_RET(tab_bar->LastTabItemIdx >= 0 && tab_bar->LastTabItemIdx < tab_bar->Tabs.Size, "Calling EndTabItem() without BeginTabItem()!");
+     ImGuiTabItem* tab = &tab_bar->Tabs[tab_bar->LastTabItemIdx];
+     if (!(tab->Flags & ImGuiTabItemFlags_NoPushId))
+         PopID();
