@@ -14,11 +14,16 @@ namespace Weft.Physics;
 [WeftClass]
 public sealed unsafe partial class PhysicsShape : EngineObject
 {
-    private AjShape* _shape;
+    // Jolt lets go of a shape in a shape by recursion, so there is an end to how far they go into each other.
+    private const int MaxDepth = 32;
 
-    private PhysicsShape(AjShape* shape, string kind)
+    private AjShape* _shape;
+    private readonly int _depth;
+
+    private PhysicsShape(AjShape* shape, string kind, int depth)
     {
         _shape = shape;
+        _depth = depth;
         Kind = kind;
     }
 
@@ -59,7 +64,7 @@ public sealed unsafe partial class PhysicsShape : EngineObject
     }
 
     /// <summary>Takes over a shape Jolt made (with one reference, ours).</summary>
-    internal static PhysicsShape Own(AjShape* shape, string kind)
+    internal static PhysicsShape Own(AjShape* shape, string kind, int depth = 0)
     {
         if (shape == null)
         {
@@ -72,7 +77,7 @@ public sealed unsafe partial class PhysicsShape : EngineObject
             throw new ValueException($"the {kind} shape is too large");
         }
 
-        return new PhysicsShape(shape, kind);
+        return new PhysicsShape(shape, kind, depth);
     }
 
     private static void Check(float value, string name)
@@ -247,6 +252,17 @@ public sealed unsafe partial class PhysicsShape : EngineObject
 
     // ---- Combining --------------------------------------------------------------------------------------------------------------
 
+    private static int DepthAbove(params ReadOnlySpan<PhysicsShape> children)
+    {
+        int depth = 0;
+        foreach (PhysicsShape child in children)
+        {
+            depth = Math.Max(depth, child._depth + 1);
+        }
+
+        return depth <= MaxDepth ? depth : throw new ValueException($"shapes can be put into each other {MaxDepth} times at most (offset, scaled and compound)");
+    }
+
     /// <summary>Several shapes at fixed places in one: the child <c>i</c> at <paramref name="positions"/>[i] turned by <paramref name="rotations"/>[i] (identity when the list is shorter).</summary>
     [Method]
     public static PhysicsShape Compound(PhysicsShape[] children, Vector3[] positions, Quaternion[] rotations)
@@ -262,6 +278,7 @@ public sealed unsafe partial class PhysicsShape : EngineObject
             throw new ValueException($"a compound shape needs a position for each of its {children.Length} children, got {positions.Length}");
         }
 
+        int depth = DepthAbove(children);
         var handles = new AjShape*[children.Length];
         var positionData = new AjVec3[children.Length];
         var rotationData = new AjQuat[children.Length];
@@ -276,7 +293,7 @@ public sealed unsafe partial class PhysicsShape : EngineObject
         fixed (AjVec3* positionPointer = positionData)
         fixed (AjQuat* rotationPointer = rotationData)
         {
-            return Own(JoltApi.ShapeStaticCompound(childData, positionPointer, rotationPointer, (uint)children.Length), "compound");
+            return Own(JoltApi.ShapeStaticCompound(childData, positionPointer, rotationPointer, (uint)children.Length), "compound", depth);
         }
     }
 
@@ -285,7 +302,8 @@ public sealed unsafe partial class PhysicsShape : EngineObject
     public static PhysicsShape Offset(PhysicsShape shape, Vector3 position, Quaternion rotation)
     {
         PhysicsLibrary.EnsureInitialized();
-        return Own(JoltApi.ShapeOffset(shape.Native, Convert.ToJolt(position), Convert.ToJolt(rotation)), "offset");
+        int depth = DepthAbove(shape);
+        return Own(JoltApi.ShapeOffset(shape.Native, Convert.ToJolt(position), Convert.ToJolt(rotation)), "offset", depth);
     }
 
     /// <summary>The shape stretched by <paramref name="scale"/>; fails when the shape cannot be scaled so (<see cref="IsValidScale"/>).</summary>
@@ -298,6 +316,7 @@ public sealed unsafe partial class PhysicsShape : EngineObject
             throw new ValueException($"a {shape.Kind} cannot be scaled by ({scale.X}, {scale.Y}, {scale.Z})");
         }
 
-        return Own(JoltApi.ShapeScaled(shape.Native, Convert.ToJolt(scale)), "scaled");
+        int depth = DepthAbove(shape);
+        return Own(JoltApi.ShapeScaled(shape.Native, Convert.ToJolt(scale)), "scaled", depth);
     }
 }

@@ -660,6 +660,41 @@ public class ShapeTests : PhysicsFixture
     }
 
     [Fact]
+    public void ALimitOfAnySizeTakesTheMemoryOfTheHitsThereAre()
+    {
+        for (int i = 0; i < 100; i++)
+        {
+            AddBox(new Double3(0, 0, 0), motion: MotionKind.Static);
+        }
+
+        var hits = new List<PhysicsHit>();
+        var entities = new List<Entity>();
+        foreach ((int limit, int expected) in new[] { (int.MaxValue, 100), (80, 80), (3, 3), (0, 100) })
+        {
+            var options = new QueryOptions { Limit = limit };
+            Assert.Equal(100, Physics.RaycastAll(new Double3(-5, 0, 0), new Vector3(1, 0, 0), 1000, hits, options));
+            Assert.Equal(expected, hits.Count);
+            Assert.Equal(100, Physics.EntitiesAt(new Double3(0.1, 0.1, 0.1), entities, options));
+            Assert.Equal(expected, entities.Count);
+        }
+    }
+
+    [Fact]
+    public void ShapesGoIntoEachOtherSoManyTimesOnly()
+    {
+        PhysicsShape shape = PhysicsShape.Sphere(1);
+        for (int i = 0; i < 32; i++)
+        {
+            shape = PhysicsShape.Offset(shape, Vector3.UnitX, Quaternion.Identity);
+        }
+
+        Assert.Equal(32, shape.CenterOfMass.X, 0.01f);
+        Assert.Throws<ValueException>(() => PhysicsShape.Offset(shape, Vector3.UnitX, Quaternion.Identity));
+        Assert.Throws<ValueException>(() => PhysicsShape.Scaled(shape, new Vector3(2)));
+        Assert.Throws<ValueException>(() => PhysicsShape.Compound([PhysicsShape.Sphere(1), shape], [Vector3.Zero, Vector3.One], []));
+    }
+
+    [Fact]
     public void AHeightOf1e30IsAHoleAndTheOtherHeightsKeepTheirPrecision()
     {
         int size = 9;

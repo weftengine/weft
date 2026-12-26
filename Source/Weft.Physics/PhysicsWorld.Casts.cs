@@ -124,12 +124,13 @@ public sealed unsafe partial class PhysicsWorld
     private int Collect(in NativeQuery query, float scale, int limit, List<PhysicsHit> into)
     {
         into.Clear();
-        int capacity = limit > 0 ? limit : FirstBatch;
+        int wanted = limit > 0 ? limit : int.MaxValue;
+        int capacity = Math.Min(wanted, FirstBatch);
         AjQueryHit* buffer = HitBuffer(capacity);
         uint total = RunQuery(in query, buffer, (uint)capacity);
-        if (limit <= 0 && total > capacity)
+        if (total > capacity && wanted > capacity)
         {
-            capacity = (int)total;
+            capacity = (int)Math.Min(total, (uint)wanted); // the room that is needed, not what a script asked for
             buffer = HitBuffer(capacity);
             total = RunQuery(in query, buffer, (uint)capacity);
         }
@@ -488,20 +489,14 @@ public sealed unsafe partial class PhysicsWorld
         entities.Clear();
         uint* ignoreIds = stackalloc uint[IgnoreStack];
         AjQueryFilter filter = MakeFilter(in options, NoBody, ignoreIds);
-        int capacity = options.Limit > 0 ? options.Limit : FirstBatch;
-        uint* ids = stackalloc uint[FirstBatch];
+        int wanted = options.Limit > 0 ? options.Limit : int.MaxValue;
+        int capacity = Math.Min(wanted, FirstBatch);
+        uint* buffer = stackalloc uint[FirstBatch];
         uint[]? heap = null;
-        uint* buffer = ids;
-        if (capacity > FirstBatch)
-        {
-            heap = GC.AllocateUninitializedArray<uint>(capacity, pinned: true);
-            buffer = (uint*)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(heap));
-        }
-
         uint total = JoltApi.CollidePoint(_native, Convert.ToJolt(point), &filter, buffer, (uint)capacity);
-        if (options.Limit <= 0 && total > capacity)
+        if (total > capacity && wanted > capacity)
         {
-            capacity = (int)total;
+            capacity = (int)Math.Min(total, (uint)wanted);
             heap = GC.AllocateUninitializedArray<uint>(capacity, pinned: true);
             buffer = (uint*)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(heap));
             total = JoltApi.CollidePoint(_native, Convert.ToJolt(point), &filter, buffer, (uint)capacity);
