@@ -16,6 +16,13 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
+# A Windows has the C runtime (ucrtbase.dll) and not the compiler's (vcruntime140.dll) and C++'s (msvcp140.dll): a player would have to install those, so they are linked in. The C runtime stays the shared one, so that
+# memory one library allocates can be freed by another (libktx's files, by BasisEncoder). Tests/Weft.Native.Tests/WindowsLibraryTests.cs checks what the libraries need.
+if(MSVC)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
+  add_link_options(/NODEFAULTLIB:libucrt.lib /DEFAULTLIB:ucrt.lib)
+endif()
+
 # Libraries land in Bin/native/<rid>, where the tests and the samples pick them up.
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
   set(WEFT_OS win)

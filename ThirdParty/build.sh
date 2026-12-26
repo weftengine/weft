@@ -59,6 +59,15 @@ check_macos() {
   [ -z "$others" ] || die "$1 links libraries that a player may not have: $others"
 }
 
+# check_windows <library>: nothing but the system's libraries. The C runtime (ucrtbase.dll, by its api-ms-win-crt names) is one of them since Windows 10; the compiler's and C++'s (vcruntime140.dll, msvcp140.dll) are not.
+check_windows() {
+  local others imports
+  case $1 in *.dll) ;; *) return 0 ;; esac
+  imports=$(objdump -p "$1")
+  others=$(awk '/DLL Name:/ {print $3}' <<<"$imports" | grep -iE '^(vcruntime|msvcp|concrt|vcomp|ucrtbased|lib)' || true)
+  [ -z "$others" ] || die "$1 links libraries that a player may not have: $others"
+}
+
 # loads_at_runtime <library> <soname>...: the backends that are loaded when they are there, which a build without their headers leaves out silently.
 loads_at_runtime() {
   local names name
@@ -128,9 +137,9 @@ build_gns() {
       install_name_tool -id @rpath/$name "$out/$name"
       strip -x "$out/$name" ;;
     win-x64)
-      # The C runtime is the shared one, as in the rest of the engine; the crypto is Windows' own (BCrypt).
-      vcpkg install protobuf --triplet x64-windows-static-md
-      gns build x64-windows-static-md -A x64 -DUSE_CRYPTO=BCrypt -DUSE_CRYPTO25519=Reference -DProtobuf_USE_STATIC_LIBS=ON
+      # The runtimes of C, C++ and the compiler are linked in: a player may not have them. The crypto is Windows' own (BCrypt).
+      vcpkg install protobuf --triplet x64-windows-static
+      gns build x64-windows-static -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DUSE_CRYPTO=BCrypt -DUSE_CRYPTO25519=Reference -DProtobuf_USE_STATIC_LIBS=ON
       cp build/bin/Release/GameNetworkingSockets.dll build/src/Release/GameNetworkingSockets.lib "$out/" ;;
   esac
 }
@@ -151,6 +160,7 @@ for file in *; do
   case $rid in
     linux-x64) check_linux "$PWD/$file" ;;
     osx-universal) check_macos "$PWD/$file" ;;
+    win-x64) check_windows "$PWD/$file" ;;
   esac
 done
 echo "Built into ${out#"$root"/}:"

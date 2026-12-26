@@ -324,7 +324,8 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
   -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIB=ON -DBUILD_STATIC_LIB=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DUSE_STEAMWEBRTC=OFF`, which needs protobuf, Abseil and OpenSSL installed) in `Bin/native/<rid>/`, which
   `./build.sh native` and `NativeLibraries.props` use first. Without any, the shim below is not built and networking stays off.
 - Not vendored: Windows on Arm and a macOS x64-only build.
-- vcpkg is pinned to a release in the script, and uses the release-only triplets (`x64-linux-release`, `arm64-osx-release`, `x64-osx-release`) and, on Windows, `x64-windows-static-md` with `-DProtobuf_USE_STATIC_LIBS=ON`.
+- vcpkg is pinned to a release in the script, and uses the release-only triplets (`x64-linux-release`, `arm64-osx-release`, `x64-osx-release`) and, on Windows, `x64-windows-static` with `-DProtobuf_USE_STATIC_LIBS=ON`. The committed Windows file is
+  older than that: it was built with `x64-windows-static-md` and needs the Visual C++ runtime (`msvcp140.dll`, `vcruntime140.dll`), which the script refuses now. The next build of it needs neither.
 
 ## net (our own shim over GameNetworkingSockets)
 
