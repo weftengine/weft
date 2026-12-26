@@ -872,7 +872,8 @@ public sealed unsafe partial class ReplicationSystem
 
         foreach (EntityTrack track in _byNetId.Values)
         {
-            if (!conn.Entities.ContainsKey(track.NetId) && IsRelevant(conn, track))
+            // One that a handler of this very tick made has not been looked at yet (its name, its prefab): it goes with the next.
+            if (track.Stamp == _stamp && !conn.Entities.ContainsKey(track.NetId) && IsRelevant(conn, track))
             {
                 Spawn(conn, track);
             }

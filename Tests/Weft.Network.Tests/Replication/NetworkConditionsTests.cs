@@ -598,4 +598,24 @@ public sealed class NetworkConditionsTests : IDisposable
             Pump(() => client.Find(carId).IsNull, all);
         }
     }
+
+    [Fact]
+    public void WhatASpawnedHandlerMakesHasItsNameOnTheClient()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        Entity crate = default;
+        server.Replication.Spawned.Connect(entity =>
+        {
+            if (crate.IsNull)
+            {
+                crate = server.Spawn(new Double3(1, 0, 0), "Crate");
+            }
+        });
+        _ = server.Spawn(Double3.Zero, "Box");
+        Pump(() => !crate.IsNull && !client.Find(server.NetIdOf(crate)).IsNull, With(server, client));
+
+        Assert.Equal("Crate", client.World.GetName(client.Find(server.NetIdOf(crate))));
+    }
 }
