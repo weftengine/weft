@@ -644,6 +644,15 @@ public sealed unsafe partial class World
     // it made goes.
     private void PutBack(WorldSnapshot backup, List<Entity> made)
     {
+        // What was made goes last (an old entity may be below it by now), so it must not stand in the way of an old name meanwhile.
+        foreach (Entity entity in made)
+        {
+            if (IsAlive(entity))
+            {
+                SetName(entity, "");
+            }
+        }
+
         RestoreEntitiesCore(backup);
         foreach (Entity entity in made)
         {

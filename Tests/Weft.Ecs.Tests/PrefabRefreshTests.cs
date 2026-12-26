@@ -785,6 +785,21 @@ public sealed class PrefabRefreshTests : PrefabTestBase
     }
 
     [Fact]
+    public void AnInstanceThatIsPutBackHasItsNamesAgain()
+    {
+        World.RegisterAssetType("model", _ => AssetRef.FromPath("res://models/box.glb"), _ => throw new DivideByZeroException("a converter that fails in a way nobody expected"));
+        Entity lamp = World.Instantiate(LampPath);
+        Entity bulb = Child(lamp, "Bulb");
+
+        // A new entity takes the name of the old one, which is renamed; then the model throws.
+        PrefabUpdate update = ChangeLamp(text => Replace(text, "<Entity id=\"2\" name=\"Bulb\">", "<Entity id=\"4\" name=\"Bulb\"/><Entity id=\"2\" name=\"Glow\"><Furnished Count=\"1\" Model=\"res://models/box.glb\"/>"));
+
+        Assert.Equal([lamp], update.Failed.Select(f => f.Instance));
+        Assert.Equal(["Bulb", "Base"], NamesBelow(World, lamp));
+        Assert.Equal(bulb, Child(lamp, "Bulb"));
+    }
+
+    [Fact]
     public void ManyInstancesAndReferrersAreUpdatedInOnePassOverTheWorld()
     {
         const int Count = 2000;
