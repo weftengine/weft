@@ -105,8 +105,8 @@ internal sealed unsafe class RagdollSync
 
     public bool Has(Entity entity) => _instances.ContainsKey(entity.Id);
 
-    /// <summary>Whether the ragdoll of this entity has bodies in the world now.</summary>
-    public bool HasBodies(Entity entity) => _instances.TryGetValue(entity.Id, out Instance? instance) && instance.Native != null;
+    /// <summary>The bodies that the ragdoll of this entity has in the world now.</summary>
+    public ReadOnlySpan<BodyRecord> PartsOf(Entity entity) => _instances.TryGetValue(entity.Id, out Instance? instance) ? instance.Records : [];
 
     public void Destroy()
     {
@@ -747,6 +747,5 @@ internal sealed unsafe class RagdollSync
         instance.Records = [];
         instance.State = State.None;
         instance.Driven = false;
-        _physics.PartsGone(instance.Entity);
     }
 }

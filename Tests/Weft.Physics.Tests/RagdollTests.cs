@@ -394,6 +394,56 @@ public sealed class RagdollTests : PhysicsFixture
     }
 
     [Fact]
+    public void ARagdollLeavesAZoneWithItsLastPart()
+    {
+        // The hitboxes follow the pose exactly; the zone is a box of 10 m whose top is at y 0.
+        Entity zone = Spawn(new Double3(0, -5, 0));
+        Physics.AddBody(zone, new BodyDesc { Shape = PhysicsShape.Box(new Vector3(5)), Motion = MotionKind.Static, IsSensor = true });
+        var log = new List<string>();
+        Physics.SensorEntered.Connect((sensor, other) => log.Add("in"));
+        Physics.SensorExited.Connect((sensor, other) => log.Add("out"));
+        Entity person = Person(new Ragdoll { Hitboxes = true }, new Double3(0, 0, 0));
+
+        void MoveTo(float y)
+        {
+            Physics.SetRagdollAnimationPose(person, BindPose(new Vector3(0, y, 0)), Step);
+            Run(3 * Step);
+        }
+
+        MoveTo(3);
+        Assert.Empty(log);
+        MoveTo(-2); // all of it
+        Assert.Equal(["in"], log);
+        MoveTo(-1); // the head, the spine and the arms are out, the legs are in
+        Assert.Equal(["in"], log);
+        MoveTo(3);
+        Assert.Equal(["in", "out"], log);
+
+        // The bodies go while they are in it: one end, and none is left over for the next time.
+        MoveTo(-2);
+        Ecs.Remove<Ragdoll>(person);
+        Run(2 * Step);
+        Assert.Equal(["in", "out", "in", "out"], log);
+    }
+
+    [Fact]
+    public void AnInterestInContactsThatComesLaterReachesTheParts()
+    {
+        Entity person = Person(new Ragdoll { Mode = RagdollMode.Simulated }, new Double3(0, 0.02, 0), ground: true);
+        Physics.SetRagdollAnimationPose(person, BindPose(), Step);
+        Run(2);
+        var collided = new List<(Entity, Entity)>();
+        Physics.Collided.Connect((a, b, _) => collided.Add((a, b)));
+
+        Physics.EventInterest = entity => entity == person;
+        Physics.RefreshEvents(person); // what a behaviour with a collision callback does when it is added
+        Entity ball = AddBall(PartPosition(person, "Spine") + new Vector3(0, 2, 0), 0.2f);
+        Run(1.5);
+
+        Assert.Contains(collided, pair => pair == (person, ball) || pair == (ball, person));
+    }
+
+    [Fact]
     public void RemovingTheComponentOrDestroyingTheEntityTakesTheBodiesAndAWorldWithRagdollsCanBeDisposed()
     {
         Entity first = Person(new Ragdoll { Mode = RagdollMode.Simulated }, new Double3(0, 5, 0));

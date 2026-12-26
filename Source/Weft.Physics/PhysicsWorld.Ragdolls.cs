@@ -23,21 +23,10 @@ public sealed unsafe partial class PhysicsWorld
 
     internal void UnregisterPart(BodyRecord record)
     {
+        EndContactsOf(record);
         _byBodyId.Remove(record.BodyId);
         _moving.Remove(record.BodyId);
     }
-
-    // The bodies of an entity's ragdoll went: the contacts of it that were told of end, unless the entity has a body that still touches.
-    internal void PartsGone(Entity entity)
-    {
-        if (!_byEntity.ContainsKey(entity.Id))
-        {
-            EndContactsOf(entity);
-        }
-    }
-
-    // Whether an entity has something in the world that touches things: a body, or the parts of a ragdoll.
-    private bool HasPresence(Entity entity) => _byEntity.ContainsKey(entity.Id) || _ragdolls.HasBodies(entity);
 
     /// <summary>Whether the entity has a <see cref="Ragdoll"/> whose model's ragdoll was found.</summary>
     public bool HasRagdoll(Entity entity) => _ragdolls.Has(entity);

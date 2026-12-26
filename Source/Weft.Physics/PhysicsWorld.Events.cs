@@ -37,6 +37,7 @@ public sealed unsafe partial class PhysicsWorld
         public bool Forced;
         public Entity First;
         public Entity Second;
+        public (uint, uint) Bodies;
         public ulong Lo;
         public ulong Hi;
         public int Index;
@@ -47,8 +48,9 @@ public sealed unsafe partial class PhysicsWorld
         public string SecondSurface;
     }
 
-    // A pair of bodies whose start was delivered and whose end was not yet; its entities in the order they were reported in.
-    private readonly record struct Touching(Entity First, Entity Second, bool Trigger);
+    // Two entities whose start was delivered and whose end was not yet, in the order they were reported in, and how many pairs of their bodies touch (_contacts has them): all parts of a ragdoll are one entity, which leaves
+    // a zone with its last part.
+    private readonly record struct Touching(Entity First, Entity Second, int Count);
 
     /// <summary>
     /// Says whether an entity wants to hear of its collisions: a game's behaviours answer yes for an entity that has one with a collision callback. The bodies that <see cref="Rigidbody"/> and <see cref="Collider"/>
@@ -64,13 +66,26 @@ public sealed unsafe partial class PhysicsWorld
     /// </summary>
     public void RefreshEvents(Entity entity)
     {
-        if (_disposed || !_byEntity.TryGetValue(entity.Id, out BodyRecord? record) || !record.Authored || record.Sensor)
+        if (_disposed)
         {
             return;
         }
 
         bool wanted = WantsEvents(entity);
-        if (wanted != record.Events)
+        if (_byEntity.TryGetValue(entity.Id, out BodyRecord? record))
+        {
+            SetEvents(record, wanted);
+        }
+
+        foreach (BodyRecord part in _ragdolls.PartsOf(entity))
+        {
+            SetEvents(part, wanted);
+        }
+    }
+
+    private void SetEvents(BodyRecord record, bool wanted)
+    {
+        if (record.Authored && !record.Sensor && wanted != record.Events)
         {
             record.Events = wanted;
             record.Settings.Events = wanted;
@@ -220,6 +235,7 @@ public sealed unsafe partial class PhysicsWorld
             Kind = kind,
             First = first.Entity,
             Second = second.Entity,
+            Bodies = PairOf(first, second),
             Lo = single ? first.Entity.Id : Math.Min(first.Entity.Id, second.Entity.Id),
             Hi = single ? 0 : Math.Max(first.Entity.Id, second.Entity.Id),
             Index = _stepEvents.Count,
@@ -231,38 +247,72 @@ public sealed unsafe partial class PhysicsWorld
         });
     }
 
+    // Two bodies touch. True when they are the first ones of their entities that do: then the start is told.
+    private bool BeginContact(in QueuedEvent e)
+    {
+        (ulong, ulong, bool) key = (e.Lo, e.Hi, e.Kind == EventKind.TriggerEnter);
+        if (!_contacts.TryAdd(e.Bodies, key))
+        {
+            return false;
+        }
+
+        bool known = _touching.TryGetValue(key, out Touching touching);
+        _touching[key] = known ? touching with { Count = touching.Count + 1 } : new Touching(e.First, e.Second, 1);
+        return !known;
+    }
+
+    // Two bodies stopped touching. True when they were the last ones of their entities that did: then the end is told.
+    private bool EndContact((uint, uint) bodies, out (ulong Lo, ulong Hi, bool Trigger) key, out Touching touching)
+    {
+        touching = default;
+        if (!_contacts.Remove(bodies, out key))
+        {
+            return false; // an end is told only for a start that was
+        }
+
+        touching = _touching[key];
+        if (touching.Count > 1)
+        {
+            _touching[key] = touching with { Count = touching.Count - 1 };
+            return false;
+        }
+
+        return _touching.Remove(key);
+    }
+
     // A body goes: the pairs it was in that were delivered end now, for the other body (and for this one when its entity lives on), so that what counts the bodies in a zone is right. A start that was queued but not
     // yet delivered is dropped at DispatchEvents, because its body is gone.
-    private void EndContactsOf(Entity entity)
+    private void EndContactsOf(BodyRecord record)
     {
-        if (_touching.Count == 0)
+        List<((uint, uint) Bodies, (ulong, ulong, bool) Entities)>? ended = null;
+        foreach (((uint, uint) bodies, (ulong, ulong, bool) entities) in _contacts)
+        {
+            if (bodies.Item1 == record.BodyId || bodies.Item2 == record.BodyId)
+            {
+                (ended ??= []).Add((bodies, entities));
+            }
+        }
+
+        if (ended is null)
         {
             return;
         }
 
-        var ended = new List<(ulong, ulong)>();
-        foreach (KeyValuePair<(ulong, ulong), Touching> pair in _touching)
+        ended.Sort(static (a, b) => a.Entities.CompareTo(b.Entities) is not 0 and int order ? order : a.Bodies.CompareTo(b.Bodies));
+        foreach (((uint, uint) bodies, _) in ended)
         {
-            if (pair.Value.First == entity || pair.Value.Second == entity)
+            if (EndContact(bodies, out (ulong Lo, ulong Hi, bool Trigger) key, out Touching touching))
             {
-                ended.Add(pair.Key);
+                _queue.Add(new QueuedEvent
+                {
+                    Kind = key.Trigger ? EventKind.TriggerExit : EventKind.CollisionExit,
+                    Forced = true,
+                    First = touching.First,
+                    Second = touching.Second,
+                    Lo = key.Lo,
+                    Hi = key.Hi,
+                });
             }
-        }
-
-        ended.Sort(static (a, b) => a.Item1 != b.Item1 ? a.Item1.CompareTo(b.Item1) : a.Item2.CompareTo(b.Item2));
-        foreach ((ulong, ulong) key in ended)
-        {
-            Touching touching = _touching[key];
-            _ = _touching.Remove(key);
-            _queue.Add(new QueuedEvent
-            {
-                Kind = touching.Trigger ? EventKind.TriggerExit : EventKind.CollisionExit,
-                Forced = true,
-                First = touching.First,
-                Second = touching.Second,
-                Lo = key.Item1,
-                Hi = key.Item2,
-            });
         }
     }
 
@@ -290,9 +340,9 @@ public sealed unsafe partial class PhysicsWorld
                 {
                     case EventKind.CollisionEnter:
                     case EventKind.TriggerEnter:
-                        // An entity or body that went since is not told of a start.
-                        if (_ecs.IsAlive(e.First) && _ecs.IsAlive(e.Second) && HasPresence(e.First) && HasPresence(e.Second)
-                            && _touching.TryAdd((e.Lo, e.Hi), new Touching(e.First, e.Second, e.Kind == EventKind.TriggerEnter)))
+                        // An entity or body that went since is not told of a start, and more bodies of two entities that touch already are only counted.
+                        if (_ecs.IsAlive(e.First) && _ecs.IsAlive(e.Second) && _byBodyId.ContainsKey(e.Bodies.Item1) && _byBodyId.ContainsKey(e.Bodies.Item2)
+                            && BeginContact(in e))
                         {
                             if (e.Kind == EventKind.TriggerEnter)
                             {
@@ -308,8 +358,7 @@ public sealed unsafe partial class PhysicsWorld
                         break;
                     case EventKind.CollisionExit:
                     case EventKind.TriggerExit:
-                        // An end is told only for a start that was.
-                        if (e.Forced || _touching.Remove((e.Lo, e.Hi)))
+                        if (e.Forced || EndContact(e.Bodies, out _, out _))
                         {
                             if (e.Kind == EventKind.TriggerExit)
                             {

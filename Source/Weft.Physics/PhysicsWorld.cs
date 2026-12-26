@@ -44,7 +44,8 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     private readonly AjEvent[] _eventBuffer = new AjEvent[EventBatch];
     private readonly List<QueuedEvent> _stepEvents = [];
     private readonly List<QueuedEvent> _queue = [];
-    private readonly Dictionary<(ulong, ulong), Touching> _touching = [];
+    private readonly Dictionary<(ulong, ulong, bool), Touching> _touching = [];
+    private readonly Dictionary<(uint, uint), (ulong, ulong, bool)> _contacts = [];
     private HashSet<uint> _moving = [];             // the bodies that were awake after the last step
     private HashSet<uint> _movingBefore = [];
     private readonly HashSet<uint> _rested = [];    // the ones that fell asleep since the last write back
@@ -433,7 +434,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         }
 
         _sync.BodyRemoved(entity);
-        EndContactsOf(entity);
+        EndContactsOf(record);
 
         // What holds the body (a hitch, a vehicle's constraint) goes before the body does, while the world still knows the body.
         foreach (Hitch hitch in _hitches.ToArray())
@@ -1038,5 +1039,6 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
         _byBodyId.Clear();
         _queue.Clear();
         _touching.Clear();
+        _contacts.Clear();
     }
 }
