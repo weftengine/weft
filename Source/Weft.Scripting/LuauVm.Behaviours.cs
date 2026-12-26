@@ -90,6 +90,12 @@ public sealed unsafe partial class LuauVm
             {
                 path += ".luau";
             }
+
+            // As for require: a path does not reach what the caller could not load. (Who has the module's table was given it.)
+            if (_options.CanLoadModule is { } canLoad && !canLoad(CallerOf(L), ModuleResolver.Normalize(path)))
+            {
+                throw new ValueException($"module '{path}' is not one that this script may load");
+            }
         }
         else if (Stack.Is(L, index, LuaType.Ttable))
         {

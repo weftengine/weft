@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using Weft.Content.FileSystem;
 using Weft.Content.Packages;
+using Weft.Ecs;
 using Weft.Reflection;
 using Weft.Scripting;
 using Weft.Native.Tests;
@@ -222,6 +223,30 @@ public class PackageLoaderTests
         Assert.Contains("user_mod: helper\tshared\tutil", game.Lines);
         Assert.Contains(game.Lines, l => l.StartsWith("snoop: false\t", StringComparison.Ordinal) && l.Contains("not one that this script may load", StringComparison.Ordinal));
         Assert.Contains(game.Lines, l => l.StartsWith("climber: false\t", StringComparison.Ordinal) && l.Contains("not one that this script may load", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AModGetsNoBehaviourOfAPackageItDoesNotDependOn()
+    {
+        using var game = new GameFixture();
+        game.Base("core", "", ("door.luau", "return { is_open = false }"));
+        game.Mod("other", Dep, ("spy.luau", "print('loaded') return { secret = 1 }"));
+        game.Mod("snoop", Dep);
+        game.Start();
+        using var world = new World();
+        using var host = new BehaviourHost(game.Vm!, world);
+        game.Vm!.SetGlobal("world", world);
+        ulong door = world.CreateEntity("door").Id;
+
+        foreach (string call in new[] { "add_behaviour", "get_behaviour" })
+        {
+            ScriptException refused = Assert.Throws<ScriptException>(() => game.Vm.Execute(game.Loader!.OwnerOfModule("mod://snoop/x.luau")!, "=snoop", $"world:{call}({door}, 'mod://other/spy')"));
+            Assert.Contains("may load", refused.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Empty(game.Lines); // not even its top level ran
+        game.Vm.Execute(game.Loader!.OwnerOfModule("mod://snoop/x.luau")!, "=snoop", $"print(type(world:add_behaviour({door}, 'mod://core/door')))");
+        Assert.Equal(["snoop: table"], game.Lines);
     }
 
     [Fact]
