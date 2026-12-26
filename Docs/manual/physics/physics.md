@@ -173,6 +173,7 @@ local zones = physics:entities_at(player_pos, { triggers = true })
 
 - **Control**: `desired_velocity` (horizontal), `jump(speed)` (ground only), `teleport(pos)`, `set_rotation(rot)`.
 - **Read**: `is_on_ground`, `ground_velocity`, `velocity`, `position`.
+- **End**: Destroying the entity (`world:destroy(entity)`) ends its character.
 
 ## Debug drawing
 

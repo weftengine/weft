@@ -761,8 +761,15 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
             vehicle.WriteWheels();
         }
 
-        foreach (CharacterController character in _characters)
+        for (int i = _characters.Count - 1; i >= 0; i--)
         {
+            CharacterController character = _characters[i];
+            if (!_ecs.IsAlive(character.Entity))
+            {
+                character.Destroy(); // a character ends with its entity, as a body does
+                continue;
+            }
+
             WriteTransform(
                 character.Entity,
                 Interpolate ? Double3.Lerp(character.PreviousPosition, character.CurrentPosition, alpha) : character.CurrentPosition,
@@ -772,7 +779,7 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
     /// <summary>
     /// Makes a walking character for <paramref name="entity"/>: a capsule of this height (feet to top, at least twice the radius) and radius, standing with its feet at the entity's position.
-    /// <paramref name="layers"/> and <paramref name="mask"/> are the collision layers it is in and collides with.
+    /// <paramref name="layers"/> and <paramref name="mask"/> are the collision layers it is in and collides with. The character lasts as long as its entity: destroying the entity ends it.
     /// </summary>
     [Method]
     public CharacterController CreateCharacter(Entity entity, float height, float radius, uint layers = PhysicsLayers.Default, uint mask = PhysicsLayers.All)

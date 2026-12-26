@@ -824,6 +824,37 @@ public class CharacterTests : PhysicsFixture
     }
 
     [Fact]
+    public void DestroyingTheEntityOfACharacterEndsTheCharacter()
+    {
+        AddGround();
+        CharacterController walker = Walker(new Double3(0, 0.1, 0));
+        CharacterController other = Walker(new Double3(5, 0.1, 0));
+        other.DesiredVelocity = new Vector3(1, 0, 0);
+        Run(0.5);
+
+        Ecs.Destroy(walker.Entity);
+        Entity reused = Ecs.CreateEntity(); // takes the number of the one that is gone
+        Run(0.5);
+
+        Assert.True(walker.IsDestroyed);
+        Assert.False(Ecs.Has<Transform>(reused));
+        Assert.False(other.IsDestroyed);
+        Assert.Equal(6, WorldOf(other.Entity).Position.X, 0.1);
+    }
+
+    [Fact]
+    public void ACharacterMayLoseItsEntityDuringAStep()
+    {
+        AddGround();
+        CharacterController walker = Walker(new Double3(0, 0.1, 0));
+        Physics.Stepping.Connect(_ => Ecs.Destroy(walker.Entity));
+
+        Run(0.1);
+
+        Assert.True(walker.IsDestroyed);
+    }
+
+    [Fact]
     public void ADestroyedCharacterStopsFollowing()
     {
         AddGround();
