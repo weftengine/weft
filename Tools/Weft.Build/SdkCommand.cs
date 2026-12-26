@@ -54,52 +54,52 @@ public static class SdkCommand
             ["sdk/redistributable_bin/osx/libsteam_api.dylib"] = Path.Combine("lib", "osx-universal", "libsteam_api.dylib"),
         };
 
-        int headers = 0;
-        var libraryFiles = new List<string>();
-        using var zip = ZipFile.OpenRead(archive);
-        foreach (ZipArchiveEntry entry in zip.Entries)
+        // Everything is read before anything is written: the libraries are committed files, and an archive that is not the SDK (or a damaged one) must leave them as they are.
+        var libraryFiles = new List<(string Path, byte[] Contents)>();
+        var headers = new List<(string Path, byte[] Contents)>();
+        using (ZipArchive zip = ZipFile.OpenRead(archive))
         {
-            string name = entry.FullName;
-            if (libraries.TryGetValue(name, out string? destination))
+            foreach (ZipArchiveEntry entry in zip.Entries)
             {
-                using Stream stream = entry.Open();
-                Write(target, destination, stream);
-                libraryFiles.Add(destination);
-            }
-            else if (name.StartsWith("sdk/public/steam/", StringComparison.Ordinal) && entry.Name.Length > 0
-                && !name.StartsWith("sdk/public/steam/lib/", StringComparison.Ordinal)
-                && (name.EndsWith(".h", StringComparison.Ordinal) || name.EndsWith("steam_api.json", StringComparison.Ordinal)))
-            {
-                using Stream stream = entry.Open();
-                Write(target, Path.Combine("include", "steam", entry.Name), stream);
-                headers++;
+                string name = entry.FullName;
+                if (libraries.TryGetValue(name, out string? destination))
+                {
+                    libraryFiles.Add((destination, Read(entry)));
+                }
+                else if (name.StartsWith("sdk/public/steam/", StringComparison.Ordinal) && entry.Name.Length > 0
+                    && !name.StartsWith("sdk/public/steam/lib/", StringComparison.Ordinal)
+                    && (name.EndsWith(".h", StringComparison.Ordinal) || name.EndsWith("steam_api.json", StringComparison.Ordinal)))
+                {
+                    headers.Add((Path.Combine("include", "steam", entry.Name), Read(entry)));
+                }
             }
         }
 
-        if (libraryFiles.Count != libraries.Count || headers == 0)
+        if (libraryFiles.Count != libraries.Count || headers.Count == 0)
         {
             throw new InvalidDataException("Not a Steamworks SDK archive (sdk/redistributable_bin and sdk/public/steam expected).");
         }
 
-        string sums = string.Join('\n', libraryFiles.Order(StringComparer.Ordinal)
-            .Select(f => $"{Sha256(Path.Combine(target, f))}  {f.Replace('\\', '/')}")) + "\n";
+        foreach ((string file, byte[] contents) in libraryFiles.Concat(headers))
+        {
+            string path = Path.Combine(target, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, contents);
+        }
+
+        string sums = string.Join('\n', libraryFiles.OrderBy(f => f.Path, StringComparer.Ordinal)
+            .Select(f => $"{Convert.ToHexStringLower(SHA256.HashData(f.Contents))}  {f.Path.Replace('\\', '/')}")) + "\n";
         File.WriteAllText(Path.Combine(target, "lib", "SHA256SUMS"), sums);
         Console.WriteLine($"steam: {libraryFiles.Count} redistributable libraries into {Path.GetRelativePath(root, target)}/lib (committed), "
-            + $"{headers} headers into include/ (git-ignored: only the bindings generator reads them)");
+            + $"{headers.Count} headers into include/ (git-ignored: only the bindings generator reads them)");
         return 0;
     }
 
-    private static void Write(string target, string relative, Stream contents)
+    private static byte[] Read(ZipArchiveEntry entry)
     {
-        string path = Path.Combine(target, relative);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var output = File.Create(path);
-        contents.CopyTo(output);
-    }
-
-    private static string Sha256(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexStringLower(SHA256.HashData(stream));
+        using Stream stream = entry.Open();
+        using var contents = new MemoryStream();
+        stream.CopyTo(contents);
+        return contents.ToArray();
     }
 }
