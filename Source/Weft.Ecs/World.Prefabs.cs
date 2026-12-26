@@ -83,8 +83,8 @@ public sealed unsafe partial class World
         return new PrefabExpander(
             reference =>
             {
-                // What an instance that is up to date is read as is not what the others are read as (see _asCurrent): another entry for it.
-                string key = _asCurrent ? "\0" + reference : reference;
+                // An instance with documents of its own (see _madeFrom) has entries of its own.
+                string key = _reading.IsNull ? reference : $"{_reading.Id}\0{reference}";
                 if (!resolved.TryGetValue(key, out ResolvedPrefab? known))
                 {
                     resolved[key] = known = ResolvePrefab(reference);
@@ -253,7 +253,7 @@ public sealed unsafe partial class World
         // The instance this was saved from has what the file has now (what was added to it is the file's), and an update from the file it had would make that again beside it.
         if (TryGet(root, out PrefabInstance saved) && saved.Prefab == handle)
         {
-            MarkUpToDate(root);
+            NoteUpToDate(root, handle);
         }
     }
 

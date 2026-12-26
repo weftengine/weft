@@ -245,6 +245,40 @@ public sealed class PrefabCommandTests : IDisposable
         Assert.Equal(40, _world.Get<Hp>(lid).Value);
     }
 
+    [Theory]
+    [InlineData("delete")]
+    [InlineData("create")]
+    [InlineData("paste")]
+    public void AnInstanceThatUndoOrRedoBringsBackFollowsThePrefabThatChangedInBetween(string step)
+    {
+        Entity lamp;
+        if (step == "delete")
+        {
+            lamp = LoadLamp();
+            _history.Execute(new DestroyEntityCommand(_world, lamp));
+        }
+        else
+        {
+            uint prefab = _world.Prefabs.Load(LampPath);
+            Entity Make() => _world.Instantiate(prefab);
+            _history.Execute(step == "create" ? new CreateEntityCommand(_world, "Create", Make) : new CreateEntitiesCommand(_world, "Paste", () => [Make()]));
+            lamp = _world.Roots().Single(_world.IsPrefabInstance);
+            _history.Undo();
+        }
+
+        string path = Path.Combine(_folder, "prefabs/lamp.wprf");
+        File.WriteAllText(path, File.ReadAllText(path).Replace("Value=\"1\"", "Value=\"11\"", StringComparison.Ordinal));
+        Assert.Equal(PrefabReloadStatus.Reloaded, _world.Prefabs.Reload(LampPath).Status);
+        Assert.Empty(_world.ApplyPrefabUpdates()!.Updated);
+
+        _ = step == "delete" ? _history.Undo() : _history.Redo();
+        Assert.True(_world.HasPendingPrefabUpdates);
+        _world.ApplyPrefabUpdates();
+
+        Assert.Equal(11, _world.Get<Hp>(Child(lamp, "Bulb")).Value);
+        Assert.DoesNotContain(_world.PrefabOverrides(lamp), o => o.Component == "Hp");
+    }
+
     [Fact]
     public void UndoingAnUnpackOfAnInstanceWhosePrefabChangedInBetweenFollowsThePrefab()
     {

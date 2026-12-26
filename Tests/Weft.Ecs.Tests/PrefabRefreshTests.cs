@@ -427,6 +427,56 @@ public sealed class PrefabRefreshTests : PrefabTestBase
         Assert.Equal(40, World.Get<Health>(bulb).Max);
         Assert.Empty(update.Created);
         Assert.Empty(update.Destroyed);
+        Assert.False(World.HasPendingPrefabUpdates);                                             // it is not tried again and again
+
+        // It is saved as an instance of the prefab it was made from: what the new one has is no change that this instance made.
+        XmlNode saved = XmlNode.Parse(World.SaveScene()).Children.Single(e => e.Attribute("name") == "Lamp");
+        XmlNode patch = Assert.Single(saved.Children);
+        Assert.Equal(("2", "40"), (patch.Attribute("entity"), Assert.Single(patch.Children).Attribute("Max")));
+
+        // So is a copy, and one that an undo brings back.
+        Entity copy = World.Clone(lamp);
+        WorldSnapshot gone = World.SnapshotTree(World.Lookup("Lamp 2"));
+        World.Destroy(World.Lookup("Lamp 2"));
+        World.RestoreEntities(gone);
+        Assert.Empty(World.PrefabOverrides(World.Lookup("Lamp 2")));
+        Assert.Single(World.PrefabOverrides(copy), o => o.Component == "Health");
+
+        // The next version that fits is followed by all of them, from the version each was made from.
+        World.MaxLoadEntities = 100;
+        update = ChangeLamp(text => Replace(text, "<Entity id=\"14\" name=\"Extra14\"/>", ""));
+        Assert.Empty(update.Failed);
+        Assert.Equal([lamp, World.Lookup("Lamp 2"), copy], update.Updated);
+        Assert.Equal(["Bulb", "Base", "Extra10", "Extra11", "Extra12", "Extra13"], NamesBelow(World, lamp));
+        Assert.Equal(["Bulb (copy)", "Base (copy)", "Extra10", "Extra11", "Extra12", "Extra13"], NamesBelow(World, copy));
+        Assert.Equal(40, World.Get<Health>(bulb).Max);
+        Assert.Single(World.PrefabOverrides(lamp));
+        Assert.Empty(World.PrefabOverrides(World.Lookup("Lamp 2")));
+    }
+
+    [Fact]
+    public void AnInstanceThatComesBackIsBroughtUpToDateBesideOnesThatAre()
+    {
+        World.LoadScene(TwoLamps("<Override entity=\"2\"><Health Max=\"40\"/></Override>"));
+        Entity lamp = World.Lookup("Lamp");
+        Entity second = World.Lookup("Lamp 2");
+        WorldSnapshot gone = World.SnapshotTree(second);
+        World.Destroy(second);
+        ChangeLamp(text => Replace(Replace(text, BulbHealth, "<Health Current=\"8\" Max=\"9\" Regen=\"4\"/>"), BaseLamp, ""));
+
+        World.RestoreEntities(gone);
+        Assert.True(World.HasPendingPrefabUpdates);
+        Assert.Empty(World.PrefabOverrides(second));
+
+        PrefabUpdate update = World.ApplyPrefabUpdates()!;
+
+        Assert.Equal([LampPath], update.Prefabs);
+        Assert.Equal([second], update.Updated);                                                  // the other one has been already
+        Assert.Equal(["Bulb"], NamesBelow(World, second));
+        Assert.Equal(8, World.Get<Health>(Child(second, "Bulb")).Current);
+        Assert.Empty(World.PrefabOverrides(second));
+        Assert.Single(World.PrefabOverrides(lamp));
+        Assert.Null(World.ApplyPrefabUpdates());
     }
 
     [Fact]

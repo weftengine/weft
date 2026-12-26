@@ -612,16 +612,10 @@ public sealed unsafe partial class World
 
             if (update is not null)
             {
-                // An instance could not follow the new file (it would be over the budget, something threw): the files go back, and the instances that did follow go back with them. Every instance that
-                // could not follow is as it was, which is what the files say again, so none of them is brought up to date from the new file when it is back.
+                // An instance could not follow the new file (it would be over the budget, something threw): the files go back, and the instances that did follow go back with them.
                 PrefabUpdateFailure[] stuck = [.. update.Failed.Where(failure => failure.Instance == root || HasAncestorIn(root, [failure.Instance.Id]))];
                 if (stuck.Length > 0)
                 {
-                    foreach (PrefabUpdateFailure failure in update.Failed)
-                    {
-                        MarkUpToDate(failure.Instance);
-                    }
-
                     List<PrefabEditFile> notBack = PutFilesBack(files, library, written);
                     if (notBack.Count == 0)
                     {
@@ -1152,7 +1146,7 @@ public sealed unsafe partial class World
         SavePrefabFile(resolved, root);
         uint handle = Prefabs.Load(resolved);
         Set(root, new PrefabInstance { Prefab = handle });
-        MarkUpToDate(root); // made from the file it has just been written as
+        NoteUpToDate(root, handle); // made from the file it has just been written as
         ApplyPrefabUpdates(); // nothing else was made from it: this only lets go of the change the new file announced
         return root;
     }

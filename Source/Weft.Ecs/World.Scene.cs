@@ -366,8 +366,7 @@ public sealed unsafe partial class World
         // Each instance has the budget an Instantiate or a load had for it: a world made of many large instances can be saved, and a prefab that grew since cannot make one expansion unbounded.
         plan.Expander.UseBudget(new ExpansionBudget(MaxLoadEntities));
 
-        // An instance that was saved over its own prefab (see World.PrefabRefresh.cs) was made from the document the prefab has now, whichever the update that contains it is reading.
-        _asCurrent = _upToDateNow?.Contains(entity.Id) == true;
+        _reading = _madeFrom.ContainsKey(entity.Id) ? entity : default; // an instance that was not made from the documents the others were made from
         try
         {
             Expansion expansion = plan.Expander.Expand(element, address);
@@ -377,7 +376,7 @@ public sealed unsafe partial class World
         }
         finally
         {
-            _asCurrent = false;
+            _reading = default;
         }
     }
 

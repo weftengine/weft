@@ -46,9 +46,9 @@ public sealed class ComponentValue
 
 /// <summary>
 /// One entity as it was: its id (the generation too), name, parent and its components, and, for the root of a prefab instance, what its element held that could not be applied (kept as written, never
-/// changed: the nodes may be shared with the world and other snapshots).
+/// changed: the nodes may be shared with the world and other snapshots) and the documents it was made from where they are not the ones of the snapshot.
 /// </summary>
-internal sealed record EntityState(ulong Id, string? Name, ulong Parent, CapturedComponent[] Components, KeptData? Kept = null);
+internal sealed record EntityState(ulong Id, string? Name, ulong Parent, CapturedComponent[] Components, KeptData? Kept = null, IReadOnlyDictionary<string, XmlNode?>? MadeFrom = null);
 
 /// <summary>
 /// The user entities of a world as they were (<see cref="Snapshot"/>), or a part of them (<see cref="SnapshotTree"/>): ids, names, parents and component bytes. Restoring it brings the entities back
@@ -391,6 +391,11 @@ public sealed unsafe partial class World
             _kept[copy.Id] = kept; // never changed: shared
         }
 
+        if (_madeFrom.TryGetValue(source.Id, out Dictionary<uint, XmlNode?>? madeFrom))
+        {
+            _madeFrom[copy.Id] = new Dictionary<uint, XmlNode?>(madeFrom);
+        }
+
         return copy;
     }
 
@@ -444,7 +449,7 @@ public sealed unsafe partial class World
             captured[i] = Capture(info, data);
         }
 
-        return new EntityState(entity.Id, GetName(entity), GetParent(entity).Id, captured, _kept.GetValueOrDefault(entity.Id));
+        return new EntityState(entity.Id, GetName(entity), GetParent(entity).Id, captured, _kept.GetValueOrDefault(entity.Id), OwnDocumentsOf(entity));
     }
 
     private CapturedComponent Capture(ComponentInfo info, byte[]? data) => new(info, data, data is null ? null : CaptureAssets(info, data));
@@ -592,8 +597,8 @@ public sealed unsafe partial class World
             _kept.Remove(extra.Id);
         }
 
+        ForgetWaiting(snapshot.Documents);
         RestoreEntities(snapshot);
-        QueueUpdatesForRestored(snapshot);
     }
 
     // Sets each asset field of a component's bytes to this world's handle for the reference it named; 0 when there is none to name (said once per field) or this world cannot find it.
@@ -629,18 +634,12 @@ public sealed unsafe partial class World
 
     /// <summary>
     /// Brings back the entities of the snapshot under their ids, overwriting what is there, and destroys nothing: what an undo of a deletion does. A snapshot of another world comes back with
-    /// this world's handles for the assets it named.
+    /// this world's handles for the assets it named. An instance in it was made from its prefab as it was then: when the prefab changed since, <see cref="ApplyPrefabUpdates"/> has an update to make for it.
     /// </summary>
-    public void RestoreEntities(WorldSnapshot snapshot) => RestoreEntitiesCore(snapshot);
-
-    /// <summary>
-    /// <see cref="RestoreEntities"/> for a branch that is brought back after prefabs may have changed (an undo or a redo of an edit of an instance): the instances in it were made from the documents the
-    /// snapshot recorded, and when a prefab is not the same now, <see cref="ApplyPrefabUpdates"/> has an update to make for them, as after <see cref="Restore"/>.
-    /// </summary>
-    public void RestoreBranch(WorldSnapshot snapshot)
+    public void RestoreEntities(WorldSnapshot snapshot)
     {
         RestoreEntitiesCore(snapshot);
-        QueueUpdatesForRestored(snapshot);
+        NoteRestored(snapshot);
     }
 
     private void RestoreEntitiesCore(WorldSnapshot snapshot)

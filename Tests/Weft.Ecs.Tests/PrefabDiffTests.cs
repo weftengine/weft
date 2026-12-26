@@ -666,17 +666,23 @@ public sealed class PrefabDiffTests : PrefabTestBase
         Write("prefabs/lamp.wprf", lamp.Replace("<Entity id=\"3\" name=\"Base\"><Transform Position=\"0 0 0\" Rotation=\"0 0 0 1\" Scale=\"1 1 1\"/></Entity>", $"<Entity id=\"4\" name=\"Again\" prefab=\"{LampPath}\"/>", StringComparison.Ordinal));
         World.Prefabs.Written(World.Prefabs.Load(LampPath));
         World.ApplyPrefabUpdates();                                                                // (an update cannot make a prefab that contains itself: the instance stays as it was)
-        string text = WithWarnings(() => World.SaveScene(), out List<string> warnings);
+        string text = World.SaveScene();
 
-        Assert.Contains(warnings, w => w.Contains("contains itself", StringComparison.Ordinal));
-        XmlNode element = Element(text, "Lamp");
-        Assert.Equal("Base", element.Child("Entity")!.Attribute("name"));                        // the base is no longer the prefab's: it is the scene's now
-        Assert.Contains(element.Children, c => c.Attribute("entity") == "4" && c.Attribute("remove") == "true");   // and the cycle is not something the instance keeps
+        Assert.Equal(["Bulb", "Base"], NamesBelow(World, World.Lookup("Lamp")));
+        Assert.Empty(Element(text, "Lamp").Children);                                              // the instance changed nothing: it does not hold the difference between the two files
 
-        using World again = OtherWorld();
-        again.LoadScene(text);
-        Assert.Equal(["Bulb", "Base"], NamesBelow(again, again.Lookup("Lamp")));
-        Assert.Equal(text, again.SaveScene());
+        using (World again = OtherWorld())
+        {
+            WithWarnings(() => again.LoadScene(text), out List<string> warnings);
+            Assert.Contains(warnings, w => w.Contains("contains itself", StringComparison.Ordinal));
+            Assert.Equal(text, WithWarnings(() => again.SaveScene(), out _));
+        }
+
+        // With the file right again the instance is whole.
+        Write("prefabs/lamp.wprf", lamp);
+        using World whole = OtherWorld();
+        whole.LoadScene(text);
+        Assert.Equal(["Bulb", "Base"], NamesBelow(whole, whole.Lookup("Lamp")));
     }
 
     [Fact]
