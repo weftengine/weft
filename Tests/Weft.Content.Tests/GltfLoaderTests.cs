@@ -411,6 +411,29 @@ public class GltfLoaderTests
         Assert.Contains("no data", error.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("\"count\":3,\"type\":\"SCALAR\"", "\"count\":4611686018427387904,\"type\":\"SCALAR\"")]           // 2^62 indices of 4 bytes are 0 bytes, in 64 bits
+    [InlineData("\"count\":3,\"type\":\"SCALAR\"", "\"count\":4611686018427387905,\"type\":\"SCALAR\"")]
+    [InlineData("\"count\":3,\"type\":\"SCALAR\"", "\"count\":3,\"byteOffset\":9223372036854775807,\"type\":\"SCALAR\"")]
+    [InlineData("\"count\":3,\"type\":\"VEC3\"", "\"count\":3,\"type\":\"VEC3\",\"sparse\":{\"count\":4611686018427387904,\"indices\":{\"bufferView\":1,\"componentType\":5125},\"values\":{\"bufferView\":0}}")]
+    [InlineData("\"byteOffset\":36,\"byteLength\":12", "\"byteOffset\":36,\"byteLength\":9223372036854775807")]
+    public void ASizeThatIsTooLargeForAFileIsRefused(string text, string with)
+    {
+        string json = """
+            {"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+             "buffers":[{"byteLength":48,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAEAAAACAAAA"}],
+             "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12}],
+             "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5125,"count":3,"type":"SCALAR"}],
+             "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}]}
+            """;
+        Assert.Equal(3, GltfLoader.Load(Encoding.UTF8.GetBytes(json), "", null, "fine").Meshes[0].Indices.Length);
+
+        string changed = json.Replace(text, with, StringComparison.Ordinal);
+        Assert.NotEqual(json, changed);
+        ContentException error = Assert.Throws<ContentException>(() => GltfLoader.Load(Encoding.UTF8.GetBytes(changed), "", null, "large"));
+        Assert.Contains("2147483647", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnImageWhoseHeaderClaimsTooManyPixelsIsNotDecoded()
     {

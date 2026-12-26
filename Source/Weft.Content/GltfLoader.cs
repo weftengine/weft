@@ -74,7 +74,17 @@ public static class GltfLoader
     private static unsafe class CgltfMemory
     {
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-        public static void* Alloc(void* user, nuint size) => NativeMemory.Alloc(Math.Max(size, 1));
+        public static void* Alloc(void* user, nuint size)
+        {
+            try
+            {
+                return NativeMemory.Alloc(Math.Max(size, 1));
+            }
+            catch (OutOfMemoryException)
+            {
+                return null; // cgltf answers OutOfMemory
+            }
+        }
 
         [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
         public static void Free(void* user, void* pointer) => NativeMemory.Free(pointer);
@@ -180,6 +190,8 @@ public static class GltfLoader
             _data = data;
             try
             {
+                CheckSizes();
+
                 // External .bin files are found relative to this path; embedded buffers need none.
                 string reference = Resolve(_name + Assets.AssetFormats.Gltf.Extension);
                 fixed (byte* path = Utf8.ToZeroTerminated(reference))
@@ -210,6 +222,42 @@ public static class GltfLoader
                 CgltfApi.Free(data);
                 NativeMemory.Free(memory);
                 readerHandle.Free();
+            }
+        }
+
+        /// <summary>
+        /// Refuses every size, offset and count over <see cref="int.MaxValue"/>, which no array here could hold. It comes before cgltf's own checks, which multiply and add them in 64 bits without looking whether the
+        /// result went round: a count that is too large would pass for a small one.
+        /// </summary>
+        private void CheckSizes()
+        {
+            for (nuint i = 0; i < _data->BuffersCount; i++)
+            {
+                CheckSize("buffer", i, _data->Buffers[i].Size);
+            }
+
+            for (nuint i = 0; i < _data->BufferViewsCount; i++)
+            {
+                Gltf.BufferView* view = &_data->BufferViews[i];
+                CheckSize("buffer view", i, Math.Max(Math.Max(view->Offset, view->Size), view->Stride));
+            }
+
+            for (nuint i = 0; i < _data->AccessorsCount; i++)
+            {
+                Gltf.Accessor* accessor = &_data->Accessors[i];
+                CheckSize("accessor", i, Math.Max(Math.Max(accessor->Offset, accessor->Count), accessor->Stride));
+                if (accessor->IsSparse != 0)
+                {
+                    CheckSize("accessor", i, Math.Max(Math.Max(accessor->Sparse.Count, accessor->Sparse.IndicesByteOffset), accessor->Sparse.ValuesByteOffset));
+                }
+            }
+        }
+
+        private void CheckSize(string what, nuint index, nuint size)
+        {
+            if (size > int.MaxValue)
+            {
+                throw new ContentException($"'{_name}': {what} {index} has a size, an offset or a count of {size}, and the most is {int.MaxValue}.");
             }
         }
 
@@ -589,7 +637,13 @@ public static class GltfLoader
                 throw new ContentException($"An attribute has {CgltfApi.NumComponents(accessor->Type)} components where {components} are expected.");
             }
 
-            float[] result = new float[checked((int)accessor->Count * components)];
+            long length = (long)accessor->Count * components;
+            if (length > Array.MaxLength)
+            {
+                throw new ContentException($"An attribute has {accessor->Count} values of {components} numbers, more than can be read.");
+            }
+
+            float[] result = new float[length];
             fixed (float* data = result)
             {
                 CgltfApi.AccessorUnpackFloats(accessor, data, (nuint)result.Length);
