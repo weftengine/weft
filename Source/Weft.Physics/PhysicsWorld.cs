@@ -124,7 +124,14 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
 
     /// <summary>How many constraints Jolt holds: the joints that are made, drawbars and vehicles.</summary>
     [Property]
-    public int ConstraintCount => (int)JoltApi.WorldGetConstraintCount(_native);
+    public int ConstraintCount
+    {
+        get
+        {
+            ThrowIfDisposed();
+            return (int)JoltApi.WorldGetConstraintCount(_native);
+        }
+    }
 
     /// <summary>How many of those are <see cref="Joint"/> components'.</summary>
     [Property]
@@ -145,8 +152,17 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     [Property]
     public Vector3 Gravity
     {
-        get => Convert.FromJolt(JoltApi.WorldGetGravity(_native));
-        set => JoltApi.WorldSetGravity(_native, Convert.ToJolt(value));
+        get
+        {
+            ThrowIfDisposed();
+            return Convert.FromJolt(JoltApi.WorldGetGravity(_native));
+        }
+
+        set
+        {
+            ThrowIfDisposed();
+            JoltApi.WorldSetGravity(_native, Convert.ToJolt(value));
+        }
     }
 
     // ---- Signals ----------------------------------------------------------------------------------------------------------------

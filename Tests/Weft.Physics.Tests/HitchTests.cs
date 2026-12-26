@@ -77,6 +77,22 @@ public class HitchTests : VehicleFixture
     }
 
     [Fact]
+    public void TheWorldGoesWithAMountedAttachmentWhicheverOfTheTwoWorldsIsFirst()
+    {
+        Truck(new Double3(0, 0.2, 0), out Entity truckEntity);
+        Hitch rear = Physics.CreateHitch(HitchEntity(truckEntity, new Vector3(0, 0.6f, -1.4f)), HitchKind.Mount);
+        Assert.True(rear.Attach(Attachment(new Double3(0, 0.5, -3), 300, Vector3.One), Vector3.Zero, Quaternion.Identity));
+
+        Ecs.Dispose();
+        Physics.Dispose();
+
+        Assert.True(rear.IsDestroyed);
+        Assert.Throws<ObjectDisposedException>(() => Physics.Gravity);
+        Assert.Throws<ObjectDisposedException>(() => Physics.Gravity = Vector3.Zero);
+        Assert.Throws<ObjectDisposedException>(() => Physics.ConstraintCount);
+    }
+
+    [Fact]
     public void AMeshCannotBeMountedBecauseItWouldBeAPartOfADynamicBody()
     {
         Truck(new Double3(0, 0.2, 0), out Entity truckEntity);
