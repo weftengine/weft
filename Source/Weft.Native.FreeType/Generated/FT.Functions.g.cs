@@ -10,7 +10,7 @@ public static unsafe partial class FT
     internal const string LibraryName = "freetype";
 
     [DllImport(LibraryName, EntryPoint = "FT_Activate_Size", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int ActivateSize(FtSizeRec* size);
+    public static extern int ActivateSize(SizeRec* size);
 
     [DllImport(LibraryName, EntryPoint = "FT_Add_Default_Modules", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void AddDefaultModules(LibraryRec* library);
@@ -25,10 +25,10 @@ public static unsafe partial class FT
     public static extern CLong Atan2(CLong x, CLong y);
 
     [DllImport(LibraryName, EntryPoint = "FT_Attach_File", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int AttachFile(FtFaceRec* face, byte* filepathname);
+    public static extern int AttachFile(FaceRec* face, byte* filepathname);
 
     [DllImport(LibraryName, EntryPoint = "FT_Attach_Stream", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int AttachStream(FtFaceRec* face, OpenArgs* parameters);
+    public static extern int AttachStream(FaceRec* face, OpenArgs* parameters);
 
     [DllImport(LibraryName, EntryPoint = "FT_Bitmap_Blend", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int BitmapBlend(LibraryRec* library, Bitmap* source, Vector source_offset, Bitmap* target, Vector* atarget_offset, Color color);
@@ -61,13 +61,13 @@ public static unsafe partial class FT
     public static extern CLong DivFix(CLong a, CLong b);
 
     [DllImport(LibraryName, EntryPoint = "FT_Done_Face", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int DoneFace(FtFaceRec* face);
+    public static extern int DoneFace(FaceRec* face);
 
     [DllImport(LibraryName, EntryPoint = "FT_Done_FreeType", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int DoneFreeType(LibraryRec* library);
 
     [DllImport(LibraryName, EntryPoint = "FT_Done_Glyph", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void DoneGlyph(FtGlyphRec* glyph);
+    public static extern void DoneGlyph(GlyphRec* glyph);
 
     [DllImport(LibraryName, EntryPoint = "FT_Done_Library", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int DoneLibrary(LibraryRec* library);
@@ -76,154 +76,154 @@ public static unsafe partial class FT
     public static extern int DoneMmVar(LibraryRec* library, MmVar* amaster);
 
     [DllImport(LibraryName, EntryPoint = "FT_Done_Size", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int DoneSize(FtSizeRec* size);
+    public static extern int DoneSize(SizeRec* size);
 
     [DllImport(LibraryName, EntryPoint = "FT_Error_String", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern byte* ErrorString(int error_code);
 
     [DllImport(LibraryName, EntryPoint = "FT_Face_GetCharVariantIndex", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern uint FaceGetCharVariantIndex(FtFaceRec* face, CULong charcode, CULong variantSelector);
+    public static extern uint FaceGetCharVariantIndex(FaceRec* face, CULong charcode, CULong variantSelector);
 
     [DllImport(LibraryName, EntryPoint = "FT_Face_GetCharVariantIsDefault", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int FaceGetCharVariantIsDefault(FtFaceRec* face, CULong charcode, CULong variantSelector);
+    public static extern int FaceGetCharVariantIsDefault(FaceRec* face, CULong charcode, CULong variantSelector);
 
     [DllImport(LibraryName, EntryPoint = "FT_Face_GetCharsOfVariant", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern uint* FaceGetCharsOfVariant(FtFaceRec* face, CULong variantSelector);
+    public static extern uint* FaceGetCharsOfVariant(FaceRec* face, CULong variantSelector);
 
     [DllImport(LibraryName, EntryPoint = "FT_Face_GetVariantSelectors", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern uint* FaceGetVariantSelectors(FtFaceRec* face);
+    public static extern uint* FaceGetVariantSelectors(FaceRec* face);
 
     [DllImport(LibraryName, EntryPoint = "FT_Face_GetVariantsOfChar", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern uint* FaceGetVariantsOfChar(FtFaceRec* face, CULong charcode);
+    public static extern uint* FaceGetVariantsOfChar(FaceRec* face, CULong charcode);
 
     [DllImport(LibraryName, EntryPoint = "FT_Face_Properties", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int FaceProperties(FtFaceRec* face, uint num_properties, Parameter* properties);
+    public static extern int FaceProperties(FaceRec* face, uint num_properties, Parameter* properties);
 
     [DllImport(LibraryName, EntryPoint = "FT_FloorFix", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CLong FloorFix(CLong a);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Advance", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetAdvance(FtFaceRec* face, uint gindex, int load_flags, CLong* padvance);
+    public static extern int GetAdvance(FaceRec* face, uint gindex, int load_flags, CLong* padvance);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Advances", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetAdvances(FtFaceRec* face, uint start, uint count, int load_flags, CLong* padvances);
+    public static extern int GetAdvances(FaceRec* face, uint start, uint count, int load_flags, CLong* padvances);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_CMap_Format", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern CLong GetCMapFormat(FtCharMapRec* charmap);
+    public static extern CLong GetCMapFormat(CharMapRec* charmap);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_CMap_Language_ID", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern CULong GetCMapLanguageId(FtCharMapRec* charmap);
+    public static extern CULong GetCMapLanguageId(CharMapRec* charmap);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Char_Index", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern uint GetCharIndex(FtFaceRec* face, CULong charcode);
+    public static extern uint GetCharIndex(FaceRec* face, CULong charcode);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Charmap_Index", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetCharmapIndex(FtCharMapRec* charmap);
+    public static extern int GetCharmapIndex(CharMapRec* charmap);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_CID_From_Glyph_Index", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetCidFromGlyphIndex(FtFaceRec* face, uint glyph_index, uint* cid);
+    public static extern int GetCidFromGlyphIndex(FaceRec* face, uint glyph_index, uint* cid);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_CID_Is_Internally_CID_Keyed", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetCidIsInternallyCidKeyed(FtFaceRec* face, byte* is_cid);
+    public static extern int GetCidIsInternallyCidKeyed(FaceRec* face, byte* is_cid);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_CID_Registry_Ordering_Supplement", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetCidRegistryOrderingSupplement(FtFaceRec* face, byte** registry, byte** ordering, int* supplement);
+    public static extern int GetCidRegistryOrderingSupplement(FaceRec* face, byte** registry, byte** ordering, int* supplement);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Color_Glyph_ClipBox", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern byte GetColorGlyphClipBox(FtFaceRec* face, uint base_glyph, ClipBox* clip_box);
+    public static extern byte GetColorGlyphClipBox(FaceRec* face, uint base_glyph, ClipBox* clip_box);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Color_Glyph_Layer", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern byte GetColorGlyphLayer(FtFaceRec* face, uint base_glyph, uint* aglyph_index, uint* acolor_index, LayerIterator* iterator);
+    public static extern byte GetColorGlyphLayer(FaceRec* face, uint base_glyph, uint* aglyph_index, uint* acolor_index, LayerIterator* iterator);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Color_Glyph_Paint", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern byte GetColorGlyphPaint(FtFaceRec* face, uint base_glyph, ColorRootTransform root_transform, OpaquePaint* paint);
+    public static extern byte GetColorGlyphPaint(FaceRec* face, uint base_glyph, ColorRootTransform root_transform, OpaquePaint* paint);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Colorline_Stops", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern byte GetColorlineStops(FtFaceRec* face, ColorStop* color_stop, ColorStopIterator* iterator);
+    public static extern byte GetColorlineStops(FaceRec* face, ColorStop* color_stop, ColorStopIterator* iterator);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Default_Named_Instance", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetDefaultNamedInstance(FtFaceRec* face, uint* instance_index);
+    public static extern int GetDefaultNamedInstance(FaceRec* face, uint* instance_index);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_FSType_Flags", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern ushort GetFSTypeFlags(FtFaceRec* face);
+    public static extern ushort GetFSTypeFlags(FaceRec* face);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_First_Char", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern CULong GetFirstChar(FtFaceRec* face, uint* agindex);
+    public static extern CULong GetFirstChar(FaceRec* face, uint* agindex);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Font_Format", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern byte* GetFontFormat(FtFaceRec* face);
+    public static extern byte* GetFontFormat(FaceRec* face);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Gasp", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetGasp(FtFaceRec* face, uint ppem);
+    public static extern int GetGasp(FaceRec* face, uint ppem);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Glyph", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetGlyph(FtGlyphSlotRec* slot, FtGlyphRec** aglyph);
+    public static extern int GetGlyph(GlyphSlotRec* slot, GlyphRec** aglyph);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Glyph_Name", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetGlyphName(FtFaceRec* face, uint glyph_index, void* buffer, uint buffer_max);
+    public static extern int GetGlyphName(FaceRec* face, uint glyph_index, void* buffer, uint buffer_max);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Kerning", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetKerning(FtFaceRec* face, uint left_glyph, uint right_glyph, uint kern_mode, Vector* akerning);
+    public static extern int GetKerning(FaceRec* face, uint left_glyph, uint right_glyph, uint kern_mode, Vector* akerning);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_MM_Blend_Coordinates", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetMmBlendCoordinates(FtFaceRec* face, uint num_coords, CLong* coords);
+    public static extern int GetMmBlendCoordinates(FaceRec* face, uint num_coords, CLong* coords);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_MM_Var", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetMmVar(FtFaceRec* face, MmVar** amaster);
+    public static extern int GetMmVar(FaceRec* face, MmVar** amaster);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_MM_WeightVector", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetMmWeightVector(FtFaceRec* face, uint* len, CLong* weightvector);
+    public static extern int GetMmWeightVector(FaceRec* face, uint* len, CLong* weightvector);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Module", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern ModuleRec* GetModule(LibraryRec* library, byte* module_name);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Multi_Master", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetMultiMaster(FtFaceRec* face, MultiMaster* amaster);
+    public static extern int GetMultiMaster(FaceRec* face, MultiMaster* amaster);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Name_Index", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern uint GetNameIndex(FtFaceRec* face, byte* glyph_name);
+    public static extern uint GetNameIndex(FaceRec* face, byte* glyph_name);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Next_Char", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern CULong GetNextChar(FtFaceRec* face, CULong char_code, uint* agindex);
+    public static extern CULong GetNextChar(FaceRec* face, CULong char_code, uint* agindex);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Paint", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern byte GetPaint(FtFaceRec* face, OpaquePaint opaque_paint, ColrPaint* paint);
+    public static extern byte GetPaint(FaceRec* face, OpaquePaint opaque_paint, ColrPaint* paint);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Paint_Layers", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern byte GetPaintLayers(FtFaceRec* face, LayerIterator* iterator, OpaquePaint* paint);
+    public static extern byte GetPaintLayers(FaceRec* face, LayerIterator* iterator, OpaquePaint* paint);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Postscript_Name", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern byte* GetPostscriptName(FtFaceRec* face);
+    public static extern byte* GetPostscriptName(FaceRec* face);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_PS_Font_Info", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetPsFontInfo(FtFaceRec* face, PsFontInfoRec* afont_info);
+    public static extern int GetPsFontInfo(FaceRec* face, PsFontInfoRec* afont_info);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_PS_Font_Private", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetPsFontPrivate(FtFaceRec* face, PsPrivateRec* afont_private);
+    public static extern int GetPsFontPrivate(FaceRec* face, PsPrivateRec* afont_private);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_PS_Font_Value", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern CLong GetPsFontValue(FtFaceRec* face, PsDictKeys key, uint idx, void* value, CLong value_len);
+    public static extern CLong GetPsFontValue(FaceRec* face, PsDictKeys key, uint idx, void* value, CLong value_len);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Sfnt_LangTag", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetSfntLangTag(FtFaceRec* face, uint langID, SfntLangTag* alangTag);
+    public static extern int GetSfntLangTag(FaceRec* face, uint langID, SfntLangTag* alangTag);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Sfnt_Name", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetSfntName(FtFaceRec* face, uint idx, SfntName* aname);
+    public static extern int GetSfntName(FaceRec* face, uint idx, SfntName* aname);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Sfnt_Name_Count", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern uint GetSfntNameCount(FtFaceRec* face);
+    public static extern uint GetSfntNameCount(FaceRec* face);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Sfnt_Table", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void* GetSfntTable(FtFaceRec* face, SfntTag tag);
+    public static extern void* GetSfntTable(FaceRec* face, SfntTag tag);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_SubGlyph_Info", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetSubGlyphInfo(FtGlyphSlotRec* glyph, uint sub_index, int* p_index, uint* p_flags, int* p_arg1, int* p_arg2, Matrix* p_transform);
+    public static extern int GetSubGlyphInfo(GlyphSlotRec* glyph, uint sub_index, int* p_index, uint* p_flags, int* p_arg1, int* p_arg2, Matrix* p_transform);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Track_Kerning", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetTrackKerning(FtFaceRec* face, CLong point_size, int degree, CLong* akerning);
+    public static extern int GetTrackKerning(FaceRec* face, CLong point_size, int degree, CLong* akerning);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Transform", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void GetTransform(FtFaceRec* face, Matrix* matrix, Vector* delta);
+    public static extern void GetTransform(FaceRec* face, Matrix* matrix, Vector* delta);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_TrueType_Engine_Type", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern TrueTypeEngineType GetTrueTypeEngineType(LibraryRec* library);
@@ -232,52 +232,52 @@ public static unsafe partial class FT
     public static extern int GetVarAxisFlags(MmVar* master, uint axis_index, uint* flags);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Var_Blend_Coordinates", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetVarBlendCoordinates(FtFaceRec* face, uint num_coords, CLong* coords);
+    public static extern int GetVarBlendCoordinates(FaceRec* face, uint num_coords, CLong* coords);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_Var_Design_Coordinates", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GetVarDesignCoordinates(FtFaceRec* face, uint num_coords, CLong* coords);
+    public static extern int GetVarDesignCoordinates(FaceRec* face, uint num_coords, CLong* coords);
 
     [DllImport(LibraryName, EntryPoint = "FT_Get_X11_Font_Format", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern byte* GetX11FontFormat(FtFaceRec* face);
+    public static extern byte* GetX11FontFormat(FaceRec* face);
 
     [DllImport(LibraryName, EntryPoint = "FT_Glyph_Copy", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GlyphCopy(FtGlyphRec* source, FtGlyphRec** target);
+    public static extern int GlyphCopy(GlyphRec* source, GlyphRec** target);
 
     [DllImport(LibraryName, EntryPoint = "FT_Glyph_Get_CBox", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void GlyphGetCBox(FtGlyphRec* glyph, uint bbox_mode, BBox* acbox);
+    public static extern void GlyphGetCBox(GlyphRec* glyph, uint bbox_mode, BBox* acbox);
 
     [DllImport(LibraryName, EntryPoint = "FT_GlyphSlot_AdjustWeight", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void GlyphSlotAdjustWeight(FtGlyphSlotRec* slot, CLong xdelta, CLong ydelta);
+    public static extern void GlyphSlotAdjustWeight(GlyphSlotRec* slot, CLong xdelta, CLong ydelta);
 
     [DllImport(LibraryName, EntryPoint = "FT_GlyphSlot_Embolden", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void GlyphSlotEmbolden(FtGlyphSlotRec* slot);
+    public static extern void GlyphSlotEmbolden(GlyphSlotRec* slot);
 
     [DllImport(LibraryName, EntryPoint = "FT_GlyphSlot_Oblique", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void GlyphSlotOblique(FtGlyphSlotRec* slot);
+    public static extern void GlyphSlotOblique(GlyphSlotRec* slot);
 
     [DllImport(LibraryName, EntryPoint = "FT_GlyphSlot_Own_Bitmap", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GlyphSlotOwnBitmap(FtGlyphSlotRec* slot);
+    public static extern int GlyphSlotOwnBitmap(GlyphSlotRec* slot);
 
     [DllImport(LibraryName, EntryPoint = "FT_GlyphSlot_Slant", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void GlyphSlotSlant(FtGlyphSlotRec* slot, CLong xslant, CLong yslant);
+    public static extern void GlyphSlotSlant(GlyphSlotRec* slot, CLong xslant, CLong yslant);
 
     [DllImport(LibraryName, EntryPoint = "FT_Glyph_Stroke", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GlyphStroke(FtGlyphRec** pglyph, StrokerRec* stroker, byte destroy);
+    public static extern int GlyphStroke(GlyphRec** pglyph, StrokerRec* stroker, byte destroy);
 
     [DllImport(LibraryName, EntryPoint = "FT_Glyph_StrokeBorder", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GlyphStrokeBorder(FtGlyphRec** pglyph, StrokerRec* stroker, byte inside, byte destroy);
+    public static extern int GlyphStrokeBorder(GlyphRec** pglyph, StrokerRec* stroker, byte inside, byte destroy);
 
     [DllImport(LibraryName, EntryPoint = "FT_Glyph_To_Bitmap", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GlyphToBitmap(FtGlyphRec** the_glyph, RenderMode render_mode, Vector* origin, byte destroy);
+    public static extern int GlyphToBitmap(GlyphRec** the_glyph, RenderMode render_mode, Vector* origin, byte destroy);
 
     [DllImport(LibraryName, EntryPoint = "FT_Glyph_Transform", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int GlyphTransform(FtGlyphRec* glyph, Matrix* matrix, Vector* delta);
+    public static extern int GlyphTransform(GlyphRec* glyph, Matrix* matrix, Vector* delta);
 
     [DllImport(LibraryName, EntryPoint = "FT_Gzip_Uncompress", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int GzipUncompress(MemoryRec* memory, byte* output, CULong* output_len, byte* input, CULong input_len);
 
     [DllImport(LibraryName, EntryPoint = "FT_Has_PS_Glyph_Names", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int HasPsGlyphNames(FtFaceRec* face);
+    public static extern int HasPsGlyphNames(FaceRec* face);
 
     [DllImport(LibraryName, EntryPoint = "FT_Init_FreeType", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int InitFreeType(LibraryRec** alibrary);
@@ -295,34 +295,34 @@ public static unsafe partial class FT
     public static extern void LibraryVersion(LibraryRec* library, int* amajor, int* aminor, int* apatch);
 
     [DllImport(LibraryName, EntryPoint = "FT_List_Add", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void ListAdd(FtListRec* list, FtListNodeRec* node);
+    public static extern void ListAdd(ListRec* list, ListNodeRec* node);
 
     [DllImport(LibraryName, EntryPoint = "FT_List_Finalize", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void ListFinalize(FtListRec* list, delegate* unmanaged[Cdecl]<MemoryRec*, void*, void*, void> destroy, MemoryRec* memory, void* user);
+    public static extern void ListFinalize(ListRec* list, delegate* unmanaged[Cdecl]<MemoryRec*, void*, void*, void> destroy, MemoryRec* memory, void* user);
 
     [DllImport(LibraryName, EntryPoint = "FT_List_Find", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern FtListNodeRec* ListFind(FtListRec* list, void* data);
+    public static extern ListNodeRec* ListFind(ListRec* list, void* data);
 
     [DllImport(LibraryName, EntryPoint = "FT_List_Insert", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void ListInsert(FtListRec* list, FtListNodeRec* node);
+    public static extern void ListInsert(ListRec* list, ListNodeRec* node);
 
     [DllImport(LibraryName, EntryPoint = "FT_List_Iterate", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int ListIterate(FtListRec* list, delegate* unmanaged[Cdecl]<FtListNodeRec*, void*, int> iterator, void* user);
+    public static extern int ListIterate(ListRec* list, delegate* unmanaged[Cdecl]<ListNodeRec*, void*, int> iterator, void* user);
 
     [DllImport(LibraryName, EntryPoint = "FT_List_Remove", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void ListRemove(FtListRec* list, FtListNodeRec* node);
+    public static extern void ListRemove(ListRec* list, ListNodeRec* node);
 
     [DllImport(LibraryName, EntryPoint = "FT_List_Up", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void ListUp(FtListRec* list, FtListNodeRec* node);
+    public static extern void ListUp(ListRec* list, ListNodeRec* node);
 
     [DllImport(LibraryName, EntryPoint = "FT_Load_Char", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int LoadChar(FtFaceRec* face, CULong char_code, int load_flags);
+    public static extern int LoadChar(FaceRec* face, CULong char_code, int load_flags);
 
     [DllImport(LibraryName, EntryPoint = "FT_Load_Glyph", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int LoadGlyph(FtFaceRec* face, uint glyph_index, int load_flags);
+    public static extern int LoadGlyph(FaceRec* face, uint glyph_index, int load_flags);
 
     [DllImport(LibraryName, EntryPoint = "FT_Load_Sfnt_Table", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int LoadSfntTable(FtFaceRec* face, CULong tag, CLong offset, byte* buffer, CULong* length);
+    public static extern int LoadSfntTable(FaceRec* face, CULong tag, CLong offset, byte* buffer, CULong* length);
 
     [DllImport(LibraryName, EntryPoint = "FT_Matrix_Invert", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int MatrixInvert(Matrix* matrix);
@@ -337,22 +337,22 @@ public static unsafe partial class FT
     public static extern CLong MulFix(CLong a, CLong b);
 
     [DllImport(LibraryName, EntryPoint = "FT_New_Face", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int NewFace(LibraryRec* library, byte* filepathname, CLong face_index, FtFaceRec** aface);
+    public static extern int NewFace(LibraryRec* library, byte* filepathname, CLong face_index, FaceRec** aface);
 
     [DllImport(LibraryName, EntryPoint = "FT_New_Glyph", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int NewGlyph(LibraryRec* library, GlyphFormat format, FtGlyphRec** aglyph);
+    public static extern int NewGlyph(LibraryRec* library, GlyphFormat format, GlyphRec** aglyph);
 
     [DllImport(LibraryName, EntryPoint = "FT_New_Library", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int NewLibrary(MemoryRec* memory, LibraryRec** alibrary);
 
     [DllImport(LibraryName, EntryPoint = "FT_New_Memory_Face", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int NewMemoryFace(LibraryRec* library, byte* file_base, CLong file_size, CLong face_index, FtFaceRec** aface);
+    public static extern int NewMemoryFace(LibraryRec* library, byte* file_base, CLong file_size, CLong face_index, FaceRec** aface);
 
     [DllImport(LibraryName, EntryPoint = "FT_New_Size", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int NewSize(FtFaceRec* face, FtSizeRec** size);
+    public static extern int NewSize(FaceRec* face, SizeRec** size);
 
     [DllImport(LibraryName, EntryPoint = "FT_Open_Face", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int OpenFace(LibraryRec* library, OpenArgs* args, CLong face_index, FtFaceRec** aface);
+    public static extern int OpenFace(LibraryRec* library, OpenArgs* args, CLong face_index, FaceRec** aface);
 
     [DllImport(LibraryName, EntryPoint = "FT_Outline_Check", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int OutlineCheck(Outline* outline);
@@ -406,13 +406,13 @@ public static unsafe partial class FT
     public static extern void OutlineTranslate(Outline* outline, CLong xOffset, CLong yOffset);
 
     [DllImport(LibraryName, EntryPoint = "FT_Palette_Data_Get", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int PaletteDataGet(FtFaceRec* face, PaletteData* apalette);
+    public static extern int PaletteDataGet(FaceRec* face, PaletteData* apalette);
 
     [DllImport(LibraryName, EntryPoint = "FT_Palette_Select", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int PaletteSelect(FtFaceRec* face, ushort palette_index, Color** apalette);
+    public static extern int PaletteSelect(FaceRec* face, ushort palette_index, Color** apalette);
 
     [DllImport(LibraryName, EntryPoint = "FT_Palette_Set_Foreground_Color", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int PaletteSetForegroundColor(FtFaceRec* face, Color foreground_color);
+    public static extern int PaletteSetForegroundColor(FaceRec* face, Color foreground_color);
 
     [DllImport(LibraryName, EntryPoint = "FT_Property_Get", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int PropertyGet(LibraryRec* library, byte* module_name, byte* property_name, void* value);
@@ -421,7 +421,7 @@ public static unsafe partial class FT
     public static extern int PropertySet(LibraryRec* library, byte* module_name, byte* property_name, void* value);
 
     [DllImport(LibraryName, EntryPoint = "FT_Reference_Face", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int ReferenceFace(FtFaceRec* face);
+    public static extern int ReferenceFace(FaceRec* face);
 
     [DllImport(LibraryName, EntryPoint = "FT_Reference_Library", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int ReferenceLibrary(LibraryRec* library);
@@ -430,25 +430,25 @@ public static unsafe partial class FT
     public static extern int RemoveModule(LibraryRec* library, ModuleRec* module);
 
     [DllImport(LibraryName, EntryPoint = "FT_Render_Glyph", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int RenderGlyph(FtGlyphSlotRec* slot, RenderMode render_mode);
+    public static extern int RenderGlyph(GlyphSlotRec* slot, RenderMode render_mode);
 
     [DllImport(LibraryName, EntryPoint = "FT_Request_Size", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int RequestSize(FtFaceRec* face, SizeRequestRec* req);
+    public static extern int RequestSize(FaceRec* face, SizeRequestRec* req);
 
     [DllImport(LibraryName, EntryPoint = "FT_RoundFix", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CLong RoundFix(CLong a);
 
     [DllImport(LibraryName, EntryPoint = "FT_Select_Charmap", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int SelectCharmap(FtFaceRec* face, Encoding encoding);
+    public static extern int SelectCharmap(FaceRec* face, Encoding encoding);
 
     [DllImport(LibraryName, EntryPoint = "FT_Select_Size", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int SelectSize(FtFaceRec* face, int strike_index);
+    public static extern int SelectSize(FaceRec* face, int strike_index);
 
     [DllImport(LibraryName, EntryPoint = "FT_Set_Char_Size", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int SetCharSize(FtFaceRec* face, CLong char_width, CLong char_height, uint horz_resolution, uint vert_resolution);
+    public static extern int SetCharSize(FaceRec* face, CLong char_width, CLong char_height, uint horz_resolution, uint vert_resolution);
 
     [DllImport(LibraryName, EntryPoint = "FT_Set_Charmap", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int SetCharmap(FtFaceRec* face, FtCharMapRec* charmap);
+    public static extern int SetCharmap(FaceRec* face, CharMapRec* charmap);
 
     [DllImport(LibraryName, EntryPoint = "FT_Set_Debug_Hook", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void SetDebugHook(LibraryRec* library, uint hook_index, delegate* unmanaged[Cdecl]<void*, int> debug_hook);
@@ -457,37 +457,37 @@ public static unsafe partial class FT
     public static extern void SetDefaultProperties(LibraryRec* library);
 
     [DllImport(LibraryName, EntryPoint = "FT_Set_MM_Blend_Coordinates", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int SetMmBlendCoordinates(FtFaceRec* face, uint num_coords, CLong* coords);
+    public static extern int SetMmBlendCoordinates(FaceRec* face, uint num_coords, CLong* coords);
 
     [DllImport(LibraryName, EntryPoint = "FT_Set_MM_Design_Coordinates", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int SetMmDesignCoordinates(FtFaceRec* face, uint num_coords, CLong* coords);
+    public static extern int SetMmDesignCoordinates(FaceRec* face, uint num_coords, CLong* coords);
 
     [DllImport(LibraryName, EntryPoint = "FT_Set_MM_WeightVector", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int SetMmWeightVector(FtFaceRec* face, uint len, CLong* weightvector);
+    public static extern int SetMmWeightVector(FaceRec* face, uint len, CLong* weightvector);
 
     [DllImport(LibraryName, EntryPoint = "FT_Set_Named_Instance", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int SetNamedInstance(FtFaceRec* face, uint instance_index);
+    public static extern int SetNamedInstance(FaceRec* face, uint instance_index);
 
     [DllImport(LibraryName, EntryPoint = "FT_Set_Pixel_Sizes", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int SetPixelSizes(FtFaceRec* face, uint pixel_width, uint pixel_height);
+    public static extern int SetPixelSizes(FaceRec* face, uint pixel_width, uint pixel_height);
 
     [DllImport(LibraryName, EntryPoint = "FT_Set_Transform", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void SetTransform(FtFaceRec* face, Matrix* matrix, Vector* delta);
+    public static extern void SetTransform(FaceRec* face, Matrix* matrix, Vector* delta);
 
     [DllImport(LibraryName, EntryPoint = "FT_Set_Var_Blend_Coordinates", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int SetVarBlendCoordinates(FtFaceRec* face, uint num_coords, CLong* coords);
+    public static extern int SetVarBlendCoordinates(FaceRec* face, uint num_coords, CLong* coords);
 
     [DllImport(LibraryName, EntryPoint = "FT_Set_Var_Design_Coordinates", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int SetVarDesignCoordinates(FtFaceRec* face, uint num_coords, CLong* coords);
+    public static extern int SetVarDesignCoordinates(FaceRec* face, uint num_coords, CLong* coords);
 
     [DllImport(LibraryName, EntryPoint = "FT_Sfnt_Table_Info", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int SfntTableInfo(FtFaceRec* face, uint table_index, CULong* tag, CULong* length);
+    public static extern int SfntTableInfo(FaceRec* face, uint table_index, CULong* tag, CULong* length);
 
     [DllImport(LibraryName, EntryPoint = "FT_Sin", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CLong Sin(CLong angle);
 
     [DllImport(LibraryName, EntryPoint = "FT_Stream_OpenGzip", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern int StreamOpenGzip(FtStreamRec* stream, FtStreamRec* source);
+    public static extern int StreamOpenGzip(StreamRec* stream, StreamRec* source);
 
     [DllImport(LibraryName, EntryPoint = "FT_Stroker_BeginSubPath", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int StrokerBeginSubPath(StrokerRec* stroker, Vector* to, byte open);

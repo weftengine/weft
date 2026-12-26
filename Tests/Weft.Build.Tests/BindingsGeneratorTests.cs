@@ -108,6 +108,19 @@ public class BindingsGeneratorTests
     }
 
     [Fact]
+    public void AStructMentionedBeforeItsDefinitionIsBoundOnce()
+    {
+        RequireClang();
+
+        ApiModel model = new HeaderParser(FixtureConfig(), s_root).Parse();
+
+        StructModel face = Assert.Single(model.Structs, s => s.Name.Contains("Face", StringComparison.Ordinal));
+        Assert.Equal("OwnFace", face.Name);
+        Assert.Equal([("Glyphs", "int"), ("Next", "OwnFace*")], face.Fields.Select(f => (f.Name, f.Type)));
+        Assert.All(model.Functions.Where(f => f.CName.EndsWith("_face", StringComparison.Ordinal)), f => Assert.Equal("OwnFace*", Assert.Single(f.Parameters).Type));
+    }
+
+    [Fact]
     public void ABannerOfAsterisksIsNotADescription()
     {
         RequireClang();

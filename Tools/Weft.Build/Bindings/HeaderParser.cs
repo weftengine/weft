@@ -129,7 +129,7 @@ public sealed class HeaderParser
             if (declaration.Kind is CXCursorKind.CXCursor_StructDecl or CXCursorKind.CXCursor_UnionDecl or CXCursorKind.CXCursor_EnumDecl
                 && IsUnnamed(declaration))
             {
-                _anonymousNames[declaration] = cursor.Spelling.ToString();
+                _anonymousNames[declaration.Canonical()] = cursor.Spelling.ToString();
             }
         }
 
@@ -140,7 +140,7 @@ public sealed class HeaderParser
             if (declaration.Kind is CXCursorKind.CXCursor_StructDecl or CXCursorKind.CXCursor_UnionDecl or CXCursorKind.CXCursor_EnumDecl
                 && !IsUnnamed(declaration) && declaration.Spelling.ToString() != cursor.Spelling.ToString())
             {
-                _preferredNames.TryAdd(declaration, cursor.Spelling.ToString());
+                _preferredNames.TryAdd(declaration.Canonical(), cursor.Spelling.ToString());
             }
         }
 
@@ -390,9 +390,9 @@ public sealed class HeaderParser
             type = Unwrap(type.Element(), stripTypedef: false);
         }
 
-        if (type.kind == CXTypeKind.CXType_Record && type.Decl() is var declaration && IsUnnamed(declaration) && !_anonymousNames.ContainsKey(declaration))
+        if (type.kind == CXTypeKind.CXType_Record && type.Decl() is var declaration && IsUnnamed(declaration) && !_anonymousNames.ContainsKey(declaration.Canonical()))
         {
-            _anonymousNames[declaration] = name;
+            _anonymousNames[declaration.Canonical()] = name;
         }
     }
 
@@ -765,7 +765,9 @@ public sealed class HeaderParser
 
     private string DeclarationName(CXCursor declaration, bool throwIfUnnamed = true)
     {
-        if (_anonymousNames.TryGetValue(declaration, out string? name) || _preferredNames.TryGetValue(declaration, out name))
+        // The declaration a type leads to is the definition in one version of clang and the first mention in another: the canonical one is the same in all.
+        CXCursor canonical = declaration.Canonical();
+        if (_anonymousNames.TryGetValue(canonical, out string? name) || _preferredNames.TryGetValue(canonical, out name))
         {
             return name;
         }

@@ -22,6 +22,12 @@ typedef struct OwnCreateInfo
 typedef struct OwnStream { long position; int flags; } OwnStream;
 typedef struct OwnHolder { OwnStream stream; int other; } OwnHolder;
 
+/* The pointer's typedef comes before the struct is defined, and the struct's own typedef after it (as FreeType writes them): one struct, whichever way it is reached. */
+typedef struct OwnFace_* OwnFacePtr;
+typedef struct OwnFace_ { int glyphs; OwnFacePtr next; } OwnFace;
+void own_done_face(OwnFacePtr face);
+void own_reset_face(OwnFace* face);
+
 OtherHandle own_create(const OwnCreateInfo* createInfo, OtherInfo* outInfo);
 void own_use(OtherKind kind, OtherInfo value, const OtherInfo* const* infos);
 

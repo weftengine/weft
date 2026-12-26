@@ -25,6 +25,8 @@ public static class ClangExtensions
     // The properties below are backed by libClangSharp in ClangSharp.Interop; these go to libclang directly.
     public static CXCursor Defn(this CXCursor cursor) => clang.getCursorDefinition(cursor);
 
+    public static CXCursor Canonical(this CXCursor cursor) => clang.getCanonicalCursor(cursor);
+
     public static int ArgumentCount(this CXCursor cursor) => clang.Cursor_getNumArguments(cursor);
 
     public static CXCursor Argument(this CXCursor cursor, int index) => clang.Cursor_getArgument(cursor, (uint)index);

@@ -352,7 +352,7 @@ public unsafe partial struct BitmapSize
 [StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct CharMapRec
 {
-    public FtFaceRec* Face;
+    public FaceRec* Face;
     public Encoding Encoding;
     public ushort PlatformId;
     public ushort EncodingId;
@@ -514,7 +514,7 @@ public unsafe partial struct FaceRec
     public int NumFixedSizes;
     public BitmapSize* AvailableSizes;
     public int NumCharmaps;
-    public FtCharMapRec** Charmaps;
+    public CharMapRec** Charmaps;
     public Generic Generic;
     public BBox Bbox;
     public ushort UnitsPerEm;
@@ -525,136 +525,16 @@ public unsafe partial struct FaceRec
     public short MaxAdvanceHeight;
     public short UnderlinePosition;
     public short UnderlineThickness;
-    public FtGlyphSlotRec* Glyph;
-    public FtSizeRec* Size;
-    public FtCharMapRec* Charmap;
+    public GlyphSlotRec* Glyph;
+    public SizeRec* Size;
+    public CharMapRec* Charmap;
     public DriverRec* Driver;
     public MemoryRec* Memory;
-    public FtStreamRec* Stream;
+    public StreamRec* Stream;
     public ListRec SizesList;
     public Generic Autohint;
     public void* Extensions;
     public FaceInternalRec* Internal;
-}
-
-[StructLayout(LayoutKind.Sequential)]
-public unsafe partial struct FtCharMapRec
-{
-    public FtFaceRec* Face;
-    public Encoding Encoding;
-    public ushort PlatformId;
-    public ushort EncodingId;
-}
-
-[StructLayout(LayoutKind.Sequential)]
-public unsafe partial struct FtFaceRec
-{
-    public CLong NumFaces;
-    public CLong FaceIndex;
-    public CLong FaceFlags;
-    public CLong StyleFlags;
-    public CLong NumGlyphs;
-    public byte* FamilyName;
-    public byte* StyleName;
-    public int NumFixedSizes;
-    public BitmapSize* AvailableSizes;
-    public int NumCharmaps;
-    public FtCharMapRec** Charmaps;
-    public Generic Generic;
-    public BBox Bbox;
-    public ushort UnitsPerEm;
-    public short Ascender;
-    public short Descender;
-    public short Height;
-    public short MaxAdvanceWidth;
-    public short MaxAdvanceHeight;
-    public short UnderlinePosition;
-    public short UnderlineThickness;
-    public FtGlyphSlotRec* Glyph;
-    public FtSizeRec* Size;
-    public FtCharMapRec* Charmap;
-    public DriverRec* Driver;
-    public MemoryRec* Memory;
-    public FtStreamRec* Stream;
-    public ListRec SizesList;
-    public Generic Autohint;
-    public void* Extensions;
-    public FaceInternalRec* Internal;
-}
-
-[StructLayout(LayoutKind.Sequential)]
-public unsafe partial struct FtGlyphRec
-{
-    public LibraryRec* Library;
-    public GlyphClass* Clazz;
-    public GlyphFormat Format;
-    public Vector Advance;
-}
-
-[StructLayout(LayoutKind.Sequential)]
-public unsafe partial struct FtGlyphSlotRec
-{
-    public LibraryRec* Library;
-    public FtFaceRec* Face;
-    public FtGlyphSlotRec* Next;
-    public uint GlyphIndex;
-    public Generic Generic;
-    public GlyphMetrics Metrics;
-    public CLong LinearHoriAdvance;
-    public CLong LinearVertAdvance;
-    public Vector Advance;
-    public GlyphFormat Format;
-    public Bitmap Bitmap;
-    public int BitmapLeft;
-    public int BitmapTop;
-    public Outline Outline;
-    public uint NumSubglyphs;
-    public SubGlyphRec* Subglyphs;
-    public void* ControlData;
-    public CLong ControlLen;
-    public CLong LsbDelta;
-    public CLong RsbDelta;
-    public void* Other;
-    public SlotInternalRec* Internal;
-}
-
-[StructLayout(LayoutKind.Sequential)]
-public unsafe partial struct FtListNodeRec
-{
-    public FtListNodeRec* Prev;
-    public FtListNodeRec* Next;
-    public void* Data;
-}
-
-[StructLayout(LayoutKind.Sequential)]
-public unsafe partial struct FtListRec
-{
-    public FtListNodeRec* Head;
-    public FtListNodeRec* Tail;
-}
-
-[StructLayout(LayoutKind.Sequential)]
-public unsafe partial struct FtSizeRec
-{
-    public FtFaceRec* Face;
-    public Generic Generic;
-    public SizeMetrics Metrics;
-    public SizeInternalRec* Internal;
-}
-
-[StructLayout(LayoutKind.Sequential)]
-public unsafe partial struct FtStreamRec
-{
-    public byte* Base;
-    public CULong Size;
-    public CULong Pos;
-    public StreamDesc Descriptor;
-    public StreamDesc Pathname;
-    public delegate* unmanaged[Cdecl]<FtStreamRec*, CULong, byte*, CULong, CULong> Read;
-    public delegate* unmanaged[Cdecl]<FtStreamRec*, void> Close;
-    public MemoryRec* Memory;
-    public byte* Cursor;
-    public byte* Limit;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -695,8 +575,8 @@ public unsafe partial struct GlyphRec
 public unsafe partial struct GlyphSlotRec
 {
     public LibraryRec* Library;
-    public FtFaceRec* Face;
-    public FtGlyphSlotRec* Next;
+    public FaceRec* Face;
+    public GlyphSlotRec* Next;
     public uint GlyphIndex;
     public Generic Generic;
     public GlyphMetrics Metrics;
@@ -734,16 +614,16 @@ public unsafe partial struct LibraryRec
 [StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct ListNodeRec
 {
-    public FtListNodeRec* Prev;
-    public FtListNodeRec* Next;
+    public ListNodeRec* Prev;
+    public ListNodeRec* Next;
     public void* Data;
 }
 
 [StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct ListRec
 {
-    public FtListNodeRec* Head;
-    public FtListNodeRec* Tail;
+    public ListNodeRec* Head;
+    public ListNodeRec* Tail;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -823,7 +703,7 @@ public unsafe partial struct OpenArgs
     public byte* MemoryBase;
     public CLong MemorySize;
     public byte* Pathname;
-    public FtStreamRec* Stream;
+    public StreamRec* Stream;
     public ModuleRec* Driver;
     public int NumParams;
     public Parameter* Params;
@@ -1093,7 +973,7 @@ public unsafe partial struct SizeMetrics
 [StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct SizeRec
 {
-    public FtFaceRec* Face;
+    public FaceRec* Face;
     public Generic Generic;
     public SizeMetrics Metrics;
     public SizeInternalRec* Internal;
@@ -1139,8 +1019,8 @@ public unsafe partial struct StreamRec
     public CULong Pos;
     public StreamDesc Descriptor;
     public StreamDesc Pathname;
-    public delegate* unmanaged[Cdecl]<FtStreamRec*, CULong, byte*, CULong, CULong> Read;
-    public delegate* unmanaged[Cdecl]<FtStreamRec*, void> Close;
+    public delegate* unmanaged[Cdecl]<StreamRec*, CULong, byte*, CULong, CULong> Read;
+    public delegate* unmanaged[Cdecl]<StreamRec*, void> Close;
     public MemoryRec* Memory;
     public byte* Cursor;
     public byte* Limit;

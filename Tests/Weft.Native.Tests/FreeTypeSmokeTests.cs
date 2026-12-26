@@ -25,7 +25,7 @@ public unsafe class FreeTypeSmokeTests
             LibraryRec* library;
             Assert.Equal(0, FT.InitFreeType(&library));
             Library = library;
-            FtFaceRec* face;
+            FaceRec* face;
             Assert.Equal(0, FT.NewMemoryFace(Library, (byte*)_pin.AddrOfPinnedObject(), new CLong(_data.Length), new CLong(0), &face));
             Handle = face;
             Assert.Equal(0, FT.SetPixelSizes(Handle, 0, 16));
@@ -33,7 +33,7 @@ public unsafe class FreeTypeSmokeTests
 
         public LibraryRec* Library { get; }
 
-        public FtFaceRec* Handle { get; }
+        public FaceRec* Handle { get; }
 
         public void Dispose()
         {
@@ -112,7 +112,7 @@ public unsafe class FreeTypeSmokeTests
         LibraryRec* library;
         Assert.Equal(0, FT.InitFreeType(&library));
         byte[] junk = new byte[256];
-        FtFaceRec* face;
+        FaceRec* face;
 
         fixed (byte* bytes = junk)
         {
