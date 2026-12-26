@@ -257,20 +257,25 @@ public sealed class DefDatabase
     public static XmlNode Merge(XmlNode original, XmlNode patch)
     {
         XmlNode result = original.Clone();
-        foreach (XmlProperty attribute in patch.Attributes)
-        {
-            if (attribute.Name is not ("patch" or "remove" or "append"))
-            {
-                result.SetAttribute(attribute.Name, attribute.Value);
-            }
-        }
+        MergeInto(result, patch);
+        return result;
+    }
 
+    // The patch merged into an element that is nobody else's. Linear in the size of the two: definitions and prefabs come from mods, and may be as large as a document may be.
+    private static void MergeInto(XmlNode target, XmlNode patch)
+    {
+        MergeAttributes(target, patch);
         if (patch.Text.Length > 0)
         {
-            result.Text = patch.Text;
+            target.Text = patch.Text;
         }
 
-        List<XmlNode> slots = [.. result.Children];
+        if (patch.Children.Count == 0)
+        {
+            return;
+        }
+
+        var places = new Places(target.Children);
         var removed = new HashSet<int>();
         var added = new List<XmlNode>();
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -280,13 +285,20 @@ public sealed class DefDatabase
             seen[child.Name] = place + 1;
 
             bool append = child.Attribute("append") == "true";
-            int match = append ? -1 : FindMatch(slots, removed, child, place);
+            int match = append ? -1 : places.Find(child, place);
+            if (removed.Contains(match))
+            {
+                match = -1;
+            }
+
             bool remove = child.Attribute("remove") == "true";
             if (match < 0)
             {
                 if (!remove)
                 {
-                    added.Add(Merge(new XmlNode(child.Name, child.Line) { Origin = child.Origin }, child));
+                    var made = new XmlNode(child.Name, child.Line) { Origin = child.Origin };
+                    MergeInto(made, child);
+                    added.Add(made);
                 }
             }
             else if (remove)
@@ -295,39 +307,90 @@ public sealed class DefDatabase
             }
             else
             {
-                slots[match] = Merge(slots[match], child);
+                MergeInto(target.Children[match], child);
             }
         }
 
-        result.Children.Clear();
-        result.Children.AddRange(slots.Where((_, i) => !removed.Contains(i)));
-        result.Children.AddRange(added);
-        return result;
+        if (removed.Count > 0)
+        {
+            XmlNode[] kept = [.. target.Children.Where((_, i) => !removed.Contains(i))];
+            target.Children.Clear();
+            target.Children.AddRange(kept);
+        }
+
+        target.Children.AddRange(added);
     }
 
-    /// <summary>
-    /// The index of the child of <paramref name="slots"/> that <paramref name="child"/> patches: the one with its name and id, or the <paramref name="place"/>th of its name (children
-    /// removed earlier in this patch keep their places, so that the numbering of a patch means what its author counted); -1 when there is none, or it was removed.
-    /// </summary>
-    private static int FindMatch(List<XmlNode> slots, HashSet<int> removed, XmlNode child, int place)
+    private static void MergeAttributes(XmlNode target, XmlNode patch)
     {
-        string? id = child.Attribute("id");
-        int index = 0;
-        for (int i = 0; i < slots.Count; i++)
+        // Where each attribute is; a few are quicker to look through.
+        Dictionary<string, int>? places = null;
+        if (target.Attributes.Count + patch.Attributes.Count > 32)
         {
-            if (slots[i].Name != child.Name)
+            places = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < target.Attributes.Count; i++)
+            {
+                places.TryAdd(target.Attributes[i].Name, i);
+            }
+        }
+
+        foreach (XmlProperty attribute in patch.Attributes)
+        {
+            if (attribute.Name is "patch" or "remove" or "append")
             {
                 continue;
             }
 
-            if (id is not null ? slots[i].Attribute("id") == id : index == place)
+            if (places is null)
             {
-                return removed.Contains(i) ? -1 : i;
+                target.SetAttribute(attribute.Name, attribute.Value);
             }
+            else if (places.TryGetValue(attribute.Name, out int at))
+            {
+                target.Attributes[at] = attribute;
+            }
+            else
+            {
+                places[attribute.Name] = target.Attributes.Count;
+                target.Attributes.Add(attribute);
+            }
+        }
+    }
 
-            index++;
+    /// <summary>The children an element had before a patch, by name and id and by name and place (those the patch removes keep their places, so that its numbering means what its author counted).</summary>
+    private sealed class Places
+    {
+        private readonly Dictionary<(string Name, string Id), int> _byId = [];
+        private readonly Dictionary<string, List<int>> _byName = new(StringComparer.Ordinal);
+
+        public Places(List<XmlNode> children)
+        {
+            for (int i = 0; i < children.Count; i++)
+            {
+                XmlNode child = children[i];
+                if (child.Attribute("id") is { } id)
+                {
+                    _byId.TryAdd((child.Name, id), i);
+                }
+
+                if (!_byName.TryGetValue(child.Name, out List<int>? places))
+                {
+                    _byName[child.Name] = places = [];
+                }
+
+                places.Add(i);
+            }
         }
 
-        return -1;
+        /// <summary>The index of the child that <paramref name="patch"/> is for: the one with its name and id or, without an id, the <paramref name="place"/>th of its name; -1 when there is none.</summary>
+        public int Find(XmlNode patch, int place)
+        {
+            if (patch.Attribute("id") is { } id)
+            {
+                return _byId.GetValueOrDefault((patch.Name, id), -1);
+            }
+
+            return _byName.TryGetValue(patch.Name, out List<int>? places) && place < places.Count ? places[place] : -1;
+        }
     }
 }

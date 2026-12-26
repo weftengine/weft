@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using Weft.Content.FileSystem;
@@ -9,6 +10,27 @@ namespace Weft.Content.Tests;
 public class DefMergeTests
 {
     private static string Merge(string original, string patch) => DefDatabase.Merge(XmlNode.Parse(original), XmlNode.Parse(patch)).ToXml();
+
+    [Fact]
+    public void AVeryLargeDefinitionIsPatchedInLinearTime()
+    {
+        const int count = 100_000;
+        XmlNode original = XmlNode.Parse($"<M id=\"m\">{string.Concat(Enumerable.Range(0, count).Select(i => $"<Unit id=\"u{i}\"/><Tag/>"))}</M>");
+        XmlNode patch = XmlNode.Parse($"<M id=\"m\" patch=\"true\" a7=\"2\">{string.Concat(Enumerable.Range(0, count).Select(i => $"<Unit id=\"u{count - 1 - i}\" n=\"{i}\"/><Tag n=\"{i}\"/>"))}</M>");
+        original.Attributes.AddRange(Enumerable.Range(0, count).Select(i => new XmlProperty($"a{i}", "1")));
+        patch.Attributes.AddRange(Enumerable.Range(0, count).Select(i => new XmlProperty($"b{i}", "1")));
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        XmlNode merged = DefDatabase.Merge(original, patch);
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), watch.Elapsed.ToString());
+        Assert.Equal((2 * count) + 1, merged.Attributes.Count);
+        Assert.Equal(new XmlProperty("a7", "2"), merged.Attributes[8]);
+        Assert.Equal(2 * count, merged.Children.Count);
+        Assert.Equal($"{count - 1}", merged.Children[0].Attribute("n")); // u0 was patched last
+        Assert.Equal("0", merged.Children[1].Attribute("n"));
+        Assert.Null(original.Children[0].Attribute("n"));
+    }
 
     [Fact]
     public void AttributesAndTextOfThePatchReplaceTheOriginalsAndAddNewOnes()
