@@ -61,13 +61,17 @@ public sealed unsafe class ScriptScheduler
 
         /// <summary>True until the first resume of the function (for <c>every</c>, of each call).</summary>
         public bool NeedsStart = true;
-        public int PreparedArgs;
 
         public bool Every;
         public double Period;
         public double Origin;
+
+        /// <summary>
+        /// The table of the function (at 1; not for a coroutine that a script handed over) and the arguments after it, when there are any or the task is an <c>every</c>. The arguments go on the thread only right before
+        /// it is resumed: a script has the thread too, and can close it or resume it by hand in the meantime. The function is on the thread, so that one that was closed is seen to be over.
+        /// </summary>
         public int TemplateReference = Lua.Noref;
-        public int TemplateCount;
+        public int ArgumentCount;
 
         public Clock WaitClock;
         public double WaitStart;
@@ -291,7 +295,6 @@ public sealed unsafe class ScriptScheduler
         }
 
         TaskEntry entry = Prepare(L, 2, 3, every: true, "every");
-        entry.Every = true;
         entry.Period = seconds;
         entry.Origin = Time;
         Sleep(entry, Clock.Game, Time + seconds);
@@ -328,7 +331,7 @@ public sealed unsafe class ScriptScheduler
             throw new ValueException("too many arguments for a task");
         }
 
-        var entry = new TaskEntry();
+        var entry = new TaskEntry { Every = every };
         if (type == (int)LuaType.Tthread)
         {
             State* coroutine = Lua.Tothread(L, functionIndex);
@@ -351,8 +354,7 @@ public sealed unsafe class ScriptScheduler
                 throw new ValueException("too many arguments for a task");
             }
 
-            PushArguments(L, coroutine, argumentIndex, argumentCount);
-            entry.PreparedArgs = argumentCount;
+            KeepArguments(L, entry, functionIndex, argumentIndex, argumentCount);
         }
         else
         {
@@ -362,34 +364,15 @@ public sealed unsafe class ScriptScheduler
             entry.Owner = owner;
             entry.Reference = reference;
             entry.Created = true;
-            if (every)
-            {
-                // The function and its arguments wait in a table, to be pushed again for each call.
-                Lua.Createtable(L, argumentCount + 1, 0);
-                Lua.Pushvalue(L, functionIndex);
-                Lua.Rawseti(L, -2, 1);
-                for (int i = 0; i < argumentCount; i++)
-                {
-                    Lua.Pushvalue(L, argumentIndex + i);
-                    Lua.Rawseti(L, -2, i + 2);
-                }
-
-                entry.TemplateReference = Lua.Ref(L, -1);
-                entry.TemplateCount = argumentCount;
-                Lua.Settop(L, -2);
-            }
-            else if (Stack.Reserve(thread, argumentCount + 2))
-            {
-                Lua.Pushvalue(L, functionIndex);
-                Lua.Xmove(L, thread, 1);
-                PushArguments(L, thread, argumentIndex, argumentCount);
-                entry.PreparedArgs = argumentCount;
-            }
-            else
+            if (!Stack.Reserve(thread, argumentCount + 4))
             {
                 _ = Lua.Unref(_vm.Main, reference);
                 throw new ValueException("too many arguments for a task");
             }
+
+            KeepArguments(L, entry, functionIndex, argumentIndex, argumentCount);
+            Lua.Pushvalue(L, functionIndex);
+            Lua.Xmove(L, thread, 1);
         }
 
         // The scope of the module that is loading, or the one of the task that starts this one: the module's tasks end when it is reloaded.
@@ -398,14 +381,25 @@ public sealed unsafe class ScriptScheduler
         return entry;
     }
 
-    private static void PushArguments(State* from, State* to, int first, int count)
+    private static void KeepArguments(State* L, TaskEntry entry, int functionIndex, int argumentIndex, int count)
     {
-        for (int i = 0; i < count; i++)
+        entry.ArgumentCount = count;
+        if (count == 0 && !entry.Every)
         {
-            Lua.Pushvalue(from, first + i);
+            return;
         }
 
-        Lua.Xmove(from, to, count);
+        Lua.Createtable(L, count + 1, 0);
+        Lua.Pushvalue(L, functionIndex);
+        Lua.Rawseti(L, -2, 1);
+        for (int i = 0; i < count; i++)
+        {
+            Lua.Pushvalue(L, argumentIndex + i);
+            Lua.Rawseti(L, -2, i + 2);
+        }
+
+        entry.TemplateReference = Lua.Ref(L, -1);
+        Lua.Settop(L, -2);
     }
 
     private static int PushThread(State* L, TaskEntry entry)
@@ -530,6 +524,13 @@ public sealed unsafe class ScriptScheduler
         State* thread = entry.Thread;
         ScriptOwner owner = entry.Owner;
 
+        // A script may have closed the thread, or resumed it by hand to its end: the task is over then.
+        if (Status(entry) != CoStatus.Cosus)
+        {
+            Finish(entry, reset: false);
+            return;
+        }
+
         // An owner that hit its limit has the garbage of the failed call counted until a collection: do it now, or this resume would fail too.
         if (owner.MemoryLimit > 0 && _vm.MemoryUsed(owner) > owner.MemoryLimit)
         {
@@ -540,14 +541,7 @@ public sealed unsafe class ScriptScheduler
         if (entry.NeedsStart)
         {
             entry.NeedsStart = false;
-            if (entry.Every)
-            {
-                arguments = StartCall(entry);
-            }
-            else
-            {
-                arguments = entry.PreparedArgs;
-            }
+            arguments = PushArguments(entry);
         }
         else if (Stack.Reserve(thread, 2))
         {
@@ -593,6 +587,7 @@ public sealed unsafe class ScriptScheduler
                 // The call is over: sleep until the first multiple of the period after now (a frame that covers several periods runs the call once).
                 entry.NeedsStart = true;
                 Lua.Settop(thread, 0);
+                PushTemplate(entry, 1, 1);
                 Sleep(entry, Clock.Game, entry.Origin + ((Math.Floor(((Time - entry.Origin) / entry.Period) + Epsilon) + 1) * entry.Period));
                 break;
             case CallResult.Ok:
@@ -611,24 +606,31 @@ public sealed unsafe class ScriptScheduler
         }
     }
 
-    /// <summary>Pushes the function and the arguments of an <c>every</c> task on its thread, which is idle. Returns the number of arguments.</summary>
-    private static int StartCall(TaskEntry entry)
+    /// <summary>What Luau says the thread is doing, whatever the scheduler believes: suspended is the only state it can be resumed in.</summary>
+    private CoStatus Status(TaskEntry entry) => (CoStatus)Lua.Costatus(_vm.Main, entry.Thread);
+
+    /// <summary>Pushes the arguments of the task on its thread, which is suspended. Returns how many.</summary>
+    private int PushArguments(TaskEntry entry) => entry.ArgumentCount > 0 && PushTemplate(entry, 2, entry.ArgumentCount) ? entry.ArgumentCount : 0;
+
+    // Pushes `count` values of the task's table, from `first`, on its thread.
+    private bool PushTemplate(TaskEntry entry, int first, int count)
     {
-        State* thread = entry.Thread;
-        Lua.Settop(thread, 0);
-        if (!Stack.Reserve(thread, entry.TemplateCount + 4))
+        State* main = _vm.Main;
+        if (!Stack.Reserve(entry.Thread, count + 4) || !Stack.Reserve(main, count + 2))
         {
-            return 0; // the call fails with an error of its own: there is no function
+            return false;
         }
 
-        _ = Stack.RawGetI(thread, Lua.Registryindex, entry.TemplateReference);
-        for (int i = 1; i <= entry.TemplateCount + 1; i++)
+        _ = Stack.RawGetI(main, Lua.Registryindex, entry.TemplateReference);
+        int table = Lua.Gettop(main);
+        for (int i = 0; i < count; i++)
         {
-            _ = Stack.RawGetI(thread, 1, i);
+            _ = Stack.RawGetI(main, table, first + i);
         }
 
-        Lua.Remove(thread, 1);
-        return entry.TemplateCount;
+        Lua.Xmove(main, entry.Thread, count);
+        Lua.Settop(main, table - 1);
+        return true;
     }
 
     private void Fail(TaskEntry entry, CallResult result)
@@ -674,8 +676,8 @@ public sealed unsafe class ScriptScheduler
             entry.TemplateReference = Lua.Noref;
         }
 
-        // Only a thread of ours, and only when nothing is running on it: a script may hold a coroutine it gave us.
-        if (reset && entry.Created)
+        // Only a thread of ours (a script may hold a coroutine it gave us), and only when nothing is running on it: a script that resumed it by hand can cancel it from inside.
+        if (reset && entry.Created && Status(entry) != CoStatus.Conor)
         {
             Lua.Resetthread(entry.Thread);
         }

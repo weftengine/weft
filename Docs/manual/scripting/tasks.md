@@ -79,6 +79,7 @@ Each task resume runs under its owner's memory category and time budget, so mods
 
 - `task.wait` works inside `pcall`.
 - Do not call `coroutine.yield` inside a task (it logs a warning and terminates the task).
+- `coroutine.close(thread)` on a sleeping task ends it, as `task.cancel` does. A task that you resume by hand goes on from its wait at once; when it has ended, the scheduler forgets it.
 - A task cannot `task.cancel` itself—simply `return`.
 
 ## Hot reload

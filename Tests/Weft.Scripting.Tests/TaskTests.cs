@@ -308,6 +308,72 @@ public sealed class TaskTests : IDisposable
         Assert.Equal("second\ttrue", Printed[3]);
     }
 
+    // A script has the thread of its task, and the coroutine library: what it does with it by hand must not surprise the scheduler.
+    [Theory]
+    [InlineData("coroutine.close(task.delay(0.02, function(...) print('ran', ...) end, 1, 2, 3))", "")]
+    [InlineData("coroutine.close(task.defer(function(...) print('ran', ...) end, 1, 2, 3))", "")]
+    [InlineData("coroutine.close(task.every(0.02, function(...) print('ran', ...) end, 1, 2, 3))", "")]
+    [InlineData("coroutine.close(task.spawn(function() task.wait(0.02) print('ran') end))", "")]
+    [InlineData("coroutine.close(task.spawn(coroutine.create(function() task.wait(0.02) print('ran') end)))", "")]
+    [InlineData("local t = coroutine.create(function(...) print('ran', ...) end) task.delay(0.02, t, 1, 2, 3) coroutine.close(t)", "")]
+    [InlineData("coroutine.resume(task.delay(0.02, function(...) print('ran', ...) end, 1, 2, 3), 'by hand')", "ran\tby hand")]
+    [InlineData("coroutine.resume(task.spawn(function() print(task.wait(0.02)) end), 'by hand')", "by hand")]
+    [InlineData("coroutine.resume(task.defer(function(...) print('ran', ...) coroutine.yield() print('again', ...) end, 1), 2)", "ran\t2|again\t2")]
+    public void AThreadClosedOrResumedByHandIsNotRunAgain(string script, string expected)
+    {
+        _f.Run("do " + script + " end");
+        Step(6);
+        Assert.Equal(expected.Length == 0 ? [] : expected.Split('|'), Printed);
+        Assert.Equal(0, Vm.Scheduler.Count);
+        Assert.Empty(ErrorsOf("Script:base"));
+        _f.Run("print(#string.rep('x', 10000))"); // the VM is whole
+    }
+
+    [Fact]
+    public void ATaskResumedByHandCanBeCancelledFromInside()
+    {
+        _f.Run("""
+            local t
+            t = task.spawn(function()
+                task.wait(10)
+                local a, b, c = 1, 2, 3
+                task.cancel(t)
+                local d = {}
+                for i = 1, 100 do d[i] = i end
+                print('still here', a + b + c + #d)
+            end)
+            coroutine.resume(t)
+            """);
+
+        Step(6);
+        Assert.Equal(["still here\t106"], Printed);
+        Assert.Equal(0, Vm.Scheduler.Count);
+    }
+
+    [Fact]
+    public void AnOwnerWhoseTaskRunsByHandCanBeStopped()
+    {
+        ScriptOwner mod = Vm.CreateOwner("handmod", isMod: true);
+        Vm.Scheduler.TaskFailed += (_, _) => Vm.Scheduler.CancelOwner(mod); // the host stops the mod while its task is on the stack
+        _f.Run("""
+            local t = task.spawn(function() task.wait(10) task.spawn(error, 'stop') local x = 'after' print(x) end)
+            coroutine.resume(t)
+            """, mod);
+
+        Step(2);
+        Assert.Equal(["after"], Printed);
+        Assert.Equal(0, Vm.Scheduler.Count);
+    }
+
+    [Fact]
+    public void TheArgumentsOfAnEveryAreTheSameEachTimeWhateverTheCallDidWithThem()
+    {
+        _f.Run("task.every(0.02, function(a, b, ...) print(a, b, ...) a, b = nil, nil end, 1, nil, 3)");
+        Step(5);
+        Assert.Equal(4, Printed.Length);
+        Assert.All(Printed, line => Assert.Equal("1\tnil\t3", line));
+    }
+
     [Fact]
     public void AFailingTaskIsLoggedForItsOwnerAndRaisesTaskFailed()
     {
