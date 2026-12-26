@@ -31,6 +31,9 @@ public sealed class DiskCopy
         }
     }
 
+    /// <summary>What the file held, or null when there was none.</summary>
+    public ReadOnlyMemory<byte>? Contents => _bytes;
+
     /// <summary>Writes <paramref name="text"/> to the file, and remembers it.</summary>
     public void Write(VirtualFileSystem files, string path, string text)
     {

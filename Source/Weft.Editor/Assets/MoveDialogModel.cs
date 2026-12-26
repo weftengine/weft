@@ -331,6 +331,11 @@ public sealed partial class MoveDialogModel
         AfterMove?.Invoke();
         List<(string From, string To)> moved = ok ? [.. state.Moved.Select(m => (m.From, Final(preview, m.To)))] : [.. state.Moved];
         _project.FollowGraphs(moved);
+        if (moved.Count > 0)
+        {
+            _project.FileHistory.Clear();   // its steps hold the old paths
+        }
+
         string sceneMessage = FinishScene(assets.Files, sceneBefore, sceneFile, state, out bool reloaded);
         if (state.Moved.Count > 0)
         {

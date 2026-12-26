@@ -261,6 +261,93 @@ public sealed class MaterialInspectorTests
     }
 
     [Fact]
+    public void AnEditIsUndoneInTheOrderTheEditsWereMade()
+    {
+        using ProjectRig rig = MaterialRig();
+        EditorProject project = rig.Project;
+        VirtualFileSystem files = project.Session.World.Files!;
+        string first = files.ReadAllText("res://materials/base.wmat");
+        var model = new MaterialInspectorModel(project, "res://materials/base.wmat");
+        project.CreateEmpty();
+        model.Preview(() => model.SetFloat("roughness", 0.5f));
+        model.Preview(() => model.SetFloat("roughness", 0.6f));
+        model.Commit();
+        string edited = files.ReadAllText("res://materials/base.wmat");
+        project.CreateEmpty();
+        Assert.Equal(2, project.World.Roots().Count);
+
+        Assert.True(project.Undo());                                                                       // the second entity
+        Assert.Single(project.World.Roots());
+        Assert.Equal("Edit base.wmat", project.UndoName);
+        Assert.True(project.Undo());
+        Assert.Equal(first, files.ReadAllText("res://materials/base.wmat"));                               // the whole drag, and the layout of the file
+        model.Update();
+        Assert.Equal(0.35f, model.GetFloat("roughness", 0f));
+        Assert.True(project.Undo());
+        Assert.Empty(project.World.Roots());
+        Assert.False(project.Undo());
+
+        Assert.True(project.Redo());
+        Assert.Single(project.World.Roots());
+        Assert.Equal(first, files.ReadAllText("res://materials/base.wmat"));
+        Assert.True(project.Redo());
+        Assert.Equal(edited, files.ReadAllText("res://materials/base.wmat"));
+        model.Update();
+        model.SetFloat("roughness", 0.9f);                                                                 // a new edit: what was undone in the scene is not done again on top of it
+        Assert.Null(project.RedoName);
+        Assert.False(project.Redo());
+    }
+
+    [Fact]
+    public void AMaterialEditDoesNotMakeTheSceneUnsavedAndIsNotUndoneOverANewerFile()
+    {
+        using ProjectRig rig = MaterialRig();
+        var model = new MaterialInspectorModel(rig.Project, "res://materials/base.wmat");
+        model.SetFloat("roughness", 0.75f);
+        Assert.False(rig.Project.Dirty);
+        Replace(rig, "base.wmat", "value=\"42\"", "value=\"43\"");
+        string outside = File.ReadAllText(Path.Combine(rig.Root, "game", "materials", "base.wmat"));
+
+        rig.Project.Undo();
+
+        Assert.Equal(outside, File.ReadAllText(Path.Combine(rig.Root, "game", "materials", "base.wmat")));
+    }
+
+    [Fact]
+    public void AnEditThatCouldNotBeWrittenStaysPendingAndIsWrittenLater()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows() || Environment.UserName == "root", "a read-only folder does not stop this user");
+        using ProjectRig rig = MaterialRig();
+        var model = new MaterialInspectorModel(rig.Project, "res://materials/base.wmat");
+        string folder = Path.Combine(rig.Root, "game", "materials");
+        UnixFileMode mode = OperatingSystem.IsWindows() ? default : File.GetUnixFileMode(folder);
+        try
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(Path.Combine(folder, "base.wmat"), UnixFileMode.UserRead);
+            }
+
+            model.SetFloat("roughness", 0.75f);
+            Assert.NotNull(model.SaveProblem);
+            Assert.True(model.HasPendingEdit);
+            Assert.Null(rig.Project.UndoName);
+        }
+        finally
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(folder, mode);
+            }
+        }
+
+        model.Commit();
+        Assert.False(model.HasPendingEdit);
+        Assert.Contains("0.75", File.ReadAllText(Path.Combine(folder, "base.wmat")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ARejectedEditIsNotKeptNorWritten()
     {
         using ProjectRig rig = MaterialRig();

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace Weft.Host.Editing;
 
@@ -27,11 +28,12 @@ public interface IEditCommand
 /// </summary>
 public sealed class EditHistory
 {
-    // Each step carries a revision: a number for the state of the world after it. The state before the oldest step has one too (_baseRevision), so every reachable state is named.
+    // Each step carries a revision: a number for the state of the world after it. The state before the oldest step has one too (_baseRevision), so every reachable state is named. The numbers go up over all histories, so the
+    // steps of two of them can be told apart by age.
+    private static long s_revisions;
     private readonly List<(IEditCommand Command, long Revision)> _undo = [];
     private readonly List<(IEditCommand Command, long Revision)> _redo = [];
     private bool _sealed = true;
-    private long _revisions;
     private long _baseRevision;
     private long _savedRevision;
 
@@ -45,6 +47,12 @@ public sealed class EditHistory
     public string? UndoName => _undo.Count > 0 ? _undo[^1].Command.Name : null;
 
     public string? RedoName => _redo.Count > 0 ? _redo[^1].Command.Name : null;
+
+    /// <summary>When the step that <see cref="Undo"/> takes back was made: higher is later, over all histories; 0 when there is none. An editor with more than one history undoes the latest step of them.</summary>
+    public long UndoOrder => _undo.Count > 0 ? _undo[^1].Revision : 0;
+
+    /// <summary>When the step that <see cref="Redo"/> does again was made (see <see cref="UndoOrder"/>); 0 when there is none.</summary>
+    public long RedoOrder => _redo.Count > 0 ? _redo[^1].Revision : 0;
 
     /// <summary>The steps that can be undone, oldest first.</summary>
     public IReadOnlyList<string> Steps => _undo.ConvertAll(c => c.Command.Name);
@@ -68,12 +76,12 @@ public sealed class EditHistory
         _redo.Clear();
         if (!_sealed && _undo.Count > 0 && _undo[^1].Command.TryMerge(command))
         {
-            _undo[^1] = (_undo[^1].Command, ++_revisions);      // the state changed: it is not the one that was saved
+            _undo[^1] = (_undo[^1].Command, Interlocked.Increment(ref s_revisions));      // the state changed: it is not the one that was saved
             Changed?.Invoke();
             return;
         }
 
-        _undo.Add((command, ++_revisions));
+        _undo.Add((command, Interlocked.Increment(ref s_revisions)));
         if (_undo.Count > Limit)
         {
             int dropped = _undo.Count - Limit;
@@ -136,7 +144,7 @@ public sealed class EditHistory
         bool atSavePoint = IsAtSavePoint;
         _undo.Clear();
         _redo.Clear();
-        _baseRevision = ++_revisions;
+        _baseRevision = Interlocked.Increment(ref s_revisions);
         _savedRevision = atSavePoint ? _baseRevision : -1;
         _sealed = true;
         Changed?.Invoke();

@@ -199,6 +199,35 @@ public sealed class EditorProject : IDisposable
     /// <summary>The undo history of the active world (the active prefab stage's in prefab mode, otherwise the scene's).</summary>
     public EditHistory History => ActiveStage is { } stage ? stage.History : _sceneHistory;
 
+    /// <summary>The edits of asset files that are written at once (a material in the inspector): they belong to no scene, so they are not in <see cref="History"/> and do not make the scene unsaved.</summary>
+    public EditHistory FileHistory { get; } = new();
+
+    // The history whose step is the latest: what Ctrl+Z takes back.
+    private EditHistory UndoFrom => FileHistory.UndoOrder > History.UndoOrder ? FileHistory : History;
+
+    // The history whose undone step is the earliest, which was undone last. A step older than an edit made since (in the other history) is not done again.
+    private EditHistory? RedoFrom
+    {
+        get
+        {
+            long file = FileHistory.RedoOrder > History.UndoOrder ? FileHistory.RedoOrder : 0;
+            long scene = History.RedoOrder > FileHistory.UndoOrder ? History.RedoOrder : 0;
+            return file != 0 && (scene == 0 || file < scene) ? FileHistory : scene != 0 ? History : null;
+        }
+    }
+
+    /// <summary>What <see cref="Undo"/> takes back ("Move Cube"), or null when there is nothing.</summary>
+    public string? UndoName => UndoFrom.UndoName;
+
+    /// <summary>What <see cref="Redo"/> does again, or null when there is nothing.</summary>
+    public string? RedoName => RedoFrom?.RedoName;
+
+    /// <summary>Takes back the last edit, of the active world or of an asset file, whichever was later.</summary>
+    public bool Undo() => UndoFrom.Undo();
+
+    /// <summary>Does the edit again that <see cref="Undo"/> took back last.</summary>
+    public bool Redo() => RedoFrom?.Redo() ?? false;
+
     /// <summary>The selected entities in the active world (the active prefab stage's in prefab mode, otherwise the scene's). See <see cref="Editing.Selection"/>.</summary>
     public Selection Selected => ActiveStage is { } stage ? stage.Selected : _sceneSelected;
 

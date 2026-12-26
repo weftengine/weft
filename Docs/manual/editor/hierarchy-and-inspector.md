@@ -35,7 +35,7 @@ The Inspector shows the selected entity's name, ID, and components.
 
 ![The Inspector for the ToyCar: Transform, Model renderer and a behaviour](../../assets/screenshots/getting-started/first-game-behaviour.png){ width="345" }
 
-- **Editing fields**: drag a number to scrub, or **double-click** (or **Ctrl+click**) to type a value. Every edit is an undo step.
+- **Editing fields**: drag a number to scrub, or **double-click** (or **Ctrl+click**) to type a value. Every edit is an undo step, in a material file too: its edits are written to the file at once, and **Undo** writes back what it held.
 - **Asset fields**: drag an asset from the [Assets panel](assets-panel.md) onto a field, click the field to pick from a list, or click **×** to clear.
 - **Add component**: click **Add component** at the bottom to attach built-in components, **Physics** (`Rigidbody`, `Collider`), or **Behaviour** scripts from your packages.
 

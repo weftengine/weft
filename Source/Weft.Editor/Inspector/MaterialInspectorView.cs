@@ -47,6 +47,10 @@ public static class MaterialInspectorView
         if (model.SaveProblem is { } saveProblem)
         {
             ui.ErrorText(saveProblem);
+            if (model.HasPendingEdit && ui.Button("Write it again"))
+            {
+                model.Commit();
+            }
         }
 
         ui.BeginDisabled(model.ReadOnly);

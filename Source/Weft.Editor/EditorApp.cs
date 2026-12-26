@@ -1067,8 +1067,8 @@ public static unsafe class EditorApp
             bool Editing() => !project.IsPlaying;
             return
             [
-                ("edit.undo", Editing, () => project.History.Undo()),
-                ("edit.redo", Editing, () => project.History.Redo()),
+                ("edit.undo", Editing, () => project.Undo()),
+                ("edit.redo", Editing, () => project.Redo()),
                 ("edit.copy", () => true, () => project.Copy(ctx.Clipboard)),
                 ("edit.cut", Editing, () => project.Cut(ctx.Clipboard)),
                 ("edit.paste", Editing, () => project.Paste(ctx.Clipboard)),
@@ -1248,14 +1248,14 @@ public static unsafe class EditorApp
             if (Gui.BeginMenu("Edit", !held))
             {
                 bool editing = !project.IsPlaying;
-                if (IconUi.MenuItem(_icons, IconId.Undo, project.History.UndoName is { } undo ? $"Undo {undo}" : "Undo", ctx.Shortcut("edit.undo"), editing && project.History.CanUndo))
+                if (IconUi.MenuItem(_icons, IconId.Undo, project.UndoName is { } undo ? $"Undo {undo}" : "Undo", ctx.Shortcut("edit.undo"), editing && project.UndoName is not null))
                 {
-                    project.History.Undo();
+                    project.Undo();
                 }
 
-                if (IconUi.MenuItem(_icons, IconId.Redo, project.History.RedoName is { } redo ? $"Redo {redo}" : "Redo", ctx.Shortcut("edit.redo"), editing && project.History.CanRedo))
+                if (IconUi.MenuItem(_icons, IconId.Redo, project.RedoName is { } redo ? $"Redo {redo}" : "Redo", ctx.Shortcut("edit.redo"), editing && project.RedoName is not null))
                 {
-                    project.History.Redo();
+                    project.Redo();
                 }
 
                 Ui.Separator();
