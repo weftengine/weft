@@ -1252,7 +1252,9 @@ extern "C"
     WEFT_RMLUI_API ArElement ar_element_closest(ArElement element, const char* selector)
     {
         Rml::Element* e = Get(element);
-        return e != nullptr && selector != nullptr ? Allocate(e->Closest(selector)) : 0;
+        if (e == nullptr || selector == nullptr)
+            return 0;
+        return Allocate(e->Matches(selector) ? e : e->Closest(selector)); // RmlUi starts at the parent
     }
 
     WEFT_RMLUI_API bool ar_element_contains(ArElement outer, ArElement inner)

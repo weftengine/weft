@@ -166,6 +166,7 @@ public sealed class UiSystemTests
         Assert.Equal(list.Id, row.Parent!.Id);
         Assert.True(list.Contains(label));
         Assert.Equal("list", row.Closest("#list")!.Id);
+        Assert.Equal("r1", row.Closest(".row")!.Id); // the element itself counts
         Assert.Equal(document.Id, list.Document!.Id);
 
         // Taking a child out gives it back to the script; letting go of it then destroys it.
