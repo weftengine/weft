@@ -90,8 +90,9 @@ public sealed unsafe partial class PhysicsWorld : EngineObject, IDisposable
     }
 
     /// <summary>Makes the physics of an ECS world from a script (a game's own is the global <c>physics</c>). Destroy it, or let the script drop it, before the ECS world goes.</summary>
+    // A step first takes 480 bytes of the temp buffer for each of MaxContactConstraints, used or not: with the default of 20480 that is more than the buffer has, and every step would allocate.
     [Method]
-    public static PhysicsWorld Create(World ecs) => new(ecs, new PhysicsOptions { ThreadCount = 1, TempBufferBytes = 8 * 1024 * 1024, MaxBodies = 2048 });
+    public static PhysicsWorld Create(World ecs) => new(ecs, new PhysicsOptions { ThreadCount = 1, TempBufferBytes = 8 * 1024 * 1024, MaxBodies = 2048, MaxContactConstraints = 10240 });
 
     /// <summary>The ECS world this one simulates.</summary>
     public World Ecs => _ecs;

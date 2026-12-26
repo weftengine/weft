@@ -13,7 +13,10 @@ public sealed class PhysicsOptions
 
     public int MaxContactConstraints { get; init; } = 20480;
 
-    /// <summary>Memory Jolt takes for the working data of one update.</summary>
+    /// <summary>
+    /// Memory Jolt takes for the working data of one update. Each step takes about 480 bytes for each of <see cref="MaxContactConstraints"/> from it, whether they are used or not; with less than it needs, a step is slower
+    /// (it allocates).
+    /// </summary>
     public int TempBufferBytes { get; init; } = 32 * 1024 * 1024;
 
     /// <summary>Worker threads of the job system; 0 uses one less than the machine has (at least one). The results do not depend on it.</summary>
