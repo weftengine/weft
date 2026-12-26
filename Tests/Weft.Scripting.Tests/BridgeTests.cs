@@ -414,6 +414,31 @@ public class BridgeTests
 
     // ---- What scripts hand over ----------------------------------------------------------------------------------------------------------------
 
+    [Theory]
+    [InlineData("local t = { 1 } for i = 1, 14 do t = { t, t, t } end return t")]
+    [InlineData("local t = { name = 'a' } for i = 1, 21 do t = { name = 'a', children = { t, t } } end return xml.encode(t)")]
+    [InlineData("local s = string.rep('x', 2000000) local t = {} for i = 1, 100 do t[i] = s end return t")]
+    [InlineData("local s = string.rep('x', 2000000) local t = {} for i = 1, 100 do t[i] = { name = 'a', attrs = { s = s } } end return xml.encode({ name = 'a', children = t })")]
+    public void ATableThatStandsForMoreThanCanBeCopiedIsRefused(string script)
+    {
+        using var f = new VmFixture();
+
+        Exception error = Assert.ThrowsAny<Exception>(() => f.Run(script));
+
+        Assert.True(error is ValueException or ScriptException, error.ToString());
+        Assert.Contains("too much to copy", error.Message);
+    }
+
+    [Fact]
+    public void ALongListIsStillAList()
+    {
+        using var f = new VmFixture();
+        f.Vm.SetGlobal("pet", new Animal());
+
+        Assert.Equal(1_000_000, f.Run("local t = table.create(1000000, 1) return t")[0].ToList().Count);
+        Assert.Equal(200_000.0, f.Run("local n = 0 for i = 1, 20 do n += pet:sum(table.create(10000, 1)) end return n")[0].ToDouble()); // each call counts for itself
+    }
+
     [Fact]
     public void BytesThatAreNotTextAreRefusedInsteadOfChanged()
     {

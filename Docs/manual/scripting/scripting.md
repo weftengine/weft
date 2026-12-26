@@ -44,6 +44,7 @@ conn:disconnect()
 - **Entities and pairs:** Entities are numbers (`0` means no entity—compare with `== 0`, since `0` is truthy in Luau). Relationship pairs are two-element tables: `world:add(e, { likes, apple })`.
 - **Optional arguments:** `nil` for an optional argument gives its default, so a later one can be set alone: `physics:raycast(from, dir, 100, nil, car)`.
 - **Text is UTF-8:** A string given to the engine must be text. Bytes that are not (`string.pack`, `buffer.tostring`) raise an error; keep them with `fs.write_bytes` / `fs.read_bytes`.
+- **Big tables:** A table given to the engine is copied, at most 8 million values with everything in it (a table that appears twice counts twice).
 - **Vector methods:** `v:length()`, `v:normalized()`, `v:dot(w)`, `v:cross(w)` are available alongside Luau's `vector` operators.
 
 ## ECS from scripts

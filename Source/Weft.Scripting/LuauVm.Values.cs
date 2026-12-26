@@ -11,6 +11,29 @@ public sealed unsafe partial class LuauVm
 {
     private const int MaxDepth = 16;
 
+    // A table can hold the same table many times, and each time is a copy: a few small tables can stand for more values than the machine has memory for, copied where no time or memory limit of the script counts.
+    private const long MaxCopied = 8 * 1024 * 1024;
+    private long _copied;
+
+    /// <summary>Counts what is copied out of a script's table: a table (0 deep starts again) and how many values it has.</summary>
+    private void CountCopied(int depth, int values)
+    {
+        _copied = depth == 0 ? values : _copied + values;
+        if (_copied > MaxCopied)
+        {
+            throw new ValueException("the table holds too much to copy: more than 8 million values, counting a table each time it appears, or as much in text");
+        }
+    }
+
+    /// <summary>Counts the text of the value at <paramref name="index"/>, when it is one: 16 bytes are as much as a value.</summary>
+    private void CountCopiedText(State* L, int index)
+    {
+        if ((LuaType)Lua.Type(L, index) is LuaType.Tstring or LuaType.Tbuffer)
+        {
+            CountCopied(1, Lua.Objlen(L, index) / 16);
+        }
+    }
+
     // ---- Luau → Value, by the declared type ------------------------------------------------------------------------------------------
 
     /// <summary>
@@ -80,6 +103,7 @@ public sealed unsafe partial class LuauVm
 
         int absolute = Lua.Absindex(L, index);
         int count = Lua.Objlen(L, absolute);
+        CountCopied(depth, count + 1);
         var items = new List<Value>(count);
         Stack.Reserve(L, 3);
         for (int i = 1; i <= count; i++)
@@ -87,6 +111,7 @@ public sealed unsafe partial class LuauVm
             _ = Stack.RawGetI(L, absolute, i);
             try
             {
+                CountCopiedText(L, -1);
                 items.Add(ReadValue(L, -1, element, depth + 1));
             }
             finally

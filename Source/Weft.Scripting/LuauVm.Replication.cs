@@ -109,6 +109,7 @@ public sealed unsafe partial class LuauVm
         int table = Lua.Absindex(L, index);
         Stack.Reserve(L, 6);
         int length = Lua.Objlen(L, table);
+        CountCopied(depth, length + 1);
         var items = new List<Value>(length);
         ScriptRecord? record = null;
         int entries = 0;
@@ -119,6 +120,8 @@ public sealed unsafe partial class LuauVm
                 entries++;
                 if (Stack.Is(L, -2, LuaType.Tstring))
                 {
+                    CountCopied(1, 1);
+                    CountCopiedText(L, -1);
                     record ??= new ScriptRecord();
                     _ = record.With(Stack.ReadText(L, -2), ReadCallValue(L, -1, depth + 1) is { IsNil: false } field ? field : throw new ValueException("a record in a remote call cannot hold nil"));
                 }
@@ -153,6 +156,7 @@ public sealed unsafe partial class LuauVm
             _ = Stack.RawGetI(L, table, i);
             try
             {
+                CountCopiedText(L, -1);
                 items.Add(ReadCallValue(L, -1, depth + 1));
             }
             finally

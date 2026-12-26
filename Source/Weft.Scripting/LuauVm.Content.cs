@@ -202,8 +202,10 @@ public sealed unsafe partial class LuauVm
 
         Stack.Reserve(L, 8);
         int table = Lua.Absindex(L, index);
+        CountCopied(depth, 8); // an element is bigger than a value
         var node = new XmlNode(CheckedName(ReadStringField(L, table, "name") ?? throw new ValueException("an element needs a name"), "element"));
         node.Text = ReadStringField(L, table, "text") ?? "";
+        CountCopied(1, node.Text.Length / 16);
 
         var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
         if (GetField(L, table, "attrs") == (int)LuaType.Ttable)
@@ -212,6 +214,8 @@ public sealed unsafe partial class LuauVm
             for (int iterator = 0; (iterator = Lua.Rawiter(L, attrs, iterator)) >= 0;)
             {
                 string name = Stack.Is(L, -2, LuaType.Tstring) ? Stack.ReadText(L, -2) : throw new ValueException("attributes are named by strings");
+                CountCopied(1, 2);
+                CountCopiedText(L, -1);
                 attributes[CheckedName(name, "attribute")] = AttributeText(L, -1, name);
                 Lua.Settop(L, -3);
             }
@@ -223,6 +227,7 @@ public sealed unsafe partial class LuauVm
         if (GetField(L, table, "order") == (int)LuaType.Ttable)
         {
             int count = Lua.Objlen(L, -1);
+            CountCopied(1, count);
             for (int i = 1; i <= count; i++)
             {
                 if (Stack.RawGetI(L, -1, i) == (int)LuaType.Tstring)
