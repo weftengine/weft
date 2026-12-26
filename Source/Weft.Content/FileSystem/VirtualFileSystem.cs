@@ -20,6 +20,16 @@ public sealed record Mount(string Prefix, IFileSource Source);
 /// </summary>
 public sealed class VirtualFileSystem
 {
+    /// <summary>
+    /// How deep a listing of a folder and all below it goes. A project is not nested deeper than this, or made of more folders than <see cref="MaxFolders"/>; a link that leads back to a folder above it would otherwise
+    /// make a tree without end. The depth is below what the OS lets a path pass through links (32 on macOS, 40 on Linux): beyond that a listing fails and reads as empty, and the walk would go on through every sibling
+    /// up to <see cref="MaxFolders"/> instead of stopping at once.
+    /// </summary>
+    public const int MaxFolderDepth = 24;
+
+    /// <summary>The most folders that a listing of a folder and all below it enters.</summary>
+    public const int MaxFolders = 100_000;
+
     private readonly Lock _lock = new();
     private Mount[] _mounts = [];
 
@@ -157,10 +167,10 @@ public sealed class VirtualFileSystem
     /// <param name="directory">The folder to list.</param>
     /// <param name="pattern">The names to keep.</param>
     /// <param name="recursive">Also list the folders below.</param>
-    /// <param name="maxDepth">With <paramref name="recursive"/>: the deepest folder to enter (the folder itself is level 0). A link that points back at a folder above it makes a tree without end; a caller that does not trust its folders gives a limit.</param>
+    /// <param name="maxDepth">With <paramref name="recursive"/>: the deepest folder to enter (the folder itself is level 0). A link that points back at a folder above it makes a tree without end.</param>
     /// <param name="maxDirectories">With <paramref name="recursive"/>: the most folders to enter. Two links back to the same folder make a tree that grows by a power of two for each level, which a depth limit alone does not stop.</param>
     /// <exception cref="VfsException">A limit was passed.</exception>
-    public List<string> EnumerateFiles(string directory, string pattern = "*", bool recursive = false, int maxDepth = int.MaxValue, int maxDirectories = int.MaxValue)
+    public List<string> EnumerateFiles(string directory, string pattern = "*", bool recursive = false, int maxDepth = MaxFolderDepth, int maxDirectories = MaxFolders)
     {
         string root = VfsPath.Parse(directory);
         var result = new List<string>();

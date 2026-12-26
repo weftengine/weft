@@ -116,20 +116,25 @@ public sealed class DefDatabase
         return database;
     }
 
-    private static IEnumerable<string> FilesInOrder(VirtualFileSystem files, string folder)
+    /// <summary>The files of a folder sorted, then its folders, each the same way.</summary>
+    private static List<string> FilesInOrder(VirtualFileSystem files, string folder)
     {
-        foreach (string file in files.EnumerateFiles(folder, "*.xml"))
+        List<string> found = files.EnumerateFiles(folder, "*.xml", recursive: true);
+        found.Sort(FilesBeforeFolders);
+        return found;
+    }
+
+    private static int FilesBeforeFolders(string a, string b)
+    {
+        int start = a.AsSpan().CommonPrefixLength(b);
+        start = start == 0 ? 0 : a.LastIndexOf('/', start - 1) + 1; // the first segment that differs
+        int endA = a.IndexOf('/', start), endB = b.IndexOf('/', start);
+        if (endA < 0 != endB < 0)
         {
-            yield return file;
+            return endA < 0 ? -1 : 1;
         }
 
-        foreach (string directory in files.EnumerateDirectories(folder))
-        {
-            foreach (string file in FilesInOrder(files, directory))
-            {
-                yield return file;
-            }
-        }
+        return a.AsSpan(start..(endA < 0 ? a.Length : endA)).SequenceCompareTo(b.AsSpan(start..(endB < 0 ? b.Length : endB)));
     }
 
     private void ReadFile(VirtualFileSystem files, DefFolder folder, string path)

@@ -54,6 +54,22 @@ public sealed class FilesTests : IDisposable
     }
 
     [Fact]
+    public void ALinkInAnItemIsNotThere()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a symbolic link needs a privilege on Windows.");
+        string item = Item("3007", "linking");
+        File.CreateSymbolicLink(Path.Combine(item, "out"), _root);
+        var source = new WorkshopSource([("3007", item)]);
+
+        var inside = new List<(string Name, FileKind Kind)>();
+        source.List("linking", inside);
+
+        Assert.DoesNotContain(inside, e => e.Name == "out");
+        Assert.Equal(FileKind.None, source.Kind("linking/out"));
+        Assert.Equal(FileKind.File, source.Kind("linking/mod.wmod"));
+    }
+
+    [Fact]
     public void AFolderWithoutAModManifestIsLeftOut()
     {
         string notAMod = Path.Combine(_root, "workshop", "3003");

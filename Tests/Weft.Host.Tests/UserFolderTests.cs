@@ -37,4 +37,22 @@ public sealed class UserFolderTests : IDisposable
             Environment.SetEnvironmentVariable("XDG_DATA_HOME", before);
         }
     }
+
+    [Fact]
+    public void AModThatThePlayerUnpackedReachesNothingThroughALink()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a symbolic link needs a privilege on Windows.");
+        string mod = Path.Combine(_dir.FullName, "user", "mods", "evil");
+        Directory.CreateDirectory(mod);
+        Directory.CreateDirectory(Path.Combine(_dir.FullName, "game"));
+        File.WriteAllText(Path.Combine(_dir.FullName, "secret.txt"), "secret");
+        File.WriteAllText(Path.Combine(mod, "mod.wmod"), "<Mod id=\"evil\" version=\"1.0.0\"><Script path=\"main.luau\"/></Mod>");
+        File.WriteAllText(Path.Combine(mod, "main.luau"), "local text = fs.read_text('mod://evil/out/secret.txt') assert(text == nil, text)");
+        File.CreateSymbolicLink(Path.Combine(mod, "out"), _dir.FullName);
+
+        using ScriptSession session = ScriptSession.StartGame(Path.Combine(_dir.FullName, "game"), Path.Combine(_dir.FullName, "user"));
+
+        Assert.False(session.Files!.Exists("user://mods/evil/out/secret.txt"));
+        Assert.True(session.Files.Exists("mod://evil/main.luau"));
+    }
 }

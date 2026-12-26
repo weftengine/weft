@@ -33,11 +33,6 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
     // Where the game's own packages and development mods live under res://: a file there is also at mod://<id>/ when that package is mounted (see PackageSet).
     private static readonly string[] s_packageFolders = ["packages/", "dev_mods/"];
 
-    // A project is not nested deeper than this, or made of more folders than this; a link that leads back to a folder above it would otherwise make a tree without end. The depth is below what the OS lets
-    // a path pass through links (32 on macOS, 40 on Linux): beyond that a listing fails and reads as empty, and the walk would go on through every sibling up to MaxFolders instead of stopping at once.
-    private const int MaxFolderDepth = 24;
-    private const int MaxFolders = 100_000;
-
     private readonly Lock _lock = new();
 
     // The UID of each file looked at (None for "has none"), the file a UID names, and the files that share a UID.
@@ -422,7 +417,7 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
             }
 
             HashSet<string> artifacts = [.. Import.ImportIndex.Load(files, root).Entries.Select(e => root + e.Artifact)];
-            foreach (string file in files.EnumerateFiles(cache, "*", recursive: true, MaxFolderDepth, MaxFolders))
+            foreach (string file in files.EnumerateFiles(cache, "*", recursive: true))
             {
                 if (!file[cache.Length..].Split('/').Any(segment => segment.StartsWith('.')) && !artifacts.Contains(file) && AssetFormats.Texture.Matches(file))
                 {
@@ -446,7 +441,7 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
         List<string> roots = RootList();
         foreach (string root in roots)
         {
-            foreach (string file in files.EnumerateFiles(root, "*", recursive: true, MaxFolderDepth, MaxFolders))
+            foreach (string file in files.EnumerateFiles(root, "*", recursive: true))
             {
                 string relative = file[root.Length..];
                 if (!IsCacheOrHidden(relative) && !(root == "res://" && IsMountedPackageFile(relative, roots)))

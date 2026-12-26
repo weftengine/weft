@@ -460,7 +460,7 @@ public class VirtualFileSystemTests
         Assert.Contains("deep", deep.Message, StringComparison.Ordinal);
 
         File.CreateSymbolicLink(Path.Combine(folder.Root, "sub", "again"), "..");
-        var many = Assert.Throws<VfsException>(() => vfs.EnumerateFiles("res://", "*", recursive: true, maxDirectories: 200)); // two links back: the tree doubles at every level
+        var many = Assert.Throws<VfsException>(() => vfs.EnumerateFiles("res://", "*", recursive: true, maxDepth: int.MaxValue, maxDirectories: 200)); // two links back: the tree doubles at every level
         Assert.Contains("200 folders", many.Message, StringComparison.Ordinal);
 
         // Without a loop the same limits are no obstacle, and a call that gives none is as it was.

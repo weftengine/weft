@@ -26,7 +26,7 @@ public sealed class WorkshopSource : IFileSource
             {
                 Log.Warn("Steam", $"Workshop item {item} ({folder}) has no {PackageManifest.FileName} with an id: it is not a mod.");
             }
-            else if (!_mods.TryAdd(id, new DirectorySource(folder)))
+            else if (!_mods.TryAdd(id, new DirectorySource(folder, noLinksIn: "")))
             {
                 Log.Warn("Steam", $"Workshop item {item} has the mod id '{id}', which another item has too: the first one is used.");
             }

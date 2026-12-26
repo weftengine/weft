@@ -805,7 +805,7 @@ public sealed partial class ScriptSession : IDisposable
         }
 
         Directory.CreateDirectory(user);
-        files.Mount("user://", new DirectorySource(user, writable: true));
+        files.Mount("user://", new DirectorySource(user, writable: true, noLinksIn: "mods/*"));
 
         // Steam first: the cloud and the Workshop's mods are file sources, and the mods are found with the others. A game that Steam relaunches (SteamSystem.RestartRequested) stops here.
         uint appId = SteamAppIdFor(manifest, folder, out string? appIdWarning);

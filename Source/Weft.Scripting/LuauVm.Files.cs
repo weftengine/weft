@@ -169,7 +169,14 @@ public sealed unsafe partial class LuauVm
             return Failure(L, error);
         }
 
-        return PushPaths(L, files.EnumerateFiles(path, pattern, recursive));
+        try
+        {
+            return PushPaths(L, files.EnumerateFiles(path, pattern, recursive));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return Failure(L, Describe(path, e, "listed"));
+        }
     }
 
     private static int FsListDirsBody(State* L)
@@ -179,7 +186,14 @@ public sealed unsafe partial class LuauVm
             return Failure(L, error);
         }
 
-        return PushPaths(L, files.EnumerateDirectories(path));
+        try
+        {
+            return PushPaths(L, files.EnumerateDirectories(path));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return Failure(L, Describe(path, e, "listed"));
+        }
     }
 
     private static int PushPaths(State* L, List<string> paths)

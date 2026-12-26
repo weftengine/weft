@@ -325,11 +325,11 @@ public class PackageSetTests
         private readonly TempFolder _res = new();
         private readonly TempFolder _user = new();
 
-        public Game()
+        public Game(string? noLinksIn = null)
         {
             Files = new VirtualFileSystem();
             Files.Mount("res://", new DirectorySource(_res.Root));
-            Files.Mount("user://", new DirectorySource(_user.Root, writable: true));
+            Files.Mount("user://", new DirectorySource(_user.Root, writable: true, noLinksIn));
         }
 
         public VirtualFileSystem Files { get; }
@@ -341,6 +341,8 @@ public class PackageSetTests
         public void UserBytes(string path, byte[] bytes) => File.WriteAllBytes(_user.Write(path, ""), bytes);
 
         public string UserFolder => _user.Root;
+
+        public string ResFolder => _res.Root;
 
         public void Dispose()
         {
@@ -587,6 +589,66 @@ public class PackageSetTests
                 File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
         }
+    }
+
+    [Fact]
+    public void AModIsWhatIsInItsFolderAndNotWhereItsLinksLead()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a symbolic link needs a privilege on Windows.");
+        using var elsewhere = new TempFolder();
+        elsewhere.Write("secret.txt", "secret");
+        elsewhere.Write("linked/mod.wmod", Mod("linked"));
+        using var game = new Game(noLinksIn: "mods/*");
+        game.User("mods/evil/mod.wmod", Mod("evil", "<Content path=\"data\"/><Schema path=\"schemas\"/>"));
+        game.User("mods/evil/data/item.xml", "<Item id=\"one\"/>");
+        game.User("mods/evil/schemas/types.xsd", "<schema><element name=\"Item\"><complexType><attribute name=\"id\"/></complexType></element></schema>");
+        foreach (string folder in new[] { "", "/data", "/schemas" })
+        {
+            File.CreateSymbolicLink(game.UserFolder + $"/mods/evil{folder}/a", "."); // two of them: a tree that doubles at every level
+            File.CreateSymbolicLink(game.UserFolder + $"/mods/evil{folder}/b", ".");
+        }
+
+        File.CreateSymbolicLink(game.UserFolder + "/mods/evil/out", elsewhere.Root);
+        File.CreateSymbolicLink(game.UserFolder + "/mods/evil/secret.txt", elsewhere.Root + "/secret.txt");
+        File.CreateSymbolicLink(game.UserFolder + "/mods/linked", elsewhere.Root + "/linked"); // the player's own link to a mod is theirs to make
+        File.CreateSymbolicLink(game.UserFolder + "/notes", elsewhere.Root); // and so is one anywhere else
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        using PackageSet set = PackageSet.Load(game.Files);
+        Assert.Equal(["one"], set.LoadDefs().All.Select(d => d.Id));
+        Assert.Empty(Weft.Content.Localization.StringTables.Load(game.Files, set).Problems);
+        Assert.True(clock.Elapsed.TotalSeconds < 5, $"it took {clock.Elapsed}");
+
+        Assert.Equal(["evil", "linked"], set.LoadOrder.Select(p => p.Id));
+        foreach (string path in new[] { "mod://evil/out/secret.txt", "mod://evil/secret.txt", "mod://evil/a/mod.wmod", "user://mods/evil/out/secret.txt" })
+        {
+            Assert.False(game.Files.Exists(path), path);
+            Assert.Throws<FileNotFoundException>(() => game.Files.ReadAllBytes(path));
+            Assert.Null(game.Files.TryGetPhysicalPath(path));
+        }
+
+        Assert.Equal(["mod://evil/data/item.xml", "mod://evil/mod.wmod", "mod://evil/schemas/types.xsd"], game.Files.EnumerateFiles("mod://evil", "*", recursive: true));
+        Assert.Equal("secret", game.Files.ReadAllText("user://notes/secret.txt"));
+    }
+
+    [Fact]
+    public void LinksInTheGamesOwnFoldersThatLoopAreAProblemAndNotAHang()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Creating a symbolic link needs a privilege on Windows.");
+        using var game = new Game();
+        game.Res("dev_mods/cool/mod.wmod", Mod("cool", "<Content path=\"data\"/><Schema path=\"schemas\"/>"));
+        foreach (string folder in new[] { "data", "schemas" })
+        {
+            game.Res($"dev_mods/cool/{folder}/keep/a.txt", "");
+            File.CreateSymbolicLink(game.ResFolder + $"/dev_mods/cool/{folder}/a", ".");
+            File.CreateSymbolicLink(game.ResFolder + $"/dev_mods/cool/{folder}/b", ".");
+        }
+
+        using PackageSet set = PackageSet.Load(game.Files);
+
+        Assert.Contains("a link", Assert.Single(set.LoadDefs().Problems).Message, StringComparison.Ordinal);
+        Assert.Contains("a link", Assert.Single(set.Problems), StringComparison.Ordinal);
+        Assert.Contains("a link", Assert.Single(Weft.Content.Localization.StringTables.Load(game.Files, set).Problems), StringComparison.Ordinal);
     }
 
     [Fact]

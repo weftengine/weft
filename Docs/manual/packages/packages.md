@@ -69,6 +69,7 @@ local ok, err = fs.write_text("user://moddata/my_mod/save.xml", xml.encode(node)
 -- Also: fs.exists, fs.read_bytes, fs.write_bytes, fs.list(dir, pattern?, recursive?), fs.list_dirs, fs.make_dir, fs.remove
 ```
 
+- **Links:** A symbolic link inside a mod of the player or of the Workshop is ignored, so that a mod is what is in its folder and nothing else on the disk. Links work in `dev_mods` and for a whole mod folder (`user://mods/my_mod` may be a link).
 - **Mod confinement:** Mods can read `res://`, their own package, their dependencies, and `user://moddata/<id>/`, and can write **only** inside `user://moddata/<id>/` (`fs.exists` returns `false` outside allowed paths). Base packages can write anywhere under `user://`.
 
 ## Shaders in mods
