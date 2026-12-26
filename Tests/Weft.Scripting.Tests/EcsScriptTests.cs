@@ -296,6 +296,49 @@ public class EcsScriptTests
     }
 
     [Fact]
+    public void TheRowsOfASystemShareOneTimeBudget()
+    {
+        var (f, world) = WithWorld();
+        using (f)
+        {
+            ScriptOwner mod = f.Vm.CreateOwner("slowmod", isMod: true, timeBudgetMilliseconds: 100);
+            f.Run(Setup + """
+                for i = 1, 40 do world:set(world:create_entity(), Pos, {}) end
+                world:system('Slow', { Pos }, function() print('row') local t = os.clock() while os.clock() - t < 0.02 do end end)
+                """, mod);
+
+            world.Progress(1);
+
+            Assert.InRange(f.Output.Count, 1, 10);
+        }
+    }
+
+    [Fact]
+    public void TheSystemsOfAModDoNotTakeMuchMoreThanOneBudgetOfAFrame()
+    {
+        var (f, world) = WithWorld();
+        using (f)
+        {
+            const string Systems = """
+                for i = 1, 12 do
+                    world:system('Slow' .. i, { Pos }, function() print(i) local t = os.clock() while os.clock() - t < 0.03 do end end)
+                end
+                """;
+            f.Run(Setup + "world:set(world:create_entity(), Pos, {}) world:system('Base', { Pos }, function() print('base') end)");
+            f.Run(Setup + Systems, f.Vm.CreateOwner("slowmod", isMod: true, timeBudgetMilliseconds: 100));
+            f.Run(Setup + "world:system('Other', { Pos }, function() print('other') end)", f.Vm.CreateOwner("other", isMod: true, timeBudgetMilliseconds: 100));
+
+            for (int frame = 0; frame < 2; frame++) // the second frame gives the mod its time again
+            {
+                f.Output.Clear();
+                world.Progress(1);
+                Assert.InRange(f.Output.Count(o => o.Owner == "slowmod"), 1, 6);
+                Assert.Equal(["base", "other"], f.Output.Where(o => o.Owner != "slowmod").Select(o => o.Text));
+            }
+        }
+    }
+
+    [Fact]
     public void EntitiesAreNumbersAndPairsAreTablesOfTwo()
     {
         var (f, _) = WithWorld();

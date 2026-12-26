@@ -31,10 +31,7 @@ struct Vm
     int categoryOver = -1;
 
     int defaultBudget = 0;
-    int callDepth = 0;
-    double deadline = 0; // lua_clock() seconds, 0 for none
-    bool expired = false;
-    int budgetMilliseconds = 0;
+    weft_luau_budget* budget = nullptr; // of the innermost call, null when nothing runs
     unsigned ticks = 0;
 
     bool native = false;
@@ -113,18 +110,19 @@ void interrupt(lua_State* L, int gc)
         vm->categoryOver = -1;
     }
 
-    if (vm->deadline == 0)
+    weft_luau_budget* budget = vm->budget;
+    if (!budget || budget->deadline == 0)
         return;
 
-    // Once the deadline has passed it stays passed until the outermost call returns, so a script's own pcall cannot swallow it.
-    if (!vm->expired)
+    // Once the deadline has passed it stays passed until the call it was set for returns, so a script's own pcall cannot swallow it.
+    if (!budget->expired)
     {
-        if ((++vm->ticks & 127) != 0 || lua_clock() < vm->deadline)
+        if ((++vm->ticks & 127) != 0 || lua_clock() < budget->deadline)
             return;
-        vm->expired = true;
+        budget->expired = 1;
     }
 
-    lua_pushfstring(L, "script exceeded its time budget of %d ms", vm->budgetMilliseconds);
+    lua_pushfstring(L, "script exceeded its time budget of %d ms", budget->milliseconds);
     lua_error(L);
 }
 
@@ -153,10 +151,15 @@ int trampoline(lua_State* L)
     return results;
 }
 
+bool expired(const Vm* vm)
+{
+    return vm->budget && vm->budget->expired;
+}
+
 int tracebackHandler(lua_State* L)
 {
     Vm* vm = vmOf(L);
-    if (vm->errorHook && !vm->expired)
+    if (vm->errorHook && !expired(vm))
         vm->errorHook(L, 1);
 
     if (const char* message = lua_tolstring(L, 1, nullptr))
@@ -179,30 +182,33 @@ weft_luau_result classify(Vm* vm, int status)
     case LUA_ERRMEM:
         return WEFT_LUAU_MEMORY_ERROR;
     default:
-        return vm->expired ? WEFT_LUAU_TIMEOUT : WEFT_LUAU_RUNTIME_ERROR;
+        return expired(vm) ? WEFT_LUAU_TIMEOUT : WEFT_LUAU_RUNTIME_ERROR;
     }
 }
 
-// Arms the deadline in the outermost call. Returns whether this call is the outermost one.
-bool enter(Vm* vm, int budgetMilliseconds)
+// A call has the time of its own budget, and never more than what the calls around it have left.
+void enter(Vm* vm, weft_luau_budget* budget, int milliseconds)
 {
-    if (vm->callDepth++ != 0)
-        return false;
+    weft_luau_budget* outer = vm->budget;
+    if (!outer && milliseconds <= 0)
+        milliseconds = vm->defaultBudget;
 
-    vm->expired = false;
-    vm->budgetMilliseconds = budgetMilliseconds > 0 ? budgetMilliseconds : vm->defaultBudget;
-    vm->deadline = vm->budgetMilliseconds > 0 ? lua_clock() + vm->budgetMilliseconds / 1000.0 : 0;
-    return true;
+    double deadline = milliseconds > 0 ? lua_clock() + milliseconds / 1000.0 : 0;
+    budget->outer = outer;
+    budget->shared = outer && outer->deadline != 0 && (deadline == 0 || outer->deadline <= deadline);
+    budget->deadline = budget->shared ? outer->deadline : deadline;
+    budget->milliseconds = budget->shared ? outer->milliseconds : milliseconds;
+    budget->expired = budget->shared ? outer->expired : 0;
+    vm->budget = budget;
 }
 
-void leave(Vm* vm, bool outermost)
+void leave(Vm* vm, const weft_luau_budget* budget)
 {
-    vm->callDepth--;
-    if (outermost)
-    {
-        vm->deadline = 0;
-        vm->expired = false;
-    }
+    vm->budget = budget->outer;
+    if (budget->shared && budget->expired)
+        budget->outer->expired = 1;
+    if (!budget->outer)
+        vm->categoryOver = -1;
 }
 
 // Where the metatable of an environment keeps the owner.
@@ -302,13 +308,14 @@ weft_luau_result weft_luau_pcall(lua_State* L, int nargs, int nresults, int budg
     lua_pushcclosurek(L, tracebackHandler, "traceback", 0, nullptr);
     lua_insert(L, function);
 
-    bool outermost = enter(vm, budget_milliseconds);
+    weft_luau_budget budget;
+    enter(vm, &budget, budget_milliseconds);
     bool wasRunning = vm->luauRunning;
     vm->luauRunning = true;
     int status = lua_pcall(L, nargs, nresults, function);
     vm->luauRunning = wasRunning;
     weft_luau_result result = classify(vm, status);
-    leave(vm, outermost);
+    leave(vm, &budget);
 
     lua_remove(L, function);
     return result;
@@ -318,15 +325,16 @@ weft_luau_result weft_luau_resume(lua_State* L, lua_State* from, int nargs, int 
 {
     Vm* vm = vmOf(L);
 
-    bool outermost = enter(vm, budget_milliseconds);
+    weft_luau_budget budget;
+    enter(vm, &budget, budget_milliseconds);
     bool wasRunning = vm->luauRunning;
     vm->luauRunning = true;
     int status = lua_resume(L, from, nargs);
     vm->luauRunning = wasRunning;
-    if (status == LUA_ERRRUN && vm->errorHook && !vm->expired)
+    if (status == LUA_ERRRUN && vm->errorHook && !expired(vm))
         vm->errorHook(L, 0);
     weft_luau_result result = classify(vm, status);
-    leave(vm, outermost);
+    leave(vm, &budget);
 
     return result;
 }
@@ -413,30 +421,36 @@ void weft_luau_set_error_hook(lua_State* L, weft_luau_error_hook hook)
     vmOf(L)->errorHook = hook;
 }
 
+void weft_luau_begin_budget(lua_State* L, weft_luau_budget* budget, int milliseconds)
+{
+    enter(vmOf(L), budget, milliseconds);
+}
+
+void weft_luau_end_budget(lua_State* L, weft_luau_budget* budget)
+{
+    leave(vmOf(L), budget);
+}
+
 void weft_luau_suspend(lua_State* L, weft_luau_suspension* state)
 {
     Vm* vm = vmOf(L);
-    state->remaining = vm->deadline == 0 ? -1.0 : vm->deadline - lua_clock();
+    state->budget = vm->budget;
+    state->time = lua_clock();
     state->running = vm->luauRunning ? 1 : 0;
-    state->expired = vm->expired ? 1 : 0;
-    vm->deadline = 0;
-    vm->expired = false;
+    vm->budget = nullptr;
     vm->luauRunning = false;
 }
 
 void weft_luau_restore(lua_State* L, const weft_luau_suspension* state)
 {
     Vm* vm = vmOf(L);
+    double stopped = lua_clock() - state->time;
+    for (weft_luau_budget* budget = state->budget; budget; budget = budget->outer)
+    {
+        if (budget->deadline != 0)
+            budget->deadline += stopped;
+    }
+    vm->budget = state->budget;
     vm->luauRunning = state->running != 0;
-    vm->expired = state->expired != 0;
-    vm->deadline = state->remaining < 0 ? 0 : lua_clock() + state->remaining;
     vm->managedOverLimit = false;
-}
-
-void weft_luau_arm_budget(lua_State* L, int milliseconds)
-{
-    Vm* vm = vmOf(L);
-    vm->expired = false;
-    vm->budgetMilliseconds = milliseconds;
-    vm->deadline = milliseconds > 0 ? lua_clock() + milliseconds / 1000.0 : 0;
 }

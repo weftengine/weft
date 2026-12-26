@@ -55,7 +55,7 @@ Packages are discovered in this priority order (first ID wins; duplicate IDs are
 
 ## Luau execution and mod sandbox
 
-- **Isolation & limits:** Base packages run with full permissions. Each mod runs under its own owner with a soft memory limit (`256` MiB default), a per-call CPU budget (`2` s), and blocked access to base-game-only globals (`net`, `replication`, `steam`). Permissions follow the code, not the caller: a module or a callback always has those of the package whose file it is in, so a mod's function that the base game calls is still limited to what the mod may do, and a base function that a mod calls keeps its own.
+- **Isolation & limits:** Base packages run with full permissions. Each mod runs under its own owner with a soft memory limit (`256` MiB default), a CPU budget (`2` s for a call, and for all it runs in a frame), and blocked access to base-game-only globals (`net`, `replication`, `steam`). Permissions follow the code, not the caller: a module or a callback always has those of the package whose file it is in, so a mod's function that the base game calls is still limited to what the mod may do, and a base function that a mod calls keeps its own.
 - **Module aliases & `require`:** Every loaded package registers `@<id>/…` (e.g., `require("@base_game/lib/util")`; `.luaurc` aliases take precedence). Mods may only `require` (and name as a behaviour) modules of `res://`, themselves, and their transitive dependencies.
 - **Error isolation:** An error or timeout in a mod script stops that package and its dependents while the rest of the game continues. A base package error aborts startup (exit code `2`).
 

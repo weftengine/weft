@@ -412,6 +412,24 @@ public sealed class TaskTests : IDisposable
         Assert.Contains("timed out", Assert.Single(ErrorsOf("Script:slowmod")));
     }
 
+    [Theory]
+    [InlineData("task.defer(slow, i)")]
+    [InlineData("task.delay(0.01, slow, i)")]
+    public void TheTasksOfAModThatTakeTooLongTogetherGoOnInTheNextFrames(string start)
+    {
+        ScriptOwner slow = Vm.CreateOwner("slowmod", isMod: true, timeBudgetMilliseconds: 100);
+        _f.Run($"local function slow(i) print(i) local t = os.clock() while os.clock() - t < 0.03 do end end for i = 1, 12 do {start} end", slow);
+        _f.Run($"local function slow(i) if i == 1 then print('base') end end for i = 1, 12 do {start} end");
+
+        Step();
+
+        Assert.InRange(_f.Output.Count(o => o.Owner == "slowmod"), 1, 6);
+        Assert.Single(_f.Output, o => o.Owner == "base");
+        Step(12);
+        Assert.Equal(Enumerable.Range(1, 12).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)), _f.Output.Where(o => o.Owner == "slowmod").Select(o => o.Text)); // all of them, in order
+        Assert.Equal(0, Vm.Scheduler.Count);
+    }
+
     [Fact]
     public void AModsTasksCountInItsMemoryCategory()
     {

@@ -71,7 +71,7 @@ Tasks run each frame **after** physics, world systems, and behaviours, and **bef
 3. Deferred tasks queued before the drain execute (plus a final end-of-frame drain for UI/signal callbacks).
 4. `task.every` skips missed periods on long frames and fires at most once per frame; if its callback yields, the next period counts from when it returns.
 
-Each task resume runs under its owner's memory category and time budget, so mods can use `task` safely.
+Each task resume runs under its owner's memory category and time budget, so mods can use `task` safely. When the tasks of a mod took as long as its time budget in one frame, the others that are due go on in the next frame.
 
 ## Why `wait` needs a task
 

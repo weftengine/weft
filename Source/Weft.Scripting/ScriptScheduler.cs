@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using Weft.Core.Logging;
 using Weft.Interop;
@@ -89,8 +90,9 @@ public sealed unsafe class ScriptScheduler
     private readonly PriorityQueue<(TaskEntry Entry, int Token), (double Wake, long Seq)> _realHeap = new();
     private readonly Queue<(TaskEntry Entry, int Token)> _deferred = new();
     private readonly HashSet<ReloadScope> _taggedScopes = [];
-    private readonly List<(TaskEntry Entry, int Token)> _due = [];
+    private readonly List<(TaskEntry Entry, int Token, (double Wake, long Seq) Priority)> _due = [];
     private long _sequence;
+    private long _step; // counts the times the tasks were run: the time a mod may take is for each
 
     private readonly TweenRunner _tweens;
 
@@ -201,6 +203,7 @@ public sealed unsafe class ScriptScheduler
         Time += gameSeconds;
         RealTime += realSeconds;
 
+        _step++;
         _due.Clear();
         PopDue(_gameHeap, Time);
         PopDue(_realHeap, RealTime);
@@ -209,10 +212,19 @@ public sealed unsafe class ScriptScheduler
         {
             for (int i = 0; i < _due.Count; i++) // nothing adds to the list while the tasks run
             {
-                (TaskEntry entry, int token) = _due[i];
-                if (entry.Phase == Phase.Waiting && entry.Token == token) // an earlier task of this step may have cancelled it
+                (TaskEntry entry, int token, (double Wake, long Seq) priority) = _due[i];
+                if (entry.Phase != Phase.Waiting || entry.Token != token) // an earlier task of this step may have cancelled it
                 {
-                    Run(entry, _vm.Main, ElapsedOf(entry));
+                    continue;
+                }
+
+                if (entry.Owner.HasTimeForTasks(_step))
+                {
+                    RunCounted(entry, ElapsedOf(entry));
+                }
+                else
+                {
+                    (entry.WaitClock == Clock.Game ? _gameHeap : _realHeap).Enqueue((entry, token), priority); // still due, and before the later ones, in the next step
                 }
             }
         }
@@ -235,7 +247,7 @@ public sealed unsafe class ScriptScheduler
             _ = heap.Dequeue();
             if (item.Entry.Phase == Phase.Waiting && item.Entry.Token == item.Token)
             {
-                _due.Add(item);
+                _due.Add((item.Entry, item.Token, priority));
             }
         }
     }
@@ -245,15 +257,42 @@ public sealed unsafe class ScriptScheduler
     /// <summary>
     /// Runs the deferred tasks that were queued before the call. One deferred during the drain waits for the next, so a task that defers itself again cannot hang the frame.
     /// </summary>
-    internal void Drain()
+    private void Drain()
     {
         for (int pending = _deferred.Count; pending > 0 && _deferred.Count > 0; pending--)
         {
             (TaskEntry entry, int token) = _deferred.Dequeue();
-            if (entry.Phase == Phase.Deferred && entry.Token == token)
+            if (entry.Phase != Phase.Deferred || entry.Token != token)
             {
-                Run(entry, _vm.Main, 0);
+                continue;
             }
+
+            if (entry.Owner.HasTimeForTasks(_step))
+            {
+                RunCounted(entry, 0);
+            }
+            else
+            {
+                _deferred.Enqueue((entry, token));
+            }
+        }
+    }
+
+    /// <summary>What <see cref="LuauVm.RunDeferred"/> does: a drain that is not part of <see cref="Advance"/>.</summary>
+    internal void RunDeferred()
+    {
+        _step++;
+        Drain();
+    }
+
+    private void RunCounted(TaskEntry entry, double elapsed)
+    {
+        ScriptOwner owner = entry.Owner;
+        long start = owner.HasFrameLimit ? Stopwatch.GetTimestamp() : 0;
+        Run(entry, _vm.Main, elapsed);
+        if (start != 0)
+        {
+            owner.CountTask(_step, start);
         }
     }
 

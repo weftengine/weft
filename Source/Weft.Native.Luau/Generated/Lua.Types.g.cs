@@ -76,6 +76,16 @@ public enum Type : uint
 }
 
 [StructLayout(LayoutKind.Sequential)]
+public unsafe partial struct Budget
+{
+    public Budget* Outer;
+    public double Deadline;
+    public int Milliseconds;
+    public int Expired;
+    public int Shared;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct Callbacks
 {
     public void* Userdata;
@@ -156,9 +166,9 @@ public unsafe partial struct State
 [StructLayout(LayoutKind.Sequential)]
 public unsafe partial struct Suspension
 {
-    public double Remaining;
+    public Budget* Budget;
+    public double Time;
     public int Running;
-    public int Expired;
 }
 
 [StructLayout(LayoutKind.Sequential)]

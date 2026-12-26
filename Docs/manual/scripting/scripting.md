@@ -6,6 +6,7 @@ Luau is Weft's scripting language for both base games and mods. Scripts run in a
 
 - **Isolation:** Every script runs in its own sandboxed thread with read-only built-in libraries (`string`, `math`, etc.). `getfenv`, `setfenv`, and `loadstring` are disabled; code loads only through `require`.
 - **Owners:** The base game and each mod have separate memory categories and per-call time budgets. Exceeding either raises a script error in that owner without affecting other owners, and `pcall` does not get past it: the error comes back until the call ends.
+- **Frame time of a mod:** The rows of a system share one time budget. Once a mod's systems and behaviours together (or its tasks together) took as long as its time budget in one frame, the rest of them is skipped for that frame (tasks go on in the next one) and a warning is logged.
 - **Memory:** All scripts together can take 4 GiB at most.
 - **Native codegen:** Place `--!native` on line 1 to compile hot scripts to native code on supported CPUs.
 - **Built-ins:** `print` and `warn` log under the script's owner; `Vector3(x, y, z)` and `Quat` are built in ([Math](math.md)).

@@ -390,6 +390,25 @@ public class BehaviourTests
         Assert.Equal(1, rig.Host.UpdateCount);
     }
 
+    [Fact]
+    public void TheBehavioursOfAModDoNotTakeMuchMoreThanOneBudgetOfAFrame()
+    {
+        using var fixture = new VmFixture(ownerOfModule: path => path.EndsWith("slow.luau", StringComparison.Ordinal) ? slowOwner : null);
+        slowOwner = fixture.Vm.CreateOwner("slowbehaviour", isMod: true, timeBudgetMilliseconds: 100);
+        using var rig = new BehaviourRig(fixture);
+        string slow = rig.Module("slow", "local M = {} function M.on_update(self, dt) print('slow') local t = os.clock() while os.clock() - t < 0.03 do end end return M");
+        string fine = rig.Module("fine", "local M = {} function M.on_update(self, dt) print('fine') end return M");
+        rig.Run($"for i = 1, 12 do local e = world:create_entity() world:add_behaviour(e, '{slow}') world:add_behaviour(e, '{fine}') end");
+
+        for (int frame = 0; frame < 2; frame++) // none is disabled: the next frame runs them again
+        {
+            rig.ClearLog();
+            rig.Frame();
+            Assert.InRange(rig.Log.Count(l => l == "slow"), 1, 6);
+            Assert.Equal(12, rig.Log.Count(l => l == "fine"));
+        }
+    }
+
     private static ScriptOwner? slowOwner;
 
     [Fact]

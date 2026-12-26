@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Numerics;
 using Weft.Core.Diagnostics;
 using Weft.Core.Logging;
@@ -781,6 +782,8 @@ public sealed unsafe class BehaviourHost : IDisposable
     {
         State* L = instance.Thread;
         int top = Lua.Gettop(L);
+        ScriptOwner owner = instance.Module.Owner;
+        long start = owner.HasFrameLimit ? Stopwatch.GetTimestamp() : 0;
         try
         {
             if (!Stack.Reserve(L, 8))
@@ -829,7 +832,7 @@ public sealed unsafe class BehaviourHost : IDisposable
                     break;
             }
 
-            LuauVm.ThrowIfFailed(Lua.ProtectedCall(L, arguments, 0, instance.Module.Owner.TimeBudgetMilliseconds), L);
+            LuauVm.ThrowIfFailed(Lua.ProtectedCall(L, arguments, 0, owner.TimeBudgetMilliseconds), L);
             return true;
         }
         catch (ScriptException failure)
@@ -843,6 +846,10 @@ public sealed unsafe class BehaviourHost : IDisposable
         finally
         {
             Lua.Settop(L, top);
+            if (start != 0)
+            {
+                owner.CountInFrame(_world.Frame, start);
+            }
         }
     }
 
@@ -921,7 +928,7 @@ public sealed unsafe class BehaviourHost : IDisposable
         for (int i = 0; i < _fixed.Count; i++)
         {
             Instance instance = _fixed[i];
-            if (Runs(instance))
+            if (Runs(instance) && instance.Module.Owner.HasTimeInFrame(_world.Frame))
             {
                 EnsureStarted(instance);
                 if (Runs(instance))
@@ -948,7 +955,7 @@ public sealed unsafe class BehaviourHost : IDisposable
         for (int i = 0; i < _update.Count; i++)
         {
             Instance instance = _update[i];
-            if (Runs(instance))
+            if (Runs(instance) && instance.Module.Owner.HasTimeInFrame(_world.Frame))
             {
                 EnsureStarted(instance);
                 if (Runs(instance))
@@ -971,7 +978,7 @@ public sealed unsafe class BehaviourHost : IDisposable
         for (int i = 0; i < _late.Count; i++)
         {
             Instance instance = _late[i];
-            if (Runs(instance))
+            if (Runs(instance) && instance.Module.Owner.HasTimeInFrame(_world.Frame))
             {
                 EnsureStarted(instance);
                 if (Runs(instance))

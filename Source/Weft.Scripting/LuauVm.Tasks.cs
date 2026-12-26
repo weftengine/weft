@@ -27,7 +27,7 @@ public sealed unsafe partial class LuauVm
     {
         ThrowIfDisposed();
         using ProfilerZone zone = Profiler.Zone(s_deferredZone);
-        Scheduler.Drain();
+        Scheduler.RunDeferred();
     }
 
     /// <summary>Registers the <c>task</c> library. It comes with its definitions.</summary>

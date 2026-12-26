@@ -149,7 +149,7 @@ return Door
 
 ### Errors
 
-A callback error (or mod time-budget overrun) is logged once with entity, file, and callback name, and **disables only that behaviour instance** until the module reloads. Other entities and behaviours continue running.
+A callback error (or mod time-budget overrun) is logged once with entity, file, and callback name, and **disables only that behaviour instance** until the module reloads. Other entities and behaviours continue running. Behaviours of a mod that used up its time for the frame are skipped in that frame, not disabled.
 
 ### Hot reload
 

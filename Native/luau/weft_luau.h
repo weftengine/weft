@@ -86,9 +86,24 @@ WEFT_LUAU_API int weft_luau_native_enabled(lua_State* L);
 /* Pushes a function that calls fn, with nup upvalues taken from the top of the stack (see weft_luau_function). */
 WEFT_LUAU_API void weft_luau_pushfunction(lua_State* L, weft_luau_function fn, const char* debug_name, int nup);
 
-/* lua_pcall with a traceback appended to a string error and a time budget (milliseconds, 0 for the default one). The budget is
- * armed by the outermost call only: calls made inside it share its deadline, and once it has passed every function call or loop
- * iteration raises, so a script cannot get past it with pcall. */
+/* A time budget that is running: the caller gives the memory (it lives as long as the call it is for), and only the library reads or writes it. */
+typedef struct weft_luau_budget
+{
+    struct weft_luau_budget* outer;
+    double deadline;
+    int milliseconds;
+    int expired;
+    int shared;
+} weft_luau_budget;
+
+/* Starts a time budget (milliseconds, 0 for the default one) that every call made until weft_luau_end_budget shares: what runs a script once per
+ * row of a table holds all the rows to one budget. Every begin has its end, in reverse order. */
+WEFT_LUAU_API void weft_luau_begin_budget(lua_State* L, weft_luau_budget* budget, int milliseconds);
+WEFT_LUAU_API void weft_luau_end_budget(lua_State* L, weft_luau_budget* budget);
+
+/* lua_pcall with a traceback appended to a string error and a time budget (milliseconds, 0 for the default one). A call made inside another
+ * has its own budget, but never more than the one around it has left (0: just that), and a call that used up its own leaves the one around it running. Once
+ * the time has passed every function call or loop iteration raises until the call returns, so a script cannot get past it with pcall. */
 WEFT_LUAU_API weft_luau_result weft_luau_pcall(lua_State* L, int nargs, int nresults, int budget_milliseconds);
 
 /* lua_resume under the same time budget rules. A failure leaves the message on top of the coroutine's stack. */
@@ -138,21 +153,18 @@ WEFT_LUAU_API void weft_luau_set_error_hook(lua_State* L, weft_luau_error_hook h
 /* What weft_luau_suspend takes away, to give it back with weft_luau_restore. */
 typedef struct weft_luau_suspension
 {
-    /* Seconds the call had left of its time budget (negative: it had none). */
-    double remaining;
+    /* The budget of the call that was running (NULL: none), and when it was stopped. */
+    weft_luau_budget* budget;
+    double time;
     int running;
-    int expired;
 } weft_luau_suspension;
 
-/* Stops the clock of the call that is running while a debugger holds it: no time budget applies, and an allocation is the host's (it never fails). What the debugger runs
- * meanwhile (evaluating an expression) has the limit of weft_luau_arm_budget. */
+/* Stops the clock of the calls that are running while a debugger holds them: their time budgets do not run, and an allocation is the host's (it never fails). What the
+ * debugger calls meanwhile (evaluating an expression) has only the budget it is given. */
 WEFT_LUAU_API void weft_luau_suspend(lua_State* L, weft_luau_suspension* state);
 
-/* Ends the suspension: the call has the time it had left. */
+/* Ends the suspension: the calls have the time they had left. */
 WEFT_LUAU_API void weft_luau_restore(lua_State* L, const weft_luau_suspension* state);
-
-/* While suspended: a time budget of its own (milliseconds, 0 for none) for what the debugger runs next. */
-WEFT_LUAU_API void weft_luau_arm_budget(lua_State* L, int milliseconds);
 
 #ifdef __cplusplus
 }

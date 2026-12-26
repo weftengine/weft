@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -239,7 +240,7 @@ public sealed unsafe partial class LuauVm
     }
 
     /// <summary>Calls the function (at <paramref name="functionIndex"/>) for each entity of the table with the entity and a view of each component.</summary>
-    private static void CallRows(State* S, in TableView table, int functionIndex, ViewPlan plan, int firstView, int budget)
+    private static void CallRows(State* S, in TableView table, int functionIndex, ViewPlan plan, int firstView)
     {
         ReadOnlySpan<Entity> entities = table.Entities;
         Span<nint> bases = stackalloc nint[Math.Max(plan.Count, 1)];
@@ -268,7 +269,7 @@ public sealed unsafe partial class LuauVm
                 }
             }
 
-            ThrowIfFailed(Lua.ProtectedCall(S, 1 + plan.Count, 0, budget), S);
+            ThrowIfFailed(Lua.ProtectedCall(S, 1 + plan.Count, 0, 0), S);
         }
     }
 
@@ -549,7 +550,7 @@ public sealed unsafe partial class LuauVm
         nint thread = (nint)L;
         try
         {
-            query.ForEachTable((in TableView table) => CallRows((State*)thread, in table, 3, plan, firstView, 0));
+            query.ForEachTable((in TableView table) => CallRows((State*)thread, in table, 3, plan, firstView));
         }
         finally
         {
@@ -590,11 +591,13 @@ public sealed unsafe partial class LuauVm
     /// <summary>Runs a system a script made: on the owner's thread, with views of the components. A failure is logged and the system skips the rest of the frame.</summary>
     private void RunSystem(EcsWorld world, LuauFunction function, ViewPlan plan, string name, in TableView table)
     {
-        if (function.FailedFrame == world.Frame)
+        ScriptOwner owner = function.Owner;
+        if (function.FailedFrame == world.Frame || !owner.HasTimeInFrame(world.Frame))
         {
             return;
         }
 
+        long start = owner.HasFrameLimit ? Stopwatch.GetTimestamp() : 0;
         State* thread = CallThread(function.Owner);
         int top = Lua.Gettop(thread);
         try
@@ -602,12 +605,15 @@ public sealed unsafe partial class LuauVm
             Stack.Reserve(thread, plan.Count + 4);
             _ = Stack.RawGetI(thread, Lua.Registryindex, function.Reference);
             PushViews(thread, plan);
+            Budget budget;
+            Lua.BeginBudget(thread, &budget, owner.TimeBudgetMilliseconds); // for all the rows, not for each
             try
             {
-                CallRows(thread, in table, top + 1, plan, top + 2, function.Owner.TimeBudgetMilliseconds);
+                CallRows(thread, in table, top + 1, plan, top + 2);
             }
             finally
             {
+                Lua.EndBudget(thread, &budget);
                 ClearViews(thread, top + 2, plan.Count);
             }
         }
@@ -619,6 +625,10 @@ public sealed unsafe partial class LuauVm
         finally
         {
             Lua.Settop(thread, top);
+            if (start != 0)
+            {
+                owner.CountInFrame(world.Frame, start);
+            }
         }
     }
 

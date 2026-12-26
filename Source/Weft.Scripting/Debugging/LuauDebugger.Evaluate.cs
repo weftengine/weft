@@ -84,9 +84,7 @@ public sealed unsafe partial class LuauDebugger
                 return Failure(error);
             }
 
-            Lua.ArmBudget(frameThread, EvaluationBudgetMilliseconds);
-            CallResult called = Lua.ProtectedCall(thread, 0, 1, 0);
-            Lua.ArmBudget(frameThread, 0);
+            CallResult called = Lua.ProtectedCall(thread, 0, 1, EvaluationBudgetMilliseconds);
 
             // What the code assigned: locals and upvalues are changed in the frame, other names in the globals of the script.
             if (called == CallResult.Ok || statements)

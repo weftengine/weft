@@ -440,6 +440,20 @@ public class DebuggerTests
     }
 
     [Fact]
+    public void AStopInsideAnotherCallStopsTheClockOfBoth()
+    {
+        using var run = new DebugRun(timeBudget: 150);
+        run.Fixture.Vm.SetGlobal("pet", new Animal());
+        run.Write("main.luau", "pet.died:connect(function()\n    print('in')\nend)\npet:kill()\nfor i = 1, 1000 do end\nprint('out')\n");
+        _ = run.Break("main.luau", 2);
+        run.On(Go(d => System.Threading.Thread.Sleep(600)));
+
+        _ = run.Run();
+
+        Assert.Equal(["in", "out"], run.Fixture.Output.Select(o => o.Text));
+    }
+
+    [Fact]
     public void VariablesShowLocalsUpvaluesTablesVectorsAndEngineObjects()
     {
         using var rig = new BehaviourRig();

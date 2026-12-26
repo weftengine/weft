@@ -212,6 +212,36 @@ public class VmTests
     }
 
     [Fact]
+    public void AModThatLoopsInAHandlerOfTheBaseGameStopsAloneAtItsOwnBudget()
+    {
+        using var f = new VmFixture(timeBudget: 2000);
+        ScriptOwner mod = f.Vm.CreateOwner("loopmod", isMod: true, timeBudgetMilliseconds: 40);
+        f.Vm.SetGlobal("pet", new Animal());
+        f.Run("pet.died:connect(function() while true do pcall(function() while true do end end) end end)", mod);
+
+        IReadOnlyList<Value> results = f.Run("local t = os.clock() pet:kill() local n = 0 for i = 1, 100000 do n += 1 end return n, os.clock() - t");
+
+        Assert.Equal(100000.0, results[0].ToDouble());
+        Assert.InRange(results[1].ToDouble(), 0.03, 1.5);
+    }
+
+    [Fact]
+    public void ACallInsideAnotherHasNoMoreTimeThanTheOneAroundIt()
+    {
+        using var f = new VmFixture(timeBudget: 3000);
+        ScriptOwner mod = f.Vm.CreateOwner("loopmod", isMod: true, timeBudgetMilliseconds: 40);
+        f.Vm.SetGlobal("pet", new Animal());
+        f.Run("pet.died:connect(function() while true do end end)");
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        ScriptException error = f.Fails("pet:kill() while true do end", mod);
+
+        Assert.Equal(ScriptErrorKind.Timeout, error.Kind);
+        Assert.Contains("40 ms", error.Message);
+        Assert.True(watch.ElapsedMilliseconds < 1500, $"it took {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
     public void ACoroutineBelongsToTheOwnerThatMadeIt()
     {
         using var f = new VmFixture();

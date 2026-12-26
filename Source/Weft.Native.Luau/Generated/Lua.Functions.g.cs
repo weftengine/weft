@@ -21,11 +21,11 @@ public static unsafe partial class Lua
     [DllImport(LibraryName, EntryPoint = "lua_allocationrate", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern long Allocationrate(State* L);
 
-    [DllImport(LibraryName, EntryPoint = "weft_luau_arm_budget", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-    public static extern void ArmBudget(State* L, int milliseconds);
-
     [DllImport(LibraryName, EntryPoint = "lua_atbreakpoint", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int Atbreakpoint(State* L);
+
+    [DllImport(LibraryName, EntryPoint = "weft_luau_begin_budget", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void BeginBudget(State* L, Budget* budget, int milliseconds);
 
     [DllImport(LibraryName, EntryPoint = "lua_breakpoint", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int Breakpoint(State* L, int funcindex, int line, int enabled);
@@ -71,6 +71,9 @@ public static unsafe partial class Lua
 
     [DllImport(LibraryName, EntryPoint = "lua_encodepointer", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern nuint Encodepointer(State* L, nuint p);
+
+    [DllImport(LibraryName, EntryPoint = "weft_luau_end_budget", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void EndBudget(State* L, Budget* budget);
 
     [DllImport(LibraryName, EntryPoint = "weft_luau_free", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void Free(void* memory);
