@@ -338,8 +338,15 @@ internal static class Analyzer
         foreach (IFieldSymbol field in symbol.GetMembers().OfType<IFieldSymbol>())
         {
             cancellation.ThrowIfCancellationRequested();
-            if (field.IsStatic || field.IsConst || field.DeclaredAccessibility != Accessibility.Public || field.IsImplicitlyDeclared)
+            if (field.IsStatic || field.IsConst)
             {
+                continue;
+            }
+
+            if (field.DeclaredAccessibility != Accessibility.Public || field.IsImplicitlyDeclared)
+            {
+                // The world stores the described fields and nothing else.
+                Error(described, Diagnostics.BadComponent, field.AssociatedSymbol ?? field, $"{symbol.Name}.{(field.AssociatedSymbol ?? field).Name} is {(field.AssociatedSymbol is null ? "not public" : "a property with a value of its own")}: the state of a component is its public fields, and anything else would be lost.");
                 continue;
             }
 

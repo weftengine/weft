@@ -596,6 +596,18 @@ public class GeneratorTests
     }
 
     [Fact]
+    public void StateOfAComponentThatIsNotAFieldOfItIsADiagnostic()
+    {
+        // The world stores a component by its described fields: what is not one would be lost.
+        Assert.Equal(["WFT004"], DiagnosticIds("[Component] public struct A { private int _secret; }", "FxState1"));
+        Assert.Equal(["WFT004"], DiagnosticIds("[Component] public struct B { public float X; internal double Y; }", "FxState2"));
+        Assert.Equal(["WFT004"], DiagnosticIds("[Component] public struct C { public int Count { get; set; } }", "FxState3"));
+
+        // What is no state is fine.
+        Assert.Empty(DiagnosticIds("[Component] public struct D { private const int Max = 3; private static int s_made; public float X; public float Twice => X * 2; }", "FxState4"));
+    }
+
+    [Fact]
     public void AnAssetRefPropertyOfAClassIsAStringToScripts()
     {
         GeneratedCode code = GeneratedCode.Run(Header + """

@@ -34,7 +34,7 @@ public partial class Actor : EngineObject
 | `WFT001` | `[WeftClass]` type is not `partial` |
 | `WFT002` | Unsupported member or parameter type |
 | `WFT003` | Duplicate script member name, or duplicate enum simple name in an assembly |
-| `WFT004` | `[Component]` not an unmanaged struct or contains unsupported field |
+| `WFT004` | `[Component]` not an unmanaged struct, or has a field of an unsupported type or state that is not a public field |
 | `WFT005` | Unsupported member shape (`ref` parameter, invalid signal type, etc.) |
 | `WFT006` | Invalid `[Property(Asset = ...)]` target or empty asset type |
 | `WFT007` | Invalid `[Property(Enum = ...)]` target, byte-size mismatch, or out-of-range member |
