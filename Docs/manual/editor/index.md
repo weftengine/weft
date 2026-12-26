@@ -28,6 +28,8 @@ The default dock layout places the **Hierarchy** on the left, **Viewport** in th
 | **Project** | Settings, Export |
 | **Debug** | Physics shapes, RmlUi debugger, Engine objects, Luau debugger (see [Debugging scripts](../scripting/debugging.md#in-the-editor)) |
 
+New scene, Open scene (also a double click in the Assets panel), Open project, opening another graph, Quit and the window's close button first ask about what is not saved (the scene, open prefabs, graphs, the project settings), and can save it.
+
 ![The Edit menu: Undo, Redo, Cut, Copy, Paste, Paste as child, Duplicate, Delete and Preferences...](../../assets/screenshots/editor/edit-menu.png){ width="330" }
 
 ![The Debug menu: Physics shapes and RmlUi debugger (greyed) and Engine objects](../../assets/screenshots/editor/debug-menu.png){ width="330" }

@@ -113,8 +113,11 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     /// <summary>Opens the file at a real path (not a virtual one) in the operating system's default application: what a double click on a script or a text source in the asset browser does. The editor sets it; tests set their own.</summary>
     public Action<string>? OpenExternally { get; set; }
 
+    /// <summary>Opens a scene (a virtual path) in place of the one being edited, after the question about unsaved changes.</summary>
+    public Action<string>? OpenScene { get; set; }
+
     /// <summary>The hooks above as the asset browser takes them (<see cref="Assets.AssetBrowserModel.Open"/>).</summary>
-    public Assets.OpenHandlers OpenHandlers => new(OpenMaterialGraph, OpenAnimationGraph, OpenExternally);
+    public Assets.OpenHandlers OpenHandlers => new(OpenMaterialGraph, OpenAnimationGraph, OpenExternally, OpenScene);
 }
 
 /// <summary>Which gizmo the viewport draws and how it snaps.</summary>

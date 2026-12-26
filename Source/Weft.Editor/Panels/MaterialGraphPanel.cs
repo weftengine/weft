@@ -37,9 +37,6 @@ public sealed unsafe class MaterialGraphPanel() : GraphPanelBase("Visual shader"
     };
 
     /// <inheritdoc/>
-    protected override void OnSaved(EditorContext ctx, GraphEditorModel model) => ctx.Project.Session.Materials.Reload(model.Path);
-
-    /// <inheritdoc/>
     public override void Close()
     {
         _preview.Dispose();

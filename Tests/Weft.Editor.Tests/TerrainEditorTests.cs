@@ -485,7 +485,7 @@ public sealed class TerrainEditorTests
         Entity ground = Selected(rig, out TerrainData data);
         var dialogs = new ScriptedFileDialogs();
         List<string> messages = [];
-        var flow = new DialogFlow(dialogs, () => rig.Project, messages.Add, _ => { }, _ => { });
+        var flow = new DialogFlow(dialogs, () => rig.Project, messages.Add, _ => { }, _ => { }, _ => { });
         string file = Path.Combine(rig.Inspector.Root, "half.png");
         File.WriteAllBytes(file, Png16.Encode(8, 8, Enumerable.Repeat((ushort)40000, 64).ToArray()));
 

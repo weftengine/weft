@@ -258,6 +258,9 @@ public enum OpenOutcome
     /// <summary>The text source was handed to the operating system, which opens it in the application the user has for it.</summary>
     OpenedExternally,
 
+    /// <summary>The scene was handed to the editor, which asks about unsaved changes before it opens it.</summary>
+    AskedForScene,
+
     /// <summary>The scene or prefab could not be opened (<see cref="AssetBrowserModel.Notice"/> says why).</summary>
     Failed,
 }
@@ -269,7 +272,8 @@ public enum OpenOutcome
 /// <param name="OpenVisualShader">Opens the visual shader at a virtual path in the Visual Shader Editor.</param>
 /// <param name="OpenAnimationGraph">Opens the animation graph at a virtual path in the Animation Graph Editor.</param>
 /// <param name="OpenExternally">Opens the file at a real path in the operating system's default application.</param>
-public sealed record OpenHandlers(Action<string>? OpenVisualShader = null, Action<string>? OpenAnimationGraph = null, Action<string>? OpenExternally = null);
+/// <param name="OpenScene">Opens the scene at a virtual path in place of the one being edited, after the question about unsaved changes.</param>
+public sealed record OpenHandlers(Action<string>? OpenVisualShader = null, Action<string>? OpenAnimationGraph = null, Action<string>? OpenExternally = null, Action<string>? OpenScene = null);
 
 /// <summary>A link of the path above the list: its label and the folder it goes to.</summary>
 /// <param name="Label">What the link says (<c>res://</c>, <c>models</c>).</param>

@@ -28,8 +28,9 @@ public enum DialogKind
 /// <param name="current">The open project, or null on the start screen. A result that arrives after this changed (another project was opened) is dropped.</param>
 /// <param name="tell">Shows a message the user must read.</param>
 /// <param name="openProject">Switches to the game folder the user chose.</param>
+/// <param name="openScene">Opens the scene the user chose (a virtual path of the open project), after the question about unsaved changes.</param>
 /// <param name="unavailable">The system could not show the dialog (no backend): the editor opens its own path entry for this kind instead.</param>
-public sealed class DialogFlow(IFileDialogs dialogs, Func<EditorProject?> current, Action<string> tell, Action<string> openProject, Action<DialogKind> unavailable)
+public sealed class DialogFlow(IFileDialogs dialogs, Func<EditorProject?> current, Action<string> tell, Action<string> openProject, Action<string> openScene, Action<DialogKind> unavailable)
 {
     /// <summary>The filters of the scene dialogs.</summary>
     public static IReadOnlyList<(string Name, string Pattern)> SceneFilters { get; } = [("Scenes", AssetFormats.Scene.Extension[1..]), ("All files", "*")];
@@ -49,8 +50,8 @@ public sealed class DialogFlow(IFileDialogs dialogs, Func<EditorProject?> curren
         _ = dialogs.OpenFile(SceneFilters, where, result => Finish(project, DialogKind.OpenScene, result, path => OpenScenePath(project, path)));
     }
 
-    /// <summary>Asks where to save the scene and saves it there.</summary>
-    public void SaveSceneAs()
+    /// <summary>Asks where to save the scene and saves it there; <paramref name="then"/> is done once it is saved (not when the dialog is cancelled or the file cannot be written).</summary>
+    public void SaveSceneAs(Action? then = null)
     {
         if (current() is not { } project || !Begin(DialogKind.SaveSceneAs))
         {
@@ -58,7 +59,7 @@ public sealed class DialogFlow(IFileDialogs dialogs, Func<EditorProject?> curren
         }
 
         string? where = project.ScenePath is { } scene && project.Session.Files?.TryGetPhysicalPath(scene) is { } file ? file : SceneFolder(project);
-        _ = dialogs.SaveFile(SceneFilters, where, result => Finish(project, DialogKind.SaveSceneAs, result, path => SaveScenePath(project, path)));
+        _ = dialogs.SaveFile(SceneFilters, where, result => Finish(project, DialogKind.SaveSceneAs, result, path => SaveScenePath(project, path, then)));
     }
 
     /// <summary>The filters of the heightmap dialogs.</summary>
@@ -200,13 +201,10 @@ public sealed class DialogFlow(IFileDialogs dialogs, Func<EditorProject?> curren
             return;
         }
 
-        if (!project.TryOpenScene(virtualPath, out string? error))
-        {
-            tell(error!);
-        }
+        openScene(virtualPath);
     }
 
-    private void SaveScenePath(EditorProject project, string path)
+    private void SaveScenePath(EditorProject project, string path, Action? then)
     {
         if (!AssetFormats.Scene.Matches(path))
         {
@@ -240,7 +238,11 @@ public sealed class DialogFlow(IFileDialogs dialogs, Func<EditorProject?> curren
             }
         }
 
-        if (!project.TrySaveSceneAs(virtualPath, out string? error))
+        if (project.TrySaveSceneAs(virtualPath, out string? error))
+        {
+            then?.Invoke();
+        }
+        else
         {
             tell(error!);
         }

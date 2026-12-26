@@ -15,6 +15,7 @@ using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Editor.Assets;
 using Weft.Editor.Editing;
+using Weft.Editor.Graphs;
 using Weft.Editor.Settings;
 using Weft.Host;
 using Weft.Host.Editing;
@@ -243,6 +244,74 @@ public sealed class EditorProject : IDisposable
 
     /// <summary>The scene or an open prefab stage has changes that are not in its file. Undoing back to the saved state clears it (see <see cref="EditHistory.IsAtSavePoint"/>).</summary>
     public bool Dirty => SceneDirty || HasUnsavedPrefabs;
+
+    // ---- What is not saved ----
+
+    private readonly List<GraphEditorModel> _graphs = [];
+
+    /// <summary>The graphs open in the graph editors.</summary>
+    public IReadOnlyList<GraphEditorModel> Graphs => _graphs;
+
+    /// <summary>A graph editor opened <paramref name="graph"/>: it is one of the project's documents until <see cref="CloseGraph"/>.</summary>
+    public void AddGraph(GraphEditorModel graph) => _graphs.Add(graph);
+
+    /// <summary>The graph is no longer open; its unsaved changes are gone.</summary>
+    public void CloseGraph(GraphEditorModel graph) => _graphs.Remove(graph);
+
+    /// <summary>Writes a graph that is open in a graph editor. The materials that use a visual shader are read again, and it is imported in the background.</summary>
+    public bool SaveGraph(GraphEditorModel graph)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        if (!graph.Save())
+        {
+            return false;
+        }
+
+        NoteWritten(graph.Path);
+        if (graph.Document.Format == AssetFormats.VisualShader)
+        {
+            Session.Materials.Reload(graph.Path);
+        }
+
+        return true;
+    }
+
+    /// <summary>Everything open that has unsaved changes: what is asked about before the project closes. The order is the one to save in.</summary>
+    public List<UnsavedDocument> Unsaved() =>
+    [
+        .. _graphs.SelectMany(Unsaved),
+        .. UnsavedInWorld(),
+        .. HasManifestEdits ? new[] { new UnsavedDocument($"the project settings ({GameManifest.FileName})", SaveManifest, GameSettings.CanApply) } : [],
+    ];
+
+    /// <summary>The unsaved changes of what New scene and Open scene close: the prefab stages and the scene.</summary>
+    public List<UnsavedDocument> UnsavedInWorld()
+    {
+        List<UnsavedDocument> unsaved = UnsavedStages(0);
+        if (SceneDirty)
+        {
+            unsaved.Add(new UnsavedDocument(ScenePath is { } path ? $"the scene {path}" : "the scene, which has no file yet", () => (TrySaveScene(out string? error), error)));
+        }
+
+        return unsaved;
+    }
+
+    /// <summary>The unsaved prefab stages from <paramref name="from"/> up (0: all of them). Saving one saves the others too, from the inside out.</summary>
+    public List<UnsavedDocument> UnsavedStages(int from) =>
+        [.. _stages.Skip(from).Where(static s => s.Dirty).Select(s => new UnsavedDocument($"the prefab {s.Path}", () => (TrySaveAllDirtyStages(out string? error, from), error), s.CanSave))];
+
+    /// <summary>The graph as an unsaved document, when it is one.</summary>
+    public IEnumerable<UnsavedDocument> Unsaved(GraphEditorModel graph)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        return graph.Dirty ? [new UnsavedDocument($"the graph {graph.Path}", () => (SaveGraph(graph), graph.SaveProblem), !graph.ReadOnly)] : [];
+    }
+
+    private (bool Saved, string? Error) SaveManifest()
+    {
+        GameSettingsResult result = GameSettings.Apply();
+        return (result.Success, result.Message);
+    }
 
     /// <summary>The last problem Play had (a script that failed): shown by the editor, cleared by the next Play.</summary>
     public string? PlayError { get; private set; }

@@ -888,9 +888,16 @@ public sealed partial class AssetBrowserModel(EditorProject project)
             return OpenOutcome.Failed;
         }
 
-        if (_project.HasUnsavedPrefabs)
+        if (handlers?.OpenScene is { } openScene)
         {
-            Notice = "Save or discard prefab changes before opening a scene.";
+            Notice = "";
+            openScene(path);
+            return OpenOutcome.AskedForScene;
+        }
+
+        if (_project.Dirty)
+        {
+            Notice = "Save or discard the changes of the open scene and prefabs before opening a scene.";
             return OpenOutcome.Failed;
         }
 

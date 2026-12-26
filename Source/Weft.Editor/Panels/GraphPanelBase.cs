@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Text;
 using Weft.Content.FileSystem;
 using Weft.DevTools;
+using Weft.Editor.Editing;
 using Weft.Editor.Graphs;
 using Weft.Editor.Icons;
 using Weft.Editor.Input;
@@ -22,6 +23,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     private const float SplitterWidth = 6f;
 
     private GraphEditorModel? _model;
+    private EditorProject? _project;
     private GraphCanvas? _canvas;
     private bool _dockNext;
     private bool _focusNext;
@@ -63,23 +65,50 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     {
         _canvas?.Dispose();
         _canvas = null;
-        _model = null;
+        SetModel(null, null);
         Open = false;
     }
 
-    /// <summary>Opens <paramref name="path"/>: the window opens as a tab beside the viewport and takes the focus.</summary>
+    /// <summary>Whether the graph at <paramref name="path"/> is the one that is open here (the window may be closed: the graph and its changes are kept).</summary>
+    public bool Shows(string path) => _model is { LoadProblem: null } model && VfsPath.TryParse(path, out string canonical, out _) && model.Path == canonical;
+
+    // The graph that is open is one of the project's documents (EditorProject.Graphs).
+    private void SetModel(EditorProject? project, GraphEditorModel? model)
+    {
+        if (_model is not null)
+        {
+            _project?.CloseGraph(_model);
+        }
+
+        _project = project;
+        _model = model;
+        if (model is not null)
+        {
+            project?.AddGraph(model);
+        }
+    }
+
+    /// <summary>
+    /// Opens <paramref name="path"/>: the window opens as a tab beside the viewport and takes the focus. The graph that is open already is only shown again, with its changes; the changes of another one are lost, so ask first
+    /// (<see cref="LeaveGate"/>).
+    /// </summary>
     public void OpenGraph(EditorProject project, string path)
     {
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(path);
+        _focusNext = true;
+        Open = true;
+        if (ReferenceEquals(project, _project) && Shows(path))
+        {
+            return;
+        }
+
         _canvas?.Dispose();
-        _model = CreateModel(project, path);
+        SetModel(project, CreateModel(project, path));
         _canvas = new GraphCanvas(Kind, CreateHooks());
         _showCode = false;
         _codeText = null;
         _dockNext = true;
-        _focusNext = true;
-        Open = true;
         OnOpened(project);
     }
 
@@ -91,11 +120,6 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
 
     /// <summary>Called when a graph has been opened (the subclass drops what it kept of the one before).</summary>
     protected virtual void OnOpened(EditorProject project)
-    {
-    }
-
-    /// <summary>Called after the graph was written to disk (the visual shader reloads the materials that use it).</summary>
-    protected virtual void OnSaved(EditorContext ctx, GraphEditorModel model)
     {
     }
 
@@ -197,15 +221,6 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         DrawCodeWindow(ctx, model);
     }
 
-    private void Save(EditorContext ctx, GraphEditorModel model)
-    {
-        if (model.Save())
-        {
-            ctx.Project.NoteWritten(model.Path);   // a visual shader is imported again now, in the background
-            OnSaved(ctx, model);
-        }
-    }
-
     private static void Undo(GraphEditorModel model, GraphCanvas canvas)
     {
         if (model.Undo())
@@ -228,7 +243,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
         ImGui.BeginDisabled(model.ReadOnly || !model.Dirty);
         if (IconUi.IconButton(icons, IconId.Save, $"{id}_save", model.ReadOnly ? "Save (this graph is read-only)" : "Save", ctx.Shortcut("graph.save")))
         {
-            Save(ctx, model);
+            _ = ctx.Project.SaveGraph(model);
         }
 
         ImGui.EndDisabled();
@@ -398,7 +413,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
     }
 
     // The shortcuts go through the editor's keymap (rebindable in Preferences). This window takes the keyboard while it is focused: the editor's own undo and save, which share these chords, do not fire then (KeyContext.Graph).
-    private void HandleShortcuts(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
+    private static void HandleShortcuts(EditorContext ctx, GraphEditorModel model, GraphCanvas canvas)
     {
         bool focused = ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
         if (focused)
@@ -413,7 +428,7 @@ public abstract unsafe class GraphPanelBase(string name, string id, GraphKind ki
 
         if (ctx.Pressed("graph.save", KeyContext.Graph))
         {
-            Save(ctx, model);
+            _ = ctx.Project.SaveGraph(model);
         }
         else if (ctx.Pressed("graph.redo", KeyContext.Graph))
         {

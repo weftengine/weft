@@ -28,7 +28,15 @@ public sealed class FileDialogsTests
         List<string> messages = [];
         List<string> opened = [];
         List<DialogKind> fallbacks = [];
-        return (new DialogFlow(dialogs, current, messages.Add, opened.Add, fallbacks.Add), dialogs, messages, opened, fallbacks);
+        void OpenScene(string path)
+        {
+            if (!current()!.TryOpenScene(path, out string? error))
+            {
+                messages.Add(error!);
+            }
+        }
+
+        return (new DialogFlow(dialogs, current, messages.Add, opened.Add, OpenScene, fallbacks.Add), dialogs, messages, opened, fallbacks);
     }
 
     [Fact]
@@ -521,7 +529,7 @@ public sealed class FileDialogsTests
 
         List<string> messages = [];
         List<string> opened = [];
-        var flow = new DialogFlow(new ScriptedFileDialogs(), () => null, messages.Add, opened.Add, _ => { });
+        var flow = new DialogFlow(new ScriptedFileDialogs(), () => null, messages.Add, opened.Add, _ => { }, _ => { });
         flow.ChooseProject(elsewhere);
         Assert.Contains("does not look like a game folder", Assert.Single(messages));
         Assert.Empty(opened);
@@ -534,7 +542,7 @@ public sealed class FileDialogsTests
     {
         using var rig = new ProjectRig();
         List<string> opened = [];
-        var flow = new DialogFlow(new ScriptedFileDialogs(), () => rig.Project, _ => { }, opened.Add, _ => { });
+        var flow = new DialogFlow(new ScriptedFileDialogs(), () => rig.Project, _ => { }, opened.Add, _ => { }, _ => { });
 
         flow.ChooseProject(Game(rig));
         flow.ChooseProject(Game(rig) + Path.DirectorySeparatorChar);
