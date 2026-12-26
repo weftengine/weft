@@ -192,7 +192,7 @@ public sealed unsafe partial class UiElement : EngineObject
         return Made(made, document);
     }
 
-    /// <summary>Puts <paramref name="child"/>, made by <see cref="CreateElement"/> or taken out by <see cref="Remove"/>, last in this element, which owns it from then on. False if it is already in a tree.</summary>
+    /// <summary>Puts <paramref name="child"/>, made by <see cref="CreateElement"/> or taken out by <see cref="Remove"/>, last in this element, which owns it from then on. False if it is already in a tree, or if this element is <paramref name="child"/> itself or inside it.</summary>
     [Method]
     public bool Append(UiElement child) => Rml.ElementAppendChild(Native, child.Native);
 

@@ -187,6 +187,26 @@ public sealed class UiSystemTests
     }
 
     [Fact]
+    public void AnElementIsNotPutInItselfOrInAnElementInsideIt()
+    {
+        using var rig = new UiRig();
+        UiElement body = rig.Show("<rml><body></body></rml>");
+        UiElement outer = body.CreateElement("div")!;
+        UiElement inner = body.CreateElement("div")!;
+
+        Assert.False(outer.Append(outer));
+        Assert.False(outer.InsertBefore(outer));
+        Assert.True(outer.Append(inner));
+        Assert.False(inner.Append(outer));
+        Assert.False(inner.InsertBefore(outer));
+
+        Assert.True(body.Append(outer));
+        rig.Ui.Update(0.016f);
+        Assert.Equal("div", inner.Parent!.Tag);
+        Assert.Equal("body", outer.Parent!.Tag);
+    }
+
+    [Fact]
     public void AttributesStylesAndPseudoClassesAreThereForScripts()
     {
         using var rig = new UiRig();

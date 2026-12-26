@@ -938,6 +938,9 @@ namespace
         return document;
     }
 
+    // The child is its handle's to give, and is not the parent or an element the parent is in: that would close the tree into a ring, and RmlUi walks up it to the end.
+    bool CanAdopt(Rml::Element* parent, const Slot& child) { return child.owned && child.observer.get() != nullptr && !child.owned->Contains(parent); }
+
     Rml::ElementDocument* DocumentOf(ArElement handle)
     {
         Rml::Element* element = Get(handle);
@@ -1159,7 +1162,7 @@ extern "C"
     {
         Rml::Element* parentElement = Get(parent);
         Slot* childSlot = SlotOf(child);
-        if (parentElement == nullptr || childSlot == nullptr || !childSlot->owned || childSlot->observer.get() == nullptr)
+        if (parentElement == nullptr || childSlot == nullptr || !CanAdopt(parentElement, *childSlot))
             return false;
         parentElement->AppendChild(std::move(childSlot->owned));
         return true;
@@ -1169,7 +1172,7 @@ extern "C"
     {
         Rml::Element* parentElement = Get(parent);
         Slot* childSlot = SlotOf(child);
-        if (parentElement == nullptr || childSlot == nullptr || !childSlot->owned || childSlot->observer.get() == nullptr)
+        if (parentElement == nullptr || childSlot == nullptr || !CanAdopt(parentElement, *childSlot))
             return false;
         Rml::Element* anchor = before != 0 ? Get(before) : nullptr;
         if (before != 0 && (anchor == nullptr || anchor->GetParentNode() != parentElement))

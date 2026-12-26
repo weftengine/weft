@@ -125,7 +125,7 @@ public static unsafe partial class Rml
     [DllImport(LibraryName, EntryPoint = "ar_element_add_listener", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern ulong ElementAddListener(ulong element, byte* type, CBool capture);
 
-    /// <summary>Puts `child` (a handle that owns its element) last in `parent`, which owns it from now on. False if `child` is not owned or either is dead.</summary>
+    /// <summary>Puts `child` (a handle that owns its element) last in `parent`, which owns it from now on. False if `child` is not owned, if it is `parent` or contains it, or if either is dead.</summary>
     [DllImport(LibraryName, EntryPoint = "ar_element_append_child", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CBool ElementAppendChild(ulong parent, ulong child);
 

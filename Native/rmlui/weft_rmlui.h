@@ -540,7 +540,7 @@ WEFT_RMLUI_API void ar_element_release(ArElement element);
 /** Whether the handle names an element that still exists. */
 WEFT_RMLUI_API bool ar_element_is_alive(ArElement element);
 
-/** Puts `child` (a handle that owns its element) last in `parent`, which owns it from now on. False if `child` is not owned or either is dead. */
+/** Puts `child` (a handle that owns its element) last in `parent`, which owns it from now on. False if `child` is not owned, if it is `parent` or contains it, or if either is dead. */
 WEFT_RMLUI_API bool ar_element_append_child(ArElement parent, ArElement child);
 
 /** The same, before `before` (a child of `parent`; 0 for last). */
