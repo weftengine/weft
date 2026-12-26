@@ -91,6 +91,29 @@ public sealed class EditHistoryTests : IDisposable
     }
 
     [Fact]
+    public void AStepOfSeveralPartsIsDoneWholeOrNotAtAll()
+    {
+        Entity e = Make("e");
+        Entity hp = _world.Component<Hp>();
+        _world.Set(e, new Hp { Value = 1 });
+        var stubborn = new Stubborn { Refuses = true };
+        IEditCommand set = SetComponentCommand.Create(_world, e, hp, Bytes(new Hp { Value = 5 }), "Set Hp")!;
+
+        Assert.Throws<InvalidOperationException>(() => _history.Execute(new CompositeCommand("Both", [set, stubborn])));
+        Assert.Equal(1, _world.Get<Hp>(e).Value);
+        Assert.False(_history.CanUndo);
+
+        stubborn.Refuses = false;
+        _history.Execute(new CompositeCommand("Both", [stubborn, set]));
+        stubborn.Refuses = true;
+        Assert.Throws<InvalidOperationException>(() => _history.Undo());
+        Assert.Equal(5, _world.Get<Hp>(e).Value); // undone, and done again when the other part refused
+        stubborn.Refuses = false;
+        Assert.True(_history.Undo());
+        Assert.Equal(1, _world.Get<Hp>(e).Value);
+    }
+
+    [Fact]
     public void ACommandIsUndoneAndRedoneAndANewOneDropsTheRedoList()
     {
         Entity e = Make("e");

@@ -24,7 +24,7 @@ public sealed class WorldRef(Func<World> get)
 
 /// <summary>
 /// Several commands that are one step. A composite made only of <see cref="SetComponentCommand"/>s (an inspector edit of several entities) merges with a following one that sets the same components
-/// of the same entities, so the frames of one drag are one step; any other composite never merges.
+/// of the same entities, so the frames of one drag are one step; any other composite never merges. When a part fails, the ones already done are taken back: a step is done whole or not at all.
 /// </summary>
 public sealed class CompositeCommand(string name, IReadOnlyList<IEditCommand> commands) : IEditCommand
 {
@@ -32,17 +32,43 @@ public sealed class CompositeCommand(string name, IReadOnlyList<IEditCommand> co
 
     public void Apply()
     {
-        foreach (IEditCommand command in commands)
+        int done = 0;
+        try
         {
-            command.Apply();
+            for (; done < commands.Count; done++)
+            {
+                commands[done].Apply();
+            }
+        }
+        catch
+        {
+            while (--done >= 0)
+            {
+                commands[done].Undo();
+            }
+
+            throw;
         }
     }
 
     public void Undo()
     {
-        for (int i = commands.Count - 1; i >= 0; i--)
+        int next = commands.Count - 1;
+        try
         {
-            commands[i].Undo();
+            for (; next >= 0; next--)
+            {
+                commands[next].Undo();
+            }
+        }
+        catch
+        {
+            while (++next < commands.Count)
+            {
+                commands[next].Apply();
+            }
+
+            throw;
         }
     }
 
