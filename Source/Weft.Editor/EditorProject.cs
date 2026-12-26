@@ -1442,7 +1442,17 @@ public sealed class EditorProject : IDisposable
             return 0;
         }
 
-        string text = ClipboardScene.Copy(World, top);
+        string text;
+        try
+        {
+            text = ClipboardScene.Copy(World, top);
+        }
+        catch (ContentException e)
+        {
+            Log.Warn("Editor", $"Nothing copied: {e.Message}");
+            return 0;
+        }
+
         if (text.Length > ClipboardScene.MaxLength)
         {
             Log.Warn("Editor", $"Nothing copied: the scene text of the selection is longer than {ClipboardScene.MaxLength / (1024 * 1024)} MB");

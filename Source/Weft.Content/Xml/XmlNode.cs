@@ -197,6 +197,7 @@ public sealed class XmlNode
     // ---- Writing --------------------------------------------------------------------------------------------------------------------
 
     /// <summary>The element as text: two spaces of indent, <c>\n</c> line ends, attributes in their order, empty elements as <c>&lt;a/&gt;</c>.</summary>
+    /// <exception cref="ContentException">The elements nest deeper than <see cref="Parse"/> reads (<see cref="MaxDepth"/>): text that cannot be read back is not written.</exception>
     public string ToXml()
     {
         var text = new StringBuilder();
@@ -216,6 +217,11 @@ public sealed class XmlNode
         {
             text.Append("/>\n");
             return;
+        }
+
+        if (depth >= MaxDepth)
+        {
+            throw new ContentException($"<{Name}{(Attribute("name") is { } name ? $" name=\"{name}\"" : "")}> is nested more than {MaxDepth} elements deep: it could not be read back.");
         }
 
         if (Children.Count == 0)

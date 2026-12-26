@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using Weft.Content;
 using Weft.Content.FileSystem;
+using Weft.Content.Saves;
 using Weft.Ecs;
 using Weft.Reflection;
 using Weft.Scripting;
@@ -58,6 +61,78 @@ public class SaveSystemTests
 
             Assert.True(saves.Delete("slot_1"));
             Assert.False(saves.Exists("slot_1"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AWorldThatCannotBeReadBackIsNotSaved()
+    {
+        string dir = Directory.CreateTempSubdirectory("weft-saves").FullName;
+        try
+        {
+            var files = new VirtualFileSystem();
+            files.Mount("user://", new DirectorySource(dir, writable: true));
+            using var world = new World();
+            var saves = new SaveSystem(files, world);
+            Entity at = world.CreateEntity("Root");
+            for (int i = 1; i < 127; i++)
+            {
+                Entity child = world.CreateEntity("Link");
+                world.SetParent(child, at);
+                at = child;
+            }
+
+            Assert.True(saves.Save("deep"));   // as deep as a scene can be
+            Assert.True(saves.Load("deep"));
+            Assert.Single(world.Roots());
+
+            at = world.Roots()[0];
+            while (world.Children(at) is [Entity next])
+            {
+                at = next;
+            }
+
+            Entity tooDeep = world.CreateEntity("Link");
+            world.SetParent(tooDeep, at);
+            Entity leaf = world.CreateEntity("Leaf");
+            world.SetParent(leaf, tooDeep);
+
+            Assert.Throws<ContentException>(() => saves.Save("deep"));
+            Assert.True(saves.Load("deep"));   // the slot still has the save before
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ASaveWhoseSceneCannotBeReadLeavesTheGameAsItIs()
+    {
+        string dir = Directory.CreateTempSubdirectory("weft-saves").FullName;
+        try
+        {
+            var files = new VirtualFileSystem();
+            files.Mount("user://", new DirectorySource(dir, writable: true));
+            using var world = new World();
+            var saves = new SaveSystem(files, world);
+            Entity player = world.CreateEntity("Player");
+            saves.Set("coins", "5");
+            foreach ((string slot, string scene) in new[] { ("notxml", "<Scene"), ("newer", "<Scene version=\"99\"/>") })
+            {
+                var data = new SaveData(new SaveMetadata(1, "", 0, 0, []), scene, new Dictionary<string, string> { ["coins"] = "9" });
+                files.WriteAllBytes($"user://saves/{slot}.wsav", SaveFile.Write(data));
+
+                Assert.IsType<FormatException>(Record.Exception(() => saves.Load(slot)), exactMatch: false);
+
+                Assert.True(world.IsAlive(player));
+                Assert.Equal("5", saves.Get("coins"));
+                Assert.Null(saves.LastMetadata);
+            }
         }
         finally
         {

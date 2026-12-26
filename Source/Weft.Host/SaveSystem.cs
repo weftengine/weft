@@ -102,7 +102,7 @@ public sealed partial class SaveSystem : EngineObject
         _values.Clear();
     }
 
-    /// <summary>Writes the staged key-value state and (optionally) the ECS world to <paramref name="slot"/>. Only for the base game.</summary>
+    /// <summary>Writes the staged key-value state and (optionally) the ECS world to <paramref name="slot"/>. Only for the base game. An error when the world cannot be saved (entities nested too deep): the slot then keeps what it had.</summary>
     [Method]
     public bool Save(string slot, string title = "", int schemaVersion = 1, double playTimeSeconds = 0, bool includeWorld = true)
     {
@@ -126,7 +126,7 @@ public sealed partial class SaveSystem : EngineObject
         return true;
     }
 
-    /// <summary>Loads <paramref name="slot"/> into the staged key-value state and (optionally) replaces the ECS world. Only for the base game.</summary>
+    /// <summary>Loads <paramref name="slot"/> into the staged key-value state and (optionally) replaces the ECS world. Only for the base game. An error when the save cannot be read: the world and the values are then as they were.</summary>
     [Method]
     public bool Load(string slot, bool loadWorld = true)
     {
@@ -143,6 +143,12 @@ public sealed partial class SaveSystem : EngineObject
         }
 
         SaveData data = SaveFile.Read(_files.ReadAllBytes(path), path);
+        if (loadWorld && !string.IsNullOrEmpty(data.SceneXml))
+        {
+            _world.ReplaceScene(data.SceneXml);
+        }
+
+        // Nothing of the save is taken before its scene is known to load.
         _values.Clear();
         foreach (KeyValuePair<string, string> kv in data.Values)
         {
@@ -150,16 +156,6 @@ public sealed partial class SaveSystem : EngineObject
         }
 
         LastMetadata = data.Metadata;
-        if (loadWorld && !string.IsNullOrEmpty(data.SceneXml))
-        {
-            foreach (Entity root in _world.Roots())
-            {
-                _world.Destroy(root);
-            }
-
-            _world.LoadScene(data.SceneXml);
-        }
-
         Loaded.Emit(slot);
         return true;
     }

@@ -6,6 +6,7 @@ Weft stores save slots in `.wsav` binary files under `user://saves/` (`SaveFile`
 
 - **Staged key-value state:** `saves:set(key, value)`, `saves:get(key, defaultValue)`, `saves:has(key)`, `saves:remove(key)`, `saves:clear_values()`.
 - **Slot operations:** `saves:save(slot, title, schemaVersion, playTimeSeconds, includeWorld)`, `saves:load(slot, loadWorld)`, `saves:exists(slot)`, `saves:delete(slot)`.
+- **Errors:** `save` and `load` raise an error when the world cannot be saved (entities nested more than about 126 deep) or the save cannot be read; the slot, or the running world and the staged values, stay as they were. Use `pcall` to tell the player.
 - **Metadata-only queries:** `saves:slot_count()`, `saves:slot_at(index)`, `saves:slot_title(slot)`, `saves:slot_play_time(slot)`, `saves:slot_schema_version(slot)`.
 - **Mods:** The saves are the game's. A mod can read them (`get`, `has`, the metadata queries, the signals) and stage values whose key starts with `mod.<its id>.`, which the game then saves with its own; `save`, `load`, `delete`, `clear_values` and any other key raise an error in a mod.
 - **Signals:** `saves.saved(slot)`, `saves.loaded(slot)`.

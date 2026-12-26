@@ -899,20 +899,38 @@ public sealed unsafe partial class World
     [Method]
     public List<Entity> LoadScene(string text, Entity parent = default)
     {
-        ArgumentNullException.ThrowIfNull(text);
+        return LoadScene(ParseScene(text), parent);
+    }
 
-        XmlNode root;
+    /// <summary>
+    /// Replaces every user entity of the world with the entities of scene text. The text is read and planned first: when it cannot be loaded the exception is thrown (see
+    /// <see cref="LoadScene(string, Entity)"/>) and the world is as it was.
+    /// </summary>
+    public List<Entity> ReplaceScene(string text)
+    {
+        XmlNode root = ParseScene(text);
+        AuthoredDocument.Check(root, AssetFormats.Scene);
+        ScenePlan plan = PlanLoad(root);
+        foreach (Entity old in Roots())
+        {
+            Destroy(old);
+        }
+
+        return Create(plan, default);
+    }
+
+    private static XmlNode ParseScene(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
         try
         {
-            root = XmlNode.Parse(text, "scene");
+            return XmlNode.Parse(text, "scene");
         }
         catch (XmlParseException e)
         {
             // XmlNode reports a ContentException; a scene text that cannot be read is a FormatException, as it always was, for the callers that tell the two apart.
             throw new FormatException($"the scene is not valid XML: {e.Message}", e);
         }
-
-        return LoadScene(root, parent);
     }
 
     /// <summary>
@@ -928,11 +946,9 @@ public sealed unsafe partial class World
 
     // Plans the document (see ScenePlan: plain entities and instances, expanded, against one budget), then makes what the plan says. A document that is too big or too nested fails in the plan, before
     // any entity is made.
-    private List<Entity> Load(XmlNode document, Entity parent)
-    {
-        var budget = new ExpansionBudget(MaxLoadEntities);
-        return Create(ScenePlan.Build(document, NewExpander(budget)), parent);
-    }
+    private List<Entity> Load(XmlNode document, Entity parent) => Create(PlanLoad(document), parent);
+
+    private ScenePlan PlanLoad(XmlNode document) => ScenePlan.Build(document, NewExpander(new ExpansionBudget(MaxLoadEntities)));
 
     // Makes the entities of a plan in its order and returns them. Every entity is made first so that entity fields can refer to the ones that come later; the parents next (they decide whether a name is
     // free), then the names and components, and last the links to prefabs.
