@@ -887,7 +887,7 @@ public sealed partial class ScriptSession : IDisposable
             Directory.CreateDirectory(user);
             files.Mount("user://", new DirectorySource(user, writable: true, noLinksIn: "mods/*"));
 
-            // Steam first: the cloud and the Workshop's mods are file sources, and the mods are found with the others. A game that Steam relaunches (SteamSystem.RestartRequested) stops here.
+            // Steam first: the cloud and the Workshop's mods are file sources, and the mods are found with the others. A game that Steam relaunches (SteamSystem.RestartRequested) runs nothing.
             uint appId = SteamAppIdFor(manifest, folder, out string? appIdWarning);
             if (appIdWarning is not null)
             {
@@ -896,6 +896,11 @@ public sealed partial class ScriptSession : IDisposable
 
             var steamOptions = new SteamOptions { Enabled = start.RealSteam, AppId = appId, RestartIfNecessary = !watch };
             SteamSystem steamSystem = parts.Steam = new SteamSystem(steamOptions);
+            if (steamSystem.RestartRequested)
+            {
+                start = start with { RunScripts = false, Scene = null, Debug = null }; // the host ends this process at once: a script that ran here would run twice, and without Steam
+            }
+
             files.Mount("cloud://", steamSystem.CreateCloudSource(Path.Combine(user, "cloud")));
             var packageOptions = new PackageOptions { GameVersion = manifest?.Version };
             if (steamSystem.IsActive)
