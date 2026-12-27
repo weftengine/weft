@@ -195,6 +195,17 @@ public sealed class ModelRagdollTests
         }
     }
 
+    [Fact]
+    public void AJointWhoseNameAloneSaysAnotherThingHasTheLimitsOfWhatItIsInThePerson()
+    {
+        // Motion capture skeletons: the arm begins at the "shoulder" and the leg at the "hip", which alone would be a collar bone and a pelvis.
+        static string Renamed(string name) => name.Replace("UpperArm", "Shoulder", StringComparison.Ordinal).Replace("Forearm", "Elbow", StringComparison.Ordinal).Replace("Thigh", "Hip", StringComparison.Ordinal).Replace("Shin", "Knee", StringComparison.Ordinal);
+        ModelRagdoll plain = ModelRagdoll.Generate(Skinned(Person()), Settings());
+        ModelRagdoll captured = ModelRagdoll.Generate(Skinned([.. Person().Select(b => b with { Name = Renamed(b.Name), Parent = b.Parent is null ? null : Renamed(b.Parent) })]), Settings());
+        Assert.Contains(captured.Parts, p => p.Name == "Hip.L");
+        Assert.Equal(plain.Parts.Select(p => (p.TwistMin, p.TwistMax, p.SwingNormal, p.SwingPlane)), captured.Parts.Select(p => (p.TwistMin, p.TwistMax, p.SwingNormal, p.SwingPlane)));
+    }
+
     [Theory]
     [InlineData("mixamorig:LeftUpLeg", "Thigh")]
     [InlineData("mixamorig:LeftForeArm", "Forearm")]

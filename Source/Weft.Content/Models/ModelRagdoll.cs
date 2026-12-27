@@ -258,11 +258,14 @@ public sealed class ModelRagdoll
                 shapes[i] = Shape(order[i], isPart, partParent, owner);
             }
 
+            // A person's joints are what the whole skeleton says they are; of any other skeleton, and for a joint that is nothing in particular, the name alone says it.
+            var person = HumanoidMap.Guess(_skin);
+            bool isPerson = person.IsHumanoid;
             var categories = new Category[order.Length];
             for (int i = 0; i < order.Length; i++)
             {
                 int parent = partParent[order[i]];
-                categories[i] = Categorize(joints[order[i]].Name, parent < 0 ? Category.Root : categories[index[parent]]);
+                categories[i] = (isPerson && person.RoleOf(order[i]) is { } role ? CategoryOf(role) : null) ?? Categorize(joints[order[i]].Name, parent < 0 ? Category.Root : categories[index[parent]]);
             }
 
             for (int i = 0; i < order.Length; i++)
@@ -766,6 +769,24 @@ public sealed class ModelRagdoll
 
     /// <summary>The twist axis, the plane axis and the limits of a joint, in the model's space.</summary>
     private readonly record struct Limits(Vector3 TwistAxis, Vector3 PlaneAxis, float TwistMin, float TwistMax, float SwingNormal, float SwingPlane);
+
+    /// <summary>The kind of joint that a person's has, or null for the parts of a face and the fingers, which have no limits of their own.</summary>
+    private static Category? CategoryOf(HumanoidRole role) => role switch
+    {
+        HumanoidRole.Hips => Category.Pelvis,
+        HumanoidRole.Spine or HumanoidRole.Chest or HumanoidRole.UpperChest => Category.Spine,
+        HumanoidRole.Neck => Category.Neck,
+        HumanoidRole.Head => Category.Head,
+        HumanoidRole.LeftShoulder or HumanoidRole.RightShoulder => Category.Clavicle,
+        HumanoidRole.LeftUpperArm or HumanoidRole.RightUpperArm => Category.UpperArm,
+        HumanoidRole.LeftLowerArm or HumanoidRole.RightLowerArm => Category.Forearm,
+        HumanoidRole.LeftHand or HumanoidRole.RightHand => Category.Hand,
+        HumanoidRole.LeftUpperLeg or HumanoidRole.RightUpperLeg => Category.Thigh,
+        HumanoidRole.LeftLowerLeg or HumanoidRole.RightLowerLeg => Category.Shin,
+        HumanoidRole.LeftFoot or HumanoidRole.RightFoot => Category.Foot,
+        HumanoidRole.LeftToes or HumanoidRole.RightToes => Category.Toe,
+        _ => null,
+    };
 
     /// <summary>
     /// The kind of joint a joint is called: names are matched as the common rigs write them (lower case, letters only: <c>mixamorig:LeftUpLeg</c>, <c>upper_arm.L</c>, <c>thigh_l</c>, <c>CC_Base_L_Calf</c>); anything else is
