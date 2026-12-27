@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Numerics;
+using System.Threading;
 using Weft.Content;
 using Weft.Content.FileSystem;
 using Weft.Core.Logging;
@@ -185,6 +186,10 @@ internal static class Viewer
                     renderer.Render(frame, scene.Scene, scene.Camera, RenderTarget.Window(frame.Backbuffer!.Value), settings, overlayRenderer);
                     loop.EndFrame(frame);
                     frames++;
+                }
+                else
+                {
+                    Thread.Sleep(10); // a minimized window: nothing waits for the screen
                 }
 
                 cpuMs = (Stopwatch.GetTimestamp() - cpuStart) * 1000.0 / Stopwatch.Frequency;
