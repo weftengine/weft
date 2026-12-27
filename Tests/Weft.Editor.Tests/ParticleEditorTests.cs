@@ -196,6 +196,7 @@ public sealed class ParticleEditorTests
         Entity made = rig.Project.CreateEffectEmitter("res://fx/fire.wfx");
         rig.Frame();
         Assert.Equal(1, rig.Particles.InstanceCount);
+        Assert.Contains(rig.Take(), s => s.Started && s.Key == made.Id);      // the renderer takes the steps of each frame: it is told only of the end of what it was given
 
         rig.Project.History.Undo();
         rig.Frame();
