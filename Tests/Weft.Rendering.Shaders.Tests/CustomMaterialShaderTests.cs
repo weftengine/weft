@@ -351,7 +351,7 @@ public sealed partial class CustomMaterialShaderTests : GpuTest, IDisposable
         world.Rig.Renderer.WaitForShaderRebuilds();
         byte[] after = world.Render(camera, settings);
 
-        CustomPipelines built = Assert.IsType<CustomPipelines>(world.Materials.Find(hole)!.Shader!.Current);
+        CustomPipelines built = Assert.IsType<CustomPipelines>(world.Materials.FindBlocking(hole)!.Shader!.Current);
         Assert.NotNull(built.Depth);
         Assert.NotNull(built.Shadow);
 
@@ -497,14 +497,14 @@ public sealed partial class CustomMaterialShaderTests : GpuTest, IDisposable
         world.Write("shaders/a.slang", FlatShader("1.0, 0.0, 0.0"));
         world.Write("materials/m.wmat", "<Material version=\"1\" shader=\"res://shaders/a.slang\"><Float name=\"roughness\" value=\"0.2\"/></Material>");
         uint id = world.Materials.Load("res://materials/m.wmat");
-        GpuMaterialResource first = world.Materials.Find(id)!;
+        GpuMaterialResource first = world.Materials.FindBlocking(id)!;
         CustomShaderCache cache = world.Rig.Renderer.CustomShaders;
         Assert.Equal(1, cache.Count);
 
         // A change that leaves the shader as it is: the new material takes the shader of the old one, it is not built again.
         world.Write("materials/m.wmat", "<Material version=\"1\" shader=\"res://shaders/a.slang\"><Float name=\"roughness\" value=\"0.7\"/></Material>");
         Assert.True(world.Materials.Reload("res://materials/m.wmat"));
-        Assert.NotSame(first, world.Materials.Find(id));
+        Assert.NotSame(first, world.Materials.FindBlocking(id));
         Assert.Equal(1, cache.Count);
         Assert.Equal(0, cache.Retired);
 
@@ -561,10 +561,10 @@ public sealed partial class CustomMaterialShaderTests : GpuTest, IDisposable
         world.Spawn(world.Models.Add(Quad(new MaterialData()) is var quad ? quad : null!), graphId);
         world.Render(CameraAtTheWall());
         world.Rig.Renderer.WaitForShaderRebuilds();
-        Assert.NotNull(world.Materials.Find(graphId)!.Shader);
-        GpuMaterialResource before = world.Materials.Find(graphId)!;
+        Assert.NotNull(world.Materials.FindBlocking(graphId)!.Shader);
+        GpuMaterialResource before = world.Materials.FindBlocking(graphId)!;
         Assert.True(world.Materials.Reload("res://graphs/g.vshd"));
-        Assert.NotSame(before, world.Materials.Find(graphId));
+        Assert.NotSame(before, world.Materials.FindBlocking(graphId));
         Assert.False(world.Materials.Reload("res://graphs/unrelated.vshd"));
     }
 
@@ -582,12 +582,12 @@ public sealed partial class CustomMaterialShaderTests : GpuTest, IDisposable
         world.Write("shaders/a.slang", FlatShader("1.0, 0.0, 0.0"));
         world.Write("materials/m.wmat", "<Material version=\"1\" shader=\"res://shaders/a.slang\"><Bool name=\"unlit\" value=\"true\"/></Material>");
         uint id = world.Materials.Load("res://materials/m.wmat");
-        GpuMaterialResource before = world.Materials.Find(id)!;
+        GpuMaterialResource before = world.Materials.FindBlocking(id)!;
 
         world.Write("shaders/a.slang", FlatShader("0.0, 0.0, 1.0"));
         world.Rig.Renderer.Shaders.NotifyChanged(["res://shaders/a.slang"]);       // what HotReloader.ShadersChanged raises for a .slang file
 
-        Assert.NotSame(before, world.Materials.Find(id));
+        Assert.NotSame(before, world.Materials.FindBlocking(id));
     }
 
     /// <summary>
@@ -737,9 +737,9 @@ public sealed partial class CustomMaterialShaderTests : GpuTest, IDisposable
             uint graphMaterial = world.Materials.Load("res://materials/graph.wmat");
             uint never = world.Materials.Load("res://materials/never.wmat");
 
-            Assert.NotNull(world.Materials.Find(red)!.Shader);
-            Assert.NotNull(world.Materials.Find(graphMaterial)!.Shader);
-            Assert.Null(world.Materials.Find(never)!.Shader);
+            Assert.NotNull(world.Materials.FindBlocking(red)!.Shader);
+            Assert.NotNull(world.Materials.FindBlocking(graphMaterial)!.Shader);
+            Assert.Null(world.Materials.FindBlocking(never)!.Shader);
             (byte r, byte g, byte b) = CenterOf(world, red);
             Assert.True(r > 200 && g < 50 && b < 50, $"the artifact's red: ({r},{g},{b})");
             (r, g, b) = CenterOf(world, never);

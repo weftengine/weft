@@ -23,6 +23,10 @@ Each model path receives an ID tracked by `ModelState` (counts and byte totals e
 - **Workers:** 2 background threads (`Model loading n`, started lazily after `Attach`, joined on `Detach`/`Dispose`) pop the **most recently requested** model first (`ContentLoader`/`AssetDatabase` are internally locked). CAS job states (`queued` / `running` / `cancelled`) cancel unstarted jobs and drop stale completions on reload, removal, or `FindBlocking`.
 - **Render-thread upload (`ModelLibrary.BeginFrame`):** Runs at the start of `RenderWorld.Gather`. Creates `GpuModel`s (most recently requested first) up to `MaxModelCreationsPerFrame` (`1`) and `CreationBudgetMilliseconds` (`4 ms`), always completing at least one model per frame so large models progress. Releases `ModelData` immediately.
 
+## Materials
+
+`MaterialLibrary` works the same way on a smaller scale: `Find(id)` starts one read on a worker (two at a time: the `.wmat`, its parents, its shader and its textures) and returns `null` until `BeginFrame` has put the material on the GPU (`CreationBudgetMilliseconds`, `2 ms`, at least one per frame), so the model is drawn with its own material meanwhile. `FindBlocking(id)` and `WaitForLoads` are for pictures to keep. A file that changes during a read makes that read void, and the material is read again. Nothing is evicted.
+
 ## Budget eviction and stall-free retirement
 
 - **Budget:** `GeometryBudgetBytes` (`graphics.model_budget_mb`; `0` = `25%` of `GraphicsDevice.DeviceLocalBytes`, fallback `256 MiB`) tracks `GpuModel.GpuBytes` (vertex, skin-vertex, material buffers, and geometry-pool range; textures belong to [Texture streaming](texture-streaming.md)).

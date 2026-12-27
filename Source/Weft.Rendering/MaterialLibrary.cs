@@ -1,8 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.ExceptionServices;
+using System.Threading;
+using System.Threading.Tasks;
 using Weft.Content;
+using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Content.Materials;
@@ -14,7 +19,8 @@ namespace Weft.Rendering;
 
 /// <summary>
 /// The materials that entities and scripts load (<see cref="ModelRenderer.Material"/> is an id from here; scripts see this as <c>materials</c>).
-/// A <c>.wmat</c> document is loaded once per path, resolved through its parent chain, and uploaded to the GPU on first use after <see cref="Attach"/>.
+/// A <c>.wmat</c> document is loaded once per path and resolved through its parent chain; its files are read on a worker thread the first time it is drawn after <see cref="Attach"/>, and until it is on the GPU
+/// what it is for is drawn with the model's own material.
 /// Materials that name the same texture file share it. Reloading a parent <c>.wmat</c>, a referenced texture or the material's custom shader (a <c>.vshd</c> visual shader or a <c>.slang</c> file, and the textures its graph names) updates all affected child
 /// materials in place under their existing ids.
 /// </summary>
@@ -25,8 +31,11 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
     private readonly ContentLoader _content;
     private readonly Dictionary<string, uint> _byPath = new(StringComparer.Ordinal);
     private readonly Dictionary<uint, Entry> _materials = [];
+    private readonly List<Entry> _loading = [];
+    private readonly TaskScheduler _workers = new ConcurrentExclusiveSchedulerPair(TaskScheduler.Default, maxConcurrencyLevel: 2).ConcurrentScheduler;
     private SceneRenderer? _renderer;
     private MaterialTextures? _textures;
+    private volatile bool _stopping;
     private uint _next = 1;
 
     private sealed class Entry(string? path)
@@ -42,6 +51,16 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         public List<AssetRef> Missing { get; } = [];
 
         public bool Failed { get; set; }
+
+        /// <summary>The reading of the material on a worker thread, from when it is asked for until the render thread has taken what was read; null when there is none.</summary>
+        public Task<Reading>? Loading { get; set; }
+
+        /// <summary>The files that changed while it was read: when it is made from one of them, what was read is out of date.</summary>
+        public List<string> Changed { get; } = [];
+
+        public bool Removed { get; set; }
+
+        public bool IsMadeFrom(string path, HashSet<string> files, List<AssetRef> missing, AssetDatabase assets) => Path == path || files.Contains(path) || missing.Exists(reference => assets.Resolve(reference) == path);
     }
 
     /// <summary>A material read from its files, with nothing on the GPU yet: it holds its textures until a resource takes them over.</summary>
@@ -93,6 +112,7 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         ArgumentNullException.ThrowIfNull(renderer);
         Detach();
         _renderer = renderer;
+        _stopping = false;
         _textures = new MaterialTextures(key => _content.LoadTexture(key.Path, key.Srgb, caps));
         renderer.Shaders.FilesChanged += OnShaderFilesChanged;
     }
@@ -106,6 +126,16 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
             renderer.Device.WaitIdle();
         }
 
+        // What is being read is waited for (what has not started ends at once) and thrown away.
+        _stopping = true;
+        foreach (Entry entry in _loading)
+        {
+            Release(entry.Loading!.GetAwaiter().GetResult());
+            entry.Loading = null;
+            entry.Changed.Clear();
+        }
+
+        _loading.Clear();
         foreach (Entry entry in _materials.Values)
         {
             entry.Resource?.DisposeAfterWaitIdle();
@@ -153,7 +183,10 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         return id;
     }
 
-    /// <summary>The material with that id on the GPU, or null if unknown, detached, or failed to load.</summary>
+    /// <summary>
+    /// The material with that id on the GPU, or null if unknown, detached, failed to load, or not there yet: the first time it is asked for, a worker thread starts reading its files, and <see cref="BeginFrame"/> puts it on the GPU
+    /// when it has them. This never waits.
+    /// </summary>
     public GpuMaterialResource? Find(uint id)
     {
         if (!_materials.TryGetValue(id, out Entry? entry))
@@ -161,22 +194,108 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
             return null;
         }
 
-        if (entry.Resource is null && !entry.Failed && entry.Path is not null && _renderer is { } renderer)
+        if (IsWanted(entry) && entry.Loading is null)
         {
-            try
-            {
-                Reading reading = Read(entry.Path, _textures!);
-                Follow(entry, reading);
-                entry.Resource = Create(renderer, reading);
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                entry.Failed = true;
-                Log.Error("Materials", $"{entry.Path} does not load: {exception.Message}");
-            }
+            string path = entry.Path!;
+            MaterialTextures shared = _textures!;
+            entry.Loading = Task.Factory.StartNew(() => ReadOnWorker(path, shared), CancellationToken.None, TaskCreationOptions.DenyChildAttach, _workers);
+            _loading.Add(entry);
         }
 
         return entry.Resource;
+    }
+
+    /// <summary>As <see cref="Find"/>, but reads the material here, or waits for the worker that is reading it, and puts it on the GPU: null only if it is unknown, detached or failed to load.</summary>
+    public GpuMaterialResource? FindBlocking(uint id)
+    {
+        if (!_materials.TryGetValue(id, out Entry? entry))
+        {
+            return null;
+        }
+
+        if (entry.Loading is not null)
+        {
+            Finish(entry);
+        }
+
+        if (IsWanted(entry))
+        {
+            Make(entry, Read(entry.Path!, _textures!));
+        }
+
+        return entry.Resource;
+    }
+
+    private bool IsWanted(Entry entry) => entry.Resource is null && !entry.Failed && entry.Path is not null && _renderer is not null;
+
+    /// <summary>How long a frame may go on putting materials on the GPU, in milliseconds, once it has done one (default 2): the others wait for the next frame.</summary>
+    public double CreationBudgetMilliseconds { get; set; } = 2;
+
+    /// <summary>Once a frame, on the render thread, before the frame asks for its materials (<see cref="RenderWorld"/> does it as it gathers): puts the materials the workers have read on the GPU, within <see cref="CreationBudgetMilliseconds"/>.</summary>
+    public void BeginFrame()
+    {
+        long start = Stopwatch.GetTimestamp();
+        for (int i = 0; i < _loading.Count;)
+        {
+            if (!_loading[i].Loading!.IsCompleted)
+            {
+                i++;
+                continue;
+            }
+
+            Finish(_loading[i]); // takes it off the list
+            if (Stopwatch.GetElapsedTime(start).TotalMilliseconds > CreationBudgetMilliseconds)
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>Waits until the materials that are being read are read, and puts them all on the GPU, for a picture to keep. False when <paramref name="timeout"/> passed first. On the render thread.</summary>
+    public bool WaitForLoads(TimeSpan timeout)
+    {
+        if (!Task.WaitAll([.. _loading.Select(e => e.Loading!)], timeout))
+        {
+            return false;
+        }
+
+        while (_loading.Count > 0)
+        {
+            Finish(_loading[0]);
+        }
+
+        return true;
+    }
+
+    /// <summary>Takes what a worker read (waiting for it if it must) and puts it on the GPU, unless the material was removed or its files changed meanwhile: then it is read again when it is next asked for.</summary>
+    private void Finish(Entry entry)
+    {
+        Reading reading = entry.Loading!.GetAwaiter().GetResult();
+        entry.Loading = null;
+        _loading.Remove(entry);
+        bool outOfDate = entry.Changed.Exists(path => entry.IsMadeFrom(path, reading.Files, reading.Missing, _content.Assets));
+        entry.Changed.Clear();
+        if (entry.Removed || outOfDate)
+        {
+            Release(reading);
+            return;
+        }
+
+        Make(entry, reading);
+    }
+
+    private void Make(Entry entry, Reading reading)
+    {
+        Follow(entry, reading);
+        try
+        {
+            entry.Resource = Create(_renderer!, reading);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            entry.Failed = true;
+            Log.Error("Materials", $"{entry.Path} does not load: {exception.Message}");
+        }
     }
 
     /// <summary>The path the material <paramref name="id"/> was loaded from, or null if unknown or added in code.</summary>
@@ -200,7 +319,13 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         int reloaded = 0;
         foreach (Entry entry in _materials.Values)
         {
-            if (entry.Path is null || !(entry.Path == canonical || entry.Files.Contains(canonical) || WaitsFor(entry, canonical)))
+            if (entry.Loading is not null)
+            {
+                entry.Changed.Add(canonical); // what it is made from is known when it is read
+                continue;
+            }
+
+            if (entry.Path is null || !entry.IsMadeFrom(canonical, entry.Files, entry.Missing, _content.Assets))
             {
                 continue;
             }
@@ -219,8 +344,6 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
         return reloaded;
     }
 
-    private bool WaitsFor(Entry entry, string canonical) => entry.Missing.Exists(reference => _content.Assets.Resolve(reference) == canonical);
-
     /// <summary>Frees a material; entities that still name its id fall back to the model's own materials. Returns false when there was none.</summary>
     public bool Remove(uint id)
     {
@@ -234,6 +357,7 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
             _byPath.Remove(entry.Path);
         }
 
+        entry.Removed = true;
         entry.Resource?.Dispose();
         return true;
     }
@@ -286,6 +410,18 @@ public sealed partial class MaterialLibrary : EngineObject, IDisposable
                 Log.Info("HotReload", $"materials using the shader {changed} reloaded");
             }
         }
+    }
+
+    /// <summary>For tests: whether what a worker reads for the material is there, waiting for a frame to take it.</summary>
+    internal bool IsRead(uint id) => _materials[id].Loading is { IsCompleted: true };
+
+    /// <summary>For tests: called on a worker thread just before it reads a material, with its path.</summary>
+    internal Action<string>? WorkerHook { get; set; }
+
+    private Reading ReadOnWorker(string path, MaterialTextures shared)
+    {
+        WorkerHook?.Invoke(path);
+        return _stopping ? new Reading(path) : Read(path, shared); // nobody wants it when the library is being detached
     }
 
     /// <summary>Reads the material, its shader and its textures. What goes wrong is in <see cref="Reading.Error"/>, with the files met until then: one that is fixed or added later brings the material back.</summary>

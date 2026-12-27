@@ -61,10 +61,10 @@ public sealed class MaterialShaderReloadTests
         try
         {
             uint id = project.Session.Materials.Load("res://materials/m.wmat");
-            Assert.NotNull(project.Session.Materials.Find(id));
+            Assert.NotNull(project.Session.Materials.FindBlocking(id));
             Thread.Sleep(400);                  // longer than the reloader's quiet time: the files written above are reported (and their materials reloaded) before the edit that is looked at
             project.Update(0f);
-            GpuMaterialResource before = project.Session.Materials.Find(id)!;
+            GpuMaterialResource before = project.Session.Materials.FindBlocking(id)!;
 
             rig.Write("game/shaders/a.slang", Shader.Replace("COLOR", "0.0, 0.0, 1.0", StringComparison.Ordinal));
             GpuMaterialResource? after = before;
@@ -73,7 +73,7 @@ public sealed class MaterialShaderReloadTests
             {
                 Thread.Sleep(100);
                 project.Update(0f);             // what the editor does every frame: the reloader notices the file, and tells the shader library
-                after = project.Session.Materials.Find(id);
+                after = project.Session.Materials.FindBlocking(id);
             }
 
             Assert.NotSame(before, after);

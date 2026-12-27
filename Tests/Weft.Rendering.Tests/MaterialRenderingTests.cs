@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Numerics;
+using System.Threading;
 using Weft.Content;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
@@ -205,13 +206,13 @@ public class MaterialRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         private readonly RenderWorld _view;
         private readonly Entity _quad;
 
-        public Rig(GraphicsDevice device, TempProject project)
+        public Rig(GraphicsDevice device, TempProject project, bool wait = true)
         {
             _device = device;
             Renderer = new SceneRenderer(device, cacheDirectory: GpuFixture.ShaderCacheFolder);
             _models = new ModelLibrary(project.Files, project.Content);
             Materials = new MaterialLibrary(project.Files, project.Content);
-            _view = new RenderWorld(_world, _models, materials: Materials) { WaitForModels = true };
+            _view = new RenderWorld(_world, _models, materials: Materials) { WaitForModels = wait };
             var caps = new TextureCaps(device.SupportsBc, device.SupportsAstc);
             _models.Attach(Renderer, caps);
             Materials.Attach(Renderer, caps);
@@ -265,7 +266,7 @@ public class MaterialRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         using var rig = new Rig(Device, project);
         uint child = rig.Materials.Load("res://materials/child.wmat");
         rig.Draw(child);
-        Assert.Null(rig.Materials.Find(child));
+        Assert.Null(rig.Materials.FindBlocking(child));
 
         project.Write("materials/base.wmat", Unlit("0 1 0 1"));
         Assert.True(rig.Materials.Reload("res://materials/base.wmat"));
@@ -394,5 +395,99 @@ public class MaterialRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Equal(0, rig.Materials.Textures.Count);
         Device.WaitIdle();
         Assert.Equal(before, Device.Bindless.SampledImageCount);
+    }
+
+    /// <summary>A material is read on a worker thread: the frames go on, with the model's own material, and none of them waits.</summary>
+    [Fact]
+    public void AMaterialThatIsNotLoadedYetLeavesTheModelWithItsOwnWhileAWorkerReadsIt()
+    {
+        using var project = new TempProject();
+        project.Write("materials/green.wmat", Unlit("0 1 0 1"));
+        using var rig = new Rig(Device, project, wait: false);
+        uint id = rig.Materials.Load("res://materials/green.wmat");
+        using var release = new ManualResetEventSlim();
+        int readerThread = 0;
+        rig.Materials.WorkerHook = _ =>
+        {
+            readerThread = Environment.CurrentManagedThreadId;
+            release.Wait(TimeSpan.FromMinutes(1));
+        };
+
+        (byte, byte, byte) own = rig.Draw(0);
+        Assert.Equal(own, rig.Draw(id));
+        Assert.Equal(own, rig.Draw(id));
+        Assert.False(rig.Materials.WaitForLoads(TimeSpan.Zero));
+
+        release.Set();
+        Assert.True(rig.Materials.WaitForLoads(TimeSpan.FromMinutes(1)));
+        Assert.True(rig.Draw(id) is { R: < 50, G: > 200, B: < 50 });
+        Assert.NotEqual(Environment.CurrentManagedThreadId, readerThread);
+    }
+
+    [Fact]
+    public void AFileThatChangesWhileItsMaterialIsReadIsReadAgain()
+    {
+        using var project = new TempProject();
+        project.WriteImage("textures/t.png", 255, 0, 0, "4k2m9x7q1w3ze");
+        project.Write("materials/base.wmat", """
+            <Material version="1">
+              <Bool name="unlit" value="true"/>
+              <Texture name="baseColor" ref="res://textures/t.png"/>
+            </Material>
+            """);
+        project.Write("materials/m.wmat", """<Material version="1" parent="res://materials/base.wmat"/>""");
+        using var rig = new Rig(Device, project, wait: false);
+        uint id = rig.Materials.Load("res://materials/m.wmat");
+        rig.Draw(id);
+        SpinWait.SpinUntil(() => rig.Materials.IsRead(id), TimeSpan.FromMinutes(1));
+
+        // It was read, and is not on the GPU yet.
+        project.WriteImage("textures/t.png", 0, 255, 0, "4k2m9x7q1w3ze");
+        rig.Materials.ReloadByTexture("res://textures/t.png");
+        for (int i = 0; i < 3; i++)
+        {
+            rig.Draw(id);
+            Assert.True(rig.Materials.WaitForLoads(TimeSpan.FromMinutes(1)));
+        }
+
+        Assert.True(rig.Draw(id) is { R: < 50, G: > 200, B: < 50 });
+        Assert.Equal(1, rig.Materials.Textures!.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMaterialThatIsRemovedOrWhoseLibraryIsDetachedWhileItIsReadLeavesNothing(bool detach)
+    {
+        using var project = new TempProject();
+        project.WriteImage("textures/t.png", 255, 0, 0, "4k2m9x7q1w3ze");
+        project.Write("materials/m.wmat", """
+            <Material version="1">
+              <Texture name="baseColor" ref="res://textures/t.png"/>
+            </Material>
+            """);
+        using var rig = new Rig(Device, project, wait: false);
+        rig.Draw(0);
+        int images = Device.Bindless.SampledImageCount;
+        uint id = rig.Materials.Load("res://materials/m.wmat");
+        MaterialTextures textures = rig.Materials.Textures!;
+        using var release = new ManualResetEventSlim();
+        rig.Materials.WorkerHook = _ => release.Wait(TimeSpan.FromMinutes(1));
+        rig.Draw(id);
+        if (detach)
+        {
+            release.Set();
+            rig.Materials.Detach();
+        }
+        else
+        {
+            rig.Materials.Remove(id);
+            release.Set();
+            Assert.True(rig.Materials.WaitForLoads(TimeSpan.FromMinutes(1)));
+        }
+
+        Assert.Null(rig.Materials.Find(id));
+        Assert.Equal(0, textures.Count);
+        Assert.Equal(images, Device.Bindless.SampledImageCount);
     }
 }

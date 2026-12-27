@@ -71,4 +71,6 @@ world:set(entity, world:component("ModelRenderer"), {
 })
 ```
 
+A `.wmat` is read in the background the first time something is drawn with it, and until it is ready the model keeps its own material (a terrain layer is grey), so no frame waits for its textures.
+
 Editing a `.wmat`, its parent, its shader, or any referenced texture hot-reloads the material in place. The inspector follows the file too, so a `.wmat` can be edited in both places: a change made in the inspector goes on top of what the file says. The inspector writes the whole file again, so XML comments in it are not kept.

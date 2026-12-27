@@ -217,6 +217,7 @@ internal static class RuntimeLoop
             {
                 // Frozen from here: what is loading is waited for once, and the next frames are of the same scene.
                 _ = session.Models.WaitForLoads(TimeSpan.FromMinutes(5));
+                _ = session.Materials.WaitForLoads(TimeSpan.FromMinutes(5));
             }
 
             ProfilerZone guiZone = Profiler.Zone(s_guiZone);
@@ -246,6 +247,7 @@ internal static class RuntimeLoop
             {
                 // The last frame is the picture: the models the earlier frames asked for are on their way, and this frame finds them.
                 _ = session.Models.WaitForLoads(TimeSpan.FromMinutes(5));
+                _ = session.Materials.WaitForLoads(TimeSpan.FromMinutes(5));
             }
 
             using (Profiler.Zone(s_renderZone))

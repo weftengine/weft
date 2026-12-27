@@ -82,7 +82,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
 
     /// <summary>
     /// Whether a model that is not on the GPU yet is waited for (<see cref="ModelLibrary.FindBlocking"/>) instead of left out of the frame until a worker has read it (<see cref="ModelLibrary.Find"/>, the default: the frame never
-    /// stalls, and an entity whose model is still loading is not drawn). For a view that draws one image to keep, or a test that compares images.
+    /// stalls, and an entity whose model is still loading is not drawn). The same for materials: one that is still loading leaves the model with its own. For a view that draws one image to keep, or a test that compares images.
     /// </summary>
     public bool WaitForModels { get; set; }
 
@@ -218,6 +218,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         into.AmbientSky = AmbientSky;
         into.AmbientGround = AmbientGround;
         _models.BeginFrame(into.Retired);
+        _materials?.BeginFrame();
         _renderers.Each(_gatherModel);
         _lights.Each(_gatherLight);
         _giVolumes.Each(_gatherGiVolume);
@@ -251,7 +252,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         int start = into.TerrainLayers.Count;
         foreach (uint id in ids)
         {
-            into.TerrainLayers.Add(id != 0 ? _materials!.Find(id) : null);
+            into.TerrainLayers.Add(id != 0 ? FindMaterial(id) : null);
         }
 
         into.Terrains.Add(new TerrainPlacement(entity.Id, placement.Position, data, !terrain.NoShadows, start));
@@ -303,6 +304,8 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         }
     }
 
+    private GpuMaterialResource? FindMaterial(uint id) => WaitForModels ? _materials?.FindBlocking(id) : _materials?.Find(id);
+
     private void GatherModel(Entity entity, ref ModelRenderer renderer, ref WorldTransform placement)
     {
         GpuModel? model = WaitForModels ? _models.FindBlocking(renderer.Model) : _models.Find(renderer.Model);
@@ -312,7 +315,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
         }
 
         SceneGather into = _into!;
-        GpuMaterialResource? materialOverride = renderer.Material != 0 ? _materials?.Find(renderer.Material) : null;
+        GpuMaterialResource? materialOverride = renderer.Material != 0 ? FindMaterial(renderer.Material) : null;
         ReadOnlyMemory<Matrix4x4> jointMatrices = _animations?.GetSkinMatrices(entity) ?? ReadOnlyMemory<Matrix4x4>.Empty;
 
         // The slots of MaterialSlots that name a loaded material: one entry for each of the model's materials (up to the component's capacity), null for the ones that stay as they are.
@@ -325,7 +328,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
             for (int i = 0; i < count; i++)
             {
                 uint id = slots.Get(i);
-                GpuMaterialResource? resource = id != 0 ? _materials.Find(id) : null;
+                GpuMaterialResource? resource = id != 0 ? FindMaterial(id) : null;
                 any |= resource is not null;
                 into.SlotOverrides.Add(resource);
             }
