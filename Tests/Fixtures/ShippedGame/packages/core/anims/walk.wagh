@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AnimationGraph version="1" uid="uid://5h7q9c2v4n8zd">
+  <Node id="n1" type="state.machine" x="100" y="100">
+    <Pin name="out" direction="out" type="pose"/>
+    <Property name="states" value="Walk:mod://core/anims/walk.glb#Walk:true:1"/>
+    <Property name="defaultState" value="Walk"/>
+    <Property name="events" value="Walk@0.02:Step"/>
+  </Node>
+  <Node id="n2" type="output.pose" x="400" y="100">
+    <Pin name="in" direction="in" type="pose"/>
+  </Node>
+  <Link from="n1" fromPin="out" to="n2" toPin="in"/>
+</AnimationGraph>

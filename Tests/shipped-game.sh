@@ -31,11 +31,11 @@ step="start"
 begin() { step="$1"; echo "=== $1"; }
 fail() { echo "FAILED: $step: $1" >&2; exit 1; }
 trap 'echo "FAILED: $step (line $LINENO)" >&2' ERR
-# The marks the fixture game leaves in its user folder, one per thing that has to work: its script, a scene, a prefab, a def and a RmlUi document.
+# The marks the fixture game leaves in its user folder, one per thing that has to work: its script, a scene, a prefab, a def, a clip that three characters share and a RmlUi document.
 marks() {
   local user="$1" file
   shift
-  for file in ran.txt scene.txt prefab.txt def.txt document.txt ${1+"$@"}; do
+  for file in ran.txt scene.txt prefab.txt def.txt animation.txt document.txt ${1+"$@"}; do
     [ -s "$user/$file" ] || fail "the game did not leave $file in $user"
   done
 }

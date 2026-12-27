@@ -879,17 +879,17 @@ public class CommandTests
             Environment.SetEnvironmentVariable("WEFT_PACK_KEY", before);
         }
 
-        // Every scene, prefab and definition file in the pack is cooked; the manifests, the document and the scripts stay text.
+        // Every scene, prefab, animation graph, material and definition file in the pack is cooked; the manifests, the document and the scripts stay text.
         Weft.Content.Packs.PackKey key = Weft.Content.Packs.PackKey.Parse(Hex);
         using (var packed = Weft.Content.Packs.PackSource.Open(pack, key))
         {
             var files = new Weft.Content.FileSystem.VirtualFileSystem();
             files.Mount("res://", packed);
-            string[] cooked = ["res://packages/core/scenes/start.wscn", "res://packages/core/prefabs/crate.wprf", "res://packages/core/prefabs/lid.wprf", "res://packages/core/data/crates.xml", "res://imported/assets.xml"];
+            string[] cooked = ["res://packages/core/scenes/start.wscn", "res://packages/core/prefabs/crate.wprf", "res://packages/core/prefabs/lid.wprf", "res://packages/core/anims/walk.wagh", "res://packages/core/data/crates.xml", "res://imported/assets.xml"];
             foreach (string path in files.EnumerateFiles("res://", recursive: true))
             {
-                bool isDocument = path.EndsWith(".wscn", StringComparison.Ordinal) || path.EndsWith(".wprf", StringComparison.Ordinal) || (path.StartsWith("res://packages/core/data/", StringComparison.Ordinal) && path.EndsWith(".xml", StringComparison.Ordinal));
-                Assert.Equal(isDocument || path == "res://imported/assets.xml", Weft.Content.Xml.XmlBinary.IsBinary(files.ReadAllBytes(path)));
+                bool isDocument = path.EndsWith(".wscn", StringComparison.Ordinal) || path.EndsWith(".wprf", StringComparison.Ordinal) || path.EndsWith(".wagh", StringComparison.Ordinal) || path.EndsWith(".wmat", StringComparison.Ordinal) || (path.StartsWith("res://packages/core/data/", StringComparison.Ordinal) && path.EndsWith(".xml", StringComparison.Ordinal));
+                Assert.True((isDocument || path == "res://imported/assets.xml") == Weft.Content.Xml.XmlBinary.IsBinary(files.ReadAllBytes(path)), path);
             }
 
             Assert.All(cooked, path => Assert.True(Weft.Content.Xml.XmlBinary.IsBinary(files.ReadAllBytes(path)), path));
@@ -897,6 +897,7 @@ public class CommandTests
             Assert.StartsWith("<rml>", files.ReadAllText("res://packages/core/ui/fixture.rml"), StringComparison.Ordinal);
             Assert.StartsWith("<Mod ", files.ReadAllText("res://dev_mods/patcher/mod.wmod"), StringComparison.Ordinal);
             Assert.False(files.FileExists("res://icon.png")); // the source of an imported asset is not in a cooked pack
+            Assert.False(files.FileExists("res://packages/core/anims/walk.glb")); // nor is that of a package's, which the game names mod://core/anims/walk.glb
         }
 
         Assert.False(File.Exists(System.IO.Path.Combine(shipped, "icon.png")));

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three characters with the same skeleton and the clip of a file that has no mesh: the first plays it by its Animator, a script and an animation graph play it on the other two (main.luau). -->
+<Scene version="2" uid="uid://8r2t5w9k3m6xb">
+  <Entity id="1" name="knight">
+    <Transform Position="-1.5 0 -10" Rotation="0 0 0 1" Scale="1 1 1"/>
+    <ModelRenderer Model="mod://core/models/knight.glb"/>
+    <Animator Animation="mod://core/anims/walk.glb#Walk" Speed="1" Loop="false" Playing="true"/>
+  </Entity>
+  <Entity id="2" name="squire">
+    <Transform Position="0 0 -10" Rotation="0 0 0 1" Scale="1 1 1"/>
+    <ModelRenderer Model="mod://core/models/squire.glb"/>
+  </Entity>
+  <Entity id="3" name="giant">
+    <Transform Position="1.5 0 -10" Rotation="0 0 0 1" Scale="1 1 1"/>
+    <ModelRenderer Model="mod://core/models/giant.glb"/>
+  </Entity>
+</Scene>

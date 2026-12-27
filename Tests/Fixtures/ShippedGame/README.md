@@ -10,5 +10,8 @@ the same paths, and `main.luau` reads them with `world:load_scene_file`, `defs` 
 
 The prefabs (`prefabs/crate.wprf`, which holds `prefabs/lid.wprf`, each with a UID of its own so that an import changes nothing) are cooked too. The scene's instance (`stack`) overrides the position of the lid's handle, and `main.luau` instantiates the crate once more with `world:instantiate("mod://core/prefabs/crate.wprf")`.
 
-Each run leaves `user://ran.txt` (the base package), `user://scene.txt` and `user://def.txt` (what it read from the scene and the definition), `user://prefab.txt` (what its prefab instances made), `user://document.txt` (its document's script) and `user://moddata/patcher/ran.txt` (the mod) behind, which CI checks. The
+Three characters (`models/`, one skeleton with the joints in another order in each file) stand in `scenes/characters.wscn`, and the walk of `anims/walk.glb`, a file with no mesh, moves all of them: by the `Animator` of the scene, by
+`animation:play` with the file's UID and by the state of an animation graph (`anims/walk.wagh`).
+
+Each run leaves `user://ran.txt` (the base package), `user://scene.txt` and `user://def.txt` (what it read from the scene and the definition), `user://prefab.txt` (what its prefab instances made), `user://animation.txt` (written when the walk has got to its end on the characters), `user://document.txt` (its document's script) and `user://moddata/patcher/ran.txt` (the mod) behind, which CI checks. The
 `ACookedGameLoadsItsSceneAndDefsFromThePack` test (`Tests/Weft.Runtime.Tests`) imports the fixture, packs it with `--cooked` and an encryption key, deletes the sources and runs it from the pack; `ACookedGameInstantiatesPrefabsFromThePack` does the same for the prefabs and checks that the packed prefab files start with the magic of cooked XML.
