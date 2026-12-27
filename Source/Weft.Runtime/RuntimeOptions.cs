@@ -83,7 +83,7 @@ internal sealed class RuntimeOptions
           --path-trace <samples>               with --headless --screenshot: render the image with the path tracer, a reference of the scene's light (ray-traced global illumination, soft shadows): the game's time stops once the
                                                models are loaded and the frames add samples until every pixel has this many (--frames is then the most frames it runs; default: samples + 32); needs a GPU with ray queries
           --size <w>x<h>                       the window or the image (default 1280x720)
-          --overlay                            draw the dev overlay in --screenshot images (the window always has it; F1 toggles)
+          --overlay                            draw the dev overlay in --screenshot images; in the window, a game run with --game or --run always has it (F1 toggles it) and an exported game has it only with this
           --gpu <name>                         prefer the GPU whose name contains this (WEFT_GPU)
           --pack <folder> <out.wpak> [--split-mb <n>] [--level <1-22>] [--base <pack>]...
                                                pack the files of a folder (encrypted when WEFT_PACK_KEY is set); with --base a patch pack: only what is new or changed, and removals
@@ -225,6 +225,9 @@ internal sealed class RuntimeOptions
     public string? Gpu { get; private set; }
 
     public bool Overlay { get; private set; }
+
+    /// <summary>Whether a window has the dev overlay, and F1 its key: while a game is made, always; in an exported one, where a player would meet it and F1 is the game's own key, only with --overlay.</summary>
+    public bool WindowHasOverlay => Overlay || Command != RuntimeCommand.Launch;
 
     /// <summary>With --headless --screenshot: the samples per pixel the path tracer renders the image with; null renders it as the game is drawn.</summary>
     public int? PathTraceSamples { get; private set; }

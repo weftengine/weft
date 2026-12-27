@@ -16,7 +16,7 @@
 | `--headless [--frames <n>]` | Runs without a window or GPU (`n` defaults to `1`). |
 | `--headless --screenshot <out.png>` | Offscreen GPU render at fixed 1/60 s step; writes the final frame as PNG. |
 | `--headless --record <dir> [--record-every <n>]` | Offscreen render writing `frame-000000.png`, ... every `n` frames (`ffmpeg` turns them into GIF/video). |
-| `--size <w>x<h>` / `--overlay` / `--gpu <name>` | Window/output resolution (`1280x720`), include dev overlay in screenshots, select GPU. |
+| `--size <w>x<h>` / `--overlay` / `--gpu <name>` | Window/output resolution (`1280x720`), include the dev overlay in screenshots and in the window of an exported game (`--game` and `--run` always have it in theirs), select GPU. |
 | `--debug` / `--debug-port <n>` / `--debug-wait` | Starts the [Luau DAP debugger](../scripting/debugging.md). |
 | `--luau-test <dir> [--luau-filter <text>]` | Runs all `*.test.luau` files under `<dir>`. |
 | `--luau-defs <dir>` | Writes `weft.d.luau` and `engine/*.luau` stubs for `luau-lsp` ([Scripting](../scripting/scripting.md#definitions-for-the-editor)). |

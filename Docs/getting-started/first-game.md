@@ -92,7 +92,7 @@ Open **Project > Export...**, choose an output folder, target platform (`linux-x
 
 ![The Export dialog after exporting: a summary and the log](../assets/screenshots/export/export-dialog-done.png){ width="520" }
 
-Run the exported `mygame` executable (`mygame.exe` on Windows). Press **F1** to toggle the dev overlay.
+Run the exported `mygame` executable (`mygame.exe` on Windows). The dev overlay is not in it: start it with `--overlay` to have it, and **F1** to toggle it.
 
 ## Next steps
 

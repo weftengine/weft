@@ -8,6 +8,8 @@ Weft provides a built-in **dev overlay** (toggle with **F1**) for live performan
 
 *The **Weft** overlay window (press **F1** to hide or show; click headings to collapse sections).*
 
+An [exported game](../export/index.md) does not have it, and F1 is an ordinary key there: start the game with `--overlay` to look at its numbers.
+
 Shader compilation errors appear in red at the top of the overlay while hot-reloading a broken shader (the last valid pipeline stays active until fixed).
 
 | Section | What it shows / controls |

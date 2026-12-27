@@ -352,7 +352,7 @@ internal static class RuntimeLoop
                 KeyboardCaptured = () => host.WantsKeyboard || session.Ui.WantsKeyboard,
                 MouseCaptured = () => host.WantsMouse || session.Ui.WantsMouse,
             };
-            var overlay = new DevOverlay();
+            DevOverlay? overlay = options.WindowHasOverlay ? new DevOverlay() : null;
             var frozen = new StrongBox<bool>();
             OverlayToggle[] toggles = Toggles(session, frozen);
 
@@ -383,7 +383,7 @@ internal static class RuntimeLoop
                     break;
                 }
 
-                if (keys.Pressed(Sdl.Scancode.F1))
+                if (overlay is not null && keys.Pressed(Sdl.Scancode.F1))
                 {
                     overlay.Visible = !overlay.Visible;
                 }
@@ -393,7 +393,7 @@ internal static class RuntimeLoop
                 ProfilerZone guiZone = Profiler.Zone(s_guiZone);
                 host.BeginFrame(Math.Max(delta, 1e-4f));
                 ScriptGui.RunGui();
-                overlay.Draw(new DevOverlayData
+                overlay?.Draw(new DevOverlayData
                 {
                     GpuName = device.Name,
                     CpuFrameMilliseconds = cpuMilliseconds,

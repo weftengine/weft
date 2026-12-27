@@ -78,6 +78,21 @@ public class OptionsTests
     }
 
     [Fact]
+    public void AnExportedGameHasTheDevOverlayOnlyWhenItIsAskedFor()
+    {
+        Assert.False(Launch().WindowHasOverlay);
+        Assert.True(Launch("--overlay").WindowHasOverlay);
+        Assert.True(Parse("--game", "g").WindowHasOverlay);
+        Assert.True(Parse("--run", "a.luau").WindowHasOverlay);
+
+        static RuntimeOptions Launch(params string[] args)
+        {
+            Assert.True(RuntimeOptions.TryParse(args, out RuntimeOptions options, out string? problem, gameNextToProgram: true), problem);
+            return options;
+        }
+    }
+
+    [Fact]
     public void ALaunchIgnoresWhatItDoesNotKnowButACommandDoesNot()
     {
         Assert.True(RuntimeOptions.TryParse(["+connect_lobby", "109775241", "--headless", "-psn_0_12345"], out RuntimeOptions launch, out string? problem, gameNextToProgram: true), problem);
