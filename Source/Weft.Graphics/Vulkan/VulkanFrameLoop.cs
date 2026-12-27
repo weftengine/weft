@@ -238,10 +238,9 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
     {
         private readonly VulkanDevice _device;
         private readonly VkCommandPool _pool;
-        private readonly GpuBuffer _arena;
+        private readonly FrameArena _arena;
         private readonly VkQueryPool _queries;
         private readonly List<(string Name, bool Begin)> _stamps = [];
-        private int _arenaOffset;
         private bool _used;
 
         public Slot(VulkanDevice device, int index, int arenaBytes)
@@ -262,7 +261,7 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
             Recorder = new VulkanCommandRecorder(device, commandBuffer);
 
             AcquireSemaphore = device.CreateBinarySemaphore();
-            _arena = device.CreateBuffer((ulong)arenaBytes, BufferUsage.Storage | BufferUsage.Uniform, MemoryKind.Upload, $"Frame {index} arena");
+            _arena = new FrameArena(device, arenaBytes, $"Frame {index} arena");
 
             if (device.SupportsTimestamps)
             {
@@ -293,17 +292,7 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
 
         public List<IDisposable> Deferred { get; } = [];
 
-        public FrameAllocation Allocate(int size, int alignment)
-        {
-            int start = (_arenaOffset + alignment - 1) & ~(alignment - 1);
-            if (start + size > (int)_arena.Size)
-            {
-                throw new VulkanException($"The frame's upload arena ({_arena.Size} bytes) is full.");
-            }
-
-            _arenaOffset = start + size;
-            return new FrameAllocation(_arena.Address + (ulong)start, _arena.Mapped + start, size);
-        }
+        public FrameAllocation Allocate(int size, int alignment) => _arena.Allocate(size, alignment);
 
         public void Begin()
         {
@@ -317,7 +306,7 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
             }
 
             _stamps.Clear();
-            _arenaOffset = 0;
+            _arena.Reset();
             _used = true;
         }
 

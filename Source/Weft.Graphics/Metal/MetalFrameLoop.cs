@@ -125,14 +125,13 @@ public sealed unsafe class MetalFrameLoop : FrameLoop
     private sealed class Slot : IFrameSlot, IDisposable
     {
         private readonly MetalDevice _device;
-        private readonly MetalBuffer _arena;
-        private int _arenaOffset;
+        private readonly FrameArena _arena;
 
         public Slot(MetalDevice device, int index, int arenaBytes)
         {
             _device = device;
             Index = index;
-            _arena = new MetalBuffer(device, (ulong)arenaBytes, BufferUsage.Storage | BufferUsage.Uniform, MemoryKind.Upload, $"Frame {index} arena");
+            _arena = new FrameArena(device, arenaBytes, $"Frame {index} arena");
         }
 
         public int Index { get; }
@@ -146,24 +145,14 @@ public sealed unsafe class MetalFrameLoop : FrameLoop
 
         public List<IDisposable> Deferred { get; } = [];
 
-        public FrameAllocation Allocate(int size, int alignment)
-        {
-            int start = (_arenaOffset + alignment - 1) & ~(alignment - 1);
-            if (start + size > (int)_arena.Size)
-            {
-                throw new MetalException($"The frame's upload arena ({_arena.Size} bytes) is full.");
-            }
-
-            _arenaOffset = start + size;
-            return new FrameAllocation(_arena.Address + (ulong)start, _arena.Mapped + start, size);
-        }
+        public FrameAllocation Allocate(int size, int alignment) => _arena.Allocate(size, alignment);
 
         public int WriteTimestamp(CommandRecorder recorder, string name, bool begin) => -1;
 
         public void Begin()
         {
             Recorder = new MetalCommandRecorder(_device);
-            _arenaOffset = 0;
+            _arena.Reset();
         }
 
         /// <summary>The GPU has finished the slot's last frame: frees what the frame deferred.</summary>

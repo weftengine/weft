@@ -246,7 +246,7 @@ public abstract unsafe class GraphicsDevice : IDisposable
     /// <summary>A swapchain for the window the device was created for (<see cref="GraphicsDeviceOptions.Window"/>).</summary>
     public abstract Swapchain CreateSwapchain(bool vsync = true);
 
-    /// <summary>The loop that records and submits frames, to <paramref name="swapchain"/> or headless.</summary>
+    /// <summary>The loop that records and submits frames, to <paramref name="swapchain"/> or headless. <paramref name="arenaBytes"/> is the upload memory each frame in flight starts with; it grows when a frame needs more.</summary>
     public abstract FrameLoop CreateFrameLoop(Swapchain? swapchain = null, int framesInFlight = 2, int arenaBytes = 4 * 1024 * 1024);
 
     public abstract void WaitIdle();

@@ -97,10 +97,45 @@ public unsafe class FrameLoopTests(GpuFixture gpu) : GpuTest(gpu)
         uint[] result = new uint[256];
         Buffer.BlockCopy(Device.ReadBuffer(destination, 0, 256 * sizeof(uint)), 0, result, 0, 256 * sizeof(uint));
         Assert.Equal(Enumerable.Range(0, 256).Select(i => (uint)(i * 3 + 1)), result);
+    }
 
-        Frame next = loop.BeginFrame()!;
-        Assert.ThrowsAny<GraphicsException>(() => next.Allocate(8 * 1024 * 1024));
-        loop.EndFrame(next);
+    [Fact]
+    public void AFrameThatNeedsMoreThanItsArenaGetsMore()
+    {
+        const int Count = 3 * 256 * 1024; // 3 MiB, twice, of the 4 there are
+        CompiledShader shader = Compiler().CompileSource("increment", CopyShader);
+        using Pipeline pipeline = Device.CreateComputePipeline(shader.Code("main"), "increment");
+        using GpuBuffer destination = Device.CreateBuffer(2 * Count * sizeof(uint), BufferUsage.Storage, MemoryKind.DeviceLocal, "destination");
+        using var loop = Device.CreateFrameLoop(framesInFlight: 1);
+        for (int turn = 0; turn < 3; turn++)
+        {
+            Frame frame = loop.BeginFrame()!;
+            frame.Recorder.BindPipeline(pipeline);
+            for (int part = 0; part < 2; part++)
+            {
+                FrameAllocation source = frame.Allocate(Count * sizeof(uint));
+                Assert.Equal(0UL, source.Address % 256);
+                Span<uint> input = MemoryMarshal.Cast<byte, uint>(source.Span);
+                for (int i = 0; i < input.Length; i++)
+                {
+                    input[i] = (uint)(i + part + turn);
+                }
+
+                frame.Recorder.PushConstants(new CopyPush { Source = source.Address, Destination = destination.Address + (ulong)(part * Count * sizeof(uint)), Count = Count });
+                frame.Recorder.Dispatch(Count / 64);
+            }
+
+            Assert.Equal(16 * 1024 * 1024, frame.Allocate(16 * 1024 * 1024).Span.Length);
+            loop.EndFrame(frame);
+            loop.WaitIdle();
+
+            uint[] result = new uint[2 * Count];
+            Buffer.BlockCopy(Device.ReadBuffer(destination, 0, 2 * Count * sizeof(uint)), 0, result, 0, 2 * Count * sizeof(uint));
+            for (int i = 0; i < result.Length; i++)
+            {
+                Assert.Equal((uint)((i % Count) + (i / Count) + turn + 1), result[i]);
+            }
+        }
     }
 
     [Fact]

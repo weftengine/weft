@@ -97,7 +97,7 @@ Shaders are written in Slang with row-major matrices, targeting Vulkan 1.3 (SPIR
 ## Swapchain and frame loop
 
 - **`Swapchain`:** UNORM format (`B8G8R8A8` or `R8G8B8A8`; shaders encode sRGB so ImGui draws directly), FIFO (vsync) or mailbox/immediate, per-image present semaphores. Recreates on resize/out-of-date/suboptimal; skips the frames of a minimized window or a surface without an area (`BeginFrame()` returns `null`; the caller should then sleep a little, as nothing waits for the screen).
-- **`FrameLoop`:** 2 frames in flight synchronized by one **timeline semaphore** (works headless without a swapchain). Per slot: command pool/buffer, 4 MB persistently mapped upload arena (`frame.Allocate(size)`), timestamp queries (`frame.Scope(name)` → `loop.Timings`), acquire semaphore, and deferred disposal queue (`frame.Defer(resource)`).
+- **`FrameLoop`:** 2 frames in flight synchronized by one **timeline semaphore** (works headless without a swapchain). Per slot: command pool/buffer, persistently mapped upload arena (`frame.Allocate(size)`; 4 MB, and it grows when a frame needs more), timestamp queries (`frame.Scope(name)` → `loop.Timings`), acquire semaphore, and deferred disposal queue (`frame.Defer(resource)`).
 
 ## Tests
 
