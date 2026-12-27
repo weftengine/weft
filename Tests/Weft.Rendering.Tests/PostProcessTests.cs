@@ -2,10 +2,12 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Weft.Content;
 using Weft.Core.Graphics;
 using Weft.Core.Numerics;
 using Weft.Graphics;
+using Weft.Graphics.Shaders;
 using Weft.Graphics.Tests;
 using Xunit;
 
@@ -446,5 +448,65 @@ public class PostProcessTests(GpuFixture gpu) : GpuTest(gpu)
         loop.WaitIdle();
         byte[] pixels = Device.ReadImage(target, ImageState.TransferSource);
         Assert.Contains(pixels, v => v > 150);
+    }
+
+    /// <summary>The color math of the TAA and bloom shaders gives what its CPU twins in <see cref="PostProcessMath"/> give (which the unit tests check).</summary>
+    [Fact]
+    public unsafe void TheColorMathOfTheShadersIsThatOfItsCpuTwins()
+    {
+        Vector3[] colors = [Vector3.Zero, new(1f, 0.5f, 0.25f), new(4.5f, 1.2f, 8.8f), new(0.12f, 0.94f, 0.31f), new(-0.5f, 0.7f, 0.9f), new(0.8f, 0.2f, 0.1f), new(1.2f, 1.1f, 1.3f), new(300f, 20f, 1f)];
+        const float Threshold = 1f;
+        const float SoftKnee = 0.5f;
+        CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { Backend = Device.ShaderBackend, SearchPaths = [ShaderFiles.Directory()] }).CompileSource("colormath", """
+            #define push taaPush
+            #include "taa.slang"
+            #undef push
+            #define push bloomPush
+            #include "bloom.slang"
+            #undef push
+
+            struct ColorMathPush { float4* colors; float4* results; float threshold; float softKnee; };
+            [[vk::push_constant]] ConstantBuffer<ColorMathPush> push PUSH_SLOT;
+
+            [shader("compute")]
+            [numthreads(8, 1, 1)]
+            void colorMath(uint3 id : SV_DispatchThreadID)
+            {
+                float3 color = push.colors[id.x].xyz;
+                push.results[id.x * 3] = float4(rgbToYCoCg(color), 0.0);
+                push.results[id.x * 3 + 1] = float4(yCoCgToRgb(color), 0.0);
+                push.results[id.x * 3 + 2] = float4(softKneePrefilter(color, push.threshold, push.softKnee), 0.0);
+            }
+            """);
+        using Pipeline pipeline = Device.CreateComputePipeline(shader.Code("colorMath"), "Color math");
+        using GpuBuffer input = Device.CreateBuffer((ulong)(colors.Length * sizeof(Vector4)), BufferUsage.Storage, MemoryKind.Upload, "Colors");
+        using GpuBuffer results = Device.CreateBuffer((ulong)(colors.Length * 3 * sizeof(Vector4)), BufferUsage.Storage, MemoryKind.DeviceLocal, "Color math");
+        colors.Select(c => new Vector4(c, 0f)).ToArray().CopyTo(new Span<Vector4>(input.Mapped, colors.Length));
+        Device.Immediate.Submit(recorder =>
+        {
+            recorder.BindPipeline(pipeline);
+            recorder.PushConstants(new ColorMathPush { Colors = input.Address, Results = results.Address, Threshold = Threshold, SoftKnee = SoftKnee });
+            recorder.Dispatch(1);
+        });
+        Vector4[] gpu = MemoryMarshal.Cast<byte, Vector4>(Device.ReadBuffer(results, 0, (int)results.Size)).ToArray();
+
+        for (int i = 0; i < colors.Length; i++)
+        {
+            Near(PostProcessMath.RgbToYCoCg(colors[i]), gpu[i * 3], $"YCoCg of {colors[i]}");
+            Near(PostProcessMath.YCoCgToRgb(colors[i]), gpu[(i * 3) + 1], $"RGB of {colors[i]}");
+            Near(PostProcessMath.SoftKneePrefilter(colors[i], Threshold, SoftKnee), gpu[(i * 3) + 2], $"soft knee of {colors[i]}");
+        }
+
+        static void Near(Vector3 expected, Vector4 actual, string what) =>
+            Assert.True(Vector3.Distance(expected, actual.AsVector3()) <= 1e-5f * (1f + expected.Length()), $"{what}: {expected} on the CPU, {actual} on the GPU");
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ColorMathPush
+    {
+        public ulong Colors;
+        public ulong Results;
+        public float Threshold;
+        public float SoftKnee;
     }
 }
