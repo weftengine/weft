@@ -1426,6 +1426,7 @@ public class CommandTests
                 : [.. File.ReadAllBytes(Environment.ProcessPath!), .. Weft.Export.PackKeySlot.Template.ToArray()];
         File.WriteAllBytes(System.IO.Path.Combine(folder, windows ? "Weft.Runtime.exe" : "Weft.Runtime"), program);
         File.WriteAllText(System.IO.Path.Combine(folder, windows ? "flecs.dll" : "libflecs.so"), "a native library");
+        scratch.Write("runtime/Shaders/imported/x.spv", "a compiled shader");
         return folder;
     }
 
