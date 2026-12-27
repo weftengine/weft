@@ -93,6 +93,8 @@ dap.configurations.lua = dap.configurations.luau
 
 ## Limits
 
+- The port only takes connections from the same machine, but any program there can attach and run code in the game. It is closed unless you ask for it.
+- A debugger that stops reading what the game sends is disconnected after 2 seconds, so that the game does not wait for it.
 - Only the paused thread's stack is shown (coroutines and [tasks](tasks.md) have separate stacks).
 - **All errors** only catches `pcall`-wrapped errors inside tasks/coroutines, not `on_update` or top-level startup scripts (**Uncaught errors** always works).
 - `--!native` functions drop back to interpreted mode while holding a breakpoint; stepping adds minor overhead until continuing.

@@ -272,6 +272,34 @@ public class DapServerTests
     }
 
     [Fact]
+    public async Task AClientThatStopsReadingIsDroppedAndTheGameGoesOn()
+    {
+        CancellationToken cancel = WithTimeout(out CancellationTokenSource timeout);
+        using CancellationTokenSource limit = timeout;
+        using var run = new DebugRun();
+        using var server = new DapServer(run.Debugger, new DapServerOptions { Port = 0 });
+        using DapClient client = await DapClient.ConnectAsync(server.Port, cancel);
+        Assert.True((await client.RequestAsync("threads", "{}", cancel)).GetProperty("success").GetBoolean());
+
+        // Far more than the buffers of the connection take, and nobody reads it.
+        string text = new('x', 1024 * 1024);
+        Task game = Task.Run(() =>
+        {
+            for (int i = 0; i < 40; i++)
+            {
+                Log.Info("Script:base", text);
+            }
+        }, cancel);
+
+        Assert.Same(game, await Task.WhenAny(game, Task.Delay(TimeSpan.FromSeconds(15), cancel)));
+        await game;
+        while (server.HasClient)
+        {
+            await Task.Delay(10, cancel);
+        }
+    }
+
+    [Fact]
     public async Task ASecondClientIsToldWhyAndDisconnectedWhileTheFirstGoesOn()
     {
         CancellationToken cancel = WithTimeout(out CancellationTokenSource timeout);

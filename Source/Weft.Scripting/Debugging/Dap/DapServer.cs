@@ -32,6 +32,9 @@ public sealed class DapServerOptions
 public sealed class DapServer : IDisposable, ILogSink
 {
     private const int ThreadId = 1;
+    // The game writes to the client from its own thread: it waits this long at most for one that does not read.
+    private const int SendTimeoutMilliseconds = 2000;
+
     private const int MaximumMessageBytes = 16 * 1024 * 1024;
 
     private readonly LuauDebugger _debugger;
@@ -139,6 +142,7 @@ public sealed class DapServer : IDisposable, ILogSink
             }
 
             socket.NoDelay = true;
+            socket.SendTimeout = SendTimeoutMilliseconds;
             Client client = new(socket);
             bool taken;
             lock (_clientLock)
@@ -769,7 +773,8 @@ public sealed class DapServer : IDisposable, ILogSink
         }
         catch (IOException)
         {
-            // the client went away: the reader notices
+            // The client went away, or stopped reading: the game must not wait for it. The reader notices that the connection is closed.
+            client.Socket.Dispose();
         }
         catch (ObjectDisposedException)
         {
