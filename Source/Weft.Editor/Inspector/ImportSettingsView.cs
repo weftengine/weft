@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Weft.Core.Assets;
 using Weft.Editor.Assets;
 using Weft.Editor.Icons;
 
@@ -251,6 +252,11 @@ public static class ImportSettingsView
                 changed = ui.Drag(def.Label, value, whole ? 1 : 0.01, def.Min ?? double.NaN, def.Max ?? double.NaN, whole ? "%.0f" : "%.3f", mixed: false);
                 next = whole ? Math.Round(value[0]).ToString("0", CultureInfo.InvariantCulture) : ((float)value[0]).ToString("R", CultureInfo.InvariantCulture);
                 break;
+            case ImportSettingKind.Asset:
+                EditorProject project = model.Project;
+                _ = AssetRef.TryParse(field.Text, out AssetRef reference);
+                AssetFileFields.Slot(ui, def.Label, reference, project.Catalog.PickerFor(def.AssetType), project.Session.World.Assets, overridden: false, chosen => _ = model.Set(def.Name, chosen.ToString()), () => _ = model.Reset(def.Name), target => project.Browser.Select([target]));
+                break;
             default:
                 string text = field.Text;
                 changed = ui.TextInput(def.Label, ref text, multiline: false);
@@ -264,7 +270,7 @@ public static class ImportSettingsView
             _ = model.Set(def.Name, next);
         }
 
-        if (!field.IsDefault)
+        if (!field.IsDefault && def.Kind != ImportSettingKind.Asset) // which has a button that clears it
         {
             ui.SameLine();
             if (ui.Button("Reset", IconId.Undo))

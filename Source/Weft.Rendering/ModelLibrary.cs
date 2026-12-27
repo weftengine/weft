@@ -8,6 +8,7 @@ using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Core.Assets;
 using Weft.Core.Diagnostics;
 using Weft.Core.Logging;
 using Weft.Ecs;
@@ -116,6 +117,12 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         /// <summary>The model's sockets, kept with <see cref="Animation"/>.</summary>
         public IReadOnlyList<ImportSocket> Sockets { get; set; } = [];
 
+        /// <summary>The skeleton that the model names, kept with <see cref="Animation"/>.</summary>
+        public AssetRef Skeleton { get; set; }
+
+        /// <summary>What <see cref="SocketsOf"/> made of the model's sockets and its skeleton's, and what it was made from.</summary>
+        public (SkinData? Skin, IReadOnlyList<ImportSocket> Own, int Version, IReadOnlyList<ImportSocket> List)? AllSockets { get; set; }
+
         /// <summary>What <see cref="JointsOf"/> made of the skin and the sockets it was made from.</summary>
         public (SkinData? Skin, IReadOnlyList<ImportSocket> Sockets, IReadOnlyList<Animation.ModelJoint> List)? Joints { get; set; }
 
@@ -154,10 +161,14 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         _files = files;
         _content = content;
         Animations = new Animation.AnimationLibrary(files, content);
+        Skeletons = new Animation.SkeletonLibrary(files, content);
     }
 
     /// <summary>The clips that the models play from other files.</summary>
     public Animation.AnimationLibrary Animations { get; }
+
+    /// <summary>The skeletons that the models share.</summary>
+    public Animation.SkeletonLibrary Skeletons { get; }
 
     /// <summary>The names of joints and sockets that components hold as numbers.</summary>
     public Animation.JointNames Joints { get; } = new();
@@ -328,6 +339,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
             Model = renderer.CreateModel(model),
             Animation = (model.Skins, model.Animations),
             Sockets = model.Sockets,
+            Skeleton = model.Skeleton,
             MaterialNames = [.. model.Materials.Select(m => m.Name)],
             State = ModelState.Ready,
             LastUsedFrame = _frame,
@@ -507,6 +519,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
                     {
                         WorkerHook?.Invoke(job.Entry.Path!);
                         data = _content.LoadModel(job.Entry.Path!, job.Options);
+                        _ = Skeletons.Find(data.Skeleton); // read here, for no frame to do it
                     }
                     catch (Exception exception) when (exception is not OutOfMemoryException)
                     {
@@ -723,6 +736,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
             entry.MaterialNames = model.MaterialNames;
             entry.Animation = (model.Skins, model.Animations);
             entry.Sockets = model.Sockets;
+            entry.Skeleton = model.Skeleton;
             entry.Model = null;
             Retire(model, retired);
             SetState(entry, ModelState.Evicted);
@@ -884,14 +898,77 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
             entry.MaterialNames ??= [.. data.Materials.Select(m => m.Name)];
             entry.Animation = (data.Skins, data.Animations);
             entry.Sockets = data.Sockets;
+            entry.Skeleton = data.Skeleton;
         }
 
         return entry.Animation;
     }
 
-    /// <summary>The attachment points of model <paramref name="id"/>, read with its skins and clips (<see cref="AnimationDataOf"/>); none for an id the library does not know.</summary>
-    public IReadOnlyList<ImportSocket> SocketsOf(uint id) =>
-        AnimationDataOf(id) is null || !_models.TryGetValue(id, out Entry? entry) ? [] : entry.Model is { } onGpu ? onGpu.Sockets : entry.Sockets;
+    /// <summary>
+    /// The attachment points of model <paramref name="id"/>, read with its skins and clips (<see cref="AnimationDataOf"/>): its own, then those of its skeleton (<see cref="SkeletonOf"/>) that have another name and, when they are on a joint,
+    /// on one that the model has. None for an id the library does not know. The list is the same one until a socket may have changed.
+    /// </summary>
+    public IReadOnlyList<ImportSocket> SocketsOf(uint id)
+    {
+        if (AnimationDataOf(id) is not { } data || !_models.TryGetValue(id, out Entry? entry))
+        {
+            return [];
+        }
+
+        IReadOnlyList<ImportSocket> own = entry.Model?.Sockets ?? entry.Sockets;
+        AssetRef reference = entry.Model?.Skeleton ?? entry.Skeleton;
+        if (reference.IsEmpty)
+        {
+            return own;
+        }
+
+        SkinData? skin = data.Skins.Count > 0 ? data.Skins[0] : null;
+        int version = Skeletons.Version;
+        if (entry.AllSockets is not { } known || known.Version != version || !ReferenceEquals(known.Own, own) || !ReferenceEquals(known.Skin, skin))
+        {
+            entry.AllSockets = known = (skin, own, version, WithSkeleton(own, skin, Skeletons.Find(reference), entry.Path));
+        }
+
+        return known.List;
+    }
+
+    private static IReadOnlyList<ImportSocket> WithSkeleton(IReadOnlyList<ImportSocket> own, SkinData? skin, SkeletonAsset? skeleton, string? path)
+    {
+        if (skeleton is null || skeleton.Sockets.Count == 0)
+        {
+            return own;
+        }
+
+        List<ImportSocket> all = [.. own];
+        List<string>? left = null;
+        foreach (ImportSocket socket in skeleton.Sockets)
+        {
+            if (own.Any(mine => mine.Name == socket.Name))
+            {
+                continue;
+            }
+
+            if (socket.Node.Length == 0 || skin?.FindJoint(socket.Node) is >= 0)
+            {
+                all.Add(socket);
+            }
+            else
+            {
+                (left ??= []).Add($"'{socket.Name}' (on '{socket.Node}')");
+            }
+        }
+
+        if (left is not null)
+        {
+            Log.Warn("Animation", $"{path} does not have the joints of some sockets of its skeleton, which are left out: {string.Join(", ", left)}.");
+        }
+
+        return all;
+    }
+
+    /// <summary>The skeleton (<c>.wskl</c>) that model <paramref name="id"/> shares with others: the one its import settings name. Null when it names none, when that does not load, and for an id the library does not know.</summary>
+    public SkeletonAsset? SkeletonOf(uint id) =>
+        AnimationDataOf(id) is null || !_models.TryGetValue(id, out Entry? entry) ? null : Skeletons.Find(entry.Model?.Skeleton ?? entry.Skeleton);
 
     /// <summary>
     /// The joints and the sockets of model <paramref name="id"/>, for tools that show them or let a person choose one. Empty for a model without any, for an id the library does not know, and while the model is being read.

@@ -1107,6 +1107,11 @@ public sealed partial class ScriptSession : IDisposable
                     {
                         ReloadEffect(effects, changed);
                         ReloadTerrain(terrain, changed);
+                        if (models.Skeletons.Reload(changed))
+                        {
+                            Log.Info("HotReload", $"skeleton {changed} reloaded");
+                        }
+
                         if (animation.ReloadGraph(changed))
                         {
                             Log.Info("HotReload", $"animation graph {changed} reloaded");

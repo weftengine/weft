@@ -1256,8 +1256,7 @@ public sealed class ContentLoader(VirtualFileSystem files)
         string canonical = VfsPath.Normalize(path);
         if (ImportedFor(canonical) is { } imported)
         {
-            var file = WmdlFile.Read(files.ReadAllBytes(imported.Path), canonical);
-            return file.ReadAnimations() with { Sockets = file.Sockets };
+            return WmdlFile.Read(files.ReadAllBytes(imported.Path), canonical).ReadAnimations();
         }
 
         ModelData model = LoadModel(canonical, new ContentOptions { SkipTextures = true });

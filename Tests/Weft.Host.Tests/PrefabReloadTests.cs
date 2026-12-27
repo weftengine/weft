@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using Weft.Core.Assets;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Native.Tests;
@@ -13,7 +14,7 @@ using Lua = Weft.Native.Luau.Lua;
 
 namespace Weft.Host.Tests;
 
-/// <summary>A game that is run with watching follows its prefab files: a prefab that is edited on disk changes its instances in the running world.</summary>
+/// <summary>A game that is run with watching follows its prefab files: a prefab that is edited on disk changes its instances in the running world. And its skeletons.</summary>
 public sealed class PrefabReloadTests : IDisposable
 {
     private const string LampPath = "res://packages/core/prefabs/lamp.wprf";
@@ -103,6 +104,27 @@ public sealed class PrefabReloadTests : IDisposable
         }
 
         Assert.Equal(3.5, world.Get<Transform>(bulb).Position.Y);
+    }
+
+    [Fact]
+    public void AWatchedSessionReloadsAChangedSkeleton()
+    {
+        Write("game/packages/core/mod.wmod", "<Mod id=\"core\" version=\"1.0.0\"/>");
+        const string Skeleton = "<Skeleton version=\"1\" uid=\"uid://0123456789abc\"><Joint name=\"Hips\"/>";
+        string file = Write("game/person.wskl", Skeleton + "</Skeleton>");
+        using ScriptSession session = ScriptSession.StartGame(Path.Combine(_root, "game").Replace('\\', '/'), Path.Combine(_root, "user").Replace('\\', '/'), watch: true, runScripts: false);
+        AssetRef reference = AssetRef.FromPath("res://person.wskl");
+        Assert.Empty(session.Models.Skeletons.Find(reference)!.Sockets);
+
+        File.WriteAllText(file, Skeleton + "<Socket name=\"palm\" joint=\"Hips\"/></Skeleton>");
+        var timeout = Stopwatch.StartNew();
+        while (session.Models.Skeletons.Find(reference)!.Sockets.Count == 0 && timeout.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            session.Reload();
+            Thread.Sleep(20);
+        }
+
+        Assert.Equal("palm", session.Models.Skeletons.Find(reference)!.Sockets.Single().Name);
     }
 
     [Fact]

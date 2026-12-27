@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Weft.Content.Import;
+using Weft.Core.Assets;
 
 namespace Weft.Editor.Assets;
 
@@ -22,6 +24,9 @@ public enum ImportSettingKind
 
     /// <summary>A whole number that is not negative (a frame count). A setting of this kind has no default: it is there or it is not.</summary>
     Count,
+
+    /// <summary>A reference to another asset (<see cref="ImportSettingDef.AssetType"/>). It has no default either.</summary>
+    Asset,
 }
 
 /// <summary>
@@ -38,6 +43,9 @@ public sealed record ImportSettingDef(string Importer, string Name, ImportSettin
 {
     /// <summary>For <see cref="ImportSettingKind.Choice"/>: the words it takes, in the order the panel lists them (the default first).</summary>
     public IReadOnlyList<string> Choices { get; init; } = [];
+
+    /// <summary>For <see cref="ImportSettingKind.Asset"/>: the type of the asset, as the pickers know it.</summary>
+    public string AssetType { get; init; } = "";
 
     /// <summary>Other importers that read the setting as well (a model's textures take the same <c>maxSize</c> as an image); the panel of each of them lists it.</summary>
     public IReadOnlyList<string> AlsoFor { get; init; } = [];
@@ -111,6 +119,15 @@ public sealed record ImportSettingDef(string Importer, string Name, ImportSettin
                 canonical = whole.ToString(CultureInfo.InvariantCulture);
                 return null;
 
+            case ImportSettingKind.Asset:
+                if (ImportSettings.SkeletonProblem(trimmed, out AssetRef asset) is not null)
+                {
+                    return $"{Name} is '{trimmed}': it has to be {Describe()}.";
+                }
+
+                canonical = asset.ToString();
+                return null;
+
             default:
                 if (!double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) || !double.IsFinite(number))
                 {
@@ -156,6 +173,7 @@ public sealed record ImportSettingDef(string Importer, string Name, ImportSettin
         ImportSettingKind.Choice => "one of " + string.Join(", ", Choices),
         ImportSettingKind.Whole => "a whole number" + Range(),
         ImportSettingKind.Count => "a whole number of frames, 0 or more",
+        ImportSettingKind.Asset => $"the path or the uid:// of a {AssetType}",
         _ => "a number" + Range(),
     };
 
@@ -240,6 +258,10 @@ public static class ImportSettingTable
             Max = 1,
         },
         new("model", "optimize", ImportSettingKind.Bool, "true", "Optimize meshes", "Merge duplicate vertices and reorder for the GPU's vertex cache."),
+        new("model", "skeleton", ImportSettingKind.Asset, null, "Skeleton", "The skeleton (.wskl) that this model shares with others: the model gets its sockets. Clear it for none. New skeleton from this model, in the menu of the model, makes one.")
+        {
+            AssetType = "skeleton",
+        },
         new("sound", "preload", ImportSettingKind.Choice, "source", "Imported as", "source keeps the sound file as it is (WAV, FLAC, MP3 or Ogg Vorbis; decoded when the game loads it). pcm decodes it when it is imported and keeps the samples as 16-bit PCM, so that loading needs no decoder: for short effects, a long sound is many times bigger. Not with stream.")
         {
             Choices = ["source", "pcm"],

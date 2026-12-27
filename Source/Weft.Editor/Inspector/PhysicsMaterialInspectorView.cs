@@ -52,7 +52,7 @@ public static class PhysicsMaterialInspectorView
         ui.BeginDisabled(model.ReadOnly);
         ui.Heading("Physics material");
 
-        DrawParentSlot(ui, model, catalog.PickerFor("physicsmaterial"), assets, navigateToAsset);
+        AssetFileFields.Slot(ui, "Parent", model.Parent, catalog.PickerFor("physicsmaterial"), assets, overridden: false, model.SetParent, () => model.SetParent(default), navigateToAsset);
 
         AssetFileFields.Float(ui, model, "Friction", "friction", model.Friction, 0.01, 0, PhysicsMaterialAsset.MaxFriction, "%.3f", model.HasParent && model.IsFrictionOverridden, model.SetFriction, model.ResetFriction);
         AssetFileFields.Float(ui, model, "Restitution", "restitution", model.Restitution, 0.01, 0, 1, "%.3f", model.HasParent && model.IsRestitutionOverridden, model.SetRestitution, model.ResetRestitution);
@@ -60,39 +60,5 @@ public static class PhysicsMaterialInspectorView
 
         AssetFileFields.Text(ui, model, "Surface", "surface", model.Surface, model.HasParent && model.IsSurfaceOverridden, model.SetSurface, model.ResetSurface);
         ui.EndDisabled();
-    }
-
-    private static void DrawParentSlot(
-        IInspectorUi ui,
-        PhysicsMaterialInspectorModel model,
-        AssetPicker picker,
-        AssetDatabase? assets,
-        Action<string>? navigateToAsset)
-    {
-        AssetRef reference = model.Parent;
-        string? resolved = !reference.IsEmpty ? assets?.Resolve(reference) : null;
-        bool broken = !reference.IsEmpty && resolved is null;
-        string text = reference.IsEmpty
-            ? "None"
-            : resolved is not null
-                ? VfsPath.FileName(resolved)
-                : reference.ToString();
-        string? detail = resolved is not null ? resolved : (broken ? $"Missing: {reference}" : null);
-        var view = new AssetFieldView(text, detail, broken, Mixed: false, CanShow: resolved is not null);
-
-        AssetFieldResult result = ui.AssetReference("Parent", view, picker);
-        switch (result.Action)
-        {
-            case AssetFieldAction.Pick or AssetFieldAction.Drop when result.Path is { } pickedPath:
-                AssetRef nextRef = assets?.RefOf(pickedPath) ?? AssetRef.FromPath(pickedPath);
-                model.SetParent(nextRef);
-                break;
-            case AssetFieldAction.Clear:
-                model.SetParent(default);
-                break;
-            case AssetFieldAction.Show when resolved is not null:
-                navigateToAsset?.Invoke(resolved);
-                break;
-        }
     }
 }

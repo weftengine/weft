@@ -24,6 +24,7 @@ Each imported source gets a `<source>.wimp` XML sidecar storing its `uid`, conte
 | `maxSize` | `none` | The longest side, in pixels, that the model's textures keep (a power of two from `32` to `16384`); a bigger one is made smaller |
 | `rdo` | `false` | As for a texture (below), for each of the model's textures |
 | `optimize` | `true` | Merge duplicate vertices, order them for the GPU's caches, and build the levels of detail of every static mesh of more than 4096 triangles ([cluster levels of detail](../../engine/graphics/cluster-lod.md)) |
+| `skeleton` | | The skeleton (`.wskl`) that the model shares with others, as a path or a `uid://`: the model gets the sockets of the skeleton, besides its own. Moving the skeleton in the editor changes it here too |
 
 These are attributes of the `<Import>` element of the model's `.wimp` file. A **collision shape** made from the model is an element in it, `<Collision kind="convex_hull"/>`, with a `kind` of `none`, `box`, `convex_hull`, `decomposed` or `mesh` (see [Physics](../physics/physics.md)).
 

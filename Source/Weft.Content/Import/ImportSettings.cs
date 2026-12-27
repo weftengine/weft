@@ -207,6 +207,9 @@ public sealed record ImportSettings
     /// <summary>Models: optimize the meshes.</summary>
     public bool Optimize { get; init; } = true;
 
+    /// <summary>Models: the skeleton (<c>.wskl</c>) that the model shares with others (the <c>skeleton</c> attribute); the empty reference for none.</summary>
+    public AssetRef Skeleton { get; init; }
+
     /// <summary>Shaders: the variants to compile besides the default one, which has no defines.</summary>
     public IReadOnlyList<ShaderVariant> Variants { get; init; } = [];
 
@@ -283,6 +286,25 @@ public sealed record ImportSettings
         }
     }
 
+    /// <summary>What is wrong with <paramref name="text"/> as the <c>skeleton</c> of a model, or null when it is a reference to one (or empty, which is none).</summary>
+    public static string? SkeletonProblem(string text, out AssetRef skeleton)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length > 1024 || text.Any(char.IsControl) || !AssetRef.TryParse(text.Trim(), out skeleton))
+        {
+            skeleton = default;
+            return $"the skeleton is '{(text.Length > 100 ? text[..100] + "…" : text)}', which is not an asset reference (a path, a uid://, or path|uid://).";
+        }
+
+        if (skeleton.HasPath && !AssetFormats.Skeleton.Matches(skeleton.Path))
+        {
+            skeleton = default;
+            return $"the skeleton is '{text}', which is not a {AssetFormats.Skeleton.Extension} file.";
+        }
+
+        return null;
+    }
+
     /// <summary>Reads settings from the text of a sidecar file; <paramref name="origin"/> names it in errors.</summary>
     /// <exception cref="ContentException">The file is not valid: too long, not what the schema says, written by a newer engine, or it names one thing twice (two sub-assets with the same name or UID, two sockets with the same name…).</exception>
     public static ImportSettings Parse(string text, string origin)
@@ -312,6 +334,12 @@ public sealed record ImportSettings
             }
 
             variants.Add(new ShaderVariant(defines));
+        }
+
+        AssetRef skeleton = default;
+        if (node.Attribute("skeleton") is { } named && SkeletonProblem(named, out skeleton) is { } wrong)
+        {
+            throw new ContentException($"{origin}: {wrong}");
         }
 
         int version = (int)Math.Min((record["version"] as DefNumber)?.Value ?? 1, int.MaxValue);
@@ -366,6 +394,7 @@ public sealed record ImportSettings
             Rdo = node.Attribute("rdo") is { Length: > 0 } ? (record["rdo"] as DefBool)?.Value ?? false : null, // the schema fills the default in: only the text says whether it was written
             Mips = (record["mips"] as DefBool)?.Value ?? true,
             Optimize = (record["optimize"] as DefBool)?.Value ?? true,
+            Skeleton = skeleton,
             Compression = (record["compression"] as DefText)?.Value == "none" ? TextureCompression.None : TextureCompression.Uastc,
             NormalMap = (record["normalMap"] as DefBool)?.Value ?? false,
             Group = Enum.TryParse(Text(record, "group"), ignoreCase: true, out WtexGroup group) && Enum.IsDefined(group) ? group : WtexGroup.World,

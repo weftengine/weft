@@ -386,7 +386,8 @@ internal static class ReferenceSearch
     }
 
     /// <summary>
-    /// The materials that the settings of a model put in its slots (<c>&lt;MaterialRemap ref&gt;</c>, see <see cref="ImportContext.ResolveReference"/>): the only references of a <c>.wimp</c>. A path there may be written from
+    /// The materials that the settings of a model put in its slots (<c>&lt;MaterialRemap ref&gt;</c>, see <see cref="ImportContext.ResolveReference(string)"/>) and the skeleton they name (<c>&lt;Import skeleton&gt;</c>): the only
+    /// references of a <c>.wimp</c>. A path there may be written from
     /// the game folder on, without <c>res://</c>.
     /// </summary>
     private static DocumentResult? LoadSidecar(VirtualFileSystem files, string path, TargetSet set)
@@ -398,7 +399,7 @@ internal static class ReferenceSearch
         }
 
         string text = Encoding.UTF8.GetString(bytes);
-        if (!text.Contains("MaterialRemap", StringComparison.Ordinal) || !set.MightMention(text))
+        if ((!text.Contains("MaterialRemap", StringComparison.Ordinal) && !text.Contains("skeleton", StringComparison.Ordinal)) || !set.MightMention(text))
         {
             return null;
         }
@@ -419,12 +420,14 @@ internal static class ReferenceSearch
         for (int ordinal = 0; ordinal < attributes.Count; ordinal++)
         {
             (XmlNode element, XmlProperty attribute) = attributes[ordinal];
-            if (element.Name != "MaterialRemap" || attribute.Name != "ref")
+            bool isSkeleton = element.Name == "Import" && attribute.Name == "skeleton";
+            if (!isSkeleton && (element.Name != "MaterialRemap" || attribute.Name != "ref"))
             {
                 continue;
             }
 
             AssetRef value = AssetUid.TryParse(attribute.Value, out AssetUid uid) ? AssetRef.FromUid(uid)
+                : isSkeleton && AssetRef.TryParse(attribute.Value, out AssetRef both) && !both.Uid.IsNone ? both
                 : VfsPath.TryParse(VfsPath.Combine("res://", attribute.Value), out string full, out _) ? AssetRef.FromPath(full) : default;
             if (!value.IsEmpty && set.TargetOf(value) is var target and >= 0)
             {

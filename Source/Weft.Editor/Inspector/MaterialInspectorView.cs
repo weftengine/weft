@@ -79,8 +79,8 @@ public static class MaterialInspectorView
     {
         ui.Heading("Material");
 
-        DrawAssetSlot(ui, "Shader", model.Shader, ShaderPicker(catalog), assets, overridden: false, model.SetShader, () => model.SetShader(default), navigateToAsset);
-        DrawAssetSlot(ui, "Parent", model.Parent, catalog.PickerFor("material"), assets, overridden: false, model.SetParent, () => model.SetParent(default), navigateToAsset);
+        AssetFileFields.Slot(ui, "Shader", model.Shader, ShaderPicker(catalog), assets, overridden: false, model.SetShader, () => model.SetShader(default), navigateToAsset);
+        AssetFileFields.Slot(ui, "Parent", model.Parent, catalog.PickerFor("material"), assets, overridden: false, model.SetParent, () => model.SetParent(default), navigateToAsset);
 
         bool alphaOverridden = model.HasParent && model.IsAlphaModeOverridden;
         ui.BeginOverridden(alphaOverridden);
@@ -283,7 +283,7 @@ public static class MaterialInspectorView
         Action<string>? navigateToAsset)
     {
         bool overridden = model.HasParent && model.HasOwnTexture(slotName);
-        DrawAssetSlot(
+        AssetFileFields.Slot(
             ui,
             label,
             model.GetTexture(slotName),
@@ -293,47 +293,5 @@ public static class MaterialInspectorView
             r => model.SetTexture(slotName, r),
             () => model.ResetTexture(slotName),
             navigateToAsset);
-    }
-
-    private static void DrawAssetSlot(
-        IInspectorUi ui,
-        string label,
-        AssetRef reference,
-        AssetPicker picker,
-        AssetDatabase? assets,
-        bool overridden,
-        Action<AssetRef> setRef,
-        Action resetRef,
-        Action<string>? navigateToAsset)
-    {
-        string? resolved = !reference.IsEmpty ? assets?.Resolve(reference) : null;
-        bool broken = !reference.IsEmpty && resolved is null;
-        string text = reference.IsEmpty
-            ? "None"
-            : resolved is not null
-                ? VfsPath.FileName(resolved)
-                : reference.ToString();
-        string? detail = resolved is not null ? resolved : (broken ? $"Missing: {reference}" : null);
-        var view = new AssetFieldView(text, detail, broken, Mixed: false, CanShow: resolved is not null);
-
-        ui.BeginOverridden(overridden);
-        AssetFieldResult result = ui.AssetReference(label, view, picker);
-        ui.EndOverridden(overridden);
-
-        switch (result.Action)
-        {
-            case AssetFieldAction.Pick or AssetFieldAction.Drop when result.Path is { } pickedPath:
-                AssetRef nextRef = assets?.RefOf(pickedPath) ?? AssetRef.FromPath(pickedPath);
-                setRef(nextRef);
-                break;
-            case AssetFieldAction.Clear:
-                resetRef();
-                break;
-            case AssetFieldAction.Show when resolved is not null:
-                navigateToAsset?.Invoke(resolved);
-                break;
-        }
-
-        AssetFileFields.Reset(ui, label, overridden, resetRef);
     }
 }

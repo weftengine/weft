@@ -47,6 +47,7 @@ public sealed class ImportSettingTableTests
             "xs:float" => ImportSettingKind.Number,
             "xs:nonNegativeInteger" => ImportSettingKind.Count,
             "xs:string" when words.Length > 0 => ImportSettingKind.Choice,
+            "xs:string" when (string?)attribute.Attribute("name") == "skeleton" => ImportSettingKind.Asset,
             _ => throw new InvalidOperationException($"The test does not know the schema type {baseName} (of {(string?)attribute.Attribute("name")}): give the table a kind for it."),
         };
         return (kind, words, min, max);
@@ -72,7 +73,7 @@ public sealed class ImportSettingTableTests
             string[] words = row.Split('`');
             ImportSettingDef? setting = ImportSettingTable.Find(importer, words[1]);
             Assert.True(setting is not null, $"import.md names the setting '{words[1]}' of a {importer}, which there is not");
-            Assert.Equal(setting.Default, words[3]);
+            Assert.Equal(setting.Default ?? "", setting.IsOptional ? "" : words[3]);
         }
     }
 
@@ -148,6 +149,7 @@ public sealed class ImportSettingTableTests
         ["alphaCoverage"] = s => Bool(s.AlphaCoverage),
         ["alphaCutoff"] = s => s.AlphaCutoff.ToString("R", CultureInfo.InvariantCulture),
         ["optimize"] = s => Bool(s.Optimize),
+        ["skeleton"] = s => s.Skeleton.ToString(),
         ["preload"] = s => s.Preload == SoundPreload.Pcm ? "pcm" : "source",
         ["stream"] = s => Bool(s.Stream),
         ["loopStart"] = s => s.LoopStart?.ToString(CultureInfo.InvariantCulture) ?? "",
@@ -203,6 +205,9 @@ public sealed class ImportSettingTableTests
                 case ImportSettingKind.Number:
                     probes.AddRange([Num(def.Min!.Value), Num(def.Max!.Value), "0.25", Num(def.Min.Value - 0.5), Num(def.Max.Value + 0.5), "abc", "NaN"]);
                     break;
+                case ImportSettingKind.Asset:
+                    probes.AddRange(["res://a.wskl", "people/a.wskl", "uid://0123456789abc", "res://a.wskl|uid://0123456789abc", "res://a.glb", "uid://a.wskl", "a|b|c", "a"]);
+                    break;
                 default:
                     probes.AddRange(["0", "1", "240000", "-1", "1.5", "abc"]);
                     break;
@@ -238,6 +243,7 @@ public sealed class ImportSettingTableTests
                 ImportSettingKind.Choice => [" " + def.Choices[0], def.Choices[0] + " ", ""],
                 ImportSettingKind.Whole => [" 3", "3 ", "+3", "03", "-0", "1e1", "0x10", "\u0663", "3,0", "", "2147483648"],
                 ImportSettingKind.Number => [" 0.25", "0.25 ", "+0.25", ".5", "5.", "1e-1", "0,25", "\u0660.5", "Infinity", "-Infinity", "", "1e400"],
+                ImportSettingKind.Asset => [" res://a.wskl", "a.wskl ", "A.WSKL", "", " uid://0123456789abc", "a.wskl|"],
                 _ => [" 10", "10 ", "+10", "010", "1e2", "\u0661\u0660", "", "9223372036854775808"],
             };
             foreach (string probe in probes)

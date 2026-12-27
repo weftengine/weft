@@ -33,6 +33,25 @@ public class MoveRelativeNamesTests
     }
 
     [Fact]
+    public void TheSkeletonThatAModelNamesFollowsAMove()
+    {
+        using var game = new MoveGame();
+        AssetUid hero = MoveGame.UidOfNumber(1);
+        game.Write("people/hero.wskl", $"<Skeleton version=\"1\" uid=\"{hero}\"><Joint name=\"Hips\"/></Skeleton>");
+        string[] models = ["a", "b", "c", "d"];
+        string Settings(int model, string skeleton) => $"<Import uid=\"{MoveGame.UidOfNumber(model + 2)}\" skeleton=\"{(model switch { 0 => skeleton, 1 => "res://" + skeleton, 2 => $"res://{skeleton}|{hero}", _ => hero.ToString() })}\"/>";
+        for (int i = 0; i < models.Length; i++)
+        {
+            game.AddAsset($"models/{models[i]}.glb", MoveGame.UidOfNumber(i + 2));
+            game.Write($"models/{models[i]}.glb.wimp", Settings(i, "people/hero.wskl"));
+        }
+
+        game.Commit();
+        _ = game.Assets.Move("res://people/hero.wskl", "res://skeletons/person.wskl");
+        Assert.Equal(models.Select((_, i) => Settings(i, "skeletons/person.wskl")), models.Select(m => game.Read($"models/{m}.glb.wimp")));
+    }
+
+    [Fact]
     public void AUiDocumentThatNamesAMovedFileIsReported()
     {
         using var game = new MoveGame();

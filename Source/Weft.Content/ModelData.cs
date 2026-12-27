@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Weft.Content.Animation;
 using Weft.Content.Import;
+using Weft.Core.Assets;
 
 namespace Weft.Content;
 
@@ -260,6 +261,9 @@ public sealed class ModelData
     /// a glTF file that is read as it is.
     /// </summary>
     public IReadOnlyList<ImportSocket> Sockets { get; init; } = [];
+
+    /// <summary>The skeleton (<c>.wskl</c>) that an imported model shares with others (<c>skeleton</c> in its <c>.wimp</c>), or the empty reference.</summary>
+    public AssetRef Skeleton { get; init; }
 
     /// <summary>The nodes of a glTF file that have a name; empty for an imported model, which has no use for them.</summary>
     public IReadOnlyList<ModelNode> Nodes { get; init; } = [];

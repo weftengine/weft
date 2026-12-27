@@ -158,6 +158,9 @@ public sealed class ImportSettingsModel
         Reload();
     }
 
+    /// <summary>The project of the asset.</summary>
+    internal EditorProject Project => _project;
+
     /// <summary>The asset (a virtual path).</summary>
     public string Path { get; }
 

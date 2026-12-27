@@ -331,11 +331,15 @@ public sealed partial class WmdlFile
     }
 
     /// <summary>
-    /// The animation clips of the model and its skeleton, none for one that has none and for every file before version 6: what plays the clips on another model needs nothing else of the file. The block that holds them is decoded
+    /// The animation clips of the model, its joints, its sockets and the skeleton it names; no clips and no joints for one that has none and for every file before version 6: what plays the clips on another model needs nothing else of the file. The block that holds them is decoded
     /// here, its checksum is verified and every clip is checked.
     /// </summary>
     /// <exception cref="ContentException">The block does not decode, its checksum fails, or what it holds is not valid.</exception>
-    public ModelAnimations ReadAnimations() => ReadSkin() is { } skin ? new ModelAnimations(skin.Skins, skin.Clips, skin.Skins.Length > 0 && skin.Weights.Any(static mesh => mesh is { Length: > 0 })) : new ModelAnimations([], [], false);
+    public ModelAnimations ReadAnimations()
+    {
+        SkinContent? skin = ReadSkin();
+        return new ModelAnimations(skin?.Skins ?? [], skin?.Clips ?? [], skin?.Skins.Length > 0 && skin.Weights.Any(static mesh => mesh is { Length: > 0 })) { Sockets = Sockets, Skeleton = Skeleton };
+    }
 
     private static bool AllFinite(float[] values)
     {

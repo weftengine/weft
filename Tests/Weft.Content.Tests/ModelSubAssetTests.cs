@@ -6,6 +6,7 @@ using System.Numerics;
 using System.Text;
 using System.Text.RegularExpressions;
 using Weft.Content.Assets;
+using Weft.Content.Formats;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.Content.Materials;
@@ -471,6 +472,69 @@ public class ModelSubAssetTests
         Assert.Equal(AssetRef.FromUid(other), model.MaterialSlots[1].Remap);
         Assert.Equal([new ImportSocket("lid", "top", new Vector3(0, 1, 0), Quaternion.Identity)], model.Sockets);
         Assert.True(project.Sidecar("models/crate.glb").MaterialRemaps.Count == 3, "the sidecar keeps what it was given");
+    }
+
+    [Theory]
+    [InlineData("people/hero.wskl", "res://people/hero.wskl|uid://0123456789abc")]
+    [InlineData("res://people/hero.wskl", "res://people/hero.wskl|uid://0123456789abc")]
+    [InlineData("uid://0123456789abc", "uid://0123456789abc")]
+    [InlineData("res://people/hero.wskl|uid://0123456789abd", "res://people/hero.wskl|uid://0123456789abd")]
+    [InlineData("res://people/later.wskl", "res://people/later.wskl")]
+    [InlineData("", "")]
+    public void TheSkeletonThatTheSidecarNamesGoesIntoTheModel(string written, string kept)
+    {
+        using var project = new Project();
+        project.Write("models/crate.glb", Crate());
+        project.Write("people/hero.wskl", "<Skeleton uid=\"uid://0123456789abc\"><Joint name=\"Hips\"/></Skeleton>");
+        project.Write("models/crate.glb.wimp", $"<Import skeleton=\"{written}\"/>");
+
+        Assert.True(project.Import().Success);
+        Assert.Equal(kept, WmdlFile.Read(project.Read("imported/models/crate.glb.wmdl")).Skeleton.ToString());
+
+        // The skeleton is no part of the model: a change to it imports nothing again, another one does.
+        project.Write("people/hero.wskl", "<Skeleton uid=\"uid://0123456789abc\"><Joint name=\"Root\"/></Skeleton>");
+        Assert.Empty(project.Import().Imported);
+        project.Write("models/crate.glb.wimp", File.ReadAllText(project.Full("models/crate.glb.wimp")).Replace($"skeleton=\"{written}\"", "skeleton=\"res://other.wskl\"", StringComparison.Ordinal));
+        Assert.Equal(["models/crate.glb"], project.Import().Imported);
+        Assert.Equal("res://other.wskl", WmdlFile.Read(project.Read("imported/models/crate.glb.wmdl")).Skeleton.ToString());
+    }
+
+    [Theory]
+    [InlineData("people/hero.glb", "not a .wskl")]
+    [InlineData("uid://nope", "not an asset reference")]
+    [InlineData("a|b", "not an asset reference")]
+    public void ASkeletonThatIsNoneIsRefused(string written, string mention) =>
+        Assert.Contains(mention, Assert.Throws<ContentException>(() => ImportSettings.Parse($"<Import skeleton=\"{written}\"/>", "a.glb.wimp")).Message, StringComparison.Ordinal);
+
+    [Fact]
+    public void AModelFileFromBeforeSkeletonsNamesNoneAndADamagedNameIsRefused()
+    {
+        using var project = new Project();
+        project.Write("models/crate.glb", Crate());
+        project.Write("models/crate.glb.wimp", "<Import skeleton=\"res://hero.wskl\"/>");
+        Assert.True(project.Import().Success);
+        BinaryAsset now = BinaryAsset.Read(project.Read("imported/models/crate.glb.wmdl"), "crate");
+
+        byte[] With(int version, byte[] meta)
+        {
+            var writer = new BinaryAssetWriter(WmdlFile.Magic, version);
+            writer.AddMeta(meta);
+            for (int i = 1; i < now.Blocks.Count; i++)
+            {
+                BinaryBlock b = now.Blocks[i];
+                writer.AddBlock(b.Kind, now.ReadBlock(i).ToArray(), b.Codec, b.AlignmentLog2, b.Stride, b.Flags);
+            }
+
+            return writer.ToArray();
+        }
+
+        byte[] meta = now.Meta.ToArray();
+        int name = "res://hero.wskl".Length;
+        WmdlFile old = WmdlFile.Read(With(7, meta[..^(4 + name)]), "old.wmdl");
+        Assert.True(old.Skeleton.IsEmpty);
+        Assert.Empty(old.ReadAnimations().Sockets);
+        Assert.Contains("skeleton", Assert.Throws<ContentException>(() => WmdlFile.Read(With(8, [.. meta[..^1], (byte)'x']), "x.wmdl")).Message, StringComparison.Ordinal);
+        Assert.Throws<ContentException>(() => WmdlFile.Read(With(8, meta[..^1]), "x.wmdl"));
     }
 
     [Fact]

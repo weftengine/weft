@@ -46,6 +46,9 @@ public sealed record WmdlWriteOptions
     /// <summary>The model's attachment points (the sidecar's <c>&lt;Socket/&gt;</c> elements).</summary>
     public IReadOnlyList<ImportSocket> Sockets { get; init; } = [];
 
+    /// <summary>The skeleton (<c>.wskl</c>) that the model shares with others; the empty reference for none.</summary>
+    public AssetRef Skeleton { get; init; }
+
     /// <summary>The model's collision shape (<see cref="ModelCollision.Bake"/>); null for none.</summary>
     public ModelCollision? Collision { get; init; }
 
@@ -54,7 +57,7 @@ public sealed record WmdlWriteOptions
 }
 
 /// <summary>
-/// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 6: a <c>META</c> block with everything small (the name, the bounds, the textures
+/// A model file on the common container (<c>.wmdl</c>, <see cref="BinaryAsset"/> with the magic <c>WMDL</c>), format version 8: a <c>META</c> block with everything small (the name, the bounds, the textures
 /// by sub-asset UID, the materials with their parameters and their <c>.wmat</c> remaps, the meshes, the nodes, the lights, the sockets, the kind of the collision shape with its numbers and the size of each mesh's
 /// cluster hierarchy) and, for each mesh, a block of vertices (<c>V</c> and the mesh's number as three hexadecimal digits) and one of indices (<c>I…</c>: the mesh's, then those of its levels of detail),
 /// compressed with meshoptimizer's lossless codecs; then, when a mesh has a cluster hierarchy, one block <c>CLUS</c> (zstd) with the clusters of every mesh; then, when the model has a collision shape made of
@@ -72,8 +75,8 @@ public sealed partial class WmdlFile
     /// <summary>The magic of the format, <c>WMDL</c>.</summary>
     public static readonly uint Magic = BinaryAsset.Fourcc("WMDL");
 
-    /// <summary>The version of the format that is written. Version 7 added the matrices that place a skeleton and its mesh in the model (<c>SKIN</c>). Version 6 added the skin and the ragdoll. Version 5 added the meshes' cluster hierarchies (two counts a mesh at the end of <c>META</c>, their indices after the mesh's in its index block, and the <c>CLUS</c> block). Version 4 added the collision shape (a kind in <c>META</c> and the <c>COLL</c> block). Version 3 added the materials' glTF layers (clearcoat, sheen, specular, index of refraction, anisotropy) and the second set of texture coordinates of the vertex.</summary>
-    public const int FormatVersion = 7;
+    /// <summary>The version of the format that is written. Version 8 added the reference to a shared skeleton (at the end of <c>META</c>). Version 7 added the matrices that place a skeleton and its mesh in the model (<c>SKIN</c>). Version 6 added the skin and the ragdoll. Version 5 added the meshes' cluster hierarchies (two counts a mesh at the end of <c>META</c>, their indices after the mesh's in its index block, and the <c>CLUS</c> block). Version 4 added the collision shape (a kind in <c>META</c> and the <c>COLL</c> block). Version 3 added the materials' glTF layers (clearcoat, sheen, specular, index of refraction, anisotropy) and the second set of texture coordinates of the vertex.</summary>
+    public const int FormatVersion = 8;
 
     /// <summary>The oldest version that is read: version 4 is read as a model with no cluster hierarchy, version 3 also with no collision shape. There is no reader for version 2: it is imported again.</summary>
     public const int OldestReadVersion = 3;
@@ -137,8 +140,9 @@ public sealed partial class WmdlFile
 
     private readonly CollisionInfo _collision;
 
-    private WmdlFile(BinaryAsset asset, string name, Vector3 boundsMin, Vector3 boundsMax, WmdlTexture[] textures, WmdlMaterialSlot[] slots, MaterialData[] materials, Mesh[] meshes, MeshInstance[] instances, LightData[] lights, ImportSocket[] sockets, CollisionInfo collision, Extras extras)
+    private WmdlFile(BinaryAsset asset, string name, Vector3 boundsMin, Vector3 boundsMax, WmdlTexture[] textures, WmdlMaterialSlot[] slots, MaterialData[] materials, Mesh[] meshes, MeshInstance[] instances, LightData[] lights, ImportSocket[] sockets, CollisionInfo collision, Extras extras, AssetRef skeleton)
     {
+        Skeleton = skeleton;
         _extras = extras;
         _collision = collision;
         _asset = asset;
@@ -188,6 +192,9 @@ public sealed partial class WmdlFile
 
     /// <summary>The model's attachment points.</summary>
     public IReadOnlyList<ImportSocket> Sockets { get; }
+
+    /// <summary>The skeleton (<c>.wskl</c>) that the model shares with others, or the empty reference (as in every file before version 8).</summary>
+    public AssetRef Skeleton { get; }
 
     /// <summary>Which collision shape the file holds (<see cref="CollisionKind.None"/> for a model imported without one, and for every version 3 file).</summary>
     public CollisionKind CollisionKind => _collision.Kind;
@@ -345,6 +352,11 @@ public sealed partial class WmdlFile
         }
 
         Extras extras = asset.FormatVersion >= 6 ? ReadExtras(meta) : Extras.None;
+        AssetRef skeleton = default;
+        if (asset.FormatVersion >= 8 && ImportSettings.SkeletonProblem(meta.String(), out skeleton) is not null)
+        {
+            throw Wrong(name, "names a skeleton that is not one");
+        }
 
         meta.End();
 
@@ -387,7 +399,7 @@ public sealed partial class WmdlFile
         }
 
         CheckBlocks(asset, meshes, collision, extras);
-        return new WmdlFile(asset, modelName, boundsMin, boundsMax, textures, slots, materials, meshes, instances, lights, sockets, collision, extras);
+        return new WmdlFile(asset, modelName, boundsMin, boundsMax, textures, slots, materials, meshes, instances, lights, sockets, collision, extras, skeleton);
     }
 
     private static CollisionInfo ReadCollisionInfo(MetaReader meta, string name)
@@ -846,6 +858,7 @@ public sealed partial class WmdlFile
             Skins = skin?.Skins ?? [],
             Animations = skin?.Clips ?? [],
             Sockets = Sockets,
+            Skeleton = Skeleton,
             Materials = _materialData,
             Textures = textures,
             Lights = _lights,
@@ -983,6 +996,11 @@ public sealed partial class WmdlFile
         if (model.Textures.Count > MaxTextures || model.Materials.Count > MaxMaterials || options.Sockets.Count > MaxSockets)
         {
             throw new ArgumentException($"A model has at most {MaxTextures} textures, {MaxMaterials} materials and {MaxSockets} sockets; '{model.Name}' has {model.Textures.Count}, {model.Materials.Count} and {options.Sockets.Count}.", nameof(model));
+        }
+
+        if (ImportSettings.SkeletonProblem(options.Skeleton.ToString(), out _) is { } skeletonProblem)
+        {
+            throw new ArgumentException(skeletonProblem, nameof(options));
         }
 
         if ((options.TextureUids.Count != 0 && options.TextureUids.Count != model.Textures.Count) || (options.MaterialSlots.Count != 0 && options.MaterialSlots.Count != model.Materials.Count))
@@ -1176,6 +1194,7 @@ public sealed partial class WmdlFile
         meta.U32((uint)skinBytes);
         meta.U32((uint)(options.Ragdoll?.Parts.Count ?? 0));
         meta.U32((uint)ragdollBytes);
+        meta.String(options.Skeleton.ToString());
         return meta.ToArray();
     }
 
@@ -1321,6 +1340,11 @@ public sealed partial class WmdlFile
         foreach (LightData light in file._lights)
         {
             output.WriteLine($"light = {Clean(light.Name)}, {light.Kind}, intensity {F(light.Intensity)}");
+        }
+
+        if (!file.Skeleton.IsEmpty)
+        {
+            output.WriteLine($"skeleton = {Clean(file.Skeleton.ToString())}");
         }
 
         output.WriteLine($"sockets = {I(file.Sockets.Count)}");

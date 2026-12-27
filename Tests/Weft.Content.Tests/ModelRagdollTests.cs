@@ -351,7 +351,7 @@ public sealed class ModelRagdollTests
     {
         ModelData model = Skinned(Person());
         byte[] v6 = WmdlFile.Write(model, new WmdlWriteOptions { Ragdoll = ModelRagdoll.Generate(model, Settings()) });
-        byte[] v5 = Rewrap(v6, 5, meta => meta[..^12], (kind, raw) => kind == WmdlFile.SkinKindId || kind == WmdlFile.RagdollKindId ? null : raw); // version 6 added three numbers to the end of META and the two blocks
+        byte[] v5 = Rewrap(v6, 5, meta => meta[..^16], (kind, raw) => kind == WmdlFile.SkinKindId || kind == WmdlFile.RagdollKindId ? null : raw); // version 6 added three numbers to the end of META and the two blocks, version 8 a name
 
         WmdlFile read = WmdlFile.Read(v5, "old.wmdl");
 
@@ -383,7 +383,7 @@ public sealed class ModelRagdollTests
             old.RemoveRange(at, 64);
         }
 
-        byte[] v6 = Rewrap(v7, 6, meta => [.. meta[..^12], .. BitConverter.GetBytes(old.Count), .. meta[^8..]], (kind, raw) => kind == WmdlFile.SkinKindId ? [.. old] : raw);
+        byte[] v6 = Rewrap(v7, 6, meta => [.. meta[..^16], .. BitConverter.GetBytes(old.Count), .. meta[^12..^4]], (kind, raw) => kind == WmdlFile.SkinKindId ? [.. old] : raw);
         WmdlFile read = WmdlFile.Read(v6, "old.wmdl");
         ModelData back = read.ToModelData([]);
 
@@ -447,9 +447,9 @@ public sealed class ModelRagdollTests
         Refuses(() => WmdlFile.Read(Rewrap(file, WmdlFile.FormatVersion, m => m, (kind, raw) => kind == WmdlFile.SkinKindId ? null : raw), "x.wmdl"), "blocks");
 
         // META counts that cannot be true.
-        Refuses(() => WmdlFile.Read(Rewrap(file, WmdlFile.FormatVersion, m => [.. m[..^8], 0, 0, 0, 0, .. m[^4..]]), "x.wmdl"), "0 parts"); // 0 parts, with bytes
-        Refuses(() => WmdlFile.Read(Rewrap(file, WmdlFile.FormatVersion, m => [.. m[..^8], 65, 0, 0, 0, .. m[^4..]]), "x.wmdl"), "65 parts");
-        Refuses(() => WmdlFile.Read(Rewrap(file, WmdlFile.FormatVersion, m => [.. m[..^12], 255, 255, 255, 255, .. m[^8..]]), "x.wmdl"), "skin");
+        Refuses(() => WmdlFile.Read(Rewrap(file, WmdlFile.FormatVersion, m => [.. m[..^12], 0, 0, 0, 0, .. m[^8..]]), "x.wmdl"), "0 parts"); // 0 parts, with bytes
+        Refuses(() => WmdlFile.Read(Rewrap(file, WmdlFile.FormatVersion, m => [.. m[..^12], 65, 0, 0, 0, .. m[^8..]]), "x.wmdl"), "65 parts");
+        Refuses(() => WmdlFile.Read(Rewrap(file, WmdlFile.FormatVersion, m => [.. m[..^16], 255, 255, 255, 255, .. m[^12..]]), "x.wmdl"), "skin");
 
         // A block that says what the file does not allow.
         byte[] Skin(Func<byte[], byte[]> change) => Rewrap(file, WmdlFile.FormatVersion, m => m, (kind, raw) => kind == WmdlFile.SkinKindId ? change(raw) : raw);

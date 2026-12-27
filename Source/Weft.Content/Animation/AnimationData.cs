@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Weft.Core.Assets;
 
 namespace Weft.Content.Animation;
 
@@ -276,6 +277,9 @@ public sealed record ModelAnimations(IReadOnlyList<SkinData> Skins, IReadOnlyLis
 {
     /// <summary>The sockets that the model was imported with; none for one that was not imported.</summary>
     public IReadOnlyList<Import.ImportSocket> Sockets { get; init; } = [];
+
+    /// <summary>The skeleton (<c>.wskl</c>) that the model was imported with, or the empty reference.</summary>
+    public AssetRef Skeleton { get; init; }
 }
 
 /// <summary>An animation clip containing one or more keyframed channels.</summary>

@@ -193,6 +193,9 @@ public sealed class ImportContext
             : new AssetRef(path, new AssetDatabase(_files).UidOf(path));
     }
 
+    /// <summary>As <see cref="ResolveReference(string)"/>, for a reference that may have both parts already: it is kept then, and an empty one stays empty.</summary>
+    public AssetRef ResolveReference(AssetRef reference) => reference.IsEmpty || (reference.HasPath && !reference.Uid.IsNone && VfsPath.IsVirtual(reference.Path)) ? reference : ResolveReference(reference.HasPath ? reference.Path : reference.Uid.ToString());
+
     /// <summary>Reads a file of the project (or of a mounted package); one under <c>res://</c> other than the asset becomes a dependency. Any thread may call it.</summary>
     public byte[] ReadFile(string path)
     {
@@ -471,7 +474,7 @@ public sealed class ModelImporter(ImportParallelism? parallelism = null) : IAsse
         byte[] bytes;
         try
         {
-            bytes = WmdlFile.Write(model, new WmdlWriteOptions { TextureUids = textureUids, MaterialSlots = slots, Sockets = SocketsOn(model, context), Collision = collision, Ragdoll = ragdoll });
+            bytes = WmdlFile.Write(model, new WmdlWriteOptions { TextureUids = textureUids, MaterialSlots = slots, Sockets = SocketsOn(model, context), Skeleton = context.ResolveReference(context.Settings.Skeleton), Collision = collision, Ragdoll = ragdoll });
         }
         catch (ArgumentException e)
         {

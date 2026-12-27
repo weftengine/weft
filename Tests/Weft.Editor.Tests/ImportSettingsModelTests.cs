@@ -234,7 +234,7 @@ public sealed class ImportSettingsModelTests
         File.WriteAllBytes(Physical(rig, "crate.glb"), TestAssets.Glb());
         var model = new ImportSettingsModel(rig.Project, "res://crate.glb");
         Assert.Equal("model", model.ImporterName);
-        Assert.Equal(["maxSize", "optimize", "rdo"], model.Fields.Select(f => f.Def.Name).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(["maxSize", "optimize", "rdo", "skeleton"], model.Fields.Select(f => f.Def.Name).Order(StringComparer.Ordinal).ToArray());
     }
 
     [Fact]
@@ -844,7 +844,7 @@ public sealed class ImportSettingsModelTests
         _ = AssetBrowserModelTests.StatusOf(rig.Project.Browser, "res://car.glb");
         var model = new ImportSettingsModel(rig.Project, "res://car.glb");
         Assert.Equal("model", model.ImporterName);
-        Assert.Equal(["maxSize", "optimize", "rdo"], model.Fields.Select(f => f.Def.Name).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(["maxSize", "optimize", "rdo", "skeleton"], model.Fields.Select(f => f.Def.Name).Order(StringComparer.Ordinal).ToArray());
 
         IReadOnlyList<(string Label, string Value)> rows = model.InfoRows;
         string Row(string label) => rows.First(r => r.Label == label).Value;

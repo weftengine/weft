@@ -1,5 +1,9 @@
 using System;
 using System.Numerics;
+using Weft.Content.Assets;
+using Weft.Content.FileSystem;
+using Weft.Core.Assets;
+using Weft.Editor.Assets;
 
 namespace Weft.Editor.Inspector;
 
@@ -76,6 +80,49 @@ internal static class AssetFileFields
         ui.EndOverridden(overridden);
         Reset(ui, "reset", overridden, reset);
         ui.PopId();
+    }
+
+    /// <summary>A field that holds a reference to another asset: its file's name, a mark when it is missing, a picker and a drop target. <paramref name="setRef"/> takes what is chosen, and <paramref name="resetRef"/> is called when it is cleared.</summary>
+    public static void Slot(
+        IInspectorUi ui,
+        string label,
+        AssetRef reference,
+        AssetPicker picker,
+        AssetDatabase? assets,
+        bool overridden,
+        Action<AssetRef> setRef,
+        Action resetRef,
+        Action<string>? navigateToAsset)
+    {
+        string? resolved = !reference.IsEmpty ? assets?.Resolve(reference) : null;
+        bool broken = !reference.IsEmpty && resolved is null;
+        string text = reference.IsEmpty
+            ? "None"
+            : resolved is not null
+                ? VfsPath.FileName(resolved)
+                : reference.ToString();
+        string? detail = resolved is not null ? resolved : (broken ? $"Missing: {reference}" : null);
+        var view = new AssetFieldView(text, detail, broken, Mixed: false, CanShow: resolved is not null);
+
+        ui.BeginOverridden(overridden);
+        AssetFieldResult result = ui.AssetReference(label, view, picker);
+        ui.EndOverridden(overridden);
+
+        switch (result.Action)
+        {
+            case AssetFieldAction.Pick or AssetFieldAction.Drop when result.Path is { } pickedPath:
+                AssetRef nextRef = assets?.RefOf(pickedPath) ?? AssetRef.FromPath(pickedPath);
+                setRef(nextRef);
+                break;
+            case AssetFieldAction.Clear:
+                resetRef();
+                break;
+            case AssetFieldAction.Show when resolved is not null:
+                navigateToAsset?.Invoke(resolved);
+                break;
+        }
+
+        Reset(ui, label, overridden, resetRef);
     }
 
     /// <summary>The context menu entry of a field that overrides its parent's value. <paramref name="id"/> keeps the menu apart from those of the other fields: menus with the same id are one popup, with an entry of each.</summary>

@@ -8,6 +8,7 @@ using System.Threading;
 using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Content.Import;
+using Weft.Core.Assets;
 using Weft.Graphics;
 
 namespace Weft.Rendering;
@@ -118,6 +119,7 @@ public sealed unsafe class GpuModel : IDisposable
         Skins = model.Skins;
         Animations = model.Animations;
         Sockets = model.Sockets;
+        Skeleton = model.Skeleton;
         Lights = [.. model.Lights.Where(l => l.Kind != LightKind.Directional)];
         LightData? sun = model.Lights.FirstOrDefault(l => l.Kind == LightKind.Directional);
         if (sun is not null)
@@ -181,6 +183,9 @@ public sealed unsafe class GpuModel : IDisposable
 
     /// <summary>The model's attachment points (<see cref="ModelData.Sockets"/>).</summary>
     public IReadOnlyList<ImportSocket> Sockets { get; }
+
+    /// <summary>The skeleton that the model shares with others (<see cref="ModelData.Skeleton"/>), or the empty reference.</summary>
+    public AssetRef Skeleton { get; }
 
     /// <summary>True when this model has at least one skin and uploaded skinning vertex weights.</summary>
     public bool IsSkinned => SkinVertices is not null;

@@ -425,6 +425,9 @@
       <xs:attribute name="optimize" type="xs:boolean" default="true">
         <xs:annotation><xs:documentation>Models: merge duplicate vertices and reorder for the GPU's vertex cache.</xs:documentation></xs:annotation>
       </xs:attribute>
+      <xs:attribute name="skeleton" type="xs:string">
+        <xs:annotation><xs:documentation>Models: the skeleton (.wskl) that the model shares with others, as a path, a uid:// or path|uid://. The model has its sockets, besides its own.</xs:documentation></xs:annotation>
+      </xs:attribute>
     </xs:complexType>
   </xs:element>
 </xs:schema>
