@@ -32,7 +32,7 @@ The sun's view frustum is split into four cascades along the view depth using th
 
 Each cascade fits a minimal bounding sphere around its perspective slice so world-space texel size stays constant when the camera rotates. The cascade center is snapped to world-space texel increments in double precision (`Camera.Position` offset included before projecting) so moving the camera near or thousands of kilometres from the origin produces no texel shimmering.
 
-The forward pass evaluates a 3×3 quadratic B-spline PCF filter with normal-offset bias (`RenderSettings.ShadowNormalBias`) and constant reverse-Z depth bias (`RenderSettings.ShadowDepthBias`), blends across the outer 10 % of each cascade boundary, and fades smoothly at the end of `ShadowDistance`.
+The forward pass evaluates a 3×3 quadratic B-spline PCF filter with normal-offset bias (`RenderSettings.ShadowNormalBias`) and constant depth bias (`RenderSettings.ShadowDepthBias`, a part of the width the cascade covers, so a tower far away does not change it), blends across the outer 10 % of each cascade boundary, and fades smoothly at the end of `ShadowDistance`.
 
 ## Local spot and point shadow atlas
 
@@ -73,7 +73,7 @@ Set `Light.CastsShadows` on a `Light` entity (enabled by default for `Light.Sun`
 - `ShadowDistance`: maximum directional shadow distance (`150` m).
 - `ShadowSplitLambda`: split distribution factor (`0.75`).
 - `LocalShadowAtlasSize` / `LocalShadowTileSize`: local shadow atlas and tile dimensions (`2048` / `512`).
-- `ShadowNormalBias` / `ShadowDepthBias`: normal-offset texel bias and reverse-Z depth bias (`1.5` / `0.0005`).
+- `ShadowNormalBias` / `ShadowDepthBias`: normal-offset texel bias and depth bias (`1.5` / `0.0005`).
 
 Set `RenderSettings.Debug = DebugView.ShadowCascades` (or select **Shadow cascades** in the dev overlay) to visualize cascade boundaries (red, green, blue, yellow).
 

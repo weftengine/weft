@@ -73,10 +73,13 @@ public sealed unsafe partial class SceneRenderer
             {
                 CascadeData cascade = ShadowMath.ComputeDirectionalCascade(camera, aspect, toSun, splits[c], splits[c + 1], csmSize, sceneMaxLightZ);
                 cascades[c] = cascade;
+
+                // A cascade reaches up to the caster furthest toward the sun, so its depth is as long as the world is high there. The bias is a part of what the cascade covers: it stays the same length whatever stands far away.
+                float depthBias = settings.ShadowDepthBias * (cascade.Right - cascade.Left) / (cascade.ZMax - cascade.ZMin);
                 gpuCascades[c] = new GpuShadowCascade
                 {
                     ViewProj = cascade.ViewProj,
-                    Params = new Vector4(cascade.SplitFar, cascade.WorldTexelSize, settings.ShadowNormalBias, settings.ShadowDepthBias),
+                    Params = new Vector4(cascade.SplitFar, cascade.WorldTexelSize, settings.ShadowNormalBias, depthBias),
                 };
             }
 

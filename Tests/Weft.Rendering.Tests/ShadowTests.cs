@@ -171,6 +171,43 @@ public class ShadowTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void ACasterFarTowardTheSunDoesNotDetachTheShadowsOfTheOthers()
+    {
+        using var rig = new Rig(Device);
+        byte[] RenderWith(bool somethingHigh)
+        {
+            var model = new TestScene();
+            int mat = GrayMaterial(model);
+            model.AddGround(12f, mat).AddBox(new Vector3(0f, 0.2f, 0f), new Vector3(2f, 0.4f, 2f), mat);
+            if (somethingHigh)
+            {
+                // Its own shadow falls a kilometre away: all it changes is how far toward the sun the cascades reach.
+                model.AddBox(new Vector3(0f, 1500f, 0f), new Vector3(2f, 2f, 2f), mat);
+            }
+
+            using RenderScene scene = rig.Renderer.CreateScene(model.ToModel());
+            scene.SunDirection = Vector3.Normalize(new Vector3(0.7f, 1f, 0.3f));
+            scene.SunColor = new Vector3(4f, 4f, 4f);
+            scene.AmbientSky = new Vector3(0.05f, 0.05f, 0.06f);
+            scene.AmbientGround = new Vector3(0.03f, 0.03f, 0.03f);
+            scene.SunCastsShadows = true;
+            var camera = new Camera { Position = new Double3(-2.5, 2.5, 2.5) };
+            camera.LookAt(new Double3(-1.1, 0.0, 0.0));
+            return rig.Render(scene, camera);
+        }
+
+        byte[] alone = RenderWith(false);
+        byte[] below = RenderWith(true);
+        int different = 0;
+        for (int i = 0; i < alone.Length; i += 4)
+        {
+            different += Math.Abs(alone[i] - below[i]) > 16 ? 1 : 0;
+        }
+
+        Assert.True(different < alone.Length / 4 / 1000, $"{different} pixels of {alone.Length / 4} changed");
+    }
+
+    [Fact]
     public void AlphaMaskedGeometryCastsOnlyOpaquePartAndWorksFarFromOrigin()
     {
         using var rig = new Rig(Device);

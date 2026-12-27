@@ -176,7 +176,10 @@ public sealed class RenderSettings
     /// <summary>Normal-offset shadow bias in world-space shadow texels to prevent shadow acne on angled surfaces.</summary>
     public float ShadowNormalBias { get; set; } = 1.5f;
 
-    /// <summary>Constant reverse-Z depth bias added to the receiver reference depth when sampling shadow maps.</summary>
+    /// <summary>
+    /// Constant depth bias of the receiver when it samples a shadow map. For the sun it is a part of the width a cascade covers, so it does not depend on how high the world reaches; for spot and point lights it is added to the
+    /// reverse-Z depth of the tile.
+    /// </summary>
     public float ShadowDepthBias { get; set; } = 0.0005f;
 
     /// <summary>Whether Ground-Truth Ambient Occlusion (GTAO) darkens crevices and contact areas from the depth buffer.</summary>
