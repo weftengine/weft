@@ -301,6 +301,7 @@ public sealed class AutoImporterTests
         EditorProject project = rig.Project;
         var watched = new WatchedImporter(new DependentImporter());
         project.Importers = [watched];
+        project.Session.Reloader!.DeferImport = (_, _) => true;            // the file watcher would report alone.dat too, when this runs slower than its debounce
         foreach (string file in (string[])["shared.dat", "user.dep", "alone.dat"])
         {
             rig.Write("game/" + file, "first");
