@@ -206,6 +206,7 @@ public sealed unsafe class BehaviourModules
 
     private readonly LuauVm _vm;
     private readonly Dictionary<string, BehaviourModule> _modules = new(StringComparer.Ordinal);
+    private readonly Dictionary<nint, BehaviourModule> _byTable = []; // the address of a module's table, which TableRef keeps alive
 
     /// <summary>
     /// True for the modules of a VM that only reads declarations (an editing session's): it has no world, physics, audio, UI or saves, so a module's top-level code that uses one fails to read, with a message that
@@ -261,6 +262,11 @@ public sealed unsafe class BehaviourModules
     internal string? PathOfTable(State* L, int index)
     {
         int table = Lua.Absindex(L, index);
+        if (_byTable.TryGetValue((nint)Lua.Topointer(L, table), out BehaviourModule? known))
+        {
+            return known.Path;
+        }
+
         Stack.Reserve(L, 6);
         fixed (byte* name = "weft.modules\0"u8)
         {
@@ -348,11 +354,15 @@ public sealed unsafe class BehaviourModules
 
             if (module.TableRef != BehaviourModule.NoRef)
             {
+                _ = Stack.RawGetI(thread, Lua.Registryindex, module.TableRef);
+                _ = _byTable.Remove((nint)Lua.Topointer(thread, -1));
+                Lua.Settop(thread, table);
                 _ = Lua.Unref(vm.Main, module.TableRef);
             }
 
             Lua.Pushvalue(thread, table);
             module.TableRef = Lua.Ref(thread, -1);
+            _byTable[(nint)Lua.Topointer(thread, table)] = module;
             module.Properties = properties;
             module.Constants = constants;
             module.Revision++;
@@ -393,7 +403,7 @@ public sealed unsafe class BehaviourModules
             {
                 string got = Stack.TypeName(L, -1);
                 Lua.Settop(L, -2);
-                throw new ScriptException(ScriptErrorKind.Runtime, $"{path}: properties must be a table of name = default value, it is a {Stack.TypeName(L, -1)}");
+                throw new ScriptException(ScriptErrorKind.Runtime, $"{path}: properties must be a table of name = default value, it is a {got}");
             }
         }
 

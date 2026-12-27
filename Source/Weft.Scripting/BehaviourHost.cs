@@ -183,7 +183,7 @@ public sealed unsafe class BehaviourHost : IDisposable
     public bool Has(Entity entity, BehaviourModule module)
     {
         Flush();
-        Entity component = BehaviourModules.FindComponent(_world, module);
+        Entity component = FindComponent(module);
         return !component.IsNull && _instances.ContainsKey(new Key(entity.Id, component.Id));
     }
 
@@ -191,7 +191,7 @@ public sealed unsafe class BehaviourHost : IDisposable
     public bool HasFailed(Entity entity, BehaviourModule module)
     {
         Flush();
-        Entity component = BehaviourModules.FindComponent(_world, module);
+        Entity component = FindComponent(module);
         return !component.IsNull && _instances.TryGetValue(new Key(entity.Id, component.Id), out Instance? instance) && instance.Failed;
     }
 
@@ -407,6 +407,12 @@ public sealed unsafe class BehaviourHost : IDisposable
 
         return component;
     }
+
+    // The component the module has in this world, or null: found by its name only when this host has not made or met it.
+    private Entity FindComponent(BehaviourModule module) =>
+        _defined.TryGetValue(module, out (int Revision, Entity Component) known) && known.Revision == module.Revision && _world.IsAlive(known.Component)
+            ? known.Component
+            : BehaviourModules.FindComponent(_world, module);
 
     // ---- Making and dropping instances ----------------------------------------------------------------------------------------------------------------
 
@@ -774,14 +780,14 @@ public sealed unsafe class BehaviourHost : IDisposable
     internal Instance? Find(Entity entity, BehaviourModule module)
     {
         Flush();
-        Entity component = BehaviourModules.FindComponent(_world, module);
+        Entity component = FindComponent(module);
         return component.IsNull ? null : _instances.GetValueOrDefault(new Key(entity.Id, component.Id));
     }
 
     internal void Remove(Entity entity, BehaviourModule module)
     {
         Flush();
-        Entity component = BehaviourModules.FindComponent(_world, module);
+        Entity component = FindComponent(module);
         if (!component.IsNull && _world.IsAlive(entity) && _world.Has(entity, component))
         {
             _world.Remove(entity, component);
@@ -791,7 +797,7 @@ public sealed unsafe class BehaviourHost : IDisposable
     internal void SetEnabled(Entity entity, BehaviourModule module, bool enabled)
     {
         Flush();
-        Entity component = BehaviourModules.FindComponent(_world, module);
+        Entity component = FindComponent(module);
         if (component.IsNull || !_world.IsAlive(entity) || !_world.Has(entity, component))
         {
             throw new ValueException($"entity {entity.Id} has no {module.Path}");
@@ -895,7 +901,6 @@ public sealed unsafe class BehaviourHost : IDisposable
         catch (ScriptException failure)
         {
             instance.Failed = true;
-            _dirty = true;
             string name = _world.IsAlive(instance.Entity) ? _world.GetName(instance.Entity) ?? "" : "";
             Log.Error("Script:" + instance.Module.Owner.Id, $"{instance.Module.Path} on entity {(name.Length > 0 ? $"'{name}' " : "")}(#{instance.Entity.Id & 0xFFFFFFFF}) failed in {BehaviourModules.NameOf(callback)} and is disabled until its module is reloaded: {failure.Message}");
             return false;
@@ -953,19 +958,21 @@ public sealed unsafe class BehaviourHost : IDisposable
             return;
         }
 
-        for (int i = 0; i < _unstarted.Count; i++)
+        int left = 0;
+        for (int i = 0; i < _unstarted.Count; i++) // an on_start may add to the list
         {
             Instance instance = _unstarted[i];
-            if (instance.Dead || instance.Started)
-            {
-                _unstarted.RemoveAt(i--);
-            }
-            else if (Runs(instance))
+            if (Runs(instance))
             {
                 EnsureStarted(instance);
-                _unstarted.RemoveAt(i--);
+            }
+            else if (!instance.Dead && !instance.Started)
+            {
+                _unstarted[left++] = instance;
             }
         }
+
+        _unstarted.RemoveRange(left, _unstarted.Count - left);
     }
 
     /// <summary>

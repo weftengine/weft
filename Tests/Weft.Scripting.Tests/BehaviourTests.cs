@@ -703,6 +703,24 @@ public class BehaviourTests
     }
 
     [Fact]
+    public void AnOnStartThatAddsBehavioursStartsThemToo()
+    {
+        using var rig = new BehaviourRig();
+        string child = rig.Module("child", "return { on_start = function(self) print('child') end }");
+        string parent = rig.Module("parent", $"return {{ on_start = function(self) print('parent') world:add_behaviour(self.entity, '{child}') end }}");
+        rig.Run($"for i = 1, 3 do local e = world:create_entity('e' .. i) world:add_behaviour(e, '{parent}') if i == 2 then world:set_behaviour_enabled(e, '{parent}', false) end end");
+
+        rig.Frame();
+        rig.Frame();
+        Assert.Equal(["child", "child", "parent", "parent"], rig.Log.Order(StringComparer.Ordinal));
+
+        rig.Run($"world:set_behaviour_enabled(world:create_entity('e2'), '{parent}', true)"); // the one that waited, disabled
+        rig.Frame();
+        rig.Frame();
+        Assert.Equal(6, rig.Log.Count);
+    }
+
+    [Fact]
     public void TheErrorOfAPropertiesFieldThatIsNoTableSaysWhatItIs()
     {
         using var rig = new BehaviourRig();

@@ -35,6 +35,7 @@ struct Vm
     unsigned ticks = 0;
 
     bool native = false;
+    int tracebackRef = LUA_NOREF; // the error handler of weft_luau_pcall
 
     // The debugger's: a request from another thread, and what to call for it and for errors nothing catches.
     std::atomic<bool> pauseRequested{false};
@@ -242,6 +243,10 @@ lua_State* weft_luau_newstate(size_t memory_limit)
     callbacks->interrupt = interrupt;
     callbacks->onallocate = onAllocate;
 
+    lua_pushcclosurek(L, tracebackHandler, "traceback", 0, nullptr);
+    vm->tracebackRef = lua_ref(L, -1);
+    lua_pop(L, 1);
+
     if (Luau::CodeGen::isSupported())
     {
         Luau::CodeGen::create(L);
@@ -305,7 +310,7 @@ weft_luau_result weft_luau_pcall(lua_State* L, int nargs, int nresults, int budg
     Vm* vm = vmOf(L);
 
     int function = lua_gettop(L) - nargs;
-    lua_pushcclosurek(L, tracebackHandler, "traceback", 0, nullptr);
+    lua_rawgeti(L, LUA_REGISTRYINDEX, vm->tracebackRef);
     lua_insert(L, function);
 
     weft_luau_budget budget;
