@@ -260,7 +260,7 @@ public sealed class RenderWorld : IRenderSource, IDisposable
 
     private uint[] TerrainMaterialIds(uint asset, TerrainData data)
     {
-        uint revision = _terrain!.RevisionOf(asset);
+        uint revision = _terrain!.MaterialsRevisionOf(asset);
         if (_terrainMaterials.TryGetValue(asset, out (uint Revision, uint[] Materials) known) && known.Revision == revision)
         {
             return known.Materials;

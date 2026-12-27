@@ -17,7 +17,7 @@ namespace Weft.Rendering;
 
 /// <summary>
 /// The terrains that entities name (<see cref="Terrain.Asset"/> is an id from here; scripts see this as <c>terrain</c> and ask it for the ground under a point). A <c>.wter</c> document is given an id by path, read the
-/// first time something needs it (with its maps), and read again when its file, a map or a material it names changes, under the same id: <see cref="RevisionOf"/> then counts up, and what was made from the ground (a
+/// first time something needs it (with its maps), and read again when its file or a map it names changes, under the same id: <see cref="RevisionOf"/> then counts up, and what was made from the ground (a
 /// physics body, a GPU texture) is made again. A file that does not load is logged once and is no ground; the old ground stays when an edit of a loaded one does not load. Everything runs on the thread that updates the session.
 /// </summary>
 [WeftClass]
@@ -44,8 +44,13 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
 
         public uint Revision { get; set; } = 1;
 
-        // The files the terrain was made from besides its own (maps, materials): a change to one of them reads it again.
-        public HashSet<string> Dependencies { get; } = new(StringComparer.Ordinal);
+        public uint MaterialsRevision { get; set; }
+
+        // The files the terrain was made from besides its own: a change to one of them reads it again.
+        public HashSet<string> Maps { get; } = new(StringComparer.Ordinal);
+
+        // The files of its layers' materials: the ground stays when one changes.
+        public HashSet<string> Materials { get; } = new(StringComparer.Ordinal);
     }
 
     /// <param name="files">Where <c>.wter</c> documents and the maps they name are read from.</param>
@@ -130,12 +135,7 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
         entry.Data = data;
         entry.Failed = false;
         entry.Revision++;
-        entry.Dependencies.Clear();
-        foreach (string map in data.Asset.MapPaths(canonical))
-        {
-            entry.Dependencies.Add(map);
-        }
-
+        NoteFiles(entry, data.Asset);
         return id;
     }
 
@@ -192,10 +192,7 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
         }
 
         Entry entry = _terrains[id];
-        foreach (string map in data.Asset.MapPaths(canonical))
-        {
-            entry.Dependencies.Add(map);
-        }
+        NoteFiles(entry, data.Asset);
 
         foreach (string file in written)
         {
@@ -266,8 +263,11 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
         return entry.Data;
     }
 
-    /// <summary>How many times the terrain with that id was read (1 for the first time): it changes when the file, a map or a material it names was read again. 0 for an id nobody has.</summary>
+    /// <summary>How many times the terrain with that id was read (1 for the first time): it changes when the file or a map it names was read again. 0 for an id nobody has.</summary>
     public uint RevisionOf(uint id) => _terrains.TryGetValue(id, out Entry? entry) ? entry.Revision : 0;
+
+    /// <summary>A number that changes when the layers' materials have to be looked up again: the terrain was read again, or the file of a material it names changed. 0 for an id nobody has.</summary>
+    public uint MaterialsRevisionOf(uint id) => _terrains.TryGetValue(id, out Entry? entry) ? entry.Revision + entry.MaterialsRevision : 0;
 
     /// <summary>The path the terrain <paramref name="id"/> was loaded from, or null for an id the library does not know: what a scene saves instead of the number.</summary>
     public string? PathOf(uint id) => _terrains.TryGetValue(id, out Entry? entry) ? entry.Path : null;
@@ -276,7 +276,8 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
     public uint IdOf(string path) => _byPath.TryGetValue(VfsPath.Normalize(path), out uint id) ? id : 0;
 
     /// <summary>
-    /// Reads again every loaded terrain that is the file at <paramref name="path"/> or names it (a map, a material), under the same ids; the revision of each goes up. A terrain that no longer loads keeps its old ground (the
+    /// Reads again every loaded terrain that is the file at <paramref name="path"/> or has it as a map, under the same ids; the revision of each goes up. For a material the ground stays, and only
+    /// <see cref="MaterialsRevisionOf"/> goes up. A terrain that no longer loads keeps its old ground (the
     /// error is logged). Returns true when at least one terrain matched.
     /// </summary>
     public bool Reload(string path)
@@ -290,20 +291,22 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
 
         foreach (Entry entry in _terrains.Values)
         {
-            if (entry.Path != canonical && !entry.Dependencies.Contains(canonical))
+            if (entry.Path != canonical && !entry.Maps.Contains(canonical))
             {
+                if (entry.Materials.Contains(canonical))
+                {
+                    any = true;
+                    entry.MaterialsRevision++;
+                }
+
                 continue;
             }
 
             any = true;
-            if (entry.Data is { IsModified: true } edited)
+            if (entry.Data is { IsModified: true })
             {
-                // Unsaved edits are not thrown away for a file that changed (the next Save writes them over it); a material that changed only needs the layers' materials gathered again.
-                if (entry.Path == canonical || edited.Asset.MapPaths(entry.Path).Contains(canonical))
-                {
-                    Log.Warn("Terrain", $"{canonical} changed on disk, but {entry.Path} has unsaved edits: they stay, and saving writes them over the file.");
-                }
-
+                // Unsaved edits are not thrown away for a file that changed: the next Save writes them over it.
+                Log.Warn("Terrain", $"{canonical} changed on disk, but {entry.Path} has unsaved edits: they stay, and saving writes them over the file.");
                 entry.Revision++;
                 continue;
             }
@@ -330,21 +333,22 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
     private TerrainData Read(Entry entry)
     {
         TerrainAsset asset = TerrainAsset.Load(_files, entry.Path);
-        entry.Dependencies.Clear();
-        foreach (string map in asset.MapPaths(entry.Path))
-        {
-            entry.Dependencies.Add(map);
-        }
+        NoteFiles(entry, asset);
+        return TerrainData.Load(_files, entry.Path, asset);
+    }
 
+    private void NoteFiles(Entry entry, TerrainAsset asset)
+    {
+        entry.Maps.Clear();
+        entry.Maps.UnionWith(asset.MapPaths(entry.Path));
+        entry.Materials.Clear();
         foreach (AssetRef reference in asset.MaterialRefs)
         {
             if (PathOf(reference) is { } material)
             {
-                entry.Dependencies.Add(material);
+                entry.Materials.Add(material);
             }
         }
-
-        return TerrainData.Load(_files, entry.Path, asset);
     }
 
     private string? PathOf(AssetRef reference)

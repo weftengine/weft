@@ -95,6 +95,27 @@ public sealed class TerrainLibraryTests : IDisposable
     }
 
     [Fact]
+    public void AChangedMaterialKeepsTheGroundAndIsLookedUpAgain()
+    {
+        uint id = _library.Load(Ground);
+        TerrainData data = _library.Find(id)!;
+        uint revision = _library.RevisionOf(id);
+        uint materials = _library.MaterialsRevisionOf(id);
+
+        Assert.True(_library.Reload(Rock));
+        Assert.Same(data, _library.Find(id));
+        Assert.Equal(revision, _library.RevisionOf(id));                   // what the physics body is made from
+        Assert.NotEqual(materials, _library.MaterialsRevisionOf(id));
+
+        materials = _library.MaterialsRevisionOf(id);
+        Assert.True(_library.Reload("res://ground.heights.png"));
+        Assert.NotSame(data, _library.Find(id));
+        Assert.NotEqual(revision, _library.RevisionOf(id));
+        Assert.NotEqual(materials, _library.MaterialsRevisionOf(id));
+        Assert.False(_library.Reload("res://other.png"));
+    }
+
+    [Fact]
     public void AskingForTheGroundMakesNoGarbageAndAPlaceThatIsNoneHasNone()
     {
         NativeRequirements.Require(typeof(Flecs).Assembly, "flecs");

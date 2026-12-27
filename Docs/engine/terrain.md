@@ -14,7 +14,7 @@
 | Ray tracing | `TerrainRayTracing`, `SceneRendererTerrainRayTracing`, `terrain_colormap.slang` | `Weft.Rendering` |
 | Editor | `TerrainTool`, `TerrainRows`, `ViewportPanel` | `Weft.Editor` |
 
-`TerrainData` has no graphics or physics dependencies so tools, tests, and runtime share one representation. `TerrainLibrary` assigns `uint` IDs per `.wter` path and increments a revision whenever the asset, maps, or layer materials change.
+`TerrainData` has no graphics or physics dependencies so tools, tests, and runtime share one representation. `TerrainLibrary` assigns `uint` IDs per `.wter` path and increments a revision (`RevisionOf`) whenever the asset or its maps change. A changed layer material only moves `MaterialsRevisionOf`: the ground, its GPU textures and its physics body stay. `Save` writes the maps before the document that names them.
 
 ## Asset format and `TerrainData`
 
