@@ -403,7 +403,7 @@ public class ZipSourceTests
         var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
-            for (int i = 0; i < 60_000; i++)
+            for (int i = 0; i < 200_000; i++)
             {
                 archive.CreateEntry($"textures/{i:D6}");
             }
@@ -411,11 +411,11 @@ public class ZipSourceTests
 
         stream.Position = 0;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        using var zip = new ZipSource(stream, "many.zip"); // looking through the names of the folder for each is 1.8 billion comparisons
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"{clock.Elapsed}");
+        using var zip = new ZipSource(stream, "many.zip"); // looking through the names of the folder for each is 20 billion comparisons, minutes
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), $"{clock.Elapsed}");
         var entries = new List<(string Name, FileKind Kind)>();
         zip.List("textures", entries);
-        Assert.Equal(60_000, entries.Count);
+        Assert.Equal(200_000, entries.Count);
     }
 
     [Fact]
