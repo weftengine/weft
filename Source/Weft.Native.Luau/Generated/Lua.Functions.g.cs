@@ -135,6 +135,9 @@ public static unsafe partial class Lua
     [DllImport(LibraryName, EntryPoint = "lua_getweakref", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int Getweakref(State* L, int @ref);
 
+    [DllImport(LibraryName, EntryPoint = "weft_luau_has_returned", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int HasReturned(State* L);
+
     [DllImport(LibraryName, EntryPoint = "lua_hascustomexecution", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int Hascustomexecution(State* L, int level);
 
@@ -599,6 +602,9 @@ public static unsafe partial class Lua
 
     [DllImport(LibraryName, EntryPoint = "lua_usesexport", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int Usesexport(State* L, int idx);
+
+    [DllImport(LibraryName, EntryPoint = "weft_luau_watch_return", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern void WatchReturn(State* L);
 
     [DllImport(LibraryName, EntryPoint = "lua_weakref", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int Weakref(State* L, int idx);

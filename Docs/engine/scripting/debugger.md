@@ -28,6 +28,8 @@ When stopped, the VM thread blocks inside `RunStopped`, draining the request que
 |---|---|
 | `weft_luau_set_pause_hook` / `request_pause` | Thread-safe pause flag checked in the Luau interrupt callback. |
 | `weft_luau_set_error_hook` | Fires on uncaught script errors with the stack still intact. |
+| `weft_luau_watch_return` / `weft_luau_has_returned` | Tells a step that the outermost call it began in has returned, so that it stops in the next one. |
+| `weft_luau_local_register` | The register of a local: of several with one name, the highest is the one that the code sees. |
 | `weft_luau_suspend` / `weft_luau_restore` | Pauses and restores the time-budget watchdog while stopped or evaluating. |
 
 - **Stepping:** Luau's built-in single-step mode cannot be enabled mid-loop, so stepping patches `lua_breakpoint` onto every line of all loaded scripts and filters hits by `Lua.Stackdepth` and thread (`StepOver`: `<=` depth in same thread; `StepIn`: next line anywhere; `StepOut`: `<` depth). Continuing removes step patches and reapplies user breakpoints; coincident lines report the breakpoint.

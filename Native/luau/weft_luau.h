@@ -150,6 +150,11 @@ typedef void (*weft_luau_error_hook)(lua_State* L, int first_level);
 /* Sets the error hook (NULL: none). */
 WEFT_LUAU_API void weft_luau_set_error_hook(lua_State* L, weft_luau_error_hook hook);
 
+/* From now on weft_luau_has_returned says whether the outermost call of the thread that runs now has returned: a step ends when the engine gets the control back, and its next call has a stack
+ * that looks the same. */
+WEFT_LUAU_API void weft_luau_watch_return(lua_State* L);
+WEFT_LUAU_API int weft_luau_has_returned(lua_State* L);
+
 /* What weft_luau_suspend takes away, to give it back with weft_luau_restore. */
 typedef struct weft_luau_suspension
 {

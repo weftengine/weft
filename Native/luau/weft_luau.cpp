@@ -42,6 +42,10 @@ struct Vm
     weft_luau_pause_hook pauseHook = nullptr;
     weft_luau_error_hook errorHook = nullptr;
 
+    // A thread whose outermost call the debugger waits for, and whether that has returned.
+    lua_State* watched = nullptr;
+    bool watchedReturned = false;
+
     // Globals the host sets to things whose members change (objects): the compiler must not cache `global.field` in the function.
     std::vector<std::string> mutableGlobals;
 };
@@ -310,6 +314,7 @@ weft_luau_result weft_luau_pcall(lua_State* L, int nargs, int nresults, int budg
     Vm* vm = vmOf(L);
 
     int function = lua_gettop(L) - nargs;
+    bool outermost = L->ci == L->base_ci;
     lua_rawgeti(L, LUA_REGISTRYINDEX, vm->tracebackRef);
     lua_insert(L, function);
 
@@ -319,6 +324,8 @@ weft_luau_result weft_luau_pcall(lua_State* L, int nargs, int nresults, int budg
     vm->luauRunning = true;
     int status = lua_pcall(L, nargs, nresults, function);
     vm->luauRunning = wasRunning;
+    if (outermost && L == vm->watched)
+        vm->watchedReturned = true;
     weft_luau_result result = classify(vm, status);
     leave(vm, &budget);
 
@@ -336,6 +343,8 @@ weft_luau_result weft_luau_resume(lua_State* L, lua_State* from, int nargs, int 
     vm->luauRunning = true;
     int status = lua_resume(L, from, nargs);
     vm->luauRunning = wasRunning;
+    if (status != LUA_YIELD && status != LUA_BREAK && L == vm->watched)
+        vm->watchedReturned = true;
     if (status == LUA_ERRRUN && vm->errorHook && !expired(vm))
         vm->errorHook(L, 0);
     weft_luau_result result = classify(vm, status);
@@ -434,6 +443,18 @@ void weft_luau_begin_budget(lua_State* L, weft_luau_budget* budget, int millisec
 void weft_luau_end_budget(lua_State* L, weft_luau_budget* budget)
 {
     leave(vmOf(L), budget);
+}
+
+void weft_luau_watch_return(lua_State* L)
+{
+    Vm* vm = vmOf(L);
+    vm->watched = L;
+    vm->watchedReturned = false;
+}
+
+int weft_luau_has_returned(lua_State* L)
+{
+    return vmOf(L)->watchedReturned ? 1 : 0;
 }
 
 void weft_luau_suspend(lua_State* L, weft_luau_suspension* state)

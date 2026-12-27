@@ -295,6 +295,34 @@ public class DebuggerTests
     }
 
     [Fact]
+    public void SteppingOutOfACallbackStopsInTheNextOne()
+    {
+        using var rig = new BehaviourRig();
+        LuauDebugger debugger = rig.Vm.AttachDebugger();
+        string path = rig.Module("walker", "local M = {}\nfunction M.on_update(self, dt)\n    local a = 1\n    print('update ' .. a)\n    a = 2\nend\nreturn M\n");
+        _ = debugger.SetBreakpoints(path, [new SourceBreakpoint(4)]);
+        var stops = new List<(long, StopReason, int)>();
+        debugger.Stopped += stop =>
+        {
+            stops.Add((rig.World.Frame, stop.Reason, debugger.GetStack().First(f => !f.IsNative).Line));
+            if (stops.Count == 1)
+            {
+                debugger.StepOut();
+            }
+            else
+            {
+                debugger.Continue();
+            }
+        };
+        rig.Run($"world:add_behaviour(world:create_entity('a'), '{path}')");
+
+        rig.Frame();
+        rig.Frame();
+
+        Assert.Equal([(1, StopReason.Breakpoint, 4), (2, StopReason.Step, 3), (2, StopReason.Breakpoint, 4)], stops);
+    }
+
+    [Fact]
     public void ABreakpointStopsInABehavioursUpdate()
     {
         using var rig = new BehaviourRig();

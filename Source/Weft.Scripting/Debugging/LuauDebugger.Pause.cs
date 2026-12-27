@@ -85,7 +85,6 @@ public sealed unsafe partial class LuauDebugger
         _pause = new PauseState(thread, firstLevel, reason, text);
         _resume = ResumeKind.None;
         int depth = Lua.Stackdepth(thread);
-        long started = Stopwatch.GetTimestamp();
         try
         {
             try
@@ -115,7 +114,6 @@ public sealed unsafe partial class LuauDebugger
             _lastExceptionEnd = Stopwatch.GetTimestamp();
         }
 
-        _ = started;
         if (action is ResumeKind.StepIn or ResumeKind.StepOver or ResumeKind.StepOut && reason != StopReason.Exception && !_disposed)
         {
             BeginStep(thread, action, depth);
@@ -179,6 +177,7 @@ public sealed unsafe partial class LuauDebugger
         int pin = Lua.Ref(_main, -1);
         Lua.Settop(_main, -2);
         _step = new StepState(kind, thread, depth, pin);
+        Lua.WatchReturn(thread);
         if (!_patched)
         {
             _patched = true;
@@ -284,6 +283,11 @@ public sealed unsafe partial class LuauDebugger
             case ResumeKind.StepIn:
                 return true;
             default:
+                if (Lua.HasReturned(thread) != 0)
+                {
+                    return true; // the engine's call that was stepped in is over: this is another one, whatever its stack looks like
+                }
+
                 int depth = Lua.Stackdepth(thread);
                 bool over = step.Kind == ResumeKind.StepOver;
                 if (thread == step.Thread)
