@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Reflection;
@@ -14,22 +15,22 @@ public sealed unsafe partial class ReplicationSystem
     /// <summary>What a client knows of one component of an entity it owns.</summary>
     private sealed class OwnedSlot
     {
-        /// <summary>The bytes the server is known to have, or null.</summary>
-        public byte[]? Acked { get; set; }
-
-        public uint AckedSequence { get; set; }
-
-        /// <summary>The bytes of the newest packet that held the component, and when it left.</summary>
+        /// <summary>The bytes of the newest packet that held the component, which packet that is, and when it left.</summary>
         public byte[]? Sent { get; set; }
 
+        public uint SentSequence { get; set; }
+
         public long SentTick { get; set; }
+
+        /// <summary>The newest packet with the component that the server confirmed: when it is the newest that was sent, the server has <see cref="Sent"/>.</summary>
+        public uint AckedSequence { get; set; }
     }
 
     private struct OwnerPacket
     {
         public uint Sequence;
         public bool Confirmed;
-        public (uint NetId, int WireId, byte[] Data)[] Entries;
+        public (uint NetId, int WireId)[] Entries;
     }
 
     private readonly OwnerPacket[] _ownerHistory = new OwnerPacket[Protocol.HistorySize];
@@ -137,14 +138,14 @@ public sealed unsafe partial class ReplicationSystem
                     known.Owned[wireId] = slot = new OwnedSlot();
                 }
 
-                if ((slot.Acked is not null && _ownerScratch.Span.SequenceEqual(slot.Acked))
-                    || (slot.Sent is not null && _ownerScratch.Span.SequenceEqual(slot.Sent) && _ownerTick - slot.SentTick < resend))
+                if (slot.Sent is not null && _ownerScratch.Span.SequenceEqual(slot.Sent) && (slot.AckedSequence >= slot.SentSequence || _ownerTick - slot.SentTick < resend))
                 {
-                    continue;
+                    continue; // the server has it, or it is on its way
                 }
 
                 byte[] data = _ownerScratch.ToArray();
                 slot.Sent = data;
+                slot.SentSequence = _ownerSequence + 1;
                 slot.SentTick = _ownerTick;
                 _ownerEntries.Add((known.NetId, wireId, data));
             }
@@ -176,7 +177,7 @@ public sealed unsafe partial class ReplicationSystem
         _ownerPacket.WriteUInt32(sequence);
         _ownerPacket.WriteVarUInt((uint)entities);
         _ownerPacket.WriteBytes(_ownerBody.Span);
-        _ownerHistory[sequence % Protocol.HistorySize] = new OwnerPacket { Sequence = sequence, Entries = [.. _ownerEntries] };
+        _ownerHistory[sequence % Protocol.HistorySize] = new OwnerPacket { Sequence = sequence, Entries = [.. _ownerEntries.Select(static entry => (entry.NetId, entry.WireId))] };
         _ = connection.SendBytes(_ownerPacket.Span, reliable: false, Protocol.LaneOwner);
     }
 
@@ -203,12 +204,11 @@ public sealed unsafe partial class ReplicationSystem
         }
 
         packet.Confirmed = true;
-        foreach ((uint netId, int wireId, byte[] data) in packet.Entries)
+        foreach ((uint netId, int wireId) in packet.Entries)
         {
-            if (_clientByNetId.TryGetValue(netId, out ClientEntity? known) && known.Owned.TryGetValue(wireId, out OwnedSlot? slot) && sequence > slot.AckedSequence)
+            if (_clientByNetId.TryGetValue(netId, out ClientEntity? known) && known.Owned.TryGetValue(wireId, out OwnedSlot? slot))
             {
-                slot.AckedSequence = sequence;
-                slot.Acked = data;
+                slot.AckedSequence = Math.Max(slot.AckedSequence, sequence);
             }
         }
     }
@@ -231,9 +231,9 @@ public sealed unsafe partial class ReplicationSystem
             known.Owned[wireId] = slot = new OwnedSlot();
         }
 
-        slot.Acked = data;
         slot.Sent = data;
-        slot.AckedSequence = _ownerSequence; // what was sent before is not what the server has
+        slot.SentSequence = _ownerSequence; // what was sent before is not what the server has
+        slot.AckedSequence = _ownerSequence;
     }
 
     // ---- The server's side -------------------------------------------------------------------------------------------------------
@@ -256,13 +256,13 @@ public sealed unsafe partial class ReplicationSystem
             }
         }
 
-        bool late = sequence <= conn.OwnerHighest;
+        if (sequence <= conn.OwnerHighest)
+        {
+            return; // a newer packet was applied already. This one is not confirmed, so the owner sends what it still says again
+        }
+
         NoteOwnerSequence(conn, sequence);
         conn.OwnerAckDue = true;
-        if (late)
-        {
-            return; // a newer packet was applied already and repeats what the server did not confirm
-        }
 
         foreach (OwnerChangeEntry change in changes)
         {
@@ -272,16 +272,9 @@ public sealed unsafe partial class ReplicationSystem
 
     private static void NoteOwnerSequence(ServerConn conn, uint sequence)
     {
-        if (sequence > conn.OwnerHighest)
-        {
-            uint shift = sequence - conn.OwnerHighest;
-            conn.OwnerBits = conn.OwnerHighest == 0 || shift > Protocol.AckWindow ? 0 : (shift >= 32 ? 0 : conn.OwnerBits << (int)shift) | (1u << (int)(shift - 1));
-            conn.OwnerHighest = sequence;
-        }
-        else if (sequence < conn.OwnerHighest && conn.OwnerHighest - sequence <= Protocol.AckWindow)
-        {
-            conn.OwnerBits |= 1u << (int)(conn.OwnerHighest - sequence - 1);
-        }
+        uint shift = sequence - conn.OwnerHighest;
+        conn.OwnerBits = conn.OwnerHighest == 0 || shift > Protocol.AckWindow ? 0 : (shift >= 32 ? 0 : conn.OwnerBits << (int)shift) | (1u << (int)(shift - 1));
+        conn.OwnerHighest = sequence;
     }
 
     private void ApplyOwnerChange(ServerConn conn, in OwnerChangeEntry change)

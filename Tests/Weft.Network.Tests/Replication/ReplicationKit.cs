@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Weft.Content.Assets;
@@ -70,6 +71,104 @@ internal sealed class Program : IDisposable
 
     /// <summary>The entity of this program that the net id names, once it has arrived.</summary>
     public Entity Find(uint netId) => Replication.ClientEntityOf(netId);
+}
+
+/// <summary>A client that speaks the wire format by hand, to send what a real client never does.</summary>
+internal sealed class RawClient : IDisposable
+{
+    public RawClient(Program server, params Program[] others)
+    {
+        bool up = false;
+        Net.Connected.Connect(_ => up = true);
+        Net.Disconnected.Connect((_, reason, _) => Ended = reason);
+        Net.BytesReceived += (connection, bytes, lane) =>
+        {
+            if (bytes[0] == Protocol.MessageGoodbye && lane == Protocol.LaneControl)
+            {
+                var reader = new WireReader(bytes.AsSpan(1));
+                Ended = reader.ReadString();
+            }
+            else if (bytes[0] == Protocol.MessageOwnerAck && lane == Protocol.LaneSnapshot)
+            {
+                var reader = new WireReader(bytes.AsSpan(1));
+                OwnerAck = (reader.ReadUInt32(), reader.ReadUInt32());
+            }
+            else if (bytes[0] == Protocol.MessageComponents && lane == Protocol.LaneControl)
+            {
+                var reader = new WireReader(bytes.AsSpan(1));
+                int first = (int)reader.ReadVarUInt();
+                int count = reader.ReadCount();
+                for (int i = 0; i < count; i++)
+                {
+                    WireIds[reader.ReadString()] = first + i;
+                    _ = reader.ReadUInt32();
+                    _ = reader.ReadByte();
+                }
+            }
+        };
+        Connection = Net.Connect($"127.0.0.1:{server.Net.ListeningPort}")!;
+        Assert.True(Connection.ConfigureLanes(Protocol.LaneCount));
+        ReplicationKit.Pump(() => up, [server, .. others], extra: Net.Update);
+    }
+
+    public NetSystem Net { get; } = new();
+
+    public NetConnection Connection { get; }
+
+    /// <summary>What the server said when it ended the connection, or null.</summary>
+    public string? Ended { get; private set; }
+
+    public (uint Newest, uint Bits) OwnerAck { get; private set; }
+
+    public Dictionary<string, int> WireIds { get; } = [];
+
+    /// <summary>Joins the session.</summary>
+    public void Hello(Program server)
+    {
+        Send(Protocol.LaneControl, reliable: true, writer =>
+        {
+            writer.WriteByte(Protocol.MessageHello);
+            writer.WriteUInt32(Protocol.Magic);
+            writer.WriteUInt16(Protocol.Version);
+            writer.WriteString("");
+            writer.WriteString("");
+        });
+        int before = server.Replication.Connections.Count;
+        ReplicationKit.Pump(() => server.Replication.Connections.Count > before, [server], extra: Net.Update);
+    }
+
+    public bool Send(int lane, bool reliable, Action<WireWriter> write)
+    {
+        var writer = new WireWriter();
+        write(writer);
+        return Connection.SendBytes(writer.Span, reliable, lane);
+    }
+
+    /// <summary>Sends an owner's change of one component.</summary>
+    public void SendOwned<T>(uint sequence, uint netId, T value)
+        where T : unmanaged
+    {
+        ComponentInfo info = TypeRegistry.FindComponent(typeof(T).Name)!;
+        var data = new WireWriter();
+        unsafe
+        {
+            ComponentCodec.Encode(info, (byte*)&value, data, null!);
+        }
+
+        Assert.True(Send(Protocol.LaneOwner, reliable: false, writer =>
+        {
+            writer.WriteByte(Protocol.MessageOwnerState);
+            writer.WriteUInt32(sequence);
+            writer.WriteVarUInt(1);
+            writer.WriteVarUInt(netId);
+            writer.WriteVarUInt(1);
+            writer.WriteVarUInt((uint)WireIds[info.Name]);
+            writer.WriteVarUInt((uint)data.Length);
+            writer.WriteBytes(data.Span);
+        }));
+    }
+
+    public void Dispose() => Net.Dispose();
 }
 
 internal static class ReplicationKit

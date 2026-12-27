@@ -169,6 +169,55 @@ public sealed class OwnershipTests : IDisposable
         Assert.Throws<ValueException>(() => server.Replication.OwnerComponents = ["Replicated"]);
     }
 
+    [Fact]
+    public void AChangeThatArrivesAfterANewerPacketIsNotConfirmed()
+    {
+        Program server = Make();
+        Assert.NotEqual(0, server.Replication.Host());
+        using var owner = new RawClient(server);
+        owner.Hello(server);
+        Entity a = server.Spawn(Double3.Zero);
+        Entity b = server.Spawn(Double3.Zero);
+        server.Replication.SetOwner(a, 1);
+        server.Replication.SetOwner(b, 1);
+        Pump(() => owner.WireIds.ContainsKey(nameof(Transform)), With(server), extra: owner.Net.Update);
+
+        owner.SendOwned(2, server.NetIdOf(b), Transform.At(new Double3(2, 0, 0)));
+        Pump(() => owner.OwnerAck.Newest == 2, With(server), extra: owner.Net.Update);
+        owner.SendOwned(1, server.NetIdOf(a), Transform.At(new Double3(1, 0, 0)));
+        owner.SendOwned(3, server.NetIdOf(b), Transform.At(new Double3(3, 0, 0)));
+        Pump(() => owner.OwnerAck.Newest == 3, With(server), extra: owner.Net.Update);
+
+        Assert.Equal(0, PositionOf(server, a).X);
+        Assert.Equal(1u, owner.OwnerAck.Bits); // packet 2, and not packet 1: the owner sends that change again
+    }
+
+    [Fact]
+    public void AValueTheOwnerGoesBackToIsSentWhenTheServerHasAnother()
+    {
+        (Program server, Program owner, Program other, Entity player, uint id) = Session();
+        Program[] all = With(server, owner, other);
+        owner.World.Set(owner.Find(id), Transform.At(new Double3(1, 0, 0)));
+        Pump(() => PositionOf(server, player).X == 1, all);
+        Run(30, all);
+
+        // The server takes 2, and what it answers is lost.
+        owner.World.Set(owner.Find(id), Transform.At(new Double3(2, 0, 0)));
+        Run(1, [owner], 1f / 30);
+        try
+        {
+            Assert.True(server.Net.Simulate(0, 1));
+            Pump(() => PositionOf(server, player).X == 2, [server], 1f / 30);
+        }
+        finally
+        {
+            _ = server.Net.Simulate(0);
+        }
+
+        owner.World.Set(owner.Find(id), Transform.At(new Double3(1, 0, 0)));
+        Pump(() => PositionOf(server, player).X == 1, all);
+    }
+
     private static Entity DefineDoor(World world) => world.DefineComponent(
         "Door",
         [("enabled", FieldKind.Bool), ("opened", FieldKind.Bool), ("angle", FieldKind.Float32), ("timer", FieldKind.Float32)],
