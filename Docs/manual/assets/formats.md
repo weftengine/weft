@@ -52,7 +52,6 @@ Not yet read or written by the engine; layouts may change.
 | Extension | Purpose | Form |
 | --- | --- | --- |
 | `.wcol` | Cooked collision shapes | Binary (`WCOL`) |
-| `.wanim` | Animation clip of its own (clips are part of the model today) | Binary (`WANM`) |
 | `.wsky` | Sky and environment | XML |
 | `.wpp` | Post-process volume | XML |
 | `.wsav` | Save slot | XML |

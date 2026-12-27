@@ -400,36 +400,4 @@ public class AnimationImportTests
             Assert.True(Vector3.Distance(expected[i], given[i]) < 1e-4f, $"corner {i}: {expected[i]}, got {given[i]}");
         }
     }
-
-    [Fact]
-    public void WanimFileRoundTripsAndRejectsHostileInput()
-    {
-        Assert.Same(AssetFormats.Animation, AssetFormats.Find("res://anims/walk.wanim"));
-
-        var ch = new AnimationChannelData(
-            2,
-            "Spine",
-            AnimationTargetPath.Rotation,
-            AnimationInterpolation.CubicSpline,
-            [0f, 0.5f],
-            new float[2 * 4 * 3],
-            4);
-        var clip = new AnimationClipData("Walk", 0.5f, [ch]);
-
-        byte[] bytes = WanimFile.Write(clip, AssetUid.New());
-        AnimationClipData back = WanimFile.Read(bytes, "res://anims/walk.wanim");
-
-        Assert.Equal("Walk", back.Name);
-        Assert.Equal(0.5f, back.Duration);
-        AnimationChannelData backCh = Assert.Single(back.Channels);
-        Assert.Equal(2, backCh.TargetIndex);
-        Assert.Equal("Spine", backCh.TargetName);
-        Assert.Equal(AnimationTargetPath.Rotation, backCh.Path);
-        Assert.Equal(AnimationInterpolation.CubicSpline, backCh.Interpolation);
-        Assert.Equal([0f, 0.5f], backCh.Times);
-        Assert.Equal(24, backCh.Values.Length);
-
-        Assert.Throws<ContentException>(() => WanimFile.Read(bytes.AsMemory(0, bytes.Length - 4), "bad.wanim"));
-        Assert.Throws<ContentException>(() => WanimFile.Read(new byte[] { 1, 2, 3, 4 }, "bad.wanim"));
-    }
 }

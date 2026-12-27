@@ -222,7 +222,7 @@ public class AssetFormatsTests
         Assert.True(AssetFormats.IsAuthored("res://a/b.WPRF"));
         Assert.False(AssetFormats.IsAuthored("res://a/b.wimp"));
         Assert.False(AssetFormats.IsAuthored("res://a/b.xml"));
-        Assert.Equal([AssetFormats.Model, AssetFormats.Shader, AssetFormats.Texture, AssetFormats.Sound, AssetFormats.Animation], AssetFormats.ImportedArtifacts);
+        Assert.Equal([AssetFormats.Model, AssetFormats.Shader, AssetFormats.Texture, AssetFormats.Sound], AssetFormats.ImportedArtifacts);
         Assert.Equal([".wscn"], AssetFormats.ExtensionsOfType("scene"));
         Assert.Equal([".wprf"], AssetFormats.ExtensionsOfType("prefab"));
         Assert.Equal([".wsfx"], AssetFormats.ExtensionsOfType("soundevent"));
