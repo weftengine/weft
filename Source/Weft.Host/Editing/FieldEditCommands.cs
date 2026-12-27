@@ -25,8 +25,7 @@ public static class FieldEditCommands
         ArgumentNullException.ThrowIfNull(worldRef);
         ArgumentNullException.ThrowIfNull(entities);
         ArgumentNullException.ThrowIfNull(regions);
-        World world = worldRef.Current;
-        ComponentInfo info = world.GetComponentInfo(component) ?? throw new ArgumentException("not a registered component", nameof(component));
+        ComponentInfo info = InfoOf(worldRef, component);
         foreach ((int offset, byte[] value) in regions)
         {
             if (offset < 0 || offset + value.Length > info.Size)
@@ -35,6 +34,25 @@ public static class FieldEditCommands
             }
         }
 
+        return SetEach(worldRef, entities, component, bytes =>
+        {
+            foreach ((int offset, byte[] value) in regions)
+            {
+                value.CopyTo(bytes, offset);
+            }
+        }, name);
+    }
+
+    private static ComponentInfo InfoOf(WorldRef worldRef, Entity component) => worldRef.Current.GetComponentInfo(component) ?? throw new ArgumentException("not a registered component", nameof(component));
+
+    /// <summary>Like <see cref="SetBytes"/> for a value that is not the same on every entity: <paramref name="edit"/> is given the bytes of the component of each and changes them (one number of a vector, one flag).</summary>
+    public static IEditCommand? SetEach(WorldRef worldRef, IReadOnlyList<Entity> entities, Entity component, Action<byte[]> edit, string name)
+    {
+        ArgumentNullException.ThrowIfNull(worldRef);
+        ArgumentNullException.ThrowIfNull(entities);
+        ArgumentNullException.ThrowIfNull(edit);
+        World world = worldRef.Current;
+        ComponentInfo info = InfoOf(worldRef, component);
         var parts = new List<IEditCommand>(entities.Count);
         bool changed = false;
         foreach (Entity entity in entities)
@@ -46,11 +64,7 @@ public static class FieldEditCommands
 
             byte[] before = SetComponentCommand.Read(world, entity, component, info.Size);
             byte[] after = (byte[])before.Clone();
-            foreach ((int offset, byte[] value) in regions)
-            {
-                value.CopyTo(after, offset);
-            }
-
+            edit(after);
             changed |= !before.AsSpan().SequenceEqual(after);
             parts.Add(new SetComponentCommand(worldRef, entity, world.CaptureValue(component, before), world.CaptureValue(component, after), name));
         }

@@ -14,7 +14,7 @@ namespace Weft.Editor.Inspector;
 /// <summary>
 /// What the inspector does to the selected entities, with no drawing: which components it shows, whether the entities disagree on a field, and the edits (a field written on every selected entity, a
 /// component added, removed or reset to its default) as commands on the history. With several entities selected the inspector shows the active entity's components that <b>all</b> of them have, and
-/// an edit writes only the bytes of the field that was edited, so each entity keeps its own values for the others. The panel and <see cref="InspectorView"/> call it; tests call it directly.
+/// an edit writes only what was edited (a field, one axis of a vector, one flag), so each entity keeps its own values for the others. The panel and <see cref="InspectorView"/> call it; tests call it directly.
 /// </summary>
 public sealed unsafe class InspectorEditor(EditorProject project)
 {
@@ -90,6 +90,25 @@ public sealed unsafe class InspectorEditor(EditorProject project)
     {
         string name = $"Edit {info.Name}";
         return ExecuteForgetting(FieldEditCommands.SetRegions(project.WorldRef, targets, component, regions, name), targets, component, info, [.. info.Fields.Where(field => regions.Any(region => region.Offset == field.Offset))], name);
+    }
+
+    /// <summary>
+    /// Writes what an edit of the active entity's value changed in <paramref name="fields"/> on every target, as one step: from <paramref name="before"/> to <paramref name="after"/> (the bytes of the whole component). Of a field
+    /// that holds several things only what was edited is written, and each entity keeps its own rest: one axis of a vector, one angle of a rotation, one flag (<see cref="FieldMerges"/>). False when nothing changed.
+    /// </summary>
+    public bool WriteChange(IReadOnlyList<Entity> targets, Entity component, ComponentInfo info, IReadOnlyList<FieldDef> fields, byte[] before, byte[] after, DrawerTable drawers)
+    {
+        string name = fields.Count == 1 ? $"Edit {info.Name}.{fields[0].Name}" : $"Edit {info.Name}";
+        IEditCommand? set = FieldEditCommands.SetEach(project.WorldRef, targets, component, bytes =>
+        {
+            foreach (FieldDef field in fields)
+            {
+                int size = field.Kind.SizeOf();
+                FieldMerge merge = drawers.FindMerge(info, field);
+                merge(before.AsSpan(field.Offset, size), after.AsSpan(field.Offset, size), bytes.AsSpan(field.Offset, size));
+            }
+        }, name);
+        return ExecuteForgetting(set, targets, component, info, fields, name);
     }
 
     // An asset or entity field that a loaded scene could not fill is 0 and still has what the scene named, which a save writes again. Whoever edits the field replaces that, so it goes in the same step

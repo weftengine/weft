@@ -166,6 +166,7 @@ public sealed class DrawerTable
     private readonly Dictionary<string, ObjectDrawer> _classes = new(StringComparer.Ordinal);
     private readonly HashSet<(string Class, string Property)> _multiline = [];
     private readonly Dictionary<(string Component, string Field), Func<EditorProject, Entity, bool>> _visibility = [];
+    private readonly Dictionary<(string Component, string Field), FieldMerge> _merges = [];
 
     /// <summary>A table with the built-in drawers: numbers for every kind, entity references, enum combos and flag checkboxes, colours, and a picker for every asset field.</summary>
     public static DrawerTable CreateDefault()
@@ -196,6 +197,18 @@ public sealed class DrawerTable
     /// <summary>False when <see cref="RegisterVisibility"/> hides <paramref name="field"/> of <paramref name="component"/> for <paramref name="entity"/>; true for every field that has no rule.</summary>
     public bool IsVisible(ComponentInfo component, FieldDef field, EditorProject project, Entity entity) =>
         !_visibility.TryGetValue((component.Name, field.Name), out Func<EditorProject, Entity, bool>? rule) || rule(project, entity);
+
+    /// <summary>With several entities selected, does an edit of the field <paramref name="fieldName"/> of the component <paramref name="componentName"/> to the others with <paramref name="merge"/>, in place of the rule of its kind (<see cref="FieldMerges.For"/>).</summary>
+    public void RegisterMerge(string componentName, string fieldName, FieldMerge merge)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(componentName);
+        ArgumentException.ThrowIfNullOrEmpty(fieldName);
+        ArgumentNullException.ThrowIfNull(merge);
+        _merges[(componentName, fieldName)] = merge;
+    }
+
+    /// <summary>What an edit of <paramref name="field"/> does to the other selected entities.</summary>
+    public FieldMerge FindMerge(ComponentInfo component, FieldDef field) => _merges.GetValueOrDefault((component.Name, field.Name)) ?? FieldMerges.For(field);
 
     /// <summary>Draws the whole component called <paramref name="componentName"/> with <paramref name="drawer"/> instead of one drawer for each field.</summary>
     public void RegisterComponent(string componentName, ComponentDrawer drawer)

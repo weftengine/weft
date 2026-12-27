@@ -64,9 +64,9 @@ public sealed class PhysicsInspectorTests
         public uint Car => Project.Session.Models.Load("res://models/car.gltf");
 
         /// <summary>An entity with a collider of <paramref name="shape"/>, selected, with the history forgotten.</summary>
-        public Entity WithCollider(Collider collider, bool model = false)
+        public Entity WithCollider(Collider collider, bool model = false, string name = "Thing")
         {
-            Entity e = World.CreateEntity("Thing");
+            Entity e = World.CreateEntity(name);
             if (model)
             {
                 World.Set(e, new ModelRenderer { Model = Car });
@@ -78,14 +78,16 @@ public sealed class PhysicsInspectorTests
             return e;
         }
 
-        public Entity WithBody(Rigidbody body)
+        public Entity WithBody(Rigidbody body, string name = "Crate")
         {
-            Entity e = World.CreateEntity("Crate");   // not "Body": that is the name of a component, and a name is one entity's
+            Entity e = World.CreateEntity(name);   // not "Body": that is the name of a component, and a name is one entity's
             World.Set(e, body);
             _inspector.Select([e]);
             _inspector.ForgetHistory();
             return e;
         }
+
+        public void ForgetHistory() => _inspector.ForgetHistory();
 
         public void DrawCollider(Entity e, bool keep = false) => Draw(e, ColliderInfo, ColliderId, keep);
 
@@ -267,6 +269,29 @@ public sealed class PhysicsInspectorTests
         rig.DrawCollider(e);
         Assert.Equal(1u, rig.World.Get<Collider>(e).Mask);
         Assert.Empty(rig.Project.History.Steps);
+    }
+
+    [Fact]
+    public void ALayerOrAnAxisSwitchedOnSeveralEntitiesLeavesEachItsOthers()
+    {
+        using var rig = new Rig();
+        Entity a = rig.WithCollider(new Collider { Mask = 0b0111 }, name: "a");
+        Entity b = rig.WithCollider(new Collider { Mask = 0b1100 }, name: "b");
+        Entity all = rig.WithCollider(default, name: "all");
+        Entity one = rig.WithCollider(new Collider { Mask = 0b0100 }, name: "one");
+        rig.Project.Selected.Set([a, b, all, one], a);
+        rig.Ui.ToggleTo["Layer 2"] = false;
+        rig.DrawCollider(a);
+        Assert.Equal([0b0011u, 0b1000u, PhysicsLayers.All & ~0b0100u, 0b0100u], new[] { a, b, all, one }.Select(e => rig.World.Get<Collider>(e).Mask));      // the last one has no other layer to be left with
+
+        Entity c = rig.WithBody(Rigidbody.Default with { LockRotation = AxisLock.X }, "c");
+        Entity d = rig.WithBody(Rigidbody.Default with { LockRotation = AxisLock.Y }, "d");
+        rig.Project.Selected.Set([c, d], c);
+        rig.ForgetHistory();
+        rig.Ui.ToggleTo["Z##LockRotation"] = true;
+        rig.DrawBody(c);
+        Assert.Equal([AxisLock.X | AxisLock.Z, AxisLock.Y | AxisLock.Z], new[] { c, d }.Select(e => rig.World.Get<Rigidbody>(e).LockRotation));
+        Assert.Single(rig.Project.History.Steps);
     }
 
     [Fact]

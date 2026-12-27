@@ -57,6 +57,7 @@ public sealed class InspectorView(EditorProject project, DrawerTable? drawers = 
                 return;
             }
 
+            byte[] original = (byte[])bytes.Clone();
             int index = IndexOf(info, field);
             int size = field.Kind.SizeOf();
             bool editable = !locked && meta?.ReadOnly != true;
@@ -109,7 +110,7 @@ public sealed class InspectorView(EditorProject project, DrawerTable? drawers = 
 
             if (changed && editable)
             {
-                _editor.WriteField(targets, component, info, field, bytes.AsSpan(field.Offset, size));
+                _editor.WriteChange(targets, component, info, [field], original, bytes, _drawers);
             }
 
             if (done)
@@ -142,19 +143,10 @@ public sealed class InspectorView(EditorProject project, DrawerTable? drawers = 
         if (changed && !locked)
         {
             // Only the fields whose bytes the drawer changed are written, so the other entities keep their own values for the rest.
-            var regions = new List<(int Offset, byte[] Value)>();
-            foreach (FieldDef field in info.Fields)
+            List<FieldDef> edited = [.. info.Fields.Where(f => !bytes.AsSpan(f.Offset, f.Kind.SizeOf()).SequenceEqual(original.AsSpan(f.Offset, f.Kind.SizeOf())))];
+            if (edited.Count > 0)
             {
-                int size = field.Kind.SizeOf();
-                if (!bytes.AsSpan(field.Offset, size).SequenceEqual(original.AsSpan(field.Offset, size)))
-                {
-                    regions.Add((field.Offset, bytes.AsSpan(field.Offset, size).ToArray()));
-                }
-            }
-
-            if (regions.Count > 0)
-            {
-                _editor.WriteRegions(targets, component, info, regions);
+                _editor.WriteChange(targets, component, info, edited, original, bytes, _drawers);
             }
         }
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Editor.Inspector;
 using Weft.Host.Editing;
@@ -548,6 +549,43 @@ public sealed class InspectorTests
         rig.World.Set(entity, Transform.Identity with { Rotation = Quaternion.CreateFromYawPitchRoll(0.5f, 0.25f, 0) });       // turned by something else: its own angles
         rig.DrawKeeping(entity, info: info, id: id);
         Assert.Equal(0.25 * 180 / Math.PI, rig.Ui.Single("drag", "Rotation").Numbers![0], 3);
+    }
+
+    [Fact]
+    public void EditingOneAxisOfASelectionLeavesTheOthersToEachEntity()
+    {
+        using var rig = new InspectorRig();
+        Entity a = rig.MakeLight("a", 1, 1), b = rig.MakeLight("b", 1, 1);
+        Entity id = rig.World.Component<Transform>();
+        ComponentInfo info = rig.World.GetComponentInfo(id)!;
+        static Quaternion Turn(double pitch, double yaw, double roll) => Quaternion.CreateFromYawPitchRoll((float)(yaw * Math.PI / 180), (float)(pitch * Math.PI / 180), (float)(roll * Math.PI / 180));
+        rig.World.Set(a, new Transform(new Double3(1, 2, 3), Turn(10, 20, 30), Vector3.One));
+        rig.World.Set(b, new Transform(new Double3(4, 5, 6), Turn(40, 50, 60), new Vector3(2, 3, 4)));
+        rig.Select([a, b], a);
+        rig.ForgetHistory();
+
+        rig.Ui.DragTo["Position"] = [9, 2, 3];
+        rig.Draw(a, info: info, id: id);
+        Assert.Equal(new Double3(9, 2, 3), rig.World.Get<Transform>(a).Position);
+        Assert.Equal(new Double3(9, 5, 6), rig.World.Get<Transform>(b).Position);
+        Assert.Single(rig.Project.History.Steps);
+
+        rig.Ui.DragTo["Scale"] = [1, 1, 7];
+        rig.Draw(a, info: info, id: id);
+        Assert.Equal(new Vector3(2, 3, 7), rig.World.Get<Transform>(b).Scale);
+
+        rig.DrawKeeping(a, info: info, id: id);
+        double[] angles = rig.Ui.Single("drag", "Rotation").Numbers!;
+        rig.Ui.NextFrame();
+        rig.Ui.DragTo["Rotation"] = [angles[0], 90, angles[2]];
+        rig.Draw(a, info: info, id: id);
+        Assert.True(Math.Abs(Quaternion.Dot(rig.World.Get<Transform>(a).Rotation, Turn(10, 90, 30))) > 0.99999f);
+        Assert.True(Math.Abs(Quaternion.Dot(rig.World.Get<Transform>(b).Rotation, Turn(40, 90, 60))) > 0.99999f);
+
+        rig.Project.History.Undo();
+        rig.Project.History.Undo();
+        rig.Project.History.Undo();
+        Assert.Equal(new Double3(4, 5, 6), rig.World.Get<Transform>(b).Position);
     }
 
     [Fact]

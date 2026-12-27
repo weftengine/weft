@@ -54,6 +54,7 @@ internal static class PhysicsRows
         table.RegisterField(ColliderName, nameof(Collider.Model), DrawModel);
         table.RegisterField(ColliderName, nameof(Collider.Layer), DrawLayer);
         table.RegisterField(ColliderName, nameof(Collider.Mask), DrawMask);
+        table.RegisterMerge(ColliderName, nameof(Collider.Mask), MergeMask);
         table.RegisterField(ColliderName, nameof(Collider.Material), DrawMaterial);
 
         foreach (string field in DynamicOnly)
@@ -221,6 +222,19 @@ internal static class PhysicsRows
         uint next = on ? bits | (1u << layer) : bits & ~(1u << layer);
         refused = next == 0;
         return refused ? mask : next == PhysicsLayers.All ? 0 : next;
+    }
+
+    // The layers that were checked or unchecked, on another collider: by the layers the masks hold and not by their bits, as 0 is all of them. One that would be left with no layer keeps the ones it has.
+    private static void MergeMask(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after, Span<byte> theirs)
+    {
+        uint to = EffectiveMask(MemoryMarshal.Read<uint>(after));
+        uint switched = EffectiveMask(MemoryMarshal.Read<uint>(before)) ^ to;
+        uint own = EffectiveMask(MemoryMarshal.Read<uint>(theirs));
+        uint next = (own & ~switched) | (to & switched);
+        if (next != own && next != 0)
+        {
+            MemoryMarshal.Write(theirs, next == PhysicsLayers.All ? 0u : next);
+        }
     }
 
     private static bool DrawMask(in FieldEdit edit)
