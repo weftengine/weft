@@ -59,6 +59,8 @@ internal sealed class FakeTargets(IEnumerable<string>? files = null, IEnumerable
 
     public bool IsLink(string virtualPath) => Links.Contains(virtualPath);
 
+    public IEnumerable<string> Names(string virtualFolder) => Files.Concat(Folders).Concat(Links).Where(p => Weft.Content.FileSystem.VfsPath.ParentOf(p) == virtualFolder).Select(Weft.Content.FileSystem.VfsPath.FileName);
+
     public bool IsFolder(string virtualPath) => Folders.Contains(virtualPath);
 
     public bool CanWrite(string virtualPath) => virtualPath.StartsWith("res://", StringComparison.Ordinal) && !virtualPath.StartsWith(ReadOnlyPrefix, StringComparison.Ordinal);

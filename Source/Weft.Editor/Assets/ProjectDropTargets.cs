@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using Weft.Content.FileSystem;
 
@@ -17,6 +19,10 @@ public sealed class ProjectDropTargets(VirtualFileSystem files, string gameFolde
 
     /// <inheritdoc/>
     public bool IsFolder(string virtualPath) => files.DirectoryExists(virtualPath);
+
+    /// <inheritdoc/>
+    public IEnumerable<string> Names(string virtualFolder) =>
+        files.DirectoryExists(virtualFolder) ? files.EnumerateFiles(virtualFolder).Concat(files.EnumerateDirectories(virtualFolder)).Select(p => VfsPath.FileName(p.TrimEnd('/'))) : [];
 
     /// <inheritdoc/>
     public bool CanWrite(string virtualPath) => files.CanWrite(virtualPath);

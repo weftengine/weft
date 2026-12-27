@@ -31,6 +31,9 @@ public interface IDropTargets
     /// <summary>What is at the virtual path is a folder.</summary>
     bool IsFolder(string virtualPath);
 
+    /// <summary>The names of the files and folders in the virtual folder; none when it is not there.</summary>
+    IEnumerable<string> Names(string virtualFolder);
+
     /// <summary>What is at the virtual path is a link (even one whose target is gone): a write there would go through it, to wherever it leads.</summary>
     bool IsLink(string virtualPath);
 
@@ -54,7 +57,7 @@ public sealed record RefusedFile(string Path, string Reason);
 /// What a drop of files from the operating system will do, decided before anything is copied: which file goes where in the project, which are imported afterwards, which are refused and why. It reads the
 /// dropped files (to list a folder, to find what a glTF refers to) and changes nothing; the copy is <see cref="ImportJob"/>'s. The rules:
 /// <list type="bullet">
-/// <item>Files go into the target folder, a dropped folder is recreated under it. Only the target folder's own root, <c>res://</c> and writable, is accepted: never a package's folder or a pack.</item>
+/// <item>Files go into the target folder, a dropped folder is recreated under it. Only a folder of <c>res://</c> that is writable is accepted (the folder of a package of the game under its <c>res://</c> path): never a pack or a mod of the player's.</item>
 /// <item>Only files the game uses are taken: what an importer takes (models, images, shaders), scenes and prefabs, and a short list of plain files (scripts, definitions, sounds, fonts, UI documents). Anything else is refused by name.</item>
 /// <item>A name the project cannot use (see <see cref="VfsPath.IsValidSegment"/>: a colon, a Windows device name, a trailing dot), a hidden file, a link (symbolic link or junction), an empty file, a file over <see cref="MaxFileBytes"/> or one that pushes the drop over <see cref="MaxTotalBytes"/> is refused. The target path is made only of validated names, so no dropped name can climb out of the folder.</item>
 /// <item>A glTF brings the files its <c>uri</c>s name (beside it or below it, never above); one that names a missing file, an absolute path or a path that climbs is refused whole. A file's <c>.wimp</c> beside it comes along.</item>
@@ -140,7 +143,8 @@ public sealed class DropPlan
     /// <summary>The working state of one <see cref="Make"/>.</summary>
     private sealed class Builder(DropPlan plan, IDropTargets targets, IReadOnlyCollection<string> importable, ClashPolicy policy, string? gameFolder)
     {
-        private readonly HashSet<string> _taken = new(StringComparer.Ordinal);   // virtual paths the plan has given out
+        private readonly HashSet<string> _taken = new(StringComparer.Ordinal);   // virtual paths the plan has given out, folded (AssetNames.Fold)
+        private readonly Dictionary<string, Dictionary<string, string>> _listed = new(StringComparer.Ordinal); // the names of a project's folder by their folded form
         private readonly HashSet<string> _consumed = new(StringComparer.Ordinal); // sources that another file carries
         private int _seen;
         private int _folders;
@@ -196,7 +200,7 @@ public sealed class DropPlan
                     }
                     else if (Name(name, full) is not null)
                     {
-                        Collect(full, Join(folder, name), 0, candidates);
+                        Collect(full, FolderAt(Join(folder, name)), 0, candidates);
                     }
                 }
                 else if (File.Exists(full))
@@ -317,7 +321,7 @@ public sealed class DropPlan
                 {
                     if (Name(name, entry) is not null)
                     {
-                        Collect(entry, Join(virtualFolder, name), depth + 1, found);
+                        Collect(entry, FolderAt(Join(virtualFolder, name)), depth + 1, found);
                     }
                 }
                 else if (++_seen > MaxFiles)
@@ -339,8 +343,35 @@ public sealed class DropPlan
             plan._refused.Add(new RefusedFile(where, $"the drop holds more than {MaxFiles} {what}: only the first were taken"));
         }
 
-        /// <summary>The importer's own folder (<c>res://imported</c>): its index and UID list are not for dropping files into or over.</summary>
-        private static bool IsCache(string virtualPath) => VfsPath.IsUnder(virtualPath, "res://" + AssetImporter.CacheFolder);
+        /// <summary>The importer's own folder (<c>res://imported</c>, a package's <c>imported</c>): its index and UID list are not for dropping files into or over.</summary>
+        private static bool IsCache(string virtualPath) => AssetBrowserModel.IsInCache(virtualPath);
+
+        /// <summary>
+        /// What the project has under the name of <paramref name="path"/>, as the project spells it, or null: a name that differs only in case or in how an accent is written is the same name, as it is when a file is
+        /// made or moved in the editor (<see cref="AssetNames.SiblingClash"/>).
+        /// </summary>
+        private string? Existing(string path)
+        {
+            if (targets.Exists(path))
+            {
+                return path;
+            }
+
+            string folder = VfsPath.DirectoryOf(path);
+            if (!_listed.TryGetValue(folder, out Dictionary<string, string>? names))
+            {
+                _listed[folder] = names = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (string name in targets.Names(folder))
+                {
+                    _ = names.TryAdd(AssetNames.Fold(name), name);
+                }
+            }
+
+            return names.TryGetValue(AssetNames.Fold(VfsPath.FileName(path)), out string? listed) ? Join(folder, listed) : null;
+        }
+
+        /// <summary>A folder of the drop goes into the one the project has under its name, however that is spelled.</summary>
+        private string FolderAt(string path) => Existing(path) is { } there && targets.IsFolder(there) ? there : path;
 
         /// <summary>The folder <paramref name="dropped"/> is the game folder or has it inside (compared as the file system does, links resolved).</summary>
         private bool HoldsGameFolder(string dropped)
@@ -572,11 +603,12 @@ public sealed class DropPlan
                 return;
             }
 
-            bool existing = wanted.Any(targets.Exists);
-            bool taken = wanted.Any(_taken.Contains);
+            List<string> there = [.. wanted.Select(Existing).OfType<string>()];
+            bool existing = there.Count > 0;
+            bool taken = wanted.Any(w => _taken.Contains(AssetNames.Fold(w)));
             if (existing)
             {
-                plan._clashes.Add(wanted[0]);
+                plan._clashes.Add(Existing(wanted[0]) ?? wanted[0]);
             }
 
             if (!existing && !taken)
@@ -587,7 +619,7 @@ public sealed class DropPlan
             {
                 plan._skipped.Add(wanted[0]);
             }
-            else if (!taken && policy == ClashPolicy.Replace && !wanted.Any(targets.IsFolder) && !wanted.Any(targets.IsLink))
+            else if (!taken && policy == ClashPolicy.Replace && !there.Any(targets.IsFolder) && !there.Any(targets.IsLink))
             {
                 Add(unit, unit.Folder, replace: true);
             }
@@ -627,20 +659,22 @@ public sealed class DropPlan
             }
         }
 
-        private bool Occupied(string path) => _taken.Contains(path) || targets.Exists(path);
+        private bool Occupied(string path) => _taken.Contains(AssetNames.Fold(path)) || Existing(path) is not null;
 
         private void Add(Unit unit, string folder, bool replace)
         {
             foreach (Item member in unit.Members)
             {
                 string target = Join(folder, member.Relative);
-                bool exists = targets.Exists(target);
+                string? there = Existing(target);
+                bool exists = there is not null;
                 if (replace && exists && member.Relative.EndsWith(ImportSidecar.Suffix, StringComparison.OrdinalIgnoreCase))
                 {
                     continue; // the project's settings stay, with the asset's UID in them
                 }
 
-                _taken.Add(target);
+                target = there ?? target;
+                _taken.Add(AssetNames.Fold(target));
                 plan._files.Add(new PlannedFile(member.Source, target, member.IsImportable, member.Companion, replace && exists, member.Length));
             }
         }

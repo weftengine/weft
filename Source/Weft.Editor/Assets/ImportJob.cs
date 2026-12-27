@@ -527,6 +527,8 @@ public sealed class ImportJob
 
         public bool IsFolder(string virtualPath) => false;
 
+        public IEnumerable<string> Names(string virtualFolder) => [];
+
         public bool IsLink(string virtualPath) => false;
 
         public bool CanWrite(string virtualPath) => false;

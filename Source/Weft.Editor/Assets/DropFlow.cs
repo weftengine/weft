@@ -225,7 +225,8 @@ public sealed class DropFlow(Func<EditorProject?> current, IDropSurface surface,
     {
         IReadOnlyCollection<string> extensions = [.. ScriptSession.Importers.SelectMany(i => i.Extensions)];
         var targets = new ProjectDropTargets(project.Session.Files!, project.GameFolder);
-        return DropPlan.Make(_paths, _folder, targets, extensions, policy, project.GameFolder);
+        string folder = project.Browser.WritableAlias(_folder) ?? _folder;      // a package of the game, shown at mod://id: its files are written through res:// (see AssetBrowserModel.WritableAlias)
+        return DropPlan.Make(_paths, folder, targets, extensions, policy, project.GameFolder);
     }
 
     private void Start(EditorProject project, DropPlan plan)

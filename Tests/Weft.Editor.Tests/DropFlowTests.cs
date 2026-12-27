@@ -157,6 +157,23 @@ public sealed class DropFlowTests
         Assert.False(rig.Project.Dirty);
     }
 
+    [Theory]
+    [InlineData("mod://scene", "")]
+    [InlineData("mod://scene/art", "art")]
+    public void ADropOnAPackageOfTheGameLandsInThePackage(string shown, string folder)
+    {
+        using var rig = new ProjectRig(script: "print('x')");
+        rig.Write("game/packages/scene/art/note.txt", "x");
+        using var source = new DropSource();
+        Rig editor = Make(rig);
+        editor.Surface.AssetFolder = shown;
+
+        editor.Flow.Handle(Drop(true, source.Write("a.png", TestAssets.Png())));
+        Finish(rig.Project, editor.Flow);
+
+        Assert.True(File.Exists(Path.Combine(Game(rig), "packages", "scene", folder, "a.png")));
+    }
+
     [Fact]
     public void ADropWithNoPositionGoesToTheAssetBrowserWithoutAskingWhereItLanded()
     {

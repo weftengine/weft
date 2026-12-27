@@ -89,5 +89,6 @@ public static class AssetNames
         return physical.Length > MaxWindowsPath ? $"The path would be {physical.Length} characters long: Windows refuses more than {MaxWindowsPath + 1}. Use a shorter name or a shallower folder." : null;
     }
 
-    private static string Fold(string name) => name.Normalize(NormalizationForm.FormC).ToUpperInvariant();
+    /// <summary>The form two names have in common when a file system may take them for one (see <see cref="SiblingClash"/>).</summary>
+    internal static string Fold(string name) => name.Normalize(NormalizationForm.FormC).ToUpperInvariant();
 }

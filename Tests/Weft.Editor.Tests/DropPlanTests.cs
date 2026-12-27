@@ -440,4 +440,25 @@ public sealed class DropPlanTests
         Assert.Single(plan.Refused);
         Assert.EndsWith("big.gltf", plan.Refused[0].Path, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ANameThatDiffersOnlyInCaseIsTheSameName()
+    {
+        using var source = new DropSource();
+        string file = source.Write("Rock.png", "x");
+        source.Write("Textures/a.png", "x");
+        source.Write("textures2/A.png", "x");
+        var targets = new FakeTargets(["res://art/rock.png"], ["res://art", "res://art/textures"]);
+
+        DropPlan both = DropPlan.Make([file], "res://art", targets, s_importable);
+        Assert.Equal(["res://art/rock.png"], both.Clashes);
+        Assert.Equal("res://art/Rock 2.png", Assert.Single(both.Files).Target);
+        PlannedFile replaced = Assert.Single(DropPlan.Make([file], "res://art", targets, s_importable, ClashPolicy.Replace).Files);
+        Assert.Equal(("res://art/rock.png", true), (replaced.Target, replaced.Replaces));        // the file the project has, and not a second one beside it
+        Assert.Empty(DropPlan.Make([file], "res://art", targets, s_importable, ClashPolicy.Skip).Files);
+
+        Assert.Equal("res://art/textures/a.png", Assert.Single(DropPlan.Make([source.FullPath("Textures")], "res://art", targets, s_importable).Files).Target);    // into the folder the project has
+        DropPlan two = DropPlan.Make([source.FullPath("Textures/a.png"), source.FullPath("textures2/A.png")], "res://art", targets, s_importable);
+        Assert.Equal(["res://art/a.png", "res://art/A 2.png"], two.Files.Select(p => p.Target));
+    }
 }
