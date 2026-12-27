@@ -167,45 +167,36 @@ public sealed unsafe partial class UiSystem
 
     private void RunExternalScript(ulong documentId, ulong documentHandle, string path)
     {
-        if (EnvironmentOf(documentId, documentHandle, CurrentWriter(), out ScriptEnvironment? own) is not { } environment)
-        {
-            return;
-        }
-
-        using ScriptEnvironment? _ = own;
-
         // RmlUi writes the colon of a scheme as '|' in the paths it resolves.
         path = path.Replace('|', ':');
-        if (!VfsPath.TryParse(path, out string normalized, out string? problem))
-        {
-            Log.Error("UI", $"the script {path} is not a valid path ({problem})");
-            return;
-        }
-
-        if (!environment.CanRead(normalized))
-        {
-            Log.Error("UI", $"the script {normalized} is not one this document's package may read");
-            return;
-        }
-
-        string text;
+        ScriptEnvironment? own = null;
         try
         {
-            text = _files.ReadAllText(normalized);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            Log.Error("UI", $"the script {normalized} cannot be read: {e.Message}");
-            return;
-        }
+            if (EnvironmentOf(documentId, documentHandle, CurrentWriter(), out own) is not { } environment)
+            {
+                return;
+            }
 
-        try
-        {
-            environment.Run("@" + normalized, text);
+            if (!VfsPath.TryParse(path, out string normalized, out string? problem))
+            {
+                Log.Error("UI", $"the script {path} is not a valid path ({problem})");
+            }
+            else if (!environment.CanRead(normalized))
+            {
+                Log.Error("UI", $"the script {normalized} is not one this document's package may read");
+            }
+            else
+            {
+                environment.Run("@" + normalized, _files.ReadAllText(normalized));
+            }
         }
         catch (Exception failure) when (failure is not OutOfMemoryException)
         {
-            Log.Error("UI", $"the script {normalized} failed: {failure.Message}");
+            Log.Error("UI", $"the script {path} failed: {failure.Message}");
+        }
+        finally
+        {
+            own?.Dispose();
         }
     }
 

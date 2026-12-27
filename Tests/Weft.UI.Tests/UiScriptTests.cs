@@ -127,6 +127,27 @@ public sealed class UiScriptTests
     }
 
     [Fact]
+    public void ADocumentThatCannotBeReadIsAProblemAndNotTheEndOfTheProcess()
+    {
+        using var rig = new ScriptedRig();
+        rig.Rig.Files.Mount("broken://", new BrokenSource());
+        Assert.Null(rig.Ui.LoadDocument("broken://x.rml"));
+        rig.Run("ui:load_document_text(\"<rml><head><script src='broken://x.luau'></script><link type='text/rcss' href='broken://x.rcss'/></head><body/></rml>\")");
+        Assert.Contains(rig.Problems, p => p.Contains("broken://x.rml cannot be read: the data is damaged"));
+        Assert.Contains(rig.Problems, p => p.Contains("the script broken://x.luau failed: the data is damaged"));
+    }
+
+    [Fact]
+    public void ADocumentWhoseScriptsCannotHaveAnEnvironmentLoadsWithoutThem()
+    {
+        using var rig = new ScriptedRig();
+        rig.Rig.Write("x.luau", "print('no')");
+        rig.Ui.ScriptEnvironments = new NoEnvironments();
+        Assert.NotNull(rig.Ui.LoadDocumentText("<rml><head><script src='res://x.luau'></script></head><body/></rml>"));
+        Assert.Contains(rig.Problems, p => p.Contains("the script res://x.luau failed: not enough memory"));
+    }
+
+    [Fact]
     public void AModelThatIsClosedLeavesNothingBehind()
     {
         using var rig = new ScriptedRig();

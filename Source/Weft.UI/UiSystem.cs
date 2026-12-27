@@ -785,7 +785,7 @@ public sealed unsafe partial class UiSystem : EngineObject, IDisposable
 
             return 1;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception e) when (e is not OutOfMemoryException) // whatever a source of files throws: nothing may unwind through RmlUi's frames
         {
             Log.Warn("UI", $"{name} cannot be read: {e.Message}");
             return 0;

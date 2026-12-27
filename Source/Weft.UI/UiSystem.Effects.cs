@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Weft.Core.Logging;
 using Weft.Native.RmlUi;
 
 namespace Weft.UI;
@@ -50,7 +51,18 @@ public sealed unsafe partial class UiSystem
     private static void HostPopLayer(void* user) => s_active?._renderer?.PopLayer();
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static ulong HostSaveLayerAsTexture(void* user) => s_active?._renderer?.SaveLayerAsTexture() ?? 0;
+    private static ulong HostSaveLayerAsTexture(void* user)
+    {
+        try
+        {
+            return s_active?._renderer?.SaveLayerAsTexture() ?? 0;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Log.Error("UI", $"creating a texture failed: {e.Message}");
+            return 0;
+        }
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static ulong HostSaveLayerAsMaskImage(void* user) => s_active?._renderer?.SaveLayerAsMaskImage() ?? 0;
