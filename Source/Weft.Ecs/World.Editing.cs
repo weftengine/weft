@@ -104,7 +104,7 @@ public sealed unsafe partial class World
         // Flecs makes entities under a component for its fields (the reflection data) and under a module for what the module has: not the user's.
         for (Entity current = entity; !current.IsNull; current = GetParent(current))
         {
-            if ((uint)current.Id < Flecs.FirstUserEntityId || IsEngineEntity(current) || Flecs.HasId(Native, current.Id, _editorOnly.Id))
+            if (!IsUsersOwn(current))
             {
                 return false;
             }
@@ -112,6 +112,9 @@ public sealed unsafe partial class World
 
         return true;
     }
+
+    // The part of IsUserEntity that is about the entity itself, not about what it is under.
+    private bool IsUsersOwn(Entity entity) => (uint)entity.Id >= Flecs.FirstUserEntityId && !IsEngineEntity(entity) && !Flecs.HasId(Native, entity.Id, _editorOnly.Id);
 
     // One of the engine's or Flecs's own: the scope of the engine's entities, a component (or one the registry knows), a system, an observer or a module. Not the user's to have, to name or to destroy.
     private bool IsEngineEntity(Entity entity)
@@ -126,7 +129,7 @@ public sealed unsafe partial class World
     public List<Entity> Children(Entity parent)
     {
         var children = new List<Entity>();
-        if (IsAlive(parent))
+        if (IsUserEntity(parent))
         {
             Iter it = Flecs.Children(Native, parent.Id);
             while (Flecs.ChildrenNext(&it))
@@ -134,7 +137,7 @@ public sealed unsafe partial class World
                 for (int i = 0; i < it.Count; i++)
                 {
                     var child = new Entity(it.Entities[i]);
-                    if (IsUserEntity(child))
+                    if (IsUsersOwn(child))
                     {
                         children.Add(child);
                     }
@@ -155,7 +158,7 @@ public sealed unsafe partial class World
         for (int i = 0; i < all.AliveCount; i++)
         {
             var entity = new Entity(all.Ids[i]);
-            if (IsUserEntity(entity) && GetParent(entity).IsNull)
+            if (GetParent(entity).IsNull && IsUserEntity(entity))
             {
                 roots.Add(entity);
             }
