@@ -89,7 +89,7 @@ public sealed unsafe partial class ReplicationSystem
     private struct SentPacket
     {
         public uint Sequence;
-        public (uint NetId, long Tick)[] Entities;
+        public (ConnEntity Known, long Tick)[] Entities; // the copy itself: one that left and came back under the same net id is another
         public bool Confirmed;
     }
 
@@ -440,12 +440,9 @@ public sealed unsafe partial class ReplicationSystem
         }
 
         packet.Confirmed = true;
-        foreach ((uint netId, long tick) in packet.Entities)
+        foreach ((ConnEntity known, long tick) in packet.Entities)
         {
-            if (conn.Entities.TryGetValue(netId, out ConnEntity? known) && tick > known.AckedTick)
-            {
-                known.AckedTick = tick;
-            }
+            known.AckedTick = Math.Max(known.AckedTick, tick);
         }
     }
 
@@ -963,7 +960,7 @@ public sealed unsafe partial class ReplicationSystem
         _body.Clear();
         conn.Peer!.SnapshotBytes = 0;
         int sent = 0;
-        List<(uint, long)> included = [];
+        List<(ConnEntity, long)> included = [];
         int count = 0;
         int packets = 0;
         foreach (ConnEntity known in _candidates)
@@ -994,7 +991,7 @@ public sealed unsafe partial class ReplicationSystem
             }
 
             _body.WriteBytes(_record.Span);
-            included.Add((known.Track.NetId, _tick));
+            included.Add((known, _tick));
             known.LastSentTick = _tick;
             known.Priority = 0;
             count++;
@@ -1096,7 +1093,7 @@ public sealed unsafe partial class ReplicationSystem
         return true;
     }
 
-    private void FlushPacket(ServerConn conn, int count, List<(uint NetId, long Tick)> included)
+    private void FlushPacket(ServerConn conn, int count, List<(ConnEntity Known, long Tick)> included)
     {
         uint sequence = ++conn.Sequence;
         _packet.Clear();

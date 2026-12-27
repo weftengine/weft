@@ -475,6 +475,39 @@ public sealed class NetworkConditionsTests : IDisposable
     }
 
     [Fact]
+    public void AnEntityThatLeavesAndComesBackAtOnceComesWithAllItHas()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        client.Replication.SetFocus(Double3.Zero);
+        Program[] all = With(server, client);
+        Run(30, all);
+        try
+        {
+            Assert.True(server.Net.Simulate(100));
+            Entity crate = server.Spawn(new Double3(49, 0, 0), "Crate");
+            server.World.Set(crate, new Replicated { Relevance = 50 });
+            uint id = server.NetIdOf(crate);
+            int moves = 0;
+            Pump(() => client.World.TryGet(client.Find(id), out Health h) && h.Current == 10, all, extra: () => server.World.Set(crate, Transform.At(new Double3(49, ++moves * 0.001, 0))));
+            Run(20, all, extra: () => server.World.Set(crate, Transform.At(new Double3(49, ++moves * 0.001, 0))));
+            Entity first = client.Find(id);
+
+            // Out of reach for one tick, while confirmations of its old packets are on their way.
+            server.World.Set(crate, Transform.At(new Double3(57, 0, 0)));
+            Run(1, [server], 1f / 30);
+            server.World.Set(crate, Transform.At(new Double3(49, 0, 0)));
+            Pump(() => !client.Find(id).IsNull && client.Find(id) != first, all);
+            Pump(() => client.World.TryGet(client.Find(id), out Health h) && h.Current == 10, all, seconds: 4);
+        }
+        finally
+        {
+            _ = server.Net.Simulate(0);
+        }
+    }
+
+    [Fact]
     public void ThreeProgramsShareOneServerThatHasNoFocusForAnyone()
     {
         Program server = Make();

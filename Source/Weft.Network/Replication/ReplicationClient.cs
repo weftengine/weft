@@ -73,11 +73,11 @@ public sealed unsafe partial class ReplicationSystem
     }
 
     /// <summary>News of an entity that is applied when the time it was true at comes (every component but the placement, which is blended).</summary>
-    private sealed class PendingUpdate(long tick, uint netId, int wireId, byte[]? data, bool isParent, uint parent)
+    private sealed class PendingUpdate(long tick, ClientEntity known, int wireId, byte[]? data, bool isParent, uint parent)
     {
         public long Tick { get; } = tick;
 
-        public uint NetId { get; } = netId;
+        public ClientEntity Known { get; } = known;
 
         public int WireId { get; } = wireId;
 
@@ -775,7 +775,7 @@ public sealed unsafe partial class ReplicationSystem
             known.AuthorityDirty = true;
             if (record.HasParent)
             {
-                _pending.Enqueue(new PendingUpdate(tick, known.NetId, 0, null, true, record.Parent), (tick, _pendingOrder++));
+                _pending.Enqueue(new PendingUpdate(tick, known, 0, null, true, record.Parent), (tick, _pendingOrder++));
             }
 
             return;
@@ -830,18 +830,18 @@ public sealed unsafe partial class ReplicationSystem
             }
             else
             {
-                _pending.Enqueue(new PendingUpdate(tick, known.NetId, parsed.WireId, payload.ToArray(), false, 0), (tick, _pendingOrder++));
+                _pending.Enqueue(new PendingUpdate(tick, known, parsed.WireId, payload.ToArray(), false, 0), (tick, _pendingOrder++));
             }
         }
 
         foreach (int wireId in record.Removed)
         {
-            _pending.Enqueue(new PendingUpdate(tick, known.NetId, wireId, null, false, 0), (tick, _pendingOrder++));
+            _pending.Enqueue(new PendingUpdate(tick, known, wireId, null, false, 0), (tick, _pendingOrder++));
         }
 
         if (record.HasParent)
         {
-            _pending.Enqueue(new PendingUpdate(tick, known.NetId, 0, null, true, record.Parent), (tick, _pendingOrder++));
+            _pending.Enqueue(new PendingUpdate(tick, known, 0, null, true, record.Parent), (tick, _pendingOrder++));
         }
     }
 
@@ -905,9 +905,10 @@ public sealed unsafe partial class ReplicationSystem
 
     private void ApplyPending(PendingUpdate update)
     {
-        if (!_clientByNetId.TryGetValue(update.NetId, out ClientEntity? known) || !_world.IsAlive(known.Entity))
+        ClientEntity known = update.Known;
+        if (!_world.IsAlive(known.Entity) || !ReferenceEquals(_clientByNetId.GetValueOrDefault(known.NetId), known))
         {
-            return;
+            return; // it left, and may have come back as another copy
         }
 
         if (update.IsParent)

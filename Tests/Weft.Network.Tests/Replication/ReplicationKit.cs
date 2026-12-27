@@ -92,7 +92,7 @@ internal static class ReplicationKit
     }
 
     /// <summary>Steps for a number of frames whatever happens.</summary>
-    public static void Run(int frames, Program[] programs, float dt = 1f / 60f, int paceMilliseconds = 1)
+    public static void Run(int frames, Program[] programs, float dt = 1f / 60f, int paceMilliseconds = 1, Action? extra = null)
     {
         for (int i = 0; i < frames; i++)
         {
@@ -101,6 +101,7 @@ internal static class ReplicationKit
                 program.Step(dt);
             }
 
+            extra?.Invoke();
             System.Threading.Thread.Sleep(paceMilliseconds);
         }
     }
