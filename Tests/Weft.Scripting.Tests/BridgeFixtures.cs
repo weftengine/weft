@@ -117,11 +117,34 @@ public partial class Dog : Animal
     public bool Barks { get; set; } = true;
 }
 
-[WeftClass(ModsBlocked = true)]
+[WeftClass(ModsBlocked = true, Creatable = true)]
 public partial class Secret : EngineObject
 {
     [Method]
+    public static int Known() => 7;
+
+    [Method]
     public string Reveal() => "hidden";
+}
+
+/// <summary>Says which script is asking, wherever a script can get into a class.</summary>
+[WeftClass(Creatable = true)]
+public partial class Doorman : EngineObject
+{
+    private string _set = "";
+
+    [Property]
+    public string MadeFor { get; } = Asking();
+
+    [Property]
+    public string Guest
+    {
+        get => _set + " " + Asking();
+        set => _set = value + Asking();
+    }
+
+    [Method]
+    public static string Asking() => (ScriptCaller.Current as ScriptOwner)?.Id ?? "nobody";
 }
 
 [WeftClass(Scriptable = false)]

@@ -3,7 +3,8 @@ using System;
 namespace Weft.Reflection;
 
 /// <summary>
-/// Which script is calling the engine right now, on this thread: the scripting layer sets it around every method a script calls, so that an engine class that does work for the script (the UI
+/// Which script is calling the engine right now, on this thread: the scripting layer sets it around every method and constructor a script calls and every
+/// property it reads or sets, so that an engine class that does work for the script (the UI
 /// loading a document that has scripts of its own) can run that work as the same owner, under the same limits. Null outside a call from a script.
 /// </summary>
 public static class ScriptCaller

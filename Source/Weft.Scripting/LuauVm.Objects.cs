@@ -269,7 +269,10 @@ public sealed unsafe partial class LuauVm
     }
 
     /// <summary>The object a userdata stands for; an error for anything else, a destroyed object, or a class a mod may not use.</summary>
-    internal EngineObject GetObject(State* L, int index)
+    internal EngineObject GetObject(State* L, int index) => GetObject(L, index, out _);
+
+    /// <summary><see cref="GetObject(State*, int)"/>, and who is calling (<see cref="CallerOf"/>).</summary>
+    private EngineObject GetObject(State* L, int index, out ScriptOwner caller)
     {
         var reference = (ObjectRef*)Lua.Touserdatatagged(L, index, ObjectTag);
         if (reference is null)
@@ -282,13 +285,22 @@ public sealed unsafe partial class LuauVm
             throw new ValueException("attempt to use a destroyed object");
         }
 
-        ScriptOwner owner = CallerOf(L);
-        if (owner.IsMod && IsModsBlocked(obj.Class))
+        caller = CallerOf(L);
+        if (caller.IsMod)
         {
-            throw new ValueException($"mod \"{owner.Id}\" can't use {obj.Class.Name}: it is the base game's");
+            RequireAllowed(caller, obj.Class);
         }
 
         return obj;
+    }
+
+    // An error when it is a mod that calls and the class is not for mods.
+    private static void RequireAllowed(ScriptOwner owner, ClassInfo info)
+    {
+        if (owner.IsMod && IsModsBlocked(info))
+        {
+            throw new ValueException($"mod \"{owner.Id}\" can't use {info.Name}: it is the base game's");
+        }
     }
 
     private static bool IsModsBlocked(ClassInfo info)
@@ -524,7 +536,7 @@ public sealed unsafe partial class LuauVm
     private static int ObjectIndexBody(State* L)
     {
         LuauVm vm = VmOf(L);
-        EngineObject obj = vm.GetObject(L, 1);
+        EngineObject obj = vm.GetObject(L, 1, out ScriptOwner caller);
         if (!Stack.Is(L, 2, LuaType.Tstring))
         {
             throw new ValueException("an object is indexed by the names of its members");
@@ -535,7 +547,13 @@ public sealed unsafe partial class LuauVm
         switch (member.Kind)
         {
             case MemberKind.Property:
-                vm.PushValue(L, member.Property!.Getter(obj));
+                Value read;
+                using (ScriptCaller.Enter(caller))
+                {
+                    read = member.Property!.Getter(obj);
+                }
+
+                vm.PushValue(L, read);
                 return 1;
             case MemberKind.Method:
                 Lua.Pushnumber(L, member.Index);
@@ -554,7 +572,7 @@ public sealed unsafe partial class LuauVm
     private static int ObjectNewIndexBody(State* L)
     {
         LuauVm vm = VmOf(L);
-        EngineObject obj = vm.GetObject(L, 1);
+        EngineObject obj = vm.GetObject(L, 1, out ScriptOwner caller);
         if (!Stack.Is(L, 2, LuaType.Tstring))
         {
             throw new ValueException("an object is indexed by the names of its members");
@@ -577,7 +595,7 @@ public sealed unsafe partial class LuauVm
             throw new ValueException($"bad value for {obj.Class.Name}.{member.Name}: {e.Message}");
         }
 
-        using (ScriptCaller.Enter(vm.CallerOf(L)))
+        using (ScriptCaller.Enter(caller))
         {
             property.Setter!(obj, in value);
         }
@@ -648,10 +666,11 @@ public sealed unsafe partial class LuauVm
             }
 
             Lua.Createtable(_main, 0, 4);
+            _classList.Add(info);
+            int classIndex = _classList.Count - 1;
             if (info.Creatable)
             {
-                _classList.Add(info);
-                Lua.Pushnumber(_main, _classList.Count - 1);
+                Lua.Pushnumber(_main, classIndex);
                 Lua.PushManagedFunction(_main, &ClassNew, NativeName(info.Name + ".new"), 1);
                 SetField("new");
             }
@@ -660,7 +679,7 @@ public sealed unsafe partial class LuauVm
             {
                 if (method.IsStatic)
                 {
-                    PushStaticFunction(method, info.Name);
+                    PushStaticFunction(method, info.Name, classIndex);
                     SetField(method.ScriptName);
                 }
             }
@@ -677,7 +696,7 @@ public sealed unsafe partial class LuauVm
             Lua.Createtable(_main, 0, library.Methods.Length);
             foreach (MethodDef method in library.Methods)
             {
-                PushStaticFunction(method, library.Name);
+                PushStaticFunction(method, library.Name, NoClass);
                 SetField(method.ScriptName);
             }
 
@@ -701,10 +720,14 @@ public sealed unsafe partial class LuauVm
         }
     }
 
-    private void PushStaticFunction(MethodDef method, string owner)
+    private const int NoClass = -1;
+
+    // The function's upvalues: the method, and the class it is of (NoClass for a library's).
+    private void PushStaticFunction(MethodDef method, string owner, int classIndex)
     {
         Lua.Pushnumber(_main, IndexOf(method));
-        Lua.PushManagedFunction(_main, &StaticCall, NativeName(owner + "." + method.ScriptName), 1);
+        Lua.Pushnumber(_main, classIndex);
+        Lua.PushManagedFunction(_main, &StaticCall, NativeName(owner + "." + method.ScriptName), 2);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -714,6 +737,12 @@ public sealed unsafe partial class LuauVm
     {
         LuauVm vm = VmOf(L);
         MethodDef method = vm._methods[(int)Lua.Tonumberx(L, Lua.Globalsindex - 2, null)];
+        int classIndex = (int)Lua.Tonumberx(L, Lua.Globalsindex - 3, null);
+        if (classIndex != NoClass)
+        {
+            RequireAllowed(vm.CallerOf(L), vm._classList[classIndex]);
+        }
+
         return vm.InvokeMethod(L, null, method, 1);
     }
 
@@ -724,7 +753,15 @@ public sealed unsafe partial class LuauVm
     {
         LuauVm vm = VmOf(L);
         ClassInfo info = vm._classList[(int)Lua.Tonumberx(L, Lua.Globalsindex - 2, null)];
-        vm.PushObject(L, info.Create(), owned: true);
+        ScriptOwner caller = vm.CallerOf(L);
+        RequireAllowed(caller, info);
+        EngineObject made;
+        using (ScriptCaller.Enter(caller))
+        {
+            made = info.Create();
+        }
+
+        vm.PushObject(L, made, owned: true);
         return 1;
     }
 

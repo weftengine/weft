@@ -295,6 +295,25 @@ public class BridgeTests
         Assert.Equal("hidden", f.Run("return secret:reveal()")[0].ToStringValue());
         Assert.StartsWith("mod \"evilmod\" can't use Secret: it is the base game's", f.Fails("return secret:reveal()", mod).Message);
         Assert.Contains("can't use Secret", f.Fails("return secret.x", mod).Message);
+
+        // Neither can a mod make one, or call what needs no object.
+        Assert.Equal("hidden", f.Run("return Secret.new():reveal()")[0].ToStringValue());
+        Assert.Equal(7.0, f.Run("return Secret.known()")[0].ToDouble());
+        Assert.StartsWith("mod \"evilmod\" can't use Secret: it is the base game's", f.Fails("return Secret.new()", mod).Message);
+        Assert.StartsWith("mod \"evilmod\" can't use Secret: it is the base game's", f.Fails("return Secret.known()", mod).Message);
+    }
+
+    [Fact]
+    public void TheEngineKnowsWhichScriptCallsItInAConstructorAPropertyAndAFunction()
+    {
+        using var f = new VmFixture();
+        ScriptOwner mod = f.Vm.CreateOwner("goodmod", isMod: true);
+        const string Ask = "local d = Doorman.new() d.guest = '' return d.made_for .. ' ' .. d.guest .. ' ' .. Doorman.asking()";
+
+        Assert.Equal("goodmod goodmod goodmod goodmod", f.Run(Ask, mod)[0].ToStringValue());
+        string game = f.Vm.BaseOwner.Id;
+        Assert.Equal($"{game} {game} {game} {game}", f.Run(Ask)[0].ToStringValue());
+        Assert.Null(ScriptCaller.Current);
     }
 
     [Theory]
