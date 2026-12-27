@@ -60,6 +60,9 @@ public sealed unsafe class BehaviourHost : IDisposable
 
         public bool Enabled { get; set; }
 
+        /// <summary>What the last of on_enable and on_disable said (false: neither was called yet).</summary>
+        public bool ToldEnabled { get; set; }
+
         public bool Awoken { get; set; }
 
         public bool Started { get; set; }
@@ -542,12 +545,19 @@ public sealed unsafe class BehaviourHost : IDisposable
             ContactInterestChanged?.Invoke(entity);
         }
 
-        Refresh(instance, data, creating: true);
+        Refresh(instance, data);
         instance.Awoken = true;
         Call(instance, BehaviourCallback.Awake);
-        if (instance.Enabled && !instance.Dead && !instance.Failed)
+        CallEnabled(instance);
+    }
+
+    // on_enable or on_disable, when the instance is enabled and has not been told, or the other way round: every on_disable has an on_enable before it, also when on_awake switches the behaviour or removes it.
+    private void CallEnabled(Instance instance)
+    {
+        if (instance.Awoken && !instance.Dead && !instance.Failed && instance.Enabled != instance.ToldEnabled)
         {
-            Call(instance, BehaviourCallback.Enable);
+            instance.ToldEnabled = instance.Enabled;
+            Call(instance, instance.Enabled ? BehaviourCallback.Enable : BehaviourCallback.Disable);
         }
     }
 
@@ -599,12 +609,8 @@ public sealed unsafe class BehaviourHost : IDisposable
 
         if (callbacks && instance.Awoken && !instance.Failed)
         {
-            if (instance.Enabled)
-            {
-                instance.Enabled = false;
-                Call(instance, BehaviourCallback.Disable);
-            }
-
+            instance.Enabled = false;
+            CallEnabled(instance);
             Call(instance, BehaviourCallback.Destroy);
         }
 
@@ -623,7 +629,7 @@ public sealed unsafe class BehaviourHost : IDisposable
     }
 
     // The component changed (the Inspector, a script's world:set, a scene update): the values that differ go into self, and a change of `enabled` is on_enable or on_disable.
-    private void Refresh(Instance instance, byte* data, bool creating = false)
+    private void Refresh(Instance instance, byte* data)
     {
         ComponentInfo info = instance.Watched.Info;
         byte[] last = instance.Last ?? [];
@@ -677,8 +683,6 @@ public sealed unsafe class BehaviourHost : IDisposable
         {
             SetEnabled(instance, enabled);
         }
-
-        _ = creating;
     }
 
     private void SetEnabled(Instance instance, bool enabled)
@@ -689,11 +693,7 @@ public sealed unsafe class BehaviourHost : IDisposable
         }
 
         instance.Enabled = enabled;
-        _dirty = true;
-        if (instance.Awoken && !instance.Failed)
-        {
-            Call(instance, enabled ? BehaviourCallback.Enable : BehaviourCallback.Disable);
-        }
+        CallEnabled(instance);
     }
 
     private void SetSelf(Instance instance, string name, in Value value)

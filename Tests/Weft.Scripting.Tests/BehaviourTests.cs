@@ -665,6 +665,30 @@ public class BehaviourTests
         Assert.Equal(["mine new"], rig.Log);
     }
 
+    [Theory]
+    [InlineData("world:remove_behaviour(self.entity, path)", "awake destroy")]
+    [InlineData("world:set_behaviour_enabled(self.entity, path, false)", "awake")]
+    [InlineData("world:set_behaviour_enabled(self.entity, path, false) world:set_behaviour_enabled(self.entity, path, true)", "awake enable")]
+    public void OnDisableComesOnlyAfterOnEnable(string inAwake, string expected)
+    {
+        using var rig = new BehaviourRig();
+        string path = rig.Module("switch", "");
+        rig.Module("switch", $$"""
+            local path = '{{path}}'
+            local M = {}
+            function M.on_awake(self) print('awake') {{inAwake}} end
+            function M.on_enable(self) print('enable') end
+            function M.on_disable(self) print('disable') end
+            function M.on_destroy(self) print('destroy') end
+            return M
+            """);
+
+        rig.Run($"world:add_behaviour(world:create_entity(), '{path}')");
+        rig.Frame();
+
+        Assert.Equal(expected.Split(' '), rig.Log);
+    }
+
     [Fact]
     public void ASessionThatEndsBeforeItsFirstFrameDoesNotStartItsBehaviours()
     {
