@@ -32,7 +32,8 @@ jobs:
         with:
           fetch-depth: 0
       # A pull request is compared with its base; a push to main with the last commit of main whose whole run was green, not with the push before it, which may have failed or never run. Everything else (a run
-      # by hand, no green run to compare with) builds. The list is of what no build or test reads: anything that is not on it is the engine.
+      # by hand, no green run to compare with) builds. The first list is of what no build or test reads: anything that is not on it is the engine. The second is of the pages
+      # that a test compares with the code (Tests/Weft.Build.Tests/SolutionTests.cs checks that it has them all).
       - name: What changed
         id: changes
         env:
@@ -47,8 +48,9 @@ jobs:
             base=$(gh run list --workflow runner.yml --branch main --event push --status success --limit 1 --json headSha --jq '.[0].headSha // ""' || true)
           fi
           if [ -n "$base" ] && git merge-base --is-ancestor "$base" HEAD; then
-            changed=$(git diff --name-only "$base" HEAD -- . ':!Docs' ':!mkdocs.yml' ':(exclude,glob)*.md' ':!LICENSE' ':!cliff.toml' ':!.github/ISSUE_TEMPLATE' ':!.github/PULL_REQUEST_TEMPLATE.md')
-            [ -n "$changed" ] || engine=false
+            changed=$(git diff --name-only "$base" HEAD -- . ':!Docs' ':(exclude,glob)*.md' ':!LICENSE' ':!cliff.toml' ':!.github/ISSUE_TEMPLATE' ':!.github/PULL_REQUEST_TEMPLATE.md')
+            tested=$(git diff --name-only "$base" HEAD -- Docs/manual/editor/index.md Docs/manual/assets/import.md Docs/manual/assets/formats.md Docs/engine/content/binary-formats.md)
+            [ -n "$changed$tested" ] || engine=false
           fi
           echo "Compared with ${base:-nothing}: engine=$engine"
           echo "engine=$engine" >> "$GITHUB_OUTPUT"

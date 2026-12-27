@@ -31,6 +31,23 @@ public sealed class SolutionTests
         Assert.Equal(shell, windows);
     }
 
+    [Fact]
+    public void AChangeToAPageThatATestReadsRunsTheTests()
+    {
+        // CI does not build when only documentation changed: a page that a test compares with the code is not only documentation.
+        string root = Root();
+        string workflow = File.ReadAllText(Path.Combine(root, ".github", "workflows", "static_checks.yml"));
+        string[] pages = [.. Directory.EnumerateFiles(Path.Combine(root, "Tests"), "*.cs", SearchOption.AllDirectories)
+            .SelectMany(file => Regex.Matches(File.ReadAllText(file), "\"Docs\"((?:, \"[^\"]+\")+)").Select(m => "Docs/" + m.Groups[1].Value[2..].Replace("\"", "", StringComparison.Ordinal).Replace(", ", "/", StringComparison.Ordinal)))
+            .Distinct()
+            .Where(page => File.Exists(Path.Combine(root, page)))];
+
+        Assert.Contains("Docs/manual/editor/index.md", pages);
+        Assert.All(pages, page => Assert.Contains(page, workflow, StringComparison.Ordinal));
+        Assert.DoesNotContain(":!mkdocs.yml", workflow, StringComparison.Ordinal);                        // VersionCheckTests reads it
+    }
+
+    /// <summary>The root of the repository.</summary>
     internal static string Root()
     {
         string root = AppContext.BaseDirectory;
