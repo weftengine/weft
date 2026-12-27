@@ -237,6 +237,24 @@ public sealed class ReplicationTests : IDisposable
     }
 
     [Fact]
+    public void NamesThatAreTooLongForTheWireDoNotTakeTheEntityWithThem()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        string name = string.Concat(Enumerable.Repeat("née ", 90)); // 450 bytes
+        Entity entity = server.Spawn(Double3.Zero, name, health: 5);
+        Entity odd = server.World.DefineComponent(new string('c', 200), new[] { ("Value", FieldKind.Float32) });
+        server.World.Add(entity, odd);
+        uint id = server.NetIdOf(entity);
+
+        Pump(() => client.World.TryGet(client.Find(id), out Health h) && h.Current == 5, With(server, client));
+        string arrived = client.World.GetName(client.Find(id))!;
+        Assert.StartsWith(arrived.TrimEnd(), name, StringComparison.Ordinal);
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(arrived), 250, 256);
+    }
+
+    [Fact]
     public void TwoClientsSeeTheSameWorld()
     {
         Program server = Make();

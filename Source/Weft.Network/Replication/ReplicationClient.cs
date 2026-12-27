@@ -352,7 +352,7 @@ public sealed unsafe partial class ReplicationSystem
         int count = reader.ReadCount(6);
         for (int i = 0; i < count; i++)
         {
-            string name = reader.ReadString(128);
+            string name = reader.ReadString(Protocol.MaxComponentNameBytes);
             uint hash = reader.ReadUInt32();
             byte flags = reader.ReadByte();
             _clientComponents[(int)(first + i)] = new ClientComponent(name, hash) { OwnerWritable = (flags & Protocol.ComponentOwnerWritable) != 0 };
@@ -401,8 +401,8 @@ public sealed unsafe partial class ReplicationSystem
         uint netId = reader.ReadVarUInt32();
         uint parentNetId = reader.ReadVarUInt32();
         byte flags = reader.ReadByte();
-        string name = reader.ReadString(256);
-        string prefab = (flags & Protocol.SpawnHasPrefab) != 0 ? reader.ReadString(1024) : "";
+        string name = reader.ReadString(Protocol.MaxEntityNameBytes);
+        string prefab = (flags & Protocol.SpawnHasPrefab) != 0 ? reader.ReadString(Protocol.MaxPrefabBytes) : "";
         if (netId == 0 || _clientByNetId.ContainsKey(netId))
         {
             return;

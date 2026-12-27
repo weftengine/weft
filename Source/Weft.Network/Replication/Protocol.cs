@@ -60,6 +60,15 @@ internal static class Protocol
     /// <summary>Client to server, <see cref="LaneOwner"/>: the inputs of the newest ticks of prediction.</summary>
     public const byte MessageInput = 35;
 
+    /// <summary>The most bytes of an entity's name: a longer one is cut.</summary>
+    public const int MaxEntityNameBytes = 256;
+
+    /// <summary>The most bytes of the reference to a prefab.</summary>
+    public const int MaxPrefabBytes = 1024;
+
+    /// <summary>The most bytes of a component's name: one with a longer name is not replicated.</summary>
+    public const int MaxComponentNameBytes = 128;
+
     // The flags of a spawn.
     public const byte SpawnHasPrefab = 1;
 

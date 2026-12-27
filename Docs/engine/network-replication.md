@@ -43,7 +43,7 @@ Each server tick (`tick_rate`, default 30 Hz) runs five steps:
 
 ## Messages
 
-Little-endian; **varint** is unsigned LEB128; **string** is varint length + UTF-8 (caps: version 64 B, name 256 B, prefab 1024 B, component/call name 128 B). Byte 0 is message type.
+Little-endian; **varint** is unsigned LEB128; **string** is varint length + UTF-8 (caps: version 64 B, name 256 B, prefab 1024 B, component/call name 128 B; the server cuts a longer entity name, spawns a bare entity for a longer prefab and skips a component with a longer name, each with one warning). Byte 0 is message type.
 
 | Lane | Direction | Message types | Reliable |
 |---|---|---|---|

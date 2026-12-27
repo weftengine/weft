@@ -76,6 +76,19 @@ internal sealed class WireWriter
 
     public void WriteBytes(ReadOnlySpan<byte> bytes) => bytes.CopyTo(Reserve(bytes.Length));
 
+    /// <summary>The start of a text that takes at most that many bytes, with no character cut in two.</summary>
+    public static string Cut(string text, int maxBytes)
+    {
+        if (Encoding.UTF8.GetByteCount(text) <= maxBytes)
+        {
+            return text;
+        }
+
+        Span<byte> bytes = new byte[maxBytes];
+        Encoding.UTF8.GetEncoder().Convert(text, bytes, flush: true, out int used, out _, out _);
+        return text[..used];
+    }
+
     public void WriteString(string? text)
     {
         if (string.IsNullOrEmpty(text))

@@ -667,12 +667,24 @@ public sealed unsafe partial class ReplicationSystem
         Entity entity = track.Entity;
         if (track.Name.Length == 0 && _world.GetName(entity) is { Length: > 0 } name)
         {
-            track.Name = name;
+            track.Name = WireWriter.Cut(name, Protocol.MaxEntityNameBytes);
+            if (track.Name.Length != name.Length)
+            {
+                WarnOnce(name, $"The name of an entity is cut to {Protocol.MaxEntityNameBytes} bytes for the clients: {track.Name}");
+            }
         }
 
         if (track.Prefab.Length == 0 && _world.IsPrefabInstance(entity))
         {
-            track.Prefab = _world.PrefabOf(entity) ?? "";
+            string prefab = _world.PrefabOf(entity) ?? "";
+            if (System.Text.Encoding.UTF8.GetByteCount(prefab) > Protocol.MaxPrefabBytes)
+            {
+                WarnOnce(prefab, $"The clients cannot be told of a prefab whose path is over {Protocol.MaxPrefabBytes} bytes: they get a bare entity in place of {prefab}");
+            }
+            else
+            {
+                track.Prefab = prefab;
+            }
         }
 
         Entity parent = _world.GetParent(entity);
@@ -696,6 +708,12 @@ public sealed unsafe partial class ReplicationSystem
         {
             if (!ComponentCodec.IsReplicable(info))
             {
+                continue;
+            }
+
+            if (System.Text.Encoding.UTF8.GetByteCount(info.Name) > Protocol.MaxComponentNameBytes)
+            {
+                WarnOnce(info.Name, $"The component {info.Name} is not replicated: its name is over {Protocol.MaxComponentNameBytes} bytes.");
                 continue;
             }
 
@@ -759,6 +777,16 @@ public sealed unsafe partial class ReplicationSystem
         }
 
         track.Position = _world.TryGet(entity, out WorldTransform world) ? world.Position : _world.TryGet(entity, out Transform local) ? local.Position : default;
+    }
+
+    private readonly HashSet<string> _warnedNames = new(StringComparer.Ordinal);
+
+    private void WarnOnce(string name, string message)
+    {
+        if (_warnedNames.Count < 64 && _warnedNames.Add(name))
+        {
+            Log.Warn("Replication", message);
+        }
     }
 
     private int WireIdOf(ComponentInfo info)
