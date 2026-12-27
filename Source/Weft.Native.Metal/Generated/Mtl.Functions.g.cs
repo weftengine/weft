@@ -150,7 +150,7 @@ public static unsafe partial class Mtl
     [DllImport(LibraryName, EntryPoint = "weft_mtl_event_wait", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern int EventWait(Event* @event, ulong value, ulong timeout_ms);
 
-    /// <summary>A fence orders encoders of one command buffer. Metal does not track what a shader reaches through an address or an argument buffer, so the backend chains its encoders: each waits for the fence at its start (when an encoder came before it) and updates it at its end.</summary>
+    /// <summary>A fence orders encoders, in the order their command buffers are committed. Metal does not track what a shader reaches through an address or an argument buffer, so the backend chains its encoders: each waits for the fence at its start (when an encoder came before it) and updates it at its end.</summary>
     [DllImport(LibraryName, EntryPoint = "weft_mtl_fence_create", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern Fence* FenceCreate(Device* device);
 

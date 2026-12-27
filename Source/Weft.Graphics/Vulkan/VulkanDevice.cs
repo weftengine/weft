@@ -318,6 +318,8 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
         Require(vulkan12.ScalarBlockLayout, "scalarBlockLayout");
         Require(vulkan12.HostQueryReset, "hostQueryReset");
         Require(features.Features.DrawIndirectFirstInstance, "drawIndirectFirstInstance"); // the cull pass's commands say which instance a draw is for by their first instance
+        Require(features.Features.ShaderInt64, "shaderInt64"); // the arithmetic on buffer addresses in the shaders
+        Require(features.Features.ShaderStorageImageExtendedFormats, "shaderStorageImageExtendedFormats"); // the light probes' distances are a storage image of two half floats
         return missing;
     }
 
@@ -425,6 +427,7 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
             : missingRayExtensions.Length > 0 ? "missing " + string.Join(", ", missingRayExtensions)
             : supportedAccel.AccelerationStructure == 0 ? "the GPU has no accelerationStructure feature"
             : supportedRayQuery.RayQuery == 0 ? "the GPU has no rayQuery feature"
+            : supported.Features.ShaderStorageImageReadWithoutFormat == 0 || supported.Features.ShaderStorageImageWriteWithoutFormat == 0 ? "the GPU has no storage images without a format, which the path tracer uses"
             : "";
         bool rayQuery = rayQueryStatus.Length == 0;
 
@@ -470,12 +473,10 @@ public sealed unsafe partial class VulkanDevice : GraphicsDevice
                 SamplerAnisotropy = supported.Features.SamplerAnisotropy,
                 TextureCompressionBC = supported.Features.TextureCompressionBC,
                 TextureCompressionASTC_LDR = supported.Features.TextureCompressionASTC_LDR,
-                DepthClamp = supported.Features.DepthClamp,
-                FillModeNonSolid = supported.Features.FillModeNonSolid,
                 MultiDrawIndirect = supported.Features.MultiDrawIndirect,
                 DrawIndirectFirstInstance = supported.Features.DrawIndirectFirstInstance,
-                ShaderInt64 = supported.Features.ShaderInt64,
-                ShaderStorageImageExtendedFormats = supported.Features.ShaderStorageImageExtendedFormats,   // the light probes' distance atlas is a storage image of two half floats
+                ShaderInt64 = 1,
+                ShaderStorageImageExtendedFormats = 1,
                 ShaderStorageImageReadWithoutFormat = supported.Features.ShaderStorageImageReadWithoutFormat,
                 ShaderStorageImageWriteWithoutFormat = supported.Features.ShaderStorageImageWriteWithoutFormat,
             },

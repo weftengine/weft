@@ -61,6 +61,42 @@ public class ShaderCompilationTests
         Assert.Empty(shader.Warnings);
         Assert.All(modules.Append("common.slang"), module => Assert.Contains(shader.Dependencies, d => Path.GetFileName(d) == module));
         Assert.All(shader.EntryPoints, entryPoint => Assert.Empty(PointerVariables(shader.Spirv(entryPoint))));
+        Assert.All(shader.EntryPoints, entryPoint => Assert.Empty(CapabilitiesBeyondTheBaseline(shader.Spirv(entryPoint))));
+    }
+
+    /// <summary>
+    /// The SPIR-V capabilities a shader declares that no GPU was asked for. A new one here needs its feature in the baseline (<c>VulkanDevice.MissingFeatures</c>) and enabled on the device, or an effect that is off
+    /// without it; then it goes into the list.
+    /// </summary>
+    private static List<uint> CapabilitiesBeyondTheBaseline(byte[] spirv)
+    {
+        const uint RayQuery = 4472;
+        uint[] baseline =
+        [
+            1,    // Shader
+            11,   // Int64: shaderInt64
+            49,   // StorageImageExtendedFormats: shaderStorageImageExtendedFormats
+            50,   // ImageQuery
+            4427, // DrawParameters: shaderDrawParameters
+            5347, // PhysicalStorageBufferAddresses: bufferDeviceAddress
+            5379, // DemoteToHelperInvocation: shaderDemoteToHelperInvocation
+        ];
+        uint[] withRayQueries = [RayQuery, 55, 56]; // and StorageImageReadWithoutFormat, StorageImageWriteWithoutFormat: a device that has not all of them has no ray queries
+        var declared = new List<uint>();
+        for (int at = 5 * 4; at < spirv.Length;)
+        {
+            uint first = BitConverter.ToUInt32(spirv, at);
+            if ((first & 0xFFFF) != 17) // OpCapability: they come first
+            {
+                break;
+            }
+
+            declared.Add(BitConverter.ToUInt32(spirv, at + 4));
+            at += (int)(first >> 16) * 4;
+        }
+
+        Assert.NotEmpty(declared);
+        return declared.FindAll(capability => !baseline.Contains(capability) && !(declared.Contains(RayQuery) && withRayQueries.Contains(capability)));
     }
 
     /// <summary>The variants the engine's import compiles ahead of time (<c>forward.slang.wimp</c>): forward.slang that traces rays, for the shadows, the reflections and the probes' hits of reflections.</summary>
@@ -85,6 +121,7 @@ public class ShaderCompilationTests
         Assert.DoesNotContain(plain.Dependencies, d => d.EndsWith("rt_reflections.slang", StringComparison.Ordinal));
         Assert.Contains(plain.Dependencies, d => d.EndsWith("gi.slang", StringComparison.Ordinal));   // the light probes are read by the plain forward pass too: they need no ray queries
         Assert.All(variant.EntryPoints, entryPoint => Assert.Empty(PointerVariables(variant.Spirv(entryPoint))));
+        Assert.All(variant.EntryPoints, entryPoint => Assert.Empty(CapabilitiesBeyondTheBaseline(variant.Spirv(entryPoint))));
     }
 
     /// <summary>

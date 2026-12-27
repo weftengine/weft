@@ -53,6 +53,56 @@ public sealed unsafe class VulkanFailureTests(GpuFixture gpu) : GpuTest(gpu)
         return instance;
     }
 
+    private static delegate* unmanaged[Cdecl]<VkPhysicalDevice, VkPhysicalDeviceFeatures2*, void> s_features;
+    private static delegate*<ref VkPhysicalDeviceFeatures, void> s_without;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void Features(VkPhysicalDevice device, VkPhysicalDeviceFeatures2* features)
+    {
+        s_features(device, features);
+        s_without(ref features->Features);
+    }
+
+    private static void WithoutInt64(ref VkPhysicalDeviceFeatures features) => features.ShaderInt64 = 0;
+
+    private static void WithoutExtendedFormats(ref VkPhysicalDeviceFeatures features) => features.ShaderStorageImageExtendedFormats = 0;
+
+    private static void WithoutFormatlessReads(ref VkPhysicalDeviceFeatures features) => features.ShaderStorageImageReadWithoutFormat = 0;
+
+    private static VulkanInstance InstanceOfGpusWithout(delegate*<ref VkPhysicalDeviceFeatures, void> without)
+    {
+        VulkanInstance instance = VulkanInstance.Create(new VulkanInstanceOptions());
+        s_features = instance.Commands.GetPhysicalDeviceFeatures2;
+        s_without = without;
+        typeof(VkInstanceCommands).GetField(nameof(VkInstanceCommands.GetPhysicalDeviceFeatures2), BindingFlags.Public | BindingFlags.Instance)!
+            .SetValue(instance.Commands, (nint)(delegate* unmanaged[Cdecl]<VkPhysicalDevice, VkPhysicalDeviceFeatures2*, void>)&Features);
+        return instance;
+    }
+
+    [Fact]
+    public void AGpuWithoutWhatTheShadersUseIsRefusedWithTheReason()
+    {
+        RequireVulkan();
+        using (VulkanInstance instance = InstanceOfGpusWithout(&WithoutInt64))
+        {
+            Assert.All(VulkanDevice.EnumeratePhysicalDevices(instance), gpu => Assert.Contains("shaderInt64", gpu.Reasons));
+        }
+
+        using (VulkanInstance instance = InstanceOfGpusWithout(&WithoutExtendedFormats))
+        {
+            Assert.All(VulkanDevice.EnumeratePhysicalDevices(instance), gpu => Assert.Contains("shaderStorageImageExtendedFormats", gpu.Reasons));
+        }
+    }
+
+    [Fact]
+    public void AGpuThatCannotRunThePathTracerHasNoRayTracing()
+    {
+        RequireVulkan();
+        using VulkanInstance instance = InstanceOfGpusWithout(&WithoutFormatlessReads);
+        using VulkanDevice device = VulkanDevice.Create(instance);
+        Assert.False(device.SupportsRayQuery);
+    }
+
     [Fact]
     public void ADeviceThatCannotBeSetUpLeavesTheInstanceToItsCaller()
     {
