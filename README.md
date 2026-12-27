@@ -91,6 +91,12 @@ See [`Docs/contributing/help-wanted.md`](Docs/contributing/help-wanted.md) or op
 - **Reviewers:** `unsafe`/interop code, native shims, public APIs, and documentation.
 - **Contributors:** rendering, editor panels, tools, samples, Luau API, benchmarks.
 
+## AI-assisted development
+
+Parts of Weft are written with the help of AI, under my review. I direct the project, test the results and take responsibility for every release.
+
+Bug reports and code reviews are always welcome. Contributors can use AI too: see [the guidelines](CONTRIBUTING.md#ai-assisted-contributions).
+
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) (scope, conventions, DCO sign-off, AI guidelines), follow the [Code of Conduct](CODE_OF_CONDUCT.md), and report vulnerabilities privately via [SECURITY.md](SECURITY.md).

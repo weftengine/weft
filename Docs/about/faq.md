@@ -22,4 +22,4 @@ Not out of the box—Weft ships only redistributable libraries (OpenAL Soft). Re
 Keep the Apache-2.0 license and `NOTICE` with redistributed engine copies, plus any required notices in [THIRD_PARTY_NOTICES.md](https://github.com/weftengine/weft/blob/main/Legal/THIRD_PARTY_NOTICES.md). No royalties or logo screens are required.
 
 **Is the engine written with AI?**
-Parts are written with an AI assistant under maintainer review and test coverage. See [CONTRIBUTING.md](https://github.com/weftengine/weft/blob/main/CONTRIBUTING.md).
+Parts of it are, under maintainer review. See [AI-assisted development](https://github.com/weftengine/weft#ai-assisted-development).
