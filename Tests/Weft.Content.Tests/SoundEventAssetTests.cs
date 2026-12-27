@@ -127,6 +127,40 @@ public class SoundEventAssetTests
         Assert.Equal("res://m.ogg", Assert.Single(parsed.Clips).Path);
     }
 
+    private sealed class Sink : Weft.Core.Logging.ILogSink
+    {
+        public System.Collections.Generic.List<string> Messages { get; } = [];
+
+        public void Write(in Weft.Core.Logging.LogEntry entry)
+        {
+            lock (Messages)
+            {
+                Messages.Add(entry.Message);
+            }
+        }
+    }
+
+    [Fact]
+    public void WhatTheFormatDoesNotKnowIsSaidAndANewerVersionIsRefused()
+    {
+        var sink = new Sink();
+        Weft.Core.Logging.Log.AddSink(sink);
+        try
+        {
+            SoundEventAsset parsed = SoundEventAsset.Parse("<SoundEvent volumMin=\"0.5\">\n<Clip path=\"res://m.ogg\" wieght=\"2\"/></SoundEvent>", "misspelt.wsfx");
+            Assert.Equal(1f, parsed.VolumeMin);
+            Assert.Contains(sink.Messages, m => m.Contains("misspelt.wsfx", StringComparison.Ordinal) && m.Contains("volumMin", StringComparison.Ordinal));
+            Assert.Contains(sink.Messages, m => m.Contains("misspelt.wsfx:2", StringComparison.Ordinal) && m.Contains("wieght", StringComparison.Ordinal));
+        }
+        finally
+        {
+            Weft.Core.Logging.Log.RemoveSink(sink);
+        }
+
+        Assert.Contains("version 2", Assert.Throws<ContentException>(() => SoundEventAsset.Parse("<SoundEvent version=\"2\"/>", "newer.wsfx")).Message, StringComparison.Ordinal);
+        Assert.ThrowsAny<ContentException>(() => SoundEventAsset.Parse("<!DOCTYPE SoundEvent [<!ENTITY a \"b\">]><SoundEvent bus=\"&a;\"/>", "dtd.wsfx"));
+    }
+
     [Fact]
     public void ALoadReadsTextWithAByteOrderMarkAndCookedXml()
     {
