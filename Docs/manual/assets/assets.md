@@ -5,7 +5,7 @@ Assets can be referenced by virtual path (`res://models/car.glb`) or by UID (`ui
 ## Combined references (`path|uid`)
 
 Scenes, prefabs, and materials store `res://path|uid://...`.
-- The engine resolves by **UID first**, then falls back to the path if the UID is missing.
+- The engine takes the file at the **path first**: a file you put at that path is the one that is used. When there is no file at the path, it looks for the one that has the UID, wherever that was moved, and logs that the reference is out of date.
 - Renaming or moving an asset in the [Assets panel](../editor/assets-panel.md) updates paths across referencing files while keeping the UID intact.
 
 ## Where UIDs live
