@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -124,10 +125,19 @@ public sealed unsafe class GpuModel : IDisposable
         }
 
         _textures = new GpuTextureSet(device, model.Textures, quality, streamer, instrumented: true);
-        Materials = CreateMaterials(model, _textures);
-        MaterialUses = StreamedUse.Register(model.Materials, _textures.Streamed, Materials);
-        (Vertices, SkinVertices, IndexRange, Clusters, Nodes) = UploadGeometry(model);
-        NodeUvDensity = streamer is not null ? UvDensity.OfNodes(model) : [];
+        try
+        {
+            Materials = CreateMaterials(model, _textures);
+            MaterialUses = StreamedUse.Register(model.Materials, _textures.Streamed, Materials);
+            UploadGeometry(model);
+            NodeUvDensity = streamer is not null ? UvDensity.OfNodes(model) : [];
+        }
+        catch
+        {
+            DisposeAfterWaitIdle(); // no frame has seen what was made so far
+            throw;
+        }
+
         GpuBytes = Vertices.Size + (SkinVertices?.Size ?? 0) + ((ulong)IndexRange.Count * sizeof(uint)) + (Clusters?.Size ?? 0) + Materials.Size;
     }
 
@@ -170,22 +180,22 @@ public sealed unsafe class GpuModel : IDisposable
     /// <summary>True when this model has at least one skin and uploaded skinning vertex weights.</summary>
     public bool IsSkinned => SkinVertices is not null;
 
-    internal GpuBuffer Vertices { get; }
+    internal GpuBuffer Vertices { get; private set; }
 
-    internal GpuBuffer? SkinVertices { get; }
+    internal GpuBuffer? SkinVertices { get; private set; }
 
     /// <summary>
     /// Where the model's indices are in the geometry pool: every mesh's draw starts at its <see cref="ModelNode.FirstIndex"/>, counted from the start of the range's buffer; a mesh with levels of detail has their indices
     /// right after its own.
     /// </summary>
-    internal IndexRange IndexRange { get; }
+    internal IndexRange IndexRange { get; private set; }
 
     /// <summary>The clusters of the meshes that have levels of detail (<see cref="GpuLodCluster"/>, mesh after mesh), null when none has.</summary>
-    internal GpuBuffer? Clusters { get; }
+    internal GpuBuffer? Clusters { get; private set; }
 
     internal GpuBuffer Materials { get; }
 
-    internal ModelNode[] Nodes { get; }
+    internal ModelNode[] Nodes { get; private set; }
 
     /// <summary>For each material, the streamed textures it samples (empty when none is streamed), for the demand the renderer asks of the texture streamer.</summary>
     internal StreamedUse[][] MaterialUses { get; }
@@ -391,7 +401,9 @@ public sealed unsafe class GpuModel : IDisposable
         ];
     }
 
-    private (GpuBuffer Vertices, GpuBuffer? SkinVertices, IndexRange Indices, GpuBuffer? Clusters, ModelNode[] Nodes) UploadGeometry(ModelData model)
+    /// <summary>Puts the vertices, indices and clusters on the GPU. Each is kept as soon as it is made, so that a model that fails halfway frees it.</summary>
+    [MemberNotNull(nameof(Vertices), nameof(Nodes))]
+    private void UploadGeometry(ModelData model)
     {
         int vertexCount = model.Meshes.Sum(m => m.Vertices.Length);
         int indexCount = model.Meshes.Sum(m => m.Indices.Length + (m.Clusters?.LodIndices.Length ?? 0));
@@ -399,7 +411,7 @@ public sealed unsafe class GpuModel : IDisposable
         var vertices = new Vertex[Math.Max(1, vertexCount)];
         SkinVertex[]? skinVertices = hasAnySkin ? new SkinVertex[Math.Max(1, vertexCount)] : null;
         var indices = new uint[Math.Max(1, indexCount)];
-        IndexRange range = _pool.Allocate((uint)indices.Length);
+        IndexRange range = IndexRange = _pool.Allocate((uint)indices.Length);
         var vertexOffsets = new uint[model.Meshes.Count];
         var firstIndices = new uint[model.Meshes.Count];
         int vertexCursor = 0;
@@ -428,7 +440,7 @@ public sealed unsafe class GpuModel : IDisposable
             indexCursor += mesh.Indices.Length + (mesh.Clusters?.LodIndices.Length ?? 0);
         }
 
-        (GpuBuffer? clusterBuffer, LodClusters[] lods) = UploadClusters(model);
+        LodClusters[] lods = UploadClusters(model);
 
         int defaultMaterial = 0;
         var nodes = new ModelNode[model.Instances.Count];
@@ -457,8 +469,8 @@ public sealed unsafe class GpuModel : IDisposable
         }
 
         // The vertices are what a bottom-level acceleration structure is built from, when the device has them.
-        GpuBuffer vertexBuffer = _device.CreateBuffer(MemoryMarshal.AsBytes<Vertex>(vertices), BufferUsage.Storage | BufferUsage.AccelerationStructureInput, "Model vertices");
-        GpuBuffer? skinBuffer = skinVertices is not null ? _device.CreateBuffer(MemoryMarshal.AsBytes<SkinVertex>(skinVertices), BufferUsage.Storage, "Model skin vertices") : null;
+        Vertices = _device.CreateBuffer(MemoryMarshal.AsBytes<Vertex>(vertices), BufferUsage.Storage | BufferUsage.AccelerationStructureInput, "Model vertices");
+        SkinVertices = skinVertices is not null ? _device.CreateBuffer(MemoryMarshal.AsBytes<SkinVertex>(skinVertices), BufferUsage.Storage, "Model skin vertices") : null;
         _pool.Upload(range, indices);
         Nodes = nodes;
     }
@@ -485,13 +497,13 @@ public sealed unsafe class GpuModel : IDisposable
     }
 
     /// <summary>The clusters of every mesh that has levels of detail in one buffer, and where each mesh's are (the default for a mesh without).</summary>
-    private (GpuBuffer? Buffer, LodClusters[] Meshes) UploadClusters(ModelData model)
+    private LodClusters[] UploadClusters(ModelData model)
     {
         var lods = new LodClusters[model.Meshes.Count];
         int total = model.Meshes.Sum(m => m.Clusters?.Clusters.Length ?? 0);
         if (total == 0)
         {
-            return (null, lods);
+            return lods;
         }
 
         var clusters = new GpuLodCluster[total];
@@ -506,7 +518,7 @@ public sealed unsafe class GpuModel : IDisposable
             }
         }
 
-        GpuBuffer buffer = _device.CreateBuffer(MemoryMarshal.AsBytes<GpuLodCluster>(clusters), BufferUsage.Storage, "Model clusters");
+        GpuBuffer buffer = Clusters = _device.CreateBuffer(MemoryMarshal.AsBytes<GpuLodCluster>(clusters), BufferUsage.Storage, "Model clusters");
         for (int i = 0; i < model.Meshes.Count; i++)
         {
             if (model.Meshes[i].Clusters is { } hierarchy)
@@ -515,7 +527,7 @@ public sealed unsafe class GpuModel : IDisposable
             }
         }
 
-        return (buffer, lods);
+        return lods;
     }
 
     /// <summary>Waits for the GPU to finish with the model, then frees it. Draw frames that use a model before disposing it.</summary>
@@ -570,11 +582,12 @@ public sealed unsafe class GpuModel : IDisposable
             _nodeBlas = null;
         }
 
-        Vertices.Dispose();
+        // One that failed while it was made has only some of these.
+        Vertices?.Dispose();
         SkinVertices?.Dispose();
         Clusters?.Dispose();
         _pool.Free(IndexRange);
-        Materials.Dispose();
+        Materials?.Dispose();
     }
 
     private sealed class Deferred(Action free) : IDisposable

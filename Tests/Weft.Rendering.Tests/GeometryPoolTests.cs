@@ -247,6 +247,74 @@ public class GeometryPoolTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Throws<ObjectDisposedException>(() => pool.Allocate(1));
     }
 
+    /// <summary>A model or a material whose data is wrong halfway throws, and what it had put on the GPU by then goes with it: a library marks it failed and carries on, and it may be read again at every save of its file.</summary>
+    [Fact]
+    public void AModelOrAMaterialThatCannotBeMadeLeavesNothingOnTheGpu()
+    {
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        TextureData streamed = Texture("streamed", 512);
+        TextureData whole = Texture("whole", 4);
+        ModelData good = Quad("good", Vector3.Zero, Vector4.One);
+        using (renderer.CreateModel(good))
+        {
+            // The pool has its first block and the renderer what it makes on first use.
+        }
+
+        int images = Device.Bindless.SampledImageCount;
+        ulong indices = renderer.Geometry.UsedIndices;
+        int streams = renderer.Textures.Count;
+
+        void Unchanged()
+        {
+            Assert.Equal(images, Device.Bindless.SampledImageCount);
+            Assert.Equal(indices, renderer.Geometry.UsedIndices);
+            Assert.Equal(streams, renderer.Textures.Count);
+        }
+
+        // A mesh instance with a material that does not exist: found after the indices have their range.
+        ModelData badInstance = With(good, [streamed, whole], good.Materials, 7);
+        Assert.ThrowsAny<Exception>(() => renderer.CreateModel(badInstance));
+        Unchanged();
+
+        // A material with a texture that does not exist: found after the textures.
+        var badMaterial = new MaterialData { Name = "bad", BaseColorTexture = new TextureRef(9, 0, Vector2.Zero, Vector2.One, 0) };
+        Assert.ThrowsAny<Exception>(() => renderer.CreateModel(With(good, [streamed, whole], [badMaterial], 0)));
+        Unchanged();
+        Assert.ThrowsAny<Exception>(() => renderer.CreateMaterial(badMaterial, [streamed, whole]));
+        Unchanged();
+
+        // A texture that cannot be put there, after two that could.
+        Assert.ThrowsAny<Exception>(() => renderer.CreateMaterial(new MaterialData { Name = "null" }, [streamed, whole, null!]));
+        Unchanged();
+    }
+
+    private static TextureData Texture(string name, int size)
+    {
+        var mips = new System.Collections.Generic.List<byte[]>();
+        for (int s = size; s > 0; s /= 2)
+        {
+            mips.Add(new byte[s * s * 4]);
+        }
+
+        return new TextureData(name, PixelFormat.R8G8B8A8Unorm, size, size, mips, srgb: false, SamplerData.Default);
+    }
+
+    private static ModelData With(ModelData model, TextureData[] textures, System.Collections.Generic.IReadOnlyList<MaterialData> materials, int material)
+    {
+        MeshData mesh = model.Meshes[0];
+        return new ModelData
+        {
+            Name = model.Name,
+            Meshes = [new MeshData(mesh.Name, mesh.Vertices, mesh.Indices, material, mesh.BoundsMin, mesh.BoundsMax)],
+            Instances = model.Instances,
+            Materials = materials,
+            Textures = textures,
+            Lights = [],
+            BoundsMin = model.BoundsMin,
+            BoundsMax = model.BoundsMax,
+        };
+    }
+
     private static ModelData Quad(string name, Vector3 center, Vector4 color)
     {
         Vector3 min = center - new Vector3(0.5f, 0.5f, 0f);

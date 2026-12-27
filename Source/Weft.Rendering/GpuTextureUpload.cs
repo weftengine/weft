@@ -46,37 +46,45 @@ internal static class GpuTextureUpload
             ImageUsage.Sampled,
             MipLevels: (uint)uploadLevels);
         GpuImage image = device.CreateImage(description, texture.Name);
-        var regions = new ImageRegion[uploadLevels];
-        if (texture.IsPacked)
+        try
         {
+            var regions = new ImageRegion[uploadLevels];
+            if (texture.IsPacked)
+            {
+                for (int dest = 0; dest < regions.Length; dest++)
+                {
+                    int src = dest + skip;
+                    regions[dest] = Region((ulong)texture.LevelOffsets[src], dest, src, texture);
+                }
+
+                device.UploadImage(image, texture.Texels.Span, regions, ImageState.ShaderRead);
+                return image;
+            }
+
+            long total = 0;
+            for (int src = skip; src < texture.LevelCount; src++)
+            {
+                total += texture.Mips[src].Length;
+            }
+
+            byte[] blob = new byte[total];
+            ulong offset = 0;
             for (int dest = 0; dest < regions.Length; dest++)
             {
                 int src = dest + skip;
-                regions[dest] = Region((ulong)texture.LevelOffsets[src], dest, src, texture);
+                texture.Mips[src].CopyTo(blob, (int)offset);
+                regions[dest] = Region(offset, dest, src, texture);
+                offset += (ulong)texture.Mips[src].Length;
             }
 
-            device.UploadImage(image, texture.Texels.Span, regions, ImageState.ShaderRead);
+            device.UploadImage(image, blob, regions, ImageState.ShaderRead);
             return image;
         }
-
-        long total = 0;
-        for (int src = skip; src < texture.LevelCount; src++)
+        catch
         {
-            total += texture.Mips[src].Length;
+            image.Dispose();
+            throw;
         }
-
-        byte[] blob = new byte[total];
-        ulong offset = 0;
-        for (int dest = 0; dest < regions.Length; dest++)
-        {
-            int src = dest + skip;
-            texture.Mips[src].CopyTo(blob, (int)offset);
-            regions[dest] = Region(offset, dest, src, texture);
-            offset += (ulong)texture.Mips[src].Length;
-        }
-
-        device.UploadImage(image, blob, regions, ImageState.ShaderRead);
-        return image;
     }
 
     private static ImageRegion Region(ulong offset, int destLevel, int sourceLevel, TextureData texture) =>

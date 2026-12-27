@@ -41,9 +41,19 @@ public sealed unsafe class GpuMaterialResource : IDisposable
         DoubleSided = material.DoubleSided;
 
         _textures = new GpuTextureSet(device, textures ?? [], quality, streamer, instrumented: shader is null);
-        GpuMaterial gpuMaterial = GpuModel.MakeMaterial(material, _textures.Images, _textures.Samplers, _textures.Streamed);
-        Buffer = device.CreateBuffer(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref gpuMaterial, 1)), BufferUsage.Storage, $"Material {material.Name}");
-        Uses = StreamedUse.Register(material, _textures.Streamed, Buffer, 0);
+        try
+        {
+            GpuMaterial gpuMaterial = GpuModel.MakeMaterial(material, _textures.Images, _textures.Samplers, _textures.Streamed);
+            Buffer = device.CreateBuffer(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref gpuMaterial, 1)), BufferUsage.Storage, $"Material {material.Name}");
+            Uses = StreamedUse.Register(material, _textures.Streamed, Buffer, 0);
+        }
+        catch
+        {
+            _textures.ReleaseStreamed(null); // no frame has seen what was made so far
+            _textures.Free();
+            Buffer?.Dispose();
+            throw;
+        }
     }
 
     internal GpuBuffer Buffer { get; }

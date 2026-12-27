@@ -29,34 +29,43 @@ internal sealed class GpuTextureSet
         Images = new uint[textures.Count];
         Samplers = new uint[textures.Count];
         Streamed = new StreamedTexture?[textures.Count];
-        var samplerBySettings = new Dictionary<SamplerData, uint>();
-        for (int i = 0; i < textures.Count; i++)
+        try
         {
-            TextureData texture = textures[i];
-            if (streamer?.TryCreate(texture, quality, instrumented: instrumented) is { } streamed)
+            var samplerBySettings = new Dictionary<SamplerData, uint>();
+            for (int i = 0; i < textures.Count; i++)
             {
-                Streamed[i] = streamed;
-                _streamed.Add(streamed);
-                Images[i] = streamed.Slot;
-            }
-            else
-            {
-                GpuImage image = GpuTextureUpload.Upload(device, texture, quality);
-                _images.Add(image);
-                Images[i] = device.Bindless.AddSampledImage(image);
-                _imageSlots.Add(Images[i]);
-            }
+                TextureData texture = textures[i];
+                if (streamer?.TryCreate(texture, quality, instrumented: instrumented) is { } streamed)
+                {
+                    Streamed[i] = streamed;
+                    _streamed.Add(streamed);
+                    Images[i] = streamed.Slot;
+                }
+                else
+                {
+                    GpuImage image = GpuTextureUpload.Upload(device, texture, quality);
+                    _images.Add(image);
+                    Images[i] = device.Bindless.AddSampledImage(image);
+                    _imageSlots.Add(Images[i]);
+                }
 
-            if (!samplerBySettings.TryGetValue(texture.Sampler, out uint slot))
-            {
-                GpuSampler sampler = GpuModel.CreateSampler(device, texture.Sampler);
-                _samplers.Add(sampler);
-                slot = device.Bindless.AddSampler(sampler);
-                _samplerSlots.Add(slot);
-                samplerBySettings[texture.Sampler] = slot;
-            }
+                if (!samplerBySettings.TryGetValue(texture.Sampler, out uint slot))
+                {
+                    GpuSampler sampler = GpuModel.CreateSampler(device, texture.Sampler);
+                    _samplers.Add(sampler);
+                    slot = device.Bindless.AddSampler(sampler);
+                    _samplerSlots.Add(slot);
+                    samplerBySettings[texture.Sampler] = slot;
+                }
 
-            Samplers[i] = slot;
+                Samplers[i] = slot;
+            }
+        }
+        catch
+        {
+            ReleaseStreamed(null); // no frame has seen what was made so far
+            Free();
+            throw;
         }
     }
 
