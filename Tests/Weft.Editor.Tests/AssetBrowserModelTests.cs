@@ -26,6 +26,14 @@ public sealed class AssetBrowserModelTests
 
     private static string Game(ProjectRig rig) => Path.Combine(rig.Root, "game");
 
+    /// <summary>The status of the file, waited for: the browser looks at it on a worker.</summary>
+    internal static AssetStatus? StatusOf(AssetBrowserModel browser, string path)
+    {
+        AssetStatus? status = null;
+        Assert.True(System.Threading.SpinWait.SpinUntil(() => (status = browser.StatusOf(path)) is not null, TimeSpan.FromSeconds(60)));
+        return status;
+    }
+
     private static string[] Names(AssetBrowserModel browser) => [.. browser.Entries.Select(e => e.Name)];
 
     [Fact]
@@ -395,13 +403,12 @@ public sealed class AssetBrowserModelTests
         File.WriteAllBytes(Path.Combine(Game(rig), "fresh.png"), TestAssets.Png(90));
         AssetBrowserModel browser = Browser(rig);
 
-        Assert.Null(browser.StatusOf("res://shade.png"));                 // not looked at yet: it hashes the file
-        Assert.Equal(1, browser.ComputeStatuses(1));
-        Assert.Equal(2, browser.ComputeStatuses(10));                      // the rest, in the order listed
-        Assert.Equal(0, browser.ComputeStatuses(10));
-        Assert.Equal(AssetStatus.UpToDate, browser.StatusOf("res://shade.png"));
-        Assert.Equal(AssetStatus.NotImported, browser.StatusOf("res://fresh.png"));
-        Assert.Equal(AssetStatus.NotImportable, browser.StatusOf("res://notes.txt"));
+        Assert.Null(browser.StatusOf("res://shade.png"));                 // not looked at yet: it hashes the file, on a worker
+        Assert.NotNull(browser.StatusWork);
+        Assert.Equal(AssetStatus.UpToDate, StatusOf(browser, "res://shade.png"));
+        Assert.Equal(AssetStatus.NotImported, StatusOf(browser, "res://fresh.png"));
+        Assert.Equal(AssetStatus.NotImportable, StatusOf(browser, "res://notes.txt"));
+        Assert.Null(browser.StatusWork);
         Assert.Equal("imported", AssetBrowserModel.StatusText(AssetStatus.UpToDate));
         Assert.Equal("", AssetBrowserModel.StatusText(AssetStatus.NotImportable));
 
@@ -411,15 +418,24 @@ public sealed class AssetBrowserModelTests
         Assert.Equal(AssetStatus.UpToDate, browser.StatusOf("res://shade.png"));
         rig.Project.NotifyAssetsChanged();
         Assert.Null(browser.StatusOf("res://shade.png"));
-        Assert.True(browser.ComputeStatuses(10) > 0);
-        Assert.Equal(AssetStatus.Stale, browser.StatusOf("res://shade.png"));
+        Assert.Equal(AssetStatus.Stale, StatusOf(browser, "res://shade.png"));
+
+        // What was seen of the files before they changed is not taken for how they are now.
+        rig.Project.NotifyAssetsChanged();
+        Assert.Null(browser.StatusOf("res://shade.png"));
+        Assert.True(System.Threading.SpinWait.SpinUntil(() => browser.StatusWork!.IsCompleted, TimeSpan.FromSeconds(60)));
+        rig.Project.NotifyAssetsChanged();
+        Assert.Null(browser.StatusOf("res://shade.png"));
+        Assert.True(System.Threading.SpinWait.SpinUntil(() => browser.StatusWork!.IsCompleted, TimeSpan.FromSeconds(60)));
+        _ = StatusOf(browser, "res://shade.png");
 
         // While an importer runs nothing is read.
         rig.Project.NotifyAssetsChanged();
         Assert.True(rig.Project.ImportGate.TryEnter());
         try
         {
-            Assert.Equal(0, browser.ComputeStatuses(10));
+            Assert.Null(browser.StatusOf("res://shade.png"));
+            Assert.Null(browser.StatusWork);
         }
         finally
         {
@@ -437,16 +453,16 @@ public sealed class AssetBrowserModelTests
         File.WriteAllBytes(Path.Combine(Game(rig), "shade.png"), TestAssets.Png(40));
         ImportedProject.Mark(rig.Project);
         AssetBrowserModel browser = Browser(rig);
-        _ = browser.ComputeStatuses(10);
+        _ = StatusOf(browser, "res://shade.png");
         Assert.True(browser.CanReimport("res://shade.png"));
+        _ = StatusOf(browser, "res://notes.txt");
         Assert.False(browser.CanReimport("res://notes.txt"));
         Assert.False(browser.Reimport("res://notes.txt"));
         Assert.Contains("not something an importer takes", browser.Notice, StringComparison.Ordinal);
 
         File.WriteAllBytes(Path.Combine(Game(rig), "shade.png"), TestAssets.Png(200));
         rig.Project.NotifyAssetsChanged();
-        _ = browser.ComputeStatuses(10);
-        Assert.Equal(AssetStatus.Stale, browser.StatusOf("res://shade.png"));
+        Assert.Equal(AssetStatus.Stale, StatusOf(browser, "res://shade.png"));
 
         Assert.True(browser.Reimport("res://shade.png"));       // on a worker: it returns at once
         Assert.Contains("Importing", browser.Notice, StringComparison.Ordinal);
@@ -454,8 +470,7 @@ public sealed class AssetBrowserModelTests
         rig.Project.Update(0f);
         browser.Tick(1.0);
         Assert.Contains("again", browser.Notice, StringComparison.Ordinal);
-        _ = browser.ComputeStatuses(10);
-        Assert.Equal(AssetStatus.UpToDate, browser.StatusOf("res://shade.png"));
+        Assert.Equal(AssetStatus.UpToDate, StatusOf(browser, "res://shade.png"));
         Assert.False(rig.Project.ImportGate.IsHeld);
 
         Assert.True(rig.Project.ImportGate.TryEnter());

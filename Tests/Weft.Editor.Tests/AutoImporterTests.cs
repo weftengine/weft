@@ -87,8 +87,7 @@ public sealed class AutoImporterTests
         Assert.True(project.Job!.Wait(s_wait));
         Settle(project);
 
-        _ = browser.ComputeStatuses(50);
-        Assert.Equal(AssetStatus.UpToDate, browser.StatusOf(path!));
+        Assert.Equal(AssetStatus.UpToDate, AssetBrowserModelTests.StatusOf(browser, path!));
         Assert.True(File.Exists(Path.Combine(Game(rig), "imported", "New Visual Shader.vshd.wshd")));
     }
 
@@ -201,7 +200,7 @@ public sealed class AutoImporterTests
 
         Assert.Equal(AssetStatus.NotImported, new AssetImporter(project.Session.Files!, project.Importers).StatusOf("broken.png"));
         project.Browser.Navigate("res://");
-        _ = project.Browser.ComputeStatuses(50);
+        _ = AssetBrowserModelTests.StatusOf(project.Browser, "res://broken.png");
         Assert.True(project.Browser.CanReimport("res://broken.png"));      // Re-import is still there
     }
 

@@ -27,7 +27,6 @@ public sealed unsafe partial class AssetBrowserPanel
 {
     private const float MinTreeWidth = 170f;
     private const float MinContentWidth = 200f;
-    private const int StatusesPerFrame = 24;
     private const string PromptPopup = "###asset_prompt";   // the dialog's ID: its title says what it does (NamePrompt.Title)
     private const string DeletePopup = "Delete from the game";
     private const string MovePopup = "Rename or move";
@@ -541,7 +540,6 @@ public sealed unsafe partial class AssetBrowserPanel
     private void DrawContent(EditorContext ctx, AssetBrowserModel model, bool locked)
     {
         _contentMin = Gui.CursorScreen;
-        _ = model.ComputeStatuses(StatusesPerFrame);
 
         // Ctrl and the wheel over the files change the size of the tiles (ImGui does not scroll while Ctrl is held).
         float wheel = ImGui.GetIONil()->MouseWheel;

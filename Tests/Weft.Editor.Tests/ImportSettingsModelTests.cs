@@ -818,7 +818,7 @@ public sealed class ImportSettingsModelTests
         using var rig = new ProjectRig();
         File.WriteAllBytes(Physical(rig, "car.glb"), GlbWithMaterial());
         ImportedProject.Mark(rig.Project);
-        _ = rig.Project.Browser.ComputeStatuses(50);
+        _ = AssetBrowserModelTests.StatusOf(rig.Project.Browser, "res://car.glb");
         var model = new ImportSettingsModel(rig.Project, "res://car.glb");
         Assert.Equal("model", model.ImporterName);
         Assert.Equal(["maxSize", "optimize", "rdo"], model.Fields.Select(f => f.Def.Name).Order(StringComparer.Ordinal).ToArray());
@@ -845,15 +845,29 @@ public sealed class ImportSettingsModelTests
     }
 
     [Fact]
+    public void TheStatusShownFollowsTheFileWithoutTheAssetsPanel()
+    {
+        using ProjectRig rig = PngRig();
+        var model = new ImportSettingsModel(rig.Project, "res://shade.png");
+        string Status() => model.InfoRows.First(r => r.Label == "Status").Value;
+        bool Shows(string status) => System.Threading.SpinWait.SpinUntil(() => Status() == status, TimeSpan.FromSeconds(60));   // it is drawn again and again
+        Assert.True(Shows("imported, up to date"));
+
+        File.WriteAllBytes(Physical(rig, "shade.png"), TestAssets.Png(200));
+        rig.Project.NotifyAssetsChanged();
+        model.Update();
+        Assert.True(Shows("changed since it was imported"));
+    }
+
+    [Fact]
     public void AReimportOfTheBrowserGoesThroughTheSameWorker()
     {
         using ProjectRig rig = PngRig();
         AssetBrowserModel browser = rig.Project.Browser;
-        _ = browser.ComputeStatuses(10);
+        _ = AssetBrowserModelTests.StatusOf(browser, "res://shade.png");
         File.WriteAllBytes(Physical(rig, "shade.png"), TestAssets.Png(200));
         rig.Project.NotifyAssetsChanged();
-        _ = browser.ComputeStatuses(10);
-        Assert.Equal(AssetStatus.Stale, browser.StatusOf("res://shade.png"));
+        Assert.Equal(AssetStatus.Stale, AssetBrowserModelTests.StatusOf(browser, "res://shade.png"));
 
         Assert.True(browser.Reimport("res://shade.png"));
         Assert.StartsWith("Importing shade.png", browser.Notice, StringComparison.Ordinal);
@@ -862,7 +876,6 @@ public sealed class ImportSettingsModelTests
         Finish(rig.Project);
         browser.Tick(1.0);
         Assert.Equal("Imported shade.png again.", browser.Notice);
-        _ = browser.ComputeStatuses(10);
-        Assert.Equal(AssetStatus.UpToDate, browser.StatusOf("res://shade.png"));
+        Assert.Equal(AssetStatus.UpToDate, AssetBrowserModelTests.StatusOf(browser, "res://shade.png"));
     }
 }

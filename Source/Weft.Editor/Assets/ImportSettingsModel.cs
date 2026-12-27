@@ -73,7 +73,6 @@ public sealed record SubAssetInfo(string Name, string? Path, AssetUid Uid, long 
 
 /// <summary>What the project knows about an asset's import, for the read-only part of the panel.</summary>
 /// <param name="SourceBytes">The size of the source file, or -1.</param>
-/// <param name="Status">Where the import stands (see <see cref="AssetBrowserModel.StatusOf"/>); null when it has not been looked at yet.</param>
 /// <param name="ImporterName">The importer's name (<c>model</c>), or null when no importer takes the file.</param>
 /// <param name="ImporterFingerprint">What the importer says about itself (its version and the tools it uses): part of the import key.</param>
 /// <param name="Uid">The asset's UID, or none.</param>
@@ -84,7 +83,6 @@ public sealed record SubAssetInfo(string Name, string? Path, AssetUid Uid, long 
 /// <param name="Key">The import key the artifact was made with, or null.</param>
 public sealed record ImportInfo(
     long SourceBytes,
-    AssetStatus? Status,
     string? ImporterName,
     string ImporterFingerprint,
     AssetUid Uid,
@@ -233,7 +231,7 @@ public sealed class ImportSettingsModel
     public bool ChangedOnDisk => _changedOnDisk;
 
     /// <summary>What the project knows about the asset's import, read when the files change.</summary>
-    public ImportInfo Info { get; private set; } = new(-1, null, null, "", AssetUid.None, null, -1, [], [], null);
+    public ImportInfo Info { get; private set; } = new(-1, null, "", AssetUid.None, null, -1, [], [], null);
 
     // ---- Reading -----------------------------------------------------------------------------------------------------------------------
 
@@ -934,7 +932,6 @@ public sealed class ImportSettingsModel
             return;
         }
 
-        AssetStatus? status = _project.Browser.StatusOf(Path);
         IAssetImporter? importer = ImporterOf(Path);
         AssetUid uid = AssetUid.None;
         try
@@ -985,7 +982,7 @@ public sealed class ImportSettingsModel
             // The index does not read: what is known stays, and the status says the rest.
         }
 
-        Info = new ImportInfo(SizeOf(files, Path), status, importer?.Name, importer is null ? "" : $"{importer.Fingerprint} (importer version {AssetImporter.ImporterVersion})", uid, artifact, artifact is null ? -1 : SizeOf(files, artifact), subAssets, dependencies, key);
+        Info = new ImportInfo(SizeOf(files, Path), importer?.Name, importer is null ? "" : $"{importer.Fingerprint} (importer version {AssetImporter.ImporterVersion})", uid, artifact, artifact is null ? -1 : SizeOf(files, artifact), subAssets, dependencies, key);
     }
 
     /// <summary>
@@ -1004,11 +1001,12 @@ public sealed class ImportSettingsModel
                 return rows;
             }
 
-            rows.Add(("Status", info.Status switch
+            rows.Add(("Status", _project.Browser.StatusOf(Path) switch     // asked each time: it is found on a worker, some frames after the files changed
             {
                 AssetStatus.UpToDate => "imported, up to date",
                 AssetStatus.Stale => "changed since it was imported",
                 AssetStatus.NotImported => "not imported",
+                AssetStatus.NotImportable => "not imported by this project",
                 _ => "not looked at yet",
             }));
             rows.Add(("Importer", $"{info.ImporterName}, {info.ImporterFingerprint}"));

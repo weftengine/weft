@@ -25,7 +25,7 @@ namespace Weft.Editor.Assets;
 /// <para>
 /// <b>When it looks again.</b> The rows are rebuilt when the project says files changed (<see cref="EditorProject.AssetsVersion"/>: the hot reloader saw changes, an import ended, an operation here wrote), when the
 /// session is replaced (Play, Stop), when the folder, the filter or the sort changes, and at most once in <see cref="RefreshSeconds"/> for changes the reloader does not report. An asset's import status is looked at
-/// only when the files changed, and a few at a time (<see cref="ComputeStatuses"/>), because it hashes the file.
+/// on a worker, when it is asked for the first time after the files changed (<see cref="StatusOf"/>), because it hashes the file.
 /// </para>
 /// <para>Everything is called from the main thread.</para>
 /// </summary>
@@ -42,7 +42,6 @@ public sealed partial class AssetBrowserModel(EditorProject project)
 
     private readonly EditorProject _project = project ?? throw new ArgumentNullException(nameof(project));
     private readonly HashSet<string> _expanded = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, AssetStatus> _statuses = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<string>> _subfolders = new(StringComparer.Ordinal);
     private Dictionary<string, IReadOnlyList<ImportedSubAsset>> _subAssets = new(StringComparer.Ordinal);
     private Dictionary<string, string> _ownerOf = new(StringComparer.Ordinal);
@@ -58,8 +57,6 @@ public sealed partial class AssetBrowserModel(EditorProject project)
     private double _builtAt = double.NegativeInfinity;
     private double _now;
     private string? _reveal;
-    private AssetImporter? _importer;
-    private object? _importerSession;
 
     // ---- Where it is ---------------------------------------------------------------------------------------------------------------
 
@@ -387,12 +384,6 @@ public sealed partial class AssetBrowserModel(EditorProject project)
             _subfolders.Clear();
             _seenVersion = _project.AssetsVersion;
             _seenSession = session;
-            if (!ReferenceEquals(session, _importerSession))
-            {
-                _importer = null;
-                _importerSession = null;
-            }
-
             if (!_project.ImportGate.IsHeld)
             {
                 LoadIndex();
@@ -674,72 +665,6 @@ public sealed partial class AssetBrowserModel(EditorProject project)
 
     // ---- Import status ---------------------------------------------------------------------------------------------------------------
 
-    /// <summary>
-    /// Where the import of the file at <paramref name="path"/> stands, or null when it has not been looked at since the files last changed (see <see cref="ComputeStatuses"/>). <see cref="AssetStatus.NotImportable"/> is
-    /// a file no importer takes: an authored document, a script.
-    /// </summary>
-    public AssetStatus? StatusOf(string path)
-    {
-        Refresh();
-        return _statuses.TryGetValue(path, out AssetStatus status) ? status : null;
-    }
-
-    /// <summary>
-    /// Looks at the import status of up to <paramref name="budget"/> of the rows that have none yet, in the order they are listed. Looking at one reads the file and hashes it, so the panel gives a few every frame instead of
-    /// all of a big folder at once. Nothing is looked at while an import job holds the index. Returns how many were looked at; 0 when every row has its status.
-    /// </summary>
-    public int ComputeStatuses(int budget)
-    {
-        Refresh();
-        if (_project.ImportGate.IsHeld || Files is not { } files)
-        {
-            return 0;
-        }
-
-        if (_importer is null || !ReferenceEquals(_importerSession, _project.Session))
-        {
-            _importer = new AssetImporter(files, _project.Importers);
-            _importerSession = _project.Session;
-        }
-
-        int done = 0;
-        foreach (BrowserEntry entry in _entries)
-        {
-            if (done >= budget)
-            {
-                break;
-            }
-
-            if (entry.Kind != BrowserRowKind.File || _statuses.ContainsKey(entry.Path))
-            {
-                continue;
-            }
-
-            done++;
-            _statuses[entry.Path] = StatusOfFile(entry.Path);
-        }
-
-        return done;
-    }
-
-    private AssetStatus StatusOfFile(string path)
-    {
-        if (!path.StartsWith("res://", StringComparison.Ordinal) || _importer is null)
-        {
-            return AssetStatus.NotImportable;
-        }
-
-        try
-        {
-            return _importer.StatusOf(path["res://".Length..]);
-        }
-        catch (Exception e) when (e is IOException or ContentException or UnauthorizedAccessException)
-        {
-            Log.Warn("Editor", $"{path}: its import status could not be read: {e.Message}");
-            return AssetStatus.Stale;
-        }
-    }
-
     /// <summary>Whether <paramref name="path"/> can be imported again now: an importer takes it, nothing else is importing and the game is not playing.</summary>
     public bool CanReimport(string path) =>
         !_project.IsPlaying && !_project.ImportBusy && StatusOf(path) is { } status && status != AssetStatus.NotImportable;
@@ -753,7 +678,8 @@ public sealed partial class AssetBrowserModel(EditorProject project)
         ArgumentNullException.ThrowIfNull(path);
         if (!CanReimport(path) || !path.StartsWith("res://", StringComparison.Ordinal))
         {
-            Notice = _project.IsPlaying ? "Stop the game before importing." : _project.ImportBusy ? "An import is running: try again when it has ended." : $"{VfsPath.FileName(path)} is not something an importer takes.";
+            Notice = _project.IsPlaying ? "Stop the game before importing." : _project.ImportBusy ? "An import is running: try again when it has ended."
+                : StatusOf(path) is null ? $"{VfsPath.FileName(path)} is being looked at: try again in a moment." : $"{VfsPath.FileName(path)} is not something an importer takes.";
             return false;
         }
 
