@@ -47,4 +47,20 @@ internal static class ClusterLodMath
         float scale = Scale(world);
         return ProjectedError(cluster.Bounds, cluster.Error, world, scale, lod) <= lod.W && ProjectedError(cluster.ParentBounds, cluster.ParentError, world, scale, lod) > lod.W;
     }
+
+    /// <summary>
+    /// The most clusters of <paramref name="level"/> that can be drawn of a mesh whose centre is <paramref name="distance"/> from the camera: 0 when the camera's choice can take none of them. Never fewer than
+    /// <see cref="IsDrawn"/> takes: every sphere is thought to be as near, or as far, as the furthest of the level lets it be, with a little to spare for rounding.
+    /// </summary>
+    public static uint MostDrawn(in LodLevel level, float distance, float scale, Vector4 lod)
+    {
+        float farthest = MathF.Max(distance + (level.Reach * scale), lod.Y);
+        if (level.MinError * scale * lod.X / farthest * 0.999f > lod.W)
+        {
+            return 0; // all of them are too coarse
+        }
+
+        float nearest = MathF.Max(distance - (level.ParentReach * scale), lod.Y);
+        return level.MaxParentError * scale * lod.X / nearest * 1.001f <= lod.W ? level.Roots : level.Count; // or what replaces them is good enough
+    }
 }

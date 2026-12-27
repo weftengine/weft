@@ -26,7 +26,7 @@ The build is deterministic and monotonic (`Error <= ParentError`, child sphere i
 Controlled by `RenderSettings.ClusterErrorPixels` (default `1.0` px; `0` draws whole meshes; dev overlay slider *LOD error*).
 
 - **GPU layout:** `GpuModel` places base + LOD indices in one contiguous `GeometryPool` range (so `ModelNode.FirstIndex`/`IndexCount` still addresses whole level 0) and uploads all clusters to a `GpuLodCluster` buffer (`48 B`: two spheres, first index, index count, two errors).
-- **Instance & chunk setup:** Static opaque/masked clustered instances get `INSTANCE_CLUSTERED` and a dedicated `DrawRanges.Range.Clustered` command range sized to `level0ClusterCount` (guaranteed overflow-proof). CPU uploads `GpuClusterChunk` records (up to 64 clusters each: cluster address, instance index, count) to the frame upload arena.
+- **Instance & chunk setup:** Static opaque/masked clustered instances get `INSTANCE_CLUSTERED` and a dedicated `DrawRanges.Range.Clustered` command range. For each instance the CPU leaves out the levels that no cluster can be drawn of at its distance (`ClusterLodMath.MostDrawn`: bounds of a level's errors and spheres, so never one too few), sizes the range to the most that can be drawn of the others (at most level 0's count, so it cannot overflow) and uploads their `GpuClusterChunk` records (up to 64 clusters each: cluster address, instance index, count) to the frame upload arena. A mesh far away costs a few commands and one or two chunks.
 - **GPU selection (`cull.slang`):** Instance threads skip `INSTANCE_CLUSTERED` records; subsequent workgroups process 1 chunk/group across all views:
   1. **Cut test:** Evaluates `e(c) <= threshold < p(c)` where `e = error * maxAxisScale * k / max(|center| - radius * scale, near)` (`k = (height / 2) / tan(fovY / 2)` from `ClusterLodMath.Parameters`, camera at origin). Monotonicity and shared parent spheres ensure every surface area selects exactly one level independently on the GPU.
   2. **View & Hi-Z culling:** Tests the camera-relative AABB enclosing the cluster sphere against the view (frustum/ortho/sphere) and runs two-phase Hi-Z occlusion culling (per-thread mark buffer, Phase 2 retest).
@@ -47,7 +47,7 @@ RTX 4080 SUPER, 1920×1080, 480-frame average over Sponza (148 clustered meshes)
 | `1` (default) | `0.18 / 0.12 / 0.09 / 0.09` | `0.042` | `3.4` | `2,671` / `324 k` |
 | `4` | `0.11 / 0.07 / 0.04 / 0.04` | `0.032` | `3.3` | `1,791` / `213 k` |
 
-Gains come primarily from finer cluster-level frustum/cascade/occlusion culling. At `1 px`, only `0.13%` of pixels differ by `> 16/255` from whole meshes (vs. `2%` GI blotches without `NormalWeight`). Memory overhead is `20 B × level0Clusters × views` in indirect commands plus a few KB/frame of chunk records; every cluster of every level is evaluated per view.
+Gains come primarily from finer cluster-level frustum/cascade/occlusion culling. At `1 px`, only `0.13%` of pixels differ by `> 16/255` from whole meshes (vs. `2%` GI blotches without `NormalWeight`). Memory overhead is `20 B × views` in indirect commands for every cluster that can be drawn at an instance's distance, plus 16 B for every 64 clusters of the levels that are evaluated; both count every instance of the world, in view or not.
 
 ## Tests
 

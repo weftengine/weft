@@ -54,10 +54,10 @@ public sealed unsafe partial class SceneRenderer
     /// Writes one instance per mesh instance of every placement, with its translation relative to the camera (the difference of the double positions is taken first, so a model 10 000 km from the world's origin is as
     /// precise as one at it); their boxes, in the same camera-relative space, are what culling tests. The opaque and masked ones get their range of commands (<see cref="DrawRanges"/>), which is then laid out; the blended
     /// ones are also listed for the CPU to sort. With <paramref name="rayTracing"/> each also gets its bottom-level structure (made under the frame's budget, refitted each frame for a skinned mesh). With
-    /// <paramref name="pathTracing"/> what makes the picture goes into <paramref name="pathHash"/>. With <paramref name="lodClusters"/> the opaque and masked meshes that have levels of detail are drawn by clusters: their
-    /// clusters are listed in chunks for the cull pass (<see cref="GpuClusterChunk"/>).
+    /// <paramref name="pathTracing"/> what makes the picture goes into <paramref name="pathHash"/>. With a threshold in <paramref name="lod"/> (<see cref="ClusterLodMath.Parameters"/>) the opaque and masked meshes that have levels of detail are
+    /// drawn by clusters: those of the levels their distance can choose from are listed in chunks for the cull pass (<see cref="GpuClusterChunk"/>).
     /// </summary>
-    private FrameInstances WriteInstances(Frame frame, int slot, List<Placement> placements, int instanceCount, Double3 cameraPosition, bool rayTracing, bool pathTracing, bool lodClusters, ref PathTraceHash pathHash)
+    private FrameInstances WriteInstances(Frame frame, int slot, List<Placement> placements, int instanceCount, Double3 cameraPosition, bool rayTracing, bool pathTracing, Vector4 lod, ref PathTraceHash pathHash)
     {
         using ProfilerZone zone = Profiler.Zone(s_instancesZone);
         GpuBuffer instances = InstanceBuffer(frame, slot, instanceCount);
@@ -195,16 +195,17 @@ public sealed unsafe partial class SceneRenderer
                 instance.Bucket = DrawBuckets.BucketOf(drawClass, doubleSided, CustomShaderNumber(custom));
 
                 // The GPU culls and lists the opaque and masked draws that have something to draw: the instance says which range of commands it goes in. Blended ones are sorted, and drawn, by the CPU. A mesh with
-                // levels of detail is drawn by the clusters the cull pass chooses: its range has room for its level 0's.
+                // levels of detail is drawn by the clusters the cull pass chooses: its range has room for the most it can choose.
                 bool ranged = drawClass != DrawClass.Blend && node.IndexCount > 0;
-                bool clustered = ranged && lodClusters && !node.Lod.IsEmpty && !isSkinnedNode;
+                bool clustered = ranged && lod.W > 0f && !node.Lod.IsEmpty && !isSkinnedNode;
+                uint clusters = 0;
                 if (clustered)
                 {
                     instance.Flags |= GpuInstanceFlags.Clustered;
-                    AddClusterChunks((uint)index, node.Lod);
+                    clusters = AddClusterChunks((uint)index, node.Lod, instance.World, lod);
                 }
 
-                instance.Range = ranged ? _ranges.Add(instance.Bucket, placement.Model.IndexRange.Buffer, clustered ? node.Lod.Level0 : 0) : GpuInstance.NoRange;
+                instance.Range = ranged ? _ranges.Add(instance.Bucket, placement.Model.IndexRange.Buffer, clusters) : GpuInstance.NoRange;
 
                 if (rayTracing)
                 {
@@ -263,12 +264,44 @@ public sealed unsafe partial class SceneRenderer
         return new FrameInstances(instances, instanceCount, skinnedBuffer, rayTracingActive);
     }
 
-    /// <summary>Lists the clusters of instance <paramref name="instance"/> for the cull pass, a workgroup's to a chunk (<see cref="CullGroupSize"/>).</summary>
-    private void AddClusterChunks(uint instance, LodClusters lod)
+    /// <summary>
+    /// Lists the clusters of instance <paramref name="instance"/> for the cull pass, a workgroup's to a chunk (<see cref="CullGroupSize"/>), and returns the most that are drawn of them. The levels that none can be drawn of
+    /// at the instance's distance are left out, so what a mesh costs follows what is seen of it.
+    /// </summary>
+    private uint AddClusterChunks(uint instance, in LodClusters lod, in Matrix4x4 world, Vector4 parameters)
     {
-        for (uint first = 0; first < lod.Count; first += CullGroupSize)
+        float scale = ClusterLodMath.Scale(world);
+        float distance = Vector3.Transform(lod.Center, world).Length();
+        uint most = 0;
+        uint first = 0; // of the run of levels that is not listed yet
+        uint end = 0;
+        foreach (LodLevel level in lod.Levels)
         {
-            _clusterChunks.Add(new GpuClusterChunk { Clusters = lod.Address + ((ulong)first * (ulong)sizeof(GpuLodCluster)), Instance = instance, Count = Math.Min(CullGroupSize, lod.Count - first) });
+            uint drawn = ClusterLodMath.MostDrawn(level, distance, scale, parameters);
+            if (drawn == 0)
+            {
+                continue;
+            }
+
+            if (level.First != end)
+            {
+                AddClusterChunks(instance, lod.Address, first, end);
+                first = level.First;
+            }
+
+            end = level.First + level.Count;
+            most += drawn;
+        }
+
+        AddClusterChunks(instance, lod.Address, first, end);
+        return Math.Clamp(most, 1, lod.Level0);
+    }
+
+    private void AddClusterChunks(uint instance, ulong clusters, uint first, uint end)
+    {
+        for (; first < end; first += CullGroupSize)
+        {
+            _clusterChunks.Add(new GpuClusterChunk { Clusters = clusters + ((ulong)first * (ulong)sizeof(GpuLodCluster)), Instance = instance, Count = Math.Min(CullGroupSize, end - first) });
         }
     }
 

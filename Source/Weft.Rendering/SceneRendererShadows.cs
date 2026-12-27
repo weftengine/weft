@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using Weft.Core.Graphics;
+using Weft.Core.Logging;
 using Weft.Graphics;
 using Weft.Rendering.Graph;
 
@@ -100,13 +101,15 @@ public sealed unsafe partial class SceneRenderer
             Span<int> baseTiles = stackalloc int[lightCount];
 
             // Every light that has tiles has a view of commands in the cull pass: the frame's instances make the commands of a view many, so the closest lights get theirs and the others no shadow (DrawRanges.MaxCommands).
-            int maxShadowLights = _ranges.LocalViewBudget(1 + cascades.Length);
+            // The camera has a second view when what it hides is tested again.
+            int maxShadowLights = _ranges.LocalViewBudget(1 + cascades.Length + (settings.OcclusionCulling && settings.CullDraws ? 1 : 0));
             tiles = ShadowMath.AllocateLocalShadowTiles(_gather.Lights, _gather.LightCastsShadows, lightCount, atlasSize, tileSize, baseTiles, maxShadowLights);
             for (int i = 0; i < lightCount; i++)
             {
                 lights[i].Spot.Z = baseTiles[i] >= 0 ? baseTiles[i] : -1f;
             }
 
+            WarnOfLightsWithoutRoom(maxShadowLights, baseTiles);
             if (tiles.Count > 0)
             {
                 FrameAllocation localMemory = frame.Allocate(tiles.Count * sizeof(GpuLocalShadow), 16);
@@ -128,6 +131,31 @@ public sealed unsafe partial class SceneRenderer
         }
 
         return new ShadowPlan(csmSize, atlasSize, tileSize, distance, sunShadowed, cascades, cascadeAddress, tiles, localAddress, tracedLocal);
+    }
+
+    private bool _warnedOfShadowRoom;
+
+    /// <summary>Says once that lights have no shadow for want of draw commands: the picture is wrong without anything in the scene being.</summary>
+    private void WarnOfLightsWithoutRoom(int room, ReadOnlySpan<int> baseTiles)
+    {
+        if (_warnedOfShadowRoom)
+        {
+            return;
+        }
+
+        int casting = 0;
+        int drawn = 0;
+        for (int i = 0; i < baseTiles.Length; i++)
+        {
+            casting += _gather.LightCastsShadows[i] ? 1 : 0;
+            drawn += baseTiles[i] >= 0 ? 1 : 0;
+        }
+
+        if (drawn == room && casting > drawn)
+        {
+            _warnedOfShadowRoom = true;
+            Log.Warn("Rendering", $"The {_ranges.Instances} mesh instances of the frame (and {_ranges.TotalCommands - (uint)_ranges.Instances} clusters) leave room for the shadows of {room} point and spot lights: {casting - drawn} have none (shown once).");
+        }
     }
 
     /// <summary>

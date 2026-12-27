@@ -467,7 +467,8 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             ReleasePathTracer(frame);   // the setting is off (or the device cannot): no sum is kept
         }
 
-        FrameInstances instances = WriteInstances(frame, slot, placements, rayInstanceCount, camera.Position, rayTracing, pathTracing, lodClusters: settings.ClusterErrorPixels > 0f, ref pathHash);
+        Vector4 lod = ClusterLodMath.Parameters(unjitteredProjection, height, near, settings.ClusterErrorPixels);
+        FrameInstances instances = WriteInstances(frame, slot, placements, rayInstanceCount, camera.Position, rayTracing, pathTracing, lod, ref pathHash);
 
         // Lights: uploaded every frame so they can move.
         int lightCount = Math.Min(_gather.Lights.Count, MaxLights);
@@ -609,7 +610,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             ? default
             : graph.ImportImage("Depth pyramid", pyramidImage.Image, pyramidImage.State, ImageState.ShaderRead, output: true, sampledIndex: pyramidImage.SampledIndex, storageIndex: pyramidImage.StorageIndex);
         CullHandles cull = _ranges.Count > 0 && !pathTracing
-            ? AddFrameCull(graph, frame, slot, frameAddress, frustum, shadows, settings.CullDraws, _allDraws.Count, occlusion, pyramid, ClusterLodMath.Parameters(unjitteredProjection, height, near, settings.ClusterErrorPixels))
+            ? AddFrameCull(graph, frame, slot, frameAddress, frustum, shadows, settings.CullDraws, _allDraws.Count, occlusion, pyramid, lod)
             : default;
         (ImageHandle sunShadowMap, ImageHandle localShadowAtlas) = AddShadowPasses(graph, shadows, cull, frameAddress, skinnedVertices);
 

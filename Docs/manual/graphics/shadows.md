@@ -44,7 +44,7 @@ Shadow-casting point and spot lights are sorted each frame by distance from the 
 
 Only opaque and alpha-masked geometry (`shadowVs` / `shadowMaskFs`) casts shadows; blended geometry is excluded. The GPU culls the casters of every cascade and of every light against its volume, so only what a shadow map can see is drawn into it.
 
-A scene with very many mesh instances (hundreds of thousands) leaves room for fewer shadow-casting local lights: the closest ones keep their shadows and the rest are lit without. (The room is a fixed budget of draw commands, about 40 MiB; 50 000 instances leave room for 36 lights, which is more than the atlas holds at its default size.)
+A scene with very many mesh instances (hundreds of thousands) leaves room for fewer shadow-casting local lights: the closest ones keep their shadows and the rest are lit without. (The room is a fixed budget of draw commands, about 40 MiB; 50 000 instances leave room for 35 lights, which is more than the atlas holds at its default size. A detailed mesh drawn by [clusters](../../engine/graphics/cluster-lod.md) counts once for each cluster its distance asks for: a few when it is far, a hundred or more up close. The log says so when lights go without.)
 
 ### Cascades, in color
 

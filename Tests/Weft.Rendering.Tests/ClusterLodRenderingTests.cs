@@ -324,6 +324,80 @@ public class ClusterLodRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Equal(ShadowMath.CascadeCount * stats.LodClusters, stats.ShadowDraws);
     }
 
+    /// <summary>What the CPU leaves out must be nothing the GPU would have drawn, or the picture has holes; and it must leave out most, or every mesh of the world costs as if it were in front of the camera.</summary>
+    [Fact]
+    public void TheLevelsThatAreListedHoldEveryClusterThatIsDrawnAndNotManyMore()
+    {
+        ClusterHierarchy hierarchy = s_grid.Clusters!;
+        LodClusters clusters = LodClusters.Of(hierarchy, 0, (s_grid.BoundsMin + s_grid.BoundsMax) * 0.5f);
+        Assert.Equal(hierarchy.Clusters.Length, clusters.Levels.Sum(l => (int)l.Count));
+        var random = new Random(7);
+        for (int i = 0; i < 3000; i++)
+        {
+            var scale = new Vector3(0.2f + (random.NextSingle() * 3f), 0.2f + (random.NextSingle() * 3f), 0.2f + (random.NextSingle() * 3f));
+            Vector3 direction = Vector3.Normalize(new Vector3(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, random.NextSingle() - 0.5f));
+            float distance = MathF.Pow(10f, (random.NextSingle() * 5f) - 1f); // 0.1 m to 10 km
+            Matrix4x4 world = Matrix4x4.CreateScale(scale) * Matrix4x4.CreateFromYawPitchRoll(random.NextSingle() * 6f, random.NextSingle() * 6f, 0f) * Matrix4x4.CreateTranslation(direction * distance);
+            Vector4 lod = new(500f + (random.NextSingle() * 2000f), 0.1f, 0f, MathF.Pow(10f, (random.NextSingle() * 3f) - 1.5f));
+            float axis = ClusterLodMath.Scale(world);
+            float center = Vector3.Transform(clusters.Center, world).Length();
+            foreach (LodLevel level in clusters.Levels)
+            {
+                int drawn = 0;
+                for (uint c = level.First; c < level.First + level.Count; c++)
+                {
+                    ClusterData data = hierarchy.Clusters[c];
+                    drawn += ClusterLodMath.IsDrawn(new GpuLodCluster { Bounds = data.Bounds, ParentBounds = data.ParentBounds, Error = data.Error, ParentError = data.ParentError }, world, lod) ? 1 : 0;
+                }
+
+                Assert.True(drawn <= ClusterLodMath.MostDrawn(level, center, axis, lod), $"level at {level.First}: {drawn} drawn at {distance} m");
+            }
+        }
+
+        // At 200 m a grid of 8 m is some ten pixels wide.
+        var far = Matrix4x4.CreateTranslation(0f, 0f, -200f);
+        Vector4 usual = ClusterLodMath.Parameters(new Camera().Projection(Width / (float)Height), Height, 0.1f, 1f);
+        long most = clusters.Levels.Sum(l => ClusterLodMath.MostDrawn(l, 200f, ClusterLodMath.Scale(far), usual));
+        Assert.True(most * 20 < clusters.Level0, $"{most} of {clusters.Level0}");
+    }
+
+    /// <summary>A crowd of detailed meshes, most of them far away, and a lamp by the camera.</summary>
+    private sealed class CrowdSource(GpuModel model, int count) : IRenderSource
+    {
+        public void Gather(SceneGather into, Double3 camera)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                into.Placements.Add(new Placement(model, i == 0 ? Double3.Zero : new Double3((i % 60) * 9 - 270, 0, -300 - ((i / 60) * 9)), Quaternion.Identity, Vector3.One));
+            }
+
+            into.AmbientSky = new Vector3(0.1f);
+            into.Lights.Add(new GpuLight { PositionRadius = new Vector4((Vector3)(new Double3(0, 3, 0) - camera), 12f), ColorType = new Vector4(20f, 20f, 20f, 0f) });
+            into.LightCastsShadows.Add(true);
+        }
+    }
+
+    [Fact]
+    public void ACrowdOfDetailedMeshesFarAwayLeavesRoomForTheShadowsOfALamp()
+    {
+        const int Count = 5000; // more than DrawRanges.MaxCommands holds a view of with all the clusters of each
+        using var rig = new Rig(Device);
+        var scene = new TestScene();
+        scene.AddMaterial(new MaterialData());
+        scene.AddMesh(s_grid, Matrix4x4.Identity);
+        using GpuModel model = rig.Renderer.CreateModel(scene.ToModel());
+        RenderSettings settings = Settings(errorPixels: 1f, cull: true, occlusion: true);
+        settings.Shadows = true;
+
+        rig.Render(new CrowdSource(model, Count), Looking(9), settings);
+        (GpuCullView[] views, int[] survivors) = rig.Renderer.ReadExactViewCounts();
+
+        Assert.True((long)Count * s_grid.Clusters!.Clusters.Count(c => c.Level == 0) * 3 > DrawRanges.MaxCommands);
+        GpuCullView lamp = views[^1];
+        Assert.Equal(CullViewKind.Sphere, lamp.Kind);
+        Assert.True(survivors[^1] > 0);
+    }
+
     [Fact]
     public void TheDebugViewGivesEachClusterAColour()
     {

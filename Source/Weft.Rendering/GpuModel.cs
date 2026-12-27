@@ -39,13 +39,52 @@ internal readonly record struct ModelNode(
     LodClusters Lod = default);
 
 /// <summary>
-/// A mesh's clusters on the GPU (Docs/engine/graphics/cluster-lod.md): the address of its first <see cref="GpuLodCluster"/> in the model's cluster buffer, how many it has, and how many of them are level 0's (the most a
-/// cut draws). The default is a mesh without levels of detail, which is drawn whole.
+/// A mesh's clusters on the GPU (Docs/engine/graphics/cluster-lod.md): the address of its first <see cref="GpuLodCluster"/> in the model's cluster buffer, how many it has, how many of them are level 0's (the most a
+/// cut draws), and what the CPU knows of each level (<see cref="LodLevel"/>), measured from <see cref="Center"/>. The default is a mesh without levels of detail, which is drawn whole.
 /// </summary>
-internal readonly record struct LodClusters(ulong Address, uint Count, uint Level0)
+internal readonly record struct LodClusters(ulong Address, uint Count, uint Level0, Vector3 Center, LodLevel[] Levels)
 {
     public bool IsEmpty => Count == 0;
+
+    public static LodClusters Of(ClusterHierarchy hierarchy, ulong address, Vector3 center)
+    {
+        ClusterData[] clusters = hierarchy.Clusters;
+        var levels = new List<LodLevel>();
+        for (int first = 0, next; first < clusters.Length; first = next)
+        {
+            next = first;
+            uint roots = 0;
+            float minError = float.PositiveInfinity;
+            float maxParentError = 0f;
+            float reach = 0f;
+            float parentReach = 0f;
+            for (; next < clusters.Length && clusters[next].Level == clusters[first].Level; next++)
+            {
+                ClusterData c = clusters[next];
+                minError = MathF.Min(minError, c.Error);
+                reach = MathF.Max(reach, Vector3.Distance(new Vector3(c.Bounds.X, c.Bounds.Y, c.Bounds.Z), center));
+                if (float.IsPositiveInfinity(c.ParentError))
+                {
+                    roots++;
+                    continue;
+                }
+
+                maxParentError = MathF.Max(maxParentError, c.ParentError);
+                parentReach = MathF.Max(parentReach, Vector3.Distance(new Vector3(c.ParentBounds.X, c.ParentBounds.Y, c.ParentBounds.Z), center) + c.ParentBounds.W);
+            }
+
+            levels.Add(new LodLevel((uint)first, (uint)(next - first), roots, minError, maxParentError, reach, parentReach));
+        }
+
+        return new LodClusters(address, (uint)clusters.Length, levels.Count > 0 ? levels[0].Count : 0, center, [.. levels]);
+    }
 }
+
+/// <summary>
+/// One level of a mesh's clusters: where they are and how many, how many have nothing above them (they are drawn from any distance their own error allows), and what bounds the choice of all of them at once: the
+/// smallest error, the largest of a parent, and how far the centres of their spheres and the far sides of their parents' are from the mesh's.
+/// </summary>
+internal readonly record struct LodLevel(uint First, uint Count, uint Roots, float MinError, float MaxParentError, float Reach, float ParentReach);
 
 /// <summary>
 /// A <see cref="ModelData"/> on the GPU: its vertices and materials in buffers, its indices in the device's <see cref="GeometryPool"/>, its textures in the bindless heap. It is placed in the world any number of times (by a
@@ -452,7 +491,7 @@ public sealed unsafe class GpuModel : IDisposable
         {
             if (model.Meshes[i].Clusters is { } hierarchy)
             {
-                lods[i] = new LodClusters(buffer.Address + ((ulong)firsts[i] * (ulong)sizeof(GpuLodCluster)), (uint)hierarchy.Clusters.Length, (uint)hierarchy.Clusters.Count(c => c.Level == 0));
+                lods[i] = LodClusters.Of(hierarchy, buffer.Address + ((ulong)firsts[i] * (ulong)sizeof(GpuLodCluster)), (model.Meshes[i].BoundsMin + model.Meshes[i].BoundsMax) * 0.5f);
             }
         }
 

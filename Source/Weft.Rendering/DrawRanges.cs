@@ -7,7 +7,7 @@ namespace Weft.Rendering;
 
 /// <summary>
 /// How a frame's opaque and masked instances are laid out in the cull pass's commands: one <i>range</i> for every (bucket, index block, drawn by clusters or not) that has an instance, with room for exactly as many
-/// commands as its instances can make (one each, or level 0's clusters for an instance drawn by clusters: no cut has more, so the cull pass cannot overflow it), one after the other. The CPU numbers the ranges as it meets the instances (<see cref="Add"/>), then <see cref="Layout"/>s them; the cull pass
+/// commands as its instances can make (one each, or the most clusters that can be chosen of an instance drawn by clusters, so the cull pass cannot overflow it), one after the other. The CPU numbers the ranges as it meets the instances (<see cref="Add"/>), then <see cref="Layout"/>s them; the cull pass
 /// finds an instance's range by the number in its record. The draw passes make one indirect draw per range.
 /// </summary>
 internal sealed class DrawRanges
@@ -52,8 +52,8 @@ internal sealed class DrawRanges
     }
 
     /// <summary>
-    /// Counts an instance of <paramref name="bucket"/> whose indices are in <paramref name="indices"/> (a block of the geometry pool) and returns the number of its range. An instance drawn by clusters gives the number of its
-    /// mesh's level-0 clusters as <paramref name="clusters"/> (0 for one drawn whole).
+    /// Counts an instance of <paramref name="bucket"/> whose indices are in <paramref name="indices"/> (a block of the geometry pool) and returns the number of its range. An instance drawn by clusters gives the most
+    /// that can be drawn of them at its distance as <paramref name="clusters"/> (0 for one drawn whole).
     /// </summary>
     public uint Add(uint bucket, GpuBuffer indices, uint clusters = 0)
     {
@@ -109,7 +109,7 @@ internal sealed class DrawRanges
 
     /// <summary>
     /// The most commands, of all the views together, that local lights' views may take: 2 Mi, which is 40 MiB. A frame with many instances has few local lights' views then (<see cref="LocalViewBudget"/>);
-    /// the camera and the cascades always get theirs.
+    /// the camera's views and the cascades always get theirs.
     /// </summary>
     public const uint MaxCommands = 1u << 21;
 
