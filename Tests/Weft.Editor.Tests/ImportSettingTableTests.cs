@@ -52,6 +52,30 @@ public sealed class ImportSettingTableTests
         return (kind, words, min, max);
     }
 
+    // The rows of the tables of the manual's page (| `name` | `default` | ...), under the heading the settings of an importer have.
+    [Theory]
+    [InlineData("model", "## Model settings", 3)]
+    [InlineData("image", "## Texture settings", 10)]
+    public void TheManualNamesTheSettingsThatThereAre(string importer, string heading, int count)
+    {
+        string? folder = AppContext.BaseDirectory;
+        while (folder is not null && !File.Exists(Path.Combine(folder, "Weft.slnx")))
+        {
+            folder = Path.GetDirectoryName(folder);
+        }
+
+        Assert.NotNull(folder);
+        string[] rows = [.. File.ReadAllLines(Path.Combine(folder, "Docs", "manual", "assets", "import.md")).SkipWhile(l => l != heading).Skip(1).TakeWhile(l => !l.StartsWith("## ", StringComparison.Ordinal)).Where(l => l.StartsWith("| `", StringComparison.Ordinal))];
+        Assert.True(rows.Length >= count, $"{heading}: {rows.Length} settings");
+        foreach (string row in rows)
+        {
+            string[] words = row.Split('`');
+            ImportSettingDef? setting = ImportSettingTable.Find(importer, words[1]);
+            Assert.True(setting is not null, $"import.md names the setting '{words[1]}' of a {importer}, which there is not");
+            Assert.Equal(setting.Default, words[3]);
+        }
+    }
+
     [Fact]
     public void EveryAttributeOfTheSchemaIsInTheTableOrWrittenByTheImporter()
     {
