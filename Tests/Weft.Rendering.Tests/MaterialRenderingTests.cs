@@ -42,9 +42,8 @@ public class MaterialRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         }
 
         /// <summary>An image of one color with the UID its <c>.wimp</c> gives it.</summary>
-        public void WriteImage(string relativePath, byte r, byte g, byte b, string uid)
+        public void WriteImage(string relativePath, byte r, byte g, byte b, string uid, int size = 4)
         {
-            const int size = 4;
             byte[] pixels = new byte[size * size * 4];
             for (int i = 0; i < pixels.Length; i += 4)
             {
@@ -339,5 +338,61 @@ public class MaterialRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         project.Content.Refresh();
         Assert.Equal(1, rig.Materials.ReloadByTexture("res://textures/green.png"));
         Assert.True(rig.Draw(id) is { R: < 50, G: > 200, B: < 50 });
+    }
+
+    /// <summary>The variants of a parent have its texture and not a copy each: one image on the GPU, streamed for all of them, that stays as long as one of them does.</summary>
+    [Fact]
+    public void MaterialsThatNameTheSameTextureShareIt()
+    {
+        using var project = new TempProject();
+        project.WriteImage("textures/t.png", 0, 255, 0, "4k2m9x7q1w3ze", size: 512);
+        project.Write("materials/base.wmat", """
+            <Material version="1">
+              <Bool name="unlit" value="true"/>
+              <Texture name="baseColor" ref="res://textures/t.png"/>
+            </Material>
+            """);
+        using var rig = new Rig(Device, project);
+        rig.Draw(0);
+        int before = Device.Bindless.SampledImageCount;
+        var ids = new uint[6];
+        for (int i = 0; i < ids.Length; i++)
+        {
+            project.Write($"materials/c{i}.wmat", """<Material version="1" parent="res://materials/base.wmat"/>""");
+            ids[i] = rig.Materials.Load($"res://materials/c{i}.wmat");
+            Assert.True(rig.Draw(ids[i]) is { R: < 50, G: > 200 });
+        }
+
+        Assert.Equal(1, rig.Materials.Textures!.Count);
+        Assert.Equal(before + 1, Device.Bindless.SampledImageCount);
+        StreamedTexture streamed = Assert.Single(rig.Renderer.Textures.Textures, t => t.Name.Contains("t.png", StringComparison.Ordinal));
+        Assert.Equal(ids.Length, streamed.References.Count);
+
+        // The first one goes, and the texture still streams in for the others.
+        rig.Materials.Remove(ids[0]);
+        Assert.Equal(ids.Length - 1, streamed.References.Count);
+        for (int i = 0; i < 200 && streamed.ResidentTop > 0; i++)
+        {
+            streamed.Request(0);
+            Assert.True(rig.Draw(ids[1]) is { R: < 50, G: > 200 });
+            Assert.True(rig.Renderer.Textures.WaitForWorkers(TimeSpan.FromMinutes(1)));
+        }
+
+        Assert.Equal(0, streamed.ResidentTop);
+        Assert.True(rig.Draw(ids[5]) is { R: < 50, G: > 200 });
+
+        // The file changes: all of them have the new one, and it is one again.
+        project.WriteImage("textures/t.png", 0, 0, 255, "4k2m9x7q1w3ze", size: 512);
+        Assert.Equal(ids.Length - 1, rig.Materials.ReloadByTexture("res://textures/t.png"));
+        Assert.Equal(1, rig.Materials.Textures.Count);
+        for (int i = 1; i < ids.Length; i++)
+        {
+            Assert.True(rig.Draw(ids[i]) is { G: < 50, B: > 200 });
+            rig.Materials.Remove(ids[i]);
+        }
+
+        Assert.Equal(0, rig.Materials.Textures.Count);
+        Device.WaitIdle();
+        Assert.Equal(before, Device.Bindless.SampledImageCount);
     }
 }

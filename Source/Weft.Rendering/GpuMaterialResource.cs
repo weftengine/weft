@@ -22,13 +22,11 @@ public sealed unsafe class GpuMaterialResource : IDisposable
     private readonly GpuTextureSet _textures;
     private bool _disposed;
 
-    internal GpuMaterialResource(
-        GraphicsDevice device,
-        MaterialData material,
-        IReadOnlyList<TextureData>? textures = null,
-        TextureQuality quality = TextureQuality.High,
-        CustomShader? shader = null,
-        TextureStreamer? streamer = null)
+    /// <param name="device">The device.</param>
+    /// <param name="material">The material.</param>
+    /// <param name="textures">Its textures, which are the material's from here on (freed with it, and when it cannot be made).</param>
+    /// <param name="shader">Its custom shader, or null.</param>
+    internal GpuMaterialResource(GraphicsDevice device, MaterialData material, GpuTextureSet textures, CustomShader? shader)
     {
         _device = device;
         Shader = shader;
@@ -40,7 +38,7 @@ public sealed unsafe class GpuMaterialResource : IDisposable
         };
         DoubleSided = material.DoubleSided;
 
-        _textures = new GpuTextureSet(device, textures ?? [], quality, streamer, instrumented: shader is null);
+        _textures = textures;
         try
         {
             GpuMaterial gpuMaterial = GpuModel.MakeMaterial(material, _textures.Images, _textures.Samplers, _textures.Streamed);
@@ -49,8 +47,7 @@ public sealed unsafe class GpuMaterialResource : IDisposable
         }
         catch
         {
-            _textures.ReleaseStreamed(null); // no frame has seen what was made so far
-            _textures.Free();
+            FreeTextures(); // no frame has seen what was made so far
             Buffer?.Dispose();
             throw;
         }
@@ -89,9 +86,19 @@ public sealed unsafe class GpuMaterialResource : IDisposable
         }
 
         _disposed = true;
-        _textures.ReleaseStreamed(null);
-        _textures.Free();
+        FreeTextures();
         Buffer.Dispose();
         Shader?.Release();
+    }
+
+    private void FreeTextures()
+    {
+        foreach (StreamedTexture? streamed in _textures.Streamed)
+        {
+            streamed?.RemoveReferences(Buffer);
+        }
+
+        _textures.ReleaseStreamed(null);
+        _textures.Free();
     }
 }

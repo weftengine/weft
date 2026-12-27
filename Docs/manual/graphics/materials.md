@@ -26,7 +26,7 @@ To assign a material:
 </Material>
 ```
 
-- **`parent`**: optional `res://` or `uid://` path; inherits parameters, textures, `alphaMode`, `alphaCutoff`, and `doubleSided`.
+- **`parent`**: optional `res://` or `uid://` path; inherits parameters, textures, `alphaMode`, `alphaCutoff`, and `doubleSided`. Materials that name the same texture file share it, so variants of a parent cost no texture memory of their own.
 - **`shader`**: optional `.slang` or `.vshd` [custom material shader](custom-material-shaders.md); omit to use the built-in PBR BSDF.
 
 ### Parameters

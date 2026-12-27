@@ -51,19 +51,20 @@ public static class MaterialMapper
     /// <summary>
     /// Maps <paramref name="resolved"/> and its loaded <paramref name="textures"/> (keyed by slot name from <see cref="TextureSlots"/>) into a <see cref="MaterialData"/> and its ordered texture list.
     /// </summary>
-    public static (MaterialData Material, List<TextureData> Textures) ToMaterialData(
+    /// <typeparam name="T">What stands for a loaded texture: a <see cref="TextureData"/>, or what the caller keeps it as.</typeparam>
+    public static (MaterialData Material, List<T> Textures) ToMaterialData<T>(
         ResolvedMaterial resolved,
         string name,
-        IReadOnlyDictionary<string, TextureData> textures)
+        IReadOnlyDictionary<string, T> textures)
     {
         ArgumentNullException.ThrowIfNull(resolved);
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(textures);
 
-        var data = new List<TextureData>();
+        var data = new List<T>();
         TextureRef? Texture(string slot)
         {
-            if (!textures.TryGetValue(slot, out TextureData? texture))
+            if (!textures.TryGetValue(slot, out T? texture))
             {
                 return null;
             }

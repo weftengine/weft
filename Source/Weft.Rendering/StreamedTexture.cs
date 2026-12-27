@@ -154,6 +154,9 @@ internal sealed class StreamedTexture
     /// <summary>Says that the four bytes at <paramref name="offset"/> of <paramref name="buffer"/> hold this texture's slot: they are written again whenever the slot changes.</summary>
     public void AddReference(GpuBuffer buffer, uint offset) => _references.Add((buffer, offset));
 
+    /// <summary>The buffer goes, and the texture may stay (another material has it): nothing is written there any more.</summary>
+    public void RemoveReferences(GpuBuffer buffer) => _references.RemoveAll(r => ReferenceEquals(r.Buffer, buffer));
+
     /// <summary>Asks for levels down to <paramref name="top"/> (see <see cref="TextureStreamer.Request"/>).</summary>
     public void Request(int top) => Owner.Request(this, top);
 }

@@ -14,8 +14,9 @@ internal sealed class GpuTextureSet
     private readonly GraphicsDevice _device;
     private readonly List<GpuImage> _images = [];
     private readonly List<uint> _imageSlots = [];
-    private readonly DeviceShared<TextureSamplers> _samplers;
+    private readonly DeviceShared<TextureSamplers>? _samplers;
     private readonly List<StreamedTexture> _streamed = [];
+    private readonly IReadOnlyList<MaterialTexture> _shared = [];
 
     /// <param name="device">The device.</param>
     /// <param name="textures">The textures.</param>
@@ -59,6 +60,23 @@ internal sealed class GpuTextureSet
         }
     }
 
+    /// <summary>A set of textures that other materials have too, on the GPU already: it holds them (the caller's hold passes to it) and lets go of them in <see cref="Free"/>.</summary>
+    public GpuTextureSet(GraphicsDevice device, IReadOnlyList<MaterialTexture> shared)
+    {
+        _device = device;
+        _shared = shared;
+        Images = new uint[shared.Count];
+        Samplers = new uint[shared.Count];
+        Streamed = new StreamedTexture?[shared.Count];
+        for (int i = 0; i < shared.Count; i++)
+        {
+            GpuTextureSet texture = shared[i].Gpu!;
+            Streamed[i] = texture.Streamed[0];
+            Images[i] = Streamed[i]?.Slot ?? texture.Images[0]; // the slot it has now: it may have streamed since it was made
+            Samplers[i] = texture.Samplers[0];
+        }
+    }
+
     /// <summary>The bindless slot of each texture's image (a streamed texture's slot when it was made: it changes, and the streamer writes it again where the material registered it).</summary>
     public uint[] Images { get; }
 
@@ -68,7 +86,7 @@ internal sealed class GpuTextureSet
     /// <summary>Each texture's streamed texture, null for one uploaded whole.</summary>
     public StreamedTexture?[] Streamed { get; }
 
-    /// <summary>Whether some texture is streamed.</summary>
+    /// <summary>Whether some texture of its own is streamed.</summary>
     public bool HasStreamed => _streamed.Count > 0;
 
     /// <summary>
@@ -82,7 +100,7 @@ internal sealed class GpuTextureSet
         }
     }
 
-    /// <summary>Frees the images uploaded whole and their slots, and gives the samplers up: the GPU must be done with them.</summary>
+    /// <summary>Frees the images uploaded whole and their slots, and gives up the samplers and the textures it shares: the GPU must be done with them.</summary>
     public void Free()
     {
         foreach (uint slot in _imageSlots)
@@ -91,6 +109,10 @@ internal sealed class GpuTextureSet
         }
 
         _images.ForEach(i => i.Dispose());
-        _samplers.Dispose();
+        _samplers?.Dispose();
+        foreach (MaterialTexture texture in _shared)
+        {
+            texture.Release();
+        }
     }
 }

@@ -355,16 +355,45 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     /// <param name="waitForShader">Waits for the shader's pipelines to be built, for what is drawn once and kept (a thumbnail).</param>
     public GpuMaterialResource CreateMaterial(MaterialData material, IReadOnlyList<TextureData>? textures = null, MaterialShader? shader = null, bool waitForShader = false)
     {
+        GpuMaterialResource resource = CreateMaterial(material, shader, custom => new GpuTextureSet(_device, textures ?? [], TextureQuality, StreamerForNewTextures, instrumented: custom is null));
+        if (waitForShader)
+        {
+            resource.Shader?.WaitUntilBuilt();
+        }
+
+        return resource;
+    }
+
+    /// <summary>The same with textures that materials share: the material takes the caller's hold of each, also when it cannot be made.</summary>
+    internal GpuMaterialResource CreateSharingMaterial(MaterialData material, IReadOnlyList<MaterialTexture> textures, MaterialShader? shader) =>
+        CreateMaterial(material, shader, _ =>
+        {
+            try
+            {
+                foreach (MaterialTexture texture in textures)
+                {
+                    texture.Upload(_device, TextureQuality, StreamerForNewTextures);
+                }
+
+                return new GpuTextureSet(_device, textures);
+            }
+            catch
+            {
+                foreach (MaterialTexture texture in textures)
+                {
+                    texture.Release();
+                }
+
+                throw;
+            }
+        });
+
+    private GpuMaterialResource CreateMaterial(MaterialData material, MaterialShader? shader, Func<CustomShader?, GpuTextureSet> textures)
+    {
         CustomShader? custom = shader is { Source: not null } or { Precompiled: true } ? _customShaders.Acquire(new MaterialShaderSource(shader.Path, shader.Source), material.AlphaMode == AlphaMode.Mask) : null;
         try
         {
-            var resource = new GpuMaterialResource(_device, material, textures, TextureQuality, custom, StreamerForNewTextures);
-            if (waitForShader)
-            {
-                custom?.WaitUntilBuilt();
-            }
-
-            return resource;
+            return new GpuMaterialResource(_device, material, textures(custom), custom);
         }
         catch
         {
