@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -79,9 +80,16 @@ public sealed class DapClient : IDisposable
         var one = new byte[1];
         while (true)
         {
-            if (await _stream.ReadAsync(one, cancellation) == 0)
+            try
             {
-                return null;
+                if (await _stream.ReadAsync(one, cancellation) == 0)
+                {
+                    return null;
+                }
+            }
+            catch (IOException e) when (e.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset })
+            {
+                return null; // how Windows says that the other side closed with something unread
             }
 
             if (one[0] == '\n')
