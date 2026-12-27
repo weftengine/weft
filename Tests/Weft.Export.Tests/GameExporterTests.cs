@@ -173,12 +173,15 @@ public class GameExporterTests
     {
         using var setup = new Setup();
         var target = new ExportTarget("linux", "x64");
-        setup.Scratch.Write("game/game.wgam", GameXml.Replace("executable=\"FixtureGame\"", "executable=\"libflecs.so\"", StringComparison.Ordinal));   // fails when the runtime is copied
-        Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(target)));
+        Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(target), line =>
+        {
+            if (line.StartsWith("Copied ", StringComparison.Ordinal))
+            {
+                throw new IOException("the disk is full");
+            }
+        }));
         Assert.True(ExportRecord.TryParse(File.ReadAllText(Path.Combine(setup.Out, GameExporter.MarkerFile)), out ExportRecord? record, out _));
         Assert.False(record!.IsFinished);
-
-        setup.Scratch.Write("game/game.wgam", GameXml);
 
         Assert.Contains("FixtureGame", GameExporter.Export(setup.Options(target)).Files);
     }
@@ -615,6 +618,29 @@ public class GameExporterTests
         setup.Scratch.Write("game/game.wgam", GameXml.Replace("executable=\"FixtureGame\"", "executable=\"libflecs.so\"", StringComparison.Ordinal));
 
         Assert.Contains("is the name of a file of the runtime", Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(new ExportTarget("linux", "x64")))).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnErrorOfTheDiskIsAnExportException()
+    {
+        using var setup = new Setup();
+        var target = new ExportTarget("linux", "x64");
+
+        // Below a file: no folder can be made there.
+        setup.Scratch.Write("file", "not a folder");
+        ExportException below = Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(target) with { OutputFolder = Path.Combine(setup.Scratch.Path("file"), "out") }));
+        Assert.IsAssignableFrom<IOException>(below.InnerException);
+
+        // While the runtime is copied.
+        ExportException during = Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(target), line =>
+        {
+            if (line.StartsWith("Exporting ", StringComparison.Ordinal))
+            {
+                File.Delete(Path.Combine(setup.Runtime, "Weft.Runtime"));
+                Directory.CreateDirectory(Path.Combine(setup.Out, "libflecs.so"));
+            }
+        }));
+        Assert.NotNull(during.InnerException);
     }
 
     [Fact]

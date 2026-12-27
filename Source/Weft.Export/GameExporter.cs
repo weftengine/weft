@@ -33,7 +33,18 @@ public static class GameExporter
     public static ExportResult Export(ExportOptions options, Action<string>? log = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        log ??= static _ => { };
+        try
+        {
+            return ExportGame(options, log ?? (static _ => { }));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ContentException or ArgumentException)
+        {
+            throw new ExportException(e.Message, e);   // a full disk, a folder that cannot be written, a file that is not what it should be
+        }
+    }
+
+    private static ExportResult ExportGame(ExportOptions options, Action<string> log)
+    {
         string gameFolder = Path.GetFullPath(options.GameFolder);
         if (!Directory.Exists(gameFolder))
         {
@@ -235,10 +246,6 @@ public static class GameExporter
             {
                 log($"Cooked {report.TexturesTranscoded + report.TexturesCached} textures for {options.Target.Rid}: {report.TexturesTranscoded} transcoded, {report.TexturesCached} from the cache");
             }
-        }
-        catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            throw new ExportException(e.Message, e);
         }
         finally
         {
