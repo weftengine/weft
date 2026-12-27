@@ -17,10 +17,10 @@ public readonly record struct SamplerDescription(
 
     public static SamplerDescription NearestClamp { get; } = new(Filter.Nearest, MipmapMode.Nearest, AddressMode.ClampToEdge);
 
-    /// <summary>Depth comparison (shadow maps): returns how much of a texel passes <c>reference &gt;= depth</c>.</summary>
     /// <summary>Clamped, nearest between mips, with the minimum or maximum of the filter footprint instead of its average (needs <see cref="GraphicsDevice.SupportsSamplerFilterMinMax"/>).</summary>
     public static SamplerDescription MinMax(SamplerReduction reduction) => new(MipmapMode: MipmapMode.Nearest, AddressMode: AddressMode.ClampToEdge, Reduction: reduction);
 
+    /// <summary>Depth comparison (shadow maps): returns how much of a texel passes <c>reference &gt;= depth</c>.</summary>
     public static SamplerDescription Shadow { get; } = new(AddressMode: AddressMode.ClampToEdge, Compare: true);
 }
 
