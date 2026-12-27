@@ -730,4 +730,40 @@ public sealed class ParticleSystemTests : IDisposable
         Assert.Equal(seen.Id, Assert.Single(Take(), s => s.Ended).Key);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AnEffectPlayedAfterTheTransformsWereComposedBeginsWhereItIs(bool underAParent, bool stopped)
+    {
+        uint effect = Effect("step", "<Emitter loop=\"false\"><Spawn rate=\"0\" rateOverDistance=\"1\"><Burst time=\"0\" count=\"5\"/></Spawn></Emitter>");
+        Entity parent = _world.CreateEntity();
+        _world.Set(parent, Transform.At(new Double3(100, 0, 0)));
+        _world.Progress(0f);
+
+        // As a handler of animation.event_fired does: the world has been stepped, the particles have not.
+        Entity e = _system.Play(effect, new Double3(10, 20, 30));
+        Double3 where = new(10, 20, 30);
+        if (underAParent)
+        {
+            _world.SetParent(e, parent);
+            where = new Double3(110, 20, 30);
+        }
+
+        if (stopped)
+        {
+            _system.Stop(e);
+        }
+
+        _system.Update(Quarter);
+
+        ParticleStep first = Take().Single(s => s.Key == e.Id);
+        Assert.Equal(where, first.Position);
+        Assert.Equal(Vector3.One, first.Scale);
+        Update(Quarter);
+        ParticleStep second = Take().Single(s => s.Key == e.Id);
+        Assert.Equal(where, second.Position);
+        Assert.Equal(Vector3.Zero, second.Velocity);      // it did not come from anywhere
+        Assert.Equal(0, SpawnsOf(second).Sum());
+    }
 }

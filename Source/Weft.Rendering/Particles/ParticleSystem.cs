@@ -78,6 +78,9 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
 
         public Vector3 Velocity { get; set; }
 
+        /// <summary>The instance has had an update of its own (a script can stop an effect before that).</summary>
+        public bool Updated { get; set; }
+
         public bool Started { get; set; }
 
         public bool Cleared { get; set; }
@@ -183,8 +186,9 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
         _finished.Clear();
     }
 
-    private void StepInstance(Entity entity, ref ParticleEmitter component, ref WorldTransform placement)
+    private void StepInstance(Entity entity, ref ParticleEmitter component, ref WorldTransform composed)
     {
+        WorldTransform placement = composed;
         ulong key = entity.Id;
         EffectAsset? effect = component.Effect == 0 ? null : _effects.Find(component.Effect);
         if (effect is null || Filter is { } filter && !filter(entity))
@@ -194,7 +198,12 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
 
         uint revision = _effects.RevisionOf(component.Effect);
         double scale = ScaleOf(component);
-        if (!_instances.TryGetValue(key, out Instance? instance))
+        if (!_instances.TryGetValue(key, out Instance? instance) || !instance.Updated)
+        {
+            placement = PlacementOf(entity, placement);
+        }
+
+        if (instance is null)
         {
             instance = new Instance(key, component.Effect, revision, effect);
             _instances[key] = instance;
@@ -205,6 +214,7 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
             BeginAgain(instance, component.Effect, revision, effect, placement, scale);
         }
 
+        instance.Updated = true;
         instance.LastTick = _tick;
         instance.Entity = entity;
         instance.Effect = effect;
@@ -259,22 +269,19 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
             return null;
         }
 
-        WorldTransform placement;
-        if (!_world.TryGet(entity, out placement))
+        if (!_world.TryGet(entity, out WorldTransform composed))
         {
-            if (!_world.TryGet(entity, out Transform local))
-            {
-                return null;
-            }
-
-            placement = new WorldTransform { Position = local.Position, Rotation = local.Rotation, Scale = local.Scale };
+            return null;
         }
 
         var instance = new Instance(entity.Id, component.Effect, _effects.RevisionOf(component.Effect), effect) { LastTick = _tick, Entity = entity };
         _instances[entity.Id] = instance;
-        Begin(instance, placement, ScaleOf(component));
+        Begin(instance, PlacementOf(entity, composed), ScaleOf(component));
         return instance;
     }
+
+    // Where an entity is whose effect begins now. What the transform system composed is all zero for an entity that was made after it ran (an effect played by an animation's event, which comes between the two).
+    private WorldTransform PlacementOf(Entity entity, in WorldTransform composed) => _world.Has<Transform>(entity) ? WorldTransform.From(_world.ComputeWorldTransform(entity)) : composed;
 
     private static void BeginAgain(Instance instance, uint effectId, uint revision, EffectAsset effect, in WorldTransform placement, double scale)
     {
@@ -396,10 +403,10 @@ public sealed partial class ParticleSystem : EngineObject, IDisposable
             return;
         }
 
-        if (_instances.TryGetValue(entity.Id, out Instance? instance) && _effects.Find(component.Effect) is { } effect && _world.TryGet(entity, out WorldTransform placement))
+        if (_instances.TryGetValue(entity.Id, out Instance? instance) && _effects.Find(component.Effect) is { } effect && _world.TryGet(entity, out WorldTransform composed))
         {
             // What was pending belongs to the particles that are cleared: the instance begins again.
-            BeginAgain(instance, component.Effect, _effects.RevisionOf(component.Effect), effect, placement, ScaleOf(component));
+            BeginAgain(instance, component.Effect, _effects.RevisionOf(component.Effect), effect, PlacementOf(entity, composed), ScaleOf(component));
         }
     }
 
