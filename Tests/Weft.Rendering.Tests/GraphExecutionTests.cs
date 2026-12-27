@@ -531,7 +531,7 @@ public unsafe class GraphExecutionTests(GpuFixture gpu) : GpuTest(gpu)
     [Fact]
     public void ATransientBufferTakesOverTheMemoryOfOneThatIsDone()
     {
-        // Nothing reads the first, so nothing waited for its fill when the second is filled: the synchronization validation (platform.yml) says so if the graph does not.
+        // Nothing reads the first, so nothing waited for its fill when the second is filled: the synchronization validation (nightly.yml) says so if the graph does not.
         using var pool = new TransientPool(Device);
         using var loop = Device.CreateFrameLoop();
         using GpuBuffer result = Device.CreateBuffer(64, BufferUsage.TransferDestination, MemoryKind.Readback, "result");

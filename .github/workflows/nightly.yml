@@ -1,6 +1,6 @@
 name: Nightly
 
-# What is too long for every push, or on a platform that fewer people have: every seed of the prefab fuzz, and the Intel Mac. Runs every night on main, for a release (runner.yml calls it) and by hand. GitHub sends the failure of a
+# What is too long for every push, or on a platform that fewer people have: every seed of the prefab fuzz, the GPU tests with synchronization validation, and the Intel Mac. Runs every night on main, for a release (runner.yml calls it) and by hand. GitHub sends the failure of a
 # scheduled run to whoever last changed this file.
 on:
   schedule:
@@ -28,6 +28,33 @@ jobs:
           WEFT_FUZZ_SEEDS: "600"
           WEFT_REQUIRE_NATIVE: flecs
         run: Bin/Weft.Ecs.Tests/Release/net10.0/Weft.Ecs.Tests -class "*FuzzTests"
+
+  # The GPU tests with the validation layer's synchronization checks on: a barrier that is missing or waits for the wrong thing fails the test that draws with it, though the picture may be right on this GPU. Not on the Ubuntu 24.04
+  # of the other jobs: its layer (1.3.275) does not know that a wait for a timeline semaphore ends the work before it, and reports hazards that are not there.
+  synchronization:
+    name: Vulkan synchronization validation
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          rid: linux-x64
+          vulkan: true
+      - run: dotnet build Weft.slnx -c Release
+      - name: GPU tests
+        env:
+          VK_KHRONOS_VALIDATION_VALIDATE_SYNC: "true"
+          WEFT_REQUIRE_VULKAN: "1"
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          failed=
+          for project in Weft.Graphics.Tests Weft.Rendering.Tests Weft.Rendering.RayTracing.Tests Weft.Rendering.Shaders.Tests Weft.Runtime.Tests Weft.UI.Tests Weft.DevTools.Tests; do
+            echo "::group::$project"
+            Bin/$project/Release/net10.0/$project -parallel none || failed="$failed $project"
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "::error::Failed:$failed"; exit 1; }
 
   # The whole of a platform, as in runner.yml. Its runners are the slowest there are.
   macos-intel:

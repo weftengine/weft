@@ -31,7 +31,7 @@ Static checks ─┬─ Linux ───┬─ Tests ─────┐
 | `release.yml` | the last job of a push to `main` whose version has no tag yet: it makes the tag and the page, with the archives of this run and the notes of `cliff.toml` ([Releases](releases.md)) |
 | `rerun.yml` | when all that went wrong in a run is that GitHub had no runner to give (it has few Macs), it runs those jobs again, up to four times |
 | `docs.yml` | `./build.sh docs`; on `main` it publishes the site to the [`weftengine/docs`](https://github.com/weftengine/docs) repository's GitHub Pages |
-| `nightly.yml` | what is worth running but not worth waiting for on every push: all the seeds of the prefab fuzz, on Linux, and the whole suite on an Intel Mac. A release runs it too, and it can be started by hand |
+| `nightly.yml` | what is worth running but not worth waiting for on every push: all the seeds of the prefab fuzz and the GPU tests with synchronization validation, on Linux, and the whole suite on an Intel Mac. A release runs it too, and it can be started by hand |
 | `vendored_libraries.yml` | started by hand, to update SDL, OpenAL Soft or GameNetworkingSockets: it runs `ThirdParty/build.sh`, which builds the binaries that upstream does not publish in a form we can ship (`ThirdParty/README.md`) |
 
 **Whether the engine changed** is decided by a list of what no build or test reads (`Docs/`, `mkdocs.yml`, the Markdown files at the root, the issue templates): anything else is the engine. A pull request is compared with its base, and a push to `main` with the last commit whose whole run was green, so a change whose run failed or was skipped over is still tested by the next one.
@@ -46,6 +46,7 @@ Every test has one owner, and the same command runs it on your machine.
 | What ships: the Luau tests in the native runtime, the fixture game (`Tests/Fixtures/ShippedGame`) from its folder, from a pack and exported | *NativeAOT*, on each platform | `./build.sh aot`, then `./build.sh test-shipped` (`--render` to draw too) |
 | The archive of a release: unpacked, without .NET, the editor starts, and a game runs and is exported | *NativeAOT*, on each platform | `./build.sh dist`, then `./build.sh test-dist` |
 | All 600 seeds of the prefab fuzz | *Nightly* | `WEFT_FUZZ_SEEDS=600 Bin/Weft.Ecs.Tests/Debug/net10.0/Weft.Ecs.Tests -class "*FuzzTests"` |
+| The GPU tests with synchronization validation | *Nightly* | `VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true Bin/Weft.Rendering.Tests/Debug/net10.0/Weft.Rendering.Tests -parallel none` (with a recent validation layer: Ubuntu 26.04's 1.4.341 is, and 24.04's 1.3.275 reports hazards that are not there) |
 
 - **The solution is the list of test projects.** `dotnet test --solution Weft.slnx` runs what is in it, and a test (`SolutionTests`) fails when a project in `Tests/` is not.
 - **The Luau tests run twice on purpose**: `Weft.Scripting.Tests` runs `Tests/Luau` on the JIT, `test-shipped` in the NativeAOT runtime that games ship with, where different things break.
