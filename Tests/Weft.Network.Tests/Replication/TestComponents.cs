@@ -31,6 +31,14 @@ public struct Everything
     public uint Thing;
 }
 
+/// <summary>A component that names something in a file.</summary>
+[Component]
+public struct PartOfFile
+{
+    [Property(Asset = "part")]
+    public uint Part;
+}
+
 [Component]
 public struct Health
 {

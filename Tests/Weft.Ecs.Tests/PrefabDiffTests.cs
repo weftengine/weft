@@ -138,6 +138,8 @@ public sealed class PrefabDiffTests : PrefabTestBase
         Assert.True(PrefabDiff.SameAsset(new AssetRef("res://models/box.glb", box), AssetRef.FromPath("res://models/box.glb"), Assets));
         Assert.True(PrefabDiff.SameAsset(AssetRef.FromPath("res://nowhere.glb"), AssetRef.FromPath("res://nowhere.glb"), null));       // no database: the paths
         Assert.False(PrefabDiff.SameAsset(AssetRef.FromUid(box), AssetRef.FromPath("res://nowhere.glb"), null));
+        Assert.False(PrefabDiff.SameAsset(new AssetRef("res://models/box.glb#Open", box), new AssetRef("res://models/box.glb#Close", box), Assets));   // two clips of one file, which have its UID
+        Assert.True(PrefabDiff.SameAsset(new AssetRef("res://models/box.glb#Open", box), AssetRef.FromPath("res://models/box.glb#Open"), Assets));
     }
 
     [Theory]

@@ -86,7 +86,7 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
     /// <summary>The UID of the file at <paramref name="path"/>, read from its <c>.wimp</c> or, for an authored file, its root, or, for an imported artifact on the common container with no sidecar (a sub-asset), its header; <see cref="AssetUid.None"/> when the file does not exist or has none. The source of an imported asset of a cooked pack, which holds its artifact only, has the one the pack's list says.</summary>
     public AssetUid UidOf(string path)
     {
-        if (!TryCanonical(path, out string canonical))
+        if (string.IsNullOrEmpty(path) || !TryCanonical(AssetPart.FileOf(path), out string canonical))
         {
             return AssetUid.None;
         }
@@ -97,8 +97,8 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
         }
     }
 
-    /// <summary>The reference to the file at <paramref name="path"/>: the path, normalized, and its UID (none when it has none).</summary>
-    public AssetRef RefOf(string path) => new(TryCanonical(path, out string canonical) ? canonical : path, UidOf(path));
+    /// <summary>The reference to the file at <paramref name="path"/>, or to a part of one (<see cref="AssetPart"/>): the path, normalized, and the file's UID (none when it has none).</summary>
+    public AssetRef RefOf(string path) => new(!string.IsNullOrEmpty(path) && VfsPath.IsVirtual(path) ? AssetPart.Normalize(path) : path, UidOf(path));
 
     /// <summary>
     /// The file that <paramref name="uid"/> names, or null when no file of the roots has it. A file of a package that is mounted at <c>mod://id/</c> (and is in <see cref="Roots"/>) is
@@ -128,13 +128,16 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
     /// <summary>
     /// The file the reference means: its path when that file exists (the path is what people wrote, and it wins; an imported asset of a cooked pack counts as existing, since the pack holds its artifact and
     /// not the source), otherwise the file that has its UID (logged, so that whoever saves the document that
-    /// holds the reference writes the new path), otherwise null.
+    /// holds the reference writes the new path), otherwise null. A reference to a part of a file (<see cref="AssetPart"/>) gives the path of that part in the file that was found; whether the file has it is not looked at.
     /// </summary>
     public string? Resolve(AssetRef reference)
     {
-        if (reference.HasPath && TryCanonical(reference.Path, out string canonical) && (files.FileExists(canonical) || IsShippedSource(canonical)))
+        string file = "";
+        string part = "";
+        bool isPart = reference.HasPath && AssetPart.TrySplit(reference.Path, out file, out part);
+        if (reference.HasPath && TryCanonical(file, out string canonical) && (files.FileExists(canonical) || IsShippedSource(canonical)))
         {
-            return canonical;
+            return isPart ? AssetPart.Join(canonical, part) : canonical;
         }
 
         if (PathOf(reference.Uid) is not { } moved)
@@ -142,12 +145,12 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
             return null;
         }
 
-        if (reference.HasPath && !(TryCanonical(reference.Path, out string wrote) && wrote == moved))
+        if (reference.HasPath && !(TryCanonical(file, out string wrote) && wrote == moved))
         {
             Log.Info(LogCategory, $"{reference.Path} moved to {moved}: save to update the reference.");
         }
 
-        return moved;
+        return isPart ? AssetPart.Join(moved, part) : moved;
     }
 
     /// <summary>

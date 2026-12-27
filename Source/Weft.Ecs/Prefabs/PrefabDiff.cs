@@ -247,7 +247,7 @@ internal sealed unsafe class PrefabDiff
 
     /// <summary>
     /// Whether two references name the same asset: both nothing; both with a UID and the same one; otherwise both resolving to one file (a path alone, or a UID, is looked up by <paramref name="assets"/>
-    /// when there is a database). A reference with and without its UID, or after the file moved, is the same asset.
+    /// when there is a database). A reference with and without its UID, or after the file moved, is the same asset. Two parts of one file (<see cref="AssetPart"/>: two clips) are two assets.
     /// </summary>
     internal static bool SameAsset(AssetRef? a, AssetRef? b, AssetDatabase? assets)
     {
@@ -258,12 +258,14 @@ internal sealed unsafe class PrefabDiff
 
         if (!left.Uid.IsNone && !right.Uid.IsNone)
         {
-            return left.Uid == right.Uid;
+            return left.Uid == right.Uid && PartOf(left) == PartOf(right);
         }
 
         string? leftPath = PathOf(left, assets);
         return leftPath is not null && leftPath == PathOf(right, assets);
     }
+
+    private static string PartOf(AssetRef reference) => reference.HasPath && AssetPart.TrySplit(reference.Path, out _, out string part) ? part : "";
 
     private static string? PathOf(AssetRef reference, AssetDatabase? assets) =>
         assets?.Resolve(reference) ?? (reference.HasPath ? reference.Path : null);

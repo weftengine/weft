@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Weft.Content.Assets;
 using Weft.Core.Assets;
 using Weft.Core.Logging;
 using Weft.Ecs;
@@ -404,7 +405,7 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
         {
             writer.WriteByte(0);
         }
-        else if (!named.Uid.IsNone)
+        else if (!named.Uid.IsNone && !(named.HasPath && AssetPart.TrySplit(named.Path, out _, out _))) // a clip of a file is named by its path: the UID is the file's
         {
             writer.WriteByte(1);
             writer.WriteUInt64(named.Uid.Value);
@@ -429,12 +430,11 @@ public sealed partial class ReplicationSystem : EngineObject, IDisposable, INetC
                 break;
             case 2:
                 string path = reader.ReadString();
-                if (path.Length == 0 || path.Contains(AssetRef.Separator, StringComparison.Ordinal) || path.StartsWith(AssetUid.Scheme, StringComparison.OrdinalIgnoreCase))
+                if (!AssetRef.TryParse(path, out reference) || !reference.HasPath || !reference.Uid.IsNone)
                 {
                     throw new WireFormatException("an asset has a path that cannot be one");
                 }
 
-                reference = AssetRef.FromPath(path);
                 break;
             default:
                 throw new WireFormatException("an asset is named in a way that is not known");

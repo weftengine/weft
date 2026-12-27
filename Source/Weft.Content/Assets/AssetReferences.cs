@@ -307,7 +307,7 @@ public static class AssetReferences
             // What cannot be rewritten is for a person; one that already says the new path is right, and a UID alone follows the file.
             if (document.Unrewritable is { } others)
             {
-                foreach (ReferenceSearch.Hit hit in others.Where(h => h.Site.Value.HasPath && !newSpellings[h.Target].Contains(VfsPath.IsVirtual(h.Site.Value.Path) ? VfsPath.Normalize(h.Site.Value.Path) : h.Site.Value.Path)))
+                foreach (ReferenceSearch.Hit hit in others.Where(h => h.Site.Value.HasPath && !newSpellings[h.Target].Contains(VfsPath.IsVirtual(h.Site.Value.Path) ? VfsPath.Normalize(AssetPart.FileOf(h.Site.Value.Path)) : h.Site.Value.Path)))
                 {
                     plan.Unrewritable.Add(hit.Site);
                     unrewritableTargets.Add(hit.Target);
@@ -432,7 +432,7 @@ public static class AssetReferences
                 return updated.Path["res://".Length..]; // the settings of an import may write a path from the game folder on
             }
 
-            int bar = raw.IndexOf(AssetRef.Separator, StringComparison.Ordinal);
+            int bar = updated.Uid.IsNone ? -1 : raw.LastIndexOf(AssetRef.Separator); // the name of a clip may have one too
             return bar < 0 || !updated.HasPath ? updated.ToString() : updated.Path + raw[bar..];
         }
 
@@ -441,9 +441,9 @@ public static class AssetReferences
 
         private string Spelling(string written, int target)
         {
-            string canonical = VfsPath.IsVirtual(written) ? VfsPath.Normalize(written) : written;
-            string form = FormOf(canonical);
-            return AssetDatabase.SpellingsOf(newPaths[target]).Find(s => FormOf(s) == form) ?? newPaths[target];
+            string file = AssetPart.FileOf(written);
+            string form = FormOf(VfsPath.IsVirtual(file) ? VfsPath.Normalize(file) : file);
+            return AssetPart.WithFile(written, AssetDatabase.SpellingsOf(newPaths[target]).Find(s => FormOf(s) == form) ?? newPaths[target]);
         }
     }
 

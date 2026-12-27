@@ -8,7 +8,9 @@ namespace Weft.Core.Assets;
 /// this type does not normalise it (the asset database does).
 /// <para>
 /// The text form is <c>res://models/car.glb|uid://4k2m9x7q1w3ze</c>; a path alone and a UID alone (<c>uid://4k2m9x7q1w3ze</c>) are
-/// also valid, and the empty text is the empty reference. <c>|</c> cannot be part of a path.
+/// also valid, and the empty text is the empty reference. <c>|</c> cannot be part of a file's path. The path may go on with a
+/// <c>#</c> and the name of something in the file (a clip: <c>res://anims/walk.glb#Walk|uid://4k2m9x7q1w3ze</c>), and that name
+/// may have a <c>|</c> in it, as the ones Blender writes do; it cannot have <c>|uid://</c>. The UID is always the file's.
 /// </para>
 /// </summary>
 /// <param name="Path">The path, such as <c>res://models/car.glb</c> or <c>mod://id/a.png</c>; empty (or null in <c>default</c>) when there is none.</param>
@@ -25,11 +27,11 @@ public readonly record struct AssetRef(string Path, AssetUid Uid)
     public bool HasPath => !string.IsNullOrEmpty(Path);
 
     /// <summary>A reference by path alone.</summary>
-    /// <exception cref="ArgumentException">The path is empty, contains <c>|</c> or starts with <c>uid://</c> (it would read back as a UID).</exception>
+    /// <exception cref="ArgumentException">The path is empty, contains <c>|</c> before any <c>#</c> (or <c>|uid://</c> after it) or starts with <c>uid://</c> (it would read back as a UID).</exception>
     public static AssetRef FromPath(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        if (path.Contains(Separator))
+        if (!IsPath(path))
         {
             throw new ArgumentException($"A path cannot contain '{Separator}': '{path}'.", nameof(path));
         }
@@ -71,8 +73,20 @@ public readonly record struct AssetRef(string Path, AssetUid Uid)
             return true;
         }
 
-        int bar = text.IndexOf(Separator);
-        if (bar < 0)
+        int bar = text.LastIndexOf(Separator);
+        if (bar >= 0 && AssetUid.TryParse(text[(bar + 1)..], out AssetUid uid))
+        {
+            ReadOnlySpan<char> path = text[..bar];
+            if (path.IsEmpty || !IsPath(path) || path.StartsWith(AssetUid.Scheme, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            value = new AssetRef(path.ToString(), uid);
+            return true;
+        }
+
+        if (IsPath(text))
         {
             if (text.StartsWith(AssetUid.Scheme, StringComparison.OrdinalIgnoreCase))
             {
@@ -89,14 +103,20 @@ public readonly record struct AssetRef(string Path, AssetUid Uid)
             return true;
         }
 
-        ReadOnlySpan<char> path = text[..bar];
-        if (path.IsEmpty || path.StartsWith(AssetUid.Scheme, StringComparison.OrdinalIgnoreCase) || !AssetUid.TryParse(text[(bar + 1)..], out AssetUid uid))
+        return false;
+    }
+
+    // Whether the text can be the path part: a "|" is only allowed in the name of something in the file, and never where it would read back as the UID.
+    private static bool IsPath(ReadOnlySpan<char> text)
+    {
+        int bar = text.IndexOf(Separator);
+        if (bar < 0)
         {
-            return false;
+            return true;
         }
 
-        value = new AssetRef(path.ToString(), uid);
-        return true;
+        int part = text.IndexOf('#');
+        return part >= 0 && part < bar && !text.Contains("|" + AssetUid.Scheme, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Reads the text form (see <see cref="TryParse"/>).</summary>

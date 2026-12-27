@@ -194,7 +194,7 @@ public sealed partial class MoveDialogModel
                 continue;
             }
 
-            string? path = reference.HasPath && VfsPath.IsVirtual(reference.Path) ? VfsPath.Normalize(reference.Path) : null;
+            string? path = reference.HasPath && VfsPath.IsVirtual(reference.Path) ? VfsPath.Normalize(AssetPart.FileOf(reference.Path)) : null;
             foreach ((string from, AssetUid uid) in moving)
             {
                 if (path == from || (!uid.IsNone && reference.Uid == uid))

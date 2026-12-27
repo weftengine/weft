@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
@@ -23,6 +24,7 @@ internal sealed class Program : IDisposable
         NativeRequirements.Require(typeof(Weft.Native.Flecs.Ecs).Assembly, "flecs");
         World = new World { Files = files, Assets = assets };
         World.RegisterAssetType("thing", handle => handle == 0 ? null : new AssetRef($"res://things/{handle}.bin", new AssetUid(1000 + handle)), reference => (uint)(reference.Uid.Value - 1000));
+        World.RegisterAssetType("part", handle => handle == 0 ? null : new AssetRef($"res://walk.glb#Clip|{handle}", new AssetUid(7)), reference => reference.HasPath ? uint.Parse(reference.Path.AsSpan(reference.Path.LastIndexOf('|') + 1), CultureInfo.InvariantCulture) : 0);
         Net = new NetSystem();
         Replication = new ReplicationSystem(World, Net, new ReplicationOptions { GameVersion = gameVersion, TickRate = tickRate, InterpolationDelay = delay, Bandwidth = bandwidth, MaxClients = maxClients });
     }

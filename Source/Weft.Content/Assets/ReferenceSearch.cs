@@ -181,7 +181,7 @@ internal static class ReferenceSearch
         public int TargetOf(AssetRef value)
         {
             bool valid = value.HasPath && VfsPath.IsVirtual(value.Path);
-            string canonical = valid ? VfsPath.Normalize(value.Path) : "";
+            string canonical = valid ? VfsPath.Normalize(AssetPart.FileOf(value.Path)) : ""; // a clip of a file is a reference to the file
             int best = valid && _byPath.TryGetValue(canonical, out int byPath) ? byPath : -1;
             if (!value.Uid.IsNone && _byUid.TryGetValue(value.Uid, out List<int>? candidates))
             {
@@ -585,7 +585,7 @@ internal static class ReferenceSearch
                     found.Add((at, length + uidLength, new AssetRef(text.Substring(at, length), uidLength > 0 ? uid : AssetUid.None), target));
                     if (uidLength > 0)
                     {
-                        _ = uidOfPathMention.Add((end + 1, target));
+                        _ = uidOfPathMention.Add((end + uidLength - uid.ToString().Length, target));
                     }
                 }
             }
@@ -675,15 +675,28 @@ internal static class ReferenceSearch
         }
     }
 
-    // The length of a "|uid://…" right after the path (0 when there is none) when it is the asset's UID.
+    // The length of a "|uid://…" right after the path (0 when there is none) when it is the asset's UID; the name of a part of the file ("#Walk") may be between them, and is counted.
     private static int LengthOfUidAfter(string text, int end, AssetUid uid)
     {
-        if (uid.IsNone || end >= text.Length || text[end] != AssetRef.Separator)
+        if (uid.IsNone || end >= text.Length)
         {
             return 0;
         }
 
         string uidText = uid.ToString();
+        if (text[end] == AssetPart.Separator)
+        {
+            ReadOnlySpan<char> rest = text.AsSpan(end);
+            int stop = rest.IndexOfAny("\"'`\r\n");
+            int at = (stop < 0 ? rest : rest[..stop]).IndexOf(AssetRef.Separator + uidText, StringComparison.OrdinalIgnoreCase);
+            return at < 0 ? 0 : at + 1 + uidText.Length;
+        }
+
+        if (text[end] != AssetRef.Separator)
+        {
+            return 0;
+        }
+
         return string.Compare(text, end + 1, uidText, 0, uidText.Length, StringComparison.OrdinalIgnoreCase) == 0 ? 1 + uidText.Length : 0;
     }
 

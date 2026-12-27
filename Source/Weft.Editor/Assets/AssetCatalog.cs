@@ -638,7 +638,7 @@ public sealed class AssetCatalog : IDisposable
     {
         if (reference.HasPath && VfsPath.IsVirtual(reference.Path))
         {
-            string canonical = VfsPath.Normalize(reference.Path);
+            string canonical = VfsPath.Normalize(AssetPart.FileOf(reference.Path));
             if (_files.FileExists(canonical))
             {
                 return new ReferenceStatus(ReferenceState.Found, canonical);

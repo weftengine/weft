@@ -137,4 +137,23 @@ public class AssetRefTests
             Assert.Throws<FormatException>(() => AssetRef.Parse(bad));
         }
     }
+
+    [Fact]
+    public void AnAssetRefNamesSomethingInAFileWhateverItsNameHas()
+    {
+        AssetUid uid = AssetUid.Parse(Sample);
+        const string clip = "res://anims/walk.glb#Armature|mixamo.com|Layer0";
+        foreach (AssetRef reference in new[] { AssetRef.FromPath(clip), new AssetRef(clip, uid), new AssetRef("res://walk.glb#Walk", uid) })
+        {
+            Assert.True(AssetRef.TryParse(reference.ToString(), out AssetRef back), reference.ToString());
+            Assert.Equal(reference, back);
+        }
+
+        // What would be read back as something else is no name.
+        Assert.Throws<ArgumentException>(() => AssetRef.FromPath("res://walk.glb#a|" + Sample));
+        foreach (string bad in new[] { "res://walk.glb#a|uid://nonsense", "res://walk.glb#a|" + Sample + "|" + Sample, "a|b#c", "a|b#c|" + Sample })
+        {
+            Assert.False(AssetRef.TryParse(bad, out _), bad);
+        }
+    }
 }
