@@ -50,6 +50,39 @@ public sealed unsafe class PanelInteractionTests : IDisposable
         _host.EndFrame();
     }
 
+    [Fact]
+    public void ADialogStaysInTheMiddleWhenItGrows()
+    {
+        ImVec2 position = default;
+        ImVec2 size = default;
+        for (int frame = 0; frame < 8; frame++)
+        {
+            _host.BeginFrame(800, 600, 1f, 1f / 60f);
+            if (frame == 0)
+            {
+                Gui.OpenPopup("Dialog");
+            }
+
+            if (Gui.Modal("Dialog"))
+            {
+                for (int line = 0; line < (frame < 4 ? 1 : 10); line++)
+                {
+                    Ui.Text("a line of a dialog that is as wide as its longest line");
+                }
+
+                position = ImGui.GetWindowPos();
+                size = ImGui.GetWindowSize();
+                Gui.EndPopup();
+            }
+
+            _host.EndFrame();
+        }
+
+        Assert.True(size.Y > 100, $"the dialog has its lines: {size.Y}");
+        Assert.Equal(400f, position.X + (size.X / 2f), 1.5f);
+        Assert.Equal(300f, position.Y + (size.Y / 2f), 1.5f);
+    }
+
     private void Click(Action draw, float x, float y)
     {
         ImGui.ImGuiIOAddMousePosEvent(_host.IO, x, y);

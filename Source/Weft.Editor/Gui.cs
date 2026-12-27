@@ -444,9 +444,12 @@ public static unsafe class Gui
 
     public static bool AnyPopupOpen() => ImGui.IsPopupOpenStr(null, ImGuiPopupFlags.AnyPopup);
 
-    /// <summary>Begins the dialog <paramref name="title"/> that <see cref="OpenPopup"/> opened, as large as what is in it: true while it is open (then <see cref="EndPopup"/>).</summary>
+    /// <summary>Begins the dialog <paramref name="title"/> that <see cref="OpenPopup"/> opened, as large as what is in it and in the middle of the window: true while it is open (then <see cref="EndPopup"/>).</summary>
     public static bool Modal(string title)
     {
+        // ImGui puts it there once, before the dialog has the size of what is in it.
+        ImGuiViewport* main = ImGui.GetMainViewport();
+        ImGui.SetNextWindowPos(new ImVec2 { X = main->Pos.X + (main->Size.X * 0.5f), Y = main->Pos.Y + (main->Size.Y * 0.5f) }, ImGuiCond.Always, new ImVec2 { X = 0.5f, Y = 0.5f });
         fixed (byte* name = Weft.Interop.Utf8.ToZeroTerminated(title))
         {
             return ImGui.BeginPopupModal(name, null, ImGuiWindowFlags.AlwaysAutoResize);
