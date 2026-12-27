@@ -68,7 +68,7 @@ internal sealed class FakeInspectorUi : IInspectorUi
     /// <summary>The error texts that were drawn.</summary>
     public List<string> Errors { get; } = [];
 
-    /// <summary>The fields (by name) on which the person right-clicks and chooses <i>Reset to default</i>.</summary>
+    /// <summary>The fields (the ids around their context menu, outermost first) on which the person right-clicks and chooses the reset.</summary>
     public HashSet<string> ResetOn { get; } = [];
 
     /// <summary>The nodes (flags fields) are open.</summary>
@@ -245,8 +245,9 @@ internal sealed class FakeInspectorUi : IInspectorUi
 
     public bool ContextMenuItem(string label)
     {
-        ContextMenus.Add(string.Join('/', _ids.Reverse()));
-        return _ids.Count > 0 && ResetOn.Contains(_ids.Peek());
+        string path = string.Join('/', _ids.Reverse());
+        ContextMenus.Add(path);
+        return ResetOn.Contains(path);
     }
 
     /// <summary>Forgets what was drawn and what the person is doing, for the next frame.</summary>

@@ -116,8 +116,28 @@ public static class MaterialInspectorView
         ui.Heading("Surface");
 
         Vector4 baseColor = model.GetColor4("baseColor", Vector4.One);
-        DrawColor(ui, model, "Base color", "baseColor", new Vector3(baseColor.X, baseColor.Y, baseColor.Z), rgb => model.SetColor("baseColor", new Vector4(rgb, baseColor.W)));
-        DrawFloat(ui, model, "Alpha", "baseColor_alpha", baseColor.W, 0.01, 0, 1, model.HasParent && model.HasOwnParameter("baseColor"), a => model.SetColor("baseColor", new Vector4(baseColor.X, baseColor.Y, baseColor.Z, a)), () => model.ResetParameter("baseColor"));
+        var rgb = new Vector3(baseColor.X, baseColor.Y, baseColor.Z);
+
+        // The colour and its alpha are one parameter of the file, and two fields here: each is marked and put back on its own.
+        bool own = model.HasParent && model.HasOwnParameter("baseColor");
+        Vector4 inherited = own ? model.InheritedColor4("baseColor", Vector4.One) : baseColor;
+        var inheritedRgb = new Vector3(inherited.X, inherited.Y, inherited.Z);
+        bool same = baseColor == inherited;
+        void Set(Vector4 value) => model.SetColor("baseColor", value);
+        void PutBack(Vector4 value)
+        {
+            if (value == inherited)
+            {
+                model.ResetParameter("baseColor");
+            }
+            else
+            {
+                Set(value);
+            }
+        }
+
+        AssetFileFields.Color(ui, model, "Base color", "baseColor", rgb, own && (same || rgb != inheritedRgb), value => Set(new Vector4(value, baseColor.W)), () => PutBack(new Vector4(inheritedRgb, baseColor.W)));
+        DrawFloat(ui, model, "Alpha", "baseColor_alpha", baseColor.W, 0.01, 0, 1, own && (same || baseColor.W != inherited.W), a => Set(new Vector4(rgb, a)), () => PutBack(new Vector4(rgb, inherited.W)));
 
         bool hasMrTex = !model.GetTexture("metallicRoughness").IsEmpty;
         DrawParamFloat(ui, model, "Metallic", "metallic", model.GetFloat("metallic", hasMrTex ? 1f : 0f), 0.01, 0, 1, v => model.SetFloat("metallic", v));

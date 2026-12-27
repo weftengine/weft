@@ -159,6 +159,35 @@ public sealed class MaterialInspectorTests
     }
 
     [Fact]
+    public void ResettingTheAlphaKeepsTheColourAndTheOtherWayRound()
+    {
+        using ProjectRig rig = MaterialRig();
+        var model = new MaterialInspectorModel(rig.Project, "res://materials/child.wmat");
+        string[] Menus(string reset = "")
+        {
+            var ui = new FakeInspectorUi();
+            ui.ResetOn.Add(reset);
+            MaterialInspectorView.Draw(ui, model, rig.Project.Catalog, rig.Project.Session.World.Assets);
+            return [.. ui.ContextMenus.Where(m => m.StartsWith("baseColor", StringComparison.Ordinal))];
+        }
+
+        Assert.Empty(Menus());
+        model.SetColor("baseColor", new Vector4(1, 0, 0, 0.5f));
+        Assert.Equal(["baseColor/reset", "baseColor_alpha/reset"], Menus());
+        _ = Menus("baseColor_alpha/reset");
+        Assert.Equal(new Vector4(1, 0, 0, 1), model.GetColor4("baseColor", Vector4.One));
+        Assert.Equal(["baseColor/reset"], Menus());                                                      // the alpha is the parent's again, and no longer marked
+
+        model.SetColor("baseColor", new Vector4(1, 0, 0, 0.5f));
+        _ = Menus("baseColor/reset");
+        Assert.Equal(new Vector4(0.2f, 0.4f, 0.6f, 0.5f), model.GetColor4("baseColor", Vector4.One));
+        Assert.True(model.HasOwnParameter("baseColor"));
+        _ = Menus("baseColor_alpha/reset");
+        Assert.False(model.HasOwnParameter("baseColor"));                                                // nothing of its own is left
+        Assert.Empty(Menus());
+    }
+
+    [Fact]
     public void ADragWritesTheMaterialWhenItIsLetGoNotOnEveryFrame()
     {
         using ProjectRig rig = MaterialRig();

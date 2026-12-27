@@ -15,6 +15,8 @@ namespace Weft.Editor.Inspector;
 /// </summary>
 public sealed class MaterialInspectorModel : AssetFileModel
 {
+    private ResolvedMaterial? _inherited;   // without the document's own parameters; worked out when it is asked for
+
     /// <summary>Creates a model for the <c>.wmat</c> file at <paramref name="path"/>.</summary>
     public MaterialInspectorModel(EditorProject project, string path)
         : base(project, path)
@@ -97,9 +99,22 @@ public sealed class MaterialInspectorModel : AssetFileModel
     }
 
     /// <summary>Gets a 4-component color parameter (or fallback).</summary>
-    public Vector4 GetColor4(string name, Vector4 fallback)
+    public Vector4 GetColor4(string name, Vector4 fallback) => Color4(Resolved, name, fallback);
+
+    /// <summary>The 4-component color the parents give the parameter <paramref name="name"/>, whatever this document sets it to (or fallback).</summary>
+    public Vector4 InheritedColor4(string name, Vector4 fallback)
     {
-        if (Resolved?.Parameter(name) is not { } p)
+        if (_inherited is null && Document is { } document && Assets is { } assets)
+        {
+            _inherited = (document with { Parameters = [] }).Resolve(assets, Path);
+        }
+
+        return Color4(_inherited, name, fallback);
+    }
+
+    private static Vector4 Color4(ResolvedMaterial? material, string name, Vector4 fallback)
+    {
+        if (material?.Parameter(name) is not { } p)
         {
             return fallback;
         }
@@ -265,6 +280,7 @@ public sealed class MaterialInspectorModel : AssetFileModel
         MaterialAsset doc = MaterialAsset.Load(files, Path);
         Resolved = doc.Resolve(assets, Path);
         Document = doc;
+        _inherited = null;
     }
 
     /// <inheritdoc />
@@ -272,6 +288,7 @@ public sealed class MaterialInspectorModel : AssetFileModel
     {
         Document = null;
         Resolved = null;
+        _inherited = null;
     }
 
     /// <inheritdoc />
@@ -294,6 +311,7 @@ public sealed class MaterialInspectorModel : AssetFileModel
             _ = candidate.ToXml();   // what is written must serialize
             Document = candidate;
             Resolved = resolved;
+            _inherited = null;
         }
         catch (ContentException e)
         {
