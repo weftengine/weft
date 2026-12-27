@@ -49,6 +49,9 @@ public sealed unsafe partial class ReplicationSystem
         /// <summary>The server's newest components of a predicted entity, by wire id.</summary>
         public Dictionary<int, byte[]> Authority { get; } = [];
 
+        /// <summary>By wire id: the newest bytes of the components that this program does not have yet (a script that has not run may define them). The server does not send them again while they do not change.</summary>
+        public Dictionary<int, byte[]> Unresolved { get; } = [];
+
         /// <summary>How far the last reconciliation moved the entity, in metres.</summary>
         public float LastCorrection { get; set; }
 
@@ -115,6 +118,7 @@ public sealed unsafe partial class ReplicationSystem
     private readonly Dictionary<uint, ClientEntity> _clientByNetId = [];
     private readonly Dictionary<Entity, ClientEntity> _clientByEntity = [];
     private readonly Dictionary<int, ClientComponent> _clientComponents = [];
+    private readonly HashSet<int> _unresolved = []; // the wire ids of the components that some entity has in Unresolved
     private readonly Dictionary<uint, HashSet<(ClientEntity Holder, int WireId)>> _namedBy = []; // by net id: the components whose fields name that entity
     private readonly Dictionary<uint, XmlNode> _sceneCopies = []; // by net id: the entities of the scene that the server took away, which may be out of reach only
     private readonly PriorityQueue<PendingUpdate, (long Tick, long Order)> _pending = new();
@@ -158,6 +162,7 @@ public sealed unsafe partial class ReplicationSystem
         _haveClock = false;
         _pending.Clear();
         _clientComponents.Clear();
+        _unresolved.Clear();
         ResetPrediction();
         ResetOwnerState();
     }
@@ -796,8 +801,16 @@ public sealed unsafe partial class ReplicationSystem
             ClientComponent? component = ResolveComponent(parsed.WireId);
             if (component is null)
             {
+                if (_clientComponents.TryGetValue(parsed.WireId, out ClientComponent? unknown) && !unknown.Mismatched)
+                {
+                    known.Unresolved[parsed.WireId] = data.Slice(parsed.Start, parsed.Length).ToArray();
+                    _ = _unresolved.Add(parsed.WireId);
+                }
+
                 continue;
             }
+
+            _ = known.Unresolved.Remove(parsed.WireId);
 
             // What this client owns it decides itself: after the entity's first news, the server's copy of it is not applied (a correction is a message of its own).
             bool mine = component.OwnerWritable && OwnedHere(known);
@@ -836,6 +849,7 @@ public sealed unsafe partial class ReplicationSystem
 
         foreach (int wireId in record.Removed)
         {
+            _ = known.Unresolved.Remove(wireId);
             _pending.Enqueue(new PendingUpdate(tick, known, wireId, null, false, 0), (tick, _pendingOrder++));
         }
 
@@ -943,6 +957,28 @@ public sealed unsafe partial class ReplicationSystem
         ApplyComponent(known, update.WireId, component, update.Data);
     }
 
+    // Components that came before this program had them, and that it has now.
+    private void ApplyUnresolved()
+    {
+        foreach (int wireId in _unresolved.ToArray())
+        {
+            ClientComponent? component = ResolveComponent(wireId);
+            if (component is null && _clientComponents.TryGetValue(wireId, out ClientComponent? unknown) && !unknown.Mismatched)
+            {
+                continue;
+            }
+
+            _ = _unresolved.Remove(wireId);
+            foreach (ClientEntity known in _clientByNetId.Values)
+            {
+                if (known.Unresolved.Remove(wireId, out byte[]? data) && component is not null && _world.IsAlive(known.Entity))
+                {
+                    ApplyComponent(known, wireId, component, data);
+                }
+            }
+        }
+    }
+
     // ---- The frame -----------------------------------------------------------------------------------------------------------------------
 
     // Whether the server lets owners move their entities.
@@ -973,6 +1009,7 @@ public sealed unsafe partial class ReplicationSystem
             return;
         }
 
+        ApplyUnresolved();
         double renderTime = _clock + _clockOffset - _interpolationDelay;
         while (_pending.TryPeek(out PendingUpdate? next, out _) && next.Tick / (double)_serverTickRate <= renderTime)
         {

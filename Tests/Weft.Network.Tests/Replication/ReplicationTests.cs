@@ -255,6 +255,34 @@ public sealed class ReplicationTests : IDisposable
     }
 
     [Fact]
+    public void AComponentThatTheClientDefinesLaterHasItsValueThen()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        var fields = new[] { ("Value", FieldKind.Float32) };
+        Entity entity = server.Spawn(Double3.Zero);
+        Entity mana = server.World.DefineComponent("Mana", fields);
+        float value = 7;
+        unsafe
+        {
+            server.World.SetPointer(entity, mana, sizeof(float), &value);
+        }
+
+        uint id = server.NetIdOf(entity);
+        Program[] all = With(server, client);
+        Pump(() => client.World.TryGet(client.Find(id), out Health h) && h.Current == 10, all);
+        Run(30, all);
+
+        Entity here = client.World.DefineComponent("Mana", fields);
+        Pump(() => client.World.Has(client.Find(id), here), all, seconds: 4);
+        unsafe
+        {
+            Assert.Equal(7, *(float*)client.World.GetPointer(client.Find(id), here));
+        }
+    }
+
+    [Fact]
     public void TwoClientsSeeTheSameWorld()
     {
         Program server = Make();
