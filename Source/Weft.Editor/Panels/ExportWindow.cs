@@ -36,8 +36,6 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
     private string? _keyProblem;
     private uint _keyFieldId;
     private bool _open;
-    private string _output = "";
-    private string _runtime = "";
 
     /// <summary>The editor's icons for the buttons and the checks; null for text alone.</summary>
     public EditorIcons? Icons { get; init; }
@@ -58,8 +56,6 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
         {
             model.Refresh();
             model.StartScan();
-            _output = model.OutputFolder;
-            _runtime = model.RuntimeOverride;
         }
 
         _open = true;
@@ -105,9 +101,10 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
             model.Target = ExportDialogModel.Targets[target];
         }
 
-        if (Gui.InputText(Gui.Field("Output folder", ButtonRoom("Browse...##output", IconId.FolderOpen)), ref _output))
+        string output = model.OutputFolder;
+        if (Gui.InputText(Gui.Field("Output folder", ButtonRoom("Browse...##output", IconId.FolderOpen)), ref output))
         {
-            model.OutputFolder = _output;
+            model.OutputFolder = output;
         }
 
         Gui.SameLine();
@@ -180,9 +177,10 @@ public sealed unsafe class ExportWindow(ExportDialogModel model, IFileDialogs di
     private void DrawRuntime()
     {
         Ui.Text("Runtime: " + (model.ResolvedRuntime is { } runtime ? Shown(runtime) : "none found"));
-        if (Gui.InputText(Gui.Field("Runtime folder", ButtonRoom("Browse...##runtime", IconId.FolderOpen)), ref _runtime))
+        string folder = model.RuntimeOverride;
+        if (Gui.InputText(Gui.Field("Runtime folder", ButtonRoom("Browse...##runtime", IconId.FolderOpen)), ref folder))
         {
-            model.RuntimeOverride = _runtime;
+            model.RuntimeOverride = folder;
         }
 
         Gui.Tooltip("Empty: the runtime that came with the editor, or in a checkout of the engine the published one (./build.sh aot, Bin/publish/runtime). For another platform, the runtime folder of the engine's release for it (weft-<version>-<rid>).");

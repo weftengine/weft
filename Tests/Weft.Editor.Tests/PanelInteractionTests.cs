@@ -7,6 +7,7 @@ using Weft.Core.Assets;
 using Weft.Core.Logging;
 using Weft.DevTools;
 using Weft.Editor.Editing;
+using Weft.Editor.Exporting;
 using Weft.Editor.Graphs;
 using Weft.Editor.Panels;
 using Weft.Native.CImGui;
@@ -138,6 +139,39 @@ public sealed unsafe class PanelInteractionTests : IDisposable
         Assert.Equal([from0To1], slider);
         Assert.Equal([noRange, 0.5, 0.5], vector);
         Assert.Equal((float)from0To1, single);
+    }
+
+    // The text a frame draws, with that of its fields between braces.
+    private string TextOf(Action draw)
+    {
+        Frame(() =>
+        {
+            ImGui.LogToClipboard(-1);
+            draw();                          // the end of its window ends the log
+        });
+        return System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)ImGui.GetClipboardText()) ?? "";
+    }
+
+    [Fact]
+    public void TheExportWindowShowsTheFoldersThatWereChosenWithBrowse()
+    {
+        using var rig = new ExportRig();
+        using ExportDialogModel model = rig.Model();
+        var dialogs = new ScriptedFileDialogs();
+        var window = new ExportWindow(model, dialogs, new MemoryClipboard());
+        window.Show();
+        void Draw() => window.Draw();
+        Frame(Draw);
+        Assert.Contains(rig.Out, TextOf(Draw), StringComparison.Ordinal);
+
+        Assert.True(model.BrowseOutput(dialogs));
+        dialogs.Choose("/chosen/output");
+        Assert.True(model.BrowseRuntime(dialogs));
+        dialogs.Choose("/chosen/runtime");
+        string text = TextOf(Draw);
+        Assert.Contains("{ /chosen/output }", text, StringComparison.Ordinal);
+        Assert.Contains("{ /chosen/runtime }", text, StringComparison.Ordinal);
+        window.Close();
     }
 
     [Fact]
