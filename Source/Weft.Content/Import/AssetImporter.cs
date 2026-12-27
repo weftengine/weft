@@ -1244,6 +1244,19 @@ public sealed class ContentLoader(VirtualFileSystem files)
     }
 
     /// <summary>
+    /// The animation clips of the model at <paramref name="path"/>, in the order of the file: all there is to read of a file that others take their clips from (<c>res://anims/walk.glb</c>). Of an imported model only the <c>.wmdl</c> is
+    /// read, not its textures; one that was not imported is read from its source.
+    /// </summary>
+    /// <exception cref="ContentException">The model is missing or damaged.</exception>
+    public IReadOnlyList<Animation.AnimationClipData> LoadAnimations(string path)
+    {
+        string canonical = VfsPath.Normalize(path);
+        return ImportedFor(canonical) is { } imported
+            ? WmdlFile.Read(files.ReadAllBytes(imported.Path), canonical).ReadAnimations()
+            : LoadModel(canonical, new ContentOptions { SkipTextures = true }).Animations;
+    }
+
+    /// <summary>
     /// The collision shape of the imported model at <paramref name="path"/> (its <c>&lt;Collision/&gt;</c> setting, baked when it was imported): <see cref="ModelCollision.None"/> when the model was imported without one. Only the
     /// <c>.wmdl</c> is read, not its textures. A model that was never imported (a glTF read as it is) has no baked shape, so this is an error for it: <c>ModelCollision.Bake</c> makes one from a loaded model.
     /// </summary>

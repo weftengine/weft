@@ -121,7 +121,14 @@ public struct MaterialSlots
 [Component]
 public struct Animator
 {
-    /// <summary>Zero-based index of the active clip in the model's <see cref="GpuModel.Animations"/>, or <c>-1</c> for none.</summary>
+    /// <summary>
+    /// The clip of another file that is played (<c>res://anims/walk.glb#Walk</c>), by its id in the <see cref="Animation.AnimationLibrary"/> (scripts get one from <c>animation:load</c>); 0 for none, which plays <see cref="Clip"/>.
+    /// Its joints are found by name in the model's skeleton.
+    /// </summary>
+    [Property(Category = "Animation", Asset = "animation")]
+    public uint Animation;
+
+    /// <summary>Zero-based index of the active clip in the model's <see cref="GpuModel.Animations"/>, or <c>-1</c> for none. Not used while <see cref="Animation"/> names one.</summary>
     [Property(Min = -1, Category = "Animation")]
     public int Clip;
 

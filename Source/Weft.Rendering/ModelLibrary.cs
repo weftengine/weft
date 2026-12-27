@@ -147,7 +147,11 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
     {
         _files = files;
         _content = content;
+        Animations = new Animation.AnimationLibrary(files, content);
     }
+
+    /// <summary>The clips that the models play from other files.</summary>
+    public Animation.AnimationLibrary Animations { get; }
 
     /// <summary>True once models can be put on the GPU.</summary>
     public bool IsAttached => _renderer is not null;
@@ -241,6 +245,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         Detach();
         _renderer = renderer;
         _options = new ContentOptions { TextureCaps = caps };
+        Animations.ReadsOnWorker = true;
     }
 
     /// <summary>
@@ -267,6 +272,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         _gpuBytes = 0;
         _overBudget = false;
         _renderer = null;
+        Animations.ReadsOnWorker = false;
     }
 
     private void SetState(Entry entry, ModelState state)
@@ -538,7 +544,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         }
     }
 
-    /// <summary>Waits until every worker is idle and every load that was started has its result in the queue the next <see cref="BeginFrame"/> reads: tests wait on this instead of sleeping. False when <paramref name="timeout"/> passed first.</summary>
+    /// <summary>Waits until every worker is idle and every load that was started has its result in the queue the next <see cref="BeginFrame"/> reads, and the clips of other files are read: tests wait on this instead of sleeping. False when <paramref name="timeout"/> passed first.</summary>
     public bool WaitForLoads(TimeSpan timeout)
     {
         long deadline = Stopwatch.GetTimestamp() + (long)(timeout.TotalSeconds * Stopwatch.Frequency);
@@ -554,7 +560,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
             }
         }
 
-        return true;
+        return Animations.WaitForReads(TimeSpan.FromSeconds(Math.Max(0, deadline - Stopwatch.GetTimestamp()) / (double)Stopwatch.Frequency));
     }
 
     // ---- The frame ---------------------------------------------------------------------------------------------------------
@@ -899,14 +905,16 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
 
     /// <summary>
     /// Reads the model at <paramref name="path"/> again, if it has an id, and swaps it in under the same id. The reading is on a worker thread: the old model stays drawn until the new one is on the GPU (the frame that
-    /// swaps it is the first to draw the new one), and when the file no longer loads the error is logged and the old model stays. Returns false when the path has no id.
+    /// swaps it is the first to draw the new one), and when the file no longer loads the error is logged and the old model stays. The clips that other models play from the file are read again too. Returns false when neither the
+    /// model nor a clip of it has an id.
     /// </summary>
     public bool Reload(string path)
     {
         string canonical = VfsPath.Normalize(path);
+        bool clips = Animations.Reload(canonical);
         if (!_byPath.TryGetValue(canonical, out uint id))
         {
-            return false;
+            return clips;
         }
 
         Entry entry = _models[id];
@@ -990,6 +998,7 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
     protected override void OnDestroyed()
     {
         Detach();
+        _ = Animations.WaitForReads(TimeSpan.FromMinutes(1)); // the files it reads from go away next
         _models.Clear();
         _byPath.Clear();
         Array.Clear(_stateCounts);

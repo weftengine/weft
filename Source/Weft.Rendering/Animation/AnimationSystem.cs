@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
@@ -24,6 +25,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     private readonly Query<Animator, ModelRenderer> _animators;
     private readonly Dictionary<ulong, EntityAnimState> _states = [];
     private readonly Dictionary<string, CompiledAnimationGraph?> _graphCache = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _missing = new(StringComparer.Ordinal); // the files that were asked for and are not there: logged once
     private readonly List<ulong> _staleKeys = [];
     private readonly EachAction<Animator, ModelRenderer> _updateEntity;
     private uint _tick;
@@ -48,6 +50,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         public Matrix4x4[] SkinMatrices;
         public Matrix4x4[] WorldScratch;
         public int BlendFromClip = -1;
+        public uint BlendFromAnimation;
         public float BlendFromTime;
         public bool BlendFromLoop = true;
         public float BlendFromSpeed = 1f;
@@ -81,8 +84,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             }
 
             Skin = skin;
-            BlendDuration = 0f;
-            BlendFromClip = -1;
+            EndBlend();
             int n = skin.Joints.Length;
             if (CurrentPose.JointCount != n)
             {
@@ -118,6 +120,13 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             }
 
             ApplyRootMotion();
+        }
+
+        public void EndBlend()
+        {
+            BlendDuration = 0f;
+            BlendFromClip = -1;
+            BlendFromAnimation = 0;
         }
 
         /// <summary>Gives the graph the entity's root motion setting, which is kept apart from it: it can be set before the graph is, and stays when the graph is replaced.</summary>
@@ -206,9 +215,24 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
             return;
         }
 
-        if (animator.Clip >= 0 && animator.Clip < clips.Count)
+        AnimationClipData? fromClip = state.BlendDuration > 0f ? ClipOf(state.BlendFromAnimation, state.BlendFromClip, clips, skin) : null;
+        float dt = float.IsFinite(deltaSeconds) ? MathF.Max(deltaSeconds, 0f) : 0f;
+        if (animator.Animation != 0 && _models.Animations.IsReading(animator.Animation))
         {
-            AnimationClipData clip = clips[animator.Clip];
+            // The clip comes in from a worker: until it is there the entity keeps its pose, or goes on with what the clip will be faded in from.
+            if (fromClip is not null)
+            {
+                AdvanceBlendFrom(state, fromClip, dt);
+                AnimationSampler.Sample(fromClip, skin, state.BlendFromTime, state.CurrentPose, state.BlendFromLoop);
+                ApplyIk(state, skin);
+            }
+
+            Finish(entity, state, skin, deltaSeconds);
+            return;
+        }
+
+        if (ClipOf(animator.Animation, animator.Clip, clips, skin) is { } clip)
+        {
             if (animator.Playing && float.IsFinite(deltaSeconds) && deltaSeconds != 0f && float.IsFinite(animator.Speed))
             {
                 float nextTime = animator.Time + (deltaSeconds * animator.Speed);
@@ -240,17 +264,13 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         else
         {
             state.CurrentPose.ResetToRestPose(skin);
+            animator.Playing &= animator.Animation == 0 || animator.Loop; // a clip that turned out not to be there has ended, for a script that waits for its end
         }
 
         // The fade goes on when the clip has stopped, or ended inside it: the pose would jump otherwise.
-        if (state.BlendDuration > 0f && state.BlendFromClip >= 0 && state.BlendFromClip < clips.Count)
+        if (fromClip is not null)
         {
-            AnimationClipData fromClip = clips[state.BlendFromClip];
-            float dt = float.IsFinite(deltaSeconds) ? MathF.Max(deltaSeconds, 0f) : 0f;
-            state.BlendFromTime = AnimationSampler.WrapTime(
-                state.BlendFromTime + (dt * state.BlendFromSpeed),
-                fromClip.Duration,
-                state.BlendFromLoop);
+            AdvanceBlendFrom(state, fromClip, dt);
             AnimationSampler.Sample(fromClip, skin, state.BlendFromTime, state.BlendFromPose, state.BlendFromLoop);
 
             state.BlendElapsed += dt;
@@ -259,14 +279,24 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
             if (state.BlendElapsed >= state.BlendDuration)
             {
-                state.BlendDuration = 0f;
-                state.BlendFromClip = -1;
+                state.EndBlend();
             }
+        }
+        else if (state.BlendDuration > 0f)
+        {
+            state.EndBlend(); // nothing to fade from
         }
 
         ApplyIk(state, skin);
         Finish(entity, state, skin, deltaSeconds);
     }
+
+    // The clip that is played: the one of another file when there is one, else the model's own.
+    private AnimationClipData? ClipOf(uint animation, int index, IReadOnlyList<AnimationClipData> own, SkinData skin) =>
+        animation != 0 ? _models.Animations.ClipFor(animation, skin) : index >= 0 && index < own.Count ? own[index] : null;
+
+    private static void AdvanceBlendFrom(EntityAnimState state, AnimationClipData clip, float dt) =>
+        state.BlendFromTime = AnimationSampler.WrapTime(state.BlendFromTime + (dt * state.BlendFromSpeed), clip.Duration, state.BlendFromLoop);
 
     // The skinning matrices of the pose, after whatever modifies it has had its say: the modifier works on a copy, so that what the clips do not animate is not left as it put it.
     private void Finish(Entity entity, EntityAnimState state, SkinData skin, float deltaSeconds)
@@ -294,25 +324,33 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         _states.TryGetValue(entity.Id, out EntityAnimState? state) ? state.SkinMatrices : ReadOnlyMemory<Matrix4x4>.Empty;
 
     /// <summary>
-    /// Starts playing <paramref name="clipName"/> on <paramref name="entity"/> from the beginning. Returns false if the entity or clip is missing, or while the entity has an animation graph
-    /// (<see cref="ClearGraph"/>): the graph is what plays its clips.
+    /// The id of a clip of another file, which <see cref="Animator.Animation"/> takes: <c>res://anims/walk.glb#Walk</c>, or the file alone for its first clip. The file is read once, in the background; asking for a clip before it is
+    /// needed has it ready when <see cref="Play"/> names it.
+    /// </summary>
+    [Method]
+    public uint Load(string clip) => _models.Animations.Load(clip);
+
+    /// <summary>
+    /// Starts playing <paramref name="clipName"/> on <paramref name="entity"/> from the beginning: a clip of its model, by name, or one of another file with the same skeleton, <c>res://anims/walk.glb#Walk</c> (the file alone is its
+    /// first clip), which begins when it has been read. Returns false if the entity, the clip or the file is missing, or while the entity has an animation graph (<see cref="ClearGraph"/>): the graph is what plays its clips. What a
+    /// file turns out not to have when it is read is in the log.
     /// </summary>
     [Method]
     public bool Play(Entity entity, string clipName, bool loop = true, float speed = 1f)
     {
-        if (HasGraph(entity) || !TryResolveClip(entity, clipName, out int clipIndex))
+        if (HasGraph(entity) || !TryResolveClip(entity, clipName, out int clipIndex, out uint animation))
         {
             return false;
         }
 
         if (_states.TryGetValue(entity.Id, out EntityAnimState? state))
         {
-            state.BlendDuration = 0f;
-            state.BlendFromClip = -1;
+            state.EndBlend();
         }
 
         _world.Set(entity, new Animator
         {
+            Animation = animation,
             Clip = clipIndex,
             Time = 0f,
             Loop = loop,
@@ -328,7 +366,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     [Method]
     public bool CrossFade(Entity entity, string clipName, float duration, bool loop = true, float speed = 1f)
     {
-        if (HasGraph(entity) || !TryResolveClip(entity, clipName, out int clipIndex))
+        if (HasGraph(entity) || !TryResolveClip(entity, clipName, out int clipIndex, out uint animation))
         {
             return false;
         }
@@ -339,7 +377,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         }
 
         Animator anim = _world.Get<Animator>(entity);
-        if (anim.Clip < 0)
+        if (anim.Clip < 0 && anim.Animation == 0)
         {
             return Play(entity, clipName, loop, speed);
         }
@@ -347,6 +385,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         if (EnsureEntityState(entity) is { } state)
         {
             state.BlendFromClip = anim.Clip;
+            state.BlendFromAnimation = anim.Animation;
             state.BlendFromTime = anim.Time;
             state.BlendFromLoop = anim.Loop;
             state.BlendFromSpeed = anim.Speed;
@@ -356,6 +395,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
         _world.Set(entity, new Animator
         {
+            Animation = animation,
             Clip = clipIndex,
             Time = 0f,
             Loop = loop,
@@ -723,12 +763,32 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
     private bool IsValidEntity(Entity entity) => entity.Id != 0 && _world.IsAlive(entity);
 
-    private bool TryResolveClip(Entity entity, string clipName, out int clipIndex)
+    // A clip of another file is named by a path or a uid://, which no clip of a model is called.
+    private bool TryResolveClip(Entity entity, string clipName, out int clipIndex, out uint animation)
     {
         clipIndex = -1;
+        animation = 0;
         if (!IsValidEntity(entity) || string.IsNullOrEmpty(clipName) || !_world.Has<ModelRenderer>(entity))
         {
             return false;
+        }
+
+        if (VfsPath.IsVirtual(clipName))
+        {
+            try
+            {
+                animation = _models.Animations.Load(clipName);
+                return true;
+            }
+            catch (Exception exception) when (exception is ContentException or System.IO.IOException)
+            {
+                if (_missing.Add(clipName))
+                {
+                    Log.Error("Animation", $"{clipName} cannot be played: {exception.Message}");
+                }
+
+                return false;
+            }
         }
 
         uint modelId = _world.Get<ModelRenderer>(entity).Model;

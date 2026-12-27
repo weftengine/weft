@@ -154,7 +154,8 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
     }
 
     /// <summary>
-    /// What a script or a document names, as a path: <c>uid://…</c> becomes the file that has it, anything else is returned as it is (it is not checked here, loading it says if it is wrong).
+    /// What a script or a document names, as a path: <c>uid://…</c> becomes the file that has it, and <c>uid://…#part</c> that part of it (<see cref="AssetPart"/>); anything else is returned as it is (it is not checked here,
+    /// loading it says if it is wrong).
     /// </summary>
     /// <exception cref="ContentException">The text is a <c>uid://</c> that is not valid or that no file has.</exception>
     public string ResolvePath(string pathOrUid)
@@ -162,6 +163,12 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
         if (!pathOrUid.StartsWith(AssetUid.Scheme, StringComparison.OrdinalIgnoreCase))
         {
             return pathOrUid;
+        }
+
+        int part = pathOrUid.IndexOf(AssetPart.Separator, StringComparison.Ordinal);
+        if (part >= 0)
+        {
+            return ResolvePath(pathOrUid[..part]) + pathOrUid[part..];
         }
 
         if (!AssetUid.TryParse(pathOrUid, out AssetUid uid))

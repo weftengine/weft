@@ -330,6 +330,13 @@ public sealed partial class WmdlFile
         return new SkinContent(skins, instanceSkins, weights, clips);
     }
 
+    /// <summary>
+    /// The animation clips of the model, none for one that has none and for every file before version 6: what plays them on another model needs nothing else of the file. The block that holds them is decoded here, its checksum is
+    /// verified and every clip is checked.
+    /// </summary>
+    /// <exception cref="ContentException">The block does not decode, its checksum fails, or what it holds is not valid.</exception>
+    public IReadOnlyList<AnimationClipData> ReadAnimations() => ReadSkin()?.Clips ?? [];
+
     private static bool AllFinite(float[] values)
     {
         foreach (float value in values)

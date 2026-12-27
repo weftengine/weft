@@ -182,6 +182,21 @@ public sealed class AnimationChannelData(
 
     /// <summary>Number of scalar floats per logical keyframe value.</summary>
     public int ComponentsPerValue { get; } = componentsPerValue;
+
+    /// <summary>Whether a key differs from the first one.</summary>
+    internal bool Moves()
+    {
+        int key = ComponentsPerValue * (Interpolation == AnimationInterpolation.CubicSpline ? 3 : 1);
+        for (int i = key; i < Values.Length; i++)
+        {
+            if (MathF.Abs(Values[i] - Values[i % key]) > 1e-4f)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }
 
 /// <summary>An animation clip containing one or more keyframed channels.</summary>
@@ -195,4 +210,39 @@ public sealed class AnimationClipData(string name, float duration, IReadOnlyList
 
     /// <summary>Channels in the clip.</summary>
     public IReadOnlyList<AnimationChannelData> Channels { get; } = channels;
+
+    /// <summary>
+    /// The clip for the joints of <paramref name="skin"/>, which may be the skeleton of another file: each channel finds its joint by name, and the ones whose joint the skeleton does not have are left out. The keys are shared with
+    /// this clip, not copied. Nothing is adapted to a skeleton of other proportions.
+    /// </summary>
+    /// <param name="skin">The skeleton.</param>
+    /// <param name="missing">Takes the names of the joints that the clip moves and the skeleton does not have, once each. A joint whose keys all say the same is not one: exporters write them for every joint there is.</param>
+    public AnimationClipData BindTo(SkinData skin, ICollection<string>? missing = null)
+    {
+        ArgumentNullException.ThrowIfNull(skin);
+        var joints = new Dictionary<string, int>(skin.Joints.Length, StringComparer.Ordinal);
+        for (int i = 0; i < skin.Joints.Length; i++)
+        {
+            _ = joints.TryAdd(skin.Joints[i].Name, i);
+        }
+
+        var bound = new List<AnimationChannelData>(Channels.Count);
+        foreach (AnimationChannelData channel in Channels)
+        {
+            if (channel.Path == AnimationTargetPath.Weights)
+            {
+                bound.Add(channel); // of the mesh, not of a joint
+            }
+            else if (joints.TryGetValue(channel.TargetName, out int joint))
+            {
+                bound.Add(joint == channel.TargetIndex ? channel : new AnimationChannelData(joint, channel.TargetName, channel.Path, channel.Interpolation, channel.Times, channel.Values, channel.ComponentsPerValue));
+            }
+            else if (missing is not null && channel.Moves() && !missing.Contains(channel.TargetName))
+            {
+                missing.Add(channel.TargetName);
+            }
+        }
+
+        return new AnimationClipData(Name, Duration, bound);
+    }
 }

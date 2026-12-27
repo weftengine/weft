@@ -57,5 +57,5 @@ public static class AssetPart
     internal static string WithFile(string path, string file) => TrySplit(path, out _, out string part) ? Join(file, part) : file;
 
     /// <summary>The canonical spelling of <paramref name="path"/> (<see cref="VfsPath.Normalize"/>), the name of a part left as it is.</summary>
-    internal static string Normalize(string path) => WithFile(path, VfsPath.Normalize(FileOf(path)));
+    public static string Normalize(string path) => WithFile(path, VfsPath.Normalize(FileOf(path)));
 }
