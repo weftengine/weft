@@ -26,14 +26,14 @@ public sealed class CatalogEntry
     {
         Path = path;
         Type = type;
-        Name = VfsPath.FileName(path);
+        Name = AssetCatalog.NameOf(path);
         _refOf = refOf;
     }
 
-    /// <summary>The virtual path of the file (<c>res://models/car.glb</c>, <c>mod://id/props/lamp.glb</c>).</summary>
+    /// <summary>The virtual path of the file (<c>res://models/car.glb</c>, <c>mod://id/props/lamp.glb</c>), or of a clip in one (<c>res://anims/walk.glb#Walk</c>).</summary>
     public string Path { get; }
 
-    /// <summary>The file's name, with its extension.</summary>
+    /// <summary>The file's name, with its extension (and the clip's: <c>walk.glb#Walk</c>).</summary>
     public string Name { get; }
 
     /// <summary>The asset type of the file (see <see cref="AssetKinds"/>).</summary>
@@ -96,6 +96,9 @@ public sealed class AssetCatalog : IDisposable
     /// <summary>How long a notice (see <see cref="PostNotice"/>) stays, in seconds.</summary>
     public const double NoticeSeconds = 8.0;
 
+    /// <summary>The asset type of the animation clips, which are not files: each model file has any number of them (<see cref="AssetPart"/>).</summary>
+    public const string ClipType = "animation";
+
     private static readonly string[] s_packageFolders = ["packages/", "dev_mods/"];
 
     private readonly VirtualFileSystem _files;
@@ -116,6 +119,11 @@ public sealed class AssetCatalog : IDisposable
     private double _listedAt = double.NegativeInfinity;
     private double _statusesAt = double.NegativeInfinity;
     private int _kindsVersion = -1;
+    private readonly ClipIndex _clipIndex;
+    private CatalogEntry[] _clips = [];
+    private int _clipsOf; // the number of the listing the clips are of
+    private int _clipsVersion;
+    private Task? _readingClips;
     private bool _disposed;
 
     /// <summary>A catalog of the assets of <paramref name="assets"/>' roots, read through <paramref name="files"/>. <paramref name="clock"/> gives seconds (a monotonic clock by default); tests pass their own.</summary>
@@ -130,6 +138,7 @@ public sealed class AssetCatalog : IDisposable
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(assets);
         _files = files;
+        _clipIndex = new ClipIndex(files);
         _assets = assets;
         _clock = clock ?? (() => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
         _maxFiles = maxFiles;
@@ -147,7 +156,7 @@ public sealed class AssetCatalog : IDisposable
         {
             lock (_lock)
             {
-                return _current.Number;
+                return _current.Number + _clipsVersion;
             }
         }
     }
@@ -160,6 +169,18 @@ public sealed class AssetCatalog : IDisposable
             lock (_lock)
             {
                 return _current.Number == 0 && !_disposed;
+            }
+        }
+    }
+
+    /// <summary>The clips of the models have not been listed yet: they are when <see cref="Entries"/> is first asked for them.</summary>
+    public bool IsLoadingClips
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _clipsOf == 0 && !_disposed;
             }
         }
     }
@@ -180,6 +201,7 @@ public sealed class AssetCatalog : IDisposable
     public void Invalidate()
     {
         _assets.Refresh();   // the database remembers the uids and places it found: a file that was deleted or moved is not what it says
+        _clipIndex.Invalidate();
         lock (_lock)
         {
             _stale = true;
@@ -187,13 +209,70 @@ public sealed class AssetCatalog : IDisposable
         }
     }
 
-    /// <summary>The files of the asset type <paramref name="type"/> from the last listing: <c>res://</c> first, then each package in load order, each by path. Starts a new listing when one is due.</summary>
+    /// <summary>
+    /// The files of the asset type <paramref name="type"/> from the last listing: <c>res://</c> first, then each package in load order, each by path. Starts a new listing when one is due. For <see cref="ClipType"/> they are the
+    /// clips of the model files (<c>res://anims/walk.glb#Walk</c>), which are read on a worker thread too.
+    /// </summary>
     public IReadOnlyList<CatalogEntry> Entries(string type)
     {
         ArgumentNullException.ThrowIfNull(type);
         Listing listing = Current();
-        return listing.ByType.TryGetValue(type, out CatalogEntry[]? entries) ? entries : [];
+        return type == ClipType ? Clips(listing) : listing.ByType.TryGetValue(type, out CatalogEntry[]? entries) ? entries : [];
     }
+
+    private CatalogEntry[] Clips(Listing listing)
+    {
+        lock (_lock)
+        {
+            if (!_disposed && _readingClips is null && listing.Number != _clipsOf)
+            {
+                CancellationToken token = _cancel.Token;
+                _readingClips = Task.Run(() => ReadClips(listing, token));
+            }
+
+            return _clips;
+        }
+    }
+
+    private void ReadClips(Listing listing, CancellationToken token)
+    {
+        try
+        {
+            var clips = new List<CatalogEntry>();
+            foreach (CatalogEntry model in listing.ByType.GetValueOrDefault("model", []))
+            {
+                token.ThrowIfCancellationRequested();
+                clips.AddRange(_clipIndex.Of(model.Path).Distinct().Select(clip => new CatalogEntry(AssetPart.Join(model.Path, clip), ClipType, _assets.RefOf) { Order = model.Order }));
+            }
+
+            lock (_lock)
+            {
+                _clips = [.. clips];
+                _clipsOf = listing.Number;
+                _clipsVersion++;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The catalog was disposed while it read.
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _readingClips = null;
+            }
+        }
+    }
+
+    /// <summary>The names of the animation clips of the model at <paramref name="file"/>, in its order. Reads the file when it is not known or has changed.</summary>
+    public IReadOnlyList<string> ClipsOf(string file) => _clipIndex.Of(file);
+
+    /// <summary>As <see cref="ClipsOf"/>, for what is drawn every frame: null, and the file is read on a worker thread, when its clips are not known yet.</summary>
+    public IReadOnlyList<string>? KnownClipsOf(string file) => _clipIndex.AtHand(file);
+
+    /// <summary>What a person reads for the asset at <paramref name="path"/>: the file's name, and the clip's when it names one (<c>walk.glb#Walk</c>).</summary>
+    public static string NameOf(string path) => AssetPart.TrySplit(path, out string file, out string part) ? AssetPart.Join(VfsPath.FileName(file), part) : VfsPath.FileName(path);
 
     /// <summary>
     /// The files of the type whose name contains <paramref name="text"/> (not case-sensitive), then those that only have it in the folder part of their path; all of them when <paramref name="text"/> is empty.
@@ -420,18 +499,20 @@ public sealed class AssetCatalog : IDisposable
         }
     }
 
-    /// <summary>Waits until the listing on the worker thread, if there is one, is done. For tests and for shutting down.</summary>
+    /// <summary>Waits until the listings on the worker thread (of the files, and of the clips), if there are any, are done. For tests and for shutting down.</summary>
     public void Wait()
     {
         Task? running;
+        Task? clips;
         lock (_lock)
         {
             running = _running;
+            clips = _readingClips;
         }
 
         try
         {
-            running?.Wait();
+            Task.WaitAll(running ?? Task.CompletedTask, clips ?? Task.CompletedTask);
         }
         catch (AggregateException)
         {

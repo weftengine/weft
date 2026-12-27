@@ -69,8 +69,11 @@ public sealed class AssetPicker
         }
     }
 
+    /// <summary>What the popup counts: files, or clips.</summary>
+    public string Noun => _types.Contains(AssetCatalog.ClipType) ? "clip" : "file";
+
     /// <summary>The first listing is not done yet: the popup says so instead of showing an empty list.</summary>
-    public bool Loading => _catalog.IsLoading;
+    public bool Loading => _catalog.IsLoading || (_types.Contains(AssetCatalog.ClipType) && _catalog.IsLoadingClips);
 
     /// <summary>The listing stopped at a limit: some files are not in the list.</summary>
     public bool Truncated => _catalog.Truncated;

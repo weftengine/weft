@@ -244,8 +244,8 @@ public static class IconCatalog
     /// <summary>The icon of a file with <paramref name="format"/> (null: no format knows its extension, so the generic one), by the kind the browser gives the format.</summary>
     public static IconId ForFormat(AssetFormat? format) => ForKind(BrowserEntry.IconOf(format));
 
-    /// <summary>The icon of the file at <paramref name="path"/>, by its extension: the generic icon when no format has it.</summary>
-    public static IconId ForPath(string path) => ForFormat(AssetFormats.Find(path));
+    /// <summary>The icon of the file at <paramref name="path"/>, by its extension: the generic icon when no format has it. A clip in a model file has the one of animations.</summary>
+    public static IconId ForPath(string path) => AssetPart.TrySplit(path, out _, out _) ? IconId.FileAnimationGraph : ForFormat(AssetFormats.Find(path));
 
     /// <summary>The icon of a row of the asset browser: a folder's, or its file's.</summary>
     public static IconId ForEntry(BrowserEntry row)

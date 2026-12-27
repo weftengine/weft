@@ -15,7 +15,7 @@ public sealed record AssetKind(string Type, IReadOnlyList<string> Extensions, st
 
 /// <summary>
 /// Which files are which kind of asset: the table behind the editor's asset picker and the asset field drawer. A kind is a type name (<c>model</c>) with the extensions of its files; a file belongs to the
-/// kind that has its extension (not case-sensitive). The engine registers all built-in asset types (<c>model</c>, <c>texture</c>, <c>environment</c>, <c>scene</c>, <c>prefab</c>, <c>material</c>, <c>shader</c>,
+/// kind that has its extension (not case-sensitive). The engine registers all built-in asset types (<c>model</c>, <c>animation</c>, <c>texture</c>, <c>environment</c>, <c>scene</c>, <c>prefab</c>, <c>material</c>, <c>shader</c>,
 /// <c>physicsmaterial</c>, <c>visualshader</c>, <c>animationgraph</c>, <c>sound</c>, <c>soundevent</c>, <c>effect</c>, <c>data</c>, <c>curve</c>, <c>strings</c>, <c>font</c>, <c>navmesh</c>, <c>terrain</c>); a package or an editor extension that adds a kind of asset registers it with
 /// <see cref="Register"/> before the editor lists assets. Safe to use from several threads.
 /// </summary>
@@ -29,6 +29,7 @@ public static class AssetKinds
     static AssetKinds()
     {
         Register("model", ExtensionsOfImporter("model", AssetFormats.ExtensionsOfType("model")), "Model");
+        Register("animation", [], "Animation clip"); // no files of its own: the clips are in the models (res://anims/walk.glb#Walk)
         Register("texture", ExtensionsOfImporter("image", AssetFormats.ExtensionsOfType("texture")), "Texture");
         Register("environment", ExtensionsOfImporter("environment", AssetFormats.ExtensionsOfType("environment")), "Environment map");
         Register("scene", AssetFormats.ExtensionsOfType("scene"), "Scene");

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using Weft.Content.Assets;
 using Weft.Content.FileSystem;
 using Weft.Core.Assets;
 using Weft.Ecs;
@@ -227,9 +228,20 @@ public static class BuiltInDrawers
     private static bool Choose(in FieldEdit edit, string type, string path, AssetCatalog catalog, World world, string key)
     {
         string label = AssetKinds.LabelOf(type).ToLowerInvariant();
-        if (AssetKinds.TypeOfPath(path) != type)
+        if (type == AssetCatalog.ClipType && AssetKinds.TypeOfPath(path) == "model")
         {
-            catalog.PostNotice(key, $"{VfsPath.FileName(path)} is not a {label}.");
+            // A model file that was dropped: its first clip, by its name, so that the field still means it when the file has more.
+            if (catalog.ClipsOf(path) is not [string first, ..])
+            {
+                catalog.PostNotice(key, $"{VfsPath.FileName(path)} has no animation clips.");
+                return false;
+            }
+
+            path = AssetPart.Join(path, first);
+        }
+        else if (type == AssetCatalog.ClipType ? !AssetPart.TrySplit(path, out _, out _) : AssetKinds.TypeOfPath(path) != type)
+        {
+            catalog.PostNotice(key, $"{AssetCatalog.NameOf(path)} is not {Plural.A(label)}.");
             return false;
         }
 
@@ -238,7 +250,7 @@ public static class BuiltInDrawers
         if (handle == 0)
         {
             // The converter found no file or could not load it (it has said why in the console): 0 would pass for "cleared".
-            catalog.PostNotice(key, $"{path} could not be used as a {label}: it is not there or does not load (the console says why). The field was left as it was.");
+            catalog.PostNotice(key, $"{path} could not be used as {Plural.A(label)}: it is not there or does not load (the console says why). The field was left as it was.");
             return false;
         }
 
@@ -278,14 +290,20 @@ public static class BuiltInDrawers
         }
 
         ReferenceStatus status = catalog.StatusOf(reference);
-        string where = status.Path ?? reference.Path;
+        string where = status.Path is { } file ? AssetPart.WithFile(reference.Path, file) : reference.Path;
         string uid = reference.Uid.IsNone ? "no uid (not imported)" : reference.Uid.ToString();
+        if (status.Path is { } model && type == AssetCatalog.ClipType && AssetPart.TrySplit(where, out _, out string clip) && clip.Length > 0 && catalog.KnownClipsOf(model) is { } clips && !clips.Contains(clip))
+        {
+            string has = clips.Count == 0 ? "The file has no clips." : $"The file has {string.Join(", ", clips.Take(8).Select(name => $"'{name}'"))}{(clips.Count > 8 ? $" and {clips.Count - 8} more" : "")}.";
+            return new AssetFieldView(AssetCatalog.NameOf(where), $"{where}\nThere is no clip of this name in the file. {has}", true, false, true, problem);
+        }
+
         switch (status.State)
         {
             case ReferenceState.Found:
-                return new AssetFieldView(VfsPath.FileName(where), $"{where}\n{uid}", false, false, true, problem);
+                return new AssetFieldView(AssetCatalog.NameOf(where), $"{where}\n{uid}", false, false, true, problem);
             case ReferenceState.Moved:
-                return new AssetFieldView(VfsPath.FileName(where), $"{where}\n{uid}\nMoved from {reference.Path}: save the scene to write the new path.", false, false, true, problem);
+                return new AssetFieldView(AssetCatalog.NameOf(where), $"{where}\n{uid}\nMoved from {reference.Path}: save the scene to write the new path.", false, false, true, problem);
             default:
                 return new AssetFieldView(reference.ToString(), $"{reference}\nThere is no file at this path, and no file has this uid.", true, false, false, problem);
         }

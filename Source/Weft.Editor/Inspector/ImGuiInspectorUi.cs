@@ -287,7 +287,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         }
 
         string? picked = null;
-        Ui.Text($"Pick a {picker.Label.ToLowerInvariant()}");
+        Ui.Text($"Pick {Plural.A(picker.Label.ToLowerInvariant())}");
         if (ImGui.IsWindowAppearing())
         {
             ImGui.SetKeyboardFocusHere(0);
@@ -307,11 +307,11 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         }
         else if (results.Count == 0)
         {
-            Ui.Text(picker.Filter.Length == 0 ? $"The game has no {picker.Label.ToLowerInvariant()} files." : "Nothing matches.");
+            Ui.Text(picker.Filter.Length == 0 ? $"The game has no {picker.Label.ToLowerInvariant()}{(picker.Noun == "file" ? " files" : "s")}." : "Nothing matches.");
         }
         else
         {
-            Ui.Text(picker.Truncated ? $"{Plural.Of(results.Count, "file")} (the list is cut short: the project has too many)" : Plural.Of(results.Count, "file"));
+            Ui.Text(picker.Truncated ? $"{Plural.Of(results.Count, picker.Noun)} (the list is cut short: the project has too many)" : Plural.Of(results.Count, picker.Noun));
         }
 
         if (Gui.BeginChild("##list", Gui.Scaled(420, 260)))
@@ -349,6 +349,7 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
 
     private static string VfsFolder(string path)
     {
+        path = Weft.Content.Assets.AssetPart.FileOf(path);
         int slash = path.LastIndexOf('/');
         return slash > 0 ? path[..slash] : "";
     }

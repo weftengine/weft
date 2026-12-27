@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Weft.Rendering.Tests" />
+    <InternalsVisibleTo Include="Weft.Host.Tests" />
     <InternalsVisibleTo Include="Weft.Rendering.Shaders.Tests" />
     <InternalsVisibleTo Include="Weft.Rendering.RayTracing.Tests" />
   </ItemGroup>

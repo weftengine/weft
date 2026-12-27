@@ -13,4 +13,7 @@ public static class Plural
     /// <param name="plural">The noun for any other number; <paramref name="singular"/> with an <c>s</c> when null.</param>
     public static string Of(int count, string singular, string? plural = null) =>
         string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? singular : plural ?? singular + "s")}");
+
+    /// <summary>The noun with the article that goes with its first letter: "a model", "an animation clip".</summary>
+    public static string A(string noun) => noun is ['a' or 'e' or 'i' or 'o' or 'A' or 'E' or 'I' or 'O', ..] ? "an " + noun : "a " + noun;
 }
