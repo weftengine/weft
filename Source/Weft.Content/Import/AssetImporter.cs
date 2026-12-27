@@ -992,7 +992,6 @@ internal sealed class ImportIndex
         return true;
     }
 
-    /// <summary>The index of the project at <paramref name="root"/> in <paramref name="files"/>; an empty one when there is none or it cannot be read (everything is then imported again).</summary>
     /// <summary>
     /// Whether <paramref name="artifact"/> is where the importer puts the artifact of <paramref name="source"/>: <c>imported/&lt;source&gt;</c> and an extension, nothing else. The index is a cache that a merge, a
     /// mod or a person can have damaged, and what it names is deleted and moved: a path that is not in this shape (a folder, a source, another asset's file) is not an entry.
@@ -1012,6 +1011,7 @@ internal sealed class ImportIndex
         return path.StartsWith(folder, StringComparison.Ordinal) && path.Length > folder.Length && path.IndexOfAny(['/', '\\'], folder.Length) < 0 && VfsPath.IsValidSegment(path[folder.Length..], out _) && !path[folder.Length..].StartsWith('.');
     }
 
+    /// <summary>The index of the project at <paramref name="root"/> in <paramref name="files"/>; an empty one when there is none or it cannot be read (everything is then imported again).</summary>
     public static ImportIndex Load(VirtualFileSystem files, string root = "res://")
     {
         var index = new ImportIndex();
