@@ -247,6 +247,61 @@ public sealed class ShaderCompilerTests : IDisposable
     }
 
     [Fact]
+    public void ACacheFileThatIsDamagedAnywhereIsJustAMiss()
+    {
+        string import = Path.Combine(_directory, "imported.slang");
+        File.WriteAllText(import, "public float value() { return 1.0; }");
+        string main = Path.Combine(_directory, "damaged.slang");
+        File.WriteAllText(main, "import imported;\nRWStructuredBuffer<float> output;\n[shader(\"compute\")] [numthreads(1, 1, 1)] void run() { output[0] = value(); }");
+        var compiler = new ShaderCompiler(new ShaderCompilerOptions { CacheDirectory = Cache });
+        compiler.CompileFile(main);
+        string path = Assert.Single(Directory.GetFiles(Cache, "*.shader"));
+        byte[] whole = File.ReadAllBytes(path);
+        var cache = new ShaderCache(Cache);
+        string key = Path.GetFileNameWithoutExtension(path);
+        Assert.NotNull(cache.TryLoad(key, "damaged"));
+
+        // Any byte can be any other, and the file can end anywhere: nothing is thrown (what comes back can only differ in what no length or name depends on).
+        for (int at = 0; at < whole.Length; at += at < 600 ? 1 : 37)
+        {
+            foreach (byte value in (byte[])[0xFF, 0x7F, 0x80])
+            {
+                byte[] damaged = (byte[])whole.Clone();
+                damaged[at] = value;
+                File.WriteAllBytes(path, damaged);
+                _ = cache.TryLoad(key, "damaged");
+            }
+
+            File.WriteAllBytes(path, whole.AsSpan(0, at));
+            Assert.Null(cache.TryLoad(key, "damaged"));
+        }
+    }
+
+    [Fact]
+    public void ACacheThatCannotBeWrittenOnlyCostsACompile()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Folders are not made read-only this way on Windows.");
+            return;
+        }
+
+        Directory.CreateDirectory(Cache);
+        File.SetUnixFileMode(Cache, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var inside = new ShaderCompiler(new ShaderCompilerOptions { CacheDirectory = Cache });
+            Assert.False(inside.CompileSource("unwritable", Compute).FromCache);
+            var below = new ShaderCompiler(new ShaderCompilerOptions { CacheDirectory = Path.Combine(Cache, "deeper") });
+            Assert.False(below.CompileSource("unwritable", Compute).FromCache);
+        }
+        finally
+        {
+            File.SetUnixFileMode(Cache, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
     public void AliasedVulkanBindingsCompileWithoutWarnings()
     {
         const string source = """

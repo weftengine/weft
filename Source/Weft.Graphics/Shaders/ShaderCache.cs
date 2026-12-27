@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -42,7 +43,7 @@ internal sealed class ShaderCache(string directory)
             }
 
             int dependencyCount = reader.ReadInt32();
-            var dependencies = new List<string>(dependencyCount);
+            var dependencies = new List<string>();
             for (int i = 0; i < dependencyCount; i++)
             {
                 string dependency = reader.ReadString();
@@ -55,42 +56,42 @@ internal sealed class ShaderCache(string directory)
                 dependencies.Add(dependency);
             }
 
-            byte[] bundle = reader.ReadBytes(reader.ReadInt32());
+            int length = reader.ReadInt32();
+            if (length > reader.BaseStream.Length - reader.BaseStream.Position)
+            {
+                return null;
+            }
+
+            byte[] bundle = reader.ReadBytes(length);
             CompiledShader shader = ShaderBundle.Read(bundle, "", dependencies, fromCache: true);
             return shader.ModuleName == moduleName ? shader : null;
         }
-        catch (Exception e) when (e is IOException or EndOfStreamException or InvalidDataException or ShaderCompileException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
+            // Damaged in one way or another, or not ours to read: the shader is compiled again.
             return null;
         }
     }
 
     public void Store(string key, CompiledShader shader)
     {
-        System.IO.Directory.CreateDirectory(Directory);
         string path = PathFor(key);
         string temporary = path + "." + Environment.ProcessId + ".tmp";
         try
         {
+            // Only files that exist on disk are dependencies; a module compiled from a string has just a name.
+            List<string> files = [.. shader.Dependencies.Where(File.Exists)];
+            var hashes = files.ConvertAll(file => SHA256.HashData(File.ReadAllBytes(file)));
+            System.IO.Directory.CreateDirectory(Directory);
             using (var writer = new BinaryWriter(File.Create(temporary), Encoding.UTF8))
             {
                 writer.Write(Magic);
 
-                // Only files that exist on disk are dependencies; a module compiled from a string has just a name.
-                var files = new List<string>();
-                foreach (string dependency in shader.Dependencies)
-                {
-                    if (File.Exists(dependency))
-                    {
-                        files.Add(dependency);
-                    }
-                }
-
                 writer.Write(files.Count);
-                foreach (string file in files)
+                for (int i = 0; i < files.Count; i++)
                 {
-                    writer.Write(file);
-                    writer.Write(SHA256.HashData(File.ReadAllBytes(file)));
+                    writer.Write(files[i]);
+                    writer.Write(hashes[i]);
                 }
 
                 byte[] bundle = ShaderBundle.Write(shader.ModuleName, [("", shader)]);
@@ -100,10 +101,25 @@ internal sealed class ShaderCache(string directory)
 
             File.Move(temporary, path, overwrite: true);
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // A cache that cannot be written (read-only folder, a race with another process) only costs a recompile.
+        }
+        finally
+        {
+            Discard(temporary);
+        }
+    }
+
+    private static void Discard(string temporary)
+    {
+        try
+        {
             File.Delete(temporary);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Left where it is; the next process that compiles the shader writes its own.
         }
     }
 
