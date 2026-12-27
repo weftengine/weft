@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 
+# The oldest macOS the libraries run on, the one Docs/getting-started/download.md promises. Without it they need the macOS of the machine that builds them, and so does every game exported for a Mac (its Info.plist says
+# the newest version that one of its libraries needs). It has no effect on other systems, and it has to come before project().
+set(CMAKE_OSX_DEPLOYMENT_TARGET 15.0 CACHE STRING "The oldest macOS the libraries run on" FORCE)
+
 # The engine's version is not in here: these libraries change with their sources only, so a release that changes none of them does not build them again (the cache of CI: .github/actions/setup).
 project(WeftNative LANGUAGES C CXX)
 if(APPLE)

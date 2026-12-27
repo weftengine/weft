@@ -112,6 +112,9 @@ case "$rid" in
       fail "an arm64 program must carry a signature"
     fi
     plutil -lint "$app/Contents/Info.plist"
+    # What Docs/getting-started/download.md promises, and Native/CMakeLists.txt builds for: a library that needs a newer macOS is found here.
+    minimum=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
+    [ "$minimum" = 15.0 ] || fail "the game needs macOS $minimum, and 15.0 is promised"
     iconutil -c iconset "$data/game.icns" -o "$out/game.iconset"
     [ -n "$(ls "$out/game.iconset")" ] || fail "the icon has no images"
     ;;
