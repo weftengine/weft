@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using Weft.Content.FileSystem;
+using Weft.Content.Import;
 using Weft.Content.Packages;
 using Weft.Content.Xml;
 using Weft.Core.Assets;
@@ -267,7 +268,14 @@ internal static class ReferenceSearch
                     yield return document;
                 }
             }
-            else if (includeScripts && file.EndsWith(".luau", StringComparison.OrdinalIgnoreCase) && LoadScript(assets.Files, file, set) is { } script)
+            else if (file.EndsWith(ImportSidecar.Suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                if (LoadSidecar(assets.Files, file, set) is { } sidecar)
+                {
+                    yield return sidecar;
+                }
+            }
+            else if (includeScripts && RelativeNames.MayBeIn(file) && LoadScript(assets.Files, file, set) is { } script)
             {
                 yield return script;
             }
@@ -375,6 +383,56 @@ internal static class ReferenceSearch
         {
             return Failed(path, false, $"damaged cooked document: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// The materials that the settings of a model put in its slots (<c>&lt;MaterialRemap ref&gt;</c>, see <see cref="ImportContext.ResolveReference"/>): the only references of a <c>.wimp</c>. A path there may be written from
+    /// the game folder on, without <c>res://</c>.
+    /// </summary>
+    private static DocumentResult? LoadSidecar(VirtualFileSystem files, string path, TargetSet set)
+    {
+        (byte[]? bytes, string? problem) = ReadBounded(files, path);
+        if (bytes is null)
+        {
+            return Failed(path, false, problem!);
+        }
+
+        string text = Encoding.UTF8.GetString(bytes);
+        if (!text.Contains("MaterialRemap", StringComparison.Ordinal) || !set.MightMention(text))
+        {
+            return null;
+        }
+
+        XmlNode tree;
+        try
+        {
+            text = s_strictUtf8.GetString(bytes);
+            tree = XmlNode.Parse(text.TrimStart('\uFEFF'), path);
+        }
+        catch (Exception e) when (e is XmlParseException or DecoderFallbackException)
+        {
+            return Failed(path, false, $"cannot be read: {e.Message}");
+        }
+
+        var hits = new List<Hit>();
+        List<(XmlNode Element, XmlProperty Attribute)> attributes = ReferenceText.Attributes(tree);
+        for (int ordinal = 0; ordinal < attributes.Count; ordinal++)
+        {
+            (XmlNode element, XmlProperty attribute) = attributes[ordinal];
+            if (element.Name != "MaterialRemap" || attribute.Name != "ref")
+            {
+                continue;
+            }
+
+            AssetRef value = AssetUid.TryParse(attribute.Value, out AssetUid uid) ? AssetRef.FromUid(uid)
+                : VfsPath.TryParse(VfsPath.Combine("res://", attribute.Value), out string full, out _) ? AssetRef.FromPath(full) : default;
+            if (!value.IsEmpty && set.TargetOf(value) is var target and >= 0)
+            {
+                hits.Add(new Hit(ordinal, new AssetReferenceSite(path, element.Line, element.Name, attribute.Name, value), attribute.Value, target));
+            }
+        }
+
+        return hits.Count == 0 ? null : new DocumentResult(path, false, null, bytes, text, tree, hits);
     }
 
     private static DocumentResult Failed(string path, bool isScript, string problem) => new(path, isScript, problem, null, null, null, []);
@@ -487,6 +545,7 @@ internal static class ReferenceSearch
 
         string text = Encoding.UTF8.GetString(bytes); // only read, never written back: a replacement character is harmless here
         List<Hit> hits = Mentions(path, text, set);
+        hits.AddRange(RelativeMentions(path, text, set));
         return hits.Count == 0 ? null : new DocumentResult(path, true, null, bytes, text, null, hits);
     }
 
@@ -553,6 +612,67 @@ internal static class ReferenceSearch
         }
 
         return hits;
+    }
+
+    // The assets that a script or a UI document names from where it is: require("./x"), src="icon.png". Raw is the name as it is written.
+    private static List<Hit> RelativeMentions(string path, string text, TargetSet set)
+    {
+        var hits = new List<Hit>();
+        int line = 1;
+        int position = 0;
+        foreach ((int index, string name) in RelativeNames.In(path, text))
+        {
+            foreach (string named in RelativeNames.PathsOf(path, name))
+            {
+                if (set.PathTarget(named) is var target and >= 0)
+                {
+                    line += text.AsSpan(position, index - position).Count('\n');
+                    position = index;
+                    hits.Add(new Hit(-1, new AssetReferenceSite(path, line, "", "", AssetRef.FromPath(named)), name, target));
+                    break;
+                }
+            }
+
+            if (hits.Count >= MaxMentionsPerScript)
+            {
+                break;
+            }
+        }
+
+        return hits;
+    }
+
+    /// <summary>
+    /// What the script or UI document at <paramref name="from"/> names from where it is and would not find from <paramref name="to"/>: files that stay where they are (the ones that move as well are found in the
+    /// search of all documents). Nothing when it stays in its folder, or is another kind of file.
+    /// </summary>
+    internal static IEnumerable<AssetReferenceSite> NamesLostByMoving(VirtualFileSystem files, TargetSet set, string from, string to)
+    {
+        if (!RelativeNames.MayBeIn(from) || VfsPath.DirectoryOf(from) == VfsPath.DirectoryOf(to) || !files.FileExists(from) || ReadBounded(files, from).Bytes is not { } bytes)
+        {
+            yield break;
+        }
+
+        string text = Encoding.UTF8.GetString(bytes);
+        int count = 0;
+        int line = 1;
+        int position = 0;
+        foreach ((int index, string name) in RelativeNames.In(from, text))
+        {
+            if (RelativeNames.PathsOf(from, name).FirstOrDefault(files.FileExists) is not { } named || set.PathTarget(named) >= 0 || RelativeNames.Means(to, name, named))
+            {
+                continue;
+            }
+
+            if (++count > MaxMentionsPerScript)
+            {
+                yield break;
+            }
+
+            line += text.AsSpan(position, index - position).Count('\n');
+            position = index;
+            yield return new AssetReferenceSite(from, line, "", "", AssetRef.FromPath(named));
+        }
     }
 
     // The length of a "|uid://…" right after the path (0 when there is none) when it is the asset's UID.

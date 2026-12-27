@@ -28,7 +28,7 @@ public sealed record SkippedDocument(string Document, string Reason, bool Blocki
 /// <summary>What <see cref="AssetReferences.Rewrite"/> did, or in a preview would do.</summary>
 /// <param name="Changes">The attributes that are rewritten to the new path (a reference that carries a UID keeps it).</param>
 /// <param name="Unchanged">References to the asset that need no change: a <c>uid://</c> alone follows the file by itself, and a reference that already says the new path.</param>
-/// <param name="ScriptMentions">Script strings that mention the asset (a path, or its UID). They are reported and never rewritten: a script is code, and a string in it may be built or compared.</param>
+/// <param name="ScriptMentions">Places in scripts and UI documents (<c>.rml</c>, <c>.rcss</c>) that mention the asset: a path, its UID, or a name relative to the file (<c>require("./x")</c>, <c>src="icon.png"</c>); and, when the asset is itself such a file and goes to another folder, the names in it that no longer lead to their file. They are reported and never rewritten: a script is code, and a string in it may be built or compared.</param>
 /// <param name="Unrewritable">Other places that name the old path and are not rewritten, for the editor to show: the paths in <c>game.wgam</c> (<c>&lt;EntryScene&gt;</c>, <c>&lt;Icon&gt;</c>) and <c>mod.wmod</c> (<c>&lt;Script&gt;</c>), whose <see cref="AssetReferenceSite.Value"/> is the full path they name, and text inside an element of a document (<see cref="AssetReferenceSite.Attribute"/> is empty). They break if the file moves and nothing here fixes them.</param>
 /// <param name="Skipped">The documents that were not used, each with the reason. A document in a read-only root that refers to the asset is here: its references were found and not rewritten. A file that is not well-formed is here too; it may or may not have held references.</param>
 /// <param name="Documents">The files that were changed (in a preview, that would be).</param>
@@ -279,12 +279,22 @@ public static class AssetReferences
 
             if (document.IsScript)
             {
-                // A UID in a script follows the file by itself, and a script that already says the new path is right: only the old path needs a person.
-                plan.Mentions.AddRange(document.Hits.Where(h => h.Site.Value.HasPath && !newSpellings[h.Target].Contains(h.Site.Value.Path)).Select(h => h.Site));
+                // A UID in a script follows the file by itself, and a script that already says the new path is right: only the old path needs a person. A name relative to the script is right when it leads to the
+                // new path from where the script will be (the two may move together).
+                string home = set.PathTarget(document.Path) is var own and >= 0 ? targets[own].To : document.Path;
+                plan.Mentions.AddRange(document.Hits.Where(h => h.Raw.Length > 0 ? !RelativeNames.Means(home, h.Raw, targets[h.Target].To) : h.Site.Value.HasPath && !newSpellings[h.Target].Contains(h.Site.Value.Path)).Select(h => h.Site));
             }
             else if (document.Hits.Count > 0)
             {
                 plan.Add(document);
+            }
+        }
+
+        if (includeScripts)
+        {
+            foreach (MoveTarget target in targets)
+            {
+                plan.Mentions.AddRange(ReferenceSearch.NamesLostByMoving(assets.Files, set, target.From, target.To));
             }
         }
 
@@ -380,6 +390,11 @@ public static class AssetReferences
         // The new text of the attribute: the new path, then the old text from the "|" on, character for character (a UID written in capitals stays in capitals).
         private static string TextOf(AssetRef updated, string raw)
         {
+            if (!raw.Contains("://", StringComparison.Ordinal) && updated.Path.StartsWith("res://", StringComparison.Ordinal))
+            {
+                return updated.Path["res://".Length..]; // the settings of an import may write a path from the game folder on
+            }
+
             int bar = raw.IndexOf(AssetRef.Separator, StringComparison.Ordinal);
             return bar < 0 || !updated.HasPath ? updated.ToString() : updated.Path + raw[bar..];
         }

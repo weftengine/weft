@@ -217,7 +217,7 @@ public sealed unsafe partial class AssetBrowserPanel
                 {
                     string where = reference.Kind switch
                     {
-                        ReferenceKind.Script => $"{reference.Document}, line {reference.Line}: a script mentions it (scripts are never rewritten)",
+                        ReferenceKind.Script => $"{reference.Document}, line {reference.Line}: the text mentions it (scripts and UI documents are never rewritten)",
                         ReferenceKind.Manifest => $"{reference.Document}, line {reference.Line}: <{reference.Element} path=\"…\"> in a manifest",
                         ReferenceKind.Text => $"{reference.Document}, line {reference.Line}: text in <{reference.Element}>",
                         _ => $"{reference.Document}, line {reference.Line}: {reference.Element}.{reference.Attribute}",
@@ -347,9 +347,9 @@ public sealed unsafe partial class AssetBrowserPanel
 
             MoveMore(preview.UnchangedDocuments.Count);
         });
-        DrawMoveSection($"Scripts to check ({preview.ScriptMentions.Count})", preview.ScriptMentions.Count > 0, () =>
+        DrawMoveSection($"Scripts and UI documents to check ({preview.ScriptMentions.Count})", preview.ScriptMentions.Count > 0, () =>
         {
-            Ui.TextColored(yellow, "Scripts are never rewritten. These mention a file that moves:");
+            Ui.TextColored(yellow, "Scripts and UI documents are never rewritten. These name a file by a path that will be wrong afterwards:");
             foreach (MoveMention mention in preview.ScriptMentions.Take(MoveRowsShown))
             {
                 Ui.Text($"{mention.Document}, line {mention.Line}: {mention.Text}");

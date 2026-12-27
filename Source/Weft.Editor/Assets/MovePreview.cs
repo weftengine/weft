@@ -42,7 +42,7 @@ public sealed record MoveRefusal(string Path, string Reason);
 /// <param name="Folders">The folders of the request and the folders inside them, each with the path it will have (the shallow ones first).</param>
 /// <param name="Changes">The attributes that are rewritten, also the ones that name a file an import made from a moved asset (a model's texture).</param>
 /// <param name="UnchangedDocuments">The documents that name a moved file in a way that needs no rewrite (by its UID alone), without duplicates.</param>
-/// <param name="ScriptMentions">Script strings that mention a moved file. Scripts are never rewritten: these are the ones to check.</param>
+/// <param name="ScriptMentions">Places in scripts and UI documents that name a moved file, or that name a file relative to themselves and move. They are never rewritten: these are the ones to check.</param>
 /// <param name="Unrewritable">Other places that name a moved file and are not rewritten: the paths in <c>game.wgam</c> and <c>mod.wmod</c>, and text inside an element.</param>
 /// <param name="Skipped">The documents that could not be searched or rewritten, each with the reason; a blocking one could have been written, and its references to the moved files will break.</param>
 /// <param name="Warnings">Other things worth a sentence: an asset that reads a moved one by a relative path, a file that changes format, a move from one package into another, what stays behind in an old folder.</param>

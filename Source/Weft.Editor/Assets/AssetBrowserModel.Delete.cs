@@ -19,7 +19,7 @@ public enum ReferenceKind
     /// <summary>An attribute of a document that holds the asset's reference (a scene's <c>Model="…"</c>, a material's <c>shader="…"</c>, an attribute in a definition file).</summary>
     Attribute,
 
-    /// <summary>A script that spells the asset's path or UID in a string: the scripts are never rewritten, so this is where to look.</summary>
+    /// <summary>A script or a UI document that names the asset (its path, its UID, or a name relative to the file): those are never rewritten, so this is where to look.</summary>
     Script,
 
     /// <summary>A path in <c>game.wgam</c> (the entry scene, the icon) or <c>mod.wmod</c> (a script).</summary>
