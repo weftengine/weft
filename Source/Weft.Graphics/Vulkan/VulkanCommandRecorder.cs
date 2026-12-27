@@ -320,7 +320,7 @@ public sealed unsafe class VulkanCommandRecorder : CommandRecorder
                 ImageView = ((VulkanImageView)d.View).Handle,
                 ImageLayout = d.ReadOnly ? VkImageLayout.DepthReadOnlyOptimal : VkImageLayout.DepthAttachmentOptimal,
                 LoadOp = d.Clear ? VkAttachmentLoadOp.Clear : VkAttachmentLoadOp.Load,
-                StoreOp = d.Store ? VkAttachmentStoreOp.Store : VkAttachmentStoreOp.DontCare,
+                StoreOp = d.ReadOnly ? VkAttachmentStoreOp.None : d.Store ? VkAttachmentStoreOp.Store : VkAttachmentStoreOp.DontCare, // storing is a write, which a pass that only reads must not make
             };
             depthInfo.ClearValue.DepthStencil = new VkClearDepthStencilValue { Depth = d.ClearDepth };
         }
