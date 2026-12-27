@@ -573,6 +573,27 @@ public class BehaviourTests
         Assert.Equal(0, rig.Host.InstanceCount);
     }
 
+    // A component of a scene whose module this session has not read yet.
+    private static Entity SceneComponent(BehaviourRig rig, string name, string path) =>
+        rig.World.UpdateBehaviourComponent(name, [(BehaviourModules.EnabledField, FieldKind.Bool)], null, null, path, [1]);
+
+    [Theory]
+    [InlineData("{ type = 'int', default = 3000000000 }")]
+    [InlineData("{ type = 'asset', asset = 'model', default = -1 }")]
+    [InlineData("{ type = 'entity', default = -1 }")]
+    public void ADefaultThatDoesNotFitItsTypeIsRefusedAndTheOldModuleRunsOn(string declaration)
+    {
+        using var rig = new BehaviourRig();
+        string path = rig.Module("ranged", "return { properties = { count = 3 }, on_update = function(self) print(self.count) end }");
+        rig.Run($"world:add_behaviour(world:create_entity(), '{path}')");
+
+        rig.Module("ranged", $"return {{ properties = {{ count = {declaration} }}, on_update = function(self) print('new') end }}");
+        _ = rig.Vm.ReloadModule(path);
+        rig.Frame();
+
+        Assert.Equal(["3"], rig.Log);
+    }
+
     [Fact]
     public unsafe void AModuleThatCannotBeReadLeavesNoReferencesInTheRegistry()
     {

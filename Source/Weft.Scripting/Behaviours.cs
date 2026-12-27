@@ -599,11 +599,11 @@ public sealed unsafe class BehaviourModules
                 value = kind switch
                 {
                     FieldKind.Float32 => Value.Float(value.ToDouble()),
-                    FieldKind.Int32 => Value.Int(value.ToInt64()),
+                    FieldKind.Int32 => Value.Int(value.ToInt32()),
                     FieldKind.Bool => Value.Bool(value.ToBool()),
                     FieldKind.Vector3 => Value.Vector(value.ToVector3()),
-                    FieldKind.Entity => Value.Entity(new Entity((ulong)value.ToInt64())),
-                    _ => Value.Int(value.ToInt64()),
+                    FieldKind.Entity => Value.Entity(LuauVm.ReadEntity(L, defaultAt)),
+                    _ => Value.Int(value.ToUInt32()),
                 };
             }
             catch (ValueException e)
