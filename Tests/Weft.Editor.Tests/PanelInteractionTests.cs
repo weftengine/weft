@@ -156,13 +156,15 @@ public sealed unsafe class PanelInteractionTests : IDisposable
             Ui.End();
         }
 
+        // Ctrl and a click; Cmd on a Mac, where ImGui exchanges the two.
+        ImGuiKey command = _host.IO->ConfigMacOSXBehaviors ? ImGuiKey.ImGuiModSuper : ImGuiKey.ImGuiModCtrl;
         Frame(Draw);
         for (int i = 0; i < 3; i++)
         {
             float y = 30 + (i * 23);
-            ImGui.ImGuiIOAddKeyEvent(_host.IO, ImGuiKey.ImGuiModCtrl, true);
+            ImGui.ImGuiIOAddKeyEvent(_host.IO, command, true);
             Click(Draw, 30, y);
-            ImGui.ImGuiIOAddKeyEvent(_host.IO, ImGuiKey.ImGuiModCtrl, false);
+            ImGui.ImGuiIOAddKeyEvent(_host.IO, command, false);
             Frame(Draw);
             Assert.True(_host.IO->WantTextInput);
             Type(typed, Draw);
