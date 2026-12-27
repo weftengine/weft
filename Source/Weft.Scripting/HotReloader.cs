@@ -29,6 +29,9 @@ public sealed record ReloadReport(
     IReadOnlyList<(string Path, string Message)> Failures,
     IReadOnlyList<string>? Documents = null)
 {
+    /// <summary>How many files changed, with the ones nothing is done about (a text file, a file of a script nobody has loaded): what lists files looks at them again.</summary>
+    public int Changes { get; init; }
+
     public bool Any => Modules.Count > 0 || DefsReloaded || Assets.Count > 0 || Shaders.Count > 0 || NeedsRestart.Count > 0 || Failures.Count > 0 || Documents is { Count: > 0 };
 }
 
@@ -222,7 +225,7 @@ public sealed class HotReloader : IDisposable
             Log.Warn("HotReload", $"{path} changed: restart the game to use it.");
         }
 
-        return new ReloadReport(modules, defs, assets, shaders, restart, failures, documents);
+        return new ReloadReport(modules, defs, assets, shaders, restart, failures, documents) { Changes = changes.Count };
     }
 
     /// <summary>Whether the document is one of the project's files an importer takes (<see cref="AssetImporter.Defaults"/> or the importers the host gave).</summary>

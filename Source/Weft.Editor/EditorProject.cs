@@ -157,6 +157,9 @@ public sealed class EditorProject : IDisposable
     /// </summary>
     public int AssetsVersion { get; private set; }
 
+    /// <summary>Counts the changes of files the hot reloader noticed and did nothing about (a text file was saved, a folder made): the list of a folder shows them, and nothing that was read from an asset is out of date.</summary>
+    internal int ListingVersion { get; private set; }
+
     /// <summary>
     /// Says that files of the game were written, made or deleted: the database of UIDs forgets what it read, the pickers' catalog lists again and the browser rebuilds its rows. The editor's own operations call it; changes
     /// made outside it come through the hot reloader in <see cref="Update"/>.
@@ -1405,10 +1408,15 @@ public sealed class EditorProject : IDisposable
         {
             try
             {
-                if (Session.Reload() is { Any: true } report)
+                ReloadReport? report = Session.Reload();
+                if (report is { Any: true })
                 {
                     _behavioursStale |= report.Modules.Count > 0;
                     NotifyAssetsChanged();   // files changed: what the pickers and the browser list is looked at again
+                }
+                else if (report is { Changes: > 0 })
+                {
+                    ListingVersion++;
                 }
             }
             finally

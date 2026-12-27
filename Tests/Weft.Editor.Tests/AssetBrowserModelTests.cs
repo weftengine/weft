@@ -501,6 +501,38 @@ public sealed class AssetBrowserModelTests
     }
 
     [Fact]
+    public void TheListIsNotMadeAgainWhenNothingChanged()
+    {
+        using var rig = new ProjectRig();
+        AssetBrowserModel browser = Browser(rig);
+        rig.Write("game/a.txt", "x");
+        browser.Tick(10);
+        IReadOnlyList<BrowserEntry> rows = browser.Entries;
+        browser.Tick(100);
+        Assert.Same(rows, browser.Entries);
+    }
+
+    [Fact]
+    public void AFileNothingReloadsIsListedAsItIsAfterItWasSaved()
+    {
+        using var rig = new ProjectRig();
+        rig.Write("game/notes.txt", "n");
+        AssetBrowserModel browser = Browser(rig);
+        browser.Tick(10);
+        Assert.Equal(1, browser.Entries.Single(e => e.Name == "notes.txt").Size);
+        int assets = rig.Project.AssetsVersion;
+
+        rig.Write("game/notes.txt", "longer");
+        Assert.True(System.Threading.SpinWait.SpinUntil(() =>
+        {
+            rig.Project.Update(0f);
+            browser.Tick(10.1);
+            return browser.Entries.Single(e => e.Name == "notes.txt").Size == 6;
+        }, TimeSpan.FromSeconds(30)));
+        Assert.Equal(assets, rig.Project.AssetsVersion);                     // no asset is looked at again for it
+    }
+
+    [Fact]
     public void ANewFolderGetsAUniqueNameAndIsSelected()
     {
         using var rig = new ProjectRig();

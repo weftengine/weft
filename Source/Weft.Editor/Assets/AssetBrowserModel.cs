@@ -24,7 +24,7 @@ namespace Weft.Editor.Assets;
 /// </para>
 /// <para>
 /// <b>When it looks again.</b> The rows are rebuilt when the project says files changed (<see cref="EditorProject.AssetsVersion"/>: the hot reloader saw changes, an import ended, an operation here wrote), when the
-/// session is replaced (Play, Stop), when the folder, the filter or the sort changes, and at most once in <see cref="RefreshSeconds"/> for changes the reloader does not report. An asset's import status is looked at
+/// session is replaced (Play, Stop), when the folder, the filter or the sort changes, and, looked at once in <see cref="RefreshSeconds"/>, when files came or went in the folder without the reloader reporting it. An asset's import status is looked at
 /// on a worker, when it is asked for the first time after the files changed (<see cref="StatusOf"/>), because it hashes the file.
 /// </para>
 /// <para>Everything is called from the main thread.</para>
@@ -32,7 +32,7 @@ namespace Weft.Editor.Assets;
 /// <param name="project">The open project. Its session's file system is read at each use, so Play and Stop do not leave the model with a disposed one.</param>
 public sealed partial class AssetBrowserModel(EditorProject project)
 {
-    /// <summary>The longest the list of a folder is kept when nothing says files changed, in seconds.</summary>
+    /// <summary>How often the folder itself is looked at for files that came or went without anything saying so (a folder the system does not watch), in seconds.</summary>
     public const double RefreshSeconds = 1.0;
 
     /// <summary>The smallest and the largest size of a tile in the grid, in points.</summary>
@@ -54,8 +54,9 @@ public sealed partial class AssetBrowserModel(EditorProject project)
     private int _seenVersion = -1;
     private object? _seenSession;
     private bool _dirty = true;
-    private double _builtAt = double.NegativeInfinity;
-    private double _now;
+    private double _lookedAt = double.NegativeInfinity;
+    private int _seenListing;
+    private DateTime _folderModified;   // of the folder shown, as it was when its rows were made
     private string? _reveal;
 
     // ---- Where it is ---------------------------------------------------------------------------------------------------------------
@@ -340,14 +341,24 @@ public sealed partial class AssetBrowserModel(EditorProject project)
         return list;
     }
 
-    /// <summary>Tells the browser the time (seconds, any monotonic clock): a list older than <see cref="RefreshSeconds"/> is made again when it is next read. The panel calls it every frame.</summary>
+    /// <summary>Tells the browser the time (seconds, any monotonic clock): once in <see cref="RefreshSeconds"/> it looks whether files came to the folder or went. The panel calls it every frame.</summary>
     public void Tick(double now)
     {
-        _now = now;
         TakeReimportOutcome();
-        if (now - _builtAt > RefreshSeconds)
+        if (_seenListing != _project.ListingVersion)
         {
+            _seenListing = _project.ListingVersion;
+            _subfolders.Clear();
             _dirty = true;
+        }
+        else if (now - _lookedAt > RefreshSeconds)
+        {
+            _lookedAt = now;
+            if (ModifiedOf(_folder) != _folderModified)     // the time of a folder is when a file last came or went in it: the rows are not made again to find out that nothing changed
+            {
+                _subfolders.Clear();
+                _dirty = true;
+            }
         }
     }
 
@@ -392,7 +403,6 @@ public sealed partial class AssetBrowserModel(EditorProject project)
 
         Rebuild();
         _dirty = false;
-        _builtAt = _now;
         Version++;
     }
 
@@ -442,6 +452,7 @@ public sealed partial class AssetBrowserModel(EditorProject project)
             _folder = VfsPath.ParentOf(_folder) ?? "res://";
         }
 
+        _folderModified = ModifiedOf(_folder);      // before the files are listed: one that comes meanwhile is seen at the next look
         List<string> subfolders = Directories(files, _folder);
         List<string> names = Safe(() => files.EnumerateFiles(_folder));
         var rows = new List<BrowserEntry>();
