@@ -138,12 +138,12 @@ public static class ShaderBundle
                     var backend = (ShaderBackend)reader.ReadByte();
                     string entryPoint = reader.ReadString();
                     int length = reader.ReadInt32();
-                    byte[] code = reader.ReadBytes(length);
-                    if (code.Length != length)
+                    if (length > reader.BaseStream.Length - reader.BaseStream.Position)
                     {
-                        throw new EndOfStreamException();
+                        throw new EndOfStreamException(); // before memory is asked for what is not there
                     }
 
+                    byte[] code = reader.ReadBytes(length);
                     if (backend == wanted && (only is null || only == variant))
                     {
                         spirv[entryPoint] = code;

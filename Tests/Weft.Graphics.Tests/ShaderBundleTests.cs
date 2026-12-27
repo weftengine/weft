@@ -126,4 +126,20 @@ public class ShaderBundleTests
         Assert.Throws<InvalidDataException>(() => ShaderBundle.Read(bundle[..keep]));
         Assert.Throws<InvalidDataException>(() => ShaderBundle.Read([.. "not a bundle at all, just text"u8]));
     }
+
+    [Theory]
+    [InlineData(0x7FFFFFFF)]
+    [InlineData(0x7FFFFFC7)]
+    [InlineData(-1)]
+    public void ACodeLengthThatTheFileDoesNotHaveIsInvalidDataAndTakesNoMemory(int length)
+    {
+        byte[] code = new byte[8];
+        byte[] bundle = ShaderBundle.Write("module", [("", new CompiledShader("module", new Dictionary<string, byte[]> { ["run"] = code }, "{}", "", [], fromCache: false))]);
+        System.BitConverter.TryWriteBytes(bundle.AsSpan(bundle.Length - code.Length - 4), length);
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.Throws<InvalidDataException>(() => ShaderBundle.Read(bundle));
+
+        Assert.True(System.GC.GetAllocatedBytesForCurrentThread() - before < 1024 * 1024);
+    }
 }
