@@ -87,6 +87,7 @@ RtSurface rtLoadHit(FrameData* frame, RtHit hit, float3 direction, float coneWid
 
 // A texture of the material at the hit: the coordinate set the texture names, transformed by its KHR_texture_transform, read at the level of the ray cone (rtLoadHit) through the bindless arrays. The level is
 // taken from the size of the image view as it is (a streamed texture whose finest levels are not loaded has its coarser ones: that is what is read, the path tracer asks the streamer for nothing).
+// Neighbouring rays hit different materials, so the indices are marked: a GPU that reads a descriptor once for a whole wave would read one ray's texture for the others.
 float4 rtSample(Material material, uint slot, uint texture, uint samplerIndex, RtSurface h)
 {
     bool second = ((material.textures1.z >> slot) & 1u) != 0;
@@ -95,10 +96,10 @@ float4 rtSample(Material material, uint slot, uint texture, uint samplerIndex, R
     float2 uv = transformUv(row0, row1, second ? h.uv1 : h.uv0);
     float width;
     float height;
-    gTextures[texture].GetDimensions(width, height);
+    gTextures[NonUniformResourceIndex(texture)].GetDimensions(width, height);
     float texels = max(abs(row0.x * row1.y - row0.y * row1.x) * width * height, 1e-12);
     float lod = max((second ? h.lodBase1 : h.lodBase0) + 0.5 * log2(texels), 0.0);
-    return gTextures[texture].SampleLevel(gSamplers[samplerIndex], uv, lod);
+    return gTextures[NonUniformResourceIndex(texture)].SampleLevel(gSamplers[NonUniformResourceIndex(samplerIndex)], uv, lod);
 }
 
 // What a hit is made of, for the BSDF and for the light that leaves it.

@@ -381,7 +381,6 @@ float3 ptTrace(uint2 pixel)
 }
 
 [shader("compute")]
-RT_ENTRY_POINT
 [numthreads(8, 8, 1)]
 void pathTrace(uint3 id : SV_DispatchThreadID)
 {

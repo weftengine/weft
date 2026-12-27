@@ -22,12 +22,6 @@
 #include "rt_reflections.slang"
 #endif
 
-#ifdef WEFT_RT
-#define TERRAIN_FORWARD_ENTRY RT_ENTRY_POINT
-#else
-#define TERRAIN_FORWARD_ENTRY
-#endif
-
 static const uint PATCH_QUADS = 32;
 static const uint PATCH_VERTICES = 33;
 
@@ -213,8 +207,7 @@ float3 terrainNormal(float2 terrainXZ, float step)
 
 // A texture of a layer's material at the layer's texture coordinates, recording the level for the texture streaming as sampleTexture does. Every pixel of the quad calls it the same number of times in the same order,
 // so the derivatives the sampler and the feedback take are well defined. The layer a call is for is the pixel's own k-th strongest, which differs between the pixels of a wave: the index of the texture is not uniform, and
-// is used as it is (the capability SPIR-V needs to say so, spvShaderNonUniformEXT, is not one the compiler lets an entry point name without a warning that the tests refuse). A driver that needs the index marked would sample
-// the wrong texture where the layers of a wave differ (Docs/engine/terrain.md: limits).
+// is marked so (NonUniformResourceIndex).
 float4 sampleLayer(Material material, uint slot, uint texture, uint samplerIndex, float2 uv, Feedback feedback)
 {
     float2 transformed = transformUv(material.transforms[slot * 2], material.transforms[slot * 2 + 1], uv);
@@ -227,7 +220,7 @@ float4 sampleLayer(Material material, uint slot, uint texture, uint samplerIndex
             recordFeedback(feedback, id, material.streamSizes[slot >> 2][slot & 3], dx, dy);
     }
 
-    return gTextures[texture].Sample(gSamplers[samplerIndex], transformed);
+    return gTextures[NonUniformResourceIndex(texture)].Sample(gSamplers[NonUniformResourceIndex(samplerIndex)], transformed);
 }
 
 // The weights of the layers at a place: the splat maps' (bilinear, like TerrainData.Weights), the layers the terrain does not have taken away, and what is left divided by its sum; no weight left is layer 0's.
@@ -280,7 +273,6 @@ uint strongestLayer(float weights[TERRAIN_MAX_LAYERS], uint taken, out float wei
 }
 
 [shader("fragment")]
-TERRAIN_FORWARD_ENTRY
 float4 terrainForwardFs(TerrainForwardOutput input) : SV_Target
 {
     FrameData* frame = push.frame;

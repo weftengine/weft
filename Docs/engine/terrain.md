@@ -62,7 +62,7 @@ Every terrain renders as instanced 32×32 quad patches (`6144` `Index16` indices
 | Forward | `terrainForwardVs`/`terrainForwardFs` (plus `WEFT_RT` variant), after meshes and before sky. |
 
 - **Precision & buffers:** All passes share identical camera-relative vertex math (`Double3` offset rounded once to `float`; accurate at 10,000 km). Per-view `GpuTerrainDraw` (288 B) lives in the frame upload arena; `GpuTerrainPush` (40 B) passes pointers.
-- **Material (`terrain.slang`):** Reuses `forward_common.slang` (`shadeForward`). Keeps and renormalizes the **top 4** splat weights (of 4 or 8), samples base color/normal/metallic-roughness at `position / tiling` (streamed via `TextureDemand.RequestTerrains`), mixes normals via **whiteout blend**, and `discard`s hole pixels across depth, shadow, and forward passes. Texture indices omit `NonUniformResourceIndex` (matching `forward.slang`; tested on NVIDIA RTX and lavapipe, untested on AMD).
+- **Material (`terrain.slang`):** Reuses `forward_common.slang` (`shadeForward`). Keeps and renormalizes the **top 4** splat weights (of 4 or 8), samples base color/normal/metallic-roughness at `position / tiling` (streamed via `TextureDemand.RequestTerrains`), mixes normals via **whiteout blend**, and `discard`s hole pixels across depth, shadow, and forward passes. Texture indices are marked `NonUniformResourceIndex`: the pixels of a wave sample different layers.
 
 ### GPU cost (RTX 4080 SUPER, 1080p, 1 km / 1025², 91 patches, 4 cascades, warm clocks)
 

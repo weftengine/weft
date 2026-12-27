@@ -28,7 +28,6 @@ struct RtAoPush
 static const uint RT_AO_SALT = 13;
 
 [shader("compute")]
-RT_ENTRY_POINT
 [numthreads(8, 8, 1)]
 void computeRtAo(uint3 id : SV_DispatchThreadID)
 {

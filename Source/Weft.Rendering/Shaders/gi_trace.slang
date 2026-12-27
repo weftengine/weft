@@ -33,7 +33,6 @@ static const float GI_MISS_DISTANCE = 1.0e20;
 static const float GI_BACKFACE_SHORTENING = 0.2;
 
 [shader("compute")]
-RT_ENTRY_POINT
 [numthreads(64, 1, 1)]
 void giTrace(uint3 id : SV_DispatchThreadID)
 {

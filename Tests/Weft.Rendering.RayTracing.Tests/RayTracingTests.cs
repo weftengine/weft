@@ -564,7 +564,6 @@ public unsafe class RayTracingTests(GpuFixture gpu) : GpuTest(gpu)
             [[vk::push_constant]] ConstantBuffer<Push> push PUSH_SLOT;
 
             [shader("compute")]
-            RT_ENTRY_POINT
             [numthreads(64, 1, 1)]
             void countCandidates(uint3 id : SV_DispatchThreadID)
             {

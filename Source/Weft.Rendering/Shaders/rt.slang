@@ -11,13 +11,6 @@
 #define WEFT_RAY_TRACING 1
 #include "common.slang"
 
-// The attribute an entry point that traces rays carries: it names the SPIR-V capability the ray query needs, which the compiler would otherwise add to the profile with a warning. Metal needs nothing.
-#ifdef WEFT_METAL
-#define RT_ENTRY_POINT
-#else
-#define RT_ENTRY_POINT [require(spvRayQueryKHR)]
-#endif
-
 // The top-level structure of the frame. Vulkan builds it from its device address; Metal has no such conversion, so a shader that traces rays reads it from the bindless argument buffer (the member after the
 // textures, samplers and storage images), where the Metal backend would put the acceleration structure's resource id (the Metal backend does not build acceleration structures yet).
 #ifdef WEFT_METAL
@@ -97,7 +90,7 @@ bool rtAcceptCandidate(uint64_t instances, uint instance, uint primitive, float2
     float2 uv = ((((Instance*)instances)[instance].materials[material].textures1.z >> SLOT_BASE_COLOR) & 1u) != 0 ? uv1 : uv0;
     float2 transformed = transformUv(((Instance*)instances)[instance].materials[material].transforms[0], ((Instance*)instances)[instance].materials[material].transforms[1], uv);
     float alpha = ((Instance*)instances)[instance].materials[material].baseColor.a
-        * gTextures[((Instance*)instances)[instance].materials[material].textures0.x].SampleLevel(gSamplers[((Instance*)instances)[instance].materials[material].samplers0.x], transformed, 0.0).a;
+        * gTextures[NonUniformResourceIndex(((Instance*)instances)[instance].materials[material].textures0.x)].SampleLevel(gSamplers[NonUniformResourceIndex(((Instance*)instances)[instance].materials[material].samplers0.x)], transformed, 0.0).a;
     if (masked)
         return alpha >= ((Instance*)instances)[instance].materials[material].shading.w;
 

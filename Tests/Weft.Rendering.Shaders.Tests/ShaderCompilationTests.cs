@@ -78,6 +78,8 @@ public class ShaderCompilationTests
             49,   // StorageImageExtendedFormats: shaderStorageImageExtendedFormats
             50,   // ImageQuery
             4427, // DrawParameters: shaderDrawParameters
+            5301, // ShaderNonUniform
+            5307, // SampledImageArrayNonUniformIndexing: shaderSampledImageArrayNonUniformIndexing
             5347, // PhysicalStorageBufferAddresses: bufferDeviceAddress
             5379, // DemoteToHelperInvocation: shaderDemoteToHelperInvocation
         ];
@@ -122,6 +124,38 @@ public class ShaderCompilationTests
         Assert.Contains(plain.Dependencies, d => d.EndsWith("gi.slang", StringComparison.Ordinal));   // the light probes are read by the plain forward pass too: they need no ray queries
         Assert.All(variant.EntryPoints, entryPoint => Assert.Empty(PointerVariables(variant.Spirv(entryPoint))));
         Assert.All(variant.EntryPoints, entryPoint => Assert.Empty(CapabilitiesBeyondTheBaseline(variant.Spirv(entryPoint))));
+    }
+
+    /// <summary>
+    /// Neighbouring rays hit different materials, and neighbouring pixels of a terrain sample different layers: the index of the texture says so in the SPIR-V (the <c>NonUniform</c> decoration), or a GPU that reads a
+    /// descriptor once for a whole wave gives all of it one lane's texture.
+    /// </summary>
+    [Theory]
+    [InlineData("pathtrace.slang", "pathTrace", null)]
+    [InlineData("gi_trace.slang", "giTrace", null)]
+    [InlineData("rt_ao.slang", "computeRtAo", null)]
+    [InlineData("forward.slang", "forwardFs", "WEFT_RT")]
+    [InlineData("terrain.slang", "terrainForwardFs", null)]
+    public void ATextureThatDiffersBetweenTheLanesOfAWaveIsMarkedSo(string file, string entryPoint, string? define)
+    {
+        var defines = new Dictionary<string, string>();
+        if (define is not null)
+        {
+            defines[define] = "1";
+        }
+
+        CompiledShader shader = new ShaderCompiler(new ShaderCompilerOptions { SearchPaths = [s_shaders], Defines = defines }).CompileFile(Path.Combine(s_shaders, file));
+        byte[] spirv = shader.Spirv(entryPoint);
+        int marked = 0;
+        for (int at = 5 * 4; at < spirv.Length; at += (int)(BitConverter.ToUInt32(spirv, at) >> 16) * 4)
+        {
+            const uint OpDecorate = 71;
+            const uint NonUniform = 5300;
+            marked += (BitConverter.ToUInt32(spirv, at) & 0xFFFF) == OpDecorate && BitConverter.ToUInt32(spirv, at + 8) == NonUniform ? 1 : 0;
+        }
+
+        Assert.True(marked > 0, $"{file} marks no index as non-uniform");
+        Assert.Empty(shader.Warnings);
     }
 
     /// <summary>

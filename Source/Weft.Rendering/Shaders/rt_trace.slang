@@ -39,7 +39,6 @@ struct TracePush
 [[vk::push_constant]] ConstantBuffer<TracePush> push PUSH_SLOT;
 
 [shader("compute")]
-RT_ENTRY_POINT
 [numthreads(64, 1, 1)]
 void traceRays(uint3 id : SV_DispatchThreadID)
 {

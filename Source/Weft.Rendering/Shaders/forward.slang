@@ -16,9 +16,6 @@
 #ifdef WEFT_RT
 #include "rt_shadows.slang"
 #include "rt_reflections.slang"
-#define FORWARD_RT_ENTRY RT_ENTRY_POINT
-#else
-#define FORWARD_RT_ENTRY
 #endif
 
 [[vk::push_constant]] ConstantBuffer<DrawPush> push PUSH_SLOT;
@@ -89,7 +86,6 @@ void geometricFrame(ForwardInput input, uint flags, bool frontFacing, out float3
 }
 
 [shader("fragment")]
-FORWARD_RT_ENTRY
 float4 forwardFs(ForwardInput input, bool frontFacing : SV_IsFrontFace) : SV_Target
 {
     FrameData* frame = push.frame;

@@ -41,7 +41,7 @@ One TLAS per frame in flight, sized to power-of-two capacity (`≥ 256`, resized
 
 ## Shader interface (`rt.slang`, `rt_material.slang`, `rt_lighting.slang`)
 
-Passes bind the TLAS by **device address** (`GpuFrameData.Tlas`, offset `392`), converted via `RaytracingAccelerationStructure(address)` (`OpConvertUToAccelerationStructureKHR`) with no bindless layout changes on Vulkan (`rtStructure(address)` abstracts Metal's `BindlessResources.tlas` slot when `WEFT_RAY_TRACING` is defined before `common.slang`). Ray-query entry points carry `RT_ENTRY_POINT` (no RT pipelines or SBTs).
+Passes bind the TLAS by **device address** (`GpuFrameData.Tlas`, offset `392`), converted via `RaytracingAccelerationStructure(address)` (`OpConvertUToAccelerationStructureKHR`) with no bindless layout changes on Vulkan (`rtStructure(address)` abstracts Metal's `BindlessResources.tlas` slot when `WEFT_RAY_TRACING` is defined before `common.slang`). The passes are compute and fragment shaders with ray queries (no RT pipelines or SBTs). A shader that reads a texture of what a ray hit marks the index with `NonUniformResourceIndex`: neighbouring rays hit different materials.
 
 - `traceClosest(tlas, origin, dir, tMin, tMax, mask, instances = 0, seed = 0)` → `RtHit` (`hit`, `instance`, `primitive`, `barycentrics`, `t`, `frontFace`). `rtCommitted` guards committed-hit reads behind `CommittedStatus()` to prevent software-driver crashes on misses.
 - `traceAnyHit(...)` → `bool` (terminates on first accepted hit for shadows/AO).

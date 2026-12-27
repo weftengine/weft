@@ -82,7 +82,7 @@ int32_t weft_slang_session_create(const WeftSlangSessionDesc* desc, WeftSlangSes
     }
 
     // Entry points keep their names in the SPIR-V (the default would call every one "main"), so a pipeline can find them.
-    slang::CompilerOptionEntry options[4] = {};
+    slang::CompilerOptionEntry options[5] = {};
     options[0].name = slang::CompilerOptionName::VulkanUseEntryPointName;
     options[0].value.intValue0 = 1;
     options[1].name = slang::CompilerOptionName::Optimization;
@@ -93,6 +93,10 @@ int32_t weft_slang_session_create(const WeftSlangSessionDesc* desc, WeftSlangSes
     options[3].name = slang::CompilerOptionName::DisableWarning;
     options[3].value.kind = slang::CompilerOptionValueKind::String;
     options[3].value.stringValue0 = desc->target == WEFT_SLANG_TARGET_METAL ? "39029" : "39001";
+    // "The entry point uses capabilities the profile does not have, they are added": what a shader that marks an index as non-uniform or traces rays needs. The tests check what the shipped shaders declare against the features the engine asks a device for.
+    options[4].name = slang::CompilerOptionName::DisableWarning;
+    options[4].value.kind = slang::CompilerOptionValueKind::String;
+    options[4].value.stringValue0 = "41012";
 
     std::vector<slang::PreprocessorMacroDesc> macros;
     for (int32_t i = 0; i < desc->macro_count; i++)
@@ -109,7 +113,7 @@ int32_t weft_slang_session_create(const WeftSlangSessionDesc* desc, WeftSlangSes
     session_desc.preprocessorMacros = macros.data();
     session_desc.preprocessorMacroCount = static_cast<SlangInt>(macros.size());
     session_desc.compilerOptionEntries = options;
-    session_desc.compilerOptionEntryCount = 4;
+    session_desc.compilerOptionEntryCount = static_cast<uint32_t>(std::size(options));
 
     auto* session = new WeftSlangSession();
     SlangResult result = global->createSession(session_desc, session->session.writeRef());
