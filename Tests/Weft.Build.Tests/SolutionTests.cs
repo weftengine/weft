@@ -31,7 +31,7 @@ public sealed class SolutionTests
         Assert.Equal(shell, windows);
     }
 
-    private static string Root()
+    internal static string Root()
     {
         string root = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(root, "Weft.slnx")))

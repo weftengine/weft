@@ -7,7 +7,7 @@ Contributions are accepted under the same license (see [Contributing](../contrib
 ## Third-party libraries
 
 The engine links, loads or vendors third-party libraries, each under its own license (MIT, BSD, Zlib, Apache-2.0, the FreeType License, LGPL for OpenAL Soft). `ThirdParty/README.md` says where each came from, at what version and how its binaries were built.
-[`Legal/THIRD_PARTY_NOTICES.md`](https://github.com/weftengine/weft/blob/main/Legal/THIRD_PARTY_NOTICES.md) lists what a game that ships a library has to include with it (most ask for their copyright notice in the credits or documentation).
+[`Legal/THIRD_PARTY_NOTICES.md`](https://github.com/weftengine/weft/blob/main/Legal/THIRD_PARTY_NOTICES.md) lists what a game that ships a library has to include with it (most ask for their copyright notice in the credits or documentation). An exported game has the texts in its `licenses/` folder.
 
 Two things worth knowing:
 

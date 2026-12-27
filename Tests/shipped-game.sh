@@ -92,6 +92,9 @@ find "$out/export" -type f | sort
 [ "$(head -c 4 "$data/data/game.wpak" | od -An -tx1 | tr -d ' \n')" != 5750414b ] || fail "the pack is not encrypted: it starts with WPAK"
 leftover=$(find "$out/export" \( -iname '*slang*' -o -name '*.pdb' -o -name '*.dbg' -o -name '*.lib' -o -name '*.exp' -o -name '*.dSYM' -o -name steam_appid.txt \) ! -path '*/Shaders/imported/*')
 [ -z "$leftover" ] || fail "files that a player has no use for: $leftover"
+for file in THIRD_PARTY_NOTICES.md weft/LICENSE weft/NOTICE openal-soft/COPYING freetype/docs/FTL.TXT dotnet/LICENSE.TXT; do
+  [ -s "$(dirname "$exe")/licenses/$file" ] || fail "the game has no licenses/$file"
+done
 [ "$(git status --porcelain "$fixture")" = "$before" ] || fail "the export changed $fixture"
 
 case "$rid" in

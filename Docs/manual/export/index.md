@@ -29,10 +29,13 @@ With a downloaded engine: `runtime/Weft.Runtime --export <game folder> <out dir>
 <out dir>/
   <game-name>          # executable (.exe on Windows)
   *.so / *.dll / *.dylib
+  licenses/            # the licenses of the engine and its libraries: ship it with the game
   data/
     game.wpak          # packed game assets (and base packages)
 ```
 
+- **`licenses/`** has the texts that the engine's libraries ask to travel with every copy. Keep the folder with the game, and name FreeType in your credits with the line that
+  `licenses/THIRD_PARTY_NOTICES.md` gives.
 - **`--cooked`** converts XML assets to `WXMB` and textures to GPU-ready `.wtex`, and omits source files and `.wimp` sidecars.
 - **Arguments ignored in shipped builds**: `--watch`, `--import`, `--pack`, `--export`, `--luau-test`, `--luau-docs`.
 

@@ -17,4 +17,14 @@ internal static class Tool
             throw new IOException($"{Path.GetFileName(program)} {string.Join(' ', arguments)} failed");
         }
     }
+
+    /// <summary>Runs <paramref name="program"/> as <see cref="Run"/> does, and returns the one line it writes.</summary>
+    /// <exception cref="IOException">It could not be started, or it failed.</exception>
+    public static string Read(string root, string program, params string[] arguments)
+    {
+        using Process process = Process.Start(new ProcessStartInfo(program, arguments) { WorkingDirectory = root, RedirectStandardOutput = true }) ?? throw new IOException($"Could not start {program}");
+        string output = process.StandardOutput.ReadToEnd().Trim();
+        process.WaitForExit();
+        return process.ExitCode == 0 ? output : throw new IOException($"{Path.GetFileName(program)} {string.Join(' ', arguments)} failed: {output}");
+    }
 }

@@ -3,7 +3,6 @@ using System.Formats.Tar;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace Weft.Build;
@@ -40,7 +39,7 @@ public static class DistCommand
 
     private static string Make(string root)
     {
-        string rid = (OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "osx" : "linux") + (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "-arm64" : "-x64");
+        string rid = LicenseFiles.Rid;
         string runtime = Path.Combine(root, "Bin", "publish", "runtime");
         if (!Directory.Exists(Path.Combine(runtime, "Shaders", "imported")))
         {
@@ -62,7 +61,7 @@ public static class DistCommand
         // The same shaders, compiled: the editor starts without compiling them.
         Copy(Path.Combine(runtime, "Shaders"), Path.Combine(editor, "Shaders"), static _ => true);
         Copy(runtime, Path.Combine(folder, "runtime"), static path => !s_debugFiles.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase) && !path.Contains(".dSYM", StringComparison.Ordinal));
-        Licenses(root, folder, editor, rid);
+        Licenses(root, folder, editor);
         File.WriteAllText(Path.Combine(folder, "README.txt"), Readme(name, OperatingSystem.IsWindows()));
 
         string archive = folder + (OperatingSystem.IsWindows() ? ".zip" : ".tar.gz");
@@ -89,7 +88,7 @@ public static class DistCommand
 
             editor/Weft.Editor{exe}     the editor: start it, or give it the folder of a game
             runtime/Weft.Runtime{exe}   runs a game (--game <folder>), and is what the editor exports games with
-            licenses/                the notices of the libraries that come with the engine
+            licenses/                the licenses of the engine and of the libraries that come with it (those that go with a game are in runtime/licenses, and an export has them)
 
             What your system needs: https://weftengine.github.io/docs/getting-started/download/
             Documentation: https://weftengine.github.io/docs/
@@ -98,45 +97,15 @@ public static class DistCommand
             """;
     }
 
-    /// <summary>The engine's license, the notices, the license files of every vendored library, and those of the .NET that is beside the editor.</summary>
-    private static void Licenses(string root, string folder, string editor, string rid)
+    /// <summary>The engine's license, the texts that <see cref="LicenseFiles"/> lists with those of the .NET that is beside the editor, and those of the editor's icons.</summary>
+    private static void Licenses(string root, string folder, string editor)
     {
-        string licenses = Path.Combine(folder, "licenses");
-        Directory.CreateDirectory(licenses);
-        File.Copy(Path.Combine(root, "LICENSE"), Path.Combine(folder, "LICENSE"));
-        File.Copy(Path.Combine(root, "Legal", "THIRD_PARTY_NOTICES.md"), Path.Combine(licenses, "THIRD_PARTY_NOTICES.md"));
-        foreach (string library in Directory.EnumerateDirectories(Path.Combine(root, "ThirdParty")))
-        {
-            foreach (string entry in Directory.EnumerateFileSystemEntries(library).Where(IsLicense))
-            {
-                string target = Path.Combine(licenses, Path.GetFileName(library), Path.GetFileName(entry));
-                if (Directory.Exists(entry))
-                {
-                    Copy(entry, target, static _ => true);
-                }
-                else
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    File.Copy(entry, target);
-                }
-            }
-        }
-
         using JsonDocument config = JsonDocument.Parse(File.ReadAllText(Path.Combine(editor, "Weft.Editor.runtimeconfig.json")));
         string version = config.RootElement.GetProperty("runtimeOptions").GetProperty("includedFrameworks")[0].GetProperty("version").GetString()!;
-        string packages = Environment.GetEnvironmentVariable("NUGET_PACKAGES") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
-        string pack = Path.Combine(packages, "microsoft.netcore.app.runtime." + rid, version);
-        Directory.CreateDirectory(Path.Combine(licenses, "dotnet"));
-        foreach (string file in new[] { "LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT" })
-        {
-            File.Copy(Path.Combine(pack, file), Path.Combine(licenses, "dotnet", file));
-        }
-    }
-
-    private static bool IsLicense(string path)
-    {
-        string name = Path.GetFileName(path);
-        return name.Contains("license", StringComparison.OrdinalIgnoreCase) || name.StartsWith("COPYING", StringComparison.Ordinal);
+        string licenses = Path.Combine(folder, "licenses");
+        LicenseFiles.Write(root, licenses, LicenseFiles.DotnetPackage("microsoft.netcore.app.runtime", version));
+        Copy(Path.Combine(root, "Legal", "icons"), Path.Combine(licenses, "icons"), static _ => true);
+        File.Copy(Path.Combine(root, "LICENSE"), Path.Combine(folder, "LICENSE"));
     }
 
     private static void Copy(string from, string to, Func<string, bool> wanted)

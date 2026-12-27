@@ -4,8 +4,8 @@ using System.IO;
 namespace Weft.Build;
 
 /// <summary>
-/// <c>./build.sh aot</c> and <c>./build.sh aot-viewer</c>: publishes <c>Weft.Runtime</c> (or the Viewer sample) with NativeAOT into <c>Bin/publish</c>, and compiles its shaders ahead of time (<c>Shaders/imported</c>): a shipped
-/// program loads compiled shaders and never needs the Slang compiler. Here, and not in the wrappers, so that <c>build.sh</c> and <c>build.ps1</c> publish the same.
+/// <c>./build.sh aot</c> and <c>./build.sh aot-viewer</c>: publishes <c>Weft.Runtime</c> (or the Viewer sample) with NativeAOT into <c>Bin/publish</c>, compiles its shaders ahead of time (<c>Shaders/imported</c>: a shipped
+/// program loads compiled shaders and never needs the Slang compiler), and puts the license texts that go with every copy beside it (<c>licenses/</c>). Here, and not in the wrappers, so that <c>build.sh</c> and <c>build.ps1</c> publish the same.
 /// </summary>
 public static class AotCommand
 {
@@ -31,6 +31,8 @@ public static class AotCommand
             }
 
             Tool.Run(root, program, "--import", Path.Combine(output, "Shaders"));
+            string version = Tool.Read(root, "dotnet", "msbuild", "Source/Weft.Runtime", "-getProperty:BundledNETCoreAppPackageVersion");
+            LicenseFiles.Write(root, Path.Combine(output, "licenses"), LicenseFiles.DotnetPackage("microsoft.netcore.app.runtime.nativeaot", version));
             return 0;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

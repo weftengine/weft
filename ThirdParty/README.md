@@ -373,7 +373,7 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
 - Upstream: https://github.com/shader-slang/slang
 - Version: 2026.19 (`v2026.19`, 0f136005d8a75b5f44ca914272810799bb4e7d7a, 2026-09-29)
 - License: Apache-2.0 with LLVM exception (`slang/LICENSE`, `slang/LICENSES/`). The binaries contain glslang, SPIRV-Tools, miniz, lz4,
-  cmark and unordered_dense: their notices are in `slang/third-party-notices/` and have to travel with games.
+  cmark and unordered_dense: their notices are in `slang/third-party-notices/` and travel with the editor and the published runtime (`licenses/slang`); an exported game does not ship Slang.
 - Vendored: `include/` (`slang.h` and the headers it includes), and the official release binaries in `lib/<rid>/`, unchanged
   (checksums in `lib/SHA256SUMS`): the compiler (`libslang-compiler.so.0.2026.19`, `slang-compiler.dll` + `slang-compiler.lib`,
   `libslang-compiler.0.2026.19.dylib`) and `slang-glslang` (SPIR-V validation and linking). From these release archives

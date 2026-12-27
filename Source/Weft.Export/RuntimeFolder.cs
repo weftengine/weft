@@ -158,6 +158,12 @@ public static class RuntimeFolder
             return false;
         }
 
+        // What an export leaves out needs no license text beside the game.
+        if (segments[0] == "licenses" && segments.Length > 1 && segments[1] is "slang" or "tracy")
+        {
+            return false;
+        }
+
         if (segments.Length == 1 && file.Contains("slang", StringComparison.OrdinalIgnoreCase))
         {
             return false;
