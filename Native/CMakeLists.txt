@@ -70,7 +70,7 @@ function(weft_patched_sources root patches out)
   foreach(source IN LISTS ARGN)
     file(READ "${root}/${source}" text)
     string(REPLACE "\r\n" "\n" text "${text}")
-    file(WRITE "${work}/${source}" "${text}")
+    file(CONFIGURE OUTPUT "${work}/${source}" CONTENT "@text@" @ONLY NEWLINE_STYLE LF) # not file(WRITE): on Windows it writes CRLF, and no patch applies
   endforeach()
 
   # Without the ceiling, git finds the engine's repository above the build directory, and skips every file of the patch without an error.
