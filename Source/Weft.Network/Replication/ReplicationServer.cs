@@ -1019,7 +1019,7 @@ public sealed unsafe partial class ReplicationSystem
 
         _body.Clear();
         conn.Peer!.SnapshotBytes = 0;
-        int sent = 0;
+        int done = 0;
         List<(ConnEntity, long)> included = [];
         int count = 0;
         int packets = 0;
@@ -1034,6 +1034,7 @@ public sealed unsafe partial class ReplicationSystem
             _record.Clear();
             if (!WriteRecord(conn, known, _record))
             {
+                done++;
                 continue;
             }
 
@@ -1055,10 +1056,10 @@ public sealed unsafe partial class ReplicationSystem
             known.LastSentTick = _tick;
             known.Priority = 0;
             count++;
-            sent++;
+            done++;
         }
 
-        conn.Peer.EntitiesWaiting = _candidates.Count - sent;
+        conn.Peer.EntitiesWaiting = _candidates.Count - done;
 
         if (count > 0 || packets == 0)
         {
@@ -1112,6 +1113,7 @@ public sealed unsafe partial class ReplicationSystem
         bool parent = track.ParentChangedTick > Math.Max(baseline, known.SpawnTick);
         if (withheld > 0 && changed == 0 && removed == 0 && !parent)
         {
+            known.AckedTick = track.LatestChange; // all that is new is the owner's own: it has nothing to be told
             return false;
         }
 

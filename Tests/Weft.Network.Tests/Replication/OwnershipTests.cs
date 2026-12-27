@@ -218,6 +218,19 @@ public sealed class OwnershipTests : IDisposable
         Pump(() => PositionOf(server, player).X == 1, all);
     }
 
+    [Fact]
+    public void AnOwnerWhoseEntityIsAtRestWaitsForNothing()
+    {
+        (Program server, Program owner, Program other, Entity player, uint id) = Session();
+        Program[] all = With(server, owner, other);
+        owner.World.Set(owner.Find(id), Transform.At(new Double3(5, 0, 0)));
+        Pump(() => PositionOf(server, player).X == 5 && At(other, id, 5), all);
+        Run(60, all);
+
+        Assert.All(server.Replication.Connections, peer => Assert.Equal(0, peer.EntitiesWaiting));
+    }
+
+
     private static Entity DefineDoor(World world) => world.DefineComponent(
         "Door",
         [("enabled", FieldKind.Bool), ("opened", FieldKind.Bool), ("angle", FieldKind.Float32), ("timer", FieldKind.Float32)],
