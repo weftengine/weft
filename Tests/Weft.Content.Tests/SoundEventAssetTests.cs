@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -129,14 +130,11 @@ public class SoundEventAssetTests
 
     private sealed class Sink : Weft.Core.Logging.ILogSink
     {
-        public System.Collections.Generic.List<string> Messages { get; } = [];
+        public ConcurrentQueue<string> Messages { get; } = new();
 
         public void Write(in Weft.Core.Logging.LogEntry entry)
         {
-            lock (Messages)
-            {
-                Messages.Add(entry.Message);
-            }
+            Messages.Enqueue(entry.Message);
         }
     }
 

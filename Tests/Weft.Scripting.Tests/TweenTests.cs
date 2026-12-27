@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -21,14 +22,11 @@ public sealed class TweenTests : IDisposable
 
     private sealed class ListSink : ILogSink
     {
-        public List<LogEntry> Entries { get; } = [];
+        public ConcurrentQueue<LogEntry> Entries { get; } = new();
 
         public void Write(in LogEntry entry)
         {
-            lock (Entries)
-            {
-                Entries.Add(entry);
-            }
+            Entries.Enqueue(entry);
         }
     }
 

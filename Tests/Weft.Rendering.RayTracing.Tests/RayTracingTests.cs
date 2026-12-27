@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -927,16 +928,13 @@ public unsafe class RayTracingTests(GpuFixture gpu) : GpuTest(gpu)
 
     private sealed class RayTracingLog : ILogSink
     {
-        public List<string> Lines { get; } = [];
+        public ConcurrentQueue<string> Lines { get; } = new();
 
         public void Write(in LogEntry entry)
         {
             if (entry.Message.Contains("ay tracing", StringComparison.Ordinal))
             {
-                lock (Lines)
-                {
-                    Lines.Add($"{entry.Level}: {entry.Message}");
-                }
+                Lines.Enqueue($"{entry.Level}: {entry.Message}");
             }
         }
     }

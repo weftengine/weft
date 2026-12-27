@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -26,16 +27,13 @@ public sealed class EffectLibraryTests : IDisposable
     {
         private readonly int _thread = Environment.CurrentManagedThreadId;
 
-        public List<LogEntry> Entries { get; } = [];
+        public ConcurrentQueue<LogEntry> Entries { get; } = new();
 
         public void Write(in LogEntry entry)
         {
             if (entry.Category == "Effects" && Environment.CurrentManagedThreadId == _thread)
             {
-                lock (Entries)
-                {
-                    Entries.Add(entry);
-                }
+                Entries.Enqueue(entry);
             }
         }
     }
@@ -84,7 +82,7 @@ public sealed class EffectLibraryTests : IDisposable
             Log.RemoveSink(sink);
         }
 
-        return sink.Entries;
+        return [.. sink.Entries];
     }
 
     [Fact]

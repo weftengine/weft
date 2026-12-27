@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Linq;
 using System.Collections.Generic;
 using Weft.Core.Logging;
 using Xunit;
@@ -10,14 +12,11 @@ public class LogTests
 {
     private sealed class ListSink : ILogSink
     {
-        public List<LogEntry> Entries { get; } = [];
+        public ConcurrentQueue<LogEntry> Entries { get; } = new();
 
         public void Write(in LogEntry entry)
         {
-            lock (Entries)
-            {
-                Entries.Add(entry);
-            }
+            Entries.Enqueue(entry);
         }
     }
 
@@ -35,9 +34,9 @@ public class LogTests
             Log.Warn("Test", "kept");
             Log.Error("Test", "kept too");
 
-            Assert.Equal(["kept", "kept too"], sink.Entries.ConvertAll(e => e.Message));
-            Assert.Equal(LogLevel.Error, sink.Entries[1].Level);
-            Assert.Equal("Test", sink.Entries[0].Category);
+            Assert.Equal(["kept", "kept too"], sink.Entries.Select(e => e.Message));
+            Assert.Equal(LogLevel.Error, sink.Entries.Last().Level);
+            Assert.Equal("Test", sink.Entries.First().Category);
         }
         finally
         {

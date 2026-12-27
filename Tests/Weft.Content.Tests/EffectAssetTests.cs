@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -20,16 +21,13 @@ public sealed class EffectAssetTests
 {
     private sealed class Sink : ILogSink
     {
-        public List<string> Warnings { get; } = [];
+        public ConcurrentQueue<string> Warnings { get; } = new();
 
         public void Write(in LogEntry entry)
         {
             if (entry.Level == LogLevel.Warning && entry.Category == "Effects")
             {
-                lock (Warnings)
-                {
-                    Warnings.Add(entry.Message);
-                }
+                Warnings.Enqueue(entry.Message);
             }
         }
     }

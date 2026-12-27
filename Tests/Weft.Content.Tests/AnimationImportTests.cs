@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -270,13 +271,13 @@ public class AnimationImportTests
 
     private sealed class Warnings(string file) : ILogSink
     {
-        public List<string> About { get; } = [];
+        public ConcurrentQueue<string> About { get; } = new();
 
         public void Write(in LogEntry entry)
         {
             if (entry.Message.Contains($"'{file}'", StringComparison.Ordinal))
             {
-                About.Add(entry.Message);
+                About.Enqueue(entry.Message);
             }
         }
     }

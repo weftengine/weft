@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -19,16 +20,13 @@ public sealed class PrefabExpanderTests : IDisposable
 {
     private sealed class Sink : ILogSink
     {
-        public List<string> Warnings { get; } = [];
+        public ConcurrentQueue<string> Warnings { get; } = new();
 
         public void Write(in LogEntry entry)
         {
             if (entry.Level == LogLevel.Warning)
             {
-                lock (Warnings)
-                {
-                    Warnings.Add(entry.Message);
-                }
+                Warnings.Enqueue(entry.Message);
             }
         }
     }

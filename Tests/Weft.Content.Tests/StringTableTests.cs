@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -521,9 +522,9 @@ public class StringTablesTests
 {
     private sealed class Sink : ILogSink
     {
-        public List<string> Infos { get; } = [];
+        public ConcurrentQueue<string> Infos { get; } = new();
 
-        public List<string> Warnings { get; } = [];
+        public ConcurrentQueue<string> Warnings { get; } = new();
 
         public void Write(in LogEntry entry)
         {
@@ -532,10 +533,7 @@ public class StringTablesTests
                 return;
             }
 
-            lock (Infos)
-            {
-                (entry.Level == LogLevel.Warning ? Warnings : Infos).Add(entry.Message);
-            }
+            (entry.Level == LogLevel.Warning ? Warnings : Infos).Enqueue(entry.Message);
         }
     }
 

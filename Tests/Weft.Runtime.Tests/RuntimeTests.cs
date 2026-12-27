@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -1211,14 +1212,11 @@ public class CommandTests
 
     private sealed class CapturingSink : Weft.Core.Logging.ILogSink
     {
-        public System.Collections.Generic.List<Weft.Core.Logging.LogEntry> Entries { get; } = [];
+        public ConcurrentQueue<Weft.Core.Logging.LogEntry> Entries { get; } = new();
 
         public void Write(in Weft.Core.Logging.LogEntry entry)
         {
-            lock (Entries)
-            {
-                Entries.Add(entry);
-            }
+            Entries.Enqueue(entry);
         }
     }
 
