@@ -237,6 +237,34 @@ public class HotReloaderTests
     }
 
     [Fact]
+    public void AnImageOfAPackageThatChangedIsReportedUnderBothOfItsAddresses()
+    {
+        Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
+        using var project = new Project();
+        string image = Path.Combine(project.Root, "packages", "core", "ground.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(image)!);
+        File.WriteAllBytes(image, Png(16, 1));
+        project.Files.Mount("mod://core", new VfsSubtreeSource(project.Files, "res://packages/core"));
+        Assert.True(new AssetImporter(project.Files).Run().Success);
+        using HotReloader reloader = Watch(project.Files, project.Vm, null, s_debounce);
+        IReadOnlyList<string>? raised = null;
+        IReadOnlyList<string>? toImport = null;
+        reloader.AssetsChanged += paths => raised = paths;
+        reloader.DeferImport = (paths, _) =>
+        {
+            toImport = paths;
+            return false;
+        };
+
+        File.WriteAllBytes(image, Png(16, 2));
+        ReloadReport report = Next(reloader);
+
+        Assert.Equal(["res://packages/core/ground.png", "mod://core/ground.png"], report.Assets);
+        Assert.Equal(report.Assets, raised);
+        Assert.Equal(["res://packages/core/ground.png"], toImport); // it is imported once
+    }
+
+    [Fact]
     public void AnImageThatChangedIsImportedAgainWhenTheProjectIsImported()
     {
         Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");

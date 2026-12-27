@@ -66,7 +66,10 @@ public sealed class HotReloader : IDisposable
         _watcher = new VfsWatcher(files, debounce);
     }
 
-    /// <summary>Raised with the paths of assets that changed (and were imported again, if the project is imported), for the host to load them again.</summary>
+    /// <summary>
+    /// Raised with the paths of assets that changed (and were imported again, if the project is imported), for the host to load them again. A file in a package is reported under both of its names
+    /// (<c>res://packages/core/car.glb</c> and <c>mod://core/car.glb</c>).
+    /// </summary>
     public event Action<IReadOnlyList<string>>? AssetsChanged;
 
     /// <summary>Raised with the paths of shader sources that changed.</summary>
@@ -184,9 +187,12 @@ public sealed class HotReloader : IDisposable
 
         if (assets.Count > 0)
         {
-            if (DeferImport?.Invoke(assets, () => AssetsChanged?.Invoke(assets)) != true)
+            // A file of a package has two addresses and what loaded it may have used either: the import is of the res:// one, and what is told to load it again is told both.
+            List<string> imported = assets;
+            assets = [.. assets.SelectMany(a => (IEnumerable<string>)[a, .. _files.ViewsOf(a)])];
+            if (DeferImport?.Invoke(imported, () => AssetsChanged?.Invoke(assets)) != true)
             {
-                ImportChanged(assets, failures);
+                ImportChanged(imported, failures);
                 AssetsChanged?.Invoke(assets);
             }
         }
