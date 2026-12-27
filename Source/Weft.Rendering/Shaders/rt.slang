@@ -27,6 +27,12 @@ static const uint RT_MASK_SKINNED = 8;
 static const uint RT_MASK_NO_SHADOW = 16;    // an opaque instance that casts no shadows, in place of RT_MASK_OPAQUE
 static const uint RT_MASK_ALL = 0xFF;
 
+// The rays of the shadows: what blocks light. Blended surfaces do not cast a shadow, as they do not in the shadow maps.
+static const uint RT_SHADOW_MASK = RT_MASK_OPAQUE | RT_MASK_MASKED;
+
+// The rays that look for a surface (reflections, light probes, ambient occlusion): what blocks light, and what is there although it casts no shadow.
+static const uint RT_VISIBLE_MASK = RT_SHADOW_MASK | RT_MASK_NO_SHADOW;
+
 // What a trace found.
 struct RtHit
 {

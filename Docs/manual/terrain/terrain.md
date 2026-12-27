@@ -161,5 +161,5 @@ end
 - Max `8193 × 8193` samples (~128 MB heights, ~270 MB during collision build)—tile smaller terrains for large worlds.
 - Heightmaps must be non-interlaced PNGs.
 - Single height per `(x, z)` (no overhangs/caves); collision holes are vertex-granular.
-- Ray-traced shadows use the coarser RT mesh (slight grazing-angle offset); `NoShadows` skips RT shadow rays but still blocks path-traced light.
+- Ray-traced shadows use the coarser RT mesh (slight grazing-angle offset); `NoShadows` skips RT shadow rays, but the ground is still seen by ray-traced reflections, light probes and ambient occlusion, and still blocks path-traced light.
 - No triplanar mapping (steep cliffs stretch textures); max 4 blended layers per pixel.

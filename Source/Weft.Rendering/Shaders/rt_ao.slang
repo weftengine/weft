@@ -62,7 +62,7 @@ void computeRtAo(uint3 id : SV_DispatchThreadID)
         float r = sqrt(u.x);
         float phi = 2.0 * PI * u.y;
         float3 direction = t * (r * cos(phi)) + b * (r * sin(phi)) + normal * sqrt(saturate(1.0 - u.x));
-        if (traceAnyHit(push.tlas, origin, direction, 0.0, radius, RT_SHADOW_MASK, (uint64_t)push.frame->instances))
+        if (traceAnyHit(push.tlas, origin, direction, 0.0, radius, RT_VISIBLE_MASK, (uint64_t)push.frame->instances))
             blocked += 1.0;
     }
 

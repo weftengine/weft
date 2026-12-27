@@ -59,7 +59,7 @@ void giTrace(uint3 id : SV_DispatchThreadID)
     float3 direction = giRayDirection(ray, rays, giFrameRotation(push.frameIndex));
 
     float4 result;
-    RtHit hit = traceClosest(frame->tlas, origin, direction, 0.0, GI_RAY_END, RT_SHADOW_MASK, (uint64_t)frame->instances);
+    RtHit hit = traceClosest(frame->tlas, origin, direction, 0.0, GI_RAY_END, RT_VISIBLE_MASK, (uint64_t)frame->instances);
     if (!hit.hit)
     {
         result = float4(rtSky(frame, direction), GI_MISS_DISTANCE);

@@ -11,9 +11,6 @@
 static const uint RT_SHADOW_SUN = 1;       // FrameData::rayShadows.z: the sun's shadow is traced
 static const uint RT_SHADOW_LOCAL = 2;     // the shadow of every local light that casts one is traced
 
-// The shadow rays of the opaque and masked surfaces; blended ones do not cast a shadow, as they do not in the shadow maps.
-static const uint RT_SHADOW_MASK = RT_MASK_OPAQUE | RT_MASK_MASKED;
-
 // Interleaved gradient noise: a cheap, well spread (blue-noise-like) value in [0, 1) for a pixel.
 float rtGradientNoise(float2 pixel)
 {

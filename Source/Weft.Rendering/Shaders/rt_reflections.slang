@@ -66,7 +66,7 @@ float3 rtReflectionRadiance(FrameData* frame, uint2 pixel, float3 position, floa
 {
     float3 direction = rtReflectionDirection(frame, pixel, N, V, alpha, faceNormal);
     float3 origin = rtShadowOrigin(position, faceNormal, viewDepth);
-    RtHit hit = traceClosest(frame->tlas, origin, direction, 0.0, RT_REFLECT_RAY_END, RT_SHADOW_MASK, (uint64_t)frame->instances);
+    RtHit hit = traceClosest(frame->tlas, origin, direction, 0.0, RT_REFLECT_RAY_END, RT_VISIBLE_MASK, (uint64_t)frame->instances);
     if (!hit.hit)
         return rtSky(frame, direction);
 

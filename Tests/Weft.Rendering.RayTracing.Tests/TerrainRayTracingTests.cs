@@ -247,8 +247,11 @@ public class TerrainRayTracingTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.True(rig.Renderer.RayTracingStats.TerrainTiles > 0);
     }
 
-    [Fact]
-    public void AProbeAboveColouredGroundPicksUpItsColour()
+    /// <summary>Ground that casts no shadows is there all the same for the rays that look for a surface.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AProbeAboveColouredGroundPicksUpItsColour(bool castsShadows)
     {
         RequireRayQuery();
         using var rig = new Rig(Device);
@@ -264,7 +267,7 @@ public class TerrainRayTracingTests(GpuFixture gpu) : GpuTest(gpu)
         camera.LookAt(new Double3(64, 5, 64));
         (int R, int G, int B) Side(GpuMaterialResource layer)
         {
-            var source = new Source { Ground = Ground((_, _) => 1f), Layers = [layer], ToSun = Vector3.UnitY, Ambient = Vector3.Zero };
+            var source = new Source { Ground = Ground((_, _) => 1f), Layers = [layer], ToSun = Vector3.UnitY, Ambient = Vector3.Zero, CastsShadows = castsShadows };
             source.Volumes.Add(new GiVolumeSource(1, new Double3(64, 5, 64), new GiVolume { Size = new Vector3(16f, 10f, 16f), ProbeSpacing = 2f }));
             source.Placements.Add(new Placement(box.Model, new Double3(64, 5, 64), Quaternion.Identity, Vector3.One));
             return Pixel(rig.Render(source, camera, Settings(), frames: 48), (int)Width / 2, (int)Height / 2);
@@ -274,6 +277,32 @@ public class TerrainRayTracingTests(GpuFixture gpu) : GpuTest(gpu)
         (int r1, int g1, _) = Side(green);
         Assert.True(r0 > g0 + 10, $"above red ground the box's side is reddish: {r0},{g0}");
         Assert.True(g1 > r1 + 10, $"above green ground it is greenish: {r1},{g1}");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReflectionShowsTheGroundWhetherOrNotItCastsShadows(bool castsShadows)
+    {
+        RequireRayQuery();
+        using var rig = new Rig(Device);
+        using GpuMaterialResource red = rig.Layer(new Vector3(0.9f, 0.05f, 0.05f));
+        var scene = new TestScene();
+        int mirror = scene.AddMaterial(new MaterialData { BaseColorFactor = Vector4.One, MetallicFactor = 1f, RoughnessFactor = 0.05f });
+        scene.AddBox(new Vector3(0, 0, 0), new Vector3(4f, 4f, 4f), mirror);
+        using RenderScene box = rig.Renderer.CreateScene(scene.ToModel());
+
+        // A mirror box above the ground, seen from above: the lower part of its side shows the ground before it.
+        var camera = new Camera { Position = new Double3(64, 9, 76), VerticalFov = 0.6f };
+        camera.LookAt(new Double3(64, 5, 66));
+        var source = new Source { Ground = Ground((_, _) => 1f), Layers = [red], ToSun = Vector3.UnitY, CastsShadows = castsShadows };
+        source.Placements.Add(new Placement(box.Model, new Double3(64, 5, 64), Quaternion.Identity, Vector3.One));
+        RenderSettings settings = Settings();
+        settings.RayTracedReflections = true;
+
+        (int r, int g, int b) = Pixel(rig.Render(source, camera, settings), (int)Width / 2, (int)Height / 2);
+
+        Assert.True(r > g + 40 && r > b + 40, $"{r},{g},{b}");
     }
 
     [Fact]
