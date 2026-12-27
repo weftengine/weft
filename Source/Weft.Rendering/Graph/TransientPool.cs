@@ -37,7 +37,7 @@ public sealed class TransientPool : IDisposable
     internal readonly record struct ViewEntry(ImageView View, uint SampledIndex, uint StorageIndex);
 
     /// <summary>
-    /// A view of part of an image the graph imported (a transient's views are kept with the transient). It, and its bindless entries, are destroyed the next time this frame slot starts a graph, which is
+    /// A view of part of an image the graph imported without the views of its parts (a transient's are kept with the transient). It, and its bindless entries, are destroyed the next time this frame slot starts a graph, which is
     /// after the GPU has finished the frame that used it.
     /// </summary>
     internal ViewEntry AcquireTemporaryView(int slot, GpuImage image, SubresourceRange range)
@@ -187,16 +187,44 @@ public sealed class TransientPool : IDisposable
         return array;
     }
 
+    /// <summary>The views of parts of one image: each is made when first asked for and kept until this is disposed, which is before the image is.</summary>
+    internal sealed class PartViews(GraphicsDevice device, GpuImage image) : IDisposable
+    {
+        private readonly Dictionary<SubresourceRange, ViewEntry> _views = [];
+
+        public ViewEntry Get(SubresourceRange range)
+        {
+            if (!_views.TryGetValue(range, out ViewEntry entry))
+            {
+                entry = CreateView(device, image, range);
+                _views.Add(range, entry);
+            }
+
+            return entry;
+        }
+
+        public void Dispose()
+        {
+            foreach (ViewEntry view in _views.Values)
+            {
+                DestroyView(device, image, view);
+            }
+
+            _views.Clear();
+        }
+    }
+
     internal sealed class PooledImage : IDisposable
     {
         private readonly GraphicsDevice _device;
-        private readonly Dictionary<SubresourceRange, ViewEntry> _views = [];
+        private readonly PartViews _parts;
 
         public PooledImage(GraphicsDevice device, in ImageDescription description)
         {
             _device = device;
             Description = description;
             Image = device.CreateImage(description, "Graph image");
+            _parts = new PartViews(device, Image);
 
             // A transient that shaders read or write by index gets its bindless slot with the image, and keeps it as long as it lives.
             if (description.Usage.HasFlag(ImageUsage.Sampled))
@@ -222,27 +250,12 @@ public sealed class TransientPool : IDisposable
 
         public int LastUsed { get; set; }
 
-        /// <summary>The view of a part of this image, made when first asked for and kept as long as the image lives.</summary>
-        public ViewEntry GetView(SubresourceRange range)
-        {
-            if (!_views.TryGetValue(range, out ViewEntry entry))
-            {
-                entry = CreateView(_device, Image, range);
-                _views.Add(range, entry);
-            }
-
-            return entry;
-        }
+        /// <summary>The view of a part of this image.</summary>
+        public ViewEntry GetView(SubresourceRange range) => _parts.Get(range);
 
         public void Dispose()
         {
-            foreach (ViewEntry view in _views.Values)
-            {
-                DestroyView(_device, Image, view);
-            }
-
-            _views.Clear();
-
+            _parts.Dispose();
             if (SampledIndex != 0)
             {
                 _device.Bindless.RemoveSampledImage(SampledIndex);

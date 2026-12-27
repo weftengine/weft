@@ -19,7 +19,6 @@ public sealed unsafe partial class SceneRenderer
 {
     private static readonly ProfilerSite s_instancesZone = Profiler.Site("Build instances");
 
-    private readonly List<Draw> _allDraws = [];
     private readonly List<Draw> _blendDraws = [];
     private readonly GpuBuffer?[] _instanceBuffers;
     private readonly GpuBuffer?[] _skinnedVertices;
@@ -33,10 +32,10 @@ public sealed unsafe partial class SceneRenderer
     private readonly record struct SkinDispatch(ulong SourceVertices, ulong SkinVertices, ulong JointMatrices, ulong OutputVertices, uint SourceOffset, uint OutputOffset, uint VertexCount, uint JointCount);
 
     /// <summary>
-    /// The frame's instance records (<see cref="Count"/> of them), the buffer the skinning pass writes the skinned vertices into (null when nothing is skinned), and how many instances have a bottom-level acceleration
+    /// The frame's instance records (<see cref="Count"/> of them, the first <see cref="Meshes"/> of meshes and the others of terrain), how far toward the sun the boxes of the meshes reach from the camera (negative infinity without any), the buffer the skinning pass writes the skinned vertices into (null when nothing is skinned), and how many instances have a bottom-level acceleration
     /// structure (what a ray can hit).
     /// </summary>
-    private readonly record struct FrameInstances(GpuBuffer Buffer, int Count, GpuBuffer? SkinnedVertices, int RayTracingActive);
+    private readonly record struct FrameInstances(GpuBuffer Buffer, int Count, int Meshes, float TowardSun, GpuBuffer? SkinnedVertices, int RayTracingActive);
 
     /// <summary>How many instance records <paramref name="placements"/> make: one per mesh instance of each.</summary>
     private static int CountInstances(List<Placement> placements)
@@ -57,13 +56,14 @@ public sealed unsafe partial class SceneRenderer
     /// <paramref name="pathTracing"/> what makes the picture goes into <paramref name="pathHash"/>. With a threshold in <paramref name="lod"/> (<see cref="ClusterLodMath.Parameters"/>) the opaque and masked meshes that have levels of detail are
     /// drawn by clusters: those of the levels their distance can choose from are listed in chunks for the cull pass (<see cref="GpuClusterChunk"/>).
     /// </summary>
-    private FrameInstances WriteInstances(Frame frame, int slot, List<Placement> placements, int instanceCount, Double3 cameraPosition, bool rayTracing, bool pathTracing, Vector4 lod, ref PathTraceHash pathHash)
+    private FrameInstances WriteInstances(Frame frame, int slot, List<Placement> placements, int instanceCount, Double3 cameraPosition, bool rayTracing, bool pathTracing, Vector4 lod, Vector3 toSun, ref PathTraceHash pathHash)
     {
         using ProfilerZone zone = Profiler.Zone(s_instancesZone);
         GpuBuffer instances = InstanceBuffer(frame, slot, instanceCount);
         var destination = (GpuInstance*)instances.Mapped;
-        List<Draw> all = _allDraws;
-        all.Clear();
+        int written = 0;
+        float towardSun = float.NegativeInfinity;
+        Vector3 sunAxis = Vector3.Abs(toSun);
         _blendDraws.Clear();
         _ranges.Clear();
         _clusterChunks.Clear();
@@ -124,7 +124,7 @@ public sealed unsafe partial class SceneRenderer
                 nodeIndex++;
                 // A slot's own material wins over the one for every slot, which wins over the model's.
                 GpuMaterialResource? materialOverride = placement.MaterialFor(node.Material, slotOverrides);
-                int index = all.Count;
+                int index = written++;
                 GpuInstance instance = default;
                 bool isSkinnedNode = jointAddress != 0 && node.SkinIndex >= 0 && node.VertexCount > 0;
                 Vector3 offset = isSkinnedNode ? Vector3.Zero : node.Offset;
@@ -241,18 +241,17 @@ public sealed unsafe partial class SceneRenderer
                     pathHash.Add(in instance);
                 }
 
-                var draw = new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model.IndexRange.Buffer, isSkinnedNode, custom);
-                all.Add(draw);
+                towardSun = MathF.Max(towardSun, Vector3.Dot(center, toSun) + Vector3.Dot(boxExtents, sunAxis));
                 if (drawClass == DrawClass.Blend)
                 {
-                    _blendDraws.Add(draw);
+                    _blendDraws.Add(new Draw((uint)index, node.FirstIndex, node.IndexCount, drawClass, doubleSided, center, boxExtents, placement.Model.IndexRange.Buffer, isSkinnedNode, custom));
                 }
             }
         }
 
         if (rayTracing)
         {
-            rayTracingActive += WriteTerrainInstances(destination + all.Count, cameraPosition, pathTracing, ref pathHash);
+            rayTracingActive += WriteTerrainInstances(destination + written, cameraPosition, pathTracing, ref pathHash);
         }
 
         _ranges.Layout();
@@ -261,7 +260,7 @@ public sealed unsafe partial class SceneRenderer
             _rayTracing!.EndFrame(frame);
         }
 
-        return new FrameInstances(instances, instanceCount, skinnedBuffer, rayTracingActive);
+        return new FrameInstances(instances, instanceCount, written, towardSun, skinnedBuffer, rayTracingActive);
     }
 
     /// <summary>

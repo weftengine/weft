@@ -59,12 +59,16 @@ public sealed unsafe partial class SceneRenderer
             (Width, Height) = OcclusionMath.FirstLevelSize(depthWidth, depthHeight);
             Image = device.CreateImage(new ImageDescription(PixelFormat.R32Sfloat, Width, Height, ImageUsage.Sampled | ImageUsage.Storage, MipLevels: OcclusionMath.LevelCount(Width, Height)), "Depth pyramid");
             SampledIndex = device.Bindless.AddSampledImage(Image);
+            Parts = new TransientPool.PartViews(device, Image);
 
             // A view of all the levels cannot be written; a pyramid of one level is its own view.
             StorageIndex = Levels == 1 ? device.Bindless.AddStorageImage(Image.View) : 0;
         }
 
         public GpuImage Image { get; }
+
+        /// <summary>The views of its levels: every frame reads and writes each on its own.</summary>
+        public TransientPool.PartViews Parts { get; }
 
         public uint SampledIndex { get; }
 
@@ -90,6 +94,7 @@ public sealed unsafe partial class SceneRenderer
             }
 
             _device.Bindless.RemoveSampledImage(SampledIndex);
+            Parts.Dispose();
             Image.Dispose();
         }
     }

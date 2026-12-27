@@ -114,6 +114,9 @@ internal sealed class ResourceNode
 
     public GpuImage? ImportedImage { get; init; }
 
+    /// <summary>The views of the imported image's parts, when its owner keeps them.</summary>
+    public TransientPool.PartViews? ImportedParts { get; init; }
+
     /// <summary>The mip levels the image has (images only).</summary>
     public uint MipCount { get; init; } = 1;
 

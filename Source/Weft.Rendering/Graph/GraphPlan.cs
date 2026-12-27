@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -32,7 +33,11 @@ public sealed class GraphPlan
 
     internal List<(ulong Size, BufferUsage Usage)> PhysicalBuffers { get; } = [];
 
-    public IReadOnlyList<PassPlan> Passes { get; internal set; } = [];
+    private Lazy<IReadOnlyList<PassPlan>> _passes = new([]);
+    private Lazy<IReadOnlyList<ImageBarrierPlan>> _epilogueImageBarriers = new([]);
+
+    /// <summary>Every pass that was added, in order, with what was decided about it. Made when first read: a frame that nobody looks at does not pay for it.</summary>
+    public IReadOnlyList<PassPlan> Passes => _passes.Value;
 
     public int LivePassCount => Passes.Count(p => !p.Culled);
 
@@ -47,9 +52,15 @@ public sealed class GraphPlan
     public int PhysicalBufferCount => PhysicalBuffers.Count;
 
     /// <summary>The image barriers at the end of the graph, where imported images are put in the state their owner asked for.</summary>
-    public IReadOnlyList<ImageBarrierPlan> EpilogueImageBarriers { get; internal set; } = [];
+    public IReadOnlyList<ImageBarrierPlan> EpilogueImageBarriers => _epilogueImageBarriers.Value;
 
     public int BarrierCount => Passes.Sum(p => p.Barriers) + Epilogue.Images.Count + Epilogue.Buffers.Count;
+
+    internal void DescribeWith(Func<IReadOnlyList<PassPlan>> passes, Func<IReadOnlyList<ImageBarrierPlan>> epilogue)
+    {
+        _passes = new(passes);
+        _epilogueImageBarriers = new(epilogue);
+    }
 
     public override string ToString()
     {

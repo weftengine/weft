@@ -198,8 +198,10 @@ internal static class Planner
             }
         }
 
-        plan.EpilogueImageBarriers = [.. plan.Epilogue.Images.Select(b => Describe(resources, b))];
-        plan.Passes = [.. passes.Select(p => Describe(resources, p, live[p.Index], plan))];
+        // Only tools and tests read the description: it is made when they do.
+        plan.DescribeWith(
+            () => [.. passes.Take(live.Length).Select(p => Describe(resources, p, live[p.Index], plan))],
+            () => [.. plan.Epilogue.Images.Select(b => Describe(resources, b))]);
         return plan;
     }
 

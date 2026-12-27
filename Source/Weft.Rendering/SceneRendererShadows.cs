@@ -39,7 +39,7 @@ public sealed unsafe partial class SceneRenderer
     /// first, as many as the atlas and the cull pass's views have room for (<see cref="DrawRanges.LocalViewBudget"/>). With <paramref name="traced"/> (ray-traced shadows, or the path tracer) there are no maps: every light
     /// that casts a shadow is traced. Sets each light's <c>Spot.Z</c>: its first tile, 0 for a traced light, -1 for none (forward.slang, pathtrace.slang).
     /// </summary>
-    private ShadowPlan PlanShadows(Frame frame, RenderSettings settings, Camera camera, float aspect, Vector3 toSun, Vector3 sunColor, bool traced, GpuLight* lights, int lightCount)
+    private ShadowPlan PlanShadows(Frame frame, RenderSettings settings, Camera camera, float aspect, Vector3 toSun, float meshesTowardSun, Vector3 sunColor, bool traced, GpuLight* lights, int lightCount)
     {
         int csmSize = Math.Clamp(settings.ShadowMapSize, 128, 8192);
         int atlasSize = Math.Clamp(settings.LocalShadowAtlasSize, 128, 8192);
@@ -51,14 +51,7 @@ public sealed unsafe partial class SceneRenderer
         ulong cascadeAddress = 0;
         if (sunShadowed && !traced)
         {
-            float sceneMaxLightZ = float.NegativeInfinity;
-            foreach (Draw draw in _allDraws)
-            {
-                float extentAlongSun = (MathF.Abs(toSun.X) * draw.Extents.X) + (MathF.Abs(toSun.Y) * draw.Extents.Y) + (MathF.Abs(toSun.Z) * draw.Extents.Z);
-                sceneMaxLightZ = MathF.Max(sceneMaxLightZ, Vector3.Dot(draw.Center, toSun) + extentAlongSun);
-            }
-
-            sceneMaxLightZ = MathF.Max(sceneMaxLightZ, TerrainMaxLightZ(camera.Position, toSun));
+            float sceneMaxLightZ = MathF.Max(meshesTowardSun, TerrainMaxLightZ(camera.Position, toSun));
             if (float.IsNegativeInfinity(sceneMaxLightZ))
             {
                 sceneMaxLightZ = 0f;

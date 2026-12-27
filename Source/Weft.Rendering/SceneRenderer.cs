@@ -530,8 +530,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             ReleasePathTracer(frame);   // the setting is off (or the device cannot): no sum is kept
         }
 
+        Vector3 toSun = _gather.SunDirection.LengthSquared() > 1e-12f ? Vector3.Normalize(_gather.SunDirection) : Vector3.UnitY;
         Vector4 lod = ClusterLodMath.Parameters(unjitteredProjection, height, near, settings.ClusterErrorPixels);
-        FrameInstances instances = WriteInstances(frame, slot, placements, rayInstanceCount, camera.Position, rayTracing, pathTracing, lod, ref pathHash);
+        FrameInstances instances = WriteInstances(frame, slot, placements, rayInstanceCount, camera.Position, rayTracing, pathTracing, lod, toSun, ref pathHash);
 
         // The camera's basis is in the rows of its view matrix; the boxes are camera-relative already, so the frustum needs no offset. The cull pass and the CPU culling (blended draws, lights past the limit) test the same planes.
         var basisRight = new Vector3(view.M11, view.M21, view.M31);
@@ -552,7 +553,6 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         ExposurePlan exposure = PlanExposure(settings);
 
         // The sky: the atmosphere, or an environment map that could be read. It lights the scene from every direction and, for the atmosphere, colours the sun by the air its light came through.
-        Vector3 toSun = _gather.SunDirection.LengthSquared() > 1e-12f ? Vector3.Normalize(_gather.SunDirection) : Vector3.UnitY;
         SkyLighting? lighting = null;
         if (_gather.Sky is { } sky && (sky.Source == (byte)SkySource.Atmosphere || (sky.Source == (byte)SkySource.EnvironmentMap && _gather.SkyMap is not null)))
         {
@@ -562,7 +562,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
 
         bool hasSky = lighting is not null;
         Vector3 sunColor = lighting?.SunColor ?? _gather.SunColor;
-        ShadowPlan shadows = PlanShadows(frame, settings, camera, width / (float)height, toSun, sunColor, rayShadows || pathTracing, gpuLights, lightCount);
+        ShadowPlan shadows = PlanShadows(frame, settings, camera, width / (float)height, toSun, instances.TowardSun, sunColor, rayShadows || pathTracing, gpuLights, lightCount);
         int feedbackIds = FeedbackIds(pathTracing);
 
         FrameAllocation dataMemory = frame.Allocate(sizeof(GpuFrameData), 16);
@@ -673,9 +673,9 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         OcclusionPlan occlusion = PlanOcclusion(frame, settings, pathTracing, camera.Position, viewProjUnjittered, near, width, height);
         ImageHandle pyramid = occlusion.Pyramid is not { } pyramidImage
             ? default
-            : graph.ImportImage("Depth pyramid", pyramidImage.Image, pyramidImage.State, ImageState.ShaderRead, output: true, sampledIndex: pyramidImage.SampledIndex, storageIndex: pyramidImage.StorageIndex);
+            : graph.ImportImage("Depth pyramid", pyramidImage.Image, pyramidImage.Parts, pyramidImage.State, ImageState.ShaderRead, output: true, sampledIndex: pyramidImage.SampledIndex, storageIndex: pyramidImage.StorageIndex);
         CullHandles cull = _ranges.Count > 0 && !pathTracing
-            ? AddFrameCull(graph, frame, slot, frameAddress, frustum, shadows, settings.CullDraws, _allDraws.Count, occlusion, pyramid, lod)
+            ? AddFrameCull(graph, frame, slot, frameAddress, frustum, shadows, settings.CullDraws, instances.Meshes, occlusion, pyramid, lod)
             : default;
         (ImageHandle sunShadowMap, ImageHandle localShadowAtlas) = AddShadowPasses(graph, shadows, cull, frameAddress, skinnedVertices);
 

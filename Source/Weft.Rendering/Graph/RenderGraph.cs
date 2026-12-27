@@ -80,7 +80,11 @@ public sealed class RenderGraph
     /// </summary>
     /// <param name="sampledIndex">The image's bindless index, if the passes read it by index.</param>
     /// <param name="storageIndex">The image's bindless storage index, if passes write it as a storage image.</param>
-    public ImageHandle ImportImage(string name, GpuImage image, ImageState initial, ImageState final, bool output = false, uint sampledIndex = 0, uint storageIndex = 0)
+    public ImageHandle ImportImage(string name, GpuImage image, ImageState initial, ImageState final, bool output = false, uint sampledIndex = 0, uint storageIndex = 0) =>
+        ImportImage(name, image, null, initial, final, output, sampledIndex, storageIndex);
+
+    /// <summary>The same, for an image whose owner keeps the views of its parts (<paramref name="parts"/>) from one frame to the next: without them a part's view is made for the frame.</summary>
+    internal ImageHandle ImportImage(string name, GpuImage image, TransientPool.PartViews? parts, ImageState initial, ImageState final, bool output = false, uint sampledIndex = 0, uint storageIndex = 0)
     {
         _plan = null;
         _resources.Add(new ResourceNode
@@ -91,6 +95,7 @@ public sealed class RenderGraph
             Imported = true,
             IsOutput = output,
             ImportedImage = image,
+            ImportedParts = parts,
             MipCount = image.MipLevels,
             LayerCount = image.Layers,
             ImportedSampledIndex = sampledIndex,
@@ -244,7 +249,7 @@ public sealed class RenderGraph
 
         if (!_partViews.TryGetValue((resource, part), out ResolvedImage resolved))
         {
-            TransientPool.ViewEntry view = _pooledOf[resource] is { } pooled ? pooled.GetView(part) : _pool!.AcquireTemporaryView(_slot, whole.Image, part);
+            TransientPool.ViewEntry view = _pooledOf[resource] is { } pooled ? pooled.GetView(part) : node.ImportedParts is { } parts ? parts.Get(part) : _pool!.AcquireTemporaryView(_slot, whole.Image, part);
             resolved = whole with
             {
                 View = view.View,

@@ -586,6 +586,42 @@ public unsafe class GraphExecutionTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void AnImportedImageWhoseOwnerKeepsItsViewsHasTheSameOnesInEveryFrame()
+    {
+        using var pool = new TransientPool(Device);
+        using var loop = Device.CreateFrameLoop();
+        using GpuImage image = Device.CreateImage(new ImageDescription(PixelFormat.R32Sfloat, 4, 4, ImageUsage.Storage | ImageUsage.Sampled, MipLevels: 3), "chain");
+        int storageBaseline = Device.Bindless.StorageImageCount;
+        var parts = new TransientPool.PartViews(Device, image);
+        var seen = new List<uint>();
+        for (int i = 0; i < 4; i++)
+        {
+            RunFrame(Device, loop, frame =>
+            {
+                var graph = new RenderGraph(Device, pool);
+                ImageHandle chain = graph.ImportImage("Chain", image, parts, i == 0 ? ImageState.Undefined : ImageState.ShaderRead, ImageState.ShaderRead, output: true);
+                for (uint mip = 0; mip < 3; mip++)
+                {
+                    uint level = mip;
+                    graph.AddPass("Level", PassType.Compute, pass =>
+                    {
+                        pass.WriteStorage(chain, SubresourceRange.Mip(level));
+                        pass.Execute(context => seen.Add(context.Image(chain, SubresourceRange.Mip(level)).StorageIndex));
+                    });
+                }
+
+                graph.Execute(frame);
+            });
+        }
+
+        Assert.Equal(12, seen.Count);
+        Assert.Equal(3, seen.Distinct().Count());
+        Assert.Equal(storageBaseline + 3, Device.Bindless.StorageImageCount);
+        parts.Dispose();
+        Assert.Equal(storageBaseline, Device.Bindless.StorageImageCount);
+    }
+
+    [Fact]
     public void ResizingTheTargetAgainAndAgainKeepsTheBindlessEntriesBounded()
     {
         // A viewport dragged to a new size every frame: each size needs its own set of transients (some read by index, some written by index), and the sizes left behind must not pile up
