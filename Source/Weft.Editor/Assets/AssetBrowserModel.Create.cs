@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Weft.Content;
+using Weft.Content.Animation;
 using Weft.Content.Assets;
 using Weft.Content.FileSystem;
+using Weft.Content.Import;
 using Weft.Core.Logging;
 
 namespace Weft.Editor.Assets;
@@ -187,6 +190,50 @@ public sealed partial class AssetBrowserModel
 
     /// <summary>The same for a document made from <paramref name="template"/> (with <paramref name="option"/> when it needs a choice): the name is the template's default one, made unique.</summary>
     public string? Create(AssetTemplate template, TemplateOption? option = null) => BeginNew(template, option) ? Created(AcceptPrompt()) : null;
+
+    /// <summary>
+    /// <see cref="Create"/> for the skeleton of the model at <paramref name="model"/>, which its import settings then name, and which has the model's sockets in place of them; the model is imported again. A model that names one already
+    /// keeps what it has. Returns the path of the skeleton, with a <see cref="Notice"/> when it was made and the model could not be given it.
+    /// </summary>
+    public string? CreateSkeletonOf(string model)
+    {
+        if (Create(AssetTemplates.Find("skeleton")!, new TemplateOption(model, model)) is not { } path)
+        {
+            return null;
+        }
+
+        string? problem = null;
+        try
+        {
+            VirtualFileSystem files = Files!;
+            string sidecar = model + ImportSidecar.Suffix;
+            string Text() => files.FileExists(sidecar) ? new UTF8Encoding(false, true).GetString(files.ReadAllBytes(sidecar)) : "";
+            if (Text() is { Length: > 0 } now && !ImportSettings.Parse(now.TrimStart('\uFEFF'), sidecar).Skeleton.IsEmpty)
+            {
+                return path;
+            }
+
+            string reference = _project.Session.World.Assets!.RefOf(path).ToString();
+            string[] sockets = [.. SkeletonAsset.Load(files, path).Sockets.Select(s => s.Name)];
+            _ = _project.TryStartReimport(model, out problem, () =>
+            {
+                files.WriteAllBytes(sidecar, new UTF8Encoding(false).GetBytes(ImportSidecar.RemoveSockets(ImportSidecar.SetAttributes(Text(), [KeyValuePair.Create<string, string?>("skeleton", reference)]), sockets)));
+                return null;
+            });
+            _project.NotifyAssetsChanged();
+        }
+        catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            problem = e.Message;
+        }
+
+        if (problem is not null)
+        {
+            Notice = $"{path} was made, and {VfsPath.FileName(model)} does not use it yet (its import settings say which skeleton it has): {problem}";
+        }
+
+        return path;
+    }
 
     // What a file made at once leaves for the person: the name is theirs to change, if they want to.
     private string? Created(string? path)

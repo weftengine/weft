@@ -163,6 +163,34 @@ public static class ImportSidecar
     /// <exception cref="ArgumentException"><paramref name="element"/> is not one <c>&lt;Ragdoll&gt;</c> element on one line.</exception>
     public static string SetRagdoll(string sidecarText, string? element) => SetElement(sidecarText, RagdollName, element, 16384, "the ragdoll");
 
+    /// <summary>The sidecar's text without its <c>&lt;Socket/&gt;</c> elements that have one of <paramref name="names"/>, for sockets that went to the skeleton of the model; every other character stays as it was.</summary>
+    /// <exception cref="ContentException">The text is not an <c>&lt;Import&gt;</c> document the edit can be made in.</exception>
+    public static string RemoveSockets(string sidecarText, IReadOnlyCollection<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(sidecarText);
+        ArgumentNullException.ThrowIfNull(names);
+        if (sidecarText.Length == 0)
+        {
+            return sidecarText;
+        }
+
+        if (!RootChildren.TryScan(sidecarText, out RootChildren.Layout? layout) || layout.Tag.Name != RootName)
+        {
+            throw new ContentException($"The import settings are not an <{RootName}> document that can be edited as text: cannot take sockets out of them.");
+        }
+
+        string text = sidecarText;
+        foreach (RootChildren.Child child in layout.Children.Where(c => c.Name == "Socket").Reverse()) // the last first: where the others are does not change
+        {
+            if (XmlNode.Parse(sidecarText[child.Start..child.End], "the import settings").Attribute("name") is { } name && names.Contains(name))
+            {
+                text = RootChildren.Remove(text, child);
+            }
+        }
+
+        return text;
+    }
+
     private static string? ReadElement(string sidecarText, string name)
     {
         ArgumentNullException.ThrowIfNull(sidecarText);

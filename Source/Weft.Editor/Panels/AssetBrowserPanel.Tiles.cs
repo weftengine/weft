@@ -421,7 +421,7 @@ public sealed unsafe partial class AssetBrowserPanel
         if (row.Icon == BrowserIcon.Model && row.Kind == BrowserRowKind.File && ctx.Project.Catalog.KnownJointsOf(row.Path) is { Count: > 0 }
             && IconUi.MenuItem(icons, IconId.FileSkeleton, "New skeleton from this model", null, !locked))
         {
-            _ = model.Create(AssetTemplates.Find("skeleton")!, new TemplateOption(row.Path, row.Path));
+            _ = model.CreateSkeletonOf(row.Path);
         }
 
         Ui.Separator();

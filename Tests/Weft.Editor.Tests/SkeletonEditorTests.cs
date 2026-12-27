@@ -6,6 +6,7 @@ using System.Text;
 using Weft.Content.Animation;
 using Weft.Content.Tests;
 using Weft.Editor.Assets;
+using Weft.Editor.Inspector;
 using Xunit;
 
 namespace Weft.Editor.Tests;
@@ -45,6 +46,48 @@ public sealed class SkeletonEditorTests : IDisposable
         Assert.Equal((BrowserIcon.Skeleton, "Skeleton"), (browser.Entries.Single(e => e.Path == path).Icon, browser.Entries.Single(e => e.Path == path).KindLabel));
 
         Assert.Equal("res://people/hero 2.wskl", browser.Create(_template, new TemplateOption("res://people/hero.gltf", "hero"))); // one that is there is not written over
+    }
+
+    [Fact]
+    public void TheModelASkeletonIsMadeFromUsesItUnlessItHasOne()
+    {
+        AssetBrowserModel browser = _rig.Project.Browser;
+        string? path = browser.CreateSkeletonOf("res://people/hero.gltf");
+        Assert.True(path is not null && browser.Notice.Length == 0, browser.Notice);
+        browser.CancelPrompt();
+        var settings = new ImportSettingsModel(_rig.Project, "res://people/hero.gltf");
+        string reference = _rig.Project.Session.World.Assets!.RefOf(path).ToString();
+        Assert.Equal(reference, settings.Field("skeleton")!.Text);
+        Assert.DoesNotContain("<Socket", settings.SidecarText, StringComparison.Ordinal); // it is the skeleton's now: one of the model's own would go before it
+        Assert.Equal("palm", SkeletonAsset.Load(_rig.Project.Session.Files!, path).Sockets.Single().Name);
+        Assert.True(System.Threading.SpinWait.SpinUntil(() => { _rig.Project.Update(0f); settings.Update(); return !settings.IsImporting && LoadSkeleton() == reference; }, TimeSpan.FromSeconds(30)));
+
+        Assert.Equal("res://people/hero 2.wskl", browser.CreateSkeletonOf("res://people/hero.gltf"));
+        Assert.Equal(reference, new ImportSettingsModel(_rig.Project, "res://people/hero.gltf").Field("skeleton")!.Text);
+
+        string LoadSkeleton() => new Weft.Content.Import.ContentLoader(_rig.Project.Session.Files!).LoadAnimations("res://people/hero.gltf").Skeleton.ToString();
+    }
+
+    [Fact]
+    public void TheSkeletonOfAModelIsChosenInItsImportSettings()
+    {
+        _rig.Write("game/people/person.wskl", "<Skeleton version=\"1\" uid=\"uid://0123456789abc\"><Joint name=\"Hips\"/></Skeleton>");
+        _rig.Project.Session.World.Assets!.Refresh();
+        var model = new ImportSettingsModel(_rig.Project, "res://people/hero.gltf");
+        var ui = new FakeInspectorUi();
+        ImportSettingsView.DrawForm(ui, model);
+        Assert.Equal("None", ui.Drawn.Single(w => w.Label == "Skeleton").Text);
+
+        ui.AssetDropTo["Skeleton"] = "res://people/person.wskl";
+        ImportSettingsView.DrawForm(ui, model);
+        Assert.Equal("res://people/person.wskl|uid://0123456789abc", model.Field("skeleton")!.Text);
+        Assert.True(model.Dirty && model.IsValid, string.Join(" ", model.Problems));
+        Assert.Contains("skeleton=\"res://people/person.wskl|uid://0123456789abc\"", model.Candidate(), StringComparison.Ordinal);
+
+        _ = ui.AssetDropTo.Remove("Skeleton");
+        _ = ui.AssetClear.Add("Skeleton");
+        ImportSettingsView.DrawForm(ui, model);
+        Assert.False(model.Dirty);
     }
 
     [Fact]

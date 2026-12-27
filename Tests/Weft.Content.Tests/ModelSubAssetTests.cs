@@ -499,6 +499,19 @@ public class ModelSubAssetTests
         Assert.Equal("res://other.wskl", WmdlFile.Read(project.Read("imported/models/crate.glb.wmdl")).Skeleton.ToString());
     }
 
+    [Fact]
+    public void SocketsAreTakenOutOfASidecarAndTheRestStaysAsItIs()
+    {
+        const string Before = "<Import uid=\"uid://0123456789abc\">\n  <!-- hands -->\n  <Socket name=\"palm\" node=\"Hand\"/>\n  <Socket\n    name=\"hat\" node='Head' ></Socket>\n  <Collision kind=\"box\"/>\n  <Socket name=\"a &amp; b\"/>\n</Import>\n";
+        string after = ImportSidecar.RemoveSockets(Before, ["hat", "a & b", "none"]);
+        Assert.Contains("  <!-- hands -->\n  <Socket name=\"palm\" node=\"Hand\"/>\n", after, StringComparison.Ordinal);
+        Assert.Contains("<Collision kind=\"box\"/>", after, StringComparison.Ordinal);
+        Assert.Equal(["palm"], ImportSettings.Parse(after, "a.wimp").Sockets.Select(s => s.Name));
+        Assert.Same(Before, ImportSidecar.RemoveSockets(Before, ["none"]));
+        Assert.Equal("", ImportSidecar.RemoveSockets("", ["hat"]));
+        Assert.Throws<ContentException>(() => ImportSidecar.RemoveSockets("<Other/>", ["hat"]));
+    }
+
     [Theory]
     [InlineData("people/hero.glb", "not a .wskl")]
     [InlineData("uid://nope", "not an asset reference")]
