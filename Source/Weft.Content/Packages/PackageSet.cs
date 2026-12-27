@@ -219,7 +219,7 @@ public sealed class PackageSet : IDisposable
         }
 
         string name = VfsPath.FileName(file)[..^".zip".Length];
-        if (Check(System.Text.Encoding.UTF8.GetString(zip.ReadAllBytes(PackageManifest.FileName)), file + "!" + PackageManifest.FileName, name, problems) is { } manifest)
+        if (Check(VirtualFileSystem.DecodeText(zip.ReadAllBytes(PackageManifest.FileName)), file + "!" + PackageManifest.FileName, name, problems) is { } manifest)
         {
             candidates.Add(new PackageCandidate(manifest, kind, file, () => zip));
         }

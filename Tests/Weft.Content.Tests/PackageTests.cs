@@ -398,6 +398,31 @@ public class PackageSetTests
         Assert.Single(set.Scripts);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AManifestWithAByteOrderMarkIsReadInAZipAsInAFolder(bool zipped)
+    {
+        using var game = new Game();
+        byte[] manifest = [.. System.Text.Encoding.UTF8.Preamble, .. System.Text.Encoding.UTF8.GetBytes(Mod("marked"))];
+        string mods = Path.Combine(game.UserFolder, "mods");
+        Directory.CreateDirectory(Path.Combine(mods, zipped ? "" : "marked"));
+        if (zipped)
+        {
+            using var archive = ZipFile.Open(Path.Combine(mods, "marked.zip"), ZipArchiveMode.Create);
+            using Stream entry = archive.CreateEntry("mod.wmod").Open();
+            entry.Write(manifest);
+        }
+        else
+        {
+            File.WriteAllBytes(Path.Combine(mods, "marked", "mod.wmod"), manifest);
+        }
+
+        using var set = PackageSet.Load(game.Files);
+        Assert.Empty(set.Problems);
+        Assert.Equal(["marked"], set.LoadOrder.Select(p => p.Id));
+    }
+
     [Fact]
     public void WhatIsWrongWithTheSearchIsAProblemNotAnException()
     {

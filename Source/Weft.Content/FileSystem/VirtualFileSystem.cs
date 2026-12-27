@@ -122,10 +122,11 @@ public sealed class VirtualFileSystem
     }
 
     /// <summary>The file as UTF-8 text, without a byte order mark.</summary>
-    public string ReadAllText(string path)
+    public string ReadAllText(string path) => DecodeText(ReadAllBytes(path));
+
+    /// <summary>The bytes of a file as UTF-8 text, without a byte order mark.</summary>
+    internal static string DecodeText(ReadOnlySpan<byte> span)
     {
-        byte[] bytes = ReadAllBytes(path);
-        ReadOnlySpan<byte> span = bytes;
         if (span.StartsWith(Encoding.UTF8.Preamble))
         {
             span = span[Encoding.UTF8.Preamble.Length..];
