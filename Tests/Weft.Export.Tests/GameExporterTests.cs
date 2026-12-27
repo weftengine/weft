@@ -611,13 +611,33 @@ public class GameExporterTests
         Assert.DoesNotContain(result.Files, f => f.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".ico", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".icns", StringComparison.OrdinalIgnoreCase));
     }
 
-    [Fact]
-    public void AnExecutableNameThatIsAFileOfTheRuntimeIsRefused()
+    [Theory]
+    [InlineData("libflecs.so")]
+    [InlineData("Shaders")]
+    [InlineData("shaders")]
+    [InlineData("data")]
+    [InlineData("game.wgam")]
+    [InlineData("icon.png")]
+    [InlineData("org.test.fixturegame.desktop")]
+    public void AnExecutableNameThatIsAFileOfTheExportIsRefusedBeforeAnythingIsWritten(string name)
     {
         using var setup = new Setup();
-        setup.Scratch.Write("game/game.wgam", GameXml.Replace("executable=\"FixtureGame\"", "executable=\"libflecs.so\"", StringComparison.Ordinal));
+        setup.Scratch.Write("game/game.wgam", GameXml.Replace("executable=\"FixtureGame\"", $"executable=\"{name}\"", StringComparison.Ordinal));
 
-        Assert.Contains("is the name of a file of the runtime", Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(new ExportTarget("linux", "x64")))).Message, StringComparison.Ordinal);
+        Assert.Contains("is the name of a file or folder of the export", Assert.Throws<ExportException>(() => GameExporter.Export(setup.Options(new ExportTarget("linux", "x64")))).Message, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(setup.Out));
+    }
+
+    [Theory]
+    [InlineData("osx-arm64", "data")]     // in a bundle the program is in a folder of its own
+    [InlineData("win-x64", "data")]       // data.exe
+    public void ANameThatIsTakenElsewhereIsFineWhereItIsNot(string rid, string name)
+    {
+        Assert.True(ExportTarget.TryParse(rid, out ExportTarget target, out _));
+        using var setup = new Setup(target);
+        setup.Scratch.Write("game/game.wgam", GameXml.Replace("executable=\"FixtureGame\"", $"executable=\"{name}\"", StringComparison.Ordinal));
+
+        Assert.True(File.Exists(GameExporter.Export(setup.Options(target)).Executable));
     }
 
     [Fact]

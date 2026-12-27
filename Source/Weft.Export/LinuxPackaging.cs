@@ -15,6 +15,9 @@ internal sealed class LinuxPackaging : IPlatformPackaging
     /// <summary>The name of the icon file, in the game's root.</summary>
     public const string IconFileName = "icon.png";
 
+    /// <summary>What the name of the desktop entry has after the game's identifier.</summary>
+    public const string DesktopExtension = ".desktop";
+
     /// <summary>The width and height of the icon file.</summary>
     public const int IconSize = 256;
 
@@ -37,7 +40,7 @@ internal sealed class LinuxPackaging : IPlatformPackaging
             hasIcon = true;
         }
 
-        string desktop = context.Manifest.Identifier + ".desktop";
+        string desktop = context.Manifest.Identifier + DesktopExtension;
         File.WriteAllText(Path.Combine(context.Layout.Output, desktop), DesktopEntry(context.Manifest, hasIcon), new UTF8Encoding(false));
         context.Log($"Wrote {desktop}");
     }

@@ -59,6 +59,7 @@ public static class GameExporter
 
         string runtime = RuntimeFolder.Resolve(options.RuntimeDirectory, options.Target);
         ExportLayout layout = ExportLayout.For(options.Target, manifest, options.OutputFolder);
+        CheckExecutableName(layout, manifest, runtime);
 
         // Before anything is written, and here so that no way of exporting can skip it: a material whose custom shader has no compiled artifact, and cannot get one where this runs, would be drawn with the standard shading.
         IReadOnlyList<string> shaderProblems = MaterialShaderExportCheck.Problems(gameFolder, options.Importers, options.Cooked, cancellation: options.Cancellation);
@@ -143,6 +144,30 @@ public static class GameExporter
     }
 
     /// <summary>
+    /// The program goes in a folder with the files of the runtime and, but in a Mac bundle, those that the export writes: a game whose executable has the name of one would overwrite it or be overwritten. Checked before
+    /// anything is written, and without regard to case, so that the same game can be exported anywhere.
+    /// </summary>
+    private static void CheckExecutableName(ExportLayout layout, GameManifest manifest, string runtime)
+    {
+        string name = Path.GetFileName(layout.ExecutablePath);
+        string program = RuntimeFolder.ProgramPath(runtime, layout.Target.Os == "win");
+        IEnumerable<string> taken = Directory.EnumerateFiles(runtime, "*", SearchOption.AllDirectories)
+            .Where(file => file != program)
+            .Select(file => Path.GetRelativePath(runtime, file).Replace('\\', '/'))
+            .Where(RuntimeFolder.Ships)
+            .Select(file => Path.GetRelativePath(layout.ExecutableDirectory, layout.PathOf(file)));
+        if (layout.Bundle is null)
+        {
+            taken = taken.Concat(["data", GameManifest.FileName, LinuxPackaging.IconFileName, manifest.Identifier + LinuxPackaging.DesktopExtension]);
+        }
+
+        if (taken.Select(path => path.Replace('\\', '/').Split('/')[0]).FirstOrDefault(first => first.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } same)
+        {
+            throw new ExportException($"The executable name '{name}' is the name of a file or folder of the export ({same}): give the game another executable in {GameManifest.FileName}.");
+        }
+    }
+
+    /// <summary>
     /// Checks that the output folder may be written, deletes what an earlier export's record lists (see <see cref="ExportFolder.Clear"/>: nothing else is ever deleted), and writes the record of this export, unfinished. The
     /// checks of where the folder is are made on the real paths (links resolved) as well as the typed ones, and the clearing examines its folder again itself, so that nothing checked earlier is trusted.
     /// </summary>
@@ -184,26 +209,21 @@ public static class GameExporter
         bool windows = layout.Target.Os == "win";
         string program = RuntimeFolder.ProgramPath(runtime, windows);
         Directory.CreateDirectory(layout.ExecutableDirectory);
-        var copies = new List<(string Source, string Destination, string Relative)>();
+        var copies = new List<(string Source, string Destination)>();
         foreach (string file in Directory.EnumerateFiles(runtime, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {
             string relative = Path.GetRelativePath(runtime, file).Replace('\\', '/');
             if (RuntimeFolder.Ships(relative))
             {
-                copies.Add((file, string.Equals(file, program, StringComparison.Ordinal) ? layout.ExecutablePath : layout.PathOf(relative), relative));
+                copies.Add((file, string.Equals(file, program, StringComparison.Ordinal) ? layout.ExecutablePath : layout.PathOf(relative)));
             }
         }
 
         // The record lists what is about to be copied before any of it is: an export that is killed halfway leaves a record that is the copy's.
         journal.Plan(copies.Select(c => c.Destination));
-        foreach ((string file, string destination, string relative) in copies)
+        foreach ((string file, string destination) in copies)
         {
             cancellation.ThrowIfCancellationRequested();
-            if (File.Exists(destination))
-            {
-                throw new ExportException($"The executable name '{Path.GetFileName(layout.ExecutablePath)}' is the name of a file of the runtime ({relative}): give the game another executable in {GameManifest.FileName}.");
-            }
-
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.Copy(file, destination);
         }
