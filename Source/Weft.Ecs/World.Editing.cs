@@ -250,20 +250,16 @@ public sealed unsafe partial class World
         }
 
         string candidate = name + " (copy)";
-        for (int n = 2; IsNameTaken(candidate, parent, default); n++)
-        {
-            candidate = $"{name} (copy {n})";
-        }
-
-        return candidate;
+        return IsNameTaken(candidate, parent, default) ? $"{name} (copy {FreeNumber(2, n => IsNameTaken($"{name} (copy {n})", parent, default))})" : candidate;
     }
 
     // ---- Names ---------------------------------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// The name, or "name 2", "name 3"… (the first of those that is free) when <paramref name="parent"/> (the top level when none) already has a child of that name other than
+    /// The name, or the name and a number that is free ("name 2", "name 3"…) when <paramref name="parent"/> (the top level when none) already has a child of that name other than
     /// <paramref name="except"/>: what <see cref="SetName"/> gives an entity, so that a name is unique among siblings. It looks at the children of that one parent, as Flecs keeps them: not at the
-    /// whole world, so the entities of the engine (there is one called "Empty") do not count. Names are compared as they are written: "Lamp" and "lamp" are two names.
+    /// whole world, so the entities of the engine (there is one called "Empty") do not count. Names are compared as they are written: "Lamp" and "lamp" are two names. Do not count on which number it
+    /// is: among a few siblings it is the first that is free, among many (where it would take long to find) a gap that a destroyed one left may stay.
     /// </summary>
     /// <param name="name">The name wanted. An empty one is no name, and is returned as it is.</param>
     /// <param name="parent">The parent the entity has or will have; none for the top level.</param>
@@ -278,17 +274,59 @@ public sealed unsafe partial class World
             return name;
         }
 
-        // Within one load nothing is freed: the suffixes already given for this name under this parent are still taken, and the search goes on after them (many entities of one name are not quadratic).
-        int n = hints?.Next(parent, name) ?? 2;
-        string candidate = $"{name} {n}";
-        while (IsNameTaken(candidate, parent, except))
+        // Within one load nothing is freed: the suffixes already given for this name under this parent are still taken, and the search goes on after them.
+        int number = FreeNumber(hints?.Next(parent, name) ?? 2, n => IsNameTaken($"{name} {n}", parent, except));
+        hints?.Used(parent, name, number);
+        return $"{name} {number}";
+    }
+
+    // A number from `first` up that is not taken. The first few are tried one by one; then the distance doubles until a number is free, and is halved back to a free one that follows a taken one. So the
+    // n-th entity of one name costs some log n lookups, not n, and when there are no gaps it gets the first free number.
+    private static int FreeNumber(int first, Func<int, bool> isTaken)
+    {
+        const int OneByOne = 8;
+        int number = first;
+        for (; number < first + OneByOne; number++)
         {
-            n++;
-            candidate = $"{name} {n}";
+            if (!isTaken(number))
+            {
+                return number;
+            }
         }
 
-        hints?.Used(parent, name, n);
-        return candidate;
+        int taken = number - 1;
+        int free = number;
+        for (int step = OneByOne; isTaken(free); step *= 2)
+        {
+            taken = free;
+            if (free > (int.MaxValue / 2) - step)
+            {
+                // Someone named entities at every distance tried: one by one, which ends, since there are far fewer entities than numbers.
+                while (isTaken(number))
+                {
+                    number++;
+                }
+
+                return number;
+            }
+
+            free += step;
+        }
+
+        while (free - taken > 1)
+        {
+            int middle = taken + ((free - taken) / 2);
+            if (isTaken(middle))
+            {
+                taken = middle;
+            }
+            else
+            {
+                free = middle;
+            }
+        }
+
+        return free;
     }
 
     // Whether a child of the parent (a top-level entity when none) has the name, apart from `except`. Any entity counts, an editor's helper or one of Flecs's own at the top level (its module, flecs)

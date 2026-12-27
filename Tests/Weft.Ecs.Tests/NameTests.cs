@@ -206,6 +206,65 @@ public sealed class NameTests : IDisposable
     }
 
     [Fact]
+    public void ANameThatManySiblingsHaveIsFoundWithoutTryingEveryNumber()
+    {
+        const int Count = 4000;
+        Entity[] all = [.. Enumerable.Range(0, Count).Select(_ => Named("Bullet"))];
+        Assert.Equal(["Bullet", .. Enumerable.Range(2, Count - 1).Select(n => $"Bullet {n}")], Names(all));
+
+        // What it allocates tells how many names it tried (each is a string): some thirty, not four thousand.
+        _ = _world.UniqueName("Bullet");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        string next = _world.UniqueName("Bullet");
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal($"Bullet {Count + 1}", next);
+        Assert.True(allocated < 16 * 1024, $"{allocated} bytes for one name");
+    }
+
+    [Fact]
+    public void ANumberIsFreeWhateverGapsThereAreAndIsWhatTheEntityThenGets()
+    {
+        var random = new Random(5);
+        Entity[] all = [.. Enumerable.Range(0, 600).Select(_ => Named("Bullet"))];
+        foreach (Entity gone in all.Where(_ => random.Next(3) == 0))
+        {
+            _world.Destroy(gone);
+        }
+
+        // A few far away, at the distances the search tries.
+        foreach (int far in (int[])[1024, 4096, 1 << 20, int.MaxValue - 1, int.MaxValue])
+        {
+            Named($"Bullet {far}");
+        }
+
+        for (int i = 0; i < 600; i++)
+        {
+            string free = _world.UniqueName("Bullet");
+            Assert.Null(_world.FindChild(null, free));
+            Assert.Equal(free, _world.GetName(Named("Bullet")));
+        }
+
+        Assert.Equal(_world.Roots().Count, _world.Roots().Select(_world.GetName).Distinct().Count());
+    }
+
+    [Fact]
+    public void NamesAtEveryDistanceTheSearchTriesDoNotBreakIt()
+    {
+        Named("Bullet");
+        for (int n = 2; n < 10; n++)
+        {
+            Named($"Bullet {n}");
+        }
+
+        for (long far = 10, step = 8; far <= int.MaxValue; far += step, step *= 2)
+        {
+            Named($"Bullet {far}");
+        }
+
+        Assert.Equal("Bullet 11", _world.UniqueName("Bullet"));
+    }
+
+    [Fact]
     public void AnEmptyNameIsNoNameAndNeverClashes()
     {
         Entity a = Named("A");
