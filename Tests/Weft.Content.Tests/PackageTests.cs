@@ -424,6 +424,18 @@ public class PackageSetTests
     }
 
     [Fact]
+    public void ADependencyNamedTwiceIsOneDependency()
+    {
+        using var game = new Game();
+        game.Res("packages/core/mod.wmod", Mod("core"));
+        game.User("mods/extra/mod.wmod", Mod("extra", "<Dependency id=\"core\"/><Dependency id=\"core\" version=\"&gt;=0.0.1\"/>"));
+        game.User("mods/more/mod.wmod", Mod("more", "<Dependency id=\"extra\"/>"));
+
+        using var set = PackageSet.Load(game.Files);
+        Assert.Equal(["core", "extra", "more"], set.LoadOrder.Select(p => p.Id));
+    }
+
+    [Fact]
     public void WhatIsWrongWithTheSearchIsAProblemNotAnException()
     {
         using var game = new Game();

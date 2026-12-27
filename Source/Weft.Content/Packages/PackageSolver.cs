@@ -223,7 +223,7 @@ public static class PackageSolver
     private static List<SolvedPackage> Order(List<SolvedPackage> packages, Dictionary<string, SolvedPackage> byId)
     {
         List<SolvedPackage> enabled = [.. packages.Where(p => p.Enabled)];
-        var waiting = enabled.ToDictionary(p => p, p => p.Manifest.Dependencies.Count(d => byId.TryGetValue(d.Id, out SolvedPackage? n) && n.Enabled));
+        var waiting = enabled.ToDictionary(p => p, p => p.Manifest.Dependencies.Select(d => d.Id).Distinct().Count(id => byId.TryGetValue(id, out SolvedPackage? n) && n.Enabled)); // a manifest may name one twice, with a version each
         var ready = new SortedSet<SolvedPackage>(Comparer<SolvedPackage>.Create((a, b) =>
         {
             int kind = (a.Kind == PackageKind.Base ? 0 : 1).CompareTo(b.Kind == PackageKind.Base ? 0 : 1);
