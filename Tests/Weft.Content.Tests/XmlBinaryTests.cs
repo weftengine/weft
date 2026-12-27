@@ -312,6 +312,32 @@ public class XmlBinaryTests
     }
 
     [Fact]
+    public void ElementsInsideEachOtherThatEachClaimAllTheOthersGetNoMemoryForThem()
+    {
+        // 120 elements inside each other, each of which says that it has a million children; the million is there, inside the last one.
+        const int rest = 1_000_000;
+        static byte[] Varint(uint value)
+        {
+            var bytes = new List<byte>();
+            for (; value >= 0x80; value >>= 7)
+            {
+                bytes.Add((byte)(value | 0x80));
+            }
+
+            return [.. bytes, (byte)value];
+        }
+
+        byte[] nested = [1, 0, 0, 0, .. Varint(rest)];
+        byte[] body = [0, 1, (byte)'n', .. Enumerable.Repeat(nested, 120).SelectMany(b => b), .. Enumerable.Repeat(new byte[] { 1, 0, 0, 0, 0 }, rest).SelectMany(b => b)];
+        byte[] file = Claim(2, rest + 120, body);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<ContentException>(() => XmlBinary.Read(file, "claims.wscn"));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(allocated < 80L * file.Length, $"{allocated} bytes allocated for a file of {file.Length}"); // an element is about 200 bytes and takes 5 in the file
+    }
+
+    [Fact]
     public void AnElementWithNoNameOrAnIndexOutOfTheTableIsRefused()
     {
         // strings: "" and "a"; the root's name is string 0 (empty), string 5 (not there), or string 1 and a child count that is not backed by a node.

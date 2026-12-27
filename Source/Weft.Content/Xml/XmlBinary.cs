@@ -304,7 +304,7 @@ public static class XmlBinary
                 throw Bad($"the elements are nested more than {XmlNode.MaxDepth} deep.");
             }
 
-            node.Children.Capacity = (int)children;
+            node.Children.Capacity = (int)Math.Min(children, 16); // not all it claims: each of the elements inside each other may claim all that are left
             for (uint i = 0; i < children; i++)
             {
                 node.Children.Add(ReadNode(depth + 1));

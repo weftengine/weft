@@ -202,7 +202,7 @@ public sealed class PackageSet : IDisposable
         {
             problems.Add($"{folder} has no {PackageManifest.FileName}, so it is not a package.");
         }
-        else if (Check(files.ReadAllText(manifestPath), manifestPath, VfsPath.FileName(folder), problems) is { } manifest)
+        else if (Check(files.ReadAllBytes(manifestPath), manifestPath, VfsPath.FileName(folder), problems) is { } manifest)
         {
             candidates.Add(new PackageCandidate(manifest, kind, folder, () => new VfsSubtreeSource(files, folder)));
         }
@@ -219,16 +219,28 @@ public sealed class PackageSet : IDisposable
         }
 
         string name = VfsPath.FileName(file)[..^".zip".Length];
-        if (Check(VirtualFileSystem.DecodeText(zip.ReadAllBytes(PackageManifest.FileName)), file + "!" + PackageManifest.FileName, name, problems) is { } manifest)
+        if (zip.LengthOf(PackageManifest.FileName) > PackageManifest.MaxBytes)
+        {
+            problems.Add(TooLong(file + "!" + PackageManifest.FileName)); // before it is inflated
+        }
+        else if (Check(zip.ReadAllBytes(PackageManifest.FileName), file + "!" + PackageManifest.FileName, name, problems) is { } manifest)
         {
             candidates.Add(new PackageCandidate(manifest, kind, file, () => zip));
         }
     }
 
-    /// <summary>The manifest in <paramref name="text"/> if it is valid and its id is <paramref name="expectedId"/> (the name of the folder or zip it is in).</summary>
-    private static PackageManifest? Check(string text, string origin, string expectedId, List<string> problems)
+    private static string TooLong(string origin) => $"{origin} is longer than {PackageManifest.MaxBytes / 1024} KB, the most a manifest may be.";
+
+    /// <summary>The manifest in <paramref name="bytes"/> if it is valid and its id is <paramref name="expectedId"/> (the name of the folder or zip it is in).</summary>
+    private static PackageManifest? Check(byte[] bytes, string origin, string expectedId, List<string> problems)
     {
-        if (!PackageManifest.TryParse(text, origin, out PackageManifest? manifest, out IReadOnlyList<string> errors))
+        if (bytes.Length > PackageManifest.MaxBytes)
+        {
+            problems.Add(TooLong(origin));
+            return null;
+        }
+
+        if (!PackageManifest.TryParse(VirtualFileSystem.DecodeText(bytes), origin, out PackageManifest? manifest, out IReadOnlyList<string> errors))
         {
             problems.AddRange(errors);
             return null;

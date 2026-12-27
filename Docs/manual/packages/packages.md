@@ -34,7 +34,7 @@ In the editor, use **File > New package...** to scaffold a package and load it l
 | `<Script path/>` | Relative `.luau` file executed on load, in listed order. |
 | `<Content path/>`, `<Schema path/>` | Relative folders of XML [definitions](../assets/defs.md) and `.xsd` schemas. |
 
-All paths must be relative inside the package (no `..`, drive letters, or schemes).
+The file is at most 256 KB. All paths must be relative inside the package (no `..`, drive letters, or schemes).
 
 **Version range syntax:** Space- or comma-separated comparators (all must hold): `>=1.2`, `<=`, `>`, `<`, `=1.2` (`1.2`), `^1.2.3` (`>=1.2.3 <2.0.0`; `^0.2.3` is `<0.3.0`), `~1.2.3` (`<1.3.0`), `*`.
 

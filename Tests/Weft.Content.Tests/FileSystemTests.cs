@@ -383,6 +383,42 @@ public class ZipSourceTests
     }
 
     [Fact]
+    public void AnEntryWithANameThatIsTooLongOrTooDeepIsSkipped()
+    {
+        string deep = string.Join('/', Enumerable.Repeat("a", VfsPath.MaxSegments));
+        string wide = new string('n', VfsPath.MaxLength);
+        using ZipSource zip = MakeZip((deep, "fine"), (deep + "/a", "x"), ("b/" + string.Join('/', Enumerable.Repeat("b", 30_000)), "x"), (wide, "fine"), (wide + "n", "x"));
+
+        Assert.Equal(FileKind.File, zip.Kind(deep));
+        Assert.Equal(FileKind.File, zip.Kind(wide));
+        Assert.Equal(FileKind.None, zip.Kind(wide + "n"));
+        Assert.Equal(FileKind.None, zip.Kind("b"));
+        Assert.False(VfsPath.TryParse("res://" + deep + "/a", out _, out string? problem));
+        Assert.Contains("deeper than 64", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFolderWithManyFilesOpensInTimeThatGrowsWithTheirNumber()
+    {
+        var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            for (int i = 0; i < 60_000; i++)
+            {
+                archive.CreateEntry($"textures/{i:D6}");
+            }
+        }
+
+        stream.Position = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        using var zip = new ZipSource(stream, "many.zip"); // looking through the names of the folder for each is 1.8 billion comparisons
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"{clock.Elapsed}");
+        var entries = new List<(string Name, FileKind Kind)>();
+        zip.List("textures", entries);
+        Assert.Equal(60_000, entries.Count);
+    }
+
+    [Fact]
     public void BackslashesFromWindowsToolsAreSlashes()
     {
         using ZipSource zip = MakeZip(("scripts\\main.luau", "x"));

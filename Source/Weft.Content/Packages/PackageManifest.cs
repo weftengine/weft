@@ -67,6 +67,9 @@ public sealed class PackageManifest
         return set;
     }
 
+    /// <summary>The most bytes a manifest may have: those of every mod are read when the game starts, of the ones that are turned off too.</summary>
+    public const int MaxBytes = 256 * 1024;
+
     /// <summary>Reads a manifest. <paramref name="problems"/> lists everything wrong, with lines; the manifest is null when anything is.</summary>
     public static bool TryParse(string text, string origin, out PackageManifest? manifest, out IReadOnlyList<string> problems)
     {

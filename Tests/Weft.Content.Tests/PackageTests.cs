@@ -424,6 +424,29 @@ public class PackageSetTests
     }
 
     [Fact]
+    public void AManifestThatIsTooLongIsAProblemAndIsNotInflated()
+    {
+        using var game = new Game();
+        string text = Mod("zipped", "<!--" + new string(' ', 100_000_000) + "-->");
+        Directory.CreateDirectory(Path.Combine(game.UserFolder, "mods"));
+        using (ZipArchive archive = ZipFile.Open(Path.Combine(game.UserFolder, "mods", "zipped.zip"), ZipArchiveMode.Create))
+        {
+            using var writer = new StreamWriter(archive.CreateEntry("mod.wmod").Open());
+            writer.Write(text);
+        }
+
+        game.User("mods/loose/mod.wmod", Mod("loose", "<!--" + new string(' ', PackageManifest.MaxBytes) + "-->"));
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        using PackageSet set = PackageSet.Load(game.Files);
+
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 50_000_000);
+        Assert.DoesNotContain(set.LoadOrder, p => p.Id is "zipped" or "loose");
+        Assert.Contains(set.Problems, p => p.Contains("zipped.zip!mod.wmod is longer than 256 KB", StringComparison.Ordinal));
+        Assert.Contains(set.Problems, p => p.Contains("loose/mod.wmod is longer than 256 KB", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ADependencyNamedTwiceIsOneDependency()
     {
         using var game = new Game();

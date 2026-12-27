@@ -8,7 +8,7 @@ A game reads its files through one virtual file system, so a path means the same
 | `user://` | what the player's machine keeps for the game: saves, settings, downloaded mods | yes |
 | `mod://<id>/` | one mod's own files | no |
 
-A file is looked up in everything mounted at a prefix, **the one mounted last first**, so a mod's folder or a patch pack overrides what is under it. A path has a lowercase scheme, `/` separators and plain segments (no `.` or `..`, none of `\ : * ? " < > |`). Paths are **case-sensitive** on every platform, even on a file system that is not: a texture asked for as `Ground.PNG` would load on Windows and fail on Linux, so write paths as they are on disk, in lowercase by convention. The rules, how sources are mounted and how to use the file system from C# are in [The virtual file system](../../engine/content/loading.md#file-system).
+A file is looked up in everything mounted at a prefix, **the one mounted last first**, so a mod's folder or a patch pack overrides what is under it. A path has a lowercase scheme, `/` separators and plain segments (no `.` or `..`, none of `\ : * ? " < > |`), at most 64 of them and 1024 characters in all. Paths are **case-sensitive** on every platform, even on a file system that is not: a texture asked for as `Ground.PNG` would load on Windows and fail on Linux, so write paths as they are on disk, in lowercase by convention. The rules, how sources are mounted and how to use the file system from C# are in [The virtual file system](../../engine/content/loading.md#file-system).
 
 ## File names
 

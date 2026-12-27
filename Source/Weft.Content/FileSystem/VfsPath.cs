@@ -20,6 +20,12 @@ public static class VfsPath
 
     private static readonly SearchValues<char> s_forbidden = SearchValues.Create("\\:*?\"<>|");
 
+    /// <summary>The most characters a path may have after its scheme.</summary>
+    public const int MaxLength = 1024;
+
+    /// <summary>The most segments a path may have. What reads an archive keeps a name for each folder of a path, so a short file could claim any amount of memory without these two.</summary>
+    public const int MaxSegments = 64;
+
     /// <summary>True for <c>scheme://…</c>: a lowercase scheme of letters, digits and underscores that starts with a letter, so a Windows drive (<c>C:/</c>) is not one.</summary>
     public static bool IsVirtual(string path) => TrySplit(path, out _, out _);
 
@@ -69,6 +75,12 @@ public static class VfsPath
         if (rest.EndsWith('/'))
         {
             rest = rest[..^1];
+        }
+
+        if (rest.Length > MaxLength || rest.AsSpan().Count('/') >= MaxSegments)
+        {
+            problem = $"it is longer than {MaxLength} characters or deeper than {MaxSegments} segments";
+            return false;
         }
 
         if (rest.Length > 0)

@@ -22,7 +22,7 @@ public sealed class PackSource : IFileSource, IDisposable
     private readonly List<SafeFileHandle> _handles = [];
     private readonly List<byte[]?> _keys = [];
     private readonly Dictionary<string, PackEntry> _entries = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, List<(string Name, FileKind Kind)>> _directories = new(StringComparer.Ordinal) { [""] = [] };
+    private readonly ArchiveFolders _folders = new();
     private readonly string _description;
 
     private PackSource(string description) => _description = description;
@@ -150,38 +150,7 @@ public sealed class PackSource : IFileSource, IDisposable
         }
 
         _entries[entry.Path] = entry; // a later part overrides an earlier one
-        string path = entry.Path;
-        FileKind kind = (entry.Flags & EntryFlags.Removed) != 0 ? FileKind.Removed : FileKind.File;
-        while (path.Length > 0)
-        {
-            int slash = path.LastIndexOf('/');
-            string parent = slash < 0 ? "" : path[..slash];
-            string name = path[(slash + 1)..];
-            if (!_directories.TryGetValue(parent, out List<(string Name, FileKind Kind)>? children))
-            {
-                _directories[parent] = children = [];
-            }
-
-            int existing = children.FindIndex(c => c.Name == name);
-            if (existing >= 0)
-            {
-                if (kind != FileKind.Directory)
-                {
-                    children[existing] = (name, kind);
-                }
-
-                return;
-            }
-
-            children.Add((name, kind));
-            if (kind == FileKind.Directory && !_directories.ContainsKey(path))
-            {
-                _directories[path] = [];
-            }
-
-            path = parent;
-            kind = FileKind.Directory;
-        }
+        _folders.Add(entry.Path, (entry.Flags & EntryFlags.Removed) != 0 ? FileKind.Removed : FileKind.File);
     }
 
     public FileKind Kind(string path)
@@ -191,7 +160,7 @@ public sealed class PackSource : IFileSource, IDisposable
             return (entry.Flags & EntryFlags.Removed) != 0 ? FileKind.Removed : FileKind.File;
         }
 
-        return _directories.ContainsKey(path) ? FileKind.Directory : FileKind.None;
+        return _folders.Contains(path) ? FileKind.Directory : FileKind.None;
     }
 
     public byte[] ReadAllBytes(string path)
@@ -239,13 +208,7 @@ public sealed class PackSource : IFileSource, IDisposable
         return new MemoryStream(ReadAllBytes(path), writable: false);
     }
 
-    public void List(string directory, List<(string Name, FileKind Kind)> into)
-    {
-        if (_directories.TryGetValue(directory, out List<(string Name, FileKind Kind)>? children))
-        {
-            into.AddRange(children);
-        }
-    }
+    public void List(string directory, List<(string Name, FileKind Kind)> into) => _folders.List(directory, into);
 
     private static void ReadExactly(SafeFileHandle handle, byte[] buffer, long offset, string name)
     {
