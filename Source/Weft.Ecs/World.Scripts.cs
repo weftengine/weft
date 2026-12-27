@@ -42,7 +42,22 @@ public sealed unsafe partial class World
         Destroy(entity);
     }
 
-    /// <summary>Says that a script made this system, so that scripts may destroy it.</summary>
+    /// <summary>
+    /// Names the entity. A name is unique among the children of one parent (and among the top-level entities): when a sibling has it, the entity gets the name and a free number ("name 2"), and
+    /// <see cref="GetName"/> tells what it got. An empty name takes the name away. Nothing happens when the entity is not alive; the engine's own entities (components, the engine's systems) cannot be renamed.
+    /// </summary>
+    [Method(Name = "set_name")]
+    public void SetNameFromScript(Entity entity, string name)
+    {
+        if (IsAlive(entity) && !_scriptSystems.Contains(entity) && ChangeProblem(entity) is { } problem)
+        {
+            throw new InvalidOperationException(problem);
+        }
+
+        SetName(entity, name);
+    }
+
+    /// <summary>Says that a script made this system, so that scripts may destroy and rename it.</summary>
     public void MarkScriptSystem(Entity system) => _scriptSystems.Add(system);
 
     /// <summary>Why a script may not change the entity (it is not alive, or it is one of the engine's own: a component, a system, or something under one), or null when it may.</summary>

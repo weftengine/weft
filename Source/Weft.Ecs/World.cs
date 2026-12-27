@@ -320,9 +320,8 @@ public sealed unsafe partial class World : EngineObject, IDisposable
 
     /// <summary>
     /// Names the entity. A name is unique among the children of one parent (and among the top-level entities): when a sibling has it, the entity gets "name 2", "name 3"… (see <see cref="UniqueName"/>),
-    /// and <see cref="GetName"/> tells what it got. An empty name takes the name away.
+    /// and <see cref="GetName"/> tells what it got. An empty name takes the name away. Nothing happens when the entity is not alive.
     /// </summary>
-    [Method]
     public void SetName(Entity entity, string name)
     {
         ArgumentNullException.ThrowIfNull(name);

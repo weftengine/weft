@@ -442,6 +442,11 @@ public class EcsScriptTests
     [InlineData("world:add(e, 1)")]
     [InlineData("world:add(e, { world:lookup('flecs.core.ChildOf'), e })")]
     [InlineData("world:create_entity('x', Pos)")]
+    [InlineData("world:set_name(Pos, 'x')")]
+    [InlineData("world:set_name(Pos, '')")]
+    [InlineData("world:set_name(world:lookup('TransformSystem'), 'x')")]
+    [InlineData("world:set_name(world:lookup('flecs'), 'x')")]
+    [InlineData("world:set_name(1, 'x')")]
     public void AScriptCannotChangeWhatTheEngineMade(string script)
     {
         var (f, world) = WithWorld();
@@ -450,6 +455,23 @@ public class EcsScriptTests
             Assert.Contains("engine", f.Fails(Setup + Gone + script).Message);
             f.Run("local e = world:create_entity() world:set(e, world:component('Pos'), { on = true })");
             world.Progress(0.016f);
+        }
+    }
+
+    [Fact]
+    public void AScriptMayRenameItsEntitiesAndTheSystemItMade()
+    {
+        var (f, _) = WithWorld();
+        using (f)
+        {
+            f.Run(Setup + Gone + """
+                world:set_name(e, "Lamp")
+                assert(world:get_name(e) == "Lamp")
+                local system = world:system("Mine", { Pos }, function() end)
+                world:set_name(system, "Yours")
+                assert(world:get_name(system) == "Yours")
+                world:set_name(gone, "x")
+                """);
         }
     }
 
