@@ -70,7 +70,7 @@ Weft.Runtime --workshop-upload Mods/my_mod --title "My mod" --description "Summa
 # Upload new item (starts private unless --visibility public)
 Weft.Runtime --workshop-upload Mods/my_mod --title "My mod" --description "Summary" --preview preview.png --confirm
 
-# Update existing item
+# Update existing item (what is not given, visibility included, stays as it is)
 Weft.Runtime --workshop-upload Mods/my_mod --item 1234567890 --note "Bug fix" --confirm
 ```
 

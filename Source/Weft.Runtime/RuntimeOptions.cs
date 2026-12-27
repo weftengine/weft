@@ -241,7 +241,7 @@ internal sealed class RuntimeOptions
 
     public string? WorkshopPreview { get; private set; }
 
-    public string WorkshopVisibility { get; private set; } = "private";
+    public string? WorkshopVisibility { get; private set; }
 
     public List<string> WorkshopTags { get; } = [];
 

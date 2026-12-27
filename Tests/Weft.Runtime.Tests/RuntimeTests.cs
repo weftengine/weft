@@ -7,6 +7,7 @@ using Weft.Native.Tests;
 using Weft.Host;
 using Weft.Runtime;
 using Weft.Scripting;
+using Weft.Steam;
 using Xunit;
 using Lua = Weft.Native.Luau.Lua;
 
@@ -476,6 +477,15 @@ public class CommandTests
         int exit = Commands.Run(Options("--game", System.IO.Path.Combine(scratch.Root, "game"), "--user", System.IO.Path.Combine(scratch.Root, "user"), "--headless", "--frames", "1", "--debug-port", port));
 
         Assert.Equal(2, exit);
+    }
+
+    [Fact]
+    public void AnUpdateOfAWorkshopItemLeavesItsVisibilityUnlessItIsGiven()
+    {
+        Assert.Null(Commands.UploadOf(Options("--workshop-upload", "mod", "--item", "123"), "mod").EffectiveVisibility);
+        Assert.Equal(WorkshopVisibility.Private, Commands.UploadOf(Options("--workshop-upload", "mod", "--item", "123", "--visibility", "private"), "mod").EffectiveVisibility);
+        Assert.Equal(WorkshopVisibility.Public, Commands.UploadOf(Options("--workshop-upload", "mod", "--item", "123", "--visibility", "public"), "mod").EffectiveVisibility);
+        Assert.Equal(WorkshopVisibility.Private, Commands.UploadOf(Options("--workshop-upload", "mod"), "mod").EffectiveVisibility); // a new item
     }
 
     [Fact]

@@ -200,13 +200,17 @@ public sealed unsafe partial class SteamSystem
                 }
             }
 
-            ok &= SteamApi.UgcSetItemVisibility(_ugc, update, upload.Visibility switch
+            if (upload.EffectiveVisibility is { } visibility)
             {
-                WorkshopVisibility.Public => ERemoteStoragePublishedFileVisibility.Public,
-                WorkshopVisibility.FriendsOnly => ERemoteStoragePublishedFileVisibility.FriendsOnly,
-                WorkshopVisibility.Unlisted => ERemoteStoragePublishedFileVisibility.Unlisted,
-                _ => ERemoteStoragePublishedFileVisibility.Private,
-            });
+                ok &= SteamApi.UgcSetItemVisibility(_ugc, update, visibility switch
+                {
+                    WorkshopVisibility.Public => ERemoteStoragePublishedFileVisibility.Public,
+                    WorkshopVisibility.FriendsOnly => ERemoteStoragePublishedFileVisibility.FriendsOnly,
+                    WorkshopVisibility.Unlisted => ERemoteStoragePublishedFileVisibility.Unlisted,
+                    _ => ERemoteStoragePublishedFileVisibility.Private,
+                });
+            }
+
             if (upload.Tags.Count > 0)
             {
                 ok &= SetTags(update, upload.Tags);
@@ -316,7 +320,11 @@ public sealed record WorkshopUpload
 
     public IReadOnlyList<string> Tags { get; init; } = [];
 
-    public WorkshopVisibility Visibility { get; init; } = WorkshopVisibility.Private;
+    /// <summary>Who can see the item. Null leaves an existing item as it is, and makes a new one private.</summary>
+    public WorkshopVisibility? Visibility { get; init; }
+
+    /// <summary>What is sent to Steam: null when the item keeps the visibility it has.</summary>
+    public WorkshopVisibility? EffectiveVisibility => Visibility ?? (ItemId is null ? WorkshopVisibility.Private : null);
 
     /// <summary>Shown in the item's change log.</summary>
     public string? ChangeNote { get; init; }

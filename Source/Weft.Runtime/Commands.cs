@@ -216,14 +216,9 @@ internal static class Commands
         return 2;
     }
 
-    /// <summary>
-    /// Publishes a mod folder as a Workshop item of the game in <c>./steam_appid.txt</c> (or updates one). It makes something public under the author's Steam account, so without
-    /// <c>--confirm</c> it only says what it would send.
-    /// </summary>
-    public static int WorkshopUpload(RuntimeOptions options)
-    {
-        string folder = System.IO.Path.GetFullPath(options.Path);
-        var upload = new Weft.Steam.WorkshopUpload
+    /// <summary>What the options of <c>--workshop-upload</c> ask to be sent.</summary>
+    internal static Weft.Steam.WorkshopUpload UploadOf(RuntimeOptions options, string folder) =>
+        new Weft.Steam.WorkshopUpload
         {
             Folder = folder,
             ItemId = options.WorkshopItem,
@@ -237,14 +232,24 @@ internal static class Commands
                 "friends" => Weft.Steam.WorkshopVisibility.FriendsOnly,
                 "unlisted" => Weft.Steam.WorkshopVisibility.Unlisted,
                 "public" => Weft.Steam.WorkshopVisibility.Public,
-                _ => Weft.Steam.WorkshopVisibility.Private,
+                "private" => Weft.Steam.WorkshopVisibility.Private,
+                _ => null,
             },
         };
+
+    /// <summary>
+    /// Publishes a mod folder as a Workshop item of the game in <c>./steam_appid.txt</c> (or updates one). It makes something public under the author's Steam account, so without
+    /// <c>--confirm</c> it only says what it would send.
+    /// </summary>
+    public static int WorkshopUpload(RuntimeOptions options)
+    {
+        string folder = System.IO.Path.GetFullPath(options.Path);
+        Weft.Steam.WorkshopUpload upload = UploadOf(options, folder);
 
         Console.WriteLine($"Workshop upload of {folder}");
         Console.WriteLine($"  item:       {(upload.ItemId is null ? "a new item" : "update " + upload.ItemId)}");
         Console.WriteLine($"  title:      {upload.Title ?? "(unchanged)"}");
-        Console.WriteLine($"  visibility: {options.WorkshopVisibility}");
+        Console.WriteLine($"  visibility: {options.WorkshopVisibility ?? (upload.EffectiveVisibility is null ? "(unchanged)" : "private")}");
         Console.WriteLine($"  tags:       {(upload.Tags.Count == 0 ? "(none)" : string.Join(", ", upload.Tags))}");
         if (!File.Exists(System.IO.Path.Combine(folder, PackageManifest.FileName)))
         {
