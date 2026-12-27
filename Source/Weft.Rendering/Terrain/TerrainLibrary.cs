@@ -29,6 +29,10 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
     private readonly Dictionary<uint, Entry> _terrains = [];
     private readonly Dictionary<string, (int Length, int Hash)> _written = new(StringComparer.Ordinal);
     private uint _next = 1;
+    private Query<Terrain>? _query; // of World, made when something is first asked and kept: a script asks for the ground under each of its units in each frame
+    private readonly List<(Entity Entity, Terrain Terrain)> _components = [];
+    private readonly List<Placed> _placed = [];
+    private readonly EachAction<Terrain> _collect;
 
     private sealed class Entry(string path)
     {
@@ -52,10 +56,23 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
         ArgumentNullException.ThrowIfNull(content);
         _files = files;
         _content = content;
+        _collect = (Entity entity, ref Terrain terrain) => _components.Add((entity, terrain));
     }
 
     /// <summary>The world whose <see cref="Terrain"/> components the questions of scripts are about (set by the session); null before there is one, when nothing is asked of.</summary>
-    public World? World { get; set; }
+    public World? World
+    {
+        get;
+        set
+        {
+            if (!ReferenceEquals(field, value))
+            {
+                _query?.Dispose();
+                _query = null;
+                field = value;
+            }
+        }
+    }
 
     /// <summary>The files terrains and their maps are read from.</summary>
     public VirtualFileSystem Files => _files;
@@ -358,24 +375,24 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
 
     private List<Placed> PlacedTerrains()
     {
-        var found = new List<Placed>();
+        _placed.Clear();
         if (World is not { } world)
         {
-            return found;
+            return _placed;
         }
 
-        var components = new List<(Entity Entity, Terrain Terrain)>();
-        using Query<Terrain> query = world.Query<Terrain>();
-        query.Each((Entity entity, ref Terrain terrain) => components.Add((entity, terrain)));
-        foreach ((Entity entity, Terrain terrain) in components)
+        _query ??= world.Query<Terrain>();
+        _components.Clear();
+        _query.Each(_collect);
+        foreach ((Entity entity, Terrain terrain) in _components)
         {
             if (!terrain.Disabled && Find(terrain.Asset) is { } data)
             {
-                found.Add(new Placed(entity, world.ComputeWorldTransform(entity).Position, data));
+                _placed.Add(new Placed(entity, world.ComputeWorldTransform(entity).Position, data));
             }
         }
 
-        return found;
+        return _placed;
     }
 
     /// <summary>
@@ -395,6 +412,11 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
         origin = default;
         data = null!;
         height = double.NegativeInfinity;
+        if (!double.IsFinite(x) || !double.IsFinite(z))
+        {
+            return false; // no comparison below is true for a NaN: it would be over every terrain
+        }
+
         bool found = false;
         foreach (Placed placed in PlacedTerrains())
         {
@@ -462,6 +484,7 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
     /// <summary>Forgets every terrain.</summary>
     protected override void OnDestroyed()
     {
+        World = null;
         _terrains.Clear();
         _byPath.Clear();
     }
