@@ -26,7 +26,7 @@ Engine-specific formats start with `w` (`.wscn`, `.wmdl`, `.wpak`, ...), except 
 | `.wfx` | Particle effect (emitters, spawn, motion, colour, size) | XML (`WXMB` when cooked) | [Particle effects](../graphics/particle-effects.md) |
 | `.wter` | Terrain (heightmap, layers, holes; the maps are PNG files beside it) | XML (`WXMB` when cooked) | [Terrain](../terrain/terrain.md) |
 | `.wpak` | Compressed, optionally encrypted pack | Binary (`WPAK`) | [Packs](../packages/packs.md) |
-| `.wmdl` | Imported model (parts, materials, geometry) | Binary (`WMDL`, v5) | [Binary formats](../../engine/content/binary-formats.md) |
+| `.wmdl` | Imported model (parts, materials, geometry) | Binary (`WMDL`, v7) | [Binary formats](../../engine/content/binary-formats.md) |
 | `.wshd` | Compiled shader module | Binary (`WSHD`, v1) | [Binary formats](../../engine/content/binary-formats.md) |
 | `.wtex` | Imported texture (portable or GPU-compressed) | Binary (`WTEX`, v1) | [Binary formats](../../engine/content/binary-formats.md) |
 | `.wsnd` | Imported sound | Binary (`WSND`, v1) | [Binary formats](../../engine/content/binary-formats.md) |
@@ -52,7 +52,7 @@ Not yet read or written by the engine; layouts may change.
 | Extension | Purpose | Form |
 | --- | --- | --- |
 | `.wcol` | Cooked collision shapes | Binary (`WCOL`) |
-| `.wanm` | Animation clip | Binary (`WANM`) |
+| `.wanim` | Animation clip of its own (clips are part of the model today) | Binary (`WANM`) |
 | `.wsky` | Sky and environment | XML |
 | `.wpp` | Post-process volume | XML |
 | `.wsav` | Save slot | XML |

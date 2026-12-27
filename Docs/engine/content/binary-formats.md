@@ -6,15 +6,39 @@ Byte-level layouts for Weft's binary asset and pack formats. All integers are li
 
 `WMDL`, `WTEX`, and `WSND` share a chunked container (`BinaryAsset` / `BinaryAssetWriter` in `Weft.Content`):
 
-| Offset | Field | Type | Notes |
-| --- | --- | --- | --- |
-| `0x00` | `magic` | `char[4]` | Format magic (`WMDL`, `WTEX`, `WSND`) |
-| `0x04` | `version` | `u32` | Format version |
-| `0x08` | `uid` | `u64` | 64-bit asset UID |
-| `0x10` | `chunkCount` | `u32` | Number of chunks |
-| `0x14` | `toc` | `ChunkEntry[]` | `tag[4]` (`u32`), `offset` (`u64`), `size` (`u64`) |
+The header is 64 bytes:
 
-Every container includes a `META` chunk for key-value metadata (`u32` string length + UTF-8 bytes).
+| Offset | Type | Field |
+| --- | --- | --- |
+| `0x00` | `char[4]` | Magic of the format (`WMDL`, `WTEX`, `WSND`) |
+| `0x04` | `u16` | Version of the container: 1 |
+| `0x06` | `u16` | Version of the format |
+| `0x08` | `u32` | Flags of the format |
+| `0x0C` | `u32` | Size of the header: 64 |
+| `0x10` | `u32` | Number of blocks |
+| `0x14` | `u32` | Size of a row of the block table: 40 |
+| `0x18` | `u64` | Where the block table starts: 64 |
+| `0x20` | `u64` | UID of the asset, 0 for none |
+| `0x28` | `u8[16]` | The first 16 bytes of the SHA-256 of what the file was imported from, or zeros |
+| `0x38` | `u32` | CRC-32C of the 56 bytes before it and the block table |
+| `0x3C` | `u32` | 0 |
+
+A row of the block table, 40 bytes for each block:
+
+| Offset | Type | Field |
+| --- | --- | --- |
+| `0x00` | `char[4]` | Kind of the block, each once in a file |
+| `0x04` | `u8` | Codec: 0 as it is, 1 zstd, 2 meshoptimizer vertices, 3 meshoptimizer indices |
+| `0x05` | `u8` | Flags |
+| `0x06` | `u8` | Alignment: the block starts at a multiple of two to this power |
+| `0x07` | `u8` | 0 |
+| `0x08` | `u64` | Where the block starts in the file |
+| `0x10` | `u64` | Its size in the file |
+| `0x18` | `u64` | Its size once decoded |
+| `0x20` | `u32` | CRC-32C of the decoded bytes |
+| `0x24` | `u32` | Size of an element, for the mesh codecs; 0 for the others |
+
+The blocks follow in the order of the table, with zeros between them. The first is always `META`, a structure of the format.
 
 ## `WMDL` (Model, v7)
 
@@ -33,12 +57,15 @@ The reader checks a `SKIN` and a `RAGD` block as it checks the rest: the sizes a
 
 ## `WTEX` (Texture, v1)
 
-- **Chunks**: `META` (width, height, format, mip count, sRGB/linear, normal flag), `MIPS` (smallest mip levels packed together), and `MIP<n>` for larger mip levels.
-- **Forms**: portable (Basis/KTX2-transcodable) after `Weft.Runtime --import`, or GPU-ready BC/ASTC blocks after `--pack --cooked`.
+- **`META`** (48 bytes): width, height, depth, layers, faces and number of mip levels (`u32` each), the flags (`u32`: portable 1, sRGB 2, two-channel normal map 4, alpha coverage 8, premultiplied 16, HDR 32, cube 64, array 128), then a byte each for the payload (0 UASTC, 1 RGBA8, 2 BC7, 3 BC5, 4 BC4, 5 BC6H, 6 half-float RGBA), the group, the LOD bias (signed) and the first level of the tail, the alpha cutoff (`f32`), then a byte each for the filter, whether mips are used, the wrap across and down, and the channels; zeros to the end.
+- **`TAIL`**: the small levels together, the smallest first.
+- **`MIP<n>`**: each larger level (`n` in hexadecimal), the smallest of them first in the file, compressed with zstd or as it is.
+- **Forms**: portable (UASTC or RGBA8) after `Weft.Runtime --import`, or blocks the GPU samples after `--pack --cooked`.
 
 ## `WSND` (Sound, v1)
 
-- **Chunks**: `META` (sample rate, channels, frame count, loop points, loudness), `DATA` (decoded PCM or compressed audio stream).
+- **`META`** (40 bytes): sample rate, frames, loop start and loop end (`u32` each), loudness in LUFS and peak (`f32` each), the flags (`u32`: decode as it plays 1, has a loop 2), then a byte each for the channels and the payload (0 the sound file as it was, 1 16-bit PCM); zeros to the end.
+- **`DATA`**: the payload, as it is.
 
 ## `WNAV` (Navigation mesh, v2)
 
@@ -46,11 +73,11 @@ Not a chunked container: a 76-byte header (the agent and cell settings, the box,
 
 ## `WSHD` (Shader, v1)
 
-Compiled Slang shader module (`WSHD` magic, version, target stage/profile, SPIR-V / MetalIR bytecode).
+Not a chunked container. The magic, the version and the version of the shader interface (`ShaderAbi.Version`, `i32` each), the name of the module, and the number of variants (`i32`). Each variant: its key (the defines, `A=1;B=2`), the reflection (JSON), the compiler's warnings, and the number of blobs (`i32`), each with the backend (`u8`), the entry point, a length (`i32`) and the code (SPIR-V, or Metal source). A string is its length in UTF-8 bytes (7 bits a byte, the lowest first) and the bytes.
 
-## `WPAK` (Pack)
+## `WPAK` (Pack, v1)
 
-Archive created by `--pack` (`WPAK` magic, or a key hash when encrypted with `WEFT_PACK_KEY`). Contains a zstd-compressed file table (virtual paths, offsets, sizes, flags) and payload blocks.
+Archive created by `--pack`. The header is 80 bytes: the magic (`WPAK`, or four bytes of a hash of the key when it is encrypted), the version, the flags (index encrypted 1, another part follows 2) and 0 (`u32` each), then where the index starts, its size in the file and its size decompressed (`u64` each), the number of files and 0 (`u32` each), then 32 random bytes the key of the part is made with. The data of the files follows, each at a multiple of 16 bytes, then the index: the number of entries (`u32`) and, for each, its path (a string as in `WSHD`), its flags (`u8`: compressed 1, encrypted 2, removed 4), where it starts, its size in the file and decompressed (`i64` each) and the first 16 bytes of the SHA-256 of its content. See [Packs](../../manual/packages/packs.md).
 
 ## `WXMB` (Cooked XML)
 

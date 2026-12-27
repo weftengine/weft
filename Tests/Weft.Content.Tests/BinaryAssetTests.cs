@@ -254,7 +254,7 @@ public partial class BinaryAssetTests
     }
 
     [Fact]
-    public void TheHeaderIsWhatTheManualSays()
+    public void TheHeaderIsWhatThePageOfTheFormatsSays()
     {
         byte[] file = ValidFile();
 

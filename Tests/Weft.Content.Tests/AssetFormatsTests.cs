@@ -18,6 +18,26 @@ public class AssetFormatsTests
     private static string Ascii(uint magic) => Encoding.ASCII.GetString(BitConverter.GetBytes(magic));
 
     [Fact]
+    public void ThePagesNameTheVersionsOfTheBinaryFormats()
+    {
+        string? folder = AppContext.BaseDirectory;
+        while (folder is not null && !System.IO.File.Exists(System.IO.Path.Combine(folder, "Weft.slnx")))
+        {
+            folder = System.IO.Path.GetDirectoryName(folder);
+        }
+
+        Assert.NotNull(folder);
+        string layouts = System.IO.File.ReadAllText(System.IO.Path.Combine(folder, "Docs", "engine", "content", "binary-formats.md"));
+        string table = System.IO.File.ReadAllText(System.IO.Path.Combine(folder, "Docs", "manual", "assets", "formats.md"));
+        foreach (AssetFormat format in new[] { AssetFormats.Model, AssetFormats.Texture, AssetFormats.Sound, AssetFormats.Shader })
+        {
+            Assert.Contains($"`{Ascii(format.Magic)}` (", layouts, StringComparison.Ordinal);
+            Assert.Matches($"## `{Ascii(format.Magic)}` \\([A-Za-z ]+, v{format.Version}\\)", layouts);
+            Assert.Contains($"(`{Ascii(format.Magic)}`, v{format.Version})", table, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void EveryBuiltInRowIsWhatTheManualSays()
     {
         (AssetFormat Format, string Extension, AssetFormKind Kind, string? Magic)[] expected =
