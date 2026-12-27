@@ -314,7 +314,7 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
 ## gns (GameNetworkingSockets)
 
 - Upstream: https://github.com/ValveSoftware/GameNetworkingSockets
-- Version: 1.6.1 (`v1.6.1`, 61d5da24fc933ab104cc8e5ab2beb133550f9570, 2026-10-03)
+- Version: 1.6.1 (`v1.6.1`, commit d534c19aa760df3fb75fd20db13ba1932b8a5463, the one `ThirdParty/build.sh` accepts, 2026-10-03)
 - License: BSD-3-Clause, Valve (`gns/LICENSE`). Its build also carries protobuf (BSD-3-Clause, Google), Abseil (Apache-2.0) and, on Linux and macOS, OpenSSL (Apache-2.0); see `Legal/THIRD_PARTY_NOTICES.md`.
 - Vendored: `include/steam/*.h` from the tag, unchanged (the public headers: `steamnetworkingsockets.h`, `steamnetworkingtypes.h`, `isteamnetworking*.h`, …) and `lib/<rid>/` (checksums in `lib/SHA256SUMS`): one shared
   `GameNetworkingSockets` per platform, built by `ThirdParty/build.sh gns` from the tag with `-DBUILD_SHARED_LIB=ON -DBUILD_STATIC_LIB=OFF -DUSE_STEAMWEBRTC=OFF`
