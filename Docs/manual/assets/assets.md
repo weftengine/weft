@@ -9,6 +9,10 @@ Scenes, prefabs, and materials store `res://path|uid://...`.
 - Renaming or moving an asset in the [Assets panel](../editor/assets-panel.md) updates paths across referencing files while keeping the UID intact.
 - Scripts and UI documents (`.rml`, `.rcss`) are never rewritten. Before the move, the dialog lists the places in them that name the file (by its path, or relative to themselves as in `require("./util")` and `src="coin.png"`), and the relative names in a script or UI document that itself moves to another folder.
 
+## A clip in a model file
+
+A model file can hold any number of animation clips. A reference to one is the file's, then `#` and the name of the clip: `res://anims/walk.glb#Walk`, or `uid://7c8k4x27vxwd5#Walk`. A scene stores `res://anims/walk.glb#Walk|uid://7c8k4x27vxwd5`. The file alone means its first clip. See [Clips of other files](../graphics/animation.md#clips-of-other-files).
+
 ## Where UIDs live
 
 | Asset kind | UID location |

@@ -25,7 +25,7 @@ Double-click a `.vshd` file (or click **Edit Visual Shader** in a material using
 
 ## Animation graph editor (`.wagh`)
 
-Double-click a `.wagh` file to open the Animation Graph Editor tab for authoring animation clips, blends, and state machines. See [Animation](../graphics/animation.md).
+Double-click a `.wagh` file to open the Animation Graph Editor tab to choose clips (of the model or of any other file), blend them and build state machines. See [Animation](../graphics/animation.md).
 
 ## When the file changes outside the editor
 
