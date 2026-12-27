@@ -32,13 +32,13 @@ end
 
 | Function / Signal | Description |
 | --- | --- |
-| `animation:play(entity, clip, loop, speed)` | Starts playing a named clip on `entity`. |
-| `animation:cross_fade(entity, clip, duration, loop, speed)` | Blends smoothly into `clip` over `duration` seconds. |
-| `animation:set_graph(entity, path)` | Assigns a `.wagh` animation graph. |
+| `animation:play(entity, clip, loop, speed)` | Starts playing a named clip on `entity`. Returns `false` when the model has no such clip, or while the entity has a graph. |
+| `animation:cross_fade(entity, clip, duration, loop, speed)` | Blends smoothly into `clip` over `duration` seconds. The fade goes on when the clip ends inside it. |
+| `animation:set_graph(entity, path)` / `clear_graph(entity)` | Assigns a `.wagh` animation graph, which plays the clips from then on, or takes it off. `set_graph` returns `false` when the graph does not load; the log says why. |
 | `animation:set_param(entity, name, value)` / `get_param(entity, name)` | Sets or reads a float graph parameter. |
-| `animation:set_root_motion(entity, enabled)` / `root_motion_delta(entity)` | Enables root motion extraction and reads per-frame delta. |
+| `animation:set_root_motion(entity, enabled, joint)` / `root_motion_delta(entity)` | Enables [root motion](#root-motion) and reads what the last frame moved. `joint` is the root (the first joint of the skin without it). |
 | `animation.event_fired` | Signal `(entity, eventName)` raised by state-machine clip events. |
-| `animation:set_two_bone_ik(entity, root, mid, tip, target, pole, weight)` | Analytical two-bone IK solver. |
+| `animation:set_two_bone_ik(entity, root, mid, tip, target, pole, weight)` | Analytical two-bone IK solver. `mid` is below `root` and `tip` below `mid`; twist bones between them are fine. Returns `false` for joints that are not such a chain. |
 | `animation:set_look_at_ik(entity, joint, target, localForward, maxAngleRad, weight)` | Constrained look-at IK solver. |
 | `animation:clear_ik(entity)` | Removes active IK constraints from `entity`. |
 

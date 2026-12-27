@@ -234,6 +234,88 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
     }
 
     [Fact]
+    public void AGraphPlaysFiresItsEventsAndIsReplacedWhenItsFileIs()
+    {
+        using var stage = new Stage();
+        stage.WriteGraph("actor", Machine("Walk:Walk", events: "Walk@0.3:Step"));
+        Entity actor = stage.Spawn();
+        var fired = new List<string>();
+        stage.Animation.EventFired.Connect((entity, name) =>
+        {
+            Assert.Equal(actor, entity);
+            fired.Add(name);
+        });
+
+        stage.Animation.SetRootMotion(actor, true, "Hips");   // before the graph is set
+        Assert.True(stage.Animation.SetGraph(actor, "res://actor.wagh"));
+        stage.Animation.SetParam(actor, "speed", 3f);
+        stage.Animation.Update(Step);
+        Assert.Equal(["Step"], fired);
+        Assert.Equal(0.8f, stage.Animation.RootMotionDelta(actor).X, 3);
+
+        // A file that does not compile changes nothing; one that does is played at once, with the parameters and the root motion as they were.
+        stage.WriteGraph("actor", Machine("Run"));
+        Assert.False(stage.Animation.ReloadGraph("res://actor.wagh"));
+        stage.Animation.Update(Step);
+        Assert.Equal(0.8f, stage.Animation.RootMotionDelta(actor).X, 3);
+        stage.WriteGraph("actor", Machine("Run:Run"));
+        Assert.True(stage.Animation.ReloadGraph("res://actor.wagh"));
+        stage.Animation.Update(Step);
+        Assert.Equal(4f, stage.Animation.RootMotionDelta(actor).X, 3);
+        Assert.Equal(3f, stage.Animation.GetParam(actor, "speed"));
+        Assert.False(stage.Animation.ReloadGraph("res://other.wagh"));
+    }
+
+    [Fact]
+    public void AGraphThatDoesNotLoadIsPlayedOnceItsFileIsRight()
+    {
+        using var stage = new Stage();
+        Entity actor = stage.Spawn();
+        stage.WriteGraph("actor", Machine("Run"));
+        Assert.False(stage.Animation.SetGraph(actor, "res://actor.wagh"));
+        stage.WriteGraph("actor", Machine("Run:Run"));
+        Assert.True(stage.Animation.ReloadGraph("res://actor.wagh"));
+        stage.Animation.Update(0.5f);
+        Assert.Equal(5f, stage.At(actor, 0).X, 3);
+    }
+
+    [Fact]
+    public void AClipIsNotPlayedUnderAGraphUntilTheGraphIsTakenOff()
+    {
+        using var stage = new Stage();
+        stage.WriteGraph("actor", Machine("Walk:Walk"));
+        Entity actor = stage.Spawn();
+        Assert.True(stage.Animation.SetGraph(actor, "res://actor.wagh"));
+        Assert.False(stage.Animation.Play(actor, "Run"));
+        Assert.False(stage.Animation.CrossFade(actor, "Run", 0.2f));
+        stage.Animation.Update(0.5f);
+        Assert.Equal(1f, stage.At(actor, 0).X, 3);
+
+        stage.Animation.ClearGraph(actor);
+        Assert.True(stage.Animation.Play(actor, "Run"));
+        stage.Animation.Update(0.5f);
+        Assert.Equal(5f, stage.At(actor, 0).X, 3);
+    }
+
+    [Fact]
+    public void ACrossFadeGoesThroughTheMiddleAndIsNotCutShort()
+    {
+        using var stage = new Stage();
+        Entity actor = stage.Spawn();
+        Assert.True(stage.Animation.Play(actor, "Idle"));
+        stage.Animation.Update(0.1f);
+        Assert.Equal(1f, stage.At(actor, 0).Y, 3);
+        Assert.True(stage.Animation.CrossFade(actor, "Raised", 2f, loop: false));
+        stage.Animation.Update(0.5f);
+        Assert.Equal(2f, stage.At(actor, 0).Y, 3);
+        stage.Animation.Update(0.75f);   // the clip ends inside the fade
+        Assert.False(stage.Animation.IsPlaying(actor));
+        Assert.Equal(3.5f, stage.At(actor, 0).Y, 3);
+        stage.Animation.Update(0.75f);
+        Assert.Equal(5f, stage.At(actor, 0).Y, 3);
+    }
+
+    [Fact]
     public void AnArmWithATwistBoneReachesItsTarget()
     {
         using var stage = new Stage();
@@ -248,4 +330,50 @@ public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.Equal(0.5f, Vector3.Distance(stage.At(actor, 2), stage.At(actor, 3)), 3);
     }
 
+    [Fact]
+    public void IkFollowsItsJointsToAnotherModel()
+    {
+        using var stage = new Stage();
+        SkinData skin = Skeleton();
+        SkeletonJoint[] joints = skin.Joints;
+
+        // The same arm in another order: as many joints, other indices.
+        stage.WriteModel("other", new SkinData("Rig", [joints[0], joints[4] with { ParentIndex = 2 }, joints[3] with { ParentIndex = 3 }, joints[2] with { ParentIndex = 4 }, joints[1] with { ParentIndex = 0 }]));
+        stage.WriteModel("armless", new SkinData("Rig", [joints[0], Joint("a", 0, Vector3.Zero), Joint("b", 1, Vector3.UnitX), Joint("c", 2, Vector3.UnitX), Joint("d", 3, Vector3.UnitX)]));
+        Entity actor = stage.Spawn();
+        var target = new Vector3(0.6f, 2f, 0.3f);
+        Assert.True(stage.Animation.SetTwoBoneIk(actor, "Upper", "Lower", "Hand", target, new Vector3(0, 5, 0)));
+        stage.Animation.Update(0f);
+        stage.World.Set(actor, new ModelRenderer { Model = stage.Models.Load("res://other.gltf") });
+        stage.Animation.Update(0f);
+        Assert.True(Vector3.Distance(target, stage.At(actor, 1)) < 1e-3f, $"the hand is at {stage.At(actor, 1)}");
+        stage.World.Set(actor, new ModelRenderer { Model = stage.Models.Load("res://armless.gltf") });
+        stage.Animation.Update(0f);
+        Assert.True(Vector3.Distance(new Vector3(3, 1, 0), stage.At(actor, 4)) < 1e-3f, $"at rest: {stage.At(actor, 4)}");
+    }
+
+    [Fact]
+    public void AnimatedEntitiesMakeNoGarbage()
+    {
+        using var stage = new Stage();
+        stage.WriteGraph("actor", Machine("Walk:Walk;Run:Run", "Walk->Run:speed>0.5:0.4", "Walk@0.3:Step"));
+        for (int i = 0; i < 100; i++)
+        {
+            Entity actor = stage.Spawn();
+            Assert.True(i % 2 == 0 ? stage.Animation.SetGraph(actor, "res://actor.wagh") : stage.Animation.Play(actor, "Walk"));
+        }
+
+        for (int i = 0; i < 40; i++)
+        {
+            stage.Animation.Update(1f / 60f);
+        }
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            stage.Animation.Update(1f / 60f);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
 }
