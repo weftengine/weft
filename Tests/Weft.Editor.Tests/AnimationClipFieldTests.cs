@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Text;
+using Weft.Content.Graphs;
 using Weft.Content.Tests;
 using Weft.Core.Assets;
 using Weft.Editor.Assets;
@@ -129,6 +130,15 @@ public sealed class AnimationClipFieldTests : IDisposable
         DrawnWidget field = Draw(e);
         Assert.Equal(("walk.gltf#Wlak", true), (field.Text, field.Asset!.Value.Broken));
         Assert.Contains("'Walk'", field.Asset.Value.Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ANodeOfAGraphShowsTheClipByFileAndName()
+    {
+        Assert.Equal("Walk", Panels.AnimationGraphPanel.ClipText(GraphProperty.Text("clip", "Walk")));
+        Assert.Equal("walk.gltf#Walk", Panels.AnimationGraphPanel.ClipText(GraphProperty.Asset("clip", new AssetRef("res://anims/walk.gltf#Walk", _walk))));
+        Assert.Equal("walk.gltf#A|B", Panels.AnimationGraphPanel.ClipText(GraphProperty.Text("clip", "res://anims/walk.gltf#A|B")));
+        Assert.Equal($"{_walk}#Walk", Panels.AnimationGraphPanel.ClipText(GraphProperty.Text("clip", $"{_walk}#Walk")));
     }
 
     [Fact]

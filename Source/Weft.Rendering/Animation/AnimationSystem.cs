@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
@@ -25,7 +24,6 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     private readonly Query<Animator, ModelRenderer> _animators;
     private readonly Dictionary<ulong, EntityAnimState> _states = [];
     private readonly Dictionary<string, CompiledAnimationGraph?> _graphCache = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _missing = new(StringComparer.Ordinal); // the files that were asked for and are not there: logged once
     private readonly List<ulong> _staleKeys = [];
     private readonly EachAction<Animator, ModelRenderer> _updateEntity;
     private uint _tick;
@@ -209,6 +207,12 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
         if (state.GraphInstance is { } graph)
         {
+            if (graph.IsReading)
+            {
+                Finish(entity, state, skin, deltaSeconds); // it starts when its clips are there, and the entity keeps its pose until then
+                return;
+            }
+
             graph.Evaluate(skin, clips, deltaSeconds, state.CurrentPose, state.OnEvent);
             ApplyIk(state, skin);
             Finish(entity, state, skin, deltaSeconds);
@@ -479,7 +483,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
     }
 
     /// <summary>
-    /// Assigns an animation graph (<c>.wagh</c>) to <paramref name="entity"/>, whose clips it plays from now on. Returns false if the entity has no skinned model or the graph does not load; what is wrong with the graph is in
+    /// Assigns an animation graph (<c>.wagh</c>) to <paramref name="entity"/>, whose clips it plays from now on, and those of other files that it names (<c>res://anims/walk.glb#Walk</c>): it starts when they have been read. Returns false if the entity has no skinned model or the graph does not load; what is wrong with the graph is in
     /// the log, and with hot reload the entity gets it when the file is right.
     /// </summary>
     [Method]
@@ -502,7 +506,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         }
 
         state.GraphPath = canonical;
-        state.GraphInstance = compiled is null ? null : new AnimationGraphInstance(compiled);
+        state.GraphInstance = compiled is null ? null : new AnimationGraphInstance(compiled, _models.Animations);
         state.ApplyRootMotion();
         return compiled is not null;
     }
@@ -535,7 +539,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
         {
             if (state.GraphPath == canonical)
             {
-                state.GraphInstance = new AnimationGraphInstance(compiled, state.GraphInstance);
+                state.GraphInstance = new AnimationGraphInstance(compiled, _models.Animations, state.GraphInstance);
                 state.ApplyRootMotion();
             }
         }
@@ -775,20 +779,7 @@ public sealed partial class AnimationSystem : EngineObject, IDisposable
 
         if (VfsPath.IsVirtual(clipName))
         {
-            try
-            {
-                animation = _models.Animations.Load(clipName);
-                return true;
-            }
-            catch (Exception exception) when (exception is ContentException or System.IO.IOException)
-            {
-                if (_missing.Add(clipName))
-                {
-                    Log.Error("Animation", $"{clipName} cannot be played: {exception.Message}");
-                }
-
-                return false;
-            }
+            return _models.Animations.TryLoad(clipName, out animation);
         }
 
         uint modelId = _world.Get<ModelRenderer>(entity).Model;

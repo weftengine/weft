@@ -278,8 +278,8 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         return pressed;
     }
 
-    // The popup: a filter box and the files that match, drawn through a clipper so that only the rows on the screen cost anything. Returns the path chosen this frame.
-    private static string? DrawPicker(AssetPicker picker)
+    /// <summary>The popup <c>pick</c> of an asset field, when it is open: a filter box and the files that match, drawn through a clipper so that only the rows on the screen cost anything. Returns the path chosen this frame.</summary>
+    internal static string? DrawPicker(AssetPicker picker)
     {
         if (!Gui.BeginPopup("pick"))
         {

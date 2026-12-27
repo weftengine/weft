@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using Weft.Content.Animation;
+using Weft.Content.FileSystem;
 
 namespace Weft.Rendering.Animation;
 
@@ -24,6 +25,9 @@ public sealed class AnimationGraphInstance
     private AnimationPose? _scratchPose;
     private SkinData? _skin;
     private IReadOnlyList<AnimationClipData>? _clips;
+    private readonly AnimationLibrary? _library;
+    private readonly Dictionary<string, uint> _shared = new(StringComparer.Ordinal); // the clips of other files that the nodes name, by what they name them
+    private readonly (uint Id, int Version)[] _sharedVersions = [];
 
     private enum NodeKind : byte
     {
@@ -68,10 +72,29 @@ public sealed class AnimationGraphInstance
     }
 
     /// <summary>Creates a runtime instance for <paramref name="graph"/>.</summary>
-    public AnimationGraphInstance(CompiledAnimationGraph graph)
+    /// <param name="graph">The graph.</param>
+    /// <param name="library">Where the clips of other files that the graph names (<c>res://anims/walk.glb#Walk</c>) are; without it only the clips of the model are found.</param>
+    public AnimationGraphInstance(CompiledAnimationGraph graph, AnimationLibrary? library = null)
     {
         ArgumentNullException.ThrowIfNull(graph);
         _graph = graph;
+        _library = library;
+        if (library is not null)
+        {
+            foreach (CompiledAnimNode node in graph.Nodes)
+            {
+                foreach (string clip in node.States.Select(static state => state.ClipName).Append(node.Properties.GetValueOrDefault("clip", "")))
+                {
+                    if (VfsPath.IsVirtual(clip) && !_shared.ContainsKey(clip) && library.TryLoad(clip, out uint id))
+                    {
+                        _shared[clip] = id;
+                    }
+                }
+            }
+
+            _sharedVersions = [.. _shared.Values.Select(static id => (id, -1))];
+        }
+
         int count = graph.Nodes.Count;
         _nodes = new BoundNode[count];
         _nodeTimes = new float[count];
@@ -82,8 +105,8 @@ public sealed class AnimationGraphInstance
     }
 
     /// <summary>Creates a runtime instance for <paramref name="graph"/> with the parameters of <paramref name="previous"/>.</summary>
-    internal AnimationGraphInstance(CompiledAnimationGraph graph, AnimationGraphInstance? previous)
-        : this(graph)
+    internal AnimationGraphInstance(CompiledAnimationGraph graph, AnimationLibrary library, AnimationGraphInstance? previous)
+        : this(graph, library)
     {
         if (previous is not null)
         {
@@ -102,6 +125,23 @@ public sealed class AnimationGraphInstance
 
     /// <summary>How far the most recent <see cref="Evaluate"/> moved the root joint, in the model's space (<see cref="RootMotion"/>).</summary>
     public Vector3 LastRootMotionDelta { get; private set; }
+
+    /// <summary>Whether a clip of another file that the graph names is still being read: evaluated now, the node that plays it would be at rest.</summary>
+    public bool IsReading
+    {
+        get
+        {
+            foreach ((uint id, _) in _sharedVersions)
+            {
+                if (_library!.IsReading(id))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>Sets a float parameter used by blend nodes and state-machine transitions.</summary>
     public void SetParam(string name, float value)
@@ -191,7 +231,7 @@ public sealed class AnimationGraphInstance
     // What the nodes' properties name is looked up when the graph meets a model, not in every frame.
     private void Bind(SkinData skin, IReadOnlyList<AnimationClipData> clips)
     {
-        if (ReferenceEquals(_skin, skin) && ReferenceEquals(_clips, clips))
+        if (!SharedClipsChanged() && ReferenceEquals(_skin, skin) && ReferenceEquals(_clips, clips))
         {
             return;
         }
@@ -214,7 +254,28 @@ public sealed class AnimationGraphInstance
         }
     }
 
-    private static BoundNode Bind(CompiledAnimNode node, SkinData skin, IReadOnlyList<AnimationClipData> clips)
+    // The clips of other files: when one is read, or read again because it changed, the nodes look theirs up again.
+    private bool SharedClipsChanged()
+    {
+        bool changed = false;
+        for (int i = 0; i < _sharedVersions.Length; i++)
+        {
+            (uint id, int known) = _sharedVersions[i];
+            int version = _library!.VersionOf(id);
+            if (version != known)
+            {
+                _sharedVersions[i] = (id, version);
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
+
+    private AnimationClipData? FindClip(IReadOnlyList<AnimationClipData> clips, string name, SkinData skin) =>
+        _shared.TryGetValue(name, out uint id) ? _library!.ClipFor(id, skin) : FindClip(clips, name);
+
+    private BoundNode Bind(CompiledAnimNode node, SkinData skin, IReadOnlyList<AnimationClipData> clips)
     {
         string Text(string name) => node.Properties.TryGetValue(name, out string? value) ? value : string.Empty;
         float Number(string name, float fallback) => float.TryParse(Text(name), NumberStyles.Float, CultureInfo.InvariantCulture, out float value) ? value : fallback;
@@ -225,7 +286,7 @@ public sealed class AnimationGraphInstance
         {
             case "clip.sample":
                 bound.Kind = NodeKind.Clip;
-                bound.Clip = new BoundClip(FindClip(clips, Text("clip")), !bool.TryParse(Text("loop"), out bool loop) || loop, Number("speed", 1f), []);
+                bound.Clip = new BoundClip(FindClip(clips, Text("clip"), skin), !bool.TryParse(Text("loop"), out bool loop) || loop, Number("speed", 1f), []);
                 break;
 
             case "blend.lerp":
@@ -257,8 +318,8 @@ public sealed class AnimationGraphInstance
                 bound.Kind = NodeKind.StateMachine;
                 bound.States = [.. node.States.Select(state =>
                 {
-                    AnimationClipData? clip = FindClip(clips, state.ClipName);
-                    return new BoundClip(clip, state.Loop, state.Speed, clip is null ? [] : [.. node.Events.Where(e => e.ClipName == clip.Name)]);
+                    AnimationClipData? clip = FindClip(clips, state.ClipName, skin);
+                    return new BoundClip(clip, state.Loop, state.Speed, clip is null ? [] : [.. node.Events.Where(e => e.ClipName == clip.Name || e.ClipName == state.ClipName)]);
                 })];
                 bound.DefaultState = Math.Max(0, FindState(node.States, Text("defaultState")));
                 bound.Transitions = [.. node.Transitions

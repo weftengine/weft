@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Weft.Content.Assets;
+using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
 
 namespace Weft.Content.Animation;
@@ -29,6 +30,10 @@ public enum TransitionCompare : byte
 }
 
 /// <summary>One state inside a <c>state.machine</c> node.</summary>
+/// <param name="Name">The state's name.</param>
+/// <param name="ClipName">The clip it plays: the name of one of the model's, or one of another file, <c>res://anims/walk.glb#Walk</c>.</param>
+/// <param name="Loop">Whether the clip starts again at its end.</param>
+/// <param name="Speed">The clip's speed.</param>
 public sealed record AnimationStateDef(string Name, string ClipName, bool Loop, float Speed);
 
 /// <summary>One transition rule inside a <c>state.machine</c> node.</summary>
@@ -243,7 +248,7 @@ public static class AnimationGraphCompiler
 
         foreach (string raw in text.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
-            string[] parts = raw.Split(':', StringSplitOptions.TrimEntries);
+            string[] parts = SplitState(raw);
             if (parts.Length < 2 || string.IsNullOrEmpty(parts[0]) || string.IsNullOrEmpty(parts[1]))
             {
                 diagnostics.Add($"Node '{nodeId}': invalid state '{raw}' (expected 'name:clip[:loop[:speed]]').");
@@ -262,6 +267,25 @@ public static class AnimationGraphCompiler
         }
 
         return list;
+    }
+
+    // name:clip[:loop[:speed]]. A clip of another file (res://anims/walk.glb#Walk) has a colon of its own, and may have more: what follows it is taken off the end.
+    private static string[] SplitState(string raw)
+    {
+        string[] parts = raw.Split(':', StringSplitOptions.TrimEntries);
+        if (parts.Length < 3 || !VfsPath.IsVirtual(raw[(raw.IndexOf(':') + 1)..].Trim()))
+        {
+            return parts;
+        }
+
+        int options = bool.TryParse(parts[^1], out _) ? 1 : bool.TryParse(parts[^2], out _) ? 2 : 0;
+        string clip = raw[(raw.IndexOf(':') + 1)..];
+        for (int i = 0; i < options; i++)
+        {
+            clip = clip[..clip.LastIndexOf(':')];
+        }
+
+        return [parts[0], clip.Trim(), .. parts[^options..]];
     }
 
     private static List<AnimationTransitionDef> ParseTransitions(string text, string nodeId, List<string> diagnostics)
@@ -351,7 +375,7 @@ public static class AnimationGraphCompiler
 
         foreach (string raw in text.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
-            int at = raw.IndexOf('@');
+            int at = VfsPath.IsVirtual(raw) ? raw.LastIndexOf('@') : raw.IndexOf('@'); // a path may have one
             int colon = at > 0 ? raw.IndexOf(':', at + 1) : -1;
             if (at <= 0 || colon <= at + 1 || colon >= raw.Length - 1)
             {

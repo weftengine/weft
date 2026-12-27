@@ -2,11 +2,16 @@ using System;
 using System.Linq;
 using System.Numerics;
 using Weft.Content.Animation;
+using Weft.Content.Assets;
+using Weft.Content.FileSystem;
 using Weft.Content.Graphs;
+using Weft.Core.Assets;
 using Weft.DevTools;
+using Weft.Editor.Assets;
 using Weft.Editor.Graphs;
 using Weft.Editor.Icons;
 using Weft.Editor.Inspector;
+using Weft.Host.Editing;
 using Weft.Native.CImGui;
 using ContentGraphNode = Weft.Content.Graphs.GraphNode;
 using ContentGraphPin = Weft.Content.Graphs.GraphPin;
@@ -24,6 +29,11 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
     /// <inheritdoc/>
     internal override GraphCanvasHooks CreateHooks() => new() { DrawNodeBody = DrawNodeBody };
 
+    private const string ClipProperty = "clip";
+
+    // What a person reads for the clip of a node: its name, or for one of another file the file's and its own (walk.glb#Walk).
+    internal static string ClipText(GraphProperty clip) => VfsPath.IsVirtual(clip.Value) && AssetRef.TryParse(clip.Value, out AssetRef reference) ? AssetCatalog.NameOf(reference.HasPath ? reference.Path : clip.Value) : clip.Value;
+
     // A line in the node that says what it plays or reads: the clip, the parameter.
     private static void DrawNodeBody(ContentGraphNode node, float width)
     {
@@ -35,8 +45,53 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
 
         ImGui.Dummy(Gui.V(new Vector2(0f, 2f)));
         ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
-        Ui.Text($"{FieldLabels.Humanize(summary.Name)}: {summary.Value}");
+        Ui.Text($"{FieldLabels.Humanize(summary.Name)}: {(summary.Name == ClipProperty ? ClipText(summary) : summary.Value)}");
         ImGui.PopStyleColor(1);
+    }
+
+    // The clip of a node: the name of one of the model's, typed (the graph does not know the model it will play on), or one of another file, picked from the list of the clips there are or dropped as a model file.
+    private static void DrawClip(EditorContext ctx, GraphEditorModel model, ContentGraphNode node, GraphProperty prop)
+    {
+        AssetCatalog catalog = ctx.Project.Catalog;
+        AssetPicker picker = catalog.PickerFor(AssetCatalog.ClipType);
+        string value = prop.Value;
+        Gui.PushId(node.Id);
+        ImGui.SetNextItemWidth(-(ImGui.GetFrameHeight() + ImGui.GetStyle()->ItemInnerSpacing.X));
+        if (Gui.InputText("##clip", ref value))
+        {
+            model.SetProperty(node.Id, GraphProperty.Text(prop.Name, value), merge: true);
+        }
+
+        if (VfsPath.IsVirtual(prop.Value))
+        {
+            Gui.Tooltip(prop.Value);
+        }
+
+        string? picked = null;
+        if (Gui.BeginDropTarget())
+        {
+            if (Gui.AcceptText("ASSET") is { } dropped && AssetKinds.TypeOfPath(dropped) == "model" && catalog.ClipsOf(dropped) is [string first, ..])
+            {
+                picked = AssetPart.Join(dropped, first);
+            }
+
+            Gui.EndDropTarget();
+        }
+
+        ImGui.SameLine(0f, ImGui.GetStyle()->ItemInnerSpacing.X);
+        if (IconUi.IconButton(ctx.Icons, IconId.FileAnimationGraph, "pick_clip", "Pick a clip of a model file"))
+        {
+            picker.Open();
+            Gui.OpenPopup("pick");
+        }
+
+        picked = ImGuiInspectorUi.DrawPicker(picker) ?? picked;
+        if (picked is not null)
+        {
+            model.SetProperty(node.Id, GraphProperty.Asset(prop.Name, catalog.RefOf(picked)));
+        }
+
+        Gui.PopId();
     }
 
     /// <inheritdoc/>
@@ -54,10 +109,16 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
             ImGui.Spacing();
             Gui.SeparatorText("Properties");
             bool any = false;
-            foreach (GraphProperty prop in node.Properties.Where(p => !p.IsRef))
+            foreach (GraphProperty prop in node.Properties.Where(p => !p.IsRef || p.Name == ClipProperty))
             {
                 any = true;
                 Ui.Text(FieldLabels.Humanize(prop.Name));
+                if (prop.Name == ClipProperty)
+                {
+                    DrawClip(ctx, model, node, prop);
+                    continue;
+                }
+
                 string value = prop.Value;
                 ImGui.SetNextItemWidth(-1f);
                 if (Gui.InputText($"##{node.Id}_{prop.Name}", ref value))
@@ -81,7 +142,7 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
         }
 
         Gui.SeparatorText("Graph");
-        Ui.Text(Weft.Content.FileSystem.VfsPath.FileName(model.Path));
+        Ui.Text(VfsPath.FileName(model.Path));
         ImGui.PushStyleColorVec4(ImGuiCol.Text, *ImGui.GetStyleColorVec4(ImGuiCol.TextDisabled));
         Ui.Text(model.Path);
         ImGui.PopStyleColor(1);

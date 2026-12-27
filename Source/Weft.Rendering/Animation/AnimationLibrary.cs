@@ -32,6 +32,7 @@ public sealed class AnimationLibrary
     private readonly Dictionary<string, ClipFile> _clipFiles = new(StringComparer.Ordinal);
     private readonly List<Entry> _entries = [];
     private readonly List<Task> _reads = [];
+    private readonly HashSet<string> _refused = new(StringComparer.Ordinal); // what was asked for and is not there: logged once
 
     private sealed class ClipFile(string path)
     {
@@ -121,6 +122,38 @@ public sealed class AnimationLibrary
         }
 
         return id;
+    }
+
+    /// <summary>As <see cref="Load"/>, but false when there is no such file, which is logged the first time.</summary>
+    internal bool TryLoad(string clip, out uint id)
+    {
+        try
+        {
+            id = Load(clip);
+            return true;
+        }
+        catch (Exception exception) when (exception is ContentException or IOException)
+        {
+            if (_refused.Add(clip))
+            {
+                Log.Error("Animation", $"{clip} cannot be played: {exception.Message}");
+            }
+
+            id = 0;
+            return false;
+        }
+    }
+
+    /// <summary>A number that is another one when the clip <paramref name="id"/> may be: its file was read, or read again.</summary>
+    internal int VersionOf(uint id)
+    {
+        if (Find(id) is not { } entry)
+        {
+            return 0;
+        }
+
+        _ = IsReading(entry.File);
+        return entry.File.Version;
     }
 
     /// <summary>What the clip <paramref name="id"/> was loaded as (<c>res://anims/walk.glb#Walk</c>), or null for an id the library does not know: what a scene saves instead of the number.</summary>
