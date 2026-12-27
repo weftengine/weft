@@ -421,6 +421,7 @@ public sealed unsafe class ViewportPanel
     private static void HandleDrop(EditorContext ctx, ViewportRenderer renderer, Vector2 min, Vector2 size)
     {
         ctx.DropHighlight = null;
+        ctx.DropJoint = null;
         if (ctx.Project.IsPlaying || !Gui.BeginDropTarget())
         {
             return;
@@ -429,6 +430,10 @@ public sealed unsafe class ViewportPanel
         if (Gui.PeekPayload("ASSET", out bool dropped) is { } bytes && System.Text.Encoding.UTF8.GetString(bytes) is { } material && MaterialDrop.IsMaterial(material))
         {
             DropMaterial(ctx, renderer, min, size, material, dropped);
+        }
+        else if (HierarchyPanel.PeekEntities(out bool released) is { } carried)
+        {
+            DropEntities(ctx, renderer, min, size, carried, released);
         }
         else if (Gui.AcceptText("ASSET") is { } path)
         {
@@ -486,34 +491,53 @@ public sealed unsafe class ViewportPanel
             return;
         }
 
-        DrawDropHint(min, size, plan);
+        DrawDropHint(min, size, plan.Hint, plan.Detail, plan.Refused);
+    }
+
+    /// <summary>Entities dragged from the Hierarchy over the viewport: shows the skeleton of the character under the pointer with the joint they would hang from, and hangs them from it when they are let go.</summary>
+    private static void DropEntities(EditorContext ctx, ViewportRenderer renderer, Vector2 min, Vector2 size, List<Entity> carried, bool dropped)
+    {
+        JointDropPlan plan = JointDrop.Plan(ctx.Project, carried, Picking.RayThrough(renderer.Camera, Gui.Mouse - min, size));
+        if (!plan.Refused)
+        {
+            ctx.DropJoint = (plan.Character, plan.Joint);
+        }
+
+        if (!dropped)
+        {
+            DrawDropHint(min, size, plan.Hint, null, plan.Refused);
+        }
+        else if (!plan.Refused && !ctx.Project.Attach(carried, plan.Character, plan.Joint, out string? refusal) && refusal is not null)
+        {
+            ctx.Message = refusal;
+        }
     }
 
     /// <summary>
     /// What the drop would do, in a box under the pointer (below the name of the file that the drag itself shows, which ImGui draws beside the pointer), clamped into the viewport: the hint, and under it
     /// in grey how to do the other thing. A refused drop is red.
     /// </summary>
-    private static void DrawDropHint(Vector2 min, Vector2 size, MaterialDropPlan plan)
+    private static void DrawDropHint(Vector2 min, Vector2 size, string hint, string? detail, bool refused)
     {
         float pad = Gui.Scaled(6f);
         float line = ImGui.GetTextLineHeight();
-        float width = Icons.IconUi.TextWidth(plan.Hint);
-        if (plan.Detail is { } detail)
+        float width = Icons.IconUi.TextWidth(hint);
+        if (detail is not null)
         {
             width = MathF.Max(width, Icons.IconUi.TextWidth(detail));
         }
 
-        var box = new Vector2(width + (2f * pad), ((plan.Detail is null ? 1 : 2) * line) + (2f * pad));
+        var box = new Vector2(width + (2f * pad), ((detail is null ? 1 : 2) * line) + (2f * pad));
         Vector2 at = Gui.Mouse + new Vector2(Gui.Scaled(16f), Gui.Scaled(40f));
         at = Vector2.Max(min, Vector2.Min(at, min + size - box));
         ImDrawList* draw = ImGui.GetWindowDrawList();
         ImGui.ImDrawListPushClipRect(draw, Gui.V(min), Gui.V(min + size), true);
         ImGui.ImDrawListAddRectFilled(draw, Gui.V(at), Gui.V(at + box), 0xE6201C18, Gui.Scaled(4f), ImDrawFlags.None);
-        ImGui.ImDrawListAddRect(draw, Gui.V(at), Gui.V(at + box), plan.Refused ? 0xFF5050E0 : 0xFFFFC85A, Gui.Scaled(4f), 1f, ImDrawFlags.None);
-        DrawLine(draw, at + new Vector2(pad), plan.Refused ? 0xFF8C8CFF : 0xFFF0F0F0, plan.Hint);
-        if (plan.Detail is { } more)
+        ImGui.ImDrawListAddRect(draw, Gui.V(at), Gui.V(at + box), refused ? 0xFF5050E0 : 0xFFFFC85A, Gui.Scaled(4f), 1f, ImDrawFlags.None);
+        DrawLine(draw, at + new Vector2(pad), refused ? 0xFF8C8CFF : 0xFFF0F0F0, hint);
+        if (detail is not null)
         {
-            DrawLine(draw, at + new Vector2(pad, pad + line), 0xFFA8A29A, more);
+            DrawLine(draw, at + new Vector2(pad, pad + line), 0xFFA8A29A, detail);
         }
 
         ImGui.ImDrawListPopClipRect(draw);

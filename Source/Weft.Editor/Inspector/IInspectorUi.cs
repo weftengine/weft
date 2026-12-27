@@ -85,6 +85,12 @@ public interface IInspectorUi
     AssetFieldResult AssetReference(string label, in AssetFieldView view, AssetPicker picker);
 
     /// <summary>
+    /// A field that holds one of <paramref name="names"/>: like <see cref="AssetReference"/>, with the names in the popup (<paramref name="title"/> over them, indented as they say until a filter is typed) and nothing to drop.
+    /// A <see cref="AssetFieldAction.Pick"/> has the name chosen as its path. A widget that cannot draw one says that nothing was done.
+    /// </summary>
+    AssetFieldResult NameReference(string label, in AssetFieldView view, string title, IReadOnlyList<ListedName> names) => default;
+
+    /// <summary>
     /// A text field: one line, or with <paramref name="multiline"/> a box of several. Returns true when the person changed the text this frame (and has written it into <paramref name="value"/>).
     /// </summary>
     bool TextInput(string label, ref string value, bool multiline);

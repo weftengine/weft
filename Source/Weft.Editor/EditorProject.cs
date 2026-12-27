@@ -2041,6 +2041,73 @@ public sealed class EditorProject : IDisposable
             return false;
         }
 
+        // What hangs from a joint goes to the same joint of the other character, held as it was.
+        List<IEditCommand> steps = StepsOf(plan, parent, entity => !(World.Has<Attachment>(entity) && !parent.IsNull && World.Has<ModelRenderer>(parent)));
+        string label = plan.Moved.Count == 1 ? "Move " + (World.GetName(plan.Moved[0]) ?? "entity") : $"Move {plan.Moved.Count} entities";
+        History.Execute(new CompositeCommand(label, steps));
+        History.Seal();
+        return true;
+    }
+
+    /// <summary>
+    /// Hangs <paramref name="entities"/> from a joint or a socket of the model on <paramref name="character"/> (its place in <see cref="ModelLibrary.JointsOf"/>), as one step: they become its children, get an <see cref="Attachment"/>, and
+    /// their <see cref="Transform"/> is put at the joint, with the size they had. They are selected. False when nothing was done; <paramref name="refusal"/> says why when it cannot be.
+    /// </summary>
+    public bool Attach(IReadOnlyList<Entity> entities, Entity character, int joint, out string? refusal)
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+        refusal = null;
+        List<Entity> attached = [.. WithoutStageRoot(entities).Where(World.IsAlive)];
+        if (IsPlaying || attached.Count == 0 || !World.TryGet(character, out ModelRenderer renderer) || joint < 0 || joint >= Session.Models.JointsOf(renderer.Model).Count)
+        {
+            return false;
+        }
+
+        var steps = new List<IEditCommand>();
+        if (attached.Exists(entity => World.GetParent(entity) != character))
+        {
+            if (SiblingMoves.Plan(World, attached, character, default, out refusal) is not { } plan)
+            {
+                return false;
+            }
+
+            steps.AddRange(StepsOf(plan, character, static _ => false));
+        }
+
+        string name = Session.Models.JointsOf(renderer.Model)[joint].Name;
+        ComponentInfo info = TypeRegistry.GetComponent<Attachment>();
+        Entity id = World.RegisterComponent(info);
+        byte[] value = BitConverter.GetBytes(Session.Models.Joints.IdOf(name));
+        string label = $"Attach {(attached.Count == 1 ? World.GetName(attached[0]) ?? "entity" : $"{attached.Count} entities")} to {name}";
+        steps.AddRange(attached.Where(entity => !World.Has(entity, id)).Select(entity => new AddComponentCommand(WorldRef, entity, id, value)));
+        if (FieldEditCommands.SetRegions(WorldRef, [.. attached.Where(entity => World.Has(entity, id))], id, [(0, value)], label) is { } change)
+        {
+            steps.Add(change);
+        }
+
+        foreach (Entity entity in attached.Where(World.Has<Transform>))
+        {
+            Transform held = Transform.Identity with { Scale = World.Get<Transform>(entity).Scale };
+            byte[] bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<Transform>(in held)).ToArray();
+            if (FieldEditCommands.SetRegions(WorldRef, [entity], World.Component<Transform>(), [(0, bytes)], label) is { } place)
+            {
+                steps.Add(place);
+            }
+        }
+
+        if (steps.Count == 0)
+        {
+            return false;
+        }
+
+        History.Execute(new CompositeCommand(label, steps));
+        History.Seal();
+        Selected.Set(attached, attached[^1]);
+        return true;
+    }
+
+    private List<IEditCommand> StepsOf(SiblingMove plan, Entity parent, Func<Entity, bool> keepsPlace)
+    {
         List<Entity> reparented = [.. plan.Reparented(World)];
         var steps = new List<IEditCommand>();
 
@@ -2069,14 +2136,11 @@ public sealed class EditorProject : IDisposable
             }
 
             taken.Add(name);
-            steps.Add(new ReparentCommand(WorldRef, entity, parent));
+            steps.Add(new ReparentCommand(WorldRef, entity, parent, keepsPlace(entity)));
         }
 
         steps.Add(new ChildOrderCommand(WorldRef, parent, plan.Order, "Order"));
-        string label = plan.Moved.Count == 1 ? "Move " + (World.GetName(plan.Moved[0]) ?? "entity") : $"Move {plan.Moved.Count} entities";
-        History.Execute(new CompositeCommand(label, steps));
-        History.Seal();
-        return true;
+        return steps;
     }
 
     /// <summary>

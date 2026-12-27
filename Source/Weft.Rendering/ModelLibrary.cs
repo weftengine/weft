@@ -116,6 +116,9 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
         /// <summary>The model's sockets, kept with <see cref="Animation"/>.</summary>
         public IReadOnlyList<ImportSocket> Sockets { get; set; } = [];
 
+        /// <summary>What <see cref="JointsOf"/> made of the skin and the sockets it was made from.</summary>
+        public (SkinData? Skin, IReadOnlyList<ImportSocket> Sockets, IReadOnlyList<Animation.ModelJoint> List)? Joints { get; set; }
+
         /// <summary>What a worker read, until the render thread has made the model from it.</summary>
         public ModelData? Decoded { get; set; }
 
@@ -889,6 +892,26 @@ public sealed partial class ModelLibrary : EngineObject, IDisposable
     /// <summary>The attachment points of model <paramref name="id"/>, read with its skins and clips (<see cref="AnimationDataOf"/>); none for an id the library does not know.</summary>
     public IReadOnlyList<ImportSocket> SocketsOf(uint id) =>
         AnimationDataOf(id) is null || !_models.TryGetValue(id, out Entry? entry) ? [] : entry.Model is { } onGpu ? onGpu.Sockets : entry.Sockets;
+
+    /// <summary>
+    /// The joints and the sockets of model <paramref name="id"/>, for tools that show them or let a person choose one. Empty for a model without any, for an id the library does not know, and while the model is being read.
+    /// </summary>
+    public IReadOnlyList<Animation.ModelJoint> JointsOf(uint id)
+    {
+        if (IsReadingAnimationOf(id) || AnimationDataOf(id) is not { } data || !_models.TryGetValue(id, out Entry? entry))
+        {
+            return [];
+        }
+
+        SkinData? skin = data.Skins.Count > 0 ? data.Skins[0] : null;
+        IReadOnlyList<ImportSocket> sockets = SocketsOf(id);
+        if (entry.Joints is not { } known || !ReferenceEquals(known.Skin, skin) || !ReferenceEquals(known.Sockets, sockets))
+        {
+            entry.Joints = known = (skin, sockets, Animation.ModelJoint.ListOf(skin, sockets));
+        }
+
+        return known.List;
+    }
 
     /// <summary>
     /// Whether the skins and clips of model <paramref name="id"/> are being read by a worker, which is asked for them when nobody has: what plays the model every frame waits for them instead of reading the file on its own

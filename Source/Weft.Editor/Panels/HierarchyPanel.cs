@@ -174,7 +174,7 @@ public sealed unsafe class HierarchyPanel
     }
 
     /// <summary>The entities a drag carries: one under "ENTITY", several under "ENTITIES" (their ids in a row). Null when it carries none. <paramref name="dropped"/> says whether they were let go here or only hover.</summary>
-    private static List<Entity>? PeekEntities(out bool dropped)
+    internal static List<Entity>? PeekEntities(out bool dropped)
     {
         if (Gui.PeekPayload("ENTITY", out dropped) is { Length: 8 } one)
         {

@@ -176,6 +176,19 @@ internal sealed class FakeInspectorUi : IInspectorUi
         return true;
     }
 
+    public AssetFieldResult NameReference(string label, in AssetFieldView view, string title, IReadOnlyList<ListedName> names)
+    {
+        _last = label;
+        Drawn.Add(new DrawnWidget("name", label, view.Mixed, IsDisabled, Text: view.ShownText, Asset: view));
+        PopupListed[label] = [.. names.Select(n => new string(' ', n.Depth) + n.Name + (n.Note is null ? "" : $" ({n.Note})"))];
+        if (AssetPickTo.TryGetValue(label, out string? picked))
+        {
+            return new AssetFieldResult(AssetFieldAction.Pick, picked);
+        }
+
+        return AssetClear.Contains(label) ? new AssetFieldResult(AssetFieldAction.Clear) : default;
+    }
+
     public AssetFieldResult AssetReference(string label, in AssetFieldView view, AssetPicker picker)
     {
         _last = label;

@@ -179,6 +179,7 @@ public sealed class DrawerTable
         NavigationRows.RegisterIn(table);
         ParticleRows.RegisterIn(table);
         TerrainRows.RegisterIn(table);
+        AttachmentRows.RegisterIn(table);
         return table;
     }
 

@@ -42,5 +42,11 @@ public enum AssetFieldAction
     Show,
 }
 
+/// <summary>A name in the popup of a field that holds one of a list (<see cref="IInspectorUi.NameReference"/>).</summary>
+/// <param name="Name">The name, which is what the field holds.</param>
+/// <param name="Depth">How far it is indented under the ones before it.</param>
+/// <param name="Note">What it is, in grey after it, or null.</param>
+public readonly record struct ListedName(string Name, int Depth = 0, string? Note = null);
+
 /// <summary>An action on an asset field, with the virtual path it names for <see cref="AssetFieldAction.Pick"/> and <see cref="AssetFieldAction.Drop"/>.</summary>
 public readonly record struct AssetFieldResult(AssetFieldAction Action, string? Path = null);

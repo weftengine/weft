@@ -822,12 +822,19 @@ public static unsafe class EditorApp
                         {
                             _ = Editing.RagdollGizmos.Draw(project.Session.DebugDraw, project.World, project.ModelRagdolls, selected, placed.ToTrs());
                         }
+
+                        _ = Editing.SkeletonGizmos.DrawAttached(project.Session.DebugDraw, project.World, project.Session.Models, project.IsPlaying ? project.Session.Animation : null, selected);
                     }
                 }
 
                 if (ctx.Gizmo.Colliders != Editing.ColliderGizmoMode.Off)
                 {
                     Editing.ColliderGizmos.Draw(project.Session.DebugDraw, project.World, new Editing.ProjectColliderSource(project), ctx.Gizmo.Colliders, project.Selected.Items);
+                }
+
+                if (ctx.DropJoint is { } over)
+                {
+                    _ = Editing.SkeletonGizmos.Draw(project.Session.DebugDraw, project.World, project.Session.Models, null, over.Character, over.Joint);
                 }
 
                 if (ctx.DropHighlight is { } drop)

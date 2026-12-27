@@ -125,7 +125,7 @@ public struct Attachment
     /// The joint or the socket, by the id of its name in <see cref="ModelLibrary.Joints"/> (scripts get one from <c>animation:joint</c>); a scene has the name after a <c>#</c>: <c>&lt;Attachment Joint="#RightHand"/&gt;</c>. A socket goes
     /// before a joint of the same name.
     /// </summary>
-    [Property(Category = "Attachment", Asset = "joint")]
+    [Property(Asset = "joint")]
     public uint Joint;
 }
 

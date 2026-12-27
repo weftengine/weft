@@ -227,6 +227,112 @@ public sealed unsafe class ImGuiInspectorUi : IInspectorUi
         return result;
     }
 
+    private string _nameFilter = "";
+
+    /// <inheritdoc/>
+    public AssetFieldResult NameReference(string label, in AssetFieldView view, string title, IReadOnlyList<ListedName> names)
+    {
+        Gui.PushId(label);
+        AssetFieldResult result = default;
+        bool open = ReferenceButton(view.Broken ? IconId.Warning : IconId.Transform, view.ShownText, view.Empty || view.Mixed, view.Broken, ReferenceWidth(label));
+        if (view.Detail is { } detail)
+        {
+            Gui.Tooltip(detail);
+        }
+
+        if (open)
+        {
+            _nameFilter = "";
+            Gui.OpenPopup("pick");
+        }
+
+        if (DrawNames(title, names) is { } picked)
+        {
+            result = new AssetFieldResult(AssetFieldAction.Pick, picked);
+        }
+
+        if (ClearButton(!view.Empty))
+        {
+            result = new AssetFieldResult(AssetFieldAction.Clear);
+        }
+
+        if (view.Problem is { } problem)
+        {
+            Ui.TextColored(EditorTheme.Error.ToVector4(), problem);
+        }
+
+        Gui.PopId();
+        Remember(false);
+        return result;
+    }
+
+    private string? DrawNames(string title, IReadOnlyList<ListedName> names)
+    {
+        if (!Gui.BeginPopup("pick"))
+        {
+            return null;
+        }
+
+        string? picked = null;
+        Ui.Text(title);
+        if (ImGui.IsWindowAppearing())
+        {
+            ImGui.SetKeyboardFocusHere(0);
+        }
+
+        ImGui.SetNextItemWidth(Gui.Scaled(320));
+        Gui.InputText("##filter", ref _nameFilter);
+        if (Gui.BeginChild("##list", Gui.Scaled(320, 320)))
+        {
+            bool any = false;
+            for (int i = 0; i < names.Count; i++)
+            {
+                ListedName row = names[i];
+                if (_nameFilter.Length > 0 && !row.Name.Contains(_nameFilter, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                any = true;
+                float indent = _nameFilter.Length > 0 ? 0f : row.Depth * ImGui.GetFontSize() * 0.75f;
+                if (indent > 0f)
+                {
+                    ImGui.Indent(indent);
+                }
+
+                if (Gui.Selectable($"{row.Name}##{i}", false))
+                {
+                    picked = row.Name;
+                }
+
+                if (row.Note is { } note)
+                {
+                    Gui.SameLine();
+                    Ui.TextColored(EditorTheme.TextMutedColor.ToVector4(), note);
+                }
+
+                if (indent > 0f)
+                {
+                    ImGui.Unindent(indent);
+                }
+            }
+
+            if (!any)
+            {
+                Ui.Text(names.Count == 0 ? "There is none." : "Nothing matches.");
+            }
+        }
+
+        Gui.EndChild();
+        if (picked is not null)
+        {
+            Gui.ClosePopup();
+        }
+
+        Gui.EndPopup();
+        return picked;
+    }
+
     // The label in its column, then the room for the field: all but the width of the small x that clears it (the room is kept when there is nothing to clear, so the fields of a form end at the same place).
     private float ReferenceWidth(string label) => Math.Max(ImGui.GetFontSize() * 3f, Gui.BeginField(label) - ClearWidth());
 
