@@ -45,8 +45,9 @@ public static class AnimationSampler
         pose.ResetToRestPose(skin);
         float t = WrapTime(time, clip.Duration, loop);
 
-        foreach (AnimationChannelData ch in clip.Channels)
+        for (int c = 0; c < clip.Channels.Count; c++)
         {
+            AnimationChannelData ch = clip.Channels[c];
             float[] times = ch.Times;
             float[] values = ch.Values;
             int stride = ch.ComponentsPerValue;
@@ -100,6 +101,26 @@ public static class AnimationSampler
                     break;
             }
         }
+    }
+
+    /// <summary>The translation of joint <paramref name="joint"/> at <paramref name="time"/> (from 0 to the clip's duration): its rest translation when the clip does not move it.</summary>
+    internal static Vector3 SampleTranslation(AnimationClipData clip, SkinData skin, int joint, float time)
+    {
+        for (int c = 0; c < clip.Channels.Count; c++)
+        {
+            AnimationChannelData ch = clip.Channels[c];
+            if (ch.Path == AnimationTargetPath.Translation && ch.TargetIndex == joint && ch.Times.Length > 0 && ch.ComponentsPerValue >= 3)
+            {
+                (int i0, int i1, float u, float dt) = FindBracket(ch.Times, time);
+                int values = ch.Interpolation == AnimationInterpolation.CubicSpline ? (i1 * 3) + 3 : i1 + 1;
+                if (ch.Values.Length >= values * ch.ComponentsPerValue)
+                {
+                    return SampleVec3(ch.Interpolation, ch.Values, ch.ComponentsPerValue, i0, i1, u, dt);
+                }
+            }
+        }
+
+        return skin.Joints[joint].RestTranslation;
     }
 
     private static (int I0, int I1, float U, float Dt) FindBracket(float[] times, float t)

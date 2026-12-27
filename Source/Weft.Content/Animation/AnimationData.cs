@@ -68,6 +68,23 @@ public sealed class SkinData(string name, SkeletonJoint[] joints)
         return false;
     }
 
+    /// <summary>Whether joint <paramref name="joint"/> is <paramref name="ancestor"/> or below it.</summary>
+    public bool IsInSubtree(int joint, int ancestor)
+    {
+        int guard = Joints.Length;
+        while ((uint)joint < (uint)Joints.Length && guard-- > 0)
+        {
+            if (joint == ancestor)
+            {
+                return true;
+            }
+
+            joint = Joints[joint].ParentIndex;
+        }
+
+        return false;
+    }
+
     /// <summary>Returns the index of the joint named <paramref name="name"/>, or <c>-1</c>.</summary>
     public int FindJoint(string name)
     {

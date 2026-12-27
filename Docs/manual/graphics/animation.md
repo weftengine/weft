@@ -81,6 +81,26 @@ Graphs save as readable XML (`.wagh`):
 </AnimationGraph>
 ```
 
+A graph is read again when its file changes ([Hot reload](../running/hot-reload.md)): the entities that have it play the new one, with their parameters. A graph with an error is logged, and the old one keeps playing.
+
+### Events
+
+An event of a state machine (`Walk@0.3:Step`) fires each time the clip of the active state plays past its time, in either direction. An event at `0` fires when the state is entered and at the start of every loop; one at the clip's duration when it ends.
+
+### Root motion
+
+With root motion on, a graph does not move the root joint: it stays where each clip starts, and `root_motion_delta` is what the clips moved it by in the last frame, for the script to move the entity with. The movement goes on across the end of a loop, and is blended as the poses are between two clips or states. It is a translation in the model's space; a turn of the root stays in the pose. Clips played without a graph have none.
+
+```lua
+local Animator, Transform = world:component("Animator"), world:component("Transform")
+animation:set_graph(hero, "res://hero.wagh")
+animation:set_root_motion(hero, true, "Hips")
+
+world:system("Walk", { Animator, Transform }, function(entity, _, transform)
+	transform.Position += transform.Rotation * animation:root_motion_delta(entity)
+end, "on_update")
+```
+
 ## Ragdolls
 
 To transition a skinned character into physics bodies and blend back to animation, add a `Ragdoll` component ([Ragdolls](../physics/ragdolls.md)). Ragdoll poses apply after clips, graphs, and IK.

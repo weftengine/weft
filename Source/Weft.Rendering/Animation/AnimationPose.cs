@@ -43,6 +43,9 @@ public sealed class AnimationPose
     /// <summary>Morph target weights.</summary>
     public float[] MorphWeights { get; }
 
+    /// <summary>How far the root joint moved to get to this pose, in its parent's space, when the pose is of a graph with root motion (<see cref="AnimationGraphInstance.RootMotion"/>).</summary>
+    internal Vector3 RootTravel { get; set; }
+
     /// <summary>Number of joints in this pose.</summary>
     public int JointCount => Translations.Length;
 
@@ -72,6 +75,7 @@ public sealed class AnimationPose
         }
 
         Array.Clear(MorphWeights);
+        RootTravel = Vector3.Zero;
     }
 
     /// <summary>
@@ -110,6 +114,7 @@ public sealed class AnimationPose
         Array.Copy(other.Rotations, Rotations, Math.Min(Rotations.Length, other.Rotations.Length));
         Array.Copy(other.Scales, Scales, Math.Min(Scales.Length, other.Scales.Length));
         Array.Copy(other.MorphWeights, MorphWeights, Math.Min(MorphWeights.Length, other.MorphWeights.Length));
+        RootTravel = other.RootTravel;
     }
 
     /// <summary>

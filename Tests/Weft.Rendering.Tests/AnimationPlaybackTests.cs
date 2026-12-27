@@ -1,0 +1,236 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using Weft.Content;
+using Weft.Content.Animation;
+using Weft.Content.Assets;
+using Weft.Content.FileSystem;
+using Weft.Content.Graphs;
+using Weft.Content.Import;
+using Weft.Content.Models;
+using Weft.Core.Assets;
+using Weft.Ecs;
+using Weft.Graphics;
+using Weft.Graphics.Tests;
+using Weft.Rendering.Animation;
+using Xunit;
+using Entity = Weft.Reflection.Entity;
+
+namespace Weft.Rendering.Tests;
+
+/// <summary>What the animation of an entity does over time: root motion, events, fades, graphs that change on disk, and IK on the skeletons models have.</summary>
+public class AnimationPlaybackTests(GpuFixture gpu) : GpuTest(gpu)
+{
+    private const float Step = 0.4f;
+
+    private static SkeletonJoint Joint(string name, int parent, Vector3 rest) => new(name, parent, Matrix4x4.Identity, rest, Quaternion.Identity, Vector3.One);
+
+    private static AnimationChannelData Moves(int joint, Vector3 from, Vector3 to) =>
+        new(joint, "", AnimationTargetPath.Translation, AnimationInterpolation.Linear, [0f, 1f], [from.X, from.Y, from.Z, to.X, to.Y, to.Z], 3);
+
+    // Hips a metre up, whose clips walk 2 m and run 10 m in a second, and an arm of four joints: the third is a twist bone between the elbow and the hand.
+    private static SkinData Skeleton() => new("Rig",
+    [
+        Joint("Hips", -1, new Vector3(0, 1, 0)),
+        Joint("Upper", 0, new Vector3(0, 0, 0)),
+        Joint("Lower", 1, new Vector3(1, 0, 0)),
+        Joint("Twist", 2, new Vector3(0.5f, 0, 0)),
+        Joint("Hand", 3, new Vector3(0.5f, 0, 0)),
+    ]);
+
+    private static AnimationClipData[] Clips() =>
+    [
+        new("Idle", 1f, [Moves(0, new Vector3(0, 1, 0), new Vector3(0, 1, 0))]),
+        new("Walk", 1f, [Moves(0, new Vector3(0, 1, 0), new Vector3(2, 1, 0))]),
+        new("Run", 1f, [Moves(0, new Vector3(0, 1, 0), new Vector3(10, 1, 0))]),
+        new("Raised", 1f, [Moves(0, new Vector3(0, 5, 0), new Vector3(0, 5, 0))]),
+    ];
+
+    private static string Graph(string type, params (string Name, string Value)[] properties)
+    {
+        GraphNode node = AnimationGraphRegistry.CreateNode("n", type, 0f, 0f) with { Properties = [.. properties.Select(p => GraphProperty.Text(p.Name, p.Value))] };
+        return new GraphDocument { Format = AssetFormats.AnimationGraph, Nodes = [node, AnimationGraphRegistry.CreateNode("o", "output.pose", 0f, 0f)], Links = [new GraphLink("n", "out", "o", "in")] }.ToXml();
+    }
+
+    private static string Machine(string states, string transitions = "", string events = "") => Graph("state.machine", ("states", states), ("transitions", transitions), ("events", events));
+
+    private static AnimationGraphInstance Instance(string xml)
+    {
+        AnimationGraphCompileResult result = AnimationGraphCompiler.Compile(GraphDocument.Parse(xml, "test.wagh", AssetFormats.AnimationGraph));
+        Assert.True(result.Success, string.Join(" ", result.Diagnostics));
+        return new AnimationGraphInstance(result.Graph!);
+    }
+
+    [Fact]
+    public void RootMotionWalksOnThroughTheEndOfALoop()
+    {
+        SkinData skin = Skeleton();
+        AnimationPose pose = AnimationPose.FromRestPose(skin);
+        AnimationGraphInstance graph = Instance(Graph("clip.sample", ("clip", "Walk")));
+        graph.RootMotion = true;
+        for (int i = 0; i < 8; i++)
+        {
+            graph.Evaluate(skin, Clips(), Step, pose);
+            Assert.Equal(new Vector3(0.8f, 0f, 0f), Rounded(graph.LastRootMotionDelta));
+            Assert.Equal(new Vector3(0f, 1f, 0f), pose.Translations[0]);   // the hips stay at their height
+        }
+
+        graph.Evaluate(skin, Clips(), 2.5f, pose);   // more than two loops in a frame
+        Assert.Equal(new Vector3(5f, 0f, 0f), Rounded(graph.LastRootMotionDelta));
+
+        AnimationGraphInstance back = Instance(Graph("clip.sample", ("clip", "Walk"), ("speed", "-1")));
+        back.RootMotion = true;
+        back.Evaluate(skin, Clips(), Step, pose);
+        Assert.Equal(new Vector3(-0.8f, 0f, 0f), Rounded(back.LastRootMotionDelta));
+    }
+
+    [Fact]
+    public void RootMotionIsBlendedAsThePosesAreAndDoesNotJumpWhenTheStateChanges()
+    {
+        SkinData skin = Skeleton();
+        AnimationPose pose = AnimationPose.FromRestPose(skin);
+        AnimationGraphInstance graph = Instance(Machine("Walk:Walk;Run:Run", "Walk->Run:speed>0.5:0.4"));
+        graph.RootMotion = true;
+        for (int i = 0; i < 9; i++)
+        {
+            graph.Evaluate(skin, Clips(), 0.1f, pose);
+            Assert.Equal(0.2f, graph.LastRootMotionDelta.X, 3);
+        }
+
+        // 0.2 m a step becomes 1 m a step, a quarter of the way in each of the four steps of the transition.
+        graph.SetParam("speed", 1f);
+        foreach (float expected in new[] { 0.4f, 0.6f, 0.8f, 1f, 1f })
+        {
+            graph.Evaluate(skin, Clips(), 0.1f, pose);
+            Assert.Equal(expected, graph.LastRootMotionDelta.X, 3);
+        }
+    }
+
+    [Fact]
+    public void RootMotionOfAJointBelowOthersIsInTheSpaceOfTheModel()
+    {
+        var skin = new SkinData("Rig", [Joint("Armature", -1, Vector3.Zero) with { RestRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2), RestScale = new Vector3(0.5f) }, Joint("Hips", 0, new Vector3(0, 1, 0))]);
+        AnimationClipData[] clips = [new("Walk", 1f, [Moves(1, new Vector3(0, 1, 0), new Vector3(2, 1, 0))])];
+        AnimationGraphInstance graph = Instance(Graph("clip.sample", ("clip", "Walk")));
+        graph.RootMotion = true;
+        graph.RootJointIndex = 1;
+        graph.Evaluate(skin, clips, 0.5f, AnimationPose.FromRestPose(skin));
+        Assert.Equal(new Vector3(0f, 0f, -0.5f), Rounded(graph.LastRootMotionDelta));
+    }
+
+    private static Vector3 Rounded(Vector3 v) => new(MathF.Round(v.X, 3) + 0f, MathF.Round(v.Y, 3) + 0f, MathF.Round(v.Z, 3) + 0f);
+
+    [Theory]
+    [InlineData("Walk:Walk:true:1", "Walk@0:Start", 12, 2)]        // at the beginning of the state, and of the second loop
+    [InlineData("Walk:Walk:false:1", "Walk@0:Start", 12, 1)]
+    [InlineData("Walk:Walk:false:1", "Walk@1:End", 12, 1)]
+    [InlineData("Walk:Walk:true:1", "Walk@0.25:Half", 12, 1)]
+    [InlineData("Walk:Walk:true:-1", "Walk@0.25:Half", 12, 1)]     // backward
+    [InlineData("Walk:Walk:true:-1", "Walk@0.95:Late", 12, 2)]
+    public void AnEventFiresEachTimeItsMomentIsPlayed(string state, string events, int steps, int expected)
+    {
+        SkinData skin = Skeleton();
+        AnimationPose pose = AnimationPose.FromRestPose(skin);
+        AnimationGraphInstance graph = Instance(Machine(state, events: events));
+        var fired = new List<string>();
+        for (int i = 0; i < steps; i++)
+        {
+            graph.Evaluate(skin, Clips(), 0.09f, pose, fired.Add);
+        }
+
+        Assert.Equal(expected, fired.Count);
+    }
+
+    [Fact]
+    public void AClipWithNoWeightKeepsItsTime()
+    {
+        SkinData skin = Skeleton();
+        AnimationPose pose = AnimationPose.FromRestPose(skin);
+        GraphNode Clip(string id, string clip) => AnimationGraphRegistry.CreateNode(id, "clip.sample", 0f, 0f) with { Properties = [GraphProperty.Text("clip", clip)] };
+        var doc = new GraphDocument
+        {
+            Format = AssetFormats.AnimationGraph,
+            Nodes = [Clip("a", "Idle"), Clip("b", "Walk"), AnimationGraphRegistry.CreateNode("l", "blend.lerp", 0f, 0f) with { Properties = [GraphProperty.Text("param", "w")] }, AnimationGraphRegistry.CreateNode("o", "output.pose", 0f, 0f)],
+            Links = [new GraphLink("a", "out", "l", "a"), new GraphLink("b", "out", "l", "b"), new GraphLink("l", "out", "o", "in")],
+        };
+        AnimationGraphInstance graph = Instance(doc.ToXml());
+        graph.SetParam("w", 0f);
+        graph.Evaluate(skin, Clips(), 0.5f, pose);
+        Assert.Equal(0f, pose.Translations[0].X, 3);
+        graph.SetParam("w", 1f);
+        graph.Evaluate(skin, Clips(), 0.25f, pose);
+        Assert.Equal(1.5f, pose.Translations[0].X, 3);
+    }
+
+    /// <summary>A game folder with a skinned model, its library and the animation system, without a GPU unless the test attaches one.</summary>
+    private sealed class Stage : IDisposable
+    {
+        private readonly List<string> _imported = [];
+
+        public Stage()
+        {
+            Folder = Directory.CreateTempSubdirectory("weft-animation").FullName;
+            WriteModel("actor", Skeleton());
+            Files.Mount("res://", new DirectorySource(Folder));
+            Models = new ModelLibrary(Files, new ContentLoader(Files));
+            Animation = new AnimationSystem(World, Models, Files);
+        }
+
+        public string Folder { get; }
+
+        public VirtualFileSystem Files { get; } = new();
+
+        public ModelLibrary Models { get; }
+
+        public World World { get; } = new();
+
+        public AnimationSystem Animation { get; }
+
+        public void WriteModel(string name, SkinData skin)
+        {
+            Vertex[] vertices = [new() { Position = Vector3.Zero, Normal = Vector3.UnitZ }, new() { Position = Vector3.UnitX, Normal = Vector3.UnitZ }, new() { Position = Vector3.UnitY, Normal = Vector3.UnitZ }];
+            var mesh = new MeshData("body", vertices, [0, 1, 2], 0, Vector3.Zero, new Vector3(1, 1, 0)) { SkinVertices = [new(0, 0, 0, 0, Vector4.UnitX), new(0, 0, 0, 0, Vector4.UnitX), new(0, 0, 0, 0, Vector4.UnitX)] };
+            var model = new ModelData
+            {
+                Name = name,
+                Meshes = [mesh],
+                Instances = [new MeshInstance(0, Matrix4x4.Identity, SkinIndex: 0)],
+                Materials = [new MaterialData { Name = "m", Unlit = true }],
+                Textures = [],
+                Lights = [],
+                Skins = [skin],
+                Animations = Clips(),
+                BoundsMin = Vector3.Zero,
+                BoundsMax = new Vector3(1, 1, 0),
+            };
+            Directory.CreateDirectory(Path.Combine(Folder, "imported"));
+            File.WriteAllBytes(Path.Combine(Folder, "imported", name + ".gltf.wmdl"), WmdlFile.Write(model));
+            _imported.Add($"<Import source=\"{name}.gltf\" artifact=\"imported/{name}.gltf.wmdl\" key=\"\"/>");
+            File.WriteAllText(Path.Combine(Folder, "imported", "index.xml"), $"<Imports version=\"1\">{string.Concat(_imported)}</Imports>");
+        }
+
+        public void WriteGraph(string name, string xml) => File.WriteAllText(Path.Combine(Folder, name + ".wagh"), xml);
+
+        public Entity Spawn(string model = "actor")
+        {
+            Entity entity = World.CreateEntity();
+            World.Set(entity, new ModelRenderer { Model = Models.Load($"res://{model}.gltf") });
+            return entity;
+        }
+
+        /// <summary>Where joint <paramref name="joint"/> is in the model's space (the inverse bind matrices of the test's skins are the identity).</summary>
+        public Vector3 At(Entity entity, int joint) => Animation.GetSkinMatrices(entity).Span[joint].Translation;
+
+        public void Dispose()
+        {
+            Animation.Dispose();
+            World.Dispose();
+            Models.Dispose();
+            Directory.Delete(Folder, recursive: true);
+        }
+    }
+
+}
