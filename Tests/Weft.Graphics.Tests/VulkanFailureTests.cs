@@ -65,4 +65,22 @@ public sealed unsafe class VulkanFailureTests(GpuFixture gpu) : GpuTest(gpu)
         instance.Dispose();
     }
 
+    [Theory]
+    [InlineData(VkResult.ErrorOutOfHostMemory)]
+    [InlineData(VkResult.ErrorDeviceLost)]
+    public void AFrameThatCannotBeSubmittedIsNotWaitedFor(VkResult result)
+    {
+        RequireVulkan();
+        using VulkanInstance instance = InstanceReplacing("vkQueueSubmit2", result);
+        using VulkanDevice device = VulkanDevice.Create(instance);
+        VulkanException e = Assert.Throws<VulkanException>(() =>
+        {
+            using FrameLoop loop = device.CreateFrameLoop();
+            loop.EndFrame(loop.BeginFrame()!);
+            s_fail = true;
+            loop.EndFrame(loop.BeginFrame()!);
+        });
+        Assert.Equal(result, e.Result);
+        Assert.Empty(device.TakeValidationErrors());
+    }
 }

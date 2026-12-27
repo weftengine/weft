@@ -136,9 +136,7 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
         slot.End();
 
         VkDeviceCommands commands = _device.Commands;
-        _submitted++;
-        slot.SubmittedValue = _submitted;
-
+        ulong value = _submitted + 1;
         var commandInfo = new VkCommandBufferSubmitInfo { CommandBuffer = slot.CommandBuffer };
         var waits = stackalloc VkSemaphoreSubmitInfo[1];
         var signals = stackalloc VkSemaphoreSubmitInfo[2];
@@ -150,7 +148,7 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
             signals[signalCount++] = new VkSemaphoreSubmitInfo { Semaphore = ((VulkanSwapchain)Swapchain!).PresentSemaphore(frame.ImageIndex), StageMask = VkPipelineStageFlagBits2.AllCommands };
         }
 
-        signals[signalCount++] = new VkSemaphoreSubmitInfo { Semaphore = _timeline, Value = _submitted, StageMask = VkPipelineStageFlagBits2.AllCommands };
+        signals[signalCount++] = new VkSemaphoreSubmitInfo { Semaphore = _timeline, Value = value, StageMask = VkPipelineStageFlagBits2.AllCommands };
 
         var submit = new VkSubmitInfo2
         {
@@ -166,6 +164,10 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
         {
             VulkanException.Check(commands.QueueSubmit2(_device.Queue, 1, &submit, default), "vkQueueSubmit2");
         }
+
+        // Only what was submitted is waited for: a value that no submission signals never comes.
+        _submitted = value;
+        slot.SubmittedValue = value;
 
         if (slot.WaitsForAcquire)
         {
@@ -215,7 +217,15 @@ public sealed unsafe class VulkanFrameLoop : FrameLoop
 
     public override void Dispose()
     {
-        WaitIdle();
+        try
+        {
+            WaitIdle();
+        }
+        catch (VulkanException e) when (e.Result == VkResult.ErrorDeviceLost)
+        {
+            // The device that is lost has nothing left to finish, and the error that ends the program is the first one.
+        }
+
         foreach (Slot slot in _slots)
         {
             slot.Dispose();
