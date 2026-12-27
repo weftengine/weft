@@ -235,4 +235,50 @@ public sealed unsafe class PanelInteractionTests : IDisposable
             return 0;
         }
     }
+
+    [Fact]
+    public void AfterTheLinksAndNodesOfAGraphChangedNothingElseIsSelected()
+    {
+        _rig.Write("game/shaders/water.vshd", MaterialGraphRegistry.CreateDefaultGraph(AssetUid.New()).ToXml());
+        var model = new GraphEditorModel(_rig.Project.Session.Files!, "res://shaders/water.vshd");
+        Content.Graphs.GraphNode first = model.AddNode("math.add", 0f, 0f);
+        Content.Graphs.GraphNode second = model.AddNode("math.add", 0f, 200f);
+        foreach ((string node, string pin) in new[] { (first.Id, "a"), (first.Id, "b"), (second.Id, "a"), (second.Id, "b") })
+        {
+            Assert.True(model.TryAddLink("color", "rgb", node, pin, out string? error), error);
+        }
+
+        using var canvas = new GraphCanvas(GraphKind.Material, new GraphCanvasHooks());
+        void Draw()
+        {
+            _ = Ui.Begin("Graph");
+            canvas.Draw(_context, model);
+            Ui.End();
+        }
+
+        Frame(Draw);
+        Frame(Draw);
+        int links = model.Document.Links.Count;
+        AnodesEditor* before = canvas.Enter();
+        Nodes.SelectLink(links - 3);                           // the first link into the first node, whose number the first one into the second node gets when it goes
+        Nodes.EditorSet(before);
+        Frame(Draw);
+        _ = model.Remove([first.Id], []);                      // the menu's Delete on another node
+        Frame(Draw);
+        int left = model.Document.Links.Count;
+        Assert.True(left < links);
+        canvas.DeleteSelection(model);
+        Assert.Equal(left, model.Document.Links.Count);        // no link was selected any more
+
+        canvas.Select(second.Id);
+        Frame(Draw);
+        Assert.Equal([second.Id], canvas.SelectedNodes);
+        _ = model.Remove([second.Id], []);
+        Frame(Draw);
+        Frame(Draw);
+        _ = model.AddNode("math.add", 50f, 50f);
+        Frame(Draw);
+        Frame(Draw);
+        Assert.Empty(canvas.SelectedNodes);
+    }
 }

@@ -74,7 +74,7 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
     private sealed record FrameDrag(int Index, GraphGroup Start, bool Resize, List<(string Id, Vector2 Position)> Carried);
 
     // Each canvas has an editor of its own in the node editor (its panning, its nodes, its selection): the other editors on the screen (the render graph, the other graph window) have theirs. The one that was current is given back.
-    private AnodesEditor* Enter()
+    internal AnodesEditor* Enter()
     {
         _editor = _editor != null ? _editor : Nodes.EditorCreate();
         AnodesEditor* previous = Nodes.EditorGet();
@@ -131,6 +131,7 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
         }
 
         AnodesEditor* previousEditor = Enter();
+        KeepSelection(model);
         var linkedIn = new HashSet<(string Node, string Pin)>();
         var linkedOut = new HashSet<(string Node, string Pin)>();
         foreach (ContentGraphLink link in model.Document.Links)
@@ -157,6 +158,7 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
         _placeAll = false;
 
         int nextLinkId = 1;
+        ContentGraphLink[] drawnBefore = [.. _linkById.Values];
         _linkById.Clear();
         foreach (ContentGraphLink link in model.Document.Links)
         {
@@ -174,6 +176,12 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
             Nodes.Link(lid, PinId(_nodeIds[link.FromNode], fromIndex), PinId(_nodeIds[link.ToNode], toIndex));
             Nodes.PopColorStyle();
             Nodes.PopColorStyle();
+        }
+
+        // A link's number is its place among the links, and the node editor remembers the numbers that are selected: when the links are others (an undo, a node deleted), the selected one would be another.
+        if (!drawnBefore.AsSpan().SequenceEqual([.. _linkById.Values]))
+        {
+            Nodes.ClearLinkSelection();
         }
 
         if (ctx.Preferences.GraphMinimap)
@@ -579,6 +587,24 @@ internal sealed unsafe class GraphCanvas(GraphKind kind, GraphCanvasHooks hooks)
     }
 
     // ---- What happened on the canvas ---------------------------------------------------------------------------------------------------
+
+    // The node editor does not forget that a node was selected when the node goes, and gives its place to the next node that comes, which would then be selected: the ones that are left are selected again.
+    private void KeepSelection(GraphEditorModel model)
+    {
+        if (_selected.TrueForAll(id => model.Document.FindNode(id) is not null))
+        {
+            return;
+        }
+
+        Nodes.ClearNodeSelection();
+        foreach (string id in _selected)
+        {
+            if (model.Document.FindNode(id) is not null)
+            {
+                Nodes.SelectNode(_nodeIds[id]);
+            }
+        }
+    }
 
     private void UpdateSelection()
     {
