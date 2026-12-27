@@ -14,9 +14,6 @@ public class WindowsLibraryTests
     // Windows has none of these: the compiler's and C++'s runtimes (their installer brings them), the debug C runtime, and what a MinGW build leaves.
     private static readonly string[] s_notInWindows = ["vcruntime", "msvcp", "concrt", "vcomp", "ucrtbased", "libgcc", "libstdc++", "libwinpthread"];
 
-    // Built with the shared runtimes before ThirdParty/build.sh refused them. The next build leaves this list: the test fails while a library is on it and need not be.
-    private static readonly string[] s_waiting = ["GameNetworkingSockets.dll"];
-
     [Fact]
     public void ALibraryForWindowsNeedsNothingThatWindowsDoesNotHave()
     {
@@ -32,9 +29,9 @@ public class WindowsLibraryTests
         foreach (string file in files)
         {
             string[] missing = [.. Imports(file).Where(import => s_notInWindows.Any(name => import.StartsWith(name, StringComparison.OrdinalIgnoreCase)))];
-            if (missing.Length > 0 != s_waiting.Contains(Path.GetFileName(file)))
+            if (missing.Length > 0)
             {
-                wrong.Add(missing.Length > 0 ? $"{file} needs {string.Join(", ", missing)}" : $"{file} needs none of them any more: take it off the list");
+                wrong.Add($"{file} needs {string.Join(", ", missing)}");
             }
         }
 

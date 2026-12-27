@@ -320,12 +320,12 @@ nothing to download. (FMOD was handled the same way until it was replaced by Ope
   `GameNetworkingSockets` per platform, built by `ThirdParty/build.sh gns` from the tag with `-DBUILD_SHARED_LIB=ON -DBUILD_STATIC_LIB=OFF -DUSE_STEAMWEBRTC=OFF`
   (IP sockets only: no P2P and no WebRTC). protobuf, Abseil and the crypto library are linked statically from vcpkg, so nothing else has to be shipped: `libGameNetworkingSockets.so` (Linux, in Valve's Steam Runtime "sniper" SDK:
   glibc 2.31; libstdc++ static; the job fails on a newer glibc, a `GLIBCXX` symbol, or a dependency on protobuf, Abseil or OpenSSL), `GameNetworkingSockets.dll` and its import library `.lib` (Windows: BCrypt for the crypto) and
-  `libGameNetworkingSockets.dylib` (macOS, arm64 + x86_64). The committed files are the artifacts of runs 42390932561 (Linux: needs glibc 2.30 and links only libc, libm, libdl and libpthread; macOS) and 42392721424 (Windows). A developer can put a build of their own (`cmake -S <tag> -B build -G Ninja
+  `libGameNetworkingSockets.dylib` (macOS, arm64 + x86_64). The committed files are the artifacts of runs 42390932561 (Linux: needs glibc 2.30 and links only libc, libm, libdl and libpthread; macOS) and 52119289700 (Windows). A developer can put a build of their own (`cmake -S <tag> -B build -G Ninja
   -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIB=ON -DBUILD_STATIC_LIB=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DUSE_STEAMWEBRTC=OFF`, which needs protobuf, Abseil and OpenSSL installed) in `Bin/native/<rid>/`, which
   `./build.sh native` and `NativeLibraries.props` use first. Without any, the shim below is not built and networking stays off.
 - Not vendored: Windows on Arm and a macOS x64-only build.
-- vcpkg is pinned to a release in the script, and uses the release-only triplets (`x64-linux-release`, `arm64-osx-release`, `x64-osx-release`) and, on Windows, `x64-windows-static` with `-DProtobuf_USE_STATIC_LIBS=ON`. The committed Windows file is
-  older than that: it was built with `x64-windows-static-md` and needs the Visual C++ runtime (`msvcp140.dll`, `vcruntime140.dll`), which the script refuses now. The next build of it needs neither.
+- vcpkg is pinned to a release in the script, and uses the release-only triplets (`x64-linux-release`, `arm64-osx-release`, `x64-osx-release`) and, on Windows, `x64-windows-static` with `-DProtobuf_USE_STATIC_LIBS=ON`: the C++
+  runtime is inside the library, which needs nothing that Windows does not have (the script checks it, and `WindowsLibraryTests`).
 
 ## net (our own shim over GameNetworkingSockets)
 

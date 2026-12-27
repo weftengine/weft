@@ -5,7 +5,7 @@ Every version of the engine is on the [releases page](https://github.com/wefteng
 | Your system | Archive | You need |
 | --- | --- | --- |
 | Linux (x64) | `weft-<version>-linux-x64.tar.gz` | glibc 2.38 or later (Ubuntu 24.04, Debian 13, Fedora 39), the ICU library (`libicu`, which desktop systems have), a GPU and driver with Vulkan 1.3 |
-| Windows (x64) | `weft-<version>-win-x64.zip` | Windows 10 or later, a GPU and driver with Vulkan 1.3. Networking also needs the [Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe), which many programs install |
+| Windows (x64) | `weft-<version>-win-x64.zip` | Windows 10 or later, a GPU and driver with Vulkan 1.3. |
 | Mac (Apple silicon, Intel) | `weft-<version>-osx-arm64.tar.gz`, `weft-<version>-osx-x64.tar.gz` | macOS 15 or later. **Drawing on a Mac has never been tested**: see [Metal](../engine/graphics/metal.md) |
 
 Unpack it anywhere and start `editor/Weft.Editor`. It opens the start screen, where **New project...** makes a game folder; [Your first game](first-game.md) goes on from there.
