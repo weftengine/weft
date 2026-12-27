@@ -9,6 +9,7 @@ using Weft.Native.Metal;
 using Weft.Platform;
 using MtlBuffer = Weft.Native.Metal.Buffer;
 using MtlDevice = Weft.Native.Metal.Device;
+using MtlFence = Weft.Native.Metal.Fence;
 using MtlLibrary = Weft.Native.Metal.Library;
 using MtlQueue = Weft.Native.Metal.Queue;
 using MtlTexture = Weft.Native.Metal.Texture;
@@ -27,6 +28,8 @@ public sealed unsafe partial class MetalDevice : GraphicsDevice
     private readonly MtlDevice* _device;
     private readonly MtlQueue* _queue;
     private readonly ResidencySet* _residency;
+    private readonly MtlFence* _fence;
+    private volatile bool _fenceIsUpdated;
     private readonly DeviceInfo _info;
     private readonly Window? _window;
     private readonly object _residencyLock = new();
@@ -39,15 +42,22 @@ public sealed unsafe partial class MetalDevice : GraphicsDevice
         _window = window;
         _queue = Mtl.QueueCreate(device);
         _residency = Mtl.ResidencySetCreate(device, _queue);
-        if (_queue is null || _residency is null)
+        _fence = Mtl.FenceCreate(device);
+        if (_queue is null || _residency is null || _fence is null)
         {
-            throw new MetalException("The Metal device could not make a command queue and its residency set.");
+            throw new MetalException("The Metal device could not make a command queue, its residency set and its fence.");
         }
     }
 
     internal MtlDevice* Handle => _device;
 
     internal MtlQueue* Queue => _queue;
+
+    /// <summary>What every encoder waits for and updates: Metal takes fences in the order the command buffers are committed, so one keeps what a frame reads after what the frame before it wrote.</summary>
+    internal MtlFence* Fence => _fence;
+
+    /// <summary>Whether a committed command buffer updates the fence: there is nothing to wait for before.</summary>
+    internal bool FenceIsUpdated { get => _fenceIsUpdated; set => _fenceIsUpdated = value; }
 
     /// <summary>The bindless heap as a Metal one: the argument buffer.</summary>
     public MetalBindlessHeap MetalBindless => (MetalBindlessHeap)Bindless;
@@ -410,6 +420,11 @@ public sealed unsafe partial class MetalDevice : GraphicsDevice
 
         (Bindless as MetalBindlessHeap)?.Dispose();
         Immediate?.Dispose();
+        if (_fence is not null)
+        {
+            Mtl.Release(_fence);
+        }
+
         if (_residency is not null)
         {
             Mtl.Release(_residency);

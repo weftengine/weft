@@ -43,7 +43,7 @@ using var loop = device.CreateFrameLoop(swapchain);
 - **Requirements:** macOS 15+, Metal 3, tier 2 argument buffers (Apple silicon / 2017+ Intel Macs). Accessed via opaque C shim `Native/metal_c` (`Weft.Native.Metal`).
 - **Key architectural differences:**
   - **Residency:** Every buffer and texture is registered in a single `MTLResidencySet` (requires macOS 15) committed before submission because address/argument-buffer usage is invisible to Metal's hazard tracker.
-  - **Hazards:** Encoders chain sequentially via `MTLFence`; image layouts do not exist (`Barrier` ends the current encoder).
+  - **Hazards:** Encoders chain sequentially via one `MTLFence` of the device, across command buffers; image layouts do not exist, so `Barrier` does nothing (a change of encoder is the boundary, and the dispatches of one encoder run in order).
   - **Unimplemented:** GPU timings (`FrameLoop.Timings` empty), binary archive shader cache, ray queries (`SupportsRayQuery = false`).
 
 ## Resources, memory, and barriers

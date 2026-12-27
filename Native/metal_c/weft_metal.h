@@ -240,8 +240,8 @@ WEFT_METAL_API uint64_t weft_mtl_event_signaled_value(const WeftMtlEvent* event)
 WEFT_METAL_API int32_t weft_mtl_event_wait(WeftMtlEvent* event, uint64_t value, uint64_t timeout_ms);
 
 /**
- * A fence orders encoders of one command buffer. Metal does not track what a shader reaches through an address or an argument buffer, so the backend chains its encoders: each waits for the
- * fence at its start (when an encoder came before it) and updates it at its end.
+ * A fence orders encoders, in the order their command buffers are committed. Metal does not track what a shader reaches through an address or an argument buffer, so the backend chains its encoders:
+ * each waits for the fence at its start (when an encoder came before it) and updates it at its end.
  */
 WEFT_METAL_API WeftMtlFence* weft_mtl_fence_create(WeftMtlDevice* device);
 

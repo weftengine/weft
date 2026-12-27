@@ -3,14 +3,13 @@ using Weft.Core.Graphics;
 using Weft.Native.Metal;
 using MtlBuffer = Weft.Native.Metal.Buffer;
 using MtlCommandBuffer = Weft.Native.Metal.CommandBuffer;
-using MtlFence = Weft.Native.Metal.Fence;
 
 namespace Weft.Graphics.Metal;
 
 /// <summary>
 /// A Metal command buffer being recorded. Metal has encoders where Vulkan has one command buffer: this opens the one the next command needs (render, compute or blit) and ends the one that is open.
-/// Metal does not order what a shader reaches through an address or an argument buffer, so the encoders form a chain, each waiting for a fence that the one before it updates: that is what the barriers of the
-/// render graph mean here (there are no image layouts to change, so <see cref="Barriers"/> does nothing by itself).
+/// Metal does not order what a shader reaches through an address or an argument buffer, so the encoders form a chain, each waiting for the device's fence, which the one before it updates (also the last one of
+/// the command buffer that was committed before this one): that is what the barriers of the render graph mean here (there are no image layouts to change, so <see cref="Barriers"/> does nothing by itself).
 /// </summary>
 public sealed unsafe class MetalCommandRecorder : CommandRecorder
 {
@@ -24,7 +23,6 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
 
     private readonly MetalDevice _device;
     private MtlCommandBuffer* _commandBuffer;
-    private MtlFence* _fence;
     private Open _open;
     private bool _chained;
     private ComputeEncoder* _compute;
@@ -41,8 +39,7 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
     {
         _device = device;
         _commandBuffer = Mtl.CommandBufferCreate(device.Queue);
-        _fence = Mtl.FenceCreate(device.Handle);
-        if (_commandBuffer is null || _fence is null)
+        if (_commandBuffer is null)
         {
             throw new MetalException("The Metal queue could not make a command buffer.");
         }
@@ -57,17 +54,17 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
         switch (_open)
         {
             case Open.Compute:
-                Mtl.ComputeEncoderUpdateFence(_compute, _fence);
+                Mtl.ComputeEncoderUpdateFence(_compute, _device.Fence);
                 Mtl.ComputeEncoderEnd(_compute);
                 _compute = null;
                 break;
             case Open.Blit:
-                Mtl.BlitEncoderUpdateFence(_blit, _fence);
+                Mtl.BlitEncoderUpdateFence(_blit, _device.Fence);
                 Mtl.BlitEncoderEnd(_blit);
                 _blit = null;
                 break;
             case Open.Render:
-                Mtl.RenderEncoderUpdateFence(_render, _fence);
+                Mtl.RenderEncoderUpdateFence(_render, _device.Fence);
                 Mtl.RenderEncoderEnd(_render);
                 _render = null;
                 break;
@@ -85,9 +82,9 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
         {
             End();
             _compute = Mtl.ComputeEncoderBegin(_commandBuffer);
-            if (_chained)
+            if (_chained || _device.FenceIsUpdated)
             {
-                Mtl.ComputeEncoderWaitFence(_compute, _fence);
+                Mtl.ComputeEncoderWaitFence(_compute, _device.Fence);
             }
 
             _open = Open.Compute;
@@ -102,9 +99,9 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
         {
             End();
             _blit = Mtl.BlitEncoderBegin(_commandBuffer);
-            if (_chained)
+            if (_chained || _device.FenceIsUpdated)
             {
-                Mtl.BlitEncoderWaitFence(_blit, _fence);
+                Mtl.BlitEncoderWaitFence(_blit, _device.Fence);
             }
 
             _open = Open.Blit;
@@ -122,6 +119,11 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
         _device.CommitResidency();
         MtlCommandBuffer* commandBuffer = _commandBuffer;
         Mtl.CommandBufferCommit(commandBuffer);
+        if (_chained)
+        {
+            _device.FenceIsUpdated = true;
+        }
+
         if (wait)
         {
             Mtl.CommandBufferWait(commandBuffer);
@@ -156,12 +158,6 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
         {
             Mtl.Release(_commandBuffer);
             _commandBuffer = null;
-        }
-
-        if (_fence is not null)
-        {
-            Mtl.Release(_fence);
-            _fence = null;
         }
     }
 
@@ -300,9 +296,9 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
     {
         End();
         _render = Mtl.RenderEncoderBegin(_commandBuffer, color, colorCount, depth);
-        if (_chained)
+        if (_chained || _device.FenceIsUpdated)
         {
-            Mtl.RenderEncoderWaitFence(_render, _fence);
+            Mtl.RenderEncoderWaitFence(_render, _device.Fence);
         }
 
         _open = Open.Render;
@@ -390,9 +386,9 @@ public sealed unsafe class MetalCommandRecorder : CommandRecorder
         }
 
         _render = Mtl.RenderEncoderBegin(_commandBuffer, attachments, colors.Length, depth is null ? null : &depthAttachment);
-        if (_chained)
+        if (_chained || _device.FenceIsUpdated)
         {
-            Mtl.RenderEncoderWaitFence(_render, _fence);
+            Mtl.RenderEncoderWaitFence(_render, _device.Fence);
         }
 
         _open = Open.Render;
