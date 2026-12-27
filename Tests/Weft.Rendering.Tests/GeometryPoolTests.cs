@@ -13,6 +13,37 @@ using Xunit;
 
 namespace Weft.Rendering.Tests;
 
+/// <summary>What turns the normals of a mesh of a model (<see cref="GpuModel.NormalMatrix"/>). No GPU.</summary>
+public class NormalMatrixTests
+{
+    [Fact]
+    public void ANodeFlattenedOnAnAxisHasNormalsThatFaceOffItsPlane()
+    {
+        // Flattened along its own y, then turned so that the plane faces x.
+        Matrix4x4 turn = Matrix4x4.CreateRotationZ(-MathF.PI / 2);
+        Matrix4x4 normal = GpuModel.NormalMatrix(Matrix4x4.CreateScale(2, 0, 3) * turn);
+
+        foreach (Vector3 up in new[] { Vector3.UnitY, Vector3.Normalize(new Vector3(1, 1, 1)) })
+        {
+            Vector3 turned = Vector3.Normalize(Vector3.TransformNormal(up, normal));
+            Assert.True(Vector3.Distance(Vector3.UnitX, turned) < 0.01f, $"{up} became {turned}");
+        }
+
+        // One that lies in the plane still is a direction.
+        Vector3 side = Vector3.Normalize(Vector3.TransformNormal(Vector3.UnitZ, normal));
+        Assert.True(Vector3.Distance(Vector3.UnitZ, side) < 0.01f, $"{side}");
+    }
+
+    [Fact]
+    public void ANodeWithAnInverseHasTheTransposeOfIt()
+    {
+        Matrix4x4 world = Matrix4x4.CreateScale(1, 2, -3) * Matrix4x4.CreateFromYawPitchRoll(0.3f, 0.5f, 0.7f);
+        Matrix4x4.Invert(world, out Matrix4x4 inverse);
+
+        Assert.Equal(Matrix4x4.Transpose(inverse), GpuModel.NormalMatrix(world));
+    }
+}
+
 /// <summary>The suballocator under the geometry pool: ranges of units, first fit, merging when freed. No GPU.</summary>
 public class RangeAllocatorTests
 {

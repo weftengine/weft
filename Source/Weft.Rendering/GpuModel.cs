@@ -437,12 +437,11 @@ public sealed unsafe class GpuModel : IDisposable
             MeshInstance instance = model.Instances[i];
             MeshData mesh = model.Meshes[instance.Mesh];
             int materialIndex = mesh.MaterialIndex >= 0 ? mesh.MaterialIndex : defaultMaterial;
-            Matrix4x4.Invert(instance.World, out Matrix4x4 inverse);
             MaterialData material = model.Materials[materialIndex];
             Vector3 center = Vector3.Transform((mesh.BoundsMin + mesh.BoundsMax) * 0.5f, instance.World);
             nodes[i] = new ModelNode(
                 instance.World with { Translation = Vector3.Zero }, // the translation is added every frame, relative to the camera
-                Matrix4x4.Transpose(inverse),
+                NormalMatrix(instance.World),
                 instance.World.Translation,
                 vertexOffsets[instance.Mesh],
                 (uint)mesh.Vertices.Length,
@@ -461,7 +460,28 @@ public sealed unsafe class GpuModel : IDisposable
         GpuBuffer vertexBuffer = _device.CreateBuffer(MemoryMarshal.AsBytes<Vertex>(vertices), BufferUsage.Storage | BufferUsage.AccelerationStructureInput, "Model vertices");
         GpuBuffer? skinBuffer = skinVertices is not null ? _device.CreateBuffer(MemoryMarshal.AsBytes<SkinVertex>(skinVertices), BufferUsage.Storage, "Model skin vertices") : null;
         _pool.Upload(range, indices);
-        return (vertexBuffer, skinBuffer, range, clusterBuffer, nodes);
+        Nodes = nodes;
+    }
+
+    /// <summary>
+    /// What turns the normals of a mesh placed by <paramref name="world"/>: the transpose of its inverse. A node flattened on an axis has no inverse, and its surface faces the way the cofactors say; a little of the matrix
+    /// itself keeps a normal that lies in the plane it was flattened to from becoming zero.
+    /// </summary>
+    internal static Matrix4x4 NormalMatrix(in Matrix4x4 world)
+    {
+        if (Matrix4x4.Invert(world, out Matrix4x4 inverse))
+        {
+            return Matrix4x4.Transpose(inverse);
+        }
+
+        var x = new Vector3(world.M11, world.M12, world.M13);
+        var y = new Vector3(world.M21, world.M22, world.M23);
+        var z = new Vector3(world.M31, world.M32, world.M33);
+        float some = 1e-3f * MathF.Sqrt(x.LengthSquared() + y.LengthSquared() + z.LengthSquared());
+        Vector3 nx = Vector3.Cross(y, z) + (x * some);
+        Vector3 ny = Vector3.Cross(z, x) + (y * some);
+        Vector3 nz = Vector3.Cross(x, y) + (z * some);
+        return new Matrix4x4(nx.X, nx.Y, nx.Z, 0, ny.X, ny.Y, ny.Z, 0, nz.X, nz.Y, nz.Z, 0, 0, 0, 0, 1);
     }
 
     /// <summary>The clusters of every mesh that has levels of detail in one buffer, and where each mesh's are (the default for a mesh without).</summary>
