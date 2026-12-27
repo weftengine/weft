@@ -43,4 +43,19 @@ public class LocalizationLibraryTests
         Assert.Equal("Hi Sam", loc.TrFormat("greet", "name", "Sam")); // fr-CA -> fr -> en
         Assert.Equal("0 élément", loc.TrPlural("items", 0)); // French 0 is One
     }
+
+    [Fact]
+    public void ATextOfAnotherLanguageHasTheFormThatLanguageUses()
+    {
+        var tables = new StringTables("en");
+        tables.Add("core", new StringTable("en", [new StringEntry("items", [new PluralForm(PluralCategory.One, "{count} item"), new PluralForm(PluralCategory.Other, "{count} items")])]));
+        tables.Add("core", new StringTable("fr", [new StringEntry("hello", "Bonjour !")]));
+        tables.Add("core", new StringTable("ja", [new StringEntry("hello", "こんにちは")]));
+        var loc = new LocalizationLibrary(tables, "ja");
+
+        Assert.Equal("1 item", loc.TrPlural("items", 1));    // Japanese has no form for one: English has
+        loc.Language = "fr";
+        Assert.Equal("0 items", loc.TrPlural("items", 0));   // in French 0 is one
+    }
+
 }

@@ -70,8 +70,7 @@ public sealed partial class LocalizationLibrary : EngineObject
             return string.Empty;
         }
 
-        PluralCategory category = PluralRules.Select(_language, count);
-        return _tables.Get(_language, id, category) is { } text
+        return _tables.Get(_language, id, count) is { } text
             ? StringFormatter.Format(text, "count", count.ToString(CultureInfo.InvariantCulture))
             : id;
     }

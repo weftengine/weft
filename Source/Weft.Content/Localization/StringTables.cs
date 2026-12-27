@@ -200,17 +200,21 @@ public sealed class StringTables
     }
 
     /// <summary>The entry for <paramref name="id"/> in the first language of <see cref="Chain"/> that has it, or null.</summary>
-    public StringEntry? Find(string language, string id)
+    public StringEntry? Find(string language, string id) => Find(language, id, out _);
+
+    private StringEntry? Find(string language, string id, out string foundIn)
     {
         ArgumentNullException.ThrowIfNull(id);
         foreach (string tag in Chain(language))
         {
             if (_languages.TryGetValue(tag, out Language? table) && table.Entries.TryGetValue(id, out (StringEntry Entry, string Source) found))
             {
+                foundIn = tag;
                 return found.Entry;
             }
         }
 
+        foundIn = "";
         return null;
     }
 
@@ -219,6 +223,9 @@ public sealed class StringTables
 
     /// <summary>The text of <paramref name="id"/> for the plural <paramref name="category"/>, by <see cref="Chain"/>: the form of that category, or <c>other</c> when the entry has none for it. Which category a number has is not decided here.</summary>
     public string? Get(string language, string id, PluralCategory category) => Find(language, id)?.Form(category);
+
+    /// <summary>The text of <paramref name="id"/> for the number <paramref name="count"/>, by <see cref="Chain"/>: the form that the language the text is in uses for it (<see cref="PluralRules"/>), which is not the language asked for when that one has no text for the id.</summary>
+    public string? Get(string language, string id, double count) => Find(language, id, out string foundIn) is { } entry ? entry.Form(PluralRules.Select(foundIn, count)) : null;
 
     /// <summary>The ids of <paramref name="language"/> itself (no fallback), in the order they were first added.</summary>
     public IReadOnlyList<string> Ids(string language) => _languages.TryGetValue(language, out Language? table) ? table.Order : [];
