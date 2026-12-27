@@ -138,7 +138,7 @@ public sealed class XmlNode
         {
             using var reader = XmlReader.Create(new StringReader(text), settings);
             var info = (IXmlLineInfo)reader;
-            var open = new Stack<XmlNode>();
+            var open = new Stack<(XmlNode Node, StringBuilder? Text)>(); // the text of an element that has several pieces of it is put together when the element ends
             XmlNode? root = null;
             while (reader.Read())
             {
@@ -159,7 +159,7 @@ public sealed class XmlNode
 
                         if (open.Count > 0)
                         {
-                            open.Peek().Children.Add(node);
+                            open.Peek().Node.Children.Add(node);
                         }
                         else
                         {
@@ -168,7 +168,7 @@ public sealed class XmlNode
 
                         if (!empty)
                         {
-                            open.Push(node);
+                            open.Push((node, null));
                             if (open.Count > MaxDepth)
                             {
                                 throw new XmlParseException(origin, info.LineNumber, $"the elements are nested more than {MaxDepth} deep.");
@@ -177,11 +177,27 @@ public sealed class XmlNode
 
                         break;
                     case XmlNodeType.EndElement:
-                        open.Pop();
+                        if (open.Pop() is (XmlNode ended, StringBuilder pieces))
+                        {
+                            ended.Text = pieces.ToString();
+                        }
+
                         break;
                     case XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.SignificantWhitespace:
-                        XmlNode current = open.Peek();
-                        current.Text = current.Text.Length == 0 ? reader.Value.Trim() : current.Text + " " + reader.Value.Trim();
+                        (XmlNode current, StringBuilder? joined) = open.Peek();
+                        if (current.Text.Length == 0)
+                        {
+                            current.Text = reader.Value.Trim();
+                            break;
+                        }
+
+                        if (joined is null)
+                        {
+                            open.Pop();
+                            open.Push((current, joined = new StringBuilder(current.Text)));
+                        }
+
+                        joined.Append(' ').Append(reader.Value.AsSpan().Trim());
                         break;
                 }
             }

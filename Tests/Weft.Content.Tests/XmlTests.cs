@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Weft.Content.Xml;
@@ -87,6 +88,19 @@ public class XmlNodeTests
             "<Crate id=\"a&amp;b\" note=\"say &quot;hi&quot;\">\n  <Tag>x &lt; y</Tag>\n  <Items>\n    <Item n=\"1\"/>\n    <Item n=\"2\"/>\n  </Items>\n</Crate>\n",
             written);
         Assert.Equal(written, XmlNode.Parse(written).ToXml());
+    }
+
+    [Fact]
+    public void TextInManyPiecesIsReadInTimeThatGrowsWithItsLength()
+    {
+        Assert.Equal("one two three", XmlNode.Parse("<a> one <b>inside</b>two<b/> three </a>").Text);
+
+        // 400,000 pieces: joined one by one, each copies all the text before it, 160 GB in all.
+        string text = "<a>" + string.Concat(Enumerable.Repeat("x<b/>", 400_000)) + "</a>";
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        XmlNode root = XmlNode.Parse(text);
+        Assert.Equal(799_999, root.Text.Length);
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1L << 30);
     }
 
     [Fact]
