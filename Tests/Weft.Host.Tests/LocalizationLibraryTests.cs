@@ -58,4 +58,17 @@ public class LocalizationLibraryTests
         Assert.Equal("0 items", loc.TrPlural("items", 0));   // in French 0 is one
     }
 
+    [Fact]
+    public void AVeryLongLanguageCostsNoMoreThanAShortOne()
+    {
+        var tables = new StringTables("en");
+        tables.Add("core", new StringTable("en", [new StringEntry("hello", "Hello!")]));
+        tables.Add("core", new StringTable("fr", [new StringEntry("hello", "Bonjour !")]));
+        var loc = new LocalizationLibrary(tables, "fr-" + string.Concat(System.Linq.Enumerable.Repeat("a-", 2000)));
+
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal("Bonjour !", loc.Tr("hello"));
+        Assert.InRange(System.GC.GetAllocatedBytesForCurrentThread() - before, 0, 100_000);
+        Assert.Equal(["zh-Hans-CN", "zh-Hans", "zh", "en"], tables.Chain("zh_Hans_CN_x_y"));
+    }
 }

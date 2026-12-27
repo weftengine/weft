@@ -518,6 +518,29 @@ public class AssetUidTests
     }
 
     [Fact]
+    public void AFileMadeAfterItWasAskedAboutHasItsUid()
+    {
+        using var project = new Project();
+        project.Write("a.dat", "one");
+        project.Import();
+        AssetUid uid = AssetUid.New();
+        var database = new AssetDatabase(project.Files);
+        Assert.True(database.UidOf("res://new.wscn").IsNone);
+
+        project.Write("new.wscn", $"<Scene version=\"1\" uid=\"{uid}\"/>");
+        Assert.Equal(uid, database.UidOf("res://new.wscn"));
+
+        // Asking about paths that are not there leaves nothing behind.
+        long before = GC.GetTotalMemory(forceFullCollection: true);
+        for (int i = 0; i < 2000; i++)
+        {
+            database.UidOf("res://" + new string('x', 1000) + i);
+        }
+
+        Assert.InRange(GC.GetTotalMemory(forceFullCollection: true) - before, long.MinValue, 1_000_000);
+    }
+
+    [Fact]
     public void AssetsXmlRoundTrips()
     {
         using var project = new Project();

@@ -309,36 +309,35 @@ public sealed partial class AssetDatabase(VirtualFileSystem files)
             return known;
         }
 
-        AssetUid uid = AssetUid.None;
-        if (files.FileExists(path))
+        // A path with no file is not remembered: a script may ask about any number of them, and a file may be made there later.
+        if (!files.FileExists(path))
         {
-            if (AuthoredAssets.IsAuthored(path))
+            return ShippedUid(path);
+        }
+
+        AssetUid uid = AssetUid.None;
+        if (AuthoredAssets.IsAuthored(path))
+        {
+            using System.IO.Stream stream = files.OpenRead(path);
+            uid = AuthoredAssets.ReadUid(stream);
+        }
+        else if (files.FileExists(path + ImportSidecar.Suffix))
+        {
+            uid = ImportSidecar.ReadUid(files.ReadAllText(path + ImportSidecar.Suffix));
+        }
+        else if (AssetFormats.Find(path) is { Kind: AssetFormKind.Imported })
+        {
+            // An artifact on the common container carries its UID in its header: a sub-asset has no sidecar of its own. Only the header and the table are read (160 KiB at most); a file on disk
+            // is read as far as that, but a compressed or encrypted entry of a pack can only be read whole (PackSource.OpenRead), as big as the entry is. A damaged file has no UID.
+            try
             {
                 using System.IO.Stream stream = files.OpenRead(path);
-                uid = AuthoredAssets.ReadUid(stream);
+                uid = BinaryAsset.ReadUid(stream);
             }
-            else if (files.FileExists(path + ImportSidecar.Suffix))
+            catch (System.IO.IOException)
             {
-                uid = ImportSidecar.ReadUid(files.ReadAllText(path + ImportSidecar.Suffix));
+                uid = AssetUid.None;
             }
-            else if (AssetFormats.Find(path) is { Kind: AssetFormKind.Imported })
-            {
-                // An artifact on the common container carries its UID in its header: a sub-asset has no sidecar of its own. Only the header and the table are read (160 KiB at most); a file on disk
-                // is read as far as that, but a compressed or encrypted entry of a pack can only be read whole (PackSource.OpenRead), as big as the entry is. A damaged file has no UID.
-                try
-                {
-                    using System.IO.Stream stream = files.OpenRead(path);
-                    uid = BinaryAsset.ReadUid(stream);
-                }
-                catch (System.IO.IOException)
-                {
-                    uid = AssetUid.None;
-                }
-            }
-        }
-        else
-        {
-            uid = ShippedUid(path);
         }
 
         _uidOfPath[path] = uid;

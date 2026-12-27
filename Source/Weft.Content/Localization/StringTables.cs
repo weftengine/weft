@@ -21,8 +21,8 @@ public readonly record struct StringOverride(string Language, string Id, string 
 /// the debug level for each id and at the information level for each table). Entries of other ids are kept, so a table may hold only what it changes.
 /// <para>
 /// A lookup goes along a fallback chain (<see cref="Chain"/>): the language asked for, the language it is a kind of (<c>pt-BR</c>, then <c>pt</c>), then the game's default language
-/// (<see cref="DefaultLanguage"/>, and the language it is a kind of), which is <c>en</c> when the game does not name one. This is the data structure and the merge only: choosing the language of the player, choosing a
-/// plural form for a number and filling placeholders in are done by the code that shows text. Adding tables is for one thread at a time; reading is safe from several once the adding is done.
+/// (<see cref="DefaultLanguage"/>, and the language it is a kind of), which is <c>en</c> when the game does not name one. This is the data structure and the merge only: choosing the language of the player and
+/// filling placeholders in are done by the code that shows text. Adding tables is for one thread at a time; reading is safe from several once the adding is done.
 /// </para>
 /// </summary>
 public sealed class StringTables
@@ -177,13 +177,24 @@ public sealed class StringTables
 
     /// <summary>
     /// The languages a lookup for <paramref name="language"/> tries, in order: the language itself, the language it is a kind of and so on (<c>zh-Hans-CN</c>, <c>zh-Hans</c>, <c>zh</c>), then the same for
-    /// <see cref="DefaultLanguage"/>, each once. An underscore in the tag counts as a hyphen (<c>pt_BR</c>, as a system writes it), and case does not matter.
+    /// <see cref="DefaultLanguage"/>, each once. Of a tag with more than a language, a script and a region only those three parts are looked at. An underscore in the tag counts as a hyphen (<c>pt_BR</c>, as a system writes it), and case does not matter.
     /// </summary>
     public IReadOnlyList<string> Chain(string language)
     {
         ArgumentNullException.ThrowIfNull(language);
         var chain = new List<string>(4);
-        Extend(chain, language.Replace('_', '-'));
+
+        // A table's language has three parts at most: what comes after them can only be cut off, however long it is.
+        ReadOnlySpan<char> tag = language;
+        for (int at = 0, parts = 0; at < tag.Length; at++)
+        {
+            if (tag[at] is '-' or '_' && ++parts == 3)
+            {
+                tag = tag[..at];
+            }
+        }
+
+        Extend(chain, tag.ToString().Replace('_', '-'));
         Extend(chain, DefaultLanguage);
         return chain;
     }
