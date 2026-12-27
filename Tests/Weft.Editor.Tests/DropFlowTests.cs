@@ -287,6 +287,64 @@ public sealed class DropFlowTests
     }
 
     [Fact]
+    public void TheQuestionIsAskedAgainAfterAMessageThatOpenedOverIt()
+    {
+        NativeRequirements.Require(typeof(ImGui).Assembly, "cimgui");
+        using var rig = new ProjectRig();
+        using var source = new DropSource();
+        using var host = new ImGuiHost();
+        Rig editor = Make(rig);
+        File.WriteAllBytes(Path.Combine(Game(rig), "a.png"), TestAssets.Png(1));
+        string? message = null;
+        bool Frame(bool read = false)
+        {
+            host.BeginFrame(800, 600, 1f, 1f / 60f);
+            if (message is not null)
+            {
+                Gui.OpenPopup("Message");
+            }
+
+            DropQuestion.Draw(editor.Flow);
+            if (Gui.Modal("Message"))
+            {
+                if (read)
+                {
+                    message = null;
+                    Gui.ClosePopup();
+                }
+
+                Gui.EndPopup();
+            }
+
+            bool asked = IsOpen(DropQuestion.Title);
+            host.EndFrame();
+            return asked;
+        }
+
+        Assert.False(Frame());
+        editor.Flow.Handle(Drop(true, source.Write("a.png", TestAssets.Png(2))));
+        Assert.True(Frame());
+        Assert.True(Frame());
+
+        message = "The import failed.";
+        Assert.False(Frame());                                                                      // the message takes its place
+        Assert.False(Frame(read: true));
+        Assert.True(Frame() || Frame());                                                            // and gives it back
+
+        editor.Flow.Resolve(null);
+        _ = Frame();
+        Assert.False(Frame());
+    }
+
+    private static unsafe bool IsOpen(string popup)
+    {
+        fixed (byte* name = Weft.Interop.Utf8.ToZeroTerminated(popup))
+        {
+            return ImGui.IsPopupOpenStr(name, ImGuiPopupFlags.None);
+        }
+    }
+
+    [Fact]
     public void AnAnswerThatArrivesAfterTheProjectChangedIsDropped()
     {
         using var rig = new ProjectRig();

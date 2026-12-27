@@ -415,4 +415,13 @@ public static unsafe class Gui
     }
 
     public static bool AnyPopupOpen() => ImGui.IsPopupOpenStr(null, ImGuiPopupFlags.AnyPopup);
+
+    /// <summary>Begins the dialog <paramref name="title"/> that <see cref="OpenPopup"/> opened, as large as what is in it: true while it is open (then <see cref="EndPopup"/>).</summary>
+    public static bool Modal(string title)
+    {
+        fixed (byte* name = Weft.Interop.Utf8.ToZeroTerminated(title))
+        {
+            return ImGui.BeginPopupModal(name, null, ImGuiWindowFlags.AlwaysAutoResize);
+        }
+    }
 }

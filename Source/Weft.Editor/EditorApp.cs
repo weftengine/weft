@@ -195,7 +195,6 @@ public static unsafe class EditorApp
         private readonly DialogFlow _dialogFlow;
         private readonly DropFlow _drops;
         private readonly PanelDropSurface _dropSurface = new();
-        private bool _clashAsked;
         private readonly EditorPreferences _prefs;
         private readonly Keymap _keymap = new();
         private readonly GizmoSettings _gizmo = new();
@@ -869,7 +868,7 @@ public static unsafe class EditorApp
                 _prefsWindow.Draw();
                 DrawModals(null);
                 _dropSurface.ViewportRect = _dropSurface.AssetsRect = null;
-                _dropSurface.ModalOpen = AnyPopupOpen();
+                _dropSurface.ModalOpen = Gui.AnyPopupOpen();
                 return;
             }
 
@@ -929,10 +928,8 @@ public static unsafe class EditorApp
             _dropSurface.AssetsRect = _assets.WindowRect;
             _dropSurface.AssetFolder = _assets.Folder;
             _dropSurface.Placer = point => _viewport.PlacementAt(ctx, point);
-            _dropSurface.ModalOpen = AnyPopupOpen();
+            _dropSurface.ModalOpen = Gui.AnyPopupOpen();
         }
-
-        private static bool AnyPopupOpen() => Gui.AnyPopupOpen();
 
         private static void BuildLayout(uint dock, ImVec2 size)
         {
@@ -1698,7 +1695,7 @@ public static unsafe class EditorApp
 
             foreach ((DialogKind kind, string title, string verb) in new[] { (DialogKind.ImportHeightmap, "Import heightmap", "Import"), (DialogKind.ExportHeightmap, "Export heightmap", "Export") })
             {
-                if (project is not null && Modal(title))
+                if (project is not null && Gui.Modal(title))
                 {
                     _openHeightmap = null;
                     Ui.Text("The system's file dialog is not available now (the log says why). Type the path of the PNG file.");
@@ -1776,19 +1773,15 @@ public static unsafe class EditorApp
                 Gui.OpenPopup("Create prefab");
             }
 
-            if (_drops.Pending is not null && !_clashAsked)
-            {
-                _clashAsked = true;
-                Gui.OpenPopup("Files already in the project");
-            }
-
             if (Message is not null)
             {
                 Gui.OpenPopup("Message");
             }
 
+            DropQuestion.Draw(_drops); // after what opens the other popups: it waits for them
+
             // The path entries below are what the editor falls back on when the system has no file dialog (see UseBuiltIn).
-            if (project is not null && Modal("Save scene as"))
+            if (project is not null && Gui.Modal("Save scene as"))
             {
                 Gui.InputText("Path", ref _savePath);
                 if (Gui.Button("Save"))
@@ -1810,7 +1803,7 @@ public static unsafe class EditorApp
                 Gui.EndPopup();
             }
 
-            if (project is not null && Modal("Open scene"))
+            if (project is not null && Gui.Modal("Open scene"))
             {
                 var scenes = project.SceneFiles();
                 if (scenes.Count == 0)
@@ -1835,7 +1828,7 @@ public static unsafe class EditorApp
                 Gui.EndPopup();
             }
 
-            if (Modal("Open project"))
+            if (Gui.Modal("Open project"))
             {
                 Ui.Text("The system's file dialog is not available now (the log says why). Type the path of the game folder.");
                 Gui.InputText("Folder", ref _projectPath);
@@ -1854,12 +1847,12 @@ public static unsafe class EditorApp
                 Gui.EndPopup();
             }
 
-            if (Modal("Unsaved changes"))
+            if (Gui.Modal("Unsaved changes"))
             {
                 DrawLeaveQuestion();
             }
 
-            if (Modal("Profiling with Tracy"))
+            if (Gui.Modal("Profiling with Tracy"))
             {
                 foreach (string line in ProfilerPanel.TracyHelp)
                 {
@@ -1876,7 +1869,7 @@ public static unsafe class EditorApp
                 Gui.EndPopup();
             }
 
-            if (Modal("Export running"))
+            if (Gui.Modal("Export running"))
             {
                 Ui.Text("An export is running. Quitting waits for it to stop.");
                 if (Gui.Button("Cancel the export and quit"))
@@ -1895,7 +1888,7 @@ public static unsafe class EditorApp
                 Gui.EndPopup();
             }
 
-            if (project is not null && Modal("Prefab changed on disk"))
+            if (project is not null && Gui.Modal("Prefab changed on disk"))
             {
                 Ui.Text($"{project.ActiveStage?.Path ?? "The prefab"} changed on disk since it was opened. Overwrite it?");
                 if (Gui.Button("Overwrite"))
@@ -1917,7 +1910,7 @@ public static unsafe class EditorApp
                 Gui.EndPopup();
             }
 
-            if (project is not null && Modal("Create prefab"))
+            if (project is not null && Gui.Modal("Create prefab"))
             {
                 Ui.Text("Save the entity and its children as a prefab asset:");
                 Gui.InputText("Path", ref _createPrefabPath);
@@ -1944,12 +1937,7 @@ public static unsafe class EditorApp
                 Gui.EndPopup();
             }
 
-            if (Modal("Files already in the project"))
-            {
-                DrawClashes();
-            }
-
-            if (Modal("Message"))
+            if (Gui.Modal("Message"))
             {
                 Ui.Text(Message ?? "");
                 if (Gui.Button("OK"))
@@ -1960,63 +1948,6 @@ public static unsafe class EditorApp
 
                 Gui.EndPopup();
             }
-        }
-
-        /// <summary>The question when dropped files have the names of files the project has: what to do with them (see <see cref="DropFlow.Resolve"/>).</summary>
-        private void DrawClashes()
-        {
-            if (_drops.Pending is not { } pending)
-            {
-                _clashAsked = false;
-                Gui.ClosePopup();
-                Gui.EndPopup();
-                return;
-            }
-
-            Ui.Text($"{pending.Clashes.Count} of the files you dropped have the name of a file the project has:");
-            foreach (string clash in pending.Clashes.Take(8))
-            {
-                Ui.Text("  " + clash);
-            }
-
-            if (pending.Clashes.Count > 8)
-            {
-                Ui.Text($"  ... and {pending.Clashes.Count - 8} more");
-            }
-
-            void Answer(ClashPolicy? choice)
-            {
-                _drops.Resolve(choice);
-                _clashAsked = false;
-                Gui.ClosePopup();
-            }
-
-            if (Gui.Button("Keep both"))
-            {
-                Answer(ClashPolicy.KeepBoth);
-            }
-
-            Gui.Tooltip("The dropped files get a free name (name 2). Nothing in the project changes.");
-            Gui.SameLine();
-            if (Gui.Button("Skip them"))
-            {
-                Answer(ClashPolicy.Skip);
-            }
-
-            Gui.SameLine();
-            if (Gui.Button("Replace"))
-            {
-                Answer(ClashPolicy.Replace);
-            }
-
-            Gui.Tooltip("Overwrites the project's files with the dropped ones. This cannot be undone. The assets keep their UID and import settings.");
-            Gui.SameLine();
-            if (Gui.Button("Cancel"))
-            {
-                Answer(null);
-            }
-
-            Gui.EndPopup();
         }
 
         /// <summary>What is not saved, before what the user asked for closes it (see <see cref="LeaveGate"/>).</summary>
@@ -2056,14 +1987,6 @@ public static unsafe class EditorApp
             }
 
             Gui.EndPopup();
-        }
-
-        private static bool Modal(string title)
-        {
-            fixed (byte* name = Weft.Interop.Utf8.ToZeroTerminated(title))
-            {
-                return ImGui.BeginPopupModal(name, null, ImGuiWindowFlags.AlwaysAutoResize);
-            }
         }
     }
 }

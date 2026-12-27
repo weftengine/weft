@@ -1,6 +1,5 @@
 using Weft.DevTools;
 using Weft.Editor.Assets;
-using Weft.Interop;
 using Weft.Native.CImGui;
 
 namespace Weft.Editor.Panels;
@@ -33,7 +32,7 @@ public sealed unsafe class PackageDialogs
             Gui.OpenPopup(ChoosePopup);
         }
 
-        if (!Modal(ChoosePopup))
+        if (!Gui.Modal(ChoosePopup))
         {
             if (_shownChoice is not null && ReferenceEquals(model.PackageQuestion, _shownChoice))
             {
@@ -94,7 +93,7 @@ public sealed unsafe class PackageDialogs
             Gui.OpenPopup(NamePopup);
         }
 
-        if (!Modal(NamePopup))
+        if (!Gui.Modal(NamePopup))
         {
             if (_shownName is not null && ReferenceEquals(model.NewPackagePrompt, _shownName))
             {
@@ -151,13 +150,5 @@ public sealed unsafe class PackageDialogs
         }
 
         Gui.EndPopup();
-    }
-
-    private static bool Modal(string title)
-    {
-        fixed (byte* name = Utf8.ToZeroTerminated(title))
-        {
-            return ImGui.BeginPopupModal(name, null, ImGuiWindowFlags.AlwaysAutoResize);
-        }
     }
 }

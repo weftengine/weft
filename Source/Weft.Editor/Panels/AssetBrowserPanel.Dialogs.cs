@@ -7,7 +7,6 @@ using Weft.Content.FileSystem;
 using Weft.Content.Import;
 using Weft.DevTools;
 using Weft.Editor.Assets;
-using Weft.Interop;
 using Weft.Native.CImGui;
 
 namespace Weft.Editor.Panels;
@@ -34,7 +33,7 @@ public sealed unsafe partial class AssetBrowserPanel
             Gui.OpenPopup(PromptPopup);
         }
 
-        if (!Modal((_shownPrompt?.Title ?? "") + PromptPopup))
+        if (!Gui.Modal((_shownPrompt?.Title ?? "") + PromptPopup))
         {
             if (_shownPrompt is not null && ReferenceEquals(model.Prompt, _shownPrompt))
             {
@@ -115,7 +114,7 @@ public sealed unsafe partial class AssetBrowserPanel
             Gui.OpenPopup(DeletePopup);
         }
 
-        if (!Modal(DeletePopup))
+        if (!Gui.Modal(DeletePopup))
         {
             if (model.PendingDelete is not null)
             {
@@ -252,7 +251,7 @@ public sealed unsafe partial class AssetBrowserPanel
             Gui.OpenPopup(MovePopup);
         }
 
-        if (!Modal(MovePopup))
+        if (!Gui.Modal(MovePopup))
         {
             if (_shownMove is not null && ReferenceEquals(model.PendingMove, _shownMove))
             {
@@ -457,14 +456,6 @@ public sealed unsafe partial class AssetBrowserPanel
         if (count > MoveRowsShown)
         {
             Ui.Text($"... and {count - MoveRowsShown} more");
-        }
-    }
-
-    private static bool Modal(string title)
-    {
-        fixed (byte* name = Utf8.ToZeroTerminated(title))
-        {
-            return ImGui.BeginPopupModal(name, null, ImGuiWindowFlags.AlwaysAutoResize);
         }
     }
 }
