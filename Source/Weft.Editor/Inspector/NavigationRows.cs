@@ -56,7 +56,8 @@ internal static class NavigationRows
             return changed;
         }
 
-        bool can = NavigationFit.CanFit(edit.Project);
+        string? whyNot = NavigationFit.WhyNot(edit.Project);
+        bool can = whyNot is null;
         edit.Ui.BeginDisabled(!can);
         if (edit.Ui.Button("Fit to model bounds") && can)
         {
@@ -64,9 +65,8 @@ internal static class NavigationRows
         }
 
         edit.Ui.EndDisabled();
-        edit.Ui.Tooltip(can
-            ? "Sizes the volume to the box of every static collider of the scene (a Collider that is on no rigidbody, or on a static one), with the agent's height added above, and moves the entity to its centre. One step to undo."
-            : "Needs a static collider in the scene: the ground the volume is baked from.");
+        edit.Ui.Tooltip(whyNot
+            ?? "Sizes the volume to the box of every static collider of the scene (a Collider that is on no rigidbody, or on a static one), with the agent's height added above, and moves the entity to its centre. One step to undo.");
         Span<float> side = [MemoryMarshal.Read<float>(edit.Bytes), MemoryMarshal.Read<float>(edit.Bytes[4..]), MemoryMarshal.Read<float>(edit.Bytes[8..])];
         if (side[0] == 0 || side[1] == 0 || side[2] == 0)
         {

@@ -388,7 +388,7 @@ public sealed class NavigationEditorTests
         using var rig = new Rig();
         Entity volume = rig.Volume();
         rig.Select(volume);
-        Assert.False(NavigationFit.CanFit(rig.Project));
+        Assert.NotNull(NavigationFit.WhyNot(rig.Project));
         Assert.Equal(0, NavigationFit.Fit(rig.Project, [volume]));
         Assert.Empty(rig.Project.History.Steps);
 
@@ -405,15 +405,41 @@ public sealed class NavigationEditorTests
     }
 
     [Fact]
+    public void TheVolumeOfAnOpenPrefabIsNotFittedToTheGroundOfTheScene()
+    {
+        using var rig = new Rig();
+        _ = rig.Floor();
+        Entity inScene = rig.Volume();
+        rig.World.PropagateTransforms();
+        Directory.CreateDirectory(Path.Combine(rig.Folder, "prefabs"));
+        File.WriteAllText(Path.Combine(rig.Folder, "prefabs", "room.wprf"), """
+            <Prefab version="1">
+              <Entity id="1" name="Room"><Transform/><NavMeshVolume/></Entity>
+            </Prefab>
+            """);
+        Assert.True(rig.Project.TryOpenPrefab("res://prefabs/room.wprf", out string? error), error);
+        World scene = rig.Project.SceneWorld;
+        Vector3 size = scene.Get<NavMeshVolume>(inScene).Size;
+
+        Assert.Contains("prefab", NavigationFit.WhyNot(rig.Project)!, StringComparison.Ordinal);
+        Assert.Equal(0, NavigationFit.Fit(rig.Project, [inScene]));                                       // the prefab's world may have an entity with that id too
+
+        Assert.Equal(size, scene.Get<NavMeshVolume>(inScene).Size);
+        Assert.Empty(rig.Project.History.Steps);
+        rig.Project.ExitPrefabMode();
+        Assert.Null(NavigationFit.WhyNot(rig.Project));
+    }
+
+    [Fact]
     public void WhetherTheVolumeCanBeFittedDoesNotOutlineTheWholeScene()
     {
         using var rig = new Rig();
         long Allocated()
         {
             rig.World.PropagateTransforms();
-            Assert.True(NavigationFit.CanFit(rig.Project));
+            Assert.Null(NavigationFit.WhyNot(rig.Project));
             long before = GC.GetAllocatedBytesForCurrentThread();
-            Assert.True(NavigationFit.CanFit(rig.Project));
+            Assert.Null(NavigationFit.WhyNot(rig.Project));
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
 

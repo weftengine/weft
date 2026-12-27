@@ -69,13 +69,15 @@ public static class NavigationFit
         max = new Double3(Math.Max(max.X, point.X), Math.Max(max.Y, point.Y), Math.Max(max.Z, point.Z));
     }
 
-    /// <summary>Whether <see cref="Fit"/> would find ground to fit to: the scene has a static collider that can be outlined. It stops at the first one: the inspector asks each frame.</summary>
-    public static bool CanFit(EditorProject project)
+    /// <summary>
+    /// Why <see cref="Fit"/> would do nothing now, or null: the game runs, a prefab is open (the volume selected is the prefab's, and the ground is the scene's), or the scene has no static collider that can be outlined.
+    /// It stops at the first one: the inspector asks each frame.
+    /// </summary>
+    public static string? WhyNot(EditorProject project)
     {
-        ArgumentNullException.ThrowIfNull(project);
-        if (project.IsPlaying)
+        if (WhyNotNow(project) is { } now)
         {
-            return false;
+            return now;
         }
 
         World world = project.SceneWorld;
@@ -85,11 +87,21 @@ public static class NavigationFit
         {
             if (IsStatic(world, entity) && ColliderGizmos.Draw(outline, world, source, entity, bright: true) && outline.LineCount > 0)
             {
-                return true;
+                return null;
             }
         }
 
-        return false;
+        return NoGround;
+    }
+
+    private const string NoGround = "Needs a static collider in the scene: the ground the volume is baked from.";
+
+    private static string? WhyNotNow(EditorProject project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        return project.IsPlaying ? "Stop the game to fit the volume."
+            : project.InPrefabMode ? "Close the prefab to fit: a volume is fitted to the ground of the scene."
+            : null;
     }
 
     /// <summary>
@@ -98,10 +110,14 @@ public static class NavigationFit
     /// </summary>
     public static int Fit(EditorProject project, IReadOnlyList<Entity> targets)
     {
-        ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(targets);
+        if (WhyNotNow(project) is not null)
+        {
+            return 0;
+        }
+
         World world = project.SceneWorld;
-        if (project.IsPlaying || !TryGetGroundBounds(world, new ProjectColliderSource(project), out Double3 min, out Double3 max))
+        if (!TryGetGroundBounds(world, new ProjectColliderSource(project), out Double3 min, out Double3 max))
         {
             return 0;
         }
