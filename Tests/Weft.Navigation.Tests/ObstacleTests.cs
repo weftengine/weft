@@ -12,6 +12,7 @@ using Xunit;
 namespace Weft.Navigation.Tests;
 
 /// <summary>Dynamic volumes: meshes kept in a tile cache, carved by <see cref="NavObstacle"/>s that come, move and go while the game runs; and the version 2 <c>.wnav</c> file that holds them.</summary>
+[Collection("Log")] // the log is the process's: a line another class writes on purpose must not count in this one
 public sealed class ObstacleTests : NavigationFixture
 {
     private static readonly Double3 West = new(-8, 0, 0);

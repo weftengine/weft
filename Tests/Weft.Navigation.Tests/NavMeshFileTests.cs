@@ -14,6 +14,7 @@ using Xunit;
 namespace Weft.Navigation.Tests;
 
 /// <summary>The <c>.wnav</c> file: its row in the table of formats, its bytes, what is refused, and what loads it (a folder, a cooked pack).</summary>
+[Collection("Log")] // the log is the process's: a line another class writes on purpose must not count in this one
 public sealed class NavMeshFileTests : NavigationFixture
 {
     private sealed class Sink : ILogSink

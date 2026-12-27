@@ -10,6 +10,7 @@ using Xunit;
 namespace Weft.Navigation.Tests;
 
 /// <summary>Agents: a crowd for each volume that walks entities to destinations round walls and each other, and writes their transforms.</summary>
+[Collection("Log")] // the log is the process's: a line another class writes on purpose must not count in this one
 public sealed class AgentTests : NavigationFixture
 {
     /// <summary>A 40 by 40 floor with a wall 12 metres long across the middle (x = 0, z from -6 to 6), and a volume over it.</summary>
