@@ -26,7 +26,8 @@ namespace Weft.Rendering;
 /// </summary>
 public sealed unsafe partial class SceneRenderer : IDisposable
 {
-    private const int MaxLights = 1024;
+    /// <summary>The most point and spot lights a frame is lit by (<see cref="LimitLights"/>).</summary>
+    internal const int MaxLights = 1024;
 
     private static readonly ProfilerSite s_renderZone = Profiler.Site("Render scene");
     private static readonly ProfilerSite s_gatherZone = Profiler.Site("Gather render world");
@@ -35,6 +36,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private static readonly ProfilerPlot s_lightsPlot = Profiler.PlotName("Lights");
 
     private readonly GraphicsDevice _device;
+    private bool _warnedOfLights;
     private readonly SceneGather _gather = new();
     private readonly TransientPool _pool;
     private readonly ShaderLibrary _shaders;
@@ -370,6 +372,55 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         }
     }
 
+    /// <summary>
+    /// Leaves the <see cref="MaxLights"/> lights that matter most when the frame has more: those that reach into the view first, then the ones whose reach comes closest to the camera (light from outside the view still
+    /// bounces into it). The ones that stay keep their order.
+    /// </summary>
+    private void LimitLights(in Frustum frustum)
+    {
+        List<GpuLight> lights = _gather.Lights;
+        int count = lights.Count;
+        if (count <= MaxLights)
+        {
+            return;
+        }
+
+        if (!_warnedOfLights)
+        {
+            _warnedOfLights = true;
+            Log.Warn("Rendering", $"The frame has {count} point and spot lights and room for {MaxLights}: those in view and closest to the camera are lit, the others are left out (shown once).");
+        }
+
+        var order = new int[count];
+        var keys = new (bool Outside, float Distance)[count];
+        for (int i = 0; i < count; i++)
+        {
+            Vector4 light = lights[i].PositionRadius;
+            var position = new Vector3(light.X, light.Y, light.Z);
+            bool outside = false;
+            for (int p = 0; p < Frustum.PlaneCount; p++)
+            {
+                Vector4 plane = frustum[p];
+                var normal = new Vector3(plane.X, plane.Y, plane.Z);
+                outside |= Vector3.Dot(normal, position) + plane.W < -light.W * normal.Length();
+            }
+
+            order[i] = i;
+            keys[i] = (outside, position.Length() - light.W);
+        }
+
+        Array.Sort(keys, order);
+        Array.Sort(order, 0, MaxLights);
+        for (int i = 0; i < MaxLights; i++)
+        {
+            lights[i] = lights[order[i]];
+            _gather.LightCastsShadows[i] = _gather.LightCastsShadows[order[i]];
+        }
+
+        lights.RemoveRange(MaxLights, count - MaxLights);
+        _gather.LightCastsShadows.RemoveRange(MaxLights, count - MaxLights);
+    }
+
     /// <summary>Records a frame of <paramref name="scene"/> seen by <paramref name="camera"/> into <paramref name="frame"/>, ending with the image in <paramref name="target"/>.</summary>
     public void Render(Frame frame, RenderScene scene, Camera camera, in RenderTarget target, RenderSettings? settings = null, IRenderOverlay? overlay = null) =>
         RenderSource(frame, scene, camera, target, settings, overlay);
@@ -470,8 +521,15 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         Vector4 lod = ClusterLodMath.Parameters(unjitteredProjection, height, near, settings.ClusterErrorPixels);
         FrameInstances instances = WriteInstances(frame, slot, placements, rayInstanceCount, camera.Position, rayTracing, pathTracing, lod, ref pathHash);
 
+        // The camera's basis is in the rows of its view matrix; the boxes are camera-relative already, so the frustum needs no offset. The cull pass and the CPU culling (blended draws, lights past the limit) test the same planes.
+        var basisRight = new Vector3(view.M11, view.M21, view.M31);
+        var basisUp = new Vector3(view.M12, view.M22, view.M32);
+        var basisForward = new Vector3(-view.M13, -view.M23, -view.M33);
+        Frustum frustum = Frustum.FromCamera(basisRight, basisUp, basisForward, MathF.Tan(camera.VerticalFov * 0.5f), width / (float)height, near);
+
         // Lights: uploaded every frame so they can move.
-        int lightCount = Math.Min(_gather.Lights.Count, MaxLights);
+        LimitLights(frustum);
+        int lightCount = _gather.Lights.Count;
         FrameAllocation lightMemory = frame.Allocate(Math.Max(1, lightCount) * sizeof(GpuLight), 16);
         var gpuLights = (GpuLight*)lightMemory.Memory;
         for (int i = 0; i < lightCount; i++)
@@ -560,11 +618,6 @@ public sealed unsafe partial class SceneRenderer : IDisposable
             : default;
         PathTracedLastFrame = pathTracing;
 
-        // The camera's basis is in the rows of its view matrix; the boxes are camera-relative already, so the frustum needs no offset. The cull pass and the blended draws' CPU culling test the same planes.
-        var basisRight = new Vector3(view.M11, view.M21, view.M31);
-        var basisUp = new Vector3(view.M12, view.M22, view.M32);
-        var basisForward = new Vector3(-view.M13, -view.M23, -view.M33);
-        Frustum frustum = Frustum.FromCamera(basisRight, basisUp, basisForward, MathF.Tan(camera.VerticalFov * 0.5f), width / (float)height, near);
         int blendCulled = CullBlendDraws(frustum, settings.CullDraws);
 
         // The terrains: their maps brought up to date and the patches each view draws chosen (the depth prepass, the cascades and the forward pass draw them).

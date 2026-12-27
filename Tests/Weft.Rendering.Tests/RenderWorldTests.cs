@@ -128,6 +128,29 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
         return count;
     }
 
+    [Fact]
+    public void ALightNearTheCameraIsLitHoweverManyOthersThereAre()
+    {
+        using var rig = new Rig(Device);
+        var model = new TestScene();
+        model.AddGround(10f, model.AddMaterial(new MaterialData { BaseColorFactor = Vector4.One, MetallicFactor = 0f, RoughnessFactor = 0.8f }));
+        rig.SpawnModel(rig.Models.Add(model.ToModel()), Transform.Identity);
+        byte[] dark = rig.Render(LookingAtTheOrigin());
+
+        // More lights than a frame has room for, a kilometre behind the camera, and gathered first.
+        for (int i = 0; i < SceneRenderer.MaxLights + 76; i++)
+        {
+            rig.Ecs.Set(rig.Spawn(Transform.At(new Double3(i % 40, 2, 1000 + (i / 40)))), Light.Point(Vector3.One, 1000f, 5f));
+        }
+
+        Assert.Equal(dark, rig.Render(LookingAtTheOrigin()));
+        Assert.Equal(SceneRenderer.MaxLights, rig.Renderer.LastStats!.Lights);
+        rig.Ecs.Set(rig.Spawn(Transform.At(new Double3(0, 2, 0))), Light.Point(Vector3.One, 1000f, 8f));
+        long lit = Brightness(rig.Render(LookingAtTheOrigin()));
+        Assert.True(lit > Brightness(dark) * 1.3, $"{lit} with the light, {Brightness(dark)} without");
+    }
+
+
     private static long Brightness(byte[] image)
     {
         long sum = 0;
@@ -244,7 +267,7 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
         Entity sun = rig.Spawn(new Transform(Double3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 3f), Vector3.One));
         rig.Ecs.Set(sun, Light.Sun(Vector3.One, 3f));
         long sunlit = Brightness(rig.Render(camera));
-        Assert.Equal(1, rig.Renderer.LastStats.Lights);
+        Assert.Equal(1, rig.Renderer.LastStats!.Lights);
         Assert.True(sunlit > lit, $"{sunlit} in the sun against {lit}");
     }
 

@@ -65,6 +65,8 @@ world:set(spot, Light, { Color = Vector3(0.7, 0.85, 1), Intensity = 2500, Range 
 
 ### Range and spot cones
 
+A frame is lit by at most 1,024 point and spot lights, and each part of the picture by at most 64 of them. A world can have more: those that reach into the view and then the closest to the camera are lit.
+
 Point and spot lights attenuate smoothly to zero at `Range`:
 
 ![Three point lights of equal intensity with ranges of 2.5, 5 and 9 metres: the larger the range the wider the lit disc on the floor](../../assets/screenshots/graphics/light-range.jpg){ width="720" }
