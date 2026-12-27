@@ -44,17 +44,18 @@ public sealed class AutoImporter(EditorProject project)
 
     /// <summary>
     /// The paths among <paramref name="paths"/> that an automatic import has to look at: files of the game itself (<c>res://</c>), not in the import cache and not hidden, whose extension an importer takes (a sidecar
-    /// stands for the asset it belongs to). Decided from the names alone; whether a file is out of date is the job's to read. Each asset once, in order.
+    /// stands for the asset it belongs to), and the <c>.bin</c> buffers of the models. Decided from the names alone; whether a file is out of date is the job's to read. Each asset once, in order.
     /// </summary>
     public static IReadOnlyList<string> Candidates(IEnumerable<string> paths, IReadOnlyList<IAssetImporter> importers)
     {
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(importers);
+        string[] extensions = [AssetFormats.GltfBuffer.Extension, .. importers.SelectMany(i => i.Extensions)]; // nothing imports a buffer, and the .gltf that reads it is imported again
         var result = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (string path in paths)
         {
-            if (SourceOf(path) is { } source && importers.Any(i => i.Extensions.Any(e => source.EndsWith(e, StringComparison.OrdinalIgnoreCase))) && seen.Add(source))
+            if (SourceOf(path) is { } source && extensions.Any(e => source.EndsWith(e, StringComparison.OrdinalIgnoreCase)) && seen.Add(source))
             {
                 result.Add("res://" + source);
             }

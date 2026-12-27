@@ -50,6 +50,7 @@ public sealed class AutoImporterTests
             "res://textures/a.png.wimp",             // its sidecar: the same asset, once
             "res://models/m.glb",
             "res://shaders/water.vshd",
+            "res://models/m.bin",                    // a buffer of a .gltf: what reads it is imported again
             "res://scripts/main.luau",               // no importer takes a script
             "res://notes.txt",
             "res://imported/textures/a.png.wtex",    // what an import made
@@ -60,7 +61,7 @@ public sealed class AutoImporterTests
             "res://TEXTURES/UPPER.PNG",
         ];
 
-        Assert.Equal(["res://textures/a.png", "res://models/m.glb", "res://shaders/water.vshd", "res://TEXTURES/UPPER.PNG"], AutoImporter.Candidates(paths, importers));
+        Assert.Equal(["res://textures/a.png", "res://models/m.glb", "res://shaders/water.vshd", "res://models/m.bin", "res://TEXTURES/UPPER.PNG"], AutoImporter.Candidates(paths, importers));
         Assert.Equal("textures/a.png", AutoImporter.SourceOf("res://textures/a.png.wimp"));
         Assert.Null(AutoImporter.SourceOf("res://imported/index.xml"));
         Assert.Null(AutoImporter.SourceOf("user://x.png"));
@@ -319,5 +320,29 @@ public sealed class AutoImporterTests
         Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("shared.dat"));
         Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("user.dep"));
         Assert.Equal(AssetStatus.Stale, importer.StatusOf("alone.dat"));   // it is not read for a change of another file
+    }
+
+    [Fact]
+    public void AModelIsImportedAgainWhenOnlyItsBufferChanged()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        var watched = new WatchedImporter(new ModelImporter());
+        project.Importers = [watched];
+        byte[] buffer = TestAssets.TriangleBuffer();
+        rig.Write("game/tri.gltf", TestAssets.GltfWithBuffer("tri.bin"));
+        File.WriteAllBytes(Path.Combine(Game(rig), "tri.bin"), buffer);
+        var importer = new AssetImporter(project.Session.Files!, [watched]);
+        Assert.Equal(["tri.gltf"], importer.Run().Imported);
+        watched.Threads.Clear();
+
+        buffer[3] = 0xBF;   // the first corner is at x = -0.5
+        File.WriteAllBytes(Path.Combine(Game(rig), "tri.bin"), buffer);
+        Assert.Equal(AssetStatus.Stale, importer.StatusOf("tri.gltf"));
+        Assert.True(project.AutoImport.Defer(["res://tri.bin"], () => { }));   // what the watcher saw
+        Settle(project);
+
+        _ = Assert.Single(watched.Threads);
+        Assert.Equal(AssetStatus.UpToDate, importer.StatusOf("tri.gltf"));
     }
 }
