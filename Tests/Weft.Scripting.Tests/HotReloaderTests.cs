@@ -6,6 +6,7 @@ using System.Threading;
 using Weft.Content;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
+using Weft.Content.Packages;
 using Xunit;
 
 namespace Weft.Scripting.Tests;
@@ -30,6 +31,27 @@ public class HotReloaderTests
         }
 
         throw new TimeoutException("Nothing was reloaded within ten seconds.");
+    }
+
+    /// <summary>
+    /// A reloader that has nothing left to say of what the test wrote before it: macOS reports the files written just before a folder is watched too. Those reports are taken here, until none has come for a while.
+    /// </summary>
+    private static HotReloader Watch(VirtualFileSystem files, LuauVm vm, PackageSet? packages, TimeSpan debounce)
+    {
+        var reloader = new HotReloader(files, vm, packages, debounce);
+        DateTime end = DateTime.UtcNow.AddSeconds(10);
+        DateTime quiet = DateTime.UtcNow + (debounce * 5);
+        while (DateTime.UtcNow < quiet && DateTime.UtcNow < end)
+        {
+            if (reloader.Poll().Changes > 0)
+            {
+                quiet = DateTime.UtcNow + (debounce * 5);
+            }
+
+            Thread.Sleep(10);
+        }
+
+        return reloader;
     }
 
     private static string Core(GameFixture game, string relative) => Path.Combine(game.Root, "res", "packages", "core", relative);
@@ -61,7 +83,7 @@ public class HotReloaderTests
     public void AChangedModuleIsReloadedAndScriptsSeeTheNewCode()
     {
         using GameFixture game = Game();
-        using var reloader = new HotReloader(game.Files, game.Vm!, game.Packages, s_debounce);
+        using HotReloader reloader = Watch(game.Files, game.Vm!, game.Packages, s_debounce);
         Assert.Equal("v1", Run(game, "print(require('./lib').value())"));
 
         Edit(game, "lib.luau", "return { value = function() return 'v2' end }");
@@ -76,7 +98,7 @@ public class HotReloaderTests
     public void ABrokenEditKeepsTheOldModuleAndSaysWhy()
     {
         using GameFixture game = Game();
-        using var reloader = new HotReloader(game.Files, game.Vm!, game.Packages, s_debounce);
+        using HotReloader reloader = Watch(game.Files, game.Vm!, game.Packages, s_debounce);
 
         Edit(game, "lib.luau", "return { value = function( }");
         ReloadReport report = Next(reloader);
@@ -94,7 +116,7 @@ public class HotReloaderTests
     public void ChangedDefinitionsAreReadAgainAndListenersAreCalled()
     {
         using GameFixture game = Game();
-        using var reloader = new HotReloader(game.Files, game.Vm!, game.Packages, s_debounce);
+        using HotReloader reloader = Watch(game.Files, game.Vm!, game.Packages, s_debounce);
         Assert.Equal("5", Run(game, "print(defs.get('Crate', 'wooden').weight)"));
         game.Output.Clear();
 
@@ -110,7 +132,7 @@ public class HotReloaderTests
     public void ASchemaChangeReloadsTheDefinitionsToo()
     {
         using GameFixture game = Game();
-        using var reloader = new HotReloader(game.Files, game.Vm!, game.Packages, s_debounce);
+        using HotReloader reloader = Watch(game.Files, game.Vm!, game.Packages, s_debounce);
 
         Edit(game, "schemas/crate.xsd", "<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\"><xs:element name=\"Crate\"><xs:complexType><xs:attribute name=\"id\" type=\"xs:string\" use=\"required\"/><xs:attribute name=\"weight\" type=\"xs:decimal\" default=\"42\"/></xs:complexType></xs:element></xs:schema>");
         Edit(game, "data/crates.xml", "<Crate id=\"light\"/>");
@@ -127,7 +149,7 @@ public class HotReloaderTests
     public void WhatOnlyApplyOnStartIsListedNotAppliedOrIgnored()
     {
         using GameFixture game = Game();
-        using var reloader = new HotReloader(game.Files, game.Vm!, game.Packages, s_debounce);
+        using HotReloader reloader = Watch(game.Files, game.Vm!, game.Packages, s_debounce);
 
         Edit(game, "main.luau", "print('a different entry script')");
         File.WriteAllText(Core(game, "mod.wmod"), "<Mod id=\"core\" version=\"2.0.0\"><Script path=\"main.luau\"/></Mod>");
@@ -147,12 +169,20 @@ public class HotReloaderTests
     public void ModulesThatNothingRequiredYetAreNotLoadedByAChange()
     {
         using GameFixture game = Game();
-        using var reloader = new HotReloader(game.Files, game.Vm!, game.Packages, s_debounce);
+        using HotReloader reloader = Watch(game.Files, game.Vm!, game.Packages, s_debounce);
 
+        bool noticed = false;
+        reloader.ScriptChanged += path => noticed |= path == "mod://core/never_required.luau";
         Edit(game, "never_required.luau", "print('should not run') return {}");
-        Thread.Sleep(400);
+        DateTime end = DateTime.UtcNow.AddSeconds(10);
+        while (!noticed && DateTime.UtcNow < end)
+        {
+            Assert.False(reloader.Poll().Any);
+            Thread.Sleep(25);
+        }
 
-        Assert.False(reloader.Poll().Any);
+        Assert.True(noticed);
+        Assert.False(game.Vm!.IsModuleLoaded("mod://core/never_required.luau"));
         Assert.DoesNotContain("should not run", game.Output.Select(o => o.Text));
     }
 
@@ -214,7 +244,7 @@ public class HotReloaderTests
         File.WriteAllBytes(Path.Combine(project.Root, "ground.png"), Png(16, 1));
         Assert.True(new AssetImporter(project.Files).Run().Success);
         byte[] before = File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.wtex"));
-        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
+        using HotReloader reloader = Watch(project.Files, project.Vm, null, s_debounce);
         IReadOnlyList<string>? raised = null;
         reloader.AssetsChanged += paths => raised = paths;
 
@@ -251,7 +281,7 @@ public class HotReloaderTests
         string sidecar = Path.Combine(project.Root, "ground.png.wimp");
         string written = File.ReadAllText(sidecar);
         byte[] before = File.ReadAllBytes(Path.Combine(project.Root, "imported", "ground.png.wtex"));
-        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
+        using HotReloader reloader = Watch(project.Files, project.Vm, null, s_debounce);
 
         // The importer found the asset up to date and writes the sidecar again (a version 1 sidecar becomes version 2): the sidecar changed on disk, the asset did not.
         File.WriteAllText(sidecar, System.Text.RegularExpressions.Regex.Replace(written, "sourceHash=\"[0-9a-f]+\"", "sourceHash=\"0\""));
@@ -305,7 +335,7 @@ public class HotReloaderTests
         string artifact = Path.Combine(project.Root, "imported", "hit.wav.wsnd");
         string sidecar = Path.Combine(project.Root, "hit.wav.wimp");
         byte[] before = File.ReadAllBytes(artifact);
-        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
+        using HotReloader reloader = Watch(project.Files, project.Vm, null, s_debounce);
 
         // The importer's rewrite of the sidecar (a version, a hash) is not a change of the sound.
         File.WriteAllText(sidecar, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(sidecar), "sourceHash=\"[0-9a-f]+\"", "sourceHash=\"" + new string('0', 64) + "\""));
@@ -336,7 +366,7 @@ public class HotReloaderTests
     {
         Weft.Native.Tests.NativeRequirements.Require(typeof(Weft.Native.Luau.Lua).Assembly, "luau");
         using var project = new Project();
-        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
+        using HotReloader reloader = Watch(project.Files, project.Vm, null, s_debounce);
         var shaders = new List<string>();
         reloader.ShadersChanged += paths => shaders.AddRange(paths);
 
@@ -374,7 +404,7 @@ public class HotReloaderTests
             File.WriteAllText(Path.Combine(project.Root, file), before);
         }
 
-        using var reloader = new HotReloader(project.Files, project.Vm, null, s_debounce);
+        using HotReloader reloader = Watch(project.Files, project.Vm, null, s_debounce);
         var raised = new SortedSet<string>(StringComparer.Ordinal);
         reloader.DocumentsChanged += raised.UnionWith;
         foreach ((string file, _, string after) in documents)
