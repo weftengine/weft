@@ -652,6 +652,19 @@ public class BehaviourTests
     }
 
     [Fact]
+    public void ASessionThatEndsBeforeItsFirstFrameDoesNotStartItsBehaviours()
+    {
+        using var rig = new BehaviourRig();
+        string path = rig.Module("early", "return { on_awake = function() print('awake') end, on_destroy = function() print('destroy') end }");
+        _ = SceneComponent(rig, "Early", path);
+        rig.Run("world:set(world:create_entity('placed'), world:component('Early'), { enabled = true })");
+
+        rig.Host.Shutdown();
+
+        Assert.Empty(rig.Log);
+    }
+
+    [Fact]
     public unsafe void AModuleThatCannotBeReadLeavesNoReferencesInTheRegistry()
     {
         using var rig = new BehaviourRig();

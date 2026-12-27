@@ -1164,7 +1164,8 @@ public sealed unsafe class BehaviourHost : IDisposable
             return;
         }
 
-        Flush();
+        // What waits for its on_awake is not made any more: the session may be ending because it could not start.
+        _pending.Clear();
         foreach (Instance instance in new List<Instance>(_all))
         {
             Destroy(instance, callbacks: true);
