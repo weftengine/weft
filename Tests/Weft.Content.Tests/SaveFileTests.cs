@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using Weft.Content.Saves;
 using Xunit;
 
@@ -33,5 +35,27 @@ public class SaveFileTests
         byte[] bytes = SaveFile.Write(new SaveData(new SaveMetadata(1, "T", 0, 0, []), "", new Dictionary<string, string>()));
         bytes[^1] ^= 0xFF;
         Assert.ThrowsAny<ContentException>(() => SaveFile.Read(bytes, "corrupt.wsav"));
+    }
+
+    [Fact]
+    public void ASaveWithMoreValuesThanItCanHoldIsAnErrorAndNotASaveWithoutThem()
+    {
+        var meta = new SaveMetadata(1, "full", 0, 0.0, []);
+        Dictionary<string, string> values = Enumerable.Range(0, SaveFile.MaxValues).ToDictionary(i => $"k{i}", i => $"{i}");
+        Assert.Equal(SaveFile.MaxValues, SaveFile.Read(SaveFile.Write(new SaveData(meta, "", values)), "full.wsav").Values.Count);
+
+        values["one more"] = "x";
+        ContentException refused = Assert.Throws<ContentException>(() => SaveFile.Write(new SaveData(meta, "", values)));
+        Assert.Contains("16384", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStringLengthNearTheLargestNumberIsDamageAndNotACrash()
+    {
+        var writer = new Weft.Content.Formats.BinaryAssetWriter(SaveFile.Magic, SaveFile.FormatVersion);
+        byte[] meta = new byte[4 + 8 + 8 + 4];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(meta.AsSpan(20), int.MaxValue); // the length of the title
+        writer.AddMeta(meta);
+        Assert.Throws<ContentException>(() => SaveFile.ReadMetadata(writer.ToArray(), "bad.wsav"));
     }
 }

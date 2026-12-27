@@ -187,4 +187,21 @@ public class SaveSystemTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public void OneMoreValueThanASaveHoldsIsRefusedWhenItIsSet()
+    {
+        using var world = new World();
+        var saves = new SaveSystem(new VirtualFileSystem(), world);
+        for (int i = 0; i < Weft.Content.Saves.SaveFile.MaxValues; i++)
+        {
+            saves.Set($"k{i}", "1");
+        }
+
+        Assert.Contains("16384", Assert.Throws<ValueException>(() => saves.Set("one more", "1")).Message, StringComparison.Ordinal);
+        saves.Set("k0", "2");           // one it has can still change
+        Assert.True(saves.Remove("k1"));
+        saves.Set("one more", "1");
+        Assert.Equal(("2", "1"), (saves.Get("k0"), saves.Get("one more")));
+    }
 }

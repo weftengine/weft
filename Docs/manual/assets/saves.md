@@ -4,7 +4,7 @@ Weft stores save slots in `.wsav` binary files under `user://saves/` (`SaveFile`
 
 ## Luau API (`saves`)
 
-- **Staged key-value state:** `saves:set(key, value)`, `saves:get(key, defaultValue)`, `saves:has(key)`, `saves:remove(key)`, `saves:clear_values()`.
+- **Staged key-value state:** `saves:set(key, value)`, `saves:get(key, defaultValue)`, `saves:has(key)`, `saves:remove(key)`, `saves:clear_values()`. A save holds at most 16,384 values: `set` raises an error for one more key.
 - **Slot operations:** `saves:save(slot, title, schemaVersion, playTimeSeconds, includeWorld)`, `saves:load(slot, loadWorld)`, `saves:exists(slot)`, `saves:delete(slot)`.
 - **Errors:** `save` and `load` raise an error when the world cannot be saved (entities nested more than about 126 deep) or the save cannot be read; the slot, or the running world and the staged values, stay as they were. Use `pcall` to tell the player.
 - **Metadata-only queries:** `saves:slot_count()`, `saves:slot_at(index)`, `saves:slot_title(slot)`, `saves:slot_play_time(slot)`, `saves:slot_schema_version(slot)`.

@@ -43,13 +43,14 @@ public static class SaveFile
     /// <summary>Payload block FourCC <c>"DATA"</c>.</summary>
     public const uint DataBlock = 0x41544144;
 
-    /// <summary>Maximum key-value entries per save file.</summary>
+    /// <summary>Maximum key-value entries per save file: with more, <see cref="Write"/> is an error.</summary>
     public const int MaxValues = 16384;
 
-    /// <summary>Maximum mod ids recorded in metadata.</summary>
+    /// <summary>Maximum mod ids recorded in metadata: the ones after them are left out (the list is only told to the player).</summary>
     public const int MaxMods = 512;
 
     /// <summary>Serializes <paramref name="data"/> into a <c>.wsav</c> binary container.</summary>
+    /// <exception cref="ContentException">There are more than <see cref="MaxValues"/> values.</exception>
     public static byte[] Write(SaveData data)
     {
         ArgumentNullException.ThrowIfNull(data);
@@ -141,16 +142,14 @@ public static class SaveFile
         using var ms = new MemoryStream();
         using var bw = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true);
         WriteString(bw, sceneXml);
-        int count = Math.Min(values.Count, MaxValues);
-        bw.Write(count);
-        int written = 0;
+        if (values.Count > MaxValues)
+        {
+            throw new ContentException($"A save holds at most {MaxValues} values, and this one has {values.Count}: put several of them in one (as text a script reads back).");
+        }
+
+        bw.Write(values.Count);
         foreach (KeyValuePair<string, string> kv in values)
         {
-            if (written++ >= count)
-            {
-                break;
-            }
-
             WriteString(bw, kv.Key ?? string.Empty);
             WriteString(bw, kv.Value ?? string.Empty);
         }
@@ -231,7 +230,7 @@ public static class SaveFile
     private static string ReadString(ReadOnlySpan<byte> span, ref int offset, string origin)
     {
         int len = ReadInt32(span, ref offset, origin);
-        if (len < 0 || offset + len > span.Length)
+        if (len < 0 || len > span.Length - offset)
         {
             throw new ContentException($"'{origin}': invalid string length {len}.");
         }

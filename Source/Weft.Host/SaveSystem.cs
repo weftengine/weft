@@ -66,11 +66,16 @@ public sealed partial class SaveSystem : EngineObject
         return true;
     }
 
-    /// <summary>Sets a key-value entry in the staged save state. A mod sets the ones whose key starts with <c>mod.&lt;its id&gt;.</c>.</summary>
+    /// <summary>Sets a key-value entry in the staged save state. A mod sets the ones whose key starts with <c>mod.&lt;its id&gt;.</c>. An error for one more key than a save holds (16,384).</summary>
     [Method]
     public void Set(string key, string value)
     {
         RequireOwn(key);
+        if (_values.Count >= SaveFile.MaxValues && !string.IsNullOrEmpty(key) && !_values.ContainsKey(key))
+        {
+            throw new ValueException($"saves:set('{key[..Math.Min(key.Length, 64)]}'): a save holds at most {SaveFile.MaxValues} values. Remove some, or put several of them in one.");
+        }
+
         if (!string.IsNullOrEmpty(key))
         {
             _values[key] = value ?? string.Empty;
