@@ -97,6 +97,9 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     /// <summary>The most particles of a range one draw can have (the index buffer that counts up is as long as six vertices for each).</summary>
     public const int MaxCapacity = EmitterDesc.MaxCapacity;
 
+    /// <summary>How long, in milliseconds, the bake of an effect that no instance plays is kept: an effect that is played again and again (an impact, a muzzle flash) does not read and upload its textures each time.</summary>
+    internal long IdleBakeMilliseconds { get; set; } = 10_000;
+
     private readonly GraphicsDevice _device;
     private readonly Dictionary<ulong, Instance> _instances = [];
     private readonly Dictionary<EffectAsset, Bake> _bakes = new(ReferenceEqualityComparer.Instance);
@@ -112,6 +115,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
     private readonly TextureCaps _caps;
     private readonly List<(Instance Instance, ParticleStep Step)> _live = [];
     private readonly List<Instance> _ended = [];
+    private readonly List<Bake> _idle = [];
     private ParticleRangeAllocator _allocator;
     private int _budget;
     private long _frame;
@@ -210,7 +214,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         public bool Fresh { get; set; }
     }
 
-    // An effect baked for the GPU: the record of each of its emitters in the table, and the textures they name. Shared by the instances of the effect.
+    // An effect baked for the GPU: the record of each of its emitters in the table, and the textures they name. Shared by the instances of the effect, and kept for a while after the last.
     private sealed class Bake(EffectAsset effect)
     {
         public EffectAsset Effect { get; } = effect;
@@ -220,6 +224,9 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         public ParticleTexture?[] Textures { get; set; } = [];
 
         public int References { get; set; }
+
+        /// <summary>When its last instance ended (<see cref="Environment.TickCount64"/>), while <see cref="References"/> is 0.</summary>
+        public long IdleSince { get; set; }
     }
 
     /// <summary>A texture of an emitter on the GPU: streamed (its slot changes, and the streamer writes it again into the emitter's record) or whole.</summary>
@@ -261,6 +268,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
             return null;
         }
 
+        ReleaseIdleBakes(frame, IdleBakeMilliseconds);
         if (gather.Particles.Count == 0 && _instances.Count == 0)
         {
             _aliveByInstance.Clear();
@@ -662,7 +670,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
 
         if (instance.Bake is { } bake)
         {
-            ReleaseBake(bake, frame);
+            ReleaseBake(bake);
             instance.Bake = null;
         }
     }
@@ -684,6 +692,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         }
 
         _instances.Clear();
+        ReleaseIdleBakes(frame, 0);
         _warnedDropped.Clear();
         _alive = 0;
         for (int i = 0; i < _readbackRanges.Length; i++)
@@ -778,7 +787,11 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         IReadOnlyList<EmitterDesc> emitters = effect.Emitters;
         if (_freeRecords.Count < emitters.Count)
         {
-            return null;
+            ReleaseIdleBakes(frame, 0);
+            if (_freeRecords.Count < emitters.Count)
+            {
+                return null;
+            }
         }
 
         var bake = new Bake(effect) { Records = new int[emitters.Count], Textures = new ParticleTexture?[emitters.Count], References = 1 };
@@ -827,15 +840,32 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         }
     }
 
-    private void ReleaseBake(Bake bake, Frame frame)
+    private static void ReleaseBake(Bake bake)
     {
-        if (--bake.References > 0)
+        if (--bake.References == 0)
         {
-            return;
+            bake.IdleSince = Environment.TickCount64;
+        }
+    }
+
+    // Lets go of the bakes that no instance has played for so many milliseconds.
+    private void ReleaseIdleBakes(Frame frame, long milliseconds)
+    {
+        long now = Environment.TickCount64;
+        _idle.Clear();
+        foreach (Bake bake in _bakes.Values)
+        {
+            if (bake.References == 0 && now - bake.IdleSince >= milliseconds)
+            {
+                _idle.Add(bake);
+            }
         }
 
-        _bakes.Remove(bake.Effect);
-        ReleaseBakeResources(bake, frame);
+        foreach (Bake bake in _idle)
+        {
+            _bakes.Remove(bake.Effect);
+            ReleaseBakeResources(bake, frame);
+        }
     }
 
     private void ReleaseBakeResources(Bake bake, Frame frame)
@@ -893,7 +923,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
 
         foreach (Bake bake in _bakes.Values)
         {
-            foreach (ParticleTexture? texture in bake.Textures)
+            foreach (ParticleTexture? texture in bake.References > 0 ? bake.Textures : [])
             {
                 if (texture?.Streamed is { } streamed)
                 {

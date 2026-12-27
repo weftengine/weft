@@ -457,8 +457,9 @@ public partial class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
 
         rig.Source.Steps.Clear();
         rig.Render(Front());
+        rig.Renderer.Particles!.IdleBakeMilliseconds = 0;     // what is kept in case an effect is played again soon
         rig.Render(Front());
-        Assert.Equal(0, rig.Renderer.Particles!.Allocator.Used);
+        Assert.Equal(0, rig.Renderer.Particles.Allocator.Used);
         Assert.Equal(0, rig.Renderer.Particles.RangesInUse);
         Assert.Equal(0, rig.Renderer.Particles.BakedEffects);
         Assert.Empty(rig.Read());
@@ -478,6 +479,53 @@ public partial class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         ParticleRangeSnapshot range = Single(rig);
         Assert.Equal(5, range.Particles.Length);
         Assert.All(range.Particles, p => Assert.Equal(Vector3.Zero, p.Position));      // relative to where it began
+    }
+
+    [Fact]
+    public void AnEffectPlayedAgainDoesNotReadItsTexturesAgainForAWhile()
+    {
+        using var rig = new Rig(Device);
+        int read = 0;
+        rig.Source.Textures = (_, _) =>
+        {
+            read++;
+            return new TextureData("dot", PixelFormat.R8G8B8A8Unorm, 1, 1, [[255, 255, 255, 255]], false, new SamplerData(TextureFilter.Linear, false, TextureWrap.ClampToEdge, TextureWrap.ClampToEdge));
+        };
+        EffectAsset effect = Fx(Still() with { Texture = AssetRef.FromPath("res://dot.png") });
+
+        void PlayAndEnd()
+        {
+            rig.Source.Play(Burst(effect, 5));
+            rig.Render(Front());
+            Assert.Equal(5u, Single(rig).Range.Alive);
+            rig.Source.Steps.Clear();
+            rig.Render(Front(), frames: 3);
+            Assert.Empty(rig.Read());
+        }
+
+        PlayAndEnd();
+        PlayAndEnd();
+        Assert.Equal(1, read);
+
+        rig.Renderer.Particles!.IdleBakeMilliseconds = 0;     // the while is over
+        rig.Render(Front());
+        Assert.Equal(0, rig.Renderer.Particles.BakedEffects);
+        PlayAndEnd();
+        Assert.Equal(2, read);
+    }
+
+    [Fact]
+    public void BakesThatNoInstancePlaysMakeRoomForTheOnesThatDo()
+    {
+        using var rig = new Rig(Device);
+        EmitterDesc[] sixteen = [.. Enumerable.Repeat(Still(capacity: 1), EffectAsset.MaxEmitters)];
+        for (int i = 0; i < (ParticleRenderer.MaxEmitterRecords / EffectAsset.MaxEmitters) + 5; i++)
+        {
+            rig.Source.Steps.Clear();
+            rig.Source.Play(new Spec((ulong)i + 1, Fx(sixteen)) { Started = true, Dt = 0.1f, Spawns = new int[sixteen.Length] });
+            rig.Render(Front());
+            Assert.Equal(1, rig.Stats.ParticleInstances);
+        }
     }
 
     // ---- The simulation ------------------------------------------------------------------------------------------------------------

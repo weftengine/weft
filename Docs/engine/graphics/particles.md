@@ -18,7 +18,7 @@ A single persistent pool stores all active particles (`RenderSettings.ParticleBu
 | Emitters (`GpuEmitter`) | `1,728 B × ≤ 1,024` | 12 × 16 B parameter rows + 64-sample LUTs for size curve, speed curve, and color gradient |
 | Indices | `65,536 × 6` words | Monotonic `0..N-1` identity buffer (required because Metal only supports indexed indirect draws) |
 
-- **Emitter baking (`ParticleBake.Bake`):** Baked once per unique effect emitter (ref-counted across instances) and uploaded via *Particles upload* from per-slot host buffers with barriers protecting in-flight frames. Effect hot-reload creates a new effect object and re-bakes.
+- **Emitter baking (`ParticleBake.Bake`):** Baked once per unique effect emitter (ref-counted across instances, and kept for 10 s after the last one ends, or until the table is short: an effect played over and over does not read and upload its textures each time) and uploaded via *Particles upload* from per-slot host buffers with barriers protecting in-flight frames. Effect hot-reload creates a new effect object and re-bakes.
 - **Textures:** Loaded via `SceneGather.ParticleTextures`. With texture streaming enabled, the streamer patches bindless slots directly into `GpuEmitter` and the renderer requests full resolution each frame (particle quads bypass feedback). Missing textures fall back to a soft dot.
 
 ## Frame execution and passes
