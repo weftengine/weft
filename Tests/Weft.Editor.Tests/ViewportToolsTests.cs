@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using Weft.Audio;
 using Weft.Content;
+using Weft.Core.Graphics;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Editor.Editing;
@@ -129,6 +130,34 @@ public sealed class ViewportToolsTests
         Assert.Equal(nearSun, icons[^1].Entity); // nearest drawn last and hit first when overlapping
         Assert.Equal(nearSun, SceneIcons.HitTest(icons, new Vector2(400, 300), radius: 12f));
         Assert.Null(SceneIcons.HitTest(icons, new Vector2(10, 10), radius: 12f));
+    }
+
+    [Fact]
+    public void AnEntityHasOneIconAndTheEditorsOwnHaveNone()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        Entity parent = project.CreateEmpty(default, new Double3(0, 0, -6));
+        Entity both = project.CreateCamera(parent, new Double3(0, 0, -6));      // the main camera (the first one made), which carries a light and hears
+        rig.World.Set(both, new Light { Kind = (byte)LightKind.Point, Color = Vector3.One });
+        rig.World.Add<AudioListener>(both);
+        Entity own = project.CreateEmpty(default, new Double3(0, 0, -6));
+        rig.World.Add<EditorOnly>(own);
+        Entity under = project.CreatePointLight(own, new Double3(0, 0, -6));
+        project.World.Progress(0f);
+        project.Selected.Clear();
+        Assert.False(rig.World.IsUserEntity(under));
+
+        SceneIcon icon = Assert.Single(SceneIcons.Layout(rig.World, new Camera(), new Vector2(800, 600), margin: 16f));
+        Assert.Equal((both, IconId.MainCamera), (icon.Entity, icon.Icon));
+
+        var debug = new DebugDraw();
+        EditorHelpers.Draw(rig.World, project.Session.Models, debug, project.Selected, default);
+        int without = debug.LineCount;
+        rig.World.Destroy(under);
+        debug = new DebugDraw();
+        EditorHelpers.Draw(rig.World, project.Session.Models, debug, project.Selected, default);
+        Assert.Equal(without, debug.LineCount);                              // the light under it had no mark
     }
 
     [Fact]

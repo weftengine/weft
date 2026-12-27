@@ -73,22 +73,37 @@ public static class SceneIcons
     public static List<SceneIcon> Layout(World world, Camera camera, Vector2 size, float margin)
     {
         var icons = new List<SceneIcon>();
-        foreach (Entity entity in world.UserEntities())
+        var seen = new HashSet<Entity>(); // an entity with two of the components has one picture
+
+        // Every frame: only what has a picture is looked at, not every entity of the scene.
+        void AddThoseWith<T>()
+            where T : unmanaged
         {
-            if (!world.TryGet(entity, out WorldTransform placed) || IconOf(world, entity) is not { } icon || Project(camera, placed.Position, size) is not { } at)
+            using Query<WorldTransform, T> query = world.Query<WorldTransform, T>();
+            query.Each((Entity entity, ref WorldTransform placed, ref T _) =>
             {
-                continue;
-            }
+                if (!seen.Add(entity) || Project(camera, placed.Position, size) is not { } at)
+                {
+                    return;
+                }
 
-            if (at.Position.X < -margin || at.Position.Y < -margin || at.Position.X > size.X + margin || at.Position.Y > size.Y + margin)
-            {
-                continue;
-            }
+                if (at.Position.X < -margin || at.Position.Y < -margin || at.Position.X > size.X + margin || at.Position.Y > size.Y + margin)
+                {
+                    return;
+                }
 
-            Vector3? tint = icon is IconId.Sun or IconId.Light && world.TryGet(entity, out Light light) ? light.Color : null;
-            icons.Add(new SceneIcon(entity, icon, at.Position, at.Depth, tint));
+                if (IconOf(world, entity) is { } icon && world.IsUserEntity(entity))
+                {
+                    Vector3? tint = icon is IconId.Sun or IconId.Light && world.TryGet(entity, out Light light) ? light.Color : null;
+                    icons.Add(new SceneIcon(entity, icon, at.Position, at.Depth, tint));
+                }
+            });
         }
 
+        AddThoseWith<CameraComponent>();
+        AddThoseWith<Light>();
+        AddThoseWith<AudioListener>();
+        AddThoseWith<ReverbZone>();
         icons.Sort(static (a, b) => b.Depth.CompareTo(a.Depth));
         return icons;
     }

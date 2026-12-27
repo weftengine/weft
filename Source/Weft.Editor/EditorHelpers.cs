@@ -23,55 +23,66 @@ public static class EditorHelpers
     public static void Draw(World world, ModelLibrary models, DebugDraw debug, Selection selection, Double3 around, EffectLibrary? effects = null, TerrainLibrary? terrains = null)
     {
         DrawGrid(debug, around);
-        HashSet<Entity> selected = [.. selection.Items];
-        Entity? active = selection.Active;
-        foreach (Entity entity in world.UserEntities())
+
+        // Every frame: the marks are drawn from queries of what has one and the outlines from the selection, not by going through every entity of the scene.
+        using (Query<WorldTransform, Light> lights = world.Query<WorldTransform, Light>())
         {
-            if (!world.TryGet(entity, out WorldTransform placed))
+            lights.Each((Entity entity, ref WorldTransform placed, ref Light light) =>
+            {
+                if (!world.IsUserEntity(entity))
+                {
+                    return;
+                }
+
+                uint color = DebugColor.FromVector(new Vector4(light.Color, 1f));
+                if (light.Kind == (byte)Weft.Content.LightKind.Point)
+                {
+                    debug.Sphere(placed.Position, 0.2f, color, 12);
+                }
+                else
+                {
+                    Vector3 forward = Vector3.Transform(-Vector3.UnitZ, placed.ToTrs().Rotation);
+                    debug.Arrow(placed.Position, placed.Position + (Double3)(forward * 1.5f), color, 0.25f);
+                }
+            });
+        }
+
+        using (Query<WorldTransform, CameraComponent> cameras = world.Query<WorldTransform, CameraComponent>())
+        {
+            cameras.Each((Entity entity, ref WorldTransform placed, ref CameraComponent _) =>
+            {
+                if (world.IsUserEntity(entity))
+                {
+                    DrawCameraMark(debug, placed.ToTrs(), world.Has<MainCamera>(entity) ? DebugColor.Cyan : DebugColor.Gray);
+                }
+            });
+        }
+
+        foreach (Entity entity in selection.Items)
+        {
+            if (!world.IsUserEntity(entity) || !world.TryGet(entity, out WorldTransform placed))
             {
                 continue;
             }
 
             Trs placement = placed.ToTrs();
-            if (world.TryGet(entity, out Light light))
+            uint selectionColor = selection.Active == entity ? ActiveColor : SelectionColor;
+            DrawSelection(world, models, debug, entity, placement, selectionColor);
+            if (world.TryGet(entity, out GiVolume volume))
             {
-                uint color = DebugColor.FromVector(new Vector4(light.Color, 1f));
-                if (light.Kind == (byte)Weft.Content.LightKind.Point)
-                {
-                    debug.Sphere(placement.Position, 0.2f, color, 12);
-                }
-                else
-                {
-                    Vector3 forward = Vector3.Transform(-Vector3.UnitZ, placement.Rotation);
-                    debug.Arrow(placement.Position, placement.Position + (Double3)(forward * 1.5f), color, 0.25f);
-                }
+                DrawGiVolume(debug, placement.Position, volume, selectionColor);
             }
 
-            if (world.Has<CameraComponent>(entity))
+            _ = NavigationGizmos.DrawShapes(debug, world, entity, placement, selectionColor);
+            _ = JointGizmos.Draw(debug, world, entity, placement, selectionColor);
+            if (effects is not null)
             {
-                DrawCameraMark(debug, placement, world.Has<MainCamera>(entity) ? DebugColor.Cyan : DebugColor.Gray);
+                _ = EffectGizmos.DrawShapes(debug, world, effects, entity, placement, selectionColor);
             }
 
-            if (selected.Contains(entity))
+            if (terrains is not null)
             {
-                uint selectionColor = active == entity ? ActiveColor : SelectionColor;
-                DrawSelection(world, models, debug, entity, placement, selectionColor);
-                if (world.TryGet(entity, out GiVolume volume))
-                {
-                    DrawGiVolume(debug, placement.Position, volume, selectionColor);
-                }
-
-                _ = NavigationGizmos.DrawShapes(debug, world, entity, placement, selectionColor);
-                _ = JointGizmos.Draw(debug, world, entity, placement, selectionColor);
-                if (effects is not null)
-                {
-                    _ = EffectGizmos.DrawShapes(debug, world, effects, entity, placement, selectionColor);
-                }
-
-                if (terrains is not null)
-                {
-                    _ = TerrainGizmos.DrawBounds(debug, world, terrains, entity, placement, selectionColor);
-                }
+                _ = TerrainGizmos.DrawBounds(debug, world, terrains, entity, placement, selectionColor);
             }
         }
     }
