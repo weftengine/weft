@@ -358,6 +358,23 @@ public sealed class TweenTests : IDisposable
     }
 
     [Fact]
+    public void ManyRepeatsOfATinyDurationTakeNoTime()
+    {
+        _f.Run("for i = 1, 100 do tween.value(0, 1, 2e-9, function() end, { repeats = 2147483647 }) end");
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+
+        for (int i = 0; i < 10; i++)
+        {
+            Vm.AdvanceTime(1.0 / 60, 1.0 / 60);
+        }
+
+        Assert.True(watch.ElapsedMilliseconds < 500, $"it took {watch.ElapsedMilliseconds} ms"); // 1000 steps of 8 million passes
+        Assert.Equal(100, Vm.Scheduler.TweenCount);
+        Vm.AdvanceTime(5, 5); // past the last pass (4.3 seconds)
+        Assert.Equal(0, Vm.Scheduler.TweenCount);
+    }
+
+    [Fact]
     public void UnscaledTweensIgnoreTheGameClock()
     {
         _f.Run("""

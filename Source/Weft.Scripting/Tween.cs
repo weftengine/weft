@@ -285,15 +285,15 @@ public sealed unsafe partial class Tween : EngineObject
                 return;
             }
 
-            _passTime = Math.Max(_passTime - _seconds, 0);
-            _pass++;
-            if (forever && _passTime >= _seconds)
+            // All the passes the frame covers at once (a big time scale, a tiny duration): only the number of the pass counts.
+            long passes = Math.Max((long)(_passTime / _seconds), 1);
+            if (!forever)
             {
-                // A frame that covers many passes (a big time scale): only the parity of the pass counts.
-                long skipped = (long)(_passTime / _seconds);
-                _pass += skipped;
-                _passTime -= skipped * _seconds;
+                passes = Math.Min(passes, _repeats - _pass);
             }
+
+            _pass += passes;
+            _passTime = Math.Max(_passTime - (passes * _seconds), 0);
         }
 
         _progress = Math.Clamp(_passTime / _seconds, 0, 1);
