@@ -15,7 +15,8 @@ namespace Weft.Host;
 /// Gives the ground of every <see cref="Terrain"/> in a world a body in a physics world: a static body with a height field shape made from the terrain's heights and holes, placed at the entity's position (its rotation and
 /// scale are ignored: a terrain is axis-aligned), in the layer and with the surface the component names. <see cref="Apply"/> (called before the physics world steps, as it makes the bodies of colliders) makes the bodies of
 /// terrains that were added or whose ground, place, layer or surface changed, and takes away the ones of terrains that were removed, disabled or no longer load. A terrain that is edited in memory (<see cref="TerrainData.SetHeights"/>) keeps
-/// its body until <see cref="Invalidate"/> says to make it again (an editor does that at the end of a stroke, not for every dab).
+/// its body until <see cref="Invalidate"/> says to make it again (an editor does that at the end of a stroke, not for every dab). A terrain whose body cannot be made (it is under a dynamic body, say) is logged once and
+/// tried again when its ground, layer, surface or parent changes, or after <see cref="Invalidate"/>.
 /// <para>
 /// The height field the physics library has is a grid of heights spaced equally in x and z, cut a sample at a time: a sample that is a hole (<see cref="TerrainData.IsHoleSample"/>) has no collision, and neither has a
 /// triangle that has it for a corner. A grid whose side is a power of two plus one is what the library wants (it pads the last row and column with holes to a multiple of its block of 2); a terrain of 8193 samples holds
@@ -27,8 +28,13 @@ public sealed class TerrainPhysics : IDisposable
     private readonly World _world;
     private readonly PhysicsWorld _physics;
     private readonly TerrainLibrary _library;
+    private readonly Query<Terrain> _terrains;
+    private readonly EachAction<Terrain> _collect;
     private readonly Dictionary<ulong, Made> _made = [];
+    private readonly Dictionary<ulong, (Made Wanted, Entity Parent)> _refused = [];
     private readonly HashSet<ulong> _invalid = [];
+    private readonly List<(Entity Entity, Terrain Terrain)> _present = []; // these two are of one Apply: kept, so that a frame makes no garbage
+    private readonly HashSet<ulong> _seen = [];
     private bool _disposed;
 
     // What a body was made from: when any of it differs from what the terrain is now, the body is made again.
@@ -46,6 +52,8 @@ public sealed class TerrainPhysics : IDisposable
         _world = world;
         _physics = physics;
         _library = library;
+        _terrains = world.Query<Terrain>();
+        _collect = (Entity entity, ref Terrain terrain) => _present.Add((entity, terrain));
     }
 
     /// <summary>How many terrains have a body.</summary>
@@ -59,16 +67,12 @@ public sealed class TerrainPhysics : IDisposable
     public void Apply()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var present = new List<(Entity Entity, Terrain Terrain)>();
-        using (Query<Terrain> query = _world.Query<Terrain>())
+        _present.Clear();
+        _seen.Clear();
+        _terrains.Each(_collect);
+        foreach ((Entity entity, Terrain terrain) in _present)
         {
-            query.Each((Entity entity, ref Terrain terrain) => present.Add((entity, terrain)));
-        }
-
-        var seen = new HashSet<ulong>();
-        foreach ((Entity entity, Terrain terrain) in present)
-        {
-            seen.Add(entity.Id);
+            _seen.Add(entity.Id);
             TerrainData? data = terrain.Disabled ? null : _library.Find(terrain.Asset);
             if (data is null)
             {
@@ -83,25 +87,49 @@ public sealed class TerrainPhysics : IDisposable
                 continue;
             }
 
+            // Without the place: what is under a moving body is somewhere else each frame, and reading its heights again each time would cost up to 268 MB a frame.
+            (Made, Entity) attempt = (wanted with { Position = default }, _world.GetParent(entity));
+            if (!_invalid.Remove(entity.Id) && _refused.TryGetValue(entity.Id, out (Made, Entity) refused) && refused == attempt)
+            {
+                continue;
+            }
+
             Remove(entity);
-            _invalid.Remove(entity.Id);
-            if (!_physics.HasBody(entity) && TryMake(entity, terrain, data, position))
+            if (_physics.HasBody(entity))
+            {
+                continue; // a script's, or a collider's
+            }
+
+            if (TryMake(entity, terrain, data, position))
             {
                 _made[entity.Id] = wanted;
             }
+            else
+            {
+                _refused[entity.Id] = attempt;
+            }
         }
 
-        foreach (ulong id in new List<ulong>(_made.Keys))
+        foreach (ulong id in _made.Keys)
         {
-            if (!seen.Contains(id))
+            if (!_seen.Contains(id))
             {
                 Remove(new Entity(id)); // the component or the entity went
+            }
+        }
+
+        foreach (ulong id in _refused.Keys)
+        {
+            if (!_seen.Contains(id))
+            {
+                _refused.Remove(id);
             }
         }
     }
 
     private void Remove(Entity entity)
     {
+        _refused.Remove(entity.Id);
         if (_made.Remove(entity.Id) && _world.IsAlive(entity) && _physics.HasBody(entity))
         {
             _physics.RemoveBody(entity);
@@ -171,6 +199,8 @@ public sealed class TerrainPhysics : IDisposable
         }
 
         _disposed = true;
+        _terrains.Dispose();
         _made.Clear();
+        _refused.Clear();
     }
 }

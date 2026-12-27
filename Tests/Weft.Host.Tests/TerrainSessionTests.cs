@@ -4,11 +4,15 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Text;
+using Weft.Content.Import;
+using Weft.Content.FileSystem;
 using Weft.Content.Terrain;
 using Weft.Core.Assets;
+using Weft.Core.Logging;
 using Weft.Core.Numerics;
 using Weft.Ecs;
 using Weft.Native.Tests;
+using Weft.Physics;
 using Weft.Reflection;
 using Weft.Rendering;
 using Xunit;
@@ -227,6 +231,57 @@ public sealed class TerrainSessionTests : IDisposable
         session.World.Remove<Terrain>(ground);
         Frames(session, 2);
         Assert.Equal(0, session.Physics.BodyCount);
+    }
+
+    // Under a dynamic body there can be no other body. What is under one moves with it, so each frame it was read again (up to 268 MB of heights) and said again.
+    [Fact]
+    public void ATerrainThatCannotHaveABodyIsSaidOnceAndTriedAgainWhenItCan()
+    {
+        MakeTerrain(129, 64f, (_, _) => 0f);
+        string game = Game();
+        using ScriptSession session = ScriptSession.StartGame(game, User, scene: SceneOf("-32 0 -32", BallAt("0 90 0")));
+        Entity ground = session.World.Lookup("ground");
+        Entity ball = session.World.Lookup("ball");
+        Frames(session, 2);
+        Assert.Equal(2, session.Physics.BodyCount);
+
+        var log = new RecentLogSink();
+        Log.AddSink(log);
+        try
+        {
+            session.World.SetParent(ground, ball);
+            Frames(session, 20);
+            Assert.False(session.Physics.HasBody(ground));
+            Assert.Single(log.Snapshot(), line => line.Contains($"the terrain on entity {ground.Id} has no body", StringComparison.Ordinal));
+
+            session.World.SetParent(ground, default);
+            Frames(session, 2);
+            Assert.True(session.Physics.HasBody(ground));
+        }
+        finally
+        {
+            Log.RemoveSink(log);
+        }
+    }
+
+    [Fact]
+    public void AFrameWithNothingNewMakesNoGarbage()
+    {
+        using var world = new World();
+        using var physics = new PhysicsWorld(world);
+        var files = new VirtualFileSystem();
+        var content = new ContentLoader(files);
+        using var library = new TerrainLibrary(files, content);
+        using var terrain = new TerrainPhysics(world, physics, library);
+        terrain.Apply();
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++)
+        {
+            terrain.Apply();
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
     [Fact]
