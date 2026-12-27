@@ -288,6 +288,28 @@ public class GeometryPoolTests(GpuFixture gpu) : GpuTest(gpu)
         Unchanged();
     }
 
+    /// <summary>The heap has <see cref="BindlessHeap.MaxSamplers"/> samplers: textures that are sampled alike share one, whichever model or material they are of.</summary>
+    [Fact]
+    public void MoreTexturedModelsAndMaterialsThanThereAreSamplersFit()
+    {
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        ModelData quad = Quad("quad", Vector3.Zero, Vector4.One);
+        ModelData textured = With(quad, [Texture("small", 4)], quad.Materials, 0);
+        var made = new System.Collections.Generic.List<IDisposable>();
+        try
+        {
+            for (int i = 0; i < BindlessHeap.MaxSamplers; i++)
+            {
+                made.Add(renderer.CreateModel(textured));
+                made.Add(renderer.CreateMaterial(new MaterialData { Name = "m" }, textured.Textures));
+            }
+        }
+        finally
+        {
+            made.ForEach(m => m.Dispose());
+        }
+    }
+
     private static TextureData Texture(string name, int size)
     {
         var mips = new System.Collections.Generic.List<byte[]>();

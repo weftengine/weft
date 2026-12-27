@@ -6,16 +6,15 @@ using Weft.Graphics;
 namespace Weft.Rendering;
 
 /// <summary>
-/// The textures of a model or a material on the GPU: each one streamed (<see cref="TextureStreamer"/>, which then owns its image and slot) or uploaded whole, and the samplers they need (one per distinct
-/// <see cref="SamplerData"/>), with their bindless slots. <see cref="Images"/>, <see cref="Samplers"/> and <see cref="Streamed"/> are indexed like the textures, which is how a material refers to them.
+/// The textures of a model or a material on the GPU: each one streamed (<see cref="TextureStreamer"/>, which then owns its image and slot) or uploaded whole, and the sampler each needs
+/// (<see cref="TextureSamplers"/>, shared by the device), with their bindless slots. <see cref="Images"/>, <see cref="Samplers"/> and <see cref="Streamed"/> are indexed like the textures, which is how a material refers to them.
 /// </summary>
 internal sealed class GpuTextureSet
 {
     private readonly GraphicsDevice _device;
     private readonly List<GpuImage> _images = [];
-    private readonly List<GpuSampler> _samplers = [];
     private readonly List<uint> _imageSlots = [];
-    private readonly List<uint> _samplerSlots = [];
+    private readonly DeviceShared<TextureSamplers> _samplers;
     private readonly List<StreamedTexture> _streamed = [];
 
     /// <param name="device">The device.</param>
@@ -26,12 +25,12 @@ internal sealed class GpuTextureSet
     public GpuTextureSet(GraphicsDevice device, IReadOnlyList<TextureData> textures, TextureQuality quality, TextureStreamer? streamer, bool instrumented)
     {
         _device = device;
+        _samplers = DeviceShared<TextureSamplers>.Acquire(device, static d => new TextureSamplers(d));
         Images = new uint[textures.Count];
         Samplers = new uint[textures.Count];
         Streamed = new StreamedTexture?[textures.Count];
         try
         {
-            var samplerBySettings = new Dictionary<SamplerData, uint>();
             for (int i = 0; i < textures.Count; i++)
             {
                 TextureData texture = textures[i];
@@ -49,16 +48,7 @@ internal sealed class GpuTextureSet
                     _imageSlots.Add(Images[i]);
                 }
 
-                if (!samplerBySettings.TryGetValue(texture.Sampler, out uint slot))
-                {
-                    GpuSampler sampler = GpuModel.CreateSampler(device, texture.Sampler);
-                    _samplers.Add(sampler);
-                    slot = device.Bindless.AddSampler(sampler);
-                    _samplerSlots.Add(slot);
-                    samplerBySettings[texture.Sampler] = slot;
-                }
-
-                Samplers[i] = slot;
+                Samplers[i] = _samplers.Value.SlotOf(texture.Sampler);
             }
         }
         catch
@@ -92,7 +82,7 @@ internal sealed class GpuTextureSet
         }
     }
 
-    /// <summary>Frees the images uploaded whole, the samplers and their slots: the GPU must be done with them.</summary>
+    /// <summary>Frees the images uploaded whole and their slots, and gives the samplers up: the GPU must be done with them.</summary>
     public void Free()
     {
         foreach (uint slot in _imageSlots)
@@ -100,12 +90,7 @@ internal sealed class GpuTextureSet
             _device.Bindless.RemoveSampledImage(slot);
         }
 
-        foreach (uint slot in _samplerSlots)
-        {
-            _device.Bindless.RemoveSampler(slot);
-        }
-
         _images.ForEach(i => i.Dispose());
-        _samplers.ForEach(s => s.Dispose());
+        _samplers.Dispose();
     }
 }

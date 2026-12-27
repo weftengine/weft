@@ -245,24 +245,6 @@ public sealed unsafe class GpuModel : IDisposable
         return blas;
     }
 
-    internal static GpuSampler CreateSampler(GraphicsDevice device, SamplerData sampler)
-    {
-        static AddressMode Wrap(TextureWrap w) => w switch
-        {
-            TextureWrap.ClampToEdge => AddressMode.ClampToEdge,
-            TextureWrap.MirroredRepeat => AddressMode.MirroredRepeat,
-            _ => AddressMode.Repeat,
-        };
-
-        return device.CreateSampler(
-            new SamplerDescription(
-                sampler.Filter == TextureFilter.Nearest ? Filter.Nearest : Filter.Linear,
-                sampler.Mipmaps && sampler.Filter == TextureFilter.Linear ? MipmapMode.Linear : MipmapMode.Nearest,
-                Wrap(sampler.WrapU),
-                sampler.Filter == TextureFilter.Linear ? TextureStreamPolicy.MaxAnisotropy : 1f),
-            "Material sampler");
-    }
-
     private GpuBuffer CreateMaterials(ModelData model, GpuTextureSet textures)
     {
         var materials = new GpuMaterial[Math.Max(1, model.Materials.Count)];
