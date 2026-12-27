@@ -496,6 +496,23 @@ public sealed class ProjectTests
     }
 
     [Fact]
+    public void AGameThatNeedsAnotherEngineIsEditedButNotPlayed()
+    {
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        rig.Write("game/game.wgam", "<Game name=\"G\" organization=\"T\" version=\"1.0.0\" identifier=\"g.g\" engine=\">=99.0\"/>");
+
+        Assert.False(project.Play());
+        Assert.Contains("needs the engine", project.PlayError, StringComparison.Ordinal);
+        Assert.False(project.IsPlaying);
+        Assert.True(project.TryReloadPackages(out string? error), error);
+
+        rig.Write("game/game.wgam", "<Game name=\"G\" organization=\"T\" version=\"1.0.0\" identifier=\"g.g\" engine=\">=0.1\"/>");
+        Assert.True(project.Play(), project.PlayError);
+        project.Stop();
+    }
+
+    [Fact]
     public void UndoingBackToTheSavedSceneIsNotDirty()
     {
         using var rig = new ProjectRig();

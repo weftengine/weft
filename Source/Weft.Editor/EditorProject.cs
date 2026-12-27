@@ -411,13 +411,13 @@ public sealed class EditorProject : IDisposable
     /// <summary>What a session can fail to start with: a script, a wrong file, a file or a port that is not to be had.</summary>
     private static bool IsStartProblem(Exception e) => e is ScriptException or SocketException || IsFileProblem(e);
 
-    // Why no session can be started from the game's files as they are now, before the one that runs is given up for it.
-    private string? WhyNotStart()
+    // Why no session can be started from the game's files as they are now, before the one that runs is given up for it. A game that needs another engine can be edited, but not played (as --game and an export refuse it).
+    private string? WhyNotStart(bool toPlay = false)
     {
         try
         {
-            _ = GameManifest.Load(GameFolder, out IReadOnlyList<string> problems);
-            return problems.Count == 0 ? null : $"{GameManifest.FileName} is wrong:\n{string.Join('\n', problems)}";
+            GameManifest? game = GameManifest.Load(GameFolder, out IReadOnlyList<string> problems);
+            return problems.Count > 0 ? $"{GameManifest.FileName} is wrong:\n{string.Join('\n', problems)}" : toPlay ? game?.CheckEngine() : null;
         }
         catch (Exception e) when (IsFileProblem(e))
         {
@@ -1161,7 +1161,7 @@ public sealed class EditorProject : IDisposable
         try
         {
             scene = SceneWorld.SaveScene();
-            PlayError = WhyNotStart();
+            PlayError = WhyNotStart(toPlay: true);
         }
         catch (ContentException e)
         {
