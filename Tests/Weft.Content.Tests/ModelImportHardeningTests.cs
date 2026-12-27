@@ -190,6 +190,25 @@ public class ModelImportHardeningTests
         Assert.Equal(["b.thr"], new AssetImporter(project.Files, [new Thrower(_ => null)]).Run().Imported);
     }
 
+    [Fact]
+    public void ARunWritesWhatItHasDoneAsItGoes()
+    {
+        using var project = new Project();
+        project.Write("a.thr", "a");
+        project.Write("b.thr", "b");
+        project.Write("c.thr", "c");
+        var known = new List<int>();
+        IAssetImporter[] importers = [new Thrower(_ =>
+        {
+            known.Add(AssetImporter.LoadIndex(project.Files).Count); // what is left if the program is killed now
+            return null;
+        })];
+
+        _ = new AssetImporter(project.Files, importers) { SaveEvery = TimeSpan.Zero }.Run();
+
+        Assert.Equal([0, 1, 2], known);
+    }
+
     private static byte[] ManyPrimitives(int count)
     {
         var builder = new GltfBuilder { Materials = "[{\"name\":\"flat\"}]", Nodes = "[" + string.Join(',', Enumerable.Range(0, count).Select(i => $"{{\"mesh\":{i}}}")) + "]", Scenes = "[{\"nodes\":[" + string.Join(',', Enumerable.Range(0, count)) + "]}]" };

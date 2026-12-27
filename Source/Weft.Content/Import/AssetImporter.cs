@@ -95,6 +95,9 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
     /// </summary>
     public Action<string>? Progress { get; set; }
 
+    /// <summary>How often a run writes what it has done to the index, so that one that is killed goes on from there the next time.</summary>
+    internal TimeSpan SaveEvery { get; init; } = TimeSpan.FromSeconds(5);
+
     /// <summary>The importers of the content library: models, then images, then sounds, then environment maps.</summary>
     public static IReadOnlyList<IAssetImporter> Defaults { get; } = [new ModelImporter(), new ImageImporter(), new AudioImporter(), new EnvironmentImporter()];
 
@@ -122,13 +125,25 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
 
         // In the order of the list: what an importer reads is part of its asset, and is not imported on its own by a later one.
         bool finished = false;
+        long saved = System.Diagnostics.Stopwatch.GetTimestamp();
+        void SaveWhatIsDone()
+        {
+            ImportIndex.Save(files, kept.Values.Concat(index.Entries.Where(e => !kept.ContainsKey(e.Source))).OrderBy(e => e.Source, StringComparer.Ordinal));
+            saved = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+
         try
         {
             foreach (IAssetImporter importer in _importers)
             {
                 foreach (string source in sources.Where(s => Has(s, importer.Extensions) && !consumed.Contains(s)))
                 {
+                    int before = imported.Count;
                     Import(importer, source, index, force, imported, upToDate, failed, kept, consumed, uids);
+                    if (imported.Count > before && System.Diagnostics.Stopwatch.GetElapsedTime(saved) >= SaveEvery)
+                    {
+                        SaveWhatIsDone();
+                    }
                 }
             }
 
@@ -139,7 +154,7 @@ public sealed class AssetImporter(VirtualFileSystem files, IReadOnlyList<IAssetI
             if (!finished)
             {
                 // Stopped halfway (cancelled, out of memory): what is done is not done again by the next run.
-                ImportIndex.Save(files, kept.Values.Concat(index.Entries.Where(e => !kept.ContainsKey(e.Source))).OrderBy(e => e.Source, StringComparer.Ordinal));
+                SaveWhatIsDone();
             }
         }
 

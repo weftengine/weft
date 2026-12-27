@@ -24,6 +24,10 @@
 - **Scheduling & errors:** FIFO dispatch waiting prevents starvation (an oversized texture runs alone; ~5 jobs run concurrently for 4K at default budget). On failure, new jobs stop starting, in-flight jobs finish, and the lowest-index exception is rethrown.
 - **Linux glibc RSS:** `NativeHeap.ReturnBigBlocks` sets `M_MMAP_THRESHOLD` so freed 4–64 MB blocks unmap immediately, dropping Sponza RSS from 2.8 GB to 1.6 GB (no-op without glibc).
 
+## Interrupted runs
+
+A run writes the index (`imported/index.xml`) every five seconds, after the asset it is at, and when it is stopped by an error; a run that is killed goes on from there the next time.
+
 ## Determinism
 
 Output bytes are identical across concurrency levels, budgets, and machines:
