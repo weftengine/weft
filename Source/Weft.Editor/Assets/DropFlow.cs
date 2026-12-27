@@ -96,7 +96,7 @@ public sealed class DropFlow(Func<EditorProject?> current, IDropSurface surface,
             return;
         }
 
-        if (Refusal(project) is { } refusal)
+        if ((surface.ModalOpen ? "Close the open dialog first, then drop the files again." : Refusal(project)) is { } refusal)
         {
             tell(refusal);
             return;
@@ -198,16 +198,12 @@ public sealed class DropFlow(Func<EditorProject?> current, IDropSurface surface,
         }
     }
 
+    // Why files cannot be added to the project now. Not that a dialog is open: when the question about clashes is answered, that dialog is the question.
     private string? Refusal(EditorProject project)
     {
         if (project.IsPlaying)
         {
             return "Files cannot be added while the game is playing. Stop it first.";
-        }
-
-        if (surface.ModalOpen)
-        {
-            return "Close the open dialog first, then drop the files again.";
         }
 
         if (project.ImportGate.IsHeld || project.Job is not null || _running is not null)

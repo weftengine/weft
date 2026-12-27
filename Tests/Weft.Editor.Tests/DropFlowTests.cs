@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Weft.Core.Numerics;
+using Weft.DevTools;
 using Weft.Ecs;
 using Weft.Editor.Assets;
+using Weft.Native.CImGui;
 using Weft.Native.Stb;
 using Weft.Native.Tests;
 using Weft.Platform;
@@ -258,7 +260,10 @@ public sealed class DropFlowTests
         Assert.Contains("question", Assert.Single(editor.Messages), StringComparison.Ordinal);       // and a second drop waits for it
         editor.Messages.Clear();
 
+        editor.Surface.ModalOpen = true;                                                            // the question itself is the dialog that is open as it is answered
         editor.Flow.Resolve(ClashPolicy.KeepBoth);                                                  // the default answer: keep both
+        Assert.Empty(editor.Messages);
+        editor.Surface.ModalOpen = false;
         Finish(rig.Project, editor.Flow);
         Assert.Null(editor.Flow.Pending);
         Assert.Equal(TestAssets.Png(1), File.ReadAllBytes(existing));
