@@ -551,8 +551,11 @@ public static unsafe class EditorApp
         /// <summary>True from the moment a frame of the interface begins until it has been submitted: a script that stops in the debugger meanwhile cannot have another frame drawn under it.</summary>
         private bool _inFrame;
 
-        /// <summary>The game is to start playing at the start of the next frame (see <see cref="TogglePlay"/>).</summary>
-        private bool _playRequested;
+        /// <summary>
+        /// What starts the game at the beginning of the next frame, or null. A game with a debugger may stop in the code that runs as it starts (and waits for a debugger first): that happens inside Play, where no frame of the
+        /// interface may be open, or none could be drawn meanwhile.
+        /// </summary>
+        private Action<EditorProject>? _start;
 
         public void Loop()
         {
@@ -574,12 +577,12 @@ public static unsafe class EditorApp
 
                 eventsZone.Dispose();
                 EditorProject? project = _projects.Current;
-                if (_playRequested)
+                if (_start is { } start)
                 {
-                    _playRequested = false;
-                    if (project is not null)
+                    _start = null;
+                    if (project is { IsPlaying: false })
                     {
-                        TogglePlay(project, immediately: true);
+                        start(project);
                     }
                 }
 
@@ -1175,26 +1178,32 @@ public static unsafe class EditorApp
             _openCreatePrefab = true;
         }
 
-        private void TogglePlay(EditorProject project, bool immediately = false)
+        private void TogglePlay(EditorProject project)
         {
-            if (!project.IsPlaying && _export is { Busy: true })
-            {
-                Say("An export is running: play when it has ended.");
-            }
-            else if (project.IsPlaying)
+            if (project.IsPlaying)
             {
                 project.Stop();
+                return;
             }
-            else if (project.Debugging.Listen && !immediately)
+
+            RequestStart(p =>
             {
-                // A game with a debugger may stop in the code that runs as it starts (and waits for a debugger first): that happens inside Play, where no frame of the interface may be open, so Play
-                // starts at the beginning of the next frame.
-                _playRequested = true;
-            }
-            else if (!project.Play())
+                if (!p.Play())
+                {
+                    Say("The game did not start:\n" + p.PlayError);
+                }
+            });
+        }
+
+        private void RequestStart(Action<EditorProject> start)
+        {
+            if (_export is { Busy: true })
             {
-                Say("The game did not start:\n" + project.PlayError);
+                Say("An export is running: play when it has ended.");
+                return;
             }
+
+            _start = start;
         }
 
         private void DrawMenu(EditorProject project)
@@ -1570,7 +1579,7 @@ public static unsafe class EditorApp
             });
 
             Gui.SameLine();
-            Gui.Disabled(playing || project.ImportBusy, () => DrawPlayMenu(project));
+            Gui.Disabled(playing || project.ImportBusy, DrawPlayMenu);
 
             Gui.SameLine();
             Gui.Disabled(!playing || held, () =>
@@ -1605,7 +1614,7 @@ public static unsafe class EditorApp
         private float _networkLoss;
 
         // The button beside Play: a play that hosts a replication session, with clients of its own.
-        private void DrawPlayMenu(EditorProject project)
+        private void DrawPlayMenu()
         {
             if (Gui.SmallButton("...##play_menu"))
             {
@@ -1640,14 +1649,14 @@ public static unsafe class EditorApp
             if (Gui.Button("Play as server"))
             {
                 Gui.ClosePopup();
-                if (_export is { Busy: true })
+                var options = new NetworkPlayOptions(_networkClients, (int)_networkLag, _networkLoss / 100f);
+                RequestStart(p =>
                 {
-                    Say("An export is running: play when it has ended.");
-                }
-                else if (!project.PlayAsServer(new NetworkPlayOptions(_networkClients, (int)_networkLag, _networkLoss / 100f)) || project.PlayError is not null)
-                {
-                    Say("The game did not start as a server:\n" + project.PlayError);
-                }
+                    if (!p.PlayAsServer(options) || p.PlayError is not null)
+                    {
+                        Say("The game did not start as a server:\n" + p.PlayError);
+                    }
+                });
             }
 
             Gui.EndPopup();
