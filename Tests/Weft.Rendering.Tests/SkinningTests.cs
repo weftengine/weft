@@ -3,6 +3,7 @@ using System.Numerics;
 using Weft.Content;
 using Weft.Content.Animation;
 using Weft.Content.FileSystem;
+using Weft.Content.Tests;
 using Weft.Content.Import;
 using Weft.Core.Numerics;
 using Weft.Ecs;
@@ -175,5 +176,34 @@ public class SkinningTests(GpuFixture gpu) : GpuTest(gpu)
         anim.Update(1f);
         (byte r1, _, byte b1) = RenderCenterPixel(Device, renderer, renderWorld);
         Assert.True(b1 > 180 && r1 < 50, $"Expected blue sky at t=1, got R={r1} B={b1}");
+    }
+
+    [Fact]
+    public void AFileWithOnlyClipsStandsInAWorldAndDrawsNothing()
+    {
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        var files = new VirtualFileSystem();
+        using var models = new ModelLibrary(files, new ContentLoader(files));
+        models.Attach(renderer, new TextureCaps(Device.SupportsBc, Device.SupportsAstc));
+        byte[] walk = new RigGltf(new RigGltf.Joint("Hips", -1, Vector3.UnitY)).Clip("Walk", 1f, new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitX)).ToBytes();
+        uint clips = models.Add(GltfLoader.Load(walk, "", new ContentOptions(), "walk"));
+        uint quad = models.Add(SkinnedQuadModel());
+        using var world = new World();
+        using var anim = new AnimationSystem(world, models);
+        using var renderWorld = new RenderWorld(world, models, animations: anim) { WaitForModels = true };
+        Entity nothing = world.CreateEntity("Clips");
+        world.Set(nothing, Transform.Identity);
+        world.Set(nothing, new ModelRenderer { Model = clips });
+        world.Progress(0f);
+        anim.Update(0.5f);
+        (byte r, _, byte b) = RenderCenterPixel(Device, renderer, renderWorld);
+        Assert.True(b > 180 && r < 50, $"Expected blue sky, got R={r} B={b}");
+
+        Entity actor = world.CreateEntity("Actor");
+        world.Set(actor, Transform.Identity);
+        world.Set(actor, new ModelRenderer { Model = quad });
+        world.Progress(0f);
+        (r, _, b) = RenderCenterPixel(Device, renderer, renderWorld);
+        Assert.True(r > 180 && b < 50, $"Expected what stands beside it to be drawn, got R={r} B={b}");
     }
 }
