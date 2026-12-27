@@ -14,6 +14,7 @@ namespace Weft.Editor.Editing;
 public sealed class Selection(Func<World> world)
 {
     private readonly List<Entity> _items = [];
+    private readonly HashSet<Entity> _in = [];   // the same ones: every row of the hierarchy asks whether it is selected
     private Entity? _active;
 
     /// <summary>Raised when the selection changed (not when a selected entity merely stopped existing).</summary>
@@ -69,7 +70,7 @@ public sealed class Selection(Func<World> world)
 
     public bool IsEmpty => Active is null;
 
-    public bool Contains(Entity entity) => _items.Contains(entity) && world().IsAlive(entity);
+    public bool Contains(Entity entity) => _in.Contains(entity) && world().IsAlive(entity);
 
     /// <summary>Selects only <paramref name="entity"/>, and makes it the active one.</summary>
     public void Set(Entity entity) => Set([entity], entity);
@@ -80,15 +81,16 @@ public sealed class Selection(Func<World> world)
     public void Set(IEnumerable<Entity> entities, Entity? active = null)
     {
         var next = new List<Entity>();
+        var seen = new HashSet<Entity>();
         foreach (Entity entity in entities)
         {
-            if (!entity.IsNull && !next.Contains(entity))
+            if (!entity.IsNull && seen.Add(entity))
             {
                 next.Add(entity);
             }
         }
 
-        Entity? nextActive = active is { } a && next.Contains(a) ? a : next.Count > 0 ? next[^1] : null;
+        Entity? nextActive = active is { } a && seen.Contains(a) ? a : next.Count > 0 ? next[^1] : null;
         if (next.Count == _items.Count && nextActive == _active && next.SequenceEqual(_items))
         {
             return;
@@ -96,6 +98,8 @@ public sealed class Selection(Func<World> world)
 
         _items.Clear();
         _items.AddRange(next);
+        _in.Clear();
+        _in.UnionWith(seen);
         _active = nextActive;
         Raise();
     }
@@ -108,7 +112,7 @@ public sealed class Selection(Func<World> world)
             return;
         }
 
-        if (!_items.Contains(entity))
+        if (_in.Add(entity))
         {
             _items.Add(entity);
         }
@@ -124,10 +128,12 @@ public sealed class Selection(Func<World> world)
     /// <summary>Takes <paramref name="entity"/> out of the selection. When it was the active one the last selected takes over.</summary>
     public void Remove(Entity entity)
     {
-        if (!_items.Remove(entity))
+        if (!_in.Remove(entity))
         {
             return;
         }
+
+        _ = _items.Remove(entity);
 
         if (_active == entity)
         {
@@ -140,7 +146,7 @@ public sealed class Selection(Func<World> world)
     /// <summary>Control-click: selects <paramref name="entity"/> when it is not selected (and makes it active), deselects it when it is.</summary>
     public void Toggle(Entity entity)
     {
-        if (_items.Contains(entity))
+        if (_in.Contains(entity))
         {
             Remove(entity);
         }
@@ -153,7 +159,7 @@ public sealed class Selection(Func<World> world)
     /// <summary>Makes <paramref name="entity"/> the active one when it is selected; nothing otherwise.</summary>
     public void SetActive(Entity entity)
     {
-        if (_items.Contains(entity) && _active != entity)
+        if (_in.Contains(entity) && _active != entity)
         {
             _active = entity;
             Raise();
@@ -168,6 +174,7 @@ public sealed class Selection(Func<World> world)
         }
 
         _items.Clear();
+        _in.Clear();
         _active = null;
         Raise();
     }
@@ -213,15 +220,15 @@ public sealed class Selection(Func<World> world)
     public static IReadOnlyList<Entity> TopLevelOf(World w, IEnumerable<Entity> entities)
     {
         var items = new List<Entity>();
+        var set = new HashSet<Entity>();
         foreach (Entity entity in entities)
         {
-            if (w.IsAlive(entity) && !items.Contains(entity))
+            if (w.IsAlive(entity) && set.Add(entity))
             {
                 items.Add(entity);
             }
         }
 
-        var set = new HashSet<Entity>(items);
         var top = new List<Entity>(items.Count);
         foreach (Entity entity in items)
         {

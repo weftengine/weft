@@ -25,8 +25,12 @@ public sealed unsafe class HierarchyPanel
     private Entity? _renaming;
     private string _renameText = "";
     private bool _focusRename;
-    private List<Entity> _visible = [];       // the nodes drawn this frame, top to bottom: what a multi-select request's item indexes mean
+    private readonly List<Row> _rows = [];    // the rows of this frame, top to bottom: every node that is not under a closed one
+    private readonly Stack<Row> _pending = new();
+    private readonly HashSet<Entity> _closed = [];
+    private List<Entity> _visible = [];       // the entities of the rows: what a multi-select request's item indexes mean
     private List<Entity> _drawnBefore = [];   // and last frame's, which the requests ImGui makes at the start of a frame refer to
+    private Entity? _dragged;
     private Entity? _clicked;
     private World? _lastWorld;
     private Action? _afterTree;               // what a menu item or a drop asked for: the rows are drawn from lists read before, so the world changes only once they are all drawn
@@ -50,6 +54,7 @@ public sealed unsafe class HierarchyPanel
             _renaming = null;
             _renameText = "";
             _drawnBefore.Clear();
+            _closed.Clear();
         }
 
         // Alt+Up and Alt+Down move the selection among its siblings. ImGui reads the arrow as keyboard navigation too, which would move the selection to the row above or below: that is called off. It is done
@@ -91,7 +96,7 @@ public sealed unsafe class HierarchyPanel
         Selection selection = project.Selected;
         ImGuiMultiSelectIO* io = ImGui.BeginMultiSelect(ImGuiMultiSelectFlags.BoxSelect1d | ImGuiMultiSelectFlags.SelectOnClickRelease | ImGuiMultiSelectFlags.ClearOnEscape | ImGuiMultiSelectFlags.ClearOnClickVoid, selection.Count, _drawnBefore.Count);
         ApplyRequests(io, selection, _drawnBefore);
-        _visible.Clear();
+        ListRows(world);
         _clicked = null;
         _afterTree = null;
 
@@ -102,10 +107,7 @@ public sealed unsafe class HierarchyPanel
             ImGui.PushStyleColorVec4(ImGuiCol.NavCursor, new ImVec4());
         }
 
-        foreach (Entity root in world.Roots())
-        {
-            DrawNode(ctx, root, locked);
-        }
+        DrawRows(ctx, locked, (int)io->RangeSrcItem);
 
         if (hideCursor)
         {
@@ -481,16 +483,92 @@ public sealed unsafe class HierarchyPanel
         return chosen;
     }
 
-    private void DrawNode(EditorContext ctx, Entity entity, bool locked)
+    /// <summary>A row of the tree: an entity, how deep it is and whether it has children.</summary>
+    private readonly record struct Row(Entity Entity, int Depth, bool HasChildren);
+
+    // The rows from top to bottom. Made each frame (a script or an undo changes the scene when it likes), and nothing is asked of the entities but their children: what a row shows is read when it is drawn.
+    private void ListRows(World world)
+    {
+        _rows.Clear();
+        _visible.Clear();
+        void Push(List<Entity> siblings, int depth)
+        {
+            for (int i = siblings.Count - 1; i >= 0; i--)
+            {
+                _pending.Push(new Row(siblings[i], depth, false));
+            }
+        }
+
+        Push(world.Roots(), 0);
+        while (_pending.TryPop(out Row row))
+        {
+            List<Entity> children = world.Children(row.Entity);
+            _rows.Add(row with { HasChildren = children.Count > 0 });
+            _visible.Add(row.Entity);
+            if (children.Count > 0 && !_closed.Contains(row.Entity))
+            {
+                Push(children, row.Depth + 1);
+            }
+        }
+    }
+
+    // Draws the rows that can be seen, and the ones ImGui has to find again whether they can be or not: where a range of the selection starts, the name that is being typed and the row that is dragged.
+    private void DrawRows(EditorContext ctx, bool locked, int rangeFrom)
+    {
+        ImGuiListClipper* clipper = ImGui.ImGuiListClipperImGuiListClipper();
+        ImGui.ImGuiListClipperBegin(clipper, _rows.Count, -1f);
+        void Include(int index)
+        {
+            if (index >= 0 && index < _rows.Count)
+            {
+                ImGui.ImGuiListClipperIncludeItemByIndex(clipper, index);
+            }
+        }
+
+        Include(rangeFrom);
+        if (_renaming is { } renaming)
+        {
+            Include(_visible.IndexOf(renaming));
+        }
+
+        _dragged = ImGui.IsDragDropActive() ? _dragged : null;
+        if (_dragged is { } dragged)
+        {
+            Include(_visible.IndexOf(dragged));
+        }
+
+        while (ImGui.ImGuiListClipperStep(clipper))
+        {
+            for (int i = clipper->DisplayStart; i < clipper->DisplayEnd; i++)
+            {
+                float indent = _rows[i].Depth * ImGui.GetStyle()->IndentSpacing;
+                if (indent > 0)
+                {
+                    ImGui.Indent(indent);
+                }
+
+                DrawRow(ctx, i, locked);
+                if (indent > 0)
+                {
+                    ImGui.Unindent(indent);
+                }
+            }
+        }
+
+        ImGui.ImGuiListClipperEnd(clipper);
+        ImGui.ImGuiListClipperDestroy(clipper);
+    }
+
+    private void DrawRow(EditorContext ctx, int index, bool locked)
     {
         EditorProject project = ctx.Project;
         World world = project.World;
-        var children = world.Children(entity);
+        (Entity entity, _, bool hasChildren) = _rows[index];
         string name = world.GetName(entity) ?? $"#{entity.Id & 0xFFFFFFFF}";
-        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.DefaultOpen;
-        if (children.Count == 0)
+        ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.SpanAvailWidth | ImGuiTreeNodeFlags.NoTreePushOnOpen; // the depth is the row's, not ImGui's: a row can be drawn without its parent
+        if (!hasChildren)
         {
-            flags |= ImGuiTreeNodeFlags.Leaf | ImGuiTreeNodeFlags.NoTreePushOnOpen;
+            flags |= ImGuiTreeNodeFlags.Leaf;
         }
 
         Selection selection = project.Selected;
@@ -500,7 +578,6 @@ public sealed unsafe class HierarchyPanel
         }
 
         Gui.PushId((int)(entity.Id & 0x7FFFFFFF));
-        bool open;
         if (_renaming == entity)
         {
             if (_focusRename)
@@ -518,8 +595,6 @@ public sealed unsafe class HierarchyPanel
             {
                 _renaming = null;
             }
-
-            open = false;
         }
         else
         {
@@ -533,14 +608,23 @@ public sealed unsafe class HierarchyPanel
                 ImGui.PushStyleColorVec4(ImGuiCol.Text, isInstance ? PrefabBreadcrumb.PrefabColor : PrefabBreadcrumb.MemberColor);
             }
 
-            ImGui.SetNextItemSelectionUserData(_visible.Count);     // the index in the list of visible nodes, which is what a request names
-            _visible.Add(entity);
+            ImGui.SetNextItemSelectionUserData(index);     // the index in the list of visible nodes, which is what a request names
             EditorTheme.PushRow(selection.Contains(entity));
-            open = IconUi.TreeNode(ctx.Icons, IconCatalog.ForEntity(world, entity), name + "###node", flags);
+            if (hasChildren)
+            {
+                ImGui.SetNextItemOpen(!_closed.Contains(entity), ImGuiCond.Always);
+            }
+
+            bool open = IconUi.TreeNode(ctx.Icons, IconCatalog.ForEntity(world, entity), name + "###node", flags);
             EditorTheme.PopRow();
             if (tinted)
             {
                 ImGui.PopStyleColor(1);
+            }
+
+            if (hasChildren)
+            {
+                _ = open ? _closed.Remove(entity) : _closed.Add(entity);     // opened or closed just now: the rows of the next frame follow
             }
 
             if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && !ImGui.IsItemToggledOpen())
@@ -550,6 +634,8 @@ public sealed unsafe class HierarchyPanel
 
             if (!locked && !isStageRoot && Gui.BeginDragSource())
             {
+                _dragged = entity;
+
                 // Dragging a selected node carries the whole selection (what has no selected ancestor); an unselected one goes alone.
                 IReadOnlyList<Entity> carried = selection.Contains(entity) ? selection.TopLevel() : [entity];
                 if (carried.Count == 1)
@@ -574,7 +660,7 @@ public sealed unsafe class HierarchyPanel
 
             if (!locked && Gui.BeginDropTarget())
             {
-                DropOnRow(ctx, entity, isStageRoot, children, open && children.Count > 0);
+                DropOnRow(ctx, entity, isStageRoot, world.Children(entity), open && hasChildren);
                 Gui.EndDropTarget();
             }
 
@@ -680,16 +766,6 @@ public sealed unsafe class HierarchyPanel
 
                 Gui.EndPopup();
             }
-        }
-
-        if (open && children.Count > 0)
-        {
-            foreach (Entity child in children)
-            {
-                DrawNode(ctx, child, locked);
-            }
-
-            Gui.TreePop();
         }
 
         Gui.PopId();

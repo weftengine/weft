@@ -58,6 +58,20 @@ public sealed unsafe class HierarchyPanelTests
             Frames(2);
         }
 
+        public void Wheel(float turns)
+        {
+            ImGui.ImGuiIOAddMousePosEvent(_host.IO, 120, 300);
+            ImGui.ImGuiIOAddMouseWheelEvent(_host.IO, 0, turns);
+            Frames(60);
+        }
+
+        public void Shift(bool down)
+        {
+            ImGui.ImGuiIOAddKeyEvent(_host.IO, ImGuiKey.ImGuiKeyLeftShift, down);
+            ImGui.ImGuiIOAddKeyEvent(_host.IO, ImGuiKey.ImGuiModShift, down);
+            Frames(1);
+        }
+
         public void Dispose() => _host.Dispose();
     }
 
@@ -106,6 +120,64 @@ public sealed unsafe class HierarchyPanelTests
         Assert.Contains("added", seen);
         Assert.Equal(instance, seen.Contains("unpacked"));
         Assert.Equal(instance, seen.Contains("opened"));
+    }
+
+    // Only the rows that can be seen are drawn: selecting has to work with the ones that are not.
+    [Fact]
+    public void ARangeOfALongSceneIsSelectedFromARowThatIsScrolledAway()
+    {
+        NativeRequirements.Require(typeof(ImGui).Assembly, "cimgui");
+        using var rig = new ProjectRig();
+        var all = new List<Entity>();
+        for (int i = 0; i < 100; i++)
+        {
+            Entity group = rig.World.CreateEntity("Group " + i);
+            all.Add(group);
+            for (int j = 0; j < 9; j++)
+            {
+                all.Add(rig.World.CreateEntity("Child " + j, group));
+            }
+        }
+
+        using var panel = new PanelRig(rig);
+        Selection selection = rig.Project.Selected;
+        float first = 30;
+        for (; first < 200 && (selection.IsEmpty || selection.Active != all[0]); first += 6)
+        {
+            panel.Click(120, first);
+        }
+
+        Assert.Equal([all[0]], selection.Items);
+        panel.Wheel(-2000);
+        panel.Shift(true);
+        for (float y = 490; y > 400 && selection.Active == all[0]; y -= 6)
+        {
+            panel.Click(120, y);
+        }
+
+        panel.Shift(false);
+        Assert.Equal(all[^1], selection.Active);
+        Assert.Equal(all, selection.Items);
+
+        // A closed group hides its children: the row under it is the next group's.
+        panel.Wheel(2000);
+        first -= 6;
+        float below = first + 1;
+        for (selection.Clear(); selection.Active != all[1]; below++)
+        {
+            Assert.True(below < first + 40);
+            panel.Click(120, below);
+        }
+
+        bool closed = false;
+        for (float x = 6; x < 40 && !closed; x += 4)
+        {
+            panel.Click(x, first);          // the arrow is somewhere at the left of the row
+            panel.Click(120, below);
+            closed = selection.Active == all[10];
+        }
+
+        Assert.True(closed);
     }
 
     [Fact]
