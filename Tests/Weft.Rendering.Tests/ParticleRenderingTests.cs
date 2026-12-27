@@ -261,6 +261,28 @@ public partial class ParticleRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         return Assert.Single(ranges);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NoParticleIsCountedOnceTheLastEffectIsGoneOrParticlesAreOff(bool gone)
+    {
+        using var rig = new Rig(Device);
+        rig.Source.Play(Burst(Fx(Still(capacity: 256, lifetime: 100f)), 100));
+        rig.Render(Front(), frames: 6);
+        Assert.Equal(100, rig.Stats.Particles);
+
+        if (gone)
+        {
+            rig.Source.Steps.Clear();
+        }
+
+        RenderSettings settings = Settings();
+        settings.Particles = gone;
+        rig.Render(Front(), settings, frames: 6);
+        Assert.Equal(0, rig.Stats.Particles);
+        Assert.Equal(0, rig.Stats.ParticleInstances);
+    }
+
     // ---- The pool ------------------------------------------------------------------------------------------------------------------
 
     [Fact]

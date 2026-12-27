@@ -279,6 +279,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         {
             ReleaseAll(frame);
             _aliveByInstance.Clear();
+            _alive = 0;
             Instances = 0;
             Dropped = 0;
             return null;
@@ -288,6 +289,7 @@ internal sealed unsafe class ParticleRenderer : IDisposable
         if (gather.Particles.Count == 0 && _instances.Count == 0)
         {
             _aliveByInstance.Clear();
+            _alive = 0;
             Instances = 0;
             Dropped = 0;
             return null;

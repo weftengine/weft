@@ -34,7 +34,7 @@ public sealed class EffectAsset
     /// <summary>File extension for effect assets.</summary>
     public const string Extension = ".wfx";
 
-    /// <summary>The largest document read, in bytes. An effect of the most emitters with curves of the most keys is about 6 MB; a bigger one is refused rather than parsed.</summary>
+    /// <summary>The largest document read, in bytes. A bigger one is refused rather than parsed, also when each of its emitters and curves is within its own limit: an effect is a few KB.</summary>
     public const int MaxBytes = 1 << 20;
 
     /// <summary>The most emitters an effect may have.</summary>
