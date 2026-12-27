@@ -432,6 +432,7 @@ bool an_connection_info(AnHost*, uint32_t connection, AnConnectionInfo* info)
         info->out_bytes_per_second = status.m_flOutBytesPerSec;
         info->in_bytes_per_second = status.m_flInBytesPerSec;
         info->pending_reliable_bytes = status.m_cbPendingReliable;
+        info->pending_unreliable_bytes = status.m_cbPendingUnreliable;
     }
 
     return true;

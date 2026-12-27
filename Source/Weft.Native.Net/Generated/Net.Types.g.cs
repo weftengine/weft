@@ -34,6 +34,7 @@ public unsafe partial struct AnConnectionInfo
     public float OutBytesPerSecond;
     public float InBytesPerSecond;
     public int PendingReliableBytes;
+    public int PendingUnreliableBytes;
 }
 
 [StructLayout(LayoutKind.Sequential)]

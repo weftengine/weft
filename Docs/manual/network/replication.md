@@ -30,7 +30,7 @@ replication:join("192.168.1.20:27020")
 | `is_server`, `is_client`, `local_number` | Role flags and peer number (`0` = server; clients = `1, 2, ...`). |
 | `connections` | List of peers (`number`, `address`, `ping`, `snapshot_bytes_per_second`, `snapshot_bytes`, `entity_count`, `entities_waiting`, `interpolation_buffer_seconds`). |
 | `tick_rate` | Server tick rate (`30` default, `1`–`120`). Set on server before `host`. |
-| `bandwidth` | Max snapshot bytes/sec per client (`65536` default). |
+| `bandwidth` | Max snapshot bytes/sec per client (`65536` default). The transport sends about 256 KB/s to a client at most, reliable messages included. |
 | `owner_components` | Components an owner may edit directly (default `{ "Transform" }`). Set before `host`. |
 | `max_clients` | How many clients the server takes (`256` default). The next one gets `left` with "the server is full". |
 | `interpolation_delay` | Client render delay in seconds (`0.1` default). |

@@ -508,6 +508,30 @@ public sealed class NetworkConditionsTests : IDisposable
     }
 
     [Fact]
+    public void ABandwidthAboveWhatTheTransportSendsStillComesToRest()
+    {
+        Program server = Make(bandwidth: 8 * 1024 * 1024);
+        Program client = Make();
+        for (int i = 0; i < 3000; i++)
+        {
+            _ = server.Spawn(new Double3(i, 0, 0));
+        }
+
+        Connect(server, client);
+        Program[] all = With(server, client);
+        ReplicationPeer peer = server.Replication.Connections[0];
+        int quiet = 0;
+        Pump(
+            () =>
+            {
+                quiet = peer.EntityCount == 3000 && client.World.TryGet(client.Find(3000), out Health _) && peer.SnapshotBytes < 100 ? quiet + 1 : 0;
+                return quiet > 30; // half a second in which every packet was empty: the client confirmed all it was sent
+            },
+            all,
+            seconds: 30);
+    }
+
+    [Fact]
     public void ThreeProgramsShareOneServerThatHasNoFocusForAnyone()
     {
         Program server = Make();

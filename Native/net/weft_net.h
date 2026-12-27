@@ -76,6 +76,8 @@ typedef struct AnConnectionInfo
     float in_bytes_per_second;
     /** Bytes of reliable messages waiting to be sent. */
     int32_t pending_reliable_bytes;
+    /** Bytes of unreliable messages waiting to be sent. */
+    int32_t pending_unreliable_bytes;
 } AnConnectionInfo;
 
 /** Starts the library (counted: every an_init needs an an_shutdown). On failure returns false and writes the reason to `error` (`error_size` bytes, may be null). */

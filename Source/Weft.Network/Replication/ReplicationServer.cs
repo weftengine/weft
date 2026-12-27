@@ -1035,10 +1035,14 @@ public sealed unsafe partial class ReplicationSystem
 
     // ---- Snapshots ---------------------------------------------------------------------------------------------------------------------
 
+    private const int TransportRate = 256 * 1024; // bytes a second: what the library sends at most, by its default
+    private const int MostQueued = 48 * 1024;
+
     private void SendSnapshots(ServerConn conn)
     {
+        int queued = conn.Connection.WaitingUnreliable;
         int ping = Math.Max(0, conn.Connection.Ping);
-        long resend = Math.Max(3, (long)Math.Ceiling(ping / 1000.0 * _tickRate * 1.5) + 2);
+        long resend = Math.Max(3, (long)Math.Ceiling(((ping / 1000.0 * 1.5) + (queued / (double)TransportRate)) * _tickRate) + 2);
         _candidates.Clear();
         foreach (ConnEntity known in conn.Entities.Values)
         {
@@ -1086,6 +1090,9 @@ public sealed unsafe partial class ReplicationSystem
 
         double perTick = (double)_bandwidth / _tickRate;
         conn.Tokens = Math.Min(conn.Tokens + perTick, (_bandwidth * 0.1) + Protocol.MaxPacketPayload);
+
+        // Whatever the bandwidth is, no more than the transport sends in a moment: what waits in its queue is old when it arrives, and is confirmed after the server has forgotten what was in it.
+        conn.Tokens = Math.Min(conn.Tokens, MostQueued - queued);
 
         _body.Clear();
         conn.Peer!.SnapshotBytes = 0;

@@ -9,7 +9,7 @@ public static class NetLayout
     /// <summary>The structs, with their size and the offsets of their fields in bytes in C on a 64-bit target.</summary>
     public static readonly (global::System.Type Type, int Size, int[] Offsets)[] Layouts =
     [
-        (typeof(AnConnectionInfo), 24, [0, 4, 8, 12, 16, 20]),
+        (typeof(AnConnectionInfo), 28, [0, 4, 8, 12, 16, 20, 24]),
         (typeof(AnEvent), 48, [0, 4, 8, 12, 16, 24, 32, 40]),
     ];
 }

@@ -90,6 +90,9 @@ public sealed unsafe partial class NetConnection : EngineObject
     [Property]
     public float BytesIn => Info(out AnConnectionInfo info) ? info.InBytesPerSecond : 0;
 
+    /// <summary>The bytes of unreliable messages that the transport has not sent yet: it sends about 256 KB a second.</summary>
+    internal int WaitingUnreliable => Info(out AnConnectionInfo info) ? info.PendingUnreliableBytes : 0;
+
     private bool Info(out AnConnectionInfo info)
     {
         info = default;
