@@ -25,16 +25,17 @@ local made = world:load_scene_file("mod://core/scenes/start.wscn")
 local camera = world:lookup("camera")
 local MainCamera = world:component("MainCamera")
 assert(camera and world:has(camera, MainCamera), "the scene's camera is there")
-assert(world:lookup("camera.marker"), "and its child")
+assert(world:lookup("camera.marker") ~= 0, "and its child")
 assert(fs.write_text("user://scene.txt", #made .. " entities, a main camera and its child"))
 
 -- Prefabs: the scene holds an instance of one that holds another (stack, with an override of the lid's handle), and a script makes one of its own. A cooked pack holds the prefab files as binary XML at the same paths.
 local Transform = world:component("Transform")
 local function height(path: string): number
-	local entity = assert(world:lookup(path), path .. " is there")
+	local entity = world:lookup(path) -- 0 for none
+	assert(entity ~= 0, path .. " is there")
 	return math.floor(world:get(entity, Transform).Position.y * 100 + 0.5)
 end
-local stack = assert(world:lookup("stack"), "the scene's instance is there")
+local stack = world:lookup("stack")
 assert(world:prefab_of(stack), "and is an instance")
 local made_crate = world:instantiate("mod://core/prefabs/crate.wprf")
 assert(world:prefab_of(made_crate) and world:prefab_of(world:lookup("Crate.Lid")), "the crate, and the lid inside it, are instances")
@@ -54,6 +55,19 @@ local stepped, walked = false, false
 animation.event_fired:connect(function(entity, event)
 	stepped = stepped or (entity == giant and event == "Step")
 end)
+-- What a character holds goes with it. The squire gets a cap here, on a joint. The knight's hat is in the scene, on a socket of the skeleton (models/people.wskl) that the knight's import settings name: it is there
+-- once the game has been imported, as it is in a pack.
+local WorldTransform = world:component("WorldTransform")
+local hat, cap = world:lookup("knight.hat"), world:create_entity("cap")
+assert(hat ~= 0, "the knight has a hat")
+world:set_parent(cap, squire)
+world:set(cap, Transform, { Position = Vector3(0, 0.1, 0), Rotation = Quat.identity, Scale = Vector3(1, 1, 1) })
+world:set(cap, world:component("Attachment"), { Joint = animation:joint("Head") })
+local function held(entity, wearer, joint: string)
+	local at, turn = animation:joint_pose(wearer, joint)
+	local off = world:get(entity, WorldTransform).Position - (at + turn * Vector3(0, 0.1, 0))
+	assert(off:length() < 0.001, joint .. " holds what hangs from it")
+end
 local function ended(entity): boolean
 	local animator = world:get(entity, Animator)
 	return not animator.Playing and animator.Time > 0
@@ -62,6 +76,12 @@ world:system("Walked", { Animator }, function(entity)
 	if entity == knight and not walked and stepped and ended(knight) and ended(squire) then
 		walked = true
 		assert(fs.write_text("user://animation.txt", "one walk, three characters"))
+		held(cap, squire, "Head")
+		assert(fs.write_text("user://held.txt", "a cap on the squire's head"))
+		if animation:has_joint(knight, "crown") then
+			held(hat, knight, "crown")
+			assert(fs.write_text("user://socket.txt", "a hat on the knight's crown"))
+		end
 	end
 end, "on_update")
 

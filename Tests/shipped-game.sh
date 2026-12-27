@@ -31,11 +31,12 @@ step="start"
 begin() { step="$1"; echo "=== $1"; }
 fail() { echo "FAILED: $step: $1" >&2; exit 1; }
 trap 'echo "FAILED: $step (line $LINENO)" >&2' ERR
-# The marks the fixture game leaves in its user folder, one per thing that has to work: its script, a scene, a prefab, a def, a clip that three characters share and a RmlUi document.
+# The marks the fixture game leaves in its user folder, one per thing that has to work: its script, a scene, a prefab, a def, a clip that three characters share, what one of them holds and a RmlUi document.
+# socket.txt is there when the game was imported: a model has its import settings, and so the sockets of its skeleton, from then on.
 marks() {
   local user="$1" file
   shift
-  for file in ran.txt scene.txt prefab.txt def.txt animation.txt document.txt ${1+"$@"}; do
+  for file in ran.txt scene.txt prefab.txt def.txt animation.txt held.txt document.txt ${1+"$@"}; do
     [ -s "$user/$file" ] || fail "the game did not leave $file in $user"
   done
 }
@@ -80,7 +81,7 @@ if [ $render = 1 ]; then
 else
   "$runtime" --game "$out/packed" --user "$out/user-packed" --headless --frames 60
 fi
-marks "$out/user-packed"
+marks "$out/user-packed" socket.txt
 
 # WEFT_PACK_KEY is a fixed test key, set for this one command. It is PUBLIC and worthless: it is made up, protects nothing, and an exported game carries its key anyway. Never ship a game with it; a real game's key is a
 # secret of the release process. See Docs/manual/export/index.md.
@@ -130,7 +131,7 @@ begin "The exported game"
 mkdir -p "$out/user-exported/mods" "$out/elsewhere"
 cp -r "$fixture/dev_mods/patcher" "$out/user-exported/mods/"
 (cd "$out/elsewhere" && env -u WEFT_PACK_KEY "$exe" --headless --frames 60 --user "$out/user-exported" +connect_lobby 1)
-marks "$out/user-exported" moddata/patcher/ran.txt
+marks "$out/user-exported" moddata/patcher/ran.txt socket.txt
 
 if [ $render = 1 ]; then
   begin "The exported game, drawn"
