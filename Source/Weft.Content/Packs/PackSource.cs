@@ -125,7 +125,7 @@ public sealed class PackSource : IFileSource, IDisposable
         try
         {
             byte[] compressed = aesKey is null ? stored : PackFormat.Open(aesKey, stored, PackFormat.IndexContext());
-            foreach (PackEntry entry in PackIndex.Read(PackFormat.Decompress(compressed, indexRaw), part))
+            foreach (PackEntry entry in PackIndex.Read(PackFormat.Decompress(compressed, indexRaw), part, indexOffset))
             {
                 Register(entry, name);
             }
@@ -134,7 +134,7 @@ public sealed class PackSource : IFileSource, IDisposable
         {
             throw new IOException($"{name}: the index cannot be read: the key is wrong, or the pack is damaged.");
         }
-        catch (Exception e) when (e is CryptographicException or InvalidDataException or EndOfStreamException)
+        catch (Exception e) when (e is CryptographicException or InvalidDataException or EndOfStreamException or FormatException)
         {
             throw new IOException($"{name}: the index is damaged ({e.Message}).");
         }

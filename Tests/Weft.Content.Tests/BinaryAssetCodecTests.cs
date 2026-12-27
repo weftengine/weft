@@ -404,6 +404,47 @@ public partial class BinaryAssetTests
     // ---- A hostile pack -------------------------------------------------------------------------------------------------------------
 
     [Fact]
+    public void APackWithAnEntryOutsideItsDataIsRefusedWhenItIsOpened()
+    {
+        using var folder = new TempFolder();
+        string path = Path.Combine(folder.Root, "hostile.wpak");
+        void Open(byte[] index)
+        {
+            byte[] stored = Packs.PackFormat.Compress(index, 3);
+            byte[] file = new byte[Packs.PackFormat.HeaderSize + 64 + stored.Length]; // 64 bytes of data
+            BinaryPrimitives.WriteUInt32LittleEndian(file, Packs.PackFormat.PlainMagic);
+            BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(4), Packs.PackFormat.Version);
+            BinaryPrimitives.WriteUInt64LittleEndian(file.AsSpan(16), Packs.PackFormat.HeaderSize + 64);
+            BinaryPrimitives.WriteUInt64LittleEndian(file.AsSpan(24), (ulong)stored.Length);
+            BinaryPrimitives.WriteUInt64LittleEndian(file.AsSpan(32), (ulong)index.Length);
+            stored.CopyTo(file, Packs.PackFormat.HeaderSize + 64);
+            File.WriteAllBytes(path, file);
+            Packs.PackSource.Open(path).Dispose();
+        }
+
+        static byte[] Entry(long offset, long stored, long raw, Packs.EntryFlags flags = Packs.EntryFlags.None) =>
+            Packs.PackIndex.Write([new Packs.PackEntry("a.bin", flags, offset, stored, raw, new byte[16])]);
+
+        const int start = Packs.PackFormat.HeaderSize;
+        Open(Entry(start, 64, 64));
+        Open(Entry(start, 64, 1000, Packs.EntryFlags.Compressed));
+        foreach (byte[] index in new[]
+        {
+            Entry(start, 65, 65),                      // into the index
+            Entry(start, long.MaxValue, long.MaxValue), // as much memory as there is
+            Entry(long.MaxValue, 64, 64),
+            Entry(start, 16, 64),                      // stored as it is, and longer than what is stored: the files after it
+        })
+        {
+            Assert.Contains("the index is damaged", Assert.Throws<IOException>(() => Open(index)).Message, StringComparison.Ordinal);
+        }
+
+        byte[] name = Entry(start, 64, 64);
+        name.AsSpan(4, 6).Fill(0xFF);                  // the length of the path: a number that never ends
+        Assert.Contains("the index is damaged", Assert.Throws<IOException>(() => Open(name)).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void APackWhoseIndexSumWrapsAroundIsRefusedAndNotAnOutOfMemory()
     {
         using var folder = new TempFolder();

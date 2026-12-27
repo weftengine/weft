@@ -234,7 +234,10 @@ internal static class PackIndex
         return stream.ToArray();
     }
 
-    public static List<PackEntry> Read(byte[] data, int part)
+    /// <param name="data">The index, decompressed.</param>
+    /// <param name="part">Which part of the pack it is of.</param>
+    /// <param name="dataEnd">Where the data of the entries ends in that part: an entry that says it is anywhere else is damage.</param>
+    public static List<PackEntry> Read(byte[] data, int part, long dataEnd)
     {
         using var reader = new BinaryReader(new MemoryStream(data), Encoding.UTF8);
         uint count = reader.ReadUInt32();
@@ -252,7 +255,7 @@ internal static class PackIndex
             long stored = reader.ReadInt64();
             long raw = reader.ReadInt64();
             byte[] hash = reader.ReadBytes(16);
-            if (hash.Length != 16 || offset < 0 || stored < 0 || raw < 0)
+            if (hash.Length != 16 || offset < 0 || stored < 0 || raw < 0 || offset > dataEnd || stored > dataEnd - offset || (flags & (EntryFlags.Compressed | EntryFlags.Encrypted)) == 0 && raw != stored)
             {
                 throw new InvalidDataException("The index of the pack is damaged.");
             }
