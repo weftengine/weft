@@ -521,6 +521,24 @@ public sealed class TerrainEditorTests
     }
 
     [Fact]
+    public void AHeightmapChosenAfterPlayWasPressedIsNotImportedIntoTheRunningGame()
+    {
+        using var rig = new Rig();
+        Entity ground = Selected(rig, out _);
+        string file = Path.Combine(rig.Inspector.Root, "grey.png");
+        File.WriteAllBytes(file, Png16.Encode(2, 2, new ushort[4]));
+        Assert.True(rig.Project.Play(), rig.Project.PlayError);
+        int steps = rig.Project.History.Steps.Count;
+
+        Assert.False(rig.Project.TerrainTool.TryImportHeightmap(ground, file, out string? error)); // the answer of the file dialog, which stays open meanwhile
+
+        Assert.Contains("playing", error, StringComparison.Ordinal);
+        Assert.Equal(steps, rig.Project.History.Steps.Count);
+        rig.Project.Stop();
+        Assert.True(rig.Project.TerrainTool.TryImportHeightmap(ground, file, out error), error);
+    }
+
+    [Fact]
     public void ABrokenHeightmapIsRefusedWithAMessageAndChangesNothing()
     {
         using var rig = new Rig();

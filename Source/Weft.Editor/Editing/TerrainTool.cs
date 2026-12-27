@@ -205,6 +205,11 @@ public sealed class TerrainTool(EditorProject project)
     {
         error = null;
         Problem = null;
+        if (project.IsPlaying)
+        {
+            return Fail("The game is playing: stop it, and import the heights then.", out error); // the file dialog was answered after Play
+        }
+
         if (!TryGround(entity, out TerrainData data, out string path, out _))
         {
             return Fail("The selection has no terrain to import into.", out error);

@@ -1,11 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Weft.Reflection;
 using Xunit;
 
 namespace Weft.Editor.Tests;
@@ -428,6 +431,65 @@ public sealed class LuauDebuggingTests
         Assert.Null(debugging.ListeningPort);
         Assert.False(await CanConnectAsync(port), "the server went with the session");
         Assert.True(await ended, "the client's connection was closed");
+    }
+
+    [Fact]
+    public async Task WhileTheGameIsStoppedInTheDebuggerTheSceneIsNeitherSavedNorReplaced()
+    {
+        using var rig = new ProjectRig(Ticker);
+        EditorProject project = rig.Project;
+        Entity crate = rig.World.CreateEntity("Crate");
+        project.SaveSceneAs("res://scenes/level");
+        string file = Path.Combine(rig.Root, "game", "scenes", "level.wscn");
+        string saved = File.ReadAllText(file);
+        LuauDebugging debugging = project.Debugging;
+        debugging.Port = 0;
+        debugging.SetListening(true);
+        Assert.True(project.Play(), project.PlayError);
+        _ = rig.World.CreateEntity("Made by the game");
+
+        // The answers of a file dialog and of the question about unsaved changes, which arrive in a frame of the editor while the game is held.
+        List<(bool Done, string? Error)> answers = [];
+        bool entityKept = false;
+        debugging.HeldFrame = () =>
+        {
+            if (answers.Count == 0)
+            {
+                answers.Add((project.TrySaveScene(out string? save), save));
+                answers.Add((project.TrySaveSceneAs("res://scenes/other", out string? saveAs), saveAs));
+                answers.Add((project.TryOpenScene("res://scenes/level.wscn", out string? open), open));
+                answers.Add((project.TryNewScene(out string? fresh), fresh));
+                entityKept = rig.World.Roots().Any(e => rig.World.GetName(e) == "Made by the game");
+            }
+
+            project.Stop();
+            return true;
+        };
+
+        using var limit = new CancellationTokenSource(Patience);
+        using DapTestClient dap = await DapTestClient.ConnectAsync(debugging.ListeningPort!.Value, limit.Token);
+        await dap.AttachAsync(ScriptPath(rig), TickerLine, limit.Token);
+        for (int i = 0; i < 4000 && project.IsPlaying; i++)
+        {
+            project.Update(1f / 60f);
+            await Task.Delay(1, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(4, answers.Count);
+        Assert.All(answers, a =>
+        {
+            Assert.False(a.Done);
+            Assert.Contains("stopped in the debugger", a.Error, StringComparison.Ordinal);
+        });
+        Assert.True(entityKept, "the running world was not cleared under its script");
+        Assert.Equal(saved, File.ReadAllText(file));
+        Assert.False(File.Exists(Path.Combine(rig.Root, "game", "scenes", "other.wscn")));
+
+        // Once it has ended all of them work again.
+        Assert.False(project.IsPlaying);
+        Assert.Equal("Crate", rig.World.GetName(crate));
+        Assert.True(project.TrySaveScene(out string? error), error);
+        Assert.True(project.TryNewScene(out error), error);
     }
 
     [Fact]

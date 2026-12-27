@@ -1215,7 +1215,13 @@ public static unsafe class EditorApp
                 bool dialogFree = !_dialogFlow.Busy;
                 if (IconUi.MenuItem(_icons, IconId.NewFile, "New scene", null, dialogFree)) // a Save as that is answered after a New scene would write the empty scene
                 {
-                    _leave.Ask("New scene", project.UnsavedInWorld(), project.NewScene);
+                    _leave.Ask("New scene", project.UnsavedInWorld(), () =>
+                    {
+                        if (!project.TryNewScene(out string? error))
+                        {
+                            Say(error!);
+                        }
+                    });
                 }
 
                 if (IconUi.MenuItem(_icons, IconId.FolderOpen, "Open scene...", null, dialogFree))

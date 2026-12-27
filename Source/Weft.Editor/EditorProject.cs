@@ -663,10 +663,23 @@ public sealed class EditorProject : IDisposable
 
     // ---- Scenes ----
 
+    /// <summary><see cref="NewScene"/>, or the reason why not in <paramref name="error"/> (<see cref="SceneProblem"/>).</summary>
+    public bool TryNewScene(out string? error)
+    {
+        error = SceneProblem;
+        if (error is not null)
+        {
+            return false;
+        }
+
+        NewScene();
+        return true;
+    }
+
     /// <summary>Starts an empty scene.</summary>
     public void NewScene()
     {
-        StopIfPlaying();
+        EndGameForScene();
         ExitPrefabMode();
         foreach (Entity root in SceneWorld.Roots())
         {
@@ -686,7 +699,7 @@ public sealed class EditorProject : IDisposable
     /// </summary>
     public void OpenScene(string path)
     {
-        StopIfPlaying();
+        EndGameForScene();
         if (!Session.Files!.FileExists(SceneWorld.Assets?.ResolvePath(path) ?? path))
         {
             throw new FileNotFoundException($"The scene {path} does not exist.", path); // before the scene being edited is cleared
@@ -768,6 +781,12 @@ public sealed class EditorProject : IDisposable
     /// <summary><see cref="OpenScene"/> that reports a file problem in <paramref name="error"/> (the world untouched) instead of throwing it.</summary>
     public bool TryOpenScene(string path, out string? error)
     {
+        error = SceneProblem;
+        if (error is not null)
+        {
+            return false;
+        }
+
         try
         {
             OpenScene(path);
@@ -795,6 +814,12 @@ public sealed class EditorProject : IDisposable
     /// <summary><see cref="SaveSceneAs"/> that reports a file problem in <paramref name="error"/> instead of throwing it.</summary>
     public bool TrySaveSceneAs(string path, out string? error)
     {
+        error = SceneProblem;
+        if (error is not null)
+        {
+            return false;
+        }
+
         try
         {
             SaveSceneAs(path);
@@ -828,7 +853,7 @@ public sealed class EditorProject : IDisposable
             path += AssetFormats.Scene.Extension;
         }
 
-        StopIfPlaying();
+        EndGameForScene();
         TerrainTool.Cancel();
         SceneWorld.SaveSceneFile(path);
         SaveTerrains();
@@ -1342,12 +1367,21 @@ public sealed class EditorProject : IDisposable
         }
     }
 
-    private void StopIfPlaying()
+    /// <summary>
+    /// Why the scene cannot be changed or written now, or null: the game is held in the debugger, inside the call that runs its scripts, and the world is the running game's until they have returned. An answer that was waited
+    /// for (a file dialog, the question about unsaved changes) can arrive at such a moment.
+    /// </summary>
+    public string? SceneProblem => Debugging.Holding ? "The game is stopped in the debugger: let it go on, or stop it, and try again." : null;
+
+    // What changes or writes the scene is done to the edited one: the game ends first.
+    private void EndGameForScene()
     {
-        if (IsPlaying)
+        if (SceneProblem is { } problem)
         {
-            Stop();
+            throw new InvalidOperationException(problem);
         }
+
+        Stop();
     }
 
     /// <summary>One frame of a paused run.</summary>
