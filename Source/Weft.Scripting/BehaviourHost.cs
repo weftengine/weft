@@ -338,6 +338,7 @@ public sealed unsafe class BehaviourHost : IDisposable
             if (instance.Module == module)
             {
                 instance.Failed = false;
+                AddConstants(instance);
             }
         }
 
@@ -518,13 +519,8 @@ public sealed unsafe class BehaviourHost : IDisposable
             RawSetField(L, "entity");
             _vm.PushValue(L, Value.Object(_world));
             RawSetField(L, "world");
-            foreach (KeyValuePair<string, Value> constant in module.Constants)
-            {
-                _vm.PushValue(L, constant.Value);
-                RawSetField(L, constant.Key);
-            }
-
             instance.SelfRef = Lua.Ref(L, -1);
+            AddConstants(instance);
         }
         finally
         {
@@ -552,6 +548,35 @@ public sealed unsafe class BehaviourHost : IDisposable
         if (instance.Enabled && !instance.Dead && !instance.Failed)
         {
             Call(instance, BehaviourCallback.Enable);
+        }
+    }
+
+    // The strings the module declares, for a self that has none of that name yet.
+    private void AddConstants(Instance instance)
+    {
+        State* L = instance.Thread;
+        int top = Lua.Gettop(L);
+        try
+        {
+            Stack.Reserve(L, 6);
+            _ = Stack.RawGetI(L, Lua.Registryindex, instance.SelfRef);
+            foreach (KeyValuePair<string, Value> constant in instance.Module.Constants)
+            {
+                fixed (byte* key = Utf8.ToZeroTerminated(constant.Key))
+                {
+                    bool missing = Lua.Rawgetfield(L, top + 1, key) == (int)LuaType.Tnil;
+                    Lua.Settop(L, top + 1);
+                    if (missing)
+                    {
+                        _vm.PushValue(L, constant.Value);
+                        Lua.Rawsetfield(L, top + 1, key);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Lua.Settop(L, top);
         }
     }
 

@@ -652,6 +652,20 @@ public class BehaviourTests
     }
 
     [Fact]
+    public void AReloadGivesLiveInstancesTheNewStrings()
+    {
+        using var rig = new BehaviourRig();
+        string path = rig.Module("labels", "return { properties = { first = 'a' }, on_awake = function(self) self.first = 'mine' end }");
+        rig.Run($"world:add_behaviour(world:create_entity(), '{path}')");
+
+        rig.Module("labels", "return { properties = { first = 'b', second = 'new' }, on_update = function(self) print(self.first .. ' ' .. self.second) end }");
+        _ = rig.Vm.ReloadModule(path);
+        rig.Frame();
+
+        Assert.Equal(["mine new"], rig.Log);
+    }
+
+    [Fact]
     public void ASessionThatEndsBeforeItsFirstFrameDoesNotStartItsBehaviours()
     {
         using var rig = new BehaviourRig();
