@@ -68,6 +68,32 @@ public class SaveSystemTests
         }
     }
 
+    // It threw: the menu that lists the saves showed none of them.
+    [Fact]
+    public void ADamagedSlotIsListedWithoutItsDetails()
+    {
+        string dir = Directory.CreateTempSubdirectory("weft-saves").FullName;
+        try
+        {
+            var files = new VirtualFileSystem();
+            files.Mount("user://", new DirectorySource(dir, writable: true));
+            using var world = new World();
+            var saves = new SaveSystem(files, world, ["core"]);
+            Assert.True(saves.Save("good", "Forest"));
+            files.WriteAllBytes("user://saves/bad.wsav", files.ReadAllBytes("user://saves/good.wsav").AsSpan(0, 20));
+
+            Assert.Equal(["bad", "good"], [saves.SlotAt(0), saves.SlotAt(1)]);
+            Assert.Equal(["", "Forest"], [saves.SlotTitle("bad"), saves.SlotTitle("good")]);
+            Assert.Equal(0, saves.SlotPlayTime("bad"));
+            Assert.Equal(0, saves.SlotSchemaVersion("bad"));
+            Assert.Throws<ContentException>(() => saves.Load("bad"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Fact]
     public void AWorldThatCannotBeReadBackIsNotSaved()
     {

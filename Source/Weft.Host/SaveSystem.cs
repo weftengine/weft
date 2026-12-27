@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Weft.Content;
 using Weft.Content.FileSystem;
 using Weft.Content.Saves;
+using Weft.Core.Logging;
 using Weft.Ecs;
 using Weft.Reflection;
 using Weft.Scripting;
@@ -23,6 +25,7 @@ public sealed partial class SaveSystem : EngineObject
     private readonly IReadOnlyList<string> _activeMods;
     private readonly string _rootFolder;
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unreadable = new(StringComparer.Ordinal); // the slots whose details could not be read, so that a menu that asks each frame logs it once
 
     /// <summary>Creates a save system writing slots under <paramref name="rootFolder"/>.</summary>
     public SaveSystem(VirtualFileSystem files, World world, IReadOnlyList<string>? activeMods = null, string rootFolder = "user://saves/")
@@ -201,15 +204,15 @@ public sealed partial class SaveSystem : EngineObject
         return index >= 0 && index < slots.Count ? slots[index] : string.Empty;
     }
 
-    /// <summary>Reads only the title from <paramref name="slot"/>'s metadata.</summary>
+    /// <summary>Reads only the title from <paramref name="slot"/>'s metadata; empty when there is no such slot, or its file cannot be read (logged).</summary>
     [Method]
     public string SlotTitle(string slot) => TryReadMeta(slot)?.Title ?? string.Empty;
 
-    /// <summary>Reads only the play time in seconds from <paramref name="slot"/>'s metadata.</summary>
+    /// <summary>Reads only the play time in seconds from <paramref name="slot"/>'s metadata; 0 when there is no such slot, or its file cannot be read (logged).</summary>
     [Method]
     public double SlotPlayTime(string slot) => TryReadMeta(slot)?.PlayTimeSeconds ?? 0.0;
 
-    /// <summary>Reads only the schema version from <paramref name="slot"/>'s metadata.</summary>
+    /// <summary>Reads only the schema version from <paramref name="slot"/>'s metadata; 0 when there is no such slot, or its file cannot be read (logged).</summary>
     [Method]
     public int SlotSchemaVersion(string slot) => TryReadMeta(slot)?.SchemaVersion ?? 0;
 
@@ -245,7 +248,20 @@ public sealed partial class SaveSystem : EngineObject
             return null;
         }
 
-        return SaveFile.ReadMetadata(_files.ReadAllBytes(path), path);
+        try
+        {
+            return SaveFile.ReadMetadata(_files.ReadAllBytes(path), path);
+        }
+        catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException)
+        {
+            // One damaged save is not the end of the game's list of them.
+            if (_unreadable.Add(slot))
+            {
+                Log.Warn("Saves", $"The slot '{slot}' cannot be read: {e.Message}");
+            }
+
+            return null;
+        }
     }
 
     private List<string> ListSlots()
