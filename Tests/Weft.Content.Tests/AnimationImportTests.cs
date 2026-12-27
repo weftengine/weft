@@ -367,6 +367,41 @@ public class AnimationImportTests
     }
 
     [Fact]
+    public void TheSkinsOfTheMeshesOfOneCharacterAreOneSkeleton()
+    {
+        // More joints than a vertex can name is an error that says so.
+        string many = string.Concat(Enumerable.Repeat(", {}", 65534));
+        string names = "1, 2" + string.Concat(Enumerable.Range(3, 65534).Select(i => $", {i}"));
+        var refused = Assert.Throws<ContentException>(() => GltfLoader.Load(BuildSkinnedMorphAnimatedGlb(PlainNodes + many, joints: names), "", new ContentOptions(), "rig"));
+        Assert.Contains("65536 joints", refused.Message, StringComparison.Ordinal);
+
+        Matrix4x4[] binds = [Matrix4x4.CreateTranslation(0, -1, 0), Matrix4x4.CreateTranslation(0, -2, 0)];
+
+        // The same joints with the same matrices in the same order: nothing is added, and the meshes are posed alike.
+        ModelData same = TwoSkins("1, 2", true, binds);
+        Assert.Equal(["RootJoint", "ChildJoint"], same.Skins[0].Joints.Select(j => j.Name));
+        Assert.Equal(Posed(same, 0), Posed(same, 1));
+
+        // The other order: the matrices of the file go with the places, so each joint has a second one, bound as the second skin says.
+        ModelData other = TwoSkins("2, 1", true, binds);
+        Assert.Equal(["RootJoint", "ChildJoint", "ChildJoint", "RootJoint"], other.Skins[0].Joints.Select(j => j.Name));
+        Assert.Equal([-1, 0, 1, 0], other.Skins[0].Joints.Select(j => j.ParentIndex));
+        Assert.Equal(1, other.Skins[0].FindJoint("ChildJoint"));
+        Assert.Equal(Posed(same, 0), Posed(other, 0));
+
+        // The second mesh, worked out by hand: at 1.5 s the root is at (0, 2, 0), and the child 1 above it, turned a quarter round Y.
+        Matrix4x4 root = Matrix4x4.CreateTranslation(0, 2, 0);
+        Matrix4x4 child = Matrix4x4.CreateRotationY(MathF.PI / 2) * Matrix4x4.CreateTranslation(0, 1, 0) * root;
+        (Vector3 P, float First, float Second)[] corners = [(new(0, 0, 0), 0.5f, 0.5f), (new(0, 1, 0), 0.25f, 0.75f), (new(1, 0, 0), 0f, 1f)]; // the weights of the skin's joints 0 and 1 (the second corner names joint 1 only)
+        Vector3[] expected = [.. corners.Select(c => (Vector3.Transform(c.P, binds[0] * child) * c.First) + (Vector3.Transform(c.P, binds[1] * root) * c.Second))];
+        Vector3[] given = Posed(other, 1);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.True(Vector3.Distance(expected[i], given[i]) < 1e-4f, $"corner {i}: {expected[i]}, got {given[i]}");
+        }
+    }
+
+    [Fact]
     public void WanimFileRoundTripsAndRejectsHostileInput()
     {
         Assert.Same(AssetFormats.Animation, AssetFormats.Find("res://anims/walk.wanim"));

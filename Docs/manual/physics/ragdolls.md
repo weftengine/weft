@@ -112,7 +112,7 @@ local head = physics:get_ragdoll_part(person, "Head")
 
 ## Limits
 
-- Requires a skinned model (only the first skin is used); models imported before ragdolls existed must be reimported.
+- Requires a skinned model ; models imported before ragdolls existed must be reimported.
 - Do not place a dynamic `Rigidbody` on the same entity as a `Ragdoll` (both write `Transform`).
 - The entity tracks the pelvis position only—not its rotation.
 - Query `ignore` excludes an entity's own body, not its ragdoll parts.

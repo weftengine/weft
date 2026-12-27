@@ -138,7 +138,7 @@ public static class GltfLoader
         private readonly string _baseDirectory;
         private readonly string _name;
         private readonly List<MeshData> _meshes = [];
-        private readonly Dictionary<nint, int> _meshByPrimitive = [];
+        private readonly Dictionary<(nint Primitive, int Skin), int> _meshByPrimitive = [];
         private readonly List<MaterialData> _materials = [];
         private readonly Dictionary<nint, int> _materialByPointer = [];
         private readonly List<TextureData> _textures = [];
@@ -149,6 +149,7 @@ public static class GltfLoader
         private readonly List<SkinData> _skins = [];
         private readonly Dictionary<nint, int> _skinByPointer = [];
         private readonly Dictionary<nint, int> _nodeToJointIndex = [];
+        private readonly List<ushort[]> _jointsOfSkin = []; // for each skin of the file: the place of each of its joints in the skeleton
         private readonly HashSet<nint> _aboveJoints = []; // the nodes that are not joints and have some below them
         private readonly List<AnimationClipData> _animations = [];
         private Gltf.Data* _data;
@@ -461,10 +462,10 @@ public static class GltfLoader
                 int skinIndex = node->Skin != null && _skinByPointer.TryGetValue((nint)node->Skin, out int si) ? si : -1;
                 for (nuint p = 0; p < node->Mesh->PrimitivesCount; p++)
                 {
-                    int mesh = MeshFor(node->Mesh, &node->Mesh->Primitives[p], (int)p);
+                    int mesh = MeshFor(node->Mesh, &node->Mesh->Primitives[p], (int)p, skinIndex);
                     if (mesh >= 0)
                     {
-                        _instances.Add(new MeshInstance(mesh, world, skinIndex));
+                        _instances.Add(new MeshInstance(mesh, world, skinIndex >= 0 ? 0 : -1));
                     }
                 }
             }
@@ -516,9 +517,11 @@ public static class GltfLoader
                 direction.LengthSquared() > 0f ? Vector3.Normalize(direction) : -Vector3.UnitZ);
         }
 
-        private int MeshFor(Gltf.Mesh* mesh, Gltf.Primitive* primitive, int primitiveIndex)
+        private int MeshFor(Gltf.Mesh* mesh, Gltf.Primitive* primitive, int primitiveIndex, int skin)
         {
-            if (_meshByPrimitive.TryGetValue((nint)primitive, out int known))
+            // Nodes that draw one mesh with two skins need its vertices twice: they name other joints.
+            var key = ((nint)primitive, _data->SkinsCount > 1 ? skin : 0);
+            if (_meshByPrimitive.TryGetValue(key, out int known))
             {
                 return known;
             }
@@ -526,18 +529,18 @@ public static class GltfLoader
             int index = -1;
             if (primitive->Type is Gltf.PrimitiveType.Triangles or Gltf.PrimitiveType.TriangleStrip or Gltf.PrimitiveType.TriangleFan)
             {
-                index = BuildMesh(mesh, primitive, primitiveIndex);
+                index = BuildMesh(mesh, primitive, primitiveIndex, skin);
             }
             else
             {
                 Log.Warn(LogCategory, $"'{_name}': skipping a {primitive->Type} primitive; only triangles are drawn.");
             }
 
-            _meshByPrimitive[(nint)primitive] = index;
+            _meshByPrimitive[key] = index;
             return index;
         }
 
-        private int BuildMesh(Gltf.Mesh* mesh, Gltf.Primitive* primitive, int primitiveIndex)
+        private int BuildMesh(Gltf.Mesh* mesh, Gltf.Primitive* primitive, int primitiveIndex, int skin)
         {
             Gltf.Accessor* positions = null;
             Gltf.Accessor* normals = null;
@@ -637,7 +640,7 @@ public static class GltfLoader
             uint[] indices = TriangleIndices(primitive, count);
             int material = primitive->Material != null ? MaterialFor(primitive->Material) : DefaultMaterial();
 
-            SkinVertex[]? skinVertices = ReadSkinVertices(joints0, weights0, count);
+            SkinVertex[]? skinVertices = ReadSkinVertices(joints0, weights0, count, skin >= 0 ? _jointsOfSkin[skin] : null);
             List<MorphTargetData>? morphTargets = ReadMorphTargets(primitive, count);
             if (morphTargets is not null && !_saidMorphTargets)
             {
@@ -1198,101 +1201,152 @@ public static class GltfLoader
             };
         }
 
+        /// <summary>
+        /// The skeleton: the joints of every skin of the file, each once. A file often has a skin for each mesh of one character (the body, the clothes), and the renderer has one pose for a model; so what the file has as several
+        /// skins is one, and the vertices of each mesh name its joints (<see cref="JointsOf"/>). A joint that two skins bind in different ways has a second joint at its place, which moves with it.
+        /// </summary>
         private void LoadSkins()
         {
+            var nodes = new List<nint>();
+            var binds = new List<Matrix4x4>();
+            var placesOf = new Dictionary<nint, List<(Matrix4x4 Bind, int Place)>>();
+            var skinPlaces = new List<int[]>();
+            var again = new List<(int Joint, Matrix4x4 Bind)>();
             for (nuint s = 0; s < _data->SkinsCount; s++)
             {
                 Gltf.Skin* skin = &_data->Skins[s];
-                string skinName = Utf8.FromPointer(skin->Name) ?? $"skin_{s}";
-                int jointCount = checked((int)skin->JointsCount);
-                var jointIndexByPtr = new Dictionary<nint, int>(jointCount);
-                for (int j = 0; j < jointCount; j++)
-                {
-                    nint ptr = (nint)skin->Joints[j];
-                    jointIndexByPtr[ptr] = j;
-                    if (s == 0)
-                    {
-                        _nodeToJointIndex[ptr] = j;
-                    }
-                }
-
                 float[]? ibmFloats = skin->InverseBindMatrices != null ? ReadFloats(skin->InverseBindMatrices, 16) : null;
-                var joints = new SkeletonJoint[jointCount];
-                for (int j = 0; j < jointCount; j++)
+                var places = new int[checked((int)skin->JointsCount)];
+                for (int j = 0; j < places.Length; j++)
                 {
-                    Gltf.Node* node = skin->Joints[j];
-                    if (node == null)
+                    nint node = (nint)skin->Joints[j];
+                    if (node == 0)
                     {
-                        throw new ContentException($"'{_name}': skin '{skinName}' has a null joint at index {j}.");
-                    }
-                    string jointName = Utf8.FromPointer(node->Name) ?? $"joint_{j}";
-
-                    // Up to the next joint: what is between them is not part of the skeleton, but it places it.
-                    int parentIndex = -1;
-                    Matrix4x4 between = Matrix4x4.Identity;
-                    for (Gltf.Node* up = node->Parent; up != null; up = up->Parent)
-                    {
-                        if (jointIndexByPtr.TryGetValue((nint)up, out int found))
-                        {
-                            parentIndex = found;
-                            break;
-                        }
-
-                        between *= LocalMatrix(up);
-                        _aboveJoints.Add((nint)up);
+                        throw new ContentException($"'{_name}': skin '{Utf8.FromPointer(skin->Name) ?? $"skin_{s}"}' has a null joint at index {j}.");
                     }
 
-                    Matrix4x4 ibm = Matrix4x4.Identity;
-                    if (ibmFloats is not null && (j * 16) + 15 < ibmFloats.Length)
+                    Matrix4x4 bind = ibmFloats is not null && (j * 16) + 15 < ibmFloats.Length ? MemoryMarshal.Read<Matrix4x4>(MemoryMarshal.AsBytes(ibmFloats.AsSpan(j * 16, 16))) : Matrix4x4.Identity;
+                    if (_nodeToJointIndex.TryAdd(node, nodes.Count))
                     {
-                        int o = j * 16;
-                        ibm = new Matrix4x4(
-                            ibmFloats[o + 0], ibmFloats[o + 1], ibmFloats[o + 2], ibmFloats[o + 3],
-                            ibmFloats[o + 4], ibmFloats[o + 5], ibmFloats[o + 6], ibmFloats[o + 7],
-                            ibmFloats[o + 8], ibmFloats[o + 9], ibmFloats[o + 10], ibmFloats[o + 11],
-                            ibmFloats[o + 12], ibmFloats[o + 13], ibmFloats[o + 14], ibmFloats[o + 15]);
+                        placesOf[node] = [(bind, nodes.Count)];
+                        nodes.Add(node);
+                        binds.Add(bind);
                     }
 
-                    Vector3 t = Vector3.Zero;
-                    Quaternion r = Quaternion.Identity;
-                    Vector3 sc = Vector3.One;
-                    if (node->HasMatrix != 0)
+                    List<(Matrix4x4 Bind, int Place)> known = placesOf[node];
+                    int same = known.FindIndex(k => AreSame(k.Bind, bind));
+                    if (same < 0)
                     {
-                        var m = new Matrix4x4(
-                            node->Matrix[0], node->Matrix[1], node->Matrix[2], node->Matrix[3],
-                            node->Matrix[4], node->Matrix[5], node->Matrix[6], node->Matrix[7],
-                            node->Matrix[8], node->Matrix[9], node->Matrix[10], node->Matrix[11],
-                            node->Matrix[12], node->Matrix[13], node->Matrix[14], node->Matrix[15]);
-                        Matrix4x4.Decompose(m, out sc, out r, out t);
-                    }
-                    else
-                    {
-                        if (node->HasTranslation != 0)
-                        {
-                            t = new Vector3(node->Translation[0], node->Translation[1], node->Translation[2]);
-                        }
-
-                        if (node->HasRotation != 0)
-                        {
-                            r = new Quaternion(node->Rotation[0], node->Rotation[1], node->Rotation[2], node->Rotation[3]);
-                        }
-
-                        if (node->HasScale != 0)
-                        {
-                            sc = new Vector3(node->Scale[0], node->Scale[1], node->Scale[2]);
-                        }
+                        // One that is bound in another way comes after all the joints: its place is counted from the end here.
+                        same = known.Count;
+                        again.Add((_nodeToJointIndex[node], bind));
+                        known.Add((bind, -again.Count));
                     }
 
-                    joints[j] = new SkeletonJoint(jointName, parentIndex, ibm, t, r, sc) { ParentTransform = between };
+                    places[j] = known[same].Place;
                 }
 
-                _skinByPointer[(nint)skin] = _skins.Count;
-                _skins.Add(new SkinData(skinName, joints) { MeshToModel = MeshToModel(skin, joints) });
+                skinPlaces.Add(places);
+                _skinByPointer[(nint)skin] = (int)s;
             }
+
+            if (nodes.Count + again.Count > Models.WmdlFile.MaxJoints)
+            {
+                throw new ContentException($"'{_name}' has {nodes.Count + again.Count} joints, and the most is {Models.WmdlFile.MaxJoints}.");
+            }
+
+            if (skinPlaces.Count == 0)
+            {
+                return;
+            }
+
+            var joints = new SkeletonJoint[nodes.Count + again.Count];
+            for (int j = 0; j < nodes.Count; j++)
+            {
+                joints[j] = Joint((Gltf.Node*)nodes[j], j, binds[j]);
+            }
+
+            for (int j = 0; j < again.Count; j++)
+            {
+                joints[nodes.Count + j] = new SkeletonJoint(joints[again[j].Joint].Name, again[j].Joint, again[j].Bind, Vector3.Zero, Quaternion.Identity, Vector3.One);
+            }
+
+            foreach (int[] places in skinPlaces)
+            {
+                _jointsOfSkin.Add(Array.ConvertAll(places, place => (ushort)(place >= 0 ? place : nodes.Count - place - 1)));
+            }
+
+            _skins.Add(new SkinData(Utf8.FromPointer(_data->Skins[0].Name) ?? "skin_0", joints) { MeshToModel = MeshToModel(nodes, joints) });
+        }
+
+        // An exporter computes the matrix of each skin anew: the last digits differ.
+        private static bool AreSame(Matrix4x4 a, Matrix4x4 b)
+        {
+            for (int row = 0; row < 4; row++)
+            {
+                Vector4 difference = Vector4.Abs(a.GetRow(row) - b.GetRow(row));
+                Vector4 allowed = Vector4.Max(Vector4.One, Vector4.Abs(a.GetRow(row))) * 1e-5f;
+                if (Vector4.Max(difference, allowed) != allowed)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private SkeletonJoint Joint(Gltf.Node* node, int index, Matrix4x4 bind)
+        {
+            // Up to the next joint: what is between them is not part of the skeleton, but it places it.
+            int parentIndex = -1;
+            Matrix4x4 between = Matrix4x4.Identity;
+            for (Gltf.Node* up = node->Parent; up != null; up = up->Parent)
+            {
+                if (_nodeToJointIndex.TryGetValue((nint)up, out int found))
+                {
+                    parentIndex = found;
+                    break;
+                }
+
+                between *= LocalMatrix(up);
+                _aboveJoints.Add((nint)up);
+            }
+
+            Vector3 t = Vector3.Zero;
+            Quaternion r = Quaternion.Identity;
+            Vector3 sc = Vector3.One;
+            if (node->HasMatrix != 0)
+            {
+                var m = new Matrix4x4(
+                    node->Matrix[0], node->Matrix[1], node->Matrix[2], node->Matrix[3],
+                    node->Matrix[4], node->Matrix[5], node->Matrix[6], node->Matrix[7],
+                    node->Matrix[8], node->Matrix[9], node->Matrix[10], node->Matrix[11],
+                    node->Matrix[12], node->Matrix[13], node->Matrix[14], node->Matrix[15]);
+                Matrix4x4.Decompose(m, out sc, out r, out t);
+            }
+            else
+            {
+                if (node->HasTranslation != 0)
+                {
+                    t = new Vector3(node->Translation[0], node->Translation[1], node->Translation[2]);
+                }
+
+                if (node->HasRotation != 0)
+                {
+                    r = new Quaternion(node->Rotation[0], node->Rotation[1], node->Rotation[2], node->Rotation[3]);
+                }
+
+                if (node->HasScale != 0)
+                {
+                    sc = new Vector3(node->Scale[0], node->Scale[1], node->Scale[2]);
+                }
+            }
+
+            return new SkeletonJoint(Utf8.FromPointer(node->Name) ?? $"joint_{index}", parentIndex, bind, t, r, sc) { ParentTransform = between };
         }
 
         // Where the skeleton at rest puts the mesh, by its topmost joint.
-        private static Matrix4x4 MeshToModel(Gltf.Skin* skin, SkeletonJoint[] joints)
+        private static Matrix4x4 MeshToModel(List<nint> nodes, SkeletonJoint[] joints)
         {
             int root = Array.FindIndex(joints, joint => joint.ParentIndex < 0);
             if (root < 0)
@@ -1300,11 +1354,11 @@ public static class GltfLoader
                 return Matrix4x4.Identity;
             }
 
-            Matrix4x4 rest = joints[root].InverseBindMatrix * WorldMatrix(skin->Joints[root]);
+            Matrix4x4 rest = joints[root].InverseBindMatrix * WorldMatrix((Gltf.Node*)nodes[root]);
             return Matrix4x4.Decompose(rest, out Vector3 scale, out _, out Vector3 at) && float.IsFinite(at.LengthSquared()) && MathF.Abs(scale.X * scale.Y * scale.Z) > 0 ? rest : Matrix4x4.Identity;
         }
 
-        private static SkinVertex[]? ReadSkinVertices(Gltf.Accessor* joints0, Gltf.Accessor* weights0, int count)
+        private static SkinVertex[]? ReadSkinVertices(Gltf.Accessor* joints0, Gltf.Accessor* weights0, int count, ushort[]? joints)
         {
             if (joints0 == null || weights0 == null)
             {
@@ -1337,14 +1391,17 @@ public static class GltfLoader
                 float sum = w0 + w1 + w2 + w3;
                 Vector4 w = sum > 1e-6f ? new Vector4(w0, w1, w2, w3) / sum : new Vector4(1f, 0f, 0f, 0f);
                 result[i] = new SkinVertex(
-                    (ushort)Math.Min(jRaw[o + 0], ushort.MaxValue),
-                    (ushort)Math.Min(jRaw[o + 1], ushort.MaxValue),
-                    (ushort)Math.Min(jRaw[o + 2], ushort.MaxValue),
-                    (ushort)Math.Min(jRaw[o + 3], ushort.MaxValue),
+                    JointAt(jRaw[o + 0]),
+                    JointAt(jRaw[o + 1]),
+                    JointAt(jRaw[o + 2]),
+                    JointAt(jRaw[o + 3]),
                     w);
             }
 
             return result;
+
+            // A joint past the end of the skin is its last one, as in the shader.
+            ushort JointAt(uint index) => joints is { Length: > 0 } ? joints[Math.Min(index, (uint)joints.Length - 1)] : (ushort)Math.Min(index, ushort.MaxValue);
         }
 
         private static List<MorphTargetData>? ReadMorphTargets(Gltf.Primitive* primitive, int count)

@@ -242,7 +242,7 @@ public sealed class ModelData
 
     public required Vector3 BoundsMax { get; init; }
 
-    /// <summary>Skeletal skins in the model.</summary>
+    /// <summary>The model's skeleton: empty, or one skin with the joints of all the skins of the file (<see cref="GltfLoader"/>), which is the one that is posed and drawn.</summary>
     public IReadOnlyList<SkinData> Skins { get; init; } = [];
 
     /// <summary>Animation clips in the model.</summary>
