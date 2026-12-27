@@ -7,7 +7,7 @@ namespace Weft.Editor.Assets;
 
 public sealed partial class AssetBrowserModel
 {
-    private readonly List<string> _selected = [];
+    private readonly PathSelection _selected = new();
     private string? _active;
     private string? _anchor;
 
@@ -17,7 +17,7 @@ public sealed partial class AssetBrowserModel
         get
         {
             Refresh();
-            return _selected;
+            return _selected.InOrder;
         }
     }
 
@@ -32,7 +32,11 @@ public sealed partial class AssetBrowserModel
     }
 
     /// <summary>Whether the row at <paramref name="path"/> is selected.</summary>
-    public bool IsSelected(string path) => Selected.Contains(path);
+    public bool IsSelected(string path)
+    {
+        Refresh();
+        return _selected.Contains(path);
+    }
 
     /// <summary>
     /// A click on a row, the way a file manager does it: a plain click selects only that row, Ctrl toggles it, Shift selects from the row clicked before (the anchor) to this one in the order shown, and Ctrl+Shift adds that
@@ -57,7 +61,7 @@ public sealed partial class AssetBrowserModel
                 _selected.Clear();
             }
 
-            foreach (string item in range.Where(p => !_selected.Contains(p)))
+            foreach (string item in range)
             {
                 _selected.Add(item);
             }
@@ -73,7 +77,7 @@ public sealed partial class AssetBrowserModel
             }
             else if (_active == path)
             {
-                _active = _selected.Count > 0 ? _selected[^1] : null;
+                _active = _selected.Last;
             }
 
             _anchor = path;
@@ -95,12 +99,12 @@ public sealed partial class AssetBrowserModel
         ArgumentNullException.ThrowIfNull(paths);
         HashSet<string> listed = [.. Entries.Select(e => e.Path)];
         _selected.Clear();
-        foreach (string path in paths.Where(listed.Contains).Distinct(StringComparer.Ordinal))
+        foreach (string path in paths.Where(listed.Contains))
         {
             _selected.Add(path);
         }
 
-        _active = _anchor = _selected.Count > 0 ? _selected[^1] : null;
+        _active = _anchor = _selected.Last;
         Version++;
         SelectionChanged?.Invoke();
     }
@@ -128,8 +132,65 @@ public sealed partial class AssetBrowserModel
     /// <summary><paramref name="paths"/> without duplicates and without the ones inside another of them (a folder), in the order given.</summary>
     public static IReadOnlyList<string> TopLevelOf(IEnumerable<string> paths)
     {
-        List<string> distinct = [.. paths.Select(p => p.TrimEnd('/') is { Length: > 0 } t && !p.EndsWith("://", StringComparison.Ordinal) ? t : p).Distinct(StringComparer.Ordinal)];
-        return [.. distinct.Where(p => !distinct.Any(other => other != p && VfsPath.IsUnder(p, other)))];
+        var distinct = new PathSelection();
+        foreach (string path in paths)
+        {
+            distinct.Add(path.TrimEnd('/') is { Length: > 0 } trimmed && !path.EndsWith("://", StringComparison.Ordinal) ? trimmed : path);
+        }
+
+        return [.. distinct.InOrder.Where(p => !IsInsideOne(p, distinct))];
+    }
+
+    // Asked of the folders above the path, of which there are few, and not of every path there is.
+    private static bool IsInsideOne(string path, PathSelection folders)
+    {
+        for (string? folder = VfsPath.ParentOf(path); folder is not null; folder = VfsPath.ParentOf(folder))
+        {
+            if (folders.Contains(folder))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Paths in the order they were added, each once, that can also be asked whether one is among them.</summary>
+    private sealed class PathSelection
+    {
+        private readonly List<string> _order = [];
+        private readonly HashSet<string> _set = new(StringComparer.Ordinal);
+
+        public IReadOnlyList<string> InOrder => _order;
+
+        public int Count => _order.Count;
+
+        public string? Last => _order.Count > 0 ? _order[^1] : null;
+
+        public bool Contains(string path) => _set.Contains(path);
+
+        public void Add(string path)
+        {
+            if (_set.Add(path))
+            {
+                _order.Add(path);
+            }
+        }
+
+        public bool Remove(string path) => _set.Remove(path) && _order.Remove(path);
+
+        /// <summary>Leaves only the paths in <paramref name="present"/>; true when one went.</summary>
+        public bool Keep(HashSet<string> present)
+        {
+            _set.IntersectWith(present);
+            return _order.RemoveAll(p => !_set.Contains(p)) > 0;
+        }
+
+        public void Clear()
+        {
+            _order.Clear();
+            _set.Clear();
+        }
     }
 
     private static int IndexOf(IReadOnlyList<BrowserEntry> rows, string path)

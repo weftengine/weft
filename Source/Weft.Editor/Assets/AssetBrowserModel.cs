@@ -505,11 +505,11 @@ public sealed partial class AssetBrowserModel(EditorProject project)
 
         // What is selected and no longer listed (deleted, filtered out, renamed) drops out.
         HashSet<string> present = [.. rows.Select(r => r.Path)];
-        if (_selected.RemoveAll(p => !present.Contains(p)) > 0)
+        if (_selected.Keep(present))
         {
             if (_active is not null && !present.Contains(_active))
             {
-                _active = _selected.Count > 0 ? _selected[^1] : null;
+                _active = _selected.Last;
             }
 
             SelectionChanged?.Invoke();
@@ -856,7 +856,7 @@ public sealed partial class AssetBrowserModel(EditorProject project)
     public BrowserDrag DragOf(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        IReadOnlyList<string> paths = _selected.Contains(path) && _selected.Count > 1 ? [.. _selected] : [path];
+        IReadOnlyList<string> paths = _selected.Contains(path) && _selected.Count > 1 ? [.. _selected.InOrder] : [path];
         return paths.Count == 1 ? new BrowserDrag(BrowserDrag.One, paths[0]) : new BrowserDrag(BrowserDrag.Many, string.Join('\n', paths));
     }
 

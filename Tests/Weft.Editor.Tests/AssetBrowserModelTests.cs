@@ -533,6 +533,20 @@ public sealed class AssetBrowserModelTests
     }
 
     [Fact]
+    public void TheTopLevelOfASelectionIsWhatIsInNoOtherSelectedFolder()
+    {
+        Assert.Equal(["res://b/x.png", "res://a", "mod://core/s"], AssetBrowserModel.TopLevelOf(["res://b/x.png", "res://a/deep/er/x.png", "res://a", "res://a/", "mod://core/s", "mod://core/s/t.luau", "res://b/x.png"]));
+        Assert.Equal(["res://"], AssetBrowserModel.TopLevelOf(["res://a", "res://", "res://a/b.png"]));
+        Assert.Equal(["res://ab", "res://a"], AssetBrowserModel.TopLevelOf(["res://ab", "res://a"]));      // a name that starts like another is not in it
+
+        // Everything of a big folder selected: a few milliseconds, where comparing every pair took 23 seconds.
+        string[] many = [.. Enumerable.Range(0, 50_000).Select(i => $"res://textures/file_{i}.png")];
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(many.Length, AssetBrowserModel.TopLevelOf(many).Count);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"{watch.Elapsed}");
+    }
+
+    [Fact]
     public void ANewFolderGetsAUniqueNameAndIsSelected()
     {
         using var rig = new ProjectRig();
