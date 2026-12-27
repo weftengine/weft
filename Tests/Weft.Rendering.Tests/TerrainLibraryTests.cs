@@ -74,6 +74,27 @@ public sealed class TerrainLibraryTests : IDisposable
     }
 
     [Fact]
+    public void AMapThatIsNotWrittenLeavesADocumentThatStillLoads()
+    {
+        uint id = _library.Load(Ground);
+        TerrainData data = _library.Find(id)!;
+        data.EnsureSplatMap(0, 64, "ground");
+        data.SetSplat(0, new TerrainRect(0, 0, 1, 1), [1, 2, 3, 4]);
+        _source.Refused = "splat";
+
+        Assert.Throws<IOException>(() => _library.Save(Ground));
+
+        Assert.True(data.IsModified);           // it is still to be saved
+        Assert.Equal(10f, TerrainData.Load(_files, Ground).HeightAt(5f, 5f), 0.01f);
+
+        _source.Refused = null;
+        IReadOnlyList<string> written = _library.Save(Ground);
+        Assert.Contains(Ground, written);
+        Assert.False(data.IsModified);
+        Assert.Single(TerrainData.Load(_files, Ground).Splats);
+    }
+
+    [Fact]
     public void AskingForTheGroundMakesNoGarbageAndAPlaceThatIsNoneHasNone()
     {
         NativeRequirements.Require(typeof(Flecs).Assembly, "flecs");

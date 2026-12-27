@@ -182,7 +182,8 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
             return [];
         }
 
-        var written = new List<string>();
+        // The maps first: when one is not written, the document on the disk does not name a map that is not there.
+        var written = new List<string>(data.Save(_files, canonical));
         if (data.IsDocumentModified)
         {
             _files.WriteAllText(canonical, data.Asset.ToXml());
@@ -190,7 +191,6 @@ public sealed partial class TerrainLibrary : EngineObject, IDisposable
             written.Add(canonical);
         }
 
-        written.AddRange(data.Save(_files, canonical));
         Entry entry = _terrains[id];
         foreach (string map in data.Asset.MapPaths(canonical))
         {
