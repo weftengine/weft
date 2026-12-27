@@ -102,4 +102,35 @@ public sealed unsafe class PanelInteractionTests : IDisposable
         Type("x", Draw);
         Assert.Equal(path + "x", value);
     }
+
+    [Fact]
+    public void TheInspectorShowsTheNameTheEntityHasNotTheOneThatWasTypedAndLeft()
+    {
+        EditorProject project = _rig.Project;
+        Entity entity = project.CreateEmpty();
+        Assert.True(project.Rename(entity, "Crate"));
+        project.Selected.Set(entity);
+        var panel = new InspectorPanel();
+        void Draw() => panel.Draw(_context);
+        Frame(Draw);
+        Frame(Draw);
+        float y = 0;
+        for (float at = 24; at < 80 && y == 0; at += 6)       // the row of the name, below the title of the window
+        {
+            Click(Draw, 200, at);
+            y = _host.IO->WantTextInput ? at : 0;
+        }
+
+        Assert.NotEqual(0, y);
+        Type("Barrel", Draw);
+        Press(ImGuiKey.ImGuiKeyEscape, Draw);
+        Click(Draw, 490, 390);                                 // left without Enter
+        Assert.Equal("Crate", _rig.World.GetName(entity));
+
+        Assert.True(project.Rename(entity, "Box"));            // renamed in the hierarchy
+        Frame(Draw);
+        Click(Draw, 200, y);
+        Press(ImGuiKey.ImGuiKeyEnter, Draw);
+        Assert.Equal("Box", _rig.World.GetName(entity));
+    }
 }

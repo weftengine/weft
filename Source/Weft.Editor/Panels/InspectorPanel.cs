@@ -25,6 +25,7 @@ public sealed unsafe class InspectorPanel
     private string _nameText = "";
     private Entity? _nameFor;
     private World? _nameWorld;
+    private bool _nameActive; // the name is being typed
     private EditorProject? _viewFor;
     private InspectorView? _view;
     private InspectorEditor? _editor;
@@ -75,11 +76,11 @@ public sealed unsafe class InspectorPanel
 
         IReadOnlyList<Entity> targets = _editor.Targets;
         bool locked = project.IsPlaying;
-        if (_nameFor != entity || !ReferenceEquals(_nameWorld, world))
+        if (!_nameActive || _nameFor != entity || !ReferenceEquals(_nameWorld, world))
         {
             _nameFor = entity;
             _nameWorld = world;
-            _nameText = world.GetName(entity) ?? "";
+            _nameText = world.GetName(entity) ?? ""; // what it is called now: it can be renamed elsewhere, and what was typed and not confirmed is not its name
         }
 
         PrefabEntityInfo? prefab = targets.Count == 1 ? _prefabModel.Watch(entity) : null;
@@ -105,11 +106,10 @@ public sealed unsafe class InspectorPanel
         ImGui.SetNextItemWidth(Math.Max(Gui.Scaled(60f), Gui.Available.X - IconUi.TextWidth(idText) - Gui.ItemSpacing));
         if (Gui.InputText("##entity_name", ref _nameText, ImGuiInputTextFlags.EnterReturnsTrue, hint: "Name"))
         {
-            if (!project.Rename(entity, _nameText))
-            {
-                _nameText = world.GetName(entity) ?? "";
-            }
+            _ = project.Rename(entity, _nameText);
         }
+
+        _nameActive = ImGui.IsItemActive();
 
         ImGui.EndDisabled();
         _ui.EndOverridden(nameOverridden);
@@ -121,10 +121,6 @@ public sealed unsafe class InspectorPanel
                 if (!_prefabModel.TryRevert(prefab, [nameOverride], out string? error) && error is not null)
                 {
                     ctx.Message = error;
-                }
-                else
-                {
-                    _nameText = world.GetName(entity) ?? "";
                 }
             }
 
