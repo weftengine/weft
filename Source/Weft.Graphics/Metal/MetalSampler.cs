@@ -20,6 +20,7 @@ public sealed unsafe class MetalSampler : GpuSampler
             Filter = (int)description.Filter,
             MipFilter = (int)description.MipmapMode,
             AddressMode = (int)description.AddressMode,
+            AddressModeV = (int)(description.AddressModeV ?? description.AddressMode),
             MaxAnisotropy = description.MaxAnisotropy > 1f ? (int)Math.Min(description.MaxAnisotropy, device.MaxSamplerAnisotropy) : 1,
             Compare = description.Compare ? 1 : 0,
         };

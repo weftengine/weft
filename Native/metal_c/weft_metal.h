@@ -151,6 +151,7 @@ typedef struct WeftMtlSamplerDesc
     int32_t filter;
     int32_t mip_filter;
     int32_t address_mode;
+    int32_t address_mode_v;
     int32_t max_anisotropy;
     /** Compare with "reference >= depth". */
     int32_t compare;

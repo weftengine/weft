@@ -52,7 +52,8 @@ internal sealed class TextureSamplers(GraphicsDevice device) : IDisposable
                 sampler.Filter == TextureFilter.Nearest ? Filter.Nearest : Filter.Linear,
                 sampler.Mipmaps && sampler.Filter == TextureFilter.Linear ? MipmapMode.Linear : MipmapMode.Nearest,
                 Wrap(sampler.WrapU),
-                sampler.Filter == TextureFilter.Linear ? TextureStreamPolicy.MaxAnisotropy : 1f),
+                sampler.Filter == TextureFilter.Linear ? TextureStreamPolicy.MaxAnisotropy : 1f,
+                AddressModeV: Wrap(sampler.WrapV)),
             "Material sampler");
     }
 }

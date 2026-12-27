@@ -2,14 +2,15 @@ using System;
 
 namespace Weft.Graphics;
 
-/// <summary>What a sampler does. <see cref="Reduction"/> other than the average needs <see cref="GraphicsDevice.SupportsSamplerFilterMinMax"/> and is not combined with <see cref="Compare"/>.</summary>
+/// <summary>What a sampler does. <see cref="Reduction"/> other than the average needs <see cref="GraphicsDevice.SupportsSamplerFilterMinMax"/> and is not combined with <see cref="Compare"/>. <see cref="AddressModeV"/> is for a texture that wraps another way across its height; null is as <see cref="AddressMode"/>.</summary>
 public readonly record struct SamplerDescription(
     Filter Filter = Filter.Linear,
     MipmapMode MipmapMode = MipmapMode.Linear,
     AddressMode AddressMode = AddressMode.Repeat,
     float MaxAnisotropy = 1f,
     bool Compare = false,
-    SamplerReduction Reduction = SamplerReduction.WeightedAverage)
+    SamplerReduction Reduction = SamplerReduction.WeightedAverage,
+    AddressMode? AddressModeV = null)
 {
     public static SamplerDescription LinearRepeat { get; } = new(MaxAnisotropy: 8f);
 

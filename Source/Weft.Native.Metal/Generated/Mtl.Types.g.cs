@@ -147,6 +147,7 @@ public unsafe partial struct SamplerDesc
     public int Filter;
     public int MipFilter;
     public int AddressMode;
+    public int AddressModeV;
     public int MaxAnisotropy;
     public int Compare;
 }

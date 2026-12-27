@@ -24,7 +24,7 @@ public sealed unsafe class VulkanSampler : GpuSampler
             MinFilter = description.Filter.ToVulkan(),
             MipmapMode = description.MipmapMode.ToVulkan(),
             AddressModeU = description.AddressMode.ToVulkan(),
-            AddressModeV = description.AddressMode.ToVulkan(),
+            AddressModeV = (description.AddressModeV ?? description.AddressMode).ToVulkan(),
             AddressModeW = description.AddressMode.ToVulkan(),
             AnisotropyEnable = anisotropy ? 1u : 0u,
             MaxAnisotropy = anisotropy ? Math.Min(description.MaxAnisotropy, device.MaxSamplerAnisotropy) : 1f,

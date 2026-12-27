@@ -126,6 +126,41 @@ public class MaterialRenderingTests(GpuFixture gpu) : GpuTest(gpu)
         return (pixels[center], pixels[center + 1], pixels[center + 2]);
     }
 
+    /// <summary>A texture has a wrap mode for each of its axes (glTF's <c>wrapS</c> and <c>wrapT</c>): one that repeats across is not repeated up and down for it.</summary>
+    [Theory]
+    [InlineData(TextureWrap.Repeat, TextureWrap.ClampToEdge, false)]
+    [InlineData(TextureWrap.ClampToEdge, TextureWrap.Repeat, true)]
+    public void ATextureWrapsItsOwnWayAcrossItsHeight(TextureWrap u, TextureWrap v, bool top)
+    {
+        // Red above, green below, read a quarter past the bottom: repeated that is red, clamped it is the last row.
+        byte[] texels = [255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255];
+        var texture = new TextureData("halves", PixelFormat.R8G8B8A8Unorm, 2, 2, [texels], srgb: false, new SamplerData(TextureFilter.Nearest, false, u, v));
+        ModelData quad = SingleQuadModel();
+        MeshData mesh = quad.Meshes[0];
+        for (int i = 0; i < mesh.Vertices.Length; i++)
+        {
+            mesh.Vertices[i].Uv0 = new Vector2(0.25f, 1.25f);
+        }
+
+        var model = new ModelData
+        {
+            Name = "wrap",
+            Meshes = quad.Meshes,
+            Instances = quad.Instances,
+            Materials = [new MaterialData { Name = "m", Unlit = true, BaseColorTexture = new TextureRef(0, 0, Vector2.Zero, Vector2.One, 0f) }],
+            Textures = [texture],
+            Lights = [],
+            BoundsMin = quad.BoundsMin,
+            BoundsMax = quad.BoundsMax,
+        };
+        using var renderer = new SceneRenderer(Device, cacheDirectory: GpuFixture.ShaderCacheFolder);
+        using RenderScene scene = renderer.CreateScene(model);
+
+        (byte r, byte g, _) = RenderCenterPixel(Device, renderer, scene);
+
+        Assert.True(top ? r > 200 && g < 50 : r < 50 && g > 200, $"({r},{g})");
+    }
+
     [Fact]
     public void MaterialOverrideChangesRenderedColor()
     {

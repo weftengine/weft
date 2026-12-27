@@ -360,7 +360,7 @@ WeftMtlSampler* weft_mtl_sampler_create(WeftMtlDevice* device, const WeftMtlSamp
         descriptor.magFilter = filter;
         descriptor.mipFilter = desc->mip_filter == WEFT_MTL_FILTER_NEAREST ? MTLSamplerMipFilterNearest : MTLSamplerMipFilterLinear;
         descriptor.sAddressMode = AddressMode(desc->address_mode);
-        descriptor.tAddressMode = AddressMode(desc->address_mode);
+        descriptor.tAddressMode = AddressMode(desc->address_mode_v);
         descriptor.rAddressMode = AddressMode(desc->address_mode);
         descriptor.maxAnisotropy = desc->max_anisotropy > 1 ? (NSUInteger)desc->max_anisotropy : 1;
         descriptor.compareFunction = desc->compare != 0 ? MTLCompareFunctionGreaterEqual : MTLCompareFunctionNever;

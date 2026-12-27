@@ -13,7 +13,7 @@ public static class MtlLayout
         (typeof(DepthAttachment), 24, [0, 8, 12, 16]),
         (typeof(DeviceInfo), 192, [0, 128, 136, 144, 152, 156, 160, 164, 168, 172, 176, 180, 184, 188]),
         (typeof(RenderPipelineDesc), 56, [0, 32, 36, 40, 44, 48, 52]),
-        (typeof(SamplerDesc), 20, [0, 4, 8, 12, 16]),
+        (typeof(SamplerDesc), 24, [0, 4, 8, 12, 16, 20]),
         (typeof(TextureDesc), 36, [0, 4, 8, 12, 16, 20, 24, 28, 32]),
     ];
 }
