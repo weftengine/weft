@@ -465,6 +465,20 @@ public class CommandTests
     }
 
     [Fact]
+    public void ADebugPortThatIsTakenIsAnErrorAndNotACrash()
+    {
+        using var scratch = new Scratch();
+        Game(scratch, "core", "<Script path=\"main.luau\"/>", user: false, ("main.luau", "-- nothing"));
+        using var other = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        other.Start();
+        string port = ((System.Net.IPEndPoint)other.LocalEndpoint).Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        int exit = Commands.Run(Options("--game", System.IO.Path.Combine(scratch.Root, "game"), "--user", System.IO.Path.Combine(scratch.Root, "user"), "--headless", "--frames", "1", "--debug-port", port));
+
+        Assert.Equal(2, exit);
+    }
+
+    [Fact]
     public void AGameStartFindsThePreviousRunThatDidNotEnd()
     {
         using var scratch = new Scratch();
