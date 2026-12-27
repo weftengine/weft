@@ -119,9 +119,13 @@ public sealed class HotReloader : IDisposable
                         Log.Error("HotReload", $"{path}: not reloaded, the old version stays: {result.Message}");
                     }
                 }
-                else if (_packages?.Scripts.Any(s => s.Path == path) == true)
+                else
                 {
-                    restart.Add(path);
+                    _vm.Behaviours.NotifyFileChanged();
+                    if (_packages?.Scripts.Any(s => s.Path == path) == true)
+                    {
+                        restart.Add(path);
+                    }
                 }
             }
             else if (name == PackageManifest.FileName)

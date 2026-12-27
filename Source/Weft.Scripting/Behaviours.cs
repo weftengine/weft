@@ -222,6 +222,11 @@ public sealed unsafe class BehaviourModules
     /// <summary>Raised after a loaded module's file was reloaded and its functions and properties were read again.</summary>
     public event Action<BehaviourModule>? Changed;
 
+    // Raised when a script file changed that is not a behaviour module which was read: one that could not be loaded may load now.
+    internal event Action? FileChanged;
+
+    internal void NotifyFileChanged() => FileChanged?.Invoke();
+
     /// <summary>The name of a callback as a script writes it (<c>on_update</c>).</summary>
     public static string NameOf(BehaviourCallback callback) => s_names[(int)callback];
 
@@ -631,6 +636,7 @@ public sealed unsafe class BehaviourModules
     {
         if (!_modules.TryGetValue(path, out BehaviourModule? module))
         {
+            NotifyFileChanged();
             return;
         }
 

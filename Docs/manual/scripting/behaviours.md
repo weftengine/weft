@@ -153,7 +153,7 @@ A callback error (or mod time-budget overrun) is logged once with entity, file, 
 
 ### Hot reload
 
-When a behaviour file is saved during Play or `--watch`, live instances keep their `self` state and swap in the new functions (without re-running `on_awake` or `on_start`). New properties receive defaults, removed/retyped properties are dropped on reload, and error-disabled instances re-enable automatically.
+When a behaviour file is saved during Play or `--watch`, live instances keep their `self` state and swap in the new functions (without re-running `on_awake` or `on_start`). New properties receive defaults, removed/retyped properties are dropped on reload, and error-disabled instances re-enable automatically. A module that could not be loaded at all (a syntax error, a property that is not valid) is tried again whenever a script file is saved, and its behaviours start then.
 
 ## Behaviour, system, or task
 

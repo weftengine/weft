@@ -107,6 +107,7 @@ public sealed unsafe class BehaviourHost : IDisposable
         world.BehaviourComponentReplacing += OnComponentReplacing;
         world.BehaviourComponentReplaced += OnComponentReplaced;
         vm.Behaviours.Changed += OnModuleChanged;
+        vm.Behaviours.FileChanged += RetryFailed;
         foreach (ComponentInfo info in world.Components)
         {
             if (info.IsBehaviour && world.FindComponent(info.Name) is { IsNull: false } id)
@@ -328,7 +329,6 @@ public sealed unsafe class BehaviourHost : IDisposable
         {
             if (watched.Module == module)
             {
-                watched.Failed = false;
                 _ = ComponentOf(module);
             }
         }
@@ -353,6 +353,33 @@ public sealed unsafe class BehaviourHost : IDisposable
         Log.Info("Behaviours", $"{module.Path}: reloaded; its behaviours use the new functions");
     }
 
+    // A file changed that is not a module which runs: it may be what kept a behaviour module from loading (the module itself, or one it requires).
+    private void RetryFailed()
+    {
+        foreach (Watched watched in _watched.Values)
+        {
+            if (watched.Failed)
+            {
+                watched.Reconciled = false;
+                Revive(watched);
+            }
+        }
+    }
+
+    // The module of the component could not be loaded and now it can, or may: the entities that have the component get their instances with the next flush.
+    private void Revive(Watched watched)
+    {
+        watched.Failed = false;
+        using Query query = _world.CreateQuery([new QueryTerm(watched.Component)]);
+        query.ForEachTable((in TableView view) =>
+        {
+            foreach (Entity entity in view.Entities)
+            {
+                _pending.Add(new Key(entity.Id, watched.Component.Id));
+            }
+        });
+    }
+
     // The component of a module in this world, made to match what the module declares now (once per reading of the module).
     private Entity ComponentOf(BehaviourModule module)
     {
@@ -368,6 +395,10 @@ public sealed unsafe class BehaviourHost : IDisposable
             watched.Module = module;
             watched.Reconciled = true;
             watched.Info = _world.GetComponentInfo(component) ?? watched.Info;
+            if (watched.Failed)
+            {
+                Revive(watched);
+            }
         }
 
         return component;
@@ -1147,6 +1178,7 @@ public sealed unsafe class BehaviourHost : IDisposable
     {
         Shutdown();
         _vm.Behaviours.Changed -= OnModuleChanged;
+        _vm.Behaviours.FileChanged -= RetryFailed;
         if (!_world.IsDestroyed)
         {
             _world.BehaviourComponentDefined -= OnComponentDefined;

@@ -578,6 +578,39 @@ public class BehaviourTests
         rig.World.UpdateBehaviourComponent(name, [(BehaviourModules.EnabledField, FieldKind.Bool)], null, null, path, [1]);
 
     [Theory]
+    [InlineData("return {", false)]
+    [InlineData("return {", true)]
+    [InlineData("return { properties = 5 }", false)]
+    [InlineData("return { properties = 5 }", true)]
+    public void AModuleThatCouldNotLoadRunsOnceItIsFixed(string broken, bool addedByAScript)
+    {
+        using var rig = new BehaviourRig();
+        string path = rig.Module("late", broken);
+        rig.World.Add(rig.World.CreateEntity("placed"), SceneComponent(rig, "Late", path));
+        rig.Frame();
+        Assert.Equal(0, rig.Host.InstanceCount);
+
+        rig.Module("late", "return { on_awake = function(self) print(world:get_name(self.entity)) end }");
+        if (rig.Vm.IsModuleLoaded(path))
+        {
+            Assert.True(rig.Vm.ReloadModule(path).Success);
+        }
+
+        if (addedByAScript)
+        {
+            rig.Run($"print(type(world:add_behaviour(world:create_entity('added'), '{path}')))");
+            rig.Frame();
+            Assert.Equal(["added", "placed", "table"], rig.Log.Order(StringComparer.Ordinal));
+        }
+        else
+        {
+            rig.Vm.Behaviours.NotifyFileChanged(); // what the hot reloader calls for a script that is not a loaded module
+            rig.Frame();
+            Assert.Equal(["placed"], rig.Log);
+        }
+    }
+
+    [Theory]
     [InlineData("on_awake")]
     [InlineData("on_enable")]
     public void ABehaviourAddedWhileAnotherIsMadeIsReturned(string callback)
