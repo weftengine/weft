@@ -396,7 +396,7 @@ public sealed unsafe partial class ReplicationSystem
         _control.WriteVarUInt((uint)wireId);
         _control.WriteVarUInt((uint)_ownerScratch.Length);
         _control.WriteBytes(_ownerScratch.Span);
-        _ = conn.Connection.SendBytes(_control.Span, reliable: true, Protocol.LaneControl);
+        SendReliable(conn, _control.Span);
     }
 
     private void SendOwnerAck(ServerConn conn)

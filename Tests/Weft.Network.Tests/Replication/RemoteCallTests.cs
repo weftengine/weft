@@ -165,6 +165,41 @@ public sealed class RemoteCallTests : IDisposable
     }
 
     [Fact]
+    public void ReliableCallsThatTheConnectionDoesNotTakeAtOnceArriveLaterAndInOrder()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        var arrived = new List<int>();
+        client.Replication.On("big", (_, arguments) => arrived.Add(arguments[0].ToInt32()));
+        string text = new('x', 60_000);
+        for (int i = 0; i < 12; i++)
+        {
+            server.Replication.CallAll("big", [Value.Int(i), Value.String(text)]);
+        }
+
+        Pump(() => arrived.Count == 12, With(server, client), seconds: 20);
+        Assert.Equal(Enumerable.Range(0, 12), arrived);
+    }
+
+    [Fact]
+    public void ACallToTheServerThatTheConnectionDoesNotTakeIsAnError()
+    {
+        Program server = Make();
+        Program client = Make();
+        Connect(server, client);
+        string text = new('x', 60_000);
+        ValueException problem = Assert.Throws<ValueException>(() =>
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                client.Replication.CallServer("big", [Value.String(text)]);
+            }
+        });
+        Assert.Contains("waiting to be sent", problem.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AClientCallingWhatIsNotOpenToClientsIsDroppedAndWarnedOnceForTheName()
     {
         Program server = Make();

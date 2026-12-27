@@ -103,7 +103,7 @@ public sealed partial class ReplicationSystem : IVariadicCalls
 
     // ---- Calling --------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>A client calls the server's handler of <paramref name="name"/> (the server must have opened it to clients). Sent at once; a <see cref="ValueException"/> when this program is not joined or the arguments cannot be sent.</summary>
+    /// <summary>A client calls the server's handler of <paramref name="name"/> (the server must have opened it to clients). Sent at once; a <see cref="ValueException"/> when this program is not joined, the arguments cannot be sent, or a reliable call finds the connection full.</summary>
     public void CallServer(string name, IReadOnlyList<Value> arguments, bool reliable = true)
     {
         if (_mode != Mode.Client || !_welcomed || _serverConnection is null)
@@ -112,7 +112,10 @@ public sealed partial class ReplicationSystem : IVariadicCalls
         }
 
         byte[] bytes = EncodeCall(name, arguments, _clientContext);
-        _ = _serverConnection.SendBytes(bytes, reliable, reliable ? Protocol.LaneControl : Protocol.LaneCall);
+        if (!_serverConnection.SendBytes(bytes, reliable, reliable ? Protocol.LaneControl : Protocol.LaneCall) && reliable && _serverConnection.State == NetState.Connected)
+        {
+            throw new ValueException("call_server: the connection has more waiting to be sent than it takes (half a megabyte): the call was not sent");
+        }
     }
 
     /// <summary>The server calls one client. It leaves with the next tick, after the spawns of the entities it names.</summary>
@@ -181,7 +184,14 @@ public sealed partial class ReplicationSystem : IVariadicCalls
         {
             if (conn.Number <= queued.MaxNumber && (queued.Target == 0 || queued.Target == conn.Number) && queued.Except != conn.Number)
             {
-                _ = conn.Connection.SendBytes(queued.Bytes, queued.Reliable, queued.Reliable ? Protocol.LaneControl : Protocol.LaneCall);
+                if (queued.Reliable)
+                {
+                    SendReliable(conn, queued.Bytes);
+                }
+                else
+                {
+                    _ = conn.Connection.SendBytes(queued.Bytes, reliable: false, Protocol.LaneCall);
+                }
             }
         }
     }

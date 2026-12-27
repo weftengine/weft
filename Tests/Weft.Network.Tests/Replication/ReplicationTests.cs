@@ -213,6 +213,30 @@ public sealed class ReplicationTests : IDisposable
     }
 
     [Fact]
+    public void AWorldLargerThanTheConnectionTakesAtOnceArrivesWhole()
+    {
+        const int Count = 3500;
+        Program server = Make();
+        Program client = Make();
+        for (int i = 0; i < Count; i++)
+        {
+            _ = server.Spawn(new Double3(i, 0, 0), $"{i:D5} {new string('n', 200)}"); // 700 kB of names: the transport takes 512 kB
+        }
+
+        bool? there = null;
+        client.Replication.On("look", (_, arguments) => there = !client.Find((uint)arguments[0].ToInt64()).IsNull);
+        Connect(server, client);
+        Entity last = server.Spawn(Double3.Zero, "Last", health: 77);
+        uint id = server.NetIdOf(last);
+        server.Replication.CallAll("look", [Value.Int(id)]);
+        Program[] all = With(server, client);
+
+        Pump(() => client.Replication.Connections[0].EntityCount == Count + 1, all, seconds: 30);
+        Pump(() => client.World.TryGet(client.Find(id), out Health h) && h.Current == 77 && there is not null, all, seconds: 20);
+        Assert.True(there); // a call comes after the spawns of its tick, also when those had to wait
+    }
+
+    [Fact]
     public void TwoClientsSeeTheSameWorld()
     {
         Program server = Make();

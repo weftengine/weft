@@ -118,6 +118,14 @@ public sealed unsafe partial class ReplicationSystem
 
         public List<uint> AnnounceControl { get; } = [];
 
+        /// <summary>The reliable messages (calls and corrections) that wait because the transport has as much to send as it takes, or because the spawns before them do.</summary>
+        public Queue<byte[]> Waiting { get; } = [];
+
+        public long WaitingBytes { get; set; }
+
+        /// <summary>The client has not been told of every entity yet.</summary>
+        public bool SpawnsWait { get; set; }
+
         public Dictionary<uint, ConnEntity> Entities { get; } = [];
 
         public double Tokens { get; set; }
@@ -544,8 +552,8 @@ public sealed unsafe partial class ReplicationSystem
                 continue;
             }
 
-            SyncComponentTable(conn);
-            SyncEntities(conn);
+            bool told = SyncComponentTable(conn) && SyncEntities(conn);
+            SendWaiting(conn, told);
             SendQueuedCalls(conn);
             SendOwnerAck(conn);
             SendSnapshots(conn);
@@ -747,12 +755,12 @@ public sealed unsafe partial class ReplicationSystem
 
     // ---- What a connection is told ----------------------------------------------------------------------------------------------------
 
-    // The names of the components that went on the wire, in the order of their numbers: the client finds its own component for each.
-    private void SyncComponentTable(ServerConn conn)
+    // The names of the components that went on the wire, in the order of their numbers: the client finds its own component for each. False when it has to be tried again at the next tick.
+    private bool SyncComponentTable(ServerConn conn)
     {
         if (conn.Announced >= _wireInfos.Count)
         {
-            return;
+            return true;
         }
 
         int first = conn.Announced;
@@ -768,21 +776,60 @@ public sealed unsafe partial class ReplicationSystem
             _control.WriteByte(_ownerSet.Contains(_wireInfos[i].Name) ? Protocol.ComponentOwnerWritable : (byte)0);
         }
 
-        uint control = SendControl(conn);
+        if (!SendControl(conn))
+        {
+            return false;
+        }
+
         for (int i = 0; i < count; i++)
         {
-            conn.AnnounceControl.Add(control);
+            conn.AnnounceControl.Add(conn.Control);
         }
 
         conn.Announced = _wireInfos.Count;
+        return true;
     }
 
-    // Sends _control on the reliable lane and numbers it: the client counts the control messages it has processed.
-    private uint SendControl(ServerConn conn)
+    // Sends _control on the reliable lane and numbers it: the client counts the control messages it has processed. False when the transport has as much waiting to be sent as it takes (a client that joins a large world):
+    // nothing was sent then, and it is tried again at the next tick.
+    private bool SendControl(ServerConn conn)
     {
+        if (!conn.Connection.SendBytes(_control.Span, reliable: true, Protocol.LaneControl))
+        {
+            return false;
+        }
+
         conn.Control++;
-        _ = conn.Connection.SendBytes(_control.Span, reliable: true, Protocol.LaneControl);
-        return conn.Control;
+        return true;
+    }
+
+    private const long MostWaitingBytes = 4 * 1024 * 1024;
+
+    // Sends a reliable message that is not counted, or keeps it for a later tick when the transport does not take it or others wait already.
+    private static void SendReliable(ServerConn conn, ReadOnlySpan<byte> message)
+    {
+        if (conn.Waiting.Count > 0 || conn.SpawnsWait || !conn.Connection.SendBytes(message, reliable: true, Protocol.LaneControl))
+        {
+            conn.Waiting.Enqueue(message.ToArray());
+            conn.WaitingBytes += message.Length;
+        }
+    }
+
+    // The messages that waited, once the client has been told of every entity (told): a call may name one of them.
+    private void SendWaiting(ServerConn conn, bool told)
+    {
+        conn.SpawnsWait = !told;
+        while (told && conn.Waiting.TryPeek(out byte[]? message) && conn.Connection.SendBytes(message, reliable: true, Protocol.LaneControl))
+        {
+            conn.WaitingBytes -= conn.Waiting.Dequeue().Length;
+        }
+
+        if (conn.WaitingBytes > MostWaitingBytes)
+        {
+            conn.Waiting.Clear();
+            Log.Warn("Replication", $"Client {conn.Number} is gone: more than {MostWaitingBytes / (1024 * 1024)} MB of remote calls waited for it.");
+            Goodbye(conn.Connection, "The connection is too slow for what the server sends.");
+        }
     }
 
     // An entity goes with what it is on: it is within reach when its own Relevance and that of every replicated entity above it say so. What the client owns is always there, and so is what that is on.
@@ -822,7 +869,8 @@ public sealed unsafe partial class ReplicationSystem
         return depth;
     }
 
-    private void SyncEntities(ServerConn conn)
+    // False when some of it has to be tried again at the next tick.
+    private bool SyncEntities(ServerConn conn)
     {
         conn.HasFocus = _foci.TryGetValue(conn.Number, out Double3 focus);
         if (!conn.HasFocus && conn.ReportedFocus is { } reported)
@@ -859,33 +907,40 @@ public sealed unsafe partial class ReplicationSystem
             leaving.Sort(static (a, b) => b.Depth.CompareTo(a.Depth));
             foreach ((uint netId, _) in leaving)
             {
-                _ = conn.Entities.Remove(netId);
                 _control.Clear();
                 _control.WriteByte(Protocol.MessageDespawn);
                 _control.WriteVarUInt(netId);
-                _ = SendControl(conn);
+                if (!SendControl(conn))
+                {
+                    return false;
+                }
+
+                _ = conn.Entities.Remove(netId);
             }
         }
 
+        bool told = true;
         foreach (EntityTrack track in _byNetId.Values)
         {
             // One that a handler of this very tick made has not been looked at yet (its name, its prefab): it goes with the next.
-            if (track.Stamp == _stamp && !conn.Entities.ContainsKey(track.NetId) && IsRelevant(conn, track))
+            if (track.Stamp == _stamp && !conn.Entities.ContainsKey(track.NetId) && IsRelevant(conn, track) && !Spawn(conn, track))
             {
-                Spawn(conn, track);
+                told = false;
+                break;
             }
         }
 
         conn.Peer!.EntityCount = conn.Entities.Count;
+        return told;
     }
 
     // Tells the connection about the entity, its parent first (a client needs the parent to put the child under): it is within reach when the child is.
-    private void Spawn(ServerConn conn, EntityTrack track)
+    private bool Spawn(ServerConn conn, EntityTrack track)
     {
         uint parent = track.ParentNetId;
-        if (parent != 0 && !conn.Entities.ContainsKey(parent))
+        if (parent != 0 && !conn.Entities.ContainsKey(parent) && !Spawn(conn, _byNetId[parent]))
         {
-            Spawn(conn, _byNetId[parent]);
+            return false;
         }
 
         _control.Clear();
@@ -899,8 +954,13 @@ public sealed unsafe partial class ReplicationSystem
             _control.WriteString(track.Prefab);
         }
 
-        uint control = SendControl(conn);
-        conn.Entities[track.NetId] = new ConnEntity(track, control, _tick);
+        if (!SendControl(conn))
+        {
+            return false;
+        }
+
+        conn.Entities[track.NetId] = new ConnEntity(track, conn.Control, _tick);
+        return true;
     }
 
     // ---- Snapshots ---------------------------------------------------------------------------------------------------------------------
@@ -1103,9 +1163,11 @@ public sealed unsafe partial class ReplicationSystem
         _packet.WriteVarUInt((uint)count);
         _packet.WriteBytes(_body.Span);
         conn.History[sequence % Protocol.HistorySize] = new SentPacket { Sequence = sequence, Entities = [.. included] };
+
+        // One that the transport refuses (too much waits there already) is spent too, or the whole world would be written and sent again on every tick, and keep the connection full.
+        conn.Tokens -= _packet.Length;
         if (conn.Connection.SendBytes(_packet.Span, reliable: false, Protocol.LaneSnapshot))
         {
-            conn.Tokens -= _packet.Length;
             conn.Peer!.Count(_packet.Length);
             conn.Peer.SnapshotBytes += _packet.Length;
             conn.Peer.TotalSnapshotBytes += _packet.Length;

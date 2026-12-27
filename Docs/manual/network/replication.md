@@ -56,6 +56,7 @@ Register handlers with `replication:on(name, fn, opts?)`. Server handlers receiv
 | `replication:call_owner(entity, name, ...)` | Server → entity owner (no-op if server-owned) |
 
 - **Reliability:** Default calls are reliable, ordered, and flushed after same-tick spawns. Append `_unreliable` (e.g., `call_all_unreliable`) for transient effects (unordered, may drop).
+- **Full connections:** A connection takes about 512 KB that waits to be sent. Beyond that `call_server` is an error, and the server keeps its reliable calls for later ticks, in order, up to 4 MB for each client: one that falls further behind is disconnected.
 - **Allowed types:** `nil`, bool, number, string, vector, `Quat`, `buffer`, and list/record tables (no mixed keys, max depth 8, max 64 KB per call). Pass entities via `replication:net_id_of(entity)` and resolve with `replication:entity_of_net_id(id)`.
 
 ```lua

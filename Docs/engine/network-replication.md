@@ -31,6 +31,8 @@ Each server tick (`tick_rate`, default 30 Hz) runs five steps:
 4. **Priority:** Dirty candidates (not in flight within ~1.5 RTT) gain `1 / (1 + distance / 10)` per tick (`+100` while unacked).
 5. **Fill & acks:** Serializes by priority then net ID within the token bucket (`bandwidth / tick_rate` per tick, cap 0.1 s + 1 packet), flushing at 1100 B. Idle ticks send empty snapshots to drive the client clock. Tracks 128 `seq` records; acks advance `AckedTick = max(AckedTick, packetTick)`.
 
+**A full transport:** GameNetworkingSockets refuses a message when 512 KB wait on the connection. A control message that is refused is not counted, and the tick's spawns and despawns go on from there at the next one; reliable calls and corrections wait in `ServerConn.Waiting` (at most 4 MB), behind the spawns.
+
 **Reliable gating:** Lane 0 control messages (Components, Spawn, Despawn) are numbered per connection and acknowledged in `Ack`. Snapshots never reference an entity or wire ID before its defining control message is acked (<=1 RTT spawn latency).
 
 ## Remote calls, ownership and prediction
