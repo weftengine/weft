@@ -204,7 +204,8 @@ public class GameExporterTests
 
         ExportResult result = GameExporter.Export(setup.Options(new ExportTarget("linux", "x64")));
 
-        Assert.Equal(["models/a.dat", "packages/core/main.luau", "packages/core/mod.wmod"], Setup.PackedFiles(Path.Combine(result.GameRoot, "data", "game.wpak"), null));
+        // The icon is a file of the game too: a menu may show res://icon.png, whatever the export makes of it for the system.
+        Assert.Equal(["icon.png", "models/a.dat", "packages/core/main.luau", "packages/core/mod.wmod"], Setup.PackedFiles(Path.Combine(result.GameRoot, "data", "game.wpak"), null));
     }
 
     [Fact]
@@ -219,7 +220,7 @@ public class GameExporterTests
         Assert.Contains(packed, p => p.StartsWith("imported/", StringComparison.Ordinal) && p.EndsWith(".up", StringComparison.Ordinal));
         Assert.Contains("imported/index.xml", packed);
         Assert.Contains("packages/core/main.luau", packed);
-        Assert.DoesNotContain("icon.png", packed);
+        Assert.Contains("icon.png", packed);
     }
 
     [Theory]
@@ -244,7 +245,7 @@ public class GameExporterTests
 
         ExportResult result = GameExporter.Export(setup.Options(new ExportTarget("linux", "x64"), cooked: true));
 
-        Assert.Equal(["packages/core/main.luau", "packages/core/mod.wmod"], Setup.PackedFiles(Path.Combine(result.GameRoot, "data", "game.wpak"), null).Where(p => !p.StartsWith("imported/", StringComparison.Ordinal)));
+        Assert.Equal(["icon.png", "packages/core/main.luau", "packages/core/mod.wmod"], Setup.PackedFiles(Path.Combine(result.GameRoot, "data", "game.wpak"), null).Where(p => !p.StartsWith("imported/", StringComparison.Ordinal)));
     }
 
     [Fact]

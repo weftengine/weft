@@ -80,10 +80,9 @@ public static class GameExporter
         CopyRuntime(runtime, layout, journal, log, cancellation);
         journal.Save();
 
-        string[] exclude = [.. NeverPacked, .. IconExclusion(manifest)];
         cancellation.ThrowIfCancellationRequested();
         journal.Plan([layout.PackPath]);
-        PackGame(options, gameFolder, layout, exclude, log, cancellation);
+        PackGame(options, gameFolder, layout, log, cancellation);
         journal.Save();
         cancellation.ThrowIfCancellationRequested();
         if (options.Key is null)
@@ -202,7 +201,7 @@ public static class GameExporter
     }
 
     /// <summary>Packs the game into <c>data/game.wpak</c>: the folder itself, or when cooked a copy of it that has been imported.</summary>
-    private static void PackGame(ExportOptions options, string gameFolder, ExportLayout layout, string[] exclude, Action<string> log, CancellationToken cancellation)
+    private static void PackGame(ExportOptions options, string gameFolder, ExportLayout layout, Action<string> log, CancellationToken cancellation)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(layout.PackPath)!);
         string? staging = null;
@@ -212,7 +211,7 @@ public static class GameExporter
             if (options.Cooked)
             {
                 staging = Directory.CreateTempSubdirectory("weft-export-").FullName;
-                CopyGame(gameFolder, staging, exclude, cancellation);
+                CopyGame(gameFolder, staging, cancellation);
                 cancellation.ThrowIfCancellationRequested();
                 Import(staging, options.Importers, log);
                 folder = staging;
@@ -228,7 +227,7 @@ public static class GameExporter
                 TextureProfile = options.Target.TextureProfile,
                 TextureCache = Path.Combine(gameFolder, AssetImporter.CacheFolder, ".cooked"), // the game's own folder: the copy that is packed is deleted, the cache is not
                 Key = options.Key,
-                Exclude = exclude,
+                Exclude = NeverPacked,
             });
             log($"Packed {report.Added} files ({report.RawBytes / 1024.0 / 1024.0:F1} MiB) into {report.Parts.Count} part(s), {report.PackedBytes / 1024.0 / 1024.0:F1} MiB{(options.Key is null ? "" : ", encrypted")}"
                 + (report.CookedDocuments > 0 ? $", {report.CookedDocuments} cooked" : ""));
@@ -257,14 +256,14 @@ public static class GameExporter
         }
     }
 
-    /// <summary>Copies the game, less what <paramref name="exclude"/> and the dot-names leave out. The <c>imported/</c> folder comes along, so that artifacts that are up to date are not made again.</summary>
-    private static void CopyGame(string gameFolder, string staging, string[] exclude, CancellationToken cancellation)
+    /// <summary>Copies the game, less what <see cref="NeverPacked"/> and the dot-names leave out. The <c>imported/</c> folder comes along, so that artifacts that are up to date are not made again.</summary>
+    private static void CopyGame(string gameFolder, string staging, CancellationToken cancellation)
     {
         foreach (string file in Directory.EnumerateFiles(gameFolder, "*", SearchOption.AllDirectories))
         {
             cancellation.ThrowIfCancellationRequested();
             string relative = Path.GetRelativePath(gameFolder, file).Replace('\\', '/');
-            if (relative.Split('/').Any(segment => segment.StartsWith('.')) || exclude.Any(x => relative.StartsWith(x, StringComparison.Ordinal)))
+            if (relative.Split('/').Any(segment => segment.StartsWith('.')) || NeverPacked.Any(x => relative.StartsWith(x, StringComparison.Ordinal)))
             {
                 continue;
             }
@@ -286,9 +285,6 @@ public static class GameExporter
             throw new ExportException("Importing the game failed:" + Environment.NewLine + string.Join(Environment.NewLine, report.Failed.Select(f => $"{f.Source}: {f.Message}")));
         }
     }
-
-    /// <summary>The icon file is not part of the game's pack: it is in the executable or the bundle, or written beside the pack by the platform's step.</summary>
-    private static IEnumerable<string> IconExclusion(GameManifest manifest) => manifest.Icon is { } icon ? [icon.Replace('\\', '/').TrimStart('/')] : [];
 
     private static byte[]? ReadIcon(string gameFolder, GameManifest manifest, List<string> warnings)
     {
