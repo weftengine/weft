@@ -54,6 +54,9 @@ public sealed class EditorContext(EditorProject project, EditorCamera camera, Ed
     /// <summary>The preview of the asset selected in the asset browser (an image's texture with its channels and mip levels, a sound's file): shown in the inspector above the import settings. Made with the project and disposed before it closes; null in tests that make a context without the app.</summary>
     public Preview.AssetPreview? Preview { get; set; }
 
+    /// <summary>The clips of the model file selected in the asset browser, playing on a model; null in tests that make a context without the app. Made with the project and disposed before it closes.</summary>
+    public Preview.ClipPreview? ClipPreview { get; set; }
+
     /// <summary>The models of the preview, drawn larger than the asset browser's thumbnails (<see cref="Thumbnails.ThumbnailGpuSource.PreviewSize"/>) by a service of their own; null in tests that make a context without the app.</summary>
     public Thumbnails.ThumbnailService? PreviewModels { get; set; }
 

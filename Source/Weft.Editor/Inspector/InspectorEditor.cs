@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Weft.Ecs;
+using Weft.Editor.Assets;
 using Weft.Editor.Editing;
 using Weft.Host.Editing;
 using Weft.Navigation;
@@ -325,6 +326,50 @@ public sealed unsafe class InspectorEditor(EditorProject project)
 
         List<IEditCommand> parts = [.. targets.Where(t => !world.Has(t, id)).Select(t => (IEditCommand)new AddComponentCommand(project.WorldRef, t, id, initial))];
         return Finish(parts, $"Add {info.Name}");
+    }
+
+    /// <summary>
+    /// Makes every target that draws a model play the clip <paramref name="clip"/> names (<c>res://anims/walk.glb#Walk</c>), from its start, as one step: those without an <see cref="Animator"/> get one. False when nothing changed;
+    /// <paramref name="error"/> says why, when the clip or the targets cannot be used.
+    /// </summary>
+    public bool SetAnimation(IReadOnlyList<Entity> targets, string clip, out string? error)
+    {
+        error = null;
+        World world = project.World;
+        List<Entity> models = [.. targets.Where(t => world.IsAlive(t) && world.Has<ModelRenderer>(t))];
+        if (models.Count == 0)
+        {
+            error = "An animation clip goes on an entity with a Model renderer.";
+            return false;
+        }
+
+        uint handle = world.AssetHandleOf(AssetCatalog.ClipType, project.Catalog.RefOf(clip));
+        if (handle == 0)
+        {
+            error = $"{clip} could not be used as an animation clip: it is not there or does not load (the console says why).";
+            return false;
+        }
+
+        ComponentInfo info = TypeRegistry.GetComponent<Animator>();
+        Entity id = world.RegisterComponent(info);
+        Animator fresh = Animator.Play() with { Animation = handle };
+        byte[] initial = System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<Animator>(in fresh)).ToArray();
+        string name = $"Animate with {AssetCatalog.NameOf(clip)}";
+        List<IEditCommand> parts = [.. models.Where(t => !world.Has(t, id)).Select(t => (IEditCommand)new AddComponentCommand(project.WorldRef, t, id, initial))];
+        (int, byte[])[] regions = [(info.FindField(nameof(Animator.Animation))!.Offset, BitConverter.GetBytes(handle)), (info.FindField(nameof(Animator.Time))!.Offset, BitConverter.GetBytes(0f))];
+        if (FieldEditCommands.SetRegions(project.WorldRef, [.. models.Where(t => world.Has(t, id))], id, regions, name) is { } change)
+        {
+            parts.Add(change);
+        }
+
+        if (parts.Count == 0)
+        {
+            return false;
+        }
+
+        project.History.Execute(new CompositeCommand(name, parts));
+        project.History.Seal();
+        return true;
     }
 
     /// <summary>Removes the component from every target that has it (an entity's <see cref="Transform"/> is never removed here), as one step.</summary>

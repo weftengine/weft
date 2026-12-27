@@ -310,6 +310,18 @@ public sealed unsafe class HierarchyPanel
                 }
             };
         }
+        else if (Gui.AcceptText("ASSET") is { } clip && AssetPart.TrySplit(clip, out _, out _))
+        {
+            Selection selection = project.Selected;
+            IReadOnlyList<Entity> onto = selection.Contains(row) ? selection.Items : [row];
+            _afterTree = () =>
+            {
+                if (!new Inspector.InspectorEditor(project).SetAnimation(onto, clip, out string? error) && error is not null)
+                {
+                    ctx.Message = error;
+                }
+            };
+        }
     }
 
     private static void EmptySpace(EditorContext ctx, bool locked)

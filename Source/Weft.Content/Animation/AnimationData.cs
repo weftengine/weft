@@ -199,6 +199,12 @@ public sealed class AnimationChannelData(
     }
 }
 
+/// <summary>What a model file has that moves, read without its meshes and textures (<see cref="Import.ContentLoader.LoadAnimations"/>).</summary>
+/// <param name="Skins">The skeletons: one for a character, none for a file of clips alone.</param>
+/// <param name="Clips">The clips, in the order of the file.</param>
+/// <param name="HasSkinnedMesh">Whether the file has a mesh that the skeleton moves: a character, not only its animation.</param>
+public sealed record ModelAnimations(IReadOnlyList<SkinData> Skins, IReadOnlyList<AnimationClipData> Clips, bool HasSkinnedMesh);
+
 /// <summary>An animation clip containing one or more keyframed channels.</summary>
 public sealed class AnimationClipData(string name, float duration, IReadOnlyList<AnimationChannelData> channels)
 {

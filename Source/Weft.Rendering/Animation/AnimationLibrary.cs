@@ -200,7 +200,7 @@ public sealed class AnimationLibrary
             file.Reading = Task.Run(() =>
             {
                 WorkerHook?.Invoke(path);
-                return _content.LoadAnimations(path);
+                return _content.LoadAnimations(path).Clips;
             });
             _reads.RemoveAll(static read => read.IsCompleted);
             _reads.Add(file.Reading);
@@ -209,7 +209,7 @@ public sealed class AnimationLibrary
 
         try
         {
-            Take(file, _content.LoadAnimations(path));
+            Take(file, _content.LoadAnimations(path).Clips);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

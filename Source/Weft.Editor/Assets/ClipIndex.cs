@@ -5,13 +5,14 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Weft.Content;
+using Weft.Content.Animation;
 using Weft.Content.FileSystem;
 using Weft.Content.Import;
 
 namespace Weft.Editor.Assets;
 
 /// <summary>
-/// The names of the animation clips each model file has, for the picker of clips and the fields that name one. A file is read once and again only when it has changed (its imported artifact, or the source when it was not
+/// The names of the animation clips each model file has, for the picker of clips and the fields that name one, and of the joints of each character, to find one that a clip moves. A file is read once and again only when it has changed (its imported artifact, or the source when it was not
 /// imported): the clips are in the middle of it, and a game has thousands of models. Safe to use from several threads.
 /// </summary>
 internal sealed class ClipIndex(VirtualFileSystem files)
@@ -20,10 +21,15 @@ internal sealed class ClipIndex(VirtualFileSystem files)
     private readonly ConcurrentDictionary<string, Known> _known = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, bool> _checked = new(StringComparer.Ordinal);
 
-    private sealed record Known(string Read, DateTime Written, long Length, string[] Names);
+    private sealed record Known(string Read, DateTime Written, long Length, string[] Names, string[] Joints);
 
     /// <summary>The clips of the model at <paramref name="file"/>, in its order; none for a file that has none or does not load. Reads the file when it is not known, or has changed.</summary>
-    public IReadOnlyList<string> Of(string file)
+    public IReadOnlyList<string> Of(string file) => Look(file).Names;
+
+    /// <summary>The names of the joints of the character at <paramref name="file"/>; none for a file without a mesh that a skeleton moves. Reads the file as <see cref="Of"/> does.</summary>
+    public IReadOnlyList<string> JointsOf(string file) => Look(file).Joints;
+
+    private Known Look(string file)
     {
         _checked[file] = true;
         string read = _content.ArtifactPathFor(file) ?? file;
@@ -31,21 +37,23 @@ internal sealed class ClipIndex(VirtualFileSystem files)
         (DateTime written, long length) = info is { Exists: true } ? (info.LastWriteTimeUtc, info.Length) : default;
         if (_known.TryGetValue(file, out Known? known) && known.Read == read && known.Written == written && known.Length == length)
         {
-            return known.Names;
+            return known;
         }
 
-        string[] names;
+        string[] names = [];
+        string[] joints = [];
         try
         {
-            names = [.. _content.LoadAnimations(file).Select(clip => clip.Name)];
+            ModelAnimations model = _content.LoadAnimations(file);
+            names = [.. model.Clips.Select(clip => clip.Name)];
+            joints = model.HasSkinnedMesh ? [.. model.Skins[0].Joints.Select(joint => joint.Name)] : [];
         }
         catch (Exception e) when (e is ContentException or IOException or UnauthorizedAccessException or ArgumentException)
         {
-            names = []; // what is wrong with a model is said where it is used and imported
+            // What is wrong with a model is said where it is used and imported.
         }
 
-        _known[file] = new Known(read, written, length, names);
-        return names;
+        return _known[file] = new Known(read, written, length, names, joints);
     }
 
     /// <summary>What <see cref="Of"/> said last, without waiting: null until the file was read, which begins on a worker thread. For what is drawn every frame.</summary>

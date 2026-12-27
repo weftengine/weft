@@ -70,9 +70,9 @@ public sealed unsafe class AnimationGraphPanel() : GraphPanelBase("Animation gra
         string? picked = null;
         if (Gui.BeginDropTarget())
         {
-            if (Gui.AcceptText("ASSET") is { } dropped && AssetKinds.TypeOfPath(dropped) == "model" && catalog.ClipsOf(dropped) is [string first, ..])
+            if (Gui.AcceptText("ASSET") is { } dropped)
             {
-                picked = AssetPart.Join(dropped, first);
+                picked = AssetPart.TrySplit(dropped, out _, out _) ? dropped : AssetKinds.TypeOfPath(dropped) == "model" && catalog.ClipsOf(dropped) is [string first, ..] ? AssetPart.Join(dropped, first) : null;
             }
 
             Gui.EndDropTarget();

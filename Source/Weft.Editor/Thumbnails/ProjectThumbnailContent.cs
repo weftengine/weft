@@ -193,17 +193,23 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
             _keyLoaderVersion = Version;
         }
 
+        return $"{what}:{VersionOf(files, _keyLoader!, path)}";
+    }
+
+    /// <summary>The stamp of the file at <paramref name="path"/> and that of the artifact <paramref name="loader"/> would read in its place, when an import made one.</summary>
+    internal static string VersionOf(VirtualFileSystem files, ContentLoader loader, string path)
+    {
         string? artifact = null;
         try
         {
-            artifact = _keyLoader!.ArtifactPathFor(path);
+            artifact = loader.ArtifactPathFor(path);
         }
         catch (Exception e) when (e is ContentException or IOException or VfsException or UnauthorizedAccessException or FormatException)
         {
             // An index that does not read: the file's own stamp still tells.
         }
 
-        return $"{what}:{Stamp(files, path)}:{(artifact is null ? "-" : artifact + "@" + Stamp(files, artifact))}";
+        return $"{Stamp(files, path)}:{(artifact is null ? "-" : artifact + "@" + Stamp(files, artifact))}";
     }
 
     /// <summary>The documents a hash is taken of are small; a bigger file is told by its stamp alone.</summary>
@@ -411,6 +417,8 @@ public sealed class ProjectThumbnailContent : IThumbnailContent
             Lights = model.Lights,
             BoundsMin = model.BoundsMin,
             BoundsMax = model.BoundsMax,
+            Skins = model.Skins,
+            Animations = model.Animations,
         };
     }
 

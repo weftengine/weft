@@ -1244,16 +1244,20 @@ public sealed class ContentLoader(VirtualFileSystem files)
     }
 
     /// <summary>
-    /// The animation clips of the model at <paramref name="path"/>, in the order of the file: all there is to read of a file that others take their clips from (<c>res://anims/walk.glb</c>). Of an imported model only the <c>.wmdl</c> is
-    /// read, not its textures; one that was not imported is read from its source.
+    /// The animation clips of the model at <paramref name="path"/>, in the order of the file, and its skeleton: all there is to read of a file that others take their clips from (<c>res://anims/walk.glb</c>). Of an imported model only
+    /// the <c>.wmdl</c> is read, not its textures; one that was not imported is read from its source.
     /// </summary>
     /// <exception cref="ContentException">The model is missing or damaged.</exception>
-    public IReadOnlyList<Animation.AnimationClipData> LoadAnimations(string path)
+    public Animation.ModelAnimations LoadAnimations(string path)
     {
         string canonical = VfsPath.Normalize(path);
-        return ImportedFor(canonical) is { } imported
-            ? WmdlFile.Read(files.ReadAllBytes(imported.Path), canonical).ReadAnimations()
-            : LoadModel(canonical, new ContentOptions { SkipTextures = true }).Animations;
+        if (ImportedFor(canonical) is { } imported)
+        {
+            return WmdlFile.Read(files.ReadAllBytes(imported.Path), canonical).ReadAnimations();
+        }
+
+        ModelData model = LoadModel(canonical, new ContentOptions { SkipTextures = true });
+        return new Animation.ModelAnimations(model.Skins, model.Animations, model.Skins.Count > 0 && model.Meshes.Any(static mesh => mesh.SkinVertices is { Length: > 0 }));
     }
 
     /// <summary>

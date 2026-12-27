@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using Weft.Content;
+using Weft.Content.Animation;
 using Weft.Content.Materials;
 using Weft.Core.Assets;
 using Weft.Core.Graphics;
@@ -312,6 +313,73 @@ public sealed class ThumbnailGpuTests
         after.Dispose();
         device.Bindless.RemoveSampledImage(targetIndex);
         target.Dispose();
+    }
+
+    [Fact]
+    public void AModelThatStaysOnTheGpuIsDrawnInThePoseAndFromTheSideThatIsAskedForEachTime()
+    {
+        using var rig = new Rig();
+        using var gpu = new ThumbnailGpu(rig.Device, rig.Shaders);
+        ModelData box = Box(new Vector4(0.9f, 0.1f, 0.1f, 1f));
+        MeshData mesh = box.Meshes[0];
+        var model = new ModelData
+        {
+            Name = "skinned",
+            Meshes = [new MeshData(mesh.Name, mesh.Vertices, mesh.Indices, 0, mesh.BoundsMin, mesh.BoundsMax) { SkinVertices = [.. mesh.Vertices.Select(_ => new SkinVertex(0, 0, 0, 0, Vector4.UnitX))] }],
+            Instances = [new MeshInstance(0, Matrix4x4.Identity, 0)],
+            Materials = box.Materials,
+            Textures = [],
+            Lights = [],
+            BoundsMin = box.BoundsMin,
+            BoundsMax = box.BoundsMax,
+            Skins = [new SkinData("rig", [new SkeletonJoint("Root", -1, Matrix4x4.Identity, Vector3.Zero, Quaternion.Identity, Vector3.One)])],
+        };
+        ThumbnailView front = ThumbnailFraming.For(box.BoundsMin, box.BoundsMax, Vector3.UnitZ);
+        ILiveModel live = gpu.Open(model);
+        Assert.Equal(0u, live.Picture);
+
+        byte[] Draw(Matrix4x4 joint, ThumbnailView view)
+        {
+            live.Draw(new[] { joint }, view);
+            gpu.WaitIdle();
+            return rig.Device.ReadImage(ThumbnailGpu.ImageOf(live), ImageState.ShaderRead);
+        }
+
+        int middle = gpu.Size / 2;
+        byte[] still = Draw(Matrix4x4.Identity, front);
+        (int r, int g, int b) = Pixel(still, gpu.Size, middle, middle);
+        Assert.True(r > g + 40 && r > b + 40, $"the box is in the middle, not ({r}, {g}, {b})");
+        uint first = live.Picture;
+
+        byte[] moved = Draw(Matrix4x4.CreateTranslation(10f, 0f, 0f), front);
+        Assert.Equal(0, Covered(moved, gpu.Size));                     // the joint took it out of the picture
+        Assert.NotEqual(first, live.Picture);
+        byte[] followed = Draw(Matrix4x4.CreateTranslation(10f, 0f, 0f), ThumbnailFraming.For(box.BoundsMin + (Vector3.UnitX * 10f), box.BoundsMax + (Vector3.UnitX * 10f), Vector3.UnitZ));
+        Assert.InRange(Covered(followed, gpu.Size), Covered(still, gpu.Size) - 50, Covered(still, gpu.Size) + 50);
+        Assert.NotEqual(Covered(still, gpu.Size), Covered(Draw(Matrix4x4.Identity, ThumbnailFraming.For(box.BoundsMin, box.BoundsMax, Vector3.Normalize(Vector3.One))), gpu.Size));
+
+        // Many frames, with thumbnails between them: the images are used again, and the model is freed with the thumbnails' ones.
+        var pictures = new HashSet<uint>();
+        for (int i = 0; i < 20; i++)
+        {
+            live.Draw(new[] { Matrix4x4.CreateRotationY(i * 0.1f) }, front);
+            pictures.Add(live.Picture);
+            if (i % 7 == 0)
+            {
+                IThumbnailTexture between = gpu.Render(box);
+                gpu.WaitIdle();
+                between.Dispose();
+            }
+        }
+
+        Assert.InRange(pictures.Count, 3, 6);
+        gpu.WaitIdle();
+        live.Dispose();
+        live.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => live.Draw(default, front));
+        gpu.WaitIdle();
+        Assert.Equal(0, gpu.RetainedModels);
+        _ = gpu.Open(model);                                           // one that is left open goes with the renderer
     }
 
     [Fact]

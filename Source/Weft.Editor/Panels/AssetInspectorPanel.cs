@@ -15,7 +15,7 @@ using Weft.Native.CImGui;
 namespace Weft.Editor.Panels;
 
 /// <summary>
-/// What the inspector shows when the asset selected last is a file of the asset browser: its name and kind, a <b>preview</b> (the texture with a channel and a mip level, the model drawn larger, a sound's length, loop and
+/// What the inspector shows when the asset selected last is a file of the asset browser: its name and kind, a <b>preview</b> (the texture with a channel and a mip level, the model drawn larger or playing its clips, a sound's length, loop and
 /// waveform, or the icon of its kind), the <b>import settings</b> of its importer with <i>Apply and re-import</i> and <i>Revert</i>, and the read-only <b>information</b> (source, artifact, UID, sub-assets, what the
 /// import read). The decisions are in <see cref="ImportSettingsModel"/> and the form is drawn by <see cref="ImportSettingsView"/> (both tested without a window); this class only lays them out and draws the picture.
 /// <para>
@@ -189,6 +189,12 @@ public sealed unsafe class AssetInspectorPanel
             case PreviewKind.Image when ctx.Preview is { } preview:
                 DrawImage(preview, width);
                 break;
+            case PreviewKind.Model when ctx.ClipPreview is { } clips && ctx.Project.Catalog.KnownClipsOf(path) is { Count: > 0 }:
+                ClipPreviewView.Draw(ctx, _ui, clips, path, width);
+                break;
+            case PreviewKind.Model when ctx.ClipPreview is not null && ctx.Project.Catalog.KnownClipsOf(path) is null:
+                Ui.Text("Reading the model...");
+                break;
             case PreviewKind.Model when ctx.PreviewModels is { } models:
                 DrawModel(models, path, row?.Icon ?? BrowserIcon.Folder, width);
                 break;
@@ -281,6 +287,7 @@ public sealed unsafe class AssetInspectorPanel
         Ui.Text(models.StateOf(path) switch
         {
             ThumbnailState.Failed => "The model could not be drawn (the console says why).",
+            ThumbnailState.Empty => "The file has no mesh to draw.",
             ThumbnailState.Ready => "The model, drawn from the three-quarter view.",
             _ => models.GpuDisabled ? "No preview: the renderer is not available." : "Drawing the model...",
         });

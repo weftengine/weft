@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using Weft.Content;
@@ -28,6 +29,19 @@ public interface IThumbnailTexture : IDisposable
     long Bytes { get; }
 }
 
+/// <summary>A model that stays on the GPU to be drawn again and again, each time in the pose and from the side that is asked for: a preview that moves. Dispose it once no frame in flight draws its picture.</summary>
+public interface ILiveModel : IDisposable
+{
+    /// <summary>The index in the bindless heap of the picture that was drawn last; 0 before the first.</summary>
+    uint Picture { get; }
+
+    /// <summary>Draws the model into the next picture.</summary>
+    /// <param name="joints">The skinning matrices of its skeleton; none for the mesh as it is.</param>
+    /// <param name="view">Where the camera is.</param>
+    /// <exception cref="Exception">The model could not be drawn.</exception>
+    void Draw(ReadOnlyMemory<Matrix4x4> joints, in ThumbnailView view);
+}
+
 /// <summary>What the service needs of the GPU, so that everything but the real renderer (<see cref="ThumbnailGpu"/>) is tested with a fake.</summary>
 public interface IThumbnailGpu
 {
@@ -41,6 +55,10 @@ public interface IThumbnailGpu
     /// <summary>Draws <paramref name="model"/> into a new thumbnail, its first material shaded by <paramref name="shader"/> when there is one (a preview of a material with a custom shader).</summary>
     /// <exception cref="Exception">The model could not be put on the GPU or drawn.</exception>
     IThumbnailTexture Render(ModelData model, MaterialShader? shader = null);
+
+    /// <summary>Puts <paramref name="model"/> on the GPU, to be drawn as often as its owner likes.</summary>
+    /// <exception cref="Exception">The model could not be put on the GPU.</exception>
+    ILiveModel Open(ModelData model);
 
     /// <summary>Returns when the GPU has finished everything this renderer submitted and every frame that samples its textures.</summary>
     void WaitIdle();
@@ -96,6 +114,9 @@ public enum ThumbnailState
 
     /// <summary>It could not be made; the placeholder is shown and it is tried again after a delay (see <see cref="ThumbnailRetry"/>), or when the asset changes.</summary>
     Failed,
+
+    /// <summary>The asset has nothing to draw (a model file that holds animation clips and no mesh): the icon stays.</summary>
+    Empty,
 }
 
 /// <summary>When a thumbnail that could not be made is tried again.</summary>
@@ -191,6 +212,9 @@ public sealed class ThumbnailService : IDisposable
         public ThumbnailPayload? Loaded;
         public string? LoadedKey;
         public string? FailedKey;
+
+        /// <summary>The key of the version that has nothing to draw: a model file with clips alone.</summary>
+        public string? EmptyKey;
         public int Failures;
         public double RetryAt;
         public string? LoggedKey;
@@ -258,6 +282,11 @@ public sealed class ThumbnailService : IDisposable
         if (entry.TargetKey is not null && entry.TargetKey == entry.FailedKey)
         {
             return ThumbnailState.Failed;
+        }
+
+        if (entry.TargetKey is not null && entry.TargetKey == entry.EmptyKey)
+        {
+            return ThumbnailState.Empty;
         }
 
         if (entry.Texture is not null && (entry.TargetKey is null || entry.TargetKey == entry.Key))
@@ -408,7 +437,7 @@ public sealed class ThumbnailService : IDisposable
             }
 
             if (entry.Loading || entry.CheckedVersion != _content.Version || entry.Request is not { } request || entry.TargetKey is null || entry.TargetKey == entry.Key
-                || (entry.TargetKey == entry.LoadedKey && entry.Loaded is not null) || (entry.TargetKey == entry.FailedKey && now < entry.RetryAt))
+                || (entry.TargetKey == entry.LoadedKey && entry.Loaded is not null) || (entry.TargetKey == entry.FailedKey && now < entry.RetryAt) || entry.TargetKey == entry.EmptyKey)
             {
                 continue;
             }
@@ -498,6 +527,21 @@ public sealed class ThumbnailService : IDisposable
             }
 
             string key = entry.LoadedKey!;
+            if (payload.Model is { Instances.Count: 0 })
+            {
+                entry.Loaded = null;
+                entry.EmptyKey = key;
+                if (entry.Texture is { } gone)
+                {
+                    _bytes -= gone.Bytes;
+                    Hand(gone, defer);
+                    entry.Texture = null;
+                    entry.Key = null;
+                }
+
+                continue;
+            }
+
             IThumbnailTexture? texture = null;
             try
             {

@@ -436,6 +436,15 @@ public sealed unsafe class ViewportPanel
             {
                 ctx.Project.CreateModel(path, Place(ctx, renderer, Gui.Mouse - min, size));
             }
+            else if (AssetPart.TrySplit(path, out _, out _))
+            {
+                EditorProject project = ctx.Project;
+                if (Picking.PickPart(project.World, Picking.RayThrough(renderer.Camera, Gui.Mouse - min, size), project.Session.Models.PartsOf) is { } part
+                    && !new Inspector.InspectorEditor(project).SetAnimation([part.Entity], path, out string? refusal) && refusal is not null)
+                {
+                    ctx.Message = refusal;
+                }
+            }
             else if (AssetFormats.Effect.Matches(path))
             {
                 ctx.Project.CreateEffectEmitter(path, default, Place(ctx, renderer, Gui.Mouse - min, size));

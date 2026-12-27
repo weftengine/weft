@@ -390,6 +390,8 @@ public static unsafe class EditorApp
             ctx.Thumbnails = null;
             ctx.Preview?.Dispose();
             ctx.Preview = null;
+            ctx.ClipPreview?.Dispose();
+            ctx.ClipPreview = null;
             ctx.PreviewModels?.Dispose();
             ctx.PreviewModels = null;
             _materialGraph.Close();
@@ -421,6 +423,7 @@ public static unsafe class EditorApp
             _context.Thumbnails = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps), _thumbnailGpu.Get);
             _context.PreviewModels = new ThumbnailService(new ProjectThumbnailContent(project, _thumbnailGpu.Caps, ThumbnailGpuSource.PreviewSize), _thumbnailGpu.GetPreview, new ThumbnailOptions { ByteBudget = 24L * 1024 * 1024, MaxEntries = 8, ModelsPerUpdate = 1, MaxWorkers = 1, MaxInFlight = 2 });
             _context.Preview = new AssetPreview(project, _thumbnailGpu.Get);
+            _context.ClipPreview = new ClipPreview(project, _thumbnailGpu.GetPreview, _thumbnailGpu.Caps);
             _context.RequestExitPrefabStages = targetCount => RequestExitPrefabStages(project, targetCount);
             _context.RequestSaveActiveStage = () => _ = SaveActiveStage(project);
             _context.RequestCreatePrefab = entity => OpenCreatePrefab(project, entity);
@@ -435,6 +438,7 @@ public static unsafe class EditorApp
                 ctx.Thumbnails?.CancelLoads();   // the workers read the session's files, which go next: they are stopped and waited for
                 ctx.PreviewModels?.CancelLoads();
                 ctx.Preview?.CancelLoads();
+                ctx.ClipPreview?.CancelLoads();
             };
             project.SessionReplaced += MakeViewport;
             project.Debugging.Port = _prefs.DebugPort;
@@ -668,7 +672,7 @@ public static unsafe class EditorApp
                 {
                     using ProfilerZone recordZone = Profiler.Zone(s_recordZone);
                     // Before the frame is recorded: what the thumbnails draw is submitted first, on the same queue, and what they free waits for this frame.
-                    UpdateThumbnails(project, frame, now);
+                    UpdateThumbnails(project, frame, delta, now);
                     Record(project, frame, held);
                     _loop.EndFrame(frame);
                 }
@@ -788,7 +792,7 @@ public static unsafe class EditorApp
         }
 
         /// <summary>Makes a few thumbnails and frees the ones over the budget (see <see cref="ThumbnailService.Update"/>). While an import runs or the game plays the project is left alone and what is cached is drawn.</summary>
-        private void UpdateThumbnails(EditorProject? project, Frame frame, double now)
+        private void UpdateThumbnails(EditorProject? project, Frame frame, float delta, double now)
         {
             if (project is not null && ctx.Thumbnails is { } thumbnails)
             {
@@ -799,6 +803,7 @@ public static unsafe class EditorApp
             {
                 ctx.PreviewModels?.Update(frame.Defer, now, allowWork: !project.IsPlaying && !project.ImportBusy);
                 ctx.Preview?.Update(frame.Defer);
+                ctx.ClipPreview?.Update(delta, frame.Defer);
             }
         }
 

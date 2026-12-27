@@ -6,6 +6,7 @@ using System.Text;
 using Weft.Content.Graphs;
 using Weft.Content.Tests;
 using Weft.Core.Assets;
+using Weft.Ecs;
 using Weft.Editor.Assets;
 using Weft.Reflection;
 using Weft.Rendering;
@@ -70,6 +71,37 @@ public sealed class AnimationClipFieldTests : IDisposable
         _ = catalog.Entries("animation");
         catalog.Wait();
         return catalog;
+    }
+
+    [Fact]
+    public void AClipDroppedOnCharactersIsPlayedByThemInOneStep()
+    {
+        World world = _rig.World;
+        uint statue = _rig.Project.Session.Models.Load("res://anims/statue.gltf");
+        Entity fresh = world.CreateEntity("fresh");
+        world.Set(fresh, new ModelRenderer { Model = statue });
+        Entity busy = world.CreateEntity("busy");
+        world.Set(busy, new ModelRenderer { Model = statue });
+        world.Set(busy, Animator.Play() with { Speed = 2f, Time = 0.5f });
+        Entity light = world.CreateEntity("light");
+        _rig.ForgetHistory();
+
+        const string Walk = "res://anims/walk.gltf#Walk";
+        Assert.True(_rig.Editor.SetAnimation([fresh, busy, light], Walk, out string? error), error);
+        Assert.Equal((Walk, Walk), (ClipOf(fresh), ClipOf(busy)));
+        Assert.Equal((2f, 0f), (world.Get<Animator>(busy).Speed, world.Get<Animator>(busy).Time));
+        Assert.True(world.Get<Animator>(fresh) is { Playing: true, Loop: true, Speed: 1f });
+        Assert.False(world.Has<Animator>(light));
+        Assert.Equal(["Animate with walk.gltf#Walk"], _rig.Project.History.Steps);
+
+        _rig.Project.History.Undo();
+        Assert.False(world.Has<Animator>(fresh));
+        Assert.Equal((0u, 0.5f), (world.Get<Animator>(busy).Animation, world.Get<Animator>(busy).Time));
+
+        Assert.False(_rig.Editor.SetAnimation([light], Walk, out error));
+        Assert.Equal("An animation clip goes on an entity with a Model renderer.", error);
+        Assert.False(_rig.Editor.SetAnimation([fresh], "res://anims/none.gltf#Walk", out error));
+        Assert.Contains("could not be used", error);
     }
 
     [Fact]

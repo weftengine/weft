@@ -45,7 +45,10 @@ public static class ThumbnailFraming
     /// <summary>
     /// The view that shows a model whose box is <paramref name="min"/> to <paramref name="max"/>. A box that is not finite or is inverted (a model with nothing in it) is taken to be the unit cube around the origin.
     /// </summary>
-    public static ThumbnailView For(Vector3 min, Vector3 max)
+    public static ThumbnailView For(Vector3 min, Vector3 max) => For(min, max, Direction);
+
+    /// <summary>As <see cref="For(Vector3, Vector3)"/>, seen from the side that <paramref name="direction"/> (of unit length) points to.</summary>
+    public static ThumbnailView For(Vector3 min, Vector3 max, Vector3 direction)
     {
         if (!IsFinite(min) || !IsFinite(max) || min.X > max.X || min.Y > max.Y || min.Z > max.Z)
         {
@@ -61,7 +64,7 @@ public static class ThumbnailFraming
         return new ThumbnailView(
             center,
             radius,
-            center + (Direction * distance),
+            center + (direction * distance),
             MathF.Max(distance - (radius * 1.5f), distance * 0.05f),
             (distance + (radius * 1.5f)) * 1.25f);
     }

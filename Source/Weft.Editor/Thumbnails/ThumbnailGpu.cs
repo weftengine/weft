@@ -84,6 +84,7 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
     private readonly ShaderLibrary _shaders;
     private readonly FrameLoop _loop;
     private readonly List<(RenderScene Scene, GpuMaterialResource? Material, ulong Frame)> _drawn = [];
+    private readonly List<LiveModel> _live = [];
     private SceneRenderer? _renderer;
     private bool _broken;
     private bool _disposed;
@@ -170,7 +171,7 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
         ArgumentNullException.ThrowIfNull(model);
         ThrowIfUnusable();
         FreeFinished();
-        SceneRenderer renderer = _renderer ??= new SceneRenderer(_device, _shaders, framesInFlight: _loop.FramesInFlight) { TextureStreaming = false }; // drawn once and kept: every texture in full
+        SceneRenderer renderer = Renderer;
         GpuImage image = _device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, (uint)Size, (uint)Size, ImageUsage.ColorAttachment | ImageUsage.Sampled), "Thumbnail");
         uint index = 0;
         RenderScene? scene = null;
@@ -187,28 +188,7 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
                 scene.MaterialOverride = materialOverride;
             }
             BeforeDrawing?.Invoke(scene);
-            ThumbnailView view = ThumbnailFraming.For(scene.BoundsMin, scene.BoundsMax);
-
-            // The scene's own lights and sun are left out: every thumbnail is lit the same way, by a key light from above and in front, and a soft sky.
-            scene.Lights.Clear();
-            scene.SunDirection = s_sunDirection;
-            scene.SunColor = new Vector3(3f, 2.95f, 2.85f);
-            scene.AmbientSky = new Vector3(0.45f, 0.5f, 0.6f);
-            scene.AmbientGround = new Vector3(0.18f, 0.16f, 0.15f);
-
-            Frame frame = BeginFrame();
-            try
-            {
-                renderer.Render(frame, scene, view.ToCamera(), RenderTarget.Texture(image, index), _settings);
-            }
-            catch
-            {
-                Abandon(frame);
-                throw;
-            }
-
-            ulong number = frame.Number;
-            Submit(frame);
+            ulong number = Draw(renderer, scene, ThumbnailFraming.For(scene.BoundsMin, scene.BoundsMax), image, index);
             submitted = true;
             _drawn.Add((scene, materialOverride, number)); // freed a few calls from now (FreeFinished), by WaitIdle or by Dispose: the frame that drew it may still be running
             return new GpuThumbnail(_device, image, index);
@@ -225,6 +205,114 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
             throw;
         }
     }
+
+    /// <inheritdoc/>
+    public ILiveModel Open(ModelData model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        ThrowIfUnusable();
+        FreeFinished();
+        var live = new LiveModel(this, model);
+        _live.Add(live);
+        return live;
+    }
+
+    // What is drawn is kept: every texture in full.
+    private SceneRenderer Renderer => _renderer ??= new SceneRenderer(_device, _shaders, framesInFlight: _loop.FramesInFlight) { TextureStreaming = false };
+
+    /// <summary>One frame of the loop, with the scene drawn into the image. Returns the frame's number.</summary>
+    private ulong Draw(SceneRenderer renderer, RenderScene scene, in ThumbnailView view, GpuImage image, uint index)
+    {
+        // The scene's own lights and sun are left out: every thumbnail is lit the same way, by a key light from above and in front, and a soft sky.
+        scene.Lights.Clear();
+        scene.SunDirection = s_sunDirection;
+        scene.SunColor = new Vector3(3f, 2.95f, 2.85f);
+        scene.AmbientSky = new Vector3(0.45f, 0.5f, 0.6f);
+        scene.AmbientGround = new Vector3(0.18f, 0.16f, 0.15f);
+
+        Frame frame = BeginFrame();
+        try
+        {
+            renderer.Render(frame, scene, view.ToCamera(), RenderTarget.Texture(image, index), _settings);
+        }
+        catch
+        {
+            Abandon(frame);
+            throw;
+        }
+
+        ulong number = frame.Number;
+        Submit(frame);
+        return number;
+    }
+
+    /// <summary>
+    /// A model that stays, and the few images it is drawn into in turn. The editor's frame that shows a picture is submitted after the next one was drawn, so an image is drawn into again only when a frame of the loop that was
+    /// submitted after that editor's frame is finished: one image more than the loop has frames in flight, and the one that is shown.
+    /// </summary>
+    private sealed class LiveModel : ILiveModel
+    {
+        private readonly ThumbnailGpu _gpu;
+        private readonly RenderScene _scene;
+        private readonly (GpuImage Image, uint Index)[] _pictures;
+        private int _last;
+        private ulong _frame;
+        private bool _disposed;
+
+        public LiveModel(ThumbnailGpu gpu, ModelData model)
+        {
+            _gpu = gpu;
+            _pictures = new (GpuImage, uint)[gpu._loop.FramesInFlight + 2];
+            _scene = gpu.Renderer.CreateScene(model);
+        }
+
+        public uint Picture { get; private set; }
+
+        public void Draw(ReadOnlyMemory<Matrix4x4> joints, in ThumbnailView view)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _gpu.ThrowIfUnusable();
+            _gpu.FreeFinished();
+            int next = (_last + 1) % _pictures.Length;
+            if (_pictures[next].Image is null)
+            {
+                GpuImage image = _gpu._device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, (uint)_gpu.Size, (uint)_gpu.Size, ImageUsage.ColorAttachment | ImageUsage.Sampled), "Preview");
+                _pictures[next] = (image, _gpu._device.Bindless.AddSampledImage(image));
+            }
+
+            _scene.JointMatrices = joints;
+            _frame = _gpu.Draw(_gpu.Renderer, _scene, view, _pictures[next].Image, _pictures[next].Index);
+            _last = next;
+            Picture = _pictures[next].Index;
+        }
+
+        /// <summary>The picture that was drawn last, for tests.</summary>
+        internal GpuImage Image => _pictures[_last].Image;
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _ = _gpu._live.Remove(this);
+            foreach ((GpuImage image, uint index) in _pictures)
+            {
+                if (image is not null)
+                {
+                    _gpu._device.Bindless.RemoveSampledImage(index);
+                    image.Dispose();
+                }
+            }
+
+            _gpu._drawn.Add((_scene, null, _frame)); // freed with the models of the thumbnails
+        }
+    }
+
+    /// <summary>The image a model of <see cref="Open"/> was drawn into last (tests read it).</summary>
+    internal static GpuImage ImageOf(ILiveModel live) => ((LiveModel)live).Image;
 
     /// <summary>Fixed exposure and the neutral tone mapper, so that a thumbnail does not depend on what the viewport's auto-exposure has adapted to; the background is a dark neutral.</summary>
     private readonly RenderSettings _settings = new()
@@ -349,6 +437,11 @@ public sealed class ThumbnailGpu : IThumbnailGpu, IDisposable
         }
 
         _device.WaitIdle();
+        foreach (LiveModel live in _live.ToArray())
+        {
+            live.Dispose();
+        }
+
         FreeDrawn();
         _disposed = true;
         _renderer?.Dispose();

@@ -34,6 +34,37 @@ internal sealed class FakeThumbnail(uint index, int width, int height, FakeThumb
     }
 }
 
+/// <summary>A model that is on no GPU: it keeps how it was drawn last.</summary>
+internal sealed class FakeLiveModel(ModelData model) : ILiveModel
+{
+    public ModelData Model { get; } = model;
+
+    public uint Picture { get; private set; }
+
+    public int Draws { get; private set; }
+
+    public Matrix4x4[] Joints { get; private set; } = [];
+
+    public ThumbnailView View { get; private set; }
+
+    public bool Disposed { get; private set; }
+
+    public void Draw(ReadOnlyMemory<Matrix4x4> joints, in ThumbnailView view)
+    {
+        Assert.False(Disposed, "A model was drawn after it was freed.");
+        Draws++;
+        Picture = 100 + (uint)(Draws % 5);
+        Joints = joints.ToArray();
+        View = view;
+    }
+
+    public void Dispose()
+    {
+        Assert.False(Disposed, "A model was freed twice.");
+        Disposed = true;
+    }
+}
+
 /// <summary>The GPU of the service in tests: counts what it was asked, can fail, remembers the order.</summary>
 internal sealed class FakeThumbnailGpu : IThumbnailGpu
 {
@@ -71,6 +102,21 @@ internal sealed class FakeThumbnailGpu : IThumbnailGpu
         Shaders.Add(shader);
         Order.Add("render " + model.Name);
         return Make(64, 64);
+    }
+
+    /// <summary>The models that were opened to be drawn again and again.</summary>
+    public List<FakeLiveModel> Live { get; } = [];
+
+    public ILiveModel Open(ModelData model)
+    {
+        if (Fails?.Invoke() == true)
+        {
+            throw new InvalidOperationException("the GPU said no");
+        }
+
+        var live = new FakeLiveModel(model);
+        Live.Add(live);
+        return live;
     }
 
     public void WaitIdle() => Events.Add("wait");
@@ -122,7 +168,7 @@ internal sealed class FakeThumbnailContent : IThumbnailContent
 
     public static ThumbnailPayload Image(int size) => new() { Bitmap = new ThumbnailBitmap(size, size, new byte[size * size * 4]) };
 
-    public static ThumbnailPayload Model(string name) => new() { Model = new ModelData { Name = name, Meshes = [], Instances = [], Materials = [], Textures = [], Lights = [], BoundsMin = Vector3.Zero, BoundsMax = Vector3.One } };
+    public static ThumbnailPayload Model(string name, bool empty = false) => new() { Model = new ModelData { Name = name, Meshes = [], Instances = empty ? [] : [new MeshInstance(0, Matrix4x4.Identity)], Materials = [], Textures = [], Lights = [], BoundsMin = Vector3.Zero, BoundsMax = Vector3.One } };
 }
 
 /// <summary>The thumbnail service, without a window or a GPU: a fake GPU and fake content, workers that run at once (or by hand, to hold one back).</summary>
@@ -239,6 +285,32 @@ public sealed class ThumbnailServiceTests
         Assert.Equal(1, rig.Gpu.Uploads);
         Assert.Equal(2, rig.Gpu.Renders);
         Assert.Equal(3, rig.Service.TextureCount);
+    }
+
+    [Fact]
+    public void AModelFileWithNothingToDrawKeepsItsIconAndIsNotLoadedAgainUntilItChanges()
+    {
+        var rig = new Rig();
+        rig.Content.Set("res://walk.glb", "k1", () => FakeThumbnailContent.Model("walk", empty: true));
+        rig.Settle("res://walk.glb");
+        Assert.True(rig.Ask("res://walk.glb").IsPlaceholder);
+        Assert.Equal(ThumbnailState.Empty, rig.Service.StateOf("res://walk.glb"));
+        Assert.Equal(0, rig.Gpu.Renders);
+        Assert.Single(rig.Content.Loaded);
+
+        rig.Content.Set("res://walk.glb", "k2", () => FakeThumbnailContent.Model("walk"));
+        rig.Content.Version++;
+        rig.Settle("res://walk.glb");
+        Assert.False(rig.Ask("res://walk.glb").IsPlaceholder);
+        Assert.Equal(ThumbnailState.Ready, rig.Service.StateOf("res://walk.glb"));
+
+        rig.Content.Set("res://walk.glb", "k3", () => FakeThumbnailContent.Model("walk", empty: true));
+        rig.Content.Version++;
+        rig.Settle("res://walk.glb");
+        Assert.True(rig.Ask("res://walk.glb").IsPlaceholder);          // the picture of what it was is gone
+        Assert.Equal(0, rig.Service.Bytes);
+        rig.FrameFinished();
+        Assert.True(rig.Gpu.Made[0].Disposed);
     }
 
     [Fact]

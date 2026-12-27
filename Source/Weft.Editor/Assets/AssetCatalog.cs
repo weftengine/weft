@@ -271,6 +271,27 @@ public sealed class AssetCatalog : IDisposable
     /// <summary>As <see cref="ClipsOf"/>, for what is drawn every frame: null, and the file is read on a worker thread, when its clips are not known yet.</summary>
     public IReadOnlyList<string>? KnownClipsOf(string file) => _clipIndex.AtHand(file);
 
+    /// <summary>
+    /// The model with a mesh whose skeleton has the most of <paramref name="joints"/>, to show a clip on that has no model of its own: the first in the listing's order of those that have as many, and null when none has half of
+    /// them. Reads the models that are not known yet, so it is for a worker thread.
+    /// </summary>
+    internal string? CharacterWith(IReadOnlyCollection<string> joints, CancellationToken token)
+    {
+        string? best = null;
+        int most = 0;
+        foreach (CatalogEntry model in Entries("model"))
+        {
+            token.ThrowIfCancellationRequested();
+            int shared = _clipIndex.JointsOf(model.Path).Distinct().Count(joints.Contains);
+            if (shared > most && shared * 2 >= joints.Count)
+            {
+                (best, most) = (model.Path, shared);
+            }
+        }
+
+        return best;
+    }
+
     /// <summary>What a person reads for the asset at <paramref name="path"/>: the file's name, and the clip's when it names one (<c>walk.glb#Walk</c>).</summary>
     public static string NameOf(string path) => AssetPart.TrySplit(path, out string file, out string part) ? AssetPart.Join(VfsPath.FileName(file), part) : VfsPath.FileName(path);
 

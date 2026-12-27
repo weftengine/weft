@@ -1,0 +1,222 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Text;
+using System.Threading.Tasks;
+using Weft.Content;
+using Weft.Content.Tests;
+using Weft.Core.Graphics;
+using Weft.Editor.Preview;
+using Weft.Editor.Thumbnails;
+using Xunit;
+
+namespace Weft.Editor.Tests;
+
+/// <summary>The clips of the selected model file, played on a model: which model that is, how the time goes, where the camera is, and what happens when the files change.</summary>
+[Collection("editor")]
+public sealed class ClipPreviewTests : IDisposable
+{
+    private static readonly RigGltf.Joint[] s_person = [new("Hips", -1, Vector3.UnitY), new("Chest", 0, Vector3.UnitY)];
+
+    private readonly ProjectRig _rig = new();
+    private readonly FakeThumbnailGpu _gpu = new();
+    private readonly List<IDisposable> _deferred = [];
+    private readonly ClipPreview _preview;
+
+    public ClipPreviewTests() => _preview = new ClipPreview(_rig.Project, () => _gpu, TextureCaps.None, static work =>
+    {
+        work();
+        return Task.CompletedTask;
+    });
+
+    public void Dispose()
+    {
+        _preview.Dispose();
+        _rig.Dispose();
+    }
+
+    private static RigGltf Rig(RigGltf.Joint[] joints, bool mesh = false) => new(joints) { Mesh = mesh };
+
+    private void Write(string name, RigGltf file) => _rig.Write($"game/{name}", Encoding.UTF8.GetString(file.ToBytes()));
+
+    // The listing of the project's models is made on a worker; everything else happens in the call.
+    private void Look(string path, float seconds = 0f)
+    {
+        AssetsListed();
+        _preview.Show(path);
+        _preview.Update(0f, _deferred.Add); // reads
+        _preview.Show(path);
+        _preview.Update(seconds, _deferred.Add);
+    }
+
+    private void AssetsListed()
+    {
+        _rig.Project.Catalog.Refresh();
+        _rig.Project.Catalog.Wait();
+    }
+
+    private void Step(float seconds)
+    {
+        _preview.Show(_preview.Path!);
+        _preview.Update(seconds, _deferred.Add);
+    }
+
+    [Fact]
+    public void ACharacterPlaysItsOwnClipsAndTheCameraGoesWithIt()
+    {
+        Write("hero.gltf", Rig(s_person, mesh: true)
+            .Clip("Walk", 2f, new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY + (Vector3.UnitZ * 4f)))
+            .Clip("Jump", 1f, new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY * 3f)));
+        Look("res://hero.gltf");
+
+        Assert.Null(_preview.Problem);
+        Assert.Equal("res://hero.gltf", _preview.Body);
+        Assert.Equal(["Walk", "Jump"], _preview.Clips.Select(clip => clip.Name));
+        FakeLiveModel live = Assert.Single(_gpu.Live);
+        Vector3 center = live.View.Center;
+        Assert.NotEqual(0u, _preview.Picture);
+
+        Step(0.5f);
+        Assert.Equal(0.5f, _preview.Time, 4);
+        Assert.Equal(1f, live.Joints[0].Translation.Z, 4);          // a quarter of the way
+        Assert.Equal(1f, live.View.Center.Z - center.Z, 4);         // and the camera went along
+        Step(1.75f);
+        Assert.Equal(0.25f, _preview.Time, 4);                      // from the start again
+
+        _preview.Play(1);
+        Assert.Equal((1, 0f, 1f), (_preview.Selected, _preview.Time, _preview.Duration));
+        Step(0f);
+        ThumbnailView standing = live.View;
+        Step(0.5f);
+        Assert.Equal(2f, live.Joints[0].Translation.Y, 4);
+        Assert.Equal(standing, live.View);                          // a jump is seen to go up
+        Assert.True(standing.Radius > 1.5f, $"all of the jump is in the picture, not {standing.Radius}");
+        Assert.Single(_gpu.Live);                                   // the model stays on the GPU
+    }
+
+    [Fact]
+    public void AClipThatDoesNotLoopStopsOnItsLastPoseAndPlaysAgainFromItsStart()
+    {
+        Write("hero.gltf", Rig(s_person, mesh: true).Clip("Wave", 1f, new RigGltf.Channel("Chest", Vector3.UnitY, Vector3.UnitY * 2f)));
+        Look("res://hero.gltf");
+        FakeLiveModel live = _gpu.Live[0];
+
+        _preview.Loop = false;
+        _preview.Speed = 2f;
+        Step(0.25f);
+        Assert.Equal(0.5f, _preview.Time, 4);
+        Step(5f);
+        Assert.Equal((1f, false), (_preview.Time, _preview.Playing));
+        Assert.Equal(3f, live.Joints[1].Translation.Y, 4);          // the hips' one and the last key's two
+
+        int draws = live.Draws;
+        Step(1f);
+        Assert.Equal(draws, live.Draws);                            // nothing moves: nothing is drawn
+        _preview.Orbit(0.5f, 9f);
+        Step(1f);
+        Assert.Equal(draws + 1, live.Draws);
+        Assert.True(_preview.Pitch < MathF.PI / 2f);                // not over the top
+
+        _preview.TogglePlaying();
+        Assert.Equal((0f, true), (_preview.Time, _preview.Playing));
+        _preview.Time = 9f;
+        Assert.Equal(1f, _preview.Time);
+
+        _preview.Update(0.1f, _deferred.Add);                       // a frame in which the inspector shows something else
+        Assert.Equal(1f, _preview.Time);
+    }
+
+    [Fact]
+    public void AFileOfClipsAloneIsSeenOnTheModelThatHasTheMostOfItsJoints()
+    {
+        Write("anims/walk.gltf", Rig(s_person).Clip("Walk", 1f, new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY * 2f), new RigGltf.Channel("Chest", Vector3.UnitY, Vector3.UnitY * 2f)));
+        Write("a_bird.gltf", Rig([new("Hips", -1, Vector3.UnitY), new("Wing", 0, Vector3.UnitX)], mesh: true));
+        Write("b_bones.gltf", Rig(s_person));                       // all the joints, and nothing to see
+        Write("c_hero.gltf", Rig(s_person, mesh: true));
+        Write("d_villain.gltf", Rig(s_person, mesh: true));
+        Look("res://anims/walk.gltf");
+        Assert.Null(_preview.Problem);
+        Assert.Equal("res://c_hero.gltf", _preview.Body);
+
+        _preview.ChosenBody = "res://a_bird.gltf";
+        Look("res://anims/walk.gltf");
+        Assert.Equal("res://a_bird.gltf", _preview.Body);
+        Assert.Equal("a_bird.gltf does not have the joint 'Chest' that this clip moves.", _preview.Problem);
+        Assert.Equal(2, _gpu.Live.Count);
+        Assert.Same(_gpu.Live[0], Assert.Single(_deferred));        // the one it replaced goes when the frame is finished
+
+        _preview.ChosenBody = null;
+        Look("res://anims/walk.gltf");
+        Assert.Equal("res://c_hero.gltf", _preview.Body);
+        _deferred.ForEach(old => old.Dispose());
+    }
+
+    [Fact]
+    public void AFileOfClipsWithNoModelToSeeThemOnSaysSoUntilThereIsOne()
+    {
+        Write("walk.gltf", Rig(s_person).Clip("Walk", 1f, new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY * 2f)));
+        Look("res://walk.gltf");
+        Assert.Null(_preview.Body);
+        Assert.Contains("no model of the project has the joints", _preview.Problem);
+        Assert.Equal(["Walk"], _preview.Clips.Select(clip => clip.Name));
+        Assert.Empty(_gpu.Live);
+
+        Write("hero.gltf", Rig(s_person, mesh: true));
+        _rig.Project.NotifyAssetsChanged();
+        Look("res://walk.gltf");
+        Assert.Null(_preview.Problem);
+        Assert.Equal("res://hero.gltf", _preview.Body);
+        Assert.Single(_gpu.Live);
+    }
+
+    [Fact]
+    public void AFileThatChangesGoesOnWithTheSameClipAndOtherFilesDoNotDisturbIt()
+    {
+        var turn = new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY * 2f);
+        Write("hero.gltf", Rig(s_person, mesh: true).Clip("Idle", 1f, turn).Clip("Walk", 2f, turn));
+        Look("res://hero.gltf");
+        _preview.Play(1);
+        Step(1.5f);
+
+        _rig.Write("game/notes.txt", "nothing");
+        _rig.Project.NotifyAssetsChanged();
+        Look("res://hero.gltf");
+        Assert.Single(_gpu.Live);
+
+        Write("hero.gltf", Rig(s_person, mesh: true).Clip("Crouch", 1f, turn).Clip("Idle", 1f, turn).Clip("Walk", 4f, turn, new RigGltf.Channel("Chest", Vector3.UnitY, Vector3.UnitY)));
+        _rig.Project.NotifyAssetsChanged();
+        Look("res://hero.gltf");
+        Assert.Equal((2, 4f, 1.5f), (_preview.Selected, _preview.Duration, _preview.Time));
+        Assert.Equal(2, _gpu.Live.Count);
+
+        Write("other.gltf", Rig(s_person, mesh: true).Clip("Run", 1f, turn));
+        Look("res://other.gltf");
+        Assert.Equal((0, 0f), (_preview.Selected, _preview.Time));
+        Assert.Equal(2, _deferred.Count);
+        _deferred.ForEach(old => old.Dispose());
+        _preview.Dispose();
+        Assert.All(_gpu.Live, live => Assert.True(live.Disposed));
+        Assert.Contains("wait", _gpu.Events);
+    }
+
+    [Fact]
+    public void AFileThatDoesNotLoadAndAGpuThatFailsAreSaidInThePreview()
+    {
+        _rig.Write("game/broken.gltf", "not a model");
+        Look("res://broken.gltf");
+        Assert.NotNull(_preview.Problem);
+        Assert.False(_preview.Loading);
+
+        Write("hero.gltf", Rig(s_person, mesh: true).Clip("Walk", 1f, new RigGltf.Channel("Hips", Vector3.UnitY, Vector3.UnitY * 2f)));
+        _gpu.Fails = static () => true;
+        Look("res://hero.gltf");
+        Assert.Contains("the GPU said no", _preview.Problem);
+        Assert.Equal(0u, _preview.Picture);
+        Assert.False(_preview.Playing);                             // not tried again in every frame
+        _gpu.Fails = null;
+        _preview.TogglePlaying();
+        Step(0.1f);
+        Assert.NotEqual(0u, _preview.Picture);
+    }
+}
