@@ -578,6 +578,30 @@ public class BehaviourTests
         rig.World.UpdateBehaviourComponent(name, [(BehaviourModules.EnabledField, FieldKind.Bool)], null, null, path, [1]);
 
     [Theory]
+    [InlineData("on_awake")]
+    [InlineData("on_enable")]
+    public void ABehaviourAddedWhileAnotherIsMadeIsReturned(string callback)
+    {
+        using var rig = new BehaviourRig();
+        string gun = rig.Module("gun", "local M = {} function M.on_awake(self) self.ready = true end return M");
+        string parent = rig.Module("parent", $$"""
+            local M = {}
+            function M.{{callback}}(self)
+                local gun = world:add_behaviour(self.entity, '{{gun}}')
+                gun.owner = self.entity
+                print(gun.ready, world:get_behaviour(self.entity, '{{gun}}') == gun, (pcall(world.add_behaviour, world, self.entity, '{{gun}}')))
+            end
+            return M
+            """);
+
+        rig.Run($"world:add_behaviour(world:create_entity(), '{parent}')");
+        rig.Frame();
+
+        Assert.Equal(["true\ttrue\tfalse"], rig.Log);
+        Assert.Equal(2, rig.Host.InstanceCount);
+    }
+
+    [Theory]
     [InlineData("{ type = 'int', default = 3000000000 }")]
     [InlineData("{ type = 'asset', asset = 'model', default = -1 }")]
     [InlineData("{ type = 'entity', default = -1 }")]

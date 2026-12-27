@@ -667,7 +667,7 @@ public sealed unsafe class BehaviourHost : IDisposable
 
     // ---- The Luau API ---------------------------------------------------------------------------------------------------------------------------------
 
-    /// <summary>Attaches <paramref name="module"/> to the entity, with the given property values over its defaults, and returns the instance's registry slot is not exposed: the call pushes <c>self</c>.</summary>
+    /// <summary>Attaches <paramref name="module"/> to the entity, with the given property values over its defaults, and returns the instance: null where the world holds changes back (inside an iteration, a system or an observer), when the instance is made after it.</summary>
     internal Instance? Add(Entity entity, BehaviourModule module, IReadOnlyList<(string Name, Value Value)> properties)
     {
         if (_closed)
@@ -710,6 +710,7 @@ public sealed unsafe class BehaviourHost : IDisposable
         }
 
         Flush();
+        Create(entity, component); // a flush that is going on (this is called from an on_awake or on_enable) does it only later
         return _instances.GetValueOrDefault(new Key(entity.Id, component.Id));
     }
 

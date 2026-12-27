@@ -115,7 +115,7 @@ Turret.properties = {
 
 | Method | Description |
 | --- | --- |
-| `world:add_behaviour(entity, module, props?)` | Attaches a module (path or `require`d table), runs `on_awake` and `on_enable`, and returns `self`. Errors if already attached or in edit mode. |
+| `world:add_behaviour(entity, module, props?)` | Attaches a module (path or `require`d table), runs `on_awake` and `on_enable`, and returns `self`. Errors if already attached or in edit mode. In a `world:each` or `world:system` callback, and in `on_disable` and `on_destroy`, changes wait until the callback ends: there it returns `nil`, and the behaviour starts afterwards. |
 | `world:get_behaviour(entity, module)` | Returns the behaviour's `self` table, or `nil`. |
 | `world:remove_behaviour(entity, module)` | Runs `on_disable` and `on_destroy`, then detaches. Safe inside callbacks. |
 | `world:set_behaviour_enabled(entity, module, enabled)` | Toggles enabled state (`on_enable` / `on_disable`), equivalent to setting the component's `enabled` field. |
