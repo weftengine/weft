@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Weft.Interop;
 using Weft.Native.Luau;
 using Weft.Reflection;
 using LuaDebug = Weft.Native.Luau.Debug;
@@ -62,8 +65,10 @@ public sealed unsafe partial class LuauDebugger
 
             Lua.Createtable(frameThread, 0, 8);
             int environment = Lua.Gettop(frameThread);
-            var locals = new HashSet<string>(StringComparer.Ordinal);
-            int function = CopyVariables(frameThread, level, environment, locals);
+            Lua.Createtable(frameThread, 0, 8);
+            int copied = Lua.Gettop(frameThread);
+            var variables = new Dictionary<string, Variable>(StringComparer.Ordinal);
+            int function = CopyVariables(frameThread, level, environment, copied, variables);
             Lua.Pushvalue(frameThread, environment);
             Lua.Xmove(frameThread, thread, 1); // the environment is the first value of the evaluation thread
 
@@ -89,7 +94,7 @@ public sealed unsafe partial class LuauDebugger
             // What the code assigned: locals and upvalues are changed in the frame, other names in the globals of the script.
             if (called == CallResult.Ok || statements)
             {
-                WriteBack(frameThread, level, environment, function, locals);
+                WriteBack(frameThread, level, environment, copied, function, variables);
             }
 
             if (called != CallResult.Ok)
@@ -137,12 +142,16 @@ public sealed unsafe partial class LuauDebugger
         return message;
     }
 
+    // Where the value of a name in the evaluation environment came from: the local or upvalue `Index` of the frame.
+    private readonly record struct Variable(bool IsUpvalue, int Index);
+
     /// <summary>
-    /// Copies the locals of the frame, then its upvalues that no local hides, into the table at <paramref name="environment"/> and makes the function's own environment (its script's globals)
-    /// what it falls back on. Returns the stack index of the function, which stays pushed.
+    /// Copies what the names of the frame stand for (its locals, an inner one over an outer one of the same name, then the upvalues that no local hides) into the table at <paramref name="environment"/> and the one at
+    /// <paramref name="copied"/>, which stays as it is, and makes the function's own environment (its script's globals) what the first falls back on. Returns the stack index of the function, which stays pushed.
     /// </summary>
-    private int CopyVariables(State* thread, int level, int environment, HashSet<string> names)
+    private int CopyVariables(State* thread, int level, int environment, int copied, Dictionary<string, Variable> variables)
     {
+        var registers = new Dictionary<string, int>();
         for (int n = 1; n < 256; n++)
         {
             byte* name = Lua.Getlocal(thread, level, n);
@@ -152,14 +161,15 @@ public sealed unsafe partial class LuauDebugger
             }
 
             string text = Text(name) ?? "";
-            if (text.Length == 0 || text[0] == '(')
+            int register = Lua.LocalRegister(thread, level, n);
+            if (registers.TryGetValue(text, out int other) && other > register)
             {
                 Lua.Settop(thread, -2);
                 continue;
             }
 
-            _ = names.Add(text);
-            Lua.Rawsetfield(thread, environment, name);
+            registers[text] = register;
+            Copy(name, new Variable(false, n));
         }
 
         int function;
@@ -182,21 +192,29 @@ public sealed unsafe partial class LuauDebugger
                 break;
             }
 
-            string text = Text(name) ?? "";
-            if (text.Length == 0 || names.Contains(text))
+            if (variables.TryGetValue(Text(name) ?? "", out Variable known) && !known.IsUpvalue)
             {
                 Lua.Settop(thread, -2);
                 continue;
             }
 
-            _ = names.Add(text);
-            Lua.Rawsetfield(thread, environment, name);
+            Copy(name, new Variable(true, n));
         }
 
-        // environment -> metatable { __index = the function's environment }
-        Lua.Getfenv(thread, function);
+        // environment -> metatable { __index = a function that knows which names are variables that hold nil, and looks for the others in the function's environment }
         Lua.Createtable(thread, 0, 1);
-        Lua.Pushvalue(thread, -2);
+        Lua.Createtable(thread, 0, variables.Count);
+        foreach (string name in variables.Keys)
+        {
+            fixed (byte* key = Utf8.ToZeroTerminated(name))
+            {
+                Lua.Pushboolean(thread, 1);
+                Lua.Rawsetfield(thread, -2, key);
+            }
+        }
+
+        Lua.Getfenv(thread, function);
+        Lua.PushManagedFunction(thread, &EvaluationIndex, _vm.NativeName("evaluation"), 2);
         fixed (byte* index = "__index\0"u8)
         {
             Lua.Rawsetfield(thread, -2, index);
@@ -204,70 +222,97 @@ public sealed unsafe partial class LuauDebugger
 
         _ = Lua.Setmetatable(thread, environment);
         return function;
+
+        // The value on the top goes into both tables under the name.
+        void Copy(byte* name, Variable variable)
+        {
+            string text = Text(name) ?? "";
+            if (text.Length == 0 || text[0] == '(')
+            {
+                Lua.Settop(thread, -2);
+                return;
+            }
+
+            variables[text] = variable;
+            Lua.Pushvalue(thread, -1);
+            Lua.Rawsetfield(thread, environment, name);
+            Lua.Rawsetfield(thread, copied, name);
+        }
     }
 
-    // After code ran in the environment: what it assigned goes where it belongs.
-    private static void WriteBack(State* thread, int level, int environment, int function, HashSet<string> names)
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int EvaluationIndex(State* L)
+    {
+        const int Variables = Lua.Globalsindex - 2; // upvalue 1 is the native layer's
+        const int Globals = Lua.Globalsindex - 3;
+        Lua.Settop(L, 2);
+        Lua.Pushvalue(L, 2);
+        if (Lua.Rawget(L, Variables) != (int)LuaType.Tnil)
+        {
+            Lua.Pushnil(L); // a local that holds nil, not the global of that name
+            return 1;
+        }
+
+        // The script's own globals, then the ones all scripts share.
+        Lua.Settop(L, 2);
+        Lua.Pushvalue(L, Globals);
+        fixed (byte* index = "__index\0"u8)
+        {
+            while (true)
+            {
+                Lua.Pushvalue(L, 2);
+                if (Lua.Rawget(L, 3) != (int)LuaType.Tnil)
+                {
+                    return 1;
+                }
+
+                Lua.Settop(L, 3);
+                if (Lua.Getmetatable(L, 3) == 0 || Lua.Rawgetfield(L, 4, index) != (int)LuaType.Ttable)
+                {
+                    Lua.Pushnil(L);
+                    return 1;
+                }
+
+                Lua.Replace(L, 3);
+                Lua.Settop(L, 3);
+            }
+        }
+    }
+
+    // After code ran in the environment: what it assigned goes where it belongs. Only what differs from the copy was assigned: the variable itself may have another value by now (a function that was called changed it).
+    private static void WriteBack(State* thread, int level, int environment, int copied, int function, Dictionary<string, Variable> variables)
     {
         if (!Stack.Reserve(thread, 8))
         {
             return;
         }
 
-        for (int n = 1; n < 256; n++)
+        foreach ((string text, Variable variable) in variables)
         {
-            byte* name = Lua.Getlocal(thread, level, n);
-            if (name is null)
+            fixed (byte* name = Utf8.ToZeroTerminated(text))
             {
-                break;
+                _ = Lua.Rawgetfield(thread, copied, name);
+                _ = Lua.Rawgetfield(thread, environment, name);
             }
 
-            string text = Text(name) ?? "";
-            if (text.Length == 0 || text[0] == '(')
+            bool assigned = Lua.Rawequal(thread, -1, -2) == 0;
+            Lua.Remove(thread, -2);
+            if (!assigned)
             {
                 Lua.Settop(thread, -2);
-                continue;
             }
-
-            _ = Lua.Rawgetfield(thread, environment, name);
-            if (Lua.Rawequal(thread, -1, -2) != 0)
+            else if (variable.IsUpvalue)
             {
-                Lua.Settop(thread, -3);
-                continue;
+                _ = Lua.Setupvalue(thread, function, variable.Index);
             }
-
-            Lua.Remove(thread, -2);
-            _ = Lua.Setlocal(thread, level, n);
+            else
+            {
+                _ = Lua.Setlocal(thread, level, variable.Index);
+            }
         }
 
         if (function != 0)
         {
-            for (int n = 1; n < 256; n++)
-            {
-                byte* name = Lua.Getupvalue(thread, function, n);
-                if (name is null)
-                {
-                    break;
-                }
-
-                string text = Text(name) ?? "";
-                if (text.Length == 0)
-                {
-                    Lua.Settop(thread, -2);
-                    continue;
-                }
-
-                _ = Lua.Rawgetfield(thread, environment, name);
-                if (Lua.Rawequal(thread, -1, -2) != 0)
-                {
-                    Lua.Settop(thread, -3);
-                    continue;
-                }
-
-                Lua.Remove(thread, -2);
-                _ = Lua.Setupvalue(thread, function, n);
-            }
-
             // Names that are neither: globals of the script.
             Lua.Getfenv(thread, function);
             int globals = Lua.Gettop(thread);
@@ -275,7 +320,7 @@ public sealed unsafe partial class LuauDebugger
             {
                 for (int iterator = 0; (iterator = Lua.Rawiter(thread, environment, iterator)) >= 0;)
                 {
-                    if (Stack.Is(thread, -2, LuaType.Tstring) && !names.Contains(Stack.ReadString(thread, -2)))
+                    if (Stack.Is(thread, -2, LuaType.Tstring) && !variables.ContainsKey(Stack.ReadString(thread, -2)))
                     {
                         Lua.Pushvalue(thread, -2);
                         Lua.Pushvalue(thread, -2);

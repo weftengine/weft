@@ -177,6 +177,9 @@ public static unsafe partial class Lua
     [DllImport(LibraryName, EntryPoint = "weft_luau_load", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern CallResult LoadSource(State* L, byte* chunk_name, byte* source, nuint size, int env);
 
+    [DllImport(LibraryName, EntryPoint = "weft_luau_local_register", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    public static extern int LocalRegister(State* L, int level, int n);
+
     [DllImport(LibraryName, EntryPoint = "luaL_addlstring", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     public static extern void LuaLAddlstring(LuaLBuffer* B, byte* s, nuint l);
 

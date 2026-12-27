@@ -568,6 +568,40 @@ public class DebuggerTests
     }
 
     [Fact]
+    public void EvaluatingChangesNothingThatTheCodeDoesNotAssign()
+    {
+        using var run = new DebugRun();
+        run.Write("main.luau", """
+            gone = 'global'
+            local x, hidden, count = 1, 'up', 0
+            local function add() count += 1 return count end
+            local function inner()
+                local outer = hidden local hidden, gone = 'local', nil
+                print(x, hidden, count)
+                return gone
+            end
+            x += 0 hidden ..= ''
+            do
+                local x = tonumber('2')
+                print(x)
+                inner()
+            end
+            local function keep() return hidden end
+            print(x, keep(), count)
+            """);
+        _ = run.Break("main.luau", 6, 12);
+        var results = new List<DebugEvaluation>();
+        run.On(
+            Go(d => results.AddRange([d.Evaluate(0, "x"), d.Evaluate(0, "add()")])),                                        // line 12: the outer x is 1, and the call changed count
+            Go(d => results.AddRange([d.Evaluate(0, "hidden"), d.Evaluate(0, "gone"), d.Evaluate(0, "gone == nil and add")]))); // line 6: `gone` is the local, which holds nil
+
+        run.Run();
+
+        Assert.Equal(["2", "1", "\"local\"", "nil", "nil"], results.Select(r => r.Result));
+        Assert.Equal(["2", "1\tlocal\t1", "1\tup\t1"], run.Fixture.Output.Select(o => o.Text));
+    }
+
+    [Fact]
     public void SetVariableChangesWhatTheScriptThenSees()
     {
         using var run = new DebugRun();

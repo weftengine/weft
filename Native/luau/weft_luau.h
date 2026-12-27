@@ -155,6 +155,10 @@ WEFT_LUAU_API void weft_luau_set_error_hook(lua_State* L, weft_luau_error_hook h
 WEFT_LUAU_API void weft_luau_watch_return(lua_State* L);
 WEFT_LUAU_API int weft_luau_has_returned(lua_State* L);
 
+/* The register of the n-th active local of a function on the stack (as lua_getlocal counts them), or -1. Of several locals of one name the one in the highest register is the one the code sees:
+ * lua_getlocal gives them in the order their scopes end. */
+WEFT_LUAU_API int weft_luau_local_register(lua_State* L, int level, int n);
+
 /* What weft_luau_suspend takes away, to give it back with weft_luau_restore. */
 typedef struct weft_luau_suspension
 {

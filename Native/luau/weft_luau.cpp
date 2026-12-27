@@ -10,7 +10,9 @@
 #include "lualib.h"
 #include "luacode.h"
 #include "lapi.h"
+#include "ldebug.h"
 #include "ldo.h"
+#include "lfunc.h"
 #include "lstate.h"
 #include "ltable.h"
 #include "Luau/CodeGen.h"
@@ -455,6 +457,20 @@ void weft_luau_watch_return(lua_State* L)
 int weft_luau_has_returned(lua_State* L)
 {
     return vmOf(L)->watchedReturned ? 1 : 0;
+}
+
+int weft_luau_local_register(lua_State* L, int level, int n)
+{
+    if (unsigned(level) >= unsigned(L->ci - L->base_ci))
+        return -1;
+
+    CallInfo* ci = L->ci - level;
+    if (!isLua(ci))
+        return -1;
+
+    Proto* p = clvalue(ci->func)->l.p;
+    const LocVar* local = luaF_getlocal(p, n, pcRel(ci->savedpc, p));
+    return local ? local->reg : -1;
 }
 
 void weft_luau_suspend(lua_State* L, weft_luau_suspension* state)
