@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Weft.Content;
 using Weft.Content.FileSystem;
 using Weft.Content.Xml;
 using Weft.Core.Logging;
@@ -567,9 +568,10 @@ public sealed partial class SettingsStore : EngineObject
             return true;
         }
 
-        string text = ToXml();
+        string text;
         try
         {
+            text = ToXml();
             if (text == _lastWritten || (text == EmptyDocument && !_files.FileExists(_path!)))
             {
                 _dirty = false;
@@ -578,7 +580,7 @@ public sealed partial class SettingsStore : EngineObject
 
             _files.WriteAllText(_path!, text);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or VfsException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or VfsException or ContentException)
         {
             if (!_failing)
             {

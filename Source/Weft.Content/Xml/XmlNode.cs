@@ -213,7 +213,7 @@ public sealed class XmlNode
     // ---- Writing --------------------------------------------------------------------------------------------------------------------
 
     /// <summary>The element as text: two spaces of indent, <c>\n</c> line ends, attributes in their order, empty elements as <c>&lt;a/&gt;</c>.</summary>
-    /// <exception cref="ContentException">The elements nest deeper than <see cref="Parse"/> reads (<see cref="MaxDepth"/>): text that cannot be read back is not written.</exception>
+    /// <exception cref="ContentException">Text that cannot be read back is not written: the elements nest deeper than <see cref="Parse"/> reads (<see cref="MaxDepth"/>), or one holds a character that XML cannot (<see cref="FirstInvalidChar"/>).</exception>
     public string ToXml()
     {
         var text = new StringBuilder();
@@ -226,7 +226,7 @@ public sealed class XmlNode
         text.Append(' ', depth * 2).Append('<').Append(Name);
         foreach (XmlProperty attribute in Attributes)
         {
-            text.Append(' ').Append(attribute.Name).Append("=\"").Append(Escape(attribute.Value, attribute: true)).Append('"');
+            text.Append(' ').Append(attribute.Name).Append("=\"").Append(Escape(attribute.Value, attribute.Name)).Append('"');
         }
 
         if (Children.Count == 0 && Text.Length == 0)
@@ -242,14 +242,14 @@ public sealed class XmlNode
 
         if (Children.Count == 0)
         {
-            text.Append('>').Append(Escape(Text, attribute: false)).Append("</").Append(Name).Append(">\n");
+            text.Append('>').Append(Escape(Text, null)).Append("</").Append(Name).Append(">\n");
             return;
         }
 
         text.Append(">\n");
         if (Text.Length > 0)
         {
-            text.Append(' ', (depth + 1) * 2).Append(Escape(Text, attribute: false)).Append('\n');
+            text.Append(' ', (depth + 1) * 2).Append(Escape(Text, null)).Append('\n');
         }
 
         foreach (XmlNode child in Children)
@@ -260,8 +260,31 @@ public sealed class XmlNode
         text.Append(' ', depth * 2).Append("</").Append(Name).Append(">\n");
     }
 
-    private static string Escape(string value, bool attribute)
+    /// <summary>The first character of <paramref name="text"/> that an XML document cannot hold, not even escaped (most control characters, U+FFFE, U+FFFF, half of a surrogate pair), or null when it can hold them all.</summary>
+    public static char? FirstInvalidChar(string text)
     {
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                i++;
+            }
+            else if (!XmlConvert.IsXmlChar(text[i]))
+            {
+                return text[i];
+            }
+        }
+
+        return null;
+    }
+
+    private string Escape(string value, string? attribute)
+    {
+        if (FirstInvalidChar(value) is { } invalid)
+        {
+            throw new ContentException($"the {(attribute is null ? "text" : $"attribute '{attribute}'")} of <{Name}{(Attribute("name") is { } name && FirstInvalidChar(name) is null ? $" name=\"{name}\"" : "")}> has the character U+{(int)invalid:X4}, which XML cannot hold.");
+        }
+
         var text = new StringBuilder(value.Length);
         foreach (char c in value)
         {
@@ -270,10 +293,10 @@ public sealed class XmlNode
                 '&' => "&amp;",
                 '<' => "&lt;",
                 '>' => "&gt;",
-                '"' when attribute => "&quot;",
-                '\n' when attribute => "&#10;",
-                '\r' when attribute => "&#13;",
-                '\t' when attribute => "&#9;",
+                '\r' => "&#13;", // written as it is, it is read back as a line feed
+                '"' when attribute is not null => "&quot;",
+                '\n' when attribute is not null => "&#10;",
+                '\t' when attribute is not null => "&#9;",
                 _ => c.ToString(),
             });
         }

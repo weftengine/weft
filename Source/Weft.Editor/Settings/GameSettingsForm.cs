@@ -652,7 +652,7 @@ public sealed partial class GameSettingsForm
         foreach (GameField field in _fields)
         {
             string value = field.Canonical(field.Value);
-            if (GameManifestText.FirstInvalidChar(value) is { } bad)
+            if (Weft.Content.Xml.XmlNode.FirstInvalidChar(value) is { } bad)
             {
                 field.Problem = $"the text has a character that XML cannot hold (U+{(int)bad:X4}).";
             }

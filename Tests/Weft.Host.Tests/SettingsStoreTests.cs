@@ -106,6 +106,22 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal("low", again.GetString("game.quality"));
     }
 
+    [Theory]
+    [InlineData("a\u0001b")]
+    [InlineData("a\uFFFEb")]
+    public void ATextTheFileCannotHoldIsRefusedAndTheOtherSettingsAreKept(string text)
+    {
+        SettingsStore store = WithGameKeys(Open());
+        store.Set("game.fov", Value.Int(100));
+
+        Assert.Contains("'game.name' has the character", Assert.Throws<ValueException>(() => store.Set("game.name", Value.String(text))).Message, StringComparison.Ordinal);
+        Assert.True(store.Save());
+
+        SettingsStore again = WithGameKeys(Open());
+        Assert.Equal(100, again.GetInt("game.fov"));
+        Assert.Equal("Driver", again.GetString("game.name"));
+    }
+
     [Fact]
     public void ADefaultThatChangesInAGameUpdateReachesPlayersWhoNeverTouchedIt()
     {

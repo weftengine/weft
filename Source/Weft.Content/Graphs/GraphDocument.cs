@@ -524,21 +524,9 @@ public sealed class GraphDocument
 
         void CheckText(string text, string what)
         {
-            for (int i = 0; i < text.Length; i++)
+            if (Xml.XmlNode.FirstInvalidChar(text) is { } c)
             {
-                char c = text[i];
-                if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
-                {
-                    i++;
-                }
-                else if (char.IsSurrogate(c))
-                {
-                    throw new ContentException($"{origin}: {what} has half of a surrogate pair, which is not text.");
-                }
-                else if (!System.Xml.XmlConvert.IsXmlChar(c))
-                {
-                    throw new ContentException($"{origin}: {what} has the character U+{(int)c:X4}, which XML cannot hold.");
-                }
+                throw new ContentException($"{origin}: {what} has the character U+{(int)c:X4}{(char.IsSurrogate(c) ? " (half of a surrogate pair)" : "")}, which XML cannot hold.");
             }
         }
     }

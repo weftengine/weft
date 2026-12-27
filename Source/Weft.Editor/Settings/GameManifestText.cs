@@ -77,24 +77,6 @@ internal static class GameManifestText
         return text.ToString();
     }
 
-    /// <summary>The first character of <paramref name="value"/> that XML cannot hold, or null when it holds them all.</summary>
-    public static char? FirstInvalidChar(string value)
-    {
-        for (int i = 0; i < value.Length; i++)
-        {
-            if (char.IsHighSurrogate(value[i]) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
-            {
-                i++;
-            }
-            else if (!XmlConvert.IsXmlChar(value[i]))
-            {
-                return value[i];
-            }
-        }
-
-        return null;
-    }
-
     // One element of the root at a time: the file is scanned again after each change, because every offset after the change moved.
     private static bool ApplyToChild(ref string text, string element, List<ManifestEdit> edits)
     {

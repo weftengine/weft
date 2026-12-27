@@ -91,6 +91,31 @@ public class XmlNodeTests
     }
 
     [Fact]
+    public void WhatIsWrittenIsReadBackAsItWasOrIsNotWritten()
+    {
+        IEnumerable<string> texts = Enumerable.Range(0, 0x20).Concat([0x7F, 0x85, 0xD800, 0xDC00, 0xFFFD, 0xFFFE, 0xFFFF]).Select(c => $"a{(char)c}b").Append("a😀b").Append("a\r\nb");
+        foreach (string text in texts)
+        {
+            var root = new XmlNode("a") { Text = text };
+            var note = new XmlNode("a");
+            note.SetAttribute("note", text);
+            if (XmlNode.FirstInvalidChar(text) is { } invalid)
+            {
+                Assert.Contains($"text of <a> has the character U+{(int)invalid:X4}", Assert.Throws<ContentException>(root.ToXml).Message, StringComparison.Ordinal);
+                Assert.Contains($"attribute 'note' of <a> has the character U+{(int)invalid:X4}", Assert.Throws<ContentException>(note.ToXml).Message, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Equal(text, XmlNode.Parse(root.ToXml()).Text);
+                Assert.Equal(text, XmlNode.Parse(note.ToXml()).Attribute("note"));
+            }
+        }
+
+        Assert.Equal('\u0001', XmlNode.FirstInvalidChar("a\u0001"));
+        Assert.Null(XmlNode.FirstInvalidChar("a\t\r\n é 😀"));
+    }
+
+    [Fact]
     public void TextInManyPiecesIsReadInTimeThatGrowsWithItsLength()
     {
         Assert.Equal("one two three", XmlNode.Parse("<a> one <b>inside</b>two<b/> three </a>").Text);

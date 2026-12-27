@@ -162,7 +162,8 @@ public sealed record SettingDef(
 
                 return Value.Float(Limit(value.ToDouble(), clamp));
             case SettingType.Text:
-                return value.Kind == ValueKind.String ? Value.String(value.ToStringValue().Trim()) : throw Wrong(value, "a string");
+                string written = value.Kind == ValueKind.String ? value.ToStringValue().Trim() : throw Wrong(value, "a string");
+                return Weft.Content.Xml.XmlNode.FirstInvalidChar(written) is { } invalid ? throw new ValueException($"setting '{Key}' has the character U+{(int)invalid:X4}, which the settings file cannot hold") : Value.String(written);
             default:
                 string text = value.Kind == ValueKind.String ? value.ToStringValue() : throw Wrong(value, "a string");
                 return Choices!.Contains(text, StringComparer.Ordinal) ? value : throw new ValueException($"setting '{Key}': '{text}' is not one of {string.Join(", ", Choices!)}");

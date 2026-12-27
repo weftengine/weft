@@ -65,6 +65,7 @@ public class XmlLibraryTests
         Assert.Contains("'1bad' is not a valid element name", f.Fails("xml.encode({ name = '1bad' })").Message);
         Assert.Contains("'no good' is not a valid attribute name", f.Fails("xml.encode({ name = 'a', attrs = { ['no good'] = 'x' } })").Message);
         Assert.Contains("the attribute 'x' must be text", f.Fails("xml.encode({ name = 'a', attrs = { x = {} } })").Message);
+        Assert.Contains("U+0001, which XML cannot hold", f.Fails("xml.encode({ name = 'a', text = 'x\\1' })").Message);
         Assert.Contains("an element is a table", f.Fails("xml.encode('text')").Message);
     }
 
