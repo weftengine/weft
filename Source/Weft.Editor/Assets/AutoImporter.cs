@@ -28,10 +28,7 @@ public sealed class AutoImporter(EditorProject project)
     private readonly List<(Action After, ScriptSession Session)> _afters = []; // what the hot reloader raises once the pending files are imported
     private ImportJob? _job;
     private List<(Action After, ScriptSession Session)> _jobAfters = [];
-    private readonly Dictionary<string, FileStamp> _settled = new(StringComparer.Ordinal); // what an ended job imported or tried to, as the files were then (see Settle)
-
-    // A file as it is on disk: when it was written and how long it is (-1 when it is not there). The source and its sidecar together say whether an asset changed.
-    private readonly record struct FileStamp(long SourceTicks, long SourceLength, long SidecarTicks, long SidecarLength);
+    private readonly Dictionary<string, AssetStamp> _settled = new(StringComparer.Ordinal); // what an ended job imported or tried to, as the files were when it read them (see Settle)
 
     /// <summary>Files wait for a job: something changed that no import has taken yet.</summary>
     public bool HasPending => _pending.Count > 0 || _afters.Count > 0;
@@ -138,9 +135,9 @@ public sealed class AutoImporter(EditorProject project)
     }
 
     /// <summary>
-    /// An import job of the editor ended (<see cref="EditorProject.ReleaseJob"/>): what it imported, or tried to import and failed, is remembered as it is on disk now. A change the watcher reports for one of
-    /// those files afterwards (the job's own writes: the settings file that Apply and re-import saved, the files a drop copied) is not imported again unless the file changed since: so a failed import is not
-    /// tried over and over by itself, and a job is not followed by a second one that imports what it just did.
+    /// An import job of the editor ended (<see cref="EditorProject.ReleaseJob"/>): what it imported, or tried to import and failed, is remembered as it was when the job read it (<see cref="ImportJobReport.Read"/>).
+    /// A change the watcher reports for one of those files afterwards (the job's own writes: the settings file that Apply and re-import saved, the files a drop copied) is not imported again unless the file
+    /// changed since the job read it: so a failed import is not tried over and over by itself, a job is not followed by a second one that imports what it just did, and a file saved while it was being imported is.
     /// </summary>
     internal void Settle(ImportJobReport report)
     {
@@ -150,31 +147,20 @@ public sealed class AutoImporter(EditorProject project)
             if (SourceOf(path) is { } source)
             {
                 string asset = "res://" + source;
-                _settled[asset] = Stamp(asset);
+                if (report.Read.TryGetValue(asset, out AssetStamp read))
+                {
+                    _settled[asset] = read;
+                }
+                else
+                {
+                    _settled.Remove(asset);
+                }
             }
         }
     }
 
     // True when the asset is as the last job that looked at it left it.
-    private bool Settled(string asset) => _settled.TryGetValue(asset, out FileStamp stamp) && stamp == Stamp(asset);
-
-    private FileStamp Stamp(string asset)
-    {
-        (long sourceTicks, long sourceLength) = StampOf(asset);
-        (long sidecarTicks, long sidecarLength) = StampOf(asset + ImportSidecar.Suffix);
-        return new FileStamp(sourceTicks, sourceLength, sidecarTicks, sidecarLength);
-    }
-
-    private (long Ticks, long Length) StampOf(string path)
-    {
-        if (project.Session.Files?.TryGetPhysicalPath(path) is not { } real)
-        {
-            return (-1, -1);
-        }
-
-        var info = new System.IO.FileInfo(real);
-        return info.Exists ? (info.LastWriteTimeUtc.Ticks, info.Length) : (-1, -1);
-    }
+    private bool Settled(string asset) => _settled.TryGetValue(asset, out AssetStamp stamp) && project.Session.Files is { } files && stamp == AssetStamp.Of(files, asset);
 
     private void Start()
     {

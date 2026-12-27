@@ -32,6 +32,25 @@ public sealed record ImportJobReport(
 {
     /// <summary>Everything was copied and imported.</summary>
     public bool Success => !Cancelled && Error is null && Failed.Count == 0;
+
+    /// <summary>The assets of <see cref="Imported"/> and <see cref="Failed"/> as they were on disk when the job read them. One whose settings somebody changed while it was being imported is not in it: it has to be looked at again.</summary>
+    internal IReadOnlyDictionary<string, AssetStamp> Read { get; init; } = new Dictionary<string, AssetStamp>();
+}
+
+/// <summary>An asset as it is on disk: when its source and its <c>.wimp</c> were written and how long they are (-1 for one that is not there). The two together say whether the asset changed.</summary>
+internal readonly record struct AssetStamp(FileStamp Source, FileStamp Sidecar)
+{
+    public static AssetStamp Of(VirtualFileSystem files, string asset) => new(FileStamp.Of(files, asset), FileStamp.Of(files, asset + ImportSidecar.Suffix));
+}
+
+/// <summary>When a file was written and how long it is, -1 when it is not there.</summary>
+internal readonly record struct FileStamp(long Ticks, long Length)
+{
+    public static FileStamp Of(VirtualFileSystem files, string path)
+    {
+        var info = files.TryGetPhysicalPath(path) is { } real ? new FileInfo(real) : null;
+        return info is { Exists: true } ? new FileStamp(info.LastWriteTimeUtc.Ticks, info.Length) : new FileStamp(-1, -1);
+    }
 }
 
 /// <summary>
@@ -61,6 +80,7 @@ public sealed class ImportJob
     private int _done;
     private string _current = "";
     private int _cancel;
+    private readonly Dictionary<string, AssetStamp> _read = new(StringComparer.Ordinal); // the assets as they were when they were read (worker only, until the report)
     private bool _stopped;               // the worker saw the cancel and left the work half done (worker only)
     private bool _notImported;           // the project has no import index: nothing was imported (worker only)
     private int _state;                  // 0 not started, 1 running, 2 ended
@@ -210,7 +230,7 @@ public sealed class ImportJob
         {
             // An exception nothing above handles (out of memory) must not read as a success.
             error ??= finished ? null : "The import ended unexpectedly.";
-            Volatile.Write(ref _report, new ImportJobReport(copied, imported, failed, reassigned, _notImported, _stopped && error is null, error));
+            Volatile.Write(ref _report, new ImportJobReport(copied, imported, failed, reassigned, _notImported, _stopped && error is null, error) { Read = _read });
             Volatile.Write(ref _current, "");
             Volatile.Write(ref _state, 2);   // published after the report: the main thread reads the report only once it sees this
             _release();                      // the importer gate: given back last, so nothing that sees it free can still be running
@@ -451,14 +471,16 @@ public sealed class ImportJob
 
             Step($"Importing {target}");
             string asset = target;
+            FileStamp source = FileStamp.Of(_files, asset);     // before anything is read: what is saved from here on is another version of the file
+            string? settings = SettingsOf(asset);
             importer.Progress = detail => Volatile.Write(ref _current, $"Importing {asset} ({detail})"); // "texture 12/72: floor.png", for the status line only: the log has the step above
             try
             {
                 ImportReport report = importer.Reimport(target["res://".Length..]);
-                foreach ((string source, string message) in report.Failed)
+                foreach ((string file, string message) in report.Failed)
                 {
-                    failed.Add(("res://" + source, message));
-                    Log.Error(LogCategory, $"res://{source}: not imported: {message}");
+                    failed.Add(("res://" + file, message));
+                    Log.Error(LogCategory, $"res://{file}: not imported: {message}");
                 }
 
                 imported.AddRange(report.Imported.Select(s => "res://" + s));
@@ -471,7 +493,28 @@ public sealed class ImportJob
                 Log.Error(LogCategory, $"{target}: not imported: {e.Message}");
             }
 
+            // The import writes the sidecar itself (the UID, the hash of the source), so the sidecar counts as it is now, unless the settings in it are other ones: those are somebody's, saved meanwhile.
+            FileStamp sidecar = FileStamp.Of(_files, asset + ImportSidecar.Suffix);
+            if (settings is not null && SettingsOf(asset) == settings)
+            {
+                _read[asset] = new AssetStamp(source, sidecar);
+            }
+
             Advance();
+        }
+    }
+
+    // What the asset's .wimp says without what the importer writes into it, or null when it cannot be read now.
+    private string? SettingsOf(string asset)
+    {
+        try
+        {
+            string path = asset + ImportSidecar.Suffix;
+            return _files.FileExists(path) ? ImportSettings.KeyText(_files.ReadAllText(path)) : "";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 

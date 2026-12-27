@@ -231,4 +231,54 @@ public sealed class AutoImporterTests
         Assert.NotNull(project.Job);
         Settle(project);
     }
+
+    [Fact]
+    public void AFileSavedWhileItIsBeingImportedIsImportedAgain()
+    {
+        NativeRequirements.Require(typeof(Stbi).Assembly, "stb_image");
+        NativeRequirements.Require(typeof(KtxApi).Assembly, "ktx");
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        ImportedProject.Mark(project);
+        string picture = Path.Combine(Game(rig), "a.png");
+        File.WriteAllBytes(picture, TestAssets.Png(10));
+        bool saved = false;
+        var watched = new WatchedImporter(new ImageImporter(), () =>
+        {
+            if (!saved)
+            {
+                saved = true;
+                File.WriteAllBytes(picture, TestAssets.Png(200));       // the import has read the file: this is a newer one
+            }
+        });
+        project.Importers = [watched];
+
+        project.NoteWritten("res://a.png");
+        project.Update(0f);
+        Assert.True(project.Job!.Wait(s_wait));
+        project.NoteWritten("res://a.png");                               // what the watcher says about the save
+        Settle(project);
+
+        Assert.Equal(2, watched.Threads.Count);
+        Assert.Equal(AssetStatus.UpToDate, new AssetImporter(project.Session.Files!, [watched]).StatusOf("a.png"));
+    }
+
+    [Fact]
+    public void WhatTheImportWritesItselfIsNotAChange()
+    {
+        NativeRequirements.Require(typeof(Stbi).Assembly, "stb_image");
+        NativeRequirements.Require(typeof(KtxApi).Assembly, "ktx");
+        using var rig = new ProjectRig();
+        EditorProject project = rig.Project;
+        ImportedProject.Mark(project);
+        File.WriteAllBytes(Path.Combine(Game(rig), "a.png"), TestAssets.Png(10));
+        project.NoteWritten("res://a.png");
+        Settle(project);
+        Assert.True(File.Exists(Path.Combine(Game(rig), "a.png.wimp")));
+
+        project.NoteWritten("res://a.png.wimp");                          // the watcher saw the sidecar the import wrote
+        project.Update(0f);
+        Assert.Null(project.Job);
+        Assert.False(project.AutoImport.HasPending);
+    }
 }
