@@ -207,7 +207,7 @@ float3 terrainNormal(float2 terrainXZ, float step)
 
 // A texture of a layer's material at the layer's texture coordinates, recording the level for the texture streaming as sampleTexture does. Every pixel of the quad calls it the same number of times in the same order,
 // so the derivatives the sampler and the feedback take are well defined. The layer a call is for is the pixel's own k-th strongest, which differs between the pixels of a wave: the index of the texture is not uniform, and
-// is marked so (NonUniformResourceIndex).
+// is marked so (NON_UNIFORM).
 float4 sampleLayer(Material material, uint slot, uint texture, uint samplerIndex, float2 uv, Feedback feedback)
 {
     float2 transformed = transformUv(material.transforms[slot * 2], material.transforms[slot * 2 + 1], uv);
@@ -220,7 +220,7 @@ float4 sampleLayer(Material material, uint slot, uint texture, uint samplerIndex
             recordFeedback(feedback, id, material.streamSizes[slot >> 2][slot & 3], dx, dy);
     }
 
-    return gTextures[NonUniformResourceIndex(texture)].Sample(gSamplers[NonUniformResourceIndex(samplerIndex)], transformed);
+    return gTextures[NON_UNIFORM(texture)].Sample(gSamplers[NON_UNIFORM(samplerIndex)], transformed);
 }
 
 // The weights of the layers at a place: the splat maps' (bilinear, like TerrainData.Weights), the layers the terrain does not have taken away, and what is left divided by its sum; no weight left is layer 0's.

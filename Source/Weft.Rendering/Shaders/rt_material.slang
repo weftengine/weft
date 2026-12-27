@@ -96,10 +96,10 @@ float4 rtSample(Material material, uint slot, uint texture, uint samplerIndex, R
     float2 uv = transformUv(row0, row1, second ? h.uv1 : h.uv0);
     float width;
     float height;
-    gTextures[NonUniformResourceIndex(texture)].GetDimensions(width, height);
+    gTextures[NON_UNIFORM(texture)].GetDimensions(width, height);
     float texels = max(abs(row0.x * row1.y - row0.y * row1.x) * width * height, 1e-12);
     float lod = max((second ? h.lodBase1 : h.lodBase0) + 0.5 * log2(texels), 0.0);
-    return gTextures[NonUniformResourceIndex(texture)].SampleLevel(gSamplers[NonUniformResourceIndex(samplerIndex)], uv, lod);
+    return gTextures[NON_UNIFORM(texture)].SampleLevel(gSamplers[NON_UNIFORM(samplerIndex)], uv, lod);
 }
 
 // What a hit is made of, for the BSDF and for the light that leaves it.

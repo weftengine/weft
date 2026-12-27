@@ -96,7 +96,7 @@ bool rtAcceptCandidate(uint64_t instances, uint instance, uint primitive, float2
     float2 uv = ((((Instance*)instances)[instance].materials[material].textures1.z >> SLOT_BASE_COLOR) & 1u) != 0 ? uv1 : uv0;
     float2 transformed = transformUv(((Instance*)instances)[instance].materials[material].transforms[0], ((Instance*)instances)[instance].materials[material].transforms[1], uv);
     float alpha = ((Instance*)instances)[instance].materials[material].baseColor.a
-        * gTextures[NonUniformResourceIndex(((Instance*)instances)[instance].materials[material].textures0.x)].SampleLevel(gSamplers[NonUniformResourceIndex(((Instance*)instances)[instance].materials[material].samplers0.x)], transformed, 0.0).a;
+        * gTextures[NON_UNIFORM(((Instance*)instances)[instance].materials[material].textures0.x)].SampleLevel(gSamplers[NON_UNIFORM(((Instance*)instances)[instance].materials[material].samplers0.x)], transformed, 0.0).a;
     if (masked)
         return alpha >= ((Instance*)instances)[instance].materials[material].shading.w;
 

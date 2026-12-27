@@ -24,6 +24,14 @@ float4 clipPosition(float4 p) { return float4(p.x, -p.y, p.z, p.w); }
 float4 clipPosition(float4 p) { return p; }
 #endif
 
+// An index into the bindless arrays that is not the same for the whole wave (neighbouring rays, the layers of a terrain): SPIR-V has to be told, or a GPU that reads a descriptor once for a wave reads one
+// thread's texture for the others. Metal has nothing to be told, and the compiler refuses the mark in its fragment shaders.
+#ifdef WEFT_METAL
+#define NON_UNIFORM(index) (index)
+#else
+#define NON_UNIFORM(index) NonUniformResourceIndex(index)
+#endif
+
 // The bindless arrays: the engine's one descriptor set (see BindlessHeap). A texture's index comes from the heap's AddSampledImage. The sampled textures of every dimension share one index
 // space: a texture added to the heap is read through the array of its own type (a 2D view as gTextures, a cube view as gCubes, a 2D-array view as gArrays, a 3D view as gVolumes, a view of an
 // unsigned integer format as gUintTextures) and is not read through the others. gStorage holds the storage images, a separate index space (views added with AddStorageImage).
