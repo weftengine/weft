@@ -150,6 +150,18 @@ public class RenderWorldTests(GpuFixture gpu) : GpuTest(gpu)
         Assert.True(lit > Brightness(dark) * 1.3, $"{lit} with the light, {Brightness(dark)} without");
     }
 
+    [Fact]
+    public void ARendererDrawsAFrameOnce()
+    {
+        using var rig = new Rig(Device);
+        using FrameLoop loop = Device.CreateFrameLoop();
+        using GpuImage target = Device.CreateImage(new ImageDescription(PixelFormat.R8G8B8A8Unorm, Width, Height, ImageUsage.ColorAttachment), "Twice");
+        Frame frame = loop.BeginFrame()!;
+        rig.Renderer.Render(frame, rig.View, LookingAtTheOrigin(), RenderTarget.Offscreen(target));
+        Assert.Throws<InvalidOperationException>(() => rig.Renderer.Render(frame, rig.View, LookingAtTheOrigin(), RenderTarget.Offscreen(target)));
+        loop.EndFrame(frame);
+        loop.WaitIdle();
+    }
 
     private static long Brightness(byte[] image)
     {

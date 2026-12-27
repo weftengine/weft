@@ -36,6 +36,7 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     private static readonly ProfilerPlot s_lightsPlot = Profiler.PlotName("Lights");
 
     private readonly GraphicsDevice _device;
+    private Frame? _lastFrame;
     private bool _warnedOfLights;
     private readonly SceneGather _gather = new();
     private readonly TransientPool _pool;
@@ -421,11 +422,16 @@ public sealed unsafe partial class SceneRenderer : IDisposable
         _gather.LightCastsShadows.RemoveRange(MaxLights, count - MaxLights);
     }
 
-    /// <summary>Records a frame of <paramref name="scene"/> seen by <paramref name="camera"/> into <paramref name="frame"/>, ending with the image in <paramref name="target"/>.</summary>
+    /// <summary>
+    /// Records a frame of <paramref name="scene"/> seen by <paramref name="camera"/> into <paramref name="frame"/>, ending with the image in <paramref name="target"/>. A renderer draws one view: call it once a frame, and make
+    /// another renderer for a second view (a split screen, a minimap). What it keeps from one frame to the next (the history of TAA, the exposure, the depth pyramid) belongs to that view.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">This renderer has already drawn into <paramref name="frame"/>.</exception>
     public void Render(Frame frame, RenderScene scene, Camera camera, in RenderTarget target, RenderSettings? settings = null, IRenderOverlay? overlay = null) =>
         RenderSource(frame, scene, camera, target, settings, overlay);
 
-    /// <summary>Records a frame of the entities of <paramref name="world"/> (their models and lights) seen by <paramref name="camera"/>.</summary>
+    /// <summary>Records a frame of the entities of <paramref name="world"/> (their models and lights) seen by <paramref name="camera"/>: once a frame, as for a <see cref="RenderScene"/>.</summary>
+    /// <exception cref="InvalidOperationException">This renderer has already drawn into <paramref name="frame"/>.</exception>
     public void Render(Frame frame, RenderWorld world, Camera camera, in RenderTarget target, RenderSettings? settings = null, IRenderOverlay? overlay = null) =>
         RenderSource(frame, world, camera, target, settings, overlay);
 
@@ -438,6 +444,12 @@ public sealed unsafe partial class SceneRenderer : IDisposable
     {
         using ProfilerZone renderZone = Profiler.Zone(s_renderZone);
         settings ??= new RenderSettings();
+        if (ReferenceEquals(frame, _lastFrame))
+        {
+            throw new InvalidOperationException("This renderer has already drawn into this frame: a second view needs a SceneRenderer of its own.");
+        }
+
+        _lastFrame = frame;
 
         // Pipelines rebuilt since the last frame (a shader changed) replace the old ones here, never in the middle of a frame.
         foreach (IPipelineGroup group in _pipelineGroups)
