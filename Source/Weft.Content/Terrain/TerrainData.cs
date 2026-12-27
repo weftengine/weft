@@ -335,6 +335,11 @@ public sealed class TerrainData
         string heightsPath = TerrainAsset.MapPath(terrainPath, asset.HeightsFile);
         byte[] file = ReadMap(files, heightsPath, "heights");
         ushort[] heights;
+        if (ImageDecoder.TryReadSize(file, out int width, out int height))
+        {
+            CheckHeightsSize(heightsPath, asset, width, height); // before it is decoded: a small file can say that it is a large image
+        }
+
         if (Png16.IsSixteenBitGrey(file, out _, out _))
         {
             heights = Png16.Decode(heightsPath, file, out int w, out int h);
@@ -356,7 +361,7 @@ public sealed class TerrainData
         foreach (string splat in asset.SplatFiles)
         {
             string path = TerrainAsset.MapPath(terrainPath, splat);
-            byte[] pixels = ImageDecoder.DecodeRgba8(path, ReadMap(files, path, "splat"), out int w, out int h);
+            byte[] pixels = DecodeMap(path, ReadMap(files, path, "splat"), out int w, out int h);
             splats.Add(new TerrainMap(w, h, 4, pixels));
         }
 
@@ -364,7 +369,7 @@ public sealed class TerrainData
         if (asset.HolesFile is { } holesFile)
         {
             string path = TerrainAsset.MapPath(terrainPath, holesFile);
-            byte[] rgba = ImageDecoder.DecodeRgba8(path, ReadMap(files, path, "holes"), out int w, out int h);
+            byte[] rgba = DecodeMap(path, ReadMap(files, path, "holes"), out int w, out int h);
             var grey = new byte[w * h];
             for (int i = 0; i < grey.Length; i++)
             {
@@ -391,6 +396,17 @@ public sealed class TerrainData
         {
             throw new ContentException($"The {what} map '{path}' of the terrain does not exist.", e);
         }
+    }
+
+    // The weights and the holes may be of any size a map can have; one that says it is larger is not decoded.
+    private static byte[] DecodeMap(string path, byte[] file, out int width, out int height)
+    {
+        if (ImageDecoder.TryReadSize(file, out int w, out int h) && (w > Png16.MaxSide || h > Png16.MaxSide))
+        {
+            throw new ContentException($"The map '{path}' of the terrain is {w}x{h} pixels: a map is at most {Png16.MaxSide} pixels a side.");
+        }
+
+        return ImageDecoder.DecodeRgba8(path, file, out width, out height);
     }
 
     private static void CheckHeightsSize(string path, TerrainAsset asset, int width, int height)

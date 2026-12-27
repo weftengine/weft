@@ -746,4 +746,45 @@ public sealed class TerrainDataTests
         folder.Files.WriteAllBytes("res://a.heights.png", [1, 2, 3, 4]);
         Assert.ThrowsAny<ContentException>(() => TerrainData.Load(folder.Files, "res://a.wter", asset));
     }
+
+    // A small PNG that says in its header that it is another size: the start of what a highly compressed large one is.
+    private static byte[] Claiming(byte[] png, int width, int height)
+    {
+        byte[] file = [.. png];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(file.AsSpan(16), width);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(file.AsSpan(20), height);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(29), Png.Update(0xFFFFFFFF, file.AsSpan(12, 17)) ^ 0xFFFFFFFF);
+        return file;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AHeightmapOfTheWrongSizeIsRefusedBeforeItIsDecoded(bool sixteenBits)
+    {
+        using var folder = new Folder();
+        TerrainAsset asset = new() { Uid = AssetUid.New(), HeightsFile = "t.heights.png", Samples = 129, Size = 128f };
+        byte[] small = sixteenBits ? Png16.Encode(129, 129, new ushort[129 * 129]) : Png.EncodeGrey(129, 129, new byte[129 * 129]);
+        folder.Files.WriteAllBytes("res://t.heights.png", Claiming(small, 8193, 8193));
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        ContentException refused = Assert.Throws<ContentException>(() => TerrainData.Load(folder.Files, "res://t.wter", asset));
+        Assert.Contains("is 8193x8193 pixels, but the terrain has 129x129", refused.Message, StringComparison.Ordinal);
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1_000_000);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMapLargerThanAMapCanBeIsRefusedWithItsName(bool holes)
+    {
+        using var folder = new Folder();
+        TerrainAsset asset = new() { Uid = AssetUid.New(), HeightsFile = "t.heights.png", Samples = 129, Size = 128f, SplatFiles = holes ? [] : ["t.big.png"], HolesFile = holes ? "t.big.png" : null };
+        folder.Files.WriteAllBytes("res://t.heights.png", Png16.Encode(129, 129, new ushort[129 * 129]));
+        folder.Files.WriteAllBytes("res://t.big.png", Png.EncodeGrey(20_000, 1, new byte[20_000]));
+
+        ContentException refused = Assert.Throws<ContentException>(() => TerrainData.Load(folder.Files, "res://t.wter", asset));
+        Assert.Contains("t.big.png", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("20000x1", refused.Message, StringComparison.Ordinal);
+    }
 }
